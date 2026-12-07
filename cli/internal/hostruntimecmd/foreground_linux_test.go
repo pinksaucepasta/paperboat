@@ -151,7 +151,9 @@ func TestInstallBinaryOnlyCopiesThePbAndNothingElse(t *testing.T) {
 	}
 	directory := filepath.Join(root, "bin")
 	var stderr bytes.Buffer
-	target, err := installBinaryOnly(source, directory, &stderr)
+	defer func(previous string) { systemCommandDirectory = previous }(systemCommandDirectory)
+	systemCommandDirectory = directory
+	target, err := installBinaryOnly(t.Context(), source, &stderr)
 	if err != nil || target != filepath.Join(directory, "pb") {
 		t.Fatalf("target = %q, %v", target, err)
 	}
@@ -170,11 +172,8 @@ func TestInstallBinaryOnlyCopiesThePbAndNothingElse(t *testing.T) {
 		}
 	}
 	// Running the installed copy again must not rewrite itself.
-	if again, err := installBinaryOnly(target, directory, &stderr); err != nil || again != target {
+	if again, err := installBinaryOnly(t.Context(), target, &stderr); err != nil || again != target {
 		t.Fatalf("reinstall = %q, %v", again, err)
-	}
-	if _, err := installBinaryOnly(source, "relative/dir", &stderr); err == nil {
-		t.Fatal("a relative install directory was accepted")
 	}
 }
 

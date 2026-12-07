@@ -49,7 +49,7 @@ func LoadInventorySources(ctx context.Context, uid int) (InventorySources, error
 	if os.Geteuid() != 0 {
 		return InventorySources{}, ErrNotPrivileged
 	}
-	paths := platformPaths(uid)
+	paths := platformPaths()
 	sources := InventorySources{Retained: map[string]time.Time{}, Archives: map[string]bool{}}
 	pending, err := pendingInstallRecord(paths)
 	if err != nil {

@@ -56,13 +56,13 @@ class Host:
                 self.rules = ''
         elif 'tunnel create' in script:
             out = json.dumps({'tunnel': {'id': 'tunnel_1', 'stable_endpoint': 'https://a.pub.stg.example.test', 'created_by_host_id': 'machine_fixture'}})
-        elif '.local/bin/pb preview delete' in script:
+        elif '/usr/local/bin/pb preview delete' in script:
             self.deleted.append('preview')
             out = '{"id": "preview_1"}'
-        elif '.local/bin/pb preview' in script and self.preview_fails:
+        elif '/usr/local/bin/pb preview' in script and self.preview_fails:
             self.port = re.search(r'pb preview (\d+)', script).group(1)
             code = 1
-        elif '.local/bin/pb preview' in script:
+        elif '/usr/local/bin/pb preview' in script:
             out = json.dumps({'id': 'preview_1', 'endpoint': 'https://b.pub.stg.example.test'})
         elif 'tunnel delete' in script:
             if '--yes' in script:

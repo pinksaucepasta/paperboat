@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -74,9 +73,11 @@ func runPurge(ctx context.Context, args []string, _ io.Reader, _, stderr io.Writ
 }
 
 // purgeSystemInstallation is the root side of uninstall and reset. The order is
-// the contract: native uninstall of this account when its metadata exists, an
-// inventory sweep for this account, the machine guard only when no account
-// remains installed, and finally a re-scan that names every leftover.
+// the contract. macOS: stop the host, hostd and updater daemons, then purge the
+// machine guard while its journals still exist (when that fails, the native
+// uninstall does not run and the shared root stays for a retry). Then the native
+// uninstall when its record exists, an inventory sweep, the machine guard on
+// Linux, and finally a re-scan that names every leftover.
 func purgeSystemInstallation(ctx context.Context) error {
 	return purgeSystemInstallationScoped(ctx, false)
 }
@@ -92,7 +93,7 @@ func purgeSystemInstallationReport(ctx context.Context, preserveCLI bool) (remov
 	if os.Geteuid() != 0 {
 		return nil, nil, errors.New("complete uninstall requires administrator approval")
 	}
-	plan, err := newUnixPurgePlan(runtime.GOOS, invokingServiceUID())
+	plan, err := newUnixPurgePlan(runtime.GOOS, operatorServiceUID())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -122,72 +123,78 @@ func (s unixSweep) purgeForReset(ctx context.Context, prove func() (string, erro
 	return s.purgeAccount(ctx)
 }
 
-// unixPurgePlan is the Paperboat-owned inventory for one enrolled account on a
-// Unix host. Fixed paths are listed explicitly; generation-specific items
-// (session owners, carriers, activators, drop-ins, links) are matched by glob
-// and must carry this account's exact token.
+const darwinSharedRoot = "/Library/Application Support/Paperboat"
+
+// unixPurgePlan is the Paperboat-owned inventory on a Unix host. Fixed paths
+// are listed explicitly; generation-specific items (session owners, carriers,
+// activators, drop-ins, links) are matched by glob.
 type unixPurgePlan struct {
 	platform string
 	uid      int
-	instance string
 	// units are systemd unit names or launchd labels that always belong to
-	// the account, whether or not their definitions still exist.
+	// Paperboat, whether or not their definitions still exist.
 	units       []string
 	definitions []string
 	// definitionGlobs match unit files, drop-in directories, wants links, or
-	// launchd plists for any generation of this account.
-	definitionGlobs []string
-	payloadPaths    []string
-	payloadGlobs    []string
-	// sharedRuntimeDirs are volatile directories shared by every account; they go
-	// with the last installation.
+	// launchd plists for any generation.
+	definitionGlobs   []string
+	payloadPaths      []string
+	payloadGlobs      []string
 	sharedRuntimeDirs []string
-	// accountRecords holds one directory per installed account; its
-	// install-metadata.json files decide whether the machine guard may go.
-	accountRecords string
+	metadata          string
 }
 
 func newUnixPurgePlan(platform string, uid int) (unixPurgePlan, error) {
 	if uid < 0 {
 		return unixPurgePlan{}, errors.New("invalid enrolled user")
 	}
-	instance := "u" + strconv.Itoa(uid)
 	switch platform {
 	case "linux":
 		units := []string{
-			"paperboat-runtime-privileged-" + instance + ".service",
-			"paperboat-hostd-" + instance + ".service",
-			"paperboat-updated-" + instance + ".service",
+			"paperboat-runtime-privileged.service",
+			"paperboat-hostd.service",
+			"paperboat-updated.service",
 		}
 		return unixPurgePlan{
 			platform:    platform,
 			uid:         uid,
-			instance:    instance,
 			units:       units,
 			definitions: appendSystemdDefinitions(units),
 			definitionGlobs: []string{
-				"/etc/systemd/system/paperboat-*-" + instance + "*",
-				"/etc/systemd/system/*/paperboat-*-" + instance + "*",
+				"/etc/systemd/system/paperboat-*",
+				"/etc/systemd/system/*/paperboat-*",
 			},
+			// Exact system paths only: a foreign product's /var/lib/paperboat-server is not ours. The only globs are
+			// the session owners, which have one set of directories per generation.
 			payloadPaths: []string{
-				filepath.Join("/usr/local/libexec/paperboat/users", instance),
-				filepath.Join("/var/lib/paperboat-installer/users", instance),
-				filepath.Join("/var/lib/paperboat/users", instance),
-				"/var/lib/paperboat-updated-" + instance,
-				"/var/run/paperboat-hostd-" + instance,
-				"/var/run/paperboat-updated-" + instance,
+				"/usr/local/libexec/paperboat",
+				"/var/lib/paperboat-installer",
+				"/var/lib/paperboat",
+				"/var/lib/paperboat-updated",
+				"/var/lib/paperboat-hostd",
+				"/var/lib/paperboat-carrier",
+				"/var/cache/paperboat",
+				"/var/cache/paperboat-updated",
+				"/var/cache/paperboat-hostd",
+				"/var/cache/paperboat-carrier",
+				"/var/run/paperboat-hostd",
+				"/var/run/paperboat-updated",
+				"/var/run/paperboat-carrier",
+				"/run/paperboat-hostd",
+				"/run/paperboat-updated",
+				"/run/paperboat-carrier",
 			},
 			payloadGlobs: []string{
-				"/var/lib/paperboat*-" + instance + "*",
-				"/run/paperboat-*-" + instance + "*",
-				"/var/run/paperboat-*-" + instance + "*",
-				"/var/cache/paperboat*-" + instance + "*",
+				"/var/lib/paperboat-session-owner-*",
+				"/var/cache/paperboat-session-owner-*",
+				"/run/paperboat-session-owner-*",
+				"/var/run/paperboat-session-owner-*",
 			},
 			sharedRuntimeDirs: []string{"/run/paperboat", "/var/run/paperboat"},
-			accountRecords:    "/var/lib/paperboat-installer/users",
+			metadata:          hostinstall.InstallMetadataPath(platform),
 		}, nil
 	case "darwin":
-		labels := []string{service.HostLabel + "." + instance, service.HostdLabel + "." + instance, service.UpdaterLabel + "." + instance}
+		labels := []string{service.HostLabel, service.HostdLabel, service.UpdaterLabel, service.DaemonLabel, service.ConfigLabel}
 		definitions := make([]string, 0, len(labels))
 		for _, label := range labels {
 			definitions = append(definitions, filepath.Join("/Library", "LaunchDaemons", label+".plist"))
@@ -195,26 +202,25 @@ func newUnixPurgePlan(platform string, uid int) (unixPurgePlan, error) {
 		return unixPurgePlan{
 			platform:    platform,
 			uid:         uid,
-			instance:    instance,
 			units:       labels,
 			definitions: definitions,
 			definitionGlobs: []string{
-				"/Library/LaunchDaemons/com.pinksaucepasta.paperboat.*." + instance + "*.plist",
+				"/Library/LaunchDaemons/com.pinksaucepasta.paperboat.*.plist",
+				"/Library/LaunchDaemons/com.pinksaucepasta.paperboatd.plist",
 			},
 			payloadPaths: []string{
-				filepath.Join("/Library/PrivilegedHelperTools/Paperboat/users", instance),
-				filepath.Join("/Library/Application Support/Paperboat/users", instance),
-				"/Library/Application Support/Paperboat/updated-" + instance,
-				"/Library/Application Support/Paperboat/run/paperboat-hostd-" + instance,
-				"/Library/Application Support/Paperboat/run/paperboat-updated-" + instance,
+				"/Library/PrivilegedHelperTools/Paperboat",
+				darwinSharedRoot,
+				"/Library/Application Support/Paperboat/updated",
+				"/Library/Application Support/Paperboat/run",
 			},
 			payloadGlobs: []string{
-				"/Library/Application Support/Paperboat/run/paperboat-*-" + instance + "*",
-				"/Library/Application Support/Paperboat/ipc/" + instance + "-*",
-				"/private/var/log/com.pinksaucepasta.paperboat.*." + instance + "*.log",
+				"/Library/Application Support/Paperboat/run/paperboat-*",
+				"/Library/Application Support/Paperboat/ipc/*",
+				"/private/var/log/com.pinksaucepasta.paperboat.*.log",
 			},
 			sharedRuntimeDirs: []string{"/Library/Application Support/Paperboat/run"},
-			accountRecords:    "/Library/Application Support/Paperboat/users",
+			metadata:          hostinstall.InstallMetadataPath(platform),
 		}, nil
 	default:
 		return unixPurgePlan{}, errors.New("unsupported purge platform")
@@ -231,28 +237,7 @@ func appendSystemdDefinitions(units []string) []string {
 }
 
 func (p unixPurgePlan) metadataPath() string {
-	return filepath.Join(p.accountRecords, p.instance, "install-metadata.json")
-}
-
-// ownsInstance reports whether name carries this account's exact token. A
-// plain glob for u1001 also matches u10010, so the token must start at a name
-// boundary and must not continue with another digit.
-func ownsInstance(name, instance string) bool {
-	for start := 0; start < len(name); {
-		index := strings.Index(name[start:], instance)
-		if index < 0 {
-			return false
-		}
-		index += start
-		end := index + len(instance)
-		startOK := index == 0 || name[index-1] == '-' || name[index-1] == '.'
-		endOK := end == len(name) || name[end] < '0' || name[end] > '9'
-		if startOK && endOK {
-			return true
-		}
-		start = index + 1
-	}
-	return false
+	return p.metadata
 }
 
 // unixProcess is one host process. exe is the resolved executable path.
@@ -285,8 +270,6 @@ type unixSweep struct {
 	sources   func(context.Context) (hostinstall.InventorySources, error)
 	// jobs maps the main pid of each running unit or launchd job to its name.
 	jobs func(context.Context) (map[int]string, error)
-	// restartUserDaemon restarts the account's user daemon unit (Linux); nil where there is none.
-	restartUserDaemon func(context.Context) error
 	// imageInodes lists the inodes a process maps as text (macOS); nil when
 	// the process listing already compared images (Linux).
 	imageInodes   func(context.Context, int) ([]uint64, error)
@@ -298,6 +281,9 @@ type unixSweep struct {
 	// warnings, when set, receives the cleanups that did not finish but never block the user's own data
 	// (named by purgeWarning*). A warning is reported to the user next to the success.
 	warnings *[]string
+
+	// keepGuardState keeps the macOS shared root: the machine guard's purge failed and its journals are inside.
+	keepGuardState bool
 }
 
 // purgeWarningSharedManuals names the shared manual pages the purge could not prove safe to remove.
@@ -310,29 +296,8 @@ func newHostUnixSweep(plan unixPurgePlan) unixSweep {
 	if plan.platform == "linux" {
 		processes = listLinuxProcesses
 	}
-	var restartUserDaemon func(context.Context) error
-	if plan.platform == "linux" {
-		restartUserDaemon = func(ctx context.Context) error {
-			// The inventory runs without cancellation; a stuck user manager must not hold the install.
-			ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			defer cancel()
-			if plan.uid == 0 { // root's daemon is a system unit (service.UserServiceRoot)
-				return exec.CommandContext(ctx, "/usr/bin/systemctl", "restart", "paperboatd.service").Run()
-			}
-			account, err := user.LookupId(strconv.Itoa(plan.uid))
-			if err != nil {
-				return err
-			}
-			command, err := userSystemctl(ctx, account, "restart", "paperboatd.service")
-			if err != nil {
-				return err
-			}
-			return command.Run()
-		}
-	}
 	return unixSweep{
-		plan:              plan,
-		restartUserDaemon: restartUserDaemon,
+		plan: plan,
 		run: func(ctx context.Context, name string, arguments ...string) error {
 			if filepath.Base(name) == "systemctl" && !systemdBooted() {
 				return nil // no systemd (a container): no unit exists to stop, disable or reload
@@ -405,9 +370,19 @@ func (s unixSweep) purgeAccount(ctx context.Context) error {
 	if err != nil {
 		result = errors.Join(result, withPurgeStage("final_inventory", err))
 	}
+	// On macOS the guard's proxy, trust and address journals live in the shared root that the native uninstall and
+	// the sweep both delete: stop the daemons that use the guard, retire it, and delete neither journals nor root
+	// when it cannot finish.
+	if s.plan.platform == "darwin" {
+		s.stopUnits(ctx, s.plan.units)
+		if err := s.purgeMachineGuard(ctx); err != nil {
+			result = errors.Join(result, err)
+			s.keepGuardState = true
+		}
+	}
 	var inventory []string
 	lifecycleUnknown := false
-	if metadataPresent {
+	if metadataPresent && !s.keepGuardState {
 		if err := s.uninstall(ctx); errors.Is(err, service.ErrLifecycleUncertain) || errors.Is(err, service.ErrLifecycleInvalid) {
 			// The lifecycle state is unreadable or corrupt, so what it would have stopped is unknown: the sweep
 			// below removes everything Paperboat owns by its known names, and the final inventory decides success.
@@ -421,26 +396,15 @@ func (s unixSweep) purgeAccount(ctx context.Context) error {
 	result = errors.Join(result, withPurgeStage("account_sweep", s.sweepAccount(ctx)))
 	result = errors.Join(result, withPurgeStage("account_sweep", s.removeCommandLinks()))
 
-	// The machine guard is shared by every account, so it goes only when no
-	// install record remains. An unreadable record set keeps the guard.
-	recordsRemain, err := s.recordsRemain()
-	result = errors.Join(result, withPurgeStage("final_inventory", err))
-	if err == nil && !recordsRemain {
-		if err := s.guard(ctx); err != nil {
-			stage := "machine_guard"
-			var step interface{ PurgeStep() string }
-			if errors.As(err, &step) {
-				stage += "_" + step.PurgeStep() // the report carries no error text, so the step must be in its name
-			}
-			result = errors.Join(result, withPurgeStage(stage, err))
-		}
-		for _, directory := range s.plan.sharedRuntimeDirs {
-			if err := s.removePath(directory); err != nil {
-				result = errors.Join(result, withPurgeStage("shared_runtime", err))
-			}
+	if s.plan.platform != "darwin" {
+		result = errors.Join(result, s.purgeMachineGuard(ctx))
+	}
+	for _, directory := range s.plan.sharedRuntimeDirs {
+		if err := s.removePath(directory); err != nil {
+			result = errors.Join(result, withPurgeStage("shared_runtime", err))
 		}
 	}
-	if s.plan.platform == "darwin" && s.keepCLI == "" {
+	if s.keepCLI == "" {
 		// The pages are shared with the machine, not the user's data: a failure to remove them is a warning, never a
 		// failure that stops the user's own credentials, runtime and state from being removed.
 		if err := s.removeUnneededSharedManuals(); err != nil && s.warnings != nil {
@@ -470,36 +434,24 @@ func (s unixSweep) purgeAccount(ctx context.Context) error {
 	return runtimeFailureIfAny("removing the Paperboat installation failed", result)
 }
 
-// Only the shared parents of this account's authoritative payload slot can
-// become unnecessary. Other accounts and foreign contents keep them alive.
-func (s unixSweep) removeEmptySharedPayloadParents(ctx context.Context) error {
-	if s.keepCLI != "" {
+func (s unixSweep) purgeMachineGuard(ctx context.Context) error {
+	err := s.guard(ctx)
+	if err == nil {
 		return nil
 	}
-	if s.plan.platform == "darwin" {
-		remain, err := s.recordsRemain()
-		if err != nil {
-			return err
-		}
-		if !remain {
-			ipc := filepath.Join(filepath.Dir(s.plan.accountRecords), "ipc")
-			if err := s.removeEmptySharedDirectory(ctx, ipc); err != nil {
-				return err
-			}
-		}
+	stage := "machine_guard"
+	var step interface{ PurgeStep() string }
+	if errors.As(err, &step) {
+		stage += "_" + step.PurgeStep() // the report carries no error text, so the step must be in its name
 	}
-	for _, payload := range s.plan.payloadPaths {
-		if filepath.Base(payload) != s.plan.instance || filepath.Base(filepath.Dir(payload)) != "users" {
-			continue
-		}
-		parent := filepath.Dir(payload)
-		for _, directory := range []string{parent, filepath.Dir(parent)} {
-			if err := s.removeEmptySharedDirectory(ctx, directory); err != nil {
-				return err
-			}
-		}
+	return withPurgeStage(stage, err)
+}
+
+func (s unixSweep) removeEmptySharedPayloadParents(ctx context.Context) error {
+	if s.keepCLI != "" || s.plan.platform != "darwin" {
+		return nil
 	}
-	return nil
+	return s.removeEmptySharedDirectory(ctx, "/Library/Application Support/Paperboat/ipc")
 }
 
 // Only callers' canonical shared directories are eligible. Remove never
@@ -538,22 +490,8 @@ func (s unixSweep) removeEmptySharedDirectory(ctx context.Context, directory str
 	return nil
 }
 
-// The PKG's manuals belong to the shared CLI lifetime. A reset retains its
-// CLI, and any other account payload keeps these pages even if its enrollment
-// record is absent or its runtime is temporarily stopped.
+// The PKG's manuals belong to the shared CLI lifetime. A reset retains its CLI.
 func (s unixSweep) removeUnneededSharedManuals() error {
-	for _, parent := range []string{"/Library/PrivilegedHelperTools/Paperboat/users", s.plan.accountRecords} {
-		entries, err := os.ReadDir(s.at(parent))
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if len(entries) != 0 {
-			return nil
-		}
-	}
 	directory := "/usr/local/share/man"
 	section := s.at(filepath.Join(directory, "man1"))
 	if _, err := os.Lstat(section); errors.Is(err, os.ErrNotExist) {
@@ -589,6 +527,9 @@ func (s unixSweep) sweepAccount(ctx context.Context) error {
 	payloads, err := s.payloadPaths()
 	result = errors.Join(result, err)
 	for _, path := range payloads {
+		if s.keepGuardState && path == darwinSharedRoot {
+			continue
+		}
 		if s.keepCLI != "" {
 			result = errors.Join(result, hostinstall.RemovePathPreservingCLI(ctx, s.at(path), s.at(s.keepCLI)))
 		} else {
@@ -670,8 +611,7 @@ func (s unixSweep) payloadPaths() ([]string, error) {
 	return paths, err
 }
 
-// matchPatterns expands patterns below root. A match is kept only when its
-// basename carries this account's exact token.
+// matchPatterns expands patterns below root, leaving the separate machine guard to guard().
 func (s unixSweep) matchPatterns(patterns []string) ([]string, error) {
 	var result []string
 	var failure error
@@ -684,7 +624,7 @@ func (s unixSweep) matchPatterns(patterns []string) ([]string, error) {
 		}
 		for _, match := range matches {
 			canonical := strings.TrimPrefix(match, s.root)
-			if seen[canonical] || !ownsInstance(filepath.Base(canonical), s.plan.instance) {
+			if seen[canonical] || strings.Contains(filepath.Base(canonical), "machineguard") {
 				continue
 			}
 			seen[canonical] = true
@@ -704,13 +644,6 @@ func (s unixSweep) exists(path string) (bool, error) {
 		return false, nil
 	}
 	return true, err
-}
-
-// recordsRemain reports whether any account still has an install record. An
-// error is returned so callers can fail closed.
-func (s unixSweep) recordsRemain() (bool, error) {
-	matches, err := filepath.Glob(s.at(filepath.Join(s.plan.accountRecords, "*", "install-metadata.json")))
-	return len(matches) > 0, err
 }
 
 // accountProcesses returns the main processes of this account's units and
@@ -1029,8 +962,8 @@ var systemInstallationPresentFor = func(platform string, uid int) bool {
 
 func systemInstallationPresent(plan unixPurgePlan) bool {
 	paths := append(append([]string{}, plan.definitions...), plan.payloadPaths...)
-	if plan.accountRecords != "" {
-		paths = append(paths, filepath.Join(plan.accountRecords, plan.instance))
+	if plan.metadata != "" {
+		paths = append(paths, plan.metadata)
 	}
 	for _, path := range paths {
 		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {

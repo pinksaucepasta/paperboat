@@ -16,19 +16,19 @@ import (
 
 // ProtectedWindowsPinReferences projects only the updater's authoritative
 // protected transaction. Callers invoke it under native publication custody.
-func ProtectedWindowsPinReferences(ctx context.Context, instance string) ([]string, error) {
+func ProtectedWindowsPinReferences(ctx context.Context, _ string) ([]string, error) {
 	if ctx == nil {
 		return nil, errInvalidWindowsActivation
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	installed, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+	installed, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return nil, err
 	}
-	layout, err := service.WindowsUserLayout(installed.OwnerSID)
-	if err != nil || layout.Instance != instance {
+	layout, err := service.DefaultLayout("windows")
+	if err != nil {
 		return nil, errInvalidWindowsActivation
 	}
 	config := WindowsConfig{OwnerSID: installed.OwnerSID, StateRoot: layout.UpdateStateRoot}

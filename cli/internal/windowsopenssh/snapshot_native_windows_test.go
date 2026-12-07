@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"fmt"
-	hostservice "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc/mgr"
 	"os"
@@ -24,14 +23,11 @@ func TestNativeStoppedSSHRegistrationRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := fmt.Sprintf("S-1-5-21-102938-475869-192837-%d", binary.LittleEndian.Uint32(nonce[:])|1024)
-	instance, err := hostservice.WindowsUserInstance(owner)
-	if err != nil {
-		t.Fatal(err)
-	}
 	config := DefaultConfig(nil)
 	config.OwnerSID = owner
-	config.ServiceName = ServiceName + "-" + instance
+	config.ServiceName = ServiceName
 	config.StateRoot = t.TempDir()
+	var err error
 	config.ServiceExecutable, err = os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +37,7 @@ func TestNativeStoppedSSHRegistrationRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Disconnect()
-	s, err := m.CreateService(config.ServiceName, config.ServiceExecutable, mgr.Config{StartType: mgr.StartManual, ErrorControl: mgr.ErrorNormal, ServiceStartName: "LocalSystem", SidType: windows.SERVICE_SID_TYPE_UNRESTRICTED}, "daemon", "__windows-sshd-service", "--instance", instance)
+	s, err := m.CreateService(config.ServiceName, config.ServiceExecutable, mgr.Config{StartType: mgr.StartManual, ErrorControl: mgr.ErrorNormal, ServiceStartName: "LocalSystem", SidType: windows.SERVICE_SID_TYPE_UNRESTRICTED}, "daemon", "__windows-sshd-service")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -60,19 +60,19 @@ def sudo(*args):
 
 
 def hostd_label():
-    """macOS: the loaded host service label com.pinksaucepasta.paperboat.hostd.u<uid>.<generation>, looked up like the Linux unit."""
+    """macOS: the loaded host service label com.pinksaucepasta.paperboat.hostd.<generation>, looked up like the Linux unit."""
     printed = subprocess.run(['sudo', '-n', 'launchctl', 'print', 'system'], capture_output=True, text=True, timeout=30)
-    labels = sorted(set(re.findall(r'com\.pinksaucepasta\.paperboat\.hostd\.u%d(?:\.[0-9a-f]+)?\b' % os.getuid(), printed.stdout)))
+    labels = sorted(set(re.findall(r'com\.pinksaucepasta\.paperboat\.hostd(?:\.[0-9a-f]+)?\b', printed.stdout)))
     if printed.returncode or len(labels) != 1:
         raise RuntimeError('expected exactly one loaded host service label, found %r' % labels)
     return labels[0]
 
 
 def hostd_unit():
-    """The running host service unit: paperboat-hostd-u<uid>-<generation>.service since c98ac40fe (an update starts the
+    """The running host service unit: paperboat-hostd-<generation>.service since c98ac40fe (an update starts the
     next generation before the old one retires), so its name is looked up, never assumed."""
     listed = subprocess.run(['systemctl', 'list-units', '--plain', '--no-legend', '--type=service', '--state=running',
-                             'paperboat-hostd-u%d-*.service' % os.getuid()], capture_output=True, text=True, timeout=30)
+                             'paperboat-hostd-*.service'], capture_output=True, text=True, timeout=30)
     units = [line.split()[0] for line in listed.stdout.splitlines() if line.strip()]
     if listed.returncode or len(units) != 1:
         raise RuntimeError('expected exactly one running host service unit, found %r' % units)
@@ -80,13 +80,13 @@ def hostd_unit():
 
 
 def host_service(action, name=None):
-    """stop, start or restart this user's host service; returns its name, to start again what was stopped.
+    """stop, start or restart this machine's host service; returns its name, to start again what was stopped.
 
-    Linux: the systemd unit; macOS: launchctl kickstart (restart only); Windows: the PaperboatHostd-<instance> service."""
+    Linux: the systemd unit; macOS: launchctl kickstart (restart only); Windows: the PaperboatHostd service."""
     device = winhost.device()
     if device:
         if name is None:
-            names = [item['Name'] for item in device.services('PaperboatHostd-*') if item['Status'] == 'Running']
+            names = [item['Name'] for item in device.services('PaperboatHostd*') if item['Status'] == 'Running']
             if len(names) != 1:
                 raise RuntimeError('expected exactly one running host service, found %r' % names)
             name = names[0]

@@ -45,7 +45,7 @@ type inventoryPaths struct {
 }
 
 func newInventoryPaths(plan unixPurgePlan) (inventoryPaths, error) {
-	layout, err := service.UserLayout(plan.platform, plan.uid)
+	layout, err := service.DefaultLayout(plan.platform)
 	if err != nil {
 		return inventoryPaths{}, err
 	}
@@ -60,10 +60,10 @@ func newInventoryPaths(plan unixPurgePlan) (inventoryPaths, error) {
 		},
 	}
 	if plan.platform == "darwin" {
-		p.generationGlobs = append(p.generationGlobs, "/Library/Application Support/Paperboat/ipc/"+plan.instance+"-*")
+		p.generationGlobs = append(p.generationGlobs, "/Library/Application Support/Paperboat/ipc/*")
 		p.guardBinaries = []string{"/Library/PrivilegedHelperTools/io.paperboat.machineguard"}
 	} else {
-		p.generationGlobs = append(p.generationGlobs, "/run/paperboat-session-owner-"+plan.instance+"-*")
+		p.generationGlobs = append(p.generationGlobs, "/run/paperboat-session-owner-*")
 		p.guardBinaries = []string{"/usr/local/libexec/paperboat-machineguard/pb"}
 	}
 	return p, nil
@@ -170,13 +170,13 @@ func (s unixSweep) removeFindings(ctx context.Context, findings []inventoryFindi
 	if len(units) > 0 {
 		_ = s.reloadUnits(ctx, units)
 	}
-	// A signalled user daemon comes back only after its unit's RestartSec (5 s): every pb pair waited for it. An
+	// A signalled daemon comes back only after its unit's RestartSec (5 s): every pb pair waited for it. An
 	// explicit restart of the unit starts it on the current image at once; the signal stays the fallback.
-	if s.restartUserDaemon != nil && slices.ContainsFunc(processes, isUserDaemon) && s.restartUserDaemon(ctx) == nil {
-		processes = slices.DeleteFunc(processes, isUserDaemon)
+	if s.plan.platform == "linux" && slices.ContainsFunc(processes, isDaemon) && s.restartDaemon(ctx) == nil {
+		processes = slices.DeleteFunc(processes, isDaemon)
 	}
 	_ = s.stopTargets(ctx, processes)
-	// A fixed role that ran a replaced image comes back on the current one. launchd's KeepAlive and the user
+	// A fixed role that ran a replaced image comes back on the current one. launchd's KeepAlive and the
 	// unit's Restart=always do that already. Roles restarted only on failure need a start, because a signal
 	// ends them cleanly: the guard's unit and, on both platforms, the active generation's own units.
 	var restart []string
@@ -186,7 +186,7 @@ func (s unixSweep) removeFindings(ctx context.Context, findings []inventoryFindi
 			continue
 		}
 		generation := generationToken(unit)
-		activeUnit := generation != "" && strings.HasPrefix(active, generation) && ownsInstance(unit, s.plan.instance)
+		activeUnit := generation != "" && strings.HasPrefix(active, generation)
 		if activeUnit || s.plan.platform == "linux" && strings.HasPrefix(unit, "paperboat") && generation == "" && unit != "paperboatd.service" {
 			restart = append(restart, unit)
 		}
@@ -202,7 +202,15 @@ func (s unixSweep) removeFindings(ctx context.Context, findings []inventoryFindi
 	}
 }
 
-func isUserDaemon(process unixProcess) bool { return process.unit == "paperboatd.service" }
+func isDaemon(process unixProcess) bool { return process.unit == "paperboatd.service" }
+
+// restartDaemon restarts the daemon's system unit. The inventory runs without cancellation; a stuck unit must not
+// hold the install.
+func (s unixSweep) restartDaemon(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return s.run(ctx, "/usr/bin/systemctl", "restart", "paperboatd.service")
+}
 
 // versionLeftovers lists every item of this account and the shared guard that
 // the active version does not own. Owned: the active version; session-owner
@@ -307,8 +315,10 @@ func (s unixSweep) versionFiles(paths inventoryPaths, owned, retained, reference
 		if token == "" {
 			return true // a fixed role of the account, not a generation
 		}
-		sessionOwner := strings.Contains(name, "session-owner") || strings.HasPrefix(name, s.plan.instance+"-") ||
-			filepath.Base(filepath.Dir(path)) == "session-owners"
+		// A session owner's descriptors, units and, on macOS, its socket directory in ipc/: deleting that directory's
+		// socket left a retained owner running with a user's shell nobody could reach after an update.
+		parent := filepath.Base(filepath.Dir(path))
+		sessionOwner := strings.Contains(name, "session-owner") || parent == "session-owners" || parent == "ipc"
 		for digest := range owned {
 			if strings.HasPrefix(digest, token) {
 				return true
@@ -385,7 +395,7 @@ func (s unixSweep) ourUnit(name string) bool {
 	case "paperboat-machineguard.service", "io.paperboat.machineguard", "paperboatd.service", service.DaemonLabel:
 		return true
 	}
-	return (strings.HasPrefix(name, "paperboat-") || strings.HasPrefix(name, "com.pinksaucepasta.paperboat.")) && ownsInstance(name, s.plan.instance)
+	return strings.HasPrefix(name, "paperboat-") || strings.HasPrefix(name, "com.pinksaucepasta.paperboat.")
 }
 
 // replacedImage reports a process running an image other than the file now at
@@ -473,7 +483,7 @@ func (s unixSweep) now() time.Time {
 // operation's end. It holds the native installation lock, so it never runs while an update or install
 // stages and executes release slots (the user-side inventory otherwise could race an updater activation).
 func runInstallInventory(ctx context.Context, uid int, check bool) error {
-	layout, err := service.UserLayout(runtime.GOOS, uid)
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		return err
 	}

@@ -39,11 +39,11 @@ func ExecuteHostService(ctx context.Context, args []string, stderr io.Writer) in
 	if err := notifier.Starting(); err != nil {
 		return finishRuntimeCommand(ctx, "daemon", stderr, err, 1)
 	}
-	// Uninstall restores sleep from, and removes, this account's own state (hostinstall.RuntimeStateDir).
+	// Uninstall restores sleep from, and removes, this installation's state (hostinstall.RuntimeStateDir).
 	stateRoot := hostinstall.RuntimeStateDir(*uid)
 	applier := hostservice.NewPlatformApplier(filepath.Join(stateRoot, "power-baseline.json"))
 	server, err := hostservice.New(hostservice.Config{
-		SocketPath: hostservice.SocketPath(runtime.GOOS, *uid), StatePath: filepath.Join(stateRoot, "availability-policy.json"),
+		SocketPath: hostservice.SocketPath(runtime.GOOS), StatePath: filepath.Join(stateRoot, "availability-policy.json"),
 		UID: *uid, GID: *gid, Applier: applier, Version: buildinfo.Version,
 		Ready: notifier.Ready, Heartbeat: notifier.Watchdog, HeartbeatInterval: notifier.WatchdogInterval(),
 	})

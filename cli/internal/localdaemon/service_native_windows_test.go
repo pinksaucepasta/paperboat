@@ -33,8 +33,8 @@ func TestNativeWindowsOwnerIdentityFacts(t *testing.T) {
 
 	ownerSIDValid := validateWindowsOwnerSID(ownerSID) == nil
 	lockPathValid := filepath.IsAbs(lockPath) && filepath.Clean(lockPath) == lockPath
-	layout, layoutErr := service.WindowsUserLayout(ownerSID)
-	ownerLayoutReady := ownerSIDValid && layoutErr == nil && layout.Instance != ""
+	layout, layoutErr := service.DefaultLayout("windows")
+	ownerLayoutReady := ownerSIDValid && layoutErr == nil
 
 	var record windowsDaemonPIDLock
 	lockRead := false
@@ -71,7 +71,7 @@ func TestNativeWindowsOwnerIdentityFacts(t *testing.T) {
 		processImageStable = strings.EqualFold(filepath.Clean(identity.Executable), filepath.Clean(layout.Binary))
 		processImageRollback = strings.EqualFold(filepath.Clean(identity.Executable), filepath.Clean(layout.BinaryRollback))
 		processImageInVersionSlot = nativeWindowsOwnerImageInLayout(identity.Executable, layout)
-		managedCommandShape = len(identity.Arguments) == 5 && identity.Arguments[1] == "daemon" && identity.Arguments[2] == "__runtime-local-daemon" && identity.Arguments[3] == "--instance" && identity.Arguments[4] == layout.Instance
+		managedCommandShape = len(identity.Arguments) == 3 && identity.Arguments[1] == "daemon" && identity.Arguments[2] == "__runtime-local-daemon"
 		daemonServerCommandShape = len(identity.Arguments) == 4 && identity.Arguments[1] == "daemon" && identity.Arguments[2] == "--server" && validTaskText(identity.Arguments[3])
 
 		hashExecutable := identity.Executable

@@ -112,22 +112,16 @@ func validWindowsActivationJournal(j windowsActivationJournal) bool {
 		}
 	}
 	for _, target := range []windowsServiceTarget{j.OldHostd, j.NewHostd} {
-		if target.Executable == "" || len(target.Arguments) != 4 || target.Arguments[0] != "daemon" || target.Arguments[1] != "__runtime-hostd" || target.Arguments[2] != "--instance" || len(target.Arguments[3]) != 25 || target.Arguments[3][0] != 'u' || !lowerHex(target.Arguments[3][1:]) {
+		if target.Executable == "" || len(target.Arguments) != 2 || target.Arguments[0] != "daemon" || target.Arguments[1] != "__runtime-hostd" {
 			return false
 		}
 	}
 	for _, target := range []windowsServiceTarget{j.OldUpdater, j.NewUpdater} {
-		if target.Executable == "" || len(target.Arguments) != 4 || target.Arguments[0] != "daemon" || target.Arguments[1] != "__runtime-updated" || target.Arguments[2] != "--instance" || target.Arguments[3] != j.OldHostd.Arguments[3] {
+		if target.Executable == "" || len(target.Arguments) != 2 || target.Arguments[0] != "daemon" || target.Arguments[1] != "__runtime-updated" {
 			return false
 		}
 	}
-	if j.NewHostd.Arguments[3] != j.OldHostd.Arguments[3] {
-		return false
-	}
 	if (j.OldSSH.Executable == "") != (j.NewSSH.Executable == "") || j.OldSSH.Executable != "" && (!validWindowsSSHArguments(j.OldSSH.Arguments) || !validWindowsSSHArguments(j.NewSSH.Arguments)) {
-		return false
-	}
-	if j.OldSSH.Executable != "" && (j.OldSSH.Arguments[3] != j.OldHostd.Arguments[3] || j.NewSSH.Arguments[3] != j.OldHostd.Arguments[3]) {
 		return false
 	}
 	// The stable layout.Binary path is the sole CLI/runtime entry point. These
@@ -141,13 +135,11 @@ func invalidWindowsAPIRange(minimum, maximum uint16) bool {
 }
 
 func validWindowsSSHArguments(arguments []string) bool {
-	return len(arguments) == 4 && arguments[0] == "daemon" && arguments[1] == "__windows-sshd-service" && arguments[2] == "--instance" && len(arguments[3]) == 25 && arguments[3][0] == 'u' && lowerHex(arguments[3][1:])
+	return len(arguments) == 2 && arguments[0] == "daemon" && arguments[1] == "__windows-sshd-service"
 }
 
-func isWindowsSSHInstanceService(name string) bool {
-	const prefix = "PaperboatSshd-"
-	instance, ok := strings.CutPrefix(name, prefix)
-	return ok && len(instance) == 25 && instance[0] == 'u' && lowerHex(instance[1:])
+func isWindowsSSHService(name string) bool {
+	return name == "PaperboatSshd"
 }
 
 func boundedWindowsActivationFailure(cause error) string {

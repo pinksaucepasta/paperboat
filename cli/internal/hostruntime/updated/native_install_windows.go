@@ -36,11 +36,11 @@ func prepareWindowsNativeInstall(ctx context.Context, ownerSID string, retire, o
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	layout, err := service.WindowsUserLayout(ownerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return nil, nil, err
 	}
-	config, err := hostinstall.LoadWindowsRuntimeConfigForInstance(layout.Instance)
+	config, err := hostinstall.LoadWindowsRuntimeConfig()
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, noop, nil
 	}
@@ -52,7 +52,7 @@ func prepareWindowsNativeInstall(ctx context.Context, ownerSID string, retire, o
 		return nil, nil, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, manager.Disconnect()) }()
-	updater, err := manager.OpenService(windowsUpdaterService + "-" + layout.Instance)
+	updater, err := manager.OpenService(windowsUpdaterService)
 	if err == nil {
 		status, queryErr := updater.Query()
 		closeErr := updater.Close()
@@ -65,7 +65,7 @@ func prepareWindowsNativeInstall(ctx context.Context, ownerSID string, retire, o
 	} else if !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return nil, nil, err
 	}
-	activator, err := manager.OpenService(windowsActivatorService + "-" + layout.Instance)
+	activator, err := manager.OpenService(windowsActivatorService)
 	if err == nil {
 		closeErr := activator.Close()
 		return nil, nil, errors.Join(fmt.Errorf("finish or recover the pending update before reinstalling: %w", ErrWindowsActivationUnavailable), closeErr)
@@ -198,7 +198,7 @@ func RecoverWindowsNativeInstall(ctx context.Context, config WindowsConfig) erro
 				if err := validateWindowsNativeInstallPreviousSource(config.Source, j); err != nil {
 					return err
 				}
-				layout, err := service.WindowsUserLayout(config.OwnerSID)
+				layout, err := service.DefaultLayout("windows")
 				if err != nil {
 					return err
 				}
@@ -224,11 +224,7 @@ func RecoverWindowsNativeInstall(ctx context.Context, config WindowsConfig) erro
 			return windowsNativeInstallActivatorState(config, j)
 		},
 		stopUpdater: func(ctx context.Context) error {
-			name, err := windowsUpdaterServiceName(config.OwnerSID)
-			if err != nil {
-				return err
-			}
-			return stopNamedWindowsServices(ctx, name)
+			return stopNamedWindowsServices(ctx, windowsUpdaterService)
 		},
 		resume: func(ctx context.Context, j windowsActivationJournal) error {
 			_, err := startVerifiedWindowsActivation(ctx, config, j)
@@ -252,17 +248,13 @@ func RecoverWindowsNativeInstall(ctx context.Context, config WindowsConfig) erro
 	return recoverWindowsNativeInstall(ctx, ops)
 }
 
-func windowsNativeInstallActivatorState(config WindowsConfig, j windowsActivationJournal) (registered, running bool, resultErr error) {
-	instance, _, _, name, err := windowsInstanceNames(config.OwnerSID)
-	if err != nil {
-		return false, false, err
-	}
+func windowsNativeInstallActivatorState(_ WindowsConfig, j windowsActivationJournal) (registered, running bool, resultErr error) {
 	manager, err := mgr.Connect()
 	if err != nil {
 		return false, false, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, manager.Disconnect()) }()
-	item, err := manager.OpenService(name)
+	item, err := manager.OpenService(windowsActivatorService)
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return false, false, nil
 	}
@@ -277,13 +269,13 @@ func windowsNativeInstallActivatorState(config WindowsConfig, j windowsActivatio
 	if err != nil {
 		return true, false, err
 	}
-	isRunning, err := windowsActivatorRunning(item, definition, instance, j)
+	isRunning, err := windowsActivatorRunning(item, definition, j)
 	return true, isRunning, err
 }
 
-func windowsActivatorRunning(item *mgr.Service, definition mgr.Config, instance string, j windowsActivationJournal) (bool, error) {
+func windowsActivatorRunning(item *mgr.Service, definition mgr.Config, j windowsActivationJournal) (bool, error) {
 	arguments, err := windows.DecomposeCommandLine(definition.BinaryPathName)
-	installed, loadErr := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+	installed, loadErr := hostinstall.LoadWindowsRuntimeConfig()
 	if loadErr != nil {
 		return false, loadErr
 	}
@@ -291,7 +283,7 @@ func windowsActivatorRunning(item *mgr.Service, definition mgr.Config, instance 
 	if helperErr != nil {
 		return false, helperErr
 	}
-	expected := []string{helper, "daemon", "__runtime-activate", "--instance", instance}
+	expected := []string{helper, "daemon", "__runtime-activate"}
 	if err != nil || len(arguments) != len(expected) || !strings.EqualFold(arguments[0], expected[0]) || !slices.Equal(arguments[1:], expected[1:]) || !validPrivilegedWindowsServiceConfig(definition, mgr.StartAutomatic, mgr.ErrorSevere) {
 		return false, errInvalidWindowsActivation
 	}
@@ -307,17 +299,13 @@ func windowsActivatorRunning(item *mgr.Service, definition mgr.Config, instance 
 
 // Delete only the exact approved registered service. The installer requires a
 // stopped owner; the activator itself uses the same check while it is running.
-func retireWindowsActivatorService(config WindowsConfig, j windowsActivationJournal, requireStopped bool) (resultErr error) {
-	instance, _, _, name, err := windowsInstanceNames(config.OwnerSID)
-	if err != nil {
-		return err
-	}
+func retireWindowsActivatorService(_ WindowsConfig, j windowsActivationJournal, requireStopped bool) (resultErr error) {
 	manager, err := mgr.Connect()
 	if err != nil {
 		return err
 	}
 	defer func() { resultErr = errors.Join(resultErr, manager.Disconnect()) }()
-	item, err := manager.OpenService(name)
+	item, err := manager.OpenService(windowsActivatorService)
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) || errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) {
 		return nil
 	}
@@ -329,7 +317,7 @@ func retireWindowsActivatorService(config WindowsConfig, j windowsActivationJour
 	if err != nil {
 		return err
 	}
-	running, err := windowsActivatorRunning(item, definition, instance, j)
+	running, err := windowsActivatorRunning(item, definition, j)
 	if err != nil {
 		return err
 	}
@@ -346,7 +334,7 @@ func verifyWindowsNativeInstallRolePins(ctx context.Context, config WindowsConfi
 	if j.PreviousSource == nil {
 		return errInvalidWindowsActivation
 	}
-	layout, err := service.WindowsUserLayout(config.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
@@ -355,24 +343,24 @@ func verifyWindowsNativeInstallRolePins(ctx context.Context, config WindowsConfi
 	// hostd runs as the previous or the candidate source's generation, whichever is registered.
 	hostdName, hostdOwned := "", ""
 	for _, source := range sources {
-		_, name, err := windowsHostdServiceName(config.OwnerSID, source)
+		name, err := windowsHostdServiceName(source)
 		if err != nil {
 			return err
 		}
 		if _, err := queryWindowsServiceTarget(name, "__runtime-hostd"); err == nil {
-			hostdName, hostdOwned = name, layout.Instance+"-"+source.SHA256[:32]
+			hostdName, hostdOwned = name, source.SHA256[:32]
 			break
 		}
 	}
 	if hostdName == "" {
 		return errInvalidWindowsActivation
 	}
-	for _, role := range []struct{ name, kind, argument, owned string }{{hostdName, service.HostdKind, "__runtime-hostd", hostdOwned}, {windowsUpdaterService + "-" + layout.Instance, service.UpdaterKind, "__runtime-updated", layout.Instance}} {
+	for _, role := range []struct{ name, kind, argument, generation string }{{hostdName, service.HostdKind, "__runtime-hostd", hostdOwned}, {windowsUpdaterService, service.UpdaterKind, "__runtime-updated", ""}} {
 		actual, err := queryWindowsServiceTarget(role.name, role.argument)
 		if err != nil {
 			return err
 		}
-		identity, err := service.VerifyOwnedWindowsRoleExecutable(role.kind, role.owned, actual.Executable)
+		identity, err := service.VerifyOwnedWindowsRoleExecutable(role.kind, role.generation, actual.Executable)
 		if err != nil {
 			return err
 		}
@@ -382,7 +370,7 @@ func verifyWindowsNativeInstallRolePins(ctx context.Context, config WindowsConfi
 			if err != nil {
 				return err
 			}
-			expected := windowsServiceTarget{Executable: pin, SHA256: source.SHA256, Length: source.Length, Arguments: []string{"daemon", role.argument, "--instance", layout.Instance}}
+			expected := windowsServiceTarget{Executable: pin, SHA256: source.SHA256, Length: source.Length, Arguments: []string{"daemon", role.argument}}
 			if windowsNativeInstallPinMatches(expected, actual, identity) {
 				matched = true
 				break
@@ -407,11 +395,11 @@ func verifyWindowsTerminalNativeState(ctx context.Context, config WindowsConfig,
 	if !nativeWindowsJournalRetirable(j) || j.GateTarget == nil || j.PreviousSource == nil {
 		return errInvalidWindowsActivation
 	}
-	layout, err := service.WindowsUserLayout(config.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
-	installed, err := hostinstall.LoadWindowsRuntimeConfigForInstance(layout.Instance)
+	installed, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return err
 	}
@@ -442,16 +430,16 @@ func verifyWindowsTerminalNativeState(ctx context.Context, config WindowsConfig,
 		return err
 	}
 	target := workerupdate.ComponentTarget{SHA256: installed.Source.SHA256, Length: installed.Source.Length, Platform: "windows", Architecture: installed.Source.Architecture}
-	_, hostdName, err := windowsHostdServiceName(config.OwnerSID, installed.Source)
+	hostdName, err := windowsHostdServiceName(installed.Source)
 	if err != nil {
 		return err
 	}
-	for _, role := range []struct{ name, argument string }{{hostdName, "__runtime-hostd"}, {windowsUpdaterService + "-" + layout.Instance, "__runtime-updated"}, {windowsLocalDaemonService + "-" + layout.Instance, "__runtime-local-daemon"}} {
+	for _, role := range []struct{ name, argument string }{{hostdName, "__runtime-hostd"}, {windowsUpdaterService, "__runtime-updated"}, {windowsLocalDaemonService, "__runtime-local-daemon"}} {
 		actual, err := queryWindowsServiceTarget(role.name, role.argument)
 		if err != nil {
 			return err
 		}
-		if !strings.EqualFold(actual.Executable, pin) || !slices.Equal(actual.Arguments, []string{"daemon", role.argument, "--instance", layout.Instance}) {
+		if !strings.EqualFold(actual.Executable, pin) || !slices.Equal(actual.Arguments, []string{"daemon", role.argument}) {
 			return errInvalidWindowsActivation
 		}
 		if err := verifyWindowsPinnedBinary(ctx, actual.Executable, target, config.OwnerSID); err != nil {
@@ -494,7 +482,7 @@ func InspectWindowsNativeInstallation(ctx context.Context, ownerSID string, offl
 	if err != nil {
 		return nil, nil, err
 	}
-	layout, err := service.WindowsUserLayout(ownerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -525,7 +513,7 @@ func RestoreWindowsNativeInstallationJournal(ctx context.Context, ownerSID strin
 	if err := json.Unmarshal(data, &journal); err != nil {
 		return errInvalidWindowsActivation
 	}
-	layout, err := service.WindowsUserLayout(ownerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
@@ -533,7 +521,7 @@ func RestoreWindowsNativeInstallationJournal(ctx context.Context, ownerSID strin
 	if !validWindowsActivationJournal(journal) || !validWindowsActivationPaths(config, journal) || (!nativeWindowsJournalRetirable(journal) && !windowsNativeInstallMaySupersede(journal)) {
 		return errInvalidWindowsActivation
 	}
-	installed, err := hostinstall.LoadWindowsRuntimeConfigForInstance(layout.Instance)
+	installed, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return err
 	}

@@ -18,7 +18,7 @@ import (
 
 func accountReadableCarrierFixture(root, account, group string, readable bool) (*Installer, error) {
 	generation := "0123456789abcdef0123456789abcdef"
-	return New(Config{Platform: runtime.GOOS, Kind: CarrierKind, Instance: "u65534", Generation: generation, ConfigRoot: root, Executable: filepath.Join(root, "pb"), User: account, Group: group, Arguments: []string{"daemon", "__runtime-carrier", "--generation", generation}, AccountReadableDefinition: readable, Controller: SystemdController{Runner: ExecRunner{}}})
+	return New(Config{Platform: runtime.GOOS, Kind: CarrierKind, Generation: generation, ConfigRoot: root, Executable: filepath.Join(root, "pb"), User: account, Group: group, Arguments: []string{"daemon", "__runtime-carrier", "--generation", generation}, AccountReadableDefinition: readable, Controller: SystemdController{Runner: ExecRunner{}}})
 }
 
 func TestCarrierDeclarationReadableWithoutPublicationAuthority(t *testing.T) {
@@ -94,7 +94,7 @@ func TestCarrierDeclarationReadableWithoutPublicationAuthority(t *testing.T) {
 	if err = i.VerifyPublishedDefinition(); err != nil {
 		t.Fatal("native declaration changed after denied write", err)
 	}
-	private, err := New(Config{Platform: runtime.GOOS, Kind: UpdaterKind, Instance: "u65534", ConfigRoot: root, Executable: pin, User: account.Username, Group: group.Name, Arguments: []string{"daemon", "__runtime-updated"}, Controller: SystemdController{Runner: ExecRunner{}}})
+	private, err := New(Config{Platform: runtime.GOOS, Kind: UpdaterKind, ConfigRoot: root, Executable: pin, User: account.Username, Group: group.Name, Arguments: []string{"daemon", "__runtime-updated"}, Controller: SystemdController{Runner: ExecRunner{}}})
 	if err != nil {
 		t.Fatal(err)
 	}

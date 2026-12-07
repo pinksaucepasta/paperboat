@@ -7,14 +7,12 @@ import (
 	"errors"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
 
-func carrierInstance(_ string) (string, error) { return "u" + strconv.Itoa(os.Geteuid()), nil }
 func carrierHostdToken(config hostinstall.CarrierConfig) ([]byte, error) {
 	return readWorkerToken(config.HostdTokenFile)
 }

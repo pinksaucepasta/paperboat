@@ -15,7 +15,7 @@ import time
 
 import pairing_lifecycle as p
 
-PB = Path.home() / '.local/bin/pb'
+PB = Path(os.environ.get('PAPERBOAT_SMOKE_PB') or '/usr/local/bin/pb')
 READY_SECONDS = int(os.environ.get('PAPERBOAT_SMOKE_READY_SECONDS', '240'))
 
 

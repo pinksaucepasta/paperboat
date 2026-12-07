@@ -28,16 +28,9 @@ import (
 
 func TestWindowsAwaitingEnrollmentConfigRequiresSuppliedSource(t *testing.T) {
 	ownerSID := "S-1-5-21-1-2-3-1001"
-	instance, err := WindowsInstanceForSID(ownerSID)
-	if err != nil {
-		t.Fatal(err)
-	}
 	source := installsource.Source{Version: "dev", Platform: "windows", Architecture: runtime.GOARCH, SHA256: strings.Repeat("0", 64), Length: 1, Distribution: installsource.Custom}
-	tokenPath, err := WindowsInstanceTokenPath(instance)
-	if err != nil {
-		t.Fatal(err)
-	}
-	config := WindowsRuntimeConfig{Schema: windowsConfigSchema, Instance: instance, OwnerSID: ownerSID, User: "tester", StateRoot: `C:\State`, Workspace: `C:\Users\tester`, ListenAddress: "127.0.0.1:8080", EnrollmentPending: true, TokenFile: tokenPath, Source: source, HostdSocket: testWindowsHostdSocket(t, instance, source)}
+	tokenPath := WindowsHostdTokenPath()
+	config := WindowsRuntimeConfig{Schema: windowsConfigSchema, OwnerSID: ownerSID, User: "tester", StateRoot: `C:\State`, Workspace: `C:\Users\tester`, ListenAddress: "127.0.0.1:8080", EnrollmentPending: true, TokenFile: tokenPath, Source: source, HostdSocket: testWindowsHostdSocket(t, source)}
 	if !validWindowsConfig(config) {
 		t.Fatal("valid awaiting-enrollment declaration was rejected")
 	}
@@ -103,7 +96,7 @@ func TestStaleWindowsRuntimeProcessScriptIncludesEveryInstalledRuntimeRole(t *te
 	}{
 		{name: "hostd", line: `"C:\\Program Files\\Paperboat\\bin\\pb.exe" __runtime-hostd`, want: true},
 		{name: "worker", line: `"C:\\Program Files\\Paperboat\\bin\\pb.exe" __runtime-worker`, want: true},
-		{name: "config worker", line: `"C:\Program Files\Paperboat\bin\pb.exe" daemon __runtime-config --instance u123`, want: true},
+		{name: "config worker", line: `"C:\Program Files\Paperboat\bin\pb.exe" daemon __runtime-config`, want: true},
 		{name: "updated", line: `"C:\\Program Files\\Paperboat\\bin\\pb.exe" __runtime-updated`, want: true},
 		{name: "local daemon supervisor", line: `"C:\\Program Files\\Paperboat\\bin\\pb.exe" __runtime-local-daemon`, want: true},
 		{name: "local daemon worker", line: `"C:\\Program Files\\Paperboat\\bin\\pb.exe" __local-daemon --server https://api.example.test`, want: true},
@@ -131,24 +124,18 @@ func TestStaleWindowsRuntimeProcessScriptIncludesEveryInstalledRuntimeRole(t *te
 }
 
 func TestWindowsSSHServiceSetPreservesUnifiedInstallation(t *testing.T) {
-	layout, err := service.WindowsUserLayout("S-1-5-21-1-2-3-4")
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
 	}
 	previousRoot := windowsProgramDataRoot
 	windowsProgramDataRoot = filepath.Join(t.TempDir(), "Paperboat")
 	t.Cleanup(func() { windowsProgramDataRoot = previousRoot })
-	root, err := WindowsInstanceRoot(layout.Instance)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tokenPath, err := WindowsInstanceTokenPath(layout.Instance)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := WindowsProgramDataRoot()
+	tokenPath := WindowsHostdTokenPath()
 	ownerSID := "S-1-5-21-1-2-3-4"
 	source := installsource.Source{Version: "fixture", Platform: "windows", Architecture: runtime.GOARCH, SHA256: strings.Repeat("0", 64), Length: 1, Distribution: installsource.Custom}
-	declaration := WindowsRuntimeConfig{Schema: windowsConfigSchema, Instance: layout.Instance, OwnerSID: ownerSID, User: "fixture", StateRoot: filepath.Join(root, "state"), Workspace: filepath.Join(root, "workspace"), ListenAddress: "127.0.0.1:8080", EnrollmentPending: true, TokenFile: tokenPath, Source: source, HostdSocket: testWindowsHostdSocket(t, layout.Instance, source)}
+	declaration := WindowsRuntimeConfig{Schema: windowsConfigSchema, OwnerSID: ownerSID, User: "fixture", StateRoot: filepath.Join(root, "state"), Workspace: filepath.Join(root, "workspace"), ListenAddress: "127.0.0.1:8080", EnrollmentPending: true, TokenFile: tokenPath, Source: source, HostdSocket: testWindowsHostdSocket(t, source)}
 	if err := os.MkdirAll(filepath.Dir(root), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +192,7 @@ func TestWindowsSSHServiceSetPreservesUnifiedInstallation(t *testing.T) {
 		}
 	}
 
-	if installs[0].ServiceExecutable != pinned || installs[0].InstallRoot != `C:\Program Files\OpenSSH` || installs[0].StateRoot != filepath.Join(WindowsProgramDataRoot(), "users", layout.Instance, "ssh") {
+	if installs[0].ServiceExecutable != pinned || installs[0].InstallRoot != `C:\Program Files\OpenSSH` || installs[0].StateRoot != filepath.Join(WindowsProgramDataRoot(), "ssh") {
 		t.Fatalf("host SSH install=%+v", installs[0])
 	}
 }
@@ -215,7 +202,7 @@ func TestWindowsHostRuntimeFailurePreservesManagedSSHState(t *testing.T) {
 	previousRoot := windowsProgramDataRoot
 	windowsProgramDataRoot = filepath.Join(t.TempDir(), "Paperboat")
 	t.Cleanup(func() { windowsProgramDataRoot = previousRoot })
-	layout, err := service.WindowsUserLayout("S-1-5-21-1-2-3-4")
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,10 +387,9 @@ func TestWindowsRollbackProvenanceCannotComeFromClientJSON(t *testing.T) {
 		t.Fatal("client supplied privileged rollback identity")
 	}
 	ownerSID := "S-1-5-21-1-2-3-1001"
-	instance, _ := WindowsInstanceForSID(ownerSID)
-	token, _ := WindowsInstanceTokenPath(instance)
+	token := WindowsHostdTokenPath()
 	source := installsource.Source{Version: "dev", Platform: "windows", Architecture: runtime.GOARCH, SHA256: strings.Repeat("0", 64), Length: 1, Distribution: installsource.Custom}
-	config := WindowsRuntimeConfig{Schema: windowsConfigSchema, Instance: instance, OwnerSID: ownerSID, User: "tester", StateRoot: `C:\State`, Workspace: `C:\Users\tester`, ListenAddress: "127.0.0.1:8080", EnrollmentPending: true, TokenFile: token, Source: source, RollbackSigned: true, HostdSocket: testWindowsHostdSocket(t, instance, source)}
+	config := WindowsRuntimeConfig{Schema: windowsConfigSchema, OwnerSID: ownerSID, User: "tester", StateRoot: `C:\State`, Workspace: `C:\Users\tester`, ListenAddress: "127.0.0.1:8080", EnrollmentPending: true, TokenFile: token, Source: source, RollbackSigned: true, HostdSocket: testWindowsHostdSocket(t, source)}
 	if validWindowsConfig(config) {
 		t.Fatal("signed provenance without identity accepted")
 	}
@@ -424,11 +410,11 @@ func TestWindowsNativeRecordedSignedRollback(t *testing.T) {
 	if instance == "" {
 		t.Skip("requires enrolled native-install recovery slot")
 	}
-	config, err := LoadWindowsRuntimeConfigForInstance(instance)
+	config, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
-	layout, err := WindowsLayoutForInstance(instance)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -454,11 +440,11 @@ func TestWindowsNativeSignedRollbackRecovery(t *testing.T) {
 	if instance == "" {
 		t.Skip("requires actual packaged native and signed recovery binaries")
 	}
-	config, err := LoadWindowsRuntimeConfigForInstance(instance)
+	config, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
-	installed, err := WindowsLayoutForInstance(instance)
+	installed, err := service.DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -662,7 +648,7 @@ func TestWindowsActivationWiring(t *testing.T) {
 		return nil
 	}
 
-	layout, err := service.WindowsUserLayout("S-1-5-21-111-222-333-1001")
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
 	}

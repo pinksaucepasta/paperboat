@@ -10,7 +10,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 )
 
-const uninstallServerRecordTimeout = 15 * time.Second
+const (
+	uninstallServerRecordTimeout = 15 * time.Second
+	operatorServerRecordName     = "__server-record"
+)
 
 // disconnectOwnMachine removes this computer's machine record on the server (the call pb machine revoke makes),
 // so peers drop it at once instead of listing an uninstalled machine as offline forever (X-41). A computer that
@@ -47,6 +50,10 @@ func removeOwnServerRecord(c *command.Context) string {
 	if !api.Unreachable(err) {
 		reason = fmt.Sprintf("it failed (%v)", err)
 	}
+	return serverRecordKept(reason)
+}
+
+func serverRecordKept(reason string) string {
 	return "This machine's record was not removed from your account because " + reason +
 		". Uninstall continues locally; remove the machine from the console (Machines, Remove) or run pb machine revoke from another machine."
 }

@@ -45,9 +45,9 @@ func ensureWindowsPinnedRuntimeFrom(ctx context.Context, layout service.Layout, 
 
 // AllowWindowsFirewall adds the inbound allow rules for the given pb.exe paths of layout's instance. Only install
 // and update call it, where a new image path appears; carrier and session starts reuse a path that has its rule.
-func AllowWindowsFirewall(ctx context.Context, layout service.Layout, programs ...string) error {
+func AllowWindowsFirewall(ctx context.Context, _ service.Layout, programs ...string) error {
 	for _, program := range programs {
-		if err := windowsfirewall.Allow(ctx, service.ExecRunner{}, windowsfirewall.Group(layout.Instance), program); err != nil {
+		if err := windowsfirewall.Allow(ctx, service.ExecRunner{}, windowsfirewall.Group(systemInstance), program); err != nil {
 			return hostInstallFailure("allow the runtime through Windows Firewall (run pb doctor from an elevated prompt)", err)
 		}
 	}
@@ -69,7 +69,7 @@ func stageWindowsPinnedRuntime(ctx context.Context, layout service.Layout, sourc
 	}
 	if _, err = os.Lstat(path); err == nil {
 		if err = verifyWindowsSource(ctx, path, source, ownerSID); err != nil {
-			installed, bindingErr := LoadWindowsRuntimeConfigForInstance(layout.Instance)
+			installed, bindingErr := LoadWindowsRuntimeConfig()
 			if bindingErr != nil || installed.OwnerSID != ownerSID || !installed.Source.SameArtifact(source) || installed.Source.Distribution != installsource.Official {
 				return "", errors.Join(err, bindingErr, ErrInvalidRequest)
 			}
@@ -93,7 +93,7 @@ func stageWindowsPinnedRuntime(ctx context.Context, layout service.Layout, sourc
 	return path, nil
 }
 func installedWindowsPinnedRuntime(layout service.Layout) (string, error) {
-	config, err := LoadWindowsRuntimeConfigForInstance(layout.Instance)
+	config, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		return "", err
 	}
@@ -103,14 +103,8 @@ func installedWindowsPinnedRuntime(layout service.Layout) (string, error) {
 // PublishWindowsRoleDefinition keeps the existing declaration authoritative
 // while an update journal changes SCM targets under an already stopped owner.
 func PublishWindowsRoleDefinition(ctx context.Context, ownerSID, kind, executable, digest string, length int64) error {
-	layout, err := service.WindowsUserLayout(ownerSID)
-	if err != nil {
-		return err
-	}
-	root, err := WindowsInstanceRoot(layout.Instance)
-	if err != nil {
-		return err
-	}
+	_ = ownerSID
+	root := WindowsProgramDataRoot()
 	role := ""
 	switch kind {
 	case service.HostdKind:
@@ -122,7 +116,7 @@ func PublishWindowsRoleDefinition(ctx context.Context, ownerSID, kind, executabl
 	default:
 		return ErrInvalidRequest
 	}
-	installer, err := service.New(service.Config{Platform: "windows", Kind: kind, Instance: layout.Instance, ConfigRoot: root, Executable: executable, ExecutableSHA256: digest, ExecutableLength: length, User: "Paperboat", Group: "Paperboat", Arguments: []string{"daemon", role, "--instance", layout.Instance}, Controller: service.WindowsController{}})
+	installer, err := service.New(service.Config{Platform: "windows", Kind: kind, ConfigRoot: root, Executable: executable, ExecutableSHA256: digest, ExecutableLength: length, User: "Paperboat", Group: "Paperboat", Arguments: []string{"daemon", role}, Controller: service.WindowsController{}})
 	if err != nil {
 		return err
 	}
@@ -135,10 +129,7 @@ func windowsPinnedRuntimeOrInvalid(layout service.Layout) string {
 }
 
 func windowsRoleRuntime(layout service.Layout, kind string) (string, error) {
-	root, err := WindowsInstanceRoot(layout.Instance)
-	if err != nil {
-		return "", err
-	}
+	root := WindowsProgramDataRoot()
 	role := "__runtime-hostd"
 	switch kind {
 	case service.UpdaterKind:
@@ -146,9 +137,9 @@ func windowsRoleRuntime(layout service.Layout, kind string) (string, error) {
 	case service.DaemonKind:
 		role = "__runtime-local-daemon"
 	}
-	config := service.Config{Platform: "windows", Kind: kind, Instance: layout.Instance, ConfigRoot: root, Executable: layout.Binary, User: "Paperboat", Group: "Paperboat", Arguments: []string{"daemon", role, "--instance", layout.Instance}, Controller: service.WindowsController{}}
+	config := service.Config{Platform: "windows", Kind: kind, ConfigRoot: root, Executable: layout.Binary, User: "Paperboat", Group: "Paperboat", Arguments: []string{"daemon", role}, Controller: service.WindowsController{}}
 	if kind == service.HostdKind {
-		config.Generation = installedWindowsHostdGeneration(layout.Instance)
+		config.Generation = installedWindowsHostdGeneration()
 		config.Arguments = append(config.Arguments, "--generation", config.Generation)
 	}
 	pending, err := service.NewPending(config)
@@ -196,7 +187,7 @@ func protectWindowsPinDirectory(path, ownerSID string) (resultErr error) {
 	return checkWindowsRuntimeHandleSecurity(handle, owner, dacl)
 }
 
-// PrepareWindowsPinNamespace protects only the fixed per-account artifact
+// PrepareWindowsPinNamespace protects only the fixed host-runtime artifact
 // parents. Private updater state keeps its separate SYSTEM-only policy.
 func PrepareWindowsPinNamespace(ctx context.Context, ownerSID string) error {
 	if ctx == nil {
@@ -205,15 +196,18 @@ func PrepareWindowsPinNamespace(ctx context.Context, ownerSID string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	layout, err := service.WindowsUserLayout(ownerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
+		return err
+	}
+	if err := refuseWindowsRootForAnotherOwner(ownerSID); err != nil {
 		return err
 	}
 	owner, err := windowsRuntimeTrustedOwner()
 	if err != nil {
 		return err
 	}
-	if err := validateWindowsRuntimeSecurity(layout.InstallRoot, owner, windowsRuntimeCurrentRootDACL(ownerSID), "pin account root"); err != nil {
+	if err := validateWindowsRuntimeSecurity(layout.InstallRoot, owner, sharedProgramRootDACL, "pin account root"); err != nil {
 		return err
 	}
 	for _, parent := range []string{layout.ReleasesRoot, filepath.Join(layout.ReleasesRoot, "versions")} {

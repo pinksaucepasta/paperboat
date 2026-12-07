@@ -14,7 +14,7 @@ export XDG_RUNTIME_DIR=/run/user/$(id -u); export DBUS_SESSION_BUS_ADDRESS=unix:
 sha=$(git -C "$QV_SRC" rev-parse HEAD); V=dev-${sha:0:8}-gh$GITHUB_RUN_ID-${QV_N:-0}
 mkdir -p ~/gap5 "$QV_OUT"
 
-# Host prep: a user systemd for the runner user (the daemon's user units), inotify headroom as on the VMs.
+# Host prep: a user systemd for the runner user (pt.sh's helper units), inotify headroom as on the VMs.
 sudo loginctl enable-linger "$(id -un)"; sudo systemctl start "user@$(id -u).service"
 sudo sysctl -q fs.inotify.max_user_instances=1024
 docker build -q -t gap5-systemd -f "$root/tools/device-smoke/test-systemd.Dockerfile" "$root/tools/device-smoke" >/dev/null

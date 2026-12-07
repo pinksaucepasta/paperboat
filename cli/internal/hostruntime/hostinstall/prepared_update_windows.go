@@ -34,7 +34,7 @@ func ActivatePreparedWindowsUpdate(ctx context.Context, ownerSID, executable str
 	if err := source.Verify(executable); err != nil {
 		return err
 	}
-	layout, err := service.WindowsUserLayout(ownerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
@@ -48,7 +48,7 @@ func ActivatePreparedWindowsUpdate(ctx context.Context, ownerSID, executable str
 	if _, err := recoverWindowsInstallationLocked(ctx, ownerSID, state); err != nil {
 		return err
 	}
-	previous, err := LoadWindowsRuntimeConfigForInstance(layout.Instance)
+	previous, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		return err
 	}
@@ -83,7 +83,7 @@ func ActivatePreparedWindowsUpdate(ctx context.Context, ownerSID, executable str
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		installed, err := LoadWindowsRuntimeConfigForInstance(layout.Instance)
+		installed, err := LoadWindowsRuntimeConfig()
 		if err != nil {
 			return err
 		}

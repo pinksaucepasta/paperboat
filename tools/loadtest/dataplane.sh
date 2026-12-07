@@ -4,7 +4,7 @@
 # bound and records, per attempt, whether it succeeded or failed and with which message, so the matrix can say
 # whether the limit is graceful (clear error at the bound) or not (hangs, vague errors, failures below the bound).
 #
-#   PB=~/.local/bin/pb TARGET=<machine name> tools/loadtest/dataplane.sh [ssh|exec|send|all]
+#   PB=/usr/local/bin/pb TARGET=<machine name> tools/loadtest/dataplane.sh [ssh|exec|send|all]
 #
 # Output: one summary line per step, and per-attempt logs under $OUT (default ./dataplane-<time>).
 set -uo pipefail

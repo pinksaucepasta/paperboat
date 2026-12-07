@@ -31,10 +31,12 @@ class Probe(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         home = Path(directory.name)
-        pb = home / '.local/bin/pb'
-        pb.parent.mkdir(parents=True)
+        pb = home / 'pb'  # stands in for /usr/local/bin/pb
         pb.write_text(FAKE_PB)
         pb.chmod(0o700)
+        installed = mock.patch.object(p.winhost, 'pb_path', lambda: pb)
+        installed.start()
+        self.addCleanup(installed.stop)
         calls = home / 'calls'
         calls.touch()
         patch = mock.patch.dict(os.environ, HOME=str(home), CALLS=str(calls), SIGNED_IN=signed_in)
@@ -132,7 +134,7 @@ class WindowsRunner(unittest.TestCase):
                 self.assertEqual('`pb team list` failed: auth_required', windows_checks.fixture_probe(option, args))
         self.assertEqual(['ssh', 'owner'], ran[0][:2])
         self.assertTrue(ran[0][-1].endswith('team list --json'), ran[0])
-        self.assertEqual(['ssh', 'member', 'bash', '-lc', "'~/.local/bin/pb team list --json'"], ran[1])
+        self.assertEqual(['ssh', 'member', 'bash', '-lc', "'/usr/local/bin/pb team list --json'"], ran[1])
 
     def run_main(self, only, signed_out, run_check):
         with tempfile.TemporaryDirectory() as directory:

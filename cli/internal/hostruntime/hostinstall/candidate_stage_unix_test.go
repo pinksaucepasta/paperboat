@@ -53,7 +53,7 @@ func TestEveryUnitTheUpdateWritesIsTheCandidatesOwnRender(t *testing.T) {
 	previous := runCandidate
 	t.Cleanup(func() { runCandidate = previous })
 	request := validRequest(t)
-	paths := platformPaths(request.UID)
+	paths := platformPaths()
 	// What this build renders for the candidate when asked: the candidate's own render.
 	own, err := RenderCandidate(request)
 	if err != nil {
@@ -123,7 +123,7 @@ func TestEveryUnitTheUpdateWritesIsTheCandidatesOwnRender(t *testing.T) {
 // that renders every unit differently.
 func TestInstallRunsTheCandidateExecutableAndInstallsItsReport(t *testing.T) {
 	request := validRequest(t)
-	paths := platformPaths(request.UID)
+	paths := platformPaths()
 	own, err := RenderCandidate(request)
 	if err != nil {
 		t.Fatal(err)

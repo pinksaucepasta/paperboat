@@ -18,7 +18,7 @@ import time
 import pairing_lifecycle as p
 import terminal_command
 
-PB = Path.home() / '.local/bin/pb'
+PB = Path('/usr/local/bin/pb')
 
 
 def version():

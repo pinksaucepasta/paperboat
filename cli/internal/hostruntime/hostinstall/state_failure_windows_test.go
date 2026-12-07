@@ -30,7 +30,8 @@ func TestNativeHostInstallStateFailureAndRecovery(t *testing.T) {
 	previous := windowsProgramDataRoot
 	windowsProgramDataRoot = filepath.Join(t.TempDir(), "Paperboat")
 	t.Cleanup(func() { windowsProgramDataRoot = previous })
-	config := WindowsRuntimeConfig{Schema: windowsConfigSchema, OwnerSID: ownerSID, User: "fixture", StateRoot: filepath.Join(windowsProgramDataRoot, "state"), Workspace: filepath.Join(windowsProgramDataRoot, "workspace"), ListenAddress: "127.0.0.1:8080", EnrollmentPending: true, TokenFile: WindowsHostdTokenPath(), Source: installsource.Source{Version: "dev", Platform: "windows", Architecture: runtime.GOARCH, SHA256: strings.Repeat("0", 64), Length: 1, Distribution: installsource.Custom}}
+	source := installsource.Source{Version: "dev", Platform: "windows", Architecture: runtime.GOARCH, SHA256: strings.Repeat("0", 64), Length: 1, Distribution: installsource.Custom}
+	config := WindowsRuntimeConfig{Schema: windowsConfigSchema, OwnerSID: ownerSID, User: "fixture", StateRoot: filepath.Join(windowsProgramDataRoot, "state"), Workspace: filepath.Join(windowsProgramDataRoot, "workspace"), ListenAddress: "127.0.0.1:8080", EnrollmentPending: true, TokenFile: WindowsHostdTokenPath(), Source: source, HostdSocket: testWindowsHostdSocket(t, source)}
 	if _, err := LoadWindowsRuntimeConfig(); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing protected state cause lost: %T", err)
 	}

@@ -19,8 +19,8 @@ import (
 func TestInstallSuppliesCurrentExecutableAndPropagatesFailure(t *testing.T) {
 	source := installsource.Source{Version: "custom-test", Distribution: installsource.Custom, SHA256: "source-digest"}
 	var failure error
-	installExecutable := func(ctx context.Context, path string, got installsource.Source, directory, _ string) (string, error) {
-		if path != "/supplied/pb" || got != source || directory != "/commands" {
+	installExecutable := func(ctx context.Context, path string, got installsource.Source, _ string) (string, error) {
+		if path != "/supplied/pb" || got != source {
 			t.Fatal("supplied executable identity changed")
 		}
 		if deadline, ok := ctx.Deadline(); !ok {
@@ -37,7 +37,7 @@ func TestInstallSuppliesCurrentExecutableAndPropagatesFailure(t *testing.T) {
 	}))
 	var out bytes.Buffer
 	command.SetOut(&out)
-	command.SetArgs([]string{"--json", "--install-dir", "/commands"})
+	command.SetArgs([]string{"--json"})
 	if err := command.Execute(); err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestInstallSaysWhenTheComputerMustSignIn(t *testing.T) {
 		command := platformInstallCommand()
 		command.SetContext(withInstallDependencies(t.Context(), func(d *installDependencies) {
 			d.runningSource = func() (string, installsource.Source, error) { return "/supplied/pb", source, nil }
-			d.installExecutable = func(context.Context, string, installsource.Source, string, string) (string, error) {
+			d.installExecutable = func(context.Context, string, installsource.Source, string) (string, error) {
 				return "/commands/pb", nil
 			}
 			d.awaitingEnrollment = func(context.Context) bool { return awaiting }
@@ -85,7 +85,7 @@ func TestInstallSaysWhenTheComputerMustSignIn(t *testing.T) {
 		var out bytes.Buffer
 		command.SetOut(&out)
 		command.SetErr(&bytes.Buffer{})
-		command.SetArgs([]string{"--install-dir", "/commands"})
+		command.SetArgs([]string{})
 		if err := command.Execute(); err != nil {
 			t.Fatal(err)
 		}
@@ -115,7 +115,7 @@ func TestInstallShowsWhyTheSuppliedExecutableWasRefused(t *testing.T) {
 		d.runningSource = func() (string, installsource.Source, error) {
 			return "/tmp/pb", installsource.Source{Version: "custom-test", Distribution: installsource.Custom}, nil
 		}
-		d.installExecutable = func(context.Context, string, installsource.Source, string, string) (string, error) {
+		d.installExecutable = func(context.Context, string, installsource.Source, string) (string, error) {
 			return "", refusal
 		}
 	}))

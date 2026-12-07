@@ -94,7 +94,7 @@ def fetch(viewer, address, expected, wait=90, path='/who', curl=('-fsS',)):
 
 
 def version(viewer=None):
-    words = ['sh', '-c', '"$HOME/.local/bin/pb" --version']
+    words = ['sh', '-c', '"/usr/local/bin/pb" --version']
     if viewer:
         result = command_result(BINARY, 'exec', viewer, '--timeout', '30s', '--', *words, timeout=60)
     else:

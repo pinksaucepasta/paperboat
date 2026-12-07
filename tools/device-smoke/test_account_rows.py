@@ -33,7 +33,7 @@ class Installers(unittest.TestCase):
 class Machines(unittest.TestCase):
     def test_a_machine_that_has_paperboat_is_refused_untouched(self):
         check = check_of(Fake(), 'pair-token-refusals:linux')
-        target = Fake(present=['/home/u/.local/bin/pb'])
+        target = Fake(present=['/usr/local/bin/pb'])
         original, rc.target_device = rc.target_device, lambda *_: ('m', target)
         self.addCleanup(setattr, rc, 'target_device', original)
         with contextlib.redirect_stderr(io.StringIO()):

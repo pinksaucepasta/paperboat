@@ -530,7 +530,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--team', required=True)
     p.add_argument('--cmd', required=True)
-    p.add_argument('--pb', default='/home/tester/.local/bin/pb')
+    p.add_argument('--pb', default='/usr/local/bin/pb')
     p.add_argument('--s3-root', default='/tmp/vgw', help='the store\'s data directory in --s3-list-cmd')
     p.add_argument('--api', default=os.environ.get('PB_API'), required='PB_API' not in os.environ, help='the API origin, e.g. https://api.example.test (or PB_API)')
     p.add_argument('--member', default='', help='the member whose role changes (not directory-managed)')

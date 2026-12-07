@@ -28,7 +28,7 @@ esac
 
 class Teammate(unittest.TestCase):
     def login(self, home, token, *arguments):
-        env = dict(os.environ, HOME=str(home), HOME_OF_TEST=str(home))
+        env = dict(os.environ, HOME=str(home), HOME_OF_TEST=str(home), PAPERBOAT_SMOKE_PB=str(home / 'pb'))
         return subprocess.run([sys.executable, '-B', str(HERE / 'teammate_login.py'), *arguments], input=token,
                               capture_output=True, text=True, env=env, timeout=60)
 
@@ -36,9 +36,8 @@ class Teammate(unittest.TestCase):
     def test_an_expired_session_is_signed_in_again_and_the_team_must_list_it(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
-            (home / '.local/bin').mkdir(parents=True)
-            (home / '.local/bin/pb').write_text(PB)
-            (home / '.local/bin/pb').chmod(0o755)
+            (home / 'pb').write_text(PB)
+            (home / 'pb').chmod(0o755)
             self.assertNotIn('signed-in', self.login(home, '').stdout)  # empty token: nothing live to keep
             (home / 'live').unlink(missing_ok=True)
             done = self.login(home, 'pbat_token', 'paid')

@@ -43,7 +43,7 @@ def windows_pid(terminal):
 
 def owners():
     if winhost.device():  # each generation's session owner is a Windows service named after it
-        return {s['Name']: [s['Name']] for s in winhost.device().services('PaperboatSessionOwner-*') if s['Status'] == 'Running'}
+        return {s['Name']: [s['Name']] for s in winhost.device().services('PaperboatSessionOwner*') if s['Status'] == 'Running'}
     # ps, not pgrep -af (macOS pgrep prints no arguments with -a); only this user's owners: another account
     # on the host keeps its own owner running for good
     out = subprocess.run(['ps', '-U', str(os.getuid()), '-o', 'pid=,args='], capture_output=True, text=True).stdout

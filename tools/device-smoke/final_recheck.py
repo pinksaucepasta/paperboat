@@ -229,7 +229,7 @@ def stage_scripts(host, ct):
 
 def machine_name(host, ct):
     code, out, _ = in_container(host, ct, "python3 - <<'EOF'\nimport json,subprocess\nme=json.load(open('.local/state/paperboat/runtime/machine-registration.json'))['machine_id']\n"
-                                "for m in json.loads(subprocess.run(['.local/bin/pb','machine','list','--json'],capture_output=True,text=True).stdout)['machines']:\n"
+                                "for m in json.loads(subprocess.run(['/usr/local/bin/pb','machine','list','--json'],capture_output=True,text=True).stdout)['machines']:\n"
                                 "    print(m['alias']) if m['id']==me else None\nEOF")
     return out.strip().splitlines()[-1] if code == 0 and out.strip() else ''
 
@@ -280,7 +280,7 @@ try:
 except OSError:
     server = {}  # no config on the host (a fresh CI VM): the official binary's own server
 json.dump({**server, 'auth': {'allow_file_fallback': True, 'profile_dir': s + '/credentials'}}, open(s + '/home/config.json', 'w'))
-open(s + '/mint.sh', 'w').write('#!/bin/bash\\nexport HOME=%s/home XDG_CONFIG_HOME=%s/config XDG_DATA_HOME=%s/data XDG_STATE_HOME=%s/state XDG_CACHE_HOME=%s/cache\\nexec %s --config %s/home/config.json "$@"\\n' % (s, s, s, s, s, os.path.expanduser('~/.local/bin/pb'), s))
+open(s + '/mint.sh', 'w').write('#!/bin/bash\\nexport HOME=%s/home XDG_CONFIG_HOME=%s/config XDG_DATA_HOME=%s/data XDG_STATE_HOME=%s/state XDG_CACHE_HOME=%s/cache\\nexec %s --config %s/home/config.json "$@"\\n' % (s, s, s, s, s, '/usr/local/bin/pb', s))
 os.chmod(s + '/mint.sh', 0o700)
 """
 

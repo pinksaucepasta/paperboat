@@ -18,25 +18,24 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func pendingWindowsDaemonInstaller(layout service.Layout, executable string) (*service.Installer, error) {
-	return service.New(service.Config{Platform: "windows", Kind: service.DaemonKind, Instance: layout.Instance, ConfigRoot: filepath.Dir(layout.UpdateStateRoot), Executable: executable, User: "Paperboat", Group: "Paperboat", Arguments: []string{"daemon", "__runtime-local-daemon", "--instance", layout.Instance}, Controller: service.WindowsController{}})
+func pendingWindowsDaemonInstaller(_ service.Layout, executable string) (*service.Installer, error) {
+	return service.New(service.Config{Platform: "windows", Kind: service.DaemonKind, ConfigRoot: WindowsProgramDataRoot(), Executable: executable, User: "Paperboat", Group: "Paperboat", Arguments: []string{"daemon", "__runtime-local-daemon"}, Controller: service.WindowsController{}})
 }
 
 // PreparePendingWindowsDaemonReplacement stops the exact protected pending
 // declaration before carrier preflight. Its caller restores it on failure.
 func PreparePendingWindowsDaemonReplacement(ctx context.Context, ownerSID string) (func() error, error) {
-	instance, err := WindowsInstanceForSID(ownerSID)
-	if err != nil {
-		return nil, err
+	if !validSID(ownerSID) {
+		return nil, ErrInvalidRequest
 	}
-	previous, err := LoadWindowsRuntimeConfigForInstance(instance)
+	previous, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		return nil, err
 	}
 	if !previous.EnrollmentPending || previous.OwnerSID != ownerSID {
 		return nil, ErrInvalidRequest
 	}
-	layout, err := WindowsLayoutForInstance(instance)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return nil, err
 	}
@@ -99,15 +98,14 @@ func RemoveWindowsLocalDaemonService(ctx context.Context, ownerSID string) (resu
 		return err
 	}
 	defer func() { resultErr = withCleanup("Windows installation cleanup failed", resultErr, unlock()) }()
-	instance, err := WindowsInstanceForSID(ownerSID)
+	if !validSID(ownerSID) {
+		return ErrInvalidRequest
+	}
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
-	layout, err := WindowsLayoutForInstance(instance)
-	if err != nil {
-		return err
-	}
-	config, err := LoadWindowsRuntimeConfigForInstance(instance)
+	config, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		return err
 	}
@@ -139,11 +137,10 @@ func StopWindowsLocalDaemon(ctx context.Context, ownerSID string) (resultErr err
 		return err
 	}
 	defer func() { resultErr = withCleanup("Windows installation cleanup failed", resultErr, unlock()) }()
-	instance, err := WindowsInstanceForSID(ownerSID)
-	if err != nil {
-		return err
+	if !validSID(ownerSID) {
+		return ErrInvalidRequest
 	}
-	config, err := LoadWindowsRuntimeConfigForInstance(instance)
+	config, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		return err
 	}
@@ -249,15 +246,11 @@ func prepareWindowsLoadedLocalDaemonRepair(ctx context.Context, request Request,
 			return nil, hostdproto.ErrMaintenanceBusy
 		}
 	}
-	root, err := WindowsInstanceRoot(layout.Instance)
+	installed, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		return nil, err
 	}
-	installed, err := LoadWindowsRuntimeConfigForInstance(layout.Instance)
-	if err != nil {
-		return nil, err
-	}
-	abort, err := PrepareSuppliedMaintenance(ctx, installed.HostdSocket, filepath.Join(root, "hostd.token"), false, request.OwnerSID)
+	abort, err := PrepareSuppliedMaintenance(ctx, installed.HostdSocket, WindowsHostdTokenPath(), false, request.OwnerSID)
 	if err != nil {
 		return nil, err
 	}

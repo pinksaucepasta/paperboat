@@ -65,11 +65,11 @@ def parse_record(done, what):
 
 
 # pb as the installer leaves it on Linux and macOS
-PB_FIND = ('P=; for c in "$HOME/.local/bin/pb" "/Library/PrivilegedHelperTools/Paperboat/users/u$(id -u)/bin/pb"; do '
+PB_FIND = ('P=; for c in "/usr/local/bin/pb" "/Library/PrivilegedHelperTools/Paperboat/bin/pb"; do '
            '[ -x "$c" ] && { P=$c; break; }; done; [ -n "$P" ] || { echo "pb is not installed" >&2; exit 127; }; ')
 # anything of an install or a sign-in: a recipe check only ever starts on a machine with none of it
-POSIX_PRESENT = ('for p in "$HOME/.local/bin/pb" "/usr/local/libexec/paperboat/users/u$(id -u)" '
-                 '"/Library/PrivilegedHelperTools/Paperboat/users/u$(id -u)" "$HOME/.config/paperboat/config.json" '
+POSIX_PRESENT = ('for p in "/usr/local/bin/pb" "/usr/local/libexec/paperboat" '
+                 '"/Library/PrivilegedHelperTools/Paperboat" "$HOME/.config/paperboat/config.json" '
                  '"$HOME/Library/Application Support/paperboat/config.json"; do [ -e "$p" ] && echo "$p"; done; '
                  'command -v pb | grep /; echo END')
 # what the daemon has applied of the machine's recipe, beside pb's config file
@@ -198,7 +198,7 @@ $ErrorActionPreference = 'Continue'
 exit $LASTEXITCODE
 '''
 WINDOWS_PRESENT = r'''
-foreach ($p in 'C:\Program Files\Paperboat\users', (Join-Path $env:APPDATA 'paperboat\config.json'), (Join-Path $env:USERPROFILE '.config\paperboat\config.json')) {
+foreach ($p in 'C:\Program Files\Paperboat', (Join-Path $env:APPDATA 'paperboat\config.json'), (Join-Path $env:USERPROFILE '.config\paperboat\config.json')) {
   if (Test-Path -LiteralPath $p) {
     if (-not (Get-Item -LiteralPath $p).PSIsContainer) { $p }
     else { try { Get-ChildItem -LiteralPath $p -Recurse -Filter pb.exe -ErrorAction Stop | ForEach-Object FullName } catch { $p } }
@@ -227,7 +227,7 @@ Start-Sleep -Seconds 3
 (Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 ('http://127.0.0.1:' + $req.port + '/')).Content
 'PID ' + $made.ProcessId
 '''
-WINDOWS_PB = r"Get-ChildItem -Path 'C:\Program Files\Paperboat\users\*\bin\pb.exe' | Select-Object -First 1 | ForEach-Object FullName"
+WINDOWS_PB = r"Get-ChildItem -Path 'C:\Program Files\Paperboat\bin\pb.exe' | ForEach-Object FullName"
 
 
 class Windows:

@@ -16,11 +16,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Full removal retires diagnostics for the exact account and empty shared
-// scaffolding. Reset and nonempty shared directories retain their ownership.
-func purgeWindowsSharedResidue(ctx context.Context, shared service.Layout, programData, instance, ownerSID string) (resultErr error) {
+// Full removal retires diagnostics for the host installation and empty shared scaffolding.
+func purgeWindowsSharedResidue(ctx context.Context, shared service.Layout, programData, _ string, ownerSID string) (resultErr error) {
 	owner, err := windows.StringToSid(ownerSID)
-	if err != nil || !validWindowsInstance(instance) {
+	if err != nil {
 		return ErrInvalidRequest
 	}
 	ownerSID = owner.String() // the spelling a descriptor reports
@@ -31,6 +30,15 @@ func purgeWindowsSharedResidue(ctx context.Context, shared service.Layout, progr
 	if program != nil {
 		defer func() { resultErr = errors.Join(resultErr, program.Close()) }()
 	}
+	// Listed before the state directory is held: the exclusive handle refuses every other listing, which
+	// filepath.Glob reports as no match. Each name is still proven on its own handle before it is removed.
+	bases := []string{"PaperboatCarrier", "PaperboatHostd", "PaperboatHostd-worker", service.WindowsUpdaterName, service.WindowsLocalDaemonName, service.WindowsActivatorName, "PaperboatInstall"}
+	generations := make(map[string][]string, len(bases))
+	for _, base := range bases {
+		if generations[base], err = filepath.Glob(filepath.Join(programData, base+"-*-startup-error.log")); err != nil {
+			return err
+		}
+	}
 	state, err := openWindowsSharedCleanupObject(ctx, programData, true, true, "")
 	if err != nil {
 		return err
@@ -38,33 +46,24 @@ func purgeWindowsSharedResidue(ctx context.Context, shared service.Layout, progr
 	if state != nil {
 		defer func() { resultErr = errors.Join(resultErr, state.Close()) }()
 	}
-	// The producers in hostruntimecmd use these exact account-scoped names.
-	// No wildcard or neighboring account's diagnostic grants removal authority.
 	if state != nil {
-		for _, base := range []string{"PaperboatCarrier", "PaperboatHostd", "PaperboatHostd-worker", "PaperboatUpdated", "PaperboatLocalDaemon", "PaperboatUpdateActivator", "PaperboatInstall"} {
-			path := filepath.Join(programData, base+"-"+instance+"-startup-error.log")
-			// The base name is the service, never a path: it tells which log a failed uninstall could not remove.
+		for _, base := range bases {
+			path := filepath.Join(programData, base+"-startup-error.log")
 			resultErr = errors.Join(resultErr, hostInstallFailure("remove the "+base+" startup log", retireWindowsSharedObject(ctx, path, false, ownerSID)))
-			// Per-generation services (carrier, hostd) log under their own generation name, still this account's.
-			generations, err := filepath.Glob(filepath.Join(programData, base+"-"+instance+"-*-startup-error.log"))
-			resultErr = errors.Join(resultErr, err)
-			for _, path := range generations {
+			for _, path := range generations[base] {
 				resultErr = errors.Join(resultErr, hostInstallFailure("remove the "+base+" startup log", retireWindowsSharedObject(ctx, path, false, ownerSID)))
 			}
 		}
-		resultErr = errors.Join(resultErr, hostInstallFailure("remove the hostd log", retireWindowsSharedObject(ctx, filepath.Join(programData, "PaperboatHostd-"+instance+".log"), false, ownerSID)))
-		resultErr = errors.Join(resultErr, hostInstallFailure("remove the session owner log", retireWindowsSharedObject(ctx, filepath.Join(programData, "PaperboatSessionOwner-"+instance+".log"), false, ownerSID)))
-		for _, path := range []string{filepath.Join(programData, "services"), filepath.Join(programData, "users"), filepath.Join(shared.UpdateStateRoot, "users"), shared.UpdateStateRoot} {
+		resultErr = errors.Join(resultErr, hostInstallFailure("remove the hostd log", retireWindowsSharedObject(ctx, filepath.Join(programData, "PaperboatHostd-"+systemInstance+".log"), false, ownerSID)))
+		resultErr = errors.Join(resultErr, hostInstallFailure("remove the session owner log", retireWindowsSharedObject(ctx, filepath.Join(programData, "PaperboatSessionOwner-"+systemInstance+".log"), false, ownerSID)))
+		for _, path := range []string{filepath.Join(programData, "services"), shared.UpdateStateRoot} {
 			resultErr = errors.Join(resultErr, retireWindowsSharedObject(ctx, path, true, ""))
 		}
-		// The record that pairing installed OpenSSH is machine-wide: it goes with the last account, so a reused
-		// machine never claims a kept OpenSSH. pb uninstall read it before this helper ran.
-		if _, err := os.Lstat(filepath.Join(programData, "users")); errors.Is(err, os.ErrNotExist) {
-			resultErr = errors.Join(resultErr, hostInstallFailure("remove the OpenSSH install record", retireWindowsSharedObject(ctx, filepath.Join(programData, windowsopenssh.InstallRecordName), false, "")))
-		}
+		// The record that pairing installed OpenSSH goes with the installation, so a reused machine never claims a
+		// kept OpenSSH. pb uninstall read it before this helper ran.
+		resultErr = errors.Join(resultErr, hostInstallFailure("remove the OpenSSH install record", retireWindowsSharedObject(ctx, filepath.Join(programData, windowsopenssh.InstallRecordName), false, "")))
 	}
 	if program != nil {
-		resultErr = errors.Join(resultErr, retireWindowsSharedObject(ctx, filepath.Join(shared.InstallRoot, "users"), true, ""))
 		resultErr = errors.Join(resultErr, markEmptyWindowsSharedDirectory(ctx, program))
 	}
 	if state != nil {
@@ -157,7 +156,7 @@ func markEmptyWindowsSharedDirectory(ctx context.Context, file *os.File) error {
 // only if it is empty at the restart, so another account's or a new installation's content keeps it.
 func deleteWindowsSharedParentsAtRestart(shared service.Layout, programData string) error {
 	var result error
-	for _, path := range []string{filepath.Join(shared.InstallRoot, "users"), shared.InstallRoot, filepath.Join(programData, "users"), filepath.Join(shared.UpdateStateRoot, "users"), shared.UpdateStateRoot, programData} {
+	for _, path := range []string{shared.InstallRoot, shared.UpdateStateRoot, programData} {
 		if _, err := os.Lstat(path); err != nil {
 			continue // already removed
 		}

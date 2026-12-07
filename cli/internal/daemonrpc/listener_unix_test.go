@@ -95,6 +95,35 @@ func TestExplicitCleanupRejectsHeldAndMalformedLocks(t *testing.T) {
 	}
 }
 
+// macOS root's runtime directory is reached through the root-owned /var link: uninstall must accept a trusted
+// link above the directory, and still refuse one that leads somewhere another account can change.
+func TestExplicitCleanupFollowsATrustedAncestorLink(t *testing.T) {
+	real := filepath.Dir(testSocket(t))
+	parent := shorttemp.Dir(t)
+	if err := os.Symlink(filepath.Dir(real), filepath.Join(parent, "link")); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(parent, "link", filepath.Base(real), "daemon.sock")
+	if err := os.WriteFile(path+".lock", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(parent, 0777); err != nil {
+		t.Fatal(err)
+	}
+	if err := cleanupUnusedAddress(context.Background(), path); err == nil {
+		t.Fatal("a link another account can replace was followed")
+	}
+	if err := os.Chmod(parent, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := cleanupUnusedAddress(context.Background(), path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(real); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("runtime directory behind the link retained", err)
+	}
+}
+
 func testSocket(t *testing.T) string {
 	t.Helper()
 	dir := shorttemp.Dir(t)

@@ -4,4 +4,4 @@ package daemoncmd
 
 import "github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 
-func runWindowsSSHService(string) error { return windowsopenssh.ErrInstallerUnavailable }
+func runWindowsSSHService() error { return windowsopenssh.ErrInstallerUnavailable }

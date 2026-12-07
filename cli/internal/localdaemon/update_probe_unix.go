@@ -108,7 +108,7 @@ func currentUserDaemon(ctx context.Context) (*localapi.Client, service.NativeCon
 	if err != nil {
 		return nil, service.NativeControllerStatus{}, err
 	}
-	environment, err := updateServiceEnvironment(runtime.GOOS, home, os.Geteuid())
+	environment, err := updateServiceEnvironment(runtime.GOOS, home)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, service.NativeControllerStatus{}, nil
 	}
@@ -137,28 +137,102 @@ func RestartCurrentUserForUpdate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := updateServiceEnvironment(runtime.GOOS, home, os.Geteuid()); err != nil {
+	if _, err := updateServiceEnvironment(runtime.GOOS, home); err != nil {
 		return err
 	}
 	controller := updateDaemonController()
 	return handOverVaultCustody(ctx, currentUserDaemonClient, func() error {
+		// The operator cannot restart a system unit but owns the daemon's process.
+		if os.Geteuid() != 0 && containerRoot(home) == "" {
+			return restartOwnDaemon(ctx, daemonProcessID, func(pid int) error { return syscall.Kill(pid, syscall.SIGTERM) }, 200*time.Millisecond)
+		}
 		if err := controller.Stop(ctx, ""); err != nil {
 			return err
 		}
-		return controller.Start(ctx, updateServiceDefinitionPath(runtime.GOOS, home, os.Geteuid()))
+		return controller.Start(ctx, updateServiceDefinitionPath(runtime.GOOS))
 	})
+}
+
+// HandOverVaultCustody runs restart, a step that replaces this account's daemon, and keeps its unlocked ENV
+// vaults unlocked across it.
+func HandOverVaultCustody(ctx context.Context, restart func() error) error {
+	return handOverVaultCustody(ctx, currentUserDaemonClient, restart)
+}
+
+// daemonRestartWindow bounds the wait for the service manager to start the daemon again (RestartSec is 1 s,
+// launchd waits up to 10 s).
+const daemonRestartWindow = 45 * time.Second
+
+// restartOwnDaemon ends the running daemon and waits for the service manager, which restarts it always, to run
+// a new process. A daemon that is not running cannot be started by this account.
+func restartOwnDaemon(ctx context.Context, processID func(context.Context) (int, error), terminate func(int) error, poll time.Duration) error {
+	previous, err := processID(ctx)
+	if err != nil {
+		return err
+	}
+	if previous > 1 {
+		if err := terminate(previous); err != nil && !errors.Is(err, syscall.ESRCH) {
+			return err
+		}
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, daemonRestartWindow)
+	defer cancel()
+	for {
+		current, err := processID(waitCtx)
+		if err == nil && current > 1 && current != previous {
+			return nil
+		}
+		select {
+		case <-waitCtx.Done():
+			return errors.Join(errors.New("the Paperboat local daemon did not start again; run sudo pb service start"), err, waitCtx.Err())
+		case <-time.After(poll):
+		}
+	}
+}
+
+// daemonProcessID is the daemon service's running process, 0 when it has none.
+func daemonProcessID(ctx context.Context) (int, error) {
+	runner := service.ExecRunner{}
+	if runtime.GOOS == "darwin" {
+		output, err := runner.Output(ctx, "launchctl", "print", "system/"+service.DaemonLabel)
+		if err != nil {
+			return 0, err
+		}
+		return launchdProcessID(output), nil
+	}
+	output, err := runner.Output(ctx, "systemctl", "show", "--property=MainPID", "--value", "paperboatd.service")
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(strings.TrimSpace(output))
+}
+
+// launchdProcessID reads the job's own "pid = N" line (one tab deep) from launchctl print.
+func launchdProcessID(output string) int {
+	for _, line := range strings.Split(output, "\n") {
+		if value, ok := strings.CutPrefix(line, "\tpid = "); ok {
+			pid, _ := strconv.Atoi(strings.TrimSpace(value))
+			return pid
+		}
+	}
+	return 0
 }
 
 func updateDaemonController() service.NativeLifecycleController {
 	if runtime.GOOS == "darwin" {
-		return service.LaunchdController{Runner: service.ExecRunner{}, UID: os.Geteuid(), Label: service.DaemonLabel, UserDomain: true}
+		return service.LaunchdController{Runner: service.ExecRunner{}, UID: os.Geteuid(), Label: service.DaemonLabel}
 	}
-	home, _ := os.UserHomeDir()
-	return userDaemonController(service.ExecRunner{}, "paperboatd.service", os.Geteuid(), updateServiceDefinitionPath(runtime.GOOS, home, os.Geteuid()))
+	return daemonController(service.ExecRunner{}, "paperboatd.service", updateServiceDefinitionPath(runtime.GOOS))
 }
 
-func updateServiceEnvironment(platform, home string, uid int) (map[string]string, error) {
-	return readServiceEnvironment(platform, home, updateServiceDefinitionPath(platform, home, uid), uid)
+// updateServiceEnvironment reads the namespace the daemon's system declaration, which root installed, gives it.
+// Without systemd (a container) the operator wrote the declaration it is started from.
+func updateServiceEnvironment(platform, home string) (map[string]string, error) {
+	owner := 0
+	if platform == "linux" && containerRoot(home) != "" {
+		owner = os.Geteuid()
+	}
+	return readServiceEnvironment(platform, home, daemonDeclarationPath(platform, home, "paperboatd.service"), owner)
 }
 
 func readServiceEnvironment(platform, home, path string, uid int) (map[string]string, error) {
@@ -210,7 +284,7 @@ func readServiceEnvironment(platform, home, path string, uid int) (map[string]st
 		}
 	}
 	environment := map[string]string{"HOME": home}
-	for _, key := range []string{"XDG_STATE_HOME", "XDG_RUNTIME_DIR", "TMPDIR"} {
+	for _, key := range []string{"XDG_STATE_HOME", "XDG_RUNTIME_DIR", "TMPDIR", "PAPERBOAT_RUNTIME_STATE_ROOT"} {
 		if value := values[key]; value != "" {
 			if !filepath.IsAbs(value) || filepath.Clean(value) != value || strings.ContainsAny(value, "\x00\r\n") {
 				return nil, localapi.ErrInvalidConfig
@@ -221,12 +295,18 @@ func readServiceEnvironment(platform, home, path string, uid int) (map[string]st
 	return environment, nil
 }
 
-func updateServiceDefinitionPath(platform, home string, uid int) string {
+func updateServiceDefinitionPath(platform string) string {
+	home, _ := os.UserHomeDir()
+	return daemonDeclarationPath(platform, home, "paperboatd.service")
+}
+
+// daemonDeclarationPath is where the named daemon-set unit is declared (macOS: the daemon's LaunchDaemon).
+func daemonDeclarationPath(platform, home, unit string) string {
 	if platform == "darwin" {
-		return filepath.Join(home, "Library", "LaunchAgents", service.DaemonLabel+".plist")
+		return filepath.Join(string(filepath.Separator), "Library", "LaunchDaemons", service.DaemonLabel+".plist")
 	}
-	if root := service.UserServiceRoot(platform, home, uid); root != home {
-		return filepath.Join(root, "etc", "systemd", "system", "paperboatd.service")
+	if root := containerRoot(home); root != "" {
+		return filepath.Join(root, ".config", "systemd", "user", unit)
 	}
-	return filepath.Join(home, ".config", "systemd", "user", "paperboatd.service")
+	return filepath.Join("/etc/systemd/system", unit)
 }

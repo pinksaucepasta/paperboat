@@ -42,7 +42,14 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 	if err := Validate(request, owner); err != nil {
 		return err
 	}
-	paths := platformPaths(request.UID)
+	// On macOS this directory holds the other installation state. `pb install` creates it; pairing a computer that
+	// never ran it must too, or the steps below fail on its absence.
+	if runtime.GOOS == "darwin" {
+		if err := secureRootDirectory(installerStateDir(runtime.GOOS), 0o755); err != nil {
+			return err
+		}
+	}
+	paths := platformPaths()
 	// Read once: the owner may `pb service start` mid-update, and every step must agree on the mode it installs.
 	parked := hostdParked(paths)
 	// retireParked removes the stopped previous hostd generation's unit once the update committed, so no reboot
@@ -144,11 +151,6 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 			return err
 		}
 		guardRestore = undo
-		if intent != unixPreparedUpdate {
-			if err := ensureUserLinger(ctx, request, paths); err != nil {
-				return err
-			}
-		}
 		if err := ensureHostdToken(paths, request); err != nil {
 			return err
 		}

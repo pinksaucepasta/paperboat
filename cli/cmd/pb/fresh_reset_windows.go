@@ -6,11 +6,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"os"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/spf13/cobra"
@@ -62,20 +62,7 @@ func currentProcessOwnerSID() (string, error) {
 }
 
 func existingFreshEnrollmentExecutable() (string, error) {
-	token, err := windowssecurity.OpenEffectiveToken()
-	if err != nil {
-		return "", err
-	}
-	defer token.Close()
-	user, err := token.GetTokenUser()
-	if err != nil || user == nil || user.User.Sid == nil {
-		return "", errors.New("resolve current Windows user")
-	}
-	instance, err := hostinstall.WindowsInstanceForSID(user.User.Sid.String())
-	if err != nil {
-		return "", err
-	}
-	layout, err := hostinstall.WindowsLayoutForInstance(instance)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return "", err
 	}

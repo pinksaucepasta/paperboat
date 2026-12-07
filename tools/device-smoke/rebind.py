@@ -14,7 +14,7 @@ import argparse, json, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PB = ".local/bin/pb"
+PB = "/usr/local/bin/pb"
 RANGE = "41000-41999"
 
 

@@ -15,7 +15,7 @@ def mac(script, timeout=120):
     if 'pgrep' in script:
         return '555 888 999\n'
     if 'launchctl print' in script:
-        return 'gui/501/com.pinksaucepasta.paperboatd = {\n\tstate = running\n\tpid = 555\n}\n'
+        return 'system/com.pinksaucepasta.paperboatd = {\n\tstate = running\n\tpid = 555\n}\n'
     return ''
 
 
@@ -114,7 +114,7 @@ class FakeDevice:
 def windows_target(keys=('C:\\ssh\\authorized_keys\\paperboat',)):
     target = ssh_windows_target.Target.__new__(ssh_windows_target.Target)
     target.device = FakeDevice()
-    target.sshd = {'service': 'PaperboatSshd-u1-g1', 'port': 40001, 'authorized_keys': list(keys), 'host_key': 'C:\\ssh\\hostkeys\\k',
+    target.sshd = {'service': 'PaperboatSshd-g1', 'port': 40001, 'authorized_keys': list(keys), 'host_key': 'C:\\ssh\\hostkeys\\k',
                    'domain_scope': 'exact'}
     return target
 
@@ -181,7 +181,7 @@ class WindowsTarget(unittest.TestCase):
             ssh_mac_rows.refusals()
         self.assertEqual('PASS', ssh_mac_rows.RESULTS[-1]['status'], ssh_mac_rows.RESULTS)
         calls = self.target.device.calls
-        self.assertEqual("Start-Sleep 0;Stop-Service -Name 'PaperboatSshd-u1-g1' -Force;Start-Sleep 40;Start-Service -Name 'PaperboatSshd-u1-g1'", calls[0][1])
+        self.assertEqual("Start-Sleep 0;Stop-Service -Name 'PaperboatSshd-g1' -Force;Start-Sleep 40;Start-Service -Name 'PaperboatSshd-g1'", calls[0][1])
         self.assertTrue(calls[1][1].startswith('Start-Sleep 50;') and 'NtResumeProcess' in calls[1][1] and '11,12' in calls[1][1])
         self.assertEqual([('suspend', '11'), ('suspend', '12'), ('resume', '11'), ('resume', '12')], calls[2:])
 

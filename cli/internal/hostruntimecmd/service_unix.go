@@ -65,7 +65,7 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, stdo
 		if len(args) > 2 || len(args) == 2 && args[1] != "--check" {
 			return serviceUsageError{"inventory accepts only --check"}
 		}
-		return writePurgeResult(ctx, stdout, runInstallInventory(ctx, invokingServiceUID(), len(args) == 2))
+		return writePurgeResult(ctx, stdout, runInstallInventory(ctx, operatorServiceUID(), len(args) == 2))
 	}
 	if len(args) == 1 && args[0] == "render-candidate" {
 		// A signed update's helper (the previous build) installs this build's own render of its units.
@@ -125,7 +125,7 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, stdo
 		return hostinstall.UninstallPersisted(ctx)
 	}
 	if args[0] == "repair-persisted" {
-		return withInstallInventory(ctx, hostinstall.RepairPersisted(ctx))
+		return withInstallInventory(ctx, withOperatorServices(ctx, hostinstall.RepairPersisted(ctx)))
 	}
 	if args[0] == "purge" {
 		removed, warnings, err := purgeSystemInstallationReport(ctx, preserveCLI)
@@ -155,16 +155,23 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, stdo
 		if err != nil && recover != nil {
 			err = errors.Join(err, recover(context.WithoutCancel(ctx)))
 		}
+		if err == nil && args[0] == "install-supplied" {
+			err = ensureSystemCommandLink(systemCommandDirectory)
+		}
+		if err == nil && args[0] != "commit-supplied" {
+			// The daemon restarts on the supplied (or, on rollback, the restored) binary.
+			err = hostinstall.InstallSuppliedOperatorServices(ctx, request, args[0], operatorCallerUID())
+		}
 		return err
 	}
 	if args[0] == "uninstall" {
 		return hostinstall.Uninstall(ctx, request)
 	}
 	if args[0] == "commit" {
-		return withInstallInventory(ctx, hostinstall.Commit(ctx, request))
+		return withInstallInventory(ctx, withOperatorServices(ctx, hostinstall.Commit(ctx, request)))
 	}
 	if args[0] == "repair" {
-		return withInstallInventory(ctx, hostinstall.Repair(ctx, request))
+		return withInstallInventory(ctx, withOperatorServices(ctx, hostinstall.Repair(ctx, request)))
 	}
 	if args[0] == "stop" {
 		return hostinstall.Stop(ctx, request)
@@ -173,13 +180,33 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, stdo
 	if err := hostinstall.Install(ctx, request); err != nil {
 		return withInstallInventory(ctx, err)
 	}
-	return nil
+	// Pairing runs as the account, which cannot write the system command directory: this step makes the command.
+	return ensureSystemCommandLink(systemCommandDirectory)
+}
+
+// withOperatorServices writes the local daemon and config sync units for the recorded operator once the
+// root step that writes hostd and the updater has succeeded.
+func withOperatorServices(ctx context.Context, err error) error {
+	if err != nil {
+		return err
+	}
+	return installOperatorServices(ctx, operatorCallerUID())
+}
+
+var installOperatorServices = hostinstall.InstallOperatorServices
+
+// operatorCallerUID is the uid the sudo helper named, or -1 when root ran the step directly.
+func operatorCallerUID() int {
+	if os.Getenv("PAPERBOAT_INVOKING_UID") == "" {
+		return -1
+	}
+	return invokingServiceUID()
 }
 
 // withInstallInventory ends a root install operation, failed or not, with the
 // install inventory; the operation's own failure stays first.
 func withInstallInventory(ctx context.Context, err error) error {
-	return errors.Join(err, runInstallInventory(context.WithoutCancel(ctx), invokingServiceUID(), false))
+	return errors.Join(err, runInstallInventory(context.WithoutCancel(ctx), operatorServiceUID(), false))
 }
 
 func authorizePersistedUninstall(ctx context.Context) error {
@@ -198,12 +225,20 @@ func authorizePersistedUninstall(ctx context.Context) error {
 }
 
 func systemWorkerExecutable() string {
-	uid := os.Getuid()
-	if os.Geteuid() == 0 {
-		uid = invokingServiceUID()
-	}
-	layout, _ := service.UserLayout(runtime.GOOS, uid)
+	layout, _ := service.DefaultLayout(runtime.GOOS)
 	return layout.Binary
+}
+
+// installedOperatorUID reads the installation record; a variable so tests can stand in for it.
+var installedOperatorUID = hostinstall.InstalledOperatorUID
+
+// operatorServiceUID is the account the installed runtime runs as. With no readable record (a half install) the
+// invoking account is the one that was installing.
+func operatorServiceUID() int {
+	if uid, err := installedOperatorUID(); err == nil {
+		return uid
+	}
+	return invokingServiceUID()
 }
 
 func invokingServiceUID() int {
@@ -235,4 +270,21 @@ func removeSystemWorkerCommand() error {
 		return nil
 	}
 	return os.Remove(commandPath)
+}
+
+// ensureSystemCommandLink makes directory/pb the link to the machine's one installed binary. It runs as root in the
+// privileged install step, because a non-root `pb install` cannot write the system command directory.
+func ensureSystemCommandLink(directory string) error {
+	layout, err := service.DefaultLayout(runtime.GOOS)
+	if err != nil {
+		return err
+	}
+	if target, err := os.Readlink(filepath.Join(directory, "pb")); err == nil && target == layout.Binary {
+		return nil
+	}
+	link, err := installWorkerCommand(directory, layout.Binary)
+	if err != nil {
+		return err
+	}
+	return link.Commit()
 }

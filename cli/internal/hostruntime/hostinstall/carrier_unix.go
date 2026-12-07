@@ -20,22 +20,14 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func carrierUID(instance string) (int, error) {
-	if !strings.HasPrefix(instance, "u") {
-		return 0, ErrInvalidRequest
-	}
-	uid, err := strconv.Atoi(instance[1:])
-	if err != nil || uid < 0 || instance != "u"+strconv.Itoa(uid) {
-		return 0, ErrInvalidRequest
-	}
-	return uid, nil
+func validUnixCarrierInstance(instance string) bool {
+	return instance == systemInstance
 }
 func carrierConfigPath(instance string) string {
-	uid, err := carrierUID(instance)
-	if err != nil {
+	if !validUnixCarrierInstance(instance) {
 		return ""
 	}
-	return filepath.Join(platformPaths(uid).root, "carrier", "config.json")
+	return filepath.Join(platformPaths().root, "carrier", "config.json")
 }
 
 // carrierGenerationPath is one generation's own descriptor, which its carrier
@@ -45,11 +37,10 @@ func carrierGenerationPath(instance, generation string) string {
 }
 func carrierServiceRoot(CarrierConfig) string { return "/" }
 func validateCarrierPaths(c CarrierConfig) error {
-	uid, err := carrierUID(c.Instance)
-	if err != nil || uid != c.UID || c.GID < 0 || c.OwnerSID != "" {
+	if !validUnixCarrierInstance(c.Instance) || c.UID < 0 || c.GID < 0 || c.OwnerSID != "" {
 		return ErrInvalidRequest
 	}
-	paths := platformPaths(uid)
+	paths := platformPaths()
 	root := filepath.Dir(carrierConfigPath(c.Instance))
 	if c.Executable != filepath.Join(filepath.Dir(paths.workerRollback), "pins", c.Source.SHA256, "pb") || c.HostdEndpoint != paths.hostdSocket || c.HostdTokenFile != paths.hostdToken || c.DispatchCapabilityFile != filepath.Join(root, "dispatch.cap") || c.LockPath != filepath.Join(root, "owner-"+c.Generation+".lock") {
 		return ErrInvalidRequest
@@ -71,7 +62,7 @@ func prepareCarrierConfig(ctx context.Context, r Request) (CarrierConfig, error)
 	if err != nil || group.Gid != strconv.Itoa(r.GID) {
 		return CarrierConfig{}, ErrInvalidRequest
 	}
-	paths := platformPaths(r.UID)
+	paths := platformPaths()
 	pin := filepath.Join(filepath.Dir(paths.workerRollback), "pins", r.Source.SHA256, "pb")
 	if _, err := os.Lstat(pin); installNotExistOnly(err) {
 		if err := stageBinary(r.Executable, pin, r.Source); err != nil {
@@ -119,14 +110,10 @@ func readCarrierFile(ctx context.Context, instance, path string) (CarrierConfig,
 	if err := ctx.Err(); err != nil {
 		return CarrierConfig{}, err
 	}
-	uid, err := carrierUID(instance)
-	if err != nil {
-		return CarrierConfig{}, err
-	}
-	if os.Geteuid() != 0 && os.Geteuid() != uid {
+	if !validUnixCarrierInstance(instance) {
 		return CarrierConfig{}, ErrInvalidRequest
 	}
-	f, err := openCarrierProtectedFile(CarrierConfig{UID: uid, GID: -1}, path, false)
+	f, err := openCarrierProtectedFile(CarrierConfig{UID: os.Geteuid(), GID: -1}, path, false)
 	if err != nil {
 		return CarrierConfig{}, err
 	}
@@ -149,8 +136,18 @@ func readCarrierFile(ctx context.Context, instance, path string) (CarrierConfig,
 	if err = verified.Close(); err != nil {
 		return c, err
 	}
+	if !carrierReaderAllowed(os.Geteuid(), c) {
+		return CarrierConfig{}, ErrInvalidRequest
+	}
 	return c, c.Validate()
 }
+
+// carrierReaderAllowed limits a carrier descriptor to root and the operator account. The operator is the one the
+// root-owned descriptor records from the installation record, which only root can read.
+func carrierReaderAllowed(euid int, c CarrierConfig) bool {
+	return euid == 0 || euid == c.UID
+}
+
 func openCarrierProtectedFile(c CarrierConfig, path string, writable bool) (*os.File, error) {
 	parent, err := openProtectedPinDirectory(filepath.Dir(path))
 	if err != nil {

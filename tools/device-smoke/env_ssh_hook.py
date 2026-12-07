@@ -43,7 +43,7 @@ import time
 import windows_target
 import winhost
 
-PB = '$HOME/.local/bin/pb'
+PB = '/usr/local/bin/pb'
 PROBE = 'PB_ENV_HOOK_PROBE'
 # `pb env unset` needs --yes when it cannot ask on a terminal.
 UNSET = f'{PB} env unset {PROBE} --json --yes >/dev/null 2>&1'

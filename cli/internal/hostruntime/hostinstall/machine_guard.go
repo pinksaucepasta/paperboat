@@ -20,7 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/selfupdate"
 )
 
-// Per-user installation reuses an authenticated ready machine-wide guard.
+// The installation reuses an authenticated ready machine-wide guard.
 // Explicit guard installation remains responsible for upgrading its executable.
 var existingMachineGuardReady = readyMachineGuard
 var prepareMachineGuardForInstall = prepareMachineGuardFoundation

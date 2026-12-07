@@ -31,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 PREFIX = "rel-sco"
 NAMES = {"a": f"{PREFIX}-a", "b": f"{PREFIX}-b", "r": f"{PREFIX}-r"}
 STATE = Path(os.environ.get("CONTROL_OUTAGE_STATE", f"/tmp/{PREFIX}-state.json"))
-PB = ".local/bin/pb"
+PB = "/usr/local/bin/pb"
 
 
 def host_run(host, script, timeout=120):

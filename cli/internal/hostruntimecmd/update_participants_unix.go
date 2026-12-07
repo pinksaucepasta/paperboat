@@ -32,7 +32,7 @@ type unixUpdateParticipants struct {
 }
 
 func newUnixUpdateParticipants(binary string, uid, gid int) (updated.UnixParticipants, error) {
-	layout, err := service.UserLayout(runtime.GOOS, uid)
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil || binary != layout.Binary {
 		return nil, errors.Join(updated.ErrInvalidConfig, err)
 	}
@@ -76,7 +76,7 @@ func (p *unixUpdateParticipants) Restart(ctx context.Context) error {
 // bridges. It fails only when neither side can answer.
 func (p *unixUpdateParticipants) OpenConnections(ctx context.Context) (liveconnections.Counts, error) {
 	daemon, daemonErr := p.daemonConnections(ctx)
-	incoming, carrierErr := hostinstall.CarrierOpenSSH(ctx, "u"+strconv.Itoa(p.uid))
+	incoming, carrierErr := hostinstall.CarrierOpenSSH(ctx)
 	return liveconnections.Combine(daemon, daemonErr, incoming, carrierErr)
 }
 

@@ -56,7 +56,7 @@ def devices(keys):
         out['M'] = fleet.mac(NAMES['M'])
     if 'W' in keys:
         out['W'] = fleet.windows(NAMES['W'])
-        refresh(out['W'])  # a Windows install made earlier by another step has its pb.exe under the per-user directory
+        refresh(out['W'])  # a Windows install made earlier by another step has its pb.exe under the install directory
     return out
 
 
@@ -96,13 +96,13 @@ def paste(dev, command, shell=None):
 def leftovers(dev):
     """Product paths on a machine that must not exist before an install (or after a refused one)."""
     if dev.os == 'windows':
-        script = ("$p=@('C:\\Program Files\\Paperboat','$env:LOCALAPPDATA\\Paperboat','$env:APPDATA\\Paperboat','$env:USERPROFILE\\.local\\bin\\pb.exe');"
+        script = ("$p=@('C:\\Program Files\\Paperboat','$env:LOCALAPPDATA\\Paperboat','$env:APPDATA\\Paperboat');"
                   "$p | ForEach-Object { $e=$ExecutionContext.InvokeCommand.ExpandString($_); if (Test-Path $e) { $e } }; "
                   "if (Get-Service -Name Paperboat* -ErrorAction SilentlyContinue) { 'service' }")
         return dev.sh(script).text.split()
-    script = ('for p in "$HOME/.local/bin/pb" "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/Library/Application Support/Paperboat" '
+    script = ('for p in "/usr/local/bin/pb" "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/Library/Application Support/Paperboat" '
               '/usr/local/libexec/paperboat /Library/Paperboat; do [ -e "$p" ] && echo "$p"; done; '
-              'ls /etc/systemd/system 2>/dev/null | grep -i paperboat; ls "$HOME/Library/LaunchAgents" /Library/LaunchDaemons 2>/dev/null | grep -i paperboat; true')
+              'ls /etc/systemd/system 2>/dev/null | grep -i paperboat; ls /Library/LaunchDaemons 2>/dev/null | grep -i paperboat; true')
     return [x for x in dev.sh(script).text.splitlines() if x]
 
 
@@ -140,10 +140,9 @@ def signin(dev):
 
 
 def refresh(dev):
-    """A Windows device's pb.exe path after an install made it (the per-user install directory)."""
+    """A Windows device's pb.exe path after an install made it (the one system install directory)."""
     if dev.os == 'windows':
-        found = dev.sh("(Get-ChildItem 'C:\\Program Files\\Paperboat\\users\\*\\bin\\pb.exe' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName").text.strip()
-        dev.pb_path = dev.device.pb_exe = found
+        dev.pb_path = dev.device.pb_exe = 'C:\\Program Files\\Paperboat\\bin\\pb.exe'
 
 
 def check(name, pair, action):

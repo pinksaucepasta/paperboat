@@ -56,7 +56,7 @@ class Unix:
     def run(self, argv, input=None, env=None, timeout=120, cwd=None):
         words = ['env'] + ['%s=%s' % kv for kv in (env or {}).items()] + [str(a) for a in argv]
         script = ('cd %s && ' % shlex.quote(cwd) if cwd else '') + 'exec ' + ' '.join(shlex.quote(w) for w in words)
-        command = self.prefix + ['bash', '-c', shlex.quote('export PATH=%s/.local/bin:$PATH; %s%s' % (self.home, self.pre, script))]
+        command = self.prefix + ['bash', '-c', shlex.quote('%s%s' % (self.pre, script))]
         try:
             done = subprocess.run(command, input=input, capture_output=True, timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -104,8 +104,8 @@ class Windows:
         self.device = winhost.WindowsDevice(target=target,
                                             pb_exe=self.pb_path or None, password=None)
         self.home = str(self.device.home())
-        if not self.pb_path:  # the per-user install the build made
-            found = self.sh("(Get-ChildItem 'C:\\Program Files\\Paperboat\\users\\*\\bin\\pb.exe' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName")
+        if not self.pb_path:  # the system install the build made
+            found = self.sh("(Get-ChildItem 'C:\\Program Files\\Paperboat\\bin\\pb.exe' -ErrorAction SilentlyContinue).FullName")
             self.pb_path = self.device.pb_exe = found.text.strip()
 
     def run(self, argv, input=None, env=None, timeout=120, cwd=None):
@@ -141,14 +141,14 @@ def linux(name=None, ct=None):
     if host and not ct:
         user = os.environ.get('XPLAT_L_USER', 'runner')
         return Unix(name or os.environ.get('XPLAT_L_NAME') or PREFIX + '-l', 'linux', ['ssh', host], '/home/' + user,
-                    '/home/%s/.local/bin/pb' % user, pre='export XDG_RUNTIME_DIR=/run/user/$(id -u); ')
+                    '/usr/local/bin/pb', pre='export XDG_RUNTIME_DIR=/run/user/$(id -u); ')
     if not (ct or L_CT):
         raise SystemExit('XPLAT_L_CT is not set: name the Linux container of this run')
     user, uid = os.environ.get('XPLAT_L_USER', 'tester'), os.environ.get('XPLAT_L_UID', '1001')
     docker = os.environ.get('XPLAT_L_DOCKER', 'docker').split()  # `sudo -n docker` on a host where the user is not in the docker group
     prefix = ['ssh', L_HOST, *docker, 'exec', '-i', '-u', user, '-e', 'HOME=/home/' + user,
               '-e', 'XDG_RUNTIME_DIR=/run/user/' + uid, ct or L_CT]
-    return Unix(name or os.environ.get('XPLAT_L_NAME') or PREFIX + '-l', 'linux', prefix, '/home/' + user, '/home/%s/.local/bin/pb' % user)
+    return Unix(name or os.environ.get('XPLAT_L_NAME') or PREFIX + '-l', 'linux', prefix, '/home/' + user, '/usr/local/bin/pb')
 
 
 def mac_unlock():
@@ -159,10 +159,10 @@ def mac_unlock():
 def mac(name=None):
     host = os.environ.get('XPLAT_MAC_SSH')  # a macpool-N runner instead of the Mac VM (its logins run in the GUI session)
     if host:
-        return Unix(name or os.environ.get('XPLAT_M_NAME') or PREFIX + '-m', 'darwin', ['ssh', host], '/Users/runner', '/Users/runner/.local/bin/pb')
+        return Unix(name or os.environ.get('XPLAT_M_NAME') or PREFIX + '-m', 'darwin', ['ssh', host], '/Users/runner', '/usr/local/bin/pb')
     if os.environ.get('XPLAT_ALLOW_FLEET_MAC') != '1':  # an empty XPLAT_MAC_SSH once sent an X-41 run to the fleet Mac (test-m)
         raise SystemExit('XPLAT_MAC_SSH is not set: refusing to use the fleet Mac VM (set XPLAT_ALLOW_FLEET_MAC=1 only for the fleet owner)')
-    return Unix(name or M_NAME, 'darwin', [MAC_SSH, 'vm'], '/Users/admin', '/Users/admin/.local/bin/pb', pre=mac_unlock())
+    return Unix(name or M_NAME, 'darwin', [MAC_SSH, 'vm'], '/Users/admin', '/usr/local/bin/pb', pre=mac_unlock())
 
 
 def windows(name=None):
@@ -210,7 +210,7 @@ def controller():
         home = get_setting('xplat_linux_home')
         if not home or not L_HOST:
             raise SystemExit('configure the Linux test host and its home directory')
-        return Unix(linux_name, 'linux', ['ssh', L_HOST], home, f'{home}/.local/bin/pb')
+        return Unix(linux_name, 'linux', ['ssh', L_HOST], home, '/usr/local/bin/pb')
     return linux() if os.environ.get('XPLAT_CONTROLLER') == 'L' else mac()
 
 

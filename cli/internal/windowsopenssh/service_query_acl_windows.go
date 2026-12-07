@@ -3,25 +3,34 @@
 package windowsopenssh
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
-	hostservice "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"golang.org/x/sys/windows"
 )
+
+// InstalledOwnerSID reports the account this machine is installed for, "" while it has no installation record.
+// hostinstall owns that record and registers the reader; with no reader every service permission is refused.
+var InstalledOwnerSID func() (string, error)
 
 func validatedServiceQueryOwner(serviceName, ownerSID string) (*windows.SID, error) {
 	owner, err := windows.StringToSid(ownerSID)
 	if err != nil || owner == nil || !owner.IsValid() {
 		return nil, ErrInvalidConfig
 	}
-	instance, err := hostservice.WindowsUserInstance(owner.String())
-	base := ServiceName + "-" + instance
-	valid := strings.EqualFold(serviceName, base)
-	if strings.HasPrefix(serviceName, base+"-") {
-		valid = validSSHGeneration(strings.TrimPrefix(serviceName, base+"-"))
+	valid := strings.EqualFold(serviceName, ServiceName)
+	if strings.HasPrefix(serviceName, ServiceName+"-") {
+		valid = validSSHGeneration(strings.TrimPrefix(serviceName, ServiceName+"-"))
 	}
-	if err != nil || !valid {
+	if !valid || InstalledOwnerSID == nil {
+		return nil, ErrServiceOwnership
+	}
+	installed, err := InstalledOwnerSID()
+	if err != nil {
+		return nil, errors.Join(ErrServiceOwnership, err)
+	}
+	if installed != "" && !strings.EqualFold(installed, owner.String()) {
 		return nil, ErrServiceOwnership
 	}
 	return owner, nil

@@ -22,7 +22,8 @@ import (
 // registered under an arbitrary service name, so the signed Paperboat binary
 // owns the service and supervises the pinned sshd child.
 func RunServiceHost(serviceName, sshdPath, configPath, ownerSID string) error {
-	if !strings.HasPrefix(serviceName, ServiceName+"-u") || !filepath.IsAbs(sshdPath) || !filepath.IsAbs(configPath) {
+	// validatedServiceQueryOwner admits only the fixed service and its generations.
+	if !filepath.IsAbs(sshdPath) || !filepath.IsAbs(configPath) {
 		return ErrInvalidConfig
 	}
 	if _, err := validatedServiceQueryOwner(serviceName, ownerSID); err != nil {

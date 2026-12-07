@@ -169,7 +169,7 @@ def throwaway(prefix, container):
         revoke(fleet.controller(), stale['id'])
     sh('%s rm -f %s; %s run -d --name %s --hostname %s --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock f1407s-systemd' % (d, container, d, container, container))
     time.sleep(8)
-    sh("%s exec %s bash -c \"useradd -m -u 1001 -s /bin/bash tester && echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester && loginctl enable-linger tester && systemctl start user@1001.service\"" % (d, container))
+    sh("%s exec %s bash -c \"useradd -m -u 1001 -s /bin/bash tester && echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester\"" % (d, container))
     controller_host, fleet.L_HOST = fleet.L_HOST, host_ssh
     try:
         dev = fleet.linux(name=prefix + '-rot', ct=container)

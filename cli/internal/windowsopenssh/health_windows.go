@@ -73,8 +73,8 @@ func queryLoopbackService(name string) (ServiceRecord, error) {
 }
 
 func validLoopbackServiceCommand(config Config, result Result, command string) bool {
-	if strings.Count(config.ServiceName, "-") == 2 {
+	if strings.HasPrefix(config.ServiceName, ServiceName+"-") && validSSHGeneration(strings.TrimPrefix(config.ServiceName, ServiceName+"-")) {
 		return sameGenerationServiceCommand(command, config.ServiceName, config.ServiceExecutable)
 	}
-	return sameServiceCommand(command, config.ServiceName, config.ServiceExecutable, result.SSHDPath, result.ConfigPath)
+	return sameServiceCommand(command, config.ServiceExecutable)
 }

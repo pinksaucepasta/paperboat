@@ -3,7 +3,7 @@ component runs the expected version (the coordinator's 11-27 order; the physical
 the guard on .21).
 
 Versions: `pb --version` and `pb update status` (cli_version, runtime_version) name the expected version. Components:
-every running Paperboat service process (systemd units paperboat-* and the user's paperboatd; launchd jobs
+every running Paperboat service process (systemd units paperboat-* and paperboatd; launchd jobs
 com.pinksaucepasta.paperboat.*; Windows services Paperboat*) runs the same bytes as the installed pb: hostd, updater,
 carrier, session owner, host service, daemon, and on Unix the machine guard (on Windows the guard is a scheduled task:
 doctor's machine_guard_version covers it). The RUNNING image is checked: Linux hashes /proc/PID/exe; macOS hashes the
@@ -20,19 +20,18 @@ import winhost
 
 # Prints "cli <sha>" and "<unit or label> <sha>" per running component. Runs on the machine itself (bash; sudo -n).
 UNIX_COMPONENTS = r'''
-export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 h() { if command -v sha256sum >/dev/null 2>&1; then sudo -n sha256sum "$1" | cut -d' ' -f1; else sudo -n shasum -a 256 "$1" | cut -d' ' -f1; fi; }
-cli=$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$HOME/.local/bin/pb")
+cli=$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "/usr/local/bin/pb")
 echo "cli $(h "$cli")"
 if command -v systemctl >/dev/null 2>&1; then
   for u in $(systemctl list-units --no-legend --plain --state=running 'paperboat-*' | awk '{print $1}'); do
     pid=$(systemctl show -p MainPID --value "$u"); [ "${pid:-0}" -gt 0 ] && echo "$u $(h /proc/$pid/exe || true)"
   done
-  pid=$(systemctl --user show -p MainPID --value paperboatd.service 2>/dev/null)
+  pid=$(systemctl show -p MainPID --value paperboatd.service 2>/dev/null)
   if [ "${pid:-0}" -gt 0 ]; then echo "paperboatd $(h /proc/$pid/exe || true)"; else echo "paperboatd MISSING"; fi
 else
   sudo -n launchctl list >/dev/null 2>&1 || echo "launchctl MISSING"
-  listed=$({ sudo -n launchctl list 2>/dev/null; launchctl list; } | awk '$3 ~ /^com\.pinksaucepasta\.paperboat/ && $1 ~ /^[0-9]+$/ {print $1, $3}' | sort -u)
+  listed=$(sudo -n launchctl list 2>/dev/null | awk '$3 ~ /^com\.pinksaucepasta\.paperboat/ && $1 ~ /^[0-9]+$/ {print $1, $3}' | sort -u)
   printf '%s\n' "$listed" | while read -r pid label; do
     [ -n "$pid" ] || continue
     path=$(ps -o comm= -p "$pid"); running=$(sudo -n lsof -a -p "$pid" -d txt -Fi 2>/dev/null | sed -n 's/^i//p' | head -1)

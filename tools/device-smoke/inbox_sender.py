@@ -18,7 +18,7 @@ def main():
     assert phase['state'] == 'inbox_sender_required' and len(phase['files']) == 2
     before = registration()
     assert before['machine_id'] == phase['source_machine_id']
-    binary = Path.home() / '.local/bin/pb'
+    binary = Path('/usr/local/bin/pb')
     auth = invoke(binary, 'auth', 'status', '--json')
     assert auth['signed_in'] and auth['account']['id'] == phase['sender_account']
     with tempfile.TemporaryDirectory(prefix='paperboat-inbox-sender-') as directory:

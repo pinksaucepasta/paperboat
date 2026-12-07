@@ -84,7 +84,7 @@ func (e *e2eCore) setupTeam() {
 	e.step("team: the owner's personal policy version ahead of the team generation", func() error {
 		for i := range 30 { // each save a real change (an identical one is no new version): one more empty tag
 			source := fmt.Sprintf(`{"rules": [], "tags": {"tag:e2e-%d": []}}`, i)
-			if out, err := e.pbStdin(a, source, ".local/bin/pb", "--workspace", "personal", "policy", "set", "-", "--message", "e2e-"+strconv.Itoa(i), "--yes"); err != nil {
+			if out, err := e.pbStdin(a, source, "/usr/local/bin/pb", "--workspace", "personal", "policy", "set", "-", "--message", "e2e-"+strconv.Itoa(i), "--yes"); err != nil {
 				return fmt.Errorf("policy set: %w: %s", err, lastBytes(out, 300))
 			}
 		}
@@ -129,14 +129,14 @@ func (e *e2eCore) setupTeam() {
 		return nil
 	})
 	e.step("ENV: a personal value", func() error {
-		_, err := e.pbStdin(a, "personal-ok", ".local/bin/pb", "env", "set", e2ePersonalName, "--value-stdin", "--json")
+		_, err := e.pbStdin(a, "personal-ok", "/usr/local/bin/pb", "env", "set", e2ePersonalName, "--value-stdin", "--json")
 		return err
 	})
 	e.step("ENV: the team scope and a team value", func() error {
 		if out, err := e.pb(a, "env", "team", "create", e2eTeam, "--json"); err != nil {
 			return fmt.Errorf("env team create: %w: %s", err, lastBytes(out, 300))
 		}
-		_, err := e.pbStdin(a, "team-ok", ".local/bin/pb", "--workspace", e2eTeam, "env", "set", e2eTeamName, "--team", e2eTeam, "--value-stdin", "--json")
+		_, err := e.pbStdin(a, "team-ok", "/usr/local/bin/pb", "--workspace", e2eTeam, "env", "set", e2eTeamName, "--team", e2eTeam, "--value-stdin", "--json")
 		return err
 	})
 }
@@ -175,7 +175,7 @@ func (e *e2eCore) assertTeam(phase string) {
 		}
 		started := time.Now()
 		out, err := e.run(3*time.Minute, "docker", "exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt", e.ctr(c),
-			".local/bin/pb", "preview", "8080", "--workspace", e2eTeam, "--team", "--background", "--ttl", "30m", "--json")
+			"/usr/local/bin/pb", "preview", "8080", "--workspace", e2eTeam, "--team", "--background", "--ttl", "30m", "--json")
 		e.t.Logf("%s: team preview answered after %s", phase, time.Since(started).Round(time.Millisecond))
 		if err != nil {
 			return err
@@ -190,7 +190,7 @@ func (e *e2eCore) assertTeam(phase string) {
 		}
 		name := "e2e-team-" + strings.ReplaceAll(phase, " ", "-")
 		out, err := e.run(2*time.Minute, "docker", "exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt", e.ctr(c),
-			".local/bin/pb", "--workspace", e2eTeam, "tunnel", "create", name, "--port", "8081", "--team", "--json")
+			"/usr/local/bin/pb", "--workspace", e2eTeam, "tunnel", "create", name, "--port", "8081", "--team", "--json")
 		if err != nil {
 			return err
 		}
@@ -266,7 +266,7 @@ func (e *e2eCore) pbStdin(machine, input string, args ...string) (string, error)
 // result: the typed text shows $((6*7)), only the shell on the machine prints 42 (control_outage.py does the same).
 func (e *e2eCore) connect(from, to string) error {
 	marker := "connect-ok-" + from
-	script := fmt.Sprintf(`(sleep 10; printf 'echo %[1]s-$((6*7))\n'; sleep 4; printf 'exit\n'; sleep 3) | timeout 60 script -qec '.local/bin/pb --workspace %[2]s connect %[3]s' /dev/null 2>&1 | tr -d '\r'`, marker, e2eTeam, to)
+	script := fmt.Sprintf(`(sleep 10; printf 'echo %[1]s-$((6*7))\n'; sleep 4; printf 'exit\n'; sleep 3) | timeout 60 script -qec '/usr/local/bin/pb --workspace %[2]s connect %[3]s' /dev/null 2>&1 | tr -d '\r'`, marker, e2eTeam, to)
 	return waitFor(3*time.Minute, func() error {
 		out, err := e.run(80*time.Second, "docker", "exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-e", "TERM=xterm", "-w", "/home/pbt", e.ctr(from), "bash", "-c", script)
 		if !strings.Contains(out, marker+"-42") {

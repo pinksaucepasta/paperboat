@@ -11,7 +11,7 @@ func TestSessionOwnerIndependentDefinition(t *testing.T) {
 	generation := strings.Repeat("a", 32)
 	for _, platform := range []string{"linux", "darwin"} {
 		t.Run(platform, func(t *testing.T) {
-			cfg := Config{Platform: platform, Kind: SessionOwnerKind, Instance: "u501", Generation: generation, ConfigRoot: t.TempDir(), Executable: executable(t), User: "alice", Group: "staff", Arguments: []string{"daemon", "__runtime-session-owner", "--generation", generation}, Controller: &controller{}}
+			cfg := Config{Platform: platform, Kind: SessionOwnerKind, Instance: "system", Generation: generation, ConfigRoot: t.TempDir(), Executable: executable(t), User: "alice", Group: "staff", Arguments: []string{"daemon", "__runtime-session-owner", "--generation", generation}, Controller: &controller{}}
 			owner, err := New(cfg)
 			if err != nil {
 				t.Fatal(err)

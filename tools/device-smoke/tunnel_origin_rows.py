@@ -446,7 +446,7 @@ def keepalive_scenario():
 
 def carrier_log(since):
     """The device daemon's carrier closes since `since` (Linux): reason, cause, streams cut. The machine is removed after the row."""
-    done = subprocess.run(['journalctl', '--user', '-u', 'paperboatd', '--since', '@%d' % since, '--no-pager', '-o', 'short-iso'],
+    done = subprocess.run(['sudo', '-n', 'journalctl', '-u', 'paperboatd', '--since', '@%d' % since, '--no-pager', '-o', 'short-iso'],
                           capture_output=True, text=True, timeout=60, check=False)
     return ' | '.join([line[:240] for line in done.stdout.splitlines() if 'data carrier' in line][-8:]) or 'no carrier line'
 

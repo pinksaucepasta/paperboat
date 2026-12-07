@@ -4,6 +4,7 @@ package windowsopenssh
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"reflect"
 	"sort"
@@ -11,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	hostservice "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"golang.org/x/sys/windows"
 )
 
@@ -50,24 +50,46 @@ func TestServiceOwnerQueryACLPreservesExistingRights(t *testing.T) {
 	if err != nil || repeatedString != actual {
 		t.Fatal("service query grant is not idempotent")
 	}
-	instance, err := hostservice.WindowsUserInstance(owner.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := validatedServiceQueryOwner(ServiceName+"-"+instance, owner.String()); err != nil {
+	if _, err := validatedServiceQueryOwner(ServiceName, owner.String()); err != nil {
 		t.Fatal(err)
 	}
 	generation := strings.Repeat("a", 32)
-	if _, err := validatedServiceQueryOwner(ServiceName+"-"+instance+"-"+generation, owner.String()); err != nil {
+	if _, err := validatedServiceQueryOwner(ServiceName+"-"+generation, owner.String()); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{ServiceName + "-" + instance + "-" + generation + "-extra", ServiceName + "-u000000000000000000000000-" + generation} {
+	for _, name := range []string{ServiceName + "-" + generation + "-extra", ServiceName + "-u000000000000000000000000-" + generation} {
 		if _, err := validatedServiceQueryOwner(name, owner.String()); err == nil {
 			t.Fatal("foreign generation accepted owner permission grant")
 		}
 	}
 	if _, err := validatedServiceQueryOwner(ServiceName+"-u000000000000000000000000", owner.String()); err == nil {
 		t.Fatal("foreign service accepted owner permission grant")
+	}
+}
+
+// The managed SSH services belong to the installed owner: no other account is granted anything on them.
+func TestServiceQueryOwnerIsBoundToTheInstalledOwner(t *testing.T) {
+	previous := InstalledOwnerSID
+	t.Cleanup(func() { InstalledOwnerSID = previous })
+	const installed, other = "S-1-5-21-111-222-333-1001", "S-1-5-21-111-222-333-1002"
+	generation := ServiceName + "-" + strings.Repeat("a", 32)
+	InstalledOwnerSID = func() (string, error) { return installed, nil }
+	for _, name := range []string{ServiceName, generation} {
+		if _, err := validatedServiceQueryOwner(name, installed); err != nil {
+			t.Fatalf("%s refused the installed owner: %v", name, err)
+		}
+		if _, err := validatedServiceQueryOwner(name, other); !errors.Is(err, ErrServiceOwnership) {
+			t.Fatalf("%s accepted another account: %v", name, err)
+		}
+	}
+	unreadable := errors.New("record unreadable")
+	InstalledOwnerSID = func() (string, error) { return "", unreadable }
+	if _, err := validatedServiceQueryOwner(ServiceName, installed); !errors.Is(err, unreadable) {
+		t.Fatalf("unprovable installation record error = %v", err)
+	}
+	InstalledOwnerSID = nil
+	if _, err := validatedServiceQueryOwner(ServiceName, installed); !errors.Is(err, ErrServiceOwnership) {
+		t.Fatalf("no record reader error = %v", err)
 	}
 }
 

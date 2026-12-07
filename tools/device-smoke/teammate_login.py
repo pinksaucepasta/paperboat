@@ -16,7 +16,7 @@ from pathlib import Path
 
 from teammate_profile import environment, prepare, profile_root
 
-PB = str(Path.home() / '.local/bin/pb')
+PB = os.environ.get('PAPERBOAT_SMOKE_PB') or '/usr/local/bin/pb'
 
 
 def main():

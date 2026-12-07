@@ -16,22 +16,19 @@ import (
 // These rules are pure so every platform can unit-test them; the SCM, process
 // and registry reads that feed them live in purge_sweep_windows.go.
 
-// windowsAccountServiceOwned reports whether an SCM service belongs to one
-// account instance. Session owners are PaperboatSessionOwner-<instance>-<gen>,
-// so they match on the instance delimiter, not only as a suffix.
-// PaperboatUpdateActivator is matched by its bare name as the teardown contract
-// requires.
-func windowsAccountServiceOwned(name, instance string) bool {
+func windowsAccountServiceOwned(name, _ string) bool {
 	lower := strings.ToLower(name)
-	if lower == "paperboatupdateactivator" {
-		return true
+	for _, fixed := range []string{service.WindowsActivatorName, service.WindowsUpdaterName, service.WindowsLocalDaemonName, "PaperboatHost", "PaperboatRuntimeConfig", "PaperboatRuntime", "PaperboatSshd"} {
+		if strings.EqualFold(name, fixed) {
+			return true
+		}
 	}
-	instance = strings.ToLower(instance)
-	if instance == "" || !strings.HasPrefix(lower, "paperboat") {
-		return false
+	for _, prefix := range []string{"paperboathostd-", "paperboatcarrier-", "paperboatsessionowner-", "paperboatsshd-"} {
+		if strings.HasPrefix(lower, prefix) && len(lower) > len(prefix) {
+			return true
+		}
 	}
-	marker := "-" + instance
-	return strings.HasSuffix(lower, marker) || strings.HasPrefix(lower, "paperboatsessionowner"+marker+"-") || strings.HasPrefix(lower, "paperboatcarrier"+marker+"-")
+	return false
 }
 
 // windowsAccountServices filters SCM service names down to the account's own.
@@ -102,18 +99,6 @@ func windowsPayloadProcess(image, sid string, roots, users []string) bool {
 	return sid != "" && windowsImageUnderRoots(image, roots) && slices.ContainsFunc(users, func(allowed string) bool { return strings.EqualFold(allowed, sid) })
 }
 
-// windowsOtherAccountEntries returns users-directory entries that belong to
-// another account. Any such entry keeps the shared machine guard installed.
-func windowsOtherAccountEntries(entries []string, instance string) []string {
-	var others []string
-	for _, entry := range entries {
-		if !strings.EqualFold(entry, instance) {
-			others = append(others, entry)
-		}
-	}
-	return others
-}
-
 // windowsPathListContains reports whether a PATH value contains directory as an
 // exact entry, ignoring case and a trailing separator.
 func windowsPathListContains(pathValue, directory string) bool {
@@ -146,14 +131,11 @@ func windowsAccountLeftovers(services []string, processIDs []uint32, directories
 	return leftovers
 }
 
-// purgeServiceDeclarations removes the declared runtime services of one account instance and their declarations.
-// A service registered without its declaration (an interrupted uninstall deleted the declarations first, or a
-// delete is still pending) cannot be proven ours here; it is left to the account sweep that ends the purge, which
-// deletes this account's services by name and re-scans, so the purge fails only for a service the sweep cannot delete.
-func purgeServiceDeclarations(ctx context.Context, directory, instance string, remove func(context.Context, string) error) error {
+// purgeServiceDeclarations removes the declared runtime services and their declarations.
+func purgeServiceDeclarations(ctx context.Context, directory, _ string, remove func(context.Context, string) error) error {
 	var result error
-	for _, base := range []string{"PaperboatHost", "PaperboatLocalDaemon", "PaperboatUpdated"} {
-		path := filepath.Join(directory, base+"-"+instance+".json")
+	for _, base := range []string{"PaperboatHost", service.WindowsLocalDaemonName, service.WindowsUpdaterName} {
+		path := filepath.Join(directory, base+".json")
 		if err := remove(ctx, path); errors.Is(err, service.ErrUndeclaredService) {
 			continue
 		} else if err != nil {

@@ -6,7 +6,7 @@ TARGET is a machine of TEAM that records. The signed-in account must be the team
 needs a copy of the current key) with an unlocked vault (--vault-password-file unlocks it first). Use a disposable team:
 a key chain only grows, so the team ends two generations higher. The team must have NO recording key beforehand: its
 first recording creates generation 1 (asserted by key_created_by_first_recording). --member-cmd is a command that runs the
-pb of a plain team member who can replay (arguments are appended, e.g. 'ssh member-host .local/bin/pb'); the member's vault
+pb of a plain team member who can replay (arguments are appended, e.g. 'ssh member-host /usr/local/bin/pb'); the member's vault
 must already be unlocked. Without it the member steps FAIL (never skip): the key must open for more than its owner.
 Recordings start only from the console (the web terminal's record control: an E2EE record-start over the terminal
 connection, console/lib/terminal/use-terminal-connection.ts controlRecording; there is no server HTTP call), so the

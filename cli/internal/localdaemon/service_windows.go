@@ -32,7 +32,9 @@ var runWindowsTaskCommand = defaultWindowsTaskCommand
 var listWindowsTaskNames = defaultListWindowsTaskNames
 var readWindowsDaemonPIDLock = defaultReadWindowsDaemonPIDLock
 var openWindowsDaemonProcess = defaultOpenWindowsDaemonProcess
-var windowsDaemonLayout = hostruntimeservice.WindowsUserLayout
+var windowsDaemonLayout = func() (hostruntimeservice.Layout, error) {
+	return hostruntimeservice.DefaultLayout("windows")
+}
 var probeWindowsLocalDaemonService = defaultProbeWindowsLocalDaemonService
 var stopWindowsLocalDaemonService = defaultStopWindowsLocalDaemonService
 var startWindowsLocalDaemonService = defaultStartWindowsLocalDaemonService
@@ -47,7 +49,7 @@ type windowsDaemonPIDLock struct {
 }
 
 const windowsDaemonOwnerSchema = "paperboat.windows-local-daemon-owner/v1"
-const windowsLocalDaemonServiceName = "PaperboatLocalDaemon"
+const windowsLocalDaemonServiceName = hostruntimeservice.WindowsLocalDaemonName
 const windowsLocalDaemonServiceStopTimeout = 30 * time.Second
 
 type windowsDaemonOwnerRecord struct {
@@ -92,7 +94,7 @@ func installWindowsCurrentUserService(ctx context.Context, executable, configPat
 		return invokeWindowsOwnerServiceStart(ctx, ownerSID)
 	}
 	// A command that observed a cold local pipe starts the service; it never registers
-	// one. That needs administrator rights and is pb service install (CreateCurrentUserService).
+	// one. That needs administrator rights and is pb service install (CreateSystemService).
 	return fmt.Errorf("%w: %w", ErrServiceNotInstalled, windows.ERROR_SERVICE_DOES_NOT_EXIST)
 }
 
@@ -382,11 +384,10 @@ func startWindowsOwnerService(ctx context.Context, ownerSID string) error {
 }
 
 func windowsOwnerServiceName(ownerSID string) (string, error) {
-	instance, err := hostruntimeservice.WindowsUserInstance(ownerSID)
-	if err != nil {
+	if !validWindowsOwnerSID(ownerSID) {
 		return "", ErrInvalidInventoryConfig
 	}
-	return "PaperboatLocalDaemon-" + instance, nil
+	return windowsLocalDaemonServiceName, nil
 }
 
 func validWindowsOwnerSID(ownerSID string) bool {
@@ -543,7 +544,7 @@ func validateOwnedWindowsDaemon(identity windowsDaemonProcessIdentity, lock wind
 	record := lock.Record
 	executable := identity.Executable
 	if !strings.EqualFold(filepath.Clean(executable), record.Executable) {
-		layout, layoutErr := windowsDaemonLayout(ownerSID)
+		layout, layoutErr := windowsDaemonLayout()
 		if layoutErr != nil || !strings.EqualFold(record.Executable, layout.Binary) || !strings.EqualFold(filepath.Clean(executable), layout.BinaryRollback) {
 			return errUnsafeWindowsDaemonProcess
 		}

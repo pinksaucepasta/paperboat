@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,11 +42,7 @@ func InstallService(ctx context.Context, serviceName, serviceExecutable, sshdPat
 	}
 	defer manager.Disconnect()
 	service, err := manager.OpenService(serviceName)
-	instance := strings.TrimPrefix(serviceName, ServiceName+"-")
-	if len(instance) != 25 || instance[0] != 'u' {
-		return ErrInvalidConfig
-	}
-	arguments := []string{"daemon", "__windows-sshd-service", "--instance", instance}
+	arguments := serviceArguments()
 	restartRequired := false
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		service, err = manager.CreateService(serviceName, serviceExecutable, mgr.Config{
@@ -60,11 +57,11 @@ func InstallService(ctx context.Context, serviceName, serviceExecutable, sshdPat
 			return configErr
 		}
 		expectedCommand := windows.ComposeCommandLine(append([]string{serviceExecutable}, arguments...))
-		if !samePaperboatServiceCommand(current.BinaryPathName, serviceName, sshdPath, configPath) {
+		if !samePaperboatServiceCommand(current.BinaryPathName) {
 			service.Close()
 			return ErrServiceOwnership
 		}
-		restartRequired = !sameServiceCommand(current.BinaryPathName, serviceName, serviceExecutable, sshdPath, configPath)
+		restartRequired = !sameServiceCommand(current.BinaryPathName, serviceExecutable)
 		current.BinaryPathName = expectedCommand
 		current.StartType = mgr.StartAutomatic
 		current.ErrorControl = mgr.ErrorNormal
@@ -83,7 +80,7 @@ func InstallService(ctx context.Context, serviceName, serviceExecutable, sshdPat
 		return err
 	}
 	installed, err := service.Config()
-	if err != nil || !sameServiceCommand(installed.BinaryPathName, serviceName, serviceExecutable, sshdPath, configPath) || !strings.EqualFold(installed.ServiceStartName, "LocalSystem") || installed.StartType != mgr.StartAutomatic && installed.StartType != mgr.StartDisabled || installed.ErrorControl != mgr.ErrorNormal || installed.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
+	if err != nil || !sameServiceCommand(installed.BinaryPathName, serviceExecutable) || !strings.EqualFold(installed.ServiceStartName, "LocalSystem") || installed.StartType != mgr.StartAutomatic && installed.StartType != mgr.StartDisabled || installed.ErrorControl != mgr.ErrorNormal || installed.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
 		return errors.Join(ErrServiceOwnership, err)
 	}
 	if err := grantServiceOwnerQuery(service.Handle, serviceName, ownerSID); err != nil {
@@ -143,16 +140,18 @@ func waitForServiceState(ctx context.Context, service *mgr.Service, wanted svc.S
 	}
 }
 
-func sameServiceCommand(command, serviceName, serviceExecutable, sshdPath, configPath string) bool {
+// serviceArguments is how the managed SSH service starts pb: the installed owner is read from the protected
+// runtime record, never from the command line.
+func serviceArguments() []string { return []string{"daemon", "__windows-sshd-service"} }
+
+func sameServiceCommand(command, serviceExecutable string) bool {
 	arguments, err := windows.DecomposeCommandLine(command)
-	instance := strings.TrimPrefix(serviceName, ServiceName+"-")
-	return err == nil && len(arguments) == 5 && sameWindowsPath(arguments[0], serviceExecutable) && arguments[1] == "daemon" && arguments[2] == "__windows-sshd-service" && arguments[3] == "--instance" && arguments[4] == instance
+	return err == nil && len(arguments) > 0 && sameWindowsPath(arguments[0], serviceExecutable) && slices.Equal(arguments[1:], serviceArguments())
 }
 
-func samePaperboatServiceCommand(command, serviceName, sshdPath, configPath string) bool {
+func samePaperboatServiceCommand(command string) bool {
 	arguments, err := windows.DecomposeCommandLine(command)
-	instance := strings.TrimPrefix(serviceName, ServiceName+"-")
-	return err == nil && len(arguments) == 5 && arguments[1] == "daemon" && arguments[2] == "__windows-sshd-service" && arguments[3] == "--instance" && arguments[4] == instance
+	return err == nil && len(arguments) > 0 && slices.Equal(arguments[1:], serviceArguments())
 }
 
 func sameWindowsPath(first, second string) bool {
@@ -187,7 +186,7 @@ func RemoveServiceOwned(ctx context.Context, config Config) error {
 	if err != nil {
 		return err
 	}
-	if !sameOwnedServiceCommand(current.BinaryPathName, serviceExecutable, config) {
+	if !sameServiceCommand(current.BinaryPathName, serviceExecutable) {
 		return ErrServiceOwnership
 	}
 	status, queryErr := service.Query()
@@ -206,10 +205,4 @@ func RemoveServiceOwned(ctx context.Context, config Config) error {
 		}
 	}
 	return service.Delete()
-}
-
-func sameOwnedServiceCommand(command, serviceExecutable string, config Config) bool {
-	sshdPath := filepath.Join(config.InstallRoot, "sshd.exe")
-	configPath := filepath.Join(config.StateRoot, "sshd_config")
-	return sameServiceCommand(command, config.ServiceName, serviceExecutable, sshdPath, configPath)
 }

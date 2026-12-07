@@ -15,16 +15,16 @@ import (
 )
 
 func runUpdated(ctx context.Context, args []string, _ io.Writer, stderr io.Writer) error {
-	instance, err := resolveWindowsServiceInstance("PaperboatUpdated", args)
+	instance, err := resolveWindowsServiceInstance(service.WindowsUpdaterName, args)
 	if err != nil {
 		return err
 	}
 	workerConfig, err := windowsUpdatedConfig(instance)
 	if err != nil {
-		recordWindowsServiceLaunchFailure(windowsInstanceServiceName("PaperboatUpdated", instance.name), err)
+		recordWindowsServiceLaunchFailure(service.WindowsUpdaterName, err)
 		return err
 	}
-	serviceName := windowsInstanceServiceName("PaperboatUpdated", instance.name)
+	serviceName := service.WindowsUpdaterName
 	err = service.RunWindowsSystemServiceWithReady(serviceName, func(serviceCtx context.Context, ready func() error) error {
 		go sweepRetiredImages(serviceCtx, instance.layout)
 		runErr := updated.RunWindowsWithReady(serviceCtx, workerConfig, ready)
@@ -59,11 +59,11 @@ func sweepRetiredImages(ctx context.Context, layout service.Layout) {
 }
 
 func runActivator(_ context.Context, args []string, _ io.Writer, _ io.Writer) error {
-	instance, err := resolveWindowsServiceInstance("PaperboatUpdateActivator", args)
+	instance, err := resolveWindowsServiceInstance(service.WindowsActivatorName, args)
 	if err != nil {
 		return err
 	}
-	serviceName := windowsInstanceServiceName("PaperboatUpdateActivator", instance.name)
+	serviceName := service.WindowsActivatorName
 	config, err := windowsUpdatedConfig(instance)
 	if err != nil {
 		recordWindowsServiceLaunchFailure(serviceName, err)
@@ -95,10 +95,10 @@ func windowsUpdatedConfigFor(config hostinstall.WindowsRuntimeConfig, layout ser
 	// The protected Source describes current feature code; the pinned native
 	// executable retains its own identity in the existing service declaration.
 	tokenFile := config.TokenFile
-	installState, _ := hostinstall.WindowsInstanceConfigPath(config.Instance)
+	installState := hostinstall.WindowsInstallConfigPath()
 	return updated.WindowsConfig{ReconcileCarrier: func(ownerCtx context.Context) error {
-		return hostinstall.ReconcileInstalledCarrier(ownerCtx, config.Instance, updated.ProtectedWindowsPinReferences)
+		return hostinstall.ReconcileInstalledCarrier(ownerCtx, updated.ProtectedWindowsPinReferences)
 	}, SessionOwners: func(ownerCtx context.Context) (sessionowner.Coordinator, error) {
-		return hostinstall.InstalledSessionOwnerCoordinator(ownerCtx, config.Instance)
+		return hostinstall.InstalledSessionOwnerCoordinator(ownerCtx)
 	}, Source: config.Source, StateRoot: layout.UpdateStateRoot, RuntimeStateRoot: config.StateRoot, Binary: layout.Binary, BinaryRollback: layout.BinaryRollback, BinaryStaged: layout.BinaryStaged, OwnerSID: config.OwnerSID, MachineID: config.MachineID, RepositoryURL: config.Artifact.RepositoryURL, TokenFile: tokenFile, InstallState: installState, ControlSocket: layout.UpdaterSocket, HealthURL: "http://" + config.ListenAddress + "/healthz", ActiveVersion: config.Source.Version, Architecture: config.Source.Architecture, AutomaticChecks: config.Source.AutomaticUpdates, Pending: !config.Committed}
 }

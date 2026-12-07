@@ -26,7 +26,7 @@ func OwnedServiceExecutable(config Config) (string, error) {
 		return "", err
 	}
 	args, err := windows.DecomposeCommandLine(declaration.BinaryPathName)
-	if err != nil || len(args) == 0 || !sameOwnedServiceCommand(declaration.BinaryPathName, args[0], config) || !(strings.EqualFold(declaration.ServiceStartName, "LocalSystem") || strings.EqualFold(declaration.ServiceStartName, "SYSTEM") || strings.EqualFold(declaration.ServiceStartName, `NT AUTHORITY\SYSTEM`)) {
+	if err != nil || len(args) == 0 || !sameServiceCommand(declaration.BinaryPathName, args[0]) || !(strings.EqualFold(declaration.ServiceStartName, "LocalSystem") || strings.EqualFold(declaration.ServiceStartName, "SYSTEM") || strings.EqualFold(declaration.ServiceStartName, `NT AUTHORITY\SYSTEM`)) {
 		return "", ErrServiceOwnership
 	}
 	return args[0], nil

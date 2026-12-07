@@ -29,15 +29,15 @@ one_liner="curl -fsSL '$PAPERBOAT_INSTALLER_URL' | sh -s -- --no-setup"
 
 step "published one-liner installs the release"
 inside_user "$one_liner" > "$work/out" 2>&1 || { tail -30 "$work/out"; fail "one-liner failed"; }
-inside_user '~/.local/bin/pb --version' | grep -q "Version $expect" || fail "installed version is not $expect"
-inside_user 'systemctl --user is-active --quiet paperboatd.service' || fail "daemon is not running"
+inside_user '/usr/local/bin/pb --version' | grep -q "Version $expect" || fail "installed version is not $expect"
+inside_user 'systemctl is-active --quiet paperboatd.service' || fail "daemon is not running"
 inside 'systemctl is-active --quiet paperboat-machineguard.service' || fail "machine guard is not running"
-inside_user '~/.local/bin/pb doctor --json' > "$work/doctor" 2>&1 || true
+inside_user '/usr/local/bin/pb doctor --json' > "$work/doctor" 2>&1 || true
 grep -q '"checks"\|"name"' "$work/doctor" || { head -c 400 "$work/doctor"; fail "pb doctor did not report"; }
 
 step "the default ending of the one-liner reaches the browser approval link"
 # The bare one-liner continues into `pb login`; on a fresh host it must print an approval link.
-inside_user '~/.local/bin/pb login --no-browser' > "$work/login" 2>&1 &
+inside_user '/usr/local/bin/pb login --no-browser' > "$work/login" 2>&1 &
 login_pid=$!
 for _ in $(seq 1 20); do grep -q 'https://' "$work/login" 2>/dev/null && break; sleep 1; done
 grep -q 'https://' "$work/login" || { head -c 400 "$work/login"; kill "$login_pid" 2>/dev/null || true; fail "pb login printed no approval link"; }
@@ -46,11 +46,11 @@ wait "$login_pid" 2>/dev/null || true
 
 step "re-running the one-liner keeps a working install"
 inside_user "$one_liner" > "$work/out2" 2>&1 || { tail -30 "$work/out2"; fail "re-run failed"; }
-inside_user '~/.local/bin/pb --version' | grep -q "Version $expect" || fail "version changed on re-run"
-inside_user 'systemctl --user is-active --quiet paperboatd.service' || fail "daemon stopped after re-run"
+inside_user '/usr/local/bin/pb --version' | grep -q "Version $expect" || fail "version changed on re-run"
+inside_user 'systemctl is-active --quiet paperboatd.service' || fail "daemon stopped after re-run"
 
 step "pb uninstall removes it"
-inside_user '~/.local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)"' > "$work/out3" 2>&1 || { tail -20 "$work/out3"; fail "uninstall failed"; }
-inside_user '! test -e ~/.local/bin/pb' || fail "uninstall left the executable"
+inside_user '/usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)"' > "$work/out3" 2>&1 || { tail -20 "$work/out3"; fail "uninstall failed"; }
+inside_user '! test -e /usr/local/bin/pb' || fail "uninstall left the executable"
 inside '! systemctl is-active --quiet paperboat-machineguard.service' || fail "uninstall left the machine guard"
 echo "PASS pb one-liner on $base ($(inside 'uname -m'))"

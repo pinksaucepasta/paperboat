@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -71,7 +70,7 @@ func TestNativeDarwinInstalledCandidateLifecycle(t *testing.T) {
 	t.Setenv("TMPDIR", filepath.Join(home, "run"))
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", identityRoot)
 	t.Setenv("PAPERBOAT_CONFIG", cfgPath)
-	definition := filepath.Join(home, "Library", "LaunchAgents", hostservice.DaemonLabel+".plist")
+	definition := filepath.Join(string(filepath.Separator), "Library", "LaunchDaemons", hostservice.DaemonLabel+".plist")
 	if _, err := os.Lstat(definition); err == nil {
 		t.Fatalf("refusing to replace existing service definition %s", definition)
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -85,16 +84,16 @@ func TestNativeDarwinInstalledCandidateLifecycle(t *testing.T) {
 		if installed {
 			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cleanupCancel()
-			_ = RemoveCurrentUserService(cleanupCtx, candidate)
+			_ = RemoveSystemService(cleanupCtx, candidate)
 		}
 	})
-	if err := InstallCurrentUserService(ctx, candidate, cfgPath, cfg.ServerURL); err != nil {
+	if err := InstallSystemService(ctx, candidate, cfgPath, cfg.ServerURL); err != nil {
 		t.Fatalf("install: %v", err)
 	}
 	installed = true
 	assertNativeDarwinCandidateReady(t, candidate, expectedVersion)
 	info, err := os.Stat(definition)
-	if err != nil || info.Mode().Perm() != 0o600 {
+	if err != nil || info.Mode().Perm()&0o022 != 0 {
 		t.Fatalf("definition permissions=%v err=%v", info, err)
 	}
 	body, err := os.ReadFile(definition)
@@ -102,16 +101,16 @@ func TestNativeDarwinInstalledCandidateLifecycle(t *testing.T) {
 		t.Fatalf("definition does not invoke candidate pb daemon: %v", err)
 	}
 
-	if err := InstallCurrentUserService(ctx, candidate, cfgPath, cfg.ServerURL); err != nil {
+	if err := InstallSystemService(ctx, candidate, cfgPath, cfg.ServerURL); err != nil {
 		t.Fatalf("repair: %v", err)
 	}
 	assertNativeDarwinCandidateReady(t, candidate, expectedVersion)
-	domain := "gui/" + strconv.Itoa(os.Getuid()) + "/" + hostservice.DaemonLabel
+	domain := "system/" + hostservice.DaemonLabel
 	if output, err := exec.Command("launchctl", "kill", "SIGKILL", domain).CombinedOutput(); err != nil {
 		t.Fatalf("kill service: %v: %s", err, output)
 	}
 	assertNativeDarwinCandidateReady(t, candidate, expectedVersion)
-	if err := RemoveCurrentUserService(ctx, candidate); err != nil {
+	if err := RemoveSystemService(ctx, candidate); err != nil {
 		t.Fatalf("uninstall: %v", err)
 	}
 	installed = false
@@ -148,7 +147,7 @@ func assertNativeDarwinCandidateReady(t *testing.T, candidate, expectedVersion s
 			return
 		}
 		if time.Now().After(deadline) {
-			domain := "gui/" + strconv.Itoa(os.Getuid()) + "/" + hostservice.DaemonLabel
+			domain := "system/" + hostservice.DaemonLabel
 			output, _ := exec.Command("launchctl", "print", domain).CombinedOutput()
 			t.Fatalf("candidate daemon did not become ready: %v; launchd: %s", snapshotErr, output)
 		}

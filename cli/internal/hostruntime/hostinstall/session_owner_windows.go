@@ -7,21 +7,74 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"golang.org/x/sys/windows"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
+// WindowsSessionOwnerInstance names the one session-owner family of the system install.
+const WindowsSessionOwnerInstance = systemInstance
+
+// WindowsSessionOwnerCatalogRoot is the one directory the installer writes session-owner descriptors to and the
+// session owners read them from.
+func WindowsSessionOwnerCatalogRoot() string {
+	return filepath.Join(WindowsProgramDataRoot(), "session-owners")
+}
+
+func init() { windowsopenssh.InstalledOwnerSID = installedWindowsOwnerSID }
+
+// installedWindowsOwnerSID is the account of the protected runtime record, or "" while there is no record. A record
+// that cannot be proven is an error, never "no owner".
+func installedWindowsOwnerSID() (string, error) {
+	config, err := readWindowsRuntimeConfig()
+	if installNotExistOnly(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	trustedOwner, err := windowsRuntimeTrustedOwner()
+	if err != nil {
+		return "", err
+	}
+	if err := validateWindowsRuntimeSecurity(WindowsInstallConfigPath(), trustedOwner, windowsRuntimeCurrentFileDACL(config.OwnerSID), "config"); err != nil {
+		return "", err
+	}
+	return config.OwnerSID, nil
+}
+
+// VerifyWindowsInstalledOwner refuses every account but the one this machine is installed for. The protected machine
+// root names that account before the first service starts (the runtime record is written later in a fresh install);
+// once a record exists it must name the same account, and the root is not rewritten for another one
+// (refuseWindowsRootForAnotherOwner).
+func VerifyWindowsInstalledOwner(ownerSID string) error {
+	if !validSID(ownerSID) {
+		return ErrInvalidRequest
+	}
+	trustedOwner, err := windowsRuntimeTrustedOwner()
+	if err != nil {
+		return err
+	}
+	if err := validateWindowsRuntimeSecurity(WindowsProgramDataRoot(), trustedOwner, windowsRuntimeCurrentRootDACL(ownerSID), "root"); err != nil {
+		return err
+	}
+	installed, err := installedWindowsOwnerSID()
+	if err != nil {
+		return err
+	}
+	if installed != "" && !strings.EqualFold(installed, ownerSID) {
+		return ErrInvalidRequest
+	}
+	return nil
+}
+
 func sessionOwnerCatalog(request Request) (sessionowner.Catalog, string, error) {
-	instance, err := WindowsInstanceForSID(request.OwnerSID)
-	if err != nil {
-		return sessionowner.Catalog{}, "", err
+	if !validSID(request.OwnerSID) {
+		return sessionowner.Catalog{}, "", ErrInvalidRequest
 	}
-	root, err := WindowsInstanceRoot(instance)
-	if err != nil {
-		return sessionowner.Catalog{}, "", err
-	}
-	return sessionowner.Catalog{Root: filepath.Join(root, "session-owners"), ConfigRoot: root, OwnerSID: request.OwnerSID, User: "Paperboat", Group: "Paperboat", Maximum: config.DefaultResources.MaxSessions + 1, Runner: service.ExecRunner{}}, instance, nil
+	return sessionowner.Catalog{Root: WindowsSessionOwnerCatalogRoot(), ConfigRoot: WindowsProgramDataRoot(), OwnerSID: request.OwnerSID, User: "Paperboat", Group: "Paperboat", Maximum: config.DefaultResources.MaxSessions + 1, Runner: service.ExecRunner{}}, systemInstance, nil
 }
 func NativeSessionOwnerConfig(ctx context.Context, request Request) (sessionowner.Catalog, sessionowner.Descriptor, error) {
 	if ctx == nil {
@@ -44,7 +97,7 @@ func NativeSessionOwnerConfig(ctx context.Context, request Request) (sessionowne
 	if err != nil {
 		return c, sessionowner.Descriptor{}, err
 	}
-	layout, err := service.WindowsUserLayout(request.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return c, sessionowner.Descriptor{}, err
 	}
@@ -78,12 +131,12 @@ func prepareSessionOwner(ctx context.Context, request Request, _ service.Layout)
 	return PrepareSessionOwner(ctx, request)
 }
 
-func InstalledSessionOwnerCoordinator(ctx context.Context, instance string) (sessionowner.Coordinator, error) {
-	cfg, err := LoadWindowsRuntimeConfigForInstance(instance)
+func InstalledSessionOwnerCoordinator(ctx context.Context) (sessionowner.Coordinator, error) {
+	cfg, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		return sessionowner.Coordinator{}, err
 	}
-	layout, err := service.WindowsUserLayout(cfg.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return sessionowner.Coordinator{}, err
 	}

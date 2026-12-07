@@ -64,19 +64,61 @@ func newInstallJournal(paths installPaths, source installsource.Source) (install
 	return journal, err
 }
 
-func platformPaths(uid int) installPaths {
-	layout, err := service.UserLayout(runtime.GOOS, uid)
+// installerStateDir is the root-owned directory of the installation's own records on platform.
+func installerStateDir(platform string) string {
+	if platform == "darwin" {
+		return "/Library/Application Support/Paperboat"
+	}
+	return "/var/lib/paperboat-installer"
+}
+
+// InstallMetadataPath is the installation record that uninstall, reset and the purge read.
+func InstallMetadataPath(platform string) string {
+	return filepath.Join(installerStateDir(platform), "install-metadata.json")
+}
+
+// InstalledOperatorUID is the account the installation runs as, from its root-protected record. Whoever runs a
+// later privileged step (another administrator) need not be that account.
+func InstalledOperatorUID() (int, error) {
+	if os.Geteuid() != 0 {
+		return -1, ErrNotPrivileged
+	}
+	request, err := loadRecordedInstall(platformPaths().metadata)
+	if err != nil {
+		return -1, err
+	}
+	return request.UID, nil
+}
+
+// loadRecordedInstall reads the installation record for a root step that has no caller account to bind it to (the
+// administrator need not be the operator): it is bound to the operator uid the record itself holds.
+func loadRecordedInstall(path string) (Request, error) {
+	if os.Geteuid() != 0 {
+		return Request{}, ErrNotPrivileged
+	}
+	body, err := readProtectedInstallState(path, 128<<10)
+	if err != nil {
+		return Request{}, err
+	}
+	var record struct {
+		UID *int `json:"uid"`
+	}
+	if err := json.Unmarshal(body, &record); err != nil || record.UID == nil {
+		return Request{}, hostInstallFailure("reading installation state failed", ErrInvalidRequest, err)
+	}
+	return loadInstallMetadata(path, *record.UID)
+}
+
+func platformPaths() installPaths {
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		panic(hostInstallFailure("unsupported Unix service layout", err))
 	}
-	root := layout.InstallRoot
-	instance := "u" + strconv.Itoa(uid)
-	installerState, runtimeState := filepath.Join("/var/lib/paperboat-installer/users", instance), filepath.Join("/var/lib/paperboat/users", instance)
+	installerState, runtimeState := installerStateDir(runtime.GOOS), "/var/lib/paperboat"
 	if runtime.GOOS == "darwin" {
-		installerState = filepath.Join("/Library/Application Support/Paperboat/users", instance)
 		runtimeState = installerState
 	}
-	p := installPaths{instance: instance, root: root, installerState: installerState, runtimeState: runtimeState}
+	p := installPaths{instance: systemInstance, root: layout.InstallRoot, installerState: installerState, runtimeState: runtimeState}
 	p.worker = layout.Binary
 	// Release slots are kept in a dedicated root-owned directory so the
 	// updater can atomically stage, promote, and roll back without touching the
@@ -84,7 +126,7 @@ func platformPaths(uid int) installPaths {
 	p.workerNext = layout.BinaryStaged
 	p.workerRollback = layout.BinaryRollback
 	p.journal = filepath.Join(installerState, "install-journal.json")
-	p.metadata = filepath.Join(installerState, "install-metadata.json")
+	p.metadata = InstallMetadataPath(runtime.GOOS)
 	p.hostdToken = filepath.Join(runtimeState, "hostd.token")
 	p.hostdSocket = layout.HostdSocket
 	p.updaterSocket = layout.UpdaterSocket
@@ -97,19 +139,19 @@ func platformPaths(uid int) installPaths {
 	return p
 }
 
-// RuntimeStateDir is the account's root-owned runtime state directory. The host
+// RuntimeStateDir is the root-owned runtime state directory. The host
 // service keeps its availability policy and power baseline here, beside hostd's
 // token, so uninstall restores and removes exactly what it wrote.
-func RuntimeStateDir(uid int) string { return platformPaths(uid).runtimeState }
+func RuntimeStateDir(_ int) string { return platformPaths().runtimeState }
 
 // LoadEnrolledOwner returns the committed, root-protected installation
-// identity for the requested Unix account. The privileged updater uses this
+// identity for the enrolled host runtime. The privileged updater uses this
 // to launch owner-scoped readiness probes without trusting caller input.
 func LoadEnrolledOwner(uid int) (Request, error) {
 	if os.Geteuid() != 0 {
 		return Request{}, ErrNotPrivileged
 	}
-	return loadInstallMetadata(platformPaths(uid).metadata, uid)
+	return loadInstallMetadata(platformPaths().metadata, uid)
 }
 
 // writeNewHostdToken creates the token with temp file + rename, so a crash or a full disk leaves either no
@@ -147,18 +189,6 @@ func ensureHostdToken(paths installPaths, request Request) error {
 		return err
 	}
 	return os.Chmod(paths.hostdToken, 0o600)
-}
-
-func ensureSharedUserParents(paths installPaths) error {
-	// On Linux too: a strict-umask attempt left /var/lib/paperboat(/users) 0700, and hostd cannot reach its token.
-	users := filepath.Dir(paths.runtimeState)
-	root := filepath.Dir(users)
-	for _, path := range []string{root, users} {
-		if err := secureRootDirectory(path, 0o755); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func ensureManagedDirectories(paths installPaths, request Request) error {
@@ -274,7 +304,7 @@ func decodeInstallRequest(body []byte, sudoUID int) (Request, error) {
 	if err != nil {
 		return Request{}, hostInstallFailure("reading installation state failed", ErrInvalidRequest, err)
 	}
-	if request.Schema != SchemaV1 || request.Platform != runtime.GOOS || !validRunIdentity(request) || request.UID != sudoUID {
+	if request.Schema != SchemaV1 || request.Platform != runtime.GOOS || !validRunIdentity(request) || request.UID < 0 || request.UID != sudoUID {
 		return Request{}, ErrInvalidRequest
 	}
 	account, err := user.Lookup(request.User)
@@ -489,7 +519,7 @@ func removeJournal(path string) (resultErr error) {
 	return directory.Sync()
 }
 
-func removeInstalledFiles(ctx context.Context, paths installPaths) error {
+func removeInstalledFiles(ctx context.Context, paths installPaths, uid int) error {
 	keep, _ := ctx.Value(resetCLIContextKey{}).(string)
 	var result error
 	carrierSocket := ""
@@ -539,14 +569,10 @@ func removeInstalledFiles(ctx context.Context, paths installPaths) error {
 		}
 	}
 	if runtime.GOOS == "linux" && paths.hostdSocket != "" {
-		uid, err := carrierUID(paths.instance)
-		if err != nil {
-			return errors.Join(result, err)
-		}
-		if paths.hostdSocket != platformPaths(uid).hostdSocket {
+		if paths.hostdSocket != platformPaths().hostdSocket {
 			return errors.Join(result, ErrInvalidRequest)
 		}
-		for _, directory := range []string{filepath.Dir(paths.hostdSocket), filepath.Join("/run", "paperboat-carrier-"+paths.instance)} {
+		for _, directory := range []string{filepath.Dir(paths.hostdSocket), filepath.Join("/run", "paperboat-carrier")} {
 			info, err := os.Lstat(directory)
 			if installNotExistOnly(err) {
 				continue
@@ -567,29 +593,17 @@ func removeInstalledFiles(ctx context.Context, paths installPaths) error {
 	return result
 }
 
-// purgeOwnedState removes the account's state directories as a whole, whatever build wrote what is in them, then the
-// shared parent (/var/lib/paperboat, /var/lib/paperboat-installer, "/Library/Application Support/Paperboat") once no
-// other account's directory is left in it. A symlink in place of a directory is unlinked, never followed.
+// purgeOwnedState removes the host installation's state directories as a whole.
+// A symlink in place of a directory is unlinked, never followed.
 func purgeOwnedState(ctx context.Context, paths installPaths, keep string) error {
 	var result error
 	seen := map[string]bool{}
-	var parents []string
 	for _, directory := range []string{paths.runtimeState, paths.installerState} {
 		if directory == "" || !filepath.IsAbs(directory) || seen[directory] {
 			continue
 		}
 		seen[directory] = true
 		result = errors.Join(result, removeOwnedDirectory(ctx, directory, keep))
-		if users := filepath.Dir(directory); filepath.Base(users) == "users" {
-			parents = append(parents, users)
-		}
-	}
-	for _, users := range parents {
-		// Remove fails while another account's directory is in it; that account still owns the parent.
-		if err := os.Remove(users); err != nil && !installNotExistOnly(err) {
-			continue
-		}
-		result = errors.Join(result, removeOwnedDirectory(ctx, filepath.Dir(users), keep))
 	}
 	return result
 }
@@ -744,3 +758,8 @@ func ensureInstallTreeUnder(base, directory string) error {
 	}
 	return nil
 }
+
+// HostdTokenPath is the system installation's hostd token: written by the root installer, owned by the recorded
+// operator (mode 0600) inside a root-owned 0755 directory. Any account can stat it, so its owner names the operator
+// without root and without reading the root-only install record; its absence means there is no system install.
+func HostdTokenPath() string { return platformPaths().hostdToken }

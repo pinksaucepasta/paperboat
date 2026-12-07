@@ -50,13 +50,36 @@ func uninstallCommand() *cobra.Command {
 				command.SetOut(io.Discard)
 				command.SetErr(io.Discard)
 			}
+			// Root also removes the operator account's own files: its sign-in and Inbox are read from that account's home,
+			// and root's own steps use root's home even when sudo kept the operator's.
+			operator := findUninstallOperator()
+			leaveOperator := func() {}
+			if operator != nil {
+				leaveOperator = operator.enter()
+			}
 			endRecord := hostruntimecmd.StartWaitStep(command.ErrOrStderr(), "Removing this computer from your account...")
-			serverRecordNotice := removeOwnServerRecord(actionContext(command, nil))
+			var serverRecordNotice string
+			if operator != nil {
+				serverRecordNotice = removeServerRecordAsOperator(command, *operator)
+			} else {
+				serverRecordNotice = removeOwnServerRecord(actionContext(command, nil))
+			}
 			endRecord(serverRecordNotice == "")
 			if serverRecordNotice != "" && !jsonOutput {
 				fmt.Fprintln(command.ErrOrStderr(), serverRecordNotice)
 			}
-			preservedInboxes, inboxErr := uninstallInboxPaths(command)
+			var operatorInboxes []string
+			var operatorInboxErr error
+			if operator != nil {
+				operatorInboxes, operatorInboxErr = uninstallInboxPaths(command)
+				leaveOperator()
+				if root := lookupUninstallAccount(0); root != nil {
+					defer root.enter()()
+				}
+			}
+			rootInboxes, inboxErr := uninstallInboxPaths(command)
+			preservedInboxes := append(append([]string(nil), rootInboxes...), operatorInboxes...)
+			inboxErr = errors.Join(inboxErr, operatorInboxErr)
 			foreign := foreignPathsOf(command, preservedInboxes)
 			executable, executableErr := os.Executable()
 			home, homeErr := os.UserHomeDir()
@@ -68,19 +91,13 @@ func uninstallCommand() *cobra.Command {
 			productStatusPath := ""
 			daemonStopConfirmed := false
 			runtimePurged := false
-			var removedByName []string
+			var removedByName, rootKept []string
 			// The steps' own lines go through the running step; the step lines themselves use the real stderr.
 			progress, stdout := command.ErrOrStderr(), command.OutOrStdout()
 			route := &stepOutput{}
 			command.SetOut(route.writer(stdout))
 			command.SetErr(route.writer(progress))
 			cleanupErr := performUninstallCleanupShowing(command.Context(), progress, route, []uninstallCleanupStep{
-				{name: "remove installed CLI manuals", run: func() error {
-					if homeErr != nil {
-						return homeErr
-					}
-					return removeInstalledManuals(home)
-				}},
 				{name: "remove the ENV shell hook", run: func() error {
 					if homeErr != nil {
 						return homeErr
@@ -95,13 +112,6 @@ func uninstallCommand() *cobra.Command {
 					}
 					return removeRecipeEnv(userHome)
 				}},
-				{name: "remove pb from shell PATH startup files", run: func() error {
-					if homeErr != nil {
-						return homeErr
-					}
-					_, err := removeShellPathBlocks(home)
-					return err
-				}},
 				{name: "resolve Paperboat Inbox preservation", run: func() error { return inboxErr }},
 				{name: "stop local daemon", privileged: true, run: func() error {
 					if executableErr != nil {
@@ -109,10 +119,10 @@ func uninstallCommand() *cobra.Command {
 					}
 					serviceCtx, cancelService := context.WithTimeout(context.WithoutCancel(command.Context()), daemoncmd.ServiceElevationTimeout())
 					defer cancelService()
-					// A non-root install without systemd also runs the detached user supervisor with hostd and the
-					// session owner under it; they hold the user's state until they are stopped.
+					// A host without systemd also runs the detached supervisor with hostd and the session owner under it;
+					// they hold the user's state until they are stopped.
 					// A foreground daemon started in a terminal is recorded nowhere: stop it too, or it rewrites its state.
-					err := errors.Join(localdaemon.RemoveCurrentUserService(serviceCtx, executable), hostruntimecmd.RemoveUserSupervisor(serviceCtx), stopForegroundDaemons(serviceCtx))
+					err := errors.Join(localdaemon.RemoveSystemService(serviceCtx, executable), hostruntimecmd.RemoveUserSupervisor(serviceCtx), stopForegroundDaemons(serviceCtx))
 					if err == nil {
 						daemonStopConfirmed = true
 					}
@@ -169,7 +179,12 @@ func uninstallCommand() *cobra.Command {
 						return nil
 					}
 					return removeUserStateAfterSystemPurge(daemonStopConfirmed, runtimePurged, func() error {
-						return purgeUserPaperboatState(command, preservedInboxes)
+						err := purgeUserPaperboatState(command, preservedInboxes)
+						if operator != nil {
+							rootKept = settleInboxes(rootInboxes) // settled while this process can still read root's home
+							err = errors.Join(err, removeOperatorState(command, *operator, preservedInboxes))
+						}
+						return err
 					})
 				}},
 			})
@@ -179,7 +194,12 @@ func uninstallCommand() *cobra.Command {
 				}
 				return uninstallCleanupError{err: cleanupErr}
 			}
-			keptInboxes := settleInboxes(preservedInboxes)
+			var keptInboxes []string
+			if operator != nil {
+				keptInboxes = append(rootKept, settleInboxes(operatorInboxes)...)
+			} else {
+				keptInboxes = settleInboxes(preservedInboxes)
+			}
 			if jsonOutput {
 				result := uninstallJSONResult(hostname, removedByName)
 				if len(keptInboxes) > 0 {
@@ -218,6 +238,12 @@ func uninstallCommand() *cobra.Command {
 	command.Flags().String("state-root", "", "additional Paperboat runtime state directory to remove")
 	addYesFlags(command, "remove without asking")
 	command.Flags().Bool("json", false, "print JSON")
+	// What root's uninstall runs as the operator: it prints why the record stays, nothing when it is gone.
+	command.AddCommand(&cobra.Command{Use: operatorServerRecordName, Hidden: true, Args: commandArgs(cobra.NoArgs),
+		RunE: func(command *cobra.Command, _ []string) error {
+			_, err := io.WriteString(command.OutOrStdout(), removeOwnServerRecord(actionContext(command, nil)))
+			return err
+		}})
 	return command
 }
 
@@ -365,8 +391,7 @@ func userPaperboatRemovalPaths(command *cobra.Command) ([]string, error) {
 	var result error
 	var paths []string
 	if home, err := os.UserHomeDir(); err == nil {
-		paths = append(paths, filepath.Join(home, ".local", "bin", "pb"))
-		// macOS: the per-user daemon's log folder (launchd creates the file in it) is outside every XDG directory.
+		// macOS: the daemon's log folder (launchd creates the file in it) is outside every XDG directory.
 		paths = append(paths, filepath.Dir(service.DaemonLogPath(home)))
 	} else {
 		result = errors.Join(result, err)

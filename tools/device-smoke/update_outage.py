@@ -28,7 +28,7 @@ lock = threading.Lock()
 def probe():
     start = time.time()
     try:
-        rc = subprocess.run([".local/bin/pb", "exec", sys.argv[2], "--", "true"], capture_output=True, timeout=12).returncode
+        rc = subprocess.run(["/usr/local/bin/pb", "exec", sys.argv[2], "--", "true"], capture_output=True, timeout=12).returncode
     except subprocess.TimeoutExpired:
         rc = 124
     with lock:

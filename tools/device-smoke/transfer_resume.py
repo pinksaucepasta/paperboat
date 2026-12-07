@@ -90,9 +90,7 @@ CLOCK = ('import time; print(time.time())', '[Console]::Out.Write([DateTimeOffse
 # Prints "<start of the running daemon> <how much later than that it may really have started>".
 DAEMON_STARTED = ("""import os, subprocess, sys, time
 if sys.platform == 'linux':
-    env = dict(os.environ)
-    env.setdefault('XDG_RUNTIME_DIR', '/run/user/%d' % os.getuid())
-    pid = int(subprocess.check_output(['systemctl', '--user', 'show', '-p', 'MainPID', '--value', 'paperboatd.service'], env=env))
+    pid = int(subprocess.check_output(['systemctl', 'show', '-p', 'MainPID', '--value', 'paperboatd.service']))
     ticks = int(open('/proc/%d/stat' % pid).read().rsplit(')', 1)[1].split()[19])  # field 22: start, in ticks since boot
     print(time.time() - time.clock_gettime(time.CLOCK_BOOTTIME) + ticks / os.sysconf('SC_CLK_TCK'), 0.05)
 else:  # macOS: ps gives the start to the whole second
@@ -221,7 +219,7 @@ def main():
 
         def interrupt():
             """(issued, drop inserted, drop removed) on the interrupted host's clock; a restart has no drop."""
-            command = '(sleep 1; ~/.local/bin/pb service restart) >/dev/null 2>&1 &'
+            command = '(sleep 1; /usr/local/bin/pb service restart) >/dev/null 2>&1 &'
             if args.interrupt == 'receiver':  # the same command reads the receiver's clock before it restarts
                 argv = (windows_target.ps_argv(CLOCK[1] + '\n' + windows_target.restart_service_detached_script(
                             windows_target.target_pb(binary, args.target))) if windows

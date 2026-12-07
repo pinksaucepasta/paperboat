@@ -22,15 +22,12 @@ func TestWindowsPurgeRemovesUnregisteredOwnedDeclaration(t *testing.T) {
 		t.Skip("requires elevated native Windows cleanup fixture")
 	}
 	ownerSID := fmt.Sprintf("S-1-5-21-49157-49158-49159-%d", uint32(time.Now().UnixNano()))
-	layout, err := service.WindowsUserLayout(ownerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := WindowsInstanceRoot(layout.Instance)
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := "PaperboatLocalDaemon-" + layout.Instance
+	root := WindowsProgramDataRoot()
+	name := "PaperboatLocalDaemon"
 	path := filepath.Join(`C:\ProgramData\Paperboat\services`, name+".json")
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("isolated declaration already exists or cannot be inspected")
@@ -38,7 +35,7 @@ func TestWindowsPurgeRemovesUnregisteredOwnedDeclaration(t *testing.T) {
 	body, err := json.Marshal(map[string]any{
 		"schema": "paperboat.windows-service/v1", "name": name,
 		"display_name": name, "description": "test-owned stopped declaration",
-		"executable": layout.Binary, "arguments": []string{"daemon", "__runtime-local-daemon", "--instance", layout.Instance},
+		"executable": layout.Binary, "arguments": []string{"daemon", "__runtime-local-daemon"},
 		"account": "Paperboat",
 	})
 	if err != nil {
@@ -52,7 +49,7 @@ func TestWindowsPurgeRemovesUnregisteredOwnedDeclaration(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Remove(path) })
 	generation := strings.Repeat("a", 32)
-	generationName, err := service.WindowsSessionOwnerName(layout.Instance, generation)
+	generationName, err := service.WindowsSessionOwnerName(generation)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +57,7 @@ func TestWindowsPurgeRemovesUnregisteredOwnedDeclaration(t *testing.T) {
 	generationBody, err := json.Marshal(map[string]any{
 		"schema": "paperboat.windows-service/v1", "name": generationName,
 		"display_name": generationName, "description": "test-owned stopped generation",
-		"executable": layout.Binary, "arguments": []string{"daemon", "__runtime-session-owner", "--generation", generation, "--instance", layout.Instance},
+		"executable": layout.Binary, "arguments": []string{"daemon", "__runtime-session-owner", "--generation", generation, "--instance", systemInstance},
 		"account": "Paperboat",
 	})
 	if err != nil {

@@ -4,6 +4,7 @@ package hostruntimecmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -16,12 +17,24 @@ import (
 
 func bootstrapLocalDaemonInstaller(cfg *config.Config) func(context.Context) error {
 	return func(ctx context.Context) error {
-		executable, err := liveExecutable(os.Executable, systemWorkerExecutable())
-		if err != nil {
-			return err
-		}
-		return localdaemon.InstallCurrentUserService(ctx, executable, cfg.Path(), cfg.ServerURL)
+		return onceSystemInstalled(systemWorkerExecutable(), func() error {
+			executable, err := liveExecutable(os.Executable, systemWorkerExecutable())
+			if err != nil {
+				return err
+			}
+			return localdaemon.InstallSystemService(ctx, executable, cfg.Path(), cfg.ServerURL)
+		})
 	}
+}
+
+// onceSystemInstalled runs the daemon check only where a system pb exists. A computer `pb install` never ran on has
+// neither it nor a daemon unit: the runtime installation that follows writes both, as on Windows. Checking there
+// failed such a pairing before it began, on the account's own binary.
+func onceSystemInstalled(systemExecutable string, check func() error) error {
+	if _, err := os.Lstat(systemExecutable); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return check()
 }
 
 // daemonBindWindow is how long pairing waits for the installed daemon: its service cutover and start,
@@ -37,7 +50,7 @@ func bindBootstrapDaemon(ctx context.Context, serverURL, expectedVersion string)
 	if err != nil {
 		return err
 	}
-	restore, err := localdaemon.ReplaceCurrentUserService(ctx, systemWorkerExecutable(), cfg.Path(), serverURL, "")
+	restore, err := localdaemon.ReplaceSystemService(ctx, systemWorkerExecutable(), cfg.Path(), serverURL, "")
 	if err != nil {
 		var cleanupErr error
 		if restore != nil {

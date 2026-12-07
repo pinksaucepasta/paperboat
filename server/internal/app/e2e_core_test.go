@@ -365,7 +365,7 @@ func (e *e2eCore) pb(machine string, args ...string) (string, error) {
 
 // pbBound is pb with a longer bound for a command that waits on the service (service stop, service start).
 func (e *e2eCore) pbBound(bound time.Duration, machine string, args ...string) (string, error) {
-	base := []string{"exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt", e.ctr(machine), ".local/bin/pb"}
+	base := []string{"exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt", e.ctr(machine), "/usr/local/bin/pb"}
 	return e.run(bound, "docker", append(base, args...)...)
 }
 
@@ -536,7 +536,6 @@ func (e *e2eCore) startMachine(name string) error {
 		{"exec", e.ctr(name), "update-ca-certificates"},
 		// Own SSH host keys: the image's would be identical on both machines (pb ssh refuses clones).
 		{"exec", e.ctr(name), "bash", "-c", "rm -f /etc/ssh/ssh_host_* && ssh-keygen -A && systemctl restart ssh"},
-		{"exec", e.ctr(name), "bash", "-c", "loginctl enable-linger pbt && systemctl start user@1000.service"},
 		{"cp", filepath.Join(e.work, "pb"), e.ctr(name) + ":/home/pbt/pb"},
 		{"exec", e.ctr(name), "bash", "-c", "chown pbt:pbt /home/pbt/pb && chmod 755 /home/pbt/pb"},
 		// A released pb has the production server built in; the skew check points it at this server.
@@ -591,7 +590,7 @@ func (e *e2eCore) pairToken(name, token string) error {
 		return err
 	}
 	out, err := e.run(2*time.Minute, "docker", "exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt",
-		e.ctr(name), ".local/bin/pb", "--server", e.serverURL(), "pair", "--enrollment-token-file", "/home/pbt/token", "--name", name, "--json")
+		e.ctr(name), "/usr/local/bin/pb", "--server", e.serverURL(), "pair", "--enrollment-token-file", "/home/pbt/token", "--name", name, "--json")
 	if err != nil {
 		return err
 	}
@@ -619,9 +618,7 @@ func (e *e2eCore) diagnose() {
 		}
 	}
 	for _, name := range e.machines {
-		out, _ := e.run(20*time.Second, "docker", "exec", "-u", "pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", e.ctr(name), "journalctl", "--user", "--no-pager", "-n", "60")
-		e.t.Logf("--- %s user journal\n%s", name, out)
-		out, _ = e.run(20*time.Second, "docker", "exec", e.ctr(name), "journalctl", "--no-pager", "-n", "60", "-u", "paperboat*")
+		out, _ := e.run(20*time.Second, "docker", "exec", e.ctr(name), "journalctl", "--no-pager", "-n", "60", "-u", "paperboat*")
 		e.t.Logf("--- %s system journal (paperboat units)\n%s", name, out)
 	}
 }

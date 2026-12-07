@@ -4,8 +4,6 @@ package main
 
 import (
 	"context"
-	"os"
-	"strconv"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/liveconnections"
@@ -18,5 +16,5 @@ func daemonConnectionsForUpdate(ctx context.Context) (liveconnections.Counts, er
 }
 
 func carrierSSHForUpdate(ctx context.Context) (int, error) {
-	return hostinstall.CarrierOpenSSH(ctx, "u"+strconv.Itoa(os.Geteuid()))
+	return hostinstall.CarrierOpenSSH(ctx)
 }

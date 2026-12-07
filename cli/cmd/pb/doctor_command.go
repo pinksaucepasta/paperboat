@@ -13,11 +13,9 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -393,7 +391,6 @@ func doctorProbes(command *cobra.Command, snapshot localapi.Snapshot, machine *l
 	}
 	probes = append(probes, doctorServiceStartProbes(hostDependenciesOf(command.Context()).goos)...)
 	probes = append(probes, doctorDaemonHealthProbes(snapshot.Health)...)
-	probes = append(probes, doctorDependenciesOf(command.Context()).linger()...)
 	probes = append(probes, doctorCarrierProbes()...)
 	probes = append(probes, doctorDependenciesOf(command.Context()).hostd()...)
 	probes = append(probes, doctorDependenciesOf(command.Context()).sshSources()...)
@@ -1111,13 +1108,10 @@ func collectLocalDoctor(ctx context.Context) (report localDoctorReport) {
 		if report.ConfigService == "invalid" {
 			report.RecoveryActions = append(report.RecoveryActions, "repair the Windows config-sync service")
 		}
-	} else if home, homeErr := os.UserHomeDir(); homeErr == nil {
-		definition := filepath.Join(home, ".config", "systemd", "user", service.ConfigUnit)
-		if root := service.UserServiceRoot(runtime.GOOS, home, os.Geteuid()); root != home {
-			definition = filepath.Join(root, "etc", "systemd", "system", service.ConfigUnit)
-		}
+	} else {
+		definition := filepath.Join("/etc", "systemd", "system", service.ConfigUnit)
 		if runtime.GOOS == "darwin" {
-			definition = filepath.Join(home, "Library", "LaunchAgents", service.ConfigLabel+".plist")
+			definition = filepath.Join("/Library", "LaunchDaemons", service.ConfigLabel+".plist")
 		}
 		if info, err := os.Lstat(definition); err == nil && info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
 			report.ConfigService = localConfigServiceState()
@@ -1129,9 +1123,6 @@ func collectLocalDoctor(ctx context.Context) (report localDoctorReport) {
 			report.ConfigService = "unavailable"
 			report.RecoveryActions = append(report.RecoveryActions, "check access to the config-sync service definition")
 		}
-	} else {
-		report.failure = errors.Join(report.failure, homeErr)
-		report.ConfigService = "unavailable"
 	}
 	inspectLocalRuntimeHealth(ctx, &report, stateRoot)
 	return report
@@ -1141,13 +1132,7 @@ func localConfigServiceState() string {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if runtime.GOOS == "linux" {
-		arguments := []string{"is-active", service.ConfigUnit}
-		if service.UserSystemdController(nil, service.ConfigUnit, os.Geteuid()).User {
-			arguments = append([]string{"--user"}, arguments...)
-		}
-		query := exec.CommandContext(ctx, "systemctl", arguments...) // other-os: Linux only.
-		prepareConfigServiceQuery(query)
-		output, err := query.Output()
+		output, err := exec.CommandContext(ctx, "systemctl", "is-active", service.ConfigUnit).Output() // other-os: Linux only.
 		state := strings.TrimSpace(string(output))
 		if err == nil && state == "active" {
 			return "active"
@@ -1160,16 +1145,8 @@ func localConfigServiceState() string {
 	if runtime.GOOS == "windows" {
 		return windowsConfigServiceStatus()
 	}
-	account, err := user.Current()
-	if err != nil {
-		return "installed_unknown"
-	}
-	uid, err := strconv.Atoi(account.Uid)
-	if err != nil {
-		return "installed_unknown"
-	}
 	// other-os: macOS only.
-	if err := exec.CommandContext(ctx, "launchctl", "print", service.UserAgentTarget(uid, service.ConfigLabel)).Run(); err == nil {
+	if err := exec.CommandContext(ctx, "launchctl", "print", "system/"+service.ConfigLabel).Run(); err == nil {
 		return "active"
 	}
 	return "installed_inactive"

@@ -20,15 +20,7 @@ func InheritedInstallServer() (server string, known bool) {
 	} else if strings.TrimSpace(client.ServerURL) != "" {
 		return client.ServerURL, true
 	}
-	sid, err := currentBootstrapSID()
-	if err != nil {
-		return "", false
-	}
-	instance, err := hostinstall.WindowsInstanceForSID(sid)
-	if err != nil {
-		return "", false
-	}
-	existing, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+	existing, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err == nil {
 		return existing.ControlURL, true
 	}

@@ -38,11 +38,10 @@ func ManageWindowsConfigService(ctx context.Context, ownerSID string, install bo
 // WindowsConfigServiceDefinition derives every privileged service field from
 // the protected installation belonging to the elevation request owner.
 func WindowsConfigServiceDefinition(ownerSID string) (service.Config, error) {
-	instance, err := WindowsInstanceForSID(ownerSID)
-	if err != nil {
-		return service.Config{}, err
+	if !validSID(ownerSID) {
+		return service.Config{}, ErrInvalidRequest
 	}
-	install, err := LoadWindowsRuntimeConfigForInstance(instance)
+	install, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		return service.Config{}, err
 	}
@@ -50,14 +49,10 @@ func WindowsConfigServiceDefinition(ownerSID string) (service.Config, error) {
 }
 
 func windowsConfigServiceDefinition(install WindowsRuntimeConfig, ownerSID string) (service.Config, error) {
-	instance, err := WindowsInstanceForSID(ownerSID)
-	if err != nil {
-		return service.Config{}, err
-	}
-	if install.Instance != instance || install.OwnerSID != ownerSID || !install.Committed || install.MachineID == "" {
+	if !validSID(ownerSID) || install.OwnerSID != ownerSID || !install.Committed || install.MachineID == "" {
 		return service.Config{}, ErrInvalidRequest
 	}
-	layout, err := WindowsLayoutForInstance(instance)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return service.Config{}, err
 	}
@@ -65,13 +60,8 @@ func windowsConfigServiceDefinition(install WindowsRuntimeConfig, ownerSID strin
 }
 
 func windowsConfigServiceDefinitionForLayout(layout service.Layout) (service.Config, error) {
-	instance := layout.Instance
-	root, err := WindowsInstanceRoot(instance)
-	if err != nil {
-		return service.Config{}, err
-	}
-	return service.Config{Platform: "windows", Kind: service.ConfigKind, Instance: instance,
-		ConfigRoot: root, Executable: layout.Binary, User: "Paperboat", Group: "Paperboat",
-		Arguments:  []string{"daemon", "__runtime-config", "--instance", instance},
+	return service.Config{Platform: "windows", Kind: service.ConfigKind,
+		ConfigRoot: WindowsProgramDataRoot(), Executable: layout.Binary, User: "Paperboat", Group: "Paperboat",
+		Arguments:  []string{"daemon", "__runtime-config"},
 		Controller: service.WindowsController{}}, nil
 }

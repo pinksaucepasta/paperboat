@@ -253,7 +253,7 @@ func runUpdated(ctx context.Context, args []string, _ io.Writer, stderr io.Write
 	}, RecoverPrepared: func(ctx context.Context) (installsource.Source, error) {
 		return hostinstall.RecoverPreparedUpdate(ctx, uid)
 	}, LoadInstalledSource: loadInstalledSource, ApplyPrepared: applyPrepared, RecoveryExecutable: recoveryExecutable, AutomaticUpdates: installedSource.AutomaticUpdates, StateRoot: stateRoot, Binary: binary, BinaryRollback: binaryRollback, BinaryStaged: binaryStaged, Active: active, WorkerUID: uid, WorkerGID: gid, SocketPath: socket, Token: token, OwnerStoppedFile: filepath.Join(filepath.Dir(tokenPath), "hostd", hostdproto.OwnerStoppedFile), RepositoryURL: repository, MachineID: machineID, Health: updated.HTTPHealth{Endpoint: healthURL}, ControlSocket: controlSocket, Participants: participants, ActivationController: service.UnixUpdateActivator{Platform: runtime.GOOS, UID: uid, Runner: service.ExecRunner{}}, Environment: environment, RefreshManuals: refreshManuals, ReconcileCarrier: func(ownerCtx context.Context) error {
-		return hostinstall.ReconcileInstalledCarrier(ownerCtx, "u"+strconv.Itoa(uid))
+		return hostinstall.ReconcileInstalledCarrier(ownerCtx)
 	}, SessionOwners: func(ownerCtx context.Context) (sessionowner.Coordinator, error) {
 		return hostinstall.InstalledSessionOwnerCoordinator(ownerCtx, uid)
 	}, PriorOwnerRecorded: func(ownerCtx context.Context, release workerupdate.Release) (bool, error) {

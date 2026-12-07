@@ -48,11 +48,7 @@ func (s suppliedWindowsInstallation) Capture(ctx context.Context) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
-	instance, err := hostinstall.WindowsInstanceForSID(s.ownerSID)
-	if err != nil {
-		return nil, err
-	}
-	config, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+	config, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +122,7 @@ func (s suppliedWindowsInstallation) Restore(ctx context.Context, data []byte) e
 		return hostinstall.ErrInvalidRequest
 	}
 	if snapshot.Identity.Signed {
-		layout, err := service.WindowsUserLayout(s.ownerSID)
+		layout, err := service.DefaultLayout("windows")
 		if err != nil {
 			return err
 		}
@@ -157,15 +153,11 @@ func recoverSuppliedWindowsInstallation(ctx context.Context, ownerSID string, of
 
 // recoverSuppliedWindowsInstallationWithin also returns hostinstall.RecoverWindowsInstallation's finishSelf.
 func recoverSuppliedWindowsInstallationWithin(ctx context.Context, ownerSID string, offline bool) (func(context.Context) error, error) {
-	instance, err := hostinstall.WindowsInstanceForSID(ownerSID)
+	installed, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return nil, err
 	}
-	installed, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
-	if err != nil {
-		return nil, err
-	}
-	layout, err := service.WindowsUserLayout(ownerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return nil, err
 	}

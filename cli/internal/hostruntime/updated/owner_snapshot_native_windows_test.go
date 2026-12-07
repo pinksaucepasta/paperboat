@@ -19,8 +19,7 @@ import (
 // Exercise the actual protected enrolled installation and its real owner pipe.
 
 func TestNativeWindowsPrepareInstallRejectsRunningUpdaterWithoutHandleLeak(t *testing.T) {
-	instance := os.Getenv("PAPERBOAT_NATIVE_OWNER_INSTANCE")
-	if instance == "" {
+	if os.Getenv("PAPERBOAT_NATIVE_OWNER_INSTANCE") == "" {
 		t.Skip("requires enrolled native Windows fixture")
 	}
 	token, err := windows.GetCurrentProcessToken().GetTokenUser()
@@ -30,22 +29,19 @@ func TestNativeWindowsPrepareInstallRejectsRunningUpdaterWithoutHandleLeak(t *te
 	if token.User.Sid.String() != "S-1-5-18" {
 		t.Skip("requires SYSTEM token")
 	}
-	config, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+	config, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		t.Fatal("protected owner config unavailable")
 	}
-	layout, err := service.WindowsUserLayout(config.OwnerSID)
-	if err != nil || layout.Instance != instance {
-		t.Fatal("owner layout mismatch")
-	}
-	_, hostdName, err := windowsHostdServiceName(config.OwnerSID, config.Source)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
-		t.Fatal("owner hostd identity unavailable")
+		t.Fatal("default layout unavailable")
 	}
-	updaterName, err := windowsUpdaterServiceName(config.OwnerSID)
+	hostdName, err := windowsHostdServiceName(config.Source)
 	if err != nil {
-		t.Fatal("owner service identity unavailable")
+		t.Fatal("hostd identity unavailable")
 	}
+	updaterName := windowsUpdaterService
 	if err := requireNamedWindowsServicesRunning(hostdName, updaterName); err != nil {
 		t.Fatal("enrolled owner services are not ready")
 	}

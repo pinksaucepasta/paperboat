@@ -84,7 +84,7 @@ func CurrentUserPaths() (localapi.Paths, error) { return localapi.CurrentPaths(0
 // or need to display the enrolled Windows owner in diagnostics.
 func CurrentUserSID() (string, error) { return currentWindowsUserSID() }
 
-func InstallCurrentUserService(ctx context.Context, executable, configPath, serverURL string) error {
+func InstallSystemService(ctx context.Context, executable, configPath, serverURL string) error {
 	return installWindowsCurrentUserService(ctx, executable, configPath, serverURL)
 }
 

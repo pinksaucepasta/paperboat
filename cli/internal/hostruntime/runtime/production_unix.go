@@ -387,7 +387,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	if raw := strings.TrimSpace(environ("PAPERBOAT_CONFIG_REPOSITORY_HOSTS")); raw != "" {
 		comparisonHosts = strings.Split(raw, ",")
 	}
-	comparison, err := productionConfigComparison(productionConfigSyncConfig{ControlURL: controlURL.String(), ControlHost: controlURL.Hostname(), RepositoryHosts: comparisonHosts, HomeRoot: filepath.Clean(comparisonHome), StateRoot: runtimeConfig.StateRoot, Identities: machineControlIdentity, Proofs: machineControlIdentity, OperationID: operationID, Transport: transport})
+	comparison, err := productionConfigComparison(productionConfigSyncConfig{ControlURL: controlURL.String(), ControlHost: controlURL.Hostname(), RepositoryHosts: comparisonHosts, HomeRoot: resolvedDirectory(comparisonHome), StateRoot: resolvedDirectory(runtimeConfig.StateRoot), Identities: machineControlIdentity, Proofs: machineControlIdentity, OperationID: operationID, Transport: transport})
 	if err != nil {
 		return nil, err
 	}

@@ -10,13 +10,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestWindowsReplacementRejectsMalformedNativeSnapshotBeforeMutation(t *testing.T) {
-	layout, err := service.WindowsUserLayout("S-1-5-21-111-222-333-1001")
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +48,7 @@ func TestWindowsCapturedSourceOfAnAbsentInstallationIsNotExist(t *testing.T) {
 // Windows test machine: after a failed update left hostd stopped, `pb install` of a good build failed with "hostd lifecycle pipe
 // connection failed" and could never recover the machine. A stopped hostd has nothing to admit.
 func TestWindowsReplacementSkipsMaintenanceAdmissionWhenHostdIsStopped(t *testing.T) {
-	layout, err := service.WindowsUserLayout("S-1-5-21-111-222-333-1001")
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +72,7 @@ func TestWindowsReplacementSkipsMaintenanceAdmissionWhenHostdIsStopped(t *testin
 // started the previous version's session owner again. The installation restore, which the lifecycle runs before it
 // restores any service, prepares the restored record's own owner from the restored executable.
 func TestWindowsRestoreStartsThePreviousSessionOwner(t *testing.T) {
-	layout, err := service.WindowsUserLayout("S-1-5-21-111-222-333-1001")
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,5 +184,56 @@ func TestWindowsRecordedCandidateIsWithdrawnOnceAfterItsInstallerDied(t *testing
 	write([]byte(`{"source":{}}`))
 	if err := withdrawRecordedWindowsCandidate(context.Background(), ownerSID); !errors.Is(err, ErrInvalidRequest) || len(withdrawn) != 3 {
 		t.Fatalf("corrupt record: err=%v withdrawn=%d", err, len(withdrawn))
+	}
+}
+
+// A snapshot restores only the source the lifecycle expects: a recovery record for any other source is refused
+// before anything is touched.
+func TestWindowsRestoreRefusesAMismatchedRecoverySource(t *testing.T) {
+	layout, err := service.DefaultLayout("windows")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshotSource := installsource.Source{Version: "dev", Platform: "windows", Architecture: runtime.GOARCH, SHA256: strings.Repeat("0", 64), Length: 1, Distribution: installsource.Custom}
+	expected := snapshotSource
+	expected.SHA256 = strings.Repeat("1", 64)
+	config := WindowsRuntimeConfig{Schema: windowsConfigSchema, OwnerSID: "S-1-5-21-1-2-3-1001", User: "tester", StateRoot: `C:\State`, Workspace: `C:\Users\tester`, ListenAddress: "127.0.0.1:8080", EnrollmentPending: true, TokenFile: WindowsHostdTokenPath(), Source: snapshotSource, HostdSocket: testWindowsHostdSocket(t, snapshotSource)}
+	body, err := json.Marshal(windowsInstallationSnapshot{Config: &config, Source: &snapshotSource})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := (windowsInstallationState{layout: layout, source: &expected}).Restore(context.Background(), body); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("restore with a mismatched recovery source error = %v, want ErrInvalidRequest", err)
+	}
+}
+
+// Recovery runs only for the installed owner: a caller or a captured installation naming another account is refused.
+func TestWindowsRecoveryRefusesAnotherOwner(t *testing.T) {
+	previous := windowsProgramDataRoot
+	windowsProgramDataRoot = filepath.Join(t.TempDir(), "Paperboat")
+	t.Cleanup(func() { windowsProgramDataRoot = previous })
+	layout, err := service.DefaultLayout("windows")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const owner, other = "S-1-5-21-1-2-3-1001", "S-1-5-21-1-2-3-1002"
+	source := installsource.Source{Version: "dev", Platform: "windows", Architecture: runtime.GOARCH, SHA256: strings.Repeat("0", 64), Length: 1, Distribution: installsource.Custom}
+	config := WindowsRuntimeConfig{Schema: windowsConfigSchema, OwnerSID: owner, User: "tester", StateRoot: `C:\State`, Workspace: `C:\Users\tester`, ListenAddress: "127.0.0.1:8080", EnrollmentPending: true, TokenFile: WindowsHostdTokenPath(), Source: source, HostdSocket: testWindowsHostdSocket(t, source)}
+	body, err := json.Marshal(windowsInstallationSnapshot{Config: &config, Source: &source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := (windowsInstallationState{layout: layout, ownerSID: owner}).AuthorizeRecovery(context.Background(), body); err != nil {
+		t.Fatalf("the installed owner's recovery refused: %v", err)
+	}
+	foreign := windowsInstallationState{layout: layout, ownerSID: other}
+	if err := foreign.AuthorizeRecovery(context.Background(), body); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("another account authorized the recovery: %v", err)
+	}
+	if err := foreign.Restore(context.Background(), body); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("another account restored the installation: %v", err)
+	}
+	if _, err := WindowsInstallationState("", nil); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("recovery without a caller account: %v", err)
 	}
 }

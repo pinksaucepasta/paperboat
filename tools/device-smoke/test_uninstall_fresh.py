@@ -99,12 +99,12 @@ class UninstallFresh(unittest.TestCase):
         self.assertEqual(result['before'], {'files': 3})  # the inventory saw the install before the uninstall
 
     def test_every_category_of_leftover_is_listed_without_stopping(self):
-        scan = [('binary', '/home/pbt/.local/bin/pb'), ('unit-file', '/etc/systemd/system/paperboatd.service'), ('unit', 'user:paperboatd.service'),
+        scan = [('binary', '/usr/local/bin/pb'), ('unit-file', '/etc/systemd/system/paperboatd.service'),
                 ('socket', '/run/paperboat/x.sock'), ('process', '42 pb'), ('listener', 'tcp LISTEN pb'), ('file', '/var/lib/paperboat')]
         code, result, host, _ = run(scan=scan, inventory=True, account=True, inbox_lost=True, still_listed=True, unhealthy=True)
         self.assertEqual((code, result['status']), (1, 'FAIL'))
         found = '\n'.join(result['leftovers'])
-        for expected in ('binary:/home/pbt/.local/bin/pb', 'unit-file:/etc/systemd/system/paperboatd.service', 'unit:user:paperboatd.service',
+        for expected in ('binary:/usr/local/bin/pb', 'unit-file:/etc/systemd/system/paperboatd.service',
                          'socket:/run/paperboat/x.sock', 'process:42 pb', 'listener:tcp LISTEN pb', 'file:/var/lib/paperboat',
                          'inventory:services=1', 'inventory:processes=1', 'account:pbguard', 'inbox:', 'server-record: ',
                          'reinstall: doctor was not healthy'):

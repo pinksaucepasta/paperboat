@@ -16,11 +16,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 )
 
-func windowsPreparedHelper(config WindowsConfig, j windowsActivationJournal) (string, error) {
+func windowsPreparedHelper(_ WindowsConfig, j windowsActivationJournal) (string, error) {
 	if j.PreviousSource == nil || !validWindowsLocalPrevious(j) {
 		return "", errInvalidWindowsActivation
 	}
-	layout, err := service.WindowsUserLayout(config.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return "", err
 	}
@@ -35,11 +35,7 @@ func verifyWindowsPreparedRelease(ctx context.Context, config WindowsConfig, j w
 	if err != nil {
 		return err
 	}
-	instance, err := service.WindowsUserInstance(config.OwnerSID)
-	if err != nil {
-		return err
-	}
-	installed, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+	installed, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return err
 	}
@@ -120,10 +116,6 @@ func activateWindowsPreparedNative(ctx context.Context, b *windowsSCMActivationB
 			}
 			return nil
 		}
-		instance, err := service.WindowsUserInstance(b.config.OwnerSID)
-		if err != nil {
-			return err
-		}
 		state, err := hostinstall.WindowsPreparedInstallationState(b.config.OwnerSID, receipt.PreviousSource, receipt.Candidate.ID)
 		if err != nil {
 			return err
@@ -186,7 +178,7 @@ func activateWindowsPreparedNative(ctx context.Context, b *windowsSCMActivationB
 			recoverCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), receipt.Release.RollbackTimeout)
 			defer cancel()
 			if receipt.GateTarget != nil {
-				installed, loadErr := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+				installed, loadErr := hostinstall.LoadWindowsRuntimeConfig()
 				if loadErr == nil && installed.Committed && installed.Source == *receipt.PreviousSource {
 					if _, pendingErr := hostinstall.CapturedWindowsPreparedSource(recoverCtx, b.config.OwnerSID, receipt.Candidate.ID); !errors.Is(pendingErr, os.ErrNotExist) {
 						return errors.Join(err, hostinstall.ErrSignedUpdatePending, pendingErr)

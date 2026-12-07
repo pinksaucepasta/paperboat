@@ -101,7 +101,7 @@ def canary_run(m, expect_version):
         if got != expect_version:
             raise RuntimeError('the fixture machine runs %s, not the build under test %s' % (got, expect_version))
     marker = 'canary-%d' % time.time()
-    m.at(prefix, 'mkdir -p canary-www && echo %s > canary-www/index.html && systemd-run --user --quiet --collect --unit=links-origin '
+    m.at(prefix, 'mkdir -p canary-www && echo %s > canary-www/index.html && sudo -n systemd-run --uid="$(id -u)" --quiet --collect --unit=links-origin '
                  'python3 -m http.server %d --bind 127.0.0.1 --directory %s/canary-www' % (marker, PORT, ct_env.CT_HOME))
     made = json.loads(m.at(prefix, '%s tunnel create links --port %d --wait --json' % (fx.PB, PORT), timeout=300).stdout)
     tunnel = (made.get('data') or made)['tunnel']['stable_endpoint']

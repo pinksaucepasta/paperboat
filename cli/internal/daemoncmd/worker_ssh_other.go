@@ -27,7 +27,7 @@ func runLocalDaemon(ctx context.Context, config localdaemon.DaemonConfig) error 
 // installation's token. A machine without a hostd answers an error.
 func hostdDiagnostics(goos string, uid int) procdiag.Peer {
 	return func(ctx context.Context, process, item string) (procdiag.Answer, error) {
-		layout, err := service.UserLayout(goos, uid)
+		layout, err := service.DefaultLayout(goos)
 		if err != nil {
 			return procdiag.Answer{}, err
 		}

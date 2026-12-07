@@ -41,7 +41,7 @@ func RecoverInterrupted(ctx context.Context, uid int, self string) (Recovery, er
 	if uid < 0 {
 		return Recovery{}, ErrInvalidRequest
 	}
-	paths := platformPaths(uid)
+	paths := platformPaths()
 	return recoverInterruptedInstall(ctx, paths, uid, service.ExecRunner{}, func(ctx context.Context, request Request) (func(context.Context) error, error) {
 		if request.Schema == "" {
 			return nil, nil // nothing records which services to put back

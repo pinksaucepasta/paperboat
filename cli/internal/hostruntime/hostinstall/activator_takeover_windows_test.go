@@ -42,8 +42,9 @@ func (activatorFixture) Execute(_ []string, requests <-chan svc.ChangeRequest, s
 }
 
 // runActivatorFixture is this test binary run by SCM as an update activator holding the transaction.
-func runActivatorFixture(instance string) int {
-	if err := svc.Run("PaperboatUpdateActivator-"+instance, activatorFixture{}); err != nil {
+func runActivatorFixture() int {
+	// SCM ignores the name for a service that owns its process.
+	if err := svc.Run("PaperboatUpdateActivator", activatorFixture{}); err != nil {
 		return 2
 	}
 	return 0
@@ -93,12 +94,12 @@ func TestPurgeTakesOverRunningUpdateActivator(t *testing.T) {
 	t.Cleanup(func() { _ = manager.Disconnect() }) // registered first, so it runs after the cleanups that use it
 	// An updater that already read the journal would recreate the activator mid-purge; the takeover disables it.
 	updaterName := "PaperboatUpdated-" + instance
-	updater, err := manager.CreateService(updaterName, executable, mgr.Config{ServiceStartName: "LocalSystem", StartType: mgr.StartAutomatic}, "daemon", "__runtime-updated", "--instance", instance)
+	updater, err := manager.CreateService(updaterName, executable, mgr.Config{ServiceStartName: "LocalSystem", StartType: mgr.StartAutomatic}, "daemon", "__runtime-updated")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = updater.Delete(); _ = updater.Close() })
-	item, err := manager.CreateService(name, executable, mgr.Config{ServiceStartName: "LocalSystem", StartType: mgr.StartManual}, "daemon", "__runtime-activate", "--instance", instance)
+	item, err := manager.CreateService(name, executable, mgr.Config{ServiceStartName: "LocalSystem", StartType: mgr.StartManual}, "daemon", "__runtime-activate")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +156,10 @@ func TestPurgeTakesOverRunningUpdateActivator(t *testing.T) {
 		t.Fatal(err)
 	}
 	item = nil
-	layout := service.Layout{Instance: instance, ReleasesRoot: root, UpdateStateRoot: filepath.Join(root, "update")}
+	previousActivator, previousUpdater := windowsActivatorServiceName, windowsUpdaterServiceName
+	t.Cleanup(func() { windowsActivatorServiceName, windowsUpdaterServiceName = previousActivator, previousUpdater })
+	windowsActivatorServiceName, windowsUpdaterServiceName = name, updaterName
+	layout := service.Layout{ReleasesRoot: root, UpdateStateRoot: filepath.Join(root, "update")}
 	if err := takeOverWindowsActivation(context.Background(), layout); err != nil {
 		t.Fatalf("take over running activator: %v", err)
 	}

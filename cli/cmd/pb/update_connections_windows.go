@@ -22,17 +22,9 @@ func daemonConnectionsForUpdate(ctx context.Context) (liveconnections.Counts, er
 	return openConnectionsOver(ctx, paths.SocketPath)
 }
 
-// carrierSSHForUpdate counts the SSH connections into this machine that the user's carrier bridges.
+// carrierSSHForUpdate counts the SSH connections into this machine that the carrier bridges.
 func carrierSSHForUpdate(ctx context.Context) (int, error) {
-	sid, err := localdaemon.CurrentUserSID()
-	if err != nil {
-		return 0, err
-	}
-	instance, err := hostinstall.WindowsInstanceForSID(sid)
-	if err != nil {
-		return 0, err
-	}
-	return hostinstall.CarrierOpenSSH(ctx, instance)
+	return hostinstall.CarrierOpenSSH(ctx)
 }
 
 // openConnectionsOver asks the daemon listening on the pipe. A daemon that is not running (no pipe to dial) carries none.

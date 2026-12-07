@@ -81,9 +81,9 @@ AGENT = r'''
 import glob, json, os, shutil, subprocess, sys, tempfile
 def pb():
     if os.name == 'nt':
-        found = sorted(glob.glob(r'C:\Program Files\Paperboat\users\*\bin\pb.exe'))
+        found = glob.glob(r'C:\Program Files\Paperboat\bin\pb.exe')
         return found[0] if found else 'pb.exe'
-    return os.path.expanduser('~/.local/bin/pb')
+    return '/usr/local/bin/pb'
 exe = pb()
 for job in json.loads(sys.argv_jobs):
     env = dict(os.environ)

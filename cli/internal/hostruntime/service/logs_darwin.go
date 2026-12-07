@@ -3,6 +3,7 @@
 package service
 
 import (
+	"cmp"
 	"errors"
 	"os"
 	"os/user"
@@ -25,8 +26,21 @@ func prepareNativeServiceLogs(config Config, definition []byte) error {
 		return nil
 	}
 	if config.Kind == DaemonKind {
-		// The per-user daemon's log lives in the user's own Library/Logs; launchd creates the file, not its folder.
-		return os.MkdirAll(filepath.Dir(paths.Out), 0o700)
+		// The daemon's log lives in the operator's own Library/Logs; launchd creates the file, not its folder.
+		uid, gid := os.Geteuid(), os.Getegid()
+		if uid == 0 {
+			account, err := user.Lookup(config.User)
+			if err != nil {
+				return err
+			}
+			if uid, err = strconv.Atoi(account.Uid); err != nil {
+				return err
+			}
+			if gid, err = strconv.Atoi(account.Gid); err != nil {
+				return err
+			}
+		}
+		return prepareOperatorLogDirectory(cmp.Or(config.Environment["HOME"], config.ConfigRoot), uid, gid)
 	}
 	account, err := user.Lookup(config.User)
 	if err != nil {

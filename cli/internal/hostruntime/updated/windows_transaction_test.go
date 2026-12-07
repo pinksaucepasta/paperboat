@@ -16,7 +16,7 @@ func testWindowsActivationJournal() windowsActivationJournal {
 	c := windowsActivationComponent{Path: `C:\Paperboat\candidate.exe`, SHA256: strings.Repeat("a", 64), Length: 1}
 	previous := c
 	previous.Path = `C:\Program Files\Paperboat\bin\pb.exe`
-	j := windowsActivationJournal{Candidate: workerupdate.PreparedCandidate{ID: strings.Repeat("d", 64), Version: "2026.08.23.1", Platform: "windows", Architecture: "amd64", SHA256: c.SHA256, Length: c.Length}, ApprovedCandidateID: strings.Repeat("d", 64), Schema: windowsActivationJournalSchema, TransactionID: strings.Repeat("1", 32), PreviousVersion: "2026.08.22.1", Version: "2026.08.23.1", Architecture: "amd64", Stage: windowsActivationStaged, Runtime: c, CLI: c, Hostd: c, Updater: c, PreviousBinary: previous, OldHostd: windowsServiceTarget{Executable: `C:\Program Files\Paperboat\bin\pb.exe`, Arguments: []string{"daemon", "__runtime-hostd", "--instance", "u0123456789abcdef01234567"}, WasRunning: true}, NewHostd: windowsServiceTarget{Executable: `C:\Program Files\Paperboat\bin\pb.exe`, Arguments: []string{"daemon", "__runtime-hostd", "--instance", "u0123456789abcdef01234567"}}, OldUpdater: windowsServiceTarget{Executable: `C:\Program Files\Paperboat\bin\pb.exe`, Arguments: []string{"daemon", "__runtime-updated", "--instance", "u0123456789abcdef01234567"}, WasRunning: true}, NewUpdater: windowsServiceTarget{Executable: `C:\Program Files\Paperboat\bin\pb.exe`, Arguments: []string{"daemon", "__runtime-updated", "--instance", "u0123456789abcdef01234567"}}, Release: workerupdate.Release{SupervisorMaintenance: true, Version: "2026.08.23.1", Platform: "windows", Architecture: "amd64", SHA256: c.SHA256, Length: c.Length, ManifestSHA256: strings.Repeat("b", 64), CanaryPath: "/_paperboat/update-canary", CanaryStatus: 204, CanarySamples: 3, CanaryTimeout: time.Second, DrainTimeout: time.Second, StabilityWindow: time.Second, StabilityInterval: time.Second, RollbackTimeout: time.Second, HostdAPIMin: 1, HostdAPIMax: 2, RuntimeAPIMin: 1, RuntimeAPIMax: 2}}
+	j := windowsActivationJournal{Candidate: workerupdate.PreparedCandidate{ID: strings.Repeat("d", 64), Version: "2026.08.23.1", Platform: "windows", Architecture: "amd64", SHA256: c.SHA256, Length: c.Length}, ApprovedCandidateID: strings.Repeat("d", 64), Schema: windowsActivationJournalSchema, TransactionID: strings.Repeat("1", 32), PreviousVersion: "2026.08.22.1", Version: "2026.08.23.1", Architecture: "amd64", Stage: windowsActivationStaged, Runtime: c, CLI: c, Hostd: c, Updater: c, PreviousBinary: previous, OldHostd: windowsServiceTarget{Executable: `C:\Program Files\Paperboat\bin\pb.exe`, Arguments: []string{"daemon", "__runtime-hostd"}, WasRunning: true}, NewHostd: windowsServiceTarget{Executable: `C:\Program Files\Paperboat\bin\pb.exe`, Arguments: []string{"daemon", "__runtime-hostd"}}, OldUpdater: windowsServiceTarget{Executable: `C:\Program Files\Paperboat\bin\pb.exe`, Arguments: []string{"daemon", "__runtime-updated"}, WasRunning: true}, NewUpdater: windowsServiceTarget{Executable: `C:\Program Files\Paperboat\bin\pb.exe`, Arguments: []string{"daemon", "__runtime-updated"}}, Release: workerupdate.Release{SupervisorMaintenance: true, Version: "2026.08.23.1", Platform: "windows", Architecture: "amd64", SHA256: c.SHA256, Length: c.Length, ManifestSHA256: strings.Repeat("b", 64), CanaryPath: "/_paperboat/update-canary", CanaryStatus: 204, CanarySamples: 3, CanaryTimeout: time.Second, DrainTimeout: time.Second, StabilityWindow: time.Second, StabilityInterval: time.Second, RollbackTimeout: time.Second, HostdAPIMin: 1, HostdAPIMax: 2, RuntimeAPIMin: 1, RuntimeAPIMax: 2}}
 	bindWindowsTestCandidate(&j)
 	return j
 }
@@ -66,36 +66,32 @@ func TestWindowsUpdaterDoesNotResumeTransactionOwnedByRunningActivator(t *testin
 	}
 }
 
-func TestWindowsActivationJournalRejectsCrossInstanceTargets(t *testing.T) {
+func TestWindowsActivationJournalRejectsInvalidServiceArguments(t *testing.T) {
 	for _, target := range []string{"hostd", "old SSH", "new SSH"} {
 		t.Run(target, func(t *testing.T) {
 			journal := testWindowsActivationJournal()
-			journal.OldSSH = windowsServiceTarget{Executable: journal.OldHostd.Executable, Arguments: []string{"daemon", "__windows-sshd-service", "--instance", journal.OldHostd.Arguments[3]}}
+			journal.OldSSH = windowsServiceTarget{Executable: journal.OldHostd.Executable, Arguments: []string{"daemon", "__windows-sshd-service"}}
 			journal.NewSSH = windowsServiceTarget{Executable: journal.NewHostd.Executable, Arguments: append([]string(nil), journal.OldSSH.Arguments...)}
 			if !validWindowsActivationJournal(journal) {
 				t.Fatal("invalid test fixture")
 			}
-			const foreign = "u1123456789abcdef01234567"
 			switch target {
 			case "hostd":
-				journal.NewHostd.Arguments = append([]string(nil), journal.NewHostd.Arguments...)
-				journal.NewHostd.Arguments[3] = foreign
+				journal.NewHostd.Arguments = []string{"daemon", "__runtime-hostd", "--extra"}
 			case "old SSH":
-				journal.OldSSH.Arguments = append([]string(nil), journal.OldSSH.Arguments...)
-				journal.OldSSH.Arguments[3] = foreign
+				journal.OldSSH.Arguments = []string{"daemon", "__windows-sshd-service", "--extra"}
 			case "new SSH":
-				journal.NewSSH.Arguments = append([]string(nil), journal.NewSSH.Arguments...)
-				journal.NewSSH.Arguments[3] = foreign
+				journal.NewSSH.Arguments = []string{"daemon", "__windows-sshd-service", "--extra"}
 			}
 			if validWindowsActivationJournal(journal) {
-				t.Fatal("accepted cross-user service target")
+				t.Fatal("accepted invalid service target arguments")
 			}
 		})
 	}
 }
 
 func TestStageableWindowsSSHTargetAllowsNoLegacyWrapperButNotAHalfOne(t *testing.T) {
-	valid := windowsServiceTarget{Executable: `C:\\Program Files\\Paperboat\\pb.exe`, Arguments: []string{"daemon", "__windows-sshd-service", "--instance", "u0123456789abcdef01234567"}}
+	valid := windowsServiceTarget{Executable: `C:\\Program Files\\Paperboat\\pb.exe`, Arguments: []string{"daemon", "__windows-sshd-service"}}
 	for name, test := range map[string]struct {
 		target windowsServiceTarget
 		want   bool
@@ -104,7 +100,7 @@ func TestStageableWindowsSSHTargetAllowsNoLegacyWrapperButNotAHalfOne(t *testing
 		"complete":                            {valid, true},
 		"executable without arguments":        {windowsServiceTarget{Executable: valid.Executable}, false},
 		"arguments without executable":        {windowsServiceTarget{Arguments: valid.Arguments}, false},
-		"foreign arguments":                   {windowsServiceTarget{Executable: valid.Executable, Arguments: []string{"daemon", "__runtime-hostd", "--instance", "u0123456789abcdef01234567"}}, false},
+		"foreign arguments":                   {windowsServiceTarget{Executable: valid.Executable, Arguments: []string{"daemon", "__runtime-hostd"}}, false},
 	} {
 		if got := stageableWindowsSSHTarget(test.target); got != test.want {
 			t.Errorf("%s: got %v, want %v", name, got, test.want)
@@ -118,21 +114,18 @@ func TestStageableWindowsSSHTargetAllowsNoLegacyWrapperButNotAHalfOne(t *testing
 	}
 }
 
-func TestWindowsSSHInstanceServiceRecoverySelection(t *testing.T) {
+func TestWindowsSSHServiceRecoverySelection(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		want bool
 	}{
-		{"PaperboatSshd-u4c8e2991570c314b650297e5", true},
-		{"PaperboatSshd-u000000000000000000000000", true},
-		{"PaperboatSshd", false},
-		{"PaperboatUpdated-u4c8e2991570c314b650297e5", false},
-		{"PaperboatSshd-u4c8e2991570c314b650297e5-extra", false},
-		{"PaperboatSshd-u4C8e2991570c314b650297e5", false},
-		{"PaperboatSshd-u4c8e2991570c314b650297e", false},
+		{"PaperboatSshd", true},
+		{"PaperboatSshd-u4c8e2991570c314b650297e5", false},
+		{"PaperboatSshd-u000000000000000000000000", false},
+		{"PaperboatUpdated", false},
 		{"PaperboatSshd-", false},
 	} {
-		if got := isWindowsSSHInstanceService(test.name); got != test.want {
+		if got := isWindowsSSHService(test.name); got != test.want {
 			t.Errorf("service %q: got %v, want %v", test.name, got, test.want)
 		}
 	}

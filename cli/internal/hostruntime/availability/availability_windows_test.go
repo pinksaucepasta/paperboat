@@ -62,7 +62,7 @@ func TestWindowsHostClientAcceptsOnlyOwnerPipe(t *testing.T) {
 			t.Fatalf("owner pipe rejected: %v", err)
 		}
 	}
-	for _, path := range []string{`\\.\pipe\PaperboatHostService`, `\\.\pipe\Other`, canonical + "-invalid", `\\.\pipe\PaperboatHostService-u000000000000000000000000`} {
+	for _, path := range []string{`\\.\pipe\Other`, canonical + "-invalid", `\\.\pipe\PaperboatHostService-u000000000000000000000000`} {
 		if _, err := NewHostClient(path, time.Second); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("foreign pipe accepted: %q", path)
 		}

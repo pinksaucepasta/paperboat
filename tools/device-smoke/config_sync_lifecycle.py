@@ -50,8 +50,8 @@ MACHINE_FILE = CONFIG_DIR / 'config-sync.jsonc'
 RUNTIME_ROOT = HOME / '.local/state/paperboat/runtime'
 UNIT = 'paperboat-runtime-config.service'
 DARWIN = platform.system() == 'Darwin'
-LAUNCHD_LABEL = 'com.pinksaucepasta.paperboat.runtime-config'  # cli/internal/hostruntime/service ConfigLabel, a LaunchAgent
-WINDOWS_SERVICE = 'PaperboatRuntimeConfig*'  # service.windowsServiceName(ConfigKind, <instance of the user's SID>)
+LAUNCHD_LABEL = 'com.pinksaucepasta.paperboat.runtime-config'  # cli/internal/hostruntime/service ConfigLabel, a LaunchDaemon
+WINDOWS_SERVICE = 'PaperboatRuntimeConfig*'  # service.windowsServiceName(ConfigKind, ...)
 DEVICE = winhost.device()  # the Windows device when PB_SMOKE_WINDOWS_PB is set; pb and the machine's files are there
 PB = winhost.pb_path() if DEVICE else 'pb'  # pb from PATH on the machine itself
 MIRRORS = {}  # bare repository here -> its copy on the Windows device
@@ -72,7 +72,6 @@ def use_platform_paths():
         return
     if not DARWIN:
         return
-    os.environ['PATH'] = str(HOME / '.local/bin') + os.pathsep + os.environ['PATH']
     CONFIG_DIR = Path(pb('config', 'path').stdout.strip()).parent
     MACHINE_FILE = Path(pb('config', 'sync', 'path').stdout.strip())
     RUNTIME_ROOT = HOME / 'Library/Application Support/Paperboat/runtime'
@@ -347,16 +346,16 @@ def systemctl(*args):
         return subprocess.CompletedProcess(args, 0, '', '')
     if DARWIN:
         return launchctl(*args)
-    return subprocess.run(['systemctl', '--user', *args], capture_output=True, text=True)
+    return subprocess.run(['sudo', '-n', 'systemctl', *args], capture_output=True, text=True)
 
 
 def launchctl(action, unit):
-    """The systemctl verbs this script uses, on the config worker LaunchAgent (KeepAlive, so stop is a bootout)."""
-    domain = 'gui/%d' % os.getuid()
+    """The systemctl verbs this script uses, on the config worker LaunchDaemon (KeepAlive, so stop is a bootout)."""
+    domain = 'system'
     target = domain + '/' + LAUNCHD_LABEL
 
     def run(*words):
-        return subprocess.run(['launchctl', *words], capture_output=True, text=True)
+        return subprocess.run(['sudo', '-n', 'launchctl', *words], capture_output=True, text=True)
     if action == 'stop':
         result = run('bootout', target)
         for _ in range(50):  # bootout returns before launchd has reaped the job
@@ -366,7 +365,7 @@ def launchctl(action, unit):
         return result
     if action == 'start':
         for _ in range(25):
-            result = run('bootstrap', domain, str(HOME / 'Library/LaunchAgents' / (LAUNCHD_LABEL + '.plist')))
+            result = run('bootstrap', domain, '/Library/LaunchDaemons/%s.plist' % LAUNCHD_LABEL)
             if result.returncode == 0:
                 break
             time.sleep(0.4)
@@ -387,7 +386,7 @@ def worker_gone():
     if DEVICE:
         return not [s for s in DEVICE.services(WINDOWS_SERVICE) if s['Status'] == 'Running']
     if DARWIN:
-        return subprocess.run(['launchctl', 'print', 'gui/%d/%s' % (os.getuid(), LAUNCHD_LABEL)], capture_output=True).returncode != 0
+        return subprocess.run(['sudo', '-n', 'launchctl', 'print', 'system/' + LAUNCHD_LABEL], capture_output=True).returncode != 0
     return systemctl('is-enabled', UNIT).returncode != 0 or systemctl('is-active', UNIT).stdout.strip() != 'active'
 
 
@@ -404,7 +403,7 @@ def resolve_alias(target):
 
 def main():
     use_platform_paths()
-    alias = resolve_alias(sys.argv[1])  # after use_platform_paths: on macOS pb lives in ~/.local/bin
+    alias = resolve_alias(sys.argv[1])  # after use_platform_paths: it sets the PATH that has pb
     shutil.rmtree(ROOT, ignore_errors=True)  # a killed earlier run leaves its key and repositories
     ROOT.mkdir(parents=True)
     backup = MACHINE_FILE.read_text() if MACHINE_FILE.exists() else None

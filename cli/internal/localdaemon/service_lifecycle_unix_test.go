@@ -44,7 +44,7 @@ func (r *stoppedLaunchdRunner) Output(ctx context.Context, tool string, args ...
 
 func TestDarwinStoppedDeclarationCanStartWithoutReinstall(t *testing.T) {
 	runner := &stoppedLaunchdRunner{}
-	config := serviceConfig{Platform: "darwin", Home: shorttemp.Dir(t), Executable: serviceExecutable(t), Username: "test", Group: "staff", UID: os.Geteuid(), Runner: runner}
+	config := serviceConfig{Platform: "darwin", Root: shorttemp.Dir(t), Home: shorttemp.Dir(t), Executable: serviceExecutable(t), Username: "test", Group: "staff", UID: os.Geteuid(), Runner: runner}
 	installer, err := newServiceInstaller(config)
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func TestDarwinStoppedDeclarationCanStartWithoutReinstall(t *testing.T) {
 	if err = startUserService(t.Context(), controller, installer.DefinitionPath(), "darwin", config.Executable, config.UID); err != nil {
 		t.Fatal(err)
 	}
-	if !runner.registered || !strings.Contains(strings.Join(runner.calls, "\n"), "launchctl bootstrap gui/") {
+	if !runner.registered || !strings.Contains(strings.Join(runner.calls, "\n"), "launchctl bootstrap system") {
 		t.Fatalf("did not bootstrap: %v", runner.calls)
 	}
 	after, _ := os.ReadFile(installer.DefinitionPath())
@@ -97,7 +97,7 @@ func TestDarwinStoppedDeclarationCanStartWithoutReinstall(t *testing.T) {
 }
 
 func TestDarwinInstalledDeclarationRejectsUnsafeFiles(t *testing.T) {
-	config := serviceConfig{Platform: "darwin", Home: shorttemp.Dir(t), Executable: serviceExecutable(t), Username: "test", Group: "staff", UID: os.Geteuid(), Runner: &stoppedLaunchdRunner{}}
+	config := serviceConfig{Platform: "darwin", Root: shorttemp.Dir(t), Home: shorttemp.Dir(t), Executable: serviceExecutable(t), Username: "test", Group: "staff", UID: os.Geteuid(), Runner: &stoppedLaunchdRunner{}}
 	installer, err := newServiceInstaller(config)
 	if err != nil {
 		t.Fatal(err)

@@ -56,8 +56,8 @@ func prepareBootstrapListener(stateRoot string, material *bootstrap.Material, re
 	return nil
 }
 
-// The retained carrier owns the account's dispatch address across setup and upgrades.
-func prepareRetainedBootstrapListener(stateRoot string, material *bootstrap.Material, resume *bootstrap.ResumeRecord, carrier hostinstall.CarrierConfig) error {
+// The retained carrier owns the dispatch address across setup and upgrades.
+func prepareRetainedBootstrapListener(stateRoot string, material *bootstrap.Material, resume *bootstrap.ResumeRecord, carrier hostinstall.CarrierConfig, seed string) error {
 	if material == nil || resume == nil || !material.ReuseIdentity || carrier.RuntimeRoot != stateRoot ||
 		carrier.Environment["PAPERBOAT_MACHINE_ID"] != material.UserMachineID ||
 		strings.TrimRight(carrier.Environment["PAPERBOAT_CONTROL_URL"], "/") != strings.TrimRight(material.ControlURL, "/") ||
@@ -65,19 +65,19 @@ func prepareRetainedBootstrapListener(stateRoot string, material *bootstrap.Mate
 		return bootstrap.ErrResumeBinding
 	}
 	resume.RuntimeListenAddress = carrier.WorkerAddress
-	return prepareBootstrapListener(stateRoot, material, resume, carrier.Instance)
+	return prepareBootstrapListener(stateRoot, material, resume, seed)
 }
 
-func prepareInstalledBootstrapListener(ctx context.Context, stateRoot string, material *bootstrap.Material, resume *bootstrap.ResumeRecord, instance, seed string) error {
+func prepareInstalledBootstrapListener(ctx context.Context, stateRoot string, material *bootstrap.Material, resume *bootstrap.ResumeRecord, seed string) error {
 	if material == nil || resume == nil {
 		return bootstrap.ErrResumeBinding
 	}
 	if resume.RuntimeListenAddress == "" && material.ReuseIdentity {
-		carrier, err := hostinstall.ReadCarrierConfig(ctx, instance)
+		carrier, err := hostinstall.ReadCarrierConfig(ctx)
 		if err == nil {
-			return prepareRetainedBootstrapListener(stateRoot, material, resume, carrier)
+			return prepareRetainedBootstrapListener(stateRoot, material, resume, carrier, seed)
 		}
-		if carrier.Instance != "" || !runtimeCausesOnly(err, os.ErrNotExist) {
+		if carrier.Generation != "" || !runtimeCausesOnly(err, os.ErrNotExist) {
 			return runtimeFailure("verify the installed Paperboat listener before setup", err)
 		}
 	}

@@ -16,8 +16,6 @@
 #   PB_NAME                machine name
 #   PB_VERSION             install this release (like 2026.11.18.1) instead of the latest
 #   PB_REPO                owner/repo that publishes the releases
-#   PB_NO_MODIFY_PATH      1: do not add pb's directory to shell startup files (same as --no-modify-path)
-#   PAPERBOAT_INSTALL_DIR  Linux only: where pb is linked (default ~/.local/bin, /usr/local/bin as root)
 #
 # Exit codes: 0 done, 1 a step failed (the message says which and what to do), 2 bad option or input;
 # a failing pb command passes its own exit code through.
@@ -107,10 +105,6 @@ step_setup
 # The release signing key (ssh-keygen -Y verify allowed_signers line); the private half is only in CI.
 allowed_signers='paperboat-release namespaces="paperboat-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAonuBw7PaD+214NxAVb1UwkLzJYWq0VRmpbM2EXsBhg'
 requested_version=${PB_VERSION:-latest}
-# Root installs go to /usr/local/bin like pb install's own root layout (and Tailscale's).
-if [ "$(id -u)" = 0 ]; then default_install_dir=/usr/local/bin; else default_install_dir="${HOME}/.local/bin"; fi
-install_dir=${PAPERBOAT_INSTALL_DIR:-"$default_install_dir"}
-install_dir_requested=false
 setup=false
 pair=false
 join=true
@@ -141,7 +135,6 @@ Install the current Paperboat release.
 
 Usage: install.sh [options]
   --version VERSION             Install this release instead of the latest
-  --install-dir DIRECTORY       Install Linux pb here (default: ~/.local/bin; /usr/local/bin as root)
   --setup                       Run pb setup after installation
   --pair                        Run pb pair after installation
   --enrollment-token TOKEN      Use a dashboard-issued pairing token
@@ -150,18 +143,16 @@ Usage: install.sh [options]
   --ssh-port PORT               Existing SSH port used by managed SSH
   --recovery-output FILE        Save the recovery key during setup
   --no-setup                    Install only; do not add this computer to your account
-  --no-modify-path              Do not add pb's directory to shell startup files (also PB_NO_MODIFY_PATH=1)
   -h, --help                    Show this help
 EOF
 }
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --version|--install-dir|--enrollment-token|--enrollment-token-file|--name|--ssh-port|--recovery-output)
+    --version|--enrollment-token|--enrollment-token-file|--name|--ssh-port|--recovery-output)
       [ "$#" -ge 2 ] || usage_error "$1 requires a value"
       case "$1" in
         --version) requested_version=$2 ;;
-        --install-dir) install_dir=$2; install_dir_requested=true ;;
         --enrollment-token) token=$2; pair=true ;;
         --enrollment-token-file) token_file=$2; pair=true ;;
         --name) machine_name=$2 ;;
@@ -172,7 +163,6 @@ while [ "$#" -gt 0 ]; do
     --setup) setup=true; shift ;;
     --pair) pair=true; shift ;;
     --no-setup) setup=false; pair=false; join=false; no_setup=true; shift ;;
-    --no-modify-path) PB_NO_MODIFY_PATH=1; export PB_NO_MODIFY_PATH; shift ;;
     -h|--help) usage; exit 0 ;;
     *) say "pb installer: unknown option: $1"; usage >&2; exit 2 ;;
   esac
@@ -187,12 +177,10 @@ if [ "$setup" = true ] || [ "$pair" = true ]; then join=false; fi
 [ -z "$recovery_output" ] || [ "$setup" = true ] || usage_error "--recovery-output requires --setup"
 
 case $(uname -s) in Darwin) os=darwin ;; Linux) os=linux ;; *) fail "only macOS and Linux are supported" ;; esac
-# On macOS Paperboat installs for a user (launchd agents in their session): under sudo, pb runs as the user who ran sudo.
+# Under sudo on macOS pb runs as the user who ran sudo: that user is the operator account the install records.
 mac_user=
 if [ "$os" = darwin ] && [ "$(id -u)" -eq 0 ]; then
-  case ${SUDO_USER:-} in ''|root) fail "On macOS, Paperboat installs for your own user, not root: run the install command without sudo" ;; esac
-  [ "$(id -u "$SUDO_USER" 2>/dev/null || echo 0)" != 0 ] || fail "On macOS, Paperboat installs for your own user, not root: run the install command without sudo"
-  mac_user=$SUDO_USER
+  case ${SUDO_USER:-} in ''|root) ;; *) [ "$(id -u "$SUDO_USER" 2>/dev/null || echo 0)" = 0 ] || mac_user=$SUDO_USER ;; esac
 fi
 case $(uname -m) in x86_64|amd64) arch=amd64 ;; arm64|aarch64) arch=arm64 ;; *) fail "unsupported architecture: $(uname -m)" ;; esac
 [ "$os" != darwin ] || [ "$arch" = arm64 ] || fail "macOS releases support arm64"
@@ -208,13 +196,19 @@ cleanup() { rm -rf -- "$temporary"; }
 trap cleanup EXIT HUP INT TERM
 # Run as root, a token file is used only if root or the sudo-invoking user owns it, nobody else can change it, and
 # nobody else can swap it in its folder (a folder others can write must be sticky): another local account must not
-# be able to plant a token that enrolls this machine into their account. Root on macOS is refused above, so only
-# GNU/busybox stat runs here.
+# be able to plant a token that enrolls this machine into their account.
 writable_by_others() { case "$1" in *[2367]? | *[2367]) return 0 ;; *) return 1 ;; esac; }
 if [ -n "$token_file" ] && [ "$(id -u)" = 0 ]; then
-  token_owner=$(stat -c '%u' "$token_file" 2>/dev/null) || token_owner=
-  token_mode=$(stat -c '%a' "$token_file" 2>/dev/null) || token_mode=
-  token_dir_mode=$(stat -c '%a' "$(dirname -- "$token_file")" 2>/dev/null) || token_dir_mode=
+  if [ "$os" = darwin ]; then
+    # BSD stat; %Mp%Lp keeps the sticky bit. /tmp is a link on macOS, so the folder is followed.
+    token_owner=$(/usr/bin/stat -f '%u' "$token_file" 2>/dev/null) || token_owner=
+    token_mode=$(/usr/bin/stat -f '%Mp%Lp' "$token_file" 2>/dev/null) || token_mode=
+    token_dir_mode=$(/usr/bin/stat -L -f '%Mp%Lp' "$(dirname -- "$token_file")" 2>/dev/null) || token_dir_mode=
+  else
+    token_owner=$(stat -c '%u' "$token_file" 2>/dev/null) || token_owner=
+    token_mode=$(stat -c '%a' "$token_file" 2>/dev/null) || token_mode=
+    token_dir_mode=$(stat -c '%a' "$(dirname -- "$token_file")" 2>/dev/null) || token_dir_mode=
+  fi
   token_trusted=false
   if [ ! -L "$token_file" ] && [ -f "$token_file" ] && { [ "$token_owner" = 0 ] || { [ -n "${SUDO_UID:-}" ] && [ "$token_owner" = "$SUDO_UID" ]; }; }; then
     case "$token_mode$token_dir_mode" in *[!0-7]*) ;; *)
@@ -352,11 +346,6 @@ elif command -v openssl >/dev/null 2>&1; then actual_sha=$(openssl dgst -sha256 
 else fail "shasum, sha256sum, or openssl is required"; fi
 [ "$actual_sha" = "$product_sha" ] || fail "product digest mismatch"
 
-if [ "$os" = linux ]; then
-  case "$install_dir" in /*) ;; *) usage_error "--install-dir must be absolute" ;; esac
-else
-  if [ "$install_dir_requested" = true ] || [ -n "${PAPERBOAT_INSTALL_DIR:-}" ]; then usage_error "--install-dir is not supported on macOS"; fi
-fi
 chmod 0755 "$product_file"
 installer_pb=$product_file
 # Under sudo on macOS pb runs itself as that user: it must reach the staged binary (kept root-owned, as verified) and
@@ -434,11 +423,8 @@ if [ "$resume" = true ]; then
 else
   install_result="$temporary/install.json"
   echo "Installing the pb command..." >&2
-  if [ "$os" = linux ]; then
-    "$installer_pb" install --install-dir "$install_dir" --json > "$install_result"
-  else
-    "$installer_pb" install --json > "$install_result"
-  fi || {
+  # pb install escalates its own privileged steps (sudo, or root already) and installs /usr/local/bin/pb.
+  "$installer_pb" install --json > "$install_result" || {
     status=$?
     # pb install printed its refusal of a recipe install without root or passwordless sudo, which says what to do
     # (L30); other install errors can carry captured privileged-step details, so they stay unprinted.
@@ -455,18 +441,6 @@ fi
 case "$target" in /*) ;; *) fail "install returned a non-absolute executable path" ;; esac
 [ -x "$target" ] || fail "installed executable is unavailable at $target"
 [ "$resume" = true ] || echo "Installed pb to $target" >&2
-# pb install added pb's directory to the shell startup files (unless PB_NO_MODIFY_PATH), so new terminals find pb;
-# the shell that piped this installer cannot pick that up, so say how to use pb in it now.
-target_dir=$(dirname "$target")
-case ":${PATH}:" in
-  *":${target_dir}:"*) ;;
-  *)
-    if [ -n "${PB_NO_MODIFY_PATH:-}" ] && [ "${PB_NO_MODIFY_PATH}" != 0 ]; then
-      echo "pb is not on PATH (--no-modify-path). Run it as $target, or add $target_dir to PATH." >&2
-    else
-      echo "pb is on PATH in new terminals. To use it in this terminal now, run: export PATH=\"$target_dir:\$PATH\"" >&2
-    fi ;;
-esac
 
 set --
 [ -z "$machine_name" ] || set -- "$@" --name "$machine_name"

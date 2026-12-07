@@ -2,7 +2,7 @@
 .TH "PB-SERVICE-UNINSTALL" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-service-uninstall - Uninstall Paperboat daemon current-user service
+pb-service-uninstall - Uninstall the Paperboat daemon system service
 
 
 .SH SYNOPSIS
@@ -10,13 +10,13 @@ pb-service-uninstall - Uninstall Paperboat daemon current-user service
 
 
 .SH DESCRIPTION
-Uninstall Paperboat daemon current-user service
+Uninstall the Paperboat daemon system service
 
 .PP
-Remove the current-user daemon service registration. This does not by itself revoke the account's machine enrollment or uninstall the privileged machine guard.
+Remove the daemon system service. This does not by itself revoke the account's machine enrollment or uninstall the privileged machine guard.
 
 .PP
-Service commands manage the current user's background Paperboat daemon through the host operating system. The service runs pb daemon; it is not a separate Paperboat binary. Use status to inspect the supervised process and restart after a local configuration change.
+Service commands manage this machine's background Paperboat daemon through the host operating system. It is a system service that runs pb daemon as the operator account recorded at install; it is not a separate Paperboat binary. Use status to inspect the supervised process and restart after a local configuration change.
 
 .PP
 JSON output is supported with --json.

@@ -21,7 +21,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/releaseeligibility"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selfupdate"
@@ -39,10 +38,10 @@ var startWindowsActivator = startWindowsActivatorService
 var resumeWindowsActivationForController = resumeWindowsActivation
 var loadWindowsActivationJournalForController = loadWindowsActivationJournal
 
-// The controller reads the installed per-user runtime on every request; these are its seams for that machine state.
+// The controller reads the installed runtime on every request; these are its seams for that machine state.
 var (
 	windowsFeatureSourceForController           = WindowsFeatureSource
-	loadWindowsRuntimeConfigForController       = hostinstall.LoadWindowsRuntimeConfigForInstance
+	loadWindowsRuntimeConfigForController       = hostinstall.LoadWindowsRuntimeConfig
 	verifyWindowsPreparedCandidateForController = verifyWindowsPreparedCandidate
 )
 
@@ -155,7 +154,7 @@ func (c *windowsController) run(ctx context.Context, ready func() error) error {
 		_ = connection.Close()
 		if activationPending {
 			if err := c.handoffActivation(ctx, func(context.Context) error {
-				err := startWindowsActivator(c.config.OwnerSID)
+				err := startWindowsActivator()
 				if errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 					return nil
 				}
@@ -288,11 +287,7 @@ func (c *windowsController) invokeWithAutomatic(ctx context.Context, request Con
 		return ControlResponse{}, err
 	}
 	c.activeVersion = currentVersion
-	instance, err := service.WindowsUserInstance(c.config.OwnerSID)
-	if err != nil {
-		return ControlResponse{}, err
-	}
-	installed, err := loadWindowsRuntimeConfigForController(instance)
+	installed, err := loadWindowsRuntimeConfigForController()
 	if err != nil {
 		return ControlResponse{}, err
 	}
@@ -532,7 +527,7 @@ func (c *windowsController) invokeWithAutomatic(ctx context.Context, request Con
 		if helperErr != nil {
 			return response, helperErr
 		}
-		if err = installWindowsActivatorService(helper, c.config.OwnerSID); err != nil {
+		if err = installWindowsActivatorService(helper); err != nil {
 			return response, err
 		}
 		journal.Stage = windowsActivationStaged

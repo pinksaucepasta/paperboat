@@ -14,13 +14,11 @@ here=$(cd "$(dirname "$0")" && pwd)
 ct() { ssh -n "$host" "$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR -w $CT_HOME $name $*"; }
 ssh -n "$host" "$CT_DOCKER rm -f $name >/dev/null 2>&1 || true
 $CT_DOCKER run -d --name $name --hostname $name --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock $CT_IMAGE >/dev/null
-sleep 8
-$CT_DOCKER exec $name loginctl enable-linger $CT_USER
-$CT_DOCKER exec $name systemctl start user@$CT_UID.service"
+sleep 8"
 stage_binary "$bin" "$host" "/tmp/$name.pb"
 ssh -n "$host" "$CT_DOCKER cp /tmp/$name.pb $name:$CT_HOME/pb && rm -f /tmp/$name.pb && $CT_DOCKER exec $name sh -c 'chown $CT_USER:$CT_USER $CT_HOME/pb && chmod 755 $CT_HOME/pb'"
 ct ./pb install --json >/dev/null
-pbx=$CT_HOME/.local/bin/pb
+pbx=/usr/local/bin/pb
 # a systemd container has no keyring: the member's session credentials go to a file (teammate_login.py copies this setting)
 shown=$(ct "$pbx config show --json")
 echo "$shown" | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d.get("data",d); print(json.dumps({"server_url": d["server_url"], "auth": {"allow_file_fallback": True}}))' |

@@ -26,18 +26,14 @@ type windowsUpdateDiagnostics struct {
 
 // NewWindowsUpdateDiagnostics bridges the independently managed updater into
 // host observations without coupling power-policy success to updater startup.
-func NewWindowsUpdateDiagnostics(stateRoot, machineID, instance string) (UpdateDiagnostics, error) {
+func NewWindowsUpdateDiagnostics(stateRoot, machineID string) (UpdateDiagnostics, error) {
 	if !filepath.IsAbs(stateRoot) || filepath.Clean(stateRoot) != stateRoot || strings.TrimSpace(machineID) == "" {
-		return nil, ErrInvalidConfig
-	}
-	serviceName, err := service.WindowsUpdaterName(instance)
-	if err != nil {
 		return nil, ErrInvalidConfig
 	}
 	return &windowsUpdateDiagnostics{
 		statePath: filepath.Join(stateRoot, "service-state.json"),
 		machineID: machineID,
-		running:   func() bool { return windowsUpdaterRunning(serviceName) },
+		running:   func() bool { return windowsUpdaterRunning(service.WindowsUpdaterName) },
 	}, nil
 }
 

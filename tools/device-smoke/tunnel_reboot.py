@@ -96,7 +96,7 @@ def linux_online(machine_id):
     while time.monotonic() < deadline:
         queried = subprocess.run(['ssh', '-o', 'ConnectTimeout=15', '-o', 'BatchMode=yes',
                                   '-o', 'StrictHostKeyChecking=accept-new', smoke_value('SMOKE_LINUX_SSH'),
-                                  '$HOME/.local/bin/pb machine list --all --json'],
+                                  '/usr/local/bin/pb machine list --all --json'],
                                  capture_output=True, text=True, timeout=60)
         try:
             body = json.loads(queried.stdout)

@@ -11,7 +11,7 @@
 # PB_CUT_REPLACE=1 makes `add` replace a cut already in place in one nft transaction (no moment without a cut), e.g. the whole
 # cut narrowed to the API address; the replaced cut's counters are not reported.
 #
-# The units are the system units paperboat-*uUID* and the user's paperboatd.service, matched by cgroup in one nftables
+# The units are the system units paperboat*.service (the daemon runs as UID), matched by cgroup in one nftables
 # table (`inet pbcut`), added and removed atomically; a root timer on the host removes it after PB_CUT_FAILSAFE
 # seconds (900) whatever happens to the controller. `remove` prints `sent=N ... dropped=M`: sent counts packets of
 # those units that passed the output drop. A unit that restarted during the cut got a new cgroup the rules do not
@@ -55,11 +55,9 @@ state=/run/pbcut.units
 units() { # one line a unit: cgroup path (no leading slash) and the cgroup directory's inode; nothing without a Paperboat unit
   local group found
   found=$(
-    for unit in $(systemctl list-units --no-legend --plain --state=active "paperboat-*u$uid.service" "paperboat-*u$uid-*.service" | awk '{print $1}'); do
+    for unit in $(systemctl list-units --no-legend --plain --state=active "paperboat-*.service" "paperboatd.service" | awk '{print $1}'); do
       systemctl show -p ControlGroup --value "$unit"
     done
-    { find "/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service" -type d -name paperboatd.service 2>/dev/null || true; } |
-      sed 's#^/sys/fs/cgroup##'
   )
   [ -n "${found//[[:space:]]/}" ] || return 0
   { echo "$found"; for group in ${PB_CUT_ALSO:-}; do echo "/$group"; done; } | while read -r group; do

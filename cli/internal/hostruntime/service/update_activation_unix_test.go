@@ -16,7 +16,7 @@ import (
 func TestUnixUpdateActivatorUsesFixedPersistentRecoveryEntry(t *testing.T) {
 	environment := map[string]string{"PAPERBOAT_UPDATE_STATE_ROOT": "/var/lib/paperboat/updated", "PAPERBOAT_BINARY": "/opt/paperboat/bin/pb", "PAPERBOAT_ENROLLED_UID": "1001"}
 	binary := "/var/lib/paperboat/updated/activation/pb"
-	body, err := unixUpdateActivatorDefinition("linux", 501, binary, environment)
+	body, err := unixUpdateActivatorDefinition("linux", binary, environment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestUnixUpdateActivatorUsesFixedPersistentRecoveryEntry(t *testing.T) {
 	if strings.Contains(string(body), "ExecStop") || strings.Contains(string(body), "--user") {
 		t.Fatalf("helper must not own hostd or user daemon lifecycle: %s", body)
 	}
-	body, err = unixUpdateActivatorDefinition("darwin", 501, binary, environment)
+	body, err = unixUpdateActivatorDefinition("darwin", binary, environment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,17 +41,17 @@ func TestUnixUpdateActivatorUsesFixedPersistentRecoveryEntry(t *testing.T) {
 	if _, err = plist.Unmarshal(body, &job); err != nil {
 		t.Fatal(err)
 	}
-	if job.Label != UnixUpdateActivatorLabel+".u501" || job.UserName != "root" || !job.RunAtLoad || len(job.ProgramArguments) != 4 || job.ProgramArguments[3] != "--activation-helper" || job.KeepAlive["SuccessfulExit"] {
+	if job.Label != UnixUpdateActivatorLabel || job.UserName != "root" || !job.RunAtLoad || len(job.ProgramArguments) != 4 || job.ProgramArguments[3] != "--activation-helper" || job.KeepAlive["SuccessfulExit"] {
 		t.Fatalf("unsafe helper job: %#v", job)
 	}
 }
 func TestUnixUpdateActivatorRejectsInheritedExecutableOverrides(t *testing.T) {
 	for _, key := range []string{"LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "PATH", "HOME", "NOTIFY_SOCKET"} {
-		if _, err := unixUpdateActivatorDefinition("linux", 501, "/safe/activation/pb", map[string]string{key: "/untrusted"}); err == nil {
+		if _, err := unixUpdateActivatorDefinition("linux", "/safe/activation/pb", map[string]string{key: "/untrusted"}); err == nil {
 			t.Fatalf("accepted %s", key)
 		}
 	}
-	if _, err := unixUpdateActivatorDefinition("linux", 501, "/safe/activation/pb", map[string]string{"PAPERBOAT_BINARY": "/safe/pb\nExecStart=/bad"}); err == nil {
+	if _, err := unixUpdateActivatorDefinition("linux", "/safe/activation/pb", map[string]string{"PAPERBOAT_BINARY": "/safe/pb\nExecStart=/bad"}); err == nil {
 		t.Fatal("accepted newline injection")
 	}
 }
@@ -62,7 +62,7 @@ func TestUnixUpdateActivatorPreservesInstallerSource(t *testing.T) {
 	const source = "eyJkaXN0cmlidXRpb24iOiJvZmZpY2lhbCJ9"
 	environment := map[string]string{"PAPERBOAT_INSTALL_SOURCE": source}
 	for _, platform := range []string{"linux", "darwin"} {
-		body, err := unixUpdateActivatorDefinition(platform, 501, "/safe/activation/pb", environment)
+		body, err := unixUpdateActivatorDefinition(platform, "/safe/activation/pb", environment)
 		if err != nil {
 			t.Fatalf("%s: %v", platform, err)
 		}
@@ -71,7 +71,7 @@ func TestUnixUpdateActivatorPreservesInstallerSource(t *testing.T) {
 		}
 	}
 	environment["PAPERBOAT_INSTALL_SOURCE"] = source + "\nExecStart=/bad"
-	if _, err := unixUpdateActivatorDefinition("linux", 501, "/safe/activation/pb", environment); err == nil {
+	if _, err := unixUpdateActivatorDefinition("linux", "/safe/activation/pb", environment); err == nil {
 		t.Fatal("accepted injected source")
 	}
 }
@@ -83,7 +83,7 @@ func TestUnixUpdateActivatorRecognisesItsOwnStaleUnit(t *testing.T) {
 	environment := map[string]string{"PAPERBOAT_UPDATE_STATE_ROOT": "/var/lib/paperboat/updated", "PAPERBOAT_ENROLLED_UID": "1001"}
 	binary := "/var/lib/paperboat/updated/activation/pb"
 	for _, platform := range []string{"linux", "darwin"} {
-		wanted, err := unixUpdateActivatorDefinition(platform, 501, binary, environment)
+		wanted, err := unixUpdateActivatorDefinition(platform, binary, environment)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -97,7 +97,7 @@ func TestUnixUpdateActivatorRecognisesItsOwnStaleUnit(t *testing.T) {
 		if !sameActivatorJob(platform, older, wanted) {
 			t.Fatalf("%s: our own stale unit was not recognised:\n%s", platform, older)
 		}
-		other, err := unixUpdateActivatorDefinition(platform, 501, "/var/lib/paperboat/updated/other/pb", environment)
+		other, err := unixUpdateActivatorDefinition(platform, "/var/lib/paperboat/updated/other/pb", environment)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +108,7 @@ func TestUnixUpdateActivatorRecognisesItsOwnStaleUnit(t *testing.T) {
 		}
 	}
 	// A unit with two commands is not one job of ours.
-	wanted, _ := unixUpdateActivatorDefinition("linux", 501, binary, environment)
+	wanted, _ := unixUpdateActivatorDefinition("linux", binary, environment)
 	if sameActivatorJob("linux", append(append([]byte(nil), wanted...), []byte("ExecStart=/bin/true\n")...), wanted) {
 		t.Fatal("a unit with a second ExecStart was taken for ours")
 	}
@@ -142,7 +142,7 @@ func TestUnixUpdateActivatorInstallReplacesItsOwnStaleUnit(t *testing.T) {
 	activator := UnixUpdateActivator{Runner: runner, Platform: "linux", UID: 64998}
 	defer os.Remove(activator.definition())
 	environment := map[string]string{"PAPERBOAT_UPDATE_STATE_ROOT": root}
-	wanted, err := unixUpdateActivatorDefinition("linux", 64998, binary, environment)
+	wanted, err := unixUpdateActivatorDefinition("linux", binary, environment)
 	if err != nil {
 		t.Fatal(err)
 	}

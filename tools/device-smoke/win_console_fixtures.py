@@ -6,7 +6,7 @@ here with the fixture's values in its environment, then removes the fixture by e
   origin           an HTTP origin on the device's loopback                    PORT
   preview          origin + background preview                                PORT PREVIEW_ID PREVIEW_HOST
   tunnel           origin + tunnel                                            PORT TUNNEL_ID TUNNEL_NAME
-  restart-carrier  restart the carrier service (Linux: systemctl restart "paperboat-carrier-u<uid>-*.service"); no COMMAND
+  restart-carrier  restart the carrier service (Linux: systemctl restart "paperboat-carrier-*.service"); no COMMAND
   block, unblock   cut every running pb.exe off the network with a firewall rule, and remove the rule; no COMMAND
   stop-preview ID  pb preview stop ID on the device; no COMMAND
 """
@@ -21,7 +21,7 @@ import winhost
 
 RULE = 'pbsmoke-console-block'
 ONCE = {  # one PowerShell command each, no COMMAND
-    'restart-carrier': "Restart-Service -Name 'PaperboatCarrier-*' -Force",
+    'restart-carrier': "Restart-Service -Name 'PaperboatCarrier*' -Force",
     # Every running pb.exe loses its outbound traffic (Linux: an iptables rule in the container, macOS: a pf anchor).
     'block': "Get-Process pb | Select-Object -ExpandProperty Path | Sort-Object -Unique | ForEach-Object { "
              "New-NetFirewallRule -DisplayName '%s' -Direction Outbound -Action Block -Program $_ | Out-Null }" % RULE,

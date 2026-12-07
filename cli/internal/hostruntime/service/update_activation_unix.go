@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"syscall"
 
@@ -36,13 +35,8 @@ func (a UnixUpdateActivator) definition() string {
 	}
 	return "/etc/systemd/system/" + a.activatorUnit()
 }
-func (a UnixUpdateActivator) instance() string { return "u" + strconv.Itoa(a.UID) }
-func (a UnixUpdateActivator) activatorUnit() string {
-	return strings.TrimSuffix(UnixUpdateActivatorUnit, ".service") + "-" + a.instance() + ".service"
-}
-func (a UnixUpdateActivator) activatorLabel() string {
-	return UnixUpdateActivatorLabel + "." + a.instance()
-}
+func (a UnixUpdateActivator) activatorUnit() string  { return UnixUpdateActivatorUnit }
+func (a UnixUpdateActivator) activatorLabel() string { return UnixUpdateActivatorLabel }
 
 func (a UnixUpdateActivator) Install(ctx context.Context, binary string, environment map[string]string) error {
 	if a.Runner == nil || a.Platform != runtime.GOOS || a.UID < 0 || os.Geteuid() != 0 {
@@ -54,7 +48,7 @@ func (a UnixUpdateActivator) Install(ctx context.Context, binary string, environ
 	if environment["PAPERBOAT_UPDATE_STATE_ROOT"] == "" || binary != filepath.Join(environment["PAPERBOAT_UPDATE_STATE_ROOT"], "activation", "pb") {
 		return ErrInvalidDefinition
 	}
-	data, err := unixUpdateActivatorDefinition(a.Platform, a.UID, binary, environment)
+	data, err := unixUpdateActivatorDefinition(a.Platform, binary, environment)
 	if err != nil {
 		return err
 	}
@@ -181,7 +175,7 @@ func sameActivatorJob(platform string, current, wanted []byte) bool {
 	return have != "" && have == command(wanted)
 }
 
-func unixUpdateActivatorDefinition(platform string, uid int, binary string, environment map[string]string) ([]byte, error) {
+func unixUpdateActivatorDefinition(platform, binary string, environment map[string]string) ([]byte, error) {
 	if !filepath.IsAbs(binary) || filepath.Clean(binary) != binary || strings.ContainsAny(binary, "\x00\r\n") {
 		return nil, ErrInvalidDefinition
 	}
@@ -198,7 +192,7 @@ func unixUpdateActivatorDefinition(platform string, uid int, binary string, envi
 	}
 	arguments := []string{binary, "daemon", "__runtime-updated", "--activation-helper"}
 	if platform == "darwin" {
-		return plist.Marshal(map[string]any{"Label": UnixUpdateActivatorLabel + ".u" + strconv.Itoa(uid), "ProgramArguments": arguments, "EnvironmentVariables": values, "UserName": "root", "RunAtLoad": true, "KeepAlive": map[string]bool{"SuccessfulExit": false}, "ThrottleInterval": 5}, plist.XMLFormat)
+		return plist.Marshal(map[string]any{"Label": UnixUpdateActivatorLabel, "ProgramArguments": arguments, "EnvironmentVariables": values, "UserName": "root", "RunAtLoad": true, "KeepAlive": map[string]bool{"SuccessfulExit": false}, "ThrottleInterval": 5}, plist.XMLFormat)
 	}
 	if platform != "linux" {
 		return nil, ErrUnsupportedPlatform

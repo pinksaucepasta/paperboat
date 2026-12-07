@@ -92,7 +92,7 @@ func Validate(request Request, sudoUID int) error {
 		return hostInstallFailure("target architecture", ErrInvalidRequest, err)
 	}
 	for _, path := range []string{request.Home, request.StateRoot, request.WorkspaceRoot} {
-		if err := checkCanonicalOwnedDirectory(path, request.UID); err != nil {
+		if err := checkOwnedDirectory(path, request.UID); err != nil {
 			return hostInstallFailure("invalid installation directory", ErrInvalidRequest, err)
 		}
 	}

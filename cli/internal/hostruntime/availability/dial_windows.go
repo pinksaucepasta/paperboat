@@ -10,20 +10,10 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
-	hostruntimeservice "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
-	"golang.org/x/sys/windows"
 )
 
 func windowsOwnerHostServicePipe() (string, error) {
-	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
-	if err != nil || user == nil || user.User.Sid == nil {
-		return "", ErrInvalid
-	}
-	instance, err := hostruntimeservice.WindowsUserInstance(user.User.Sid.String())
-	if err != nil {
-		return "", ErrInvalid
-	}
-	return hostservice.WindowsSocketPath(instance)
+	return hostservice.DefaultSocketPath(), nil
 }
 
 func dialAvailabilityHostService(ctx context.Context, path string, timeout time.Duration) (net.Conn, error) {

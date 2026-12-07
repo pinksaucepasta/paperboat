@@ -256,7 +256,7 @@ func startFresh(c *command.Context, replacesRecord bool) error {
 	executable, source, err := installDependenciesOf(c.Context).runningSource()
 	if err == nil {
 		ctx, cancel := context.WithTimeout(c.Context, suppliedInstallTimeout(runtime.GOOS))
-		_, err = installDependenciesOf(c.Context).installExecutable(ctx, executable, source, "", selectedInstallServer(cobraCommand))
+		_, err = installDependenciesOf(c.Context).installExecutable(ctx, executable, source, selectedInstallServer(cobraCommand))
 		cancel()
 	}
 	if err != nil {

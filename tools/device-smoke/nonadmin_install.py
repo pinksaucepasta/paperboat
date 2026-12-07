@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Verify a real administrator refusal: on Unix as an existing non-admin account, on the Windows device
-(PB_SMOKE_WINDOWS_PB) as a throwaway standard user with a non-ASCII name that the check creates and removes."""
+"""Install as a normal user. Unix: an existing account that has sudo runs `pb install --json`, the installer escalates
+with sudo itself, and the check finds the one system pb at /usr/local/bin/pb and its system daemon unit active. On the
+Windows device (PB_SMOKE_WINDOWS_PB) a throwaway standard user with a non-ASCII name, which the check creates and
+removes, has no way to elevate: the install is refused and nothing is installed."""
 import argparse
 import json
 import os
@@ -9,16 +11,17 @@ import pwd
 import shutil
 import subprocess
 import secrets
+import socket
 import tempfile
 
 import winhost
 
 # Runs `pb install --json` as a new standard user (a scheduled task with that user's password: the only logon a
 # standard user gets without a desktop), then removes the user, its profile and the task. Prints JSON:
-# rc, out (base64 of pb's output), new (Paperboat per-user slots or services that appeared).
+# rc, out (base64 of pb's output), new (Paperboat install or services that appeared).
 AS_STANDARD_USER = r"""
 $u=$req.user;$pw=ConvertTo-SecureString $req.password -AsPlainText -Force
-$slots={@(Get-ChildItem -LiteralPath (Join-Path $env:ProgramFiles 'Paperboat\users'),(Join-Path $env:ProgramData 'Paperboat\users') -ErrorAction SilentlyContinue|ForEach-Object{$_.FullName})+@(Get-Service Paperboat* -ErrorAction SilentlyContinue|ForEach-Object{$_.Name})}
+$slots={@(Get-Item -LiteralPath (Join-Path $env:ProgramFiles 'Paperboat\bin\pb.exe') -ErrorAction SilentlyContinue|ForEach-Object{$_.FullName})+@(Get-Service Paperboat* -ErrorAction SilentlyContinue|ForEach-Object{$_.Name})}
 $before=& $slots;$d=Join-Path $env:PUBLIC ('pb-refusal-'+[guid]::NewGuid().ToString('N').Substring(0,12));$t='pb-refusal-'+$u
 # A password logon task needs the batch-logon right, which a fresh standard user lacks (granted here, revoked below).
 $lsaRights=@'
@@ -79,9 +82,17 @@ def check_windows(device):
             phrase in message.lower() for phrase in ('administrator', 'pb install')):
         raise RuntimeError('non-admin refusal lost its installation step or recovery action')
     if answer['new']:
-        raise RuntimeError('refused installation created a system slot or command')
+        raise RuntimeError('refused installation created a system install or service')
     print(json.dumps({'check': 'nonadmin-install', 'status': 'PASS', 'specific_refusal': True, 'no_installation': True,
                       'non_ascii_user': True}))
+
+
+def daemon_active(platform):
+    if platform == 'Linux':
+        return subprocess.run(['systemctl', 'is-active', 'paperboatd'], capture_output=True, text=True,
+                              timeout=30).stdout.strip() == 'active'
+    return subprocess.run(['launchctl', 'print', 'system/com.pinksaucepasta.paperboatd'],
+                          capture_output=True, timeout=30).returncode == 0
 
 
 def check(user, binary):
@@ -89,50 +100,48 @@ def check(user, binary):
     if os.geteuid() != 0 or account.pw_uid == 0:
         raise RuntimeError('root must select an existing non-root test account')
     platform = os.uname().sysname
-    base = ('/usr/local/libexec/paperboat' if platform == 'Linux' else
-            '/Library/PrivilegedHelperTools/Paperboat')
-    slot = Path(base) / 'users' / ('u' + str(account.pw_uid))
-    if slot.exists():
-        raise RuntimeError('test account already has an installation; refusing to touch it')
+    system_pb = Path('/usr/local/bin/pb')
+    if system_pb.exists():
+        raise RuntimeError('this machine already has an installation; refusing to touch it')
     prefix = ['sudo', '-u', user, '--']
     permission = subprocess.run(prefix + ['sudo', '-n', 'true'],
                                 stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
-    if permission.returncode == 0:
-        raise RuntimeError('selected account has administrator rights')
+    if permission.returncode != 0:
+        raise RuntimeError('selected account has no sudo rights: the installer cannot escalate')
     # macOS root's TMPDIR is a private 0700 tree the test account cannot traverse.
-    with tempfile.TemporaryDirectory(prefix='pb-refusal-', dir='/tmp' if platform == 'Darwin' else None) as directory:
+    with tempfile.TemporaryDirectory(prefix='pb-install-', dir='/tmp' if platform == 'Darwin' else None) as directory:
         root = Path(directory)
         executable = root / 'pb'
         shutil.copyfile(binary, executable)
         executable.chmod(0o700)
         for path in (root, executable):
             os.chown(path, account.pw_uid, account.pw_gid)
-        result = subprocess.run(prefix + ['env', 'HOME=' + directory,
-                                'XDG_STATE_HOME=' + str(root / 'state'),
-                                'XDG_RUNTIME_DIR=' + directory,
-                                str(executable), 'install', '--json',
-                                '--install-dir', str(root / 'bin')],
-                                stdin=subprocess.DEVNULL, capture_output=True,
-                                text=True, timeout=45)
         try:
-            receipt = json.loads(result.stdout)
-        except ValueError:
-            raise RuntimeError('non-admin install did not return a JSON refusal') from None
-        message = receipt.get('error', {}).get('message', '')
-        if result.returncode == 0 or receipt.get('ok') is True or not all(
-                phrase in message for phrase in ('supplied Paperboat executable',
-                                                  'administrator access', 'pb install')):
-            raise RuntimeError('non-admin refusal lost its installation step or recovery action')
-        if slot.exists() or (root / 'bin/pb').exists():
-            raise RuntimeError('refused installation created a system slot or command')
+            result = subprocess.run(prefix + ['env', 'HOME=' + directory, str(executable), 'install', '--json'],
+                                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+            try:
+                receipt = json.loads(result.stdout)
+            except ValueError:
+                raise RuntimeError('install as a normal user did not return JSON') from None
+            if result.returncode != 0 or receipt.get('ok') is not True:
+                raise RuntimeError('install as a normal user failed: %s' % receipt.get('error', {}).get('message', result.returncode))
+            if not system_pb.exists():
+                raise RuntimeError('the install left no system pb at /usr/local/bin/pb')
+            if not daemon_active(platform):
+                raise RuntimeError('the install left no running system daemon unit')
+        finally:  # the row installed a real system pb and daemon: take them off again, whatever happened
+            if system_pb.exists():
+                subprocess.run(prefix + [str(system_pb), 'uninstall', '--confirmation', 'UNINSTALL PAPERBOAT',
+                                         '--hostname', socket.gethostname(), '--json'],
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
     print(json.dumps({'check': 'nonadmin-install', 'status': 'PASS',
-                      'specific_refusal': True, 'no_installation': True}))
+                      'sudo_escalated': True, 'system_pb': True, 'system_daemon_active': True}))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--user', help='Unix: an existing non-admin account')
-    parser.add_argument('--binary', help='Unix: the pb build to install as that account')
+    parser.add_argument('--user', help='Unix: an existing non-root account that has sudo')
+    parser.add_argument('--binary', help='Unix: the pb build that account installs')
     args = parser.parse_args()
     if winhost.device():
         return check_windows(winhost.device())

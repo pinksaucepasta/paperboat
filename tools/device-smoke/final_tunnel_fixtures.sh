@@ -20,7 +20,7 @@ json_field() { python3 -c 'import json,sys;d=json.load(sys.stdin);d=d.get("data"
 
 cleanup() {
   if [ -n "$TUNNEL_ID" ]; then
-    in_ct "$TUNNEL_CT" ".local/bin/pb tunnel delete $TUNNEL_ID --yes --json" >/dev/null 2>&1
+    in_ct "$TUNNEL_CT" "/usr/local/bin/pb tunnel delete $TUNNEL_ID --yes --json" >/dev/null 2>&1
   fi
   for ct in "$CT_A" "$CT_B"; do in_ct "$ct" "pkill -f '^python3 -c .*final-fixture-$STAMP' || true" >/dev/null 2>&1; done
 }
@@ -43,7 +43,7 @@ while True:
 
 create_tunnel() { # ct name [--private]
   TUNNEL_CT=$1
-  TUNNEL_ID=$(in_ct "$1" ".local/bin/pb tunnel create $2 --port $HTTP_PORT ${3:-} --wait --timeout 90s --json" | json_field 'd["tunnel"]["id"]') || return 1
+  TUNNEL_ID=$(in_ct "$1" "/usr/local/bin/pb tunnel create $2 --port $HTTP_PORT ${3:-} --wait --timeout 90s --json" | json_field 'd["tunnel"]["id"]') || return 1
   [ -n "$TUNNEL_ID" ]
 }
 
@@ -51,7 +51,7 @@ case $MODE in
 private-tcp)
   start_http "$CT_B"; start_echo "$CT_B"; sleep 1
   create_tunnel "$CT_B" "final-ptcp-$STAMP" --private || { echo "FAIL private tunnel create"; exit 1; }
-  route=$(in_ct "$CT_B" ".local/bin/pb tunnel route add $TUNNEL_ID --name echo --protocol tcp_private --to tcp://127.0.0.1:$ECHO_PORT --wait --timeout 90s --json" | json_field 'd["route"]["id"]') || { echo "FAIL tcp_private route add"; exit 1; }
+  route=$(in_ct "$CT_B" "/usr/local/bin/pb tunnel route add $TUNNEL_ID --name echo --protocol tcp_private --to tcp://127.0.0.1:$ECHO_PORT --wait --timeout 90s --json" | json_field 'd["route"]["id"]') || { echo "FAIL tcp_private route add"; exit 1; }
   tar czf - -C "$HERE" tunnel_private_access.py pairing_lifecycle.py winhost.py pairing_fault.py terminal_command.py failure_triage.py | ssh "$HOST" "$CT_DOCKER exec -i -u $CT_USER $CT_A bash -c 'mkdir -p ~/ds && tar xzf - -C ~/ds'"
   in_ct "$CT_A" "cd ~/ds && python3 tunnel_private_access.py --tunnel $TUNNEL_ID --route $route --nonce final-$STAMP"
   ;;

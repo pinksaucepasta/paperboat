@@ -4,7 +4,7 @@
 # machine id) `pb ssh`, `pb scp` and `pb rsync` must work and move the exact bytes: a file goes up, its hash is
 # computed ON THE TARGET by pb ssh, and a copy comes back byte-identical. Prints RESULT lines; exits 1 on any FAIL.
 set -u
-PB=~/.local/bin/pb
+PB=/usr/local/bin/pb
 unset SSH_AUTH_SOCK
 fail=0
 note() { echo "RESULT $*"; }

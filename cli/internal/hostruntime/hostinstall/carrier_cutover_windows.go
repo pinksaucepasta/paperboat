@@ -20,11 +20,7 @@ import (
 // stageUnixUpgrade). nil means nothing to stage: no carrier yet (the activation creates the first), or the
 // serving one already runs request's source.
 func stageWindowsCarrierUpgrade(ctx context.Context, request Request) (*carrierUpgrade, error) {
-	instance, err := WindowsInstanceForSID(request.OwnerSID)
-	if err != nil {
-		return nil, err
-	}
-	retained, err := ReadCarrierConfig(ctx, instance)
+	retained, err := ReadCarrierConfig(ctx)
 	if installNotExistOnly(err) {
 		return nil, nil
 	}
@@ -182,7 +178,7 @@ func removeOrphanWindowsCarrierServices(ctx context.Context, instance string, ha
 	for _, name := range names {
 		orphan := strings.HasPrefix(strings.ToLower(name), "paperboatcarrier-")
 		for _, generation := range handled {
-			if known, err := service.WindowsCarrierName(instance, generation); err == nil && strings.EqualFold(name, known) {
+			if known, err := service.WindowsCarrierName(generation); err == nil && strings.EqualFold(name, known) {
 				orphan = false
 			}
 		}
@@ -202,7 +198,7 @@ var (
 	disableWindowsServiceDeclaration  = service.WindowsController{}.Disable
 )
 
-// removeWindowsHostdGenerations removes the account's hostd generation services other than keep (registered or only
+// removeWindowsHostdGenerations removes the hostd generation services other than keep (registered or only
 // declared). With onlyStopped a running generation stays, disabled so it does not start at boot: it is still
 // serving or finishing work, and the next sweep removes it once it has exited.
 func removeWindowsHostdGenerations(ctx context.Context, instance, keep string, onlyStopped bool) error {
@@ -210,7 +206,7 @@ func removeWindowsHostdGenerations(ctx context.Context, instance, keep string, o
 	if err != nil {
 		return err
 	}
-	kept, err := service.WindowsHostdName(instance, keep)
+	kept, err := service.WindowsHostdName(keep)
 	if err != nil {
 		return err
 	}

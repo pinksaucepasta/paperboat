@@ -30,17 +30,17 @@ var consentPromptAvailable = func() bool { return elevation.IsCurrentProcessElev
 
 // InstallRunningBinary stages caller-supplied bytes into Windows' fixed,
 // per-user machine-wide slot. Account enrollment remains a separate action.
-func InstallRunningBinary(ctx context.Context, sourcePath string, source installsource.Source, installDir, controlURL string) (string, error) {
-	return installUpdateSource(ctx, sourcePath, source, "", false, installDir, false, controlURL)
+func InstallRunningBinary(ctx context.Context, sourcePath string, source installsource.Source, controlURL string) (string, error) {
+	return installUpdateSource(ctx, sourcePath, source, "", false, false, controlURL)
 }
-func InstallUpdateSource(ctx context.Context, sourcePath string, source installsource.Source, bundlePath string, force bool, installDir, controlURL string) (string, error) {
-	return installUpdateSource(ctx, sourcePath, source, bundlePath, force, installDir, true, controlURL)
+func InstallUpdateSource(ctx context.Context, sourcePath string, source installsource.Source, bundlePath string, force bool, controlURL string) (string, error) {
+	return installUpdateSource(ctx, sourcePath, source, bundlePath, force, true, controlURL)
 }
-func installUpdateSource(ctx context.Context, sourcePath string, source installsource.Source, bundlePath string, force bool, installDir string, explicitUpdate bool, controlURL string) (installedPath string, resultErr error) {
+func installUpdateSource(ctx context.Context, sourcePath string, source installsource.Source, bundlePath string, force bool, explicitUpdate bool, controlURL string) (installedPath string, resultErr error) {
 	if !consentPromptAvailable() {
 		return "", runtimeFailure(nonInteractiveInstallRefusal)
 	}
-	if ctx == nil || bundlePath == "" && (!filepath.IsAbs(sourcePath) || filepath.Clean(sourcePath) != sourcePath) || installDir != "" {
+	if ctx == nil || bundlePath == "" && (!filepath.IsAbs(sourcePath) || filepath.Clean(sourcePath) != sourcePath) {
 		return "", errors.New("invalid Windows installation source")
 	}
 	if bundlePath == "" {
@@ -63,11 +63,7 @@ func installUpdateSource(ctx context.Context, sourcePath string, source installs
 	if err != nil {
 		return "", runtimeFailure("Windows installation failed while resolving the installing account", err)
 	}
-	instance, err := hostinstall.WindowsInstanceForSID(sid)
-	if err != nil {
-		return "", runtimeFailure("Windows installation failed while resolving the installing account", err)
-	}
-	layout, err := hostinstall.WindowsLayoutForInstance(instance)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return "", runtimeFailure("Windows installation failed while locating the installation directories", err)
 	}
@@ -85,7 +81,7 @@ func installUpdateSource(ctx context.Context, sourcePath string, source installs
 	}
 	request := hostinstall.Request{Schema: hostinstall.SchemaV1, Platform: "windows", User: windowsAccountName(account.Username), Group: "Paperboat", OwnerSID: sid, Executable: sourcePath, Source: source, StateRoot: stateRoot, WorkspaceRoot: home, ControlURL: firstNonEmpty(controlURL, client.ServerURL), EnrollmentPending: true, UpdateBundle: bundlePath, Force: force, SuppliedUpdate: explicitUpdate}
 	action := elevation.ActionInstall
-	if existing, loadErr := hostinstall.LoadWindowsRuntimeConfigForInstance(instance); loadErr == nil {
+	if existing, loadErr := hostinstall.LoadWindowsRuntimeConfig(); loadErr == nil {
 		if existing.Committed && existing.Source == source &&
 			(windowsHostdAnswers(ctx, existing) || hostinstall.WindowsHostdParked(existing.StateRoot)) &&
 			alreadyCurrent(ctx, source, force, bundlePath, controlURL, existing.ControlURL) {

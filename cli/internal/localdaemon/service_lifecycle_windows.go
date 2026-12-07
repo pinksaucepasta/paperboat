@@ -47,10 +47,10 @@ func elevateIfDenied(ctx context.Context, executable, action string, err error) 
 	return err
 }
 
-// CreateCurrentUserService is pb service install: it starts the account's SCM service and
+// CreateSystemService is pb service install: it starts the account's SCM service and
 // registers it first when it is missing. Only this command registers it; a command that
-// merely finds no daemon (InstallCurrentUserService) never asks for administrator rights.
-func CreateCurrentUserService(ctx context.Context, executable, configPath, serverURL string) error {
+// merely finds no daemon (InstallSystemService) never asks for administrator rights.
+func CreateSystemService(ctx context.Context, executable, configPath, serverURL string) error {
 	err := installWindowsCurrentUserService(ctx, executable, configPath, serverURL)
 	// Registering an SCM service needs administrator rights, and so does opening the
 	// service manager from a terminal that is not elevated.
@@ -60,22 +60,22 @@ func CreateCurrentUserService(ctx context.Context, executable, configPath, serve
 	return err
 }
 
-// UninstallCurrentUserService is pb service uninstall: it stops and removes only the
+// UninstallSystemService is pb service uninstall: it stops and removes only the
 // account's local daemon service. Removing one that is already gone succeeds.
-func UninstallCurrentUserService(ctx context.Context, executable string) error {
+func UninstallSystemService(ctx context.Context, executable string) error {
 	if ctx == nil || !validWindowsExecutable(executable) {
 		return ErrInvalidInventoryConfig
 	}
 	return runDaemonServiceAsAdministrator(ctx, executable, elevation.ActionDaemonRemove)
 }
 
-// RemoveCurrentUserService stops and removes the account's daemon for pb uninstall and a fresh reset,
+// RemoveSystemService stops and removes the account's daemon for pb uninstall and a fresh reset,
 // asking for administrator rights only when the service manager refuses this terminal.
-func RemoveCurrentUserService(ctx context.Context, executable string) error {
+func RemoveSystemService(ctx context.Context, executable string) error {
 	return elevateIfDenied(ctx, executable, elevation.ActionDaemonRemove, removeWindowsCurrentUserService(ctx, executable))
 }
 
-func InspectCurrentUserService(context.Context, string) (ServiceState, error) {
+func InspectSystemService(context.Context, string) (ServiceState, error) {
 	owner, err := currentWindowsServiceSID()
 	if err != nil {
 		return ServiceState{}, err
@@ -88,7 +88,7 @@ func InspectCurrentUserService(context.Context, string) (ServiceState, error) {
 	return ServiceState{Installed: true, Running: running}, err
 }
 
-func StartCurrentUserService(ctx context.Context, executable string) error {
+func StartSystemService(ctx context.Context, executable string) error {
 	return elevateIfDenied(ctx, executable, elevation.ActionDaemonStart, startCurrentUserService(ctx))
 }
 
@@ -109,7 +109,7 @@ func startCurrentUserService(ctx context.Context) error {
 
 var stopCurrentUserDaemon = stopCurrentUserService
 
-func StopCurrentUserService(ctx context.Context, executable string) error {
+func StopSystemService(ctx context.Context, executable string) error {
 	return elevateIfDenied(ctx, executable, elevation.ActionDaemonStop, stopCurrentUserDaemon(ctx))
 }
 
@@ -124,3 +124,6 @@ func stopCurrentUserService(ctx context.Context) error {
 	}
 	return StopWindowsOwnerService(ctx, paths.LockPath, owner)
 }
+
+// UninstallKeepsSystemService is false on Windows: uninstall removes the service (elevating as needed).
+func UninstallKeepsSystemService() bool { return false }

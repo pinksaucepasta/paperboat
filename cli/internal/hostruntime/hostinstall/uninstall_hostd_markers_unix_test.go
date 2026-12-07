@@ -28,7 +28,7 @@ func TestRemoveInstalledFilesRemovesHostdStateWithItsStopMarkers(t *testing.T) {
 		}
 	}
 	paths := installPaths{root: root, installerState: state, runtimeState: state, worker: filepath.Join(root, "pb"), metadata: filepath.Join(state, "install-metadata.json")}
-	if err := removeInstalledFiles(context.Background(), paths); err != nil {
+	if err := removeInstalledFiles(context.Background(), paths, os.Getuid()); err != nil {
 		t.Fatalf("uninstall of a stopped hostd's files failed: %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(state, "hostd")); !errors.Is(err, os.ErrNotExist) {

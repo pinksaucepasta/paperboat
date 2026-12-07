@@ -49,9 +49,22 @@ func TestSystemdDefinitionSignalsWorkerBeforeForceCleaningCgroup(t *testing.T) {
 	definition := string(body)
 	if !strings.Contains(definition, "TimeoutStopSec=60s\nKillMode=mixed\n") ||
 		!strings.Contains(definition, "Type=notify\n") || !strings.Contains(definition, "WatchdogSec=300s\nTimeoutAbortSec=10s\n") ||
-		!strings.Contains(definition, "RuntimeDirectory=paperboat\n") || !strings.Contains(definition, "StateDirectoryMode=0700\n") ||
+		!strings.Contains(definition, "RuntimeDirectory=paperboat\n") || !strings.Contains(definition, "StateDirectory=paperboat\nStateDirectoryMode=0755\n") ||
 		!strings.Contains(definition, "CacheDirectoryMode=0750\n") {
 		t.Fatalf("systemd shutdown policy missing:\n%s", definition)
+	}
+}
+
+// Only the shared runtime state is traversable by the operator; every other unit's state stays private.
+func TestSystemdStateDirectoriesStayPrivateExceptTheSharedOne(t *testing.T) {
+	for _, kind := range []string{HostdKind, UpdaterKind} {
+		body, err := renderSystemd(Config{Kind: kind, User: "paperboat", Group: "paperboat", Executable: "/usr/local/libexec/paperboat/pb"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(body), "StateDirectoryMode=0700\n") {
+			t.Errorf("%s: state directory is not private:\n%s", kind, body)
+		}
 	}
 }
 
@@ -91,6 +104,18 @@ func TestSystemdRestartBacksOffWithinTheStartLimit(t *testing.T) {
 		if last := starts[len(starts)-1] - starts[len(starts)-2]; last != 30*time.Second {
 			t.Fatalf("%s: restart delay is not capped at 30 s: %v", kind, last)
 		}
+	}
+}
+
+// Updates restart the local daemon by ending it; a growing delay would count those and hold each later update.
+func TestSystemdDaemonRestartDelayDoesNotGrow(t *testing.T) {
+	body, err := renderSystemd(Config{Kind: DaemonKind, User: "paperboat", Group: "paperboat", Executable: "/usr/local/libexec/paperboat/pb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition := string(body)
+	if !strings.Contains(definition, "Restart=always\nRestartSec=1s\n") || strings.Contains(definition, "RestartSteps") || strings.Contains(definition, "RestartMaxDelaySec") {
+		t.Fatalf("daemon restart pacing:\n%s", definition)
 	}
 }
 
@@ -283,7 +308,7 @@ func TestHostServiceDefinitionsRunAsRootInBootDomain(t *testing.T) {
 	}
 }
 
-func TestConfigServiceDefinitionsUsePerUserDomains(t *testing.T) {
+func TestConfigServiceDefinitionsUseSystemDomains(t *testing.T) {
 	for _, platform := range []string{"darwin", "linux"} {
 		t.Run(platform, func(t *testing.T) {
 			installer, err := New(Config{Platform: platform, Kind: ConfigKind, ConfigRoot: t.TempDir(), Executable: executable(t), User: "test", Group: "test", Arguments: []string{"__runtime-config"}, Controller: &controller{}})
@@ -295,17 +320,17 @@ func TestConfigServiceDefinitionsUsePerUserDomains(t *testing.T) {
 			}
 			body, _ := os.ReadFile(installer.DefinitionPath())
 			if platform == "darwin" {
-				if !strings.HasSuffix(installer.DefinitionPath(), "/Library/LaunchAgents/"+ConfigLabel+".plist") || !strings.Contains(string(body), "<string>"+ConfigLabel+"</string>") {
+				if !strings.HasSuffix(installer.DefinitionPath(), "/Library/LaunchDaemons/"+ConfigLabel+".plist") || !strings.Contains(string(body), "<string>"+ConfigLabel+"</string>") || !strings.Contains(string(body), "<key>UserName</key>") {
 					t.Fatalf("path=%s body=%s", installer.DefinitionPath(), body)
 				}
-			} else if !strings.HasSuffix(installer.DefinitionPath(), "/.config/systemd/user/paperboat-runtime-config.service") || !strings.Contains(string(body), "WantedBy=default.target") || strings.Contains(string(body), "User=test") {
+			} else if !strings.HasSuffix(installer.DefinitionPath(), "/etc/systemd/system/paperboat-runtime-config.service") || !strings.Contains(string(body), "WantedBy=multi-user.target") || !strings.Contains(string(body), "User=test") {
 				t.Fatalf("path=%s body=%s", installer.DefinitionPath(), body)
 			}
 		})
 	}
 }
 
-func TestLocalDaemonDefinitionsUsePerUserDomains(t *testing.T) {
+func TestLocalDaemonDefinitionsUseSystemDomains(t *testing.T) {
 	for _, platform := range []string{"darwin", "linux"} {
 		t.Run(platform, func(t *testing.T) {
 			installer, err := New(Config{Platform: platform, Kind: DaemonKind, ConfigRoot: t.TempDir(), Executable: executable(t), User: "test", Group: "test", Arguments: []string{"__local-daemon"}, Controller: &controller{}})
@@ -318,33 +343,22 @@ func TestLocalDaemonDefinitionsUsePerUserDomains(t *testing.T) {
 			body, _ := os.ReadFile(installer.DefinitionPath())
 			definition := string(body)
 			if platform == "darwin" {
-				if !strings.HasSuffix(installer.DefinitionPath(), "/Library/LaunchAgents/"+DaemonLabel+".plist") || !strings.Contains(definition, "<string>"+DaemonLabel+"</string>") {
+				if !strings.HasSuffix(installer.DefinitionPath(), "/Library/LaunchDaemons/"+DaemonLabel+".plist") || !strings.Contains(definition, "<string>"+DaemonLabel+"</string>") || !strings.Contains(definition, "<key>UserName</key>") {
 					t.Fatalf("path=%s body=%s", installer.DefinitionPath(), body)
 				}
-			} else if !strings.HasSuffix(installer.DefinitionPath(), "/.config/systemd/user/paperboatd.service") || !strings.Contains(definition, "Description=Paperboat local daemon") || !strings.Contains(definition, "WantedBy=default.target") || strings.Contains(definition, "User=test") {
+			} else if !strings.HasSuffix(installer.DefinitionPath(), "/etc/systemd/system/paperboatd.service") || !strings.Contains(definition, "Description=Paperboat local daemon") || !strings.Contains(definition, "WantedBy=multi-user.target") || !strings.Contains(definition, "User=test") {
 				t.Fatalf("path=%s body=%s", installer.DefinitionPath(), body)
 			}
 		})
 	}
 }
 
-// root has no systemd user manager in containers or under cloud-init: its daemon and config sync
-// are system units with the same install and removal paths.
-func TestRootUserServicesAreSystemUnits(t *testing.T) {
-	old := rootSystemUnits
-	rootSystemUnits = func() bool { return true }
-	t.Cleanup(func() { rootSystemUnits = old })
+func TestDaemonAndConfigServicesAreSystemUnits(t *testing.T) {
 	for _, kind := range []string{DaemonKind, ConfigKind} {
 		t.Run(kind, func(t *testing.T) {
 			unitName := map[string]string{DaemonKind: "paperboatd.service", ConfigKind: ConfigUnit}[kind]
 			root, runner := t.TempDir(), &commandRunner{}
-			if got := UserServiceRoot("linux", "/root", 0); got != "/" {
-				t.Fatalf("root service root = %q", got)
-			}
-			if got := UserServiceRoot("linux", "/home/test", 1000); got != "/home/test" {
-				t.Fatalf("user service root = %q", got)
-			}
-			installer, err := New(Config{Platform: "linux", Kind: kind, ConfigRoot: root, Executable: executable(t), User: "root", Group: "root", Arguments: []string{"daemon"}, Controller: UserSystemdController(runner, unitName, 0)})
+			installer, err := New(Config{Platform: "linux", Kind: kind, ConfigRoot: root, Executable: executable(t), User: "root", Group: "root", Arguments: []string{"daemon"}, Controller: SystemdController{Runner: runner, Unit: unitName}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -366,7 +380,7 @@ func TestRootUserServicesAreSystemUnits(t *testing.T) {
 			}
 			for _, call := range runner.calls {
 				if slices.Contains(call, "--user") {
-					t.Fatalf("root used the user manager: %v", runner.calls)
+					t.Fatalf("used the user manager: %v", runner.calls)
 				}
 			}
 			if len(runner.calls) == 0 {
@@ -640,7 +654,7 @@ func TestRemoveMissingExecutablePreservesDefinitionOnManagerFailure(t *testing.T
 	managerErr := errors.New("fixture manager unavailable")
 	control := &controller{removeErr: managerErr}
 	cfg := Config{Platform: "linux", Kind: DaemonKind, ConfigRoot: root, Executable: filepath.Join(root, "missing-pb"), Arguments: []string{"daemon"}, User: "test", Group: "staff", Controller: control}
-	definition := filepath.Join(root, ".config", "systemd", "user", "paperboatd.service")
+	definition := filepath.Join(root, "etc", "systemd", "system", "paperboatd.service")
 	if err := os.MkdirAll(filepath.Dir(definition), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -665,7 +679,7 @@ func TestRemoveRejectsSymlinkDefinitionWithMissingExecutable(t *testing.T) {
 	root := t.TempDir()
 	control := &controller{}
 	cfg := Config{Platform: "linux", Kind: DaemonKind, ConfigRoot: root, Executable: filepath.Join(root, "missing-pb"), Arguments: []string{"daemon"}, User: "test", Group: "staff", Controller: control}
-	definition := filepath.Join(root, ".config", "systemd", "user", "paperboatd.service")
+	definition := filepath.Join(root, "etc", "systemd", "system", "paperboatd.service")
 	if err := os.MkdirAll(filepath.Dir(definition), 0700); err != nil {
 		t.Fatal(err)
 	}

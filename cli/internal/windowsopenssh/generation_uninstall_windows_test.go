@@ -52,10 +52,6 @@ func TestNativeGenerationUninstallPreflight(t *testing.T) {
 	if *nativeSSHGeneration == "" || *nativeQueryOwner == "" {
 		t.Skip("explicit native account generation required")
 	}
-	instance, err := service.WindowsUserInstance(*nativeQueryOwner)
-	if err != nil {
-		t.Fatal("invalid fixture account")
-	}
 	_, path, err := generationPaths(*nativeQueryOwner, *nativeSSHGeneration)
 	if err != nil {
 		t.Fatal("invalid fixture generation")
@@ -68,12 +64,12 @@ func TestNativeGenerationUninstallPreflight(t *testing.T) {
 		t.Fatal("native manager unavailable")
 	}
 	defer manager.Disconnect()
-	item, err := manager.OpenService(ServiceName + "-" + instance + "-" + *nativeSSHGeneration)
+	item, err := manager.OpenService(ServiceName + "-" + *nativeSSHGeneration)
 	if err != nil {
 		t.Fatal("fixture native registration unavailable")
 	}
 	defer item.Close()
-	if err := generationRemovalRegistration(context.Background(), item, *nativeQueryOwner, instance, *nativeSSHGeneration, path); err != nil {
+	if err := generationRemovalRegistration(context.Background(), item, *nativeQueryOwner, *nativeSSHGeneration, path); err != nil {
 		t.Fatalf("registration/pin preflight: %T", err)
 	}
 }
@@ -82,11 +78,7 @@ func TestNativeSessionOwnerRemovalPreflight(t *testing.T) {
 	if *nativeSSHGeneration == "" || *nativeQueryOwner == "" {
 		t.Skip("explicit native account generation required")
 	}
-	instance, err := service.WindowsUserInstance(*nativeQueryOwner)
-	if err != nil {
-		t.Fatal("invalid fixture account")
-	}
-	name, err := service.WindowsSessionOwnerName(instance, *nativeSSHGeneration)
+	name, err := service.WindowsSessionOwnerName(*nativeSSHGeneration)
 	if err != nil {
 		t.Fatal("invalid fixture generation")
 	}

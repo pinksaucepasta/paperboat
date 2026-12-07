@@ -4,7 +4,7 @@
 param([Parameter(Mandatory)][string]$ExpectRelease)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$pb = (Get-ChildItem "$env:ProgramFiles\Paperboat\users\*\bin\pb.exe" | Select-Object -First 1).FullName
+$pb = Join-Path $env:ProgramFiles 'Paperboat\bin\pb.exe'
 $dir = Join-Path $env:TEMP "pb-official-$PID"
 $steps = New-Object System.Collections.Generic.List[string]
 

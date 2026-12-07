@@ -2,6 +2,6 @@
 
 package daemoncmd
 
-func enterWindowsConfigService(string, string) (bool, error) { return false, nil }
+func enterWindowsConfigService(string) (bool, error) { return false, nil }
 
-func resolveWindowsConfigStateRoot(stateRoot, _ string) (string, error) { return stateRoot, nil }
+func resolveWindowsConfigStateRoot(stateRoot string) (string, error) { return stateRoot, nil }

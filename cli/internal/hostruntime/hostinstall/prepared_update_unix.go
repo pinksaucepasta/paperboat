@@ -37,7 +37,7 @@ func PreparedUpdateRecoveryStarted(ctx context.Context, uid int, previous, candi
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	paths := platformPaths(uid)
+	paths := platformPaths()
 	return preparedUpdateRecoveryStarted(ctx, paths, uid, previous, candidate)
 }
 
@@ -97,7 +97,7 @@ func ActivatePreparedUpdate(ctx context.Context, uid int, executable string, sou
 	if err := source.Verify(executable); err != nil {
 		return err
 	}
-	paths := platformPaths(uid)
+	paths := platformPaths()
 	lock, err := LockSuppliedOperation(paths.metadata+".lock", 0)
 	if err != nil {
 		return err
@@ -161,7 +161,7 @@ func RecoverPreparedUpdate(ctx context.Context, uid int) (_ installsource.Source
 	if ctx == nil || uid < 0 {
 		return installsource.Source{}, ErrInvalidRequest
 	}
-	paths := platformPaths(uid)
+	paths := platformPaths()
 	lock, err := LockSuppliedOperation(paths.metadata+".lock", 0)
 	if err != nil {
 		return installsource.Source{}, err
@@ -280,7 +280,7 @@ func FinalizePreparedUpdate(ctx context.Context, uid int) (resultErr error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	paths := platformPaths(uid)
+	paths := platformPaths()
 	lock, err := LockSuppliedOperation(paths.metadata+".lock", 0)
 	if err != nil {
 		return err
@@ -290,7 +290,7 @@ func FinalizePreparedUpdate(ctx context.Context, uid int) (resultErr error) {
 }
 
 func finalizePreparedUpdateLocked(ctx context.Context, uid int) error {
-	paths := platformPaths(uid)
+	paths := platformPaths()
 	request, err := loadInstallMetadata(paths.metadata, uid)
 	if err != nil {
 		return err

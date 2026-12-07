@@ -103,7 +103,7 @@ func (e *e2eCore) pbVersion(machine string) (string, error) {
 
 // updateFrom runs pb update --from with a bound past the gate's (start wait + stable + answer wait, then rollback).
 func (e *e2eCore) updateFrom(machine, file string) (map[string]any, error) {
-	base := []string{"exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt", e.ctr(machine), ".local/bin/pb", "update", "--from", file, "--json"}
+	base := []string{"exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt", e.ctr(machine), "/usr/local/bin/pb", "update", "--from", file, "--json"}
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "docker", base...)
@@ -290,7 +290,7 @@ func (e *e2eCore) updateStopped(machine string) error {
 				return fmt.Errorf("hostd units %q after update %d, want one unit, different from %q: %v", now, i+1, before, changed)
 			}
 			// The previous generation's unit file is removed by the update itself, so no reboot starts it again.
-			files, err := e.docker(machine, "sh", "-c", "ls /etc/systemd/system/paperboat-hostd-u*-*.service")
+			files, err := e.docker(machine, "sh", "-c", "ls /etc/systemd/system/paperboat-hostd-*.service")
 			if err != nil {
 				return err
 			}

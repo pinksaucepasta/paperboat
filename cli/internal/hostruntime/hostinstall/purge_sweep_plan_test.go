@@ -18,48 +18,41 @@ func sweepTestInstance(fill byte) string {
 	return "u" + strings.Repeat(string(fill), 24)
 }
 
-func TestWindowsAccountServicesMatchOnlyThisAccount(t *testing.T) {
-	instance := sweepTestInstance('a')
-	other := sweepTestInstance('b')
+func TestWindowsAccountServicesMatchOnlyPaperboatServices(t *testing.T) {
 	names := []string{
-		"PaperboatHostd-" + instance,
-		"PaperboatUpdated-" + instance,
-		"PaperboatCarrier-" + instance + "-g1",
-		"PaperboatSshd-" + instance,
-		"PaperboatLocalDaemon-" + instance,
-		"PaperboatUpdateActivator-" + instance,
-		"PaperboatSessionOwner-" + instance + "-g1",
-		"paperboathostd-" + strings.ToUpper(instance),
-		"PaperboatUpdateActivator",
-		"PaperboatHostd-" + other,
-		"PaperboatCarrier-" + other + "-g1",
-		"PaperboatSessionOwner-" + other + "-g1",
+		"PaperboatHostd-g1",
+		"PaperboatUpdated",
+		"PaperboatCarrier-g1",
 		"PaperboatSshd",
-		"PaperboatHostd-" + instance + "x",
-		"PaperboatLocalDaemon-" + instance + "-extra",
-		"OtherVendorService-" + instance,
+		"PaperboatSshd-g1",
+		"PaperboatLocalDaemon",
+		"PaperboatUpdateActivator",
+		"PaperboatSessionOwner-system-g1",
+		"paperboathostd-G1",
+		"OtherVendorService",
+		"PaperboatHostd-",
 		"WinRM",
 	}
-	got := windowsAccountServices(names, instance)
+	got := windowsAccountServices(names, "")
 	want := []string{
-		"PaperboatHostd-" + instance,
-		"PaperboatUpdated-" + instance,
-		"PaperboatCarrier-" + instance + "-g1",
-		"PaperboatSshd-" + instance,
-		"PaperboatLocalDaemon-" + instance,
-		"PaperboatUpdateActivator-" + instance,
-		"PaperboatSessionOwner-" + instance + "-g1",
-		"paperboathostd-" + strings.ToUpper(instance),
+		"PaperboatHostd-g1",
+		"PaperboatUpdated",
+		"PaperboatCarrier-g1",
+		"PaperboatSshd",
+		"PaperboatSshd-g1",
+		"PaperboatLocalDaemon",
 		"PaperboatUpdateActivator",
+		"PaperboatSessionOwner-system-g1",
+		"paperboathostd-G1",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("owned services = %q, want %q", got, want)
 	}
 }
 
-func TestWindowsAccountServicesRejectEmptyInstance(t *testing.T) {
-	if got := windowsAccountServices([]string{"PaperboatHostd-"}, ""); len(got) != 0 {
-		t.Fatalf("empty instance matched %q", got)
+func TestWindowsAccountServicesRejectEmptyGenerationSuffix(t *testing.T) {
+	if got := windowsAccountServices([]string{"PaperboatHostd-", "PaperboatCarrier-", "PaperboatSessionOwner-", "PaperboatSshd-"}, ""); len(got) != 0 {
+		t.Fatalf("empty generation matched %q", got)
 	}
 }
 
@@ -90,18 +83,6 @@ func TestWindowsImageUnderRootsUsesPathBoundaries(t *testing.T) {
 	}
 	if windowsImageUnderRoots(`C:\anything`, []string{""}) {
 		t.Fatal("an empty root matched an image")
-	}
-}
-
-func TestWindowsOtherAccountEntriesKeepsOnlyForeignAccounts(t *testing.T) {
-	instance := sweepTestInstance('a')
-	got := windowsOtherAccountEntries([]string{instance, strings.ToUpper(instance), sweepTestInstance('b'), "junk"}, instance)
-	want := []string{sweepTestInstance('b'), "junk"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("other accounts = %q, want %q", got, want)
-	}
-	if len(windowsOtherAccountEntries(nil, instance)) != 0 {
-		t.Fatal("no entries must leave no other account")
 	}
 }
 
@@ -193,15 +174,14 @@ func TestWindowsPayloadProcessesAreOnlyTheAccountsOwn(t *testing.T) {
 // service by name (2026-11-19, Windows test machine).
 func TestPurgeServiceDeclarationsLeavesAnUndeclaredServiceToTheSweep(t *testing.T) {
 	directory := t.TempDir()
-	instance := sweepTestInstance('a')
-	kept := filepath.Join(directory, "PaperboatUpdated-"+instance+".json")
+	kept := filepath.Join(directory, "PaperboatUpdated.json")
 	if err := os.WriteFile(kept, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var removed []string
-	err := purgeServiceDeclarations(context.Background(), directory, instance, func(_ context.Context, path string) error {
+	err := purgeServiceDeclarations(context.Background(), directory, "", func(_ context.Context, path string) error {
 		removed = append(removed, filepath.Base(path))
-		if strings.HasPrefix(filepath.Base(path), "PaperboatHost-") {
+		if filepath.Base(path) == "PaperboatHost.json" {
 			return fmt.Errorf("%w: %w", service.ErrInvalidDefinition, service.ErrUndeclaredService)
 		}
 		return nil
@@ -216,7 +196,7 @@ func TestPurgeServiceDeclarationsLeavesAnUndeclaredServiceToTheSweep(t *testing.
 		t.Fatalf("a removed service kept its declaration: %v", err)
 	}
 	failure := errors.New("access denied")
-	err = purgeServiceDeclarations(context.Background(), directory, instance, func(context.Context, string) error { return failure })
+	err = purgeServiceDeclarations(context.Background(), directory, "", func(context.Context, string) error { return failure })
 	if !errors.Is(err, failure) {
 		t.Fatalf("a real removal failure was hidden: %v", err)
 	}

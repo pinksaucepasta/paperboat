@@ -15,15 +15,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
-	"strings"
 )
 
 func sessionOwnerCatalog(request Request) (sessionowner.Catalog, string, error) {
 	if request.UID < 0 || request.GID < 0 || request.User == "" || request.Group == "" {
 		return sessionowner.Catalog{}, "", ErrInvalidRequest
 	}
-	paths := platformPaths(request.UID)
+	paths := platformPaths()
 	return sessionOwnerCatalogAt(paths, request), paths.instance, nil
 }
 
@@ -35,7 +33,7 @@ func NativeSessionOwnerConfig(ctx context.Context, request Request) (sessionowne
 	if request.UID < 0 || request.GID < 0 || request.User == "" || request.Group == "" {
 		return sessionowner.Catalog{}, sessionowner.Descriptor{}, ErrInvalidRequest
 	}
-	return nativeSessionOwnerConfigAt(ctx, request, platformPaths(request.UID))
+	return nativeSessionOwnerConfigAt(ctx, request, platformPaths())
 }
 
 // ForegroundSessionOwner is NativeSessionOwnerConfig for a host with no service manager (a container): the
@@ -48,8 +46,8 @@ func ForegroundSessionOwner(ctx context.Context, request Request, root string) (
 	return nativeSessionOwnerConfigAt(ctx, request, foregroundPaths(request, root))
 }
 
-func foregroundPaths(request Request, root string) installPaths {
-	return installPaths{instance: "u" + strconv.Itoa(request.UID), root: root, workerRollback: filepath.Join(root, "releases", "pb.rollback")}
+func foregroundPaths(_ Request, root string) installPaths {
+	return installPaths{instance: systemInstance, root: root, workerRollback: filepath.Join(root, "releases", "pb.rollback")}
 }
 
 // PruneForegroundSessionOwnerPins removes the pinned executables of replaced image versions: every pin that
@@ -127,12 +125,12 @@ func InstalledSessionOwnerCoordinator(ctx context.Context, uid int) (sessionowne
 	if !recorded {
 		return sessionowner.Coordinator{}, sessionowner.ErrInvalid
 	}
-	request.Executable = platformPaths(uid).worker
+	request.Executable = platformPaths().worker
 	if err := request.Source.Verify(request.Executable); err != nil {
 		return sessionowner.Coordinator{}, err
 	}
 	c, d, err := NativeSessionOwnerConfig(ctx, request)
-	paths := platformPaths(uid)
+	paths := platformPaths()
 	installing := func() bool { return installationMayOwnCandidates(paths, uid, request.Source) }
 	return sessionowner.Coordinator{Catalog: c, Active: d, Installing: installing}, err
 }
@@ -205,43 +203,24 @@ func preflightUnixCarrier(ctx context.Context, request Request, paths installPat
 	if err != nil {
 		return false, err
 	}
-	worker, err := legacyWorkerInstaller(request, paths)
+	generation, generationErr := sourceGeneration(request.Source)
+	if generationErr != nil {
+		return false, generationErr
+	}
+	controller, err := service.HostdController(request.Platform, generation, request.UID, service.ExecRunner{})
 	if err != nil {
 		return false, err
 	}
-	checks := []struct {
-		kind      string
-		installer *service.Installer
-	}{{service.HostdKind, hostd}, {service.WorkerKind, worker}}
-	for _, check := range checks {
-		var controller service.Controller
-		if check.kind == service.HostdKind {
-			generation, generationErr := sourceGeneration(request.Source)
-			if generationErr != nil {
-				return false, generationErr
-			}
-			controller, err = service.HostdController(request.Platform, generation, request.UID, service.ExecRunner{})
-		} else if runtime.GOOS == "linux" {
-			controller = service.SystemdController{Runner: service.ExecRunner{}, Unit: filepath.Base(check.installer.DefinitionPath())}
-		} else {
-			label := filepath.Base(check.installer.DefinitionPath())
-			label = strings.TrimSuffix(label, ".plist")
-			controller = service.LaunchdController{Runner: service.ExecRunner{}, UID: request.UID, Label: label}
-		}
-		if err != nil {
-			return false, err
-		}
-		native, ok := controller.(service.NativeLifecycleController)
-		if !ok {
-			return false, service.ErrInvalidDefinition
-		}
-		status, err := native.Inspect(ctx, check.installer.DefinitionPath())
-		if err != nil {
-			return false, err
-		}
-		if status.Running {
-			return false, ErrLegacyCarrierRunning
-		}
+	native, ok := controller.(service.NativeLifecycleController)
+	if !ok {
+		return false, service.ErrInvalidDefinition
+	}
+	status, err := native.Inspect(ctx, hostd.DefinitionPath())
+	if err != nil {
+		return false, err
+	}
+	if status.Running {
+		return false, ErrLegacyCarrierRunning
 	}
 	return true, nil
 }

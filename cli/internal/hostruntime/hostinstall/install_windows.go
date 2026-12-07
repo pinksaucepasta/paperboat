@@ -110,7 +110,6 @@ type Request struct {
 type WindowsRuntimeConfig struct {
 	SessionOwnerGeneration string                   `json:"session_owner_generation,omitempty"`
 	Schema                 string                   `json:"schema"`
-	Instance               string                   `json:"instance"`
 	OwnerSID               string                   `json:"owner_sid"`
 	User                   string                   `json:"user"`
 	StateRoot              string                   `json:"state_root"`
@@ -137,8 +136,8 @@ type WindowsRuntimeConfig struct {
 // Each generation has its own names, so an update's hostd serves beside the previous one (a named pipe cannot be
 // bound again while the old generation still has a client on it). Only the runtime config and the carrier
 // descriptor are written from it; clients read those.
-func windowsHostdSocket(instance, generation string) (string, error) {
-	layout, err := WindowsLayoutForInstance(instance)
+func windowsHostdSocket(generation string) (string, error) {
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return "", err
 	}
@@ -150,12 +149,12 @@ func windowsHostdSocket(instance, generation string) (string, error) {
 
 // windowsHostdSockets returns the config's hostd pipe and the one it hands over from, for a new installation of
 // source replacing previous (nil on a first installation).
-func windowsHostdSockets(instance string, source installsource.Source, previous *WindowsRuntimeConfig) (string, string, error) {
+func windowsHostdSockets(source installsource.Source, previous *WindowsRuntimeConfig) (string, string, error) {
 	generation, err := sourceGeneration(source)
 	if err != nil {
 		return "", "", err
 	}
-	socket, err := windowsHostdSocket(instance, generation)
+	socket, err := windowsHostdSocket(generation)
 	if err != nil || previous == nil || previous.HostdSocket == socket {
 		return socket, "", err
 	}
@@ -176,88 +175,22 @@ var windowsProgramDataRoot = `C:\ProgramData\Paperboat`
 
 func WindowsProgramDataRoot() string { return windowsProgramDataRoot }
 
-// WindowsSessionOwnerLogPath is where an account's session owners write their stdout and stderr (one file for all
-// its generations, like the Unix units' log); the uninstall removes it (purgeWindowsSharedResidue).
-func WindowsSessionOwnerLogPath(instance string) string {
-	return filepath.Join(WindowsProgramDataRoot(), "PaperboatSessionOwner-"+instance+".log")
+// WindowsSessionOwnerLogPath is where the session owners write their stdout and stderr (one file for all
+// generations, like the Unix units' log); the uninstall removes it (purgeWindowsSharedResidue).
+func WindowsSessionOwnerLogPath() string {
+	return filepath.Join(WindowsProgramDataRoot(), "PaperboatSessionOwner-"+systemInstance+".log")
 }
 
-// WindowsHostdLogPath is where an account's hostd writes its stdout and stderr, the data-carrier lifecycle lines
+// WindowsHostdLogPath is where hostd writes its stdout and stderr, the data-carrier lifecycle lines
 // among them (one file for all its generations); the uninstall removes it (purgeWindowsSharedResidue).
-func WindowsHostdLogPath(instance string) string {
-	return filepath.Join(WindowsProgramDataRoot(), "PaperboatHostd-"+instance+".log")
+func WindowsHostdLogPath() string {
+	return filepath.Join(WindowsProgramDataRoot(), "PaperboatHostd-"+systemInstance+".log")
 }
 
 func WindowsInstallConfigPath() string {
 	return filepath.Join(WindowsProgramDataRoot(), "runtime-install.json")
 }
 func WindowsHostdTokenPath() string { return filepath.Join(WindowsProgramDataRoot(), "hostd.token") }
-
-func WindowsInstanceRoot(instance string) (string, error) {
-	if !validWindowsInstance(instance) {
-		return "", ErrInvalidRequest
-	}
-	return filepath.Join(WindowsProgramDataRoot(), "users", instance), nil
-}
-
-func WindowsInstanceConfigPath(instance string) (string, error) {
-	root, err := WindowsInstanceRoot(instance)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(root, "runtime-install.json"), nil
-}
-
-func WindowsInstanceTokenPath(instance string) (string, error) {
-	root, err := WindowsInstanceRoot(instance)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(root, "hostd.token"), nil
-}
-
-func validWindowsInstance(instance string) bool {
-	if len(instance) != 25 || instance[0] != 'u' {
-		return false
-	}
-	_, err := hex.DecodeString(instance[1:])
-	return err == nil && strings.ToLower(instance) == instance
-}
-
-func WindowsInstanceForSID(ownerSID string) (string, error) {
-	if !validSID(ownerSID) {
-		return "", ErrInvalidRequest
-	}
-	instance, err := service.WindowsUserInstance(ownerSID)
-	if err != nil {
-		return "", hostInstallFailure("resolve Windows installation instance", ErrInvalidRequest, err)
-	}
-	if !validWindowsInstance(instance) {
-		return "", ErrInvalidRequest
-	}
-	return instance, nil
-}
-
-func WindowsLayoutForInstance(instance string) (service.Layout, error) {
-	if !validWindowsInstance(instance) {
-		return service.Layout{}, ErrInvalidRequest
-	}
-	// Reconstruct through the fixed base without accepting an arbitrary path.
-	layout, err := service.DefaultLayout("windows")
-	if err != nil {
-		return service.Layout{}, err
-	}
-	layout.Instance = instance
-	layout.InstallRoot = filepath.Join(layout.InstallRoot, "users", instance)
-	layout.ReleasesRoot = filepath.Join(layout.InstallRoot, "releases")
-	layout.Binary = filepath.Join(layout.InstallRoot, "bin", "pb.exe")
-	layout.BinaryRollback = filepath.Join(layout.ReleasesRoot, "pb.rollback.exe")
-	layout.BinaryStaged = filepath.Join(layout.ReleasesRoot, "pb.staged.exe")
-	layout.UpdateStateRoot = filepath.Join(layout.UpdateStateRoot, "users", instance)
-	layout.HostdSocket += "-" + instance
-	layout.UpdaterSocket = `\\.\pipe\PaperboatUpdatedControl-` + instance
-	return layout, layout.Validate()
-}
 
 // InstallStandaloneBinary is the single Windows bootstrap elevation path.
 // The downloaded pb.exe invokes this command itself, so no launcher or
@@ -432,49 +365,6 @@ func LoadWindowsRuntimeConfig() (WindowsRuntimeConfig, error) {
 	return config, nil
 }
 
-func LoadWindowsRuntimeConfigForInstance(instance string) (WindowsRuntimeConfig, error) {
-	configPath, err := WindowsInstanceConfigPath(instance)
-	if err != nil {
-		return WindowsRuntimeConfig{}, err
-	}
-	config, err := readWindowsRuntimeConfigAt(configPath)
-	if err != nil {
-		return WindowsRuntimeConfig{}, err
-	}
-	want, err := WindowsInstanceForSID(config.OwnerSID)
-	if err != nil {
-		return WindowsRuntimeConfig{}, hostInstallFailure("reading installation state failed", ErrInvalidRequest, err)
-	}
-	if config.Instance != instance || want != instance {
-		return WindowsRuntimeConfig{}, ErrInvalidRequest
-	}
-	tokenPath, _ := WindowsInstanceTokenPath(instance)
-	if config.TokenFile != tokenPath {
-		return WindowsRuntimeConfig{}, ErrInvalidRequest
-	}
-	trustedOwner, err := windowsRuntimeTrustedOwner()
-	if err != nil {
-		return WindowsRuntimeConfig{}, err
-	}
-	root, _ := WindowsInstanceRoot(instance)
-	fileDACL := windowsRuntimeCurrentFileDACL(config.OwnerSID)
-	if err := validateWindowsRuntimeSecurity(root, trustedOwner, windowsRuntimeCurrentRootDACL(config.OwnerSID), "root"); err != nil {
-		return WindowsRuntimeConfig{}, err
-	}
-	if err := validateWindowsRuntimeSecurity(configPath, trustedOwner, fileDACL, "config"); err != nil {
-		return WindowsRuntimeConfig{}, err
-	}
-	if info, err := os.Stat(tokenPath); err != nil {
-		return WindowsRuntimeConfig{}, hostInstallFailure("inspect Windows runtime token size", err)
-	} else if info.Size() != 32 {
-		return WindowsRuntimeConfig{}, ErrInvalidRequest
-	}
-	if err := validateWindowsRuntimeSecurity(tokenPath, trustedOwner, fileDACL, "token"); err != nil {
-		return WindowsRuntimeConfig{}, err
-	}
-	return config, nil
-}
-
 func readWindowsRuntimeConfig() (WindowsRuntimeConfig, error) {
 	return readWindowsRuntimeConfigAt(WindowsInstallConfigPath())
 }
@@ -513,118 +403,6 @@ func decodeWindowsRuntimeConfig(body []byte) (WindowsRuntimeConfig, error) {
 	return config, nil
 }
 
-func migrateLegacyWindowsRuntimeSecurity() (returnedConfig WindowsRuntimeConfig, resultErr error) {
-	if allowed, err := checkAdministrator(); err != nil {
-		return WindowsRuntimeConfig{}, err
-	} else if !allowed {
-		return WindowsRuntimeConfig{}, ErrNotPrivileged
-	}
-	rootHandle, _, err := openWindowsRuntimeObject(WindowsProgramDataRoot(), true)
-	if err != nil {
-		return WindowsRuntimeConfig{}, hostInstallFailure("open legacy Windows runtime root", err)
-	}
-	defer func() {
-		resultErr = withCleanup("Windows installation cleanup failed", resultErr, windows.CloseHandle(rootHandle))
-	}()
-	configHandle, configInfo, err := openWindowsRuntimeObject(WindowsInstallConfigPath(), false)
-	if err != nil {
-		return WindowsRuntimeConfig{}, hostInstallFailure("open legacy Windows runtime config", err)
-	}
-	defer func() {
-		resultErr = withCleanup("Windows installation cleanup failed", resultErr, windows.CloseHandle(configHandle))
-	}()
-	tokenHandle, tokenInfo, err := openWindowsRuntimeObject(WindowsHostdTokenPath(), false)
-	if err != nil {
-		return WindowsRuntimeConfig{}, hostInstallFailure("open legacy Windows runtime token", err)
-	}
-	defer func() {
-		resultErr = withCleanup("Windows installation cleanup failed", resultErr, windows.CloseHandle(tokenHandle))
-	}()
-	if uint64(configInfo.FileSizeHigh)<<32|uint64(configInfo.FileSizeLow) == 0 || uint64(configInfo.FileSizeHigh)<<32|uint64(configInfo.FileSizeLow) > 128<<10 {
-		return WindowsRuntimeConfig{}, hostInstallFailure("read legacy Windows runtime config", ErrInvalidRequest)
-	}
-	configBody := make([]byte, uint64(configInfo.FileSizeHigh)<<32|uint64(configInfo.FileSizeLow))
-	for offset := 0; offset < len(configBody); {
-		var configRead uint32
-		if err := windows.ReadFile(configHandle, configBody[offset:], &configRead, nil); err != nil {
-			return WindowsRuntimeConfig{}, hostInstallFailure("read legacy Windows runtime config", ErrInvalidRequest, err)
-		}
-		if configRead == 0 {
-			return WindowsRuntimeConfig{}, hostInstallFailure("read legacy Windows runtime config", ErrInvalidRequest, io.ErrUnexpectedEOF)
-		}
-		offset += int(configRead)
-	}
-	config, err := decodeWindowsRuntimeConfig(configBody)
-	if err != nil {
-		return WindowsRuntimeConfig{}, hostInstallFailure("read legacy Windows runtime config", err)
-	}
-	caller, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
-	if err != nil {
-		return WindowsRuntimeConfig{}, hostInstallFailure("resolve Windows repair caller", err)
-	}
-	if caller == nil || caller.User.Sid == nil || !strings.EqualFold(caller.User.Sid.String(), config.OwnerSID) {
-		// The legacy file granted its enrolled owner WRITE_DAC and WRITE_DATA.
-		// Bind migration to the elevated identity that explicitly requested the
-		// repair so rewritten legacy bytes cannot select another Windows account.
-		return WindowsRuntimeConfig{}, hostInstallFailure("validate legacy Windows runtime repair caller", ErrInvalidRequest)
-	}
-	trustedOwner, err := windowsRuntimeTrustedOwner()
-	if err != nil {
-		return WindowsRuntimeConfig{}, hostInstallFailure("resolve trusted Windows runtime owner", err)
-	}
-	legacyOwner := caller.User.Sid
-	legacyFileDACL := windowsRuntimeLegacyFileDACL(config.OwnerSID)
-	legacyRootDACL := windowsRuntimeLegacyRootDACL(config.OwnerSID)
-	currentFileDACL := windowsRuntimeCurrentFileDACL(config.OwnerSID)
-	currentRootDACL := windowsRuntimeCurrentRootDACL(config.OwnerSID)
-	if err := checkWindowsRuntimeMigrationHandleSecurity(rootHandle, legacyOwner, trustedOwner, legacyRootDACL, currentRootDACL); err != nil {
-		return WindowsRuntimeConfig{}, hostInstallFailure("validate legacy Windows runtime root security", err)
-	}
-	if err := checkWindowsRuntimeMigrationHandleSecurity(configHandle, legacyOwner, trustedOwner, legacyFileDACL, currentFileDACL); err != nil {
-		return WindowsRuntimeConfig{}, hostInstallFailure("validate legacy Windows runtime config security", err)
-	}
-	if uint64(tokenInfo.FileSizeHigh)<<32|uint64(tokenInfo.FileSizeLow) != 32 {
-		return WindowsRuntimeConfig{}, hostInstallFailure("validate legacy Windows runtime token file", ErrInvalidRequest)
-	}
-	if err := checkWindowsRuntimeMigrationHandleSecurity(tokenHandle, legacyOwner, trustedOwner, legacyFileDACL, currentFileDACL); err != nil {
-		return WindowsRuntimeConfig{}, hostInstallFailure("validate legacy Windows runtime token security", err)
-	}
-	allCurrent := true
-	for _, item := range []struct {
-		handle windows.Handle
-		dacl   string
-	}{{rootHandle, currentRootDACL}, {configHandle, currentFileDACL}, {tokenHandle, currentFileDACL}} {
-		if err := checkWindowsRuntimeHandleSecurity(item.handle, trustedOwner, item.dacl); err != nil {
-			if err != ErrInvalidRequest {
-				return WindowsRuntimeConfig{}, err
-			}
-			allCurrent = false
-		}
-	}
-
-	if allCurrent {
-		return WindowsRuntimeConfig{}, hostInstallFailure("validate legacy Windows runtime transition", ErrInvalidRequest)
-	}
-	// Validate every object before the first mutation. A foreign owner must fail
-	// without allowing a partially trusted tree to be adopted. Each subsequent
-	// owner+DACL replacement is idempotent, so an interrupted migration can
-	// resume from any mixture of the two explicitly supported states.
-	for _, item := range []struct {
-		handle windows.Handle
-		dacl   string
-		stage  string
-	}{
-		{tokenHandle, currentFileDACL, "token"},
-		{configHandle, currentFileDACL, "config"},
-		{rootHandle, currentRootDACL, "root"},
-	} {
-		if err := applyWindowsHandleOwnedDACL(item.handle, trustedOwner, item.dacl); err != nil {
-			return WindowsRuntimeConfig{}, hostInstallFailure("migrate Windows runtime security", err)
-		}
-	}
-	return config, nil
-}
-
 func Install(ctx context.Context, request Request) (resultErr error) {
 	if request.EnrollmentPending {
 		return installWindows(ctx, request, false, nil)
@@ -644,18 +422,17 @@ func Install(ctx context.Context, request Request) (resultErr error) {
 		return err
 	}
 	defer func() { resultErr = errors.Join(resultErr, unlock()) }()
-	layout, err := service.WindowsUserLayout(request.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
 	if err := requireWindowsNativeRecoveryOwner(ctx, layout); err != nil {
 		return err
 	}
-	if err := preflightWindowsCarrierCutover(ctx, layout.Instance, request.OwnerSID, request.StateRoot); err != nil {
+	if err := preflightWindowsCarrierCutover(ctx, systemInstance, request.OwnerSID, request.StateRoot); err != nil {
 		return err
 	}
-	root, _ := WindowsInstanceRoot(layout.Instance)
-	if err := ensureWindowsMachineDirectory(root, request.OwnerSID); err != nil {
+	if err := ensureWindowsMachineState(request.OwnerSID); err != nil {
 		return err
 	}
 	cleanup, err := PrepareWindowsReplacement(ctx, request)
@@ -698,11 +475,7 @@ func installWindows(ctx context.Context, request Request, lifecycleOwned bool, c
 		}
 		defer func() { resultErr = withCleanup("Windows installation cleanup failed", resultErr, unlock()) }()
 	}
-	instance, err := WindowsInstanceForSID(request.OwnerSID)
-	if err != nil {
-		return err
-	}
-	layout, err := WindowsLayoutForInstance(instance)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
@@ -714,11 +487,11 @@ func installWindows(ctx context.Context, request Request, lifecycleOwned bool, c
 			return err
 		}
 	}
-	if err := preflightWindowsCarrierCutover(ctx, instance, request.OwnerSID, request.StateRoot); err != nil {
+	if err := preflightWindowsCarrierCutover(ctx, systemInstance, request.OwnerSID, request.StateRoot); err != nil {
 		return err
 	}
 	var rollbackSource *installsource.Source
-	if previous, loadErr := LoadWindowsRuntimeConfigForInstance(instance); loadErr == nil {
+	if previous, loadErr := LoadWindowsRuntimeConfig(); loadErr == nil {
 		prior := previous.Source
 		if request.RollbackIdentity != nil {
 			prior = request.RollbackIdentity.Source
@@ -730,10 +503,9 @@ func installWindows(ctx context.Context, request Request, lifecycleOwned bool, c
 	} else if !installNotExistOnly(loadErr) {
 		return loadErr
 	}
-	instanceRoot, _ := WindowsInstanceRoot(instance)
 	// Lifecycle recovery creates its journal directory. Establish the protected
 	// machine root first so a fresh install cannot inherit an unsafe owner/DACL.
-	if err := runWindowsInstallPhase(ctx, "prepare Paperboat machine state", func() error { return ensureWindowsMachineDirectory(instanceRoot, request.OwnerSID) }); err != nil {
+	if err := runWindowsInstallPhase(ctx, "prepare Paperboat machine state", func() error { return ensureWindowsMachineState(request.OwnerSID) }); err != nil {
 		return err
 	}
 	lifecycle, err := newWindowsLifecycleManager(request, layout, true)
@@ -768,8 +540,7 @@ func installWindows(ctx context.Context, request Request, lifecycleOwned bool, c
 	if err := AllowWindowsFirewall(ctx, layout, pinned, layout.Binary); err != nil {
 		return err
 	}
-	tokenPath, _ := WindowsInstanceTokenPath(instance)
-	activation, finish := newWindowsActivation(request, layout, instanceRoot, tokenPath, rollbackSource, cutover)
+	activation, finish := newWindowsActivation(request, layout, WindowsProgramDataRoot(), WindowsHostdTokenPath(), rollbackSource, cutover)
 	defer func() { resultErr = withCleanup("Windows activation cleanup failed", resultErr, finish()) }()
 	return activation.run(ctx)
 }
@@ -833,7 +604,7 @@ func newWindowsActivation(request Request, layout service.Layout, instanceRoot, 
 	}
 	return windowsActivation{
 		prepareOwner:   func(ctx context.Context) error { return ops.prepareOwner(ctx, request, layout) },
-		carrierPresent: func(ctx context.Context) (bool, error) { return ops.carrierPresent(ctx, layout.Instance) },
+		carrierPresent: func(ctx context.Context) (bool, error) { return ops.carrierPresent(ctx, systemInstance) },
 		prepareSSH: func(ctx context.Context, attempts int) error {
 			return prepareWindowsSSHWithinAttempts(ctx, attempts, func(bounded context.Context) error { return ops.prepareSSH(bounded, request) })
 		},
@@ -881,18 +652,18 @@ func newWindowsActivation(request Request, layout service.Layout, instanceRoot, 
 				return err
 			}
 			var previous *WindowsRuntimeConfig
-			if installed, loadErr := LoadWindowsRuntimeConfigForInstance(layout.Instance); loadErr == nil {
+			if installed, loadErr := LoadWindowsRuntimeConfig(); loadErr == nil {
 				previous = &installed
 			} else if !installNotExistOnly(loadErr) {
 				// Without the installed generation there is no handover: the new hostd would bind the address the running
 				// one still serves and fail with "address already in use".
 				return hostInstallFailure("read the installed runtime configuration before the new hostd generation starts", loadErr)
 			}
-			hostdSocket, handoverFrom, err := windowsHostdSockets(layout.Instance, request.Source, previous)
+			hostdSocket, handoverFrom, err := windowsHostdSockets(request.Source, previous)
 			if err != nil {
 				return err
 			}
-			config := WindowsRuntimeConfig{HostdSocket: hostdSocket, HandoverFrom: handoverFrom, SessionOwnerGeneration: generation, Schema: windowsConfigSchema, Instance: layout.Instance, OwnerSID: request.OwnerSID, User: request.User, StateRoot: request.StateRoot, Workspace: request.WorkspaceRoot, ControlURL: request.ControlURL, ListenAddress: request.HelperListenAddress, MachineID: request.UserMachineID, EnrollmentPending: request.EnrollmentPending, TokenFile: tokenPath, InstalledAt: time.Now().UTC(), Artifact: request.Artifact, Source: request.Source, RollbackSource: rollbackSource, RollbackSigned: request.RollbackIdentity != nil && request.RollbackIdentity.Signed}
+			config := WindowsRuntimeConfig{HostdSocket: hostdSocket, HandoverFrom: handoverFrom, SessionOwnerGeneration: generation, Schema: windowsConfigSchema, OwnerSID: request.OwnerSID, User: request.User, StateRoot: request.StateRoot, Workspace: request.WorkspaceRoot, ControlURL: request.ControlURL, ListenAddress: request.HelperListenAddress, MachineID: request.UserMachineID, EnrollmentPending: request.EnrollmentPending, TokenFile: tokenPath, InstalledAt: time.Now().UTC(), Artifact: request.Artifact, Source: request.Source, RollbackSource: rollbackSource, RollbackSigned: request.RollbackIdentity != nil && request.RollbackIdentity.Signed}
 			if err := runWindowsInstallPhase(ctx, "write Paperboat runtime configuration", func() error { return ops.writeConfig(config, instanceRoot) }); err != nil {
 				return err
 			}
@@ -1024,17 +795,17 @@ func stopWindowsRuntimeForActivation(ctx context.Context, request Request, layou
 			return restore, err
 		}
 	}
-	stop, stale := func() error { return stopWindowsRuntimeServices(ctx, layout.Instance) }, staleWindowsRuntimeProcessPattern
+	stop, stale := func() error { return stopWindowsRuntimeServices(ctx, "") }, staleWindowsRuntimeProcessPattern
 	// A parked hostd (`pb stop`) has no listener to hand over: every generation stops and the candidate parks in its
 	// place (install_unix.go stopInstalledHostd).
-	if windowsHostdHandover(layout.Instance, request.Source) && !windowsHostdParked(request.StateRoot) {
+	if windowsHostdHandover("", request.Source) && !windowsHostdParked(request.StateRoot) {
 		// Its hostd and worker keep running, possibly from the slot image (a first installation starts hostd before
 		// any carrier pin exists), so the stale sweep leaves them alone.
 		stale = staleWindowsHandoverProcessPattern
 		// The serving hostd generation keeps running: the new one takes its worker listener over and it finishes its
 		// accepted work. Only the services the slot rotation needs stop (neither is on the remote path).
 		stop = func() error {
-			return stopWindowsServiceNames(ctx, []string{"PaperboatUpdated-" + layout.Instance, "PaperboatLocalDaemon-" + layout.Instance})
+			return stopWindowsServiceNames(ctx, []string{service.WindowsUpdaterName, service.WindowsLocalDaemonName})
 		}
 	}
 	if err := runWindowsInstallPhase(ctx, "stop Paperboat Windows services for activation", stop); err != nil {
@@ -1065,7 +836,7 @@ func activateWindowsCarrier(ctx context.Context, request Request, layout service
 	if upgrade != nil {
 		return upgrade.activate()
 	}
-	carrier, err := readCarrierConfigFile(ctx, layout.Instance)
+	carrier, err := readCarrierConfigFile(ctx, systemInstance)
 	if installNotExistOnly(err) {
 		roles, err := windowsColdRoleInstallers(layout)
 		if err != nil {
@@ -1097,7 +868,7 @@ func switchWindowsCarrier(ctx context.Context, upgrade *carrierUpgrade) error {
 }
 
 // installUnboundWindowsBinary installs only the administrator-approved bytes
-// into the fixed per-user slot. Enrollment later supplies the account-bound
+// into the fixed system slot. Enrollment later supplies the account-bound
 // runtime declaration before hostd or the updater are registered.
 func installUnboundWindowsBinary(ctx context.Context, request Request) (resultErr error) {
 	if request.Schema != SchemaV1 || request.Platform != "windows" || !request.EnrollmentPending || request.User == "" || !validSID(request.OwnerSID) || !safeAbsolute(request.Executable) || !safeAbsolute(request.StateRoot) || !safeAbsolute(request.WorkspaceRoot) {
@@ -1112,22 +883,12 @@ func installUnboundWindowsBinary(ctx context.Context, request Request) (resultEr
 	if err := runWindowsInstallPhase(ctx, "install Paperboat machine guard", func() error { return installMachineGuard(ctx, request, &machineguard.UnitSet{}) }); err != nil {
 		return err
 	}
-	instance, err := WindowsInstanceForSID(request.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
-	layout, err := WindowsLayoutForInstance(instance)
-	if err != nil {
-		return err
-	}
-	instanceRoot, _ := WindowsInstanceRoot(instance)
-	for _, sharedRoot := range []string{WindowsProgramDataRoot(), filepath.Join(WindowsProgramDataRoot(), "users")} {
-		if err := ensureWindowsExecutableDirectory(sharedRoot, ""); err != nil {
-			return hostInstallFailure("prepare shared Windows install directory", err)
-		}
-	}
-	if err := ensureWindowsMachineDirectory(instanceRoot, request.OwnerSID); err != nil {
-		return hostInstallFailure("prepare awaiting-enrollment instance root", err)
+	if err := ensureWindowsMachineState(request.OwnerSID); err != nil {
+		return hostInstallFailure("prepare awaiting-enrollment runtime root", err)
 	}
 	if err := ensureWindowsExecutableDirectory(filepath.Dir(layout.Binary), request.OwnerSID); err != nil {
 		return hostInstallFailure("prepare awaiting-enrollment binary directory", err)
@@ -1144,7 +905,7 @@ func installUnboundWindowsBinary(ctx context.Context, request Request) (resultEr
 	}
 	var installer *service.Installer
 	var rollbackSource *installsource.Source
-	if existing, loadErr := LoadWindowsRuntimeConfigForInstance(instance); loadErr == nil {
+	if existing, loadErr := LoadWindowsRuntimeConfig(); loadErr == nil {
 		if !existing.EnrollmentPending || existing.OwnerSID != request.OwnerSID {
 			return hostInstallFailure("enrolled installation requires its persisted runtime declaration", ErrInvalidRequest)
 		}
@@ -1211,19 +972,19 @@ func installUnboundWindowsBinary(ctx context.Context, request Request) (resultEr
 			return err
 		}
 	}
-	tokenPath, _ := WindowsInstanceTokenPath(instance)
+	tokenPath := WindowsHostdTokenPath()
 	if err := ensureWindowsTokenAt(tokenPath, request.OwnerSID); err != nil {
 		return err
 	}
 	// The artifact descriptor is what signed recovery authorizes against: without it a failed first install
 	// cannot restore anything (Windows test machine 2026-11-10: TUF target descriptor invalid).
 	request.Artifact = RetargetInstallation(request.Artifact, request.Source)
-	hostdSocket, _, err := windowsHostdSockets(instance, request.Source, nil)
+	hostdSocket, _, err := windowsHostdSockets(request.Source, nil)
 	if err != nil {
 		return err
 	}
-	config := WindowsRuntimeConfig{HostdSocket: hostdSocket, Schema: windowsConfigSchema, Instance: instance, OwnerSID: request.OwnerSID, User: request.User, StateRoot: request.StateRoot, Workspace: request.WorkspaceRoot, ControlURL: request.ControlURL, ListenAddress: runtimeport.Primary, EnrollmentPending: true, TokenFile: tokenPath, InstalledAt: time.Now().UTC(), Artifact: request.Artifact, Source: request.Source, RollbackSource: rollbackSource}
-	if err := writeWindowsConfigAt(config, instanceRoot); err != nil {
+	config := WindowsRuntimeConfig{HostdSocket: hostdSocket, Schema: windowsConfigSchema, OwnerSID: request.OwnerSID, User: request.User, StateRoot: request.StateRoot, Workspace: request.WorkspaceRoot, ControlURL: request.ControlURL, ListenAddress: runtimeport.Primary, EnrollmentPending: true, TokenFile: tokenPath, InstalledAt: time.Now().UTC(), Artifact: request.Artifact, Source: request.Source, RollbackSource: rollbackSource}
+	if err := writeWindowsConfigAt(config, WindowsProgramDataRoot()); err != nil {
 		return err
 	}
 	return installer.Install(ctx)
@@ -1282,19 +1043,8 @@ func windowsOpenSSHConfig(layout service.Layout, ownerSID string) (windowsopenss
 		image = layout.Binary
 	}
 	config.ServiceExecutable = image
-	config.ServiceName = "PaperboatSshd-" + layout.Instance
 	config.ServiceSID = windowsopenssh.ServiceSID(config.ServiceName)
-	instanceRoot, err := WindowsInstanceRoot(layout.Instance)
-	if err != nil {
-		return windowsopenssh.Config{}, err
-	}
-	config.StateRoot = filepath.Join(instanceRoot, "ssh")
-	// Each enrolled OS user needs a distinct loopback listener. The 96-bit
-	// instance already derives from the immutable SID; use its first two hash
-	// bytes to select a stable unprivileged port in the dynamic range.
-	if digest, err := hex.DecodeString(strings.TrimPrefix(layout.Instance, "u")); err == nil && len(digest) >= 2 {
-		config.Port = uint16(40000 + (uint32(digest[0])<<8|uint32(digest[1]))%20000)
-	}
+	config.StateRoot = filepath.Join(WindowsProgramDataRoot(), "ssh")
 	if existing, imageErr := windowsopenssh.OwnedServiceExecutable(config); imageErr == nil {
 		relative, relativeErr := filepath.Rel(filepath.Join(layout.ReleasesRoot, "versions"), existing)
 		parts := strings.Split(relative, string(filepath.Separator))
@@ -1347,44 +1097,7 @@ func waitWindowsLocalDaemonReady(ctx context.Context, ownerSID, stateRoot string
 	}
 }
 
-// prepareWindowsLocalDaemonMigration stops the exact owner-scoped ONLOGON task
-// and its process without deleting the task. The task remains the rollback
-// point until the replacement SCM service has started successfully.
-func prepareWindowsLocalDaemonMigration(ctx context.Context, ownerSID, stateRoot string) error {
-	lockPath, err := windowsLocalDaemonLockPath(stateRoot)
-	if err != nil {
-		return err
-	}
-	if err := localdaemon.StopWindowsLegacyTask(ctx, ownerSID); err != nil {
-		return err
-	}
-	installed, err := localdaemon.WindowsLocalDaemonServiceInstalled(ownerSID)
-	if err != nil {
-		return err
-	}
-	active, err := localdaemon.WindowsLocalDaemonServiceActive(ownerSID)
-	if err != nil {
-		return err
-	}
-	if installed && active {
-		return nil
-	}
-	return localdaemon.StopWindowsLegacyService(ctx, lockPath, ownerSID)
-}
-
-func prepareWindowsLocalDaemonMigrationAndState(ctx context.Context, ownerSID, stateRoot string) error {
-	migrationErr := prepareWindowsLocalDaemonMigration(ctx, ownerSID, stateRoot)
-	stateErr := PrepareWindowsLocalDaemonState(stateRoot, ownerSID)
-	// A stale lock DACL can make the first legacy-process probe fail after its
-	// SCM parent is already stopped. Repair the exact owner state, then retry
-	// the idempotent migration before any service is started.
-	if migrationErr != nil && stateErr == nil {
-		migrationErr = prepareWindowsLocalDaemonMigration(ctx, ownerSID, stateRoot)
-	}
-	return errors.Join(migrationErr, stateErr)
-}
-
-// EnsureWindowsLocalDaemonService starts the account's LocalDaemon SCM service and
+// EnsureWindowsLocalDaemonService starts the LocalDaemon SCM service and
 // waits until it is ready. It is idempotent. With create (pb service install) a
 // missing service is registered first; without it (the updater) a missing service
 // stays missing, because pb service uninstall removed it on purpose.
@@ -1399,16 +1112,15 @@ func EnsureWindowsLocalDaemonService(ctx context.Context, ownerSID string, creat
 		return err
 	}
 	defer func() { resultErr = withCleanup("Windows installation cleanup failed", resultErr, unlock()) }()
-	instance, err := WindowsInstanceForSID(ownerSID)
+	if !validSID(ownerSID) {
+		return ErrInvalidRequest
+	}
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
-	layout, err := WindowsLayoutForInstance(instance)
-	if err != nil {
-		return err
-	}
-	// Recover hostd/updater before touching the legacy LocalDaemon service or
-	// its state. The updater may invoke this migration during startup, so a
+	// Recover hostd/updater before touching the LocalDaemon service or
+	// its state. The updater may invoke this check during startup, so a
 	// stale lifecycle journal must remain a fail-closed boundary here too.
 	preflight, err := newWindowsLifecycleManager(Request{Platform: "windows"}, layout, true)
 	if err != nil {
@@ -1417,12 +1129,15 @@ func EnsureWindowsLocalDaemonService(ctx context.Context, ownerSID string, creat
 	if err := preflight.Recover(ctx); err != nil {
 		return err
 	}
-	config, err := LoadWindowsRuntimeConfigForInstance(instance)
+	config, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		return err
 	}
-	if err := prepareWindowsLocalDaemonMigrationAndState(ctx, config.OwnerSID, config.StateRoot); err != nil {
-		return hostInstallFailure("migrate Paperboat local daemon task", err)
+	if config.OwnerSID != ownerSID {
+		return ErrInvalidRequest
+	}
+	if err := PrepareWindowsLocalDaemonState(config.StateRoot, config.OwnerSID); err != nil {
+		return hostInstallFailure("prepare Paperboat local daemon state", err)
 	}
 	installed, err := localdaemon.WindowsLocalDaemonServiceInstalled(ownerSID)
 	if err != nil {
@@ -1436,9 +1151,9 @@ func EnsureWindowsLocalDaemonService(ctx context.Context, ownerSID string, creat
 				return err
 			}
 			installer, err := service.New(service.Config{
-				Platform: "windows", Kind: service.DaemonKind, Instance: instance, ConfigRoot: filepath.Dir(layout.UpdateStateRoot),
+				Platform: "windows", Kind: service.DaemonKind, ConfigRoot: WindowsProgramDataRoot(),
 				Executable: executable, User: "Paperboat", Group: "Paperboat",
-				Arguments: []string{"daemon", "__runtime-local-daemon", "--instance", instance}, Controller: service.WindowsController{},
+				Arguments: []string{"daemon", "__runtime-local-daemon"}, Controller: service.WindowsController{},
 			})
 			if err != nil {
 				return err
@@ -1451,7 +1166,7 @@ func EnsureWindowsLocalDaemonService(ctx context.Context, ownerSID string, creat
 	// Windows upgrades deliberately stop an existing service before applying
 	// its definition, which can kill the process another migration just made
 	// ready.
-	if err := activateLocalDaemon(ctx, localDaemonActivation{
+	return activateLocalDaemon(ctx, localDaemonActivation{
 		Installed: installed,
 		Start: func(startCtx context.Context) error {
 			return localdaemon.StartWindowsOwnerService(startCtx, config.OwnerSID)
@@ -1460,32 +1175,25 @@ func EnsureWindowsLocalDaemonService(ctx context.Context, ownerSID string, creat
 		WaitReady: func(waitCtx context.Context) error {
 			return waitWindowsLocalDaemonReady(waitCtx, config.OwnerSID, config.StateRoot)
 		},
-	}); err != nil {
-		return err
-	}
-	return localdaemon.RemoveWindowsLegacyTask(ctx, config.OwnerSID)
+	})
 }
 
 // WindowsLocalDaemonServiceReady proves that the canonical LocalDaemon SCM
 // service and its enrolled-owner endpoint are already ready. Updated uses this
 // read-only check to avoid reacquiring the migration mutex while an installer
-// that already completed the migration is waiting for updater readiness.
+// that already completed the operation is waiting for updater readiness.
 func WindowsLocalDaemonServiceReady(ownerSID, stateRoot string) bool {
 	if !validSID(ownerSID) || !safeAbsolute(stateRoot) {
 		return false
 	}
-	instance, err := WindowsInstanceForSID(ownerSID)
-	if err != nil {
-		return false
-	}
-	layout, err := WindowsLayoutForInstance(instance)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return false
 	}
 	installer, err := service.New(service.Config{
-		Platform: "windows", Kind: service.DaemonKind, Instance: instance, ConfigRoot: filepath.Dir(layout.UpdateStateRoot),
+		Platform: "windows", Kind: service.DaemonKind, ConfigRoot: WindowsProgramDataRoot(),
 		Executable: windowsPinnedRuntimeOrInvalid(layout), User: "Paperboat", Group: "Paperboat",
-		Arguments: []string{"daemon", "__runtime-local-daemon", "--instance", instance}, Controller: service.WindowsController{},
+		Arguments: []string{"daemon", "__runtime-local-daemon"}, Controller: service.WindowsController{},
 	})
 	if err != nil {
 		return false
@@ -1495,23 +1203,19 @@ func WindowsLocalDaemonServiceReady(ownerSID, stateRoot string) bool {
 }
 
 // WindowsAutomaticUpdateEligible reports a machine the automatic updater may act on (user decision 2026-12-07): hostd
-// is not parked by its owner (`pb stop`) and the owner's local daemon service is registered, running and not Disabled.
+// is not parked by its owner (`pb stop`) and the local daemon service is registered, running and not Disabled.
 func WindowsAutomaticUpdateEligible(ownerSID, stateRoot string) bool {
 	if windowsHostdParked(stateRoot) || !validSID(ownerSID) || !safeAbsolute(stateRoot) {
 		return false
 	}
-	instance, err := WindowsInstanceForSID(ownerSID)
-	if err != nil {
-		return false
-	}
-	layout, err := WindowsLayoutForInstance(instance)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return false
 	}
 	installer, err := service.New(service.Config{
-		Platform: "windows", Kind: service.DaemonKind, Instance: instance, ConfigRoot: filepath.Dir(layout.UpdateStateRoot),
+		Platform: "windows", Kind: service.DaemonKind, ConfigRoot: WindowsProgramDataRoot(),
 		Executable: windowsPinnedRuntimeOrInvalid(layout), User: "Paperboat", Group: "Paperboat",
-		Arguments: []string{"daemon", "__runtime-local-daemon", "--instance", instance}, Controller: service.WindowsController{},
+		Arguments: []string{"daemon", "__runtime-local-daemon"}, Controller: service.WindowsController{},
 	})
 	if err != nil {
 		return false
@@ -1599,7 +1303,7 @@ func preflightWindowsCarrierCutover(ctx context.Context, instance, ownerSID, sta
 		return err
 	}
 	if present {
-		carrier, err := ReadCarrierConfig(ctx, instance)
+		carrier, err := ReadCarrierConfig(ctx)
 		if err != nil {
 			return err
 		}
@@ -1621,11 +1325,11 @@ func preflightWindowsCarrierCutover(ctx context.Context, instance, ownerSID, sta
 		return err
 	}
 	defer manager.Disconnect()
-	hostds, err := windowsHostdGenerationNames(ctx, instance)
+	hostds, err := windowsHostdGenerationNames(ctx, "")
 	if err != nil {
 		return err
 	}
-	for _, name := range append(hostds, "PaperboatUpdated-"+instance, "PaperboatLocalDaemon-"+instance, "PaperboatRuntimeConfig-"+instance, "PaperboatHost-"+instance) {
+	for _, name := range append(hostds, service.WindowsUpdaterName, service.WindowsLocalDaemonName, "PaperboatRuntimeConfig", "PaperboatHost") {
 		current, err := manager.OpenService(name)
 		if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 			continue
@@ -1646,12 +1350,12 @@ func preflightWindowsCarrierCutover(ctx context.Context, instance, ownerSID, sta
 }
 
 func removeWindowsSSHBeforeActivation(ctx context.Context, request Request, layout service.Layout) error {
-	present, err := windowsCarrierPresentForSSH(ctx, layout.Instance)
+	present, err := windowsCarrierPresentForSSH(ctx, systemInstance)
 	if err != nil {
 		return err
 	}
 	if present {
-		carrier, err := ReadCarrierConfig(ctx, layout.Instance)
+		carrier, err := ReadCarrierConfig(ctx)
 		if err != nil {
 			return err
 		}
@@ -1665,7 +1369,7 @@ func removeWindowsSSHBeforeActivation(ctx context.Context, request Request, layo
 }
 
 func installWindowsSSHAfterActivation(ctx context.Context, request Request, layout service.Layout) error {
-	carrier, err := windowsCarrierPresentForSSH(ctx, layout.Instance)
+	carrier, err := windowsCarrierPresentForSSH(ctx, systemInstance)
 	if err != nil {
 		return err
 	}
@@ -1709,7 +1413,7 @@ func PrepareWindowsSSHGeneration(ctx context.Context, request Request) (windowso
 	if !allowed {
 		return windowsopenssh.GenerationDescriptor{}, ErrNotPrivileged
 	}
-	layout, err := service.WindowsUserLayout(request.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return windowsopenssh.GenerationDescriptor{}, err
 	}
@@ -1738,7 +1442,7 @@ func PrepareWindowsSSHGeneration(ctx context.Context, request Request) (windowso
 }
 
 func windowsCarrierPresentForSSH(ctx context.Context, instance string) (bool, error) {
-	_, err := ReadCarrierConfig(ctx, instance)
+	_, err := ReadCarrierConfig(ctx)
 	if err == nil {
 		return true, nil
 	}
@@ -1763,7 +1467,7 @@ func windowsCarrierPresentForSSH(ctx context.Context, instance string) (bool, er
 // exact retry can replay its immutable operation. Client installations have
 // no managed-SSH authority and may remove their complete owned state.
 func cleanupWindowsSSHAfterRuntimeFailure(ctx context.Context, request Request, layout service.Layout) error {
-	present, err := windowsCarrierPresentForSSH(ctx, layout.Instance)
+	present, err := windowsCarrierPresentForSSH(ctx, systemInstance)
 	if err != nil {
 		return err
 	}
@@ -1786,14 +1490,10 @@ func Commit(request Request) error {
 	if err := Validate(request, 0); err != nil {
 		return err
 	}
-	instance, err := WindowsInstanceForSID(request.OwnerSID)
-	if err != nil {
-		return err
-	}
-	config, err := LoadWindowsRuntimeConfigForInstance(instance)
+	config, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		if installNotExistOnly(err) {
-			exists, probeErr := windowsRuntimeServiceExists(instance)
+			exists, probeErr := windowsRuntimeServiceExists("")
 			if probeErr != nil {
 				return hostInstallFailure("Windows runtime service inspection failed", err, probeErr)
 			}
@@ -1807,11 +1507,7 @@ func Commit(request Request) error {
 		return ErrInvalidRequest
 	}
 	config.Committed = true
-	instanceRoot, err := WindowsInstanceRoot(instance)
-	if err != nil {
-		return err
-	}
-	if err := writeWindowsConfigAt(config, instanceRoot); err != nil {
+	if err := writeWindowsConfigAt(config, WindowsProgramDataRoot()); err != nil {
 		return err
 	}
 	token, err := os.ReadFile(config.TokenFile)
@@ -1833,18 +1529,17 @@ func EnsureCommittedWindowsHostdReady(ctx context.Context, request Request) erro
 	if ctx == nil || !isAdministrator() {
 		return ErrNotPrivileged
 	}
-	instance, err := WindowsInstanceForSID(request.OwnerSID)
-	if err != nil {
-		return err
-	}
-	config, err := LoadWindowsRuntimeConfigForInstance(instance)
-	if err != nil {
-		return err
-	}
-	if !config.Committed || config.MachineID != request.UserMachineID || config.ListenAddress != request.HelperListenAddress || config.EnrollmentPending != request.EnrollmentPending {
+	if !validSID(request.OwnerSID) {
 		return ErrInvalidRequest
 	}
-	layout, err := WindowsLayoutForInstance(instance)
+	config, err := LoadWindowsRuntimeConfig()
+	if err != nil {
+		return err
+	}
+	if config.OwnerSID != request.OwnerSID || !config.Committed || config.MachineID != request.UserMachineID || config.ListenAddress != request.HelperListenAddress || config.EnrollmentPending != request.EnrollmentPending {
+		return ErrInvalidRequest
+	}
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
@@ -1968,10 +1663,7 @@ func windowsHostdServing(socket, tokenFile, ownerSID string) error {
 	return hostdStartPhase(status, err, time.Now())
 }
 
-func windowsRuntimeServiceExists(instance string) (exists bool, resultErr error) {
-	if !validWindowsInstance(instance) {
-		return false, ErrInvalidRequest
-	}
+func windowsRuntimeServiceExists(_ string) (exists bool, resultErr error) {
 	manager, err := mgr.Connect()
 	if err != nil {
 		return false, err
@@ -1979,11 +1671,11 @@ func windowsRuntimeServiceExists(instance string) (exists bool, resultErr error)
 	defer func() {
 		resultErr = withCleanup("Windows runtime service probe cleanup failed", resultErr, manager.Disconnect())
 	}()
-	hostds, err := windowsHostdGenerationNames(context.Background(), instance)
+	hostds, err := windowsHostdGenerationNames(context.Background(), "")
 	if err != nil {
 		return false, err
 	}
-	for _, name := range append(hostds, "PaperboatUpdated-"+instance, "PaperboatLocalDaemon-"+instance) {
+	for _, name := range append(hostds, service.WindowsUpdaterName, service.WindowsLocalDaemonName) {
 		current, err := manager.OpenService(name)
 		if err == nil {
 			return true, current.Close()
@@ -1995,16 +1687,13 @@ func windowsRuntimeServiceExists(instance string) (exists bool, resultErr error)
 	return false, nil
 }
 
-// stopWindowsRuntimeServices stops every hostd generation, the updater and the local daemon of the account.
-func stopWindowsRuntimeServices(ctx context.Context, instance string) error {
-	if !validWindowsInstance(instance) {
-		return ErrInvalidRequest
-	}
-	hostds, err := windowsHostdGenerationNames(ctx, instance)
+// stopWindowsRuntimeServices stops every hostd generation, the updater and the local daemon.
+func stopWindowsRuntimeServices(ctx context.Context, _ string) error {
+	hostds, err := windowsHostdGenerationNames(ctx, "")
 	if err != nil {
 		return err
 	}
-	return stopWindowsServiceNames(ctx, append(hostds, "PaperboatUpdated-"+instance, "PaperboatLocalDaemon-"+instance))
+	return stopWindowsServiceNames(ctx, append(hostds, service.WindowsUpdaterName, service.WindowsLocalDaemonName))
 }
 
 // windowsHostdParked reports the owner-stopped flag (`pb stop`) that parks every hostd generation (worker_windows.go
@@ -2018,18 +1707,18 @@ func WindowsHostdParked(stateRoot string) bool { return windowsHostdParked(state
 
 // windowsHostdHandover reports an installation of source over another configured hostd generation: the new hostd
 // takes the worker's listener over while the old one finishes its accepted work (install_unix.go hostdHandover).
-func windowsHostdHandover(instance string, source installsource.Source) bool {
-	installed, err := LoadWindowsRuntimeConfigForInstance(instance)
+func windowsHostdHandover(_ string, source installsource.Source) bool {
+	installed, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		return false
 	}
-	socket, _, err := windowsHostdSockets(instance, source, nil)
+	socket, _, err := windowsHostdSockets(source, nil)
 	return err == nil && installed.HostdSocket != socket
 }
 
 // installedWindowsHostdGeneration is the installed source's hostd generation, or absentGeneration with none.
-func installedWindowsHostdGeneration(instance string) string {
-	config, err := LoadWindowsRuntimeConfigForInstance(instance)
+func installedWindowsHostdGeneration() string {
+	config, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		return absentGeneration
 	}
@@ -2044,7 +1733,7 @@ func sourceGenerationOrAbsent(source installsource.Source) string {
 	return generation
 }
 
-// windowsHostdGenerationNames lists the account's hostd generation services (registered or declared).
+// windowsHostdGenerationNames lists the hostd generation services (registered or declared).
 func windowsHostdGenerationNames(ctx context.Context, instance string) ([]string, error) {
 	inventory, err := windowsGenerationServiceInventory(ctx, instance)
 	if err != nil {
@@ -2059,15 +1748,8 @@ func windowsHostdGenerationNames(ctx context.Context, instance string) ([]string
 	return names, nil
 }
 
-func stopWindowsServices(ctx context.Context, instance string, bases ...string) error {
-	if !validWindowsInstance(instance) {
-		return ErrInvalidRequest
-	}
-	names := make([]string, 0, len(bases))
-	for _, base := range bases {
-		names = append(names, base+"-"+instance)
-	}
-	return stopWindowsServiceNames(ctx, names)
+func stopWindowsServices(ctx context.Context, _ string, bases ...string) error {
+	return stopWindowsServiceNames(ctx, bases)
 }
 
 // stopWindowsServiceNames stops each named service that exists and waits until it has stopped.
@@ -2129,11 +1811,10 @@ func Uninstall(ctx context.Context, request Request) (resultErr error) {
 		return err
 	}
 	defer func() { resultErr = withCleanup("Windows installation cleanup failed", resultErr, unlock()) }()
-	instance, err := WindowsInstanceForSID(request.OwnerSID)
-	if err != nil {
-		return err
+	if !validSID(request.OwnerSID) {
+		return ErrInvalidRequest
 	}
-	layout, err := WindowsLayoutForInstance(instance)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
@@ -2143,14 +1824,6 @@ func Uninstall(ctx context.Context, request Request) (resultErr error) {
 	runtimeErr := uninstallWindows(ctx, layout, false, request.OwnerSID)
 	if runtimeErr != nil {
 		return runtimeErr
-	}
-	lockPath, lockErr := windowsLocalDaemonLockPath(request.StateRoot)
-	legacyErr := lockErr
-	if lockErr == nil {
-		legacyErr = localdaemon.RemoveWindowsLegacyService(ctx, lockPath, request.OwnerSID)
-	}
-	if legacyErr != nil {
-		return legacyErr
 	}
 	sshConfig, err := windowsOpenSSHConfig(layout, request.OwnerSID)
 	if err != nil {
@@ -2170,11 +1843,10 @@ func UninstallPersisted(ctx context.Context, ownerSID string) (resultErr error) 
 		return err
 	}
 	defer func() { resultErr = withCleanup("Windows installation cleanup failed", resultErr, unlock()) }()
-	instance, err := WindowsInstanceForSID(ownerSID)
-	if err != nil {
-		return err
+	if !validSID(ownerSID) {
+		return ErrInvalidRequest
 	}
-	layout, err := WindowsLayoutForInstance(instance)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
@@ -2185,9 +1857,12 @@ func UninstallPersisted(ctx context.Context, ownerSID string) (resultErr error) 
 	if err := preflight.Recover(ctx); err != nil {
 		return err
 	}
-	config, err := LoadWindowsRuntimeConfigForInstance(instance)
+	config, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		return err
+	}
+	if config.OwnerSID != ownerSID {
+		return ErrInvalidRequest
 	}
 	if err := RetireSessionOwners(ctx, windowsRepairRequest(config), true); err != nil {
 		return err
@@ -2195,14 +1870,6 @@ func UninstallPersisted(ctx context.Context, ownerSID string) (resultErr error) 
 	runtimeErr := uninstallWindows(ctx, layout, false, config.OwnerSID)
 	if runtimeErr != nil {
 		return runtimeErr
-	}
-	lockPath, lockErr := windowsLocalDaemonLockPath(config.StateRoot)
-	legacyErr := lockErr
-	if lockErr == nil {
-		legacyErr = localdaemon.RemoveWindowsLegacyService(ctx, lockPath, config.OwnerSID)
-	}
-	if legacyErr != nil {
-		return legacyErr
 	}
 	sshConfig, err := windowsOpenSSHConfig(layout, config.OwnerSID)
 	if err != nil {
@@ -2225,11 +1892,10 @@ func Stop(ctx context.Context, ownerSID string) (resultErr error) {
 		return err
 	}
 	defer func() { resultErr = withCleanup("Windows installation cleanup failed", resultErr, unlock()) }()
-	instance, err := WindowsInstanceForSID(ownerSID)
-	if err != nil {
-		return err
+	if !validSID(ownerSID) {
+		return ErrInvalidRequest
 	}
-	layout, err := WindowsLayoutForInstance(instance)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
@@ -2260,18 +1926,20 @@ func repairWindows(ctx context.Context, ownerSID string, identity *WindowsRollba
 	}
 	// Cold repair uses the same captured replacement boundary as installation.
 	// It consumes only the protected installed identity and verified pin.
-	coldInstance, err := WindowsInstanceForSID(ownerSID)
-	if err != nil {
-		return err
+	if !validSID(ownerSID) {
+		return ErrInvalidRequest
 	}
-	present, err := windowsCarrierPresentForSSH(ctx, coldInstance)
+	present, err := windowsCarrierPresentForSSH(ctx, systemInstance)
 	if err != nil {
 		return err
 	}
 	if !present {
-		installed, err := LoadWindowsRuntimeConfigForInstance(coldInstance)
+		installed, err := LoadWindowsRuntimeConfig()
 		if err != nil {
 			return err
+		}
+		if installed.OwnerSID != ownerSID {
+			return ErrInvalidRequest
 		}
 		if identity != nil && !sameCommittedArtifact(installed.Source, identity.Source) {
 			return ErrInvalidRequest
@@ -2287,15 +1955,11 @@ func repairWindows(ctx context.Context, ownerSID string, identity *WindowsRollba
 		return err
 	}
 	defer func() { resultErr = withCleanup("Windows installation cleanup failed", resultErr, unlock()) }()
-	instance, err := WindowsInstanceForSID(ownerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
-	layout, err := WindowsLayoutForInstance(instance)
-	if err != nil {
-		return err
-	}
-	// Build the pending lifecycle boundary before reading or migrating the
+	// Build the pending lifecycle boundary before reading the
 	// persisted config. Missing binaries are valid at this recovery boundary;
 	// machine SSH is restored below before this manager is allowed to recover
 	// a journal that may restart Hostd.
@@ -2303,10 +1967,10 @@ func repairWindows(ctx context.Context, ownerSID string, identity *WindowsRollba
 	if err != nil {
 		return err
 	}
-	config, err := LoadWindowsRuntimeConfigForInstance(instance)
+	config, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		if installNotExistOnly(err) {
-			exists, probeErr := windowsRuntimeServiceExists(instance)
+			exists, probeErr := windowsRuntimeServiceExists("")
 			if probeErr != nil {
 				return hostInstallFailure("Windows runtime service inspection failed", err, probeErr)
 			}
@@ -2316,16 +1980,19 @@ func repairWindows(ctx context.Context, ownerSID string, identity *WindowsRollba
 		}
 		return err
 	}
+	if config.OwnerSID != ownerSID {
+		return ErrInvalidRequest
+	}
 	if err := requireWindowsNativeRecoveryOwner(ctx, layout); err != nil {
 		return err
 	}
-	if err := preflightWindowsCarrierCutover(ctx, instance, ownerSID, config.StateRoot); err != nil {
+	if err := preflightWindowsCarrierCutover(ctx, systemInstance, ownerSID, config.StateRoot); err != nil {
 		return err
 	}
 	if err := preflight.Recover(ctx); err != nil {
 		return err
 	}
-	config, err = LoadWindowsRuntimeConfigForInstance(instance)
+	config, err = LoadWindowsRuntimeConfig()
 	if err != nil {
 		return err
 	}
@@ -2403,11 +2070,8 @@ func repairWindows(ctx context.Context, ownerSID string, identity *WindowsRollba
 			if err := repairWindowsRuntimeBinary(ctx, config, layout); err != nil {
 				return err
 			}
-			instanceRoot, err := WindowsInstanceRoot(instance)
-			if err != nil {
-				return err
-			}
-			if err := ensureWindowsMachineDirectory(instanceRoot, config.OwnerSID); err != nil {
+			root := WindowsProgramDataRoot()
+			if err := ensureWindowsMachineDirectory(root, config.OwnerSID); err != nil {
 				return err
 			}
 			if err := winenv.EnsureMachinePath(filepath.Dir(layout.Binary)); err != nil {
@@ -2419,13 +2083,13 @@ func repairWindows(ctx context.Context, ownerSID string, identity *WindowsRollba
 			if err := repairWindowsTreeACL(config.StateRoot, config.OwnerSID); err != nil {
 				return err
 			}
-			if err := ensureWindowsTokenAt(filepath.Join(instanceRoot, "hostd.token"), config.OwnerSID); err != nil {
+			if err := ensureWindowsTokenAt(WindowsHostdTokenPath(), config.OwnerSID); err != nil {
 				return err
 			}
-			if err := writeWindowsConfigAt(config, instanceRoot); err != nil {
+			if err := writeWindowsConfigAt(config, root); err != nil {
 				return err
 			}
-			return prepareWindowsLocalDaemonMigrationAndState(ctx, request.OwnerSID, request.StateRoot)
+			return PrepareWindowsLocalDaemonState(request.StateRoot, request.OwnerSID)
 		},
 		func() error {
 			request.Executable = layout.Binary
@@ -2441,11 +2105,7 @@ func repairWindows(ctx context.Context, ownerSID string, identity *WindowsRollba
 				return err
 			}
 			config.SessionOwnerGeneration = generation
-			instanceRoot, err := WindowsInstanceRoot(instance)
-			if err != nil {
-				return err
-			}
-			return writeWindowsConfigAt(config, instanceRoot)
+			return writeWindowsConfigAt(config, WindowsProgramDataRoot())
 		},
 		func() error {
 			return cleanupWindowsSSHAfterRuntimeFailure(ctx, request, layout)
@@ -2470,9 +2130,9 @@ func windowsRepairRequest(config WindowsRuntimeConfig) Request {
 }
 
 // windowsRuntimeServiceArguments reports whether a registered service command line is exactly the one the plan declares
-// (windowsRuntimeServiceDefinitions): hostd's carries its generation after the instance, the other roles do not.
-func windowsRuntimeServiceArguments(arguments []string, role, instance, generation string) bool {
-	expected := []string{"daemon", role, "--instance", instance}
+// (windowsRuntimeServiceDefinitions): hostd's carries its generation, the other roles do not.
+func windowsRuntimeServiceArguments(arguments []string, role, generation string) bool {
+	expected := []string{"daemon", role}
 	if role == "__runtime-hostd" {
 		expected = append(expected, "--generation", generation)
 	}
@@ -2487,11 +2147,11 @@ func reconcileWindowsRepairVersion(ctx context.Context, config WindowsRuntimeCon
 	defer func() {
 		resultErr = withCleanup("Windows installation cleanup failed", resultErr, manager.Disconnect())
 	}()
-	hostdName, err := service.WindowsHostdName(config.Instance, sourceGenerationOrAbsent(config.Source))
+	hostdName, err := service.WindowsHostdName(sourceGenerationOrAbsent(config.Source))
 	if err != nil {
 		return config, err
 	}
-	for _, item := range []struct{ name, argument string }{{hostdName, "__runtime-hostd"}, {"PaperboatUpdated-" + config.Instance, "__runtime-updated"}, {"PaperboatLocalDaemon-" + config.Instance, "__runtime-local-daemon"}} {
+	for _, item := range []struct{ name, argument string }{{hostdName, "__runtime-hostd"}, {service.WindowsUpdaterName, "__runtime-updated"}, {service.WindowsLocalDaemonName, "__runtime-local-daemon"}} {
 		registered, err := manager.OpenService(item.name)
 		if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 			return config, nil
@@ -2505,7 +2165,7 @@ func reconcileWindowsRepairVersion(ctx context.Context, config WindowsRuntimeCon
 			return config, errors.Join(configErr, closeErr)
 		}
 		arguments, err := windows.DecomposeCommandLine(definition.BinaryPathName)
-		if err != nil || !windowsRuntimeServiceArguments(arguments, item.argument, config.Instance, sourceGenerationOrAbsent(config.Source)) {
+		if err != nil || !windowsRuntimeServiceArguments(arguments, item.argument, sourceGenerationOrAbsent(config.Source)) {
 			return config, ErrInvalidRequest
 		}
 		pinned, pathErr := WindowsPinnedSourcePath(layout, config.Source)
@@ -2550,11 +2210,10 @@ func purgeWindows(ctx context.Context, ownerSID string, preserveCLI bool) (resul
 	} else if !allowed {
 		return ErrNotPrivileged
 	}
-	instance, instanceErr := WindowsInstanceForSID(ownerSID)
-	if instanceErr != nil {
-		return instanceErr
+	if !validSID(ownerSID) {
+		return ErrInvalidRequest
 	}
-	layout, layoutErr := WindowsLayoutForInstance(instance)
+	layout, layoutErr := service.DefaultLayout("windows")
 	if layoutErr != nil {
 		return layoutErr
 	}
@@ -2578,7 +2237,7 @@ func purgeWindows(ctx context.Context, ownerSID string, preserveCLI bool) (resul
 	// cleanup even when one stale service, task, or firewall record is already
 	// unavailable. Returning on the first error strands later-owned roots and
 	// makes a retry look like a fresh failure instead of converging.
-	persisted, persistedErr := LoadWindowsRuntimeConfigForInstance(instance)
+	persisted, persistedErr := LoadWindowsRuntimeConfig()
 	if installNotExistOnly(persistedErr) {
 		persistedErr = nil
 	}
@@ -2615,13 +2274,8 @@ func purgeWindows(ctx context.Context, ownerSID string, preserveCLI bool) (resul
 			return err
 		}
 	}
-	// Remove retired logon tasks even when an interrupted uninstall already
-	// removed ProgramData and its owner SID record. The task names are strictly
-	// limited to Paperboat's hashed legacy daemon namespace.
-	cleanup("remove retired Windows daemon task", func() error { return localdaemon.RemoveWindowsLegacyTask(ctx, ownerSID) })
 	programDataPresent := true
-	instanceRoot, _ := WindowsInstanceRoot(instance)
-	if _, err := os.Stat(instanceRoot); installNotExistOnly(err) {
+	if _, err := os.Stat(WindowsProgramDataRoot()); installNotExistOnly(err) {
 		programDataPresent = false
 	} else if err != nil {
 		result = errors.Join(result, hostInstallFailure("inspect Windows ProgramData root", err))
@@ -2655,15 +2309,6 @@ func purgeWindows(ctx context.Context, ownerSID string, preserveCLI bool) (resul
 	cleanup("terminate stale Paperboat processes", func() error {
 		return terminateStaleWindowsRuntimeProcesses(ctx, layout.Binary, staleWindowsRuntimeProcessPattern)
 	})
-	if persisted.OwnerSID != "" {
-		if lockPath, lockErr := windowsLocalDaemonLockPath(persisted.StateRoot); lockErr != nil {
-			result = errors.Join(result, hostInstallFailure("resolve legacy Windows daemon lock", lockErr))
-		} else {
-			cleanup("remove legacy Windows daemon service", func() error {
-				return localdaemon.RemoveWindowsLegacyService(ctx, lockPath, persisted.OwnerSID)
-			})
-		}
-	}
 	// The account sweep is shared by uninstall and reset, because both reach
 	// Purge. It removes what the ordered steps above missed and names leftovers.
 	atRestart, sweepErr := purgeAccountSweepKeepingCLI(ctx, layout, ownerSID, keep)
@@ -2673,7 +2318,7 @@ func purgeWindows(ctx context.Context, ownerSID string, preserveCLI bool) (resul
 		if err != nil {
 			return err
 		}
-		result = hostInstallFailure("remove shared Paperboat directories and logs", purgeWindowsSharedResidue(ctx, sharedLayout, WindowsProgramDataRoot(), instance, ownerSID))
+		result = hostInstallFailure("remove shared Paperboat directories and logs", purgeWindowsSharedResidue(ctx, sharedLayout, WindowsProgramDataRoot(), "", ownerSID))
 		if result == nil && atRestart {
 			result = deleteWindowsSharedParentsAtRestart(sharedLayout, WindowsProgramDataRoot())
 		}
@@ -2736,7 +2381,7 @@ func uninstallWindowsKeepingCLI(ctx context.Context, layout service.Layout, purg
 	// A purge is a recovery boundary: a step that fails is reported under its name and the later steps still run,
 	// so a half-upgraded installation loses everything that can be removed in one run. Uninstall stops at once.
 	var result error
-	if err := windowsfirewall.Remove(ctx, service.ExecRunner{}, windowsfirewall.Group(layout.Instance)); err != nil {
+	if err := windowsfirewall.Remove(ctx, service.ExecRunner{}, windowsfirewall.Group(systemInstance)); err != nil {
 		if !purge {
 			return hostInstallFailure("remove the Windows Firewall rules", err)
 		}
@@ -2767,7 +2412,7 @@ func uninstallWindowsKeepingCLI(ctx context.Context, layout service.Layout, purg
 	if purge {
 		// Explicit removal does not restore an interrupted installation. Protected
 		// declarations plus exact SCM ownership suffice even after slots vanished.
-		result = errors.Join(result, purgeServiceDeclarations(ctx, `C:\ProgramData\Paperboat\services`, layout.Instance, (service.WindowsController{}).Remove))
+		result = errors.Join(result, purgeServiceDeclarations(ctx, `C:\ProgramData\Paperboat\services`, "", (service.WindowsController{}).Remove))
 	} else {
 		hostd, updater, daemon, err := windowsRoleInstallers(layout, true)
 		if err != nil {
@@ -2795,9 +2440,7 @@ func uninstallWindowsKeepingCLI(ctx context.Context, layout service.Layout, purg
 	if keep == "" {
 		result = errors.Join(result, winenv.RemoveMachinePath(filepath.Dir(layout.Binary)))
 	}
-	configPath, _ := WindowsInstanceConfigPath(layout.Instance)
-	tokenPath, _ := WindowsInstanceTokenPath(layout.Instance)
-	for _, path := range []string{configPath, tokenPath} {
+	for _, path := range []string{WindowsInstallConfigPath(), WindowsHostdTokenPath(), WindowsOperatorMarkerPath()} {
 		if err := os.Remove(path); err != nil && !installNotExistOnly(err) {
 			result = errors.Join(result, err)
 		}
@@ -2810,9 +2453,9 @@ func uninstallWindowsKeepingCLI(ctx context.Context, layout service.Layout, purg
 func serviceNameForKind(kind string) string {
 	switch kind {
 	case service.UpdaterKind:
-		return "PaperboatUpdated"
+		return service.WindowsUpdaterName
 	case service.DaemonKind:
-		return "PaperboatLocalDaemon"
+		return service.WindowsLocalDaemonName
 	default:
 		return "PaperboatHostd"
 	}
@@ -2822,7 +2465,7 @@ func removeWindowsActivatorService(ctx context.Context, layout service.Layout) e
 	if err != nil {
 		return err
 	}
-	name := "PaperboatUpdateActivator-" + layout.Instance
+	name := windowsActivatorServiceName
 	current, err := manager.OpenService(name)
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return manager.Disconnect()
@@ -2837,7 +2480,7 @@ func removeWindowsActivatorService(ctx context.Context, layout service.Layout) e
 		return errors.Join(configErr, closeErr, disconnectErr)
 	}
 	arguments, err := windows.DecomposeCommandLine(config.BinaryPathName)
-	if err != nil || len(arguments) != 5 || arguments[3] != "--instance" || arguments[4] != layout.Instance || !windowsActivatorServiceOwned(layout, filepath.Clean(arguments[0]), arguments[1:], config.ServiceStartName) {
+	if err != nil || len(arguments) != 3 || !windowsActivatorServiceOwned(layout, filepath.Clean(arguments[0]), arguments[1:], config.ServiceStartName) {
 		return errors.Join(service.ErrInvalidDefinition, err)
 	}
 	return takeOverWindowsActivator(ctx, name)
@@ -2847,6 +2490,12 @@ func removeWindowsActivatorService(ctx context.Context, layout service.Layout) e
 // by the release's rollback timeout, at most 5 min) and restores the updater before its process exits.
 // It must fit the purge's elevation budget (elevation.PurgeDuration, 10 min) with room for the rest of the purge.
 var windowsActivatorExitWait = 7 * time.Minute
+
+// The services the takeover works on; tests name their own so they never touch this machine's installation.
+var (
+	windowsActivatorServiceName = service.WindowsActivatorName
+	windowsUpdaterServiceName   = service.WindowsUpdaterName
+)
 
 // takeOverWindowsActivation retires a running update activation before uninstall removes what it manages, like
 // Linux LockUnixActivationForUninstall. It runs before the installation lock, which the activator holds through its
@@ -2864,19 +2513,19 @@ func takeOverWindowsActivation(ctx context.Context, layout service.Layout) error
 	// An updater that read the journal before it was retired can recreate the activator, and the activator's
 	// rollback can rewrite the journal and re-enable the updater: repeat until none of them came back.
 	for {
-		if err := disableWindowsUpdater(ctx, layout); err != nil {
+		if err := disableWindowsUpdater(ctx); err != nil {
 			return err
 		}
 		if err := removeWindowsActivatorService(ctx, layout); err != nil {
 			return err
 		}
-		if err := disableWindowsUpdater(ctx, layout); err != nil {
+		if err := disableWindowsUpdater(ctx); err != nil {
 			return err
 		}
 		if err := os.Remove(journal); err != nil && !installNotExistOnly(err) {
 			return err
 		}
-		if settled, err := windowsActivationRetired(layout, journal); err != nil || settled {
+		if settled, err := windowsActivationRetired(journal); err != nil || settled {
 			return err
 		}
 		if err := ctx.Err(); err != nil {
@@ -2887,7 +2536,7 @@ func takeOverWindowsActivation(ctx context.Context, layout service.Layout) error
 
 // windowsActivationRetired reports whether no activator is declared, the updater is disabled and stopped (or
 // gone) and the journal is absent.
-func windowsActivationRetired(layout service.Layout, journal string) (bool, error) {
+func windowsActivationRetired(journal string) (bool, error) {
 	if _, err := os.Lstat(journal); err == nil || !installNotExistOnly(err) {
 		return false, nil
 	}
@@ -2896,13 +2545,13 @@ func windowsActivationRetired(layout service.Layout, journal string) (bool, erro
 		return false, err
 	}
 	defer manager.Disconnect()
-	if activator, err := manager.OpenService("PaperboatUpdateActivator-" + layout.Instance); err == nil {
+	if activator, err := manager.OpenService(windowsActivatorServiceName); err == nil {
 		activator.Close()
 		return false, nil
 	} else if !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return false, err
 	}
-	updater, err := manager.OpenService("PaperboatUpdated-" + layout.Instance)
+	updater, err := manager.OpenService(windowsUpdaterServiceName)
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return true, nil
 	}
@@ -2922,8 +2571,8 @@ func windowsActivationRetired(layout service.Layout, journal string) (bool, erro
 }
 
 // disableWindowsUpdater keeps SCM from starting the updater, then stops it. Purge deletes it afterwards.
-func disableWindowsUpdater(ctx context.Context, layout service.Layout) error {
-	name := "PaperboatUpdated-" + layout.Instance
+func disableWindowsUpdater(ctx context.Context) error {
+	name := windowsUpdaterServiceName
 	manager, err := mgr.Connect()
 	if err != nil {
 		return err
@@ -3036,21 +2685,15 @@ func installWindowsRoleServices(ctx context.Context, request Request, layout ser
 	return executeWindowsServiceInstallPlan(
 		func() error { return nil },
 		func() error {
-			if err := prepareWindowsLocalDaemonMigrationAndState(ctx, request.OwnerSID, request.StateRoot); err != nil {
-				return hostInstallFailure("migrate Paperboat local daemon task", err)
+			if err := PrepareWindowsLocalDaemonState(request.StateRoot, request.OwnerSID); err != nil {
+				return hostInstallFailure("prepare Paperboat local daemon state", err)
 			}
 			return nil
 		},
 		func() error {
 			// The daemon's readiness is proved by the plan's afterStart hook.
-			cleanupServices, err := installWindowsServicesWithRollback(ctx, request, layout, upgradeMode)
-			if err != nil {
-				return err
-			}
-			if err := localdaemon.RemoveWindowsLegacyTask(ctx, request.OwnerSID); err != nil {
-				return errors.Join(err, rollbackWindowsServicePlan(cleanupServices))
-			}
-			return nil
+			_, err := installWindowsServicesWithRollback(ctx, request, layout, upgradeMode)
+			return err
 		},
 		func() error { return cleanupWindowsSSHAfterRuntimeFailure(ctx, request, layout) },
 	)
@@ -3088,17 +2731,13 @@ func (step windowsServicePlanInstaller) Uninstall(ctx context.Context) error {
 }
 
 func installWindowsServicesWithRollback(ctx context.Context, request Request, layout service.Layout, upgradeMode string) (func() error, error) {
-	configRoot, err := WindowsInstanceRoot(layout.Instance)
-	if err != nil {
-		return nil, err
-	}
 	pinned, err := ensureWindowsPinnedRuntime(ctx, layout, request.Source, request.OwnerSID)
 	if err != nil {
 		return nil, err
 	}
 	return executeWindowsServiceStepsWithHook(ctx, windowsRuntimeServiceDefinitions(layout, sourceGenerationOrAbsent(request.Source), pinned), func(item windowsRuntimeServiceDefinition) (windowsServicePlanStep, error) {
 		installer, err := service.New(service.Config{
-			Platform: "windows", Kind: item.kind, Instance: layout.Instance, Generation: item.generation, ConfigRoot: configRoot,
+			Platform: "windows", Kind: item.kind, Generation: item.generation, ConfigRoot: WindowsProgramDataRoot(),
 			Executable: item.executable, User: "Paperboat", Group: "Paperboat",
 			Arguments: item.arguments, Controller: service.WindowsController{}, UpgradeMode: upgradeMode,
 		})
@@ -3138,10 +2777,6 @@ func repairWindowsServices(ctx context.Context, layout service.Layout, kinds ...
 }
 
 func repairWindowsServicesWithRollback(ctx context.Context, layout service.Layout, kinds ...string) (func() error, error) {
-	configRoot, err := WindowsInstanceRoot(layout.Instance)
-	if err != nil {
-		return nil, err
-	}
 	wanted := make(map[string]struct{}, len(kinds))
 	for _, kind := range kinds {
 		wanted[kind] = struct{}{}
@@ -3151,7 +2786,7 @@ func repairWindowsServicesWithRollback(ctx context.Context, layout service.Layou
 	if err != nil {
 		return nil, err
 	}
-	for _, item := range windowsRuntimeServiceDefinitions(layout, installedWindowsHostdGeneration(layout.Instance), pinned) {
+	for _, item := range windowsRuntimeServiceDefinitions(layout, installedWindowsHostdGeneration(), pinned) {
 		image, imageErr := windowsRoleRuntime(layout, item.kind)
 		if imageErr != nil {
 			return nil, imageErr
@@ -3167,7 +2802,7 @@ func repairWindowsServicesWithRollback(ctx context.Context, layout service.Layou
 	}
 	return executeWindowsServiceSteps(ctx, definitions, func(item windowsRuntimeServiceDefinition) (windowsServicePlanStep, error) {
 		installer, err := service.New(service.Config{
-			Platform: "windows", Kind: item.kind, Instance: layout.Instance, Generation: item.generation, ConfigRoot: configRoot,
+			Platform: "windows", Kind: item.kind, Generation: item.generation, ConfigRoot: WindowsProgramDataRoot(),
 			Executable: item.executable, User: "Paperboat", Group: "Paperboat",
 			Arguments: item.arguments, Controller: service.WindowsController{}, UpgradeMode: service.UpgradeReload,
 		})
@@ -3205,9 +2840,6 @@ func repairWindowsRoleServices(ctx context.Context, request Request, layout serv
 	if err := waitWindowsLocalDaemonVersion(ctx, request); err != nil {
 		return errors.Join(err, rollbackWindowsServicePlan(cleanupServices))
 	}
-	if err := localdaemon.RemoveWindowsLegacyTask(ctx, request.OwnerSID); err != nil {
-		return errors.Join(err, rollbackWindowsServicePlan(cleanupServices))
-	}
 	return nil
 }
 
@@ -3219,10 +2851,6 @@ func windowsRoleInstallers(layout service.Layout, allowMissingExecutable bool) (
 		}
 		runtimeCurrent = layout.Binary
 	}
-	configRoot, err := WindowsInstanceRoot(layout.Instance)
-	if err != nil {
-		return nil, nil, nil, err
-	}
 	newInstaller := func(kind string, arguments []string, generation ...string) (*service.Installer, error) {
 		image, imageErr := windowsRoleRuntime(layout, kind)
 		if imageErr != nil {
@@ -3231,7 +2859,7 @@ func windowsRoleInstallers(layout service.Layout, allowMissingExecutable bool) (
 			}
 			image = runtimeCurrent
 		}
-		config := service.Config{Platform: "windows", Kind: kind, Instance: layout.Instance, ConfigRoot: configRoot, Executable: image, User: "Paperboat", Group: "Paperboat", Arguments: arguments, Controller: service.WindowsController{}}
+		config := service.Config{Platform: "windows", Kind: kind, ConfigRoot: WindowsProgramDataRoot(), Executable: image, User: "Paperboat", Group: "Paperboat", Arguments: arguments, Controller: service.WindowsController{}}
 		if len(generation) == 1 {
 			config.Generation = generation[0]
 		}
@@ -3240,17 +2868,16 @@ func windowsRoleInstallers(layout service.Layout, allowMissingExecutable bool) (
 		}
 		return service.New(config)
 	}
-	instanceArgs := []string{"--instance", layout.Instance}
-	generation := installedWindowsHostdGeneration(layout.Instance)
-	hostd, err := newInstaller(service.HostdKind, append([]string{"daemon", "__runtime-hostd"}, append(instanceArgs, "--generation", generation)...), generation)
+	generation := installedWindowsHostdGeneration()
+	hostd, err := newInstaller(service.HostdKind, []string{"daemon", "__runtime-hostd", "--generation", generation}, generation)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	updater, err := newInstaller(service.UpdaterKind, append([]string{"daemon", "__runtime-updated"}, instanceArgs...))
+	updater, err := newInstaller(service.UpdaterKind, []string{"daemon", "__runtime-updated"})
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	daemon, err := newInstaller(service.DaemonKind, append([]string{"daemon", "__runtime-local-daemon"}, instanceArgs...))
+	daemon, err := newInstaller(service.DaemonKind, []string{"daemon", "__runtime-local-daemon"})
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -3310,11 +2937,7 @@ func windowsLifecycleManagerWithState(layout service.Layout, hostd, daemon, upda
 	if err != nil {
 		return nil, err
 	}
-	components := []service.TransactionalComponent{windowsCarrierComponent{carrierComponent, carrierConfigPath(layout.Instance), carrierGeneration}}
-	instanceRoot, err := WindowsInstanceRoot(layout.Instance)
-	if err != nil {
-		return nil, err
-	}
+	components := []service.TransactionalComponent{windowsCarrierComponent{carrierComponent, carrierConfigPath(systemInstance), carrierGeneration}}
 	components = append(components, hostdComponent, daemonComponent, updaterComponent)
 	coldRoles, err := windowsColdRoleInstallers(layout)
 	if err != nil {
@@ -3328,7 +2951,7 @@ func windowsLifecycleManagerWithState(layout service.Layout, hostd, daemon, upda
 		components = append(components, component)
 	}
 	return service.NewLifecycleManager(service.LifecycleConfig{
-		StateRoot:          filepath.Join(instanceRoot, "service-lifecycle"),
+		StateRoot:          filepath.Join(WindowsProgramDataRoot(), "service-lifecycle"),
 		Components:         components,
 		NativeInstallation: state,
 	})
@@ -3409,24 +3032,21 @@ func writeWindowsConfigAt(config WindowsRuntimeConfig, root string) error {
 	if err != nil {
 		return err
 	}
-	return applyWindowsOwnedDACL(filepath.Join(root, "runtime-install.json"), trustedOwner, fileDACL)
+	if err := applyWindowsOwnedDACL(filepath.Join(root, "runtime-install.json"), trustedOwner, fileDACL); err != nil {
+		return err
+	}
+	return writeWindowsOperatorMarker(root, config.OwnerSID)
 }
 
 func validWindowsConfig(config WindowsRuntimeConfig) bool {
 	host, port, listenErr := net.SplitHostPort(config.ListenAddress)
-	tokenValid := config.TokenFile == WindowsHostdTokenPath() && config.Instance == ""
-	if config.Instance != "" {
-		want, err := WindowsInstanceForSID(config.OwnerSID)
-		token, tokenErr := WindowsInstanceTokenPath(config.Instance)
-		tokenValid = err == nil && tokenErr == nil && want == config.Instance && config.TokenFile == token
-	}
+	tokenValid := config.TokenFile == WindowsHostdTokenPath()
 	bound := config.MachineID != "" && !config.EnrollmentPending && (config.Source.Distribution == installsource.Custom || bootstrap.VerifyArtifactTarget(config.Artifact) == nil && config.Artifact.Platform == "windows" && config.Artifact.Architecture == runtime.GOARCH)
 	unbound := config.MachineID == "" && config.EnrollmentPending
 	rollbackValid := (config.RollbackSource == nil && !config.RollbackSigned) || config.RollbackSource != nil && config.RollbackSource.Validate() == nil && config.RollbackSource.Platform == "windows" && config.RollbackSource.Architecture == runtime.GOARCH && (!config.RollbackSigned || config.RollbackSource.Distribution == installsource.Official)
-	// A legacy machine-wide configuration (no instance) has no hostd generation pipes.
-	socketValid := config.Instance == "" && config.HostdSocket == "" && config.HandoverFrom == ""
-	if generation, err := sourceGeneration(config.Source); err == nil && config.Instance != "" {
-		socket, socketErr := windowsHostdSocket(config.Instance, generation)
+	socketValid := false
+	if generation, err := sourceGeneration(config.Source); err == nil {
+		socket, socketErr := windowsHostdSocket(generation)
 		from, ours := strings.CutPrefix(config.HandoverFrom, strings.TrimSuffix(socket, generation))
 		socketValid = socketErr == nil && config.HostdSocket == socket && (config.HandoverFrom == "" || ours && from != generation && sessionowner.ValidGeneration(from))
 	}
@@ -3480,8 +3100,47 @@ func ensureWindowsTokenAt(path, ownerSID string) error {
 	return applyWindowsOwnedDACL(path, trustedOwner, windowsRuntimeCurrentFileDACL(ownerSID))
 }
 
+// windowsPrivateStateDACL is the protected SYSTEM and Administrators DACL of the machine state the operator
+// account must not read: the updater's state and the service declarations.
+const windowsPrivateStateDACL = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+
+// ensureWindowsMachineState establishes the machine root, whose DACL lets the operator read runtime
+// configuration, and then the updater and service-declaration directories with explicit protected DACLs, so
+// neither inherits the operator's read access from the root.
+func ensureWindowsMachineState(ownerSID string) error {
+	if err := ensureWindowsMachineDirectory(WindowsProgramDataRoot(), ownerSID); err != nil {
+		return err
+	}
+	layout, err := service.DefaultLayout("windows")
+	if err != nil {
+		return err
+	}
+	for _, directory := range []string{layout.UpdateStateRoot, filepath.Join(WindowsProgramDataRoot(), "services")} {
+		if err := ensureWindowsProtectedMachineDirectory(directory, ownerSID, windowsPrivateStateDACL); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func ensureWindowsMachineDirectory(path, ownerSID string) error {
 	return ensureWindowsProtectedMachineDirectory(path, ownerSID, windowsRuntimeCurrentRootDACL(ownerSID))
+}
+
+// refuseWindowsRootForAnotherOwner keeps the machine root naming the account of the runtime record: rewriting it for
+// another account would leave neither able to run services. A record that cannot be read refuses the rewrite too.
+func refuseWindowsRootForAnotherOwner(ownerSID string) error {
+	installed, err := readWindowsRuntimeConfig()
+	if installNotExistOnly(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(installed.OwnerSID, ownerSID) {
+		return hostInstallFailure("this computer's Paperboat installation belongs to another account", ErrInvalidRequest)
+	}
+	return nil
 }
 
 func ensureWindowsProtectedMachineDirectory(path, ownerSID, access string) (resultErr error) {
@@ -3532,6 +3191,11 @@ func ensureWindowsProtectedMachineDirectory(path, ownerSID, access string) (resu
 	}
 	if probeErr == nil {
 		return nil
+	}
+	if strings.EqualFold(path, WindowsProgramDataRoot()) {
+		if err := refuseWindowsRootForAnotherOwner(ownerSID); err != nil {
+			return err
+		}
 	}
 	handle, _, err := openWindowsRuntimeObject(path, true)
 	if err != nil {
@@ -3584,14 +3248,6 @@ func ensureWindowsProtectedMachineDirectory(path, ownerSID, access string) (resu
 
 func windowsRuntimeTrustedOwner() (*windows.SID, error) {
 	return windows.CreateWellKnownSid(windows.WinLocalSystemSid)
-}
-
-func windowsRuntimeLegacyFileDACL(ownerSID string) string {
-	return "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;" + ownerSID + ")"
-}
-
-func windowsRuntimeLegacyRootDACL(ownerSID string) string {
-	return "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;" + ownerSID + ")"
 }
 
 func windowsRuntimeCurrentFileDACL(ownerSID string) string {
@@ -3652,16 +3308,6 @@ func checkWindowsRuntimeHandleSecurity(handle windows.Handle, owner *windows.SID
 	}
 	return nil
 }
-func checkWindowsRuntimeMigrationHandleSecurity(handle windows.Handle, legacyOwner, trustedOwner *windows.SID, legacyDACL, currentDACL string) error {
-	err := checkWindowsRuntimeHandleSecurity(handle, legacyOwner, legacyDACL)
-	if err == nil {
-		return nil
-	}
-	if err != ErrInvalidRequest {
-		return err
-	}
-	return checkWindowsRuntimeHandleSecurity(handle, trustedOwner, currentDACL)
-}
 
 func openWindowsRuntimeSecurityObject(path string) (windows.Handle, error) {
 	info, err := os.Lstat(path)
@@ -3694,16 +3340,8 @@ func openWindowsRuntimeSecurityObject(path string) (windows.Handle, error) {
 	return handle, nil
 }
 
-func windowsRuntimeMigrationSecurityMatches(path string, legacyOwner, trustedOwner *windows.SID, legacyDACL, currentDACL string) bool {
-	return windowsRuntimeSecurityMatches(path, legacyOwner, legacyDACL) || windowsRuntimeSecurityMatches(path, trustedOwner, currentDACL)
-}
-
 func windowsRuntimeHandleSecurityMatches(handle windows.Handle, owner *windows.SID, dacl string) bool {
 	return windowssecurity.HandleOwnerMatchesSID(handle, owner) && windowssecurity.ProtectedHandleDACLMatches(handle, dacl)
-}
-
-func windowsRuntimeMigrationHandleSecurityMatches(handle windows.Handle, legacyOwner, trustedOwner *windows.SID, legacyDACL, currentDACL string) bool {
-	return windowsRuntimeHandleSecurityMatches(handle, legacyOwner, legacyDACL) || windowsRuntimeHandleSecurityMatches(handle, trustedOwner, currentDACL)
 }
 
 func openWindowsRuntimeObject(path string, directory bool) (windows.Handle, windows.ByHandleFileInformation, error) {
@@ -4826,16 +4464,12 @@ func windowsColdRoleInstallers(layout service.Layout) ([]*service.Installer, err
 		return nil, err
 	}
 	roles := []*service.Installer{hostd, updater, daemon}
-	root, err := WindowsInstanceRoot(layout.Instance)
-	if err != nil {
-		return nil, err
-	}
 	for _, kind := range []string{service.HostKind, service.ConfigKind} {
 		argument := "__runtime-host-service"
 		if kind == service.ConfigKind {
 			argument = "__runtime-config"
 		}
-		i, err := service.NewPending(service.Config{Platform: "windows", Kind: kind, Instance: layout.Instance, ConfigRoot: root, Executable: layout.Binary, User: "Paperboat", Group: "Paperboat", Arguments: []string{"daemon", argument, "--instance", layout.Instance}, Controller: service.WindowsController{}})
+		i, err := service.NewPending(service.Config{Platform: "windows", Kind: kind, ConfigRoot: WindowsProgramDataRoot(), Executable: layout.Binary, User: "Paperboat", Group: "Paperboat", Arguments: []string{"daemon", argument}, Controller: service.WindowsController{}})
 		if err != nil {
 			return nil, err
 		}

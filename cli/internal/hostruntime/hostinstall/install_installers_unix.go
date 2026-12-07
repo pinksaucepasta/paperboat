@@ -202,24 +202,11 @@ func buildLifecycleManager(request Request, paths installPaths, host, hostd, upd
 	})
 }
 
-func legacyWorkerInstaller(request Request, paths installPaths) (*service.Installer, error) {
-	controller := service.Controller(service.SystemdController{Runner: service.ExecRunner{}})
-	if runtime.GOOS == "darwin" {
-		controller = service.LaunchdController{Runner: service.ExecRunner{}, UID: request.UID}
-	}
-	return service.NewPending(service.Config{
-		Platform: request.Platform, Kind: service.WorkerKind, ConfigRoot: string(os.PathSeparator), Executable: paths.worker,
-		User: request.User, Group: request.Group, Arguments: []string{"daemon", "__runtime-host"}, Controller: controller,
-		Environment: workerEnvironment(request),
-	})
-}
-
 func componentLayout(paths installPaths) (service.Layout, error) {
 	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		return service.Layout{}, err
 	}
-	layout.Instance = paths.instance
 	layout.InstallRoot = paths.root
 	layout.ReleasesRoot = filepath.Join(paths.root, "releases")
 	layout.Binary = paths.worker
@@ -243,17 +230,16 @@ func hostInstallerWithMissing(request Request, paths installPaths, allowMissingE
 
 // renderedHostInstaller: rendered as in installersWithMaintenance.
 func renderedHostInstaller(request Request, paths installPaths, allowMissingExecutable bool, rendered []byte) (*service.Installer, error) {
-	instance := "u" + strconv.Itoa(request.UID)
-	hostController := service.Controller(service.SystemdController{Runner: service.ExecRunner{}, Unit: "paperboat-runtime-privileged-" + instance + ".service"})
+	hostController := service.Controller(service.SystemdController{Runner: service.ExecRunner{}, Unit: "paperboat-runtime-privileged.service"})
 	rootGroup := "root"
 	if request.Platform == "darwin" {
 		rootGroup = "wheel"
-		hostController = service.LaunchdController{Runner: service.ExecRunner{}, UID: request.UID, Label: service.HostLabel + "." + instance}
+		hostController = service.LaunchdController{Runner: service.ExecRunner{}, UID: request.UID, Label: service.HostLabel}
 	}
 	// Use the verified owner/carrier pin so power replacement precedes terminal cutover.
 	pin := filepath.Join(filepath.Dir(paths.workerRollback), "pins", request.Source.SHA256, "pb")
 	config := service.Config{
-		Platform: request.Platform, Kind: service.HostKind, Instance: instance,
+		Platform: request.Platform, Kind: service.HostKind,
 		ConfigRoot: string(os.PathSeparator), Executable: pin,
 		User: "root", Group: rootGroup, Arguments: []string{
 			"daemon", "__runtime-host-service", "--uid", strconv.Itoa(request.UID), "--gid", strconv.Itoa(request.GID),

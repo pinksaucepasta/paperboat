@@ -50,7 +50,7 @@ def main():
             script = '$a=@(%s);& %s inbox @a --json;exit $LASTEXITCODE' % (','.join(map(q, arguments)), q(args.target_windows_pb))
             return json.loads(remote_powershell(binary, args.target, script))['data']
         code = ("from pathlib import Path\nimport json,subprocess,sys\n"
-                "r=subprocess.run([str(Path.home()/'.local/bin/pb'),'inbox',*"
+                "r=subprocess.run([str(Path('/usr/local/bin/pb')),'inbox',*"
                 + repr(list(arguments)) + ",'--json'],stdin=subprocess.DEVNULL,capture_output=True,timeout=30)\n"
                 "sys.stdout.buffer.write(r.stdout)\nsys.stderr.buffer.write(r.stderr)\nraise SystemExit(r.returncode)\n")
         return json.loads(remote(binary, args.target, code))['data']

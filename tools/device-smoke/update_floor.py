@@ -111,7 +111,7 @@ class Box:
         self.host, self.name, self.runner = host, name, runner
 
     def pb(self, *args, timeout=90):
-        command = 'sudo docker exec -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 %s /home/pbt/.local/bin/pb %s' % (
+        command = 'sudo docker exec -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 %s /usr/local/bin/pb %s' % (
             self.name, ' '.join(args))
         result = self.runner(['ssh', self.host, command], capture_output=True, text=True, timeout=timeout)
         return result.returncode, result.stdout, result.stderr

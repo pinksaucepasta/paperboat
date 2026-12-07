@@ -40,7 +40,7 @@ def msh(host, script, timeout=120):
 class Mac:
     kind = "mac"
     echo = "echo"
-    pb_path = "$HOME/.local/bin/pb"
+    pb_path = "/usr/local/bin/pb"
 
     def __init__(self, host, name, cut_ips):
         self.host, self.name, self.cut_ips = host, name, cut_ips
@@ -212,11 +212,11 @@ class Peer:
 
     def exec_into(self, target, timeout=15):
         start = time.time()
-        rc, out = self.run(f"$HOME/.local/bin/pb exec {target.name} -- {target.echo} peer-ok", timeout)
+        rc, out = self.run(f"/usr/local/bin/pb exec {target.name} -- {target.echo} peer-ok", timeout)
         return rc == 0 and "peer-ok" in out, time.time() - start, out[-160:]
 
     def restart_daemon(self):
-        return ssh(self.host, f"{self.prefix} systemctl --user restart paperboatd")
+        return ssh(self.host, f"{self.prefix} sudo -n systemctl restart paperboatd")
 
     def addresses(self):
         """The addresses the target may reach the peer at: its public (host) address, as the relay sees it."""

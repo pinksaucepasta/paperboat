@@ -23,13 +23,13 @@ var SystemdAvailable = func() bool {
 	return err == nil
 }
 
-func init() { rootSystemUnits = func() bool { return SystemdAvailable() } }
+func (DetachedController) detachedDeclaration() {}
 
 // detachedLogLimit bounds the detached daemon's log: a start that finds it larger begins a new one.
 const detachedLogLimit = 4 << 20
 
-// DetachedController runs a user's own daemon on a Linux host with no systemd (a container started as a non-root
-// user), the way systemd would run its user unit: the Installer still writes the unit file, and this controller reads
+// DetachedController runs the operator's daemon on a Linux host with no systemd (a container), the way systemd
+// would run its unit: the Installer still writes the unit file, and this controller reads
 // ExecStart and Environment from it and starts that command in its own session (setsid), so it outlives the pb
 // command that started it. A pid file beside the unit names the process; nothing here needs privileges.
 type DetachedController struct {

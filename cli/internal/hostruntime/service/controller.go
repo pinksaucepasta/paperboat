@@ -151,43 +151,17 @@ func (w *boundedCommandOutput) String() string { return string(w.bytes) }
 type SystemdController struct {
 	Runner Runner
 	Unit   string
-	User   bool
+	// KeepDisabled: replacing a unit the owner disabled restarts it on the new declaration without enabling it.
+	KeepDisabled bool
 }
 
-// UserServiceRoot is the ConfigRoot of a per-user service (daemon, config sync) of the account with
-// this home and uid. root has no systemd user manager in containers, under cloud-init or in Docker, so
-// on Linux root's per-user services are system units, as tailscaled's is
-// (ref/tailscale/cmd/tailscaled/tailscaled.service, WantedBy=multi-user.target).
-//
-// Without systemd (a container) there are no units: root's per-user services are started detached from their
-// definitions under its home, like any user's.
-func UserServiceRoot(platform, home string, uid int) string {
-	if platform == "linux" && uid == 0 && rootSystemUnits() {
-		return "/"
+func (c SystemdController) disabled(ctx context.Context) bool {
+	runner, ok := c.Runner.(OutputRunner)
+	if !ok {
+		return false
 	}
-	return home
-}
-
-// rootSystemUnits is true where root's per-user services are systemd system units; Linux sets it from
-// SystemdAvailable.
-var rootSystemUnits = func() bool { return true }
-
-// UserSystemdController controls a per-user unit of the account with this uid; see UserServiceRoot.
-func UserSystemdController(runner Runner, unit string, uid int) SystemdController {
-	// `systemctl --user` finds the user manager through XDG_RUNTIME_DIR; a session without one (docker exec,
-	// su, cron) failed with "Failed to connect to bus: No medium found" (pb-canary-b, dev-40342ab86).
-	if exec, ok := runner.(ExecRunner); ok && exec.Environment == nil && uid != 0 && os.Getenv("XDG_RUNTIME_DIR") == "" {
-		if dir := "/run/user/" + strconv.Itoa(uid); ownRuntimeDir(dir, uid) {
-			runner = ExecRunner{Environment: append(withoutServiceManagerProtocol(os.Environ()), "XDG_RUNTIME_DIR="+dir)}
-		}
-	}
-	return SystemdController{Runner: runner, Unit: unit, User: uid != 0}
-}
-
-// userUnit is true for a per-user service declared in the account's systemd user manager.
-func userUnit(config Config) bool {
-	controller, ok := config.Controller.(SystemdController)
-	return !ok || controller.User
+	state, err := runner.Output(ctx, "systemctl", "show", c.unit(), "--property=UnitFileState", "--value")
+	return err == nil && strings.TrimSpace(state) == "disabled"
 }
 
 func (c SystemdController) unit() string {
@@ -201,56 +175,47 @@ func (c SystemdController) Apply(ctx context.Context, _ string, upgrading bool) 
 	if c.Runner == nil {
 		return ErrInvalidDefinition
 	}
-	args := func(values ...string) []string {
-		if c.User {
-			return append([]string{"--user"}, values...)
-		}
-		return values
-	}
-	if err := c.Runner.Run(ctx, "systemctl", args("daemon-reload")...); err != nil {
+	if err := c.Runner.Run(ctx, "systemctl", "daemon-reload"); err != nil {
 		return err
 	}
-	if err := c.Runner.Run(ctx, "systemctl", args("enable", "--now", c.unit())...); err != nil {
-		return err
-	}
-	if upgrading {
-		if err := c.Runner.Run(ctx, "systemctl", args("restart", c.unit())...); err != nil {
+	keepDisabled := upgrading && c.KeepDisabled && c.disabled(ctx)
+	if !keepDisabled {
+		if err := c.Runner.Run(ctx, "systemctl", "enable", "--now", c.unit()); err != nil {
 			return err
 		}
 	}
-	return c.Runner.Run(ctx, "systemctl", args("is-active", "--quiet", c.unit())...)
+	if upgrading {
+		if err := c.Runner.Run(ctx, "systemctl", "restart", c.unit()); err != nil {
+			return err
+		}
+	}
+	return c.Runner.Run(ctx, "systemctl", "is-active", "--quiet", c.unit())
 }
 
 func (c SystemdController) Remove(ctx context.Context, definitionPath string) error {
 	if c.Runner == nil {
 		return ErrInvalidDefinition
 	}
-	args := func(values ...string) []string {
-		if c.User {
-			return append([]string{"--user"}, values...)
-		}
-		return values
-	}
 	// Removal is idempotent (uninstall's sessions stage failed on a normal install): a unit that is absent, already
 	// stopped or still deactivating counts as removed once systemd shows it is not running; a failure is retried once.
-	if err := c.Runner.Run(ctx, "systemctl", args("disable", "--now", c.unit())...); err != nil && !c.absent(err) {
+	if err := c.Runner.Run(ctx, "systemctl", "disable", "--now", c.unit()); err != nil && !c.absent(err) {
 		// Only systemctl's own refusal is retried; anything else (a cancelled context, a process that ended while
 		// removing its own service) is returned as it is.
 		var refused *CommandError
 		if !errors.As(err, &refused) {
 			return err
 		}
-		if retryErr := c.retryRemoval(ctx, args("disable", "--now", c.unit())); retryErr != nil {
+		if retryErr := c.retryRemoval(ctx, []string{"disable", "--now", c.unit()}); retryErr != nil {
 			return retryErr
 		}
 	}
 	if err := os.Remove(definitionPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := c.Runner.Run(ctx, "systemctl", args("daemon-reload")...); err != nil && !c.absent(err) {
+	if err := c.Runner.Run(ctx, "systemctl", "daemon-reload"); err != nil && !c.absent(err) {
 		return err
 	}
-	if err := c.Runner.Run(ctx, "systemctl", args("reset-failed", c.unit())...); err != nil && !c.absent(err) && !c.stopped(ctx) {
+	if err := c.Runner.Run(ctx, "systemctl", "reset-failed", c.unit()); err != nil && !c.absent(err) && !c.stopped(ctx) {
 		return err
 	}
 	return nil
@@ -260,7 +225,7 @@ func (c SystemdController) Remove(ctx context.Context, definitionPath string) er
 var systemdRemovalRetryDelay = 500 * time.Millisecond
 
 func (c SystemdController) absent(err error) bool {
-	return systemdUnitAbsent(err) || c.User && systemdUserManagerAbsent(err) || systemdNotRunning(err)
+	return systemdUnitAbsent(err) || systemdNotRunning(err)
 }
 
 // systemdNotRunning recognises a machine systemd does not run (a container): systemctl is not installed, or it
@@ -302,22 +267,10 @@ func systemdUnitAbsent(err error) bool {
 	return strings.Contains(output, "unit") && (strings.Contains(output, "not loaded") || strings.Contains(output, "not found") || strings.Contains(output, "does not exist"))
 }
 
-// systemdUserManagerAbsent recognises systemctl --user on a host where the user's systemd instance is
-// not running (no login session and no lingering): the user's services cannot be running either.
-func systemdUserManagerAbsent(err error) bool {
-	var commandErr *CommandError
-	if !errors.As(err, &commandErr) {
-		return false
-	}
-	output := strings.ToLower(commandErr.Output)
-	return strings.Contains(output, "failed to connect to bus") || strings.Contains(output, "failed to connect to user scope bus")
-}
-
 type LaunchdController struct {
-	Runner     Runner
-	UID        int
-	Label      string
-	UserDomain bool
+	Runner Runner
+	UID    int
+	Label  string
 }
 
 func launchdServiceAbsent(err error) bool {
@@ -355,54 +308,9 @@ func (c LaunchdController) label() string {
 	return Label
 }
 
-// launchdDomainUnsupported is launchctl's exit code for a domain that does not exist, such as gui/<uid>
-// while that user has no session at the Mac's screen.
-const launchdDomainUnsupported = 125
-
-// launchctlExit runs launchctl and returns its exit code (-1 when it cannot run); a variable so tests
-// can describe a Mac.
-var launchctlExit = func(args ...string) int {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	err := exec.CommandContext(ctx, "launchctl", args...).Run()
-	var exitError *exec.ExitError
-	switch {
-	case err == nil:
-		return 0
-	case errors.As(err, &exitError):
-		return exitError.ExitCode()
-	}
-	return -1
-}
-
-// domain: a per-user agent lives in gui/<uid> while the user is logged in at the Mac's screen. A user
-// who only reaches the Mac over SSH has no gui/<uid> domain; launchd still runs a Background-session
-// agent in user/<uid> (launchctl print/bootstrap verified on macOS 26, Nov 2026). A service that was
-// started there stays there after a later console login. Tailscale sidesteps the split by running
-// tailscaled only as a system LaunchDaemon (ref/tailscale/cmd/tailscaled/install_darwin.go).
-func (c LaunchdController) domain() string {
-	if !c.UserDomain {
-		return "system"
-	}
-	gui, user := fmt.Sprintf("gui/%d", c.UID), fmt.Sprintf("user/%d", c.UID)
-	if launchctlExit("print", user+"/"+c.label()) == 0 || launchctlExit("print", gui) == launchdDomainUnsupported {
-		return user
-	}
-	return gui
-}
-
-// userAgentsBackground is true when this controller's agent must declare the Background session type
-// because it runs in user/<uid>.
-func (c LaunchdController) userAgentsBackground() bool {
-	return c.UserDomain && strings.HasPrefix(c.domain(), "user/")
-}
+func (c LaunchdController) domain() string { return "system" }
 
 func (c LaunchdController) service() string { return c.domain() + "/" + c.label() }
-
-// UserAgentTarget is the launchctl target of a user's agent: gui/<uid>/<label> or user/<uid>/<label>.
-func UserAgentTarget(uid int, label string) string {
-	return LaunchdController{UID: uid, Label: label, UserDomain: true}.service()
-}
 
 func (c LaunchdController) Apply(ctx context.Context, path string, upgrading bool) error {
 	if c.Runner == nil || c.UID < 0 {
@@ -419,8 +327,6 @@ func (c LaunchdController) Apply(ctx context.Context, path string, upgrading boo
 		if err := c.bootoutAndWait(operationCtx); err != nil {
 			return err
 		}
-	} else if err := c.bootoutOtherDomain(operationCtx); err != nil {
-		return err
 	}
 	// A disabled job never starts (bootstrap refuses, kickstart never runs it): keep the owner's choice, the
 	// written declaration runs once they enable it (systemd: a disabled unit is not started either).
@@ -435,50 +341,26 @@ func (c LaunchdController) Apply(ctx context.Context, path string, upgrading boo
 func (c LaunchdController) Disabled(ctx context.Context) bool { return c.disabled(ctx) }
 
 // disabled reads launchd's per-domain override that `launchctl disable` sets ("label" => disabled, or
-// => true before macOS 13), in both per-user domains for an agent: the owner may have disabled either.
+// => true before macOS 13).
 // An unreadable list counts as enabled: the start then reports its own failure.
 func (c LaunchdController) disabled(ctx context.Context) bool {
 	runner, ok := c.Runner.(OutputRunner)
 	if !ok {
 		return false
 	}
-	domains := []string{c.domain()}
-	if c.UserDomain {
-		domains = []string{fmt.Sprintf("gui/%d", c.UID), fmt.Sprintf("user/%d", c.UID)}
+	output, err := runner.Output(ctx, "launchctl", "print-disabled", c.domain())
+	if err != nil {
+		return false
 	}
 	quoted := strconv.Quote(c.label())
-	for _, domain := range domains {
-		output, err := runner.Output(ctx, "launchctl", "print-disabled", domain)
-		if err != nil {
-			continue
-		}
-		for _, line := range strings.Split(output, "\n") {
-			name, value, found := strings.Cut(strings.TrimSpace(line), "=>")
-			value = strings.TrimSpace(value)
-			if found && strings.TrimSpace(name) == quoted && (value == "disabled" || value == "true") {
-				return true
-			}
+	for _, line := range strings.Split(output, "\n") {
+		name, value, found := strings.Cut(strings.TrimSpace(line), "=>")
+		value = strings.TrimSpace(value)
+		if found && strings.TrimSpace(name) == quoted && (value == "disabled" || value == "true") {
+			return true
 		}
 	}
 	return false
-}
-
-// bootoutOtherDomain removes the job from the per-user domain this controller does not use: an agent bootstrapped
-// where a console login later made the other domain current would otherwise run twice, one copy unreachable by
-// start and restart. The chosen domain's own job is left alone (booting it out would cut its open streams).
-func (c LaunchdController) bootoutOtherDomain(ctx context.Context) error {
-	if !c.UserDomain {
-		return nil
-	}
-	chosen := c.domain() + "/"
-	for _, service := range c.servicesInAnyDomain() {
-		if !strings.HasPrefix(service, chosen) {
-			if err := c.bootoutService(ctx, service); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 // startJob owns launchd's bootout/bootstrap reservation race for both install
@@ -544,21 +426,7 @@ func (c LaunchdController) bootoutAndWait(ctx context.Context) error {
 		return err
 	}
 	defer cancel()
-	for _, service := range c.servicesInAnyDomain() {
-		if err = c.bootoutService(operationCtx, service); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// servicesInAnyDomain: removal must reach the service wherever it was started, whichever session the
-// user has now.
-func (c LaunchdController) servicesInAnyDomain() []string {
-	if !c.UserDomain {
-		return []string{c.service()}
-	}
-	return []string{fmt.Sprintf("gui/%d/%s", c.UID, c.label()), fmt.Sprintf("user/%d/%s", c.UID, c.label())}
+	return c.bootoutService(operationCtx, c.service())
 }
 
 func (c LaunchdController) bootoutService(operationCtx context.Context, service string) error {

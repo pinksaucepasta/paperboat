@@ -15,10 +15,6 @@ var ErrPolicyInvalid = errors.New("invalid config sync policy")
 var requiredMandatoryExclusions = []string{
 	".paperboat-*", "**/.paperboat-*", ".git", "**/.git", ".paperboat", "**/.paperboat",
 	".config/paperboat", ".config/paperboat/**",
-	".local/bin/pb",
-	".config/systemd/user/paperboat-runtime-host.service",
-	".config/systemd/user/default.target.wants/paperboat-runtime-host.service",
-	"Library/LaunchAgents/com.pinksaucepasta.paperboat.runtime-host.plist",
 	".ssh", "**/.ssh", ".gnupg", "**/.gnupg",
 	".aws", "**/.aws", ".kube", "**/.kube", ".docker/config.json",
 	".git-credentials", "**/.git-credentials", ".netrc", "**/.netrc",

@@ -2,7 +2,7 @@
 # Runs ON the Mac (detached, so the cut of ssh does not matter): brings the WireGuard full tunnel up, checks pb from the Mac side, takes it down.
 # Markers: /tmp/x38r-ft.up (tunnel up and Mac-initiated checks done: the driver runs L>M and W>M now), /tmp/x38r-ft.done. Log: /tmp/x38r-ft.log
 # Needs /tmp/x38rw.conf (AllowedIPs 0.0.0.0/0). A watchdog takes the tunnel down after 10 min whatever happens.
-export PATH=/opt/homebrew/bin:$PATH; PB=/Users/admin/.local/bin/pb; CONF=/tmp/x38rw.conf; exec >/tmp/x38r-ft.log 2>&1
+export PATH=/opt/homebrew/bin:$PATH; PB=/usr/local/bin/pb; CONF=/tmp/x38rw.conf; exec >/tmp/x38r-ft.log 2>&1
 rm -f /tmp/x38r-ft.up /tmp/x38r-ft.done
 ( sleep 600; sudo -n wg-quick down $CONF >/dev/null 2>&1 ) & WD=$!
 echo "== before"; route -n get default | grep -E "gateway|interface"; $PB version | grep Version

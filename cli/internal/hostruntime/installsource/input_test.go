@@ -344,6 +344,17 @@ func TestInspectBuildRejectsPaperboatExecutableForAnotherPlatform(t *testing.T) 
 	}
 }
 
+// A candidate that runs and fails says why: the exit status and its last stderr line, without control characters.
+func TestInspectCandidateReportsWhyTheVersionProbeFailed(t *testing.T) {
+	binary := buildPaperboatFixture(t, t.TempDir(), "pb", runtime.GOOS, runtime.GOARCH)
+	t.Setenv("PB_PROBE_MODE", "refuse")
+	_, err := InspectCandidate(context.Background(), binary)
+	var probe *ProbeError
+	if !errors.Is(err, ErrInput) || !errors.As(err, &probe) || probe.Status != 3 || probe.Stderr != "pb: [31mset up for another account" {
+		t.Fatalf("probe error = %#v (%v)", probe, err)
+	}
+}
+
 func TestInspectCandidateRejectsMalformedOversizedAndCanceledProbes(t *testing.T) {
 	binary := buildPaperboatFixture(t, t.TempDir(), "pb", runtime.GOOS, runtime.GOARCH)
 	for _, mode := range []string{"malformed", "duplicate", "trailing", "oversized"} {
@@ -406,6 +417,10 @@ func main() {
 		_ = os.WriteFile(marker, []byte("executed"), 0600)
 	}
 	switch os.Getenv("PB_PROBE_MODE") {
+	case "refuse":
+		fmt.Fprintln(os.Stderr, "first line")
+		fmt.Fprintln(os.Stderr, "pb: \x1b[31mset up for another account\x07")
+		os.Exit(3)
 	case "timeout":
 		time.Sleep(10 * time.Second)
 		return

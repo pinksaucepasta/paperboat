@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 )
 
 // cleanupCanonicalAddress removes the persistent RPC lock only after its caller
@@ -88,24 +89,20 @@ func cleanupUnusedAddress(ctx context.Context, path string) (resultErr error) {
 		return err
 	}
 	dir := filepath.Dir(path)
-	for current := dir; ; current = filepath.Dir(current) {
-		info, err := os.Lstat(current)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		st, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || (int(st.Uid) != os.Geteuid() && st.Uid != 0) || info.Mode().Perm()&0022 != 0 && !(st.Uid == 0 && info.Mode()&os.ModeSticky != 0) {
-			return errors.New("untrusted daemon cleanup ancestor")
-		}
-		if current == dir && (int(st.Uid) != os.Geteuid() || info.Mode().Perm() != 0700) {
-			return errors.New("untrusted daemon cleanup directory")
-		}
-		if filepath.Dir(current) == current {
-			break
-		}
+	directory, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	owner, ok := directory.Sys().(*syscall.Stat_t)
+	if !ok || !directory.IsDir() || int(owner.Uid) != os.Geteuid() || directory.Mode().Perm() != 0700 {
+		return errors.New("untrusted daemon cleanup directory")
+	}
+	// Root's home on macOS is below /var, a root-owned link: CheckAncestors follows it and checks its target too.
+	if err := ownerpath.CheckAncestors(dir, os.Geteuid()); err != nil {
+		return errors.Join(errors.New("untrusted daemon cleanup ancestor"), err)
 	}
 	if _, err := os.Lstat(path); err == nil {
 		return errors.New("daemon socket still present")

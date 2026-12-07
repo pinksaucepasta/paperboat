@@ -112,8 +112,8 @@ if [ -n "${SMOKE_CT_MAP:-}" ]; then
 fi
 
 # ---------------------------------------------------------------- devices
-PB_LINUX='$HOME/.local/bin/pb'
-PB_MACOS=${SMOKE_MACOS_PB:-/Library/PrivilegedHelperTools/Paperboat/users/u501/bin/pb}
+PB_LINUX='/usr/local/bin/pb'
+PB_MACOS=${SMOKE_MACOS_PB:-/usr/local/bin/pb}
 # The macOS target is the configured Mac, or with SMOKE_APPLE_JUMP_PASSFILE the Tart VM behind it (SMOKE_MACOS_PASSWORD is then the
 # VM user's password, the file holds the Mac's; SMOKE_APPLE_PB is the pb path in the VM).
 MACOS_LOGIN=${SMOKE_MACOS_SSH:-}; MACOS_OPTS=()
@@ -1036,7 +1036,7 @@ test_reset_lifecycle() {
     out=$(printf '%s\n' "$password" | device_py "$device" reset_lifecycle.py reset 2>&1); status=$?
     checker=$CLIENT; [ "$checker" != "$device" ] || checker=$PEER
     if [ "$status" = 0 ]; then
-      listing=$(on "$checker" "~/.local/bin/pb machine list --all --json" 2>&1)
+      listing=$(on "$checker" "/usr/local/bin/pb machine list --all --json" 2>&1)
       # The machine list is ~160 KB: as an argument it exceeds Linux's 128 KB per-argument limit, so it goes on stdin.
       printf '%s\n' "$listing" | python3 -c 'import json,sys;r=json.loads(sys.argv[1].splitlines()[-1]);m=[x for x in json.load(sys.stdin)["machines"] if x["id"]==r["old_machine_id"]];assert r["assigned_ip"] and m and m[0]["alias"]==r["alias"] and m[0].get("assigned_ip")==r["assigned_ip"]' "$out" 2>/dev/null || { status=1; out="a failed pair after reset lost the old record, its name or its address: $out"; }
     fi

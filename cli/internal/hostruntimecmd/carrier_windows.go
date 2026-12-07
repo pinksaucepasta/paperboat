@@ -14,12 +14,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 )
 
-func carrierInstance(instance string) (string, error) {
-	if _, err := hostinstall.WindowsInstanceRoot(instance); err != nil {
-		return "", err
-	}
-	return instance, nil
-}
 func carrierHostdToken(config hostinstall.CarrierConfig) ([]byte, error) {
 	return readWindowsHostdTokenForSID(config.HostdTokenFile, config.OwnerSID)
 }
@@ -40,14 +34,14 @@ func runNativeCarrier(ctx context.Context, config hostinstall.CarrierConfig) err
 	if sid != "S-1-5-18" {
 		return hostinstall.ErrInvalidRequest
 	}
-	if _, err := service.OwnedWindowsRoleExecutable(service.CarrierKind, config.Instance+"-"+config.Generation); err != nil {
+	if _, err := service.OwnedWindowsRoleExecutable(service.CarrierKind, config.Generation); err != nil {
 		return err
 	}
-	name, err := service.WindowsCarrierName(config.Instance, config.Generation)
+	name, err := service.WindowsCarrierName(config.Generation)
 	if err != nil {
 		return err
 	}
-	return service.RunWindowsService(service.ServiceEntryConfig{Name: name, Executable: config.Executable, EnrolledSID: config.OwnerSID, Arguments: []string{"daemon", "__runtime-carrier", "--instance", config.Instance, "--generation", config.Generation}, Environment: config.Environment,
+	return service.RunWindowsService(service.ServiceEntryConfig{Name: name, Executable: config.Executable, EnrolledSID: config.OwnerSID, Arguments: []string{"daemon", "__runtime-carrier", "--generation", config.Generation}, Environment: config.Environment,
 		LaunchFailure: func(err error) { recordWindowsServiceLaunchFailure(name, err) },
 		// The installer stops hostd, the local daemon and the updater and leaves this service running, so this is
 		// the process that notices an installer that died after the stop. It also runs at boot: the service is
@@ -104,18 +98,14 @@ func windowsDeadInstaller(ownerSID string) deadInstaller {
 				return finishSelf, err
 			}
 			// The killed installer had moved the machine guard to its version (Linux: the updater's start heals it).
-			instance, err := hostinstall.WindowsInstanceForSID(ownerSID)
-			if err != nil {
-				return finishSelf, err
-			}
-			installed, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+			installed, err := hostinstall.LoadWindowsRuntimeConfig()
 			if runtimeCausesOnly(err, os.ErrNotExist, hostinstall.ErrNotInstalled) {
 				return finishSelf, nil // the killed install was the first one: no installation is left to heal for
 			}
 			if err != nil {
 				return finishSelf, err
 			}
-			layout, err := service.WindowsUserLayout(ownerSID)
+			layout, err := service.DefaultLayout("windows")
 			if err != nil {
 				return finishSelf, err
 			}

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -248,11 +247,6 @@ func freshResetPreserved(command *cobra.Command) ([]string, error) {
 	preserved, err := uninstallInboxPaths(command)
 	if executable, executableErr := os.Executable(); executableErr == nil {
 		preserved = append(preserved, executable)
-	}
-	if home, homeErr := os.UserHomeDir(); homeErr == nil {
-		// The privileged reset scope retains its canonical CLI slot. Keep its
-		// public command link while deleting credentials and user runtime state.
-		preserved = append(preserved, filepath.Join(home, ".local", "bin", "pb"))
 	}
 	return append(preserved, freshEnrollmentPreserved(command)...), err
 }

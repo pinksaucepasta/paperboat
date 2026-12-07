@@ -17,11 +17,11 @@ started() { # started NAME: a fresh preview for step NAME, or a FAIL line for it
 new_preview() { # new_preview: a fresh background preview of a marker origin; sets ID and PHOST
   X 'curl -fs -o /dev/null http://127.0.0.1:8080/ || (nohup python3 -m http.server 8080 >/dev/null 2>&1 &) ; sleep 1' >/dev/null
   local json
-  json=$(X 'timeout 120 .local/bin/pb preview 8080 --background --ttl 30m --json') || return 1
+  json=$(X 'timeout 120 /usr/local/bin/pb preview 8080 --background --ttl 30m --json') || return 1
   ID=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d.get("data",d)["id"])' "$json") || return 1
   PHOST=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d.get("data",d)["endpoint"].split("//")[1])' "$json")
 }
-stop_preview() { X ".local/bin/pb preview stop $ID --json >/dev/null 2>&1" || true; }
+stop_preview() { X "/usr/local/bin/pb preview stop $ID --json >/dev/null 2>&1" || true; }
 DIAG=$ROOT/tools/device-smoke/results/diagnostics; (umask 077; mkdir -p "$DIAG")
 step() { # step NAME COMMAND...
   local name=$1 out; shift
@@ -37,8 +37,8 @@ stop_preview
 started inspector-hold && step inspector-hold env HOLD=${HOLD:-300} node "$ROOT/console/scripts/check-preview-inspector-hold.mjs" "$ID" "$PHOST"
 stop_preview
 started inspector-restart && step inspector-restart env \
-  RESTART_CMD="ssh $HOST '$DOCKER exec $CT systemctl restart \"paperboat-carrier-u1000-*.service\"'" \
-  STOP_CMD="ssh $HOST \"$DOCKER exec -u $CT_USER -w $CT_HOME -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $CT .local/bin/pb preview stop <id> --json\" >/dev/null" \
+  RESTART_CMD="ssh $HOST '$DOCKER exec $CT systemctl restart \"paperboat-carrier-*.service\"'" \
+  STOP_CMD="ssh $HOST \"$DOCKER exec -u $CT_USER -w $CT_HOME -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $CT /usr/local/bin/pb preview stop <id> --json\" >/dev/null" \
   node "$ROOT/console/scripts/check-preview-inspector-restart.mjs" "$ID" "$PHOST"
 stop_preview
 exit $FAILED

@@ -31,7 +31,7 @@ diagnose() { # on failure: what the server answered and what the daemons said
   echo "--- advisory locks"; psql "$PAPERBOAT_TEST_DATABASE_DSN" -c "select l.pid,l.granted,a.state,a.backend_start,now() from pg_locks l left join pg_stat_activity a using(pid) where l.locktype='advisory'" 2>&1 || true
   echo "--- machines"; psql "$PAPERBOAT_TEST_DATABASE_DSN" -c "select alias,state,online,seat_state,configured_capabilities,observed_capabilities,last_seen_at,now() from paperboat.user_machines" 2>&1 || true
   for c in e2e-a e2e-b e2e-c; do # full journal kept in $work before the EXIT trap removes the container
-    docker exec -u pbt -e XDG_RUNTIME_DIR=/run/user/1000 "$(ctr $c)" journalctl --user --no-pager >"$work/$c.journal.log" 2>&1 || true
+    docker exec "$(ctr $c)" journalctl --no-pager -u 'paperboat*' >"$work/$c.journal.log" 2>&1 || true
     echo "--- $c daemon (last 25 lines; full journal: $work/$c.journal.log)"; tail -n 25 "$work/$c.journal.log" | cut -c1-300
   done
 }
@@ -85,15 +85,14 @@ for name in "${machines[@]}"; do
   sleep 6
   docker cp "$work/ca.pem" $c:/usr/local/share/ca-certificates/e2e-ca.crt
   docker exec $c update-ca-certificates >/dev/null
-  docker exec $c bash -c 'loginctl enable-linger pbt; systemctl start user@1000.service'
   docker cp "$work/pb" $c:/home/pbt/pb
   docker exec $c bash -c 'chown pbt:pbt /home/pbt/pb; chmod 755 /home/pbt/pb'
-  X="docker exec -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 -w /home/pbt $c"
+  X="docker exec -u pbt -e HOME=/home/pbt -w /home/pbt $c"
   $X ./pb install >/dev/null
   python3 -c 'import json,sys;sys.stdout.write(json.load(open(sys.argv[1]))["e2e-"+sys.argv[2]])' "$work/tokens.json" $name |
     ${X/docker exec/docker exec -i} bash -c 'umask 077; cat >token'
   for try in 1 2 3 4 5 6; do
-    out=$($X .local/bin/pb pair --enrollment-token-file /home/pbt/token --name e2e-$name --json || true)
+    out=$($X /usr/local/bin/pb pair --enrollment-token-file /home/pbt/token --name e2e-$name --json || true)
     grep -q '"ok": *true' <<<"$out" && break
     sleep 10
   done
@@ -103,7 +102,7 @@ for name in "${machines[@]}"; do
 done
 has pair && echo "stage pair: PASS"
 
-pbx() { docker exec -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 -w /home/pbt "$(ctr "$1")" .local/bin/pb "${@:2}"; }
+pbx() { docker exec -u pbt -e HOME=/home/pbt -w /home/pbt "$(ctr "$1")" /usr/local/bin/pb "${@:2}"; }
 if has exec; then
   step "exec"
   [ "$(pbx e2e-a exec e2e-b -- echo e2e-ok)" = e2e-ok ]
@@ -115,7 +114,7 @@ if has multi; then
   : >"$work/exec.log"
   ( while [ ! -e "$work/execstop" ]; do
       t=$(date +%s); r=ok
-      [ "$(timeout 25 docker exec -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 -w /home/pbt "$(ctr e2e-a)" .local/bin/pb exec e2e-b -- echo e2e-ok 2>/dev/null)" = e2e-ok ] || r=fail
+      [ "$(timeout 25 docker exec -u pbt -e HOME=/home/pbt -w /home/pbt "$(ctr e2e-a)" /usr/local/bin/pb exec e2e-b -- echo e2e-ok 2>/dev/null)" = e2e-ok ] || r=fail
       echo "$t $(date +%s) $r" >>"$work/exec.log"; sleep 1
     done ) &
   loop=$!
@@ -134,7 +133,7 @@ if has multi; then
   # gone or revoked both pass; a live, unrevoked row for that id or alias fails.
   live=$(psql -At "$PAPERBOAT_TEST_DATABASE_DSN" -c "select count(*) from paperboat.user_machines where (id='$mid' or alias='e2e-c') and revoked_at is null and deleted_at is null and state not in ('revoked','disconnected','deleted')")
   [ "$live" = 0 ] || { echo "revoke did not take effect" >&2; exit 1; }
-  ! timeout 25 docker exec -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 -w /home/pbt "$(ctr e2e-a)" .local/bin/pb exec e2e-c -- true >/dev/null 2>&1 || { echo "exec reached the revoked machine" >&2; exit 1; }
+  ! timeout 25 docker exec -u pbt -e HOME=/home/pbt -w /home/pbt "$(ctr e2e-a)" /usr/local/bin/pb exec e2e-c -- true >/dev/null 2>&1 || { echo "exec reached the revoked machine" >&2; exit 1; }
   echo "revoke took effect"
   sleep 40; touch "$work/execstop"; wait $loop
   python3 tools/e2e/multi_check.py "$work" "$bound" "$killed" "$victim"

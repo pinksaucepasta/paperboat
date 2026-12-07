@@ -74,7 +74,7 @@ step() { # NAME TIMEOUT command...
 # GitHub's macOS runner images share one set of SSH host keys, which pb rightly refuses ("This machine was cloned with
 # its SSH host keys"): such a runner gets keys of its own, and the controller forgets the old one for its tunnel port.
 prepare_mac() {
-  "${SSH[@]}" -n "$XPLAT_MAC_SSH" '$HOME/.local/bin/pb ssh doctor '"$XPLAT_M_NAME"' --json 2>&1; $HOME/.local/bin/pb status --json' |
+  "${SSH[@]}" -n "$XPLAT_MAC_SSH" '/usr/local/bin/pb ssh doctor '"$XPLAT_M_NAME"' --json 2>&1; /usr/local/bin/pb status --json' |
     grep -q 'cloned with its SSH host keys' || return 0
   echo "$XPLAT_MAC_SSH shares its SSH host keys with another runner image: new keys"
   "${SSH[@]}" -n "$XPLAT_MAC_SSH" 'sudo -n sh -c "rm -f /etc/ssh/ssh_host_* && ssh-keygen -A >/dev/null"' || return 1
@@ -86,13 +86,13 @@ stage() { # the harness on a Unix device, in a private directory
 }
 
 windows_pb() {
-  local script='(Get-ChildItem "C:\Program Files\Paperboat\users\*\bin\pb.exe" | Select-Object -First 1).FullName'
+  local script='(Get-ChildItem "C:\Program Files\Paperboat\bin\pb.exe").FullName'
   "${SSH[@]}" -n "$SMOKE_WINDOWS_SSH" "powershell -NoProfile -EncodedCommand $(printf '%s' "\$ProgressPreference='SilentlyContinue'; $script" | iconv -t UTF-16LE | base64 -w0)" 2>/dev/null | tr -d '\r' | grep 'pb\.exe$'
 }
 
 unix_command_rows() { # HOST MACHINE PEER [command_rows.py arguments]
   stage "$1" || return 1
-  "${SSH[@]}" "$1" "cd /tmp/pbcx && echo unused | XDG_RUNTIME_DIR=/run/user/\$(id -u) PATH=\$HOME/.local/bin:\$PATH python3 command_rows.py $2 --peer $3 --sudo-password-stdin ${*:4}"
+  "${SSH[@]}" "$1" "cd /tmp/pbcx && echo unused | XDG_RUNTIME_DIR=/run/user/\$(id -u) python3 command_rows.py $2 --peer $3 --sudo-password-stdin ${*:4}"
 }
 
 case $part in

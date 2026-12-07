@@ -71,11 +71,7 @@ func TestTask39PrepareWindowsUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	instance, err := service.WindowsUserInstance(ownerSID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	layout, err := WindowsLayoutForInstance(instance)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,22 +291,15 @@ func TestTask39CustomNativeInstalledLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	instance, err := WindowsInstanceForSID(sid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := LoadWindowsRuntimeConfigForInstance(instance)
-	if err != nil || !cfg.Committed || cfg.Source.Distribution != "custom" || cfg.Source.AutomaticUpdates {
+	cfg, err := LoadWindowsRuntimeConfig()
+	if err != nil || cfg.OwnerSID != sid || !cfg.Committed || cfg.Source.Distribution != "custom" || cfg.Source.AutomaticUpdates {
 		t.Fatal("committed custom source required")
 	}
-	layout, err := WindowsLayoutForInstance(instance)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
 	}
-	configPath, err := WindowsInstanceConfigPath(instance)
-	if err != nil {
-		t.Fatal(err)
-	}
+	configPath := WindowsInstallConfigPath()
 	binary, err := os.ReadFile(layout.Binary)
 	if err != nil {
 		t.Fatal(err)

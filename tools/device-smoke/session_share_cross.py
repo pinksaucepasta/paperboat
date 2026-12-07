@@ -17,7 +17,7 @@ sys.path.insert(0, __import__('pathlib').Path(__file__).resolve().parent.as_posi
 from terminal_lifecycle import Terminal  # noqa: E402
 import winhost  # noqa: E402
 
-PB = '~/.local/bin/pb'
+PB = '/usr/local/bin/pb'
 
 
 def ssh(host, command, timeout=90):

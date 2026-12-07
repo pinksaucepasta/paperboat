@@ -20,7 +20,11 @@ irm https://get.pprbt.dev | iex
 
 The installer puts `pb` on the machine, starts its background service, and signs the machine in. On a
 computer with a browser it opens an approval page. On a server with no browser it prints a link and a short
-code; open the link on any device and approve. On Windows the installer asks for administrator approval to register the service.
+code; open the link on any device and approve.
+
+Paperboat installs once per computer and needs administrator rights to do it. On Linux and macOS the
+installer asks for `sudo` (or `doas`) itself, so run the command above as your normal account; on Windows it
+asks for administrator approval.
 
 Check the result:
 
@@ -60,12 +64,20 @@ does not trigger it.
 
 | | Linux | macOS | Windows |
 |---|---|---|---|
-| `pb` command | `~/.local/bin/pb` (choose another absolute directory with `pb install --install-dir`) | chosen by the installer, printed by `pb install --json` as `data.executable` | chosen by the installer, same output |
-| Background service | `paperboatd.service`, a systemd user service | `com.pinksaucepasta.paperboatd`, a launchd agent in your GUI session | a Windows service registered with administrator approval |
-| Manual pages | installed with `pb` (`man pb`, `man pb-tunnel-create`) | same | — |
+| `pb` command | `/usr/local/bin/pb` | `/usr/local/bin/pb` | `C:\Program Files\Paperboat` |
+| Background service | `paperboatd.service`, a systemd system service | `com.pinksaucepasta.paperboatd`, a LaunchDaemon | a Windows service running as LocalSystem |
+| State | `/var/lib/paperboat` | `/Library/Application Support/Paperboat` | `C:\ProgramData\Paperboat` |
+| Manual pages | `/usr/local/share/man` (`man pb`, `man pb-tunnel-create`) | same | — |
 
-The service starts on demand: `pb status` and `pb wait` install and start it if it is missing and wait up
-to 30 seconds. Details are in [operations.md](operations.md).
+A computer has one `pb`, one service, one enrollment and one update slot. The service starts at boot, so the
+machine stays reachable when nobody is logged in.
+
+The account that runs the install is the machine's **operator**. The Linux and macOS service runs as that
+account, so terminals and file access through Paperboat have its permissions. Other accounts on the same
+computer do not get their own installation or enrollment.
+
+`pb status` and `pb wait` start the service if it is not running and wait up to 30 seconds. Details are in
+[operations.md](operations.md).
 
 ## Install a build you already have
 
@@ -73,9 +85,9 @@ to 30 seconds. Details are in [operations.md](operations.md).
 ./pb install
 ```
 
-`pb install` installs the executable you run, without contacting a release server, then selects the
-per-user location above. `--install-dir DIR` is Unix-only and is not supported on macOS. A custom (source)
-build can be installed this way but cannot check for or install updates.
+`pb install` installs the executable you run, without contacting a release server, in the locations above. It
+asks for administrator rights when it needs them. A custom (source) build can be installed this way but
+cannot check for or install updates.
 
 ## Updates
 

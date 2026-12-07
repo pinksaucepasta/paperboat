@@ -10,8 +10,8 @@ import (
 // roles must name the worker slot in ProgramArguments, and the carrier and session owner (pinned
 // executables) must not, or a rollback would restart them or miss a stale updater.
 func TestLaunchdDefinitionsNameTheReplacedExecutableOnlyForWorkerRoles(t *testing.T) {
-	const worker = "/usr/local/libexec/paperboat/users/u501/bin/pb"
-	const pinned = "/usr/local/libexec/paperboat/users/u501/releases/pins/abc/pb"
+	const worker = "/usr/local/libexec/paperboat/bin/pb"
+	const pinned = "/usr/local/libexec/paperboat/releases/pins/abc/pb"
 	for _, test := range []struct {
 		kind       string
 		executable string

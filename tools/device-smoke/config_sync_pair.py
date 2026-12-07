@@ -63,7 +63,7 @@ class Shell:
         self.prefix = shlex.split(prefix)
 
     def sh(self, script, stdin=None, timeout=200, check=False):
-        result = subprocess.run(self.prefix + ['bash', '-c', shlex.quote('export PATH=$HOME/.local/bin:$PATH; ' + script)],
+        result = subprocess.run(self.prefix + ['bash', '-c', shlex.quote('' + script)],
                                 input=stdin, capture_output=True, text=True, timeout=timeout)
         if check and result.returncode:
             raise RuntimeError('command failed: %s: %s' % (script[:120], result.stderr[-300:]))

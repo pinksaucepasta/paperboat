@@ -1324,9 +1324,9 @@ def true_argv():
 
 
 def pb_path():
-    """Replaces Path.home() / '.local/bin/pb' in the checks."""
+    """Replaces Path('/usr/local/bin/pb') in the checks."""
     target = device()
-    return WindowsPb(target) if target else pathlib.Path.home() / '.local/bin/pb'
+    return WindowsPb(target) if target else pathlib.Path(os.environ.get('PAPERBOAT_SMOKE_PB') or '/usr/local/bin/pb')
 
 
 def which(name):

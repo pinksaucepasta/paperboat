@@ -22,7 +22,7 @@ func generationRequest(digit string) Request {
 // SSH was refused ~40 s. Two generations must now be able to serve side by side:
 // nothing they bind or lock may be shared.
 func TestCarrierGenerationsShareNoUnitLockOrControlSocket(t *testing.T) {
-	paths := platformPaths(1001)
+	paths := platformPaths()
 	serving, err := deriveUnixCarrierConfig(generationRequest("a"), paths)
 	if err != nil {
 		t.Fatal(err)
@@ -73,8 +73,8 @@ func TestHostdGenerationDefinitionsParseBack(t *testing.T) {
 		if matched, _ := filepath.Match(hostdGenerationDefinition(platform, 1001, "*"), definition); !matched {
 			t.Fatalf("%s: sweep pattern misses %s", platform, definition)
 		}
-		if matched, _ := filepath.Match(hostdGenerationDefinition(platform, 1001, "*"), hostdGenerationDefinition(platform, 10010, generation)); matched {
-			t.Fatalf("%s: sweep pattern matches another account", platform)
+		if matched, _ := filepath.Match(hostdGenerationDefinition(platform, 1001, "*"), "/tmp/other"); matched {
+			t.Fatalf("%s: sweep pattern matches an unrelated path", platform)
 		}
 	}
 }
@@ -85,7 +85,7 @@ func TestMalformedSourceOrGenerationRefusedWithoutPanic(t *testing.T) {
 	for _, digest := range []string{"", "abc", strings.Repeat("a", 31)} {
 		request := generationRequest("a")
 		request.Source.SHA256 = digest
-		paths := platformPaths(request.UID)
+		paths := platformPaths()
 		root := t.TempDir()
 		paths.metadata, paths.journal = filepath.Join(root, "metadata"), filepath.Join(root, "journal")
 		if err := commitPreparedInstallationLocked(context.Background(), request, paths, true); !errors.Is(err, ErrInvalidRequest) {
@@ -101,7 +101,7 @@ func TestMalformedSourceOrGenerationRefusedWithoutPanic(t *testing.T) {
 			t.Errorf("baseline hostd with SHA-256 %q: %v", digest, err)
 		}
 	}
-	c, err := deriveUnixCarrierConfig(generationRequest("a"), platformPaths(1001))
+	c, err := deriveUnixCarrierConfig(generationRequest("a"), platformPaths())
 	if err != nil {
 		t.Fatal(err)
 	}

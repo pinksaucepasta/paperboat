@@ -116,18 +116,17 @@ func TestNativeWindowsRebootMetadataValidationIsFailClosed(t *testing.T) {
 }
 
 func TestWindowsServiceConfigTransitionRestoresOwnedDeclaration(t *testing.T) {
-	const instance = "u0123456789abcdef01234567" // services belong to one enrolled user's instance
-	layout, err := windowsLayoutForInstance(instance)
+	layout, err := DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
 	}
 	old := windowsServiceDefinition{
-		Schema: "paperboat.windows-service/v1", Name: "PaperboatUpdated-" + instance,
+		Schema: "paperboat.windows-service/v1", Name: "PaperboatUpdated",
 		DisplayName: "old updater", Description: "old declaration",
-		Executable: layout.Binary, Arguments: []string{"daemon", "__runtime-updated", "--instance", instance, "--restored"}, Account: "SYSTEM",
+		Executable: layout.Binary, Arguments: []string{"daemon", "__runtime-updated", "--restored"}, Account: "SYSTEM",
 	}
 	current := mgr.Config{
-		BinaryPathName:   windows.ComposeCommandLine([]string{layout.Binary, "daemon", "__runtime-updated", "--instance", instance}),
+		BinaryPathName:   windows.ComposeCommandLine([]string{layout.Binary, "daemon", "__runtime-updated"}),
 		ServiceStartName: "LocalSystem", StartType: mgr.StartAutomatic,
 		SidType: windows.SERVICE_SID_TYPE_UNRESTRICTED,
 	}
@@ -135,14 +134,14 @@ func TestWindowsServiceConfigTransitionRestoresOwnedDeclaration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("owned transition rejected: %v", err)
 	}
-	wantPath := windows.ComposeCommandLine([]string{layout.Binary, "daemon", "__runtime-updated", "--instance", instance, "--restored"})
+	wantPath := windows.ComposeCommandLine([]string{layout.Binary, "daemon", "__runtime-updated", "--restored"})
 	if updated.BinaryPathName != wantPath || updated.DisplayName != old.DisplayName || updated.Description != old.Description || updated.StartType != mgr.StartAutomatic || !isWindowsSystemAccount(updated.ServiceStartName) {
 		t.Fatalf("restored config=%+v want path=%q and old metadata", updated, wantPath)
 	}
 	for _, foreign := range []mgr.Config{
-		{BinaryPathName: windows.ComposeCommandLine([]string{`C:\Foreign\pb.exe`, "daemon", "__runtime-updated", "--instance", instance}), ServiceStartName: "LocalSystem", SidType: windows.SERVICE_SID_TYPE_UNRESTRICTED},
-		{BinaryPathName: windows.ComposeCommandLine([]string{layout.Binary, "daemon", "__runtime-updated", "--instance", instance}), ServiceStartName: "Administrator", SidType: windows.SERVICE_SID_TYPE_UNRESTRICTED},
-		{BinaryPathName: windows.ComposeCommandLine([]string{layout.Binary, "daemon", "__runtime-updated", "--instance", instance}), ServiceStartName: "LocalSystem", SidType: windows.SERVICE_SID_TYPE_NONE},
+		{BinaryPathName: windows.ComposeCommandLine([]string{`C:\Foreign\pb.exe`, "daemon", "__runtime-updated"}), ServiceStartName: "LocalSystem", SidType: windows.SERVICE_SID_TYPE_UNRESTRICTED},
+		{BinaryPathName: windows.ComposeCommandLine([]string{layout.Binary, "daemon", "__runtime-updated"}), ServiceStartName: "Administrator", SidType: windows.SERVICE_SID_TYPE_UNRESTRICTED},
+		{BinaryPathName: windows.ComposeCommandLine([]string{layout.Binary, "daemon", "__runtime-updated"}), ServiceStartName: "LocalSystem", SidType: windows.SERVICE_SID_TYPE_NONE},
 	} {
 		if _, err := windowsServiceConfigForDefinition(foreign, old); !errors.Is(err, ErrInvalidDefinition) {
 			t.Fatalf("foreign transition accepted: config=%+v err=%v", foreign, err)
@@ -188,11 +187,7 @@ func TestWindowsServiceEntryRejectsMissingContext(t *testing.T) {
 }
 
 func TestConfigWorkerUsesOwnerBridgeRecovery(t *testing.T) {
-	instance, err := WindowsUserInstance("S-1-5-21-1-2-3-1001")
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := windowsServiceName(ConfigKind, instance)
+	name := windowsServiceName(ConfigKind, "")
 	if !windowsServiceUsesSID(name) {
 		t.Fatal("config worker omitted from enrolled-owner bridge recovery")
 	}

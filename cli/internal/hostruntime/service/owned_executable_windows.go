@@ -38,8 +38,14 @@ type WindowsExecutableIdentity struct {
 	Length             int64
 }
 
-func OwnedWindowsRoleExecutable(kind, instance string) (WindowsExecutableIdentity, error) {
-	path := filepath.Join(windowsServiceDefinitionRoot, windowsServiceName(kind, instance)+".json")
+// OwnedWindowsRoleExecutable reads the declared image of a role's service; generation is empty except for the
+// generational roles (windowsRoleName).
+func OwnedWindowsRoleExecutable(kind, generation string) (WindowsExecutableIdentity, error) {
+	name, err := windowsRoleName(kind, generation)
+	if err != nil {
+		return WindowsExecutableIdentity{}, err
+	}
+	path := filepath.Join(windowsServiceDefinitionRoot, name+".json")
 	definition, err := readWindowsServiceDefinition(path)
 	if err != nil {
 		return WindowsExecutableIdentity{}, err
@@ -49,8 +55,8 @@ func OwnedWindowsRoleExecutable(kind, instance string) (WindowsExecutableIdentit
 	}
 	return WindowsExecutableIdentity{Executable: definition.Executable, SHA256: definition.ExecutableSHA256, Length: definition.ExecutableLength}, nil
 }
-func VerifyOwnedWindowsRoleExecutable(kind, instance, path string) (WindowsExecutableIdentity, error) {
-	identity, err := OwnedWindowsRoleExecutable(kind, instance)
+func VerifyOwnedWindowsRoleExecutable(kind, generation, path string) (WindowsExecutableIdentity, error) {
+	identity, err := OwnedWindowsRoleExecutable(kind, generation)
 	if err != nil || !strings.EqualFold(identity.Executable, path) {
 		return WindowsExecutableIdentity{}, ErrInvalidDefinition
 	}

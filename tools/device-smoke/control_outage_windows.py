@@ -97,7 +97,7 @@ TERMINAL_PROBE = r'''import os, pty, re, select, sys, time
 name, tag, probe, answer, prompt = sys.argv[1:6]
 pid, fd = pty.fork()
 if pid == 0:
-    os.execv("/home/pbt/.local/bin/pb", ["pb", "connect", name])
+    os.execv("/usr/local/bin/pb", ["pb", "connect", name])
 buf = b""
 def until(pattern, limit):
     global buf

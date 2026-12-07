@@ -13,8 +13,8 @@ import (
 
 const windowsConfigWorkloadEnvironment = "PAPERBOAT_WINDOWS_CONFIG_WORKLOAD"
 
-func resolveWindowsConfigStateRoot(stateRoot, instance string) (string, error) {
-	install, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+func resolveWindowsConfigStateRoot(stateRoot string) (string, error) {
+	install, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return "", err
 	}
@@ -27,8 +27,8 @@ func resolveWindowsConfigStateRoot(stateRoot, instance string) (string, error) {
 // enterWindowsConfigService turns the LocalSystem SCM invocation into the
 // enrolled user's worker. The child marker is generated only by this function;
 // direct callers cannot select another SID or state root.
-func enterWindowsConfigService(stateRoot, instance string) (bool, error) {
-	install, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+func enterWindowsConfigService(stateRoot string) (bool, error) {
+	install, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return false, err
 	}
@@ -45,14 +45,14 @@ func enterWindowsConfigService(stateRoot, instance string) (bool, error) {
 		}
 		return false, nil
 	}
-	layout, err := hostinstall.WindowsLayoutForInstance(instance)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return false, err
 	}
 	err = service.RunWindowsService(service.ServiceEntryConfig{
-		Name:        "PaperboatRuntimeConfig-" + instance,
+		Name:        "PaperboatRuntimeConfig",
 		Executable:  layout.Binary,
-		Arguments:   []string{"daemon", "__runtime-config", "--instance", instance},
+		Arguments:   []string{"daemon", "__runtime-config"},
 		EnrolledSID: install.OwnerSID,
 		Environment: map[string]string{
 			windowsConfigWorkloadEnvironment:  "1",

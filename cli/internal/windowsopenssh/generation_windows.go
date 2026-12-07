@@ -30,6 +30,9 @@ import (
 
 const sshGenerationSchema = "paperboat.windows-ssh-generation/v1"
 
+// generationLayout is the machine layout generations are read from; a test reads from its own directory.
+var generationLayout = func() (service.Layout, error) { return service.DefaultLayout("windows") }
+
 type GenerationRequest struct {
 	OwnerSID   string
 	Source     installsource.Source
@@ -37,7 +40,6 @@ type GenerationRequest struct {
 }
 type GenerationDescriptor struct {
 	Schema     string               `json:"schema"`
-	Instance   string               `json:"instance"`
 	Generation string               `json:"generation"`
 	OwnerSID   string               `json:"owner_sid"`
 	Source     installsource.Source `json:"source"`
@@ -53,14 +55,14 @@ func validSSHGeneration(value string) bool {
 	return err == nil
 }
 func (d GenerationDescriptor) ServiceName() string {
-	return ServiceName + "-" + d.Instance + "-" + d.Generation
+	return ServiceName + "-" + d.Generation
 }
 func (d GenerationDescriptor) Validate() error {
-	instance, err := service.WindowsUserInstance(d.OwnerSID)
-	if err != nil || d.Schema != sshGenerationSchema || instance != d.Instance || !validSSHGeneration(d.Generation) || d.Source.Validate() != nil || d.Source.Platform != "windows" || d.Source.Architecture != runtime.GOARCH || d.Generation != d.Source.SHA256[:32] || d.Port < 40000 || d.Port >= 60000 {
+	owner, err := windows.StringToSid(d.OwnerSID)
+	if err != nil || owner == nil || !owner.IsValid() || d.Schema != sshGenerationSchema || !validSSHGeneration(d.Generation) || d.Source.Validate() != nil || d.Source.Platform != "windows" || d.Source.Architecture != runtime.GOARCH || d.Generation != d.Source.SHA256[:32] || d.Port < 40000 || d.Port >= 60000 {
 		return ErrInvalidConfig
 	}
-	layout, err := service.WindowsUserLayout(d.OwnerSID)
+	layout, err := generationLayout()
 	if err != nil {
 		return err
 	}
@@ -74,15 +76,15 @@ func (d GenerationDescriptor) Validate() error {
 	return nil
 }
 func generationPaths(ownerSID, generation string) (base, root string, err error) {
-	instance, err := service.WindowsUserInstance(ownerSID)
-	if err != nil || !validSSHGeneration(generation) {
+	owner, err := windows.StringToSid(ownerSID)
+	if err != nil || owner == nil || !owner.IsValid() || !validSSHGeneration(generation) {
 		return "", "", ErrInvalidConfig
 	}
-	layout, err := service.DefaultLayout("windows")
+	layout, err := generationLayout()
 	if err != nil {
 		return "", "", err
 	}
-	base = filepath.Join(filepath.Dir(layout.UpdateStateRoot), "users", instance, "ssh")
+	base = filepath.Join(filepath.Dir(layout.UpdateStateRoot), "ssh")
 	return base, filepath.Join(base, "generations", generation), nil
 }
 func generationConfig(d GenerationDescriptor) (Config, Result, error) {
@@ -287,7 +289,7 @@ func ListGenerations(ctx context.Context, ownerSID string) ([]GenerationDescript
 	return result, nil
 }
 func generationArguments(d GenerationDescriptor) []string {
-	return []string{"daemon", "__runtime-ssh", "--instance", d.Instance, "--generation", d.Generation}
+	return []string{"daemon", "__runtime-ssh", "--generation", d.Generation}
 }
 func generationServiceMatches(configuration mgr.Config, d GenerationDescriptor) bool {
 	args, err := windows.DecomposeCommandLine(configuration.BinaryPathName)
@@ -380,11 +382,7 @@ func PrepareGeneration(ctx context.Context, request GenerationRequest) (result G
 	bounded, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	ctx = bounded
-	instance, err := service.WindowsUserInstance(request.OwnerSID)
-	if err != nil {
-		return GenerationDescriptor{}, err
-	}
-	d := GenerationDescriptor{Schema: sshGenerationSchema, Instance: instance, Generation: request.Source.SHA256[:32], OwnerSID: request.OwnerSID, Source: request.Source, Executable: request.Executable, Port: 40000}
+	d := GenerationDescriptor{Schema: sshGenerationSchema, Generation: request.Source.SHA256[:32], OwnerSID: request.OwnerSID, Source: request.Source, Executable: request.Executable, Port: 40000}
 	if err := verifyGenerationExecutable(ctx, d, true); err != nil {
 		return GenerationDescriptor{}, err
 	}
@@ -584,10 +582,10 @@ func InspectGeneration(ctx context.Context, d GenerationDescriptor) error {
 	return ValidateLoopbackHealth(health, config, result)
 }
 
-// RunGenerationServiceForInstance accepts protected generation identifiers only. SCM
+// RunGenerationService accepts protected generation identifiers only. SCM
 // dispatch and executable/source identity are verified before job creation.
-func RunGenerationServiceForInstance(ctx context.Context, instance, generation string) error {
-	d, err := LoadGenerationForInstance(ctx, instance, generation)
+func RunGenerationService(ctx context.Context, generation string) error {
+	d, err := LoadGenerationForService(ctx, generation)
 	if err != nil {
 		return err
 	}
@@ -690,13 +688,15 @@ func RetireGeneration(ctx context.Context, d GenerationDescriptor) error {
 }
 
 func sameGenerationServiceCommand(command, name, executable string) bool {
-	suffix := strings.TrimPrefix(name, ServiceName+"-")
-	parts := strings.Split(suffix, "-")
-	if len(parts) != 2 || len(parts[0]) != 25 || parts[0][0] != 'u' || !validSSHGeneration(parts[1]) {
+	if !strings.HasPrefix(name, ServiceName+"-") {
+		return false
+	}
+	generation := strings.TrimPrefix(name, ServiceName+"-")
+	if !validSSHGeneration(generation) {
 		return false
 	}
 	args, err := windows.DecomposeCommandLine(command)
-	expected := []string{executable, "daemon", "__runtime-ssh", "--instance", parts[0], "--generation", parts[1]}
+	expected := []string{executable, "daemon", "__runtime-ssh", "--generation", generation}
 	if err != nil || len(args) != len(expected) || !sameCleanPath(args[0], expected[0]) {
 		return false
 	}

@@ -24,24 +24,23 @@ import (
 // removeWindowsRuntimeGenerations removes the account's per-generation services: session owners, carriers, hostd
 // and OpenSSH. Without purge the active carrier and the installed hostd stay for the lifecycle's own uninstall.
 func removeWindowsRuntimeGenerations(ctx context.Context, layout service.Layout, ownerSID string, purge bool) error {
-	instance, err := WindowsInstanceForSID(ownerSID)
-	if err != nil || instance != layout.Instance {
-		return errors.Join(ErrInvalidRequest, err)
+	if !validSID(ownerSID) {
+		return ErrInvalidRequest
 	}
-	owners, err := windowsGenerationRemovalInventory(ctx, instance)
+	owners, err := windowsGenerationRemovalInventory(ctx, "")
 	if err != nil {
 		return err
 	}
 	var keep []string
 	if !purge {
-		if active, err := readCarrierConfigFile(ctx, instance); err == nil {
-			name, _ := service.WindowsCarrierName(instance, active.Generation)
+		if active, err := readCarrierConfigFile(ctx, systemInstance); err == nil {
+			name, _ := service.WindowsCarrierName(active.Generation)
 			keep = append(keep, name)
 		} else if !installNotExistOnly(err) {
 			return err
 		}
 		// The installed hostd generation is the lifecycle's hostd component, uninstalled by the lifecycle.
-		name, _ := service.WindowsHostdName(instance, installedWindowsHostdGeneration(instance))
+		name, _ := service.WindowsHostdName(installedWindowsHostdGeneration())
 		keep = append(keep, name)
 	}
 	var result error
@@ -58,8 +57,8 @@ func removeWindowsRuntimeGenerations(ctx context.Context, layout service.Layout,
 	}
 	if purge {
 		// Every carrier generation's descriptor and lock, and the active descriptor; the shared capability goes
-		// with the account root.
-		for _, pattern := range []string{carrierGenerationPath(instance, "*"), filepath.Join(filepath.Dir(carrierConfigPath(instance)), "owner-*.lock"), carrierConfigPath(instance)} {
+		// with the installation root.
+		for _, pattern := range []string{carrierGenerationPath(systemInstance, "*"), filepath.Join(filepath.Dir(carrierConfigPath(systemInstance)), "owner-*.lock"), carrierConfigPath(systemInstance)} {
 			paths, err := filepath.Glob(pattern)
 			result = errors.Join(result, err)
 			for _, path := range paths {
@@ -71,16 +70,17 @@ func removeWindowsRuntimeGenerations(ctx context.Context, layout service.Layout,
 	return result
 }
 
-// windowsGenerationName is the canonical SCM name of one account-owned generation service (session owner or
-// carrier) from its lower-case name, or "" for any other service.
-func windowsGenerationName(instance, lower string) (string, error) {
-	for _, generational := range []struct {
-		prefix string
-		name   func(string, string) (string, error)
-	}{{"paperboatsessionowner-" + instance + "-", service.WindowsSessionOwnerName}, {"paperboatcarrier-" + instance + "-", service.WindowsCarrierName}, {"paperboathostd-" + instance + "-", service.WindowsHostdName}} {
-		if strings.HasPrefix(lower, generational.prefix) {
-			return generational.name(instance, strings.TrimPrefix(lower, generational.prefix))
-		}
+// windowsGenerationName is the canonical SCM name of one host generation service (session owner,
+// carrier, or hostd) from its lower-case name, or "" for any other service.
+func windowsGenerationName(_ string, lower string) (string, error) {
+	if strings.HasPrefix(lower, "paperboatsessionowner-"+systemInstance+"-") {
+		return service.WindowsSessionOwnerName(strings.TrimPrefix(lower, "paperboatsessionowner-"+systemInstance+"-"))
+	}
+	if strings.HasPrefix(lower, "paperboatcarrier-") {
+		return service.WindowsCarrierName(strings.TrimPrefix(lower, "paperboatcarrier-"))
+	}
+	if strings.HasPrefix(lower, "paperboathostd-") {
+		return service.WindowsHostdName(strings.TrimPrefix(lower, "paperboathostd-"))
 	}
 	return "", nil
 }

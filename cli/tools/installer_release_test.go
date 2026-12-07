@@ -136,7 +136,7 @@ func (r *fakeRelease) run(t *testing.T, args []string, extra ...string) (string,
 	}
 	command.Env = append(os.Environ(), "PATH="+path, "HOME="+r.root, "TMPDIR="+r.root,
 		"FAKE_RELEASES="+r.releases, "FAKE_REPO="+fakeRepo, "FAKE_LATEST="+r.version, "FAKE_CURL_LOG="+filepath.Join(r.root, "curl-log"),
-		"PB_REPO="+fakeRepo, "PB_TOKEN=", "PB_RECIPE=", "PB_VERSION=", "PB_NAME=", "PAPERBOAT_INSTALL_DIR=")
+		"PB_REPO="+fakeRepo, "PB_TOKEN=", "PB_RECIPE=", "PB_VERSION=", "PB_NAME=")
 	command.Env = append(command.Env, extra...)
 	out, err := command.CombinedOutput()
 	return string(out), err

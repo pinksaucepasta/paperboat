@@ -4,42 +4,36 @@ package windowsopenssh
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"golang.org/x/sys/windows"
 )
 
-// LoadGenerationForInstance resolves the enrolled owner from the protected
+// LoadGenerationForService resolves the enrolled owner from the protected
 // generation declaration. Startup precedes publication of runtime-install.json.
-func LoadGenerationForInstance(ctx context.Context, instance, generation string) (result GenerationDescriptor, resultErr error) {
-	if ctx == nil || len(instance) != 25 || instance[0] != 'u' || strings.ToLower(instance) != instance || !validSSHGeneration(generation) {
-		return result, ErrInvalidConfig
-	}
-	if _, err := hex.DecodeString(instance[1:]); err != nil {
+func LoadGenerationForService(ctx context.Context, generation string) (result GenerationDescriptor, resultErr error) {
+	if ctx == nil || !validSSHGeneration(generation) {
 		return result, ErrInvalidConfig
 	}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	layout, err := service.DefaultLayout("windows")
+	layout, err := generationLayout()
 	if err != nil {
 		return result, err
 	}
-	path := filepath.Join(filepath.Dir(layout.UpdateStateRoot), "users", instance, "ssh", "generations", generation, "descriptor.json")
+	path := filepath.Join(filepath.Dir(layout.UpdateStateRoot), "ssh", "generations", generation, "descriptor.json")
 	pointer, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return result, err
 	}
 	// Keep the descriptor stable until the existing full reader has validated
-	// its parents, exact ACLs, configuration, source bytes and instance binding.
+	// its parents, exact ACLs, configuration and source bytes.
 	handle, err := windows.CreateFile(pointer, windows.GENERIC_READ|windows.READ_CONTROL, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if err != nil {
 		return result, err
@@ -71,7 +65,7 @@ func LoadGenerationForInstance(ctx context.Context, instance, generation string)
 	decoder.DisallowUnknownFields()
 	var declaration GenerationDescriptor
 	var extra any
-	if decoder.Decode(&declaration) != nil || decoder.Decode(&extra) != io.EOF || declaration.Instance != instance || declaration.Generation != generation || declaration.Validate() != nil {
+	if decoder.Decode(&declaration) != nil || decoder.Decode(&extra) != io.EOF || declaration.Generation != generation || declaration.Validate() != nil {
 		return result, ErrInvalidConfig
 	}
 	matched, err := windowssecurity.CheckProtectedHandleDACLMatches(handle, generationFileDACL(declaration.OwnerSID))

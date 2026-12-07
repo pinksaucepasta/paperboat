@@ -15,7 +15,7 @@ func TestInstallWithoutAnApprovalPromptRefusesWithTheAuthoredMessage(t *testing.
 	previous := consentPromptAvailable
 	consentPromptAvailable = func() bool { return false }
 	t.Cleanup(func() { consentPromptAvailable = previous })
-	_, err := installUpdateSource(context.Background(), "", installsource.Source{}, "", false, "", false, "")
+	_, err := installUpdateSource(context.Background(), "", installsource.Source{}, "", false, false, "")
 	var failure *CommandFailure
 	if err == nil || !errors.As(err, &failure) {
 		t.Fatalf("want an authored refusal, got %v", err)

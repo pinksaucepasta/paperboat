@@ -31,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from results_dir import results_dir
 from ct_env import CT_DOCKER as DOCKER, CT_EXEC as USER_EXEC, CT_HOME, CT_IMAGE, CT_RUNDIR, CT_UID, CT_USER
-PB = f'{CT_HOME}/.local/bin/pb'
+PB = '/usr/local/bin/pb'
 REGISTRATION = f'{CT_HOME}/.local/state/paperboat/runtime/machine-registration.json'
 SENTINEL = '.pb-uninstall-proof'
 
@@ -56,13 +56,10 @@ while IFS= read -r p; do
 done
 systemctl list-unit-files --plain --no-legend --no-pager 'paperboat*' 2>/dev/null | while read -r u _; do left unit "system:$u"; done
 systemctl list-units --all --plain --no-legend --no-pager 'paperboat*' 2>/dev/null | while read -r u _; do left unit "system-loaded:$u"; done
-U="runuser -u @USER@ -- env XDG_RUNTIME_DIR=@RUNDIR@"
-$U systemctl --user list-unit-files --plain --no-legend --no-pager 'paperboat*' 2>/dev/null | while read -r u _; do left unit "user:$u"; done
-$U systemctl --user list-units --all --plain --no-legend --no-pager 'paperboat*' 2>/dev/null | while read -r u _; do left unit "user-loaded:$u"; done
 ss -xanH 2>/dev/null | grep -i paperboat | cut -c1-160 | while IFS= read -r l; do left socket "$l"; done
 ss -tulnpH 2>/dev/null | grep -E 'users:\(\("(pb|paperboat[^"]*)"' | cut -c1-160 | while IFS= read -r l; do left listener "$l"; done
 ps -eo pid=,comm= | awk '$2=="pb" || tolower($2) ~ /paperboat/ {print $1" "$2}' | while IFS= read -r l; do left process "$l"; done
-'''.replace('@HOME@', CT_HOME).replace('@USER@', CT_USER).replace('@RUNDIR@', CT_RUNDIR)
+'''.replace('@HOME@', CT_HOME)
 # Foreign files, planted as the user in every Paperboat directory that exists after install+pair (the contract of the
 # uninstall-preserves-foreign-files fix): `pb uninstall` must exit 0, list each top-most planted entry in `left_in_place`,
 # leave the files byte-identical and the link a link to an intact outside directory, and remove everything else.
@@ -147,7 +144,7 @@ for p in "$@"; do
   ls -laR --time-style=full-iso "$p" 2>&1 | head -40
 done
 echo "== processes"; ps -eo pid=,user=,lstart=,args= | grep -iE 'paperboat|(^| )pb( |$)' | grep -v grep | cut -c1-200
-echo "== sessions"; loginctl list-sessions --no-legend 2>&1 | head; systemctl is-active user@1000.service 2>&1
+echo "== sessions"; loginctl list-sessions --no-legend 2>&1 | head
 '''
 
 
@@ -183,8 +180,7 @@ class Check:
         code, out = self.ssh(
             f"{d} rm -f {ct} >/dev/null 2>&1; {d} run -d --name {ct} --hostname {ct} --privileged --dns-option single-request "
             f"--cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock {CT_IMAGE} >/dev/null && "
-            f"for i in $(seq 30); do {d} exec {ct} systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && break; sleep 1; done; "
-            f"{d} exec {ct} loginctl enable-linger {CT_USER} && {d} exec {ct} systemctl start user@{CT_UID}.service")
+            f"for i in $(seq 30); do {d} exec {ct} systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && break; sleep 1; done")
         return None if code == 0 else 'container did not start: ' + out[-200:]
 
     def pair(self, alias):
@@ -213,7 +209,7 @@ class Check:
         code, out = self.exec(ACCOUNTS, user=False)
         return set(out.split()) if code == 0 else None
 
-    mint = os.environ.get('FRESH_MINT') or '$HOME/.local/bin/pb'
+    mint = os.environ.get('FRESH_MINT') or '/usr/local/bin/pb'
 
     def machine_listed(self, machine_id):
         code, out = self.ssh(f'{self.mint} machine list --all --json', timeout=120)

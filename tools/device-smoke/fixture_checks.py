@@ -52,7 +52,7 @@ HERE = Path(__file__).resolve().parent
 ENV = dev_targets.smoke_environment(dev_targets.load())
 HOST = ENV.get('SMOKE_FIXTURE_HOST', '')
 DOCKER, HOME = ct_env.CT_DOCKER, ct_env.CT_HOME
-PB = HOME + '/.local/bin/pb'
+PB = '/usr/local/bin/pb'
 S3_IMAGE = ENV.get('SMOKE_F19_S3_IMAGE', 'ghcr.io/versity/versitygw:latest')
 TEAM = ENV.get('PAPERBOAT_SMOKE_TEAM', 'paperboat-smoke-paid')
 
@@ -152,7 +152,7 @@ def ready(prefix, name, seconds=420):
 
 def on_machine(prefix, script, args, timeout):
     """Run a staged script on the machine; returns (exit code, output)."""
-    done = run(shlex.split(prefix) + ['bash -lc ' + shlex.quote('cd d && PATH=%s/.local/bin:$PATH timeout %d python3 %s %s' % (HOME, timeout, script, ' '.join(map(shlex.quote, args))))],
+    done = run(shlex.split(prefix) + ['bash -lc ' + shlex.quote('cd d && timeout %d python3 %s %s' % (timeout, script, ' '.join(map(shlex.quote, args))))],
                check=False, timeout=timeout + 60)
     return done.returncode, done.stdout + done.stderr
 

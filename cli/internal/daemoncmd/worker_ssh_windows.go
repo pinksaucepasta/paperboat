@@ -46,19 +46,11 @@ func installedHostdClient(timeout time.Duration) (*hostdproto.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	instance, err := hostinstall.WindowsInstanceForSID(sid)
+	installed, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return nil, err
 	}
-	installed, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
-	if err != nil {
-		return nil, err
-	}
-	tokenPath, err := hostinstall.WindowsInstanceTokenPath(instance)
-	if err != nil {
-		return nil, err
-	}
-	token, err := os.ReadFile(tokenPath)
+	token, err := os.ReadFile(hostinstall.WindowsHostdTokenPath())
 	if err != nil {
 		return nil, err
 	}

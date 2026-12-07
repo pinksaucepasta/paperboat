@@ -18,7 +18,7 @@ R=lambda c,**k:sh(('bash -c '+shlex.quote(c)) if LOCAL else ('ssh -o BatchMode=y
 def put(src,dst):
  if LOCAL and os.path.exists(f'{home}/{dst}') and os.path.samefile(src,f'{home}/{dst}'):return  # already in place (run.sh builds into ~/gap5)
  sh(f'cp -r {src} {home}/{dst}' if LOCAL else f'scp -qr {src} {H}:{dst}')
-U=f'sudo docker exec -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 -w /home/pbt {CT}'
+U=f'sudo docker exec -u pbt -e HOME=/home/pbt -w /home/pbt {CT}'
 def tok(name,dest):
  sh(f"python3 -I {here}/mint-token.py {name} {ST}/t.tok",timeout=120);put(f'{ST}/t.tok',f'gap5/{dest}');os.unlink(ST/'t.tok')
 R('mkdir -p ~/gap5/smoke')
@@ -27,9 +27,9 @@ sh(f'rsync -a '+('' if LOCAL else '-e "ssh -o BatchMode=yes" ')+f'--exclude=resu
 R('chmod 755 ~/gap5/baseline')
 R('cd ~/gap5 && ./baseline install --json > install.raw 2>&1',timeout=600)
 tok(TG,'tok')
-R(f'chmod 600 ~/gap5/tok; ~/.local/bin/pb pair --name {TG} --enrollment-token-file ~/gap5/tok --json > ~/gap5/pair.raw 2>&1; rc=$?; rm -f ~/gap5/tok; exit $rc',timeout=300)
-R(f'sudo docker rm -f {CT} >/dev/null 2>&1; sudo docker run -d --name {CT} --hostname {CT} --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock gap5-systemd && sleep 8 && sudo docker exec {CT} loginctl enable-linger pbt && sudo docker exec {CT} systemctl start user@1000.service')
+R(f'chmod 600 ~/gap5/tok; /usr/local/bin/pb pair --name {TG} --enrollment-token-file ~/gap5/tok --json > ~/gap5/pair.raw 2>&1; rc=$?; rm -f ~/gap5/tok; exit $rc',timeout=300)
+R(f'sudo docker rm -f {CT} >/dev/null 2>&1; sudo docker run -d --name {CT} --hostname {CT} --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock gap5-systemd && sleep 8')
 R(f'sudo docker cp ~/gap5/baseline {CT}:/home/pbt/pb && sudo docker cp ~/gap5/smoke {CT}:/tmp/smoke && sudo docker exec {CT} chown -R pbt:pbt /home/pbt/pb /tmp/smoke && {U} ./pb install --json > ~/gap5/ctl-install.raw 2>&1',timeout=600)
 tok(CT,'ctok')
-R(f'sudo docker cp ~/gap5/ctok {CT}:/home/pbt/tok; rm -f ~/gap5/ctok; sudo docker exec {CT} chown pbt /home/pbt/tok; {U} /home/pbt/.local/bin/pb pair --name {CT} --enrollment-token-file /home/pbt/tok --json > ~/gap5/ctl-pair.raw 2>&1; rc=$?; sudo docker exec {CT} rm -f /home/pbt/tok; exit $rc',timeout=300)
-print(R(f'~/.local/bin/pb version --json | head -c 300; ~/.local/bin/pb doctor --json >/dev/null && echo target-doctor-ok; {U} /home/pbt/.local/bin/pb doctor --json >/dev/null && echo ctl-doctor-ok',check=False))
+R(f'sudo docker cp ~/gap5/ctok {CT}:/home/pbt/tok; rm -f ~/gap5/ctok; sudo docker exec {CT} chown pbt /home/pbt/tok; {U} /usr/local/bin/pb pair --name {CT} --enrollment-token-file /home/pbt/tok --json > ~/gap5/ctl-pair.raw 2>&1; rc=$?; sudo docker exec {CT} rm -f /home/pbt/tok; exit $rc',timeout=300)
+print(R(f'/usr/local/bin/pb version --json | head -c 300; /usr/local/bin/pb doctor --json >/dev/null && echo target-doctor-ok; {U} /usr/local/bin/pb doctor --json >/dev/null && echo ctl-doctor-ok',check=False))

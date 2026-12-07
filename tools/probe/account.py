@@ -47,7 +47,7 @@ def on_host(*argv):
 
 
 def pb_argv(*args):
-    return on_host(".local/bin/pb", "--server", os.environ["ACCOUNT_SERVER"], *args)
+    return on_host("/usr/local/bin/pb", "--server", os.environ["ACCOUNT_SERVER"], *args)
 
 
 def pb(*args, timeout=90):

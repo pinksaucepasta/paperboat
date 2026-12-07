@@ -297,19 +297,13 @@ func localDaemonRuntimeCommand() *cobra.Command {
 func windowsSSHGenerationCommand() *cobra.Command {
 	command := &cobra.Command{Use: "__runtime-ssh", Hidden: true, Args: commandArgs(cobra.NoArgs), SilenceUsage: true, SilenceErrors: true,
 		RunE: func(command *cobra.Command, _ []string) error {
-			instance, err := command.Flags().GetString("instance")
-			if err != nil {
-				return err
-			}
 			generation, err := command.Flags().GetString("generation")
 			if err != nil {
 				return err
 			}
-			return runWindowsSSHGeneration(command.Context(), instance, generation)
+			return runWindowsSSHGeneration(command.Context(), generation)
 		}}
-	command.Flags().String("instance", "", "enrolled OS-user instance")
 	command.Flags().String("generation", "", "protected SSH generation")
-	_ = command.MarkFlagRequired("instance")
 	_ = command.MarkFlagRequired("generation")
 	return command
 }
@@ -320,16 +314,10 @@ func windowsSSHDServiceCommand() *cobra.Command {
 		Hidden: true,
 		Args:   commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, _ []string) error {
-			instance, err := command.Flags().GetString("instance")
-			if err != nil {
-				return err
-			}
-			return runWindowsSSHService(instance)
+			return runWindowsSSHService()
 		},
 		SilenceUsage: true, SilenceErrors: true,
 	}
-	command.Flags().String("instance", "", "enrolled OS-user instance")
-	_ = command.MarkFlagRequired("instance")
 	return command
 }
 
@@ -662,11 +650,7 @@ func configRuntimeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			instance, err := command.Flags().GetString("instance")
-			if err != nil {
-				return err
-			}
-			stateRoot, err = resolveWindowsConfigStateRoot(stateRoot, instance)
+			stateRoot, err = resolveWindowsConfigStateRoot(stateRoot)
 			if err != nil {
 				return err
 			}
@@ -679,7 +663,7 @@ func configRuntimeCommand() *cobra.Command {
 					return err
 				}
 			}
-			handled, err := enterWindowsConfigService(stateRoot, instance)
+			handled, err := enterWindowsConfigService(stateRoot)
 			if err != nil {
 				return err
 			}
@@ -710,7 +694,6 @@ func configRuntimeCommand() *cobra.Command {
 		SilenceUsage: true, SilenceErrors: true,
 	}
 	command.Flags().String("state-root", "", "runtime state directory")
-	command.Flags().String("instance", "", "protected Windows owner installation")
 	return command
 }
 

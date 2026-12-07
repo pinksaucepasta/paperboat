@@ -288,11 +288,10 @@ func TestClassifyInventoryRejectsWrongPEArchitecture(t *testing.T) {
 
 func TestValidateLoopbackHealthRequiresPaperboatOwnedDualStackListeners(t *testing.T) {
 	root := t.TempDir()
-	const instance = "u0123456789abcdef01234567"
-	config := Config{Platform: "windows", ServiceName: ServiceName + "-" + instance, ServiceExecutable: filepath.Join(root, "paperboat.exe"), InstallRoot: filepath.Join(root, "OpenSSH"), StateRoot: filepath.Join(root, "state"), ApprovedVersion: ApprovedVersion, ExpectedPublisher: "Microsoft", Port: 38222, Runner: &fakeRunner{}}
+	config := Config{Platform: "windows", ServiceName: ServiceName, ServiceExecutable: filepath.Join(root, "paperboat.exe"), InstallRoot: filepath.Join(root, "OpenSSH"), StateRoot: filepath.Join(root, "state"), ApprovedVersion: ApprovedVersion, ExpectedPublisher: "Microsoft", Port: 38222, Runner: &fakeRunner{}}
 	result := Result{SSHDPath: filepath.Join(config.InstallRoot, "sshd.exe"), Port: config.Port}
 	health := ServiceHealth{
-		Service: ServiceRecord{Name: config.ServiceName, Exists: true, State: "Running", ProcessID: 41, PathName: `"` + config.ServiceExecutable + `" daemon __windows-sshd-service --instance ` + instance},
+		Service: ServiceRecord{Name: config.ServiceName, Exists: true, State: "Running", ProcessID: 41, PathName: `"` + config.ServiceExecutable + `" daemon __windows-sshd-service`},
 		Listeners: []ListenerRecord{
 			{Address: "127.0.0.1", Port: config.Port, ProcessID: 41, ExecutablePath: result.SSHDPath},
 			{Address: "::1", Port: config.Port, ProcessID: 41, ExecutablePath: result.SSHDPath},
@@ -321,11 +320,10 @@ func TestValidateLoopbackHealthRequiresPaperboatOwnedDualStackListeners(t *testi
 
 func TestInventoryRecognizesCurrentOwnedOpenSSHService(t *testing.T) {
 	root := t.TempDir()
-	const instance = "u0123456789abcdef01234567"
-	config := Config{Platform: "windows", ServiceName: ServiceName + "-" + instance, ServiceExecutable: filepath.Join(root, "pb.exe"), InstallRoot: filepath.Join(root, "OpenSSH"), StateRoot: filepath.Join(root, "ssh"), ApprovedVersion: ApprovedVersion, ExpectedPublisher: "Microsoft", Port: 38222, Runner: &fakeRunner{}}
+	config := Config{Platform: "windows", ServiceName: ServiceName, ServiceExecutable: filepath.Join(root, "pb.exe"), InstallRoot: filepath.Join(root, "OpenSSH"), StateRoot: filepath.Join(root, "ssh"), ApprovedVersion: ApprovedVersion, ExpectedPublisher: "Microsoft", Port: 38222, Runner: &fakeRunner{}}
 	record := InventoryRecord{WingetRegistered: true, WingetVersion: ApprovedVersion,
 		ProgramFilesSSHD: BinaryRecord{Path: filepath.Join(config.InstallRoot, "sshd.exe"), Exists: true, Regular: true, SignatureValid: true, Publisher: "CN=Microsoft Corporation", Version: ApprovedVersion},
-		PaperboatService: ServiceRecord{Name: config.ServiceName, Exists: true, PathName: `"` + config.ServiceExecutable + `" daemon __windows-sshd-service --instance ` + instance},
+		PaperboatService: ServiceRecord{Name: config.ServiceName, Exists: true, PathName: `"` + config.ServiceExecutable + `" daemon __windows-sshd-service`},
 	}
 	if got := ClassifyInventory(record, config).Class; got != InstallationPaperboatApproved {
 		t.Fatalf("current owned service classification=%q", got)

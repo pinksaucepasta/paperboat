@@ -4,7 +4,7 @@
 # installed and paired as a machine of the console account in STATE (a Playwright storage state, mode 600, from console_session.mjs
 # or fresh_account.mjs). The account is whoever STATE is: the Free fixture, the smoke team's owner, a member. HOST needs only Docker.
 #   up    prints one JSON line {"name","machine_id","prefix"}; prefix is a shell prefix that runs ONE shell-string argument as the
-#         container user in its home (`ssh HOST docker exec -i ... NAME`), and the pb path in it is $HOME/.local/bin/pb. On any
+#         container user in its home (`ssh HOST docker exec -i ... NAME`), and the pb path in it is /usr/local/bin/pb. On any
 #         failure it removes what it made, says why on stderr (token-like strings redacted) and exits 1.
 #   bare  the same container with nothing of Paperboat in it (recipe_checks.py installs with the product's one-liner)
 #   down  the machine revokes itself by exact id (its own session, `pb machine revoke ID --yes`), then the container
@@ -19,7 +19,7 @@ usage() { echo "usage: $0 up HOST NAME BINARY STATE | bare HOST NAME | down HOST
 ACTION=${1:-} HOST=${2:-} NAME=${3:-}
 [ -n "$HOST" ] && [[ $NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || usage
 redact() { sed -E "s/[A-Za-z0-9_+\/=-]{24,}/<redacted>/g"; }
-PB=$CT_HOME/.local/bin/pb
+PB=/usr/local/bin/pb
 XI="$CT_DOCKER exec -i -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR -w $CT_HOME $NAME"
 X="$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR -w $CT_HOME $NAME"
 
@@ -40,9 +40,8 @@ ensure_image() { # build the harness image on HOST once, from $CT_IMAGE.Dockerfi
   tar -C "$HERE" -cf - "$CT_IMAGE.Dockerfile" | ssh "$HOST" "d=\$(mktemp -d) && tar -xf - -C \$d && $CT_DOCKER build -q -t $CT_IMAGE -f \$d/$CT_IMAGE.Dockerfile \$d >/dev/null; rc=\$?; rm -rf \$d; exit \$rc"
 }
 
-start_ct() { # a booted systemd container NAME with the test user's manager running; $1: more setup (starts with &&)
-  ssh -n "$HOST" "$CT_DOCKER rm -f $NAME >/dev/null 2>&1; $CT_DOCKER run -d --name $NAME --hostname $NAME --privileged --dns-option single-request --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock $CT_IMAGE >/dev/null && sleep 8 ${1:-} \
-    && $CT_DOCKER exec $NAME loginctl enable-linger $CT_USER && $CT_DOCKER exec $NAME systemctl start user@$CT_UID.service"
+start_ct() { # a booted systemd container NAME $1: more setup (starts with &&)
+  ssh -n "$HOST" "$CT_DOCKER rm -f $NAME >/dev/null 2>&1; $CT_DOCKER run -d --name $NAME --hostname $NAME --privileged --dns-option single-request --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock $CT_IMAGE >/dev/null && sleep 8 ${1:-}"
 }
 
 bare() {
@@ -55,7 +54,7 @@ bare() {
 keep_diag() {
   local d=${RESULTS_DIR:-$HERE/results}/diagnostics
   (umask 077; mkdir -p "$d") || return 0
-  { printf '%s\n' "$1"; ssh -n "$HOST" "$X journalctl --user --no-pager 2>&1 | tail -n 2000"; } 2>/dev/null | redact >"$d/fixture-$NAME.log"
+  { printf '%s\n' "$1"; ssh -n "$HOST" "$X sudo -n journalctl --no-pager 2>&1 | tail -n 2000"; } 2>/dev/null | redact >"$d/fixture-$NAME.log"
   echo "fixture_machine: journal and output kept in $d/fixture-$NAME.log" >&2
 }
 

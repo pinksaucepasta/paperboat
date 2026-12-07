@@ -12,11 +12,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
 
-// installedHostdTarget: a computer without the native installation (no executable slot for this account) has no host
+// installedHostdTarget: a computer without the native installation (no executable slot) has no host
 // service. The check connects instead of looking for the socket file, which a stopped hostd leaves behind
 // (RuntimeDirectoryPreserve).
 func installedHostdTarget() (hostdTarget, error) {
-	layout, err := service.UserLayout(runtime.GOOS, os.Getuid())
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		return hostdTarget{}, err
 	}

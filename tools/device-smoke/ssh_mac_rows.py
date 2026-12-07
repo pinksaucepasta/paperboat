@@ -47,7 +47,7 @@ def daemon_pids():
     finds the user's own `pb daemon ...` commands."""
     if WIN:
         return WIN.daemon_pids()
-    match = re.search(r'^\s*pid = (\d+)$', mac('launchctl print gui/$(id -u)/com.pinksaucepasta.paperboatd'), re.MULTILINE)
+    match = re.search(r'^\s*pid = (\d+)$', mac('sudo -n launchctl print system/com.pinksaucepasta.paperboatd'), re.MULTILINE)
     return [match.group(1)] if match else []
 
 
@@ -63,7 +63,7 @@ def msudo(script, bg=False, timeout=120):
 
 def prelude(wait_ssh=True):
     s = ''.join('%s=%s; ' % (k, shlex.quote(v)) for k, v in (WIN.remote() if WIN else REMOTE).items())
-    s += ('PB=~/.local/bin/pb; A=%s; D=; for i in $(seq 1 60); do D=$(grep -o "Host \\*\\.[^ ]*" ~/.ssh/paperboat_config 2>/dev/null'
+    s += ('PB=/usr/local/bin/pb; A=%s; D=; for i in $(seq 1 60); do D=$(grep -o "Host \\*\\.[^ ]*" ~/.ssh/paperboat_config 2>/dev/null'
          ' | head -1 | sed "s/Host \\*\\.//"); [ -n "$D" ] && break; sleep 2; done; HN=$A.$D; H=%s@$HN; echo domain=$D; '
          # the client's unix user (pbt) is not an account on the Mac: plain ssh logs in as the Mac setup user
          % (shlex.quote(ARGS.alias), shlex.quote(ARGS.mac_user)))
@@ -278,13 +278,13 @@ def refusals():
             mac('kill -CONT %s' % ' '.join(pids))
     else:
         report(row + ' machine_offline', 'SKIP', 'no "pb daemon" process found on the Mac to stop')
-    if 'rc=0' in cl('XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user stop paperboatd 2>&1; echo rc=$?'):
+    if 'rc=0' in cl('sudo -n systemctl stop paperboatd 2>&1; echo rc=$?'):
         try:
             res += case('service_stopped')
         finally:
-            cl('XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user start paperboatd')
+            cl('sudo -n systemctl start paperboatd')
     else:
-        report(row + ' service_stopped', 'SKIP', 'client has no systemd user paperboatd to stop')
+        report(row + ' service_stopped', 'SKIP', 'client has no systemd paperboatd to stop')
     want = {'sshd_stopped': r"pb: (the machine's SSH server closed|SSH is not set up)", 'machine_offline': r'pb: Paperboat could not reach ',
             'service_stopped': r"pb: this computer.s Paperboat service is not running"}
     ran = re.findall(r'CASE (\w+) ', res)
@@ -441,14 +441,14 @@ def audit():
     if not check_warm(row):
         return
     try:
-        mid = find_machine_id(json.loads(cl('~/.local/bin/pb machine list --all --json 2>/dev/null')))
+        mid = find_machine_id(json.loads(cl('/usr/local/bin/pb machine list --all --json 2>/dev/null')))
     except ValueError:
         mid = None
     if not mid:
         return report(row, 'SKIP', 'could not read the Mac machine id from `pb machine list --all --json` on the client')
     began = time.time()
     marker = 'ssh-audit-%d' % began
-    if marker not in cl('~/.local/bin/pb ssh %s -- echo %s </dev/null 2>&1' % (shlex.quote(ARGS.alias), marker)):
+    if marker not in cl('/usr/local/bin/pb ssh %s -- echo %s </dev/null 2>&1' % (shlex.quote(ARGS.alias), marker)):
         return report(row, 'FAIL', 'pb ssh did not run')
     db = os.environ.get('PB_AUDIT_DB_HOST') or get_setting('database_host')
     query = ("SELECT event_type, metadata->>'origin', metadata->>'session_id', metadata->>'outcome', coalesce(metadata->>'bytes_in','0'), "
@@ -688,7 +688,7 @@ def offline_audit():
     if not check_warm(row):
         return
     try:
-        mid = find_machine_id(json.loads(cl('~/.local/bin/pb machine list --all --json 2>/dev/null')))
+        mid = find_machine_id(json.loads(cl('/usr/local/bin/pb machine list --all --json 2>/dev/null')))
     except ValueError:
         mid = None
     if not mid:
@@ -709,7 +709,7 @@ def offline_audit():
     if not pairs:
         return report(row, 'FAIL', 'the target could not resolve any Paperboat address')
     began = time.time()
-    base_out = cl('~/.local/bin/pb ssh %s -- echo ssh-offline-baseline-%d </dev/null 2>&1' % (shlex.quote(ARGS.alias), began), 300)
+    base_out = cl('/usr/local/bin/pb ssh %s -- echo ssh-offline-baseline-%d </dev/null 2>&1' % (shlex.quote(ARGS.alias), began), 300)
     if 'ssh-offline-baseline-%d' % began not in base_out:
         return report(row, 'FAIL', 'pb ssh did not run before the outage: %s' % base_out[-200:].replace('\n', ' '))
     marker = 'ssh-offline-%d' % began
@@ -738,7 +738,7 @@ def offline_audit():
         deadline = blackholed_at + OFFLINE_OUTAGE_SECS + 80
         ever = False
         while True:
-            off_out = cl('~/.local/bin/pb ssh %s -- echo %s </dev/null 2>&1' % (shlex.quote(ARGS.alias), marker), 90)
+            off_out = cl('/usr/local/bin/pb ssh %s -- echo %s </dev/null 2>&1' % (shlex.quote(ARGS.alias), marker), 90)
             ever = ever or marker in off_out
             el = time.time() - blackholed_at
             if (marker in off_out and el >= OFFLINE_OUTAGE_SECS) or time.time() >= deadline:

@@ -20,7 +20,7 @@ import time
 
 import winhost
 
-PB = '~/.local/bin/pb'
+PB = '/usr/local/bin/pb'
 UNKNOWN_MACHINE = 'machine_00000000-0000-4000-8000-000000000000'
 
 

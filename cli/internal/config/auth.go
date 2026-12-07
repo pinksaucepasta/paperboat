@@ -11,6 +11,7 @@ import (
 	clientstate "github.com/pinksaucepasta/paperboat/shared/client/state"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -470,6 +471,10 @@ func (s ProfileStore) removeCredential(issuer string, lock credentialLock) (cred
 	return cred, credentialErr
 }
 
+// daemonReadsKeychain: the macOS daemon is a system LaunchDaemon, which has no login keychain session, so the sign-in
+// it shares with the CLI lives in the owner-only file store (0600 under a 0700 directory) there. Tests replace it.
+var daemonReadsKeychain = runtime.GOOS != "darwin"
+
 func ProfileStoreFor(cfg *Config) (ProfileStore, error) {
 	defaultDir, err := DefaultCredentialDir()
 	if err != nil {
@@ -491,7 +496,7 @@ func ProfileStoreFor(cfg *Config) (ProfileStore, error) {
 		return ProfileStore{}, err
 	}
 	var secrets SecretStore = KeyringStore{}
-	if cfg.Auth.AllowFileFallback {
+	if cfg.Auth.AllowFileFallback || !daemonReadsKeychain {
 		secrets = FileSecretStore{Dir: filepath.Join(dir, "secrets")}
 	}
 	return ProfileStore{Path: dir, Secrets: secrets}, nil

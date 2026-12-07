@@ -19,7 +19,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
-PB = str(Path.home() / '.local/bin/pb')
+PB = '/usr/local/bin/pb'
 SECRET = []
 
 

@@ -40,8 +40,7 @@ func TestNativeWindowsComponentsCanStageAllRolesBeforeReadiness(t *testing.T) {
 			User: "SYSTEM", Group: "SYSTEM", Arguments: []string{role.argument}, Controller: control,
 		}
 		if role.kind == HostdKind {
-			// Each hostd generation is its own service of one account.
-			config.Instance, config.Generation = "u0123456789abcdef01234567", strings.Repeat("a", 32)
+			config.Generation = strings.Repeat("a", 32)
 		}
 		installer, err := New(config)
 		if err != nil {

@@ -85,7 +85,7 @@ func TestRemoveInstalledFilesPurgesTheAccountsStateDirectories(t *testing.T) {
 	if err := os.WriteFile(unrelated, []byte("preserve"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := removeInstalledFiles(context.Background(), paths); err != nil {
+	if err := removeInstalledFiles(context.Background(), paths, os.Getuid()); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range removed {
@@ -102,19 +102,10 @@ func TestRemoveInstalledFilesPurgesTheAccountsStateDirectories(t *testing.T) {
 	}
 }
 
-// An older build wrote /var/lib/paperboat/availability-policy.json beside users/: the shared parent goes with the last
-// account, but not while another account's directory is still in it, and a symlink is unlinked, never followed.
-func TestRemoveInstalledFilesPurgesTheSharedParentWithTheLastAccount(t *testing.T) {
+func TestRemoveInstalledFilesRemovesStateWithoutFollowingSymlink(t *testing.T) {
 	base := t.TempDir()
-	parent := filepath.Join(base, "paperboat")
-	mine, other := filepath.Join(parent, "users", "u1"), filepath.Join(parent, "users", "u2")
-	for _, directory := range []string{mine, other} {
-		if err := os.MkdirAll(directory, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	stale := filepath.Join(parent, "availability-policy.json")
-	if err := os.WriteFile(stale, []byte("old build"), 0o600); err != nil {
+	state := filepath.Join(base, "paperboat")
+	if err := os.MkdirAll(state, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	outside := filepath.Join(base, "outside")
@@ -124,32 +115,22 @@ func TestRemoveInstalledFilesPurgesTheSharedParentWithTheLastAccount(t *testing.
 	if err := os.WriteFile(filepath.Join(outside, "keep"), []byte("keep"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, filepath.Join(mine, "link")); err != nil {
+	if err := os.Symlink(outside, filepath.Join(state, "link")); err != nil {
 		t.Fatal(err)
 	}
 	root := filepath.Join(base, "install")
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	paths := installPaths{root: root, installerState: mine, runtimeState: mine, worker: filepath.Join(root, "pb"), metadata: filepath.Join(mine, "install-metadata.json")}
-	if err := removeInstalledFiles(t.Context(), paths); err != nil {
+	paths := installPaths{root: root, installerState: state, runtimeState: state, worker: filepath.Join(root, "pb"), metadata: filepath.Join(state, "install-metadata.json")}
+	if err := removeInstalledFiles(t.Context(), paths, os.Getuid()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Lstat(mine); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the account's state directory remains: %v", err)
-	}
-	if _, err := os.Lstat(stale); err != nil {
-		t.Fatalf("the shared parent was purged while another account is still in it: %v", err)
+	if _, err := os.Lstat(state); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the installation state directory remains: %v", err)
 	}
 	if body, err := os.ReadFile(filepath.Join(outside, "keep")); err != nil || string(body) != "keep" {
 		t.Fatalf("a symlink in the state directory was followed: %q %v", body, err)
-	}
-	paths.installerState, paths.runtimeState = other, other
-	if err := removeInstalledFiles(t.Context(), paths); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Lstat(parent); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the last account's uninstall left the shared parent with the stale file: %v", err)
 	}
 }
 
@@ -157,7 +138,7 @@ func TestPlatformPathsKeepLinuxInstallerStateOutsideSystemdStateDirectory(t *tes
 	if runtime.GOOS != "linux" {
 		t.Skip("systemd path contract is Linux-specific")
 	}
-	paths := platformPaths(os.Getuid())
+	paths := platformPaths()
 	if paths.installerState == paths.runtimeState || filepath.Dir(paths.journal) != paths.installerState || filepath.Dir(paths.metadata) != paths.installerState {
 		t.Fatalf("installer state overlaps runtime state: %+v", paths)
 	}
@@ -166,22 +147,8 @@ func TestPlatformPathsKeepLinuxInstallerStateOutsideSystemdStateDirectory(t *tes
 	}
 }
 
-func TestPlatformPathsIsolateUnixUsers(t *testing.T) {
-	first := platformPaths(1001)
-	second := platformPaths(1002)
-	for name, pair := range map[string][2]string{
-		"install root": {first.root, second.root}, "installer state": {first.installerState, second.installerState},
-		"runtime state": {first.runtimeState, second.runtimeState}, "hostd socket": {first.hostdSocket, second.hostdSocket},
-		"updater socket": {first.updaterSocket, second.updaterSocket},
-	} {
-		if pair[0] == pair[1] {
-			t.Fatalf("%s is shared by different OS users: %q", name, pair[0])
-		}
-	}
-}
-
 func TestComponentLayoutUsesDedicatedReleaseSlots(t *testing.T) {
-	paths := platformPaths(os.Getuid())
+	paths := platformPaths()
 	layout, err := componentLayout(paths)
 	if err != nil {
 		t.Fatal(err)
@@ -195,8 +162,8 @@ func TestComponentLayoutUsesDedicatedReleaseSlots(t *testing.T) {
 }
 
 func TestPlatformPathsUseAuthoritativeServiceLayout(t *testing.T) {
-	paths := platformPaths(os.Getuid())
-	layout, err := service.UserLayout(runtime.GOOS, os.Getuid())
+	paths := platformPaths()
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -552,12 +519,21 @@ func TestResetNativeCleanupRetainsOnlyCLI(t *testing.T) {
 	}
 }
 
-// Reset on a machine that never paired keeps the CLI slot, and the ~/.local/bin/pb link to it with it
+// temporaryCommandPath points the system pb command at a temporary directory for one test.
+func temporaryCommandPath(t *testing.T) string {
+	t.Helper()
+	previous := systemCommandPath
+	t.Cleanup(func() { systemCommandPath = previous })
+	systemCommandPath = filepath.Join(t.TempDir(), "pb")
+	return systemCommandPath
+}
+
+// Reset on a machine that never paired keeps the CLI slot, and the system pb link to it with it
 // (a test VM: `pb pair` after the reset found no pb); a plain uninstall of the same machine removes the link.
 func TestResetOfAnEnrollmentPendingMachineKeepsTheCommandLink(t *testing.T) {
 	for name, keepSlot := range map[string]bool{"reset": true, "uninstall": false} {
 		t.Run(name, func(t *testing.T) {
-			root, home := t.TempDir(), t.TempDir()
+			root := t.TempDir()
 			worker := filepath.Join(root, "pb")
 			metadata := filepath.Join(root, "install-metadata.json")
 			for _, path := range []string{worker, metadata} {
@@ -565,10 +541,7 @@ func TestResetOfAnEnrollmentPendingMachineKeepsTheCommandLink(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			link := filepath.Join(home, ".local", "bin", "pb")
-			if err := os.MkdirAll(filepath.Dir(link), 0700); err != nil {
-				t.Fatal(err)
-			}
+			link := temporaryCommandPath(t)
 			if err := os.Symlink(worker, link); err != nil {
 				t.Fatal(err)
 			}
@@ -577,7 +550,7 @@ func TestResetOfAnEnrollmentPendingMachineKeepsTheCommandLink(t *testing.T) {
 				ctx = context.WithValue(ctx, resetCLIContextKey{}, worker)
 			}
 			paths := installPaths{root: root, worker: worker, metadata: metadata}
-			if err := uninstallValidated(ctx, Request{EnrollmentPending: true, Home: home}, paths); err != nil {
+			if err := uninstallValidated(ctx, Request{EnrollmentPending: true}, paths); err != nil {
 				t.Fatal(err)
 			}
 			_, err := os.Readlink(link)
@@ -634,24 +607,20 @@ func TestInstallLockRecreatesResetStateWithoutRepairingUnsafeEntries(t *testing.
 	}
 }
 
-// linux-vm: the uninstall removed the system copy but left ~/.local/bin/pb pointing at it, so the next `pb` was "command not
-// found" (rc 127). The uninstall removes the link it installed, and nothing else in that directory.
+// linux-vm: the uninstall removed the system copy but left the pb command pointing at it, so the next `pb` was "command not
+// found" (rc 127). The uninstall removes the link it installed, and nothing else.
 func TestUninstallRemovesTheInstalledCommandLinkOnly(t *testing.T) {
-	home, system := t.TempDir(), t.TempDir()
+	system := t.TempDir()
 	worker := filepath.Join(system, "pb")
 	if err := os.WriteFile(worker, []byte("binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	bin := filepath.Join(home, ".local", "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(bin, "pb")
+	link := temporaryCommandPath(t)
 	if err := os.Symlink(worker, link); err != nil {
 		t.Fatal(err)
 	}
-	request, paths := Request{Home: home}, installPaths{worker: worker}
-	if err := removeCommandLink(request, paths); err != nil {
+	paths := installPaths{worker: worker}
+	if err := removeCommandLink(paths); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(link); !errors.Is(err, os.ErrNotExist) {
@@ -660,7 +629,7 @@ func TestUninstallRemovesTheInstalledCommandLinkOnly(t *testing.T) {
 	if _, err := os.Lstat(worker); err != nil {
 		t.Fatalf("the link's target was touched: %v", err)
 	}
-	// The account's own `pb` (another target, or a regular file) is not ours.
+	// Another `pb` there (another target, or a regular file) is not ours.
 	other := filepath.Join(system, "other")
 	if err := os.WriteFile(other, []byte("mine"), 0o755); err != nil {
 		t.Fatal(err)
@@ -669,11 +638,11 @@ func TestUninstallRemovesTheInstalledCommandLinkOnly(t *testing.T) {
 		if err := own(); err != nil {
 			t.Fatal(err)
 		}
-		if err := removeCommandLink(request, paths); err != nil {
+		if err := removeCommandLink(paths); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := os.Lstat(link); err != nil {
-			t.Fatalf("the account's own pb was removed: %v", err)
+			t.Fatalf("another pb was removed: %v", err)
 		}
 		if err := os.Remove(link); err != nil {
 			t.Fatal(err)
@@ -681,10 +650,10 @@ func TestUninstallRemovesTheInstalledCommandLinkOnly(t *testing.T) {
 	}
 }
 
-// L46: an interrupted command replacement left ~/.local/bin/.pb-backup-<n> -> worker behind every uninstall
-// (rollback device check 11-27, macOS). Only pb's own backup links go; the account's files stay.
+// L46: an interrupted command replacement left .pb-backup-<n> -> worker beside the pb command behind every uninstall
+// (rollback device check 11-27, macOS). Only pb's own backup links go; other files stay.
 func TestUninstallRemovesPbBackupLinks(t *testing.T) {
-	home, system := t.TempDir(), t.TempDir()
+	prefix, system := t.TempDir(), t.TempDir()
 	worker := filepath.Join(system, "pb")
 	other := filepath.Join(system, "other")
 	for _, path := range []string{worker, other} {
@@ -692,16 +661,19 @@ func TestUninstallRemovesPbBackupLinks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	bin := filepath.Join(home, ".local", "bin")
+	bin := filepath.Join(prefix, "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	previousPath, previousOwner := systemCommandPath, commandOwnerUID
+	t.Cleanup(func() { systemCommandPath, commandOwnerUID = previousPath, previousOwner })
+	systemCommandPath, commandOwnerUID = filepath.Join(bin, "pb"), os.Getuid()
 	ours := filepath.Join(bin, ".pb-backup-1795776484307765000")
 	if err := os.Symlink(worker, ours); err != nil {
 		t.Fatal(err)
 	}
 	kept := map[string]func(string) error{
-		".pb-backup-2":       func(p string) error { return os.WriteFile(p, []byte("mine"), 0o755) }, // the account's own previous pb
+		".pb-backup-2":       func(p string) error { return os.WriteFile(p, []byte("mine"), 0o755) }, // someone's own previous pb
 		".pb-backup-3":       func(p string) error { return os.Symlink(other, p) },
 		".pb-backup-x":       func(p string) error { return os.Symlink(worker, p) },
 		".pb-backup-4-other": func(p string) error { return os.Symlink(worker, p) },
@@ -711,7 +683,7 @@ func TestUninstallRemovesPbBackupLinks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := removeCommandLink(Request{Home: home, UID: os.Getuid()}, installPaths{worker: worker}); err != nil {
+	if err := removeCommandLink(installPaths{worker: worker}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(ours); !errors.Is(err, os.ErrNotExist) {
@@ -725,44 +697,41 @@ func TestUninstallRemovesPbBackupLinks(t *testing.T) {
 	if _, err := os.Lstat(worker); err != nil {
 		t.Fatalf("the backup's target was touched: %v", err)
 	}
-	// Another account's link of the same shape is not this account's.
+	// A link of the same shape owned by someone else is not the installer's.
 	if err := os.Symlink(worker, ours); err != nil {
 		t.Fatal(err)
 	}
-	if err := removeCommandLink(Request{Home: home, UID: os.Getuid() + 1}, installPaths{worker: worker}); err != nil {
+	commandOwnerUID = os.Getuid() + 1
+	if err := removeCommandLink(installPaths{worker: worker}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(ours); err != nil {
-		t.Fatalf("a link owned by another account was removed: %v", err)
+		t.Fatalf("a link owned by another user was removed: %v", err)
 	}
 }
 
-// Regression (e33aec9f3): the root uninstall removed ~/.local/bin/pb even for `pb reset`, which keeps its CLI slot, so
-// the pairing that follows a reset found no `pb` (reset_lifecycle.py on a test VM: FileNotFoundError ~/.local/bin/pb).
+// Regression (e33aec9f3): the root uninstall removed the pb command even for `pb reset`, which keeps its CLI slot, so
+// the pairing that follows a reset found no `pb` (reset_lifecycle.py on a test VM: FileNotFoundError).
 func TestResetKeepsTheCommandLinkOfTheRetainedCLI(t *testing.T) {
-	home, root := t.TempDir(), t.TempDir()
+	root := t.TempDir()
 	worker := filepath.Join(root, "pb")
 	if err := os.WriteFile(worker, []byte("binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	bin := filepath.Join(home, ".local", "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(bin, "pb")
+	link := temporaryCommandPath(t)
 	if err := os.Symlink(worker, link); err != nil {
 		t.Fatal(err)
 	}
 	paths := installPaths{root: root, worker: worker, metadata: filepath.Join(root, "install-metadata.json")}
 	ok := func(context.Context) error { return nil }
 	reset := context.WithValue(context.Background(), resetCLIContextKey{}, worker)
-	if err := finalizeUninstall(reset, Request{Home: home}, paths, ok, ok); err != nil {
+	if err := finalizeUninstall(reset, Request{}, paths, ok, ok); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(link); err != nil {
 		t.Fatalf("reset removed the command link of the CLI it kept: %v", err)
 	}
-	if err := finalizeUninstall(context.Background(), Request{Home: home}, paths, ok, ok); err != nil {
+	if err := finalizeUninstall(context.Background(), Request{}, paths, ok, ok); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(link); !errors.Is(err, os.ErrNotExist) {
@@ -771,8 +740,8 @@ func TestResetKeepsTheCommandLinkOfTheRetainedCLI(t *testing.T) {
 }
 
 // A corrupt service-lifecycle.json makes the native uninstall unable to say what to stop. It must say so with the
-// typed uncertainty (the purge sweep keys on it to remove everything by name) and change nothing itself. The state
-// goes in the real (root-owned) location of a uid no account has, and is removed afterwards.
+// typed uncertainty (the purge sweep keys on it to remove everything by name) and change nothing itself. Every path
+// the uninstall reads or writes is under a temporary root-owned directory, never the machine's installation.
 func TestUninstallWithACorruptLifecycleFileReportsItTypedAndChangesNothing(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("requires protected installation custody")
@@ -780,9 +749,26 @@ func TestUninstallWithACorruptLifecycleFileReportsItTypedAndChangesNothing(t *te
 	request := validRequest(t)
 	request.UID = 2147482990
 	request.GID, request.User, request.Group = request.UID, "pbtest", "pbtest"
-	paths := platformPaths(request.UID)
-	request.Executable = paths.worker
+	base, err := os.MkdirTemp("/tmp", "paperboat-corrupt-lifecycle-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	if base, err = filepath.EvalSymlinks(base); err != nil {
+		t.Fatal(err)
+	}
+	// The system install root: the carrier description is refused for release slots anywhere else. Only on a
+	// machine without an installation; the state directories are the test's own.
+	paths := platformPaths()
+	if _, err := os.Lstat(paths.root); !errors.Is(err, os.ErrNotExist) {
+		t.Skip("this machine has a Paperboat installation")
+	}
 	t.Cleanup(func() { _ = os.RemoveAll(paths.root) })
+	paths.installerState, paths.runtimeState = filepath.Join(base, "installer"), filepath.Join(base, "runtime")
+	paths.updateState = filepath.Join(base, "updated")
+	paths.journal = filepath.Join(paths.installerState, "install-journal.json")
+	paths.metadata = filepath.Join(paths.installerState, "install-metadata.json")
+	request.Executable = paths.worker
 	lifecycle := filepath.Join(paths.root, "service-lifecycle")
 	if err := os.MkdirAll(lifecycle, 0o700); err != nil {
 		t.Fatal(err)
@@ -791,7 +777,7 @@ func TestUninstallWithACorruptLifecycleFileReportsItTypedAndChangesNothing(t *te
 	if err := os.WriteFile(corrupt, []byte("{corrupt"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := uninstallValidated(t.Context(), request, paths)
+	err = uninstallValidated(t.Context(), request, paths)
 	if !errors.Is(err, service.ErrLifecycleUncertain) {
 		t.Fatalf("a corrupt lifecycle file was reported as %v, not the typed uncertainty", err)
 	}

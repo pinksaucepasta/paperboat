@@ -30,7 +30,7 @@ func workerEnvironment(request Request) map[string]string {
 	return map[string]string{
 		"HOME": request.Home, "PATH": request.Path,
 		"PAPERBOAT_RUNTIME_STATE_ROOT": request.StateRoot, "PAPERBOAT_WORKSPACE_ROOT": request.WorkspaceRoot,
-		"PAPERBOAT_SESSION_OWNER_CATALOG": filepath.Join(platformPaths(request.UID).root, "session-owners"),
+		"PAPERBOAT_SESSION_OWNER_CATALOG": filepath.Join(platformPaths().root, "session-owners"),
 		"PAPERBOAT_CONTROL_URL":           request.ControlURL, "PAPERBOAT_MACHINE_ID": request.UserMachineID,
 		"PAPERBOAT_SHELL": request.Shell, "PAPERBOAT_RUNTIME_LISTEN_ADDRESS": request.HelperListenAddress,
 		"PAPERBOAT_RUNTIME_SERVICE_SCOPE": "system",
@@ -118,6 +118,19 @@ func CheckSuppliedExecutable(path string, uid int) error {
 		return hostInstallFailure("inspecting installation state failed", ErrInvalidRequest, err)
 	}
 	return suppliedExecutableProblem(path, info, uid)
+}
+
+// checkOwnedDirectory checks the directory path names, links resolved once (macOS root's home is below the /var
+// link): what it resolves to must be the account's own and writable by no other.
+func checkOwnedDirectory(path string, uid int) error {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return ErrInvalidRequest
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	return checkCanonicalOwnedDirectory(resolved, uid)
 }
 
 func canonicalOwnedDirectory(path string, uid int) bool {

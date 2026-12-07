@@ -147,15 +147,7 @@ func windowsHostDiagnostics(ctx context.Context) (response hostservice.Response,
 	}
 	timed, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	instance, err := currentWindowsRuntimeInstance()
-	if err != nil {
-		return hostservice.Response{}, err
-	}
-	socket, err := hostservice.WindowsSocketPath(instance.name)
-	if err != nil {
-		return hostservice.Response{}, err
-	}
-	connection, err := winpipe.Dial(timed, socket, "")
+	connection, err := winpipe.Dial(timed, hostservice.DefaultSocketPath(), "")
 	if err != nil {
 		return hostservice.Response{}, err
 	}

@@ -138,17 +138,3 @@ func TestInstallerAsksForCurlWhenItIsMissing(t *testing.T) {
 		t.Fatalf("missing curl was not reported: %v %s", err, output)
 	}
 }
-
-// macOS installs per user: as root with no normal user behind sudo, the installer refuses before downloading anything.
-func TestInstallerRefusesRootOnMacOSBeforeDownloading(t *testing.T) {
-	skipOnWindows(t)
-	r := macRelease(t)
-	r.path = limitedTools(t, r, "0")
-	output, err := r.run(t, []string{"--no-setup"})
-	if err == nil || !strings.Contains(output, "On macOS, Paperboat installs for your own user, not root: run the install command without sudo") || strings.Contains(output, "rerun this installer") {
-		t.Fatalf("want only the root refusal: %v %s", err, output)
-	}
-	if downloads := r.downloads(t); len(downloads) != 0 {
-		t.Fatalf("downloaded before refusing: %v", downloads)
-	}
-}

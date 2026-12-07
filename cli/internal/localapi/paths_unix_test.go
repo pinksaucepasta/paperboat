@@ -37,35 +37,23 @@ func TestResolvePathsUsesCanonicalStateAndSafeRuntimeFallback(t *testing.T) {
 	}
 }
 
-func TestResolvePathsUsesSafeRuntimeAndIgnoresRelativeOverrides(t *testing.T) {
+// A system daemon has no login session: a session's runtime directory never moves the socket, and a relative XDG
+// value is ignored.
+func TestResolvePathsIgnoresTheLoginSessionAndRelativeOverrides(t *testing.T) {
 	if runtime.GOOS != "linux" {
-		t.Skip("Linux XDG runtime overrides")
+		t.Skip("Linux XDG overrides")
 	}
 	home := localAPITestDir(t)
 	runtimeRoot := filepath.Join(home, "runtime")
 	if err := os.Mkdir(runtimeRoot, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	environment := map[string]string{}
-	if runtime.GOOS == "linux" {
-		environment["XDG_STATE_HOME"] = filepath.Join(home, "state")
-		environment["XDG_RUNTIME_DIR"] = runtimeRoot
-	} else {
-		environment["TMPDIR"] = runtimeRoot
-	}
+	environment := map[string]string{"XDG_STATE_HOME": filepath.Join(home, "state"), "XDG_RUNTIME_DIR": runtimeRoot}
 	paths, err := ResolvePaths(func(key string) string { return environment[key] }, home, os.Geteuid())
-	want := filepath.Join(runtimeRoot, "paperboat")
-	if os.Geteuid() == 0 { // root never uses a login session's runtime directory (CI runs as root)
-		want = filepath.Join(home, "state", "paperboat", "run")
-	}
-	if err != nil || paths.RuntimeRoot != want {
+	if err != nil || paths.RuntimeRoot != filepath.Join(home, "state", "paperboat", "run") {
 		t.Fatalf("paths=%#v err=%v", paths, err)
 	}
-	if runtime.GOOS == "linux" {
-		environment["XDG_STATE_HOME"] = "relative"
-	} else {
-		environment["TMPDIR"] = "relative"
-	}
+	environment["XDG_STATE_HOME"] = "relative"
 	// A relative XDG value is ignored (XDG spec) and the default is used, never an error.
 	paths, err = ResolvePaths(func(key string) string { return environment[key] }, home, os.Geteuid())
 	if err != nil || paths.StateRoot != filepath.Join(home, ".local", "state", "paperboat") {
@@ -93,42 +81,6 @@ func TestDarwinSocketNamespaceIndependentOfTemporaryEnvironment(t *testing.T) {
 		if err != nil || paths.RuntimeRoot != want || paths.SocketPath != filepath.Join(want, "local-api.sock") {
 			t.Fatalf("TMPDIR=%q paths=%#v err=%v", temporary, paths, err)
 		}
-	}
-}
-
-func TestResolvePathsRejectsPermissiveOwnedRuntimeDirectory(t *testing.T) {
-	home := localAPITestDir(t)
-	runtimeRoot := filepath.Join(home, "runtime")
-	if err := os.Mkdir(runtimeRoot, 0o733); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(runtimeRoot, 0o733); err != nil {
-		t.Fatal(err)
-	}
-	environment := map[string]string{}
-	if runtime.GOOS == "linux" {
-		environment["XDG_STATE_HOME"] = filepath.Join(home, "state")
-		environment["XDG_RUNTIME_DIR"] = runtimeRoot
-	} else {
-		environment["TMPDIR"] = runtimeRoot
-	}
-	paths, err := ResolvePaths(func(key string) string { return environment[key] }, home, os.Geteuid())
-	if err != nil || paths.RuntimeRoot == filepath.Join(runtimeRoot, "paperboat") {
-		t.Fatalf("paths=%#v err=%v", paths, err)
-	}
-}
-
-func TestRootSocketIgnoresTheLoginSessionRuntimeDirectory(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("Linux runtime directory")
-	}
-	// "/" is root-owned and not group/world writable, so it would otherwise pass as root's runtime directory.
-	base, err := linuxRuntimeBase(func(key string) string { return map[string]string{"XDG_RUNTIME_DIR": "/"}[key] }, 0)
-	if err != nil || base != "" {
-		t.Fatalf("root runtime base = %q, %v", base, err)
-	}
-	if base, err := linuxRuntimeBase(func(string) string { return "relative" }, 1000); err != nil || base == "relative" {
-		t.Fatalf("relative XDG_RUNTIME_DIR = %q, %v; want the default", base, err)
 	}
 }
 

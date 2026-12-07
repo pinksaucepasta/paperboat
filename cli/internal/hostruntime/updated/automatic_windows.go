@@ -100,7 +100,7 @@ func (c *windowsController) automaticCheck(ctx context.Context) (autoupdate.Resu
 	}
 	if response.Pending {
 		if err := c.handoffAutomaticActivation(ctx, func(context.Context) error {
-			err := startWindowsActivator(c.config.OwnerSID)
+			err := startWindowsActivator()
 			if errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 				return nil
 			}

@@ -57,16 +57,15 @@ def version():
 
 
 def updater_pid():
-    """The main pid of this account's updater (systemd unit or launchd job), never another account's."""
-    uid = os.getuid()
+    """The main pid of this machine's updater (systemd unit or launchd job)."""
     if shutil.which('systemctl'):
-        out = subprocess.run(['systemctl', 'show', '-p', 'MainPID', '--value', 'paperboat-updated-u%d.service' % uid],
+        out = subprocess.run(['systemctl', 'show', '-p', 'MainPID', '--value', 'paperboat-updated.service'],
                              capture_output=True, text=True, timeout=30).stdout.strip()
     else:
-        out = subprocess.run(['sudo', '-n', 'launchctl', 'print', 'system/com.pinksaucepasta.paperboat.updated.u%d' % uid],
+        out = subprocess.run(['sudo', '-n', 'launchctl', 'print', 'system/com.pinksaucepasta.paperboat.updated'],
                              capture_output=True, text=True, timeout=30).stdout
         out = next((line.split('=', 1)[1].strip() for line in out.splitlines() if line.strip().startswith('pid =')), '')
-    assert out.isdigit() and out != '0', 'no running updater for uid %d' % uid
+    assert out.isdigit() and out != '0', 'no running updater'
     return out
 
 
@@ -75,19 +74,18 @@ def updater(action, pid=None):
     freeze returns the frozen pid; wake takes it."""
     device = winhost.device()
     if device:
-        script = {'restart': "Restart-Service -Name 'PaperboatUpdated-*' -Force",
-                  'freeze': "Stop-Service -Name 'PaperboatUpdated-*' -Force",
+        script = {'restart': "Restart-Service -Name 'PaperboatUpdated*' -Force",
+                  'freeze': "Stop-Service -Name 'PaperboatUpdated*' -Force",
                   # a service something else started again while "asleep" would hide the missed window: say so
-                  'wake': "if((Get-Service -Name 'PaperboatUpdated-*').Status -ne 'Stopped'){throw 'the updater was started while it should sleep'};"
-                          "Start-Service -Name 'PaperboatUpdated-*'"}[action]
+                  'wake': "if((Get-Service -Name 'PaperboatUpdated*').Status -ne 'Stopped'){throw 'the updater was started while it should sleep'};"
+                          "Start-Service -Name 'PaperboatUpdated*'"}[action]
         device.ps('updater ' + action, script, timeout=120)
         return None
-    uid = os.getuid()
     if action == 'restart':
         if shutil.which('systemctl'):
-            command = ['sudo', '-n', 'systemctl', 'restart', 'paperboat-updated-u%d.service' % uid]
+            command = ['sudo', '-n', 'systemctl', 'restart', 'paperboat-updated.service']
         else:
-            command = ['sudo', '-n', 'launchctl', 'kickstart', '-k', 'system/com.pinksaucepasta.paperboat.updated.u%d' % uid]
+            command = ['sudo', '-n', 'launchctl', 'kickstart', '-k', 'system/com.pinksaucepasta.paperboat.updated']
         subprocess.run(command, check=True, capture_output=True, text=True, timeout=120)
         return
     if action == 'freeze':

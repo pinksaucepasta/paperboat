@@ -12,19 +12,18 @@ import (
 )
 
 // Review of 083679b72: a carrier service registered without its generation descriptor is removed by the sweep;
-// the active generation, the generations the descriptors named and other accounts' or kinds' services are not.
+// the active generation, the generations the descriptors named and other kinds' services are not.
 func TestWindowsCarrierSweepRemovesOrphanServices(t *testing.T) {
-	instance := "u" + strings.Repeat("a", 24)
 	active, known, orphan := strings.Repeat("1", 32), strings.Repeat("2", 32), strings.Repeat("3", 32)
 	inventory, remove := windowsGenerationServiceInventory, removeWindowsServiceDeclaration
 	t.Cleanup(func() { windowsGenerationServiceInventory, removeWindowsServiceDeclaration = inventory, remove })
 	windowsGenerationServiceInventory = func(context.Context, string) ([]string, error) {
 		return []string{
-			"PaperboatCarrier-" + instance + "-" + active,
-			"PaperboatCarrier-" + instance + "-" + known,
-			"PaperboatCarrier-" + instance + "-" + orphan,
-			"PaperboatHostd-" + instance + "-" + orphan,
-			"PaperboatSessionOwner-" + instance + "-" + orphan,
+			"PaperboatCarrier-" + active,
+			"PaperboatCarrier-" + known,
+			"PaperboatCarrier-" + orphan,
+			"PaperboatHostd-" + orphan,
+			"PaperboatSessionOwner-" + orphan,
 		}, nil
 	}
 	var removed []string
@@ -32,10 +31,10 @@ func TestWindowsCarrierSweepRemovesOrphanServices(t *testing.T) {
 		removed = append(removed, strings.TrimSuffix(filepath.Base(definition), ".json"))
 		return nil
 	}
-	if err := removeOrphanWindowsCarrierServices(context.Background(), instance, []string{active, known}); err != nil {
+	if err := removeOrphanWindowsCarrierServices(context.Background(), systemInstance, []string{active, known}); err != nil {
 		t.Fatal(err)
 	}
-	if len(removed) != 1 || removed[0] != "PaperboatCarrier-"+instance+"-"+orphan {
+	if len(removed) != 1 || removed[0] != "PaperboatCarrier-"+orphan {
 		t.Fatalf("removed %v, want only the orphan carrier", removed)
 	}
 }
@@ -44,15 +43,14 @@ func TestWindowsCarrierSweepRemovesOrphanServices(t *testing.T) {
 // (it must not start at boot beside the installed one) and kept; once it has exited the sweep removes it; the
 // installed generation is never touched.
 func TestWindowsHostdSweepDisablesARunningReplacedGeneration(t *testing.T) {
-	instance := "u" + strings.Repeat("b", 24)
 	installed, draining, exited := strings.Repeat("1", 32), strings.Repeat("2", 32), strings.Repeat("3", 32)
-	name := func(generation string) string { return "PaperboatHostd-" + instance + "-" + generation }
+	name := func(generation string) string { return "PaperboatHostd-" + generation }
 	inventory, inspect, remove, disable := windowsGenerationServiceInventory, inspectWindowsServiceDeclaration, removeWindowsServiceDeclaration, disableWindowsServiceDeclaration
 	t.Cleanup(func() {
 		windowsGenerationServiceInventory, inspectWindowsServiceDeclaration, removeWindowsServiceDeclaration, disableWindowsServiceDeclaration = inventory, inspect, remove, disable
 	})
 	windowsGenerationServiceInventory = func(context.Context, string) ([]string, error) {
-		return []string{name(installed), name(draining), name(exited), "PaperboatCarrier-" + instance + "-" + exited}, nil
+		return []string{name(installed), name(draining), name(exited), "PaperboatCarrier-" + exited}, nil
 	}
 	base := func(definition string) string { return strings.TrimSuffix(filepath.Base(definition), ".json") }
 	inspectWindowsServiceDeclaration = func(_ context.Context, definition string) (service.NativeControllerStatus, error) {
@@ -67,7 +65,7 @@ func TestWindowsHostdSweepDisablesARunningReplacedGeneration(t *testing.T) {
 		disabled = append(disabled, base(definition))
 		return nil
 	}
-	if err := removeWindowsHostdGenerations(context.Background(), instance, installed, true); err != nil {
+	if err := removeWindowsHostdGenerations(context.Background(), "", installed, true); err != nil {
 		t.Fatal(err)
 	}
 	if len(disabled) != 1 || disabled[0] != name(draining) || len(removed) != 1 || removed[0] != name(exited) {

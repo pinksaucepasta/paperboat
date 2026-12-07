@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -25,7 +24,7 @@ import (
 type installDependencies struct {
 	// installService owns the one production boundary that registers the local daemon.
 	installService     localDaemonServiceInstaller
-	installExecutable  func(context.Context, string, installsource.Source, string, string) (string, error)
+	installExecutable  func(context.Context, string, installsource.Source, string) (string, error)
 	runningSource      func() (string, installsource.Source, error)
 	verifySetupSource  func() error
 	setupBackend       func(*command.Context) (*api.Client, error)
@@ -42,8 +41,6 @@ type installDependencies struct {
 	serverAnswers      func(context.Context, string) error
 	awaitingEnrollment func(context.Context) bool // the local daemon says this computer is signed out or not added
 	inheritedServer    func() (string, bool)      // saved or installed server a plain pb install keeps (known=false: cannot tell)
-	// addToShellPath adds the pb directory to the user's shell startup files (nil: leave them alone, as in tests).
-	addToShellPath func(directory string, optOut bool) ([]string, error)
 }
 
 func defaultInstallDependencies() installDependencies {
@@ -65,7 +62,6 @@ func defaultInstallDependencies() installDependencies {
 		disconnectMachine:  disconnectOwnMachine,
 		serverAnswers:      serverAnswersAsAPI,
 		awaitingEnrollment: localDaemonAwaitingEnrollment,
-		addToShellPath:     addCurrentUserShellPath,
 		inheritedServer:    inheritedInstallServer,
 	}
 }
@@ -81,7 +77,7 @@ func installCurrentUserService(ctx context.Context, executable, configPath, serv
 	if testing.Testing() {
 		return errors.New("local daemon installation is disabled during command tests")
 	}
-	return localdaemon.InstallCurrentUserService(ctx, executable, configPath, server)
+	return localdaemon.InstallSystemService(ctx, executable, configPath, server)
 }
 
 // inheritedInstallServer reads this computer's saved or installed server; a command test never reads the
@@ -91,12 +87,4 @@ func inheritedInstallServer() (string, bool) {
 		return "", false
 	}
 	return hostruntimecmd.InheritedInstallServer()
-}
-
-func addCurrentUserShellPath(directory string, optOut bool) ([]string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil, nil
-	}
-	return addInstallDirToShellPath(home, directory, os.Getenv("PATH"), os.Geteuid(), optOut)
 }

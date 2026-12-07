@@ -6,20 +6,24 @@ import (
 	service "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
 
-// Without systemd every user's daemon runs detached, root included; systemd hosts keep the systemd controller.
-func TestUserDaemonControllerWithoutSystemd(t *testing.T) {
+// Without systemd the daemon runs detached from a declaration under the operator's home; systemd hosts run the
+// system unit.
+func TestDaemonControllerWithoutSystemd(t *testing.T) {
 	old := service.SystemdAvailable
 	t.Cleanup(func() { service.SystemdAvailable = old })
 
 	service.SystemdAvailable = func() bool { return false }
-	if _, ok := userDaemonController(service.ExecRunner{}, "paperboatd.service", 1000, "/h/.config/systemd/user/paperboatd.service").(service.DetachedController); !ok {
-		t.Fatal("non-root without systemd did not get the detached controller")
+	if got, want := daemonDeclarationPath("linux", "/h", "paperboatd.service"), "/h/.config/systemd/user/paperboatd.service"; got != want {
+		t.Fatalf("declaration=%q want %q", got, want)
 	}
-	if _, ok := userDaemonController(service.ExecRunner{}, "paperboatd.service", 0, "/etc/systemd/system/paperboatd.service").(service.DetachedController); !ok {
-		t.Fatal("root without systemd did not get the detached controller")
+	if _, ok := daemonController(service.ExecRunner{}, "paperboatd.service", "/h/.config/systemd/user/paperboatd.service").(service.DetachedController); !ok {
+		t.Fatal("a host without systemd did not get the detached controller")
 	}
 	service.SystemdAvailable = func() bool { return true }
-	if _, ok := userDaemonController(service.ExecRunner{}, "paperboatd.service", 1000, "/x").(service.SystemdController); !ok {
-		t.Fatal("a systemd host must keep the user systemd manager")
+	if got, want := daemonDeclarationPath("linux", "/h", "paperboatd.service"), "/etc/systemd/system/paperboatd.service"; got != want {
+		t.Fatalf("declaration=%q want %q", got, want)
+	}
+	if _, ok := daemonController(service.ExecRunner{}, "paperboatd.service", "/x").(service.SystemdController); !ok {
+		t.Fatal("a systemd host must run the system unit")
 	}
 }

@@ -23,17 +23,17 @@ func plantDarwinHalfInstall(t *testing.T, root string) []string {
 	sha := generation + generation
 	planted := []string{}
 	for _, label := range []string{
-		"com.pinksaucepasta.paperboat.runtime-privileged.u501",
-		"com.pinksaucepasta.paperboat.updated.u501",
-		"com.pinksaucepasta.paperboat.update-activate.u501",
-		"com.pinksaucepasta.paperboat.hostd.u501." + generation,
-		"com.pinksaucepasta.paperboat.hostd.u501." + other,
-		"com.pinksaucepasta.paperboat.carrier.u501." + generation,
-		"com.pinksaucepasta.paperboat.session-owner.u501." + generation,
+		"com.pinksaucepasta.paperboat.runtime-privileged",
+		"com.pinksaucepasta.paperboat.updated",
+		"com.pinksaucepasta.paperboat.update-activate",
+		"com.pinksaucepasta.paperboat.hostd." + generation,
+		"com.pinksaucepasta.paperboat.hostd." + other,
+		"com.pinksaucepasta.paperboat.carrier." + generation,
+		"com.pinksaucepasta.paperboat.session-owner." + generation,
 	} {
 		planted = append(planted, "/Library/LaunchDaemons/"+label+".plist")
 	}
-	helper := "/Library/PrivilegedHelperTools/Paperboat/users/u501/"
+	helper := "/Library/PrivilegedHelperTools/Paperboat/"
 	support := "/Library/Application Support/Paperboat/"
 	planted = append(planted,
 		helper+"bin/pb",
@@ -43,17 +43,17 @@ func plantDarwinHalfInstall(t *testing.T, root string) []string {
 		helper+"carrier/generation-"+generation+".json",
 		helper+"carrier/owner-"+generation+".lock",
 		helper+"session-owners/"+generation+"/descriptor.json",
-		support+"users/u501/install-metadata.json",
-		support+"users/u501/install-journal.json",
-		support+"users/u501/hostd.token",
-		support+"updated-u501/state.json",
-		support+"run/paperboat-hostd-u501/hostd.sock",
-		support+"run/paperboat-updated-u501/control.sock",
-		support+"run/paperboat-host-u501/host-service.sock",
-		support+"ipc/u501-"+generation+"/control.sock",
-		support+"users/u501/power-baseline.json",
-		support+"users/u501/availability-policy.json",
-		"/private/var/log/com.pinksaucepasta.paperboat.hostd.u501."+generation+".log",
+		support+"install-metadata.json",
+		support+"install-journal.json",
+		support+"hostd.token",
+		support+"updated/state.json",
+		support+"run/paperboat-hostd/hostd.sock",
+		support+"run/paperboat-updated/control.sock",
+		support+"run/paperboat-host/host-service.sock",
+		support+"ipc/"+generation+"/control.sock",
+		support+"power-baseline.json",
+		support+"availability-policy.json",
+		"/private/var/log/com.pinksaucepasta.paperboat.hostd."+generation+".log",
 	)
 	for _, path := range planted {
 		plantFile(t, root, path)
@@ -68,10 +68,10 @@ func TestDarwinPurgeClearsAHalfInstallAndIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pin := "/Library/PrivilegedHelperTools/Paperboat/users/u501/releases/pins/" +
+	pin := "/Library/PrivilegedHelperTools/Paperboat/releases/pins/" +
 		"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/pb"
 	fake := newPurgeFake(unixProcess{pid: 900, ppid: 1, exe: pin}, unixProcess{pid: 901, ppid: 1, exe: "/usr/sbin/foreign"})
-	fake.jobs = map[int]string{900: "com.pinksaucepasta.paperboat.carrier.u501.0123456789abcdef0123456789abcdef", 901: "com.apple.foreign"}
+	fake.jobs = map[int]string{900: "com.pinksaucepasta.paperboat.carrier.0123456789abcdef0123456789abcdef", 901: "com.apple.foreign"}
 	fake.termExits[900] = true
 	manuals := filepath.Join(root, "usr/local/share/man")
 	if err := documentation.Install(manuals); err != nil {
@@ -92,9 +92,9 @@ func TestDarwinPurgeClearsAHalfInstallAndIsIdempotent(t *testing.T) {
 	}
 	assertGone(t, root,
 		"/Library/PrivilegedHelperTools/Paperboat",
-		"/Library/Application Support/Paperboat/users",
 		"/Library/Application Support/Paperboat/run",
 		"/Library/Application Support/Paperboat/ipc",
+		"/Library/Application Support/Paperboat",
 	)
 	if _, alive := fake.alive[900]; alive {
 		t.Fatal("generation process from the account pin survived")
@@ -123,7 +123,7 @@ func TestDarwinPurgeClearsAHalfInstallAndIsIdempotent(t *testing.T) {
 // F1-09: reset after a failed pair returned before its sweep when the account
 // CLI could not be proven, so it removed nothing and the Mac stayed stuck.
 func TestResetPurgeNeverStopsAtAnUnprovableCLI(t *testing.T) {
-	keep := "/Library/PrivilegedHelperTools/Paperboat/users/u501/bin/pb"
+	keep := "/Library/PrivilegedHelperTools/Paperboat/bin/pb"
 	for _, proven := range []bool{true, false} {
 		root := t.TempDir()
 		planted := plantDarwinHalfInstall(t, root)

@@ -11,7 +11,7 @@ import (
 )
 
 func TestWindowsNativeInstallPinRequiresExactDeclaredBytesAndArguments(t *testing.T) {
-	expected := windowsServiceTarget{Executable: `C:\Paperboat\versions\2026.10.08.32\pb.exe`, SHA256: "digest", Length: 123, Arguments: []string{"daemon", "__runtime-updated", "--instance", "owner"}}
+	expected := windowsServiceTarget{Executable: `C:\Paperboat\versions\2026.10.08.32\pb.exe`, SHA256: "digest", Length: 123, Arguments: []string{"daemon", "__runtime-updated"}}
 	actual := expected
 	identity := service.WindowsExecutableIdentity{Executable: expected.Executable, SHA256: expected.SHA256, Length: expected.Length}
 	if !windowsNativeInstallPinMatches(expected, actual, identity) {
@@ -23,9 +23,9 @@ func TestWindowsNativeInstallPinRequiresExactDeclaredBytesAndArguments(t *testin
 		t.Fatal("wrong bytes accepted")
 	}
 	actual.Arguments = append([]string(nil), expected.Arguments...)
-	actual.Arguments[3] = "another-owner"
+	actual.Arguments[1] = "__runtime-other"
 	if windowsNativeInstallPinMatches(expected, actual, identity) {
-		t.Fatal("wrong owner accepted")
+		t.Fatal("wrong role accepted")
 	}
 }
 

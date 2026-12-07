@@ -8,15 +8,12 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/winpipe"
 	"io"
-	"regexp"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 )
 
 const defaultSocketPath = `\\.\pipe\PaperboatHostService`
-
-var windowsInstancePattern = regexp.MustCompile(`^u[0-9a-f]{24}$`)
 
 var (
 	errResponseInvalidRequest     = errors.New("invalid_request")
@@ -25,13 +22,6 @@ var (
 	errResponseUpdateFailed       = errors.New("update_activation_failed")
 	errResponseSSHFailed          = errors.New("ssh_authorized_keys_reconcile_failed")
 )
-
-func WindowsSocketPath(instance string) (string, error) {
-	if !windowsInstancePattern.MatchString(instance) {
-		return "", ErrInvalidConfig
-	}
-	return defaultSocketPath + "-" + instance, nil
-}
 
 type Client struct {
 	socketPath string

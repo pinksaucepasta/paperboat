@@ -64,10 +64,7 @@ func SuppliedBinary(ctx context.Context, input Request, operation string, hooks 
 			return err
 		}
 	}
-	paths := platformPaths(input.UID)
-	if err := ensureSharedUserParents(paths); err != nil {
-		return err
-	}
+	paths := platformPaths()
 	if err := secureRootDirectory(filepath.Dir(paths.metadata), 0755); err != nil {
 		return err
 	}
@@ -165,12 +162,6 @@ func SuppliedBinary(ctx context.Context, input Request, operation string, hooks 
 			return err
 		}
 		if err = installMachineGuard(ctx, request, &machineguard.UnitSet{Files: rendered.Guard, Revision: rendered.GuardRevision}); err != nil {
-			return err
-		}
-		if err = ensureUserLinger(ctx, request, paths); err != nil {
-			return err
-		}
-		if err = ensureSharedUserParents(paths); err != nil {
 			return err
 		}
 		if _, err = recoverInterrupted(paths); err != nil {

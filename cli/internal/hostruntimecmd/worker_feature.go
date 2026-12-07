@@ -71,14 +71,8 @@ func newWorkerFeature(ctx context.Context, endpoint string, token []byte, worker
 	var reconcileSSH func(context.Context, bool) error
 	var carrierEvents func(context.Context, bool, bool) error
 	if dispatch != nil {
-		instance, err := featureCarrierInstance()
-		if err != nil {
-			return nil, err
-		}
 		ssh := &carrierSSH{
-			read: func(ctx context.Context) (hostinstall.CarrierConfig, error) {
-				return hostinstall.ReadCarrierConfig(ctx, instance)
-			},
+			read:   hostinstall.ReadCarrierConfig,
 			paired: func(config hostinstall.CarrierConfig) bool { return carrierPairedWithHostd(config, endpoint) },
 			apply: func(ctx context.Context, config hostinstall.CarrierConfig, enabled bool) error {
 				return applyFeatureCarrierSSH(ctx, config, worker, epoch, enabled)
@@ -86,7 +80,7 @@ func newWorkerFeature(ctx context.Context, endpoint string, token []byte, worker
 		}
 		reconcileSSH = ssh.reconcile
 		carrierEvents = func(ctx context.Context, refresh, healthy bool) error {
-			config, err := hostinstall.ReadCarrierConfig(ctx, instance)
+			config, err := hostinstall.ReadCarrierConfig(ctx)
 			if err != nil {
 				return err
 			}
@@ -223,15 +217,7 @@ func featureCarrierClient(ctx context.Context, config hostinstall.CarrierConfig,
 }
 
 func featureNativeDispatch(ctx context.Context, bridge *workloadbridge.Client) (*server.NativeDispatchConfig, error) {
-	instance, err := featureCarrierInstance()
-	if err != nil {
-		return nil, err
-	}
-	configPath, err := hostinstall.CarrierConfigPath(instance)
-	if err != nil {
-		return nil, err
-	}
-	_, err = os.Lstat(configPath)
+	_, err := os.Lstat(hostinstall.CarrierConfigPath())
 	if errors.Is(err, os.ErrNotExist) {
 		// The working native owner remains until initial carrier cutover. An
 		// existing malformed declaration must never reactivate that owner.
@@ -240,7 +226,7 @@ func featureNativeDispatch(ctx context.Context, bridge *workloadbridge.Client) (
 	if err != nil {
 		return nil, err
 	}
-	config, err := hostinstall.ReadCarrierConfig(ctx, instance)
+	config, err := hostinstall.ReadCarrierConfig(ctx)
 	if err != nil {
 		return nil, err
 	}

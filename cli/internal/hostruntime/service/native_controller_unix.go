@@ -21,12 +21,9 @@ func (c SystemdController) Inspect(ctx context.Context, _ string) (NativeControl
 	}
 	defer cancel()
 	arguments := []string{"show", c.unit(), "--property=LoadState", "--property=UnitFileState", "--property=ActiveState", "--property=SubState"}
-	if c.User {
-		arguments = append([]string{"--user"}, arguments...)
-	}
 	output, err := runner.Output(operationCtx, "systemctl", arguments...)
 	if err != nil {
-		if systemdUnitAbsent(err) || c.User && systemdUserManagerAbsent(err) {
+		if systemdUnitAbsent(err) {
 			return NativeControllerStatus{}, nil
 		}
 		return NativeControllerStatus{}, err
@@ -51,15 +48,9 @@ func (c SystemdController) Enable(ctx context.Context, _ string) error {
 		return err
 	}
 	defer cancel()
-	arguments := func(values ...string) []string {
-		if c.User {
-			return append([]string{"--user"}, values...)
-		}
-		return values
-	}
 	// enable reloads the manager itself (no --no-reload), which loads the unit file just written; a separate
 	// daemon-reload before it doubled the reloads of every install, ~70 ms each (ptp-base-5, 2026-11-26).
-	return c.Runner.Run(operationCtx, "systemctl", arguments("enable", c.unit())...)
+	return c.Runner.Run(operationCtx, "systemctl", "enable", c.unit())
 }
 
 func (c SystemdController) Disable(ctx context.Context, _ string) error {
@@ -71,11 +62,7 @@ func (c SystemdController) Disable(ctx context.Context, _ string) error {
 		return err
 	}
 	defer cancel()
-	arguments := []string{"disable", c.unit()}
-	if c.User {
-		arguments = append([]string{"--user"}, arguments...)
-	}
-	err = c.Runner.Run(operationCtx, "systemctl", arguments...)
+	err = c.Runner.Run(operationCtx, "systemctl", "disable", c.unit())
 	if systemdUnitAbsent(err) {
 		return nil
 	}
@@ -91,16 +78,10 @@ func (c SystemdController) Start(ctx context.Context, _ string) error {
 		return err
 	}
 	defer cancel()
-	arguments := func(values ...string) []string {
-		if c.User {
-			return append([]string{"--user"}, values...)
-		}
-		return values
-	}
-	if err := c.Runner.Run(operationCtx, "systemctl", arguments("start", c.unit())...); err != nil {
+	if err := c.Runner.Run(operationCtx, "systemctl", "start", c.unit()); err != nil {
 		return err
 	}
-	return c.Runner.Run(operationCtx, "systemctl", arguments("is-active", "--quiet", c.unit())...)
+	return c.Runner.Run(operationCtx, "systemctl", "is-active", "--quiet", c.unit())
 }
 
 func (c SystemdController) Stop(ctx context.Context, _ string) error {
@@ -112,11 +93,7 @@ func (c SystemdController) Stop(ctx context.Context, _ string) error {
 		return err
 	}
 	defer cancel()
-	arguments := []string{"stop", c.unit()}
-	if c.User {
-		arguments = append([]string{"--user"}, arguments...)
-	}
-	err = c.Runner.Run(operationCtx, "systemctl", arguments...)
+	err = c.Runner.Run(operationCtx, "systemctl", "stop", c.unit())
 	if systemdUnitAbsent(err) {
 		return nil
 	}

@@ -117,7 +117,7 @@ if os.uname().sysname == 'Darwin':
         token = base64.b64decode(token[len('go-keyring-base64:'):]).decode()
     elif token.startswith('go-keyring-encoded:'):
         token = bytes.fromhex(token[len('go-keyring-encoded:'):]).decode()
-    shown = json.loads(subprocess.run([home + '/.local/bin/pb', 'config', 'show', '--json'], capture_output=True, text=True).stdout)
+    shown = json.loads(subprocess.run(['/usr/local/bin/pb', 'config', 'show', '--json'], capture_output=True, text=True).stdout)
     server = shown.get('data', shown)['server_url']
 else:
     token = open(glob.glob(home + '/.config/paperboat/credentials/secrets/profile-*-access.secret')[0]).read().strip()
@@ -146,7 +146,7 @@ print(json.dumps({'allow_private_access': value}))
 
 def ssh(destination, command, timeout=180, stdin=None):
     return subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', destination,
-                           'export PATH=$HOME/.local/bin:$PATH; ' + command],
+                           '' + command],
                           capture_output=True, text=True, timeout=timeout, input=stdin)
 
 

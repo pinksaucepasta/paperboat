@@ -44,7 +44,7 @@ func TestFailedInstallInventoryIsBoundedAndCancelledInstallStartsNone(t *testing
 
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(errors.New("cancelled by the caller"))
-	if _, err := InstallRunningBinary(ctx, executable, source, filepath.Join(home, "bin"), ""); err == nil {
+	if _, err := installRunningBinaryIn(ctx, executable, source, filepath.Join(home, "bin"), ""); err == nil {
 		t.Fatal("cancelled install succeeded")
 	}
 	if len(children) != 0 {
@@ -52,7 +52,7 @@ func TestFailedInstallInventoryIsBoundedAndCancelledInstallStartsNone(t *testing
 	}
 
 	children = nil
-	if _, err := InstallRunningBinary(t.Context(), executable, source, filepath.Join(home, "bin"), ""); err == nil {
+	if _, err := installRunningBinaryIn(t.Context(), executable, source, filepath.Join(home, "bin"), ""); err == nil {
 		t.Fatal("failed install succeeded")
 	}
 	if want := []started{{"install-supplied", false}, {"inventory", true}}; !reflect.DeepEqual(children, want) {
@@ -105,7 +105,7 @@ func TestInventoryOnAnOlderServiceNamesTheVersionNotAnInvalidResult(t *testing.T
 	inspectInventoryExecutable = func(context.Context, string) (installsource.Source, error) {
 		return installsource.Source{Version: "dev-ab41be003"}, nil
 	}
-	_, err := InstallRunningBinary(t.Context(), executable, source, filepath.Join(home, "bin"), "")
+	_, err := installRunningBinaryIn(t.Context(), executable, source, filepath.Join(home, "bin"), "")
 	var unsupported InventoryUnsupportedError
 	if !errors.As(err, &unsupported) || unsupported.Version != "dev-ab41be003" {
 		t.Fatalf("err = %v, want InventoryUnsupportedError naming dev-ab41be003", err)
@@ -133,7 +133,7 @@ func TestInstallRefusedForDiskSpaceChangesNothingAndStopsThere(t *testing.T) {
 		return exec.CommandContext(ctx, "/bin/false")
 	}
 	directory := filepath.Join(home, "bin")
-	_, err := InstallRunningBinary(t.Context(), executable, source, directory, "")
+	_, err := installRunningBinaryIn(t.Context(), executable, source, directory, "")
 	if !errors.Is(err, hostinstall.ErrInsufficientSpace) {
 		t.Fatalf("install on a full disk = %v, want ErrInsufficientSpace", err)
 	}
@@ -151,7 +151,7 @@ func TestInstallRefusedForDiskSpaceChangesNothingAndStopsThere(t *testing.T) {
 // that has one would run the real service manager, so the test skips there.
 func TestFailedServiceReplacementRollsTheUpdateBackToThePreviousCommand(t *testing.T) {
 	executable, source, home := suppliedInstallFixture(t)
-	layout, err := service.UserLayout(runtime.GOOS, os.Getuid())
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestFailedServiceReplacementRollsTheUpdateBackToThePreviousCommand(t *testi
 		// request is written, and on macOS that write fails with something other than the EPIPE exec ignores.
 		return exec.CommandContext(ctx, "/bin/sh", "-c", "cat >/dev/null")
 	}
-	_, err = InstallRunningBinary(t.Context(), executable, source, directory, "")
+	_, err = installRunningBinaryIn(t.Context(), executable, source, directory, "")
 	if err == nil || !strings.Contains(err.Error(), "Paperboat executable is unavailable") {
 		t.Fatalf("update with a failing service replacement = %v, want the failed step named", err)
 	}
@@ -198,7 +198,7 @@ func TestFailedServiceReplacementRollsTheUpdateBackToThePreviousCommand(t *testi
 // nothing is rolled back, the new pb command stays, and the error names the failed step. Same fixture as above.
 func TestFailedStepAfterACommittedUpdateKeepsTheNewVersionAndNamesTheStep(t *testing.T) {
 	executable, source, home := suppliedInstallFixture(t)
-	layout, err := service.UserLayout(runtime.GOOS, os.Getuid())
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestFailedStepAfterACommittedUpdateKeepsTheNewVersionAndNamesTheStep(t *tes
 		// request is written, and on macOS that write fails with something other than the EPIPE exec ignores.
 		return exec.CommandContext(ctx, "/bin/sh", "-c", "cat >/dev/null")
 	}
-	_, err = InstallRunningBinary(t.Context(), executable, source, directory, "")
+	_, err = installRunningBinaryIn(t.Context(), executable, source, directory, "")
 	if err == nil || !strings.Contains(err.Error(), "new Paperboat version is installed") || errors.Is(err, hostinstall.ErrNoPendingInstallation) {
 		t.Fatalf("update failing after its commit = %v, want the installed version and no rollback error", err)
 	}
@@ -244,8 +244,10 @@ func TestFailedStepAfterACommittedUpdateKeepsTheNewVersionAndNamesTheStep(t *tes
 	if want := []string{"install-supplied", "rollback-supplied", "inventory"}; !reflect.DeepEqual(operations, want) {
 		t.Fatalf("privileged steps = %v, want %v", operations, want)
 	}
-	if target, err := os.Readlink(filepath.Join(directory, "pb")); err != nil || target == previous {
-		t.Fatalf("pb command points at %q (%v) after a committed update, want the new version", target, err)
+	// Only root writes the command directory itself; otherwise the privileged install step (faked here) places the
+	// link, and the user side leaves it as it found it.
+	if target, err := os.Readlink(filepath.Join(directory, "pb")); err != nil || (target == previous) == (os.Geteuid() == 0) {
+		t.Fatalf("pb command points at %q (%v) after a committed update as uid %d", target, err, os.Geteuid())
 	}
 }
 
@@ -253,7 +255,7 @@ func TestFailedStepAfterACommittedUpdateKeepsTheNewVersionAndNamesTheStep(t *tes
 // "exit status 1". The step's last stderr is kept in the error's causes.
 func TestFailedInstallStepKeepsItsPrintedReasonInTheCause(t *testing.T) {
 	executable, source, home := suppliedInstallFixture(t)
-	layout, err := service.UserLayout(runtime.GOOS, os.Getuid())
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +277,7 @@ func TestFailedInstallStepKeepsItsPrintedReasonInTheCause(t *testing.T) {
 		}
 		return exec.CommandContext(ctx, "/bin/sh", "-c", "cat >/dev/null")
 	}
-	_, err = InstallRunningBinary(t.Context(), executable, source, directory, "")
+	_, err = installRunningBinaryIn(t.Context(), executable, source, directory, "")
 	if err == nil || !strings.Contains(causetext.Text(err), "the daemon did not become ready on the new version") {
 		t.Fatalf("cause text of a failed install step = %q (err %v), want the step's printed reason", causetext.Text(err), err)
 	}
@@ -285,7 +287,7 @@ func TestFailedInstallStepKeepsItsPrintedReasonInTheCause(t *testing.T) {
 // inventory then pruned the previous version's files that the restore still needs. It now has its own exit status.
 func TestUnfinishedRestoreIsReportedAndRunsNoInventory(t *testing.T) {
 	executable, source, home := suppliedInstallFixture(t)
-	layout, err := service.UserLayout(runtime.GOOS, os.Getuid())
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +305,7 @@ func TestUnfinishedRestoreIsReportedAndRunsNoInventory(t *testing.T) {
 		operations = append(operations, arguments[len(arguments)-1])
 		return exec.CommandContext(ctx, "/bin/sh", "-c", "cat >/dev/null; exit "+strconv.Itoa(RollbackIncompleteExitCode))
 	}
-	_, err = InstallRunningBinary(t.Context(), executable, source, directory, "")
+	_, err = installRunningBinaryIn(t.Context(), executable, source, directory, "")
 	if !errors.Is(err, service.ErrLifecycleRollbackIncomplete) || !strings.Contains(err.Error(), "restoring the previous state did not finish") || strings.Contains(err.Error(), "administrator access") {
 		t.Fatalf("unfinished restore = %v, want its own recovery message", err)
 	}
@@ -317,7 +319,7 @@ func TestUnfinishedRestoreIsReportedAndRunsNoInventory(t *testing.T) {
 // 11-27). pb shows it as a live step, then runs the normal recovery with its own live budget.
 func TestASlowRollbackIsWaitedForNotCutOff(t *testing.T) {
 	executable, source, home := suppliedInstallFixture(t)
-	layout, err := service.UserLayout(runtime.GOOS, os.Getuid())
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +344,7 @@ func TestASlowRollbackIsWaitedForNotCutOff(t *testing.T) {
 		}
 		return exec.CommandContext(ctx, "/bin/sh", "-c", "cat >/dev/null")
 	}
-	_, err = InstallRunningBinary(t.Context(), executable, source, filepath.Join(home, "bin"), "")
+	_, err = installRunningBinaryIn(t.Context(), executable, source, filepath.Join(home, "bin"), "")
 	var failure *CommandFailure
 	if errors.As(err, &failure) && failure.StillFinishing() {
 		t.Fatalf("a slow rollback was left running in the background: %v", err)

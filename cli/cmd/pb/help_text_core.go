@@ -55,7 +55,7 @@ hostname such as Name.local is shortened to its first label for the machine name
   pb setup --recovery-output /root/pb-recovery.txt --json`},
 	"pb install": {Example: `
   pb install
-  pb install --install-dir /usr/local/bin --json`},
+  pb install --json`},
 	"pb uninstall": {Example: `
   pb uninstall
   pb uninstall --yes`},

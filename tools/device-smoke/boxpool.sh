@@ -8,7 +8,7 @@
 #   boxpool.sh list         box hosts and their boxes
 #
 # One flavour only: a privileged systemd container. Plain unprivileged Docker is what pb needs to run, but Linux rows install
-# pb as a system service, use user systemd units, linger, iptables/nft and docker, which need systemd as PID 1 and the
+# pb as system services and use iptables/nft and docker, which need systemd as PID 1 and the
 # capabilities; one image then covers every container-capable row. The host is a pool runner locked under session SESSION;
 # reap takes every box's lock first, so a cell that is starting cannot lose its box, then removes them and frees the host.
 set -euo pipefail
@@ -47,7 +47,6 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends systemd
  && printf 'PasswordAuthentication no\nPermitRootLogin no\n' > /etc/ssh/sshd_config.d/e2e.conf \
  && (id runner >/dev/null 2>&1 || useradd -m -s /bin/bash -u 1101 runner) && usermod -p '*' runner && usermod -aG docker runner \
  && echo 'runner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner && chmod 440 /etc/sudoers.d/runner \
- && mkdir -p /var/lib/systemd/linger && touch /var/lib/systemd/linger/runner \
  && install -d -m 700 -o runner -g runner /home/runner/.ssh
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]

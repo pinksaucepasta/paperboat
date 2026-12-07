@@ -27,7 +27,7 @@ var errManualRefreshPending = errors.New("manual refresh remains pending; check 
 // release before invoking this closure. Never use the updater's embedded pages:
 // the persistent activation helper intentionally runs the previous release.
 func newUnixManualRefresher(binary string, uid, gid int) (func(context.Context) error, error) {
-	layout, err := service.UserLayout(runtime.GOOS, uid)
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil || binary != layout.Binary || uid < 0 || gid < 0 || (uid == 0) != (gid == 0) {
 		return nil, runtimeFailure("invalid manual refresh configuration", updated.ErrInvalidConfig, err)
 	}
@@ -39,13 +39,11 @@ func newUnixManualRefresher(binary string, uid, gid int) (func(context.Context) 
 		if err != nil || owner.UID != uid || owner.GID != gid {
 			return runtimeFailure("manual refresh remains pending; check directory permissions and available disk space, then retry pb update", errManualRefreshPending, err)
 		}
-		if runtime.GOOS == "darwin" {
-			if os.Geteuid() != 0 {
-				return errManualRefreshPending
-			}
-			if err := prepareSystemManualDirectory("/usr/local/share/man/man1"); err != nil {
-				return err
-			}
+		if os.Geteuid() != 0 {
+			return errManualRefreshPending
+		}
+		if err := prepareSystemManualDirectory("/usr/local/share/man/man1"); err != nil {
+			return err
 		}
 		return runUnixManualRefresh(ctx, binary, runtime.GOOS, owner)
 	}, nil
@@ -73,19 +71,19 @@ func unixManualRefreshCommand(ctx context.Context, binary, platform string, owne
 	if ctx == nil || !filepath.IsAbs(binary) || !filepath.IsAbs(owner.Home) || owner.UID < 0 || owner.GID < 0 || (owner.UID == 0) != (owner.GID == 0) {
 		return nil, updated.ErrInvalidConfig
 	}
-	directory := filepath.Join(owner.Home, ".local", "share", "man")
-	home, username := owner.Home, owner.User
-	credential := &syscall.Credential{Uid: uint32(owner.UID), Gid: uint32(owner.GID), Groups: []uint32{uint32(owner.GID)}}
+	var home string
 	switch platform {
 	case "linux":
+		home = "/root"
 	case "darwin":
-		directory, home, username = "/usr/local/share/man", "/var/root", "root"
-		credential = &syscall.Credential{Uid: 0, Gid: 0, Groups: []uint32{0}}
+		home = "/var/root"
 	default:
 		return nil, updated.ErrInvalidConfig
 	}
-	command := exec.CommandContext(ctx, binary, "--no-customization", "__man-pages", "--directory", directory)
-	command.Env = []string{"HOME=" + home, "USER=" + username, "LOGNAME=" + username, "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"}
+	// The system manual directory is root's, so root writes it, whoever the operator is.
+	credential := &syscall.Credential{Uid: 0, Gid: 0, Groups: []uint32{0}}
+	command := exec.CommandContext(ctx, binary, "--no-customization", "__man-pages", "--directory", "/usr/local/share/man")
+	command.Env = []string{"HOME=" + home, "USER=root", "LOGNAME=root", "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"}
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Credential: credential}
 	command.Cancel = func() error { return syscall.Kill(-command.Process.Pid, syscall.SIGKILL) }
 	command.WaitDelay = time.Second

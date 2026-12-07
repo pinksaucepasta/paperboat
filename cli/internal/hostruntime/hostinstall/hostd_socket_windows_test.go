@@ -11,9 +11,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
 
-func testWindowsHostdSocket(t *testing.T, instance string, source installsource.Source) string {
+func testWindowsHostdSocket(t *testing.T, source installsource.Source) string {
 	t.Helper()
-	socket, _, err := windowsHostdSockets(instance, source, nil)
+	socket, _, err := windowsHostdSockets(source, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,47 +23,39 @@ func testWindowsHostdSocket(t *testing.T, instance string, source installsource.
 // Each hostd generation has its own pipe, named in the installed configuration (the one place clients read it):
 // a new installation names its generation's pipe and the one it takes over from; a reinstall of the same
 // generation takes over from nothing; a configuration naming another generation's pipe, or a handover from
-// itself or from another account's pipe, is refused.
+// itself or from another base name, is refused.
 func TestWindowsConfigNamesItsHostdGenerationPipes(t *testing.T) {
 	ownerSID := "S-1-5-21-1-2-3-1001"
-	instance, err := WindowsInstanceForSID(ownerSID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	token, _ := WindowsInstanceTokenPath(instance)
+	token := WindowsHostdTokenPath()
 	source := func(digit string) installsource.Source {
 		return installsource.Source{Version: "dev", Platform: "windows", Architecture: runtime.GOARCH, SHA256: strings.Repeat(digit, 64), Length: 1, Distribution: installsource.Custom}
 	}
-	oldSocket, from, err := windowsHostdSockets(instance, source("1"), nil)
+	oldSocket, from, err := windowsHostdSockets(source("1"), nil)
 	if err != nil || from != "" {
 		t.Fatalf("first installation: %q, from %q, %v", oldSocket, from, err)
 	}
-	previous := WindowsRuntimeConfig{Instance: instance, HostdSocket: oldSocket}
-	newSocket, from, err := windowsHostdSockets(instance, source("2"), &previous)
+	previous := WindowsRuntimeConfig{HostdSocket: oldSocket}
+	newSocket, from, err := windowsHostdSockets(source("2"), &previous)
 	if err != nil || newSocket == oldSocket || from != oldSocket {
 		t.Fatalf("update: %q from %q (%v); want a new pipe handed over from %q", newSocket, from, err, oldSocket)
 	}
-	if again, from, err := windowsHostdSockets(instance, source("1"), &previous); err != nil || again != oldSocket || from != "" {
+	if again, from, err := windowsHostdSockets(source("1"), &previous); err != nil || again != oldSocket || from != "" {
 		t.Fatalf("reinstall of the same generation: %q from %q, %v", again, from, err)
 	}
-	layout, err := WindowsLayoutForInstance(instance)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil || !strings.HasPrefix(newSocket, layout.HostdSocket+"-") {
-		t.Fatalf("pipe %q is not under the account's hostd pipe %q (%v)", newSocket, layout.HostdSocket, err)
+		t.Fatalf("pipe %q is not under the hostd pipe %q (%v)", newSocket, layout.HostdSocket, err)
 	}
-	config := WindowsRuntimeConfig{Schema: windowsConfigSchema, Instance: instance, OwnerSID: ownerSID, User: "tester", StateRoot: `C:\State`, Workspace: `C:\Users\tester`, ListenAddress: "127.0.0.1:8080", EnrollmentPending: true, TokenFile: token, Source: source("2"), HostdSocket: newSocket, HandoverFrom: oldSocket}
+	config := WindowsRuntimeConfig{Schema: windowsConfigSchema, OwnerSID: ownerSID, User: "tester", StateRoot: `C:\State`, Workspace: `C:\Users\tester`, ListenAddress: "127.0.0.1:8080", EnrollmentPending: true, TokenFile: token, Source: source("2"), HostdSocket: newSocket, HandoverFrom: oldSocket}
 	if !validWindowsConfig(config) {
 		t.Fatal("an update's configuration was refused")
 	}
-	other, err := WindowsInstanceForSID("S-1-5-21-1-2-3-1002")
-	if err != nil {
-		t.Fatal(err)
-	}
-	foreign := testWindowsHostdSocket(t, other, source("1"))
+	foreign := `\\.\pipe\paperboat-other-hostd-` + strings.Repeat("1", 32)
 	for name, mutate := range map[string]func(*WindowsRuntimeConfig){
 		"another generation's pipe": func(c *WindowsRuntimeConfig) { c.HostdSocket = oldSocket },
 		"no pipe":                   func(c *WindowsRuntimeConfig) { c.HostdSocket = "" },
 		"handover from itself":      func(c *WindowsRuntimeConfig) { c.HandoverFrom = newSocket },
-		"handover from an account":  func(c *WindowsRuntimeConfig) { c.HandoverFrom = foreign },
+		"handover from a foreign":   func(c *WindowsRuntimeConfig) { c.HandoverFrom = foreign },
 		"handover from a name":      func(c *WindowsRuntimeConfig) { c.HandoverFrom = layout.HostdSocket },
 	} {
 		candidate := config
@@ -79,7 +71,7 @@ func TestWindowsConfigNamesItsHostdGenerationPipes(t *testing.T) {
 // install on a Windows test VM because the control endpoint still derived from the account pipe.
 func TestWindowsCarrierDescriptorPairsWithItsHostdGeneration(t *testing.T) {
 	ownerSID := "S-1-5-21-1-2-3-1001"
-	layout, err := service.WindowsUserLayout(ownerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +85,7 @@ func TestWindowsCarrierDescriptorPairsWithItsHostdGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the derived carrier descriptor is invalid: %v", err)
 	}
-	if want := testWindowsHostdSocket(t, layout.Instance, source); c.HostdEndpoint != want {
+	if want := testWindowsHostdSocket(t, source); c.HostdEndpoint != want {
 		t.Fatalf("carrier hostd endpoint %q, want its generation's pipe %q", c.HostdEndpoint, want)
 	}
 }
@@ -103,7 +95,7 @@ func TestWindowsCarrierDescriptorPairsWithItsHostdGeneration(t *testing.T) {
 // staging the standby because the hostd endpoint counted as custody.
 func TestWindowsCarrierUpgradeKeepsCustodyButNotTheHostdPipe(t *testing.T) {
 	ownerSID := "S-1-5-21-1-2-3-1001"
-	layout, err := service.WindowsUserLayout(ownerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,7 +16,7 @@ import sys
 import tempfile
 import time
 
-PB = os.path.expanduser('~/.local/bin/pb')
+PB = '/usr/local/bin/pb'
 OFFSETS = (600, -600)
 
 

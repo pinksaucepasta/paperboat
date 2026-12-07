@@ -61,7 +61,7 @@ func installFakeWindowsDaemonService(t *testing.T, fake *fakeWindowsDaemonServic
 func TestCreateCurrentUserServiceRegistersAMissingServiceAsAdministrator(t *testing.T) {
 	fake := &fakeWindowsDaemonService{}
 	executable := installFakeWindowsDaemonService(t, fake)
-	if err := CreateCurrentUserService(context.Background(), executable, "", ""); err != nil {
+	if err := CreateSystemService(context.Background(), executable, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if len(fake.elevated) != 1 || fake.elevated[0] != elevation.ActionDaemonInstall || fake.started != 0 {
@@ -73,7 +73,7 @@ func TestCreateCurrentUserServiceStartsAnInstalledServiceWithoutElevation(t *tes
 	fake := &fakeWindowsDaemonService{installed: true}
 	executable := installFakeWindowsDaemonService(t, fake)
 	for range 2 {
-		if err := CreateCurrentUserService(context.Background(), executable, "", ""); err != nil {
+		if err := CreateSystemService(context.Background(), executable, "", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -85,7 +85,7 @@ func TestCreateCurrentUserServiceStartsAnInstalledServiceWithoutElevation(t *tes
 func TestCreateCurrentUserServiceElevatesWhenTheServiceManagerDeniesAccess(t *testing.T) {
 	fake := &fakeWindowsDaemonService{probeErr: fmt.Errorf("open service manager: %w", windows.ERROR_ACCESS_DENIED)}
 	executable := installFakeWindowsDaemonService(t, fake)
-	if err := CreateCurrentUserService(context.Background(), executable, "", ""); err != nil {
+	if err := CreateSystemService(context.Background(), executable, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if len(fake.elevated) != 1 || fake.elevated[0] != elevation.ActionDaemonInstall {
@@ -96,15 +96,15 @@ func TestCreateCurrentUserServiceElevatesWhenTheServiceManagerDeniesAccess(t *te
 func TestCreateCurrentUserServiceRefusesLaunchOverridesAndKeepsOtherFailures(t *testing.T) {
 	fake := &fakeWindowsDaemonService{}
 	executable := installFakeWindowsDaemonService(t, fake)
-	if err := CreateCurrentUserService(context.Background(), executable, filepath.Join(shorttemp.Dir(t), "config.json"), ""); err == nil || !strings.Contains(err.Error(), "unsupported") {
+	if err := CreateSystemService(context.Background(), executable, filepath.Join(shorttemp.Dir(t), "config.json"), ""); err == nil || !strings.Contains(err.Error(), "unsupported") {
 		t.Fatalf("config override error=%v", err)
 	}
-	if err := CreateCurrentUserService(context.Background(), executable, "", "https://api.example.test"); err == nil || !strings.Contains(err.Error(), "unsupported") {
+	if err := CreateSystemService(context.Background(), executable, "", "https://api.example.test"); err == nil || !strings.Contains(err.Error(), "unsupported") {
 		t.Fatalf("server override error=%v", err)
 	}
 	failure := errors.New("service manager unavailable")
 	fake.probeErr = failure
-	if err := CreateCurrentUserService(context.Background(), executable, "", ""); !errors.Is(err, failure) {
+	if err := CreateSystemService(context.Background(), executable, "", ""); !errors.Is(err, failure) {
 		t.Fatalf("error=%v", err)
 	}
 	if len(fake.elevated) != 0 {
@@ -116,7 +116,7 @@ func TestCreateCurrentUserServiceReturnsADeniedElevation(t *testing.T) {
 	fake := &fakeWindowsDaemonService{}
 	executable := installFakeWindowsDaemonService(t, fake)
 	runElevatedDaemonService = func(context.Context, string, string) error { return elevation.ErrElevationDenied }
-	if err := CreateCurrentUserService(context.Background(), executable, "", ""); !errors.Is(err, elevation.ErrElevationDenied) {
+	if err := CreateSystemService(context.Background(), executable, "", ""); !errors.Is(err, elevation.ErrElevationDenied) {
 		t.Fatalf("error=%v", err)
 	}
 }
@@ -125,7 +125,7 @@ func TestCreateCurrentUserServiceReturnsADeniedElevation(t *testing.T) {
 func TestInstallCurrentUserServiceNeverElevates(t *testing.T) {
 	fake := &fakeWindowsDaemonService{}
 	executable := installFakeWindowsDaemonService(t, fake)
-	err := InstallCurrentUserService(context.Background(), executable, "", "")
+	err := InstallSystemService(context.Background(), executable, "", "")
 	if !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) || !errors.Is(err, ErrServiceNotInstalled) {
 		t.Fatalf("error=%v", err)
 	}
@@ -138,20 +138,20 @@ func TestUninstallCurrentUserServiceRemovesARunningOrMissingService(t *testing.T
 	for _, installed := range []bool{true, false} {
 		fake := &fakeWindowsDaemonService{installed: installed}
 		executable := installFakeWindowsDaemonService(t, fake)
-		if err := UninstallCurrentUserService(context.Background(), executable); err != nil {
+		if err := UninstallSystemService(context.Background(), executable); err != nil {
 			t.Fatalf("installed=%t: %v", installed, err)
 		}
 		if len(fake.elevated) != 1 || fake.elevated[0] != elevation.ActionDaemonRemove {
 			t.Fatalf("installed=%t elevated=%q", installed, fake.elevated)
 		}
-		state, err := InspectCurrentUserService(context.Background(), executable)
+		state, err := InspectSystemService(context.Background(), executable)
 		if err != nil || state != (ServiceState{}) {
 			t.Fatalf("installed=%t status after uninstall=%+v error=%v", installed, state, err)
 		}
-		if err := StartCurrentUserService(context.Background(), executable); err != ErrServiceNotInstalled {
+		if err := StartSystemService(context.Background(), executable); err != ErrServiceNotInstalled {
 			t.Fatalf("installed=%t start after uninstall error=%v", installed, err)
 		}
-		if err := CreateCurrentUserService(context.Background(), executable, "", ""); err != nil || !fake.installed {
+		if err := CreateSystemService(context.Background(), executable, "", ""); err != nil || !fake.installed {
 			t.Fatalf("installed=%t reinstall error=%v", installed, err)
 		}
 	}
@@ -160,7 +160,7 @@ func TestUninstallCurrentUserServiceRemovesARunningOrMissingService(t *testing.T
 func TestUninstallCurrentUserServiceRejectsAnInvalidHelper(t *testing.T) {
 	fake := &fakeWindowsDaemonService{installed: true}
 	installFakeWindowsDaemonService(t, fake)
-	if err := UninstallCurrentUserService(context.Background(), filepath.Join(shorttemp.Dir(t), "missing.exe")); !errors.Is(err, ErrInvalidInventoryConfig) {
+	if err := UninstallSystemService(context.Background(), filepath.Join(shorttemp.Dir(t), "missing.exe")); !errors.Is(err, ErrInvalidInventoryConfig) {
 		t.Fatalf("error=%v", err)
 	}
 	if len(fake.elevated) != 0 {
@@ -195,9 +195,9 @@ func TestServiceActionsElevateWhenTheServiceManagerDeniesAccess(t *testing.T) {
 		run    func() error
 		action string
 	}{
-		{"start", func() error { return StartCurrentUserService(context.Background(), executable) }, elevation.ActionDaemonStart},
-		{"stop", func() error { return StopCurrentUserService(context.Background(), executable) }, elevation.ActionDaemonStop},
-		{"uninstall step", func() error { return RemoveCurrentUserService(context.Background(), executable) }, elevation.ActionDaemonRemove},
+		{"start", func() error { return StartSystemService(context.Background(), executable) }, elevation.ActionDaemonStart},
+		{"stop", func() error { return StopSystemService(context.Background(), executable) }, elevation.ActionDaemonStop},
+		{"uninstall step", func() error { return RemoveSystemService(context.Background(), executable) }, elevation.ActionDaemonRemove},
 	} {
 		fake.elevated = nil
 		if err := step.run(); err != nil {
@@ -216,7 +216,7 @@ func TestServiceActionsDoNotElevateForOtherFailures(t *testing.T) {
 	t.Cleanup(func() { stopCurrentUserDaemon = previous })
 	failure := errors.New("service is stuck")
 	stopCurrentUserDaemon = func(context.Context) error { return failure }
-	if err := StopCurrentUserService(context.Background(), executable); !errors.Is(err, failure) || len(fake.elevated) != 0 {
+	if err := StopSystemService(context.Background(), executable); !errors.Is(err, failure) || len(fake.elevated) != 0 {
 		t.Fatalf("error=%v elevated=%q", err, fake.elevated)
 	}
 }
@@ -231,7 +231,7 @@ func TestServiceActionsReportDeclinedElevationAsAdministratorRequired(t *testing
 		t.Cleanup(func() { stopCurrentUserDaemon = previous })
 		stopCurrentUserDaemon = func(context.Context) error { return deniedByServiceManager() }
 		runElevatedDaemonService = func(context.Context, string, string) error { return cause }
-		err := StopCurrentUserService(context.Background(), executable)
+		err := StopSystemService(context.Background(), executable)
 		var needed *AdministratorRequiredError
 		if !errors.As(err, &needed) || !errors.Is(err, cause) {
 			t.Fatalf("cause=%v error=%v", cause, err)
@@ -249,10 +249,10 @@ func TestServiceActionsReportDeclinedElevationAsAdministratorRequired(t *testing
 	executable := installFakeWindowsDaemonService(t, fake)
 	runElevatedDaemonService = func(context.Context, string, string) error { return elevation.ErrElevationDenied }
 	var needed *AdministratorRequiredError
-	if err := CreateCurrentUserService(context.Background(), executable, "", ""); !errors.As(err, &needed) {
+	if err := CreateSystemService(context.Background(), executable, "", ""); !errors.As(err, &needed) {
 		t.Fatalf("install error=%v", err)
 	}
-	if err := UninstallCurrentUserService(context.Background(), executable); !errors.As(err, &needed) {
+	if err := UninstallSystemService(context.Background(), executable); !errors.As(err, &needed) {
 		t.Fatalf("uninstall error=%v", err)
 	}
 }
@@ -264,7 +264,7 @@ func TestServiceActionsNeedingAdministratorFailAtOnceWhereNoPromptCanBeShown(t *
 	executable := installFakeWindowsDaemonService(t, fake)
 	consentPromptAvailable = func() bool { return false }
 	invokeWindowsOwnerServiceStart = func(context.Context, string) error { return deniedByServiceManager() }
-	err := StartCurrentUserService(context.Background(), executable)
+	err := StartSystemService(context.Background(), executable)
 	var needed *AdministratorRequiredError
 	if !errors.As(err, &needed) || !strings.Contains(needed.Error(), "approval prompt") || !strings.Contains(needed.Error(), "administrator terminal") {
 		t.Fatalf("error=%v", err)

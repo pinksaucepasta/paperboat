@@ -46,11 +46,21 @@ type ProductionConfigWorkerConfig struct {
 	Transport       http.RoundTripper
 }
 
+// resolvedDirectory names a directory without links, as config sync requires of its roots: macOS root's home is
+// below the /var link. Both roots are resolved, so the state root stays excluded from a home that holds it.
+func resolvedDirectory(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return path
+}
+
 func RunProductionConfigWorker(ctx context.Context, config ProductionConfigWorkerConfig) error {
 	controlURL, err := url.Parse(strings.TrimSpace(config.ControlURL))
 	if err != nil || controlURL.Scheme != "https" || controlURL.Hostname() == "" || !filepath.IsAbs(config.StateRoot) || !filepath.IsAbs(config.HomeRoot) {
 		return ErrProductionInvalid
 	}
+	config.HomeRoot, config.StateRoot = resolvedDirectory(config.HomeRoot), resolvedDirectory(config.StateRoot)
 	identities, err := machinecontrol.NewSource(machinecontrol.Config{ControlURL: controlURL.String(), StateRoot: config.StateRoot, Transport: config.Transport})
 	if err != nil {
 		return err

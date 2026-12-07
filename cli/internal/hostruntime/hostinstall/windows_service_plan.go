@@ -175,14 +175,10 @@ func windowsRuntimeServiceDefinitions(layout service.Layout, generation string, 
 	if len(pinned) == 1 {
 		executable = pinned[0]
 	}
-	var instanceArgs []string
-	if layout.Instance != "" {
-		instanceArgs = []string{"--instance", layout.Instance}
-	}
 	return []windowsRuntimeServiceDefinition{
-		{kind: service.HostdKind, executable: executable, generation: generation, arguments: append([]string{"daemon", "__runtime-hostd"}, append(instanceArgs, "--generation", generation)...)},
-		{kind: service.DaemonKind, executable: executable, arguments: append([]string{"daemon", "__runtime-local-daemon"}, instanceArgs...)},
-		{kind: service.UpdaterKind, executable: executable, arguments: append([]string{"daemon", "__runtime-updated"}, instanceArgs...)},
+		{kind: service.HostdKind, executable: executable, generation: generation, arguments: []string{"daemon", "__runtime-hostd", "--generation", generation}},
+		{kind: service.DaemonKind, executable: executable, arguments: []string{"daemon", "__runtime-local-daemon"}},
+		{kind: service.UpdaterKind, executable: executable, arguments: []string{"daemon", "__runtime-updated"}},
 	}
 }
 
@@ -246,7 +242,7 @@ func windowsActivatorExecutableOwned(layout service.Layout, executable string) b
 }
 
 func windowsActivatorServiceOwned(layout service.Layout, executable string, arguments []string, account string) bool {
-	return layout.Instance != "" && windowsActivatorExecutableOwned(layout, executable) && len(arguments) == 4 && arguments[0] == "daemon" && arguments[1] == "__runtime-activate" && arguments[2] == "--instance" && arguments[3] == layout.Instance && strings.EqualFold(strings.TrimSpace(account), "LocalSystem")
+	return windowsActivatorExecutableOwned(layout, executable) && len(arguments) == 2 && arguments[0] == "daemon" && arguments[1] == "__runtime-activate" && strings.EqualFold(strings.TrimSpace(account), "LocalSystem")
 }
 
 func windowsServiceRole(kind string) string {

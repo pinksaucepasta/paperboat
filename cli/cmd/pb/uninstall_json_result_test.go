@@ -9,7 +9,7 @@ import (
 // After an unreadable lifecycle state the cleanup removes everything by known names; `pb uninstall --json` carries
 // that list (agents read the JSON, not stderr) and stays free of the field when nothing was removed that way.
 func TestUninstallJSONResultCarriesWhatWasRemovedByName(t *testing.T) {
-	removed := []string{"/etc/systemd/system/paperboat-hostd-u1000.service", "process 4001 (/usr/local/libexec/paperboat/users/u1000/bin/pb)"}
+	removed := []string{"/etc/systemd/system/paperboat-hostd.service", "process 4001 (/usr/local/libexec/paperboat/bin/pb)"}
 	var output bytes.Buffer
 	if err := writeCLIJSON(&output, uninstallJSONResult("host", removed)); err != nil {
 		t.Fatal(err)

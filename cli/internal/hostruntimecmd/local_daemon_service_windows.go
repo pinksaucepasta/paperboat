@@ -11,7 +11,7 @@ import (
 )
 
 func runLocalDaemonService(_ context.Context, args []string, _ io.Writer, _ io.Writer) error {
-	instance, err := resolveWindowsServiceInstance("PaperboatLocalDaemon", args)
+	instance, err := resolveWindowsServiceInstance(service.WindowsLocalDaemonName, args)
 	if err != nil {
 		return err
 	}
@@ -20,12 +20,12 @@ func runLocalDaemonService(_ context.Context, args []string, _ io.Writer, _ io.W
 
 func localDaemonServiceConfig(install hostinstall.WindowsRuntimeConfig, executable string) service.ServiceEntryConfig {
 	return service.ServiceEntryConfig{
-		Name:        windowsInstanceServiceName("PaperboatLocalDaemon", install.Instance),
+		Name:        service.WindowsLocalDaemonName,
 		Executable:  executable,
 		Arguments:   []string{"daemon", "--server", install.ControlURL},
 		EnrolledSID: install.OwnerSID,
 		LaunchFailure: func(err error) {
-			recordWindowsServiceLaunchFailure(windowsInstanceServiceName("PaperboatLocalDaemon", install.Instance), err)
+			recordWindowsServiceLaunchFailure(service.WindowsLocalDaemonName, err)
 		},
 	}
 }

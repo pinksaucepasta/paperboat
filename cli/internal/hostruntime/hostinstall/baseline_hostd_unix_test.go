@@ -62,7 +62,7 @@ func TestRollbackReRegistersBootedOutBaselineHostd(t *testing.T) {
 	withFakeBaselineHostd(t, fake)
 	request := generationRequest("a")
 	baseline := generationRequest("b").Source
-	if err := startBaselineHostd(context.Background(), request, platformPaths(request.UID), &baseline); err != nil {
+	if err := startBaselineHostd(context.Background(), request, platformPaths(), &baseline); err != nil {
 		t.Fatal(err)
 	}
 	if fake.registers != 1 || !fake.running {
@@ -75,7 +75,7 @@ func TestRollbackSameSourceRestartsStoppedHostd(t *testing.T) {
 	fake := &fakeBaselineHostd{registered: true, startsRun: true}
 	withFakeBaselineHostd(t, fake)
 	request := generationRequest("a")
-	if err := startBaselineHostd(context.Background(), request, platformPaths(request.UID), &request.Source); err != nil {
+	if err := startBaselineHostd(context.Background(), request, platformPaths(), &request.Source); err != nil {
 		t.Fatal(err)
 	}
 	if fake.starts != 1 || !fake.running {
@@ -89,7 +89,7 @@ func TestRollbackFailsWhileBaselineHostdStaysDown(t *testing.T) {
 	withFakeBaselineHostd(t, fake)
 	request := generationRequest("a")
 	baseline := generationRequest("b").Source
-	err := startBaselineHostd(context.Background(), request, platformPaths(request.UID), &baseline)
+	err := startBaselineHostd(context.Background(), request, platformPaths(), &baseline)
 	if !errors.Is(err, errBaselineHostdDown) {
 		t.Fatalf("err = %v", err)
 	}
@@ -105,7 +105,7 @@ func TestRollbackRestartsBaselineHostdThatExitsAfterCheck(t *testing.T) {
 	withFakeBaselineHostd(t, fake)
 	request := generationRequest("a")
 	baseline := generationRequest("b").Source
-	if err := startBaselineHostd(context.Background(), request, platformPaths(request.UID), &baseline); err != nil {
+	if err := startBaselineHostd(context.Background(), request, platformPaths(), &baseline); err != nil {
 		t.Fatal(err)
 	}
 	if fake.starts != 1 || !fake.running {
@@ -118,7 +118,7 @@ func TestEnsureInstalledHostdRestartsStoppedHostd(t *testing.T) {
 	request := generationRequest("a")
 	for _, fake := range []*fakeBaselineHostd{{startsRun: true}, {registered: true, startsRun: true}} {
 		withFakeBaselineHostd(t, fake)
-		if err := ensureInstalledHostd(context.Background(), request, platformPaths(request.UID)); err != nil {
+		if err := ensureInstalledHostd(context.Background(), request, platformPaths()); err != nil {
 			t.Fatal(err)
 		}
 		if !fake.running || fake.starts != 1 {
@@ -127,7 +127,7 @@ func TestEnsureInstalledHostdRestartsStoppedHostd(t *testing.T) {
 	}
 	running := &fakeBaselineHostd{registered: true, running: true}
 	withFakeBaselineHostd(t, running)
-	if err := ensureInstalledHostd(context.Background(), request, platformPaths(request.UID)); err != nil || running.starts != 0 {
+	if err := ensureInstalledHostd(context.Background(), request, platformPaths()); err != nil || running.starts != 0 {
 		t.Fatalf("err=%v starts=%d", err, running.starts)
 	}
 }
@@ -140,7 +140,7 @@ func TestRollbackRecordsCandidateHostdOutput(t *testing.T) {
 		return []byte("starting\nfatal: listener handover refused\n"), nil
 	}
 	request := generationRequest("a")
-	paths := platformPaths(request.UID)
+	paths := platformPaths()
 	paths.updateState = t.TempDir()
 	recordCandidateHostdOutput(context.Background(), request, paths)
 	if got := candidateoutput.Read(paths.updateState); got != "starting\nfatal: listener handover refused" {
@@ -164,7 +164,7 @@ func TestUpdateGateRefusesCandidateHostdThatNeverRuns(t *testing.T) {
 	withFakeBaselineHostd(t, &fakeBaselineHostd{registered: true})
 	withShortCandidateGate(t, nil)
 	request := generationRequest("a")
-	if err := confirmCandidateHostd(context.Background(), request, platformPaths(request.UID), hostdParked(platformPaths(request.UID))); !errors.Is(err, errCandidateHostdDown) {
+	if err := confirmCandidateHostd(context.Background(), request, platformPaths(), hostdParked(platformPaths())); !errors.Is(err, errCandidateHostdDown) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -174,7 +174,7 @@ func TestUpdateGateRefusesCandidateHostdThatExits(t *testing.T) {
 	withFakeBaselineHostd(t, &fakeBaselineHostd{registered: true, running: true, exitAfter: 3})
 	withShortCandidateGate(t, nil)
 	request := generationRequest("a")
-	if err := confirmCandidateHostd(context.Background(), request, platformPaths(request.UID), hostdParked(platformPaths(request.UID))); !errors.Is(err, errCandidateHostdDown) {
+	if err := confirmCandidateHostd(context.Background(), request, platformPaths(), hostdParked(platformPaths())); !errors.Is(err, errCandidateHostdDown) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -184,11 +184,11 @@ func TestUpdateGateNeedsLocalEndpoint(t *testing.T) {
 	request := generationRequest("a")
 	withFakeBaselineHostd(t, &fakeBaselineHostd{registered: true, running: true})
 	withShortCandidateGate(t, nil)
-	if err := confirmCandidateHostd(context.Background(), request, platformPaths(request.UID), hostdParked(platformPaths(request.UID))); err != nil {
+	if err := confirmCandidateHostd(context.Background(), request, platformPaths(), hostdParked(platformPaths())); err != nil {
 		t.Fatal(err)
 	}
 	withShortCandidateGate(t, errors.New("connection refused"))
-	if err := confirmCandidateHostd(context.Background(), request, platformPaths(request.UID), hostdParked(platformPaths(request.UID))); !errors.Is(err, errCandidateHostdDown) {
+	if err := confirmCandidateHostd(context.Background(), request, platformPaths(), hostdParked(platformPaths())); !errors.Is(err, errCandidateHostdDown) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -200,15 +200,15 @@ func TestUnixInstallGateRefusesStoppedCandidateHostd(t *testing.T) {
 	withShortCandidateGate(t, nil)
 	request := generationRequest("a")
 	ok := func(context.Context) error { return nil }
-	if err := unixInstallGate(context.Background(), request, platformPaths(request.UID), false, ok, ok); !errors.Is(err, errCandidateHostdDown) {
+	if err := unixInstallGate(context.Background(), request, platformPaths(), false, ok, ok); !errors.Is(err, errCandidateHostdDown) {
 		t.Fatalf("err = %v", err)
 	}
 	withFakeBaselineHostd(t, &fakeBaselineHostd{registered: true, running: true})
-	if err := unixInstallGate(context.Background(), request, platformPaths(request.UID), false, nil, ok); err != nil {
+	if err := unixInstallGate(context.Background(), request, platformPaths(), false, nil, ok); err != nil {
 		t.Fatalf("healthy candidate: %v", err)
 	}
 	carrierDown := errors.New("carrier not serving")
-	if err := unixInstallGate(context.Background(), request, platformPaths(request.UID), false, nil, func(context.Context) error { return carrierDown }); !errors.Is(err, carrierDown) {
+	if err := unixInstallGate(context.Background(), request, platformPaths(), false, nil, func(context.Context) error { return carrierDown }); !errors.Is(err, carrierDown) {
 		t.Fatalf("carrier: %v", err)
 	}
 }
@@ -219,7 +219,7 @@ func TestUpdateGateAcceptsParkedCandidateHostd(t *testing.T) {
 	withFakeBaselineHostd(t, &fakeBaselineHostd{registered: true, running: true})
 	withShortCandidateGate(t, errors.New("healthz refused"))
 	request := generationRequest("a")
-	paths := platformPaths(request.UID)
+	paths := platformPaths()
 	paths.hostdToken = filepath.Join(t.TempDir(), "hostd.token")
 	if err := confirmCandidateHostd(context.Background(), request, paths, hostdParked(paths)); !errors.Is(err, errCandidateHostdDown) {
 		t.Fatalf("serving candidate without healthz: err = %v", err)

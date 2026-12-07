@@ -21,7 +21,7 @@ def _refresh():
    except OSError:pass
 socket.getaddrinfo=_cached
 tgt,preview,tunnel,out,stop_file=sys.argv[1:6]
-pb=os.path.expanduser('~/.local/bin/pb');os.makedirs(out,exist_ok=True)
+pb=os.environ.get('PB','/usr/local/bin/pb');os.makedirs(out,exist_ok=True)
 # events.jsonl is uploaded as a public CI artifact: a failed call records only its exit status and a code (never pb's
 # message, which can name machines or files). PROBE_STDERR=1 (private runs only) also keeps pb's last 2 KB of stderr
 # per failed call in failures.jsonl, which is never uploaded.

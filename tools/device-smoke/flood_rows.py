@@ -137,7 +137,7 @@ def main():
     parser.add_argument('--windows', action='store_true')
     parser.add_argument('--observer-b-cmd', required=True)
     parser.add_argument('--observer-python', default='python3', help='python on the flooding host')
-    parser.add_argument('--pb', default='/home/pbt/.local/bin/pb')
+    parser.add_argument('--pb', default='/usr/local/bin/pb')
     parser.add_argument('--output', default='')
     args = parser.parse_args()
     try:

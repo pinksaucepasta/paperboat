@@ -25,39 +25,39 @@ var (
 )
 
 const (
-	invRoot  = "/usr/local/libexec/paperboat/users/u1001"
+	invRoot  = "/usr/local/libexec/paperboat"
 	invGuard = "/usr/local/libexec/paperboat-machineguard/pb"
 )
 
 func invPin(digest string) string { return invRoot + "/releases/pins/" + digest + "/pb" }
 
-// versionFiles are what one installed generation of u1001 owns on Linux.
+// versionFiles are what one installed generation owns on Linux.
 func versionFiles(digest string) []string {
 	generation := digest[:32]
 	return []string{
 		invPin(digest),
-		"/etc/systemd/system/paperboat-hostd-u1001-" + generation + ".service",
-		"/etc/systemd/system/paperboat-carrier-u1001-" + generation + ".service",
-		"/etc/systemd/system/multi-user.target.wants/paperboat-hostd-u1001-" + generation + ".service",
+		"/etc/systemd/system/paperboat-hostd-" + generation + ".service",
+		"/etc/systemd/system/paperboat-carrier-" + generation + ".service",
+		"/etc/systemd/system/multi-user.target.wants/paperboat-hostd-" + generation + ".service",
 		invRoot + "/carrier/generation-" + generation + ".json",
 		invRoot + "/carrier/owner-" + generation + ".lock",
-		"/run/paperboat-hostd-u1001/hostd.sock.c" + digest[:16],
+		"/run/paperboat-hostd/hostd.sock.c" + digest[:16],
 	}
 }
 
 func sessionOwnerFiles(digest string) []string {
 	return []string{
 		invRoot + "/session-owners/" + digest[:32] + ".json",
-		"/etc/systemd/system/paperboat-session-owner-u1001-" + digest[:32] + ".service",
-		"/run/paperboat-session-owner-u1001-" + digest[:32] + "/control.sock",
+		"/etc/systemd/system/paperboat-session-owner-" + digest[:32] + ".service",
+		"/run/paperboat-session-owner-" + digest[:32] + "/control.sock",
 	}
 }
 
-// fixedFiles belong to the account whatever version is active.
+// fixedFiles belong to the installation whatever version is active.
 var fixedFiles = []string{
 	invRoot + "/bin/pb",
-	"/etc/systemd/system/paperboat-hostd-u1001.service",
-	"/etc/systemd/system/paperboat-updated-u1001.service",
+	"/etc/systemd/system/paperboat-hostd.service",
+	"/etc/systemd/system/paperboat-updated.service",
 	invGuard,
 }
 
@@ -125,8 +125,8 @@ func TestInstallInventoryFreshInstallKeepsEverythingOfTheActiveVersion(t *testin
 	activated := time.Unix(1_800_000_000, 0)
 	files := append(versionFiles(digestA), sessionOwnerFiles(digestA)...)
 	h := newInventoryHost(t, digestA, activated, activated.Add(time.Minute), files,
-		managedProcess(4001, invPin(digestA), "paperboat-hostd-u1001-"+digestA[:32]+".service", activated.Add(time.Second)),
-		managedProcess(4002, invRoot+"/bin/pb", "paperboat-updated-u1001.service", activated.Add(time.Second)),
+		managedProcess(4001, invPin(digestA), "paperboat-hostd-"+digestA[:32]+".service", activated.Add(time.Second)),
+		managedProcess(4002, invRoot+"/bin/pb", "paperboat-updated.service", activated.Add(time.Second)),
 		managedProcess(4003, invGuard, "paperboat-machineguard.service", activated.Add(time.Second)),
 		// An interactive pb in a login session is not the install's.
 		unixProcess{pid: 4004, ppid: 900, exe: invRoot + "/bin/pb", stale: true, unit: "session-3.scope"},
@@ -148,7 +148,7 @@ func TestInstallInventoryUpgradeRemovesThePreviousVersion(t *testing.T) {
 	old := append(versionFiles(digestA), invRoot+"/releases/pb.rollback", invRoot+"/releases/pb.staged")
 	files := append(append([]string(nil), versionFiles(digestB)...), old...)
 	h := newInventoryHost(t, digestB, activated, activated.Add(time.Minute), files,
-		managedProcess(4001, invPin(digestB), "paperboat-hostd-u1001-"+digestB[:32]+".service", activated.Add(time.Second)),
+		managedProcess(4001, invPin(digestB), "paperboat-hostd-"+digestB[:32]+".service", activated.Add(time.Second)),
 		// The old guard and the old updater still run images the upgrade replaced.
 		unixProcess{pid: 4002, ppid: 1, exe: invGuard, stale: true, started: activated.Add(-time.Hour), unit: "paperboat-machineguard.service"},
 		unixProcess{pid: 4003, ppid: 1, exe: invRoot + "/bin/pb", stale: true, started: activated.Add(-time.Hour), unit: "paperboatd.service"},
@@ -163,7 +163,7 @@ func TestInstallInventoryUpgradeRemovesThePreviousVersion(t *testing.T) {
 	if !containsString(h.fake.commands, "/usr/bin/systemctl start paperboat-machineguard.service") || containsString(h.fake.commands, "/usr/bin/systemctl start paperboatd.service") {
 		t.Fatalf("replaced fixed roles not restarted exactly once each: %v", h.fake.commands)
 	}
-	for _, unit := range []string{"paperboat-hostd-u1001-" + digestA[:32] + ".service", "paperboat-carrier-u1001-" + digestA[:32] + ".service"} {
+	for _, unit := range []string{"paperboat-hostd-" + digestA[:32] + ".service", "paperboat-carrier-" + digestA[:32] + ".service"} {
 		if !containsString(h.fake.commands, "/usr/bin/systemctl stop "+unit) {
 			t.Fatalf("old unit %s not stopped by systemd: %v", unit, h.fake.commands)
 		}
@@ -175,11 +175,10 @@ func TestInstallInventoryUpgradeRemovesThePreviousVersion(t *testing.T) {
 func TestInstallInventoryStartsTheActiveHostdItStopped(t *testing.T) {
 	activated := time.Unix(1_800_000_000, 0)
 	for _, test := range []struct{ platform, active, unit, want string }{
-		{"linux", digestA, "paperboat-hostd-u1001-" + digestA[:32] + ".service", "/usr/bin/systemctl start "},
-		{"darwin", digestA, "com.pinksaucepasta.paperboat.hostd.u1001." + digestA[:32], "/bin/launchctl kickstart system/"},
-		{"darwin", digestB, "com.pinksaucepasta.paperboat.hostd.u1001." + digestA[:32], ""},
-		{"darwin", digestA, "com.pinksaucepasta.paperboat.hostd.u1002." + digestA[:32], ""},
-		{"darwin", digestA, "com.pinksaucepasta.paperboat.updated.u1001", ""},
+		{"linux", digestA, "paperboat-hostd-" + digestA[:32] + ".service", "/usr/bin/systemctl start "},
+		{"darwin", digestA, "com.pinksaucepasta.paperboat.hostd." + digestA[:32], "/bin/launchctl kickstart system/"},
+		{"darwin", digestB, "com.pinksaucepasta.paperboat.hostd." + digestA[:32], ""},
+		{"darwin", digestA, "com.pinksaucepasta.paperboat.updated", ""},
 	} {
 		process := unixProcess{pid: 4001, ppid: 1, exe: invRoot + "/bin/pb", stale: true, started: activated, unit: test.unit}
 		plan, err := newUnixPurgePlan(test.platform, 1001)
@@ -205,8 +204,8 @@ func TestInstallInventoryFailedMidwayUpgradeRemovesTheCandidate(t *testing.T) {
 	activated := time.Unix(1_800_000_000, 0)
 	candidate := append(versionFiles(digestB), invRoot+"/releases/pb.staged")
 	h := newInventoryHost(t, digestA, activated, activated.Add(time.Hour), append(append([]string(nil), versionFiles(digestA)...), candidate...),
-		managedProcess(4001, invPin(digestA), "paperboat-hostd-u1001-"+digestA[:32]+".service", activated.Add(time.Minute)),
-		managedProcess(4002, invPin(digestB), "paperboat-carrier-u1001-"+digestB[:32]+".service", activated.Add(30*time.Minute)),
+		managedProcess(4001, invPin(digestA), "paperboat-hostd-"+digestA[:32]+".service", activated.Add(time.Minute)),
+		managedProcess(4002, invPin(digestB), "paperboat-carrier-"+digestB[:32]+".service", activated.Add(30*time.Minute)),
 	)
 	h.fake.termExits[4002] = true
 	if err := h.sweep.settleInventory(context.Background(), false); err != nil {
@@ -221,11 +220,11 @@ func TestInstallInventoryUnfinishedInstallationFailsLoudly(t *testing.T) {
 	activated := time.Unix(1_800_000_000, 0)
 	// The journal is planted: the next pb install's recovery restores the exact baseline from it, so the
 	// inventory names it and never removes it.
-	journal := "/var/lib/paperboat-installer/users/u1001/install-journal.json"
+	journal := "/var/lib/paperboat-installer/install-journal.json"
 	files := append(append([]string(nil), versionFiles(digestA)...), versionFiles(digestB)...)
 	files = append(files, journal)
 	h := newInventoryHost(t, digestB, activated, activated.Add(time.Minute), files,
-		managedProcess(4001, invPin(digestA), "paperboat-hostd-u1001-"+digestA[:32]+".service", activated.Add(time.Second)),
+		managedProcess(4001, invPin(digestA), "paperboat-hostd-"+digestA[:32]+".service", activated.Add(time.Second)),
 		unixProcess{pid: 4002, ppid: 1, exe: invGuard, stale: true, unit: "paperboat-machineguard.service"},
 	)
 	h.fake.termExits[4002] = true
@@ -245,7 +244,7 @@ func TestInstallInventoryUnfinishedInstallationFailsLoudly(t *testing.T) {
 // after its removal pass and must not name one that is gone: a successful install exits 0.
 func TestInstallInventoryDoesNotNameAJournalThatWasCommittedMeanwhile(t *testing.T) {
 	activated := time.Unix(1_800_000_000, 0)
-	journal := "/var/lib/paperboat-installer/users/u1001/install-journal.json"
+	journal := "/var/lib/paperboat-installer/install-journal.json"
 	files := append([]string(nil), versionFiles(digestB)...)
 	h := newInventoryHost(t, digestB, activated, activated.Add(time.Minute), files,
 		unixProcess{pid: 4002, ppid: 1, exe: invGuard, stale: true, unit: "paperboat-machineguard.service"},
@@ -278,13 +277,13 @@ func TestInstallInventoryRollbackLeavesNoNewVersionItems(t *testing.T) {
 	keep := append(append(append([]string(nil), versionFiles(digestA)...), sessionOwnerFiles(digestA)...), sessionOwnerFiles(digestC)...)
 	keep = append(keep, invPin(digestC))
 	h := newInventoryHost(t, digestA, activatedA, activatedA.Add(48*time.Hour), append(append([]string(nil), keep...), newer...),
-		managedProcess(4001, invPin(digestA), "paperboat-hostd-u1001-"+digestA[:32]+".service", activatedA.Add(47*time.Hour)),
-		managedProcess(4002, invPin(digestB), "paperboat-hostd-u1001-"+digestB[:32]+".service", activatedA.Add(24*time.Hour)),
-		managedProcess(4003, invPin(digestB), "paperboat-session-owner-u1001-"+digestB[:32]+".service", activatedA.Add(24*time.Hour)),
+		managedProcess(4001, invPin(digestA), "paperboat-hostd-"+digestA[:32]+".service", activatedA.Add(47*time.Hour)),
+		managedProcess(4002, invPin(digestB), "paperboat-hostd-"+digestB[:32]+".service", activatedA.Add(24*time.Hour)),
+		managedProcess(4003, invPin(digestB), "paperboat-session-owner-"+digestB[:32]+".service", activatedA.Add(24*time.Hour)),
 		// An older session owner the catalogue still references holds live PTYs.
-		managedProcess(4004, invPin(digestC), "paperboat-session-owner-u1001-"+digestC[:32]+".service", activatedA.Add(-72*time.Hour)),
+		managedProcess(4004, invPin(digestC), "paperboat-session-owner-"+digestC[:32]+".service", activatedA.Add(-72*time.Hour)),
 		// A carrier of that same old version is no session owner; it started after A came back.
-		managedProcess(4005, invPin(digestC), "paperboat-carrier-u1001-"+digestC[:32]+".service", activatedA.Add(24*time.Hour)),
+		managedProcess(4005, invPin(digestC), "paperboat-carrier-"+digestC[:32]+".service", activatedA.Add(24*time.Hour)),
 	)
 	h.sources.Retained[digestC] = activatedA.Add(-72 * time.Hour)
 	for _, pid := range []int{4002, 4003, 4005} {
@@ -305,9 +304,9 @@ func TestInstallInventoryRemovesAFailedUpdatesCandidateSessionOwner(t *testing.T
 	keep := append(append(append(append([]string(nil), versionFiles(digestA)...), sessionOwnerFiles(digestA)...), sessionOwnerFiles(digestC)...), invPin(digestC))
 	candidate := append(sessionOwnerFiles(digestB), invPin(digestB))
 	h := newInventoryHost(t, digestA, activated, activated.Add(time.Hour), append(append([]string(nil), keep...), candidate...),
-		managedProcess(4001, invPin(digestA), "paperboat-session-owner-u1001-"+digestA[:32]+".service", activated.Add(time.Second)),
-		managedProcess(4002, invPin(digestB), "paperboat-session-owner-u1001-"+digestB[:32]+".service", activated.Add(10*time.Minute)),
-		managedProcess(4003, invPin(digestC), "paperboat-session-owner-u1001-"+digestC[:32]+".service", activated.Add(-48*time.Hour)),
+		managedProcess(4001, invPin(digestA), "paperboat-session-owner-"+digestA[:32]+".service", activated.Add(time.Second)),
+		managedProcess(4002, invPin(digestB), "paperboat-session-owner-"+digestB[:32]+".service", activated.Add(10*time.Minute)),
+		managedProcess(4003, invPin(digestC), "paperboat-session-owner-"+digestC[:32]+".service", activated.Add(-48*time.Hour)),
 	)
 	h.sources.Retained[digestA] = activated.Add(time.Second)
 	h.sources.Retained[digestB] = activated.Add(10 * time.Minute) // the failed update's own descriptor
@@ -317,7 +316,7 @@ func TestInstallInventoryRemovesAFailedUpdatesCandidateSessionOwner(t *testing.T
 		t.Fatal(err)
 	}
 	h.assertExactlyActive(keep, candidate, 4001, 4003)
-	if !containsString(h.fake.commands, "/usr/bin/systemctl stop paperboat-session-owner-u1001-"+digestB[:32]+".service") {
+	if !containsString(h.fake.commands, "/usr/bin/systemctl stop paperboat-session-owner-"+digestB[:32]+".service") {
 		t.Fatalf("candidate session owner not stopped by its unit: %v", h.fake.commands)
 	}
 }
@@ -330,7 +329,7 @@ func TestInstallInventoryKeepsARetiredOwnersArchiveReaderDescriptor(t *testing.T
 	archive := invRoot + "/session-owners/" + digestC[:32] + ".json"
 	keep := append(append(append([]string(nil), versionFiles(digestA)...), sessionOwnerFiles(digestA)...), archive)
 	h := newInventoryHost(t, digestA, activated, activated.Add(time.Hour), keep,
-		managedProcess(4001, invPin(digestA), "paperboat-session-owner-u1001-"+digestA[:32]+".service", activated.Add(time.Second)),
+		managedProcess(4001, invPin(digestA), "paperboat-session-owner-"+digestA[:32]+".service", activated.Add(time.Second)),
 	)
 	h.sources.Retained[digestA] = activated.Add(10 * time.Minute) // the archive's source is the active one, written after the activation
 	h.sources.Archives = map[string]bool{digestC[:32]: true}
@@ -347,7 +346,7 @@ func TestInstallInventoryRemovesAnyReleaseSlotAnOlderBuildLeft(t *testing.T) {
 	activated := time.Unix(1_800_000_000, 0)
 	slots := []string{invRoot + "/releases/pb.previous", invRoot + "/releases/pb.some-older-slot"}
 	h := newInventoryHost(t, digestA, activated, activated.Add(time.Minute), append(append([]string(nil), versionFiles(digestA)...), slots...),
-		managedProcess(4001, invPin(digestA), "paperboat-hostd-u1001-"+digestA[:32]+".service", activated.Add(time.Second)))
+		managedProcess(4001, invPin(digestA), "paperboat-hostd-"+digestA[:32]+".service", activated.Add(time.Second)))
 	if err := h.sweep.settleInventory(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
@@ -362,10 +361,10 @@ func TestInstallInventoryKeepsTheActiveReleaseAndEveryReferencedPin(t *testing.T
 	keep := append(append(append([]string(nil), versionFiles(digestA)...), versionFiles(digestB)...), invPin(digestC))
 	keep = append(keep, sessionOwnerFiles(digestC)...)
 	h := newInventoryHost(t, digestA, activated, activated.Add(time.Hour), keep,
-		managedProcess(4001, invPin(digestA), "paperboat-hostd-u1001-"+digestA[:32]+".service", activated.Add(time.Second)),
-		managedProcess(4002, invRoot+"/bin/pb", "paperboat-updated-u1001.service", activated.Add(time.Second)),
-		managedProcess(4003, invPin(digestB), "paperboat-carrier-u1001-"+digestB[:32]+".service", activated.Add(-time.Hour)), // draining
-		managedProcess(4004, invPin(digestC), "paperboat-session-owner-u1001-"+digestC[:32]+".service", activated.Add(-48*time.Hour)),
+		managedProcess(4001, invPin(digestA), "paperboat-hostd-"+digestA[:32]+".service", activated.Add(time.Second)),
+		managedProcess(4002, invRoot+"/bin/pb", "paperboat-updated.service", activated.Add(time.Second)),
+		managedProcess(4003, invPin(digestB), "paperboat-carrier-"+digestB[:32]+".service", activated.Add(-time.Hour)), // draining
+		managedProcess(4004, invPin(digestC), "paperboat-session-owner-"+digestC[:32]+".service", activated.Add(-48*time.Hour)),
 	)
 	h.sources.Retained[digestC] = activated.Add(-48 * time.Hour)
 	if err := h.sweep.settleInventory(context.Background(), false); err != nil {
@@ -374,14 +373,39 @@ func TestInstallInventoryKeepsTheActiveReleaseAndEveryReferencedPin(t *testing.T
 	h.assertExactlyActive(keep, nil, 4001, 4002, 4003, 4004)
 }
 
+// On macOS an update deleted the socket of the previous version's session owner, which still held the user's shell:
+// the terminal never answered again.
+func TestInstallInventoryKeepsARetainedOwnersMacSocket(t *testing.T) {
+	activated := time.Unix(1_800_000_000, 0)
+	root := t.TempDir()
+	ipc := "/Library/Application Support/Paperboat/ipc/"
+	retained, gone := ipc+"system-"+digestC[:32]+"/control.sock", ipc+"system-"+digestB[:32]+"/control.sock"
+	plantFile(t, root, retained)
+	plantFile(t, root, gone)
+	plan, err := newUnixPurgePlan("darwin", 501)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths, err := newInventoryPaths(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sweep := testSweep(root, plan, newPurgeFake())
+	sweep.clock = func() time.Time { return activated }
+	findings, err := sweep.versionFiles(paths, map[string]bool{digestA: true}, map[string]bool{digestC: true}, map[string]bool{})
+	if err != nil || len(findings) != 1 || findings[0].path != filepath.Dir(gone) {
+		t.Fatalf("findings = %v, %v; want only the unretained generation's %s", findings, err, filepath.Dir(gone))
+	}
+}
+
 // A generation an older build started from a release slot (not a pin) keeps that slot while it drains
 // within its cap; past the cap the slot and its process go and the inventory fails naming it.
 func TestInstallInventoryKeepsASlotADrainingGenerationRunsFrom(t *testing.T) {
 	activated := time.Unix(1_800_000_000, 0)
 	slot := invRoot + "/releases/pb.previous"
 	files := append(append([]string(nil), versionFiles(digestA)...), slot)
-	drainer := managedProcess(4002, slot, "paperboat-hostd-u1001.service", activated.Add(-time.Hour))
-	active := managedProcess(4001, invPin(digestA), "paperboat-hostd-u1001-"+digestA[:32]+".service", activated.Add(time.Second))
+	drainer := managedProcess(4002, slot, "paperboat-hostd.service", activated.Add(-time.Hour))
+	active := managedProcess(4001, invPin(digestA), "paperboat-hostd-"+digestA[:32]+".service", activated.Add(time.Second))
 
 	within := newInventoryHost(t, digestA, activated, activated.Add(inventoryDrainCap-time.Minute), files, active, drainer)
 	if err := within.sweep.settleInventory(context.Background(), false); err != nil {
@@ -406,11 +430,11 @@ func TestInstallInventoryKeepsSlotsDuringAPendingTransaction(t *testing.T) {
 	slots := []string{invRoot + "/releases/pb.staged", invRoot + "/releases/pb.rollback"}
 	files := append(append(append([]string(nil), versionFiles(digestA)...), versionFiles(digestB)...), slots...)
 	h := newInventoryHost(t, digestA, activated, activated.Add(time.Minute), files,
-		managedProcess(4001, invPin(digestA), "paperboat-hostd-u1001-"+digestA[:32]+".service", activated.Add(time.Second)),
-		managedProcess(4002, invRoot+"/releases/pb.staged", "paperboat-updated-u1001.service", activated.Add(30*time.Second)),
-		managedProcess(4003, invPin(digestB), "paperboat-carrier-u1001-"+digestB[:32]+".service", activated.Add(30*time.Second)),
+		managedProcess(4001, invPin(digestA), "paperboat-hostd-"+digestA[:32]+".service", activated.Add(time.Second)),
+		managedProcess(4002, invRoot+"/releases/pb.staged", "paperboat-updated.service", activated.Add(30*time.Second)),
+		managedProcess(4003, invPin(digestB), "paperboat-carrier-"+digestB[:32]+".service", activated.Add(30*time.Second)),
 	)
-	h.sources.Pending = "/var/lib/paperboat-updated-u1001/native-install.json"
+	h.sources.Pending = "/var/lib/paperboat-updated/native-install.json"
 	err := h.sweep.settleInventory(context.Background(), false)
 	var leftovers unixLeftoverError
 	if !errors.As(err, &leftovers) || len(leftovers.items) != 1 || !strings.HasPrefix(leftovers.items[0], h.sources.Pending) {
@@ -427,8 +451,8 @@ func TestInstallInventoryKeepsSlotsDuringAPendingTransaction(t *testing.T) {
 func TestInstallInventoryDrainingGenerationIsBoundedByItsCap(t *testing.T) {
 	activated := time.Unix(1_800_000_000, 0)
 	files := append(append([]string(nil), versionFiles(digestA)...), versionFiles(digestB)...)
-	draining := managedProcess(4002, invPin(digestA), "paperboat-carrier-u1001-"+digestA[:32]+".service", activated.Add(-time.Hour))
-	active := managedProcess(4001, invPin(digestB), "paperboat-hostd-u1001-"+digestB[:32]+".service", activated.Add(time.Second))
+	draining := managedProcess(4002, invPin(digestA), "paperboat-carrier-"+digestA[:32]+".service", activated.Add(-time.Hour))
+	active := managedProcess(4001, invPin(digestB), "paperboat-hostd-"+digestB[:32]+".service", activated.Add(time.Second))
 
 	within := newInventoryHost(t, digestB, activated, activated.Add(inventoryDrainCap-time.Minute), files, active, draining)
 	if err := within.sweep.settleInventory(context.Background(), false); err != nil {
@@ -455,8 +479,8 @@ func TestInstallInventoryDrainingGenerationIsBoundedByItsCap(t *testing.T) {
 func TestInstallInventoryRemovesTheFilesOfAGenerationThatExitedDuringTheSweep(t *testing.T) {
 	activated := time.Unix(1_800_000_000, 0)
 	files := append(append(append([]string(nil), versionFiles(digestA)...), versionFiles(digestB)...), versionFiles(digestC)...)
-	draining := managedProcess(4002, invPin(digestA), "paperboat-carrier-u1001-"+digestA[:32]+".service", activated.Add(-time.Hour))
-	active := managedProcess(4001, invPin(digestB), "paperboat-hostd-u1001-"+digestB[:32]+".service", activated.Add(time.Second))
+	draining := managedProcess(4002, invPin(digestA), "paperboat-carrier-"+digestA[:32]+".service", activated.Add(-time.Hour))
+	active := managedProcess(4001, invPin(digestB), "paperboat-hostd-"+digestB[:32]+".service", activated.Add(time.Second))
 	h := newInventoryHost(t, digestB, activated, activated.Add(time.Minute), files, active, draining)
 	h.sweep.run = func(ctx context.Context, name string, arguments ...string) error {
 		delete(h.fake.alive, 4002) // the drained generation finishes its last stream
@@ -468,43 +492,6 @@ func TestInstallInventoryRemovesTheFilesOfAGenerationThatExitedDuringTheSweep(t 
 	assertGone(t, h.root, versionFiles(digestA)...)
 	assertGone(t, h.root, versionFiles(digestC)...)
 	assertPresent(t, h.root, versionFiles(digestB)...)
-}
-
-// Second account on the same host: its install and upgrade remove only its own
-// old version. The other account's items, whatever version, and the shared
-// guard at the current image stay.
-func TestInstallInventorySecondUserInstallAndUpgradeLeaveTheOtherAccount(t *testing.T) {
-	activated := time.Unix(1_800_000_000, 0)
-	other := []string{
-		"/usr/local/libexec/paperboat/users/u1002/releases/pins/" + digestA + "/pb",
-		"/etc/systemd/system/paperboat-hostd-u1002-" + digestA[:32] + ".service",
-		"/usr/local/libexec/paperboat/users/u10010/releases/pins/" + digestA + "/pb",
-	}
-	otherProcesses := []unixProcess{
-		managedProcess(5001, "/usr/local/libexec/paperboat/users/u1002/releases/pins/"+digestA+"/pb", "paperboat-hostd-u1002-"+digestA[:32]+".service", activated.Add(-time.Hour)),
-		managedProcess(5002, invGuard, "paperboat-machineguard.service", activated.Add(time.Second)),
-	}
-	t.Run("install", func(t *testing.T) {
-		h := newInventoryHost(t, digestB, activated, activated.Add(time.Minute), append(append([]string(nil), versionFiles(digestB)...), other...),
-			append([]unixProcess{managedProcess(4001, invPin(digestB), "paperboat-hostd-u1001-"+digestB[:32]+".service", activated.Add(time.Second))}, otherProcesses...)...)
-		if err := h.sweep.settleInventory(context.Background(), false); err != nil {
-			t.Fatal(err)
-		}
-		h.assertExactlyActive(append(append([]string(nil), versionFiles(digestB)...), other...), nil, 4001, 5001, 5002)
-	})
-	t.Run("upgrade", func(t *testing.T) {
-		files := append(append(append([]string(nil), versionFiles(digestA)...), versionFiles(digestB)...), other...)
-		h := newInventoryHost(t, digestB, activated, activated.Add(time.Minute), files,
-			append([]unixProcess{
-				managedProcess(4001, invPin(digestB), "paperboat-hostd-u1001-"+digestB[:32]+".service", activated.Add(time.Second)),
-				unixProcess{pid: 4002, ppid: 1, exe: invGuard, stale: true, started: activated.Add(-time.Hour), unit: "paperboat-machineguard.service"},
-			}, otherProcesses...)...)
-		h.fake.termExits[4002] = true
-		if err := h.sweep.settleInventory(context.Background(), false); err != nil {
-			t.Fatal(err)
-		}
-		h.assertExactlyActive(append(append([]string(nil), versionFiles(digestB)...), other...), versionFiles(digestA), 4001, 5001, 5002)
-	})
 }
 
 // What cannot be removed fails the install, naming each item; --check reports
@@ -538,7 +525,7 @@ func TestInstallInventoryNamesWhatItCannotRemoveAndCheckChangesNothing(t *testin
 func TestInstallInventoryNeverTouchesAUsersOwnPB(t *testing.T) {
 	activated := time.Unix(1_800_000_000, 0)
 	files := append(append([]string(nil), versionFiles(digestB)...), sessionOwnerFiles(digestB)...)
-	owner := managedProcess(4001, invPin(digestB), "paperboat-session-owner-u1001-"+digestB[:32]+".service", activated.Add(time.Second))
+	owner := managedProcess(4001, invPin(digestB), "paperboat-session-owner-"+digestB[:32]+".service", activated.Add(time.Second))
 	shell := unixProcess{pid: 4002, ppid: 4001, exe: "/bin/bash", unit: owner.unit}
 	inTerminal := unixProcess{pid: 4003, ppid: 4002, exe: invRoot + "/bin/pb", stale: true, unit: owner.unit, started: activated.Add(-time.Hour)}
 	// Reparented to init after its terminal closed, still in the session owner's cgroup.
@@ -598,12 +585,12 @@ func TestInstallInventoryOwnsAGuardAfterAnInPlaceExecHandover(t *testing.T) {
 }
 
 func TestServiceManagerOutputsNameMainProcesses(t *testing.T) {
-	systemd := "Id=paperboat-hostd-u1001.service\nMainPID=412\n\nId=paperboat-carrier-u1001-x.service\nMainPID=0\n\nId=paperboat-machineguard.service\nMainPID=77\n"
-	if got := parseSystemdMainPIDs(systemd); !reflect.DeepEqual(got, map[int]string{412: "paperboat-hostd-u1001.service", 77: "paperboat-machineguard.service"}) {
+	systemd := "Id=paperboat-hostd.service\nMainPID=412\n\nId=paperboat-carrier-x.service\nMainPID=0\n\nId=paperboat-machineguard.service\nMainPID=77\n"
+	if got := parseSystemdMainPIDs(systemd); !reflect.DeepEqual(got, map[int]string{412: "paperboat-hostd.service", 77: "paperboat-machineguard.service"}) {
 		t.Fatalf("systemd = %v", got)
 	}
-	launchd := "PID\tStatus\tLabel\n-\t0\tcom.apple.x\n91\t0\tio.paperboat.machineguard\n92\t-9\tcom.pinksaucepasta.paperboat.hostd.u501\n"
-	if got := parseLaunchctlList(launchd); !reflect.DeepEqual(got, map[int]string{91: "io.paperboat.machineguard", 92: "com.pinksaucepasta.paperboat.hostd.u501"}) {
+	launchd := "PID\tStatus\tLabel\n-\t0\tcom.apple.x\n91\t0\tio.paperboat.machineguard\n92\t-9\tcom.pinksaucepasta.paperboat.hostd\n"
+	if got := parseLaunchctlList(launchd); !reflect.DeepEqual(got, map[int]string{91: "io.paperboat.machineguard", 92: "com.pinksaucepasta.paperboat.hostd"}) {
 		t.Fatalf("launchd = %v", got)
 	}
 	if got := parseLaunchctlPrintPID("gui/501/com.pinksaucepasta.paperboatd = {\n\tstate = running\n\tpid = 1234\n}"); got != 1234 {
@@ -615,8 +602,8 @@ func TestServiceManagerOutputsNameMainProcesses(t *testing.T) {
 	plan, _ := newUnixPurgePlan("linux", 1001)
 	sweep := unixSweep{plan: plan}
 	for name, want := range map[string]bool{
-		"paperboat-hostd-u1001-" + digestA[:32] + ".service": true, "paperboat-machineguard.service": true, "paperboatd.service": true,
-		"paperboat-hostd-u1002.service": false, "paperboat-hostd-u10010.service": false, "session-3.scope": false, "user@1001.service": false,
+		"paperboat-hostd-" + digestA[:32] + ".service": true, "paperboat-machineguard.service": true, "paperboatd.service": true,
+		"session-3.scope": false, "user@1001.service": false,
 	} {
 		if sweep.ourUnit(name) != want {
 			t.Fatalf("ourUnit(%q) = %v", name, !want)
@@ -626,14 +613,14 @@ func TestServiceManagerOutputsNameMainProcesses(t *testing.T) {
 
 func TestGenerationTokenReadsEveryGenerationName(t *testing.T) {
 	for name, want := range map[string]string{
-		"paperboat-hostd-u1001-" + digestA[:32] + ".service":                   digestA[:32],
-		"com.pinksaucepasta.paperboat.carrier.u501." + digestA[:32] + ".plist": digestA[:32],
-		"generation-" + digestA[:32] + ".json":                                 digestA[:32],
-		"hostd.sock.c" + digestA[:16]:                                          digestA[:16],
-		"u501-" + digestA[:32]:                                                 digestA[:32],
-		"paperboat-hostd-u1001.service":                                        "",
-		"paperboat-hostd-u1001-" + strings.ToUpper(digestA[:32]) + ".service":  "",
-		"paperboat-hostd-u1001-" + digestA[:31] + ".service":                   "",
+		"paperboat-hostd-" + digestA[:32] + ".service":                    digestA[:32],
+		"com.pinksaucepasta.paperboat.carrier." + digestA[:32] + ".plist": digestA[:32],
+		"generation-" + digestA[:32] + ".json":                            digestA[:32],
+		"hostd.sock.c" + digestA[:16]:                                     digestA[:16],
+		digestA[:32]:                                                      digestA[:32],
+		"paperboat-hostd.service":                                         "",
+		"paperboat-hostd-" + strings.ToUpper(digestA[:32]) + ".service":   "",
+		"paperboat-hostd-" + digestA[:31] + ".service":                    "",
 	} {
 		if got := generationToken(name); got != want {
 			t.Fatalf("generationToken(%q) = %q, want %q", name, got, want)
@@ -650,7 +637,7 @@ func TestInventoryPathsAreTheServiceLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if paths.pins != "/Library/PrivilegedHelperTools/Paperboat/users/u501/releases/pins" || !containsString(paths.generationGlobs, "/Library/Application Support/Paperboat/ipc/u501-*") {
+	if paths.pins != "/Library/PrivilegedHelperTools/Paperboat/releases/pins" || !containsString(paths.generationGlobs, "/Library/Application Support/Paperboat/ipc/*") {
 		t.Fatalf("darwin inventory paths = %+v", paths)
 	}
 	if _, err := os.Stat(filepath.Dir(paths.pins)); err == nil && os.Geteuid() != 0 {
@@ -658,11 +645,11 @@ func TestInventoryPathsAreTheServiceLayout(t *testing.T) {
 	}
 }
 
-// pb pair's commit found the user daemon on the image pb install started and signalled it; systemd brought it back
+// pb pair's commit found the daemon on the image pb install started and signalled it; systemd brought it back
 // only after RestartSec, 5 s of every pair (ptp-base-4, 2026-11-26). The unit is restarted instead; a failed
 // restart falls back to the signal.
-func TestInstallInventoryRestartsAStaleUserDaemonUnit(t *testing.T) {
-	for _, restartErr := range []error{nil, errors.New("no user manager")} {
+func TestInstallInventoryRestartsAStaleDaemonUnit(t *testing.T) {
+	for _, restartErr := range []error{nil, errors.New("restart failed")} {
 		process := unixProcess{pid: 4003, ppid: 1, exe: invRoot + "/bin/pb", stale: true, started: time.Unix(1_800_000_000, 0), unit: "paperboatd.service"}
 		plan, err := newUnixPurgePlan("linux", 1001)
 		if err != nil {
@@ -670,13 +657,14 @@ func TestInstallInventoryRestartsAStaleUserDaemonUnit(t *testing.T) {
 		}
 		fake := newPurgeFake(process)
 		fake.termExits[4003] = true
+		if restartErr != nil {
+			fake.failCommands["/usr/bin/systemctl restart paperboatd.service"] = restartErr
+		}
 		sweep := testSweep(t.TempDir(), plan, fake)
-		restarts := 0
-		sweep.restartUserDaemon = func(context.Context) error { restarts++; return restartErr }
 		sweep.removeFindings(context.Background(), []inventoryFinding{{process: &process}}, digestA)
 		signalled := len(fake.signals) > 0
-		if restarts != 1 || signalled != (restartErr != nil) || len(fake.commands) != 0 {
-			t.Errorf("restart error %v: restarts %d, signals %v, commands %v", restartErr, restarts, fake.signals, fake.commands)
+		if want := []string{"/usr/bin/systemctl restart paperboatd.service"}; !reflect.DeepEqual(fake.commands, want) || signalled != (restartErr != nil) {
+			t.Errorf("restart error %v: commands %v, signals %v", restartErr, fake.commands, fake.signals)
 		}
 	}
 }

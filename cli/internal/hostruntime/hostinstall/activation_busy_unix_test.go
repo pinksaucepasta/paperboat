@@ -28,8 +28,7 @@ func heldActivation(t *testing.T) (installPaths, *user.User) {
 	if err != nil {
 		t.Skip("no nobody account")
 	}
-	uid, _ := strconv.Atoi(account.Uid)
-	paths := platformPaths(uid)
+	paths := platformPaths()
 	for _, directory := range []string{filepath.Dir(paths.metadata), paths.updateState} {
 		if _, err := os.Lstat(directory); errors.Is(err, os.ErrNotExist) {
 			t.Cleanup(func() { _ = os.RemoveAll(directory) })

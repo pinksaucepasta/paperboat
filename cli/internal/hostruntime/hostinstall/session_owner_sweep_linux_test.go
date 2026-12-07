@@ -28,7 +28,7 @@ func TestDrainedGenerationPinIsSweptWithoutAnotherInstall(t *testing.T) {
 	if err = os.Chmod(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	paths := installPaths{root: root, workerRollback: filepath.Join(root, "releases", "pb.rollback"), instance: "u0"}
+	paths := installPaths{root: root, workerRollback: filepath.Join(root, "releases", "pb.rollback"), instance: systemInstance}
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

@@ -18,7 +18,7 @@ mkdir -p "$work/release/$version" "$work/bin"
 cat > "$work/release/$version/pb-linux-amd64" <<'PB'
 #!/bin/sh
 echo "$*" >> /tmp/pb-calls
-if [ "$1" = install ]; then mkdir -p "$3"; cp "$0" "$3/pb"; chmod 0755 "$3/pb"; printf '{"ok":true,"data":{"executable":"%s"}}\n' "$3/pb"; fi
+if [ "$1" = install ]; then cp "$0" /usr/local/bin/pb; chmod 0755 /usr/local/bin/pb; printf '{"ok":true,"data":{"executable":"/usr/local/bin/pb"}}\n'; fi
 PB
 cp "$work/release/$version/pb-linux-amd64" "$work/release/$version/pb-linux-arm64"
 ssh-keygen -q -t ed25519 -N '' -C container-test -f "$work/key"
@@ -53,12 +53,12 @@ for image in "${images[@]}"; do
   # The installer needs python3 to read pb's JSON (not what is under test): give it one where the image has none.
   prepare='command -v ssh-keygen >/dev/null 2>&1 && { echo "image already has ssh-keygen"; exit 90; }
     command -v python3 >/dev/null 2>&1 || { if command -v apk >/dev/null 2>&1; then apk add --no-cache python3 >/dev/null; elif command -v dnf >/dev/null 2>&1; then dnf install -y python3 >/dev/null 2>&1; fi; }'
-  out=$(run release "$prepare; sh /install.sh --no-setup --install-dir /opt/pb 2>&1; echo rc=\$?; command -v ssh-keygen; cat /tmp/pb-calls || true") || fail "$image: container run failed: $out"
+  out=$(run release "$prepare; sh /install.sh --no-setup 2>&1; echo rc=\$?; command -v ssh-keygen; cat /tmp/pb-calls || true") || fail "$image: container run failed: $out"
   echo "$out" | grep -q 'installing OpenSSH to verify the release signature' || fail "$image: the installer did not install OpenSSH first: $out"
   echo "$out" | grep -q '^rc=0$' || fail "$image: install did not succeed: $out"
   echo "$out" | grep -q '^/usr/bin/ssh-keygen$\|^/usr/sbin/ssh-keygen$\|/ssh-keygen$' || fail "$image: ssh-keygen is not installed afterwards: $out"
-  echo "$out" | grep -q 'install --install-dir /opt/pb --json' || fail "$image: pb install was not run: $out"
-  out=$(run tampered "$prepare; sh /install.sh --no-setup --install-dir /opt/pb 2>&1; echo rc=\$?; ls /tmp/pb-calls 2>&1 || true") || fail "$image: container run failed: $out"
+  echo "$out" | grep -qx 'install --json' || fail "$image: pb install was not run: $out"
+  out=$(run tampered "$prepare; sh /install.sh --no-setup 2>&1; echo rc=\$?; ls /tmp/pb-calls 2>&1 || true") || fail "$image: container run failed: $out"
   echo "$out" | grep -q 'product digest mismatch' || fail "$image: a tampered product was not refused: $out"
   echo "$out" | grep -q 'No such file' || fail "$image: pb ran although the product was tampered: $out"
   echo "ok $image"

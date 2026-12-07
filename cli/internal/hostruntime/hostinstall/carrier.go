@@ -20,6 +20,7 @@ import (
 )
 
 const carrierSchema = "paperboat.native-carrier/v1"
+const systemInstance = "system"
 
 type CarrierConfig struct {
 	Schema   string               `json:"schema"`
@@ -97,15 +98,12 @@ func carrierInstallerRendered(c CarrierConfig, rendered []byte) (*service.Instal
 	return carrierInstallerWithPending(c, false, rendered)
 }
 func carrierInstallerWithPending(c CarrierConfig, pending bool, rendered []byte) (*service.Installer, error) {
-	controller, err := service.CarrierController(c.Source.Platform, c.Instance, c.Generation, c.UID, service.ExecRunner{})
+	controller, err := service.CarrierController(c.Source.Platform, c.Generation, c.UID, service.ExecRunner{})
 	if err != nil {
 		return nil, err
 	}
 	args := []string{"daemon", "__runtime-carrier", "--generation", c.Generation}
-	if runtime.GOOS == "windows" {
-		args = []string{"daemon", "__runtime-carrier", "--instance", c.Instance, "--generation", c.Generation}
-	}
-	config := service.Config{Platform: c.Source.Platform, Kind: service.CarrierKind, Instance: c.Instance, Generation: c.Generation, ConfigRoot: carrierServiceRoot(c), Executable: c.Executable, ExecutableSHA256: c.Source.SHA256, ExecutableLength: c.Source.Length, User: c.User, Group: c.Group, Arguments: args, Environment: c.Environment, UpgradeMode: service.UpgradeReload, Controller: controller, AccountReadableDefinition: c.Source.Platform != "windows", Rendered: rendered}
+	config := service.Config{Platform: c.Source.Platform, Kind: service.CarrierKind, Generation: c.Generation, ConfigRoot: carrierServiceRoot(c), Executable: c.Executable, ExecutableSHA256: c.Source.SHA256, ExecutableLength: c.Source.Length, User: c.User, Group: c.Group, Arguments: args, Environment: c.Environment, UpgradeMode: service.UpgradeReload, Controller: controller, AccountReadableDefinition: c.Source.Platform != "windows", Rendered: rendered}
 	if pending {
 		return service.NewPending(config)
 	}
@@ -196,7 +194,7 @@ func prepareCarrierLocked(ctx context.Context, request Request, rendered []byte)
 }
 
 func installerController(c CarrierConfig) service.Controller {
-	controller, _ := service.CarrierController(c.Source.Platform, c.Instance, c.Generation, c.UID, service.ExecRunner{})
+	controller, _ := service.CarrierController(c.Source.Platform, c.Generation, c.UID, service.ExecRunner{})
 	return controller
 }
 
@@ -276,8 +274,8 @@ func carrierEnsureAction(status service.NativeControllerStatus) ensureAction {
 // ReadCarrierDescriptor verifies protected declaration and source custody. It
 // does not require the still-serving primary's native declaration to match a
 // candidate that the installer may already have staged.
-func ReadCarrierDescriptor(ctx context.Context, instance string) (CarrierConfig, error) {
-	return verifyCarrierDescriptor(readCarrierConfigFile(ctx, instance))
+func ReadCarrierDescriptor(ctx context.Context) (CarrierConfig, error) {
+	return verifyCarrierDescriptor(readCarrierConfigFile(ctx, systemInstance))
 }
 
 func verifyCarrierDescriptor(c CarrierConfig, err error) (CarrierConfig, error) {
@@ -295,21 +293,21 @@ func verifyCarrierDescriptor(c CarrierConfig, err error) (CarrierConfig, error) 
 
 // ReadCarrierConfig reads the active carrier generation. It accepts retained verified source pins and never consults
 // privileged enrollment metadata or assumes the newest feature source.
-func ReadCarrierConfig(ctx context.Context, instance string) (CarrierConfig, error) {
-	return verifyCarrierNativeConfig(ReadCarrierDescriptor(ctx, instance))
+func ReadCarrierConfig(ctx context.Context) (CarrierConfig, error) {
+	return verifyCarrierNativeConfig(ReadCarrierDescriptor(ctx))
 }
 
-// ActiveCarrierGeneration names the account's active carrier generation; the
-// account itself may read it. Its units are named after it (service.CarrierController).
-func ActiveCarrierGeneration(ctx context.Context, instance string) (string, error) {
-	c, err := ReadCarrierDescriptor(ctx, instance)
+// ActiveCarrierGeneration names the active carrier generation; the operator
+// account may read it. Its units are named after it (service.CarrierController).
+func ActiveCarrierGeneration(ctx context.Context) (string, error) {
+	c, err := ReadCarrierDescriptor(ctx)
 	return c.Generation, err
 }
 
 // ReadCarrierGeneration reads one generation's own descriptor, active or not: a
 // carrier process serves the generation it was started as.
-func ReadCarrierGeneration(ctx context.Context, instance, generation string) (CarrierConfig, error) {
-	return verifyCarrierNativeConfig(verifyCarrierDescriptor(readCarrierGenerationFile(ctx, instance, generation)))
+func ReadCarrierGeneration(ctx context.Context, generation string) (CarrierConfig, error) {
+	return verifyCarrierNativeConfig(verifyCarrierDescriptor(readCarrierGenerationFile(ctx, systemInstance, generation)))
 }
 
 func verifyCarrierNativeConfig(c CarrierConfig, err error) (CarrierConfig, error) {
@@ -337,9 +335,9 @@ func decodeCarrier(body []byte) (CarrierConfig, error) {
 	return c, err
 }
 
-// CarrierOpenSSH is the number of SSH connections into this machine that the instance's carrier bridges now.
-func CarrierOpenSSH(ctx context.Context, instance string) (int, error) {
-	config, err := ReadCarrierConfig(ctx, instance)
+// CarrierOpenSSH is the number of SSH connections into this machine that the active carrier bridges now.
+func CarrierOpenSSH(ctx context.Context) (int, error) {
+	config, err := ReadCarrierConfig(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -412,14 +410,8 @@ func waitCarrierReady(ctx context.Context, c CarrierConfig) error {
 	}
 }
 
-// CarrierConfigPath derives the protected native descriptor path for the account.
-func CarrierConfigPath(instance string) (string, error) {
-	path := carrierConfigPath(instance)
-	if path == "" {
-		return "", ErrInvalidRequest
-	}
-	return path, nil
-}
+// CarrierConfigPath is the protected native descriptor of the active carrier.
+func CarrierConfigPath() string { return carrierConfigPath(systemInstance) }
 
 func cleanupCarrierStartup(ctx context.Context, i *service.Installer, cause error) error {
 	recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -433,11 +425,11 @@ func (unlock carrierUnlock) Close() error { return unlock() }
 
 // ReconcileInstalledCarrier migrates a retained carrier only after its accepted
 // SSH connections finish, under the existing native installation transaction.
-func ReconcileInstalledCarrier(ctx context.Context, instance string, pinReferences ...func(context.Context, string) ([]string, error)) error {
-	if ctx == nil || instance == "" || len(pinReferences) > 1 || len(pinReferences) == 1 && pinReferences[0] == nil {
+func ReconcileInstalledCarrier(ctx context.Context, pinReferences ...func(context.Context, string) ([]string, error)) error {
+	if ctx == nil || len(pinReferences) > 1 || len(pinReferences) == 1 && pinReferences[0] == nil {
 		return ErrInvalidRequest
 	}
-	return reconcileInstalledCarrier(ctx, instance, pinReferences...)
+	return reconcileInstalledCarrier(ctx, systemInstance, pinReferences...)
 }
 
 // removeOtherCarrierGenerations removes every generation keep does not name and tries them all: the errors are joined,

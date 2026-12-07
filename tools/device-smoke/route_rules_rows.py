@@ -12,7 +12,7 @@ Checks: rules set with `pb tunnel route update` reach the edge within RULE_BOUND
   - the edge's own X-Forwarded-For stays the visitor's real address whatever the visitor or a rule says,
   - the CLI refuses a rule on an edge header and a redirect that loops, nothing changes,
   - `route list --json` shows the rules, --clear-redirects ends the redirect only.
-Everything it creates it removes again. Usage: route_rules_rows.py --machine-cmd '<prefix>' [--pb /home/pbt/.local/bin/pb]
+Everything it creates it removes again. Usage: route_rules_rows.py --machine-cmd '<prefix>' [--pb /usr/local/bin/pb]
 """
 import argparse
 import json
@@ -74,7 +74,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--machine-cmd', default='', help='command prefix that runs a command on the machine (not with --windows)')
     parser.add_argument('--windows', action='store_true', help='the machine is the Windows device selected by SMOKE_WINDOWS_SSH and PB_SMOKE_WINDOWS_PB')
-    parser.add_argument('--pb', default='/home/pbt/.local/bin/pb')
+    parser.add_argument('--pb', default='/usr/local/bin/pb')
     parser.add_argument('--output', default='')
     parser.add_argument('--wait', type=int, default=RULE_BOUND, help='seconds a rule may take to reach the edge')
     args = parser.parse_args()

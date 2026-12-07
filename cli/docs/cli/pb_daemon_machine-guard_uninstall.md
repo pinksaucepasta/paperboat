@@ -6,7 +6,7 @@ Remove machine access while retaining cached-address protection
 
 Remove machine access while retaining cached-address protection
 
-Remove the privileged machine-access integration while retaining cached-address protection. This does not uninstall the ordinary current-user Paperboat daemon service.
+Remove the privileged machine-access integration while retaining cached-address protection. This does not uninstall the ordinary Paperboat daemon system service.
 
 The machine guard is a privileged local helper for protected loopback listeners and trusted local HTTPS. Installation handles certificate trust; public DNS supplies the browser names. Use the dedicated service commands for the ordinary Paperboat daemon.
 

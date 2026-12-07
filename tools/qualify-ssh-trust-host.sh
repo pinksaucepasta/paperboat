@@ -26,7 +26,7 @@ machine=${prefix}trust-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
 step() { printf '== %s\n' "$*"; }
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 . "$repo/tools/fresh-host.sh"
-owner_pb() { $owner_command "${OWNER_PB:-~/.local/bin/pb} $*"; }  # OWNER_PB: the owner computer's pb (a Windows client: its quoted pb.exe path)
+owner_pb() { $owner_command "${OWNER_PB:-/usr/local/bin/pb} $*"; }  # OWNER_PB: the owner computer's pb (a Windows client: its quoted pb.exe path)
 cleanup() {
  rc=$?
  if [ -n "${machine_created:-}" ]; then
@@ -58,8 +58,8 @@ step "install and pair the throwaway"
 inside_user './pb install' > "$work/install" 2>&1 || { tail -15 "$work/install"; fail "install failed"; }
 # A pairing that stops after enrollment is retried with the same token file, as its own message says.
 attempt=0
-until inside_user "~/.local/bin/pb pair --enrollment-token-file /home/tester/token --name $machine" > "$work/pair" 2>&1; do
- attempt=$((attempt+1)); [ "$attempt" -lt 3 ] || { tail -8 "$work/pair"; inside 'journalctl -u "paperboat-carrier-u1001-*.service" --no-pager -n 14 2>/dev/null | cut -c1-260' || true; inside_user '~/.local/bin/pb doctor 2>&1 | head -8' || true; fail "pair failed after $attempt attempts"; }
+until inside_user "/usr/local/bin/pb pair --enrollment-token-file /home/tester/token --name $machine" > "$work/pair" 2>&1; do
+ attempt=$((attempt+1)); [ "$attempt" -lt 3 ] || { tail -8 "$work/pair"; inside 'journalctl -u "paperboat-carrier-*.service" --no-pager -n 14 2>/dev/null | cut -c1-260' || true; inside_user '/usr/local/bin/pb doctor 2>&1 | head -8' || true; fail "pair failed after $attempt attempts"; }
  sleep 5
 done
 i=0

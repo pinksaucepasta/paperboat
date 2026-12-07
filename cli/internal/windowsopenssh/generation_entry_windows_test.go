@@ -27,41 +27,16 @@ import (
 // runtime-install.json producer. This fixture never registers or starts SCM.
 func TestSSHGenerationStartupBeforeRuntimeCommit(t *testing.T) {
 	owner := fmt.Sprintf("S-1-5-21-52157-52158-52159-%d", uint32(time.Now().UnixNano()))
-	layout, err := service.WindowsUserLayout(owner)
+	// The machine roots are shared with every other package's native tests, so the fixture has its own.
+	fixture, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	baseLayout, err := service.DefaultLayout("windows")
-	if err != nil {
-		t.Fatal(err)
-	}
-	accountRoot := filepath.Join(filepath.Dir(baseLayout.UpdateStateRoot), "users", layout.Instance)
-	if _, err := os.Lstat(accountRoot); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("isolated fixture already exists")
-	}
-	if _, err := os.Lstat(layout.InstallRoot); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("isolated pin fixture already exists")
-	}
-	// The "users" parents exist on an installed machine. Create the missing ones; this cleanup is registered first,
-	// so it runs last and removes them again, deepest first, once the fixture below them is gone.
-	var createdParents []string
-	t.Cleanup(func() {
-		for _, parent := range createdParents {
-			_ = os.Remove(parent)
-		}
-	})
-	for _, parent := range []string{filepath.Dir(layout.InstallRoot), filepath.Dir(accountRoot)} {
-		for missing := parent; ; missing = filepath.Dir(missing) {
-			if _, err := os.Lstat(missing); err == nil {
-				break
-			}
-			createdParents = append(createdParents, missing)
-		}
-		if err := os.MkdirAll(parent, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(accountRoot); _ = os.RemoveAll(layout.InstallRoot) })
+	stateRoot := filepath.Join(fixture, "state")
+	layout := service.Layout{InstallRoot: filepath.Join(fixture, "program"), ReleasesRoot: filepath.Join(fixture, "program", "releases"), UpdateStateRoot: filepath.Join(stateRoot, "updated")}
+	previousLayout := generationLayout
+	t.Cleanup(func() { generationLayout = previousLayout })
+	generationLayout = func() (service.Layout, error) { return layout, nil }
 	secureDirectory := func(path string) {
 		t.Helper()
 		if err := os.Mkdir(path, 0700); err != nil {
@@ -118,21 +93,21 @@ func TestSSHGenerationStartupBeforeRuntimeCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{accountRoot, filepath.Join(accountRoot, "ssh"), filepath.Join(accountRoot, "ssh", "generations"), root} {
+	for _, path := range []string{stateRoot, filepath.Join(stateRoot, "ssh"), filepath.Join(stateRoot, "ssh", "generations"), root} {
 		secureDirectory(path)
 	}
 	secureWrite(filepath.Join(root, "sshd_config"), []byte("test-owned configuration"), generationFileDACL(owner))
-	d := GenerationDescriptor{Schema: sshGenerationSchema, Instance: layout.Instance, Generation: generation, OwnerSID: owner, Source: source, Executable: executable, Port: 45000}
+	d := GenerationDescriptor{Schema: sshGenerationSchema, Generation: generation, OwnerSID: owner, Source: source, Executable: executable, Port: 45000}
 	body, err := json.Marshal(d)
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, "descriptor.json")
 	secureWrite(path, body, generationFileDACL(owner))
-	if _, err := os.Lstat(filepath.Join(accountRoot, "runtime-install.json")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(filepath.Join(stateRoot, "runtime-install.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("future runtime metadata unexpectedly present")
 	}
-	got, err := LoadGenerationForInstance(context.Background(), layout.Instance, generation)
+	got, err := LoadGenerationForService(context.Background(), generation)
 	if err != nil || got != d {
 		t.Fatalf("protected generation cannot start before runtime commit: %T", err)
 	}
@@ -146,7 +121,7 @@ func TestSSHGenerationStartupBeforeRuntimeCommit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			secureWrite(path, tc.body, tc.acl)
-			if _, err := LoadGenerationForInstance(context.Background(), layout.Instance, generation); err == nil {
+			if _, err := LoadGenerationForService(context.Background(), generation); err == nil {
 				t.Fatal("unsafe descriptor granted startup authority")
 			}
 		})
@@ -158,7 +133,7 @@ func TestSSHGenerationStartupBeforeRuntimeCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	secureWrite(path, foreignBody, generationFileDACL(owner))
-	if _, err := LoadGenerationForInstance(context.Background(), layout.Instance, generation); err == nil {
+	if _, err := LoadGenerationForService(context.Background(), generation); err == nil {
 		t.Fatal("foreign descriptor granted startup authority")
 	}
 }

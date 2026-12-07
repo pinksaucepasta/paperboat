@@ -28,17 +28,13 @@ type windowsActivatorControl struct {
 	err        error
 }
 
-func waitWindowsUpdaterStopped(ctx context.Context, ownerSID string) error {
-	name, err := windowsUpdaterServiceName(ownerSID)
-	if err != nil {
-		return err
-	}
+func waitWindowsUpdaterStopped(ctx context.Context) error {
 	manager, err := mgr.Connect()
 	if err != nil {
 		return err
 	}
 	defer manager.Disconnect()
-	item, err := manager.OpenService(name)
+	item, err := manager.OpenService(windowsUpdaterService)
 	if err != nil {
 		return err
 	}

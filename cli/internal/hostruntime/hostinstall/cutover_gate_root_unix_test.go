@@ -98,7 +98,7 @@ func intentName(intent unixInstallIntent) string {
 func rootCutoverFixture(t *testing.T) (installPaths, Request, installJournal) {
 	t.Helper()
 	root := t.TempDir()
-	paths := installPaths{worker: filepath.Join(root, "pb"), workerRollback: filepath.Join(root, "rollback"), workerNext: filepath.Join(root, "next"), metadata: filepath.Join(root, "metadata"), journal: filepath.Join(root, "journal"), updateState: filepath.Join(root, "updates")}
+	paths := installPaths{worker: filepath.Join(root, "pb"), workerRollback: filepath.Join(root, "rollback"), workerNext: filepath.Join(root, "next"), metadata: filepath.Join(root, "metadata"), journal: filepath.Join(root, "journal"), updateState: filepath.Join(root, "updates"), runtimeState: filepath.Join(root, "runtime")}
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func rootCutoverFixture(t *testing.T) (installPaths, Request, installJournal) {
 	if err := writeJournal(paths.journal, journal); err != nil {
 		t.Fatal(err)
 	}
-	request := Request{Schema: SchemaV1, Platform: runtime.GOOS, Source: source, HelperListenAddress: "127.0.0.1:38080"}
+	request := Request{Schema: SchemaV1, Platform: runtime.GOOS, User: "root", Source: source, HelperListenAddress: "127.0.0.1:38080"}
 	return paths, request, journal
 }
 

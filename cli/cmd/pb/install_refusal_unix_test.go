@@ -42,7 +42,7 @@ func TestNonAdminInstallRefusalShowsTheAuthoredMessageWhenTheInventoryFailsToo(t
 	}
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(errors.New("the privileged child never starts in a workspace test"))
-	_, authored := hostruntimecmd.InstallRunningBinary(ctx, executable, source, filepath.Join(home, "bin"), "")
+	_, authored := hostruntimecmd.InstallRunningBinary(ctx, executable, source, "")
 	inventoryFailure := errors.New("sudo: a terminal is required")
 	phrases := []string{"supplied Paperboat executable", "administrator access", "pb install"}
 	has := func(message string) bool {

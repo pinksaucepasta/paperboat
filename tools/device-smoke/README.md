@@ -240,7 +240,7 @@ the Go toolchain and modules (about 3 minutes extra); a full cli run takes about
 Send these to windows-test, they cannot run on a runner:
 
 - anything that reboots, sleeps or logs the user off (the runner and its tunnel do not come back);
-- anything that needs a signed-in desktop: tray or toast UI, a browser opened by `pb login`, per-user startup at logon;
+- anything that needs a signed-in desktop: tray or toast UI, a browser opened by `pb login`;
 - Windows Sandbox, Hyper-V guests, and rows that are about Windows 11 itself (the runner is Windows Server);
 - LAN rows: direct peer-to-peer on one network, mDNS/local names, cutting the network (it cuts the tunnel);
 - non-administrator installs and UAC prompts (the SSH session is already elevated, there is no second user);
@@ -254,7 +254,7 @@ runner. Each result line has the device, the command and the exit code. Console 
 (`password EMAIL PASSWORD_FILE OUT` for a password account, `sso USER FIXTURE OUT` with `IDP_START` for an IdP user).
 
 ```sh
-export SMOKE_WINDOWS_SSH=<windows-host> PB_SMOKE_WINDOWS_PB='C:\Program Files\Paperboat\users\<id>\bin\pb.exe'   # pb install ran, no pair
+export SMOKE_WINDOWS_SSH=<windows-host> PB_SMOKE_WINDOWS_PB='C:\Program Files\Paperboat\bin\pb.exe'   # pb install ran, no pair
 python3 tools/device-smoke/sso_windows.py login --team T --sso-state alice.json --out f19-03.out
 python3 tools/device-smoke/sso_windows.py require-sso --team T --member-state m.json --owner-state o.json --out f19-04.out
 ```

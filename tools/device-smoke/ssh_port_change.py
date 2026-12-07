@@ -29,7 +29,7 @@ def set_port(binary, target, port):
     if windows_target.is_windows(binary, target):
         argv = [windows_target.target_pb(binary, target), 'config', 'set', 'ssh-target-port', str(port)]
     else:
-        argv = ['sh', '-c', '~/.local/bin/pb config set ssh-target-port %d' % port]
+        argv = ['sh', '-c', '/usr/local/bin/pb config set ssh-target-port %d' % port]
     result = winhost.run_pb(binary, ['exec', target, '--', *argv], 60)
     if result.returncode:
         raise RuntimeError('pb config set ssh-target-port %d on %s failed: %s' % (port, target, result.stderr.decode(errors='replace')[-200:]))
@@ -45,7 +45,7 @@ def restart_worker(binary, target):
             "$p=Join-Path $env:TEMP 'pb-same.exe';Copy-Item -LiteralPath '%s' -Destination $p -Force;"
             "try{& '%s' update --from $p}finally{Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue}" % (quoted, quoted))
     else:
-        argv = ['sh', '-c', 'cp ~/.local/bin/pb /tmp/pb-same && ~/.local/bin/pb update --from /tmp/pb-same; rm -f /tmp/pb-same']
+        argv = ['sh', '-c', 'cp /usr/local/bin/pb /tmp/pb-same && /usr/local/bin/pb update --from /tmp/pb-same; rm -f /tmp/pb-same']
     winhost.run_pb(binary, ['exec', target, '--', *argv], 120)
 
 

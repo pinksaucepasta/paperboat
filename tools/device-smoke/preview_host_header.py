@@ -7,7 +7,7 @@ dev server with a host allow-list (Vite, Django ALLOWED_HOSTS), answers 403 to a
 Checks: a plain preview is refused by the origin (403, the visitor's own host reaches it); the same origin behind
 `--host-header ALLOWED_HOST` answers 200 and sees that Host; a malformed value, a value with a port and a value on a unix
 target are refused before anything starts; `preview status --json` names the header.
-Everything it creates it removes again. Usage: preview_host_header.py --machine-cmd '<prefix>' [--pb /home/pbt/.local/bin/pb]
+Everything it creates it removes again. Usage: preview_host_header.py --machine-cmd '<prefix>' [--pb /usr/local/bin/pb]
 """
 import argparse
 import json
@@ -54,7 +54,7 @@ def find_url(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--machine-cmd', required=True)
-    parser.add_argument('--pb', default='/home/pbt/.local/bin/pb')
+    parser.add_argument('--pb', default='/usr/local/bin/pb')
     parser.add_argument('--output', default='')
     args = parser.parse_args()
     machine = shlex.split(args.machine_cmd)

@@ -96,7 +96,7 @@ func TestInstallUnderARefusedSudoReportsOneSudoSentence(t *testing.T) {
 	privilegedInstallCommand = func(ctx context.Context, _ int, _, _, _ string, _ ...string) *exec.Cmd {
 		return exec.CommandContext(ctx, "/bin/sh", "-c", "echo 'sudo: a password is required' >&2; exit 1")
 	}
-	_, err := InstallRunningBinary(t.Context(), executable, source, filepath.Join(home, "bin"), "")
+	_, err := installRunningBinaryIn(t.Context(), executable, source, filepath.Join(home, "bin"), "")
 	requireAdministratorFailure(t, err, "Installing the supplied Paperboat executable")
 	if strings.Count(err.Error(), "needs administrator rights") != 1 {
 		t.Fatalf("the install and its inventory both refused, one sentence expected: %v", err)

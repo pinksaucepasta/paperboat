@@ -19,12 +19,8 @@ type WindowsAuthorizedKeys struct {
 	stateRoot string
 }
 
-func NewWindowsAuthorizedKeys(instance string) (*WindowsAuthorizedKeys, error) {
-	root, err := hostinstall.WindowsInstanceRoot(instance)
-	if err != nil {
-		return nil, err
-	}
-	return newWindowsAuthorizedKeys(filepath.Join(root, "ssh"))
+func NewWindowsAuthorizedKeys() (*WindowsAuthorizedKeys, error) {
+	return newWindowsAuthorizedKeys(filepath.Join(hostinstall.WindowsProgramDataRoot(), "ssh"))
 }
 
 func newWindowsAuthorizedKeys(stateRoot string) (*WindowsAuthorizedKeys, error) {

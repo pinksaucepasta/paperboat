@@ -61,13 +61,13 @@ func windowsServiceBaseNameForKind(kind string) string {
 	case HostdKind:
 		return "PaperboatHostd"
 	case UpdaterKind:
-		return "PaperboatUpdated"
+		return WindowsUpdaterName
 	case HostKind:
 		return "PaperboatHost"
 	case ConfigKind:
 		return "PaperboatRuntimeConfig"
 	case DaemonKind:
-		return "PaperboatLocalDaemon"
+		return WindowsLocalDaemonName
 	case WorkerKind:
 		return "PaperboatRuntime"
 	default:
@@ -77,13 +77,11 @@ func windowsServiceBaseNameForKind(kind string) string {
 
 func safeWindowsServiceKind(kind, instance string) bool {
 	if kind == CarrierKind {
-		// instance is "<account instance>-<generation>": the suffix of WindowsCarrierName.
-		_, _, valid := windowsCarrierNameParts("PaperboatCarrier-" + instance)
-		return valid
+		// For a generational role the name suffix is its generation (WindowsCarrierName).
+		return validSessionOwnerGeneration(instance)
 	}
 	if kind == HostdKind {
-		_, _, valid := windowsHostdNameParts("PaperboatHostd-" + instance)
-		return valid
+		return validSessionOwnerGeneration(instance)
 	}
 	if kind == SessionOwnerKind {
 		_, _, valid := sessionOwnerNameParts("PaperboatSessionOwner-" + instance)
@@ -283,7 +281,7 @@ func renderWindowsService(config Config) ([]byte, error) {
 		Arguments: append([]string(nil), config.Arguments...), Environment: copyEnvironment(config.Environment),
 		Account: config.User,
 	}
-	if config.Instance != "" && (config.Kind == HostdKind || config.Kind == UpdaterKind || config.Kind == DaemonKind || config.Kind == SessionOwnerKind || config.Kind == CarrierKind) {
+	if config.Kind == HostdKind || config.Kind == UpdaterKind || config.Kind == DaemonKind || config.Kind == SessionOwnerKind || config.Kind == CarrierKind {
 		length, sum, err := installsource.Digest(config.Executable)
 		if err == nil {
 			if length > 256<<20 {
@@ -459,11 +457,10 @@ func windowsServiceConfigurationTrustedForTransition(config mgr.Config, definiti
 		return false
 	}
 	arguments, err := windows.DecomposeCommandLine(config.BinaryPathName)
-	instance := windowsServiceInstanceFromName(definition.Name)
 	if err != nil || len(arguments) < 2 || !windowsServiceArgumentsMatch(definition.Name, arguments[1:]) {
 		return false
 	}
-	layout, err := windowsLayoutForInstance(instance)
+	layout, err := DefaultLayout("windows")
 	if err != nil || !windowsServiceExecutableOwned(layout, filepath.Clean(arguments[0])) {
 		return false
 	}
@@ -475,11 +472,11 @@ func windowsServiceInstanceFromName(name string) string {
 	if instance, _, valid := sessionOwnerNameParts(name); valid {
 		return instance
 	}
-	if instance, _, valid := windowsCarrierNameParts(name); valid {
-		return instance
+	if _, valid := windowsCarrierNameGeneration(name); valid {
+		return ""
 	}
-	if instance, _, valid := windowsHostdNameParts(name); valid {
-		return instance
+	if _, valid := windowsHostdNameGeneration(name); valid {
+		return ""
 	}
 	base := windowsServiceBaseNameFromName(name)
 	if base == "" || len(name) <= len(base)+1 || name[len(base)] != '-' {
@@ -488,38 +485,14 @@ func windowsServiceInstanceFromName(name string) string {
 	return name[len(base)+1:]
 }
 
-func windowsLayoutForInstance(instance string) (Layout, error) {
-	if len(instance) != 25 || instance[0] != 'u' {
-		return Layout{}, ErrInvalidDefinition
-	}
-	for _, c := range instance[1:] {
-		if c < '0' || c > '9' && c < 'a' || c > 'f' {
-			return Layout{}, ErrInvalidDefinition
-		}
-	}
-	layout, err := DefaultLayout("windows")
-	if err != nil {
-		return Layout{}, err
-	}
-	layout.Instance = instance
-	layout.InstallRoot = windowsPathJoin(layout.InstallRoot, "users", instance)
-	layout.ReleasesRoot = windowsPathJoin(layout.InstallRoot, "releases")
-	layout.Binary = windowsPathJoin(layout.InstallRoot, "bin", "pb.exe")
-	layout.BinaryRollback = windowsPathJoin(layout.ReleasesRoot, "pb.rollback.exe")
-	layout.BinaryStaged = windowsPathJoin(layout.ReleasesRoot, "pb.staged.exe")
-	layout.UpdateStateRoot = windowsPathJoin(layout.UpdateStateRoot, "users", instance)
-	layout.HostdSocket += "-" + instance
-	return layout, layout.Validate()
-}
-
 func windowsServiceRoleArgument(name string) string {
 	base := windowsServiceBaseNameFromName(name)
 	return map[string]string{
 		"PaperboatCarrier":       "__runtime-carrier",
 		"PaperboatSessionOwner":  "__runtime-session-owner",
 		"PaperboatHostd":         "__runtime-hostd",
-		"PaperboatUpdated":       "__runtime-updated",
-		"PaperboatLocalDaemon":   "__runtime-local-daemon",
+		WindowsUpdaterName:       "__runtime-updated",
+		WindowsLocalDaemonName:   "__runtime-local-daemon",
 		"PaperboatHost":          "__runtime-host-service",
 		"PaperboatRuntimeConfig": "__runtime-config",
 	}[base]
@@ -988,8 +961,8 @@ func readWindowsServiceDefinitionWithExecutablePolicy(path string, allowMissingE
 	if decodeErr != nil || trailingErr != io.EOF || nameErr != nil || !strings.EqualFold(definition.Name, expectedName) || definition.Schema != "paperboat.windows-service/v1" || definition.Name == "" || executableErr != nil || len(definition.Arguments) == 0 || !safeValues(definition.Arguments) || !safeEnvironment(definition.Environment) {
 		return windowsServiceDefinition{}, ErrInvalidDefinition
 	}
-	if instance := windowsServiceInstanceFromName(definition.Name); instance != "" {
-		layout, layoutErr := windowsLayoutForInstance(instance)
+	if windowsServiceUsesSID(definition.Name) {
+		layout, layoutErr := DefaultLayout("windows")
 		role := windowsServiceRoleArgument(definition.Name)
 		if layoutErr != nil || !windowsServiceExecutableOwned(layout, definition.Executable) || role == "" || !windowsServiceArgumentsMatch(definition.Name, definition.Arguments) {
 			return windowsServiceDefinition{}, ErrInvalidDefinition
@@ -1180,15 +1153,21 @@ func windowsServiceExecutableOwned(layout Layout, path string) bool {
 func windowsServiceArgumentsMatch(name string, arguments []string) bool {
 	instance := windowsServiceInstanceFromName(name)
 	role := windowsServiceRoleArgument(name)
-	want := []string{"daemon", role, "--instance", instance}
+	var want []string
 	if _, generation, valid := sessionOwnerNameParts(name); valid {
-		want = []string{"daemon", role, "--generation", generation, "--instance", instance}
-	}
-	if _, generation, valid := windowsCarrierNameParts(name); valid {
-		want = []string{"daemon", role, "--instance", instance, "--generation", generation}
-	}
-	if _, generation, valid := windowsHostdNameParts(name); valid {
-		want = []string{"daemon", role, "--instance", instance, "--generation", generation}
+		want = []string{"daemon", role, "--generation", generation}
+		if instance != "" {
+			want = append(want, "--instance", instance)
+		}
+	} else if generation, valid := windowsCarrierNameGeneration(name); valid {
+		want = []string{"daemon", role, "--generation", generation}
+	} else if generation, valid := windowsHostdNameGeneration(name); valid {
+		want = []string{"daemon", role, "--generation", generation}
+	} else {
+		want = []string{"daemon", role}
+		if instance != "" {
+			want = append(want, "--instance", instance)
+		}
 	}
 	if role == "" || len(arguments) != len(want) {
 		return false

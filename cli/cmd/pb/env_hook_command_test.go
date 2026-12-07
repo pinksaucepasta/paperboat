@@ -75,7 +75,7 @@ func TestEnvLoadFunctionLoadsIntoTheCurrentShellInEveryShell(t *testing.T) {
 			script := envHookLine(shell, filepath.Join(dir, "pb")) + "\n" +
 				echo + "pb env load; " + echo + "pb status --x; pb env load extra; pb env"
 			command := exec.Command(path, "-c", script)
-			// pb is not on PATH (as on a Mac, ~/.local/bin): the function must still reach it.
+			// pb is not on PATH (as in a Mac ssh shell, /usr/local/bin): the function must still reach it.
 			command.Env = append(os.Environ(), "FAKE_COUNTER="+filepath.Join(dir, "count"), "FAKE_PRINTER="+printer)
 			out, err := command.CombinedOutput()
 			want := "<1>[" + hostileLoadValue + "]<2>[" + hostileLoadValue + "]" +

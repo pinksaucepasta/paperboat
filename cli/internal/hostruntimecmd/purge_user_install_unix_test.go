@@ -33,12 +33,11 @@ func TestPurgeOfAUserModeInstallNeedsNoSudo(t *testing.T) {
 func TestSystemInstallationPresentSeesAnyOwnedSystemPath(t *testing.T) {
 	root := t.TempDir()
 	plan := unixPurgePlan{
-		instance:        "u1001",
 		definitions:     []string{filepath.Join(root, "paperboat-hostd-u1001.service")},
 		payloadPaths:    []string{filepath.Join(root, "libexec", "u1001")},
 		definitionGlobs: []string{filepath.Join(root, "paperboat-*-u1001*")},
 		payloadGlobs:    []string{filepath.Join(root, "state-*-u1001*")},
-		accountRecords:  filepath.Join(root, "users"),
+		metadata:        filepath.Join(root, "users", "u1001"), // the installer record
 	}
 	if systemInstallationPresent(plan) {
 		t.Fatal("an empty machine reported a system installation")

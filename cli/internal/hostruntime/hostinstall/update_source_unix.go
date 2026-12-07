@@ -18,7 +18,7 @@ func CommitUpdatedSource(ctx context.Context, uid int, source installsource.Sour
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	paths := platformPaths(uid)
+	paths := platformPaths()
 	lock, err := LockSuppliedOperation(paths.metadata+".lock", 0)
 	if err != nil {
 		return err

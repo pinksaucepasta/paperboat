@@ -127,7 +127,7 @@ def systemd_service_count(command):
 
 def linux_os_inventory(account, home, add):
     uid = account.pw_uid
-    paths = ['/usr/local/libexec/paperboat', '/var/lib/paperboat',
+    paths = ['/usr/local/bin/pb', '/usr/local/libexec/paperboat', '/var/lib/paperboat',
              '/var/lib/paperboat-installer', '/var/lib/paperboat-machineguard',
              '/usr/local/libexec/paperboat-machineguard']
     patterns = ['/etc/systemd/system/*paperboat*',
@@ -136,13 +136,8 @@ def linux_os_inventory(account, home, add):
                 '/usr/local/share/ca-certificates/paperboat*',
                 '/etc/ssl/certs/paperboat*']
     users = ['.config/paperboat', '.local/state/paperboat',
-             '.local/share/paperboat', '.cache/paperboat',
-             '.config/systemd/user/paperboatd.service',
-             '.config/systemd/user/default.target.wants/paperboatd.service']
-    for scope in ([], ['--user']):
-        prefix = (['sudo', '-u', account.pw_name, '--', 'env',
-                   'XDG_RUNTIME_DIR=/run/user/' + str(uid)] if scope else [])
-        add('services', systemd_service_count(prefix + ['systemctl', *scope]))
+             '.local/share/paperboat', '.cache/paperboat']
+    add('services', systemd_service_count(['systemctl']))
     certificates = ssl.create_default_context().get_ca_certs()
     add('ca_trust', sum(any(value.startswith('Paperboat Local Root CA')
                            for group in cert.get('subject', ())
@@ -192,22 +187,20 @@ def darwin_pf_rule_count():
 
 
 def darwin_os_inventory(account, home, add):
-    uid = account.pw_uid
-    paths = ['/Library/PrivilegedHelperTools/Paperboat',
+    paths = ['/usr/local/bin/pb', '/Library/PrivilegedHelperTools/Paperboat',
              '/Library/Application Support/Paperboat',
              '/Library/PrivilegedHelperTools/io.paperboat.machineguard']
     patterns = ['/Library/LaunchDaemons/*paperboat*',
                 '/private/var/log/com.pinksaucepasta.paperboat*',
                 '/var/run/paperboat*']
     users = ['Library/Application Support/Paperboat',
-             'Library/Caches/paperboat',
-             'Library/LaunchAgents/com.pinksaucepasta.paperboatd.plist']
-    for prefix in ([], ['launchctl', 'asuser', str(uid)]):
-        result = run(prefix + ['launchctl', 'list'])
-        if result.returncode:
-            raise RuntimeError('could not inspect registered launch jobs')
-        add('services', sum('paperboat' in line.lower()
-                            for line in result.stdout.splitlines()))
+             'Library/Caches/paperboat']
+    # The daemons are system LaunchDaemons: inspect the system domain itself, whoever this runs as.
+    result = run(['launchctl', 'print', 'system'])
+    if result.returncode:
+        raise RuntimeError('could not inspect registered launch jobs')
+    add('services', sum('paperboat' in line.lower()
+                        for line in result.stdout.splitlines()))
     result = run(['security', 'find-certificate', '-a', '-p', '-c',
                   'Paperboat Local Root CA', '/Library/Keychains/System.keychain'])
     if result.returncode not in (0, 44):
@@ -245,8 +238,7 @@ def inventory(account, inbox):
     add('manual_pages', owned_manual_pages(sections))
 
     paths.extend(str(home / value) for value in users)
-    paths.extend(str(home / value) for value in ['.local/bin/pb',
-                 '.ssh/paperboat_config', '.ssh/paperboat-managed-ssh.pub',
+    paths.extend(str(home / value) for value in ['.ssh/paperboat_config', '.ssh/paperboat-managed-ssh.pub',
                  '.ssh/.paperboat-config-install-v1.json',
                  '.ssh/.paperboat-config-transaction-v1.json'])
     for pattern in patterns:

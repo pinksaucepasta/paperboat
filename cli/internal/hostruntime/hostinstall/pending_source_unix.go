@@ -26,7 +26,7 @@ func PendingInstalledSource(uid int, binary string) (installsource.Source, bool,
 	if uid < 0 {
 		return installsource.Source{}, false, ErrInvalidRequest
 	}
-	paths := platformPaths(uid)
+	paths := platformPaths()
 	if binary != paths.worker {
 		return installsource.Source{}, false, ErrInvalidRequest
 	}

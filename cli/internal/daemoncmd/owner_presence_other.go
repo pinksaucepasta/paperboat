@@ -18,7 +18,7 @@ import (
 // enrolled user (and root) can read; os.ErrNotExist means no hostd is installed for this account.
 func installedHostdOwnerClient(timeout time.Duration) (hostdproto.WorkerControlClient, error) {
 	uid := os.Getuid()
-	layout, err := service.UserLayout(runtime.GOOS, uid)
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		return nil, err
 	}

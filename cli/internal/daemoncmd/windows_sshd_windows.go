@@ -6,24 +6,22 @@ import (
 	"path/filepath"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 )
 
-func runWindowsSSHService(instance string) error {
-	config, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+func runWindowsSSHService() error {
+	config, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return err
 	}
-	layout, err := hostinstall.WindowsLayoutForInstance(instance)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
-	root, err := hostinstall.WindowsInstanceRoot(instance)
-	if err != nil {
-		return err
-	}
+	root := hostinstall.WindowsProgramDataRoot()
 	ssh := windowsopenssh.DefaultConfig(nil)
-	name := "PaperboatSshd-" + instance
+	name := windowsopenssh.ServiceName
 	ssh.ServiceName = name
 	ssh.OwnerSID = config.OwnerSID
 	ssh.StateRoot = filepath.Join(root, "ssh")

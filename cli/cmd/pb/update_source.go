@@ -118,12 +118,17 @@ func installStagedUpdateSource(command *cobra.Command, ctx context.Context, stag
 				return err
 			}
 			// A file that does not run as a Paperboat build (a text file, another program, a wrong platform) is the user's
-			// input, not an internal failure; the cause stays out of the message (it can quote the program's output).
-			// A local failure (permission, disk) keeps its cause: retrying can fix it.
+			// input, not an internal failure. A candidate that ran and failed is quoted (exit status and last stderr
+			// line), or its own reason is lost. A local failure (permission, disk) keeps its cause: retrying can fix it.
 			if !errors.Is(err, installsource.ErrInput) {
 				return err
 			}
-			return commandRejection{reason: commandRejectUpdateSource, detail: "the file is not a Paperboat executable, package or .pb-update bundle for this machine"}
+			detail := "the file is not a Paperboat executable, package or .pb-update bundle for this machine"
+			var probe *installsource.ProbeError
+			if errors.As(err, &probe) {
+				detail += "; " + probe.Error()
+			}
+			return commandRejection{reason: commandRejectUpdateSource, detail: detail}
 		}
 	}
 	if bundle != "" {
@@ -137,7 +142,7 @@ func installStagedUpdateSource(command *cobra.Command, ctx context.Context, stag
 		}
 	}
 	var current bool
-	installed, err := updateDependenciesOf(ctx).install(withCurrentCheck(ctx, &current), executable, source, bundle, force, "", selectedInstallServer(command))
+	installed, err := updateDependenciesOf(ctx).install(withCurrentCheck(ctx, &current), executable, source, bundle, force, selectedInstallServer(command))
 	if err != nil {
 		if errors.Is(err, hostdproto.ErrMaintenanceBusy) {
 			return finishingUpdateRefusal(ctx, err)

@@ -77,7 +77,7 @@ def hosts(host, add):
 def cached_metadata(name):
     """The updater's cached copy of one TUF metadata document (it keeps snapshot and targets while timestamp says they are current,
     so an altered one is only fetched when the cached copy is gone)."""
-    roots = {'Linux': ['/var/lib/paperboat-updated-*'], 'Darwin': ['/Library/Application Support/Paperboat/updated-*'],
+    roots = {'Linux': ['/var/lib/paperboat-updated'], 'Darwin': ['/Library/Application Support/Paperboat/updated'],
              'Windows': [r'C:\ProgramData\Paperboat\updated']}[SYSTEM]
     return [path for root in roots for path in glob.glob(os.path.join(root, '**', 'metadata', name + '.json'), recursive=True)]
 

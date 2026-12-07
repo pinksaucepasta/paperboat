@@ -847,7 +847,7 @@ func TestBrowserLoginFreshRemovesThenAdds(t *testing.T) {
 	rememberReplaced := func() (string, error) { steps = append(steps, "remember"); return "machine_old", nil }
 	freshCleanup := func(*cobra.Command) error { steps = append(steps, "cleanup"); return nil }
 	runningSource := func() (string, installsource.Source, error) { return "/tmp/pb", installsource.Source{}, nil }
-	installExecutable := func(context.Context, string, installsource.Source, string, string) (string, error) {
+	installExecutable := func(context.Context, string, installsource.Source, string) (string, error) {
 		steps = append(steps, "install")
 		return "/tmp/pb", nil
 	}

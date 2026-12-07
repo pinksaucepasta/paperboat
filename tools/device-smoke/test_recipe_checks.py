@@ -160,7 +160,7 @@ class NeverTouchesAMachineWithPaperboat(unittest.TestCase):
     def test_a_machine_that_has_paperboat_is_left_alone(self):
         creator = Fake()
         check = check_of(creator, 'recipe-install:linux')
-        target = Fake(present=['/home/u/.local/bin/pb'])
+        target = Fake(present=['/usr/local/bin/pb'])
         with patch.object(rc, 'target_device', return_value=('m', target)), contextlib.redirect_stderr(io.StringIO()):
             rc.check_install(check, 'linux')
         ok, detail = check.steps.result()

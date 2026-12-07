@@ -12,7 +12,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
-	"golang.org/x/sys/windows"
 )
 
 // This opt-in qualification uses the actual installed executable, protected
@@ -21,15 +20,7 @@ func TestInstalledWindowsConfigWorkerActivation(t *testing.T) {
 	if os.Getenv("PAPERBOAT_TEST_INSTALLED_CONFIG_WORKER") != "1" {
 		t.Skip("requires task-owned installed Windows worker qualification")
 	}
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		t.Fatal(err)
-	}
-	instance, err := hostinstall.WindowsInstanceForSID(user.User.Sid.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	install, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+	install, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		t.Fatal(err)
 	}

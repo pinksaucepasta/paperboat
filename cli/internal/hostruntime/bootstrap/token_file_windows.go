@@ -26,18 +26,29 @@ func insecureEnrollmentTokenFile(path string, info os.FileInfo) string {
 	if err != nil || descriptor == nil || !descriptor.IsValid() {
 		return "its permissions could not be read"
 	}
+	// An elevated administrator's new files belong to the Administrators group, often with access for that group
+	// alone: trusting it adds nobody to the account running pb. Membership is only true for an elevated token.
+	administrators, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		return "the account running pb could not be read"
+	}
+	if elevated, err := windows.Token(0).IsMember(administrators); err != nil || !elevated {
+		administrators = nil
+	}
 	owner, _, err := descriptor.Owner()
-	if err != nil || owner == nil || !owner.Equals(user.User.Sid) {
+	if err != nil || owner == nil || !owner.Equals(user.User.Sid) && (administrators == nil || !owner.Equals(administrators)) {
 		return "the account running pb must own it (icacls FILE /setowner USER)"
 	}
-	if !windowsOwnerOnlyDACL(descriptor, user.User.Sid) {
+	if !windowsPrivateDACL(descriptor, user.User.Sid, administrators) {
 		return "only its owner and SYSTEM may have access, both full control and not inherited " +
 			"(icacls FILE /inheritance:r /grant:r USER:F SYSTEM:F, then icacls FILE /remove for every other entry)"
 	}
 	return ""
 }
 
-func windowsOwnerOnlyDACL(descriptor *windows.SECURITY_DESCRIPTOR, user *windows.SID) bool {
+// windowsPrivateDACL reports a protected DACL whose entries all grant full control, uninherited, to user or SYSTEM,
+// both present; with administrators (an elevated run) that group is trusted too and any of the three may be absent.
+func windowsPrivateDACL(descriptor *windows.SECURITY_DESCRIPTOR, user, administrators *windows.SID) bool {
 	control, _, err := descriptor.Control()
 	if err != nil || control&windows.SE_DACL_PROTECTED == 0 {
 		return false
@@ -46,11 +57,14 @@ func windowsOwnerOnlyDACL(descriptor *windows.SECURITY_DESCRIPTOR, user *windows
 	if err != nil || acl == nil {
 		return false
 	}
-	// Both allow ACEs grant the same rights and commute. Windows may reorder
+	// The allow ACEs grant the same rights and commute. Windows may reorder
 	// them when serializing a descriptor; authorization depends on the exact
 	// principal set, masks and inheritance, never that presentation order.
 	wanted := map[string]bool{"S-1-5-18": false, user.String(): false}
-	if int(acl.AceCount) != len(wanted) {
+	if administrators != nil {
+		wanted[administrators.String()] = false
+	}
+	if acl.AceCount == 0 || administrators == nil && int(acl.AceCount) != len(wanted) {
 		return false
 	}
 	for index := uint32(0); index < uint32(acl.AceCount); index++ {

@@ -184,7 +184,7 @@ class Release:
             if rc != 0:
                 failed.append(f"{name}: pb install (exit {rc}): {out.strip()[-300:]}")
                 continue
-            rc, out = self.sh(host, as_pbt(ct, ".local/bin/pb version --json"))
+            rc, out = self.sh(host, as_pbt(ct, "/usr/local/bin/pb version --json"))
             try:
                 data = json.loads((out.strip().splitlines() or ["{}"])[-1])  # stderr lines come first
                 data = data.get("data", data)
@@ -343,7 +343,7 @@ def on(host, script):
 
 
 def as_pbt(ct, command):
-    return f"sudo -n docker exec -i -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 -w /home/pbt {ct} {command}"
+    return f"sudo -n docker exec -i -u pbt -e HOME=/home/pbt -w /home/pbt {ct} {command}"
 
 
 def restore_advice(backup, cfg):

@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"strconv"
 	"testing"
 	"time"
 
@@ -38,7 +37,7 @@ func interruptedInstall(t *testing.T) (installPaths, Request, []byte) {
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
 	paths := installPaths{root: root, worker: filepath.Join(root, "pb"), workerNext: filepath.Join(root, "pb.next"),
 		workerRollback: filepath.Join(root, "pb.rollback"), metadata: filepath.Join(root, "metadata"),
-		journal: filepath.Join(root, "install-journal"), updateState: filepath.Join(root, "update"), instance: "u" + strconv.Itoa(request.UID)}
+		journal: filepath.Join(root, "install-journal"), updateState: filepath.Join(root, "update"), instance: systemInstance}
 	if err = os.Mkdir(paths.updateState, 0700); err != nil {
 		t.Fatal(err)
 	}

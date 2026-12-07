@@ -15,7 +15,7 @@ import subprocess
 HOME = Path.home()
 DARWIN = os.uname().sysname == 'Darwin'
 CONFIG = HOME / ('Library/Application Support/paperboat' if DARWIN else '.config/paperboat')
-PB = HOME / '.local/bin/pb'
+PB = HOME / '/usr/local/bin/pb'
 
 
 def access_token():

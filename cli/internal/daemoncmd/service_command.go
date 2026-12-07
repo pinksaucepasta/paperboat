@@ -21,11 +21,11 @@ import (
 const daemonServiceName = "paperboatd"
 
 var (
-	installDaemonService = localdaemon.CreateCurrentUserService
-	removeDaemonService  = localdaemon.UninstallCurrentUserService
-	startDaemonService   = localdaemon.StartCurrentUserService
-	stopDaemonService    = localdaemon.StopCurrentUserService
-	inspectDaemonService = localdaemon.InspectCurrentUserService
+	installDaemonService = localdaemon.CreateSystemService
+	removeDaemonService  = localdaemon.UninstallSystemService
+	startDaemonService   = localdaemon.StartSystemService
+	stopDaemonService    = localdaemon.StopSystemService
+	inspectDaemonService = localdaemon.InspectSystemService
 	serviceExecutable    = os.Executable
 	servicePaths         = localdaemon.CurrentUserPaths
 	newLocalAPIClient    = localapi.NewClient
@@ -153,7 +153,7 @@ func waitDaemonStopped(ctx context.Context, executable string) error {
 	}
 }
 func serviceInstallCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "install", Short: "Install Paperboat daemon as the current-user service", Args: commandArgs(cobra.NoArgs)}
+	cmd := &cobra.Command{Use: "install", Short: "Install the Paperboat daemon system service (runs as the operator account)", Args: commandArgs(cobra.NoArgs)}
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		configPath, _ := cmd.Flags().GetString("config")
 		serverURL, _ := cmd.Flags().GetString("server")
@@ -192,7 +192,7 @@ func serviceInstallCommand() *cobra.Command {
 	return cmd
 }
 func serviceUninstallCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "uninstall", Short: "Uninstall Paperboat daemon current-user service", Args: commandArgs(cobra.NoArgs)}
+	cmd := &cobra.Command{Use: "uninstall", Short: "Uninstall the Paperboat daemon system service", Args: commandArgs(cobra.NoArgs)}
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		executable, err := executableForService()
 		if err != nil {
@@ -203,7 +203,11 @@ func serviceUninstallCommand() *cobra.Command {
 		if err = removeDaemonService(ctx, executable); err != nil {
 			return fmt.Errorf("uninstall Paperboat local daemon service: %w", err)
 		}
-		return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "action": "uninstall", "completed": true}, "Paperboat daemon service uninstalled")
+		message, removed := "Paperboat daemon service uninstalled", true
+		if localdaemon.UninstallKeepsSystemService() {
+			message, removed = "The Paperboat system service stays installed. Run `sudo pb uninstall` to remove it with Paperboat.", false
+		}
+		return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "action": "uninstall", "completed": removed}, message)
 	}
 	cmd.Flags().Bool("json", false, "print JSON")
 	return cmd
@@ -275,7 +279,7 @@ func serviceActionCommand(action, short string, ready bool) *cobra.Command {
 	return cmd
 }
 func serviceRestartCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "restart", Short: "Restart Paperboat daemon current-user service", Args: commandArgs(cobra.NoArgs)}
+	cmd := &cobra.Command{Use: "restart", Short: "Restart the Paperboat daemon system service", Args: commandArgs(cobra.NoArgs)}
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		executable, err := executableForService()
 		if err != nil {

@@ -34,7 +34,7 @@ import time
 from env_ssh_hook import (PS_SHOW, UNSET_MAC, account, arguments, host_is_mac, probe_hash, windows_cleanup, windows_pb,
                           windows_shell, windows_unlock, windows_unset)
 
-PB = '$HOME/.local/bin/pb'
+PB = '/usr/local/bin/pb'
 PROBE = 'PB_ENV_HOOK_PROBE'
 DIR = '$HOME/.test-vscode-server'
 # `pb env unset` needs --yes when it cannot ask on a terminal.

@@ -5,13 +5,11 @@ package daemoncmd
 import (
 	"context"
 	"encoding/json"
-	"os"
-
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"runtime"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/spf13/cobra"
 )
@@ -35,7 +33,7 @@ func updateProbeCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		probe.UpdaterVersion, err = updateProbeUpdaterVersion(command.Context(), runtime.GOOS, os.Geteuid(), readUpdateProbeUpdaterVersion)
+		probe.UpdaterVersion, err = updateProbeUpdaterVersion(command.Context(), runtime.GOOS, readUpdateProbeUpdaterVersion)
 		if err != nil {
 			return err
 		}
@@ -46,8 +44,8 @@ func updateProbeCommand() *cobra.Command {
 	return command
 }
 
-func updateProbeUpdaterVersion(ctx context.Context, platform string, uid int, read func(context.Context, string) (string, error)) (string, error) {
-	layout, err := service.UserLayout(platform, uid)
+func updateProbeUpdaterVersion(ctx context.Context, platform string, read func(context.Context, string) (string, error)) (string, error) {
+	layout, err := service.DefaultLayout(platform)
 	if err != nil {
 		return "", err
 	}

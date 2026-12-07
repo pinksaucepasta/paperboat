@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
@@ -26,16 +25,11 @@ import (
 func runCarrier(ctx context.Context, args []string, _ io.Writer, stderr io.Writer) error {
 	flags := flag.NewFlagSet("carrier", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	instanceFlag := flags.String("instance", "", "enrolled account instance")
 	generationFlag := flags.String("generation", "", "carrier generation")
-	if flags.Parse(args) != nil || flags.NArg() != 0 || (runtime.GOOS == "windows") != (*instanceFlag != "") || *generationFlag == "" {
+	if flags.Parse(args) != nil || flags.NArg() != 0 || *generationFlag == "" {
 		return hostinstall.ErrInvalidRequest
 	}
-	instance, err := carrierInstance(*instanceFlag)
-	if err != nil {
-		return err
-	}
-	config, err := hostinstall.ReadCarrierGeneration(ctx, instance, *generationFlag)
+	config, err := hostinstall.ReadCarrierGeneration(ctx, *generationFlag)
 	if err != nil {
 		return err
 	}
@@ -174,14 +168,14 @@ func runCarrierProcess(ctx context.Context, config hostinstall.CarrierConfig, re
 	}
 }
 
-// carrierGeneration places this process among the account's carrier
-// generations: whether the account's descriptor names it as the active one.
+// carrierGeneration places this process among the host's carrier
+// generations: whether the active descriptor names it.
 func carrierGeneration(config hostinstall.CarrierConfig) (hostruntime.CarrierGeneration, error) {
 	if config.Generation == "" {
 		return hostruntime.CarrierGeneration{}, nil
 	}
 	active := func(ctx context.Context) (bool, error) {
-		name, err := hostinstall.ActiveCarrierGeneration(ctx, config.Instance)
+		name, err := hostinstall.ActiveCarrierGeneration(ctx)
 		return name == config.Generation, err
 	}
 	return hostruntime.CarrierGeneration{Name: config.Generation, Active: active}, nil

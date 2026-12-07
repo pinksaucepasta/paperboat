@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/releaseeligibility"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"golang.org/x/sys/windows"
 )
 
@@ -50,5 +52,34 @@ func TestSuppliedBundleStatePreservesReleaseEligibility(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The machine root grants the operator read access that its children inherit; the updater state and the
+// service declarations are created with their own protected SYSTEM and Administrators DACLs instead.
+func TestMachineStateKeepsUpdaterAndServicesFromTheOperator(t *testing.T) {
+	if !isAdministrator() {
+		t.Fatal("requires an elevated Windows runner")
+	}
+	token, err := windows.OpenCurrentProcessToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer token.Close()
+	user, err := token.GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureWindowsMachineState(user.User.Sid.String()); err != nil {
+		t.Fatal(err)
+	}
+	layout, err := service.DefaultLayout("windows")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, directory := range []string{layout.UpdateStateRoot, filepath.Join(WindowsProgramDataRoot(), "services")} {
+		if !windowssecurity.ProtectedDACLMatches(directory, windowsPrivateStateDACL) {
+			t.Fatalf("%s is readable beyond SYSTEM and Administrators", directory)
+		}
 	}
 }

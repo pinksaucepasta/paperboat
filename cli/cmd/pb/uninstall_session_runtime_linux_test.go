@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// G-07 --user box: /tmp/paperboat-<uid>/paperboat-session-owner-u<uid>-<generation> survived uninstall.
+// G-07 --user box: /tmp/paperboat-<uid>/paperboat-session-owner-system-<generation> survived uninstall.
 func TestRemoveSessionOwnerRuntimeLeavesNoUserModeSocketDirectory(t *testing.T) {
 	uid := os.Getuid()
 	if uid == 0 {
@@ -17,7 +17,7 @@ func TestRemoveSessionOwnerRuntimeLeavesNoUserModeSocketDirectory(t *testing.T) 
 	}
 	tmp, xdg := t.TempDir(), t.TempDir()
 	fallback := filepath.Join(tmp, "paperboat-"+strconv.Itoa(uid))
-	owned := "paperboat-session-owner-u" + strconv.Itoa(uid) + "-57080863c8935d2cda0b612388037733"
+	owned := "paperboat-session-owner-system-57080863c8935d2cda0b612388037733"
 	for _, dir := range []string{filepath.Join(fallback, owned), filepath.Join(xdg, owned)} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -26,7 +26,7 @@ func TestRemoveSessionOwnerRuntimeLeavesNoUserModeSocketDirectory(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	foreign := filepath.Join(xdg, "paperboat-session-owner-u99999-x") // another user's name: not ours
+	foreign := filepath.Join(xdg, "paperboat-session-owner-u99999-x") // not the system instance's name
 	if err := os.Mkdir(foreign, 0o700); err != nil {
 		t.Fatal(err)
 	}

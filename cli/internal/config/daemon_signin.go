@@ -18,7 +18,7 @@ const DaemonSignInHelp = "reading this Mac's Paperboat sign-in from the login ke
 // exceeded" (apple, dev-025cef983). It returns an ErrCredentialStoreUnavailable error only; a signed-out or
 // otherwise broken profile is the daemon's to report, as before.
 func CheckDaemonSignIn(cfg *Config, issuer string) error {
-	if runtime.GOOS != "darwin" || cfg.Auth.AllowFileFallback {
+	if runtime.GOOS != "darwin" || cfg.Auth.AllowFileFallback || !daemonReadsKeychain {
 		return nil
 	}
 	store, err := ProfileStoreFor(cfg)

@@ -82,10 +82,10 @@ func TestNativeLinuxInstalledCandidateLifecycle(t *testing.T) {
 		if installed {
 			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cleanupCancel()
-			_ = RemoveCurrentUserService(cleanupCtx, candidate)
+			_ = RemoveSystemService(cleanupCtx, candidate)
 		}
 	})
-	if err := InstallCurrentUserService(ctx, candidate, cfgPath, cfg.ServerURL); err != nil {
+	if err := InstallSystemService(ctx, candidate, cfgPath, cfg.ServerURL); err != nil {
 		t.Fatalf("install: %v", err)
 	}
 	installed = true
@@ -98,7 +98,7 @@ func TestNativeLinuxInstalledCandidateLifecycle(t *testing.T) {
 	if err != nil || !strings.Contains(string(body), `"daemon"`) || !strings.Contains(string(body), candidate) || !strings.Contains(string(body), "WantedBy=default.target") {
 		t.Fatalf("definition does not invoke enabled candidate pb daemon: %v", err)
 	}
-	if err := InstallCurrentUserService(ctx, candidate, cfgPath, cfg.ServerURL); err != nil {
+	if err := InstallSystemService(ctx, candidate, cfgPath, cfg.ServerURL); err != nil {
 		t.Fatalf("repair: %v", err)
 	}
 	assertNativeLinuxCandidateReady(t, candidate, expectedVersion)
@@ -106,7 +106,7 @@ func TestNativeLinuxInstalledCandidateLifecycle(t *testing.T) {
 		t.Fatalf("kill service: %v: %s", err, output)
 	}
 	assertNativeLinuxCandidateReady(t, candidate, expectedVersion)
-	if err := RemoveCurrentUserService(ctx, candidate); err != nil {
+	if err := RemoveSystemService(ctx, candidate); err != nil {
 		t.Fatalf("uninstall: %v", err)
 	}
 	installed = false

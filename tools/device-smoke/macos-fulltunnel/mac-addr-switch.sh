@@ -3,7 +3,7 @@
 # another network configuration (new source address, same link) and back, under a Mac-initiated exec to $1 (a paired machine).
 # macOS "network switch" as an application sees it: its local address changes while sessions run. Detached; log /tmp/x38r-as.log, marker /tmp/x38r-as.done.
 # Needs passwordless sudo (macOS runner). A watchdog restores DHCP after 7 min whatever happens.
-PB=${PB:-$HOME/.local/bin/pb}; PEER=${1:?peer}; N=150; exec >/tmp/x38r-as.log 2>&1
+PB=${PB:-/usr/local/bin/pb}; PEER=${1:?peer}; N=150; exec >/tmp/x38r-as.log 2>&1
 rm -f /tmp/x38r-as.done
 # a macOS runner has one network service ("Ethernet"): the first one listed after the header line
 SVC=$(networksetup -listallnetworkservices | sed -n '2p' | sed 's/^\*//'); DEV=$(route -n get default | awk '/interface:/{print $2}')

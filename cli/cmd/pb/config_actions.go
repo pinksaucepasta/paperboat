@@ -6,20 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
-	"os/user"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
-	"github.com/pinksaucepasta/paperboat/cli/internal/endpointbinary"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
-	service "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/spf13/cobra"
 )
@@ -286,55 +281,13 @@ func changeConfigService(ctx context.Context, machineID string, install bool) er
 	if handled, windowsErr := manageWindowsConfigService(ctx, stateRoot, install); handled {
 		return windowsErr
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	if install {
-		executable, err = endpointbinary.Daemon(executable)
-	} else {
-		executable, err = endpointbinary.DaemonPathForRemoval(executable)
-	}
-	if err != nil {
-		return err
-	}
-	account, err := user.Current()
-	if err != nil {
-		return err
-	}
-	group, err := user.LookupGroupId(account.Gid)
-	if err != nil {
-		return err
-	}
-	query := &exec.Cmd{}
-	prepareConfigServiceQuery(query)
-	runner := service.ExecRunner{Environment: query.Env}
-	uid, err := strconv.Atoi(account.Uid)
-	if err != nil {
-		return err
-	}
-	var controller service.Controller
-	switch runtime.GOOS {
-	case "darwin":
-		controller = service.LaunchdController{Runner: runner, UID: uid, Label: service.ConfigLabel, UserDomain: true}
-	case "linux":
-		controller = service.UserSystemdController(runner, service.ConfigUnit, uid)
-	default:
-		return service.ErrUnsupportedPlatform
-	}
-	definition := service.Config{Platform: runtime.GOOS, Kind: service.ConfigKind, ConfigRoot: service.UserServiceRoot(runtime.GOOS, home, uid), Executable: executable, User: account.Username, Group: group.Name, Arguments: []string{"daemon", "__runtime-config", "--state-root", stateRoot}, Environment: map[string]string{"HOME": home}, Controller: controller}
+	// Linux and macOS: the privileged install step writes the config sync system unit (run as the operator)
+	// beside hostd and removes it with them; this command writes no unit file. Turning sync on only succeeds when
+	// that install is there.
 	if !install {
-		return service.Remove(ctx, definition)
+		return nil
 	}
-	installer, err := service.New(definition)
-	if err != nil {
-		return err
-	}
-	return installer.Install(ctx)
+	return requireSystemService(ctx)
 }
 
 func configStatus(c *command.Context) error {

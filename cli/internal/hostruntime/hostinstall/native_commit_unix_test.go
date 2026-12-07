@@ -22,7 +22,7 @@ func TestNativeCommitRetainsRollbackUntilMetadataCommit(t *testing.T) {
 		t.Skip("protected install transaction requires root")
 	}
 	root := t.TempDir()
-	paths := installPaths{worker: filepath.Join(root, "pb"), workerRollback: filepath.Join(root, "rollback"), workerNext: filepath.Join(root, "next"), metadata: filepath.Join(root, "metadata"), journal: filepath.Join(root, "journal"), updateState: filepath.Join(root, "updates")}
+	paths := installPaths{worker: filepath.Join(root, "pb"), workerRollback: filepath.Join(root, "rollback"), workerNext: filepath.Join(root, "next"), metadata: filepath.Join(root, "metadata"), journal: filepath.Join(root, "journal"), updateState: filepath.Join(root, "updates"), runtimeState: filepath.Join(root, "runtime")}
 	for path, body := range map[string]string{paths.worker: "new bytes", paths.workerRollback: "old bytes", paths.metadata: "old protected metadata"} {
 		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 			t.Fatal(err)
@@ -61,7 +61,7 @@ func TestNativeCommitFinishesWithExistingUpdateState(t *testing.T) {
 	for _, held := range []bool{false, true} {
 		t.Run(fmt.Sprintf("nativeLockHeld=%t", held), func(t *testing.T) {
 			root := t.TempDir()
-			paths := installPaths{worker: filepath.Join(root, "pb"), workerRollback: filepath.Join(root, "rollback"), workerNext: filepath.Join(root, "next"), metadata: filepath.Join(root, "metadata"), journal: filepath.Join(root, "journal"), updateState: filepath.Join(root, "updates")}
+			paths := installPaths{worker: filepath.Join(root, "pb"), workerRollback: filepath.Join(root, "rollback"), workerNext: filepath.Join(root, "next"), metadata: filepath.Join(root, "metadata"), journal: filepath.Join(root, "journal"), updateState: filepath.Join(root, "updates"), runtimeState: filepath.Join(root, "runtime")}
 			for path, body := range map[string]string{paths.worker: "new bytes", paths.workerRollback: "old bytes", paths.metadata: "old metadata"} {
 				if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 					t.Fatal(err)
@@ -84,7 +84,7 @@ func TestNativeCommitFinishesWithExistingUpdateState(t *testing.T) {
 				}
 			}
 			source := generationRequest("a").Source
-			request := Request{Schema: SchemaV1, Source: source}
+			request := Request{Schema: SchemaV1, Source: source, User: "root"}
 			journal, err := newInstallJournal(paths, source)
 			if err != nil {
 				t.Fatal(err)
@@ -146,7 +146,7 @@ func TestNativeCommitLocksEvenWithoutUpdateState(t *testing.T) {
 		t.Skip("protected install transaction requires root")
 	}
 	root := rootOwnedTempDir(t)
-	paths := installPaths{worker: filepath.Join(root, "pb"), workerRollback: filepath.Join(root, "rollback"), workerNext: filepath.Join(root, "next"), metadata: filepath.Join(root, "metadata"), journal: filepath.Join(root, "journal"), updateState: filepath.Join(root, "updates")}
+	paths := installPaths{worker: filepath.Join(root, "pb"), workerRollback: filepath.Join(root, "rollback"), workerNext: filepath.Join(root, "next"), metadata: filepath.Join(root, "metadata"), journal: filepath.Join(root, "journal"), updateState: filepath.Join(root, "updates"), runtimeState: filepath.Join(root, "runtime")}
 	for path, body := range map[string]string{paths.worker: "new bytes", paths.metadata: "old metadata"} {
 		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 			t.Fatal(err)
@@ -161,7 +161,7 @@ func TestNativeCommitLocksEvenWithoutUpdateState(t *testing.T) {
 	if err := writeJournal(paths.journal, journal); err != nil {
 		t.Fatal(err)
 	}
-	if err := commitPreparedInstallationLocked(context.Background(), Request{Schema: SchemaV1, Source: source}, paths, false); err != nil {
+	if err := commitPreparedInstallationLocked(context.Background(), Request{Schema: SchemaV1, Source: source, User: "root"}, paths, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(paths.updateState); err != nil {

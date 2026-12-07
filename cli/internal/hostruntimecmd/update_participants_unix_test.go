@@ -29,7 +29,7 @@ func TestUpdateProbeOutputBoundIncludesCopy(t *testing.T) {
 }
 
 func TestUnixParticipantsConstructionBeforeInstallCommit(t *testing.T) {
-	layout, err := service.UserLayout(runtime.GOOS, 1000)
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		t.Fatal(err)
 	}

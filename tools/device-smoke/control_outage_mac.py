@@ -2,7 +2,7 @@
 """F21-01 / F21-11 (macOS): the control plane is unreachable and a Mac keeps working. Staging only, never prod.
 
 control_outage_windows.py with a Mac as the target: MAC is the SSH host of the Mac (a macpool runner, user with
-passwordless sudo, pb at ~/.local/bin/pb paired to staging as --name), L and R are containers on --host
+passwordless sudo, pb at /usr/local/bin/pb paired to staging as --name), L and R are containers on --host
 (OUTAGE_L / OUTAGE_R, paired by tools/probe/canary-setup.sh). The cut: a pf rule on the Mac that drops TCP to the API
 addresses and port (the SSH that drives the Mac goes to another port), an iptables DROP to the same in the containers;
 the shared staging server is never touched. A root timer on the Mac lifts the rule whatever happens here.
@@ -20,7 +20,7 @@ sys.path.insert(0, str(HERE))
 import control_outage as c  # noqa: E402
 import control_outage_windows as w  # noqa: E402
 
-PB = "$HOME/.local/bin/pb"
+PB = "/usr/local/bin/pb"
 ANCHOR = "com.apple/pbsmoke-outage"  # the stock pf.conf evaluates com.apple/* anchors, the main ruleset is not touched
 
 

@@ -7,7 +7,7 @@ from pairing_lifecycle import command_result
 
 
 def main():
-    pb = Path.home() / '.local/bin/pb'
+    pb = Path('/usr/local/bin/pb')
     cases = []
     for name, words, success in [('bare', [], True), ('help', ['--help'], True),
                                  ('error', ['--json'], False)]:

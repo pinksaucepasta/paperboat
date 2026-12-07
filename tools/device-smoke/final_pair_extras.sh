@@ -63,7 +63,7 @@ fresh_official $T $ALIAS
 fresh_official $P $ALIAS-p
 X="$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR"
 $X $P bash -c "echo FRESH_EXEC_$STAMP > ~/marker"
-if $X $T timeout 60 $CT_HOME/.local/bin/pb exec $ALIAS-p -- cat $CT_HOME/marker | grep -qx FRESH_EXEC_$STAMP; then echo EXEC_OK; else echo EXEC_FAILED; fi
+if $X $T timeout 60 /usr/local/bin/pb exec $ALIAS-p -- cat $CT_HOME/marker | grep -qx FRESH_EXEC_$STAMP; then echo EXEC_OK; else echo EXEC_FAILED; fi
 EOF
 )
   MACHINE_IDS=$(sed -n 's/^MACHINE_ID=\(machine_[0-9a-f-]*\)$/\1/p' <<<"$out" | tr '\n' ' ')
@@ -95,7 +95,7 @@ fresh_official $P $ALIAS-p
 X="$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR"
 for ct in $T $P; do $CT_DOCKER cp /tmp/$T-ds.tgz $ct:$CT_HOME/ds.tgz; $X $ct bash -c 'mkdir -p ~/ds && tar xzf ~/ds.tgz -C ~/ds'; done
 target=$($X $T python3 -c 'import json,os;print(json.load(open(os.path.join(os.environ["HOME"],".local/state/paperboat/runtime/machine-registration.json")))["machine_id"])')
-for i in $(seq 1 24); do $X $P timeout 40 $CT_HOME/.local/bin/pb exec $ALIAS -- true >/dev/null 2>&1 && break; sleep 5; done
+for i in $(seq 1 24); do $X $P timeout 40 /usr/local/bin/pb exec $ALIAS -- true >/dev/null 2>&1 && break; sleep 5; done
 if $X $P bash -c "cd ~/ds && python3 revoked_machine.py revoke $target" && $X $T bash -c "cd ~/ds && python3 revoked_machine.py verify $ALIAS-p --window 60"; then echo REVOKE_OK; else echo REVOKE_FAILED; fi
 EOF
 )
@@ -113,14 +113,14 @@ X="$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR"
 fresh_official $T $ALIAS || { echo REINSTALL_0_ERROR: fresh install and pair failed; exit 0; }
 fresh_official $P $ALIAS-p || { echo REINSTALL_0_ERROR: the peer failed to install and pair; exit 0; }
 $CT_DOCKER cp /tmp/$T-dev $T:$CT_HOME/final-pb && $CT_DOCKER exec $T sh -c "chown $CT_USER:$CT_USER $CT_HOME/final-pb && chmod 755 $CT_HOME/final-pb"  # pb install refuses a binary owned by another user
-for i in $(seq 1 24); do $X $T timeout 40 $CT_HOME/.local/bin/pb exec $ALIAS-p -- true >/dev/null 2>&1 && break; sleep 5; done
+for i in $(seq 1 24); do $X $T timeout 40 /usr/local/bin/pb exec $ALIAS-p -- true >/dev/null 2>&1 && break; sleep 5; done
 want=$($X $T $CT_HOME/final-pb --version | sed -n 's/.*Version //p' | head -1)
 ok=1
 for n in 1 2; do  # each reinstall runs over a running installation; the second over the first's result
   if ! res=$($X $T timeout 240 $CT_HOME/final-pb install 2>&1); then echo "REINSTALL_${n}_ERROR: $res"; ok=0; break; fi
-  got=$($X $T $CT_HOME/.local/bin/pb --version | sed -n 's/.*Version //p' | head -1)
+  got=$($X $T /usr/local/bin/pb --version | sed -n 's/.*Version //p' | head -1)
   [ "$got" = "$want" ] || { echo "REINSTALL_${n}_ERROR: installed '$got', wanted '$want'"; ok=0; break; }
-  $X $T timeout 60 $CT_HOME/.local/bin/pb exec $ALIAS-p -- true >/dev/null 2>&1 || { echo "REINSTALL_${n}_ERROR: pb exec to the peer fails after reinstall $n"; ok=0; break; }
+  $X $T timeout 60 /usr/local/bin/pb exec $ALIAS-p -- true >/dev/null 2>&1 || { echo "REINSTALL_${n}_ERROR: pb exec to the peer fails after reinstall $n"; ok=0; break; }
 done
 [ $ok = 1 ] && echo "REINSTALL_OK $want"
 EOF
@@ -147,7 +147,7 @@ $CT_DOCKER exec $T chown $CT_USER:$CT_USER $CT_HOME/ds.tgz $CT_HOME/cand
 [ "$MODE" = failures ] && $CT_DOCKER exec $T chown $CT_USER:$CT_USER $CT_HOME/wrong
 $CT_DOCKER exec $T chmod 755 $CT_HOME/cand
 $X $T bash -c 'mkdir -p ~/ds && tar xzf ~/ds.tgz -C ~/ds'
-for i in $(seq 1 24); do $X $T timeout 40 $CT_HOME/.local/bin/pb exec $ALIAS -- true >/dev/null 2>&1 && break; sleep 5; done
+for i in $(seq 1 24); do $X $T timeout 40 /usr/local/bin/pb exec $ALIAS -- true >/dev/null 2>&1 && break; sleep 5; done
 if [ "$MODE" = continuity ]; then run="python3 update_continuity.py $ALIAS $CT_HOME/cand"; else run="python3 update_failures.py $ALIAS $CT_HOME/cand $CT_HOME/wrong"; fi
 if res=$(echo x | $X $T bash -c "cd ~/ds && $run" 2>&1); then echo UPDATE_OK; else echo UPDATE_FAILED; fi
 echo "$res" | tail -n 3
@@ -170,16 +170,16 @@ fresh_official $P $ALIAS-p
 $CT_DOCKER cp /tmp/$T-ds.tgz $T:$CT_HOME/ds.tgz
 $X $T bash -c 'mkdir -p ~/ds && tar xzf ~/ds.tgz -C ~/ds'
 # the update is what is judged here (first exec after a pair is the exec mode's job): wait until the pair is usable
-for i in $(seq 1 24); do $X $T timeout 40 $CT_HOME/.local/bin/pb exec $ALIAS-p -- true >/dev/null 2>&1 && break; sleep 5; done
+for i in $(seq 1 24); do $X $T timeout 40 /usr/local/bin/pb exec $ALIAS-p -- true >/dev/null 2>&1 && break; sleep 5; done
 if [ -n "$DEVFILE" ]; then
   $CT_DOCKER cp $DEVFILE $T:$CT_HOME/final-pb && $X $T chmod 755 $CT_HOME/final-pb
   UPDATE="--from $CT_HOME/final-pb"
 else
-  $X $T bash -c "$CT_HOME/.local/bin/pb update check --json >/dev/null && $CT_HOME/.local/bin/pb update download --json >/dev/null" || true
+  $X $T bash -c "/usr/local/bin/pb update check --json >/dev/null && /usr/local/bin/pb update download --json >/dev/null" || true
   UPDATE="--approve"
 fi
 if echo x | $X $T bash -c "cd ~/ds && python3 update_survival.py $ALIAS $ALIAS-p --terminal --mib 400 $UPDATE"; then echo HISTORY_OK; else echo HISTORY_FAILED; fi
-echo "FINAL_$T=$($X $T $CT_HOME/.local/bin/pb --version | sed -n 's/.*Version //p' | head -1)"
+echo "FINAL_$T=$($X $T /usr/local/bin/pb --version | sed -n 's/.*Version //p' | head -1)"
 EOF
 )
 MACHINE_IDS=$(sed -n 's/^MACHINE_ID=\(machine_[0-9a-f-]*\)$/\1/p' <<<"$out" | tr '\n' ' ')

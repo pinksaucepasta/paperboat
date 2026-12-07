@@ -17,7 +17,7 @@ import argparse, base64, hashlib, json, subprocess, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PB = ".local/bin/pb"
+PB = "/usr/local/bin/pb"
 LINES = 80
 PERIOD = 0.5
 

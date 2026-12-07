@@ -12,8 +12,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
-	hostserviceinstance "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
-	"golang.org/x/sys/windows"
 )
 
 // ExecuteHostService runs the legacy privileged availability endpoint as a
@@ -26,32 +24,17 @@ func ExecuteHostService(ctx context.Context, args []string, stderr io.Writer) in
 		fmt.Fprintln(stderr, "pb: invalid host-service invocation")
 		return 2
 	}
-	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
-	if err != nil || user == nil || user.User.Sid == nil {
-		return finishRuntimeCommand(ctx, "daemon", stderr, runtimeFailure("Windows host service identity is unavailable", err), 1)
-	}
-	instance, err := hostserviceinstance.WindowsUserInstance(user.User.Sid.String())
+	config, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return finishRuntimeCommand(ctx, "daemon", stderr, err, 1)
 	}
-	config, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+	root := hostinstall.WindowsProgramDataRoot()
+	applier := hostservice.NewPlatformApplier(filepath.Join(root, "power-baseline.json"))
+	authorizedKeys, err := hostservice.NewWindowsAuthorizedKeys()
 	if err != nil {
 		return finishRuntimeCommand(ctx, "daemon", stderr, err, 1)
 	}
-	instanceRoot, err := hostinstall.WindowsInstanceRoot(instance)
-	if err != nil {
-		return finishRuntimeCommand(ctx, "daemon", stderr, err, 1)
-	}
-	socketPath, err := hostservice.WindowsSocketPath(instance)
-	if err != nil {
-		return finishRuntimeCommand(ctx, "daemon", stderr, err, 1)
-	}
-	applier := hostservice.NewPlatformApplier(filepath.Join(instanceRoot, "power-baseline.json"))
-	authorizedKeys, err := hostservice.NewWindowsAuthorizedKeys(instance)
-	if err != nil {
-		return finishRuntimeCommand(ctx, "daemon", stderr, err, 1)
-	}
-	server, err := hostservice.New(hostservice.Config{SocketPath: socketPath, StatePath: filepath.Join(instanceRoot, "availability-policy.json"), SID: config.OwnerSID, Applier: applier, Version: buildinfo.Version, AuthorizedKeys: authorizedKeys})
+	server, err := hostservice.New(hostservice.Config{SocketPath: hostservice.DefaultSocketPath(), StatePath: filepath.Join(root, "availability-policy.json"), SID: config.OwnerSID, Applier: applier, Version: buildinfo.Version, AuthorizedKeys: authorizedKeys})
 	if err != nil {
 		return finishRuntimeCommand(ctx, "daemon", stderr, err, 1)
 	}

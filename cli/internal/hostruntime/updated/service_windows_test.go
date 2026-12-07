@@ -72,12 +72,12 @@ func TestWaitForWindowsDaemonVersionReturnsExactMismatch(t *testing.T) {
 
 func testWindowsUpdaterConfig(t *testing.T) WindowsConfig {
 	t.Helper()
-	layout, err := service.WindowsUserLayout("S-1-5-21-1-2-3-1001")
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
 	}
-	instanceRoot, _ := hostinstall.WindowsInstanceRoot(layout.Instance)
-	return WindowsConfig{StateRoot: layout.UpdateStateRoot, RuntimeStateRoot: `C:\Users\Tester\AppData\Local\Paperboat\runtime`, Binary: layout.Binary, BinaryRollback: layout.BinaryRollback, BinaryStaged: layout.BinaryStaged, OwnerSID: "S-1-5-21-1-2-3-1001", MachineID: "machine", RepositoryURL: "https://get.example.test", TokenFile: filepath.Join(instanceRoot, "hostd.token"), InstallState: filepath.Join(instanceRoot, "runtime-install.json"), ControlSocket: `\\.\pipe\PaperboatUpdatedControl-` + layout.Instance, HealthURL: "http://127.0.0.1:8080/healthz", ActiveVersion: "2026.08.23.1", Architecture: "amd64"}
+	root := hostinstall.WindowsProgramDataRoot()
+	return WindowsConfig{StateRoot: layout.UpdateStateRoot, RuntimeStateRoot: `C:\Users\Tester\AppData\Local\Paperboat\runtime`, Binary: layout.Binary, BinaryRollback: layout.BinaryRollback, BinaryStaged: layout.BinaryStaged, OwnerSID: "S-1-5-21-1-2-3-1001", MachineID: "machine", RepositoryURL: "https://get.example.test", TokenFile: filepath.Join(root, "hostd.token"), InstallState: filepath.Join(root, "runtime-install.json"), ControlSocket: layout.UpdaterSocket, HealthURL: "http://127.0.0.1:8080/healthz", ActiveVersion: "2026.08.23.1", Architecture: "amd64"}
 }
 
 func TestWindowsUpdaterRejectsMutableTrustAndPathInputs(t *testing.T) {
@@ -141,11 +141,7 @@ func TestPrivilegedWindowsServiceIdentityContract(t *testing.T) {
 }
 
 func TestWindowsRecoveryPolicyIsServiceSpecific(t *testing.T) {
-	_, updaterName, sshName, _, err := windowsInstanceNames("S-1-5-21-1-2-3-1001")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, hostdName, err := windowsHostdServiceName("S-1-5-21-1-2-3-1001", installsource.Source{Version: "1", Platform: "windows", Architecture: "amd64", SHA256: strings.Repeat("a", 64), Length: 1, Distribution: installsource.Custom})
+	hostdName, err := windowsHostdServiceName(installsource.Source{Version: "1", Platform: "windows", Architecture: "amd64", SHA256: strings.Repeat("a", 64), Length: 1, Distribution: installsource.Custom})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,10 +155,10 @@ func TestWindowsRecoveryPolicyIsServiceSpecific(t *testing.T) {
 	if !windowsRecoveryActionsMatch(standard, []mgr.RecoveryAction{{Type: mgr.ServiceRestart, Delay: 5 * time.Second}, {Type: mgr.ServiceRestart, Delay: 15 * time.Second}, {Type: mgr.ServiceRestart, Delay: time.Minute}}) {
 		t.Fatal("updater recovery policy changed")
 	}
-	if !windowsRecoveryActionsMatch(windowsRecoveryActionsForService(updaterName), standard) {
+	if !windowsRecoveryActionsMatch(windowsRecoveryActionsForService(windowsUpdaterService), standard) {
 		t.Fatal("PaperboatUpdated does not use the standard recovery policy")
 	}
-	ssh := windowsRecoveryActionsForService(sshName)
+	ssh := windowsRecoveryActionsForService(windowsSSHService)
 	if !windowsRecoveryActionsMatch(ssh, []mgr.RecoveryAction{{Type: mgr.ServiceRestart, Delay: 5 * time.Second}, {Type: mgr.ServiceRestart, Delay: 30 * time.Second}, {Type: mgr.NoAction}}) {
 		t.Fatal("PaperboatSshd recovery policy changed")
 	}
@@ -172,14 +168,13 @@ func TestWindowsRecoveryPolicyIsServiceSpecific(t *testing.T) {
 }
 
 func TestWindowsSSHCommandContractIsExact(t *testing.T) {
-	valid := []string{"daemon", "__windows-sshd-service", "--instance", "u0123456789abcdef01234567"}
+	valid := []string{"daemon", "__windows-sshd-service"}
 	if !validWindowsSSHArguments(valid) {
 		t.Fatal("valid fixed PaperboatSshd command rejected")
 	}
-	mutated := append([]string(nil), valid...)
-	mutated[3] = "u1"
+	mutated := []string{"daemon", "__windows-sshd-service", "--extra"}
 	if validWindowsSSHArguments(mutated) {
-		t.Fatal("mutable sshd executable accepted")
+		t.Fatal("unexpected sshd arguments accepted")
 	}
 }
 
@@ -211,7 +206,7 @@ func TestWindowsActiveServiceTargetsUseCanonicalBinary(t *testing.T) {
 
 func TestWindowsActivationPathsAcceptRollbackUpdaterDuringRecovery(t *testing.T) {
 	config := testWindowsUpdaterConfig(t)
-	layout, err := service.WindowsUserLayout(config.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,16 +220,16 @@ func TestWindowsActivationPathsAcceptRollbackUpdaterDuringRecovery(t *testing.T)
 		PreviousVersion: config.ActiveVersion, Version: "2026.08.24.1", Architecture: config.Architecture,
 		Stage: windowsActivationStaged, Runtime: component, CLI: component, Hostd: component, Updater: component,
 		PreviousBinary: windowsActivationComponent{Path: layout.Binary, SHA256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Length: 1},
-		OldHostd:       windowsServiceTarget{Executable: layout.Binary, Arguments: []string{"daemon", "__runtime-hostd", "--instance", layout.Instance}},
-		NewHostd:       windowsServiceTarget{Executable: paths.Runtime, Arguments: []string{"daemon", "__runtime-hostd", "--instance", layout.Instance}},
-		OldUpdater:     windowsServiceTarget{Executable: layout.BinaryRollback, Arguments: []string{"daemon", "__runtime-updated", "--instance", layout.Instance}},
-		NewUpdater:     windowsServiceTarget{Executable: paths.Runtime, Arguments: []string{"daemon", "__runtime-updated", "--instance", layout.Instance}},
+		OldHostd:       windowsServiceTarget{Executable: layout.Binary, Arguments: []string{"daemon", "__runtime-hostd"}},
+		NewHostd:       windowsServiceTarget{Executable: paths.Runtime, Arguments: []string{"daemon", "__runtime-hostd"}},
+		OldUpdater:     windowsServiceTarget{Executable: layout.BinaryRollback, Arguments: []string{"daemon", "__runtime-updated"}},
+		NewUpdater:     windowsServiceTarget{Executable: paths.Runtime, Arguments: []string{"daemon", "__runtime-updated"}},
 	}
 	journal.Release.SupervisorMaintenance = true
 	if !validWindowsActivationPaths(config, journal) {
 		t.Fatal("staged journal with rollback updater was rejected")
 	}
-	journal.OldSSH = windowsServiceTarget{Executable: layout.Binary, Arguments: []string{"daemon", "__windows-sshd-service", "--instance", layout.Instance}}
+	journal.OldSSH = windowsServiceTarget{Executable: layout.Binary, Arguments: []string{"daemon", "__windows-sshd-service"}}
 	journal.NewSSH = windowsServiceTarget{Executable: paths.Runtime, Arguments: append([]string(nil), journal.OldSSH.Arguments...)}
 	if validWindowsActivationPaths(config, journal) {
 		t.Fatal("pending activation accepted a retargeted live SSH wrapper")
@@ -253,72 +248,63 @@ func TestWindowsActivationPathsAcceptRollbackUpdaterDuringRecovery(t *testing.T)
 		t.Fatal("committed record accepted a conflicting current SSH hash")
 	}
 	journal.NewSSH.SHA256, journal.NewSSH.Length = "", 0
-	journal.NewSSH.Arguments[3] = "u0123456789abcdef01234567"
+	journal.NewSSH.Arguments = []string{"daemon", "__windows-sshd-service", "--extra"}
 	if validWindowsActivationPaths(config, journal) {
-		t.Fatal("committed record accepted a foreign SSH instance")
+		t.Fatal("committed record accepted unexpected SSH arguments")
 	}
 	journal.OldSSH, journal.NewSSH = windowsServiceTarget{}, windowsServiceTarget{}
 	journal.Stage = windowsActivationStaged
-	journal.NewHostd.Arguments[3] = "u0123456789abcdef01234567"
-	if validWindowsActivationPaths(config, journal) {
-		t.Fatal("foreign instance accepted in owner transaction")
-	}
-	journal.NewHostd.Arguments[3] = layout.Instance
 	journal.OldUpdater.Executable = `C:\Temp\pb.exe`
 	if validWindowsActivationPaths(config, journal) {
 		t.Fatal("mutable updater executable was accepted")
 	}
 }
 
-func TestWindowsRuntimeServiceTargetPreservesExactInstance(t *testing.T) {
-	const instance = "u0123456789abcdef01234567"
-	executable := `C:\Program Files\Paperboat\users\` + instance + `\bin\pb.exe`
+func TestWindowsRuntimeServiceTargetUsesDefaultLayout(t *testing.T) {
+	executable := `C:\Program Files\Paperboat\bin\pb.exe`
 	// A hostd generation carries its generation; its name binds both.
 	generation := strings.Repeat("a", 32)
-	hostdArgs := []string{executable, "daemon", "__runtime-hostd", "--instance", instance, "--generation", generation}
-	hostdName := windowsHostdService + "-" + instance + "-" + generation
+	hostdArgs := []string{executable, "daemon", "__runtime-hostd", "--generation", generation}
+	hostdName := windowsHostdService + "-" + generation
 	target, err := parseWindowsRuntimeServiceTarget(hostdName, "__runtime-hostd", windows.ComposeCommandLine(hostdArgs))
-	if err != nil || target.Executable != executable || strings.Join(target.Arguments, "|") != strings.Join(hostdArgs[1:5], "|") {
+	if err != nil || target.Executable != executable || strings.Join(target.Arguments, "|") != strings.Join(hostdArgs[1:3], "|") {
 		t.Fatalf("hostd generation target lost its binding: %+v, %v", target, err)
 	}
-	for _, wrong := range []string{windowsHostdService + "-" + instance, windowsHostdService + "-" + instance + "-" + strings.Repeat("b", 32)} {
+	for _, wrong := range []string{windowsHostdService, windowsHostdService + "-" + strings.Repeat("b", 32)} {
 		if _, err := parseWindowsRuntimeServiceTarget(wrong, "__runtime-hostd", windows.ComposeCommandLine(hostdArgs)); !errors.Is(err, errInvalidWindowsActivation) {
 			t.Fatalf("hostd target accepted under the name %q: %v", wrong, err)
 		}
 	}
 	for _, role := range []struct{ name, command string }{{windowsUpdaterService, "__runtime-updated"}, {windowsLocalDaemonService, "__runtime-local-daemon"}} {
-		args := []string{executable, "daemon", role.command, "--instance", instance}
-		name := role.name + "-" + instance
+		args := []string{executable, "daemon", role.command}
+		name := role.name
 		target, err := parseWindowsRuntimeServiceTarget(name, role.command, windows.ComposeCommandLine(args))
 		if err != nil || target.Executable != executable || strings.Join(target.Arguments, "|") != strings.Join(args[1:], "|") {
-			t.Fatalf("per-user service target lost its binding: %+v, %v", target, err)
+			t.Fatalf("service target lost its binding: %+v, %v", target, err)
 		}
 		for _, wrong := range [][]string{
-			args[:3], append(append([]string(nil), args...), "extra"),
-			{executable, "daemon", role.command, "--instance", "u1123456789abcdef01234567"},
-			{executable, "daemon", role.command, "--instance", "unot-a-valid-instance0000"},
-			{executable, "daemon", "__runtime-other", "--instance", instance},
+			args[:2], append(append([]string(nil), args...), "extra"),
+			{executable, "daemon", "__runtime-other"},
 		} {
 			if _, err := parseWindowsRuntimeServiceTarget(name, role.command, windows.ComposeCommandLine(wrong)); !errors.Is(err, errInvalidWindowsActivation) {
-				t.Fatalf("accepted wrong instance/role arguments %q: %v", wrong, err)
+				t.Fatalf("accepted wrong role arguments %q: %v", wrong, err)
 			}
 		}
 		if _, err := parseWindowsRuntimeServiceTarget(role.name+"-u1123456789abcdef01234567", role.command, windows.ComposeCommandLine(args)); !errors.Is(err, errInvalidWindowsActivation) {
-			t.Fatal("accepted another user's service name")
+			t.Fatal("accepted per-user service name")
 		}
 	}
 }
 
-func TestWindowsInstanceServiceRecoveryPolicy(t *testing.T) {
-	const instance = "u4c8e2991570c314b650297e5"
-	ssh := windowsRecoveryActionsForService("PaperboatSshd-" + instance)
+func TestWindowsServiceRecoveryPolicy(t *testing.T) {
+	ssh := windowsRecoveryActionsForService("PaperboatSshd")
 	if !windowsRecoveryActionsMatch(ssh, windowsopenssh.ServiceRecoveryActions()) {
-		t.Fatalf("instance SSH must retain its bounded restart policy: %v", ssh)
+		t.Fatalf("SSH must retain its bounded restart policy: %v", ssh)
 	}
-	if hostd := "PaperboatHostd-" + instance; !windowsRecoveryActionsMatch(windowsRecoveryActionsForService(hostd), service.WindowsRecoveryActions(hostd)) {
+	if hostd := "PaperboatHostd-" + strings.Repeat("1", 32); !windowsRecoveryActionsMatch(windowsRecoveryActionsForService(hostd), service.WindowsRecoveryActions(hostd)) {
 		t.Errorf("hostd recovery policy is not the installer's")
 	}
-	for _, name := range []string{"PaperboatUpdated-" + instance, "PaperboatSshd-" + instance + "-foreign"} {
+	for _, name := range []string{"PaperboatUpdated", "PaperboatSshd-u4c8e2991570c314b650297e5"} {
 		if !windowsRecoveryActionsMatch(windowsRecoveryActionsForService(name), standardWindowsRecoveryActions()) {
 			t.Errorf("unexpected recovery policy for %q", name)
 		}

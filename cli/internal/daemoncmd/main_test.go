@@ -24,7 +24,7 @@ func TestDaemonOwnsRuntimeEntries(t *testing.T) {
 }
 
 func TestDaemonRejectsInvalidInvocationBeforeStartup(t *testing.T) {
-	for _, args := range [][]string{{"__local-daemon"}, {"__runtime-host", "extra"}, {"run", "extra"}, {"__runtime-ssh", "--instance", "u0123456789abcdef01234567", "--generation", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "--config", "untrusted"}, {"--unknown"}} {
+	for _, args := range [][]string{{"__local-daemon"}, {"__runtime-host", "extra"}, {"run", "extra"}, {"__runtime-ssh", "--generation", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "--config", "untrusted"}, {"--unknown"}} {
 		root := NewCommand()
 		root.SetArgs(args)
 		if err := root.ExecuteContext(context.Background()); err == nil {

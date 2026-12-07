@@ -2,7 +2,7 @@
 # revoke_client.sh up HOST NAME BINARY | down HOST NAME [MACHINE_ID]
 # The fresh throwaway client R of ssh-control-outage (F5-08) and ssh-live-revoke (F5-10): a disposable systemd container NAME
 # (image SMOKE_CT_IMAGE, default test-systemd; user SMOKE_CT_USER/SMOKE_CT_UID, default pbt/1000; docker SMOKE_CT_DOCKER, default "sudo -n docker"; passwordless sudo and ip for that user) on HOST with BINARY installed and paired as a machine of the SAME
-# account the smoke runs as, i.e. the account HOST's own ~/.local/bin/pb is signed in to (as ssh_live_revoke.sh's cli mode).
+# account the smoke runs as, i.e. the account HOST's own /usr/local/bin/pb is signed in to (as ssh_live_revoke.sh's cli mode).
 #   up    prints one JSON line {"name","machine_id","command"}. `command` is REVOKE_CLIENT_CMD: a shell prefix that
 #         takes ONE shell-string argument and runs it as pb's user in the container (ssh_mac_rows.py run()). On any failure
 #         it removes what it made, says why on stderr (token-like strings redacted) and exits 1.
@@ -44,17 +44,15 @@ X="$docker exec -u $cu -e HOME=/home/$cu -e XDG_RUNTIME_DIR=/run/user/$uid $ct"
 $docker rm -f $ct >/dev/null 2>&1 || true
 $docker run -d --name $ct --privileged --dns-option single-request --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock $image >/dev/null
 sleep 8
-$docker exec $ct loginctl enable-linger $cu
-$docker exec $ct systemctl start user@$uid.service
 $docker cp /tmp/$ct-pb $ct:/home/$cu/pb
 $docker exec $ct bash -c "chown $cu:$cu /home/$cu/pb; chmod 755 /home/$cu/pb"
 $X bash -c 'cd ~ && ./pb install >/dev/null'
 python3 - "$ct" <<'PY' | $docker exec -i -u $cu $ct sh -c "umask 077; cat > /home/$cu/token"
 import json, os, re, subprocess, sys
-added = json.loads(subprocess.run([os.path.expanduser("~/.local/bin/pb"), "machine", "add", "--name", sys.argv[1], "--json"], capture_output=True, text=True, check=True).stdout)
+added = json.loads(subprocess.run(["/usr/local/bin/pb", "machine", "add", "--name", sys.argv[1], "--json"], capture_output=True, text=True, check=True).stdout)
 sys.stdout.write(re.search(r"PB_TOKEN='([A-Za-z0-9]+)'", added["data"]["linux_macos_command"]).group(1))
 PY
-$X /home/$cu/.local/bin/pb pair --enrollment-token-file /home/$cu/token --name $ct --json | python3 -c 'import json,sys;d=json.load(sys.stdin);assert d["ok"],d;print("MACHINE_ID="+d["data"]["machine_id"])'
+$X /usr/local/bin/pb pair --enrollment-token-file /home/$cu/token --name $ct --json | python3 -c 'import json,sys;d=json.load(sys.stdin);assert d["ok"],d;print("MACHINE_ID="+d["data"]["machine_id"])'
 $X rm -f /home/$cu/token
 EOF
   ) || true

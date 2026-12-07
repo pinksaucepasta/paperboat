@@ -6,7 +6,7 @@ Install this executable and its local service
 
 Install this executable and its local service
 
-Install this executable and its local background service on the current machine. --install-dir selects the binary location; use pb service status after installation to inspect the supervised daemon.
+Install this executable and its local background service on the current machine. It installs the one system pb at /usr/local/bin/pb; use pb service status after installation to inspect the supervised daemon.
 
 JSON output is supported with --json.
 
@@ -18,16 +18,14 @@ pb install [flags]
 
 ```
   pb install
-  pb install --install-dir /usr/local/bin --json
+  pb install --json
 ```
 
 ### Options
 
 ```
-  -h, --help                 help for install
-      --install-dir string   absolute directory for the Unix pb command
-      --json                 print installation result as JSON
-      --no-modify-path       do not add the pb directory to shell startup files (also PB_NO_MODIFY_PATH=1)
+  -h, --help   help for install
+      --json   print installation result as JSON
 ```
 
 ### Options inherited from parent commands

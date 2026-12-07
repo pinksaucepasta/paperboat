@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
@@ -23,7 +22,7 @@ import (
 // once it exited after handing its listeners over. With stop (uninstall) every
 // generation is stopped and removed at once.
 func sweepGenerations(ctx context.Context, request Request, activeCarrier string, stop bool) error {
-	paths := platformPaths(request.UID)
+	paths := platformPaths()
 	var result error
 	carriers, err := filepath.Glob(carrierGenerationPath(paths.instance, "*"))
 	if err != nil {
@@ -92,7 +91,7 @@ func removeCarrierGeneration(ctx context.Context, c CarrierConfig) error {
 			return err
 		}
 	}
-	return service.RemoveRetiredGenerationLog(service.CarrierLabel+"."+c.Instance+"."+c.Generation, c.UID)
+	return service.RemoveRetiredGenerationLog(service.CarrierLabel+"."+c.Generation, c.UID)
 }
 
 // sweepHostdGeneration removes a non-active hostd generation once it exited. A
@@ -122,17 +121,16 @@ func sweepHostdGeneration(ctx context.Context, request Request, generation, defi
 	if err := os.Remove(definition); err != nil && !installNotExistOnly(err) {
 		return err
 	}
-	return service.RemoveRetiredGenerationLog(service.HostdLabel+".u"+strconv.Itoa(request.UID)+"."+generation, request.UID)
+	return service.RemoveRetiredGenerationLog(service.HostdLabel+"."+generation, request.UID)
 }
 
 // hostdGenerationDefinition is the native declaration of one hostd generation
 // (service.HostdController names the same unit); "*" matches every generation.
-func hostdGenerationDefinition(platform string, uid int, generation string) string {
-	instance := "u" + strconv.Itoa(uid)
+func hostdGenerationDefinition(platform string, _ int, generation string) string {
 	if platform == "darwin" {
-		return filepath.Join("/Library/LaunchDaemons", service.HostdLabel+"."+instance+"."+generation+".plist")
+		return filepath.Join("/Library/LaunchDaemons", service.HostdLabel+"."+generation+".plist")
 	}
-	return filepath.Join("/etc/systemd/system", "paperboat-hostd-"+instance+"-"+generation+".service")
+	return filepath.Join("/etc/systemd/system", "paperboat-hostd-"+generation+".service")
 }
 
 func hostdDefinitionGeneration(platform string, uid int, definition string) string {

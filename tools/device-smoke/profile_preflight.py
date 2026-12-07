@@ -75,8 +75,7 @@ def signin_command(profile, machine, windows_pb='', install_json='', container='
             return "on %s, in PowerShell: & '%s' login" % (machine, windows_pb)
         if container:
             host, name = container.split(':', 1)
-            return 'ssh -t %s docker exec -it -u %s %s /home/%s/.local/bin/pb login' % (host, container_user, name,
-                                                                                      container_user)
+            return 'ssh -t %s docker exec -it -u %s %s /usr/local/bin/pb login' % (host, container_user, name)
         return 'on %s: pb login' % machine
     account = "ORIGIN=... STATE=<console session of that profile's account> PW_CHROMIUM=... "
     if windows_pb:

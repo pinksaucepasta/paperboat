@@ -46,12 +46,12 @@ const windowsOwnerWorkloadEnvironment = "PAPERBOAT_WINDOWS_OWNER_WORKLOAD"
 // runHostd owns Windows workloads for the service lifetime and starts the
 // replaceable worker only through the authenticated named-pipe fence.
 func runHostd(ctx context.Context, args []string, output io.Writer) (err error) {
-	// Each hostd generation is its own service: --instance <instance> --generation <generation>.
-	if len(args) != 4 || args[2] != "--generation" {
-		return errors.New("Paperboat Windows hostd requires --instance and --generation")
+	// Each hostd generation is its own service: --generation <generation>.
+	if len(args) != 2 || args[0] != "--generation" {
+		return errors.New("Paperboat Windows hostd requires --generation")
 	}
-	generation := args[3]
-	instance, err := resolveWindowsServiceInstance("PaperboatHostd", args[:2])
+	generation := args[1]
+	instance, err := resolveWindowsServiceInstance("PaperboatHostd", nil)
 	if err != nil {
 		return err
 	}
@@ -64,7 +64,7 @@ func runHostd(ctx context.Context, args []string, output io.Writer) (err error) 
 			if sid, sidErr := currentWindowsSID(); sidErr == nil && sid == instance.config.OwnerSID {
 				recordWindowsOwnerLaunchFailure(instance.config.StateRoot, err)
 			} else {
-				recordWindowsServiceLaunchFailure("PaperboatHostd-worker-"+instance.name, err)
+				recordWindowsServiceLaunchFailure("PaperboatHostd-worker", err)
 			}
 		}
 	}()
@@ -112,14 +112,10 @@ func windowsHostdWorkerEnvironment(install hostinstall.WindowsRuntimeConfig, lay
 	if err := validateWindowsWorkerExecutable(shell); err != nil {
 		return nil, errors.Join(errors.New("Paperboat Windows command shell is unavailable"), err)
 	}
-	instanceRoot, err := hostinstall.WindowsInstanceRoot(install.Instance)
-	if err != nil {
-		return nil, err
-	}
 	environment := map[string]string{
 		windowsOwnerWorkloadEnvironment:    "1",
 		"PAPERBOAT_WINDOWS_OWNER_SID":      install.OwnerSID,
-		"PAPERBOAT_SESSION_OWNER_CATALOG":  filepath.Join(instanceRoot, "session-owners"),
+		"PAPERBOAT_SESSION_OWNER_CATALOG":  hostinstall.WindowsSessionOwnerCatalogRoot(),
 		"PAPERBOAT_UPDATED_SOCKET":         layout.UpdaterSocket,
 		"PAPERBOAT_HOSTD_SOCKET":           install.HostdSocket,
 		"PAPERBOAT_HOSTD_TOKEN_FILE":       install.TokenFile,
@@ -155,10 +151,10 @@ func runWindowsHostdService(install hostinstall.WindowsRuntimeConfig, instance w
 	if executableErr != nil {
 		return executableErr
 	}
-	if _, err := service.VerifyOwnedWindowsRoleExecutable(service.HostdKind, layout.Instance+"-"+generation, hostdExecutable); err != nil {
+	if _, err := service.VerifyOwnedWindowsRoleExecutable(service.HostdKind, generation, hostdExecutable); err != nil {
 		return err
 	}
-	serviceName, err := service.WindowsHostdName(layout.Instance, generation)
+	serviceName, err := service.WindowsHostdName(generation)
 	if err != nil {
 		return err
 	}
@@ -167,12 +163,8 @@ func runWindowsHostdService(install hostinstall.WindowsRuntimeConfig, instance w
 	if err != nil {
 		return err
 	}
-	carrierPath, err := hostinstall.CarrierConfigPath(layout.Instance)
-	if err != nil {
-		return err
-	}
-	if _, err := os.Lstat(carrierPath); err == nil {
-		if _, err := hostinstall.ReadCarrierConfig(context.Background(), layout.Instance); err != nil {
+	if _, err := os.Lstat(hostinstall.CarrierConfigPath()); err == nil {
+		if _, err := hostinstall.ReadCarrierConfig(context.Background()); err != nil {
 			return err
 		}
 		runtimeExecutable, err = hostinstall.WindowsPinnedSourcePath(layout, identity)
@@ -197,9 +189,9 @@ func runWindowsHostdService(install hostinstall.WindowsRuntimeConfig, instance w
 	return service.RunWindowsService(service.ServiceEntryConfig{
 		Name:        serviceName,
 		Executable:  hostdExecutable,
-		Arguments:   []string{"daemon", "__runtime-hostd", "--instance", instance.name, "--generation", generation},
+		Arguments:   []string{"daemon", "__runtime-hostd", "--generation", generation},
 		EnrolledSID: install.OwnerSID,
-		LogPath:     hostinstall.WindowsHostdLogPath(layout.Instance),
+		LogPath:     hostinstall.WindowsHostdLogPath(),
 		Environment: environment,
 		// hostd sends the offline goodbye on an SCM stop (runOwnerHostd) instead of being terminated at once.
 		StopInputEnv: ServiceStopInputEnv,
@@ -208,32 +200,24 @@ func runWindowsHostdService(install hostinstall.WindowsRuntimeConfig, instance w
 		},
 		StartPrivilegedSidecar: func(ctx context.Context) (service.PrivilegedSidecar, error) {
 			sidecarCtx, cancelSidecars := context.WithCancel(ctx)
-			updateDiagnostics, err := hostservice.NewWindowsUpdateDiagnostics(layout.UpdateStateRoot, install.MachineID, instance.name)
+			updateDiagnostics, err := hostservice.NewWindowsUpdateDiagnostics(layout.UpdateStateRoot, install.MachineID)
 			if err != nil {
 				cancelSidecars()
 				return service.PrivilegedSidecar{}, err
 			}
-			authorizedKeys, err := hostservice.NewWindowsAuthorizedKeys(instance.name)
+			authorizedKeys, err := hostservice.NewWindowsAuthorizedKeys()
 			if err != nil {
 				cancelSidecars()
 				return service.PrivilegedSidecar{}, err
 			}
-			hostServiceSocket, err := hostservice.WindowsSocketPath(instance.name)
-			if err != nil {
-				cancelSidecars()
-				return service.PrivilegedSidecar{}, err
-			}
-			instanceRoot, err := hostinstall.WindowsInstanceRoot(instance.name)
-			if err != nil {
-				cancelSidecars()
-				return service.PrivilegedSidecar{}, err
-			}
+			hostServiceSocket := hostservice.DefaultSocketPath()
+			programDataRoot := hostinstall.WindowsProgramDataRoot()
 			newHostService := func() (*hostservice.Server, error) {
 				return hostservice.New(hostservice.Config{
 					SocketPath:        hostServiceSocket,
-					StatePath:         filepath.Join(instanceRoot, "availability-policy.json"),
+					StatePath:         filepath.Join(programDataRoot, "availability-policy.json"),
 					SID:               install.OwnerSID,
-					Applier:           hostservice.NewPlatformApplier(filepath.Join(instanceRoot, "power-baseline.json")),
+					Applier:           hostservice.NewPlatformApplier(filepath.Join(programDataRoot, "power-baseline.json")),
 					Version:           buildinfo.Version,
 					UpdateDiagnostics: updateDiagnostics,
 					AuthorizedKeys:    authorizedKeys,
@@ -244,7 +228,7 @@ func runWindowsHostdService(install hostinstall.WindowsRuntimeConfig, instance w
 				return service.PrivilegedSidecar{}, err
 			}
 			installedSocket := func() (string, error) {
-				current, err := hostinstall.LoadWindowsRuntimeConfigForInstance(install.Instance)
+				current, err := hostinstall.LoadWindowsRuntimeConfig()
 				return current.HostdSocket, err
 			}
 			done := make(chan error, 1)
@@ -292,7 +276,7 @@ func runOwnerHostd(ctx context.Context, output io.Writer, install hostinstall.Wi
 		tokenPath = install.TokenFile
 	}
 	if executable == "" {
-		layout, layoutErr := hostinstall.WindowsLayoutForInstance(install.Instance)
+		layout, layoutErr := service.DefaultLayout("windows")
 		if layoutErr != nil {
 			return layoutErr
 		}
@@ -402,11 +386,11 @@ func runOwnerHostd(ctx context.Context, output io.Writer, install hostinstall.Wi
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			committed, err := hostinstall.LoadWindowsRuntimeConfigForInstance(install.Instance)
+			committed, err := hostinstall.LoadWindowsRuntimeConfig()
 			if err != nil {
 				return err
 			}
-			if committed.OwnerSID != install.OwnerSID || committed.Instance != install.Instance || !committed.Committed || committed.Source != install.Source {
+			if committed.OwnerSID != install.OwnerSID || !committed.Committed || committed.Source != install.Source {
 				return hostinstall.ErrInvalidRequest
 			}
 			return nil

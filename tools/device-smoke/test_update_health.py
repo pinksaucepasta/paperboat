@@ -4,8 +4,8 @@ from unittest import mock
 import update_health as h
 
 A = 'a' * 64
-PARTS = {'cli': A, 'paperboat-hostd-u1000-g.service': A, 'paperboat-updated-u1000.service': A,
-         'paperboat-carrier-u1000-g.service': A, 'paperboat-machineguard.service': A, 'paperboatd': A}
+PARTS = {'cli': A, 'paperboat-hostd-g.service': A, 'paperboat-updated.service': A,
+         'paperboat-carrier-g.service': A, 'paperboat-machineguard.service': A, 'paperboatd': A}
 HEALTHY = {'ok': True, 'data': {'overall': 'healthy', 'checks': [{'code': 'machine_guard_version', 'status': 'pass'}]}}
 STATUS = {'cli_version': 'B', 'runtime_version': 'B'}
 
@@ -21,7 +21,7 @@ class UpdateHealth(unittest.TestCase):
             ({'data': {'overall': 'healthy', 'checks': []}}, STATUS, 'B', PARTS, 'machine_guard_version missing'),
             (HEALTHY, dict(STATUS, runtime_version='A'), 'B', PARTS, 'runtime_version A'),
             (HEALTHY, STATUS, 'A', PARTS, 'pb --version A'),
-            (HEALTHY, STATUS, 'B', dict(PARTS, **{'paperboat-carrier-u1000-g.service': 'c' * 64}), 'not on the installed pb'),
+            (HEALTHY, STATUS, 'B', dict(PARTS, **{'paperboat-carrier-g.service': 'c' * 64}), 'not on the installed pb'),
             (HEALTHY, STATUS, 'B', {k: v for k, v in PARTS.items() if 'hostd' not in k}, 'no running hostd component'),
             (guard_warn, STATUS, 'B', PARTS, 'doctor degraded'),
         ]
@@ -29,9 +29,9 @@ class UpdateHealth(unittest.TestCase):
             self.assertTrue(any(want in w for w in h.problems('B', report, status, version, parts)), want)
 
     def test_parses_the_component_listing_and_never_drops_an_unread_one(self):
-        out = 'cli %s\npaperboat-hostd-u1-g.service %s\ncom.pinksaucepasta.paperboat.carrier.u501.g STALE\nguard\nshort 12ab\n' % (A, A)
-        self.assertEqual(h.components(lambda script: out), {'cli': A, 'paperboat-hostd-u1-g.service': A,
-                         'com.pinksaucepasta.paperboat.carrier.u501.g': 'STALE', 'guard': 'MISSING', 'short': 'MISSING'})
+        out = 'cli %s\npaperboat-hostd-g.service %s\ncom.pinksaucepasta.paperboat.carrier.g STALE\nguard\nshort 12ab\n' % (A, A)
+        self.assertEqual(h.components(lambda script: out), {'cli': A, 'paperboat-hostd-g.service': A,
+                         'com.pinksaucepasta.paperboat.carrier.g': 'STALE', 'guard': 'MISSING', 'short': 'MISSING'})
 
     def test_a_stale_or_unreadable_component_fails(self):
         for value in ('STALE', 'MISSING'):

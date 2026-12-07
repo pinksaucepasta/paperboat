@@ -117,7 +117,7 @@ func TestInstallChecksTheServerBeforeInstalling(t *testing.T) {
 			touched = true
 			return "", installsource.Source{}, errors.New("unexpected")
 		}
-		d.installExecutable = func(context.Context, string, installsource.Source, string, string) (string, error) {
+		d.installExecutable = func(context.Context, string, installsource.Source, string) (string, error) {
 			touched = true
 			return "", errors.New("unexpected")
 		}

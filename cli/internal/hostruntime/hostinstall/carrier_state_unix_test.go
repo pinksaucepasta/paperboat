@@ -37,7 +37,7 @@ func TestCarrierOnlyRollbackPreservesInstalledRuntime(t *testing.T) {
 	request := generationRequest("a")
 	request.UID, request.GID, request.Source = 2147483000, 2147483000, source
 	// Real native names: the canonical carrier generation is derived from them.
-	paths := platformPaths(request.UID)
+	paths := platformPaths()
 	paths.worker, paths.workerNext, paths.metadata, paths.journal, paths.updateState = filepath.Join(root, "pb"), filepath.Join(root, "next"), filepath.Join(root, "metadata"), filepath.Join(root, "install-journal"), filepath.Join(root, "update-state")
 	if err := os.WriteFile(paths.worker, image, 0755); err != nil {
 		t.Fatal(err)
@@ -102,7 +102,7 @@ func TestRecoveryAddressesTheJournaledCandidateHostdNotTheServingOne(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	hostd, _, err := installersWithMaintenance(recovery, platformPaths(serving.UID), true, false, nil)
+	hostd, _, err := installersWithMaintenance(recovery, platformPaths(), true, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestRestoreRefusesATamperedPinBeforeChangingAnything(t *testing.T) {
 	root := t.TempDir()
 	request := generationRequest("a")
 	request.UID, request.GID, request.Source = 2147483001, 2147483001, source
-	paths := platformPaths(request.UID)
+	paths := platformPaths()
 	paths.worker, paths.workerNext, paths.workerRollback = filepath.Join(root, "pb"), filepath.Join(root, "next"), filepath.Join(root, "releases", "rollback")
 	paths.metadata, paths.journal, paths.updateState = filepath.Join(root, "metadata"), filepath.Join(root, "install-journal"), filepath.Join(root, "update-state")
 	pin := filepath.Join(filepath.Dir(paths.workerRollback), "pins", source.SHA256, "pb")
@@ -173,7 +173,7 @@ func TestRestoreRefusesATamperedPinBeforeChangingAnything(t *testing.T) {
 // A candidate that cannot be removed does not leave the previous carrier unrestored (audit C #15): the baseline is
 // still verified, published and started, and the removal failure is reported with the result.
 func TestRestoreAfterCandidateRestoresTheBaselineWhenTheCandidateStaysBehind(t *testing.T) {
-	paths := platformPaths(1001)
+	paths := platformPaths()
 	candidate, err := deriveUnixCarrierConfig(generationRequest("b"), paths)
 	if err != nil {
 		t.Fatal(err)

@@ -18,16 +18,16 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 rx() { ssh -o BatchMode=yes "$receiver" "$1"; }
 mounted=''
 restore() {
- rx 'P=~/.local/bin/pb; $P inbox reset >/dev/null 2>&1; D=$HOME/.pb-full-disk-inbox; if mountpoint -q "$D"; then sudo -n umount "$D"; fi; rmdir "$D" 2>/dev/null; true' || true
+ rx 'P=/usr/local/bin/pb; $P inbox reset >/dev/null 2>&1; D=$HOME/.pb-full-disk-inbox; if mountpoint -q "$D"; then sudo -n umount "$D"; fi; rmdir "$D" 2>/dev/null; true' || true
 }
 trap restore EXIT HUP INT TERM
 
 echo "== receiver Inbox on a 4 MiB tmpfs"
-rx 'D=$HOME/.pb-full-disk-inbox; mkdir -p "$D" && sudo -n mount -t tmpfs -o size=4m,uid=$(id -u),gid=$(id -g) tmpfs "$D" && ~/.local/bin/pb inbox set "$D" >/dev/null' || fail "could not prepare the small Inbox"
+rx 'D=$HOME/.pb-full-disk-inbox; mkdir -p "$D" && sudo -n mount -t tmpfs -o size=4m,uid=$(id -u),gid=$(id -g) tmpfs "$D" && /usr/local/bin/pb inbox set "$D" >/dev/null' || fail "could not prepare the small Inbox"
 mounted=1
 
 echo "== sender sends $size_mib MiB"
-out=$(printf '%s\n' "P=~/.local/bin/pb; head -c $((size_mib*1024*1024)) /dev/urandom > /tmp/pb-full-disk.bin; start=\$(date +%s); timeout 120 \$P send /tmp/pb-full-disk.bin --to $name --json; echo \"RC=\$? ELAPSED=\$((\$(date +%s)-start))\"; rm -f /tmp/pb-full-disk.bin" | sh -c "$sender" 2>&1) || true
+out=$(printf '%s\n' "P=/usr/local/bin/pb; head -c $((size_mib*1024*1024)) /dev/urandom > /tmp/pb-full-disk.bin; start=\$(date +%s); timeout 120 \$P send /tmp/pb-full-disk.bin --to $name --json; echo \"RC=\$? ELAPSED=\$((\$(date +%s)-start))\"; rm -f /tmp/pb-full-disk.bin" | sh -c "$sender" 2>&1) || true
 full=$(mktemp "${TMPDIR:-/tmp}/pb-full-disk.XXXXXX.out"); printf '%s\n' "$out" > "$full"
 echo "$out" | tail -3 | cut -c1-300; echo "full send output: $full"
 echo "$out" | grep -q '"code":"destination_storage_full"' || fail "send was not refused as destination_storage_full"

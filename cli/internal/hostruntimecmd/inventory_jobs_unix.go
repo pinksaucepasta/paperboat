@@ -8,10 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"os/user"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
@@ -29,26 +27,6 @@ func hostJobs(plan unixPurgePlan) func(context.Context) (map[int]string, error) 
 				return nil, fmt.Errorf("list Paperboat systemd units: %w", err)
 			}
 			jobs := parseSystemdMainPIDs(string(output))
-			// The user daemon is a unit of the account's own manager. Without that
-			// manager (uninstall restored linger, nobody logged in) it runs nothing.
-			manager := "user@" + strconv.Itoa(plan.uid) + ".service"
-			if exec.CommandContext(ctx, "/usr/bin/systemctl", "is-active", "--quiet", manager).Run() != nil {
-				return jobs, nil
-			}
-			account, err := user.LookupId(strconv.Itoa(plan.uid))
-			if err != nil {
-				return nil, err
-			}
-			command, err := userSystemctl(ctx, account, "show", "--property=Id,MainPID", "paperboatd.service")
-			if err != nil {
-				return nil, err
-			}
-			if output, err = command.Output(); err != nil {
-				return nil, fmt.Errorf("read the user daemon unit of %s: %w", account.Username, err)
-			}
-			for pid, unit := range parseSystemdMainPIDs(string(output)) {
-				jobs[pid] = unit
-			}
 			return jobs, nil
 		}
 	}
@@ -58,8 +36,8 @@ func hostJobs(plan unixPurgePlan) func(context.Context) (map[int]string, error) 
 			return nil, fmt.Errorf("list launchd jobs: %w", err)
 		}
 		jobs := parseLaunchctlList(string(output))
-		// The user agent lives in the account's GUI domain while it is logged in at the screen, else in user/<uid>.
-		output, err = exec.CommandContext(ctx, "/bin/launchctl", "print", service.UserAgentTarget(plan.uid, service.DaemonLabel)).Output()
+		// The daemon is a LaunchDaemon of the system domain.
+		output, err = exec.CommandContext(ctx, "/bin/launchctl", "print", "system/"+service.DaemonLabel).Output()
 		var exit *exec.ExitError
 		if err != nil && !errors.As(err, &exit) {
 			return nil, err
@@ -88,24 +66,6 @@ func hostImageInodes(plan unixPurgePlan) func(context.Context, int) ([]uint64, e
 		}
 		return parseLsofInodes(string(output)), nil
 	}
-}
-
-// userSystemctl runs `systemctl --user` as the account itself against its manager's private socket
-// ($XDG_RUNTIME_DIR/systemd/private). `--machine=user@` from root needs the account's D-Bus session bus,
-// which minimal servers and containers lack ("Transport endpoint is not connected").
-func userSystemctl(ctx context.Context, account *user.User, arguments ...string) (*exec.Cmd, error) {
-	uid, err := strconv.ParseUint(account.Uid, 10, 32)
-	if err != nil {
-		return nil, fmt.Errorf("read the uid of %s: %w", account.Username, err)
-	}
-	gid, err := strconv.ParseUint(account.Gid, 10, 32)
-	if err != nil {
-		return nil, fmt.Errorf("read the gid of %s: %w", account.Username, err)
-	}
-	command := exec.CommandContext(ctx, "/usr/bin/systemctl", append([]string{"--user"}, arguments...)...)
-	command.Env = []string{"XDG_RUNTIME_DIR=/run/user/" + account.Uid}
-	command.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}
-	return command, nil
 }
 
 // parseSystemdMainPIDs reads `systemctl show --property=Id,MainPID` blocks.

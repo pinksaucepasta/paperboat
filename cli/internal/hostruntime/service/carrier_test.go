@@ -22,7 +22,7 @@ func TestCarrierGenerationNativeDefinition(t *testing.T) {
 	for _, platform := range []string{"linux", "darwin"} {
 		t.Run(platform, func(t *testing.T) {
 			generation := testGeneration(CarrierKind)
-			cfg := Config{Platform: platform, Kind: CarrierKind, Instance: "u501", Generation: generation, ConfigRoot: t.TempDir(), Executable: executable(t), User: "alice", Group: "staff", Arguments: []string{"daemon", "__runtime-carrier", "--generation", generation}, UpgradeMode: UpgradeReload, Controller: &controller{}}
+			cfg := Config{Platform: platform, Kind: CarrierKind, Generation: generation, ConfigRoot: t.TempDir(), Executable: executable(t), User: "alice", Group: "staff", Arguments: []string{"daemon", "__runtime-carrier", "--generation", generation}, UpgradeMode: UpgradeReload, Controller: &controller{}}
 			first, err := New(cfg)
 			if err != nil {
 				t.Fatal(err)
@@ -31,10 +31,16 @@ func TestCarrierGenerationNativeDefinition(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if platform == "linux" && !strings.HasSuffix(first.DefinitionPath(), "/etc/systemd/system/"+LinuxCarrierUnit(generation)) {
+				t.Fatalf("carrier definition path=%q want %q", first.DefinitionPath(), LinuxCarrierUnit(generation))
+			}
+			if platform == "darwin" && !strings.HasSuffix(first.DefinitionPath(), "/Library/LaunchDaemons/"+CarrierLabel+"."+generation+".plist") {
+				t.Fatalf("carrier definition path=%q", first.DefinitionPath())
+			}
 			if !strings.Contains(string(body), "__runtime-carrier") || !strings.Contains(string(body), "alice") {
 				t.Fatal("carrier command or enrolled identity omitted")
 			}
-			if platform == "linux" && (!strings.Contains(string(body), "RuntimeDirectoryMode=0700") || !strings.Contains(string(body), "RuntimeDirectory=paperboat-carrier-u501 paperboat-hostd-u501") || !strings.Contains(string(body), "RuntimeDirectoryPreserve=yes") || !strings.Contains(string(body), "Type=notify") || !strings.Contains(string(body), "WatchdogSec=300s") || !strings.Contains(string(body), "Restart=on-failure")) {
+			if platform == "linux" && (!strings.Contains(string(body), "RuntimeDirectoryMode=0700") || !strings.Contains(string(body), "RuntimeDirectory=paperboat-carrier paperboat-hostd") || !strings.Contains(string(body), "RuntimeDirectoryPreserve=yes") || !strings.Contains(string(body), "Type=notify") || !strings.Contains(string(body), "WatchdogSec=300s") || !strings.Contains(string(body), "Restart=on-failure")) {
 				t.Fatal("carrier private endpoint, native readiness or retirement restart policy lost")
 			}
 			if platform == "darwin" && !strings.Contains(string(body), "<key>SuccessfulExit</key>") {
@@ -78,11 +84,11 @@ func (r *commandRecorder) Run(_ context.Context, name string, args ...string) er
 func TestQuitCarrierSignalsOnlyTheRetiredGenerationsMainProcess(t *testing.T) {
 	generation := testGeneration(CarrierKind)
 	for platform, want := range map[string]string{
-		"linux":  "systemctl kill --kill-whom=main --signal=SIGQUIT paperboat-carrier-u501-" + generation + ".service",
-		"darwin": "launchctl kill SIGQUIT system/" + CarrierLabel + ".u501." + generation,
+		"linux":  "systemctl kill --kill-whom=main --signal=SIGQUIT paperboat-carrier-" + generation + ".service",
+		"darwin": "launchctl kill SIGQUIT system/" + CarrierLabel + "." + generation,
 	} {
 		runner := &commandRecorder{}
-		controller, err := CarrierController(platform, "u501", generation, 501, runner)
+		controller, err := CarrierController(platform, generation, 0, runner)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -93,7 +99,7 @@ func TestQuitCarrierSignalsOnlyTheRetiredGenerationsMainProcess(t *testing.T) {
 			t.Fatalf("%s retire calls=%q want %q", platform, runner.calls, want)
 		}
 	}
-	if _, err := CarrierController("linux", "u501", "", 501, &commandRecorder{}); !errors.Is(err, ErrInvalidDefinition) {
+	if _, err := CarrierController("linux", "", 0, &commandRecorder{}); !errors.Is(err, ErrInvalidDefinition) {
 		t.Fatal("carrier controller without a generation", err)
 	}
 }

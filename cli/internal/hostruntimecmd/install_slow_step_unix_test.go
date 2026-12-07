@@ -35,7 +35,7 @@ func TestASlowPrivilegedInstallStepIsNotReportedAsFailed(t *testing.T) {
 	// before it shares that deadline and needs real room: 100 ms ran out there on a slow runner, so no step started.
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	_, err := InstallRunningBinary(ctx, executable, source, filepath.Join(home, "bin"), "")
+	_, err := installRunningBinaryIn(ctx, executable, source, filepath.Join(home, "bin"), "")
 	if _, statErr := os.Stat(finished); statErr != nil {
 		t.Fatalf("the privileged step was killed at the caller's deadline: %v (install error: %v)", statErr, err)
 	}
@@ -66,7 +66,7 @@ func TestAPrivilegedStepPastItsBoundSaysStillFinishing(t *testing.T) {
 		}
 		return exec.CommandContext(ctx, "/bin/false")
 	}
-	_, err := InstallRunningBinary(t.Context(), executable, source, filepath.Join(home, "bin"), "")
+	_, err := installRunningBinaryIn(t.Context(), executable, source, filepath.Join(home, "bin"), "")
 	message := runtimeFailureMessage(err)
 	if !strings.Contains(message, "still finishing in the background") || strings.Contains(message, "failed") {
 		t.Fatalf("a step past its bound said %q (%v)", message, err)
@@ -94,7 +94,7 @@ func TestAPrivilegedStepWhoseChildHoldsStderrStillReturnsAtItsBound(t *testing.T
 		return exec.CommandContext(ctx, "/bin/false")
 	}
 	start := time.Now()
-	_, err := InstallRunningBinary(t.Context(), executable, source, filepath.Join(home, "bin"), "")
+	_, err := installRunningBinaryIn(t.Context(), executable, source, filepath.Join(home, "bin"), "")
 	if elapsed := time.Since(start); elapsed > privilegedPipeWaitDelay+5*time.Second {
 		t.Fatalf("install waited %v on a pipe the killed step's child still held", elapsed)
 	}
@@ -117,7 +117,7 @@ func TestAPrivilegedStepLeavingAChildOnStderrSucceeds(t *testing.T) {
 		}
 		return exec.CommandContext(ctx, "/bin/false")
 	}
-	_, err := InstallRunningBinary(t.Context(), executable, source, filepath.Join(home, "bin"), "")
+	_, err := installRunningBinaryIn(t.Context(), executable, source, filepath.Join(home, "bin"), "")
 	// Success goes on to the steps after install-supplied; a failure goes straight to the inventory.
 	if len(operations) < 2 || operations[1] == "inventory" {
 		t.Fatalf("a clean exit with a child on stderr was a failure: operations %v (%v)", operations, err)
@@ -139,7 +139,7 @@ func TestASecondInstallSaysAnotherInstallIsRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Close()
-	_, err = InstallRunningBinary(t.Context(), executable, source, filepath.Join(home, "bin"), "")
+	_, err = installRunningBinaryIn(t.Context(), executable, source, filepath.Join(home, "bin"), "")
 	if !strings.Contains(runtimeFailureMessage(err), "another Paperboat install or update is running") {
 		t.Fatalf("second install said %q (%v)", runtimeFailureMessage(err), err)
 	}

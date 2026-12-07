@@ -21,7 +21,7 @@ import (
 // covered by TestUnixInstallGateRefusesStoppedCandidateHostd and the live broken-candidate check.
 func TestUpdateFromGateFailureIsNotOK(t *testing.T) {
 	ctx := withUpdateDependencies(t.Context(), func(deps *updateDependencies) {
-		deps.install = func(context.Context, string, installsource.Source, string, bool, string, string) (string, error) {
+		deps.install = func(context.Context, string, installsource.Source, string, bool, string) (string, error) {
 			// What the privileged step's exit 79 becomes in the CLI (the gate failed and the previous version is back).
 			return "", &hostinstall.UpdateNotReadyError{Step: "hostd"}
 		}

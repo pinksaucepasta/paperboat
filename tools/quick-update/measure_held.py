@@ -45,7 +45,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('target')
     parser.add_argument('output', type=Path)
-    parser.add_argument('--pb', default=str(Path.home() / '.local/bin/pb'))
+    parser.add_argument('--pb', default='/usr/local/bin/pb')
     parser.add_argument('--count', type=int, default=100)
     args = parser.parse_args()
     if not 2 <= args.count <= 2000:

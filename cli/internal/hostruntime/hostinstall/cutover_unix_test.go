@@ -39,7 +39,7 @@ func TestInvalidReplacementLeavesServingRuntimeRunning(t *testing.T) {
 	}
 	root := t.TempDir()
 	hostd, err := service.NewPending(service.Config{
-		Platform: "linux", Kind: service.HostdKind, Instance: "u1001", Generation: strings.Repeat("a", 32), ConfigRoot: root,
+		Platform: "linux", Kind: service.HostdKind, Generation: strings.Repeat("a", 32), ConfigRoot: root,
 		Executable: filepath.Join(root, "pb"), User: "tester", Group: "tester",
 		Arguments: []string{"daemon", "__runtime-hostd"}, Controller: controller,
 	})
@@ -89,7 +89,7 @@ func TestRuntimeStartsBeforeIndependentPowerPolicy(t *testing.T) {
 	root := t.TempDir()
 	makeRole := func(kind, unit string) *service.Installer {
 		t.Helper()
-		installer, err := service.NewPending(service.Config{Platform: "linux", Kind: kind, Instance: "u1001", Generation: testGeneration(kind), ConfigRoot: root, Executable: filepath.Join(root, "pb"), User: "tester", Group: "tester", Arguments: []string{"daemon"}, Controller: service.SystemdController{Runner: runner, Unit: unit}})
+		installer, err := service.NewPending(service.Config{Platform: "linux", Kind: kind, Generation: testGeneration(kind), ConfigRoot: root, Executable: filepath.Join(root, "pb"), User: "tester", Group: "tester", Arguments: []string{"daemon"}, Controller: service.SystemdController{Runner: runner, Unit: unit}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -161,7 +161,7 @@ func TestPowerReplacementCompletesBeforeTerminalAdmissionPauses(t *testing.T) {
 			}
 			makeRole := func(kind, unit, image string) *service.Installer {
 				t.Helper()
-				i, err := service.NewPending(service.Config{Platform: "linux", Kind: kind, Instance: "u1001", Generation: testGeneration(kind), ConfigRoot: root, Executable: image, User: "tester", Group: "tester", Arguments: []string{"daemon"}, Controller: service.SystemdController{Runner: runner, Unit: unit}})
+				i, err := service.NewPending(service.Config{Platform: "linux", Kind: kind, Generation: testGeneration(kind), ConfigRoot: root, Executable: image, User: "tester", Group: "tester", Arguments: []string{"daemon"}, Controller: service.SystemdController{Runner: runner, Unit: unit}})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -193,8 +193,8 @@ func TestPowerReplacementCompletesBeforeTerminalAdmissionPauses(t *testing.T) {
 // Both platforms declare it as a boot-domain system service on the immutable candidate pin.
 func TestPowerServiceUsesTheImmutableCandidatePin(t *testing.T) {
 	for platform, definition := range map[string]string{
-		"linux":  "/etc/systemd/system/paperboat-runtime-privileged-u1001.service",
-		"darwin": "/Library/LaunchDaemons/com.pinksaucepasta.paperboat.runtime-privileged.u1001.plist",
+		"linux":  "/etc/systemd/system/paperboat-runtime-privileged.service",
+		"darwin": "/Library/LaunchDaemons/com.pinksaucepasta.paperboat.runtime-privileged.plist",
 	} {
 		root := t.TempDir()
 		paths := installPaths{worker: filepath.Join(root, "pb"), workerRollback: filepath.Join(root, "releases", "pb.rollback")}
@@ -220,7 +220,7 @@ func TestRuntimeDeclarationsArePublishedBeforeAdmissionPauses(t *testing.T) {
 	root := t.TempDir()
 	runner := &cutoverRunner{}
 	makeRole := func(kind string) *service.Installer {
-		i, err := service.NewPending(service.Config{Platform: "linux", Kind: kind, Instance: "u1001", Generation: testGeneration(kind), ConfigRoot: root, Executable: filepath.Join(root, "pb"), User: "tester", Group: "tester", Arguments: []string{"daemon"}, Controller: service.SystemdController{Runner: runner, Unit: kind + ".service"}})
+		i, err := service.NewPending(service.Config{Platform: "linux", Kind: kind, Generation: testGeneration(kind), ConfigRoot: root, Executable: filepath.Join(root, "pb"), User: "tester", Group: "tester", Arguments: []string{"daemon"}, Controller: service.SystemdController{Runner: runner, Unit: kind + ".service"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -269,7 +269,7 @@ func TestUpdateCutoverNeverStopsTheServingHostdGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hostd, err := service.NewPending(service.Config{Platform: "linux", Kind: service.HostdKind, Instance: "u1001", Generation: candidate, ConfigRoot: root, Executable: filepath.Join(root, "pb"), User: "tester", Group: "tester", Arguments: []string{"daemon", "__runtime-hostd"}, Controller: controller})
+	hostd, err := service.NewPending(service.Config{Platform: "linux", Kind: service.HostdKind, Generation: candidate, ConfigRoot: root, Executable: filepath.Join(root, "pb"), User: "tester", Group: "tester", Arguments: []string{"daemon", "__runtime-hostd"}, Controller: controller})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,12 +278,12 @@ func TestUpdateCutoverNeverStopsTheServingHostdGeneration(t *testing.T) {
 	}
 	stoppedCandidate := false
 	for _, call := range runner.calls {
-		if strings.Contains(call, serving) || strings.Contains(call, "paperboat-hostd-u1001.service") {
+		if strings.Contains(call, serving) || strings.Contains(call, "paperboat-hostd.service") {
 			t.Fatalf("update addressed the serving hostd: %q", call)
 		}
-		stoppedCandidate = stoppedCandidate || call == "systemctl stop paperboat-hostd-u1001-"+candidate+".service"
+		stoppedCandidate = stoppedCandidate || call == "systemctl stop paperboat-hostd-"+candidate+".service"
 	}
-	if !stoppedCandidate || filepath.Base(hostd.DefinitionPath()) != "paperboat-hostd-u1001-"+candidate+".service" {
+	if !stoppedCandidate || filepath.Base(hostd.DefinitionPath()) != "paperboat-hostd-"+candidate+".service" {
 		t.Fatalf("cutover did not address the candidate generation: %q %s", runner.calls, hostd.DefinitionPath())
 	}
 }

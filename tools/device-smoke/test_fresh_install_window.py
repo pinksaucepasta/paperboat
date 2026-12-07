@@ -33,7 +33,7 @@ class FreshInstallWindow(unittest.TestCase):
             if 'doctor --json' in command:
                 return mock.Mock(stdout=json.dumps({'ok': True, 'data': {'overall': 'healthy', 'checks': [{'code': 'machine_guard_version', 'status': guard}]}}))
             if 'systemctl list-units' in command:
-                return mock.Mock(stdout=''.join('%s %s\n' % (n, 'a' * 64) for n in ('cli', 'paperboat-hostd-u1000-g.service', 'paperboat-updated-u1000.service', 'paperboat-carrier-u1000-g.service')))
+                return mock.Mock(stdout=''.join('%s %s\n' % (n, 'a' * 64) for n in ('cli', 'paperboat-hostd-g.service', 'paperboat-updated.service', 'paperboat-carrier-g.service')))
             if 'update status' in command:
                 planned = (datetime.datetime.now(zoneinfo.ZoneInfo('Asia/Kolkata')) + datetime.timedelta(days=1)).replace(hour=4, minute=0, second=0, microsecond=0)
                 return mock.Mock(stdout=json.dumps({'ok': True, 'data': {'cli_version': old, 'runtime_version': old,

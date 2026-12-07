@@ -51,30 +51,13 @@ func ResolvePaths(environ func(string) string, home string, uid int) (Paths, err
 	if err := ensureOwnerDirectory(stateRoot, uid); err != nil {
 		return Paths{}, err
 	}
-	runtimeBase, err := linuxRuntimeBase(environ, uid)
-	if err != nil {
-		return Paths{}, err
-	}
-	// Darwin launchd supplies TMPDIR even when the installing shell does not.
-	// Keep its per-user socket in the protected state directory so GUI, SSH and
-	// launchd clients always use the same namespace.
-	var runtimeRoot string
-	if runtimeBase == "" {
-		runtimeRoot = filepath.Join(stateRoot, "run")
-	} else {
-		runtimeRoot = filepath.Join(runtimeBase, "paperboat")
-	}
+	// The daemon is a system service that starts at boot, when no login session (XDG_RUNTIME_DIR, /run/user/<uid>,
+	// TMPDIR) exists: the socket lives in the protected state directory so daemon, GUI and SSH clients always agree.
+	runtimeRoot := filepath.Join(stateRoot, "run")
 	if err := ensureOwnerDirectory(runtimeRoot, uid); err != nil {
 		return Paths{}, err
 	}
 	result := Paths{StateRoot: stateRoot, RuntimeRoot: runtimeRoot, SocketPath: filepath.Join(runtimeRoot, "local-api.sock"), LockPath: filepath.Join(stateRoot, "daemon.lock")}
-	if len(result.SocketPath) > maxUnixSocketPath {
-		fallback := filepath.Join(stateRoot, "run")
-		if err := ensureOwnerDirectory(fallback, uid); err != nil {
-			return Paths{}, err
-		}
-		result.RuntimeRoot, result.SocketPath = fallback, filepath.Join(fallback, "local-api.sock")
-	}
 	if len(result.SocketPath) > maxUnixSocketPath {
 		return Paths{}, ErrInvalidConfig
 	}
@@ -92,25 +75,6 @@ func userStateRoot(environ func(string) string, home string) (string, error) {
 		return filepath.Join(home, ".local", "state", "paperboat"), nil
 	}
 	return filepath.Join(home, "Library", "Application Support", "Paperboat", "state"), nil
-}
-
-// linuxRuntimeBase is the user's runtime directory for the socket, or "" for the state directory.
-// root gets "": its daemon is a system unit (service.UserServiceRoot) started at boot, while
-// /run/user/0 exists only during a login session, so daemon and CLI could resolve different sockets.
-func linuxRuntimeBase(environ func(string) string, uid int) (string, error) {
-	if runtime.GOOS != "linux" || uid == 0 {
-		return "", nil
-	}
-	candidate := environ("XDG_RUNTIME_DIR")
-	if candidate == "" {
-		candidate = filepath.Join("/run/user", strconv.Itoa(uid))
-	} else if !filepath.IsAbs(candidate) {
-		candidate = filepath.Join("/run/user", strconv.Itoa(uid)) // relative values are ignored (XDG spec)
-	}
-	if safeOwnerDirectory(candidate, uid) {
-		return candidate, nil
-	}
-	return "", nil
 }
 
 func ensureOwnerDirectory(path string, uid int) error {
@@ -133,14 +97,6 @@ func ensureOwnerDirectory(path string, uid int) error {
 		return os.Chmod(path, 0o700)
 	}
 	return nil
-}
-
-func safeOwnerDirectory(path string, uid int) bool {
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return false
-	}
-	info, err := os.Lstat(path)
-	return err == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0 && fileOwner(info) == uid && info.Mode().Perm()&0o022 == 0
 }
 
 // RemovalCandidates lists every state and runtime root CurrentPaths may resolve for uid, without creating

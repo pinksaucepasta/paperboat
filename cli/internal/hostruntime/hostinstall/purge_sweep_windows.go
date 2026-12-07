@@ -49,13 +49,10 @@ var ErrRemovalAtRestart = errors.New("Paperboat was removed; files that are stil
 // Every step is attempted, so one failure cannot hide another. atRestart reports
 // that files in use were left to Windows to delete at the next restart.
 func purgeAccountSweepKeepingCLI(ctx context.Context, layout service.Layout, ownerSID, keep string) (atRestart bool, _ error) {
-	instanceRoot, err := WindowsInstanceRoot(layout.Instance)
-	if err != nil {
-		return false, err
-	}
+	instanceRoot := WindowsProgramDataRoot()
 	roots := []string{layout.InstallRoot, instanceRoot}
 	var result error
-	result = errors.Join(result, removeAccountServices(ctx, layout.Instance))
+	result = errors.Join(result, removeAccountServices(ctx, ""))
 	result = errors.Join(result, terminatePayloadProcesses(roots, ownerSID))
 	var deferred []string
 	for _, root := range []string{layout.InstallRoot, layout.UpdateStateRoot, instanceRoot} {
@@ -66,7 +63,9 @@ func purgeAccountSweepKeepingCLI(ctx context.Context, layout service.Layout, own
 			deferred = append(deferred, root)
 		}
 	}
-	result = errors.Join(result, purgeMachineGuardWhenUnshared(ctx, layout.Instance))
+	if err := machineguard.Purge(ctx); err != nil {
+		result = errors.Join(result, hostInstallFailure("remove Paperboat machine guard", err))
+	}
 	leftovers, err := settledLeftovers(ctx, windowsAccountProcessExitTimeout, 250*time.Millisecond, func() ([]string, error) {
 		return accountLeftoversKeepingCLI(ctx, layout, ownerSID, instanceRoot, keep, deferred)
 	})
@@ -399,57 +398,6 @@ func processHandleImagePath(handle windows.Handle) (string, bool) {
 	return windows.UTF16ToString(buffer[:size]), true
 }
 
-// purgeMachineGuardWhenUnshared removes the machine-wide guard only when no
-// other account directory remains under either Paperboat users root.
-func purgeMachineGuardWhenUnshared(ctx context.Context, instance string) error {
-	entries, err := windowsAccountDirectoryEntries(ctx)
-	if err != nil {
-		return hostInstallFailure("inspect Paperboat account directories", err)
-	}
-	if len(windowsOtherAccountEntries(entries, instance)) > 0 {
-		return nil
-	}
-	if err := machineguard.Purge(ctx); err != nil {
-		return hostInstallFailure("remove Paperboat machine guard", err)
-	}
-	return nil
-}
-
-func windowsAccountDirectoryEntries(ctx context.Context) ([]string, error) {
-	layout, err := service.DefaultLayout("windows")
-	if err != nil {
-		return nil, err
-	}
-	var entries []string
-	for _, directory := range []string{filepath.Join(layout.InstallRoot, "users"), filepath.Join(WindowsProgramDataRoot(), "users")} {
-		items, err := os.ReadDir(directory)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		for _, item := range items {
-			if directory == filepath.Join(layout.InstallRoot, "users") && validWindowsInstance(item.Name()) {
-				accountLayout, err := WindowsLayoutForInstance(item.Name())
-				if err != nil {
-					return nil, err
-				}
-				onlyCLI, err := CLIOnlyRemains(ctx, accountLayout.InstallRoot, accountLayout.Binary)
-				if err != nil {
-					return nil, err
-				}
-				if onlyCLI {
-					// Reset survivors do not own runtime or machine guard state.
-					continue
-				}
-			}
-			entries = append(entries, item.Name())
-		}
-	}
-	return entries, nil
-}
-
 // Discover declarations independently of SCM: stopped or interrupted installs
 // can leave a valid owned descriptor after the registration has disappeared.
 func windowsAccountDeclarationInventory(ctx context.Context, instance string) ([]string, error) {
@@ -487,7 +435,7 @@ func windowsAccountDeclarationInventory(ctx context.Context, instance string) ([
 			continue
 		}
 		name := strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))
-		if strings.EqualFold(name, "PaperboatUpdateActivator") || !windowsAccountServiceOwned(name, instance) {
+		if strings.EqualFold(name, service.WindowsActivatorName) || !windowsAccountServiceOwned(name, instance) {
 			continue
 		}
 		if entry.IsDir() {
@@ -534,8 +482,8 @@ func accountLeftoversKeepingCLI(ctx context.Context, layout service.Layout, owne
 	if err != nil {
 		return nil, err
 	}
-	leftovers := windowsAccountLeftovers(windowsAccountServices(names, layout.Instance), processIDs, directories, pathEntry && keep == "")
-	declarations, err := windowsAccountDeclarationInventory(ctx, layout.Instance)
+	leftovers := windowsAccountLeftovers(windowsAccountServices(names, ""), processIDs, directories, pathEntry && keep == "")
+	declarations, err := windowsAccountDeclarationInventory(ctx, "")
 	if err != nil {
 		return nil, err
 	}

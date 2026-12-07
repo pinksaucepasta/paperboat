@@ -38,36 +38,27 @@ func TestNativeWindowsSharedPurgeRetiresOnlyOwnedResidue(t *testing.T) {
 				}
 			}
 			shared := service.Layout{InstallRoot: program, UpdateStateRoot: filepath.Join(state, "updated")}
-			for _, p := range []string{filepath.Join(program, "users"), filepath.Join(state, "users"), filepath.Join(state, "services"), filepath.Join(shared.UpdateStateRoot, "users")} {
+			for _, p := range []string{filepath.Join(state, "services"), shared.UpdateStateRoot} {
 				if err := os.MkdirAll(p, 0700); err != nil {
 					t.Fatal(err)
 				}
 			}
-			log := filepath.Join(state, "PaperboatLocalDaemon-"+instance+"-startup-error.log")
+			log := filepath.Join(state, "PaperboatLocalDaemon-startup-error.log")
 			if err := os.WriteFile(log, []byte("owned diagnostic fixture"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			// Pairing's record that it installed OpenSSH: removed with the last account, kept while another remains.
+			// Pairing's record that it installed OpenSSH: removed with the installation.
 			record := filepath.Join(state, windowsopenssh.InstallRecordName)
 			if err := os.WriteFile(record, []byte(`{"schema":1}`), 0600); err != nil {
 				t.Fatal(err)
 			}
 			foreign := filepath.Join(state, "foreign.txt")
-			installLog := filepath.Join(state, "PaperboatInstall-"+instance+"-startup-error.log")
+			installLog := filepath.Join(state, "PaperboatInstall-startup-error.log")
 			if scenario == "foreign and other account" {
 				if err := os.WriteFile(installLog, []byte("install failure cause"), 0600); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.WriteFile(foreign, []byte("foreign fixture"), 0600); err != nil {
-					t.Fatal(err)
-				}
-				for _, p := range []string{filepath.Join(program, "users", "u222222222222222222222222"), filepath.Join(state, "users", "u222222222222222222222222")} {
-					if err := os.Mkdir(p, 0700); err != nil {
-						t.Fatal(err)
-					}
-				}
-				foreignLog := filepath.Join(state, "PaperboatLocalDaemon-u222222222222222222222222-startup-error.log")
-				if err := os.WriteFile(foreignLog, []byte("other owner"), 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -151,10 +142,11 @@ func TestNativeWindowsSharedPurgeRetiresOnlyOwnedResidue(t *testing.T) {
 						t.Fatalf("owned diagnostic retained: %s: %v", filepath.Base(owned), err)
 					}
 				}
-				for _, p := range []string{foreign, record, filepath.Join(program, "users", "u222222222222222222222222"), filepath.Join(state, "users", "u222222222222222222222222"), filepath.Join(state, "PaperboatLocalDaemon-u222222222222222222222222-startup-error.log")} {
-					if _, err := os.Stat(p); err != nil {
-						t.Fatalf("foreign item changed: %v", err)
-					}
+				if _, err := os.Stat(foreign); err != nil {
+					t.Fatalf("foreign item changed: %v", err)
+				}
+				if _, err := os.Stat(record); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("OpenSSH install record retained: %v", err)
 				}
 			default:
 				if err == nil {
@@ -187,7 +179,7 @@ func TestNativeWindowsSharedPurgeRetiresOnlyOwnedResidue(t *testing.T) {
 
 // Windows test machine, 2026-11-10: after a failed in-place update `pb uninstall` removed the services and Program Files but
 // reported {"state":"failed","cause":"internal"}, kept the user's credentials and left one ProgramData log. The
-// failed install had written PaperboatInstall-<instance>-startup-error.log with atomicfile's descriptor (full
+// failed install had written PaperboatInstall-startup-error.log with atomicfile's descriptor (full
 // access for the installing account), which the shared cleanup refused as an untrusted writer.
 func TestNativeWindowsSharedPurgeRemovesTheAccountsOwnInstallLog(t *testing.T) {
 	if !windows.GetCurrentProcessToken().IsElevated() {
@@ -210,7 +202,12 @@ func TestNativeWindowsSharedPurgeRemovesTheAccountsOwnInstallLog(t *testing.T) {
 		}
 	}
 	shared := service.Layout{InstallRoot: program, UpdateStateRoot: filepath.Join(state, "updated")}
-	log := filepath.Join(state, "PaperboatInstall-"+instance+"-startup-error.log")
+	log := filepath.Join(state, "PaperboatInstall-startup-error.log")
+	// A generation's own log is found by listing the directory the purge then holds.
+	generationLog := filepath.Join(state, "PaperboatHostd-"+strings.Repeat("1", 32)+"-startup-error.log")
+	if err := atomicfile.Write(generationLog, []byte("hostd failure cause"), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}); err != nil {
+		t.Fatal(err)
+	}
 	// Written the way the elevated installer records its failure (causetext.Record).
 	if err := atomicfile.Write(log, []byte("install failure cause"), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}); err != nil {
 		t.Fatal(err)
@@ -228,7 +225,7 @@ func TestNativeWindowsSharedPurgeRemovesTheAccountsOwnInstallLog(t *testing.T) {
 	if err := purgeWindowsSharedResidue(t.Context(), shared, state, instance, user.User.Sid.String()); err != nil {
 		t.Fatalf("the account's own install log blocked its purge: %v (%s)", err, FailureDetail(err))
 	}
-	for _, p := range []string{log, state, program} {
+	for _, p := range []string{log, generationLog, state, program} {
 		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("%s is still there: %v", filepath.Base(p), err)
 		}

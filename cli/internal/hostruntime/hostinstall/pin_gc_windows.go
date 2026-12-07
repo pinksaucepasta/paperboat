@@ -47,14 +47,14 @@ func pruneWindowsRuntimePins(ctx context.Context, installed WindowsRuntimeConfig
 	if ctx == nil || len(activation) > 14 || !validWindowsConfig(installed) || carrier.Validate() != nil {
 		return ErrInvalidRequest
 	}
-	layout, err := service.WindowsUserLayout(installed.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
-	if carrier.Instance != layout.Instance || carrier.OwnerSID != installed.OwnerSID {
+	if carrier.Instance != systemInstance || carrier.OwnerSID != installed.OwnerSID {
 		return ErrInvalidRequest
 	}
-	root, _ := WindowsInstanceRoot(layout.Instance)
+	root := WindowsProgramDataRoot()
 	// Recover removed this journal under the same lock. A remaining journal is
 	// uncertain source ownership, so no pin is eligible for deletion.
 	if _, err := os.Lstat(filepath.Join(root, "service-lifecycle", "service-lifecycle.json")); err == nil {
@@ -95,7 +95,7 @@ func pruneWindowsRuntimePins(ctx context.Context, installed WindowsRuntimeConfig
 		return err
 	}
 	// Every carrier generation still present keeps its pin (the sweep runs before this; one it deferred is kept).
-	carriers, err := windowsCarrierGenerations(ctx, layout.Instance)
+	carriers, err := windowsCarrierGenerations(ctx, systemInstance)
 	if err != nil {
 		return err
 	}
@@ -113,17 +113,16 @@ func pruneWindowsRuntimePins(ctx context.Context, installed WindowsRuntimeConfig
 	if err != nil {
 		return err
 	}
-	descriptors, err := catalogue.ReadAll(ctx, layout.Instance)
+	descriptors, err := catalogue.ReadAll(ctx, systemInstance)
 	if err != nil {
 		return err
 	}
 	names := make(map[string]string)
-	for _, base := range []string{"PaperboatHost", "PaperboatRuntimeConfig", "PaperboatLocalDaemon", "PaperboatUpdated"} {
-		name := base + "-" + layout.Instance
-		names[strings.ToLower(name)] = filepath.Join(`C:\ProgramData\Paperboat\services`, name+".json")
+	for _, base := range []string{"PaperboatHost", "PaperboatRuntimeConfig", service.WindowsLocalDaemonName, service.WindowsUpdaterName} {
+		names[strings.ToLower(base)] = filepath.Join(`C:\ProgramData\Paperboat\services`, base+".json")
 	}
 	// Every hostd generation still present keeps the pin its declaration names.
-	hostds, err := windowsHostdGenerationNames(ctx, layout.Instance)
+	hostds, err := windowsHostdGenerationNames(ctx, "")
 	if err != nil {
 		return err
 	}
@@ -131,7 +130,7 @@ func pruneWindowsRuntimePins(ctx context.Context, installed WindowsRuntimeConfig
 		names[strings.ToLower(name)] = filepath.Join(`C:\ProgramData\Paperboat\services`, name+".json")
 	}
 	for _, c := range carriers {
-		name, err := service.WindowsCarrierName(layout.Instance, c.Generation)
+		name, err := service.WindowsCarrierName(c.Generation)
 		if err != nil {
 			return err
 		}
@@ -148,7 +147,7 @@ func pruneWindowsRuntimePins(ctx context.Context, installed WindowsRuntimeConfig
 		if err := add(d.Executable); err != nil {
 			return err
 		}
-		name, err := service.WindowsSessionOwnerName(layout.Instance, d.Generation)
+		name, err := service.WindowsSessionOwnerName(d.Generation)
 		if err != nil {
 			return err
 		}
@@ -168,8 +167,8 @@ func pruneWindowsRuntimePins(ctx context.Context, installed WindowsRuntimeConfig
 		if err := add(g.Executable); err != nil {
 			return err
 		}
-		sshNames[strings.ToLower("PaperboatSshd-"+layout.Instance+"-"+g.Generation)] = g.Executable
-		sshDescriptors[strings.ToLower("PaperboatSshd-"+layout.Instance+"-"+g.Generation)] = g
+		sshNames[strings.ToLower(g.ServiceName())] = g.Executable
+		sshDescriptors[strings.ToLower(g.ServiceName())] = g
 	}
 	original, err := windowsOpenSSHConfig(layout, installed.OwnerSID)
 	if err != nil {
@@ -184,7 +183,7 @@ func pruneWindowsRuntimePins(ctx context.Context, installed WindowsRuntimeConfig
 	} else if !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return err
 	}
-	if err := collectWindowsDeclaredPinReferences(ctx, layout.Instance, names, add); err != nil {
+	if err := collectWindowsDeclaredPinReferences(ctx, "", names, add); err != nil {
 		return err
 	}
 	manager, err := mgr.Connect()
@@ -210,7 +209,7 @@ func pruneWindowsRuntimePins(ctx context.Context, installed WindowsRuntimeConfig
 			return err
 		}
 		name := strings.ToLower(windows.UTF16PtrToString(entry.ServiceName))
-		if !strings.HasPrefix(name, "paperboat") || !strings.Contains(name, "-"+layout.Instance) {
+		if (!windowsAccountServiceOwned(name, "") && !strings.HasPrefix(name, "paperboatsshd")) || strings.EqualFold(name, "paperboatupdateactivator") {
 			continue
 		}
 		owned++
@@ -286,7 +285,7 @@ func collectWindowsDeclaredPinReferences(ctx context.Context, instance string, k
 			return err
 		}
 		name := strings.ToLower(strings.TrimSuffix(entry.Name(), ".json"))
-		if !strings.HasPrefix(name, "paperboat") || !strings.Contains(name, "-"+instance) {
+		if !windowsAccountServiceOwned(name, "") || strings.EqualFold(name, "paperboatupdateactivator") {
 			continue
 		}
 		path, ok := known[name]

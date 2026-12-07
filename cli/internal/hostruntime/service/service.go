@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -109,7 +110,7 @@ func NewPending(config Config) (*Installer, error) {
 // path and every declaration field; allowMissing is never exposed through the
 // ordinary New constructor.
 func newInstaller(config Config, allowMissingExecutable bool) (*Installer, error) {
-	if config.AccountReadableDefinition && (config.Kind != CarrierKind || config.Platform == "windows" || len(config.EncryptedCredentials) != 0) {
+	if config.AccountReadableDefinition && (config.Kind != CarrierKind && config.Kind != DaemonKind && config.Kind != ConfigKind || config.Platform == "windows" || len(config.EncryptedCredentials) != 0) {
 		return nil, ErrInvalidDefinition
 	}
 	if err := validateCarrierConfig(config); err != nil {
@@ -178,9 +179,6 @@ func newInstaller(config Config, allowMissingExecutable bool) (*Installer, error
 			label += "." + config.Instance
 		}
 		directory := "LaunchDaemons"
-		if config.Kind == ConfigKind || config.Kind == DaemonKind {
-			directory = "LaunchAgents"
-		}
 		if config.Generation != "" {
 			label += "." + config.Generation
 		}
@@ -202,9 +200,6 @@ func newInstaller(config Config, allowMissingExecutable bool) (*Installer, error
 			if config.Kind == DaemonKind {
 				unit = "paperboatd.service"
 			}
-			if userUnit(config) {
-				path = filepath.Join(config.ConfigRoot, ".config", "systemd", "user", unit)
-			}
 		} else if config.Kind != WorkerKind && config.Kind != HostdKind && config.Kind != UpdaterKind {
 			return nil, ErrInvalidDefinition
 		}
@@ -213,18 +208,24 @@ func newInstaller(config Config, allowMissingExecutable bool) (*Installer, error
 				return nil, ErrInvalidDefinition
 			}
 			unit = strings.TrimSuffix(unit, ".service") + "-" + config.Instance + ".service"
-			if config.Generation != "" {
-				unit = strings.TrimSuffix(unit, ".service") + "-" + config.Generation + ".service"
-			}
-			path = filepath.Join(config.ConfigRoot, "etc", "systemd", "system", unit)
 		}
-		if path == "" {
-			path = filepath.Join(config.ConfigRoot, "etc", "systemd", "system", unit)
+		if config.Generation != "" {
+			unit = strings.TrimSuffix(unit, ".service") + "-" + config.Generation + ".service"
+		}
+		path = filepath.Join(config.ConfigRoot, "etc", "systemd", "system", unit)
+		// Without systemd (a container) the operator's own process runs the declaration (DetachedController), so it
+		// is written under that account's home, where the account can write it.
+		if _, detached := config.Controller.(interface{ detachedDeclaration() }); detached && (config.Kind == ConfigKind || config.Kind == DaemonKind) {
+			path = filepath.Join(config.ConfigRoot, ".config", "systemd", "user", unit)
 		}
 	case "windows":
-		// Session owners and carriers name one service per generation (instance + generation).
-		generational := config.Kind == SessionOwnerKind || config.Kind == CarrierKind || config.Kind == HostdKind
-		if generational && !validWindowsSessionOwnerInstance(config.Instance) || !generational && !safeWindowsServiceKind(config.Kind, config.Instance) {
+		if config.Kind == SessionOwnerKind && !validWindowsSessionOwnerInstance(config.Instance) {
+			return nil, ErrInvalidDefinition
+		}
+		if (config.Kind == CarrierKind || config.Kind == HostdKind) && (config.Instance != "" || !validSessionOwnerGeneration(config.Generation)) {
+			return nil, ErrInvalidDefinition
+		}
+		if config.Kind != SessionOwnerKind && config.Kind != CarrierKind && config.Kind != HostdKind && !safeWindowsServiceKind(config.Kind, config.Instance) {
 			return nil, ErrInvalidDefinition
 		}
 		// The SCM owns the executable registration. This file is a durable,
@@ -561,7 +562,6 @@ func renderLaunchd(config Config) ([]byte, error) {
 		Umask                uint64            `plist:"Umask"`
 		StandardOutPath      string            `plist:"StandardOutPath,omitempty"`
 		StandardErrorPath    string            `plist:"StandardErrorPath,omitempty"`
-		SessionType          string            `plist:"LimitLoadToSessionType,omitempty"`
 	}{
 		Label: label, ProcessType: "Background",
 		ProgramArguments:     append([]string{config.Executable}, config.Arguments...),
@@ -572,19 +572,13 @@ func renderLaunchd(config Config) ([]byte, error) {
 		definition.StandardErrorPath = definition.StandardOutPath
 	}
 	if config.Kind == DaemonKind {
-		definition.StandardOutPath = DaemonLogPath(config.ConfigRoot)
+		// The operator's own Library/Logs: the system declaration's root is "/", where the account cannot write.
+		definition.StandardOutPath = DaemonLogPath(cmp.Or(config.Environment["HOME"], config.ConfigRoot))
 		definition.StandardErrorPath = definition.StandardOutPath
 	}
-	// launchd user agents inherit the logged-in user and reject UserName and
-	// GroupName keys. System services retain explicit identity fields.
-	if config.Kind == WorkerKind || config.Kind == HostKind || config.Kind == HostdKind || config.Kind == UpdaterKind || config.Kind == SessionOwnerKind || config.Kind == CarrierKind {
-		definition.UserName, definition.GroupName = config.User, config.Group
-	}
-	// launchd loads a per-user agent into user/<uid> only if it declares the Background session type
-	// (a user who never logs in at the Mac's screen has no gui/<uid> domain).
-	if controller, ok := config.Controller.(LaunchdController); ok && controller.userAgentsBackground() {
-		definition.SessionType = "Background"
-	}
+	// Every service is a LaunchDaemon: launchd would run it as root without an explicit identity, so each
+	// kind (the operator-account daemon and config worker included) names its account.
+	definition.UserName, definition.GroupName = config.User, config.Group
 	return plist.MarshalIndent(definition, plist.XMLFormat, "  ")
 }
 
@@ -592,7 +586,7 @@ func renderLaunchd(config Config) ([]byte, error) {
 const UpdateNice = "10"
 const UpdateIOClass = "idle"
 
-// restartBackoff is every Paperboat unit's restart pacing. RestartSec=5s is the floor every systemd honours
+// restartBackoff is the restart pacing of every Paperboat unit but the local daemon. RestartSec=5s is the floor every systemd honours
 // (tailscaled.service sets only Restart=on-failure; we add a multi-second floor so a crash loop cannot spin). Units
 // that keep systemd's default start limit (the activation helper) need it above 2 s: 5 starts in 10 s would leave
 // the unit failed for good. systemd >= 254
@@ -643,12 +637,10 @@ func renderSystemd(config Config) ([]byte, error) {
 		serviceType = "notify"
 	}
 	options = append(options, unit.NewUnitOption("Service", "Type", serviceType))
-	if config.Kind != ConfigKind && config.Kind != DaemonKind {
-		options = append(options,
-			unit.NewUnitOption("Service", "User", config.User),
-			unit.NewUnitOption("Service", "Group", config.Group),
-		)
-	}
+	options = append(options,
+		unit.NewUnitOption("Service", "User", config.User),
+		unit.NewUnitOption("Service", "Group", config.Group),
+	)
 	var command strings.Builder
 	command.WriteString(systemdEscape(config.Executable))
 	for _, argument := range config.Arguments {
@@ -671,7 +663,13 @@ func renderSystemd(config Config) ([]byte, error) {
 		restart = "on-failure"
 	}
 	options = append(options, unit.NewUnitOption("Service", "Restart", restart))
-	options = append(options, restartBackoff...)
+	if config.Kind == DaemonKind {
+		// An update ends the daemon so the manager starts it again (the operator cannot restart a system unit), and
+		// each of those counts as an automatic restart: a growing delay soon held every update for 30 s.
+		options = append(options, unit.NewUnitOption("Service", "RestartSec", "1s"))
+	} else {
+		options = append(options, restartBackoff...)
+	}
 	options = append(options,
 		unit.NewUnitOption("Service", "TimeoutStopSec", "60s"),
 		unit.NewUnitOption("Service", "KillMode", "mixed"),
@@ -691,13 +689,13 @@ func renderSystemd(config Config) ([]byte, error) {
 		directory := systemDirectoryName(config.Kind)
 		if config.Instance != "" {
 			directory += "-" + config.Instance
-			if config.Kind == SessionOwnerKind {
-				directory += "-" + config.Generation
-			}
+		}
+		if config.Kind == SessionOwnerKind && config.Generation != "" {
+			directory += "-" + config.Generation
 		}
 		runtimeDirectory := directory
 		if config.Kind == CarrierKind {
-			// The carrier's control socket is in the account's common control
+			// The carrier's control socket is in the common control
 			// directory. It must exist before the carrier starts after reboot.
 			runtimeDirectory += " paperboat-hostd"
 			if config.Instance != "" {
@@ -715,11 +713,17 @@ func renderSystemd(config Config) ([]byte, error) {
 			// either service must not unlink the other service's live sockets.
 			options = append(options, unit.NewUnitOption("Service", "RuntimeDirectoryPreserve", "yes"))
 		}
+		stateDirectoryMode := "0700"
+		if directory == "paperboat" {
+			// The host service's state directory also holds the public operator marker and the operator's hostd token:
+			// 0700 here hid both from the operator on every start of this unit. Each file keeps its own mode.
+			stateDirectoryMode = "0755"
+		}
 		options = append(options,
 			unit.NewUnitOption("Service", "RuntimeDirectory", runtimeDirectory),
 			unit.NewUnitOption("Service", "RuntimeDirectoryMode", runtimeDirectoryMode),
 			unit.NewUnitOption("Service", "StateDirectory", directory),
-			unit.NewUnitOption("Service", "StateDirectoryMode", "0700"),
+			unit.NewUnitOption("Service", "StateDirectoryMode", stateDirectoryMode),
 			unit.NewUnitOption("Service", "CacheDirectory", directory),
 			unit.NewUnitOption("Service", "CacheDirectoryMode", "0750"),
 		)
@@ -746,11 +750,7 @@ func renderSystemd(config Config) ([]byte, error) {
 		privateTmp = "false"
 	}
 	options = append(options, unit.NewUnitOption("Service", "PrivateTmp", privateTmp))
-	wantedBy := "multi-user.target"
-	if (config.Kind == ConfigKind || config.Kind == DaemonKind) && userUnit(config) {
-		wantedBy = "default.target"
-	}
-	options = append(options, unit.NewUnitOption("Install", "WantedBy", wantedBy))
+	options = append(options, unit.NewUnitOption("Install", "WantedBy", "multi-user.target"))
 	return io.ReadAll(unit.Serialize(options))
 }
 

@@ -2,6 +2,9 @@ package service
 
 import "strings"
 
+// sessionOwnerInstance is the one instance token of the system install's session owner services and pipes.
+const sessionOwnerInstance = "system"
+
 func validSessionOwnerGeneration(value string) bool {
 	if len(value) != 32 {
 		return false
@@ -78,13 +81,5 @@ func sessionOwnerNameParts(name string) (string, string, bool) {
 }
 
 func validWindowsSessionOwnerInstance(instance string) bool {
-	if len(instance) != 25 || instance[0] != 'u' {
-		return false
-	}
-	for _, c := range instance[1:] {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-			return false
-		}
-	}
-	return true
+	return instance == sessionOwnerInstance
 }

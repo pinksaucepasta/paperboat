@@ -20,7 +20,7 @@ WIN_USER=${WIN_LOGIN%@*}
 : "${WIN_HOME:?configure the Windows home path}" "${WIN_USER:?configure the Windows SSH login}"
 STAGE="$WIN_HOME/rx38q"
 STAGE=${STAGE//\//\\}
-LPB=${LPB:-'sudo -n docker exec -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 rx38o-a /home/pbt/.local/bin/pb'}   # pb of the Linux peer, run on $BED
+LPB=${LPB:-'sudo -n docker exec -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 rx38o-a /usr/local/bin/pb'}   # pb of the Linux peer, run on $BED
 vps() { enc=$(iconv -f utf-8 -t utf-16le | base64 -w0); "$VIC" "powershell -NoProfile -NonInteractive -EncodedCommand $enc" 2>&1 | grep -v -e '^#< CLIXML' -e '^<Objs' || true; }
 pull_back() { # the guest's logs come back to results/diagnostics before the staging dir is removed (redacted: they may hold tokens)
   local d=$HERE/../results/diagnostics/rx38q-$(date +%s); (umask 077; mkdir -p "$d")

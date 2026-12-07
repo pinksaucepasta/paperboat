@@ -279,7 +279,7 @@ func TestInstallerPrintsPBInstallsRecipeRefusal(t *testing.T) {
 	skipOnWindows(t)
 	r := linuxRelease(t)
 	calls := filepath.Join(r.root, "calls")
-	output, err := r.run(t, nil, "PB_RECIPE=pbr_"+strings.Repeat("a", 63), "SCENARIO=recipe-refusal", "CALLS="+calls, "PAPERBOAT_INSTALL_DIR="+filepath.Join(r.root, "dir"))
+	output, err := r.run(t, nil, "PB_RECIPE=pbr_"+strings.Repeat("a", 63), "SCENARIO=recipe-refusal", "CALLS="+calls)
 	if err == nil || !strings.Contains(output, "Installing needs root or passwordless sudo") || strings.Contains(output, "approve administrator access") {
 		t.Fatalf("err=%v output=%s", err, output)
 	}

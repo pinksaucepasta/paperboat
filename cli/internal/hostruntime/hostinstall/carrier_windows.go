@@ -40,22 +40,17 @@ func carrierGenerationPath(instance, generation string) string {
 }
 
 func carrierConfigPath(instance string) string {
-	root, err := WindowsInstanceRoot(instance)
-	if err != nil {
+	if instance != systemInstance {
 		return ""
 	}
-	return filepath.Join(root, "carrier", "config.json")
+	return filepath.Join(WindowsProgramDataRoot(), "carrier", "config.json")
 }
-func carrierServiceRoot(c CarrierConfig) string {
-	root, _ := WindowsInstanceRoot(c.Instance)
-	return root
-}
+func carrierServiceRoot(CarrierConfig) string { return WindowsProgramDataRoot() }
 func validateCarrierPaths(c CarrierConfig) error {
-	instance, err := WindowsInstanceForSID(c.OwnerSID)
-	if err != nil || instance != c.Instance {
+	if c.Instance != systemInstance {
 		return ErrInvalidRequest
 	}
-	layout, err := service.WindowsUserLayout(c.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
@@ -63,9 +58,9 @@ func validateCarrierPaths(c CarrierConfig) error {
 	if err != nil {
 		return err
 	}
-	root := filepath.Dir(carrierConfigPath(instance))
-	token, _ := WindowsInstanceTokenPath(instance)
-	hostd, err := windowsHostdSocket(instance, c.Generation)
+	root := filepath.Dir(carrierConfigPath(systemInstance))
+	token := WindowsHostdTokenPath()
+	hostd, err := windowsHostdSocket(c.Generation)
 	if err != nil {
 		return err
 	}
@@ -85,7 +80,7 @@ func prepareCarrierConfig(ctx context.Context, r Request) (CarrierConfig, error)
 	if r.EnrollmentPending || r.Source.Validate() != nil || r.Source.Platform != "windows" || r.Source.Architecture != runtime.GOARCH {
 		return CarrierConfig{}, ErrInvalidRequest
 	}
-	layout, err := service.WindowsUserLayout(r.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return CarrierConfig{}, err
 	}
@@ -99,13 +94,13 @@ func prepareCarrierConfig(ctx context.Context, r Request) (CarrierConfig, error)
 // Pure derivation permits the lifecycle to capture an absent native declaration
 // before publishing either descriptor or executable.
 func deriveWindowsCarrierConfig(r Request, layout service.Layout, pin string) (CarrierConfig, error) {
-	root := filepath.Dir(carrierConfigPath(layout.Instance))
-	token, _ := WindowsInstanceTokenPath(layout.Instance)
+	root := filepath.Dir(carrierConfigPath(systemInstance))
+	token := WindowsHostdTokenPath()
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
 		return CarrierConfig{}, err
 	}
-	environment := map[string]string{"PAPERBOAT_WINDOWS_OWNER_SID": r.OwnerSID, "PAPERBOAT_RUNTIME_STATE_ROOT": r.StateRoot, "PAPERBOAT_WORKSPACE_ROOT": r.WorkspaceRoot, "PAPERBOAT_CONTROL_URL": r.ControlURL, "PAPERBOAT_MACHINE_ID": r.UserMachineID, "PAPERBOAT_SHELL": filepath.Join(system, "cmd.exe"), "PAPERBOAT_RUNTIME_LISTEN_ADDRESS": r.HelperListenAddress, "PAPERBOAT_RUNTIME_SERVICE_SCOPE": "user"}
+	environment := map[string]string{"PAPERBOAT_WINDOWS_OWNER_SID": r.OwnerSID, "PAPERBOAT_RUNTIME_STATE_ROOT": r.StateRoot, "PAPERBOAT_WORKSPACE_ROOT": r.WorkspaceRoot, "PAPERBOAT_CONTROL_URL": r.ControlURL, "PAPERBOAT_MACHINE_ID": r.UserMachineID, "PAPERBOAT_SHELL": filepath.Join(system, "cmd.exe"), "PAPERBOAT_RUNTIME_LISTEN_ADDRESS": r.HelperListenAddress, "PAPERBOAT_RUNTIME_SERVICE_SCOPE": "system"}
 	if r.Home != "" {
 		environment["HOME"] = r.Home
 	}
@@ -119,11 +114,11 @@ func deriveWindowsCarrierConfig(r Request, layout service.Layout, pin string) (C
 	}
 	// The carrier generation pairs with the hostd generation of the same source: an update's standby carrier
 	// talks to the new hostd while the serving one keeps talking to the old.
-	hostd, err := windowsHostdSocket(layout.Instance, generation)
+	hostd, err := windowsHostdSocket(generation)
 	if err != nil {
 		return CarrierConfig{}, err
 	}
-	c := CarrierConfig{Schema: carrierSchema, Instance: layout.Instance, Source: r.Source, Generation: generation, Executable: pin, UID: r.UID, GID: r.GID, OwnerSID: r.OwnerSID, User: "Paperboat", Group: "Paperboat", RuntimeRoot: r.StateRoot, Environment: environment, WorkerAddress: r.HelperListenAddress, HostdEndpoint: hostd, ControlEndpoint: carrierControlEndpoint(hostd, generation), HostdTokenFile: token, DispatchCapabilityFile: filepath.Join(root, "dispatch.cap"), LockPath: filepath.Join(root, "owner-"+generation+".lock")}
+	c := CarrierConfig{Schema: carrierSchema, Instance: systemInstance, Source: r.Source, Generation: generation, Executable: pin, UID: r.UID, GID: r.GID, OwnerSID: r.OwnerSID, User: "Paperboat", Group: "Paperboat", RuntimeRoot: r.StateRoot, Environment: environment, WorkerAddress: r.HelperListenAddress, HostdEndpoint: hostd, ControlEndpoint: carrierControlEndpoint(hostd, generation), HostdTokenFile: token, DispatchCapabilityFile: filepath.Join(root, "dispatch.cap"), LockPath: filepath.Join(root, "owner-"+generation+".lock")}
 	return c, c.Validate()
 }
 
@@ -146,7 +141,7 @@ func readWindowsCarrierFile(ctx context.Context, instance, path string) (Carrier
 	// single-link regular file, and decoded from this same handle. The handle's owner and exact ACL are demanded
 	// after the decode (the owner SID that names the ACL comes from the bytes), so no second open can swap the file
 	// between what was read and what was checked.
-	root, _ := WindowsInstanceRoot(instance)
+	root := WindowsProgramDataRoot()
 	trusted, err := windowsRuntimeTrustedOwner()
 	if err != nil {
 		return CarrierConfig{}, err
@@ -315,7 +310,7 @@ func verifyCarrierNative(c CarrierConfig, i *service.Installer) error {
 		return err
 	}
 
-	identity, err := service.VerifyOwnedWindowsRoleExecutable(service.CarrierKind, c.Instance+"-"+c.Generation, c.Executable)
+	identity, err := service.VerifyOwnedWindowsRoleExecutable(service.CarrierKind, c.Generation, c.Executable)
 	if err != nil {
 		return err
 	}
@@ -373,7 +368,7 @@ const absentGeneration = "00000000000000000000000000000000"
 // windowsCarrierLifecycleInstaller never publishes while constructing a journal. It addresses the active carrier
 // generation, or with none yet the one request would create; generationFile is that generation's own descriptor.
 func windowsCarrierLifecycleInstaller(ctx context.Context, layout service.Layout, request *Request) (installer *service.Installer, probe func(context.Context) error, generationFile string, resultErr error) {
-	c, err := readCarrierConfigFile(ctx, layout.Instance)
+	c, err := readCarrierConfigFile(ctx, systemInstance)
 	if err == nil {
 		i, err := carrierInstallerPending(c)
 		return i, func(ctx context.Context) error { return waitCarrierReady(ctx, c) }, carrierGenerationPath(c.Instance, c.Generation), err
@@ -390,14 +385,11 @@ func windowsCarrierLifecycleInstaller(ctx context.Context, layout service.Layout
 			generation = g
 		}
 	}
-	root, err := WindowsInstanceRoot(layout.Instance)
-	if err != nil {
-		return nil, nil, "", err
-	}
+	root := WindowsProgramDataRoot()
 	// The cold declaration is path-only pending input. Candidate identity is
 	// bound when prepareCarrierLocked publishes the source-verified declaration.
-	i, err := service.NewPending(service.Config{Platform: "windows", Kind: service.CarrierKind, Instance: layout.Instance, Generation: generation, ConfigRoot: root, Executable: layout.Binary, User: "Paperboat", Group: "Paperboat", Arguments: []string{"daemon", "__runtime-carrier", "--instance", layout.Instance, "--generation", generation}, Controller: service.WindowsController{}})
-	return i, nil, carrierGenerationPath(layout.Instance, generation), err
+	i, err := service.NewPending(service.Config{Platform: "windows", Kind: service.CarrierKind, Generation: generation, ConfigRoot: root, Executable: layout.Binary, User: "Paperboat", Group: "Paperboat", Arguments: []string{"daemon", "__runtime-carrier", "--generation", generation}, Controller: service.WindowsController{}})
+	return i, nil, carrierGenerationPath(systemInstance, generation), err
 }
 
 // restoreWindowsCarrierSnapshot puts the baseline's carrier back: every other generation is the attempt's
@@ -406,14 +398,14 @@ func windowsCarrierLifecycleInstaller(ctx context.Context, layout service.Layout
 // service process runs this recovery (hostruntimecmd windowsDeadInstaller) is left for the lifecycle's last step
 // (windowsCarrierComponent.RemoveSelf) or, a non-active one, for the updater's sweep.
 func restoreWindowsCarrierSnapshot(ctx context.Context, layout service.Layout, baseline *CarrierConfig) error {
-	if baseline != nil && (baseline.Instance != layout.Instance || baseline.Validate() != nil) {
+	if baseline != nil && (baseline.Instance != systemInstance || baseline.Validate() != nil) {
 		return ErrInvalidRequest
 	}
-	own, ownErr := windowsCarrierOfThisProcess(ctx, layout.Instance)
+	own, ownErr := windowsCarrierOfThisProcess(ctx, systemInstance)
 	if ownErr != nil {
 		return ownErr
 	}
-	generations, err := windowsCarrierGenerations(ctx, layout.Instance)
+	generations, err := windowsCarrierGenerations(ctx, systemInstance)
 	if err != nil {
 		return err
 	}
@@ -426,12 +418,12 @@ func restoreWindowsCarrierSnapshot(ctx context.Context, layout service.Layout, b
 		if own != nil {
 			return removeErr // windowsCarrierComponent.RemoveSelf removes it and the active descriptor last
 		}
-		return errors.Join(removeErr, removeInstallFile(carrierConfigPath(layout.Instance)))
+		return errors.Join(removeErr, removeInstallFile(carrierConfigPath(systemInstance)))
 	}
 	if err := verifyWindowsSource(ctx, baseline.Executable, baseline.Source, baseline.OwnerSID); err != nil {
 		return errors.Join(removeErr, err)
 	}
-	current, err := readCarrierConfigFile(ctx, layout.Instance)
+	current, err := readCarrierConfigFile(ctx, systemInstance)
 	if err != nil && !installNotExistOnly(err) {
 		return errors.Join(removeErr, err)
 	}
@@ -457,7 +449,7 @@ func windowsCarrierOfThisProcess(ctx context.Context, instance string) (own *Car
 	}
 	defer func() { resultErr = errors.Join(resultErr, manager.Disconnect()) }()
 	for _, c := range generations {
-		name, err := service.WindowsCarrierName(instance, c.Generation)
+		name, err := service.WindowsCarrierName(c.Generation)
 		if err != nil {
 			return nil, err
 		}
@@ -504,7 +496,10 @@ func (c windowsCarrierComponent) RemoveSelf(ctx context.Context) error {
 }
 
 func reconcileInstalledCarrier(ctx context.Context, instance string, pinReferences ...func(context.Context, string) ([]string, error)) (resultErr error) {
-	config, err := LoadWindowsRuntimeConfigForInstance(instance)
+	if instance != systemInstance {
+		return ErrInvalidRequest
+	}
+	config, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		return err
 	}
@@ -515,7 +510,7 @@ func reconcileInstalledCarrier(ctx context.Context, instance string, pinReferenc
 	if lock != nil {
 		defer func() { resultErr = errors.Join(resultErr, lock.Close()) }()
 	}
-	layout, err := service.WindowsUserLayout(config.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
@@ -526,7 +521,7 @@ func reconcileInstalledCarrier(ctx context.Context, instance string, pinReferenc
 	if err := recovery.RequireRecovered(ctx); err != nil {
 		return fmt.Errorf("carrier reconciliation requires external native repair to finish the pending installation: %w", err)
 	}
-	config, err = LoadWindowsRuntimeConfigForInstance(instance)
+	config, err = LoadWindowsRuntimeConfig()
 	if err != nil {
 		return err
 	}
@@ -534,7 +529,7 @@ func reconcileInstalledCarrier(ctx context.Context, instance string, pinReferenc
 	if err != nil {
 		return err
 	}
-	retained, err := ReadCarrierConfig(ctx, instance)
+	retained, err := ReadCarrierConfig(ctx)
 	if err != nil {
 		return err
 	}
@@ -591,7 +586,7 @@ func reconcileInstalledCarrier(ctx context.Context, instance string, pinReferenc
 }
 
 func windowsCarrierInstallRequest(ctx context.Context, c WindowsRuntimeConfig) (Request, error) {
-	layout, err := service.WindowsUserLayout(c.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return Request{}, err
 	}

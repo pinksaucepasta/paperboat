@@ -61,9 +61,9 @@ $CT_DOCKER exec $TARGET bash -c "rm -f /etc/ssh/ssh_host_*; ssh-keygen -A >/dev/
 pair_user $TARGET $CT_USER $CT_UID $ALIAS
 fresh $CLIENT $ALIAS-c
 C="$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $CLIENT"
-for i in \$(seq 1 60); do \$C bash -c '~/.local/bin/pb machine list 2>/dev/null' | grep -q "$ALIAS " && break; sleep 2; done
+for i in \$(seq 1 60); do \$C bash -c '/usr/local/bin/pb machine list 2>/dev/null' | grep -q "$ALIAS " && break; sleep 2; done
 for i in \$(seq 1 30); do
-  got=\$(\$C bash -c '~/.local/bin/pb ssh $ALIAS -- echo ssh-offline-baseline-$STAMP' </dev/null 2>&1 || true)
+  got=\$(\$C bash -c '/usr/local/bin/pb ssh $ALIAS -- echo ssh-offline-baseline-$STAMP' </dev/null 2>&1 || true)
   if grep -q "ssh-offline-baseline-$STAMP" <<<"\$got"; then echo SSH_OK; break; fi
   sleep 4
 done
@@ -186,7 +186,7 @@ blackholed_at=$(date +%s)
 sleep "$OUTAGE_SECS"
 # while still blackholed, one real ssh: the client always sends the offline header, the host records
 # origin offline only past the hint
-off_out=$(ssh "$HOST" "$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $CLIENT timeout 60 bash -c '~/.local/bin/pb ssh $ALIAS -- echo ssh-offline-$STAMP' </dev/null 2>&1" || true)
+off_out=$(ssh "$HOST" "$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $CLIENT timeout 60 bash -c '/usr/local/bin/pb ssh $ALIAS -- echo ssh-offline-$STAMP' </dev/null 2>&1" || true)
 grep -q "ssh-offline-$STAMP" <<<"$off_out" || { detail="pb ssh did not run during the outage after $OUTAGE_SECS s: $(tail -c 300 <<<"$off_out" | tr '\n' ' ')"; finish FAIL "$detail"; }
 # routes removed again before the audit read (finish repeats this on every exit path)
 for ct in $TARGET $CLIENT; do

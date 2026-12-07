@@ -75,7 +75,7 @@ func initializeProductionManagedSSH(ctx context.Context, host *managedssh.Host, 
 		if err != nil {
 			return nil, errors.Join(ErrManagedSSHUnavailable, err)
 		}
-		layout, err := hostruntimeservice.WindowsUserLayout(ownerSID)
+		layout, err := hostruntimeservice.DefaultLayout("windows")
 		if err != nil {
 			return nil, errors.Join(ErrManagedSSHUnavailable, err)
 		}
@@ -128,15 +128,7 @@ func initializeProductionManagedSSH(ctx context.Context, host *managedssh.Host, 
 	if err != nil {
 		return nil, err
 	}
-	instance, instanceErr := hostruntimeservice.WindowsUserInstance(ownerSID)
-	if instanceErr != nil {
-		return nil, errors.Join(ErrManagedSSHUnavailable, instanceErr)
-	}
-	instanceRoot, rootErr := hostinstall.WindowsInstanceRoot(instance)
-	if rootErr != nil {
-		return nil, errors.Join(ErrManagedSSHUnavailable, rootErr)
-	}
-	sshStateRoot := filepath.Join(instanceRoot, "ssh")
+	sshStateRoot := filepath.Join(hostinstall.WindowsProgramDataRoot(), "ssh")
 	hostKeyDir := filepath.Join(sshStateRoot, "hostkeys")
 	// Re-read on every change: pb doctor --repair recreates deleted host keys while hostd keeps running, and the
 	// server must learn the new key (Unix does the same with its /etc/ssh watch).
@@ -196,38 +188,14 @@ func validateMachineWorkspace(path string) error {
 }
 
 func newProductionAvailabilityHostClient(timeout time.Duration) (*availability.HostClient, error) {
-	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
-	if err != nil || user == nil || user.User.Sid == nil || !user.User.Sid.IsValid() {
-		return nil, errors.Join(ErrProductionInvalid, err)
-	}
-	instance, err := hostruntimeservice.WindowsUserInstance(user.User.Sid.String())
-	if err != nil {
-		return nil, err
-	}
-	socket, err := hostservice.WindowsSocketPath(instance)
-	if err != nil {
-		return nil, err
-	}
-	return availability.NewHostClient(socket, timeout)
+	return availability.NewHostClient(hostservice.DefaultSocketPath(), timeout)
 }
 
 func cleanupProductionManagedSSH(ctx context.Context, _ runtimeidentity.Registration) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
-	if err != nil || user == nil || user.User.Sid == nil {
-		return ErrManagedSSHUnavailable
-	}
-	instance, err := hostruntimeservice.WindowsUserInstance(user.User.Sid.String())
-	if err != nil {
-		return err
-	}
-	root, err := hostinstall.WindowsInstanceRoot(instance)
-	if err != nil {
-		return err
-	}
-	_, err = reconcilePlatformAuthorizedKeys(filepath.Join(root, "ssh"), 0, nil, "", nil)
+	_, err := reconcilePlatformAuthorizedKeys(filepath.Join(hostinstall.WindowsProgramDataRoot(), "ssh"), 0, nil, "", nil)
 	return err
 }
 

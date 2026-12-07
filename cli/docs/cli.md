@@ -30,13 +30,10 @@ man -M "$HOME/.local/share/man" pb
 man -M "$HOME/.local/share/man" pb-tunnel-create
 ```
 
-The normal Linux installer installs bundled manuals automatically beside its binary
-prefix: the default is `~/.local/share/man/man1`. On macOS the installer runs the
-verified executable's `pb install`, which installs the manuals under
-`/usr/local/share/man`. A custom Linux
-prefix may need `man -M PREFIX/share/man pb` if it is outside the system's manual
-search path. The pages come from the verified executable; no additional download
-is needed. Re-running the installer repairs and refreshes installed pages.
+The installer's `pb install` step installs the bundled manuals automatically, under
+`/usr/local/share/man` on Linux and macOS. The pages come from the verified
+executable; no additional download is needed. Re-running the installer repairs and
+refreshes installed pages.
 
 `make install` also installs man pages under `PREFIX/share/man`. `install-man`
 supports `MANDIR` and `DESTDIR` for system packages or staging. Copying a raw binary
@@ -44,8 +41,7 @@ by hand does not extract its bundled manuals. Windows users can read the Markdow
 reference or use built-in `--help`; a Unix man reader is not required.
 
 Managed `pb update` refreshes manuals from the verified committed executable.
-Linux uses the enrolled user's `~/.local/share/man`; macOS uses
-`/usr/local/share/man`. Manuals remain unchanged if a candidate rolls back before
+Manuals remain unchanged if a candidate rolls back before
 commit. If extraction fails after commit, the healthy runtime remains active and
 the update stays pending while recovery retries; correct directory permissions or
 free disk space, then retry `pb update`. Partial page writes are repaired on retry.

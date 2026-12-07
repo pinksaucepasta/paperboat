@@ -36,6 +36,9 @@ type purgeFake struct {
 	uninstallErr error
 	uninstalls   int
 	guards       int
+	// onGuard and onUninstall observe the host when each step starts.
+	onGuard     func() error
+	onUninstall func()
 }
 
 func newPurgeFake(processes ...unixProcess) *purgeFake {
@@ -49,6 +52,14 @@ func newPurgeFake(processes ...unixProcess) *purgeFake {
 func (f *purgeFake) run(_ context.Context, name string, arguments ...string) error {
 	command := strings.Join(append([]string{name}, arguments...), " ")
 	f.commands = append(f.commands, command)
+	if command == "/usr/bin/systemctl restart paperboatd.service" && f.failCommands[command] == nil {
+		// A restart replaces the daemon's process: the one on the old image is gone.
+		for pid, process := range f.alive {
+			if process.unit == "paperboatd.service" {
+				delete(f.alive, pid)
+			}
+		}
+	}
 	return f.failCommands[command]
 }
 
@@ -88,11 +99,17 @@ func (f *purgeFake) signal(pid int, sig syscall.Signal) error {
 
 func (f *purgeFake) uninstall(context.Context) error {
 	f.uninstalls++
+	if f.onUninstall != nil {
+		f.onUninstall()
+	}
 	return f.uninstallErr
 }
 
 func (f *purgeFake) guard(context.Context) error {
 	f.guards++
+	if f.onGuard != nil {
+		return f.onGuard()
+	}
 	return nil
 }
 
@@ -195,73 +212,62 @@ func containsCommand(commands []string, want string) bool {
 	return false
 }
 
-// plantLinuxAccount creates the units and payload of one enrolled account
-// and of a neighbour whose uid shares a prefix (u10010 under u1001).
+// plantLinuxAccount creates the units and payload of the Paperboat installation.
 func plantLinuxAccount(t *testing.T, root string) {
 	t.Helper()
 	systemd := "etc/systemd/system/"
 	for _, unit := range []string{
-		"paperboat-runtime-privileged-u1001.service",
-		"paperboat-hostd-u1001.service",
-		"paperboat-updated-u1001.service",
-		"paperboat-session-owner-u1001-g1.service",
-		"paperboat-session-owner-u1001-g2.service",
-		"paperboat-carrier-u1001.service",
-		"paperboat-update-activate-u1001.service",
-		"paperboat-hostd-u10010.service",
-		"paperboat-hostd-u1002.service",
+		"paperboat-runtime-privileged.service",
+		"paperboat-hostd.service",
+		"paperboat-updated.service",
+		"paperboat-session-owner-g1.service",
+		"paperboat-session-owner-g2.service",
+		"paperboat-carrier.service",
+		"paperboat-update-activate.service",
 	} {
 		plantFile(t, root, systemd+unit)
 	}
-	plantFile(t, root, systemd+"paperboat-hostd-u1001.service.d/override.conf")
-	plantLink(t, root, systemd+"multi-user.target.wants/paperboat-carrier-u1001.service", "../paperboat-carrier-u1001.service")
+	plantFile(t, root, systemd+"paperboat-hostd.service.d/override.conf")
+	plantLink(t, root, systemd+"multi-user.target.wants/paperboat-carrier.service", "../paperboat-carrier.service")
 	for _, path := range []string{
-		"usr/local/libexec/paperboat/users/u1001/bin/pb",
-		"var/lib/paperboat-installer/users/u1001/install-metadata.json",
-		"var/lib/paperboat/users/u1001/hostd.token",
-		"var/lib/paperboat-updated-u1001/state.json",
-		"var/run/paperboat-hostd-u1001/control.sock",
-		"run/paperboat-carrier-u1001/socket",
-		"var/cache/paperboat-u1001-cache/blob",
-		"usr/local/libexec/paperboat/users/u10010/bin/pb",
-		"var/lib/paperboat/users/u10010/hostd.token",
+		"usr/local/libexec/paperboat/bin/pb",
+		"var/lib/paperboat-installer/install-metadata.json",
+		"var/lib/paperboat/hostd.token",
+		"var/lib/paperboat-updated/state.json",
+		"var/run/paperboat-hostd/control.sock",
+		"run/paperboat-carrier/socket",
+		"var/cache/paperboat-hostd/blob",
 	} {
 		plantFile(t, root, path)
 	}
 }
 
-func TestLinuxSweepRemovesEveryGenerationOfOneAccount(t *testing.T) {
+func TestLinuxSweepRemovesEveryGeneration(t *testing.T) {
 	root := t.TempDir()
 	plantLinuxAccount(t, root)
 	// Retired generation definitions may be gone while systemd StateDirectory remains.
-	const retired = "var/lib/paperboat-session-owner-u1001-8f704253/state.json"
-	const neighbour = "var/lib/paperboat-session-owner-u10010-8f704253/state.json"
+	const retired = "var/lib/paperboat-session-owner-8f704253/state.json"
 	plantFile(t, root, retired)
-	plantFile(t, root, neighbour)
-	plantFile(t, root, "var/lib/paperboat-u1001/state.json")
+	plantFile(t, root, "var/lib/paperboat/state.json")
 	plan, err := newUnixPurgePlan("linux", 1001)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Another account is still installed, so the guard must stay.
-	plantFile(t, root, "var/lib/paperboat-installer/users/u1002/install-metadata.json")
 
 	// The test process and its parent stand in for the purge's own process
 	// tree (the user-side pb that launched sudo is an ancestor).
 	selfParent := 4000
 	fake := newPurgeFake(
-		unixProcess{pid: 4001, ppid: 1, exe: "/usr/local/libexec/paperboat/users/u1001/bin/pb"},
-		unixProcess{pid: 4002, ppid: 1, exe: "/usr/local/libexec/paperboat/users/u1001/bin/hostd"},
-		unixProcess{pid: 4003, ppid: 1, exe: "/usr/local/libexec/paperboat/users/u1002/bin/hostd"},
-		unixProcess{pid: selfParent, ppid: 1, exe: "/usr/local/libexec/paperboat/users/u1001/bin/pb"},
-		unixProcess{pid: os.Getpid(), ppid: selfParent, exe: "/usr/local/libexec/paperboat/users/u1001/bin/pb"},
+		unixProcess{pid: 4001, ppid: 1, exe: "/usr/local/libexec/paperboat/bin/pb"},
+		unixProcess{pid: 4002, ppid: 1, exe: "/usr/local/libexec/paperboat/bin/hostd"},
+		unixProcess{pid: selfParent, ppid: 1, exe: "/usr/local/libexec/paperboat/bin/pb"},
+		unixProcess{pid: os.Getpid(), ppid: selfParent, exe: "/usr/local/libexec/paperboat/bin/pb"},
 	)
-	// The service manager's main processes; the neighbour's unit and this
-	// process tree's are not this purge's to stop.
-	fake.jobs = map[int]string{4001: "paperboat-hostd-u1001.service", 4002: "paperboat-carrier-u1001.service",
-		4003: "paperboat-hostd-u1002.service", selfParent: "paperboat-updated-u1001.service"}
+	// The service manager's main processes; this process tree's are not this purge's to stop.
+	fake.jobs = map[int]string{4001: "paperboat-hostd.service", 4002: "paperboat-carrier.service",
+		selfParent: "paperboat-updated.service"}
 	fake.termExits[4001] = true
-	fake.failCommands["/usr/bin/systemctl stop paperboat-session-owner-u1001-g2.service"] = errors.New("not loaded")
+	fake.failCommands["/usr/bin/systemctl stop paperboat-session-owner-g2.service"] = errors.New("not loaded")
 	sweep := testSweep(root, plan, fake)
 
 	if err := sweep.purgeAccount(context.Background()); err != nil {
@@ -269,13 +275,13 @@ func TestLinuxSweepRemovesEveryGenerationOfOneAccount(t *testing.T) {
 	}
 
 	for _, unit := range []string{
-		"paperboat-runtime-privileged-u1001.service",
-		"paperboat-hostd-u1001.service",
-		"paperboat-updated-u1001.service",
-		"paperboat-session-owner-u1001-g1.service",
-		"paperboat-session-owner-u1001-g2.service",
-		"paperboat-carrier-u1001.service",
-		"paperboat-update-activate-u1001.service",
+		"paperboat-runtime-privileged.service",
+		"paperboat-hostd.service",
+		"paperboat-updated.service",
+		"paperboat-session-owner-g1.service",
+		"paperboat-session-owner-g2.service",
+		"paperboat-carrier.service",
+		"paperboat-update-activate.service",
 	} {
 		for _, action := range []string{"stop", "disable"} {
 			if !containsCommand(fake.commands, "/usr/bin/systemctl "+action+" "+unit) {
@@ -289,34 +295,25 @@ func TestLinuxSweepRemovesEveryGenerationOfOneAccount(t *testing.T) {
 	if !containsCommand(fake.commands, "/usr/bin/systemctl daemon-reload") {
 		t.Fatalf("daemon-reload not run: %v", fake.commands)
 	}
-	assertGone(t, root, retired, "var/lib/paperboat-u1001",
-		"etc/systemd/system/paperboat-runtime-privileged-u1001.service",
-		"etc/systemd/system/paperboat-hostd-u1001.service",
-		"etc/systemd/system/paperboat-hostd-u1001.service.d",
-		"etc/systemd/system/paperboat-session-owner-u1001-g1.service",
-		"etc/systemd/system/paperboat-session-owner-u1001-g2.service",
-		"etc/systemd/system/paperboat-carrier-u1001.service",
-		"etc/systemd/system/multi-user.target.wants/paperboat-carrier-u1001.service",
-		"etc/systemd/system/paperboat-update-activate-u1001.service",
-		"usr/local/libexec/paperboat/users/u1001",
-		"var/lib/paperboat-installer/users/u1001",
-		"var/lib/paperboat/users/u1001",
-		"var/lib/paperboat-updated-u1001",
-		"var/run/paperboat-hostd-u1001",
-		"run/paperboat-carrier-u1001",
-		"var/cache/paperboat-u1001-cache",
-	)
-	// The neighbours u10010 and u1002 must not be claimed by u1001's globs.
-	assertPresent(t, root, neighbour,
-		"etc/systemd/system/paperboat-hostd-u10010.service",
-		"etc/systemd/system/paperboat-hostd-u1002.service",
-		"usr/local/libexec/paperboat/users/u10010/bin/pb",
-		"var/lib/paperboat/users/u10010/hostd.token",
-		"var/lib/paperboat-installer/users/u1002/install-metadata.json",
+	assertGone(t, root, retired,
+		"etc/systemd/system/paperboat-runtime-privileged.service",
+		"etc/systemd/system/paperboat-hostd.service",
+		"etc/systemd/system/paperboat-hostd.service.d",
+		"etc/systemd/system/paperboat-session-owner-g1.service",
+		"etc/systemd/system/paperboat-session-owner-g2.service",
+		"etc/systemd/system/paperboat-carrier.service",
+		"etc/systemd/system/multi-user.target.wants/paperboat-carrier.service",
+		"etc/systemd/system/paperboat-update-activate.service",
+		"usr/local/libexec/paperboat",
+		"var/lib/paperboat-installer",
+		"var/lib/paperboat",
+		"var/lib/paperboat-updated",
+		"var/run/paperboat-hostd",
+		"run/paperboat-carrier",
+		"var/cache/paperboat-hostd",
 	)
 
-	// Processes from this account's payload are stopped; the neighbour, this
-	// process and its ancestor are left alone.
+	// Processes from the payload are stopped; this process and its ancestor are left alone.
 	wantSignals := []string{"terminated 4001", "terminated 4002", "killed 4002"}
 	if !reflect.DeepEqual(fake.signals, wantSignals) {
 		t.Fatalf("signals=%v want=%v", fake.signals, wantSignals)
@@ -324,24 +321,8 @@ func TestLinuxSweepRemovesEveryGenerationOfOneAccount(t *testing.T) {
 	if fake.uninstalls != 1 {
 		t.Fatalf("native uninstall calls=%d want 1 (metadata present)", fake.uninstalls)
 	}
-	if fake.guards != 0 {
-		t.Fatalf("machine guard purged while another account remains installed")
-	}
-}
-
-func TestPurgeRunsMachineGuardOnlyWhenNoAccountRemains(t *testing.T) {
-	root := t.TempDir()
-	plantLinuxAccount(t, root)
-	plan, err := newUnixPurgePlan("linux", 1001)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fake := newPurgeFake()
-	if err := testSweep(root, plan, fake).purgeAccount(context.Background()); err != nil {
-		t.Fatal(err)
-	}
 	if fake.guards != 1 {
-		t.Fatalf("machine guard purge calls=%d want 1 when no account remains", fake.guards)
+		t.Fatalf("machine guard purge calls=%d want 1", fake.guards)
 	}
 }
 
@@ -352,11 +333,11 @@ func TestPurgeNamesEveryLeftoverAndKeepsGuardOnFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fake := newPurgeFake(unixProcess{pid: 4005, ppid: 1, exe: "/usr/local/libexec/paperboat/users/u1001/bin/session-owner"})
-	fake.jobs[4005] = "paperboat-session-owner-u1001-g2.service"
+	fake := newPurgeFake(unixProcess{pid: 4005, ppid: 1, exe: "/usr/local/libexec/paperboat/bin/session-owner"})
+	fake.jobs[4005] = "paperboat-session-owner-g2.service"
 	fake.immortal[4005] = true
 	sweep := testSweep(root, plan, fake)
-	const protected = "/etc/systemd/system/paperboat-session-owner-u1001-g2.service"
+	const protected = "/etc/systemd/system/paperboat-session-owner-g2.service"
 	sweep.remove = func(path string) error {
 		if path == filepath.Join(root, protected) {
 			return nil
@@ -375,7 +356,7 @@ func TestPurgeNamesEveryLeftoverAndKeepsGuardOnFailure(t *testing.T) {
 			t.Fatalf("error %q does not name leftover %q", message, want)
 		}
 	}
-	if strings.Contains(message, "paperboat-hostd-u1001.service") {
+	if strings.Contains(message, "paperboat-hostd.service") {
 		t.Fatalf("error names a removed item: %q", message)
 	}
 	if got := err.Error(); got != "removing the Paperboat installation failed" {
@@ -400,31 +381,28 @@ func TestPurgeContinuesAfterNativeUninstallFailure(t *testing.T) {
 	if !errors.Is(err, fake.uninstallErr) || !errors.As(err, &stage) || stage.DiagnosticStage() != "native_uninstall" {
 		t.Fatalf("error = %v, want native uninstall failure", err)
 	}
-	assertGone(t, root, "etc/systemd/system/paperboat-hostd-u1001.service", "var/lib/paperboat/users/u1001")
+	assertGone(t, root, "etc/systemd/system/paperboat-hostd.service", "var/lib/paperboat")
 }
 
-func TestDarwinSweepRemovesEveryGenerationOfOneAccount(t *testing.T) {
+func TestDarwinSweepRemovesEveryGeneration(t *testing.T) {
 	root := t.TempDir()
 	daemons := "Library/LaunchDaemons/"
 	for _, name := range []string{
-		"com.pinksaucepasta.paperboat.runtime-privileged.u501.plist",
-		"com.pinksaucepasta.paperboat.hostd.u501.plist",
-		"com.pinksaucepasta.paperboat.updated.u501.plist",
-		"com.pinksaucepasta.paperboat.session-owner.u501.g1.plist",
-		"com.pinksaucepasta.paperboat.carrier.u501.plist",
-		"com.pinksaucepasta.paperboat.update-activate.u501.plist",
-		"com.pinksaucepasta.paperboat.hostd.u5010.plist",
+		"com.pinksaucepasta.paperboat.runtime-privileged.plist",
+		"com.pinksaucepasta.paperboat.hostd.plist",
+		"com.pinksaucepasta.paperboat.updated.plist",
+		"com.pinksaucepasta.paperboat.session-owner.g1.plist",
+		"com.pinksaucepasta.paperboat.carrier.plist",
+		"com.pinksaucepasta.paperboat.update-activate.plist",
 		"io.paperboat.machineguard.plist",
 	} {
 		plantFile(t, root, daemons+name)
 	}
-	plantFile(t, root, "Library/PrivilegedHelperTools/Paperboat/users/u501/bin/pb")
-	plantFile(t, root, "Library/Application Support/Paperboat/users/u501/install-metadata.json")
-	plantFile(t, root, "Library/Application Support/Paperboat/updated-u501/state.json")
-	plantFile(t, root, "Library/Application Support/Paperboat/ipc/u501-control.sock")
-	plantFile(t, root, "Library/Application Support/Paperboat/ipc/u5010-control.sock")
-	plantFile(t, root, "private/var/log/com.pinksaucepasta.paperboat.hostd.u501.log")
-	plantFile(t, root, "private/var/log/com.pinksaucepasta.paperboat.hostd.u5010.log")
+	plantFile(t, root, "Library/PrivilegedHelperTools/Paperboat/bin/pb")
+	plantFile(t, root, "Library/Application Support/Paperboat/install-metadata.json")
+	plantFile(t, root, "Library/Application Support/Paperboat/updated/state.json")
+	plantFile(t, root, "Library/Application Support/Paperboat/ipc/control.sock")
+	plantFile(t, root, "private/var/log/com.pinksaucepasta.paperboat.hostd.log")
 	plan, err := newUnixPurgePlan("darwin", 501)
 	if err != nil {
 		t.Fatal(err)
@@ -435,12 +413,12 @@ func TestDarwinSweepRemovesEveryGenerationOfOneAccount(t *testing.T) {
 	}
 
 	for _, label := range []string{
-		service.HostLabel + ".u501",
-		service.HostdLabel + ".u501",
-		service.UpdaterLabel + ".u501",
-		"com.pinksaucepasta.paperboat.session-owner.u501.g1",
-		"com.pinksaucepasta.paperboat.carrier.u501",
-		"com.pinksaucepasta.paperboat.update-activate.u501",
+		service.HostLabel,
+		service.HostdLabel,
+		service.UpdaterLabel,
+		"com.pinksaucepasta.paperboat.session-owner.g1",
+		"com.pinksaucepasta.paperboat.carrier",
+		"com.pinksaucepasta.paperboat.update-activate",
 	} {
 		if !containsCommand(fake.commands, "/bin/launchctl bootout system/"+label) {
 			t.Fatalf("bootout for %s missing: %v", label, fake.commands)
@@ -448,20 +426,68 @@ func TestDarwinSweepRemovesEveryGenerationOfOneAccount(t *testing.T) {
 		assertGone(t, root, daemons+label+".plist")
 	}
 	assertGone(t, root,
-		"Library/PrivilegedHelperTools/Paperboat/users/u501",
-		"Library/Application Support/Paperboat/users/u501",
-		"Library/Application Support/Paperboat/updated-u501",
-		"Library/Application Support/Paperboat/ipc/u501-control.sock",
-		"private/var/log/com.pinksaucepasta.paperboat.hostd.u501.log",
+		"Library/PrivilegedHelperTools/Paperboat",
+		"Library/Application Support/Paperboat",
+		"Library/Application Support/Paperboat/updated",
+		"Library/Application Support/Paperboat/ipc/control.sock",
+		"private/var/log/com.pinksaucepasta.paperboat.hostd.log",
 	)
 	assertPresent(t, root,
-		daemons+"com.pinksaucepasta.paperboat.hostd.u5010.plist",
 		daemons+"io.paperboat.machineguard.plist",
-		"Library/Application Support/Paperboat/ipc/u5010-control.sock",
-		"private/var/log/com.pinksaucepasta.paperboat.hostd.u5010.log",
 	)
 	if fake.guards != 1 {
 		t.Fatalf("guard calls=%d want 1", fake.guards)
+	}
+}
+
+// The macOS guard keeps its journals in the shared root that the native uninstall and the sweep delete.
+func TestDarwinPurgeRetiresTheMachineGuardBeforeItsJournalsAreDeleted(t *testing.T) {
+	const shared = "Library/Application Support/Paperboat/"
+	const journal = shared + "machineguard/roots.json"
+	for _, fail := range []bool{false, true} {
+		root := t.TempDir()
+		plantFile(t, root, journal)
+		plantFile(t, root, shared+"install-metadata.json")
+		plantFile(t, root, "Library/PrivilegedHelperTools/Paperboat/bin/pb")
+		plan, err := newUnixPurgePlan("darwin", 501)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fake := newPurgeFake()
+		refused := errors.New("trust removal refused")
+		fake.onGuard = func() error {
+			assertPresent(t, root, journal)
+			for _, label := range []string{service.HostLabel, service.HostdLabel, service.UpdaterLabel} {
+				if !containsCommand(fake.commands, "/bin/launchctl bootout system/"+label) {
+					t.Fatalf("%s still runs during the machine guard purge: %v", label, fake.commands)
+				}
+			}
+			if fake.uninstalls != 0 {
+				t.Fatal("native uninstall ran before the machine guard purge")
+			}
+			if fail {
+				return refused
+			}
+			return nil
+		}
+		fake.onUninstall = func() {
+			if fake.guards != 1 {
+				t.Fatal("native uninstall ran without the machine guard purge")
+			}
+		}
+		err = testSweep(root, plan, fake).purgeAccount(context.Background())
+		assertGone(t, root, "Library/PrivilegedHelperTools/Paperboat")
+		if !fail {
+			if err != nil || fake.guards != 1 || fake.uninstalls != 1 {
+				t.Fatalf("err=%v guards=%d uninstalls=%d", err, fake.guards, fake.uninstalls)
+			}
+			assertGone(t, root, journal)
+			continue
+		}
+		if !errors.Is(err, refused) || fake.guards != 1 || fake.uninstalls != 0 {
+			t.Fatalf("failed guard: err=%v guards=%d uninstalls=%d", err, fake.guards, fake.uninstalls)
+		}
+		assertPresent(t, root, journal, shared+"install-metadata.json")
 	}
 }
 
@@ -469,84 +495,39 @@ func TestPurgeSharedPayloadParentLifetime(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("shared payload custody fixture requires root")
 	}
-	for _, state := range []string{"empty", "other-account", "foreign", "reset", "unsafe", "symlink", "darwin-empty-ipc", "darwin-foreign-ipc", "darwin-other-record", "darwin-unsafe-ipc"} {
+	for _, state := range []string{"darwin-empty-ipc", "darwin-foreign-ipc", "darwin-unsafe-ipc"} {
 		t.Run(state, func(t *testing.T) {
 			root := t.TempDir()
-			plan, err := newUnixPurgePlan("linux", 1000)
+			plan, err := newUnixPurgePlan("darwin", 501)
 			if err != nil {
 				t.Fatal(err)
 			}
-			parent := "/usr/local/libexec/paperboat/users"
-			ipc := ""
-			if strings.HasPrefix(state, "darwin-") {
-				plan, err = newUnixPurgePlan("darwin", 501)
-				if err != nil {
-					t.Fatal(err)
-				}
-				parent = "/Library/Application Support/Paperboat/users"
-				ipc = "/Library/Application Support/Paperboat/ipc"
-				plantDir(t, root, ipc)
-			}
-			shared := filepath.Dir(parent)
-			if err := os.MkdirAll(filepath.Join(root, parent), 0755); err != nil {
-				t.Fatal(err)
-			}
+			ipc := "/Library/Application Support/Paperboat/ipc"
+			plantDir(t, root, ipc)
 			s := testSweep(root, plan, &purgeFake{})
 			switch state {
-			case "other-account":
-				if err := os.Mkdir(filepath.Join(root, parent, "u1001"), 0755); err != nil {
-					t.Fatal(err)
-				}
-			case "foreign":
-				if err := os.WriteFile(filepath.Join(root, shared, "foreign"), []byte("preserve"), 0600); err != nil {
-					t.Fatal(err)
-				}
-			case "reset":
-				s.keepCLI = "/usr/local/libexec/paperboat/users/u1000/bin/pb"
-			case "unsafe":
-				if err := os.Chmod(filepath.Join(root, parent), 0777); err != nil {
-					t.Fatal(err)
-				}
-			case "symlink":
-				if err := os.Remove(filepath.Join(root, parent)); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(root, filepath.Join(root, parent)); err != nil {
-					t.Fatal(err)
-				}
 			case "darwin-foreign-ipc":
 				plantFile(t, root, filepath.Join(ipc, "foreign"))
-			case "darwin-other-record":
-				plantFile(t, root, filepath.Join(parent, "u502", "install-metadata.json"))
 			case "darwin-unsafe-ipc":
 				if err := os.Chmod(filepath.Join(root, ipc), 0777); err != nil {
 					t.Fatal(err)
 				}
 			}
 			err = s.removeEmptySharedPayloadParents(context.Background())
-			if state == "unsafe" || state == "symlink" || state == "darwin-unsafe-ipc" {
+			if state == "darwin-unsafe-ipc" {
 				if err == nil {
 					t.Fatal("unsafe shared parent accepted")
 				}
-				assertPresent(t, root, parent)
+				assertPresent(t, root, ipc)
 				return
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			if state == "empty" || state == "darwin-empty-ipc" {
-				assertGone(t, root, parent, shared)
-				if ipc != "" {
-					assertGone(t, root, ipc)
-				}
+			if state == "darwin-empty-ipc" {
+				assertGone(t, root, ipc)
 			} else {
-				assertPresent(t, root, shared)
-				if state != "foreign" && state != "darwin-foreign-ipc" {
-					assertPresent(t, root, parent)
-				}
-				if ipc != "" {
-					assertPresent(t, root, ipc)
-				}
+				assertPresent(t, root, ipc)
 			}
 		})
 	}
@@ -556,7 +537,7 @@ func TestDarwinPurgeSharedManualLifetime(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("root-owned manual custody fixture requires root")
 	}
-	for _, remaining := range []string{"", "cli", "runtime", "reset", "unsafe"} {
+	for _, remaining := range []string{"", "reset", "unsafe"} {
 		t.Run(remaining, func(t *testing.T) {
 			root := t.TempDir()
 			manualRoot := filepath.Join(root, "usr/local/share/man")
@@ -583,12 +564,8 @@ func TestDarwinPurgeSharedManualLifetime(t *testing.T) {
 			var warnings []string
 			sweep.warnings = &warnings
 			switch remaining {
-			case "cli":
-				plantFile(t, root, "Library/PrivilegedHelperTools/Paperboat/users/u502/bin/pb")
-			case "runtime":
-				plantFile(t, root, "Library/Application Support/Paperboat/users/u502/install-metadata.json")
 			case "reset":
-				sweep.keepCLI = "/Library/PrivilegedHelperTools/Paperboat/users/u501/bin/pb"
+				sweep.keepCLI = "/Library/PrivilegedHelperTools/Paperboat/bin/pb"
 				plantFile(t, root, sweep.keepCLI)
 			case "unsafe":
 				if err := os.Chmod(filepath.Join(manualRoot, "man1"), 0777); err != nil {
@@ -616,23 +593,6 @@ func TestDarwinPurgeSharedManualLifetime(t *testing.T) {
 	}
 }
 
-func TestOwnsInstanceRequiresExactAccountToken(t *testing.T) {
-	for name, want := range map[string]bool{
-		"paperboat-hostd-u1001.service":                    true,
-		"paperboat-session-owner-u1001-g1.service":         true,
-		"com.pinksaucepasta.paperboat.carrier.u1001.plist": true,
-		"u1001-control.sock":                               true,
-		"paperboat-hostd-u10010.service":                   false,
-		"paperboat-hostd-u100.service":                     false,
-		"paperboat-hostd-u1002.service":                    false,
-		"paperboat-hostd-u21001.service":                   false,
-	} {
-		if got := ownsInstance(name, "u1001"); got != want {
-			t.Fatalf("ownsInstance(%q) = %v, want %v", name, got, want)
-		}
-	}
-}
-
 func TestLinuxParentPIDSurvivesHostileCommandNames(t *testing.T) {
 	if got := linuxParentPID([]byte("123 (my (odd) name) S 45 1 1 0 -1")); got != 45 {
 		t.Fatalf("ppid = %d, want 45", got)
@@ -641,9 +601,9 @@ func TestLinuxParentPIDSurvivesHostileCommandNames(t *testing.T) {
 
 func TestDarwinProcessParsingKeepsSpacedExecutablePaths(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
-	processes := parseDarwinProcesses("  501     1 1-02:03:04 /Library/Application Support/Paperboat/users/u501/bin/pb\n  502 1 05:06 /usr/sbin/x\n\n  x y z w\n", now)
+	processes := parseDarwinProcesses("  501     1 1-02:03:04 /Library/Application Support/Paperboat/bin/pb\n  502 1 05:06 /usr/sbin/x\n\n  x y z w\n", now)
 	want := []unixProcess{
-		{pid: 501, ppid: 1, exe: "/Library/Application Support/Paperboat/users/u501/bin/pb", started: now.Add(-(26*time.Hour + 3*time.Minute + 4*time.Second))},
+		{pid: 501, ppid: 1, exe: "/Library/Application Support/Paperboat/bin/pb", started: now.Add(-(26*time.Hour + 3*time.Minute + 4*time.Second))},
 		{pid: 502, ppid: 1, exe: "/usr/sbin/x", started: now.Add(-(5*time.Minute + 6*time.Second))},
 	}
 	if !reflect.DeepEqual(processes, want) {
@@ -666,9 +626,9 @@ func TestResetSweepPreservesCLIAndRejectsOtherPayload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keep := "/usr/local/libexec/paperboat/users/u1001/bin/pb"
+	keep := "/usr/local/libexec/paperboat/bin/pb"
 	plantFile(t, root, keep)
-	plantFile(t, root, "/usr/local/libexec/paperboat/users/u1001/releases/old")
+	plantFile(t, root, "/usr/local/libexec/paperboat/releases/old")
 	fake := newPurgeFake()
 	sweep := testSweep(root, plan, fake)
 	sweep.keepCLI = keep
@@ -682,54 +642,39 @@ func TestResetSweepPreservesCLIAndRejectsOtherPayload(t *testing.T) {
 	if err != nil || len(leftovers) != 0 {
 		t.Fatalf("reset leftovers: %v %v", leftovers, err)
 	}
-	plantFile(t, root, "/usr/local/libexec/paperboat/users/u1001/unexpected")
+	plantFile(t, root, "/usr/local/libexec/paperboat/unexpected")
 	leftovers, err = sweep.leftovers(context.Background())
 	if err != nil || len(leftovers) == 0 {
 		t.Fatal("reset accepted extra payload", err)
 	}
 }
 
-// F1-09 device finding: uninstall left /run/paperboat after the last account.
-func TestPurgeRemovesSharedRuntimeDirectoriesWithTheLastAccountOnly(t *testing.T) {
-	for _, accountsRemain := range []bool{false, true} {
-		root := t.TempDir()
-		plantLinuxAccount(t, root)
-		runtimeDirectory := filepath.Join(root, "run", "paperboat")
-		if err := os.MkdirAll(runtimeDirectory, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(runtimeDirectory, "host-service.sock"), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		plan, err := newUnixPurgePlan("linux", 1001)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if accountsRemain {
-			other := filepath.Join(root, plan.accountRecords, "u1002")
-			if err := os.MkdirAll(other, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(other, "install-metadata.json"), []byte("{}"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		_ = testSweep(root, plan, newPurgeFake()).purgeAccount(context.Background())
-		_, statErr := os.Stat(runtimeDirectory)
-		if accountsRemain && statErr != nil {
-			t.Fatalf("another account still needs %s: %v", runtimeDirectory, statErr)
-		}
-		if !accountsRemain && !os.IsNotExist(statErr) {
-			t.Fatalf("shared runtime directory survived the last uninstall: %v", statErr)
-		}
+// F1-09 device finding: uninstall left /run/paperboat after uninstall.
+func TestPurgeRemovesSharedRuntimeDirectories(t *testing.T) {
+	root := t.TempDir()
+	plantLinuxAccount(t, root)
+	runtimeDirectory := filepath.Join(root, "run", "paperboat")
+	if err := os.MkdirAll(runtimeDirectory, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runtimeDirectory, "host-service.sock"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := newUnixPurgePlan("linux", 1001)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = testSweep(root, plan, newPurgeFake()).purgeAccount(context.Background())
+	if _, statErr := os.Stat(runtimeDirectory); !os.IsNotExist(statErr) {
+		t.Fatalf("shared runtime directory survived uninstall: %v", statErr)
 	}
 }
 
 // A user's own pb (pb connect, exec, ssh, send) of the installed version runs
-// from the account payload but outside our units: uninstall and reset stop the
+// from the payload but outside our units: uninstall and reset stop the
 // units and their main processes, never it, whatever its executable.
 func TestPurgeAndResetNeverKillAUsersOwnPB(t *testing.T) {
-	const pb = "/usr/local/libexec/paperboat/users/u1001/bin/pb"
+	const pb = "/usr/local/libexec/paperboat/bin/pb"
 	for _, reset := range []bool{false, true} {
 		t.Run(fmt.Sprintf("reset=%t", reset), func(t *testing.T) {
 			root := t.TempDir()
@@ -745,7 +690,7 @@ func TestPurgeAndResetNeverKillAUsersOwnPB(t *testing.T) {
 				unixProcess{pid: 4004, ppid: 1, exe: pb, stale: true},   // nohup pb exec, reparented to init
 				unixProcess{pid: 4005, ppid: 900, exe: pb, stale: true}, // pb ssh in a login shell
 			)
-			fake.jobs[4001] = "paperboat-hostd-u1001.service"
+			fake.jobs[4001] = "paperboat-hostd.service"
 			fake.termExits[4001] = true
 			sweep := testSweep(root, plan, fake)
 			if reset {
@@ -779,8 +724,8 @@ func TestPurgeRemovesByNameWhenTheLifecycleStateIsCorrupt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		fake := newPurgeFake(unixProcess{pid: 4001, ppid: 1, exe: "/usr/local/libexec/paperboat/users/u1001/bin/pb"})
-		fake.jobs[4001] = "paperboat-hostd-u1001.service"
+		fake := newPurgeFake(unixProcess{pid: 4001, ppid: 1, exe: "/usr/local/libexec/paperboat/bin/pb"})
+		fake.jobs[4001] = "paperboat-hostd.service"
 		fake.uninstallErr = withPurgeStage("uninstall_recover", errors.Join(cause, errors.New("decode service-lifecycle.json")))
 		var removed []string
 		sweep := testSweep(root, plan, fake)
@@ -788,12 +733,11 @@ func TestPurgeRemovesByNameWhenTheLifecycleStateIsCorrupt(t *testing.T) {
 		if err := sweep.purgeAccount(context.Background()); err != nil {
 			t.Fatalf("a corrupt lifecycle state (%v) blocked the uninstall: %v", cause, err)
 		}
-		assertGone(t, root, "etc/systemd/system/paperboat-hostd-u1001.service", "var/lib/paperboat/users/u1001", "var/lib/paperboat-installer/users/u1001/install-metadata.json", "usr/local/libexec/paperboat/users/u1001")
-		assertPresent(t, root, "usr/local/libexec/paperboat/users/u10010/bin/pb", "etc/systemd/system/paperboat-hostd-u1002.service")
+		assertGone(t, root, "etc/systemd/system/paperboat-hostd.service", "var/lib/paperboat", "var/lib/paperboat-installer/install-metadata.json", "usr/local/libexec/paperboat")
 		if len(fake.alive) != 0 {
 			t.Fatalf("a Paperboat process still runs: %v", fake.alive)
 		}
-		for _, want := range []string{"/etc/systemd/system/paperboat-hostd-u1001.service", "/var/lib/paperboat-installer/users/u1001", "process 4001 (/usr/local/libexec/paperboat/users/u1001/bin/pb)"} {
+		for _, want := range []string{"/etc/systemd/system/paperboat-hostd.service", "/var/lib/paperboat-installer", "process 4001 (/usr/local/libexec/paperboat/bin/pb)"} {
 			if !slices.Contains(removed, want) {
 				t.Fatalf("the removal report lacks %q: %v", want, removed)
 			}
@@ -810,8 +754,8 @@ func TestPurgeAfterACorruptLifecycleStillFailsOnALeftover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fake := newPurgeFake(unixProcess{pid: 4005, ppid: 1, exe: "/usr/local/libexec/paperboat/users/u1001/bin/session-owner"})
-	fake.jobs[4005] = "paperboat-session-owner-u1001-g2.service"
+	fake := newPurgeFake(unixProcess{pid: 4005, ppid: 1, exe: "/usr/local/libexec/paperboat/bin/session-owner"})
+	fake.jobs[4005] = "paperboat-session-owner-g2.service"
 	fake.immortal[4005] = true
 	fake.uninstallErr = errors.Join(service.ErrLifecycleUncertain, errors.New("corrupt"))
 	var removed []string
@@ -835,9 +779,9 @@ func TestPurgeRemovedByNameNamesEachItemOnce(t *testing.T) {
 	plan.definitions = append(plan.definitions, plan.definitions...)
 	plan.payloadPaths = append(plan.payloadPaths, plan.payloadPaths...)
 	fake := newPurgeFake(
-		unixProcess{pid: 4001, ppid: 1, exe: "/usr/local/libexec/paperboat/users/u1001/bin/pb"},
-		unixProcess{pid: 4002, ppid: 1, exe: "/usr/local/libexec/paperboat/users/u1001/bin/pb"})
-	fake.jobs[4001], fake.jobs[4002] = "paperboat-hostd-u1001.service", "paperboat-hostd-u1001.service"
+		unixProcess{pid: 4001, ppid: 1, exe: "/usr/local/libexec/paperboat/bin/pb"},
+		unixProcess{pid: 4002, ppid: 1, exe: "/usr/local/libexec/paperboat/bin/pb"})
+	fake.jobs[4001], fake.jobs[4002] = "paperboat-hostd.service", "paperboat-hostd.service"
 	fake.uninstallErr = errors.Join(service.ErrLifecycleUncertain, errors.New("corrupt"))
 	var removed []string
 	sweep := testSweep(root, plan, fake)
@@ -855,7 +799,7 @@ func TestPurgeRemovedByNameNamesEachItemOnce(t *testing.T) {
 			t.Errorf("%q is not a path or \"process <pid> (<path>)\"", item)
 		}
 	}
-	for _, want := range []string{"process 4001 (/usr/local/libexec/paperboat/users/u1001/bin/pb)", "process 4002 (/usr/local/libexec/paperboat/users/u1001/bin/pb)"} {
+	for _, want := range []string{"process 4001 (/usr/local/libexec/paperboat/bin/pb)", "process 4002 (/usr/local/libexec/paperboat/bin/pb)"} {
 		if !seen[want] {
 			t.Errorf("the report lacks %q: %v", want, removed)
 		}
@@ -895,7 +839,7 @@ func TestDarwinPurgeSharedManualCustodyNeverBlocksTheUsersData(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			userData := "Library/Application Support/Paperboat/users/u501/state"
+			userData := "Library/Application Support/Paperboat/state"
 			plantFile(t, root, userData)
 			var warnings []string
 			sweep := testSweep(root, plan, newPurgeFake())
@@ -931,5 +875,32 @@ func TestPurgeResultCarriesTheManualWarningAndRefusesAnyOther(t *testing.T) {
 	forged := []byte(`{"version":"paperboat.purge-result/v1","ok":true,"warnings":["delete_everything"]}`)
 	if _, _, err := readPurgeSummary(forged, nil); err == nil {
 		t.Fatal("an unknown warning was accepted")
+	}
+}
+
+// The purge removes exact system paths: another product that shares the prefix keeps its state.
+func TestPurgePayloadLeavesForeignPaperboatPrefixedState(t *testing.T) {
+	plan, err := newUnixPurgePlan("linux", 1001)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	foreign := []string{"var/lib/paperboat-server/db", "var/cache/paperboat-server/x", "run/paperboat-server/pid"}
+	for _, path := range foreign {
+		plantFile(t, root, path)
+	}
+	plantFile(t, root, "var/lib/paperboat-session-owner-system-0123456789abcdef0123456789abcdef/state.json")
+	sweep := testSweep(root, plan, newPurgeFake())
+	paths, err := sweep.payloadPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		if strings.Contains(path, "paperboat-server") {
+			t.Fatalf("foreign state is in the purge payload: %s", path)
+		}
+	}
+	if !containsString(paths, "/var/lib/paperboat-session-owner-system-0123456789abcdef0123456789abcdef") {
+		t.Fatalf("session owner state is not in the purge payload: %v", paths)
 	}
 }

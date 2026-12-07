@@ -50,7 +50,7 @@ def main():
     p.add_argument('--other', required=True)
     p.add_argument('--owner-cmd', required=True)
     p.add_argument('--token-cmd', required=True)
-    p.add_argument('--pb', default='/home/pbt/.local/bin/pb')
+    p.add_argument('--pb', default='/usr/local/bin/pb')
     p.add_argument('--server', help='API base URL passed to every pb call (a pb built for another server, e.g. staging)')
     a = p.parse_args()
     lead = ['--server', a.server] if a.server else []

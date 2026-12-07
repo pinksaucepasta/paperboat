@@ -191,7 +191,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		return failBootstrapBeforeRuntime(ctx, err, material, *stateRoot, "artifact_verification")
 	}
 	wasRuntimeEnrolled := resume.RuntimeEnrolled
-	if err := prepareInstalledBootstrapListener(ctx, *stateRoot, &material, &resume, "u"+strconv.Itoa(uid), strconv.Itoa(uid)); err != nil {
+	if err := prepareInstalledBootstrapListener(ctx, *stateRoot, &material, &resume, strconv.Itoa(uid)); err != nil {
 		return err
 	}
 	if resume.RuntimeReady {
@@ -243,7 +243,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	if err != nil {
 		return failBootstrapInstallation(ctx, err, material, *stateRoot, "service_install")
 	}
-	commandDirectory := filepath.Join(home, ".local", "bin")
+	commandDirectory := systemCommandDirectory
 	servicePath := os.Getenv("PATH")
 	if !pathListContains(servicePath, commandDirectory) {
 		servicePath = commandDirectory + string(os.PathListSeparator) + servicePath
@@ -293,15 +293,6 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		// does not need the already-consumed one-shot token. The pb running now is the only one installed yet.
 		return &installationStageError{Stage: "service_install", Cause: err, Undo: executable}
 	}
-	workerCommand, err := installWorkerCommand(commandDirectory, systemWorkerExecutable())
-	if err != nil {
-		if resumingWorker {
-			return &installationStageError{Stage: "service_install", Cause: err}
-		}
-		starting.end(false)
-		failureErr := errors.Join(err, rollbackFirstInstall(ctx, executable, nil, stdin, stdout, stderr))
-		return failBootstrapInstallation(ctx, failureErr, material, *stateRoot, "service_install")
-	}
 	// The services are installed; the readiness wait below can take up to 90 s, so it gets its own live step
 	// instead of a silent pause after the approval prompt (the installer looked frozen here).
 	starting.end(true)
@@ -321,7 +312,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			response, requestErr = healthClient.Do(request)
 		}
 		ready, pending, probeErr := checkBootstrapWorkerReadyNamed(readyCtx, response, *stateRoot, source.Version, minimumGeneration, readinessStarted, true)
-		updaterReady, updaterErr := checkBootstrapUpdaterReady(readyCtx, source.Version, uid)
+		updaterReady, updaterErr := checkBootstrapUpdaterReady(readyCtx, source.Version)
 		if requestErr != nil {
 			pending = probeHelperHealth
 		} else if pending == "" && !updaterReady {
@@ -349,10 +340,6 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			if err := authorizeServiceOperation(ctx, executable, "commit", installRequest, finishing.stopOnWrite(stdout), finishing.stopOnWrite(stderr)); err != nil {
 				finishing.end(false)
 				return &installationStageError{Stage: "service_readiness", Cause: runtimeFailure("installation commit could not be confirmed; keep the installed files and run pb doctor before retrying", err)}
-			}
-			if err := workerCommand.Commit(); err != nil {
-				finishing.end(false)
-				return &installationStageError{Stage: "service_install", Cause: fmt.Errorf("remove previous pb command backup: %w", err)}
 			}
 			finishing.end(true)
 			// Runtime startup and commit may consume their readiness budget.
@@ -383,7 +370,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 				return &installationStageError{Stage: "service_readiness", Cause: &readinessProbeError{Probe: lastPending, Err: runtimeFailure("existing installation retained; retry enrollment after restoring runtime readiness", runtimeContextFailure(readyCtx), readinessFailures(firstReadinessErr, lastReadinessErr, failedProbes))}}
 			}
 			starting.end(false)
-			failureErr := errors.Join(&readinessProbeError{Probe: lastPending, Err: runtimeFailure("host service did not become ready", runtimeContextFailure(readyCtx), readinessFailures(firstReadinessErr, lastReadinessErr, failedProbes))}, rollbackFirstInstall(ctx, executable, workerCommand, stdin, stdout, stderr))
+			failureErr := errors.Join(&readinessProbeError{Probe: lastPending, Err: runtimeFailure("host service did not become ready", runtimeContextFailure(readyCtx), readinessFailures(firstReadinessErr, lastReadinessErr, failedProbes))}, rollbackFirstInstall(ctx, executable, nil, stdin, stdout, stderr))
 			return failBootstrapInstallation(ctx, failureErr, material, *stateRoot, "service_readiness")
 		case <-time.After(time.Second):
 		}
@@ -395,8 +382,8 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 // reported complete. A machine runtime must not return with pb update/check
 // pointing at a service that has not started yet.
 
-func checkBootstrapUpdaterReady(ctx context.Context, expectedVersion string, uid int) (bool, error) {
-	layout, err := service.UserLayout(runtime.GOOS, uid)
+func checkBootstrapUpdaterReady(ctx context.Context, expectedVersion string) (bool, error) {
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		return false, err
 	}
@@ -634,15 +621,16 @@ func authorizeServiceOperation(ctx context.Context, executable, operation string
 	return nil
 }
 
+// canonicalUserHome is the directory the account's home names, links resolved once: macOS root's home is below the
+// /var link, and refusing it refused every root pairing.
 func canonicalUserHome() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil || !filepath.IsAbs(home) {
 		return "", errors.New("could not resolve an absolute user home directory")
 	}
-	home = filepath.Clean(home)
-	resolved, err := filepath.EvalSymlinks(home)
-	if err != nil || resolved != home {
-		return "", errors.New("user home directory must be canonical and non-symlinked")
+	home, err = filepath.EvalSymlinks(filepath.Clean(home))
+	if err != nil {
+		return "", errors.New("user home directory must exist")
 	}
 	info, err := os.Stat(home)
 	if err != nil || !info.IsDir() {
@@ -784,7 +772,7 @@ func installWorkerCommand(directory, artifact string) (installation *workerComma
 
 // Seams for the first-install rollback test.
 var (
-	removeUserDaemonService = localdaemon.RemoveCurrentUserService
+	removeUserDaemonService = localdaemon.RemoveSystemService
 	purgeFirstInstall       = func(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) error {
 		_, err := runPurge(ctx, nil, stdin, stdout, stderr)
 		return err
@@ -794,7 +782,7 @@ var (
 // rollbackFirstInstall undoes a failed first pairing the way pb uninstall does: the user daemon, then the
 // account's system runtime and, when no other account is installed, the machine guard. Only the narrow
 // __runtime-service uninstall ran here before, which left paperboatd and the guard running (E2E G-08).
-// ~/.local/bin/pb goes last, once the services are gone. The native uninstall inside the purge may already have
+// /usr/local/bin/pb goes last, once the services are gone. The native uninstall inside the purge may already have
 // removed it, so a failed cleanup names the pb that ran this pairing, which still exists.
 func rollbackFirstInstall(ctx context.Context, executable string, command *workerCommandInstallation, stdin io.Reader, stdout, stderr io.Writer) error {
 	if err := errors.Join(removeUserDaemonService(ctx, executable), purgeFirstInstall(ctx, stdin, stdout, stderr)); err != nil {

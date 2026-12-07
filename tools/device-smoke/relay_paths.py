@@ -16,7 +16,7 @@ import argparse, base64, json, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PB = ".local/bin/pb"
+PB = "/usr/local/bin/pb"
 
 
 def ssh(host, script, timeout=120):
@@ -59,7 +59,7 @@ def main():
             ssh(host, f"sudo -n iptables -D DOCKER-USER {rules.pop()}")
 
     def cold_exec(label):
-        ssh(host, f"{docker(args.a)} systemctl --user restart paperboatd; {docker(args.b)} systemctl --user restart paperboatd")
+        ssh(host, f"{docker(args.a)} sudo -n systemctl restart paperboatd; {docker(args.b)} sudo -n systemctl restart paperboatd")
         time.sleep(8)
         start = time.time()
         rc, out = ssh(host, f"{docker(args.a)} timeout 120 {PB} exec {args.b} -- sh -c 'echo first-contact'", 150)

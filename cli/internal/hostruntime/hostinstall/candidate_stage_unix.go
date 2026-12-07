@@ -80,7 +80,7 @@ func stageCandidateWith(ctx context.Context, pin string, request Request, carrie
 
 // candidatePin is the candidate's protected, verified executable.
 func candidatePin(request Request) (string, error) {
-	paths := platformPaths(request.UID)
+	paths := platformPaths()
 	pin := filepath.Join(filepath.Dir(paths.workerRollback), "pins", request.Source.SHA256, "pb")
 	if _, err := os.Lstat(pin); installNotExistOnly(err) {
 		if err := stageBinary(request.Executable, pin, request.Source); err != nil {
@@ -117,7 +117,7 @@ func RenderCandidate(request Request) (CandidateRender, error) {
 	if request.EnrollmentPending {
 		return render, nil
 	}
-	paths := platformPaths(request.UID)
+	paths := platformPaths()
 	for _, pending := range []bool{true, false} {
 		hostd, updater, err := installersWithMaintenance(request, paths, true, pending, nil)
 		if err != nil {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """F21-50 (macOS, Windows): `pb doctor` local_names check on a device whose DNS is cut.
 
-  doctor_local_names.py --mac macpool-3             a Mac runner (pb at ~/.local/bin/pb, sudo -n pfctl)
+  doctor_local_names.py --mac macpool-3             a Mac runner (pb at /usr/local/bin/pb, sudo -n pfctl)
   doctor_local_names.py --windows                   a Windows runner (PB_SMOKE_WINDOWS_PB, SMOKE_WINDOWS_SSH)
 
 1. the real resolver: local_names passes (dns-check.<local domain> resolves to the machine's gateway address)
@@ -26,7 +26,7 @@ def mac_runner(host):
         return done.returncode, done.stdout + done.stderr
 
     def pb(*args):
-        return ssh(f"$HOME/.local/bin/pb {shlex.join(args)}")
+        return ssh(f"/usr/local/bin/pb {shlex.join(args)}")
 
     def block():
         rules = "block drop out quick proto { tcp udp } from any to any port 53\n"

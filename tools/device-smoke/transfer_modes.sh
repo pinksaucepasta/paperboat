@@ -38,20 +38,20 @@ fresh $TARGET $ALIAS
 fresh $CLIENT $ALIAS-c
 T="$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $TARGET"
 C="$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $CLIENT"
-\$T $CT_HOME/.local/bin/pb inbox policy automatic >/dev/null
+\$T /usr/local/bin/pb inbox policy automatic >/dev/null
 arrived() { # arrived NAME SHA: the target's Inbox holds NAME with SHA
   \$T bash -c "sha256sum ~/Paperboat/Inbox/\$1 2>/dev/null | cut -d' ' -f1" | grep -qx "\$2"
 }
 \$C bash -c 'head -c 125829120 /dev/urandom > ~/auto.bin'
 sha=\$(\$C bash -c 'sha256sum ~/auto.bin | cut -d" " -f1')
-if \$C timeout 900 $CT_HOME/.local/bin/pb send $CT_HOME/auto.bin --to $ALIAS > /tmp/$CLIENT-auto.log 2>&1 && arrived auto.bin \$sha; then
+if \$C timeout 900 /usr/local/bin/pb send $CT_HOME/auto.bin --to $ALIAS > /tmp/$CLIENT-auto.log 2>&1 && arrived auto.bin \$sha; then
   echo AUTOMATIC_OK
 else
   echo AUTOMATIC_FAILED; tail -c 400 /tmp/$CLIENT-auto.log
 fi
 rm -f /tmp/$CLIENT-auto.log
 \$C bash -c 'mkdir ~/batch; for i in 1 2 3 4 5 6; do head -c 104857600 /dev/urandom > ~/batch/b\$i.bin; done; cd ~/batch && sha256sum b*.bin | cut -d" " -f1 | sort > ~/batch.sha'
-if \$C timeout 900 $CT_HOME/.local/bin/pb send $CT_HOME/batch/b1.bin $CT_HOME/batch/b2.bin $CT_HOME/batch/b3.bin $CT_HOME/batch/b4.bin $CT_HOME/batch/b5.bin $CT_HOME/batch/b6.bin --to $ALIAS > /tmp/$CLIENT-batch.log 2>&1 \
+if \$C timeout 900 /usr/local/bin/pb send $CT_HOME/batch/b1.bin $CT_HOME/batch/b2.bin $CT_HOME/batch/b3.bin $CT_HOME/batch/b4.bin $CT_HOME/batch/b5.bin $CT_HOME/batch/b6.bin --to $ALIAS > /tmp/$CLIENT-batch.log 2>&1 \
   && [ "\$(\$T bash -c 'cd ~/Paperboat/Inbox && sha256sum b?.bin | cut -d" " -f1 | sort')" = "\$(\$C cat $CT_HOME/batch.sha)" ]; then
   echo BATCH_OK
 else
@@ -59,7 +59,7 @@ else
 fi
 rm -f /tmp/$CLIENT-batch.log
 \$C truncate -s 2200M $CT_HOME/huge.bin
-if \$C timeout 120 $CT_HOME/.local/bin/pb send $CT_HOME/huge.bin --to $ALIAS > /tmp/$CLIENT-huge.log 2>&1; then
+if \$C timeout 120 /usr/local/bin/pb send $CT_HOME/huge.bin --to $ALIAS > /tmp/$CLIENT-huge.log 2>&1; then
   echo HUGE_ACCEPTED
 elif grep -q 'Automatic sends up to' /tmp/$CLIENT-huge.log && ! \$T bash -c 'test -e ~/Paperboat/Inbox/huge.bin'; then
   echo HUGE_REFUSED
@@ -74,7 +74,7 @@ block="OUTPUT -p udp ! --dport 53 -j DROP"
 $CT_DOCKER exec $CLIENT iptables -I \$block
 $CT_DOCKER exec $CLIENT ip6tables -I \$block 2>/dev/null || true
 sleep 20 # the direct path ages out
-$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR -d $CLIENT bash -c 'timeout 1500 ~/.local/bin/pb send ~/unlimited.bin --to $ALIAS --unlimited > ~/unlimited.log 2>&1; echo EXIT=\$? >> ~/unlimited.log'
+$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR -d $CLIENT bash -c 'timeout 1500 /usr/local/bin/pb send ~/unlimited.bin --to $ALIAS --unlimited > ~/unlimited.log 2>&1; echo EXIT=\$? >> ~/unlimited.log'
 waited=
 for i in \$(seq 1 120); do
   if \$C grep -qiE 'wait|direct|relay' $CT_HOME/unlimited.log 2>/dev/null && ! \$C grep -q '^EXIT=' $CT_HOME/unlimited.log; then waited=1; break; fi
@@ -96,7 +96,7 @@ else
 fi
 tx() { $CT_DOCKER exec $CLIENT cat /sys/class/net/eth0/statistics/tx_bytes; }
 \$T bash -c 'rm -f ~/Paperboat/Inbox/unlimited.bin'
-$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR -d $CLIENT bash -c 'timeout 1500 ~/.local/bin/pb send ~/unlimited.bin --to $ALIAS --unlimited > ~/loss.log 2>&1; echo EXIT=\$? >> ~/loss.log'
+$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR -d $CLIENT bash -c 'timeout 1500 /usr/local/bin/pb send ~/unlimited.bin --to $ALIAS --unlimited > ~/loss.log 2>&1; echo EXIT=\$? >> ~/loss.log'
 start=\$(tx)
 for i in \$(seq 1 120); do [ \$((\$(tx)-start)) -ge 60000000 ] && break; sleep 1; done
 $CT_DOCKER exec $CLIENT iptables -I \$block
@@ -104,7 +104,7 @@ $CT_DOCKER exec $CLIENT ip6tables -I \$block 2>/dev/null || true
 sleep 10 # bytes in flight drain
 a=\$(tx); sleep 30; leaked=\$((\$(tx)-a))
 if [ \$leaked -lt 3000000 ] && ! \$C grep -q '^EXIT=' $CT_HOME/loss.log && ! arrived unlimited.bin \$sha; then echo LOSS_STOPPED; else echo LOSS_LEAKED \$leaked; \$C tail -c 300 $CT_HOME/loss.log; fi
-\$C $CT_HOME/.local/bin/pb service restart >/dev/null 2>&1 # the paused send must survive its daemon restarting
+\$C /usr/local/bin/pb service restart >/dev/null 2>&1 # the paused send must survive its daemon restarting
 $CT_DOCKER exec $CLIENT iptables -D \$block
 $CT_DOCKER exec $CLIENT ip6tables -D \$block 2>/dev/null || true
 for i in \$(seq 1 900); do

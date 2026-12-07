@@ -33,17 +33,8 @@ func defaultSocketAddress() string {
 	return unixSocketAddress(os.Getuid())
 }
 
+// unixSocketAddress is outside any login session: the daemon is a system service that starts at boot, while
+// XDG_RUNTIME_DIR and /run/user/<uid> belong to a session, so daemon and CLI would pick different sockets.
 func unixSocketAddress(uid int) string {
-	// root's daemon is a system unit started at boot, while XDG_RUNTIME_DIR and /run/user/0 belong to a
-	// login session: daemon and CLI would pick different sockets, so root always uses the temp path.
-	if uid != 0 {
-		if xdg := os.Getenv("XDG_RUNTIME_DIR"); xdg != "" {
-			return filepath.Join(xdg, "paperboat", "daemon.sock")
-		}
-		runUserPath := fmt.Sprintf("/run/user/%d/paperboat/daemon.sock", uid)
-		if _, err := os.Stat(runUserPath); err == nil {
-			return runUserPath
-		}
-	}
 	return filepath.Join(os.TempDir(), fmt.Sprintf("paperboat-%d", uid), "daemon.sock")
 }

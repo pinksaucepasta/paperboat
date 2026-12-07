@@ -29,7 +29,7 @@ STAMP=$(date +%s)
 T=test-slr-t-$STAMP C=test-slr-c-$STAMP ALIAS=test-slr-$STAMP
 IDS=
 TID= BID=
-OWNER='PB=~/.local/bin/pb; gen() { $PB team get "$TEAM" --json | python3 -c "import json,sys;print(json.load(sys.stdin)[\"generation\"])"; };'
+OWNER='PB=/usr/local/bin/pb; gen() { $PB team get "$TEAM" --json | python3 -c "import json,sys;print(json.load(sys.stdin)[\"generation\"])"; };'
 dx() { echo "$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $1"; }
 owner() { ssh "$HOST" "TEAM=$TEAM; $OWNER $*"; }
 finish() {
@@ -49,7 +49,7 @@ finish() {
   exit $?
 }
 diag() { # the member's and the target's own account of a failed dial, then exec and ssh once more (diagnostic codes only, no secrets)
-  local pbc="$(dx $C) $CT_HOME/.local/bin/pb --workspace $TEAM"
+  local pbc="$(dx $C) /usr/local/bin/pb --workspace $TEAM"
   {
     ssh "$HOST" "for ct in $C $T; do echo \"[\$ct]\"; $CT_DOCKER exec \$ct bash -c 'grep -h -E \"peer_authority|admission|peer_stream\" $CT_HOME/.local/state/paperboat/diagnostics/*.ndjson 2>/dev/null | tail -2 | cut -c1-420'; done" 2>&1
     echo -n 'EXEC: '; ssh "$HOST" "timeout 60 $pbc exec $ALIAS -- echo exec-ok" 2>&1 | tail -1 | cut -c1-120
@@ -64,8 +64,6 @@ ct=$1; X='$(dx "$1")'
 $CT_DOCKER run -d --name \$ct --privileged --dns-option single-request --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock $CT_IMAGE >/dev/null
 sleep 8
 $CT_DOCKER exec \$ct bash -c "DEBIAN_FRONTEND=noninteractive apt-get -qq update >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get -qq install -y $2 >/dev/null 2>&1; true"
-$CT_DOCKER exec \$ct loginctl enable-linger $CT_USER
-$CT_DOCKER exec \$ct systemctl start user@$CT_UID.service
 $CT_DOCKER cp /tmp/$T-pb \$ct:$CT_HOME/pb
 $CT_DOCKER exec \$ct bash -c 'chown $CT_USER:$CT_USER $CT_HOME/pb; chmod 755 $CT_HOME/pb'
 \$X bash -c 'cd ~ && ./pb install >/dev/null'
@@ -77,14 +75,14 @@ set -euo pipefail
 ct=$1; name=$2; X="$(dx "$1")"
 NAME=\$name TOKEN=/tmp/\$ct-token python3 - <<'PY'
 import json, os, re, subprocess
-added = json.loads(subprocess.run([os.path.expanduser("~/.local/bin/pb"), "machine", "add", "--name", os.environ["NAME"], "--json"], capture_output=True, text=True, check=True).stdout)
+added = json.loads(subprocess.run(["/usr/local/bin/pb", "machine", "add", "--name", os.environ["NAME"], "--json"], capture_output=True, text=True, check=True).stdout)
 token = re.search(r"PB_TOKEN='([A-Za-z0-9]+)'", added["data"]["linux_macos_command"]).group(1)
 with open(os.open(os.environ["TOKEN"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
     f.write(token)
 PY
 $CT_DOCKER cp /tmp/\$ct-token \$ct:$CT_HOME/token; rm -f /tmp/\$ct-token
 $CT_DOCKER exec \$ct bash -c 'chown $CT_USER:$CT_USER $CT_HOME/token; chmod 600 $CT_HOME/token'
-\$X $CT_HOME/.local/bin/pb pair --enrollment-token-file $CT_HOME/token --name \$name --json | python3 -c 'import json,sys;d=json.load(sys.stdin);assert d["ok"],d;print("MACHINE_ID="+d["data"]["machine_id"])'
+\$X /usr/local/bin/pb pair --enrollment-token-file $CT_HOME/token --name \$name --json | python3 -c 'import json,sys;d=json.load(sys.stdin);assert d["ok"],d;print("MACHINE_ID="+d["data"]["machine_id"])'
 \$X rm -f $CT_HOME/token
 EOF
 }
@@ -102,7 +100,7 @@ if [ "$MODE" = cli ]; then
 else
   PBW="--workspace $TEAM"
   mk $C openssh-client >/dev/null 2>&1
-  ssh "$HOST" "$(dx $C) bash -c 'nohup ~/.local/bin/pb login --no-browser --json > ~/login.out 2>&1 < /dev/null &'"
+  ssh "$HOST" "$(dx $C) bash -c 'nohup /usr/local/bin/pb login --no-browser --json > ~/login.out 2>&1 < /dev/null &'"
   url=
   for i in $(seq 1 30); do
     url=$(ssh "$HOST" "$(dx $C) cat $CT_HOME/login.out" 2>/dev/null | grep -o 'https://[^"]*authorize?code=[A-Z0-9-]*' | head -1)
@@ -112,21 +110,21 @@ else
   env STATE="$MEMBER_STATE" PW_CHROMIUM="$PW_CHROMIUM" PW_MODULE="${PW_MODULE:-playwright-core}" node "$HERE/approve_cli_login.mjs" "$url" >/dev/null 2>&1 || finish FAIL "the member's login approval failed"
   who=
   for i in $(seq 1 30); do
-    who=$(ssh "$HOST" "$(dx $C) $CT_HOME/.local/bin/pb auth status --json" 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["account"]["id"],d["account"]["email"])' 2>/dev/null)
+    who=$(ssh "$HOST" "$(dx $C) /usr/local/bin/pb auth status --json" 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["account"]["id"],d["account"]["email"])' 2>/dev/null)
     [ -n "$who" ] && break; sleep 2
   done
   [ -n "$who" ] || finish FAIL "the member client did not sign in"
   BID=${who% *} EMAIL=${who#* }
   inv=$(owner "\$PB team invite \$TEAM '$EMAIL' --generation \$(gen) --json" | python3 -c 'import json,sys;print(json.load(sys.stdin)["invitation_id"])' 2>/dev/null)
   [ -n "$inv" ] || finish FAIL "the owner could not invite the member"
-  ssh "$HOST" "$(dx $C) $CT_HOME/.local/bin/pb team accept $inv --json >/dev/null" || finish FAIL "the member could not accept the invitation"
+  ssh "$HOST" "$(dx $C) /usr/local/bin/pb team accept $inv --json >/dev/null" || finish FAIL "the member could not accept the invitation"
   owner "\$PB team machine share \$TEAM $TID --generation \$(gen) --json >/dev/null" || finish FAIL "could not share the target into $TEAM"
   owner "\$PB team machine grant \$TEAM $TID --generation \$(gen) --member $BID --capability managed_ssh --capability exec --json >/dev/null" || finish FAIL "could not grant the member managed_ssh"
 fi
 cat > /tmp/$T-run.sh <<'RUN'
 set -u
 ALIAS=$1 PBW=$2 PHASE=$3
-PB=~/.local/bin/pb
+PB=/usr/local/bin/pb
 DOMAIN=
 for i in $(seq 1 60); do DOMAIN=$(grep -o 'Host \*\.[^ ]*' ~/.ssh/paperboat_config 2>/dev/null | head -1 | sed 's/Host \*\.//'); [ -n "$DOMAIN" ] && break; sleep 2; done
 N=$ALIAS.$DOMAIN
@@ -168,7 +166,7 @@ RUNX="$(dx $C) timeout 900 bash $CT_HOME/run.sh $ALIAS '$PBW'"
 detail=
 if [ "$MODE" = cli ]; then
   # the client waits for its own machine record to be listed before anything else
-  ssh "$HOST" "$(dx $C) bash -c 'for i in \$(seq 1 60); do ~/.local/bin/pb machine list 2>/dev/null | grep -q \"$ALIAS \" && break; sleep 2; done'" >/dev/null 2>&1
+  ssh "$HOST" "$(dx $C) bash -c 'for i in \$(seq 1 60); do /usr/local/bin/pb machine list 2>/dev/null | grep -q \"$ALIAS \" && break; sleep 2; done'" >/dev/null 2>&1
   res=$(ssh "$HOST" "$RUNX cli" 2>&1)
 else
   acc=$(ssh "$HOST" "$RUNX access ${ACCESS_WAIT:-40}" 2>&1 | grep '^RESULT access')

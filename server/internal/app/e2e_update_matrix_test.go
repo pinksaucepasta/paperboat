@@ -310,18 +310,10 @@ func (m *mx) mstep(name string, fn func() error) {
 }
 
 func (m *mx) diag() {
-	out, _ := m.run1(20*time.Second, "journalctl", "--user", "--no-pager", "-n", "60")
-	m.t.Logf("--- %s user journal\n%s", m.name, out)
-	out, _ = m.docker(m.name, "journalctl", "--no-pager", "-n", "60", "-u", "paperboat*")
+	out, _ := m.docker(m.name, "journalctl", "--no-pager", "-n", "60", "-u", "paperboat*")
 	m.t.Logf("--- %s system journal (paperboat units)\n%s", m.name, out)
 	snap, err := m.snapshot()
 	m.t.Logf("--- %s now: %+v (%v)", m.name, snap, err)
-}
-
-// run1 runs a command as the machine's user.
-func (m *mx) run1(bound time.Duration, args ...string) (string, error) {
-	base := []string{"exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt", m.ctr(m.name)}
-	return m.run(bound, "docker", append(base, args...)...)
 }
 
 // verify is the pass criteria that hold once the upgrade returned: TO is the version and the state is as before.
@@ -329,7 +321,7 @@ func (m *mx) verify(before, after mxSnap) error {
 	if after.Version != m.want {
 		return fmt.Errorf("version %q, want %q", after.Version, m.want)
 	}
-	for name, pair := range map[string][2]any{"stopped by the owner": {before.Stopped, after.Stopped}, "user service enablement": {before.DaemonEnable, after.DaemonEnable},
+	for name, pair := range map[string][2]any{"stopped by the owner": {before.Stopped, after.Stopped}, "daemon service enablement": {before.DaemonEnable, after.DaemonEnable},
 		"sign-in": {before.Auth, after.Auth}, "server's view": {before.Server, after.Server}} {
 		if pair[0] != pair[1] {
 			return fmt.Errorf("%s changed: %v -> %v", name, pair[0], pair[1])
@@ -349,19 +341,19 @@ func (m *mx) snapshot() (s mxSnap, err error) {
 	if s.Version, err = m.pbVersion(m.name); err != nil {
 		return s, err
 	}
-	user := func(args ...string) string {
-		out, _ := m.run1(30*time.Second, append([]string{"systemctl", "--user"}, args...)...)
+	daemon := func(args ...string) string {
+		out, _ := m.docker(m.name, append([]string{"systemctl"}, args...)...)
 		return strings.TrimSpace(out)
 	}
-	s.DaemonEnable = user("is-enabled", "paperboatd")
+	s.DaemonEnable = daemon("is-enabled", "paperboatd")
 	if s.DaemonEnable == "" { // is-enabled prints its state even when it exits non-zero
-		return s, fmt.Errorf("systemctl --user answered nothing for paperboatd: no user bus?")
+		return s, fmt.Errorf("systemctl answered nothing for paperboatd")
 	}
 	s.Stopped = "n/a"
 	if stopped, err := m.stoppedByOwner(m.name); err == nil {
 		s.Stopped = fmt.Sprint(stopped)
 	}
-	s.DaemonPID = user("show", "-p", "MainPID", "--value", "paperboatd")
+	s.DaemonPID = daemon("show", "-p", "MainPID", "--value", "paperboatd")
 	out, err := m.docker(m.name, "bash", "-c", `for u in $(systemctl list-units --all --plain --no-legend --no-pager 'paperboat-*' | awk '{print $1}'); do `+
 		`echo "$u $(systemctl show -p ActiveState --value $u) $(systemctl show -p MainPID --value $u)"; done`)
 	if err != nil {
@@ -390,7 +382,7 @@ func (m *mx) snapshot() (s mxSnap, err error) {
 // legitimately linger ~45-60 s after an upgrade until the next reconcile retires them, and loaded CI runners overrun 60 s.
 const noLeftoversWait = 3 * time.Minute
 
-// noLeftovers waits (the machine guard is no leftover: one guard serves every OS user's install, so it is replaced only
+// noLeftovers waits (the machine guard is no leftover: it is replaced only
 // by a higher revision, cli/internal/machineguard/revision.go:10, and the candidate differs from FROM only in its version;
 // it never talks to the server itself: the installing build asks for its domain, cli/internal/hostruntime/hostinstall/machine_guard.go:44) (bounded) until no process runs the given binary and no hostd generation unit of before is active.
 func (m *mx) noLeftovers(sha, unitsBefore string) error {
@@ -440,9 +432,9 @@ func (m *mx) upgradeCommand(file string) []string {
 	case "P1":
 		return []string{file, "--server", m.serverURL(), "install"}
 	case "P3": // --force: install the verified download without the interactive approval
-		return []string{".local/bin/pb", "update", "--force", "--json"}
+		return []string{"/usr/local/bin/pb", "update", "--force", "--json"}
 	}
-	return []string{".local/bin/pb", "update", "--from", file, "--json"}
+	return []string{"/usr/local/bin/pb", "update", "--from", file, "--json"}
 }
 
 // upgradeWith runs the path to file and waits for it (6 min, past the gate's own bounds).
@@ -614,10 +606,10 @@ func (m *mx) pairDisabled() error {
 	if err := m.pairRunning(); err != nil {
 		return err
 	}
-	if _, err := m.run1(45*time.Second, "systemctl", "--user", "disable", "paperboatd"); err != nil {
+	if _, err := m.docker(m.name, "systemctl", "disable", "paperboatd"); err != nil {
 		return err
 	}
-	if out, _ := m.run1(30*time.Second, "systemctl", "--user", "is-enabled", "paperboatd"); strings.TrimSpace(out) != "disabled" {
+	if out, _ := m.docker(m.name, "systemctl", "is-enabled", "paperboatd"); strings.TrimSpace(out) != "disabled" {
 		return fmt.Errorf("paperboatd is %q after disable", strings.TrimSpace(out))
 	}
 	return nil
@@ -774,7 +766,7 @@ func (m *mx) noAutomaticUpdate(before mxSnap) error {
 	if after.Version != before.Version {
 		return fmt.Errorf("version %q -> %q: the automatic updater updated a machine it must leave", before.Version, after.Version)
 	}
-	for name, pair := range map[string][2]any{"stopped by the owner": {before.Stopped, after.Stopped}, "user service enablement": {before.DaemonEnable, after.DaemonEnable},
+	for name, pair := range map[string][2]any{"stopped by the owner": {before.Stopped, after.Stopped}, "daemon service enablement": {before.DaemonEnable, after.DaemonEnable},
 		"sign-in": {before.Auth, after.Auth}, "registration": {before.Registered, after.Registered}} {
 		if pair[0] != pair[1] {
 			return fmt.Errorf("%s changed: %v -> %v", name, pair[0], pair[1])
@@ -1087,7 +1079,7 @@ var deviceCode = regexp.MustCompile(`Code: (\S+)`)
 func (m *mx) loginWorks() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	base := []string{"exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt", m.ctr(m.name), ".local/bin/pb", "login", "--no-browser"}
+	base := []string{"exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt", m.ctr(m.name), "/usr/local/bin/pb", "login", "--no-browser"}
 	cmd := exec.CommandContext(ctx, "docker", base...)
 	var out syncBuffer
 	cmd.Stdout, cmd.Stderr = &out, &out

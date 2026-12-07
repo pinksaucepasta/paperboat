@@ -52,8 +52,8 @@ def command(args, timeout=180):
 
 def invoke_pb(machine, *args, timeout=120, input=None):
     argv = ['docker', 'exec', '-i', '-u', 'pbt', '-e', 'HOME=/home/pbt',
-            '-e', 'XDG_RUNTIME_DIR=/run/user/1000', '-w', '/home/pbt',
-            machine, '.local/bin/pb', '--server', staging.api_url(), *args]
+            '-w', '/home/pbt',
+            machine, '/usr/local/bin/pb', '--server', staging.api_url(), *args]
     return subprocess.run(['ssh', '-o', 'BatchMode=yes', staging.HOST, shlex.join(argv)],
                           input=input, capture_output=True, text=True, timeout=timeout)
 
@@ -237,8 +237,8 @@ def verify_continuity(args):
                " print(i,flush=True);i+=1;time.sleep(0.25)\n"
                f"sys.exit(0 if os.path.exists({stop!r}) else 2)")
     argv = ['docker', 'exec', '-u', 'pbt', '-e', 'HOME=/home/pbt',
-            '-e', 'XDG_RUNTIME_DIR=/run/user/1000', '-w', '/home/pbt',
-            MACHINES[0], '.local/bin/pb', '--server', staging.api_url(),
+            '-w', '/home/pbt',
+            MACHINES[0], '/usr/local/bin/pb', '--server', staging.api_url(),
             'exec', 'stg-b', '--', 'python3', '-u', '-c', program]
     with tempfile.TemporaryFile(mode='w+', encoding='utf-8') as stream:
         process = subprocess.Popen(['ssh', '-o', 'BatchMode=yes', staging.HOST, shlex.join(argv)],

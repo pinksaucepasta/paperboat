@@ -23,17 +23,24 @@ func Uninstall(ctx context.Context, request Request) error {
 	if err := Validate(request, invokingUID()); err != nil {
 		return err
 	}
-	return uninstallValidated(ctx, request, platformPaths(request.UID))
+	paths := platformPaths()
+	if err := removeOperatorServices(ctx, request, paths, "/"); err != nil {
+		return err
+	}
+	return uninstallValidated(ctx, request, paths)
 }
 
 func UninstallPersisted(ctx context.Context) error {
 	if os.Geteuid() != 0 {
 		return ErrNotPrivileged
 	}
-	uid := invokingUID()
-	paths := platformPaths(uid)
-	request, err := loadInstallMetadata(paths.metadata, uid)
+	paths := platformPaths()
+	// The root-protected record names the operator account; the administrator who uninstalls may be another one.
+	request, err := loadRecordedInstall(paths.metadata)
 	if err != nil {
+		return err
+	}
+	if err := removeOperatorServices(ctx, request, paths, "/"); err != nil {
 		return err
 	}
 	return uninstallValidated(ctx, request, paths)
@@ -44,7 +51,7 @@ func ResetCLIForCurrentAccount() (string, error) {
 	if os.Geteuid() != 0 {
 		return "", ErrNotPrivileged
 	}
-	paths := platformPaths(invokingUID())
+	paths := platformPaths()
 	if _, err := os.Lstat(paths.worker); errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	} else if err != nil {
@@ -62,7 +69,7 @@ func ResetCLIForCurrentAccount() (string, error) {
 			return "", ErrInvalidRequest
 		}
 	}
-	request, err := loadInstallMetadata(paths.metadata, invokingUID())
+	request, err := loadRecordedInstall(paths.metadata)
 	if err == nil && request.Source.Verify(paths.worker) == nil {
 		return paths.worker, nil
 	}
@@ -97,7 +104,7 @@ func stopUnix(ctx context.Context, request Request, nativeLockHeld bool) (result
 	if err := Validate(request, invokingUID()); err != nil {
 		return err
 	}
-	paths := platformPaths(request.UID)
+	paths := platformPaths()
 	activationLock, err := lockInstallStateUnlessHeld(ctx, paths.updateState, nativeLockHeld)
 	if err != nil {
 		return err
@@ -134,10 +141,7 @@ func uninstallValidated(ctx context.Context, request Request, paths installPaths
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := restoreUserLinger(ctx, request, paths); err != nil {
-			return withUninstallStage("uninstall_linger", err)
-		}
-		return withUninstallStage("uninstall_files", errors.Join(removeCommandLinkUnlessKept(ctx, request, paths), removeInstalledFiles(ctx, paths)))
+		return withUninstallStage("uninstall_files", errors.Join(removeCommandLinkUnlessKept(ctx, paths), removeInstalledFiles(ctx, paths, request.UID)))
 	}
 	hostd, updater, err := pendingInstallers(request, paths)
 	if err != nil {
@@ -206,11 +210,8 @@ func finalizeUninstall(ctx context.Context, request Request, paths installPaths,
 	if err := restorePower(ctx); err != nil {
 		return withUninstallStage("uninstall_power", err)
 	}
-	if err := restoreUserLinger(ctx, request, paths); err != nil {
-		return withUninstallStage("uninstall_linger", err)
-	}
-	// A reset retains its CLI slot (ResetCLIForCurrentAccount), so the account keeps the link to it: `pb pair` follows.
-	linkErr := removeCommandLinkUnlessKept(ctx, request, paths)
+	// A reset retains its CLI slot (ResetCLIForCurrentAccount), so the machine keeps the link to it: `pb pair` follows.
+	linkErr := removeCommandLinkUnlessKept(ctx, paths)
 	journal, journalErr := loadJournal(paths.journal)
 	if journalErr == nil {
 		return withUninstallStage("uninstall_files", errors.Join(linkErr, rollbackFiles(paths, journal)))
@@ -218,43 +219,48 @@ func finalizeUninstall(ctx context.Context, request Request, paths installPaths,
 	if !installNotExistOnly(journalErr) {
 		return withUninstallStage("uninstall_journal", errors.Join(linkErr, journalErr))
 	}
-	return withUninstallStage("uninstall_files", errors.Join(linkErr, removeInstalledFiles(ctx, paths)))
+	return withUninstallStage("uninstall_files", errors.Join(linkErr, removeInstalledFiles(ctx, paths, request.UID)))
 }
 
 // removeCommandLinkUnlessKept leaves the link when a reset retains this installation's CLI slot
-// (ResetCLIForCurrentAccount): the account keeps the link to it, so `pb pair` follows.
-func removeCommandLinkUnlessKept(ctx context.Context, request Request, paths installPaths) error {
+// (ResetCLIForCurrentAccount): the machine keeps the link to it, so `pb pair` follows.
+func removeCommandLinkUnlessKept(ctx context.Context, paths installPaths) error {
 	if keep, _ := ctx.Value(resetCLIContextKey{}).(string); keep == paths.worker {
 		return nil
 	}
-	return removeCommandLink(request, paths)
+	return removeCommandLink(paths)
 }
 
-// removeCommandLink removes the ~/.local/bin/pb link the install made, so the account is not left with a `pb` that
-// points at the system copy this uninstall removes ("command not found"). The user-level cleanup also removes it, but
-// only after the service stopped; the link is this installation's, whatever that cleanup decides. A link to anything
-// else, or a regular file, is the account's own and stays.
-func removeCommandLink(request Request, paths installPaths) error {
-	if !filepath.IsAbs(request.Home) || paths.worker == "" {
+// systemCommandPath is the machine's one pb command, the link the privileged install step made. A variable so tests
+// can use a temporary directory.
+var systemCommandPath = "/usr/local/bin/pb"
+
+// removeCommandLink removes the system pb link, so the machine is not left with a `pb` that points at the copy this
+// uninstall removes ("command not found"). A link to anything else, or a regular file (pb install on a machine
+// without systemd copies the binary there), is not this installation's and stays.
+func removeCommandLink(paths installPaths) error {
+	if paths.worker == "" {
 		return nil
 	}
-	bin := filepath.Join(request.Home, ".local", "bin")
-	link := filepath.Join(bin, "pb")
-	if target, err := os.Readlink(link); err == nil && target == paths.worker {
-		if err := os.Remove(link); err != nil && !installNotExistOnly(err) {
+	if target, err := os.Readlink(systemCommandPath); err == nil && target == paths.worker {
+		if err := os.Remove(systemCommandPath); err != nil && !installNotExistOnly(err) {
 			return err
 		}
 	}
-	return removeCommandBackups(bin, request.UID, paths.worker)
+	return removeCommandBackups(filepath.Dir(systemCommandPath), commandOwnerUID, paths.worker)
 }
 
-// removeCommandBackups removes the .pb-backup-<n> links an interrupted command replacement left beside ~/.local/bin/pb
-// (installWorkerCommand): only a symlink of that exact name, owned by the account, pointing at this installation's
-// worker. A regular file there is the account's own previous pb and stays; a symlink is removed, never followed.
+// commandOwnerUID owns the command links the privileged install step makes; tests set their own.
+var commandOwnerUID = 0
+
+// removeCommandBackups removes the .pb-backup-<n> links an interrupted command replacement left beside the pb
+// command (installWorkerCommand): only a symlink of that exact name, owned by root, pointing at this
+// installation's worker. A regular file there is someone's own previous pb and stays; a symlink is removed, never
+// followed.
 func removeCommandBackups(bin string, uid int, worker string) error {
 	for _, directory := range []string{filepath.Dir(bin), bin} {
 		if info, err := os.Lstat(directory); err != nil || !info.IsDir() {
-			return nil // absent, or a link the account made (~/.local or its bin): not ours to walk
+			return nil // absent, or a link someone made: not ours to walk
 		}
 	}
 	entries, err := os.ReadDir(bin)

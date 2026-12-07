@@ -416,7 +416,7 @@ def main():
     parser.add_argument('--no-grpc', action='store_true')
     parser.add_argument('--host', default='', help='ssh alias of the Docker host that runs the machine container (not with --windows)')
     parser.add_argument('--container', default='', help='the paired machine container (prefix small-; not with --windows)')
-    parser.add_argument('--pb', default='/home/pbt/.local/bin/pb', help='pb inside the machine container')
+    parser.add_argument('--pb', default='/usr/local/bin/pb', help='pb inside the machine container')
     parser.add_argument('--only', nargs='*', default=['caddy-certs', 'caddy-internal', 'traefik', 'nginx', 'httpd'])
     parser.add_argument('--slow', type=int, default=45, help='seconds of first-byte delay for the C11 cell (0 skips)')
     parser.add_argument('--kind', choices=['tunnel', 'preview'], default='tunnel', help='publish through durable tunnels or temporary previews')

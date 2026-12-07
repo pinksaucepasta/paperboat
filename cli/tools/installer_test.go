@@ -54,7 +54,7 @@ func TestInstallersAreFixedAndNameNoServer(t *testing.T) {
 
 func TestShellInstallerVerifiesTheSignatureBeforeTrustingAnyHash(t *testing.T) {
 	body := installerSource(t, "install.sh")
-	for _, required := range []string{"--proto-redir '=https'", "releases/download", "product digest mismatch", `"$installer_pb" install --install-dir "$install_dir" --json`,
+	for _, required := range []string{"--proto-redir '=https'", "releases/download", "product digest mismatch", `"$installer_pb" install --json`,
 		"data.executable", "--pair requires --enrollment-token", "umask 077", "--enrollment-token-file", "resume_executable", `"$target" pair`, `"$target" setup`,
 		"-n paperboat-release", "ssh-keygen -y verify"} {
 		if !strings.Contains(body, required) {
@@ -66,7 +66,7 @@ func TestShellInstallerVerifiesTheSignatureBeforeTrustingAnyHash(t *testing.T) {
 			t.Fatalf("shell installer retains obsolete behavior %q", removed)
 		}
 	}
-	requireInOrder(t, body, "SHA256SUMS.sig", "ssh-keygen -Y verify", "signed for a different release", "does not list", "product digest mismatch", `"$installer_pb" install --install-dir "$install_dir" --json`, "data.executable")
+	requireInOrder(t, body, "SHA256SUMS.sig", "ssh-keygen -Y verify", "signed for a different release", "does not list", "product digest mismatch", `"$installer_pb" install --json`, "data.executable")
 	requireInOrder(t, body, `"$installer_pb" reset`, `"$installer_pb" install`)
 	if strings.Index(body, `"$target" pair`) < strings.Index(body, "data.executable") {
 		t.Fatal("shell installer pairs before invoking the installed binary")
@@ -93,28 +93,6 @@ func TestShellInstallerSkipsTheServiceResetWithoutSystemd(t *testing.T) {
 		`elif [ "$join" = true ]; then`, `"$target" login`)
 	if strings.Contains(body, `[ "$no_systemd" = true ] && [ "$(id -u)" = 0 ]; then`) {
 		t.Fatal("root without systemd still stops at a printed foreground instruction instead of signing in")
-	}
-}
-
-// As root the shell installer targets /usr/local/bin (pb install's root layout): the foreground daemon re-executes
-// pb as an unprivileged user that cannot enter a 0700 /root. Others keep ~/.local/bin.
-func TestShellInstallerRootTargetsASystemDirectory(t *testing.T) {
-	body := installerSource(t, "install.sh")
-	for _, required := range []string{
-		`if [ "$(id -u)" = 0 ]; then default_install_dir=/usr/local/bin; else default_install_dir="${home}/.local/bin"; fi`, // installerSource lowercases
-		`install_dir=${paperboat_install_dir:-"$default_install_dir"}`,
-	} {
-		if !strings.Contains(body, required) {
-			t.Fatalf("shell installer is missing %q", required)
-		}
-	}
-	for _, uid := range []string{"0", "1000"} {
-		script := `id() { echo ` + uid + `; }; HOME=/home/u; if [ "$(id -u)" = 0 ]; then d=/usr/local/bin; else d="${HOME}/.local/bin"; fi; echo "$d"`
-		out, err := exec.Command("sh", "-c", script).Output()
-		want := map[string]string{"0": "/usr/local/bin", "1000": "/home/u/.local/bin"}[uid]
-		if err != nil || strings.TrimSpace(string(out)) != want {
-			t.Fatalf("uid %s: got %q (%v), want %s", uid, out, err, want)
-		}
 	}
 }
 

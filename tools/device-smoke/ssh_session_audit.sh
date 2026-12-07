@@ -43,9 +43,9 @@ $CT_DOCKER exec $TARGET bash -c "rm -f /etc/ssh/ssh_host_*; ssh-keygen -A >/dev/
 pair_user $TARGET $CT_USER $CT_UID $ALIAS
 fresh $CLIENT $ALIAS-c
 C="$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $CLIENT"
-for i in \$(seq 1 60); do \$C bash -c '~/.local/bin/pb machine list 2>/dev/null' | grep -q "$ALIAS " && break; sleep 2; done
+for i in \$(seq 1 60); do \$C bash -c '/usr/local/bin/pb machine list 2>/dev/null' | grep -q "$ALIAS " && break; sleep 2; done
 for i in \$(seq 1 30); do
-  got=\$(\$C bash -c '~/.local/bin/pb ssh $ALIAS -- echo ssh-audit-$STAMP' </dev/null 2>&1 || true)
+  got=\$(\$C bash -c '/usr/local/bin/pb ssh $ALIAS -- echo ssh-audit-$STAMP' </dev/null 2>&1 || true)
   if grep -q "ssh-audit-$STAMP" <<<"\$got"; then echo SSH_OK; break; fi
   sleep 4
 done

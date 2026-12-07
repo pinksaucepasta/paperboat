@@ -35,13 +35,13 @@ func windowsServiceName(kind, instance string) string {
 	case HostdKind:
 		return "PaperboatHostd"
 	case UpdaterKind:
-		return "PaperboatUpdated"
+		return WindowsUpdaterName
 	case HostKind:
 		return "PaperboatHost"
 	case ConfigKind:
 		return "PaperboatRuntimeConfig"
 	case DaemonKind:
-		return "PaperboatLocalDaemon"
+		return WindowsLocalDaemonName
 	default:
 		return "PaperboatRuntime"
 	}

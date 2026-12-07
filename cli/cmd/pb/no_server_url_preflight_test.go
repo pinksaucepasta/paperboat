@@ -35,7 +35,7 @@ func TestFreshInstallWithNoServerURLFailsBeforeWritingAnything(t *testing.T) {
 				}
 				return "/supplied/pb", source, nil
 			}
-			d.installExecutable = func(context.Context, string, installsource.Source, string, string) (string, error) {
+			d.installExecutable = func(context.Context, string, installsource.Source, string) (string, error) {
 				installed = true
 				return "/commands/pb", nil
 			}
@@ -43,7 +43,7 @@ func TestFreshInstallWithNoServerURLFailsBeforeWritingAnything(t *testing.T) {
 		}))
 		command.SetOut(&bytes.Buffer{})
 		command.SetErr(&bytes.Buffer{})
-		command.SetArgs([]string{"--install-dir", "/commands"})
+		command.SetArgs([]string{})
 		err := command.Execute()
 		if inherited == "" {
 			if err == nil || !strings.Contains(err.Error(), noServerURLMessage) || installed {

@@ -42,21 +42,19 @@ fresh() { # fresh CONTAINER NAME PACKAGES
   $CT_DOCKER run -d --name \$ct --privileged --dns-option single-request --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock $CT_IMAGE >/dev/null
   sleep 8
   $CT_DOCKER exec \$ct bash -c "DEBIAN_FRONTEND=noninteractive apt-get -qq update >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get -qq install -y \$packages >/dev/null 2>&1; true"
-  $CT_DOCKER exec \$ct loginctl enable-linger $CT_USER
-  $CT_DOCKER exec \$ct systemctl start user@$CT_UID.service
   $CT_DOCKER cp /tmp/$T-pb \$ct:$CT_HOME/pb
   $CT_DOCKER exec \$ct bash -c 'chown $CT_USER:$CT_USER $CT_HOME/pb; chmod 755 $CT_HOME/pb'
   \$X bash -c 'cd ~ && ./pb install >/dev/null'
   NAME=\$name TOKEN=/tmp/\$ct-token python3 - <<'PY'
 import json, os, re, subprocess
-added = json.loads(subprocess.run([os.path.expanduser("~/.local/bin/pb"), "machine", "add", "--name", os.environ["NAME"], "--json"], capture_output=True, text=True, check=True).stdout)
+added = json.loads(subprocess.run(["/usr/local/bin/pb", "machine", "add", "--name", os.environ["NAME"], "--json"], capture_output=True, text=True, check=True).stdout)
 token = re.search(r"PB_TOKEN='([A-Za-z0-9]+)'", added["data"]["linux_macos_command"]).group(1)
 with open(os.open(os.environ["TOKEN"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
     f.write(token)
 PY
   $CT_DOCKER cp /tmp/\$ct-token \$ct:$CT_HOME/token; rm -f /tmp/\$ct-token
   $CT_DOCKER exec \$ct bash -c 'chown $CT_USER:$CT_USER $CT_HOME/token; chmod 600 $CT_HOME/token'
-  \$X $CT_HOME/.local/bin/pb pair --enrollment-token-file $CT_HOME/token --name \$name --json | python3 -c 'import json,sys;d=json.load(sys.stdin);assert d["ok"],d;print("MACHINE_ID="+d["data"]["machine_id"])'
+  \$X /usr/local/bin/pb pair --enrollment-token-file $CT_HOME/token --name \$name --json | python3 -c 'import json,sys;d=json.load(sys.stdin);assert d["ok"],d;print("MACHINE_ID="+d["data"]["machine_id"])'
   \$X rm -f $CT_HOME/token
 }
 # the target: OpenSSH (paired AFTER sshd runs, so the setup user pbt is registered with port 22) + user bob
@@ -71,7 +69,7 @@ IDS=$(sed -n 's/^MACHINE_ID=\(machine_[0-9a-f-]*\)$/\1/p' <<<"$out" | tr '\n' ' 
 cat > /tmp/$T-run.sh <<'RUN'
 set -u
 ALIAS=$1; T=$2
-PB=~/.local/bin/pb
+PB=/usr/local/bin/pb
 fail=""; ok=""
 check() { # check NAME EXPECT_SUBSTRING COMMAND...
   local name=$1 want=$2; shift 2

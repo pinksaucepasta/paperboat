@@ -9,7 +9,7 @@
 #   CANARY_A / CANARY_B  machine names (required)
 #   CANARY_TUNNEL_URL    stable endpoint of the canary tunnel to A's origin (required)
 #   CANARY_PORT          origin port on A serving ~/canary-www (default 18099)
-#   PB                   pb path on the machines (default .local/bin/pb, relative to the user's home)
+#   PB                   pb path on the machines (default /usr/local/bin/pb)
 #   PROBE_STEP_TIMEOUT   seconds per step (default 45)
 #   PROBE_STEPS          only these steps, space separated (default: all); staging has no edge, so it runs
 #                        exec_a_to_b exec_b_to_a ssh_a_to_b (deploy/staging-canary.sh)
@@ -36,7 +36,7 @@
 #                        its own machine); each preview gets its own short-lived origin
 set -uo pipefail
 a=${CANARY_A:?} b=${CANARY_B:?} tunnel=${CANARY_TUNNEL_URL:-} port=${CANARY_PORT:-18099}
-pb=${PB:-.local/bin/pb} limit=${PROBE_STEP_TIMEOUT:-45}
+pb=${PB:-/usr/local/bin/pb} limit=${PROBE_STEP_TIMEOUT:-45}
 : "${RUN_A:?}" "${RUN_B:?}"
 here=$(cd "$(dirname "$0")" && pwd)
 ws_hold=${CANARY_WS_HOLD:-90}

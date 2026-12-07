@@ -15,7 +15,7 @@ type updateDependencies struct {
 	inputIsTerminal func(*cobra.Command) bool
 	daemonSnapshot  func(context.Context) (localapi.Snapshot, error)
 	inspect         func(context.Context, string) (installsource.Source, error)
-	install         func(context.Context, string, installsource.Source, string, bool, string, string) (string, error)
+	install         func(context.Context, string, installsource.Source, string, bool, string) (string, error)
 	openConnections func(context.Context) (liveconnections.Counts, error)
 	exportBundle    func(ctx context.Context, directory, output string) (version string, err error) // the signed official release as a .pb-update bundle
 	releaseVersion  func(context.Context) (string, error)                                           // the signed official release version, read without the updater

@@ -58,13 +58,13 @@ class CtEnv(unittest.TestCase):
     def test_uninstall_fresh_follows_the_settings(self):
         code = ('import sys; sys.path.insert(0, HERE); import uninstall_fresh as u; '
                 'print(u.DOCKER, u.USER_EXEC, u.PB, u.REGISTRATION, sep="|"); '
-                "print('runuser -u %s -- env XDG_RUNTIME_DIR=%s' % (u.CT_USER, u.CT_RUNDIR) in u.SCAN, '! -path %s/pb' % u.CT_HOME in u.SCAN)").replace('HERE', repr(str(HERE)))
+                "print('! -path %s/pb' % u.CT_HOME in u.SCAN)").replace('HERE', repr(str(HERE)))
         def run(extra):
             return subprocess.run([sys.executable, '-c', code], env=env(extra), capture_output=True, text=True, cwd='/').stdout.splitlines()
-        self.assertEqual(run({}), ['sudo -n docker|-u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000|/home/pbt/.local/bin/pb|'
-                                   '/home/pbt/.local/state/paperboat/runtime/machine-registration.json', 'True True'])
-        self.assertEqual(run(HP), ['docker|-u tester -e HOME=/home/tester -e XDG_RUNTIME_DIR=/run/user/1001|/home/tester/.local/bin/pb|'
-                                   '/home/tester/.local/state/paperboat/runtime/machine-registration.json', 'True True'])
+        self.assertEqual(run({}), ['sudo -n docker|-u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000|/usr/local/bin/pb|'
+                                   '/home/pbt/.local/state/paperboat/runtime/machine-registration.json', 'True'])
+        self.assertEqual(run(HP), ['docker|-u tester -e HOME=/home/tester -e XDG_RUNTIME_DIR=/run/user/1001|/usr/local/bin/pb|'
+                                   '/home/tester/.local/state/paperboat/runtime/machine-registration.json', 'True'])
 
 
 # Files that may name the defaults: the helper itself, the image's own Dockerfile and this test. Comments are skipped.
@@ -86,7 +86,6 @@ PENDING = {
     'ip_rules_rows.py',
     'machine_ctl.py',
     'machine_tags.py',
-    'multi_account_host_windows.py',
     'origin_tunnel_matrix.py',
     'policy_team.py',
     'policy_token.py',

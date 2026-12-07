@@ -35,7 +35,7 @@ def one(a_key, b_key):
             time.sleep(8)
         print(' warnings', json.dumps(c.pbj(a, 'config', 'sync', 'validate').get('warnings'))[:200], 'source', src(), flush=True)
         if a.os == 'linux':
-            j = a.run(['sh', '-c', "journalctl --user -u paperboatd --since @%d --no-pager | grep -i 'config|alias|descriptor|machine|sync' -E | cut -c1-240 | tail -n 40" % t_rename]).text
+            j = a.run(['sh', '-c', "journalctl -u paperboatd --since @%d --no-pager | grep -i 'config|alias|descriptor|machine|sync' -E | cut -c1-240 | tail -n 40" % t_rename]).text
             print(' JOURNAL', j, flush=True)
         c.apply(a); t0 = time.time()
         while time.time() - t0 < 180:

@@ -40,7 +40,7 @@ fresh $TARGET $ALIAS
 fresh $CLIENT $ALIAS-c
 $CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME $TARGET bash -c 'mkdir -p ~/origin && echo FRESH_ACCESS_$STAMP > ~/origin/marker && cd ~/origin && nohup python3 -m http.server $PORT --bind 127.0.0.1 >/dev/null 2>&1 &'
 C="$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $CLIENT"
-\$C bash -c 'timeout 150 ~/.local/bin/pb access machine $ALIAS --port $PORT --listen $LISTEN > /tmp/access.log 2>&1 &'
+\$C bash -c 'timeout 150 /usr/local/bin/pb access machine $ALIAS --port $PORT --listen $LISTEN > /tmp/access.log 2>&1 &'
 for i in \$(seq 1 120); do
   if \$C curl -fsS --max-time 5 http://$LISTEN/marker 2>/dev/null | grep -qx FRESH_ACCESS_$STAMP; then echo ACCESS_OK; break; fi
   \$C pgrep -f "pb access machine" >/dev/null || { echo ACCESS_EXITED; \$C tail -c 600 /tmp/access.log; break; }

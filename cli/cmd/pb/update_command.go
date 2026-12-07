@@ -9,10 +9,8 @@ import (
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"io"
 	"os"
-	"os/user"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -488,6 +486,9 @@ func actionUpdate(command *cobra.Command, _ []string) error {
 	if err := macRootRunsAsSudoUser(runtime.GOOS, os.Geteuid()); err != nil {
 		return err
 	}
+	if err := updateRunsAsOperator(runtime.GOOS); err != nil {
+		return err
+	}
 	if err := refuseInvalidGivenServer(command); err != nil {
 		return err
 	}
@@ -682,20 +683,7 @@ func newUpdateControlClient(ctx context.Context, timeout time.Duration) (*update
 }
 
 func updatedControlSocket() (string, error) {
-	account, err := user.Current()
-	if err != nil {
-		return "", err
-	}
-	var layout service.Layout
-	if runtime.GOOS == "windows" {
-		layout, err = service.WindowsUserLayout(account.Uid)
-	} else {
-		uid, parseErr := strconv.Atoi(account.Uid)
-		if parseErr != nil {
-			return "", parseErr
-		}
-		layout, err = service.UserLayout(runtime.GOOS, uid)
-	}
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	return layout.UpdaterSocket, err
 }
 

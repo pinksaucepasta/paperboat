@@ -25,7 +25,7 @@ windows = len(sys.argv) > 4 and sys.argv[4] == "windows"
 rows = [None] * count
 def run(i):
     start = time.time()
-    done = subprocess.run([".local/bin/pb", *server, "exec", target, "--", *(["cmd", "/c", "ping", "-n", str(int(sleep_s) + 1), "127.0.0.1"] if windows else ["sleep", sleep_s])], capture_output=True, text=True, timeout=300)
+    done = subprocess.run(["/usr/local/bin/pb", *server, "exec", target, "--", *(["cmd", "/c", "ping", "-n", str(int(sleep_s) + 1), "127.0.0.1"] if windows else ["sleep", sleep_s])], capture_output=True, text=True, timeout=300)
     rows[i] = {"i": i, "seconds": round(time.time() - start, 2), "rc": done.returncode, "tail": (done.stdout + done.stderr).strip()[-160:]}
 gate = threading.Barrier(count)
 def go(i):
@@ -55,7 +55,7 @@ def main():
     if not args.host:
         parser.error("configure staging_host in local development targets or pass --host")
     encoded = base64.b64encode(WORKER.encode()).decode()
-    if args.client_ssh:  # the worker runs in the Mac's home, where ./.local/bin/pb is the installed pb
+    if args.client_ssh:  # the worker runs in the Mac's home, where /usr/local/bin/pb is the installed pb
         rc, out = c.host_run(args.client_ssh, f"cd ~ && echo {encoded} | base64 -d > /tmp/exec_scale_worker.py && python3 /tmp/exec_scale_worker.py {args.count} {args.sleep} {args.target_name}{' windows' if args.windows else ''}", 430)
     else:
         c.in_ct(args.host, args.client_ct, f"echo {encoded} | base64 -d > /tmp/exec_scale_worker.py", 30)

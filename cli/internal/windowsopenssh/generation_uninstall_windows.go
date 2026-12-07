@@ -27,10 +27,6 @@ import (
 // A protected native registration can survive deletion of its JSON descriptor;
 // it is sufficient only to remove that exact canonical account-owned role.
 func RemoveGenerations(ctx context.Context, ownerSID string) (resultErr error) {
-	instance, err := service.WindowsUserInstance(ownerSID)
-	if err != nil {
-		return err
-	}
 	_, sample, err := generationPaths(ownerSID, strings.Repeat("0", 32))
 	if err != nil {
 		return err
@@ -75,7 +71,7 @@ func RemoveGenerations(ctx context.Context, ownerSID string) (resultErr error) {
 	if uint64(count)*uint64(unsafe.Sizeof(windows.ENUM_SERVICE_STATUS_PROCESS{})) > uint64(len(buffer)) {
 		return ErrServiceOwnership
 	}
-	prefix := ServiceName + "-" + instance + "-"
+	prefix := ServiceName + "-"
 	for _, entry := range unsafe.Slice((*windows.ENUM_SERVICE_STATUS_PROCESS)(unsafe.Pointer(&buffer[0])), int(count)) {
 		name := windows.UTF16PtrToString(entry.ServiceName)
 		if !strings.HasPrefix(name, prefix) {
@@ -126,7 +122,7 @@ func RemoveGenerations(ctx context.Context, ownerSID string) (resultErr error) {
 			return err
 		}
 		roles = append(roles, owned{item: item, generation: generation, root: path})
-		if err := generationRemovalRegistration(ctx, item, ownerSID, instance, generation, path); err != nil {
+		if err := generationRemovalRegistration(ctx, item, ownerSID, generation, path); err != nil {
 			return err
 		}
 
@@ -181,13 +177,12 @@ func RemoveGenerations(ctx context.Context, ownerSID string) (resultErr error) {
 	return nil
 }
 
-func generationRemovalPin(ownerSID, instance, generation, path string) error {
+func generationRemovalPin(generation, path string) error {
 	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
-	account := filepath.Join(layout.InstallRoot, "users", instance)
-	relative, err := filepath.Rel(filepath.Join(account, "releases", "versions"), filepath.Clean(path))
+	relative, err := filepath.Rel(filepath.Join(layout.ReleasesRoot, "versions"), filepath.Clean(path))
 	if err != nil {
 		return err
 	}
@@ -220,7 +215,7 @@ func generationRemovalPin(ownerSID, instance, generation, path string) error {
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		if strings.EqualFold(current, account) {
+		if strings.EqualFold(current, layout.InstallRoot) {
 			break
 		}
 		parent := filepath.Dir(current)
@@ -318,7 +313,7 @@ func generationRemovalCustody(sd *windows.SECURITY_DESCRIPTOR, native bool) erro
 	return nil
 }
 
-func generationRemovalRegistration(ctx context.Context, item *mgr.Service, ownerSID, instance, generation, path string) error {
+func generationRemovalRegistration(ctx context.Context, item *mgr.Service, ownerSID, generation, path string) error {
 	cfg, err := item.Config()
 	if err != nil {
 		return err
@@ -335,10 +330,10 @@ func generationRemovalRegistration(ctx context.Context, item *mgr.Service, owner
 			return descriptorErr
 		}
 		args, err := windows.DecomposeCommandLine(cfg.BinaryPathName)
-		if err != nil || len(args) != 7 || !sameGenerationServiceCommand(cfg.BinaryPathName, ServiceName+"-"+instance+"-"+generation, args[0]) || !strings.EqualFold(cfg.ServiceStartName, "LocalSystem") || cfg.StartType != mgr.StartAutomatic && cfg.StartType != mgr.StartDisabled || cfg.ErrorControl != mgr.ErrorNormal || cfg.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
+		if err != nil || len(args) != 5 || !sameGenerationServiceCommand(cfg.BinaryPathName, ServiceName+"-"+generation, args[0]) || !strings.EqualFold(cfg.ServiceStartName, "LocalSystem") || cfg.StartType != mgr.StartAutomatic && cfg.StartType != mgr.StartDisabled || cfg.ErrorControl != mgr.ErrorNormal || cfg.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
 			return ErrServiceOwnership
 		}
-		if err := generationRemovalPin(ownerSID, instance, generation, args[0]); err != nil {
+		if err := generationRemovalPin(generation, args[0]); err != nil {
 			return err
 		}
 	}

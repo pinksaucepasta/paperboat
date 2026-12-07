@@ -10,11 +10,11 @@
 set -u
 EMAIL=${EMAIL:?account email} TARGET=${TARGET:?machine name}
 if [ -n "${LOCAL:-}" ]; then
-  P="$HOME/.local/bin/pb" D=$HOME
+  P="/usr/local/bin/pb" D=$HOME
   put() { cp "$1" "$D/$(basename "$1")"; }
 else
   CT=${CT:?container} D=$CT_HOME
-  P="$CT_DOCKER exec -i -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $CT timeout 90 $CT_HOME/.local/bin/pb"
+  P="$CT_DOCKER exec -i -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $CT timeout 90 /usr/local/bin/pb"
   put() { $CT_DOCKER cp "$1" "$CT:$D/$(basename "$1")" >/dev/null; $CT_DOCKER exec "$CT" chown $CT_USER:$CT_USER "$D/$(basename "$1")"; }
 fi
 fails=0

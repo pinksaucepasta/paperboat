@@ -27,7 +27,7 @@ CHECKS = [
 ]
 REVOKE_SELF = ('import json;from pathlib import Path;from pairing_lifecycle import confirmed_command,runtime_root;'
                'i=json.loads((runtime_root()/"machine-registration.json").read_text())["machine_id"];'
-               'confirmed_command(Path.home()/".local/bin/pb","machine","revoke",i);print("revoked",i)')
+               'confirmed_command(Path("/usr/local/bin/pb"),"machine","revoke",i);print("revoked",i)')
 
 
 def main():
@@ -42,7 +42,7 @@ def main():
     results = []
     try:
         for _ in range(24):  # a fresh pair needs a moment before it can reach itself
-            if subprocess.run(inside + ['bash', '-lc', 'timeout 40 ~/.local/bin/pb exec %s -- true' % name], input='\n', capture_output=True, text=True).returncode == 0:
+            if subprocess.run(inside + ['bash', '-lc', 'timeout 40 /usr/local/bin/pb exec %s -- true' % name], input='\n', capture_output=True, text=True).returncode == 0:
                 break
             time.sleep(10)
         tarball = subprocess.run(['tar', 'czf', '-', '-C', str(HERE)] + sorted(p.name for p in HERE.glob('*.py')), capture_output=True, check=True).stdout

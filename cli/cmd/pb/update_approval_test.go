@@ -344,7 +344,7 @@ func pendingUpdateContext(t *testing.T, fixture *updateApprovalControlFixture, i
 			return installed.exportedVersion, os.WriteFile(output, []byte("bundle"), 0o600)
 		}
 		deps.openConnections = func(context.Context) (liveconnections.Counts, error) { return liveconnections.Counts{}, nil }
-		deps.install = func(_ context.Context, executable string, _ installsource.Source, bundle string, force bool, _, _ string) (string, error) {
+		deps.install = func(_ context.Context, executable string, _ installsource.Source, bundle string, force bool, _ string) (string, error) {
 			installed.calls++
 			installed.executable, installed.bundle, installed.force = executable, bundle, force
 			return os.Executable()
@@ -526,7 +526,7 @@ func TestUpdateWhileAnActivationFinishesSaysSoAtOnce(t *testing.T) {
 	fixture.setPending()
 	var installed pendingInstallRecord
 	ctx := withUpdateDependencies(pendingUpdateContext(t, fixture, &installed, false), func(deps *updateDependencies) {
-		deps.install = func(context.Context, string, installsource.Source, string, bool, string, string) (string, error) {
+		deps.install = func(context.Context, string, installsource.Source, string, bool, string) (string, error) {
 			return "", hostdproto.ErrMaintenanceBusy
 		}
 		deps.releaseVersion = func(context.Context) (string, error) { return "2026.09.03.1", nil }

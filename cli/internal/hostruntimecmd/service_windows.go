@@ -232,13 +232,9 @@ func dispatchElevatedOperation(ctx context.Context, request elevation.Request) (
 }
 
 func elevatedOpenSSHConfig(ownerSID string) (windowsopenssh.Config, error) {
-	instance, err := hostinstall.WindowsInstanceForSID(ownerSID)
-	if err != nil {
-		return windowsopenssh.Config{}, err
-	}
 	config := windowsopenssh.DefaultConfig(nil)
 	config.OwnerSID = ownerSID
-	return windowsOpenSSHBootstrapConfig(config, instance), nil
+	return windowsOpenSSHBootstrapConfig(config, ""), nil
 }
 
 // validateSuppliedWindowsRequest checks the request and that its identity matches its bytes. A bundle request names
@@ -282,9 +278,6 @@ func installWindowsRuntimeFromSuppliedBytesWithCommit(ctx context.Context, reque
 			// Account-scoped so the account's uninstall removes it; a request without a usable owner installed
 			// nothing for any account and keeps its cause under the unscoped name.
 			name := "PaperboatInstall-startup-error.log"
-			if instance, err := hostinstall.WindowsInstanceForSID(request.OwnerSID); err == nil {
-				name = "PaperboatInstall-" + instance + "-startup-error.log"
-			}
 			// Never create the protected root here: a first install that fails before the root exists would leave it
 			// with this administrator as owner, and every retry would then refuse it.
 			if info, err := os.Lstat(hostinstall.WindowsProgramDataRoot()); err == nil && info.IsDir() {
@@ -296,10 +289,6 @@ func installWindowsRuntimeFromSuppliedBytesWithCommit(ctx context.Context, reque
 	if err := validateSuppliedWindowsRequest(request); err != nil {
 		return err
 	}
-	instance, err := hostinstall.WindowsInstanceForSID(request.OwnerSID)
-	if err != nil {
-		return err
-	}
 	unlock, err := lockWindowsNativeInstall(ctx)
 	if err != nil {
 		return err
@@ -308,7 +297,7 @@ func installWindowsRuntimeFromSuppliedBytesWithCommit(ctx context.Context, reque
 		resultErr = withCleanup("native installation lock cleanup failed", resultErr, unlock())
 	}()
 	step = "install_recovery"
-	previous, loadErr := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+	previous, loadErr := hostinstall.LoadWindowsRuntimeConfig()
 	if loadErr != nil && !runtimeCausesOnly(loadErr, os.ErrNotExist) {
 		return loadErr
 	}
@@ -316,13 +305,13 @@ func installWindowsRuntimeFromSuppliedBytesWithCommit(ctx context.Context, reque
 		if err := recoverSuppliedWindowsInstallation(ctx, request.OwnerSID, request.UpdateBundle != ""); err != nil {
 			return err
 		}
-		previous, loadErr = hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+		previous, loadErr = hostinstall.LoadWindowsRuntimeConfig()
 		if loadErr != nil {
 			return loadErr
 		}
 	}
 	if loadErr == nil {
-		layout, err := service.WindowsUserLayout(request.OwnerSID)
+		layout, err := service.DefaultLayout("windows")
 		if err != nil {
 			return err
 		}
@@ -335,7 +324,7 @@ func installWindowsRuntimeFromSuppliedBytesWithCommit(ctx context.Context, reque
 			return fmt.Errorf("recover pending Windows update before supplied install: %w", err)
 		}
 		// Recovery may commit or restore feature Source and its artifact.
-		previous, loadErr = hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+		previous, loadErr = hostinstall.LoadWindowsRuntimeConfig()
 		if loadErr != nil {
 			return loadErr
 		}
@@ -346,7 +335,7 @@ func installWindowsRuntimeFromSuppliedBytesWithCommit(ctx context.Context, reque
 	}
 	offline := request.UpdateBundle != ""
 	if request.UpdateBundle != "" {
-		layout, layoutErr := service.WindowsUserLayout(request.OwnerSID)
+		layout, layoutErr := service.DefaultLayout("windows")
 		if layoutErr != nil {
 			return layoutErr
 		}
@@ -405,12 +394,12 @@ func installWindowsRuntimeFromSuppliedBytesWithCommit(ctx context.Context, reque
 		if loadErr == nil && !previous.EnrollmentPending {
 			// Candidate preparation has already proved a descriptor-absent
 			// legacy runtime stopped. Only a retained carrier needs live admission.
-			_, carrierErr := hostinstall.ReadCarrierConfig(ctx, instance)
+			_, carrierErr := hostinstall.ReadCarrierConfig(ctx)
 			if carrierErr != nil && !runtimeCausesOnly(carrierErr, os.ErrNotExist) {
 				return carrierErr
 			}
 			if carrierErr == nil {
-				layout, err := service.WindowsUserLayout(request.OwnerSID)
+				layout, err := service.DefaultLayout("windows")
 				if err != nil {
 					return err
 				}

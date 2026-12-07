@@ -3,37 +3,37 @@
 package hostruntimecmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/user"
 	"path/filepath"
+	"strconv"
 )
 
+// systemCommandDirectory is where the machine's one pb command lives (on every PATH). A variable so tests can use a
+// temporary directory.
+var systemCommandDirectory = "/usr/local/bin"
+
 // installBinaryOnly is pb install on a machine without systemd: it puts the binary in place and changes nothing
-// else, then tells the user how to run it. Root installs to /usr/local/bin (on every PATH), others to ~/.local/bin.
-func installBinaryOnly(executable, directory string, stderr io.Writer) (string, error) {
-	if directory == "" {
-		directory = "/usr/local/bin"
-		if os.Geteuid() != 0 {
-			account, err := user.Current()
-			if err != nil {
-				return "", err
-			}
-			directory = filepath.Join(account.HomeDir, ".local", "bin")
-		}
-	}
-	if !filepath.IsAbs(directory) || filepath.Clean(directory) != directory {
-		return "", errors.New("install directory must be an absolute canonical path")
-	}
+// else, then tells the user how to run it. The one pb of the machine is systemCommandDirectory/pb; only root writes
+// that directory, so another account is asked for administrator approval.
+func installBinaryOnly(ctx context.Context, executable string, stderr io.Writer) (string, error) {
+	directory := systemCommandDirectory
 	target := filepath.Join(directory, "pb")
 	if err := os.MkdirAll(directory, 0o755); err != nil {
 		return "", fmt.Errorf("creating the install directory failed: %w", err)
 	}
 	if resolved, err := filepath.EvalSymlinks(executable); err != nil || resolved != target {
-		if err := copyExecutable(executable, target); err != nil {
-			return "", fmt.Errorf("installing pb to %s failed: %w", target, err)
+		err := copyExecutable(executable, target)
+		if errors.Is(err, os.ErrPermission) && os.Geteuid() != 0 {
+			command := privilegedInstallCommand(ctx, os.Geteuid(), "", strconv.Itoa(os.Getuid()), "/usr/bin/install", "-m", "0755", executable, target)
+			command.Stdin, command.Stdout, command.Stderr = os.Stdin, stderr, stderr
+			err = command.Run()
+		}
+		if err != nil {
+			return "", fmt.Errorf("installing pb to %s needs root or sudo: %w", target, err)
 		}
 	}
 	// pb pair (with a token) and pb login start pb daemon --foreground themselves on a machine without systemd.

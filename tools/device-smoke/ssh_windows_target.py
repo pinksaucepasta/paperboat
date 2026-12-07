@@ -90,7 +90,7 @@ Write-Warning ('the throwaway SSH profile is still loaded; left in place: '+$e.E
 BLOCK = "[void](New-NetFirewallRule -DisplayName $req.name -Direction Outbound -Action Block -RemoteAddress $req.addresses)"
 UNBLOCK = "Remove-NetFirewallRule -DisplayName $req.name -ErrorAction SilentlyContinue"
 PIDS = ("$all=@(Get-CimInstance Win32_Process);"
-        "$ids=@(Get-CimInstance Win32_Service|Where-Object{$_.Name -like 'PaperboatCarrier-*' -and $_.State -eq 'Running' -and $_.ProcessId}|"
+        "$ids=@(Get-CimInstance Win32_Service|Where-Object{$_.Name -like 'PaperboatCarrier*' -and $_.State -eq 'Running' -and $_.ProcessId}|"
         "ForEach-Object{[int]$_.ProcessId});$seen=@{};$queue=[Collections.Queue]::new($ids)\n"
         "while($queue.Count){$x=$queue.Dequeue();if($seen[$x]){continue};$seen[$x]=1;"
         "foreach($c in $all|Where-Object{$_.ParentProcessId -eq $x}){$queue.Enqueue([int]$c.ProcessId)}}\n"
@@ -177,7 +177,7 @@ class Target:
                 pass
 
     def rotate_host_key(self):
-        hostd = [s['Name'] for s in self.device.services('PaperboatHostd-*') if s['Status'] == 'Running']
+        hostd = [s['Name'] for s in self.device.services('PaperboatHostd*') if s['Status'] == 'Running']
         if len(hostd) != 1:
             sys.exit('expected exactly one running host service, found %r' % hostd)
         self.device.ps('rotate the managed host key', ROTATE, timeout=120, key=self.sshd['host_key'])

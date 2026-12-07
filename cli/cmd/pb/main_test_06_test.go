@@ -21,10 +21,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/user"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -327,20 +325,7 @@ func TestUpdateStatusReportsDownloadedCandidate(t *testing.T) {
 }
 
 func TestUpdateControlUsesInstalledOwnerNamespace(t *testing.T) {
-	account, err := user.Current()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var layout service.Layout
-	if runtime.GOOS == "windows" {
-		layout, err = service.WindowsUserLayout(account.Uid)
-	} else {
-		uid, parseErr := strconv.Atoi(account.Uid)
-		if parseErr != nil {
-			t.Fatal(parseErr)
-		}
-		layout, err = service.UserLayout(runtime.GOOS, uid)
-	}
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,8 +333,8 @@ func TestUpdateControlUsesInstalledOwnerNamespace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if socket != layout.UpdaterSocket || layout.Instance == "" {
-		t.Fatalf("CLI updater endpoint %q differs from installed owner %q endpoint %q", socket, layout.Instance, layout.UpdaterSocket)
+	if socket != layout.UpdaterSocket {
+		t.Fatalf("CLI updater endpoint %q differs from default layout endpoint %q", socket, layout.UpdaterSocket)
 	}
 }
 

@@ -67,7 +67,7 @@ def main():
     scratch = work.__enter__()
     stack, detail, job = contextlib.ExitStack(), '', None
     try:
-        target('mkdir -p ~/Paperboat/Inbox; ~/.local/bin/pb inbox policy automatic >/dev/null; cd ~/Paperboat/Inbox && rm -f x-auto.bin b?.bin x-unl.bin')
+        target('mkdir -p ~/Paperboat/Inbox; /usr/local/bin/pb inbox policy automatic >/dev/null; cd ~/Paperboat/Inbox && rm -f x-auto.bin b?.bin x-unl.bin')
         auto = scratch / 'x-auto.bin'
         sha = auto.write_random(120 * MIB)
         R.append('AUTOMATIC_OK' if send(alias, [auto]).returncode == 0 and arrived('x-auto.bin', sha) else 'AUTOMATIC_FAILED')

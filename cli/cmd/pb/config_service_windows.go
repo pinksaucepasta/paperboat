@@ -13,6 +13,9 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
+// requireSystemService is never reached on Windows: manageWindowsConfigService handles every change.
+func requireSystemService(context.Context) error { return nil }
+
 // manageWindowsConfigService uses the same protected elevation bridge as install.
 func manageWindowsConfigService(ctx context.Context, stateRoot string, install bool) (bool, error) {
 	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
@@ -20,11 +23,7 @@ func manageWindowsConfigService(ctx context.Context, stateRoot string, install b
 		return true, err
 	}
 	owner := user.User.Sid.String()
-	instance, err := hostinstall.WindowsInstanceForSID(owner)
-	if err != nil {
-		return true, err
-	}
-	config, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+	config, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return true, err
 	}
@@ -69,15 +68,7 @@ func windowsConfigServiceStatus() string {
 	}
 	manager := &mgr.Mgr{Handle: handle}
 	defer manager.Disconnect()
-	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
-	if err != nil {
-		return "unavailable"
-	}
-	instance, err := hostinstall.WindowsInstanceForSID(user.User.Sid.String())
-	if err != nil {
-		return "invalid"
-	}
-	return windowsServiceState(manager, "PaperboatRuntimeConfig-"+instance)
+	return windowsServiceState(manager, "PaperboatRuntimeConfig")
 }
 
 // windowsServiceState is not_installed, installed_inactive, active, invalid or unavailable for serviceName,

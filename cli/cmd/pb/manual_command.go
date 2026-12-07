@@ -2,25 +2,10 @@ package main
 
 import (
 	"errors"
-	"path/filepath"
-	"runtime"
 
 	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
 	"github.com/spf13/cobra"
 )
-
-// removeInstalledManuals removes the Linux pages that install wrote to
-// Dir(~/.local/bin)/share/man. The running executable is not used: it resolves
-// through the ~/.local/bin/pb symlink to the system copy, which has the wrong
-// share directory.
-func removeInstalledManuals(home string) error {
-	// macOS system manuals are removed by privileged purge after the last
-	// account CLI/runtime goes away; this user-side step owns only Linux pages.
-	if runtime.GOOS != "linux" {
-		return nil
-	}
-	return documentation.Remove(filepath.Join(home, ".local", "share", "man"))
-}
 
 // This installer helper extracts only bundled data. It never downloads manuals
 // or evaluates user preferences; installers pass --no-customization explicitly.

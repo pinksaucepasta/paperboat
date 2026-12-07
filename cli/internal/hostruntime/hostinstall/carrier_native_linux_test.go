@@ -74,7 +74,7 @@ func TestCarrierProtectedCapabilityAndLifetimeLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	uid := 1000000000 + int(binary.LittleEndian.Uint32(entropy[:])%1000000000)
-	paths := platformPaths(uid)
+	paths := platformPaths()
 	root := filepath.Dir(carrierConfigPath(paths.instance))
 	generation := strings.Repeat("a", 32)
 	c := CarrierConfig{Schema: carrierSchema, Instance: paths.instance, Generation: generation, UID: uid, GID: uid, User: "fixture", Group: "fixture", RuntimeRoot: "/var/lib", Source: installsource.Source{Version: "fixture", Platform: runtime.GOOS, Architecture: runtime.GOARCH, SHA256: strings.Repeat("a", 64), Length: 1, Distribution: installsource.Custom}, WorkerAddress: "127.0.0.1:2026", HostdEndpoint: paths.hostdSocket, ControlEndpoint: carrierControlEndpoint(paths.hostdSocket, generation), HostdTokenFile: paths.hostdToken, DispatchCapabilityFile: filepath.Join(root, "dispatch.cap"), LockPath: filepath.Join(root, "owner-"+generation+".lock")}

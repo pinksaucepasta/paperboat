@@ -21,7 +21,7 @@ func TestWindowsSSHGenerationBindsTheSameBytesFromAnotherPinnedPath(t *testing.T
 		t.Fatal(err)
 	}
 	sid := user.User.Sid.String()
-	layout, err := hostruntimeservice.WindowsUserLayout(sid)
+	layout, err := hostruntimeservice.DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,11 +33,7 @@ func TestWindowsSSHGenerationBindsTheSameBytesFromAnotherPinnedPath(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	instance, err := hostruntimeservice.WindowsUserInstance(sid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	descriptor := windowsopenssh.GenerationDescriptor{Schema: "paperboat.windows-ssh-generation/v1", Instance: instance,
+	descriptor := windowsopenssh.GenerationDescriptor{Schema: "paperboat.windows-ssh-generation/v1",
 		Generation: prepared.SHA256[:32], OwnerSID: sid, Source: prepared, Port: 40000,
 		Executable: filepath.Join(layout.ReleasesRoot, "versions", prepared.Version, "pb.exe")}
 	if err := descriptor.Validate(); err != nil {

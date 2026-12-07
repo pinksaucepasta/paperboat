@@ -12,10 +12,10 @@ fi
 echo "SECRETHOST: boom" >&2; sleep 0.05; exit 3
 '''
 def start(private):
- d=pathlib.Path(tempfile.mkdtemp());(d/'home/.local/bin').mkdir(parents=True)
- pb=d/'home/.local/bin/pb';pb.write_text(FAKE);pb.chmod(0o755)
+ d=pathlib.Path(tempfile.mkdtemp());(d/'home').mkdir()
+ pb=d/'pb';pb.write_text(FAKE);pb.chmod(0o755)
  (d/'small.bin').write_bytes(b'x'*64);(d/'big.bin').write_bytes(b'x'*64)
- env=dict(os.environ,HOME=str(d/'home'));env.pop('PROBE_STDERR',None)
+ env=dict(os.environ,HOME=str(d/'home'),PB=str(pb));env.pop('PROBE_STDERR',None)
  if private:env['PROBE_STDERR']='1'
  return d,subprocess.Popen([sys.executable,'-I',str(HERE/'probe.py'),'tgt','-','-',str(d/'p'),str(d/'stop')],env=env)
 def events(d,name='events.jsonl'):

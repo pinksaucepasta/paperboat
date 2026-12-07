@@ -120,7 +120,7 @@ class Staging:
         return self.ssh('%s exec %s %s sh -c %s' % (DOCKER, CONTAINER_USER, self.machine, shlex.quote(command)), **kw)
 
     def pb(self, *words, check=True, timeout=200):
-        done = self.in_machine('.local/bin/pb ' + ' '.join(map(shlex.quote, words)) + ' --json', check=False, timeout=timeout)
+        done = self.in_machine('/usr/local/bin/pb ' + ' '.join(map(shlex.quote, words)) + ' --json', check=False, timeout=timeout)
         try:
             value = json.loads(done.stdout.strip().splitlines()[-1])
         except (ValueError, IndexError):

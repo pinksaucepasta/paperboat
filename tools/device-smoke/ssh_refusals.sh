@@ -31,21 +31,19 @@ fresh() { # fresh CONTAINER NAME PACKAGES
   $CT_DOCKER run -d --name \$ct --privileged --dns-option single-request --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock $CT_IMAGE >/dev/null
   sleep 8
   $CT_DOCKER exec \$ct bash -c "DEBIAN_FRONTEND=noninteractive apt-get -qq update >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get -qq install -y \$packages >/dev/null 2>&1; true"
-  $CT_DOCKER exec \$ct loginctl enable-linger $CT_USER
-  $CT_DOCKER exec \$ct systemctl start user@$CT_UID.service
   $CT_DOCKER cp /tmp/$T-pb \$ct:$CT_HOME/pb
   $CT_DOCKER exec \$ct bash -c 'chown $CT_USER:$CT_USER $CT_HOME/pb; chmod 755 $CT_HOME/pb'
   \$X bash -c 'cd ~ && ./pb install >/dev/null'
   NAME=\$name TOKEN=/tmp/\$ct-token python3 - <<'PY'
 import json, os, re, subprocess
-added = json.loads(subprocess.run([os.path.expanduser("~/.local/bin/pb"), "machine", "add", "--name", os.environ["NAME"], "--json"], capture_output=True, text=True, check=True).stdout)
+added = json.loads(subprocess.run(["/usr/local/bin/pb", "machine", "add", "--name", os.environ["NAME"], "--json"], capture_output=True, text=True, check=True).stdout)
 token = re.search(r"PB_TOKEN='([A-Za-z0-9]+)'", added["data"]["linux_macos_command"]).group(1)
 with open(os.open(os.environ["TOKEN"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
     f.write(token)
 PY
   $CT_DOCKER cp /tmp/\$ct-token \$ct:$CT_HOME/token; rm -f /tmp/\$ct-token
   $CT_DOCKER exec \$ct bash -c 'chown $CT_USER:$CT_USER $CT_HOME/token; chmod 600 $CT_HOME/token'
-  \$X $CT_HOME/.local/bin/pb pair --enrollment-token-file $CT_HOME/token --name \$name --json | python3 -c 'import json,sys;d=json.load(sys.stdin);assert d["ok"],d;print("MACHINE_ID="+d["data"]["machine_id"])'
+  \$X /usr/local/bin/pb pair --enrollment-token-file $CT_HOME/token --name \$name --json | python3 -c 'import json,sys;d=json.load(sys.stdin);assert d["ok"],d;print("MACHINE_ID="+d["data"]["machine_id"])'
   \$X rm -f $CT_HOME/token
 }
 # the target: OpenSSH (paired AFTER sshd runs, so the setup user pbt is registered with port 22) 
@@ -59,7 +57,7 @@ IDS=$(sed -n 's/^MACHINE_ID=\(machine_[0-9a-f-]*\)$/\1/p' <<<"$out" | tr '\n' ' 
 cat > /tmp/$T-run.sh <<'RUN'
 set -u
 ALIAS=$1 PHASE=$2
-PB=~/.local/bin/pb
+PB=/usr/local/bin/pb
 DOMAIN=
 for i in $(seq 1 60); do DOMAIN=$(grep -o 'Host \*\.[^ ]*' ~/.ssh/paperboat_config 2>/dev/null | head -1 | sed 's/Host \*\.//'); [ -n "$DOMAIN" ] && break; sleep 2; done
 HOST=$ALIAS.$DOMAIN
@@ -83,9 +81,9 @@ sleep 5
 $CT_DOCKER pause $T >/dev/null
 $X machine_offline
 $CT_DOCKER unpause $T >/dev/null
-$CT_DOCKER exec -u $CT_USER -e XDG_RUNTIME_DIR=$CT_RUNDIR $C systemctl --user stop paperboatd
+$CT_DOCKER exec -u $CT_USER $C sudo -n systemctl stop paperboatd
 $X service_stopped
-$CT_DOCKER exec -u $CT_USER -e XDG_RUNTIME_DIR=$CT_RUNDIR $C systemctl --user start paperboatd
+$CT_DOCKER exec -u $CT_USER $C sudo -n systemctl start paperboatd
 EOF
 )
 detail=$(grep -E "^CASE " <<<"$res" | tr '\n' ' ')

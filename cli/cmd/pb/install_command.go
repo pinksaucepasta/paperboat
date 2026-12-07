@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -38,31 +37,15 @@ func platformInstallCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			directory, _ := c.Flags().GetString("install-dir")
 			ctx, cancel := context.WithTimeout(c.Context(), suppliedInstallTimeout(runtime.GOOS))
 			defer cancel()
 			if err := windowsUninstallInFlight(ctx); err != nil {
 				return err
 			}
 			var current bool
-			installed, err := installDependenciesOf(ctx).installExecutable(withCurrentCheck(ctx, &current), executable, source, directory, selectedInstallServer(c))
+			installed, err := installDependenciesOf(ctx).installExecutable(withCurrentCheck(ctx, &current), executable, source, selectedInstallServer(c))
 			if err != nil {
 				return err
-			}
-			noModifyPath, _ := c.Flags().GetBool("no-modify-path")
-			if os.Getenv("PB_NO_MODIFY_PATH") != "" && os.Getenv("PB_NO_MODIFY_PATH") != "0" {
-				noModifyPath = true
-			}
-			var pathFiles []string
-			var pathErr error
-			if add := installDependenciesOf(c.Context()).addToShellPath; add != nil {
-				pathFiles, pathErr = add(filepath.Dir(installed), noModifyPath)
-			}
-			if pathErr != nil {
-				fmt.Fprintf(c.ErrOrStderr(), "pb: could not add %s to every shell startup file (%v); add it to PATH yourself.\n", filepath.Dir(installed), pathErr)
-			}
-			if len(pathFiles) > 0 {
-				fmt.Fprintf(c.ErrOrStderr(), "Added %s to PATH for new terminals (%s).\n", filepath.Dir(installed), strings.Join(pathFiles, ", "))
 			}
 			result := map[string]any{"executable": installed, "version": source.Version, "distribution": source.Distribution, "automatic_update_checks": source.AutomaticUpdates, "sha256": source.SHA256, "enrollment": "unchanged", "changed": !current}
 			warnings := installedTrustWarnings(c.Context())
@@ -99,9 +82,7 @@ func platformInstallCommand() *cobra.Command {
 			_, err = fmt.Fprintf(c.OutOrStdout(), "Installed Paperboat %s at %s. Background update checks: %t. %s\n", source.Version, installed, source.AutomaticUpdates, next)
 			return err
 		}}
-	command.Flags().String("install-dir", "", "absolute directory for the Unix pb command")
 	command.Flags().Bool("json", false, "print installation result as JSON")
-	command.Flags().Bool("no-modify-path", false, "do not add the pb directory to shell startup files (also PB_NO_MODIFY_PATH=1)")
 	return command
 }
 
@@ -128,21 +109,12 @@ func refuseInvalidGivenServer(command *cobra.Command) error {
 	return err
 }
 
-// refuseMacRootInstall reports a root run on macOS: the install is per user (launchd agents in the user's session),
-// and a root install failed midway at the machine guard step.
-func refuseMacRootInstall(platform string, euid int) error {
-	if platform == "darwin" && euid == 0 {
-		return commandRejection{reason: commandRejectMacRootInstall}
-	}
-	return nil
-}
-
 // refuseRecipeInstallWithoutRoot is pb pair's recipe preflight, run by pb install too: install.sh installs before it
 // pairs, so a recipe install (PB_RECIPE) without root or passwordless sudo got sudo's password errors here and never
 // reached pair's clear refusal (L30). Under --json the refusal is also printed in full on stderr, which the
 // installer shows: the JSON message is cut at 240 characters.
 func refuseRecipeInstallWithoutRoot(c *cobra.Command) error {
-	// Without systemd (a container) pb install only places the binary, without sudo, and pb pair skips the preflight.
+	// Without systemd (a container) pb install only places the binary and pb pair skips the preflight.
 	if os.Getenv("PB_RECIPE") == "" || hostruntimecmd.NoSystemd() {
 		return nil
 	}

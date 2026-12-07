@@ -115,7 +115,7 @@ class WindowsDeviceTest(unittest.TestCase):
         self.assertEqual(data, base64.b64decode(fake.calls[0]['payload']['data']))
 
     def test_runtime_dir_and_services(self):
-        fake = FakeSsh((0, rb'C:\Users\u\AppData\Local' + b'\r\n'), (0, b'{"Name":"PaperboatHostd-u1","Status":"Running","StartType":"Automatic"}'),
+        fake = FakeSsh((0, rb'C:\Users\u\AppData\Local' + b'\r\n'), (0, b'{"Name":"PaperboatHostd","Status":"Running","StartType":"Automatic"}'),
                        (0, b''))
         with patch('subprocess.run', fake):
             device = self.device()
@@ -133,7 +133,7 @@ class WindowsDeviceTest(unittest.TestCase):
             self.assertEqual('auth status --json', fake.calls[0]['payload']['args'])
             self.assertEqual(EXE, str(pb))
         with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(pathlib.Path.home() / '.local/bin/pb', winhost.pb_path())
+            self.assertEqual(pathlib.Path('/usr/local/bin/pb'), winhost.pb_path())
             self.assertIsNone(winhost.device())
 
     def test_a_read_only_snippet_is_sent_again_when_the_session_does_not_answer_but_a_write_is_not(self):
@@ -881,7 +881,7 @@ class PreviewFamily(unittest.TestCase):
         for name in ('tunnel_manage', 'tunnel_lifecycle', 'preview_manage', 'preview_access', 'preview_lifecycle',
                      'preview_inspect', 'preview_protocols', 'tunnel_public_protocols'):
             source = (pathlib.Path(__file__).parent / (name + '.py')).read_text()
-            self.assertNotIn(".local/bin/pb'", source, name)
+            self.assertNotIn("/usr/local/bin/pb'", source, name)
             self.assertIn('winhost', source, name)
 
 
@@ -1256,7 +1256,7 @@ class TerminalFamilyPlumbing(unittest.TestCase):
         for name in ('terminal_lifecycle', 'terminal_matrix', 'ssh_lifecycle', 'ssh_tools_lifecycle', 'ssh_doctor_lifecycle',
                      'ssh_alias_lifecycle', 'ssh_long'):
             source = (pathlib.Path(__file__).parent / (name + '.py')).read_text()
-            self.assertNotIn("Path.home() / '.local/bin/pb'", source, name)
+            self.assertNotIn("Path('/usr/local/bin/pb')", source, name)
             self.assertIn('winhost.pb_path()', source, name)
 
 
@@ -1695,7 +1695,7 @@ class EnvFamilyPlumbing(unittest.TestCase):
         import windows_target
         for name in ('env_scopes', 'env_messages', 'env_delivery', 'env_undeliverable', 'env_revoke_rotation'):
             source = (pathlib.Path(__file__).parent / (name + '.py')).read_text()
-            self.assertNotIn("Path.home() / '.local/bin/pb'", source, name)
+            self.assertNotIn("Path('/usr/local/bin/pb')", source, name)
             self.assertNotIn('subprocess.run([str(PB)', source, name)
         seen = []
         done = subprocess.CompletedProcess([], 0, 'p-1\n', '')
@@ -1812,9 +1812,9 @@ class PolicyFamily(unittest.TestCase):
             self.assertEqual((3, 'out', 'err'), policy_token.sh('windows', '/unused/pb', ('api-token', 'create', 'n'), stdin='s'))
         side.assert_called_once_with('windows', ('api-token', 'create', 'n'), input='s', timeout=150)
         with patch('subprocess.run', return_value=done) as local, patch.object(policy_token, 'timeout_words', lambda prefix: []):
-            policy_token.sh('ssh host', '/home/pbt/.local/bin/pb', ('exec', 'a b'))
+            policy_token.sh('ssh host', '/usr/local/bin/pb', ('exec', 'a b'))
         self.assertEqual(['ssh', 'host'], local.call_args[0][0][:2])
-        self.assertTrue(local.call_args[0][0][2].endswith("/home/pbt/.local/bin/pb exec 'a b'"))
+        self.assertTrue(local.call_args[0][0][2].endswith("/usr/local/bin/pb exec 'a b'"))
         table = windows_checks.checks(WindowsChecksRunner().args())
         self.assertEqual(['--token_cmd', '--token_allowed', '--token_other'],
                          windows_checks.missing(table['policy-token'][1], WindowsChecksRunner().args()))
@@ -1824,7 +1824,7 @@ class PolicyFamily(unittest.TestCase):
 class TeamFamily(unittest.TestCase):
     def business(self, **values):
         import team_business
-        defaults = dict(cmd='windows', pb='/home/tester/.local/bin/pb', team='t', member='',
+        defaults = dict(cmd='windows', pb='/usr/local/bin/pb', team='t', member='',
                         identity_commands=False, api='https://example.test', alias='', peer_cmd='',
                         streaming=False, s3_origin='')
         with patch.object(winhost, 'device', lambda: SimpleNamespace(env=lambda name: r'C:\Temp', path_flavor=pathlib.PureWindowsPath)):
@@ -2093,7 +2093,7 @@ class RemainingFamilyPlumbing(unittest.TestCase):
         import windows_checks
         for name in self.PORTED + ('config_team_default',):
             source = (pathlib.Path(__file__).parent / (name + '.py')).read_text()
-            self.assertNotIn(".local/bin/pb'", source, name)
+            self.assertNotIn("/usr/local/bin/pb'", source, name)
             self.assertNotIn('subprocess.run([str(PB)', source, name)
             self.assertIn('winhost.pb_path()', source, name)
         args = WindowsChecksRunner().args()
@@ -2812,7 +2812,7 @@ class ConfigSyncPlumbing(unittest.TestCase):
             self.assertEqual(8022, sync.Fixture().reach(8022))
         self.assertEqual(['pb', 'config', 'status', '--json'], ran[0][0])
         self.assertEqual({'input': 'x', 'stdin': None, 'capture_output': True, 'text': True, 'timeout': 180, 'env': None}, ran[0][1])
-        self.assertEqual(['systemctl', '--user', 'stop', 'paperboat-runtime-config.service'], ran[1][0])
+        self.assertEqual(['sudo', '-n', 'systemctl', 'stop', 'paperboat-runtime-config.service'], ran[1][0])
 
     def test_device_ssh_repository_is_this_hosts_sshd_through_a_forward(self):
         import contextlib
@@ -2857,8 +2857,8 @@ class ConfigSyncPlumbing(unittest.TestCase):
                          (fake.calls[1]['script'], fake.calls[1]['payload']))
         restarted = FakeSsh((0, b''))
         with patch('subprocess.run', restarted):
-            device.service('restart', 'PaperboatHostd-x')
-        self.assertEqual((winhost.SERVICE, {'action': 'restart', 'pattern': 'PaperboatHostd-x'}),
+            device.service('restart', 'PaperboatHostd')
+        self.assertEqual((winhost.SERVICE, {'action': 'restart', 'pattern': 'PaperboatHostd'}),
                          (restarted.calls[0]['script'], restarted.calls[0]['payload']))  # one snippet stops, then starts
         with self.assertRaises(AssertionError):
             device.service('pause', 'x')

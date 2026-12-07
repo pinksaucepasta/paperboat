@@ -183,19 +183,19 @@ func TestLaunchdStartRetriesReservedLabelAfterStalePrint(t *testing.T) {
 		outputs: []string{"", "", "", "", "", "", "state = running\nactive count = 1\npid = 42\n"},
 		errors:  []error{absent, reserved, nil, absent, nil, nil},
 	}
-	controller := LaunchdController{Runner: runner, UID: 501, Label: DaemonLabel, UserDomain: true}
-	path := "/Users/test/Library/LaunchAgents/" + DaemonLabel + ".plist"
+	controller := LaunchdController{Runner: runner, UID: 0, Label: DaemonLabel}
+	path := "/Library/LaunchDaemons/" + DaemonLabel + ".plist"
 	if err := controller.Start(context.Background(), path); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
-		"launchctl kickstart gui/501/" + DaemonLabel,
-		"launchctl bootstrap gui/501 " + path,
-		"launchctl print gui/501/" + DaemonLabel,
-		"launchctl kickstart gui/501/" + DaemonLabel,
-		"launchctl bootstrap gui/501 " + path,
-		"launchctl kickstart gui/501/" + DaemonLabel,
-		"launchctl print gui/501/" + DaemonLabel,
+		"launchctl kickstart system/" + DaemonLabel,
+		"launchctl bootstrap system " + path,
+		"launchctl print system/" + DaemonLabel,
+		"launchctl kickstart system/" + DaemonLabel,
+		"launchctl bootstrap system " + path,
+		"launchctl kickstart system/" + DaemonLabel,
+		"launchctl print system/" + DaemonLabel,
 	}
 	if len(runner.calls) != len(want) {
 		t.Fatalf("calls=%v", runner.calls)
@@ -218,17 +218,17 @@ func TestLaunchdStartRetriesOperationInProgress(t *testing.T) {
 		outputs: []string{"", "", "state = running\nactive count = 1\npid = 42\n", "", "state = running\nactive count = 1\npid = 43\n"},
 		errors:  []error{inProgress, errors.New("service already loaded"), nil, nil},
 	}
-	controller := LaunchdController{Runner: runner, UID: 501, Label: DaemonLabel, UserDomain: true}
-	path := "/Users/test/Library/LaunchAgents/" + DaemonLabel + ".plist"
+	controller := LaunchdController{Runner: runner, UID: 0, Label: DaemonLabel}
+	path := "/Library/LaunchDaemons/" + DaemonLabel + ".plist"
 	if err := controller.Start(context.Background(), path); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
-		"launchctl kickstart gui/501/" + DaemonLabel,
-		"launchctl bootstrap gui/501 " + path,
-		"launchctl print gui/501/" + DaemonLabel,
-		"launchctl kickstart gui/501/" + DaemonLabel,
-		"launchctl print gui/501/" + DaemonLabel,
+		"launchctl kickstart system/" + DaemonLabel,
+		"launchctl bootstrap system " + path,
+		"launchctl print system/" + DaemonLabel,
+		"launchctl kickstart system/" + DaemonLabel,
+		"launchctl print system/" + DaemonLabel,
 	}
 	if len(runner.calls) != len(want) {
 		t.Fatalf("calls=%v", runner.calls)
@@ -392,7 +392,7 @@ func TestLaunchdRemovalWaitsForTerminatingJobToDisappear(t *testing.T) {
 
 func TestLaunchdRemovalHonorsDeadlineWhileJobRemainsRegistered(t *testing.T) {
 	runner := &outputCommandRunner{}
-	controller := LaunchdController{Runner: runner, UID: 5391, Label: HostdLabel + ".u5391"}
+	controller := LaunchdController{Runner: runner, UID: 0, Label: HostdLabel}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	if err := controller.Remove(ctx, ""); !errors.Is(err, context.DeadlineExceeded) {
@@ -400,21 +400,9 @@ func TestLaunchdRemovalHonorsDeadlineWhileJobRemainsRegistered(t *testing.T) {
 	}
 }
 
-func TestSystemdUserInspectTreatsAbsentUserManagerAsNotRunning(t *testing.T) {
-	for _, output := range []string{
-		"Failed to connect to bus: No medium found",
-		"Failed to connect to user scope bus via local transport: No such file or directory",
-		"Failed to connect to bus: $DBUS_SESSION_BUS_ADDRESS and $XDG_RUNTIME_DIR not defined (consider using --machine=<user>@.host --user to connect to bus of other user)",
-	} {
-		runner := &outputCommandRunner{errors: []error{&CommandError{Tool: "systemctl", Output: output, Cause: errors.New("exit status 1")}}}
-		status, err := (SystemdController{Runner: runner, Unit: "paperboatd.service", User: true}).Inspect(context.Background(), "")
-		if err != nil || status.Running || status.Ready {
-			t.Fatalf("%q: status=%+v err=%v", output, status, err)
-		}
-	}
-	// The system manager being unreachable is a real failure, not "not running".
+func TestSystemdInspectPropagatesUnreachableSystemManagerError(t *testing.T) {
 	runner := &outputCommandRunner{errors: []error{&CommandError{Tool: "systemctl", Output: "Failed to connect to bus: No medium found", Cause: errors.New("exit status 1")}}}
-	if _, err := (SystemdController{Runner: runner, Unit: "paperboat-hostd-u1000.service"}).Inspect(context.Background(), ""); err == nil {
+	if _, err := (SystemdController{Runner: runner, Unit: "paperboat-hostd.service"}).Inspect(context.Background(), ""); err == nil {
 		t.Fatal("an unreachable system manager was reported as not running")
 	}
 }
@@ -475,8 +463,8 @@ func (l *lingeringLaunchd) Run(_ context.Context, name string, args ...string) e
 
 func TestLaunchdUpgradeLoadsNewDeclarationAfterOldJobExits(t *testing.T) {
 	runner := &lingeringLaunchd{loaded: true, exitingPrints: 3}
-	controller := LaunchdController{Runner: runner, UID: 501, Label: DaemonLabel, UserDomain: true}
-	if err := controller.Apply(context.Background(), "/Users/a/Library/LaunchAgents/"+DaemonLabel+".plist", true); err != nil {
+	controller := LaunchdController{Runner: runner, UID: 0, Label: DaemonLabel}
+	if err := controller.Apply(context.Background(), "/Library/LaunchDaemons/"+DaemonLabel+".plist", true); err != nil {
 		t.Fatal(err)
 	}
 	if !runner.loaded || runner.bootstrapsAccepted != 1 {

@@ -20,7 +20,7 @@ import uuid
 from install_lifecycle import registration
 from tunnel_lifecycle import confirmed, run, wait
 
-PB = Path.home() / '.local/bin/pb'
+PB = Path('/usr/local/bin/pb')
 PORT = 18099
 
 
@@ -77,7 +77,7 @@ def main():
             with netem(args.rtt_ms) as interface:
                 # The carrier's stream window grows from the RTT its yamux session measured (pings from session start); a session
                 # that connected before the delay existed keeps measuring ~0 ms for a while, so the carrier is restarted under it.
-                sh('sh', '-c', 'sudo -n systemctl restart "paperboat-carrier-u$(id -u)-*.service"')
+                sh('sh', '-c', 'sudo -n systemctl restart "paperboat-carrier-*.service"')
                 time.sleep(15)
                 ping = sh('sh', '-c', "ping -c 3 -q $(ip route | sed -n 's/default via \\([^ ]*\\).*/\\1/p') | tail -1").stdout.strip()
                 created = run('tunnel', 'create', name, '--port', str(PORT), '--duration', '30m', '--wait', '--timeout', '90s')

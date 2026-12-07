@@ -26,18 +26,10 @@ func managedSSHInstallWarnings() []string {
 	return managedSSHInstallWarning(windowsManagedSSHCheck(context.Background()))
 }
 
-// windowsManagedSSHCheck queries the installed runtime's own sshd generation, PaperboatSshd-<instance>-<sha[:32]>
+// windowsManagedSSHCheck queries the installed runtime's own sshd generation, PaperboatSshd-<sha[:32]>
 // (the one its worker serves, production_platform_windows.go), so a retained older generation cannot hide it.
 func windowsManagedSSHCheck(ctx context.Context) doctorpkg.Check {
-	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
-	if err != nil {
-		return doctorManagedSSHCheck(true, err, "")
-	}
-	instance, err := hostinstall.WindowsInstanceForSID(user.User.Sid.String())
-	if err != nil {
-		return doctorManagedSSHCheck(true, err, "")
-	}
-	installed, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+	installed, err := hostinstall.LoadWindowsRuntimeConfig()
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, hostinstall.ErrNotInstalled) || err == nil && installed.EnrollmentPending {
 		return doctorManagedSSHCheck(false, nil, "")
 	}
@@ -50,6 +42,6 @@ func windowsManagedSSHCheck(ctx context.Context) doctorpkg.Check {
 	}
 	manager := &mgr.Mgr{Handle: handle}
 	defer manager.Disconnect()
-	state := windowsServiceState(manager, windowsopenssh.ServiceName+"-"+instance+"-"+installed.Source.SHA256[:32])
+	state := windowsServiceState(manager, windowsopenssh.ServiceName+"-"+installed.Source.SHA256[:32])
 	return doctorManagedSSHCheck(true, nil, state)
 }

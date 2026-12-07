@@ -127,7 +127,7 @@ func envHookShell(args []string) (string, error) {
 }
 
 // envHookLine is the whole hook. It and its pb function run pb by absolute path
-// because ssh shells often lack pb on PATH (macOS: ~/.local/bin), and does nothing when pb
+// because ssh shells often lack pb on PATH (macOS: /usr/local/bin), and does nothing when pb
 // is gone. It also defines a pb function (the nvm/conda way) that handles
 // only `pb env load`, loading into the current shell, and passes every other
 // call to the real pb unchanged.

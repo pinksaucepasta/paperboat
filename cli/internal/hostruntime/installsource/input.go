@@ -18,9 +18,12 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // MaxInputBytes is the maximum size accepted from a manual installation input.
@@ -33,6 +36,7 @@ const (
 	inputProbeTimeout    = 30 * time.Second
 	inputProbeWaitDelay  = 250 * time.Millisecond
 	maxInputProbeOutput  = 4 << 10
+	maxProbeDiagnostic   = 512
 	maxInputRedirects    = 5
 	inputCopyBufferSize  = 32 << 10
 	paperboatModulePath  = "github.com/pinksaucepasta/paperboat/cli"
@@ -177,7 +181,8 @@ func InspectCandidate(ctx context.Context, path string) (Source, error) {
 	output.cancel = cancel
 	command.Stdin = strings.NewReader("")
 	command.Stdout = &output
-	command.Stderr = io.Discard
+	var diagnostic probeStderr
+	command.Stderr = &diagnostic
 	processlaunch.ConfigureBackground(command)
 	command.WaitDelay = inputProbeWaitDelay
 	if err := command.Run(); err != nil {
@@ -185,12 +190,15 @@ func InspectCandidate(ctx context.Context, path string) (Source, error) {
 			return Source{}, ErrInput
 		}
 		if probeCtx.Err() != nil {
-			return Source{}, inputFailure(probeCtx.Err())
+			return Source{}, &ProbeError{Status: -1, Stderr: diagnostic.lastLine(), cause: probeCtx.Err()}
 		}
 		// Only a program that ran and failed, or that the system will not execute as a program, is not a build.
 		// Anything else (EACCES on a noexec mount, ENOSPC, EMFILE) is a local failure a retry can fix.
 		var exit *exec.ExitError
-		if errors.As(err, &exit) || errors.Is(err, syscall.ENOEXEC) {
+		if errors.As(err, &exit) {
+			return Source{}, &ProbeError{Status: exit.ExitCode(), Stderr: diagnostic.lastLine()}
+		}
+		if errors.Is(err, syscall.ENOEXEC) {
 			return Source{}, ErrInput
 		}
 		return Source{}, sourceIOFailure(err)
@@ -213,6 +221,55 @@ func InspectCandidate(ctx context.Context, path string) (Source, error) {
 		return Source{}, ErrInput
 	}
 	return source, nil
+}
+
+// ProbeError is why a candidate did not answer `--json --version`: its exit status (-1 when it did not finish) and
+// the last line it wrote to stderr. It is an ErrInput.
+type ProbeError struct {
+	Status int
+	Stderr string
+	cause  error
+}
+
+func (e *ProbeError) Error() string {
+	message := "asked for its version, it did not answer in time"
+	if e.Status >= 0 {
+		message = "asked for its version, it exited with status " + strconv.Itoa(e.Status)
+	}
+	if e.Stderr != "" {
+		message += ": " + e.Stderr
+	}
+	return message
+}
+
+func (e *ProbeError) Unwrap() []error {
+	if e.cause == nil {
+		return []error{ErrInput}
+	}
+	return []error{ErrInput, e.cause}
+}
+
+// probeStderr keeps the end of what a candidate wrote to stderr.
+type probeStderr struct{ tail []byte }
+
+func (s *probeStderr) Write(p []byte) (int, error) {
+	s.tail = append(s.tail, p...)
+	if extra := len(s.tail) - maxProbeDiagnostic; extra > 0 {
+		s.tail = s.tail[extra:]
+	}
+	return len(p), nil
+}
+
+// lastLine is the last non-empty line, printable characters only: the candidate is any file the user named, and its
+// output reaches the terminal.
+func (s *probeStderr) lastLine() string {
+	lines := strings.Split(strings.TrimSpace(string(s.tail)), "\n")
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if r == utf8.RuneError || !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, lines[len(lines)-1]))
 }
 
 type boundedProbeOutput struct {

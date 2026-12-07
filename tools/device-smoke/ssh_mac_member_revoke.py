@@ -38,7 +38,7 @@ USER = os.environ.get('MAC_USER') or (m.WIN.user() if m.WIN else 'admin')
 TEAM = os.environ['TEAM']
 GATE_MAX = float(os.environ.get('GATE_MAX', '30'))  # setup bound: grant -> member's first working session (coordinator decision; the measured latency is recorded in the detail)
 
-PROLOGUE = (''.join('%s=%s; ' % (k, shlex.quote(v)) for k, v in (m.WIN.remote() if m.WIN else m.REMOTE).items()) + 'PB=~/.local/bin/pb; A=%s; D=; for i in $(seq 1 60); do D=$(grep -o "Host \\*\\.[^ ]*" ~/.ssh/paperboat_config 2>/dev/null | head -1 | sed "s/Host \\*\\.//"); '
+PROLOGUE = (''.join('%s=%s; ' % (k, shlex.quote(v)) for k, v in (m.WIN.remote() if m.WIN else m.REMOTE).items()) + 'PB=/usr/local/bin/pb; A=%s; D=; for i in $(seq 1 60); do D=$(grep -o "Host \\*\\.[^ ]*" ~/.ssh/paperboat_config 2>/dev/null | head -1 | sed "s/Host \\*\\.//"); '
             '[ -n "$D" ] && break; sleep 2; done; N=$(tr A-Z a-z <<<"$A.$D"); H=%s@$N; PBW="--workspace %s"; ' % (ALIAS, USER, TEAM))
 
 ACCESS = PROLOGUE + r'''t0=$(date +%s.%N); okp=; okpl=
@@ -85,7 +85,7 @@ echo "RESULT seconds=$(python3 -c "print(round($end-$start,1))") alive=$alive pl
 
 
 def owner(script, timeout=120):
-    return m.run('CLIENT_CMD', 'PB=~/.local/bin/pb; TEAM=%s; gen() { $PB team get "$TEAM" --json | python3 -c "import json,sys;print(json.load(sys.stdin)[\\"generation\\"])"; }; %s'
+    return m.run('CLIENT_CMD', 'PB=/usr/local/bin/pb; TEAM=%s; gen() { $PB team get "$TEAM" --json | python3 -c "import json,sys;print(json.load(sys.stdin)[\\"generation\\"])"; }; %s'
                  % (shlex.quote(TEAM), script), timeout)
 
 
@@ -95,7 +95,7 @@ def member(script, timeout=120):
 
 def sign_in_member():
     """B signs in with the browser approval; returns (account id, email)."""
-    member("nohup ~/.local/bin/pb login --no-browser --json > ~/login.out 2>&1 < /dev/null & sleep 1")
+    member("nohup /usr/local/bin/pb login --no-browser --json > ~/login.out 2>&1 < /dev/null & sleep 1")
     url = ''
     for _ in range(30):
         found = re.search(r'https://[^"]*authorize\?code=[A-Z0-9-]*', member('cat ~/login.out')[1])
@@ -109,7 +109,7 @@ def sign_in_member():
     if subprocess.run(['node', os.path.join(HERE, 'approve_cli_login.mjs'), url], env=env, capture_output=True, timeout=180).returncode:
         raise RuntimeError("the member's login approval failed")
     for _ in range(30):
-        out = member('~/.local/bin/pb auth status --json 2>/dev/null')[1]
+        out = member('/usr/local/bin/pb auth status --json 2>/dev/null')[1]
         try:
             account = json.loads(out[out.index('{'):])['account']
             return account['id'], account['email']
@@ -127,11 +127,11 @@ def main():
         bid, email = sign_in_member()
         inv = owner('$PB team invite "$TEAM" %s --generation $(gen) --json' % shlex.quote(email))[1]
         inv = json.loads(inv[inv.index('{'):])['invitation_id']
-        member('~/.local/bin/pb team accept %s --json >/dev/null' % shlex.quote(inv))
+        member('/usr/local/bin/pb team accept %s --json >/dev/null' % shlex.quote(inv))
         owner('$PB team machine share "$TEAM" %s --generation $(gen) --json >/dev/null' % shlex.quote(tid))
         owner('$PB team machine grant "$TEAM" %s --generation $(gen) --member %s --capability managed_ssh --capability exec --json >/dev/null' % (shlex.quote(tid), shlex.quote(bid)))
         access = ' '.join(l for l in member(ACCESS, 120)[1].splitlines() if l.startswith('RESULT access'))
-        paths = member('timeout 30 ~/.local/bin/pb --workspace @@TEAM@@ status --json 2>&1 | python3 -c "import sys,json;d=json.load(sys.stdin);d=d.get(\'data\',d);print([(m.get(\'alias\'),m.get(\'selected_path\')) for m in d.get(\'machines\',[]) if m.get(\'selected_path\') not in (None,\'none\')])" 2>&1 | tail -1 | cut -c1-300'.replace('@@TEAM@@', shlex.quote(TEAM)))[1].strip()
+        paths = member('timeout 30 /usr/local/bin/pb --workspace @@TEAM@@ status --json 2>&1 | python3 -c "import sys,json;d=json.load(sys.stdin);d=d.get(\'data\',d);print([(m.get(\'alias\'),m.get(\'selected_path\')) for m in d.get(\'machines\',[]) if m.get(\'selected_path\') not in (None,\'none\')])" 2>&1 | tail -1 | cut -c1-300'.replace('@@TEAM@@', shlex.quote(TEAM)))[1].strip()
         p, q = re.search(r'plain_s=(\S+)', access), re.search(r'pb_s=(\S+)', access)
         if not (p and q and 'none' not in (p[1], q[1]) and float(p[1]) <= GATE_MAX and float(q[1]) <= GATE_MAX and 'config_block=1' in access
                 and not re.search(r'known_hosts_lines=0\b', access)):

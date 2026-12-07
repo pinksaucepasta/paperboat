@@ -33,7 +33,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--owner-cmd', required=True)
     p.add_argument('--target', required=True)
-    p.add_argument('--pb', default='/home/pbt/.local/bin/pb')
+    p.add_argument('--pb', default='/usr/local/bin/pb')
     a = p.parse_args()
     pb = lambda *args: sh(a.owner_cmd, a.pb, args)
     fails = []

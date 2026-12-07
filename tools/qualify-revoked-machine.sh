@@ -23,7 +23,7 @@ machine=test-revoked-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
 step() { printf '== %s\n' "$*"; }
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 . "$repo/tools/fresh-host.sh"
-owner_pb() { ssh -o BatchMode=yes "$owner" "~/.local/bin/pb $*"; }
+owner_pb() { ssh -o BatchMode=yes "$owner" "/usr/local/bin/pb $*"; }
 cleanup() {
  rc=$?
  # Remove the throwaway's record by its exact name if the run stopped before revoking it.
@@ -52,7 +52,7 @@ machine_created=1
 
 step "install and pair the throwaway"
 inside_user './pb install' > "$work/install" 2>&1 || { tail -15 "$work/install"; fail "install failed"; }
-inside_user "~/.local/bin/pb pair --enrollment-token-file /home/tester/token --name $machine" > "$work/pair" 2>&1 || { tail -15 "$work/pair"; fail "pair failed"; }
+inside_user "/usr/local/bin/pb pair --enrollment-token-file /home/tester/token --name $machine" > "$work/pair" 2>&1 || { tail -15 "$work/pair"; fail "pair failed"; }
 i=0
 until owner_pb machine list --json | python3 -c '
 import sys,json
@@ -61,7 +61,7 @@ sys.exit(0 if any(m["alias"]==want and m["online"] for m in json.load(sys.stdin)
  i=$((i+1)); [ "$i" -le 30 ] || fail "$machine did not come online"; sleep 4
 done
 i=0
-until inside_user '~/.local/bin/pb status' | grep -q 'Daemon: ready'; do
+until inside_user '/usr/local/bin/pb status' | grep -q 'Daemon: ready'; do
  i=$((i+1)); [ "$i" -le 20 ] || fail "throwaway is not ready before revoke"; sleep 3
 done
 
@@ -73,15 +73,15 @@ start=$(date +%s)
 step "pb status says so within 6 minutes"
 ok=''
 for _ in $(seq 1 120); do
- inside_user '~/.local/bin/pb status 2>&1' > "$work/status" || true
+ inside_user '/usr/local/bin/pb status 2>&1' > "$work/status" || true
  if grep -qiE 'removed|signed out|no longer valid' "$work/status" && grep -q 'pb login' "$work/status"; then ok=1; break; fi
  sleep 3
 done
-[ -n "$ok" ] || { head -6 "$work/status"; inside_user '~/.local/bin/pb doctor 2>&1 | head -8'; fail "pb status does not say the computer was removed and point to pb login"; }
+[ -n "$ok" ] || { head -6 "$work/status"; inside_user '/usr/local/bin/pb doctor 2>&1 | head -8'; fail "pb status does not say the computer was removed and point to pb login"; }
 echo "status explained after $(( $(date +%s) - start )) s"
 
 step "pb doctor says the computer was removed from the account"
-inside_user '~/.local/bin/pb doctor 2>&1' > "$work/doctor" || true
+inside_user '/usr/local/bin/pb doctor 2>&1' > "$work/doctor" || true
 grep -q 'removed from the account' "$work/doctor" || { cat "$work/doctor"; fail "pb doctor does not say the computer was removed from the account"; }
 grep -q 'pb login' "$work/doctor" || fail "pb doctor does not point to pb login"
 
@@ -104,5 +104,5 @@ for k,v in c.most_common(6): print(v,k)
 "'
 fi
 [ "$growth" -le 12 ] || fail "the revoked computer retries too often: $growth failed requests in 60 s"
-inside_user 'systemctl --user is-active --quiet paperboatd.service' || fail "daemon stopped instead of waiting signed out"
+inside_user 'systemctl is-active --quiet paperboatd.service' || fail "daemon stopped instead of waiting signed out"
 echo "PASS revoked machine says so and does not spin ($machine, statement after $(( $(date +%s) - start )) s)"

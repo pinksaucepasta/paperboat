@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"time"
 )
 
@@ -28,11 +27,10 @@ type unixCarrierInstallation struct {
 	carrierOnly bool
 }
 type unixCarrierBaseline struct {
-	CarrierOnly bool                            `json:"carrier_only"`
-	Legacy      []service.NativeComponentStatus `json:"legacy,omitempty"`
-	Carrier     *CarrierConfig                  `json:"carrier,omitempty"`
-	Metadata    []byte                          `json:"metadata,omitempty"`
-	Worker      *installsource.Source           `json:"worker,omitempty"`
+	CarrierOnly bool                  `json:"carrier_only"`
+	Carrier     *CarrierConfig        `json:"carrier,omitempty"`
+	Metadata    []byte                `json:"metadata,omitempty"`
+	Worker      *installsource.Source `json:"worker,omitempty"`
 	// Candidate is the source being installed. The journal outlives the request that made it: a recovery starts
 	// from the installed record, so the candidate's carrier, hostd and executable are named here, never derived.
 	Candidate installsource.Source `json:"candidate"`
@@ -94,17 +92,6 @@ func (s unixCarrierInstallation) Capture(ctx context.Context) ([]byte, error) {
 			return nil, err
 		}
 		baseline.Worker = &source
-	}
-	legacy, err := s.legacyComponents()
-	if err != nil {
-		return nil, err
-	}
-	for _, component := range legacy {
-		status, err := component.Inspect(ctx)
-		if err != nil {
-			return nil, err
-		}
-		baseline.Legacy = append(baseline.Legacy, status)
 	}
 	return json.Marshal(baseline)
 }
@@ -203,9 +190,6 @@ func (s unixCarrierInstallation) Restore(ctx context.Context, body []byte) (resu
 		if baseline.CarrierOnly {
 			return nil
 		}
-		if err := s.restoreLegacy(ctx, baseline.Legacy); err != nil {
-			return err
-		}
 		if err := startBaselineHostd(ctx, s.request, s.paths, baseline.Worker); err != nil {
 			return err
 		}
@@ -253,9 +237,6 @@ func (s unixCarrierInstallation) Restore(ctx context.Context, body []byte) (resu
 			return err
 		}
 	} else if err := os.Remove(s.paths.metadata); err != nil && !installNotExistOnly(err) {
-		return err
-	}
-	if err := s.restoreLegacy(ctx, baseline.Legacy); err != nil {
 		return err
 	}
 	if err := startBaselineHostd(ctx, s.request, s.paths, baseline.Worker); err != nil {
@@ -445,11 +426,11 @@ func startBaselineHostd(ctx context.Context, request Request, paths installPaths
 // candidateHostdOutput reads the candidate generation's recent output: its launchd log file, or its journal.
 var candidateHostdOutput = func(ctx context.Context, request Request, generation string) ([]byte, error) {
 	if request.Platform == "darwin" {
-		return candidateoutput.ReadFileTail(service.RetiredGenerationLogPath(service.HostdLabel+".u"+strconv.Itoa(request.UID)+"."+generation), 16384)
+		return candidateoutput.ReadFileTail(service.RetiredGenerationLogPath(service.HostdLabel+"."+generation), 16384)
 	}
 	readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	unit := "paperboat-hostd-u" + strconv.Itoa(request.UID) + "-" + generation + ".service"
+	unit := "paperboat-hostd-" + generation + ".service"
 	output, err := service.ExecRunner{}.Output(readCtx, "journalctl", "--no-pager", "-o", "cat", "-n", "40", "-u", unit)
 	return []byte(output), err
 }
@@ -673,11 +654,10 @@ func activateUnixNativeRoles(ctx context.Context, host, hostd, updater *service.
 const carrierReconcileBound = 5 * time.Second
 
 func reconcileInstalledCarrier(ctx context.Context, instance string, _ ...func(context.Context, string) ([]string, error)) (resultErr error) {
-	uid, err := carrierUID(instance)
-	if err != nil {
-		return err
+	if !validUnixCarrierInstance(instance) {
+		return ErrInvalidRequest
 	}
-	paths := platformPaths(uid)
+	paths := platformPaths()
 	// A periodic pass skips while an update holds the lock (the next tick retries): waiting hit the pass bound every
 	// 2 minutes through an activation's stability window and logged service_failed deadline_exceeded (smoke 11-26).
 	lock, err := updated.TryLockUnixNativeInstall(paths.updateState)
@@ -690,7 +670,7 @@ func reconcileInstalledCarrier(ctx context.Context, instance string, _ ...func(c
 	if lock != nil {
 		defer func() { resultErr = errors.Join(resultErr, lock.Close()) }()
 	}
-	request, err := LoadEnrolledOwner(uid)
+	request, err := loadRecordedInstall(paths.metadata)
 	if err != nil {
 		return err
 	}
@@ -711,9 +691,12 @@ func reconcileInstalledCarrier(ctx context.Context, instance string, _ ...func(c
 	if err := lifecycle.RequireRecovered(ctx); err != nil {
 		return hostInstallFailure("native installation recovery is required before carrier reconciliation", err)
 	}
-	active, err := ReadCarrierConfig(ctx, instance)
+	active, err := ReadCarrierConfig(ctx)
 	if err != nil {
 		return err
+	}
+	if active.UID != request.UID || active.GID != request.GID {
+		return hostInstallFailure("the active carrier does not belong to the installed operator account", ErrInvalidRequest)
 	}
 	// The update lock is held for this pass: a carrier that does not come up must not hold it for long.
 	ensureCtx, cancel := context.WithTimeout(ctx, carrierReconcileBound)
@@ -734,18 +717,6 @@ func reconcileInstalledCarrier(ctx context.Context, instance string, _ ...func(c
 	return errors.Join(err, pruneSessionOwnerPinsAt(ctx, catalog, paths, request.UID, request.StateRoot, request.Source.SHA256))
 }
 
-func (s unixCarrierInstallation) legacyComponents() ([]*service.NativeTransactionalComponent, error) {
-	worker, err := legacyWorkerInstaller(s.request, s.paths)
-	if err != nil {
-		return nil, err
-	}
-	component, err := worker.NativeComponent(nil)
-	if err != nil {
-		return nil, err
-	}
-	return []*service.NativeTransactionalComponent{component}, nil
-}
-
 // RestorePriorNativeRuntime restarts an exact protected pre-cutover baseline
 // after installation replacement has already restored its files/definitions.
 // It never creates a carrier or interprets a release-version heuristic.
@@ -754,7 +725,7 @@ func RestorePriorNativeRuntime(ctx context.Context, previous Request) error {
 }
 
 func restorePriorNativeRuntime(ctx context.Context, previous Request, nativeLockHeld bool) error {
-	paths := platformPaths(previous.UID)
+	paths := platformPaths()
 	installed, err := loadInstallMetadata(paths.metadata, previous.UID)
 	if err != nil {
 		return err
@@ -811,32 +782,6 @@ func restorePriorNativeRuntime(ctx context.Context, previous Request, nativeLock
 		return err
 	}
 	return component.CheckReadiness(ctx)
-}
-
-func (s unixCarrierInstallation) restoreLegacy(ctx context.Context, baseline []service.NativeComponentStatus) error {
-	components, err := s.legacyComponents()
-	if err != nil {
-		return err
-	}
-	if len(components) != len(baseline) {
-		return service.ErrLifecycleInvalid
-	}
-	for index, component := range components {
-		before := baseline[index]
-		current, err := component.Inspect(ctx)
-		if err != nil {
-			return err
-		}
-		want, _ := json.Marshal(before)
-		have, _ := json.Marshal(current)
-		if bytes.Equal(want, have) {
-			continue
-		}
-		if err := component.Restore(ctx, before); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // publishUnixControlLifetime runs only inside the captured native lifecycle

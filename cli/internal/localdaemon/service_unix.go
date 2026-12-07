@@ -19,7 +19,10 @@ import (
 )
 
 type serviceConfig struct {
-	Platform    string
+	Platform string
+	// Root is the filesystem root the system unit or LaunchDaemon declaration lives under: "/" unless a test sets it
+	// (without systemd, the operator's home).
+	Root        string
 	Home        string
 	Executable  string
 	ConfigPath  string
@@ -31,32 +34,91 @@ type serviceConfig struct {
 	Runner      hostservice.Runner
 }
 
-func InstallCurrentUserService(ctx context.Context, executable, configPath, serverURL string) error {
-	resolved, err := endpointbinary.Daemon(executable)
+// ErrSystemServiceMissing reports no local daemon unit: the privileged install step writes it, not this package.
+var ErrSystemServiceMissing = errors.New("the Paperboat local daemon service is not installed; run sudo pb install (or pb doctor --repair) to install it")
+
+// InstallSystemService checks the local daemon unit the privileged install step wrote (as the operator
+// account, beside hostd). It writes no unit file: an installed unit is left as it is. Without systemd (a
+// container) no unit can be registered, so this account writes the declaration and starts the daemon from it.
+func InstallSystemService(ctx context.Context, executable, configPath, serverURL string) error {
+	if daemonContainerHome() != "" {
+		config, err := containerServiceConfig(executable, configPath, serverURL)
+		if err != nil {
+			return err
+		}
+		return installService(ctx, config)
+	}
+	state, err := inspectSystemService(ctx, executable)
 	if err != nil {
 		return err
 	}
-	config, err := currentUserServiceConfig(executable)
-	if err != nil {
-		return err
+	if !state.Installed {
+		return ErrSystemServiceMissing
 	}
-	config.Executable = resolved
-	config.ConfigPath, config.ServerURL = configPath, serverURL
-	return installService(ctx, config)
+	return nil
 }
 
-// ReplaceCurrentUserService retains the previous declaration until the supplied
-// binary installation passes readiness. Rollback also removes a new service.
-func ReplaceCurrentUserService(ctx context.Context, executable, configPath, serverURL, version string) (func(context.Context) error, error) {
+// ReplaceSystemService checks the unit is installed and not disabled by the owner; the returned rollback has
+// nothing to undo. A named version means the privileged install-supplied step already restarted the unit on it. With
+// none this binds a new enrollment (pairing): the daemon is restarted so it starts from the credentials just written.
+// Without systemd it replaces this account's own declaration and process.
+func ReplaceSystemService(ctx context.Context, executable, configPath, serverURL, version string) (func(context.Context) error, error) {
+	noop := func(context.Context) error { return nil }
+	if daemonContainerHome() != "" {
+		return replaceContainerService(ctx, executable, configPath, serverURL, version)
+	}
+	if err := InstallSystemService(ctx, executable, configPath, serverURL); err != nil {
+		return noop, err
+	}
+	if daemonServiceDisabled(ctx) {
+		return noop, hostservice.ErrServiceDisabled
+	}
+	if version == "" {
+		return noop, restartBoundDaemon(ctx)
+	}
+	return noop, nil
+}
+
+// inspectSystemService, restartBoundDaemon, daemonContainerHome and daemonServiceDisabled are replaced in tests.
+var (
+	inspectSystemService = InspectSystemService
+	restartBoundDaemon   = RestartCurrentUserForUpdate
+)
+
+// daemonContainerHome is the operator's home on a Linux host without systemd, "" elsewhere.
+var daemonContainerHome = func() string {
+	home, err := os.UserHomeDir()
+	if err != nil || containerRoot(home) == "" {
+		return ""
+	}
+	return home
+}
+
+// daemonServiceDisabled reports the owner's `launchctl disable` of the daemon.
+var daemonServiceDisabled = func(ctx context.Context) bool {
+	launchd, ok := updateDaemonController().(hostservice.LaunchdController)
+	return ok && launchd.Disabled(ctx)
+}
+
+func containerServiceConfig(executable, configPath, serverURL string) (serviceConfig, error) {
 	resolved, err := endpointbinary.Daemon(executable)
 	if err != nil {
-		return nil, err
+		return serviceConfig{}, err
 	}
 	config, err := currentUserServiceConfig(executable)
 	if err != nil {
-		return nil, err
+		return serviceConfig{}, err
 	}
 	config.Executable, config.ConfigPath, config.ServerURL = resolved, configPath, serverURL
+	return config, nil
+}
+
+// replaceContainerService retains the previous declaration until the supplied binary passes readiness.
+func replaceContainerService(ctx context.Context, executable, configPath, serverURL, version string) (func(context.Context) error, error) {
+	config, err := containerServiceConfig(executable, configPath, serverURL)
+	if err != nil {
+		return nil, err
+	}
 	if err := refuseOtherProfile(config); err != nil {
 		return nil, err
 	}
@@ -64,8 +126,8 @@ func ReplaceCurrentUserService(ctx context.Context, executable, configPath, serv
 	if err != nil {
 		return nil, err
 	}
-	// Supplied-install validation already activated this version. Preserve that
-	// process while still activating any changed service declaration.
+	// Supplied-install validation already activated this version. Preserve that process while still activating
+	// any changed service declaration.
 	replace := installer.Replace
 	if version != "" {
 		probe, probeErr := ProbeCurrentUserForUpdate(ctx)
@@ -81,15 +143,40 @@ func ReplaceCurrentUserService(ctx context.Context, executable, configPath, serv
 	return restore, err
 }
 
-func RemoveCurrentUserService(ctx context.Context, executable string) error {
-	config, err := currentUserServiceConfig(executable)
+// RemoveSystemService stops the system daemon and frees its addresses; the privileged uninstall step that follows
+// removes the units. The stop comes first because a running daemon still holds its socket. Without systemd this account's own daemon is stopped and its declarations removed here.
+func RemoveSystemService(ctx context.Context, executable string) error {
+	if daemonContainerHome() != "" {
+		config, err := currentUserServiceConfig(executable)
+		if err != nil {
+			return err
+		}
+		if err := removeService(ctx, config); err != nil {
+			return err
+		}
+	} else if err := stopSystemDaemon(ctx, executable); err != nil {
+		return err
+	}
+	return cleanupDaemonAddresses(ctx)
+}
+
+// stopSystemDaemon stops the loaded unit, running or waiting for a restart; replaced in tests, as is the cleanup.
+var stopSystemDaemon = func(ctx context.Context, executable string) error {
+	controller, path, err := currentUserLifecycle(executable)
 	if err != nil {
 		return err
 	}
-	if err := removeService(ctx, config); err != nil {
+	return stopLoadedService(ctx, controller, path)
+}
+
+var cleanupDaemonAddresses = daemonrpc.CleanupUnusedAddresses
+
+func stopLoadedService(ctx context.Context, controller hostservice.NativeLifecycleController, path string) error {
+	state, err := controller.Inspect(ctx, path)
+	if err != nil || !state.Registered {
 		return err
 	}
-	return daemonrpc.CleanupUnusedAddresses(ctx)
+	return controller.Stop(ctx, path)
 }
 
 // removeService also removes the config sync service `pb config` installs beside the daemon: it
@@ -105,10 +192,10 @@ func removeService(ctx context.Context, config serviceConfig) error {
 	}
 	definition.Kind = hostservice.ConfigKind
 	if config.Platform == "darwin" {
-		definition.Controller = hostservice.LaunchdController{Runner: config.Runner, UID: config.UID, Label: hostservice.ConfigLabel, UserDomain: true}
+		definition.Controller = hostservice.LaunchdController{Runner: config.Runner, UID: config.UID, Label: hostservice.ConfigLabel}
 	} else {
-		definition.Controller = userDaemonController(config.Runner, hostservice.ConfigUnit, config.UID,
-			filepath.Join(filepath.Dir(updateServiceDefinitionPath(config.Platform, config.Home, config.UID)), hostservice.ConfigUnit))
+		definition.Controller = daemonController(config.Runner, hostservice.ConfigUnit,
+			daemonDeclarationPath(config.Platform, config.Home, hostservice.ConfigUnit))
 	}
 	return hostservice.Remove(ctx, definition)
 }
@@ -194,15 +281,25 @@ func serviceDefinition(config serviceConfig) (hostservice.Config, error) {
 	var controller hostservice.Controller
 	switch config.Platform {
 	case "darwin":
-		controller = hostservice.LaunchdController{Runner: config.Runner, UID: config.UID, Label: hostservice.DaemonLabel, UserDomain: true}
+		controller = hostservice.LaunchdController{Runner: config.Runner, UID: config.UID, Label: hostservice.DaemonLabel}
 	case "linux":
-		controller = userDaemonController(config.Runner, "paperboatd.service", config.UID, updateServiceDefinitionPath(config.Platform, config.Home, config.UID))
+		controller = daemonController(config.Runner, "paperboatd.service", daemonDeclarationPath(config.Platform, config.Home, "paperboatd.service"))
 	default:
 		return hostservice.Config{}, hostservice.ErrUnsupportedPlatform
 	}
 	return hostservice.Config{
-		Platform: config.Platform, Kind: hostservice.DaemonKind, ConfigRoot: hostservice.UserServiceRoot(config.Platform, config.Home, config.UID),
+		Platform: config.Platform, Kind: hostservice.DaemonKind, ConfigRoot: serviceRoot(config),
 		Executable: config.Executable, User: config.Username, Group: config.Group,
 		Arguments: arguments, Environment: config.Environment, Controller: controller,
 	}, nil
+}
+
+func serviceRoot(config serviceConfig) string {
+	if config.Root != "" {
+		return config.Root
+	}
+	if root := containerRoot(config.Home); config.Platform == "linux" && root != "" {
+		return root
+	}
+	return "/"
 }

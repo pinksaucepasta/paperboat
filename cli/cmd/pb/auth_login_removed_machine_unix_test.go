@@ -85,7 +85,7 @@ func newRemovedScenario(t *testing.T, f *loginDeviceFixture) removedScenario {
 		return profiles.Delete(srv.URL)
 	}
 	runningSource := func() (string, installsource.Source, error) { return "/tmp/pb", installsource.Source{}, nil }
-	installExecutable := func(context.Context, string, installsource.Source, string, string) (string, error) {
+	installExecutable := func(context.Context, string, installsource.Source, string) (string, error) {
 		*steps = append(*steps, "install")
 		refused.Store(false)
 		return "/tmp/pb", nil

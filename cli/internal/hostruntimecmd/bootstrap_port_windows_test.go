@@ -9,34 +9,28 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 )
 
 var task39NativePortCheck = flag.Bool("task39-native-port-check", false, "check the current enrolled Windows account's existing managed SSH listener")
 
-func TestElevatedOpenSSHUsesEnrolledOwnerInstance(t *testing.T) {
+func TestElevatedOpenSSHUsesDefaultService(t *testing.T) {
 	const ownerSID = "S-1-5-21-111111111-222222222-333333333-1001"
-	instance, err := service.WindowsUserInstance(ownerSID)
-	if err != nil {
-		t.Fatal(err)
-	}
 	config, err := elevatedOpenSSHConfig(ownerSID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.OwnerSID != ownerSID || config.ServiceName != windowsopenssh.ServiceName+"-"+instance ||
+	if config.OwnerSID != ownerSID || config.ServiceName != windowsopenssh.ServiceName ||
 		config.ServiceSID != windowsopenssh.ServiceSID(config.ServiceName) ||
 		config.ServiceExecutable == "" || config.StateRoot == "" {
-		t.Fatalf("elevated SSH setup lacks enrolled owner instance: %+v", config)
+		t.Fatalf("elevated SSH setup lacks default service config: %+v", config)
 	}
 }
 
-func TestWindowsBootstrapPortRetryRequiresExactInstalledOwner(t *testing.T) {
-	const instance = "u0123456789abcdef01234567"
-	config := windowsOpenSSHBootstrapConfig(windowsopenssh.DefaultConfig(nil), instance)
+func TestWindowsBootstrapPortRetryRequiresExactInstalledService(t *testing.T) {
+	config := windowsOpenSSHBootstrapConfig(windowsopenssh.DefaultConfig(nil), "")
 	health := windowsopenssh.ServiceHealth{
-		Service: windowsopenssh.ServiceRecord{Name: config.ServiceName, Exists: true, State: "Running", ProcessID: 501, PathName: `"` + config.ServiceExecutable + `" daemon __windows-sshd-service --instance ` + instance},
+		Service: windowsopenssh.ServiceRecord{Name: config.ServiceName, Exists: true, State: "Running", ProcessID: 501, PathName: `"` + config.ServiceExecutable + `" daemon __windows-sshd-service`},
 		Listeners: []windowsopenssh.ListenerRecord{
 			{Address: "127.0.0.1", Port: config.Port, ProcessID: 502, ParentProcessID: 501, ExecutablePath: filepath.Join(config.InstallRoot, "sshd.exe")},
 			{Address: "::1", Port: config.Port, ProcessID: 502, ParentProcessID: 501, ExecutablePath: filepath.Join(config.InstallRoot, "sshd.exe")},
@@ -50,9 +44,9 @@ func TestWindowsBootstrapPortRetryRequiresExactInstalledOwner(t *testing.T) {
 	}{
 		{name: "own listener", allowed: true},
 		{name: "foreign service", mutate: func(h *windowsopenssh.ServiceHealth) { h.Service.Name += "other" }},
-		{name: "foreign instance", mutate: func(h *windowsopenssh.ServiceHealth) { h.Service.PathName += "other" }},
+		{name: "foreign arguments", mutate: func(h *windowsopenssh.ServiceHealth) { h.Service.PathName += " other" }},
 		{name: "foreign wrapper", mutate: func(h *windowsopenssh.ServiceHealth) {
-			h.Service.PathName = `"` + config.ServiceExecutable + `.other" daemon __windows-sshd-service --instance ` + instance
+			h.Service.PathName = `"` + config.ServiceExecutable + `.other" daemon __windows-sshd-service`
 		}},
 		{name: "foreign child", mutate: func(h *windowsopenssh.ServiceHealth) { h.Listeners[0].ParentProcessID++ }},
 		{name: "foreign executable", mutate: func(h *windowsopenssh.ServiceHealth) { h.Listeners[0].ExecutablePath += ".other" }},
@@ -92,11 +86,7 @@ func TestWindowsBootstrapPortRetryOnNativeInstance(t *testing.T) {
 	if err != nil || sid == "S-1-5-18" {
 		t.Fatalf("requires enrolled user token: %v", err)
 	}
-	instance, err := service.WindowsUserInstance(sid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	config := windowsOpenSSHBootstrapConfig(windowsopenssh.DefaultConfig(nil), instance)
+	config := windowsOpenSSHBootstrapConfig(windowsopenssh.DefaultConfig(nil), "")
 	if err := windowsopenssh.CheckPortAvailable(config.Port); err == nil {
 		t.Fatal("native retry check requires the installed listener")
 	}

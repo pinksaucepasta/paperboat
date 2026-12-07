@@ -115,9 +115,9 @@ func neverPaired(source installsource.Source, snapshot localapi.Snapshot, matche
 		matches(source)
 }
 
-// installedBinaryMatches: the installed pb of this account is source's bytes.
+// installedBinaryMatches: the installed pb is source's bytes.
 func installedBinaryMatches(source installsource.Source) bool {
-	layout, err := service.UserLayout(runtime.GOOS, os.Getuid())
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	return err == nil && source.Verify(layout.Binary) == nil
 }
 

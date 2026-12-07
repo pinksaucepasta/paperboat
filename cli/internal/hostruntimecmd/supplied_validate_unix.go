@@ -23,7 +23,7 @@ var suppliedUpdateReadyTimeout = 60 * time.Second
 // machine without a running user daemon has nothing to prove. Its baseline is taken now, before anything
 // changes.
 func suppliedUpdateValidator(ctx context.Context, request hostinstall.Request) (stage, validate, recover func(context.Context) error) {
-	layout, err := service.UserLayout(runtime.GOOS, request.UID)
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		return nil, nil, nil
 	}

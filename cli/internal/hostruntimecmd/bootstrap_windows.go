@@ -17,7 +17,6 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -37,17 +36,12 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func windowsOpenSSHBootstrapConfig(config windowsopenssh.Config, instance string) windowsopenssh.Config {
-	config.ServiceName = "PaperboatSshd-" + instance
+func windowsOpenSSHBootstrapConfig(config windowsopenssh.Config, _ string) windowsopenssh.Config {
+	config.ServiceName = windowsopenssh.ServiceName
 	config.ServiceSID = windowsopenssh.ServiceSID(config.ServiceName)
-	if root, err := hostinstall.WindowsInstanceRoot(instance); err == nil {
-		config.StateRoot = filepath.Join(root, "ssh")
-	}
-	if layout, err := hostinstall.WindowsLayoutForInstance(instance); err == nil {
+	config.StateRoot = filepath.Join(hostinstall.WindowsProgramDataRoot(), "ssh")
+	if layout, err := service.DefaultLayout("windows"); err == nil {
 		config.ServiceExecutable = layout.Binary
-	}
-	if value, err := strconv.ParseUint(instance[1:5], 16, 16); err == nil {
-		config.Port = uint16(40000 + value%20000)
 	}
 	return config
 }
@@ -156,11 +150,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	// below before it is treated as ready for machine-control bootstrap.
 	_, reusableIdentityErr := enrollment.LoadRuntimeIdentityForRenewal(*stateRoot, time.Now().UTC())
 	sshConfig := windowsopenssh.DefaultConfig(nil)
-	instance, instanceErr := service.WindowsUserInstance(account.Uid)
-	if instanceErr != nil {
-		return instanceErr
-	}
-	sshConfig = windowsOpenSSHBootstrapConfig(sshConfig, instance)
+	sshConfig = windowsOpenSSHBootstrapConfig(sshConfig, "")
 	if err := checkWindowsBootstrapSSHPort(ctx, sshConfig); err != nil {
 		return err
 	}
@@ -286,7 +276,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	if !shouldInstallBootstrapRuntime(material) {
 		return errors.New("enrollment does not contain a managed runtime identity")
 	}
-	if err := prepareInstalledBootstrapListener(ctx, *stateRoot, &material, &resume, instance, sid); err != nil {
+	if err := prepareInstalledBootstrapListener(ctx, *stateRoot, &material, &resume, sid); err != nil {
 		return err
 	}
 	artifactPath, err := prepareWindowsBootstrapRuntime(ctx, material.ReuseIdentity, resume.RuntimeEnrolled, func(ctx context.Context) error {

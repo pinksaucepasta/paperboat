@@ -34,7 +34,7 @@ func TestInstallFailurePointsAboveOnlyWhenTheStepPrintedAReason(t *testing.T) {
 		{"never started", "exit 1", cancelled, false},
 	} {
 		script = c.script
-		_, err := InstallRunningBinary(c.ctx, executable, source, filepath.Join(home, "bin"), "")
+		_, err := installRunningBinaryIn(c.ctx, executable, source, filepath.Join(home, "bin"), "")
 		var failure *CommandFailure
 		if !errors.As(err, &failure) || !strings.HasPrefix(failure.Error(), "installing the supplied Paperboat executable failed") || !strings.Contains(failure.Error(), "rerun `pb install`") {
 			t.Fatalf("%s: err = %v", c.name, err)

@@ -43,12 +43,6 @@ func readWindowsOpenConnections(ctx context.Context, config WindowsConfig) (live
 		return liveconnections.Counts{}, err
 	}
 	open, daemonErr := localapi.ReadSystemOwnerConnections(ctx, paths.SocketPath, config.OwnerSID, localapi.OpenConnectionsTimeout)
-	var incoming int
-	var carrierErr error
-	if instance, err := hostinstall.WindowsInstanceForSID(config.OwnerSID); err != nil {
-		carrierErr = err
-	} else {
-		incoming, carrierErr = hostinstall.CarrierOpenSSH(ctx, instance)
-	}
+	incoming, carrierErr := hostinstall.CarrierOpenSSH(ctx)
 	return liveconnections.Combine(liveconnections.Counts{SSH: open.SSH, Forwards: open.Forwards}, daemonErr, incoming, carrierErr)
 }

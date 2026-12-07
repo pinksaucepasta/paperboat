@@ -31,7 +31,7 @@ func TestRepeatedSetupRetainsOccupiedCarrierDispatchListener(t *testing.T) {
 	resume := bootstrap.NewResumeRecord(material.ControlURL, public, "", "studio", strings.Repeat("v", 40), now.Add(time.Hour))
 	resume.PairingStarted, resume.Material = true, &material
 	carrier := hostinstall.CarrierConfig{RuntimeRoot: root, WorkerAddress: address, Environment: map[string]string{"PAPERBOAT_MACHINE_ID": material.UserMachineID, "PAPERBOAT_CONTROL_URL": material.ControlURL}}
-	if err := prepareRetainedBootstrapListener(root, &material, &resume, carrier); err != nil {
+	if err := prepareRetainedBootstrapListener(root, &material, &resume, carrier, "studio"); err != nil {
 		t.Fatal(err)
 	}
 	saved, err := bootstrap.LoadResume(root, resume.ServerURL, public, "", "studio", now)
@@ -65,7 +65,7 @@ func TestRepeatedSetupRetainsOccupiedCarrierDispatchListener(t *testing.T) {
 			case "journal_listener":
 				checkpoint.RuntimeListenAddress = "127.0.0.1:1"
 			}
-			if err := prepareRetainedBootstrapListener(root, &material, &checkpoint, candidate); !errors.Is(err, bootstrap.ErrResumeBinding) {
+			if err := prepareRetainedBootstrapListener(root, &material, &checkpoint, candidate, "studio"); !errors.Is(err, bootstrap.ErrResumeBinding) {
 				t.Fatalf("different installed binding accepted: %v", err)
 			}
 			after, err := os.ReadFile(bootstrap.ResumePath(root))

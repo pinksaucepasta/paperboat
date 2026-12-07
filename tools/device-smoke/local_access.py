@@ -143,7 +143,7 @@ print('PROBE_OK')
 
 
 def ssh(controller, command, timeout=120, **kwargs):
-    command = 'export PATH=$HOME/.local/bin:$PATH; ' + command
+    command = '' + command
     argv = ['bash', '-c', command] if controller == 'local' else ['ssh', '-o', 'BatchMode=yes', controller, command]
     return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, **kwargs)
 

@@ -29,7 +29,7 @@ func TestInstallRefusesAnInvalidServerFlag(t *testing.T) {
 		d.runningSource = func() (string, installsource.Source, error) {
 			return "/supplied/pb", installsource.Source{Version: "custom-test", Distribution: installsource.Custom, SHA256: "d"}, nil
 		}
-		d.installExecutable = func(context.Context, string, installsource.Source, string, string) (string, error) {
+		d.installExecutable = func(context.Context, string, installsource.Source, string) (string, error) {
 			installed = true
 			return "/commands/pb", nil
 		}
@@ -38,7 +38,7 @@ func TestInstallRefusesAnInvalidServerFlag(t *testing.T) {
 	command.PersistentFlags().String("server", "", "") // the root command's flag
 	command.SetOut(&bytes.Buffer{})
 	command.SetErr(&bytes.Buffer{})
-	command.SetArgs([]string{"--install-dir", "/commands", "--server", "not-a-url"})
+	command.SetArgs([]string{"--server", "not-a-url"})
 	err := command.Execute()
 	if err == nil || !strings.Contains(err.Error(), "invalid Paperboat server URL") || installed {
 		t.Fatalf("install with an invalid --server: err=%v installed=%t", err, installed)

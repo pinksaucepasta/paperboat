@@ -11,7 +11,7 @@ import (
 // placing it in argv or environment. The caller removes it after the pairing
 // request has been accepted by paperboat-server.
 func ReadEnrollmentTokenFile(path string) (string, error) {
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+	if !canonicalTokenPath(path) {
 		return "", TokenFileError("its path must be absolute, without . or .. parts or repeated separators")
 	}
 	info, err := os.Lstat(path)
@@ -42,8 +42,13 @@ func (e TokenFileError) Is(target error) bool { return target == ErrInvalid }
 
 const tokenFileShape = "it must be a regular file with no links, 1 to 512 bytes long"
 
+// canonicalTokenPath reports an absolute path with nothing left to resolve, written with either separator on Windows.
+func canonicalTokenPath(path string) bool {
+	return filepath.IsAbs(path) && filepath.Clean(path) == filepath.FromSlash(path)
+}
+
 func ConsumeEnrollmentTokenFile(path string) error {
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+	if !canonicalTokenPath(path) {
 		return ErrInvalid
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {

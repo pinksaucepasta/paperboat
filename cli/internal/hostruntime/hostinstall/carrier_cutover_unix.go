@@ -37,7 +37,7 @@ func stageUnixUpgrade(ctx context.Context, request Request, paths installPaths, 
 	var retained CarrierConfig
 	if carrier {
 		var err error
-		if retained, err = readRetainedCarrier(ctx, paths.instance); err != nil {
+		if retained, err = readRetainedCarrier(ctx); err != nil {
 			return nil, err
 		}
 		carrier = !retained.Source.SameArtifact(request.Source)
@@ -85,7 +85,7 @@ func StageCandidate(ctx context.Context, request Request, carrier bool) (StagedC
 	if err := PrepareSessionOwner(ctx, request); err != nil || !carrier {
 		return StagedCandidate{}, err
 	}
-	paths := platformPaths(request.UID)
+	paths := platformPaths()
 	// The serving generation's unit is the previous build's render: only its descriptor is read here.
 	retained, err := verifyCarrierDescriptor(readCarrierConfigFile(ctx, paths.instance))
 	if err != nil {

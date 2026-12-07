@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -32,27 +33,43 @@ import (
 
 // InstallRunningBinary installs this executable. controlURL is the selected server (pb --server); empty
 // uses the configured one.
-func InstallRunningBinary(ctx context.Context, executable string, source installsource.Source, directory, controlURL string) (string, error) {
+func InstallRunningBinary(ctx context.Context, executable string, source installsource.Source, controlURL string) (string, error) {
 	if NoSystemd() {
 		if err := source.Verify(executable); err != nil {
 			return "", err
 		}
-		return installBinaryOnly(executable, directory, os.Stderr)
+		return installBinaryOnly(ctx, executable, os.Stderr)
 	}
-	return installUpdateSource(ctx, executable, source, "", false, directory, false, controlURL)
+	return installUpdateSource(ctx, executable, source, "", false, false, controlURL)
 }
-func InstallUpdateSource(ctx context.Context, executable string, source installsource.Source, bundlePath string, force bool, directory, controlURL string) (string, error) {
-	return installUpdateSource(ctx, executable, source, bundlePath, force, directory, true, controlURL)
+func InstallUpdateSource(ctx context.Context, executable string, source installsource.Source, bundlePath string, force bool, controlURL string) (string, error) {
+	return installUpdateSource(ctx, executable, source, bundlePath, force, true, controlURL)
 }
 
 // supplyInstallRequest is the request every supplied install or update sends to the
 // privileged service. ControlURL lets a fresh machine guard learn the deployment's
 // local access domain from the server.
+// installedRuntimeOwner is the account a system installation runs as: the owner of the token root's install gave it
+// (a stat needs no access to the file). declaredDaemonServer reads the installed daemon declaration. Tests replace both.
+var installedRuntimeOwner = func() (int, bool) {
+	info, err := os.Lstat(filepath.Join(hostinstall.RuntimeStateDir(0), "hostd.token"))
+	if err != nil {
+		return 0, false
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || !info.Mode().IsRegular() {
+		return 0, false
+	}
+	return int(stat.Uid), true
+}
+
+var declaredDaemonServer = localdaemon.DeclaredServer
+
 func supplyInstallRequest(account *user.User, uid, gid int, group, executable string, source installsource.Source, bundlePath string, force, explicitUpdate bool, controlURL string) hostinstall.Request {
 	return hostinstall.Request{Schema: hostinstall.SchemaV1, Platform: runtime.GOOS, User: account.Username, UID: uid, GID: gid, Group: group, Home: account.HomeDir, Executable: executable, Source: source, EnrollmentPending: true, UpdateBundle: bundlePath, Force: force, SuppliedUpdate: explicitUpdate, ControlURL: controlURL}
 }
 
-func installUpdateSource(ctx context.Context, executable string, source installsource.Source, bundlePath string, force bool, directory string, explicitUpdate bool, controlURL string) (installedPath string, resultErr error) {
+func installUpdateSource(ctx context.Context, executable string, source installsource.Source, bundlePath string, force bool, explicitUpdate bool, controlURL string) (installedPath string, resultErr error) {
 	if ctx == nil {
 		return "", hostinstall.ErrInvalidRequest
 	}
@@ -78,6 +95,14 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 	if err != nil {
 		return "", err
 	}
+	// Another account's installation is refused before anything is read into or written for this one.
+	if operator, installed := installedRuntimeOwner(); installed && os.Geteuid() != 0 && operator != uid {
+		name := strconv.Itoa(operator)
+		if owner, err := user.LookupId(name); err == nil {
+			name = owner.Username
+		}
+		return "", runtimeFailure(fmt.Sprintf("Paperboat on this computer is set up for the account %q. Ask %s or an administrator.", name, name), hostinstall.ErrNotPrivileged)
+	}
 	if bundlePath == "" {
 		if err := hostinstall.CheckSuppliedExecutable(executable, uid); err != nil {
 			return "", err
@@ -99,19 +124,37 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 		}
 		rootHome = rootAccount.HomeDir
 	}
-	if directory == "" {
-		directory = filepath.Join(account.HomeDir, ".local", "bin")
-	}
-	if !filepath.IsAbs(directory) || filepath.Clean(directory) != directory {
-		return "", errors.New("install directory must be an absolute canonical path")
-	}
-	layout, err := service.UserLayout(runtime.GOOS, uid)
+	directory := systemCommandDirectory
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		return "", err
 	}
 	paths, err := localdaemon.CurrentUserPaths()
 	if err != nil {
 		return "", err
+	}
+	cfg, err := config.Load("")
+	if err != nil {
+		return "", err
+	}
+	// The daemon keeps the server it was paired with: --server, else the installed declaration's, else the configured one.
+	declaredServer, declaredErr := declaredDaemonServer(executable) // an unreadable declaration is rewritten by this install
+	server := installControlURL(controlURL, installControlURL(declaredServer, cfg.ServerURL))
+	if err := config.CheckDaemonSignIn(cfg, server); err != nil {
+		if errors.Is(err, config.ErrCredentialStoreUnavailable) {
+			return "", runtimeFailure(config.DaemonSignInHelp, err)
+		}
+		return "", err
+	}
+	// A missing or unreadable daemon unit is something a reinstall repairs: never a no-op.
+	current := declaredErr == nil && alreadyCurrent(ctx, source, force, bundlePath, controlURL, installControlURL(declaredServer, cfg.ServerURL))
+	command := filepath.Join(directory, "pb")
+	// Nothing needs administrator rights, a lock or any write while the system command already runs the installed
+	// binary. Without the link, the privileged install below places it.
+	if current && os.Geteuid() != 0 {
+		if target, err := os.Readlink(command); err == nil && target == layout.Binary {
+			return command, nil
+		}
 	}
 	lock, err := hostinstall.LockSuppliedOperation(filepath.Join(paths.StateRoot, "install.lock"), uid)
 	var busy *hostinstall.MaintenanceBusyTimeoutError
@@ -126,23 +169,8 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 			resultErr = withCleanup("installation finished or failed, but releasing its operation lock failed", resultErr, err)
 		}
 	}()
-	cfg, err := config.Load("")
-	if err != nil {
-		return "", err
-	}
-	// The daemon keeps the server it was paired with: --server, else the installed declaration's, else the configured one.
-	declaredServer, declaredErr := localdaemon.DeclaredServer(executable) // an unreadable declaration is rewritten by this install
-	server := installControlURL(controlURL, installControlURL(declaredServer, cfg.ServerURL))
-	if err := config.CheckDaemonSignIn(cfg, server); err != nil {
-		if errors.Is(err, config.ErrCredentialStoreUnavailable) {
-			return "", runtimeFailure(config.DaemonSignInHelp, err)
-		}
-		return "", err
-	}
-	// A missing or unreadable daemon unit is something a reinstall repairs: never a no-op.
-	if declaredErr == nil && alreadyCurrent(ctx, source, force, bundlePath, controlURL, installControlURL(declaredServer, cfg.ServerURL)) {
-		// Only the user's own files are (re)made: the pb command link (an --install-dir the last install did not use)
-		// and, where they need no administrator, the manuals a failed last step left out.
+	if current && os.Geteuid() == 0 {
+		// Root also remakes the link and the manuals a failed last step left out.
 		link, err := installWorkerCommand(directory, layout.Binary)
 		if err != nil {
 			return "", err
@@ -150,12 +178,10 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 		if err = link.Commit(); err != nil {
 			return "", err
 		}
-		if runtime.GOOS != "darwin" {
-			if err = documentation.Install(filepath.Join(filepath.Dir(directory), "share", "man")); err != nil {
-				return "", runtimeFailure("Paperboat is installed, but its manuals could not be installed; retry pb install to repair them", err)
-			}
+		if err = documentation.Install(filepath.Join(filepath.Dir(directory), "share", "man")); err != nil {
+			return "", runtimeFailure("Paperboat is installed, but its manuals could not be installed; retry pb install to repair them", err)
 		}
-		return filepath.Join(directory, "pb"), nil
+		return command, nil
 	}
 	request := supplyInstallRequest(account, uid, gid, group.Name, executable, source, bundlePath, force, explicitUpdate, server)
 	installerExecutable, err := os.Executable()
@@ -249,7 +275,8 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 	}
 	childStderr = installing.stopOnWrite(os.Stderr)
 	stepCtx, cancelStep := context.WithTimeout(context.WithoutCancel(ctx), suppliedInstallBound)
-	err = invoke(stepCtx, "install-supplied")
+	// The step restarts the daemon on the new binary: unlocked ENV vaults stay unlocked across it.
+	err = localdaemon.HandOverVaultCustody(stepCtx, func() error { return invoke(stepCtx, "install-supplied") })
 	installing.end(err == nil)
 	childStderr = os.Stderr
 	stepEnded := stepCtx.Err() != nil
@@ -283,7 +310,12 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 		}
 		return "", KeepInstallFailureOwner(err, inventory(ctx))
 	}
-	link, err := installWorkerCommand(directory, layout.Binary)
+	// Only root can write the system command directory. A non-root install has the privileged install-supplied step
+	// place the link (ensureSystemCommandLink); its target, layout.Binary, never changes across versions.
+	var link *workerCommandInstallation
+	if os.Geteuid() == 0 {
+		link, err = installWorkerCommand(directory, layout.Binary)
+	}
 	var restoreService func(context.Context) error
 	// finishing is the live step over the rest of the install (daemon restart, readiness, commit, inventory,
 	// manuals); G-33 macOS #3 showed 10.7 s of silence there. A rollback ends it first and shows its own step.
@@ -366,7 +398,7 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 	}
 	childStderr = finishing.stopOnWrite(os.Stderr)
 	defer func() { finishing.end(false); childStderr = os.Stderr }() // every early return ends the step
-	restoreService, err = localdaemon.ReplaceCurrentUserService(ctx, layout.Binary, cfg.Path(), server, source.Version)
+	restoreService, err = localdaemon.ReplaceSystemService(ctx, layout.Binary, cfg.Path(), server, source.Version)
 	disabled := errors.Is(err, service.ErrServiceDisabled)
 	if err != nil && !disabled {
 		return rollback(err)
@@ -396,26 +428,24 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 	} else if err != nil {
 		return "", runtimeFailure("installation commit could not be confirmed; keep the installed files and run pb doctor before retrying", err)
 	}
-	if err = link.Commit(); err != nil {
-		return "", runtimeFailure("the new Paperboat version is installed, but its pb command link could not be finished; rerun pb install", err)
+	if link != nil {
+		if err = link.Commit(); err != nil {
+			return "", runtimeFailure("the new Paperboat version is installed, but its pb command link could not be finished; rerun pb install", err)
+		}
 	}
 	if err = retryInventory(ctx, inventory); err != nil {
 		return "", err
 	}
-	if runtime.GOOS == "darwin" {
-		manuals := privilegedInstallCommand(ctx, os.Geteuid(), rootHome, account.Uid, layout.Binary, "--no-customization", "__man-pages", "--directory", "/usr/local/share/man")
-		manuals.Stdin, manuals.Stdout, manuals.Stderr = os.Stdin, childStderr, childStderr
-		err = manuals.Run()
-	} else {
-		err = documentation.Install(filepath.Join(filepath.Dir(directory), "share", "man"))
-	}
-	if err != nil {
+	// The manuals live in the system manual directory only, written by the privileged step.
+	manuals := privilegedInstallCommand(ctx, os.Geteuid(), rootHome, account.Uid, layout.Binary, "--no-customization", "__man-pages", "--directory", "/usr/local/share/man")
+	manuals.Stdin, manuals.Stdout, manuals.Stderr = os.Stdin, childStderr, childStderr
+	if err = manuals.Run(); err != nil {
 		return "", runtimeFailure("Paperboat is installed, but its manuals could not be installed; retry pb install to repair them", err)
 	}
 	finishing.end(true)
 	if disabled {
-		fmt.Fprintln(os.Stderr, "Paperboat's service is disabled, so the update left it off. To run the new version: launchctl enable "+
-			service.UserAgentTarget(os.Getuid(), service.DaemonLabel)+", then pb service start")
+		fmt.Fprintln(os.Stderr, "Paperboat's service is disabled, so the update left it off. To run the new version: sudo launchctl enable system/"+
+			service.DaemonLabel+", then pb service start")
 	}
 	installed := filepath.Join(directory, "pb")
 	return installed, nil
@@ -512,7 +542,7 @@ var systemctlPath = func() string {
 }
 
 // stillRestoringMessage is what pb says when it stops waiting for a background restore (Ctrl-C, or its bound). The
-// restore finishes on its own; `pb install` from this machine's ~/.local/bin/pb (already put back to the previous
+// restore finishes on its own; `pb install` from this machine's /usr/local/bin/pb (already put back to the previous
 // version) repairs anything it could not, which `pb doctor` reports.
 const stillRestoringMessage = "The update failed and Paperboat is still restoring the previous version in the background. Give it a few minutes, then run `pb doctor`; if it reports a problem, run `pb install` to repair this computer's installation."
 

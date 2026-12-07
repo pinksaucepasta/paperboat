@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -43,11 +44,11 @@ func ComponentController(platform, kind string, enrolledUID int, runner Runner) 
 	switch platform {
 	case "linux":
 		if kind == UpdaterKind {
-			return SystemdController{Runner: runner, Unit: "paperboat-updated-u" + strconv.Itoa(enrolledUID) + ".service"}, nil
+			return SystemdController{Runner: runner, Unit: "paperboat-updated.service"}, nil
 		}
 	case "darwin":
 		if kind == UpdaterKind {
-			return LaunchdController{Runner: runner, UID: enrolledUID, Label: UpdaterLabel + ".u" + strconv.Itoa(enrolledUID)}, nil
+			return LaunchdController{Runner: runner, UID: enrolledUID, Label: UpdaterLabel}, nil
 		}
 	case "windows":
 		switch kind {
@@ -86,7 +87,7 @@ func newHostdInstaller(config ComponentConfig, allowMissingExecutable bool) (*In
 	// explicit in the service definition so the supervisor never falls back to
 	// an ambient or caller-controlled executable path.
 	environment["PAPERBOAT_RUNTIME_CURRENT"] = binary
-	environment["PAPERBOAT_UPDATED_SOCKET"] = updaterControlSocket(config.Layout.Platform, config.Layout.Instance)
+	environment["PAPERBOAT_UPDATED_SOCKET"] = updaterControlSocket(config.Layout.Platform)
 	environment["PAPERBOAT_BINARY_ROLLBACK"] = config.Layout.BinaryRollback
 	environment["PAPERBOAT_BINARY_STAGED"] = config.Layout.BinaryStaged
 	environment["PAPERBOAT_HOSTD_SOCKET"] = config.Layout.HostdSocket
@@ -95,7 +96,7 @@ func newHostdInstaller(config ComponentConfig, allowMissingExecutable bool) (*In
 		environment["PAPERBOAT_HOSTD_HANDOVER_SOCKET"] = HostdHandoverSocket(config.Layout)
 	}
 	serviceConfig := Config{
-		Platform: config.Layout.Platform, Kind: HostdKind, Instance: config.Layout.Instance, Generation: config.Generation, ConfigRoot: "/", Executable: binary,
+		Platform: config.Layout.Platform, Kind: HostdKind, Generation: config.Generation, ConfigRoot: "/", Executable: binary,
 		User: config.User, Group: config.Group, Arguments: []string{"daemon", "__runtime-hostd"}, Environment: environment,
 		EncryptedCredentials: config.EncryptedCredentials,
 		UpgradeMode:          UpgradeReload, Controller: config.Controller, Rendered: config.Rendered,
@@ -145,14 +146,14 @@ func newUpdaterInstaller(config ComponentConfig, allowMissingExecutable bool) (*
 	environment["PAPERBOAT_UPDATE_HEALTH_URL"] = config.HealthURL
 	environment["PAPERBOAT_ENROLLED_UID"] = strconv.Itoa(config.UID)
 	environment["PAPERBOAT_ENROLLED_GID"] = strconv.Itoa(config.GID)
-	environment["PAPERBOAT_UPDATED_SOCKET"] = updaterControlSocket(config.Layout.Platform, config.Layout.Instance)
+	environment["PAPERBOAT_UPDATED_SOCKET"] = updaterControlSocket(config.Layout.Platform)
 	sourceBody, err := json.Marshal(config.Source)
 	if err != nil {
 		return nil, err
 	}
 	environment["PAPERBOAT_INSTALL_SOURCE"] = base64.RawStdEncoding.EncodeToString(sourceBody)
 	serviceConfig := Config{
-		Platform: config.Layout.Platform, Kind: UpdaterKind, Instance: config.Layout.Instance, ConfigRoot: "/", Executable: binary,
+		Platform: config.Layout.Platform, Kind: UpdaterKind, ConfigRoot: "/", Executable: binary,
 		User: "root", Group: group, Arguments: []string{"daemon", "__runtime-updated"}, Environment: environment,
 		UpgradeMode: UpgradeReload, Controller: config.Controller,
 		Rendered: config.Rendered,
@@ -178,18 +179,14 @@ func validEnrolledIdentity(user, group string, uid, gid int) bool {
 	return user != "" && user != "root" && group != "" && group != "root" && group != "wheel" && uid > 0 && gid > 0
 }
 
-func updaterControlSocket(platform, instance string) string {
+func updaterControlSocket(platform string) string {
 	if platform == "windows" {
 		return `\\.\pipe\PaperboatUpdated`
 	}
-	suffix := ""
-	if instance != "" {
-		suffix = "-" + instance
-	}
 	if platform == "darwin" {
-		return filepath.Join(darwinRunRoot, "paperboat-updated"+suffix, "control.sock")
+		return path.Join(darwinRunRoot, "paperboat-updated", "control.sock") // a Unix path on any build host
 	}
-	return filepath.Join("/run/paperboat-updated"+suffix, "control.sock")
+	return path.Join("/run/paperboat-updated", "control.sock")
 }
 
 func copyEnvironment(values map[string]string) map[string]string {

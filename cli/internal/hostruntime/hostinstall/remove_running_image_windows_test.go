@@ -18,8 +18,12 @@ func TestMain(m *testing.M) {
 		_, _ = io.Copy(io.Discard, os.Stdin) // until the test closes stdin
 		os.Exit(0)
 	}
-	if len(os.Args) == 5 && os.Args[1] == "daemon" && os.Args[2] == "__runtime-activate" {
-		os.Exit(runActivatorFixture(os.Args[4]))
+	// A copy SCM starts must never run the suite: the suite registers services, so each copy would register more.
+	if len(os.Args) > 1 && os.Args[1] == "daemon" {
+		if len(os.Args) == 3 && os.Args[2] == "__runtime-activate" {
+			os.Exit(runActivatorFixture())
+		}
+		os.Exit(2)
 	}
 	os.Exit(m.Run())
 }

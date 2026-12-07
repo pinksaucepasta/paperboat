@@ -30,14 +30,10 @@ func TestFreshInstallFoldersAreCreatedWithAdministratorCustody(t *testing.T) {
 	previousRoot := windowsProgramDataRoot
 	windowsProgramDataRoot = filepath.Join(t.TempDir(), "Paperboat")
 	t.Cleanup(func() { windowsProgramDataRoot = previousRoot })
-	instance, err := WindowsInstanceForSID(sid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	shared := []string{windowsProgramDataRoot, filepath.Join(windowsProgramDataRoot, "users")}
+	shared := []string{windowsProgramDataRoot}
 	// The binary and release folders live under Program Files; a missing parent chain is created as well.
-	instanceRoot := filepath.Join(t.TempDir(), "Paperboat", "users", instance)
-	owned := []string{filepath.Join(instanceRoot, "bin"), filepath.Join(instanceRoot, "releases")}
+	installRoot := filepath.Join(t.TempDir(), "Paperboat")
+	owned := []string{filepath.Join(installRoot, "bin"), filepath.Join(installRoot, "releases")}
 	// Reproduce the hosted-runner token: the user, not Administrators, is the default owner of new objects.
 	if err := windowssecurity.WithRestorePrivilegeAndOwner(user.User.Sid, func() error {
 		for _, path := range shared {

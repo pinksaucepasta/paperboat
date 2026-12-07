@@ -1,14 +1,14 @@
 ## pb service install
 
-Install Paperboat daemon as the current-user service
+Install the Paperboat daemon system service (runs as the operator account)
 
 ### Synopsis
 
-Install Paperboat daemon as the current-user service
+Install the Paperboat daemon system service (runs as the operator account)
 
-Register the current executable as the current user's Paperboat daemon service, using the selected server and configuration. Installation does not enroll a new account by itself.
+Install the Paperboat daemon system service, which runs as the operator account recorded at install. On Linux and macOS pb install writes it and this command checks that it is there. Installation does not enroll a new account by itself.
 
-Service commands manage the current user's background Paperboat daemon through the host operating system. The service runs pb daemon; it is not a separate Paperboat binary. Use status to inspect the supervised process and restart after a local configuration change.
+Service commands manage this machine's background Paperboat daemon through the host operating system. It is a system service that runs pb daemon as the operator account recorded at install; it is not a separate Paperboat binary. Use status to inspect the supervised process and restart after a local configuration change.
 
 JSON output is supported with --json.
 

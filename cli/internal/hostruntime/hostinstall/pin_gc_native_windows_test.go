@@ -118,7 +118,7 @@ func TestNativeWindowsPinGCCustody(t *testing.T) {
 	// An unsafe parent must reject the entire sweep before touching even a
 	// valid, unreferenced pin inside it.
 	unsafe := write("unsafe-parent", false)
-	if err := applyWindowsOwnedDACL(pins, owner, windowsRuntimeLegacyRootDACL(sid)); err != nil {
+	if err := applyWindowsOwnedDACL(pins, owner, "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;"+sid+")"); err != nil {
 		t.Fatal(err)
 	}
 	if err := pruneProtectedWindowsPins(context.Background(), pins, sid, nil, 32); err == nil {

@@ -59,7 +59,7 @@ func TestARollbackServiceStillRunningIsLeftToFinish(t *testing.T) {
 		t.Skip("the transient service is Linux only")
 	}
 	executable, source, home := suppliedInstallFixture(t)
-	layout, err := service.UserLayout(runtime.GOOS, os.Getuid())
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestARollbackServiceStillRunningIsLeftToFinish(t *testing.T) {
 		}
 		return exec.CommandContext(ctx, "/bin/sh", "-c", "cat >/dev/null")
 	}
-	_, err = InstallRunningBinary(t.Context(), executable, source, filepath.Join(home, "bin"), "")
+	_, err = installRunningBinaryIn(t.Context(), executable, source, filepath.Join(home, "bin"), "")
 	var failure *CommandFailure
 	if !errors.As(err, &failure) || !failure.StillFinishing() {
 		t.Fatalf("a rollback still running as a service = %v, want a still-finishing failure", err)

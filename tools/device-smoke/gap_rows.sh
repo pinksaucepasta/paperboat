@@ -19,7 +19,7 @@ LOGS=${SMOKE_RESULTS_DIR:-$HERE/results}/gap; mkdir -p "$LOGS"; chmod 700 "$LOGS
 for name in "$AN" "$BN"; do [[ $name =~ ^(test|smoke|test)-[A-Za-z0-9._-]+$ ]] || { echo "alias '$name' is not a throwaway machine name" >&2; exit 2; }; done
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=20)
 # PB_SMOKE_ALLOW_REAL_HOME: A and B are the devices under test (winhost.refuse_real_home)
-ENVLINE='export PATH=$HOME/.local/bin:$PATH XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} PB_SMOKE_ALLOW_REAL_HOME=1; cd /tmp/pbts &&'
+ENVLINE='export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} PB_SMOKE_ALLOW_REAL_HOME=1; cd /tmp/pbts &&'
 stage() { python3 "$HERE/stage_fixtures.py" "$HERE" | "${SSH[@]}" "$1" 'umask 077; rm -rf /tmp/pbts && mkdir /tmp/pbts && tar -xzf - -C /tmp/pbts'; }
 cleanup() { local host; for host in "$A" "$B"; do "${SSH[@]}" -n "$host" 'rm -rf /tmp/pbts /tmp/pb-gap-*' || echo "cleanup of $host failed" >&2; done; }
 for host in "$A" "$B"; do stage "$host" || { echo "cannot stage the harness on $host" >&2; exit 2; }; done
@@ -48,17 +48,17 @@ case $GROUP in
     row https-front-desk "$B" 320 '' "python3 https_front_desk.py $AN"
     row config-sync-lifecycle "$B" 1500 '' "python3 config_sync_lifecycle.py $BN"
     # F8-09..F8-12 (the other scenarios of the same script) are the billing-policy-tunnels lane's tunnel-origin row
-    row preview-origin "$B" 600 '' 'python3 tunnel_origin_rows.py --pb $HOME/.local/bin/pb --out /tmp/pbts/preview-origin.jsonl --only preview'
+    row preview-origin "$B" 600 '' 'python3 tunnel_origin_rows.py --pb /usr/local/bin/pb --out /tmp/pbts/preview-origin.jsonl --only preview'
     ;;
   update)
     [[ $OTHER =~ ^20[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.(0|[1-9][0-9]*)$ ]] || { echo "update: set SMOKE_GAP_OTHER to a different official release" >&2; exit 2; }
-    here=$("${SSH[@]}" -n "$A" '$HOME/.local/bin/pb version --json' | grep -oE '20[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]+' | head -1)
+    here=$("${SSH[@]}" -n "$A" '/usr/local/bin/pb version --json' | grep -oE '20[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]+' | head -1)
     [ -n "$here" ] && [ "$here" != "$OTHER" ] || { echo "update: A must run an official release other than SMOKE_GAP_OTHER (A: ${here:-not a release})" >&2; exit 2; }
     case $("${SSH[@]}" -n "$A" uname -m) in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; *) echo "update: unsupported architecture on $A" >&2; exit 2 ;; esac
     "${SSH[@]}" -n "$A" "set -e; cd /tmp; curl -fsSL --retry 3 -o pb-gap-here $RELEASES/$here/pb-linux-$arch; curl -fsSL --retry 3 -o pb-gap-other $RELEASES/$OTHER/pb-linux-$arch; curl -fsSL --retry 3 -o pb-gap-wrong $RELEASES/$OTHER/pb-darwin-arm64; chmod 700 pb-gap-*" ||
       { echo "update: cannot fetch the release binaries on $A" >&2; exit 2; }
     # each update row needs a candidate other than what A runs now, whatever the rows before it did
-    candidate() { if "${SSH[@]}" -n "$A" '$HOME/.local/bin/pb version --json' | grep -qF "\"$OTHER\""; then echo /tmp/pb-gap-here; else echo /tmp/pb-gap-other; fi; }
+    candidate() { if "${SSH[@]}" -n "$A" '/usr/local/bin/pb version --json' | grep -qF "\"$OTHER\""; then echo /tmp/pb-gap-here; else echo /tmp/pb-gap-other; fi; }
     # official check/download/status/bundle/tamper/offline reinstall: its published one-liner installs Latest and expects
     # nothing newer, so it runs only when A's release is Latest
     latest=$("${SSH[@]}" -n "$A" "curl -fsSL --max-time 60 -o /dev/null -w '%{url_effective}' ${RELEASES%/download}/latest" | sed 's#.*/tag/##')

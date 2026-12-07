@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unsafe"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
@@ -55,115 +54,30 @@ func pinWindowsArtifactAncestors(path string) (func() error, error) {
 	return closeAll, nil
 }
 
-func prepareWindowsAccountPinRoot(ctx context.Context, layout service.Layout, ownerSID string) (resultErr error) {
-	canonical, err := service.WindowsUserLayout(ownerSID)
-	if err != nil || canonical.Instance != layout.Instance || !strings.EqualFold(canonical.InstallRoot, layout.InstallRoot) {
+// prepareWindowsAccountPinRoot secures the install root the release slots live under. With one system install that
+// root is the shared product directory the machine guard secures for every account, so it carries no account: the
+// installed account is bound by the machine state root and the slots below. A first install has no runtime record
+// yet; a record naming another account refuses.
+func prepareWindowsAccountPinRoot(ctx context.Context, layout service.Layout, ownerSID string) error {
+	canonical, err := service.DefaultLayout("windows")
+	if err != nil || !strings.EqualFold(canonical.InstallRoot, layout.InstallRoot) || !validSID(ownerSID) {
 		return ErrInvalidRequest
 	}
-	if _, err := os.Lstat(layout.InstallRoot); installNotExistOnly(err) {
-		// A clean machine has neither the Paperboat nor users parent yet.
-		// Establish those shared, read-only namespaces before the protected
-		// single-directory account creation; CreateDirectory is not recursive.
-		for _, parent := range []string{filepath.Dir(filepath.Dir(layout.InstallRoot)), filepath.Dir(layout.InstallRoot)} {
-			if err := ensureWindowsExecutableDirectory(parent, ""); err != nil {
-				return hostInstallFailure("prepare shared Windows release directory", err)
-			}
-		}
-		return ensureWindowsMachineDirectory(layout.InstallRoot, ownerSID)
-	} else if err != nil {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := refuseWindowsRootForAnotherOwner(ownerSID); err != nil {
 		return err
 	}
 	owner, err := windowsRuntimeTrustedOwner()
 	if err != nil {
 		return err
 	}
-	handle, _, err := openWindowsRuntimeObject(layout.InstallRoot, true)
-	if err != nil {
-		return err
-	}
-	defer func() { resultErr = errors.Join(resultErr, windows.CloseHandle(handle)) }()
-	if checkWindowsRuntimeHandleSecurity(handle, owner, windowsRuntimeCurrentRootDACL(ownerSID)) == nil {
+	// Already-correct custody needs no exclusive writer.
+	if windowsRuntimeSecurityMatches(layout.InstallRoot, owner, sharedProgramRootDACL) {
 		return nil
 	}
-	// Adoption of an inherited Program Files account namespace requires its
-	// protected enrollment and exact installed bytes, not a caller source claim.
-	installed, err := LoadWindowsRuntimeConfigForInstance(layout.Instance)
-	if err != nil {
-		return err
-	}
-	if installed.OwnerSID != ownerSID || installed.EnrollmentPending {
-		return ErrInvalidRequest
-	}
-	if err := installed.Source.Verify(layout.Binary); err != nil {
-		return err
-	}
-	if installed.Source.Distribution == installsource.Official {
-		if err := verifyWindowsInstalledBinary(ctx, layout.Binary, installed.Source.Architecture); err != nil {
-			return err
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	release, err := pinWindowsArtifactAncestors(filepath.Dir(layout.InstallRoot))
-	if err != nil {
-		return err
-	}
-	defer func() { resultErr = errors.Join(resultErr, release()) }()
-	parent, err := openWindowsRuntimeSecurityObject(filepath.Dir(layout.InstallRoot))
-	if err != nil {
-		return err
-	}
-	defer func() { resultErr = errors.Join(resultErr, windows.CloseHandle(parent)) }()
-	if err := checkWindowsReadonlyAccountDirectory(parent, ownerSID); err != nil {
-		return err
-	}
-	if err := checkWindowsReadonlyAccountDirectory(handle, ownerSID); err != nil {
-		return err
-	}
-	return applyWindowsHandleOwnedDACL(handle, owner, windowsRuntimeCurrentRootDACL(ownerSID))
-}
-
-func checkWindowsReadonlyAccountDirectory(handle windows.Handle, ownerSID string) error {
-	sd, err := windows.GetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
-	if err != nil {
-		return err
-	}
-	owner, _, err := sd.Owner()
-	if err != nil {
-		return err
-	}
-	if owner.String() != "S-1-5-18" && owner.String() != "S-1-5-32-544" {
-		return ErrInvalidRequest
-	}
-	acl, _, err := sd.DACL()
-	if err != nil || acl == nil {
-		return errors.Join(ErrInvalidRequest, err)
-	}
-	const installerSID = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
-	for index := uint32(0); index < uint32(acl.AceCount); index++ {
-		var ace *windows.ACCESS_ALLOWED_ACE
-		if err := windows.GetAce(acl, index, &ace); err != nil {
-			return err
-		}
-		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
-			return ErrInvalidRequest
-		}
-		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart)).String()
-		if sid == "S-1-5-18" || sid == "S-1-5-32-544" || sid == installerSID {
-			continue
-		}
-		if sid == "S-1-3-0" && ace.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0 && ace.Mask == windows.GENERIC_ALL {
-			continue
-		}
-		if sid != "S-1-5-32-545" && sid != "S-1-15-2-1" && sid != "S-1-15-2-2" && sid != ownerSID {
-			return ErrInvalidRequest
-		}
-		if ace.Mask != 0x1200a9 && ace.Mask != windows.GENERIC_READ|windows.GENERIC_EXECUTE {
-			return ErrInvalidRequest
-		}
-	}
-	return nil
+	return secureSharedProgramRoot(layout.InstallRoot)
 }
 
 func protectVerifiedWindowsReleasePin(ctx context.Context, path string, source installsource.Source, ownerSID string) (resultErr error) {

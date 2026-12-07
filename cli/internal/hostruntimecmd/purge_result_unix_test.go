@@ -106,7 +106,7 @@ func (f nativePurgeFaultFixture) DiagnosticCode() string  { return "purge_uninst
 
 // F1-09: a failed uninstall must say what is left, not only which step failed.
 func TestPurgeResultCarriesWhatRemains(t *testing.T) {
-	items := []string{"/Library/LaunchDaemons/io.paperboat.machineguard.plist", "process 412 (/Library/PrivilegedHelperTools/Paperboat/users/u501/bin/pb)"}
+	items := []string{"/Library/LaunchDaemons/io.paperboat.machineguard.plist", "process 412 (/Library/PrivilegedHelperTools/Paperboat/bin/pb)"}
 	var output bytes.Buffer
 	_ = writePurgeResult(t.Context(), &output, errors.Join(withPurgeStage("machine_guard", syscall.EIO), withPurgeStage("final_inventory", unixLeftoverError{items: items})))
 	var incomplete PurgeIncomplete
@@ -134,7 +134,7 @@ func TestPurgeResultCarriesWhatRemains(t *testing.T) {
 // success and is validated like the leftovers: absolute paths or processes only, bounded.
 func TestPurgeResultCarriesWhatWasRemovedByName(t *testing.T) {
 	var output bytes.Buffer
-	removed := []string{"/etc/systemd/system/paperboat-hostd-u1001.service", "process 4001 (/usr/local/libexec/paperboat/users/u1001/bin/pb)"}
+	removed := []string{"/etc/systemd/system/paperboat-hostd.service", "process 4001 (/usr/local/libexec/paperboat/bin/pb)"}
 	if err := writePurgeResult(t.Context(), &output, nil, removed...); err != nil {
 		t.Fatal(err)
 	}

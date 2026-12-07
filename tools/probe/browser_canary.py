@@ -62,7 +62,7 @@ class Config:
         self.engines = env.get("BROWSER_CANARY_ENGINES", "chromium").split()
         self.signed_out = env.get("BROWSER_CANARY_SIGNED_OUT", "signin")
         self.machines = env.get("BROWSER_CANARY_MACHINES", "canary-")
-        self.pb = env.get("PB", ".local/bin/pb")
+        self.pb = env.get("PB", "/usr/local/bin/pb")
         if self.signed_out not in ("signin", "content") or not self.edges:
             raise ValueError("BROWSER_CANARY_SIGNED_OUT is signin or content, and CANARY_EDGES names at least one edge")
 

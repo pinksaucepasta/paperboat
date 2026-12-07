@@ -36,7 +36,7 @@ func applyLocalAccessConfig(ctx context.Context, cfg *config.Config, domain stri
 	if err != nil {
 		return err
 	}
-	state, err := localdaemon.InspectCurrentUserService(ctx, executable)
+	state, err := localdaemon.InspectSystemService(ctx, executable)
 	if err != nil {
 		return err
 	}
@@ -56,7 +56,7 @@ func applyLocalAccessConfig(ctx context.Context, cfg *config.Config, domain stri
 		return errors.New("this computer has no local access domain; run pb install again")
 	}
 	changedDomain := priorDomain != nextDomain
-	if err = localdaemon.StopCurrentUserService(ctx, executable); err != nil {
+	if err = localdaemon.StopSystemService(ctx, executable); err != nil {
 		return err
 	}
 	restore := func(cause error) error {
@@ -66,7 +66,7 @@ func applyLocalAccessConfig(ctx context.Context, cfg *config.Config, domain stri
 		if changedDomain {
 			trustErr = hostruntimecmd.ConfigureBrowserDomain(recovery, priorDomain)
 		}
-		startErr := localdaemon.StartCurrentUserService(recovery, executable)
+		startErr := localdaemon.StartSystemService(recovery, executable)
 		return errors.Join(cause, trustErr, startErr)
 	}
 	if changedDomain {
@@ -77,7 +77,7 @@ func applyLocalAccessConfig(ctx context.Context, cfg *config.Config, domain stri
 			return restore(fmt.Errorf("retire previous browser certificate trust: %w", err))
 		}
 	}
-	if err = localdaemon.StartCurrentUserService(ctx, executable); err != nil {
+	if err = localdaemon.StartSystemService(ctx, executable); err != nil {
 		return restore(fmt.Errorf("activate local browser settings: %w", err))
 	}
 	paths, err := localdaemon.CurrentUserPaths()

@@ -30,7 +30,7 @@ from dev_targets import smoke_value
 HERE = os.path.dirname(os.path.abspath(__file__))
 SSH = ['-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=20', '-o', 'StrictHostKeyChecking=accept-new']
 DEVICE = winhost.WindowsDevice()
-PB_LINUX = '$HOME/.local/bin/pb'
+PB_LINUX = '/usr/local/bin/pb'
 PEER = smoke_value('SMOKE_PEER_SSH') or smoke_value('SMOKE_LINUX_SSH')
 
 
@@ -190,7 +190,7 @@ def check_pair_firewall_failure(win, args):
                f"if (Test-Path '{NET_SECURITY}.pbtest') {{ Rename-Item -Path '{NET_SECURITY}.pbtest' -NewName NetSecurity }}")
     assert code != 0 and receipt.get('ok') is False, 'pair succeeded although the firewall step could not run'
     assert receipt['error'].get('message'), 'the failed pair gave no message'
-    start_type = powershell_on_device("(Get-Service | Where-Object { $_.Name -like 'PaperboatLocalDaemon-*' } | Select-Object -First 1).StartType")[1].strip()
+    start_type = powershell_on_device("(Get-Service | Where-Object { $_.Name -like 'PaperboatLocalDaemon*' } | Select-Object -First 1).StartType")[1].strip()
     assert start_type != 'Disabled', 'the failed pair left the local daemon disabled'
     code, receipt = win.json('pair', '--name', args.machine, timeout=420)
     assert code == 0 and receipt.get('ok'), 'the retry without a token failed: ' + json.dumps(receipt.get('error', {}))[:200]
@@ -209,7 +209,7 @@ def check_update(win, args):
     assert data.get('changed') is True and data.get('version') == args.expect_version, f"update reported {data.get('previous_version')} -> {data.get('version')}"
     check_version(win, args)
     wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), 120, 'doctor healthy after the update')
-    count = "(Get-Service | Where-Object { $_.Name -like 'PaperboatSessionOwner-*' -or $_.Name -like 'PaperboatSshd-*' } | Measure-Object).Count"
+    count = "(Get-Service | Where-Object { $_.Name -like 'PaperboatSessionOwner*' -or $_.Name -like 'PaperboatSshd-*' } | Measure-Object).Count"
     wait_for(lambda: powershell_on_device(count)[1].strip() == '2', 120, 'only the new session-owner and SSH generation left')
 
 
@@ -270,7 +270,7 @@ def service_paths():
 
 
 def versions_dir():
-    return powershell_on_device("Get-ChildItem 'C:\\Program Files\\Paperboat\\users\\*\\releases\\versions' -Directory | ForEach-Object Name")[1].split()
+    return powershell_on_device("Get-ChildItem 'C:\\Program Files\\Paperboat\\releases\\versions' -Directory | ForEach-Object Name")[1].split()
 
 
 def check_update_restart_failure(win, args):

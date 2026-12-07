@@ -61,30 +61,6 @@ func TestDefaultLayoutsAreFixedAndBounded(t *testing.T) {
 	}
 }
 
-func TestWindowsUserLayoutIsStableAndIsolated(t *testing.T) {
-	first, err := WindowsUserLayout("S-1-5-21-1-2-3-1001")
-	if err != nil {
-		t.Fatal(err)
-	}
-	repeat, err := WindowsUserLayout("S-1-5-21-1-2-3-1001")
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := WindowsUserLayout("S-1-5-21-1-2-3-1002")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first.Instance != repeat.Instance || first.Binary != repeat.Binary {
-		t.Fatal("same SID produced unstable Windows layout")
-	}
-	if first.Instance == second.Instance || first.Binary == second.Binary || first.HostdSocket == second.HostdSocket || first.UpdateStateRoot == second.UpdateStateRoot {
-		t.Fatalf("different SIDs share Windows runtime layout: first=%+v second=%+v", first, second)
-	}
-	if len(first.Instance) != 25 || first.Instance[0] != 'u' {
-		t.Fatalf("instance=%q", first.Instance)
-	}
-}
-
 func TestDefaultWindowsLayoutUsesCanonicalSeparators(t *testing.T) {
 	layout, err := DefaultLayout("windows")
 	if err != nil {
@@ -136,7 +112,7 @@ func TestHostdAndUpdaterInstallersUseStableDaemon(t *testing.T) {
 				t.Fatal("stable components must not restart on definition upgrades")
 			}
 			if platform == "linux" {
-				if !strings.HasSuffix(hostd.DefinitionPath(), "/etc/systemd/system/paperboat-hostd.service") || !strings.HasSuffix(updater.DefinitionPath(), "/etc/systemd/system/paperboat-updated.service") {
+				if !strings.HasSuffix(hostd.DefinitionPath(), "/etc/systemd/system/paperboat-hostd-"+testGeneration(HostdKind)+".service") || !strings.HasSuffix(updater.DefinitionPath(), "/etc/systemd/system/paperboat-updated.service") {
 					t.Fatalf("paths hostd=%q updater=%q", hostd.DefinitionPath(), updater.DefinitionPath())
 				}
 				hostdDefinition, err := hostd.render()
@@ -152,7 +128,7 @@ func TestHostdAndUpdaterInstallersUseStableDaemon(t *testing.T) {
 						t.Fatalf("hostd missing %q:\n%s", expected, hostdDefinition)
 					}
 				}
-				for _, expected := range []string{"User=root", "Group=root", "RuntimeDirectory=paperboat-updated", "NoNewPrivileges=true", "After=local-fs.target network-online.target", "Wants=network-online.target", "PAPERBOAT_RELEASE_ROOT=" + layout.ReleasesRoot, "PAPERBOAT_BINARY=" + layout.Binary, "PAPERBOAT_BINARY_ROLLBACK=" + layout.BinaryRollback, "PAPERBOAT_BINARY_STAGED=" + layout.BinaryStaged, "PAPERBOAT_UPDATED_SOCKET=" + updaterControlSocket(platform, layout.Instance), `"daemon" "__runtime-updated"`} {
+				for _, expected := range []string{"User=root", "Group=root", "RuntimeDirectory=paperboat-updated", "NoNewPrivileges=true", "After=local-fs.target network-online.target", "Wants=network-online.target", "PAPERBOAT_RELEASE_ROOT=" + layout.ReleasesRoot, "PAPERBOAT_BINARY=" + layout.Binary, "PAPERBOAT_BINARY_ROLLBACK=" + layout.BinaryRollback, "PAPERBOAT_BINARY_STAGED=" + layout.BinaryStaged, "PAPERBOAT_UPDATED_SOCKET=" + updaterControlSocket(platform), `"daemon" "__runtime-updated"`} {
 					if !strings.Contains(string(updaterDefinition), expected) {
 						t.Fatalf("updater missing %q:\n%s", expected, updaterDefinition)
 					}
@@ -237,18 +213,18 @@ func TestComponentControllerUsesStableRoleServiceNames(t *testing.T) {
 		kind     string
 		want     string
 	}{
-		{platform: "linux", kind: HostdKind, want: "paperboat-hostd-u501-" + testGeneration(HostdKind) + ".service"},
-		{platform: "linux", kind: UpdaterKind, want: "paperboat-updated-u501.service"},
-		{platform: "darwin", kind: HostdKind, want: HostdLabel + ".u501." + testGeneration(HostdKind)},
-		{platform: "darwin", kind: UpdaterKind, want: UpdaterLabel + ".u501"},
+		{platform: "linux", kind: HostdKind, want: "paperboat-hostd-" + testGeneration(HostdKind) + ".service"},
+		{platform: "linux", kind: UpdaterKind, want: "paperboat-updated.service"},
+		{platform: "darwin", kind: HostdKind, want: HostdLabel + "." + testGeneration(HostdKind)},
+		{platform: "darwin", kind: UpdaterKind, want: UpdaterLabel},
 	} {
 		t.Run(test.platform+"_"+test.kind, func(t *testing.T) {
-			controller, err := ComponentController(test.platform, test.kind, 501, ExecRunner{})
+			controller, err := ComponentController(test.platform, test.kind, 0, ExecRunner{})
 			if test.kind == HostdKind {
-				if _, fixed := ComponentController(test.platform, test.kind, 501, ExecRunner{}); fixed == nil {
+				if _, fixed := ComponentController(test.platform, test.kind, 0, ExecRunner{}); fixed == nil {
 					t.Fatal("hostd has a fixed unit beside its generations")
 				}
-				controller, err = HostdController(test.platform, testGeneration(HostdKind), 501, ExecRunner{})
+				controller, err = HostdController(test.platform, testGeneration(HostdKind), 0, ExecRunner{})
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -259,8 +235,8 @@ func TestComponentControllerUsesStableRoleServiceNames(t *testing.T) {
 					t.Fatalf("unit=%q want=%q", value.Unit, test.want)
 				}
 			case LaunchdController:
-				if value.Label != test.want || value.UserDomain {
-					t.Fatalf("label=%q user_domain=%v", value.Label, value.UserDomain)
+				if value.Label != test.want {
+					t.Fatalf("label=%q", value.Label)
 				}
 			default:
 				t.Fatalf("controller=%T", controller)

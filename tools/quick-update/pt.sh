@@ -8,8 +8,8 @@ start)
  mkdir -p $D/www && echo ok > $D/www/index.html
  systemd-run --user -q --unit gap-http -p WorkingDirectory=$D/www python3 -m http.server 18765 --bind 127.0.0.1
  sleep 1
- systemd-run --user -q --unit gap-tunnel -p StandardOutput=file:$D/tunnel.out -p StandardError=file:$D/tunnel.err $HOME/.local/bin/pb tunnel --ephemeral 18765 --json
- systemd-run --user -q --unit gap-preview -p StandardOutput=file:$D/preview.out -p StandardError=file:$D/preview.err $HOME/.local/bin/pb preview 18765 --json
+ systemd-run --user -q --unit gap-tunnel -p StandardOutput=file:$D/tunnel.out -p StandardError=file:$D/tunnel.err /usr/local/bin/pb tunnel --ephemeral 18765 --json
+ systemd-run --user -q --unit gap-preview -p StandardOutput=file:$D/preview.out -p StandardError=file:$D/preview.err /usr/local/bin/pb preview 18765 --json
  i=0; while [ $i -lt 40 ]; do
   p=$(grep -ho '"endpoint":"[^"]*"' $D/preview.out 2>/dev/null | head -1 | cut -d'"' -f4); t=$(grep -ho '"endpoint":"[^"]*"' $D/tunnel.out 2>/dev/null | head -1 | cut -d'"' -f4)
   [ -n "$p" ] && [ -n "$t" ] && break; i=$((i+1)); sleep 1; done

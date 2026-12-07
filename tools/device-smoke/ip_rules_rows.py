@@ -8,7 +8,7 @@ A runs on this host, B through --observer-b-cmd (e.g. `ssh tester@host.example.t
 Checks: show (empty), deny one address, allow-only, each flag replaces only its own list, deny beats allow, `--allow` /0 and a
 malformed address are refused and change nothing, a CIDR form, `--clear`. Everything it creates it removes again.
 
-Usage: ip_rules_rows.py --kind tunnel|preview --machine-cmd '<prefix>' --observer-b-cmd '<prefix>' [--pb /home/pbt/.local/bin/pb]
+Usage: ip_rules_rows.py --kind tunnel|preview --machine-cmd '<prefix>' --observer-b-cmd '<prefix>' [--pb /usr/local/bin/pb]
 """
 import argparse
 import ipaddress
@@ -110,7 +110,7 @@ def main():
     parser.add_argument('--machine-cmd', default='', help='command prefix that runs a command on the machine (not with --windows)')
     parser.add_argument('--windows', action='store_true', help='the machine is the Windows device selected by SMOKE_WINDOWS_SSH and PB_SMOKE_WINDOWS_PB')
     parser.add_argument('--observer-b-cmd', required=True)
-    parser.add_argument('--pb', default='/home/pbt/.local/bin/pb', help='pb on the machine (ignored with --windows)')
+    parser.add_argument('--pb', default='/usr/local/bin/pb', help='pb on the machine (ignored with --windows)')
     parser.add_argument('--output', default='')
     parser.add_argument('--wait', type=int, default=RULE_BOUND, help='seconds a rule may take to reach the edge (the bound of the check)')
     args = parser.parse_args()

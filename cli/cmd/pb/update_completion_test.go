@@ -31,7 +31,7 @@ func TestUpdateFromReportsFailuresAfterTheInstallLanded(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := withUpdateDependencies(t.Context(), func(deps *updateDependencies) {
-		deps.install = func(context.Context, string, installsource.Source, string, bool, string, string) (string, error) {
+		deps.install = func(context.Context, string, installsource.Source, string, bool, string) (string, error) {
 			return notAProgram, nil
 		}
 	})
@@ -64,7 +64,7 @@ func TestUpdateFromSaysWhenItIsAlreadyOnThatVersion(t *testing.T) {
 		command := &cobra.Command{Use: "update"}
 		command.Flags().Bool("json", false, "")
 		command.SetOut(&out)
-		if err := writeUpdateFromResult(command, test.previous, "/home/u/.local/bin/pb", actual); err != nil {
+		if err := writeUpdateFromResult(command, test.previous, "/usr/local/bin/pb", actual); err != nil {
 			t.Fatal(err)
 		}
 		if !strings.Contains(out.String(), test.want) {
@@ -146,7 +146,7 @@ func TestUpdateFromRefusesWhileSSHConnectionsAreOpen(t *testing.T) {
 	installs := 0
 	var openConnections func(context.Context) (liveconnections.Counts, error)
 	ctx := withUpdateDependencies(t.Context(), func(deps *updateDependencies) {
-		deps.install = func(context.Context, string, installsource.Source, string, bool, string, string) (string, error) {
+		deps.install = func(context.Context, string, installsource.Source, string, bool, string) (string, error) {
 			installs++
 			return "", errors.New("stop after the install was attempted")
 		}

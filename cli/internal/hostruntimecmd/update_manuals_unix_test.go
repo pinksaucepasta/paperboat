@@ -19,7 +19,7 @@ import (
 )
 
 func TestUnixManualRefresherConstruction(t *testing.T) {
-	layout, err := service.UserLayout(runtime.GOOS, 1000)
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,10 +44,10 @@ func TestUnixManualRefreshCommandIdentity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			directory, home, username := "/home/enrolled/.local/share/man", owner.Home, owner.User
-			uid, gid := uint32(owner.UID), uint32(owner.GID)
+			directory, home, username := "/usr/local/share/man", "/root", "root"
+			uid, gid := uint32(0), uint32(0)
 			if platform == "darwin" {
-				directory, home, username, uid, gid = "/usr/local/share/man", "/var/root", "root", 0, 0
+				home = "/var/root"
 			}
 			want := []string{"/protected/bin/pb", "--no-customization", "__man-pages", "--directory", directory}
 			if !reflect.DeepEqual(cmd.Args, want) {

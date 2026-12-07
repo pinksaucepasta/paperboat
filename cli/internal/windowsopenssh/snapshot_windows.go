@@ -48,7 +48,7 @@ func CaptureService(ctx context.Context, config Config) (*ServiceSnapshot, error
 	if err != nil {
 		return nil, err
 	}
-	if !sameOwnedServiceCommand(c.BinaryPathName, config.ServiceExecutable, config) || !strings.EqualFold(c.ServiceStartName, "LocalSystem") {
+	if !sameServiceCommand(c.BinaryPathName, config.ServiceExecutable) || !strings.EqualFold(c.ServiceStartName, "LocalSystem") {
 		return nil, ErrServiceOwnership
 	}
 	status, err := s.Query()
@@ -111,7 +111,7 @@ func RestoreService(ctx context.Context, config Config, state ServiceSnapshot) e
 		return nil
 	}
 	c := state.Configuration
-	if !sameOwnedServiceCommand(c.BinaryPathName, config.ServiceExecutable, config) || !strings.EqualFold(c.ServiceStartName, "LocalSystem") {
+	if !sameServiceCommand(c.BinaryPathName, config.ServiceExecutable) || !strings.EqualFold(c.ServiceStartName, "LocalSystem") {
 		return ErrServiceOwnership
 	}
 	// Existing registrations must prove the same owned namespace before mutation.
@@ -133,7 +133,7 @@ func RestoreService(ctx context.Context, config Config, state ServiceSnapshot) e
 			s.Close()
 			return e
 		}
-		if !sameOwnedServiceCommand(current.BinaryPathName, config.ServiceExecutable, config) {
+		if !sameServiceCommand(current.BinaryPathName, config.ServiceExecutable) {
 			s.Close()
 			return ErrServiceOwnership
 		}

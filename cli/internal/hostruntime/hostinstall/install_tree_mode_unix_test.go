@@ -15,11 +15,11 @@ func TestMkdirAllExactModeIgnoresStrictUmask(t *testing.T) {
 	old := syscall.Umask(0o077)
 	defer syscall.Umask(old)
 	base := t.TempDir()
-	leaf := filepath.Join(base, "paperboat", "users", "u1000", "bin")
+	leaf := filepath.Join(base, "paperboat", "releases", "versions", "bin")
 	if err := mkdirAllExactMode(leaf, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{filepath.Join(base, "paperboat"), filepath.Join(base, "paperboat", "users"), filepath.Join(base, "paperboat", "users", "u1000"), leaf} {
+	for _, path := range []string{filepath.Join(base, "paperboat"), filepath.Join(base, "paperboat", "releases"), filepath.Join(base, "paperboat", "releases", "versions"), leaf} {
 		info, err := os.Lstat(path)
 		if err != nil {
 			t.Fatal(err)
@@ -40,7 +40,7 @@ func TestMkdirAllExactModeIgnoresStrictUmask(t *testing.T) {
 func TestEnsureInstallTreeUnderRepairsOnlyRootOwnedBase(t *testing.T) {
 	base := t.TempDir()
 	root := filepath.Join(base, "paperboat")
-	if err := os.MkdirAll(filepath.Join(root, "users"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "releases"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	outside := filepath.Join(base, "other")
@@ -51,10 +51,10 @@ func TestEnsureInstallTreeUnderRepairsOnlyRootOwnedBase(t *testing.T) {
 	if err := os.Symlink(root, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := ensureInstallTreeUnder(link, filepath.Join(link, "users")); err == nil {
+	if err := ensureInstallTreeUnder(link, filepath.Join(link, "releases")); err == nil {
 		t.Fatal("a symlinked base must be refused")
 	}
-	err := ensureInstallTreeUnder(root, filepath.Join(root, "users", "u1", "bin"))
+	err := ensureInstallTreeUnder(root, filepath.Join(root, "releases", "v1", "bin"))
 	if os.Geteuid() != 0 {
 		if err == nil {
 			t.Fatal("a non-root-owned base must be refused")
@@ -64,7 +64,7 @@ func TestEnsureInstallTreeUnderRepairsOnlyRootOwnedBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{root, filepath.Join(root, "users"), filepath.Join(root, "users", "u1", "bin")} {
+	for _, path := range []string{root, filepath.Join(root, "releases"), filepath.Join(root, "releases", "v1", "bin")} {
 		if info, _ := os.Lstat(path); info.Mode().Perm() != 0o755 {
 			t.Fatalf("%s mode = %v, want 0755", path, info.Mode().Perm())
 		}

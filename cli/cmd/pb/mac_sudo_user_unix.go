@@ -15,18 +15,22 @@ import (
 
 // macRootRunsAsSudoUser makes `pb install`, `pb pair`, `pb update` and `pb reset` run with sudo on macOS act for the
 // user who ran sudo: pb runs itself again as that user (their uid, groups and HOME; SUDO_* dropped) and exits with its
-// status. Only a root run with no normal user to act for is refused.
+// status. That user is the operator account the install records. A root run with no normal user to act for (a root
+// login) continues as root.
 func macRootRunsAsSudoUser(platform string, euid int) error {
-	if refuseMacRootInstall(platform, euid) == nil {
+	if platform != "darwin" || euid != 0 {
 		return nil
 	}
 	// sudo sets SUDO_UID/SUDO_GID; a CGO-less build cannot look macOS users up (they are not in /etc/passwd).
 	name := os.Getenv("SUDO_USER")
 	uid, uidErr := strconv.ParseUint(os.Getenv("SUDO_UID"), 10, 32)
 	gid, gidErr := strconv.ParseUint(os.Getenv("SUDO_GID"), 10, 32)
-	executable, exeErr := os.Executable()
-	if name == "" || name == "root" || uidErr != nil || gidErr != nil || uid == 0 || exeErr != nil {
-		return commandRejection{reason: commandRejectMacRootInstall}
+	if name == "" || name == "root" || uidErr != nil || gidErr != nil || uid == 0 {
+		return nil
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return err
 	}
 	home := "/Users/" + name
 	if account, err := user.Lookup(name); err == nil && account.HomeDir != "" {
@@ -55,14 +59,13 @@ func macRootRunsAsSudoUser(platform string, euid int) error {
 	child := exec.Command(executable, os.Args[1:]...) // other-os: macOS only
 	child.Stdin, child.Stdout, child.Stderr, child.Env = os.Stdin, os.Stdout, os.Stderr, environment
 	child.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: groups}}
-	err := child.Run()
+	err = child.Run()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		os.Exit(exit.ExitCode())
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "pb could not start as %s: %v\n", name, err)
-		return commandRejection{reason: commandRejectMacRootInstall}
+		return fmt.Errorf("pb could not start as %s: %w", name, err)
 	}
 	os.Exit(0)
 	return nil

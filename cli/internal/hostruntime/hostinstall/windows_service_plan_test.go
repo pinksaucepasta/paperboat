@@ -330,12 +330,12 @@ func TestWindowsRepairPlanCleansSSHOnlyAfterARepairPhaseFails(t *testing.T) {
 }
 
 func TestWindowsActivatorOwnershipAcceptsOnlyVersionedReleaseBinary(t *testing.T) {
-	layout, err := service.WindowsUserLayout("S-1-5-21-196874002-3579808280-620482841-1030")
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		t.Fatal(err)
 	}
 	valid := layout.ReleasesRoot + `\versions\2026.08.28.1\pb.exe`
-	if !windowsActivatorServiceOwned(layout, valid, []string{"daemon", "__runtime-activate", "--instance", layout.Instance}, "LocalSystem") {
+	if !windowsActivatorServiceOwned(layout, valid, []string{"daemon", "__runtime-activate"}, "LocalSystem") {
 		t.Fatalf("owned activator target rejected: %q", valid)
 	}
 	// A custom build's slot from WindowsPinnedSourcePath.
@@ -347,16 +347,8 @@ func TestWindowsActivatorOwnershipAcceptsOnlyVersionedReleaseBinary(t *testing.T
 			t.Fatalf("unowned activator target accepted: %q", invalid)
 		}
 	}
-	if windowsActivatorServiceOwned(layout, valid, []string{"daemon", "__runtime-updated", "--instance", layout.Instance}, "LocalSystem") || windowsActivatorServiceOwned(layout, valid, []string{"daemon", "__runtime-activate", "--instance", layout.Instance}, "User") || windowsActivatorServiceOwned(layout, valid, []string{"daemon", "__runtime-activate", "--instance", "u000000000000000000000000"}, "LocalSystem") {
+	if windowsActivatorServiceOwned(layout, valid, []string{"daemon", "__runtime-updated"}, "LocalSystem") || windowsActivatorServiceOwned(layout, valid, []string{"daemon", "__runtime-activate"}, "User") || windowsActivatorServiceOwned(layout, valid, []string{"daemon", "__runtime-activate", "--instance", "u000000000000000000000000"}, "LocalSystem") {
 		t.Fatal("unowned activator service command accepted")
-	}
-	if windowsActivatorServiceOwned(layout, valid, []string{"daemon", "__runtime-activate"}, "LocalSystem") || windowsActivatorServiceOwned(layout, valid, []string{"daemon", "__runtime-activate", "--instance", ""}, "LocalSystem") {
-		t.Fatal("missing instance accepted")
-	}
-	empty := layout
-	empty.Instance = ""
-	if windowsActivatorServiceOwned(empty, valid, []string{"daemon", "__runtime-activate", "--instance", ""}, "LocalSystem") {
-		t.Fatal("unscoped activator accepted")
 	}
 }
 

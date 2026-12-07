@@ -15,7 +15,7 @@ PRIVATE=os.environ.get('QV_PRIVATE')=='1'
 SSHX=lambda c:['bash','-c',c] if LOCAL else ['ssh',H,c]
 PUT=lambda src,dst:['cp',src,os.path.expanduser('~/'+dst)] if LOCAL else ['scp','-q',src,f'{H}:{dst}']
 SRV=os.environ['QV_SERVER']
-U=f'sudo docker exec -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 -w /home/pbt {CT}'
+U=f'sudo docker exec -u pbt -e HOME=/home/pbt -w /home/pbt {CT}'
 def R(c,timeout=300,check=True):
  r=subprocess.run(SSHX(c),capture_output=True,text=True,timeout=timeout)
  (run/'steps.log').open('a').write('$ '+c[:160]+'\n'+r.stdout[-2000:]+r.stderr[-2000:]+'\n')
@@ -56,7 +56,7 @@ else:raise SystemExit('held terminal not ready')
 time.sleep(45)
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)));import excess  # the one scoring module (windows, excess, verdicts)
 # What is measured, recorded before the update: pb before it, the candidate under test, the probe's and scorer's file hash.
-build=excess.build_info(excess.pb_version(R('~/.local/bin/pb version --json',check=False)),
+build=excess.build_info(excess.pb_version(R('/usr/local/bin/pb version --json',check=False)),
  excess.pb_version(R(f'~/gap5/{name}/candidate version --json',check=False)) if cand!='-' else dict(version='none (no update)',commit='-'),pathlib.Path(__file__).with_name('probe.py'))
 (run/'build.json').write_text(json.dumps(build))
 # Every 0.2 s while the update runs: which hostd and carrier generations are up (unit name and state), so a
@@ -66,7 +66,7 @@ t0=now();(run/'update-start.utc').write_text(t0)
 if cand=='-':
  time.sleep(60);r=subprocess.CompletedProcess([],0,stdout='none')
 else:
- r=subprocess.run(SSHX(f'cd ~/gap5/{name} && ~/.local/bin/pb update --from ~/gap5/{name}/candidate --json > update.raw 2>&1; echo $?'),capture_output=True,text=True,timeout=900)
+ r=subprocess.run(SSHX(f'cd ~/gap5/{name} && /usr/local/bin/pb update --from ~/gap5/{name}/candidate --json > update.raw 2>&1; echo $?'),capture_output=True,text=True,timeout=900)
 t1=now();(run/'update-end.utc').write_text(t1);(run/'update-exit').write_text(r.stdout.strip())
 # Session owners right after the update; the previous generation's retirement is timed by owner-watch below.
 R(f"systemctl list-units --no-legend 'paperboat-session-owner-*' | awk '{{print $1}}' > ~/gap5/{name}/owners-after.txt; (for i in $(seq 1 600); do echo \"$(date -u +%H:%M:%S.%3N) $(systemctl list-units --no-legend 'paperboat-session-owner-*' | awk '{{print $1}}' | tr '\\n' ' ')\"; sleep 1; done > ~/gap5/{name}/owner-watch.txt 2>&1 < /dev/null &)",check=False)
@@ -78,7 +78,7 @@ R(f'{U} touch /home/pbt/{name}/stop');(run/'web.stop').touch();time.sleep(8)
 try:webp and webp.wait(timeout=60)
 except subprocess.TimeoutExpired:webp.kill()
 (run/'web.code').unlink(missing_ok=True)
-if not NOWEB:R(f"{U} python3 -c \"import sys;sys.path.insert(0,'/tmp/smoke');from session_cleanup import cleanup;cleanup('/home/pbt/.local/bin/pb','{TG}','{wname}')\"",check=False)
+if not NOWEB:R(f"{U} python3 -c \"import sys;sys.path.insert(0,'/tmp/smoke');from session_cleanup import cleanup;cleanup('/usr/local/bin/pb','{TG}','{wname}')\"",check=False)
 # The probe kills its clients; the remote tickers are its own and must not outlive the run.
 R("pkill -u $(id -un) -f '^(ba)?sh -c i=0; while' || true",check=False)
 # exec_stdin clients killed on their timeout leave the remote cat waiting on stdin (Linux peer 2026-11-05); count, then remove
@@ -97,6 +97,6 @@ rows=excess.score(ev,[(ts(t0),ts(t1))])
 def bug(c):
  try:return excess.bugreport_id(R(c,timeout=240,check=False))
  except subprocess.TimeoutExpired:return dict(error='timeout')
-ids=dict(controller=bug(f'{U} /home/pbt/.local/bin/pb bugreport --json'),target=bug('~/.local/bin/pb bugreport --json')) if PRIVATE and any(r.get('failures') for r in rows) else None
+ids=dict(controller=bug(f'{U} /usr/local/bin/pb bugreport --json'),target=bug('/usr/local/bin/pb bugreport --json')) if PRIVATE and any(r.get('failures') for r in rows) else None
 s=dict(run=name,update_exit=r.stdout.strip(),update_start=t0[11:23],update_end=t1[11:23],rows=rows,build=build,updates=[(t0,t1)],**({'support_ids':ids} if ids else {}))
 (run/'summary.json').write_text(json.dumps(s,indent=1));print(json.dumps(s))

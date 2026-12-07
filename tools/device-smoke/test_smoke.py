@@ -472,8 +472,7 @@ exit "$FAILED"
         # returns must still pass (build host, load 78: "not ready ... never checked" on a ready fake).
         with tempfile.TemporaryDirectory() as directory:
             home = pathlib.Path(directory)
-            pb = home / '.local/bin/pb'
-            pb.parent.mkdir(parents=True)
+            pb = home / 'pb'
             pb.write_text(r"""#!/bin/sh
 case "$1" in
   --version) printf '{"ok":true,"data":{"version":"%s"}}' "$(cat "$HOME/installed")" ;;
@@ -488,7 +487,7 @@ esac
                 (home / name).write_text(version)
             command = [sys.executable, str(HERE / 'update_crossbuild.py'), '--previous', str(home / 'prev'), '--previous-version', 'v1',
                        '--current', str(home / 'cur'), '--current-version', 'v2', '--ping-target', 'peer']
-            result = subprocess.run(command, env=dict(os.environ, HOME=str(home), PAPERBOAT_SMOKE_READY_SECONDS='1'),
+            result = subprocess.run(command, env=dict(os.environ, HOME=str(home), PAPERBOAT_SMOKE_PB=str(pb), PAPERBOAT_SMOKE_READY_SECONDS='1'),
                                     capture_output=True, text=True, timeout=60, cwd=str(HERE))
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -497,8 +496,7 @@ esac
         # report the target version, a healthy doctor and a passing machine_guard_version check.
         with tempfile.TemporaryDirectory() as directory:
             home = pathlib.Path(directory)
-            pb = home / '.local/bin/pb'
-            pb.parent.mkdir(parents=True)
+            pb = home / 'pb'
             pb.write_text(r"""#!/bin/sh
 state="$HOME/installed"
 case "$1" in
@@ -517,7 +515,7 @@ esac
                 (home / name).write_text(version)
             command = [sys.executable, str(HERE / 'update_crossbuild.py'), '--previous', str(home / 'prev'), '--previous-version', 'v1',
                        '--current', str(home / 'cur'), '--current-version', 'v2']
-            env = dict(os.environ, HOME=str(home), PAPERBOAT_SMOKE_READY_SECONDS='6')
+            env = dict(os.environ, HOME=str(home), PAPERBOAT_SMOKE_PB=str(pb), PAPERBOAT_SMOKE_READY_SECONDS='6')
             good = subprocess.run(command, env=env, capture_output=True, text=True, timeout=60, cwd=str(HERE))
             self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
             receipt = json.loads(good.stdout.strip().splitlines()[-1])
@@ -1170,8 +1168,8 @@ class ScheduledUpdateCheck(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout=json.dumps({'ok': True, 'data': {'overall': 'healthy', 'checks': [
                 {'code': 'machine_guard_version', 'status': 'pass'}]}}))
 
-    HEALTHY = {name: 'a' * 64 for name in ('cli', 'paperboat-hostd-u1000-g.service', 'paperboat-updated-u1000.service',
-                                            'paperboat-carrier-u1000-g.service', 'paperboat-machineguard.service', 'paperboatd')}
+    HEALTHY = {name: 'a' * 64 for name in ('cli', 'paperboat-hostd-g.service', 'paperboat-updated.service',
+                                            'paperboat-carrier-g.service', 'paperboat-machineguard.service', 'paperboatd')}
 
     def run_check(self, world, parts=None):
         import update_scheduled

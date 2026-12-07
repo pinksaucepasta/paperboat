@@ -8,9 +8,6 @@ import (
 	"flag"
 	"testing"
 	"time"
-
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
-	"golang.org/x/sys/windows"
 )
 
 var task39WindowsUpdateSocket = flag.String("task39-windows-update-socket", "", "Task39 updater control pipe")
@@ -21,13 +18,8 @@ func TestTask39WindowsUpdateControl(t *testing.T) {
 	if *task39WindowsUpdateSocket == "" {
 		t.Skip("native Windows update fixture")
 	}
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil || user == nil || user.User.Sid == nil {
-		t.Fatal("native update requires the enrolled user's token")
-	}
-	instance, err := service.WindowsUserInstance(user.User.Sid.String())
-	if err != nil || *task39WindowsUpdateSocket != `\\.\pipe\PaperboatUpdatedControl-`+instance {
-		t.Fatal("native update must run as the owner of the exact updater pipe")
+	if *task39WindowsUpdateSocket != `\\.\pipe\PaperboatUpdatedControl` {
+		t.Fatal("native update must target the default updater pipe")
 	}
 	client, err := NewClient(*task39WindowsUpdateSocket, 15*time.Minute)
 	if err != nil {

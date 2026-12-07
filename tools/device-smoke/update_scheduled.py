@@ -64,7 +64,7 @@ SEND_SECONDS = 30
 # runs on the peer: sends a new 64 KiB file to this machine as a plain shell would (inside `pb exec` the session's
 # PAPERBOAT_* variables make `pb send` expect a terminal session), then removes it
 PEER_SEND = ('unset $(env | grep -o "^PAPERBOAT_[A-Z_]*"); d=$(mktemp -d) && head -c 65536 /dev/urandom >"$d/$0" && '
-             '"$HOME/.local/bin/pb" send "$d/$0" --to "$1"; r=$?; rm -rf "$d"; exit $r')
+             '"/usr/local/bin/pb" send "$d/$0" --to "$1"; r=$?; rm -rf "$d"; exit $r')
 
 
 def run(*args, timeout=90):

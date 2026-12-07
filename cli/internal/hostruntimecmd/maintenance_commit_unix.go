@@ -4,7 +4,6 @@ package hostruntimecmd
 
 import (
 	"context"
-	"os"
 	"runtime"
 	"time"
 
@@ -30,7 +29,7 @@ func nativeMaintenanceConfig(environ func(string) string) (bool, func(context.Co
 	if err != nil {
 		return false, nil, err
 	}
-	layout, err := service.UserLayout(runtime.GOOS, os.Geteuid())
+	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		return false, nil, err
 	}

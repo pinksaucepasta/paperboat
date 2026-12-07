@@ -22,7 +22,7 @@ sys.path.insert(0, Path(__file__).resolve().parent.as_posix())
 from session_lifecycle import selected  # noqa: E402
 from terminal_matrix import connect  # noqa: E402
 
-PB = Path.home() / '.local/bin/pb'
+PB = Path('/usr/local/bin/pb')
 FAILS = []
 
 

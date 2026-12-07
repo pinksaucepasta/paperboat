@@ -263,7 +263,7 @@ def drill(run, client, holders, tag, leftovers, submit):
             "pkill -INT -f '%s'; for n in 1 2 3 4 5 6 7 8 9 10; do pgrep -f '%s' >/dev/null || break; sleep 1; done; pkill -KILL -f '%s'; rm -rf %s" % (
                 pattern, pattern, pattern, work))))
         client.in_machine('mkdir -m 700 %s' % work)
-        command = 'exec timeout -s INT 600 .local/bin/pb access tunnel %s --listen 127.0.0.1:%d --json > %s/access.log 2>&1' % (names['priv'], access_port, work)
+        command = 'exec timeout -s INT 600 /usr/local/bin/pb access tunnel %s --listen 127.0.0.1:%d --json > %s/access.log 2>&1' % (names['priv'], access_port, work)
         # the route appears on the client after its next route list: pb access is retried until it listens
         client.ssh('%s exec -d %s %s sh -c %s' % (DOCKER, CONTAINER_USER, client.machine, shlex.quote(command)))
         said, deadline = '', run.clock() + 90

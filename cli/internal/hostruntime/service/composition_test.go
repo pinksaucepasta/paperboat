@@ -475,7 +475,7 @@ func TestHostLifecycleCanceledDefinitionPublicationRestoresRunningCarrier(t *tes
 		if kind == CarrierKind {
 			arguments = append(arguments, "--generation", testGeneration(kind))
 		}
-		i, err := New(Config{Platform: "linux", Kind: kind, Instance: "u501", Generation: testGeneration(kind), ConfigRoot: root, Executable: executable(t), User: "alice", Group: "staff", Arguments: arguments, Controller: controller})
+		i, err := New(Config{Platform: "linux", Kind: kind, Generation: testGeneration(kind), ConfigRoot: root, Executable: executable(t), User: "alice", Group: "staff", Arguments: arguments, Controller: controller})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -488,7 +488,7 @@ func TestHostLifecycleCanceledDefinitionPublicationRestoresRunningCarrier(t *tes
 		}
 		// Capture the actual previous declarations, before the lifetime amendment.
 		body = bytes.ReplaceAll(body, []byte("RuntimeDirectoryPreserve=yes\n"), nil)
-		body = bytes.ReplaceAll(body, []byte("RuntimeDirectory=paperboat-carrier-u501 paperboat-hostd-u501"), []byte("RuntimeDirectory=paperboat-carrier-u501"))
+		body = bytes.ReplaceAll(body, []byte("RuntimeDirectory=paperboat-carrier paperboat-hostd"), []byte("RuntimeDirectory=paperboat-carrier"))
 		if err = os.WriteFile(i.DefinitionPath(), body, 0600); err != nil {
 			t.Fatal(err)
 		}

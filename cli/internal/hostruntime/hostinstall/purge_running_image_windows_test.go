@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -199,14 +198,7 @@ func TestWindowsPurgeConvergesWhileAnOldCLIIsRunning(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(shared.InstallRoot) })
 	ownerSID := fmt.Sprintf("S-1-5-21-49157-49158-49159-%d", uint32(time.Now().UnixNano()))
-	layout, err := service.WindowsUserLayout(ownerSID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(strings.ToLower(layout.InstallRoot), strings.ToLower(shared.InstallRoot)+`\`) {
-		t.Fatalf("fixture: account root %q is outside the shared root", layout.InstallRoot)
-	}
-	_, exited := startOldWindowsCLI(t, layout.InstallRoot)
+	_, exited := startOldWindowsCLI(t, shared.InstallRoot)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -214,9 +206,7 @@ func TestWindowsPurgeConvergesWhileAnOldCLIIsRunning(t *testing.T) {
 		t.Fatalf("purge with an old CLI still running: %v (%s)", err, FailureDetail(err))
 	}
 	waitExited(t, exited)
-	for _, path := range []string{layout.InstallRoot, shared.InstallRoot} {
-		if _, err := os.Lstat(path); !os.IsNotExist(err) {
-			t.Fatalf("%s is still there: %v", path, err)
-		}
+	if _, err := os.Lstat(shared.InstallRoot); !os.IsNotExist(err) {
+		t.Fatalf("%s is still there: %v", shared.InstallRoot, err)
 	}
 }

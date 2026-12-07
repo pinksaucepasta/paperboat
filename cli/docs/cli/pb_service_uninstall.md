@@ -1,14 +1,14 @@
 ## pb service uninstall
 
-Uninstall Paperboat daemon current-user service
+Uninstall the Paperboat daemon system service
 
 ### Synopsis
 
-Uninstall Paperboat daemon current-user service
+Uninstall the Paperboat daemon system service
 
-Remove the current-user daemon service registration. This does not by itself revoke the account's machine enrollment or uninstall the privileged machine guard.
+Remove the daemon system service. This does not by itself revoke the account's machine enrollment or uninstall the privileged machine guard.
 
-Service commands manage the current user's background Paperboat daemon through the host operating system. The service runs pb daemon; it is not a separate Paperboat binary. Use status to inspect the supervised process and restart after a local configuration change.
+Service commands manage this machine's background Paperboat daemon through the host operating system. It is a system service that runs pb daemon as the operator account recorded at install; it is not a separate Paperboat binary. Use status to inspect the supervised process and restart after a local configuration change.
 
 JSON output is supported with --json.
 

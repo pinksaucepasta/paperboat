@@ -25,7 +25,7 @@ func installedWindowsRuntimeForTest(t *testing.T, version string) string {
 	windowsFeatureSourceForController = func(context.Context, WindowsConfig) (installsource.Source, error) {
 		return installsource.Source{Version: version}, nil
 	}
-	loadWindowsRuntimeConfigForController = func(string) (hostinstall.WindowsRuntimeConfig, error) {
+	loadWindowsRuntimeConfigForController = func() (hostinstall.WindowsRuntimeConfig, error) {
 		return hostinstall.WindowsRuntimeConfig{OwnerSID: ownerSID, Committed: true}, nil
 	}
 	verifyWindowsPreparedCandidateForController = func(context.Context, windowsActivationJournal) error { return nil }

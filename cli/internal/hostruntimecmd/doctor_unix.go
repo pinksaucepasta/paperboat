@@ -16,7 +16,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtimeport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/shared/boundedread"
 )
 
@@ -183,7 +183,7 @@ func collectDoctor(ctx context.Context, stateRoot string) doctorReport {
 // systemServiceScope checks the native services owned by the unified runtime.
 func systemServiceScope(ctx context.Context) (string, error) {
 	// hostd runs one unit per generation; the active carrier names the installed one.
-	generation, err := hostinstall.ActiveCarrierGeneration(ctx, "u"+strconv.Itoa(os.Getuid()))
+	generation, err := hostinstall.ActiveCarrierGeneration(ctx)
 	if err != nil {
 		return "system", runtimeFailure("host service is inactive", err)
 	}
@@ -196,22 +196,20 @@ func systemServiceScopeWithRunner(ctx context.Context, platform string, uid int,
 	if ctx == nil || run == nil || uid < 0 {
 		return "system", errors.New("inactive")
 	}
-	instance := "u" + strconv.Itoa(uid)
 	var commands [][]string
 	switch platform {
 	case "linux":
 		commands = append(commands,
-			[]string{"/usr/bin/systemctl", "is-active", "paperboat-hostd-" + instance + "-" + generation + ".service"},
-			[]string{"/usr/bin/systemctl", "is-active", "paperboat-updated-" + instance + ".service"},
+			[]string{"/usr/bin/systemctl", "is-active", "paperboat-hostd-" + generation + ".service"},
+			[]string{"/usr/bin/systemctl", "is-active", "paperboat-updated.service"},
+			[]string{"/usr/bin/systemctl", "is-active", "paperboat-runtime-privileged.service"},
 		)
-		commands = append(commands, []string{"/usr/bin/systemctl", "is-active", "paperboat-runtime-privileged-" + instance + ".service"})
 	case "darwin":
 		commands = append(commands,
-			[]string{"/bin/launchctl", "print", "system/com.pinksaucepasta.paperboat.hostd." + instance + "." + generation},
-			[]string{"/bin/launchctl", "print", "system/com.pinksaucepasta.paperboat.updated." + instance},
-			[]string{"/bin/launchctl", "print", "system/com.pinksaucepasta.paperboat.runtime-privileged." + instance},
+			[]string{"/bin/launchctl", "print", "system/" + service.HostdLabel + "." + generation},
+			[]string{"/bin/launchctl", "print", "system/" + service.UpdaterLabel},
+			[]string{"/bin/launchctl", "print", "system/" + service.HostLabel},
 		)
-
 	default:
 		return "system", errors.New("inactive")
 	}

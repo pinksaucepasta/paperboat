@@ -22,11 +22,11 @@ import sys
 import time
 
 SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=20']
-PB = '~/.local/bin/pb'
-SLOT = '/Library/PrivilegedHelperTools/Paperboat/users/*/bin/pb'
+PB = '/usr/local/bin/pb'
+SLOT = '/Library/PrivilegedHelperTools/Paperboat/bin/pb'
 WATCH = r'''SHA=$1; END=$((SECONDS+${2:-900}))
 while [ $SECONDS -lt $END ]; do
-  for BIN in /Library/PrivilegedHelperTools/Paperboat/users/*/bin/pb; do
+  for BIN in /Library/PrivilegedHelperTools/Paperboat/bin/pb; do
     if [ "$(shasum -a 256 "$BIN" 2>/dev/null | cut -d' ' -f1)" = "$SHA" ]; then sudo pkill -KILL -f "$BIN daemon" 2>/dev/null; fi
   done
   sleep 0.3
@@ -61,14 +61,14 @@ class Device:
         while time.time() < deadline:
             doctor = self.sh(f'{PB} doctor 2>&1 | head -n 1', 90)[1]
             marker = 'mac-vm-' + secrets.token_hex(4)
-            code, out = run([*SSH, self.peer, f'$HOME/.local/bin/pb exec {self.machine} -- echo {marker}'], 120)
+            code, out = run([*SSH, self.peer, f'/usr/local/bin/pb exec {self.machine} -- echo {marker}'], 120)
             if 'Paperboat is healthy' in doctor and code == 0 and marker in out:
                 return True
             time.sleep(5)
         return False
 
     def pins(self):
-        return self.sh('sudo ls /Library/PrivilegedHelperTools/Paperboat/users/*/releases/pins')[1].split()
+        return self.sh('sudo ls /Library/PrivilegedHelperTools/Paperboat/releases/pins')[1].split()
 
     def jobs(self):
         return sorted(line.split()[-1] for line in self.sh('sudo launchctl list | grep com.pinksaucepasta')[1].splitlines() if line.strip())
@@ -113,7 +113,7 @@ def disk_full(device, build):
         step(f'disk-full-{free_mb}mb-message', error.get('code') == 'insufficient_disk_space' and error.get('state_changed') is False
              and 'not enough free disk space' in error.get('message', ''), error=error.get('code'), message=error.get('message', '')[:120])
         step(f'disk-full-{free_mb}mb-nothing-changed', device.healthy() and device.version() == original, version=original)
-        leftover = device.sh("ls -d /tmp/paperboat-update-* ${TMPDIR:-/tmp}/paperboat-update-* /var/tmp/reo-fill.bin 2>/dev/null; sudo ls /Library/PrivilegedHelperTools/Paperboat/users/*/bin/.binary-* 2>/dev/null")[1].split()
+        leftover = device.sh("ls -d /tmp/paperboat-update-* ${TMPDIR:-/tmp}/paperboat-update-* /var/tmp/reo-fill.bin 2>/dev/null; sudo ls /Library/PrivilegedHelperTools/Paperboat/bin/.binary-* 2>/dev/null")[1].split()
         step(f'disk-full-{free_mb}mb-no-leftovers', not leftover, leftover=leftover)
     code, receipt = device.receipt('update', '--from', build)
     step('disk-full-retry-installs', code == 0 and receipt.get('ok') and device.healthy(), version=device.version())

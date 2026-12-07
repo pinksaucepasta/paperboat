@@ -220,7 +220,7 @@ def add_machine_live(m, state):
         if os.path.exists(command_file):
             with open(command_file) as handle:
                 command = handle.read()
-            install = container(f, name, 'export PATH=$HOME/.local/bin:$PATH; sh -s 2>&1', stdin=command.strip() + '\n', timeout=600, check=False)
+            install = container(f, name, 'sh -s 2>&1', stdin=command.strip() + '\n', timeout=600, check=False)
             tail = install.stdout + install.stderr
             for token in re.findall(r"""PB_TOKEN=["']?([^"'\s;]+)""", command):
                 tail = tail.replace(token, '<token>')
@@ -244,7 +244,7 @@ def add_machine_live(m, state):
         made = (name, machine_id)
         # the container revokes its own record before it goes, if the lifecycle check has not removed it
         m.callback(f.run, [tool, 'down', f.HOST, name, machine_id], check=False, env=m.env, timeout=300)
-        installed = container(f, name, '.local/bin/pb version', check=False).stdout
+        installed = container(f, name, '/usr/local/bin/pb version', check=False).stdout
         wanted = expected_release()
         results.append(step('one-liner-version', wanted in installed.split(), 'the one-liner installed release %s: %s' % (wanted, ' '.join(installed.split()[-3:]))))
     except (ValueError, KeyError):
@@ -313,7 +313,7 @@ def console_account(m):
         alias = data(m, state, '/v1/machines/' + added_id)['alias']
         results.append(paste(m, 'check-machine-lifecycle.js', '/machines/' + added_id, state, {'__machineId': added_id, '__alias': alias}, timeout=600))
         results.append(signed_out_on_device('removed-on-device', 'the machine removed in the console',
-                                            lambda command: container(f, added_name, command, check=False).stdout, '.local/bin/pb'))
+                                            lambda command: container(f, added_name, command, check=False).stdout, '/usr/local/bin/pb'))
     else:
         results.append(step('machine-lifecycle', False, 'no second machine to rename and remove'))
     return console_rows.verdict('console-account', results)

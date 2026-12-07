@@ -106,11 +106,7 @@ func RunWindowsWithReady(ctx context.Context, config WindowsConfig, ready func()
 	} else if !errors.Is(journalErr, os.ErrNotExist) {
 		return journalErr
 	}
-	instance, err := service.WindowsUserInstance(config.OwnerSID)
-	if err != nil {
-		return err
-	}
-	persisted, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+	persisted, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return err
 	}
@@ -186,19 +182,15 @@ func validWindowsConfig(config WindowsConfig) bool {
 			return false
 		}
 	}
-	layout, layoutErr := service.WindowsUserLayout(config.OwnerSID)
-	instance, instanceErr := service.WindowsUserInstance(config.OwnerSID)
-	instanceRoot := filepath.Join(hostinstall.WindowsProgramDataRoot(), "users", instance)
+	layout, layoutErr := service.DefaultLayout("windows")
+	tokenPath := hostinstall.WindowsHostdTokenPath()
+	configPath := hostinstall.WindowsInstallConfigPath()
 	sid, err := windows.StringToSid(config.OwnerSID)
-	return layoutErr == nil && instanceErr == nil && err == nil && sid != nil && sid.IsValid() && config.MachineID != "" && (config.RepositoryURL != "" || config.Source.Distribution == installsource.Custom) && config.StateRoot == layout.UpdateStateRoot && filepath.Base(config.RuntimeStateRoot) == "runtime" && config.Binary == layout.Binary && config.BinaryRollback == layout.BinaryRollback && config.BinaryStaged == layout.BinaryStaged && config.TokenFile == filepath.Join(instanceRoot, "hostd.token") && config.InstallState == filepath.Join(instanceRoot, "runtime-install.json") && config.ControlSocket == layout.UpdaterSocket && validLoopbackHealthURL(config.HealthURL) && (config.Pending || exactReleasePattern.MatchString(config.ActiveVersion) || config.Source.Validate() == nil && config.Source.Version == config.ActiveVersion) && (config.Architecture == "amd64" || config.Architecture == "arm64")
+	return layoutErr == nil && err == nil && sid != nil && sid.IsValid() && config.MachineID != "" && (config.RepositoryURL != "" || config.Source.Distribution == installsource.Custom) && config.StateRoot == layout.UpdateStateRoot && filepath.Base(config.RuntimeStateRoot) == "runtime" && config.Binary == layout.Binary && config.BinaryRollback == layout.BinaryRollback && config.BinaryStaged == layout.BinaryStaged && config.TokenFile == tokenPath && config.InstallState == configPath && config.ControlSocket == layout.UpdaterSocket && validLoopbackHealthURL(config.HealthURL) && (config.Pending || exactReleasePattern.MatchString(config.ActiveVersion) || config.Source.Validate() == nil && config.Source.Version == config.ActiveVersion) && (config.Architecture == "amd64" || config.Architecture == "arm64")
 }
 
 func validateWindowsPrivilegedInstallConfig(config WindowsConfig) error {
-	instance, err := service.WindowsUserInstance(config.OwnerSID)
-	if err != nil {
-		return ErrInvalidWindowsConfig
-	}
-	persisted, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+	persisted, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return ErrInvalidWindowsConfig
 	}

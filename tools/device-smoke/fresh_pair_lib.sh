@@ -10,15 +10,13 @@ start_ct() { # start_ct CONTAINER: a fresh systemd container
   $CT_DOCKER exec -e DEBIAN_FRONTEND=noninteractive $1 bash -c 'apt-get -qq update && apt-get -qq install -y openssh-server && rm -f /etc/ssh/ssh_host_* && ssh-keygen -A && systemctl enable --now ssh' >/dev/null 2>&1
 }
 
-add_user() { # add_user CONTAINER USER UID: a second OS user like pbt (passwordless sudo, lingering)
+add_user() { # add_user CONTAINER USER UID: a second OS user like pbt (passwordless sudo)
   $CT_DOCKER exec $1 bash -c "useradd -m -u $3 -s /bin/bash $2 && echo '$2 ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/$2 && chmod 440 /etc/sudoers.d/$2"
 }
 
 pair_user() { # pair_user CONTAINER USER UID NAME: install $FRESH_BINARY as USER and pair as NAME; prints MACHINE_ID=
-  local ct=$1 user=$2 uid=$3 name=$4 mint=${FRESH_MINT:-$HOME/.local/bin/pb}
+  local ct=$1 user=$2 uid=$3 name=$4 mint=${FRESH_MINT:-/usr/local/bin/pb}
   local X="$CT_DOCKER exec -u $user -e HOME=/home/$user -e XDG_RUNTIME_DIR=/run/user/$uid $ct"
-  $CT_DOCKER exec $ct loginctl enable-linger $user
-  $CT_DOCKER exec $ct systemctl start user@$uid.service
   $CT_DOCKER cp "$FRESH_BINARY" $ct:/home/$user/pb
   $CT_DOCKER exec $ct bash -c "chown $user:$user /home/$user/pb; chmod 755 /home/$user/pb"
   $X bash -c 'cd ~ && ./pb install >~/install.log 2>&1'
@@ -33,7 +31,7 @@ with open(os.open(os.environ["TOKEN"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o
   $CT_DOCKER cp /tmp/$ct-$user-token $ct:/home/$user/token
   rm -f /tmp/$ct-$user-token
   $CT_DOCKER exec $ct bash -c "chown $user:$user /home/$user/token; chmod 600 /home/$user/token"
-  $X /home/$user/.local/bin/pb pair --enrollment-token-file /home/$user/token --name $name --json | python3 -c 'import json,sys;d=json.load(sys.stdin);assert d["ok"],d;print("MACHINE_ID="+d["data"]["machine_id"])'
+  $X /usr/local/bin/pb pair --enrollment-token-file /home/$user/token --name $name --json | python3 -c 'import json,sys;d=json.load(sys.stdin);assert d["ok"],d;print("MACHINE_ID="+d["data"]["machine_id"])'
   $X rm -f /home/$user/token
 }
 
@@ -43,21 +41,19 @@ fresh() { # fresh CONTAINER NAME: a fresh container with pbt paired as NAME
 }
 
 fresh_official() { # fresh_official CONTAINER NAME: a fresh container, the published one-liner (the official Latest), freshly enrolled; prints MACHINE_ID= and OFFICIAL_<container>=<version>
-  local ct=$1 name=$2 X="$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $1" mint=${FRESH_MINT:-$HOME/.local/bin/pb}
+  local ct=$1 name=$2 X="$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $1" mint=${FRESH_MINT:-/usr/local/bin/pb}
   start_ct $ct
-  $CT_DOCKER exec $ct bash -c "loginctl enable-linger $CT_USER; systemctl start user@$CT_UID.service"
   $mint machine add --name $name --json | python3 -c 'import json,sys;d=json.load(sys.stdin);d.get("data") or sys.exit("enrollment refused: "+json.dumps(d.get("error",d))[:300]);print(d["data"]["linux_macos_command"])' > /tmp/$ct-cmd
   $CT_DOCKER cp /tmp/$ct-cmd $ct:$CT_HOME/install-cmd; rm -f /tmp/$ct-cmd
   $X bash -c 'bash ~/install-cmd > ~/install.log 2>&1; rm -f ~/install-cmd'
   $X python3 -c 'import json,os;print("MACHINE_ID="+json.load(open(os.path.join(os.environ["HOME"],".local/state/paperboat/runtime/machine-registration.json")))["machine_id"])'
-  echo "OFFICIAL_$ct=$($X $CT_HOME/.local/bin/pb --version | sed -n 's/.*Version //p' | head -1)"
+  echo "OFFICIAL_$ct=$($X /usr/local/bin/pb --version | sed -n 's/.*Version //p' | head -1)"
 }
 
 fresh_release() { # fresh_release CONTAINER NAME VERSION: the same with an OLDER official release. The published one-liner only installs the
   # newest, so the older release's asset comes from the place the installer downloads it, and is installed and paired like any supplied binary.
-  local ct=$1 name=$2 rel=$3 mint=${FRESH_MINT:-$HOME/.local/bin/pb} url
+  local ct=$1 name=$2 rel=$3 mint=${FRESH_MINT:-/usr/local/bin/pb} url
   start_ct $ct
-  $CT_DOCKER exec $ct bash -c "loginctl enable-linger $CT_USER; systemctl start user@$CT_UID.service"
   url=$($mint machine add --name $name --json | python3 -c '
 import json, re, subprocess, sys
 added = json.load(sys.stdin)
@@ -68,5 +64,5 @@ print(re.search(r"product_url='"'"'([^'"'"']*linux-amd64)'"'"'", script).group(1
   curl -fsSL -o /tmp/$ct-rel "$(sed -E "s#/download/[^/]+/#/download/$rel/#" <<<"$url")"
   FRESH_BINARY=/tmp/$ct-rel pair_user $ct $CT_USER $CT_UID $name
   rm -f /tmp/$ct-rel
-  echo "OFFICIAL_$ct=$($CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME $ct $CT_HOME/.local/bin/pb --version | sed -n 's/.*Version //p' | head -1)"
+  echo "OFFICIAL_$ct=$($CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME $ct /usr/local/bin/pb --version | sed -n 's/.*Version //p' | head -1)"
 }

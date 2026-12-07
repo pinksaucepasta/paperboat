@@ -97,17 +97,17 @@ Service-owned host, config and update roles run beneath `pb daemon`; `paperboatd
 is the logical service name. Platform package/layout qualification and packaged update
 recovery remain the following migration gates.
 
-`pb status` and `pb wait` use one per-user local daemon. When its owner-only Unix socket is
-already healthy, commands only read the local API. If the socket is absent or refusing
-connections, the CLI atomically installs and starts `paperboatd.service` under
-the Linux user systemd manager or
-`com.pinksaucepasta.paperboatd` under the macOS GUI launchd domain, then waits
+`pb status` and `pb wait` use the machine's one local daemon. It is a system service
+(`paperboatd.service` on Linux, the `com.pinksaucepasta.paperboatd` LaunchDaemon on macOS, a
+LocalSystem service on Windows); on Linux and macOS it runs as the operator, the account that installed
+`pb`. When its owner-only Unix socket is already healthy, commands only read the local API. If the socket
+is absent or refusing connections, the CLI makes one attempt to start the service, then waits
 up to 30 seconds for a validated snapshot. Permission, protocol-version, and invalid-state
 failures never trigger service replacement. The service resolves the installed executable itself
 and runs it with `daemon`, preserves an explicit config/server selection, uses the
-canonical user state/runtime paths, and holds the process lock that authorizes stale-socket
+system state and runtime paths, and holds the process lock that authorizes stale-socket
 cleanup. `pb uninstall` stops and unloads this service before removing its definition or
-user state.
+state.
 
 Active peer clients publish metadata-only `paperboat.transport-observation/v1` records to
 the owner-only local API. Records contain a random process source ID, monotonic sequence,
@@ -227,7 +227,7 @@ preview hostnames, hostd may install its own narrow local PAC rule that routes o
 names through the authenticated local Paperboat proxy.
 
 `pb pair` installs the terminal host and its `runtime` connector. Configuration sync is a
-separate per-user `__runtime-config` service and starts only while the local machine has an
+separate `__runtime-config` service and starts only while the local machine has an
 assignment. Neither process initializes preview monitoring.
 
 `pb preview <port|url|path>` and `pb tunnel --ephemeral <port|url|path>` use the same

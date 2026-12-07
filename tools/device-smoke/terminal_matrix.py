@@ -1072,7 +1072,7 @@ def main():
     p.add_argument('--restart-target-cmd', default='', help='shell command that restarts the TARGET machine\'s host runtime (N14)')
     p.add_argument('--restart-client-cmd', default='', help="shell command that restarts this machine's daemon (N14)")
     p.add_argument('--member-cmd', default='')
-    p.add_argument('--member-pb', default='/home/pbt/.local/bin/pb', help="the member's pb path")
+    p.add_argument('--member-pb', default='/usr/local/bin/pb', help="the member's pb path")
     p.add_argument('--team', default='')
     p.add_argument('--member', default='', help='member account ID')
     a = p.parse_args()

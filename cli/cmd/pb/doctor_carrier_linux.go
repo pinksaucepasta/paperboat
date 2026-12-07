@@ -14,21 +14,27 @@ import (
 
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
+
+const doctorSystemdRuntime = "/run/systemd/system"
 
 // doctorCarrierProbes reports a native carrier that keeps failing to start. The carrier holds every private
 // connection to this computer, so while it restarts in a loop every ping and exec to it fails, and the
 // local daemon still reports itself ready.
 func doctorCarrierProbes() []doctorpkg.Probe {
-	instance := "u" + strconv.Itoa(os.Getuid())
+	_, layoutErr := service.DefaultLayout("linux")
 	return []doctorpkg.Probe{{Code: "native_carrier", Run: func(ctx context.Context) doctorpkg.Check {
 		// Each carrier generation has its own unit; check the active one. With no
 		// carrier installed the unit name is unknown to systemd, which passes.
-		generation, err := hostinstall.ActiveCarrierGeneration(ctx, instance)
+		if layoutErr != nil {
+			return doctorpkg.Check{Category: "local", Code: "native_carrier", Status: doctorpkg.StatusUnavailable, Summary: "Whether the native carrier is running could not be checked.", Recovery: "Run pb doctor again."}
+		}
+		generation, err := hostinstall.ActiveCarrierGeneration(ctx)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return doctorpkg.Check{Category: "local", Code: "native_carrier", Status: doctorpkg.StatusUnavailable, Summary: "Whether the native carrier is running could not be checked."}
 		}
-		return doctorCarrierCheck(ctx, doctorSystemdRuntime, "paperboat-carrier-"+instance+"-"+generation+".service", systemdUnitProperties)
+		return doctorCarrierCheck(ctx, doctorSystemdRuntime, service.LinuxCarrierUnit(generation), systemdUnitProperties)
 	}}}
 }
 

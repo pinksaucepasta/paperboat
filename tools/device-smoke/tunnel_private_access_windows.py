@@ -17,7 +17,7 @@ import winhost
 # Runs on the peer through `pb exec`: an echo origin, a private tunnel and a tcp_private route to it, held until killed.
 PEER_SETUP = r'''
 import json, os, socketserver, subprocess, sys, threading
-pb = os.path.expanduser('~/.local/bin/pb')
+pb = '/usr/local/bin/pb'
 nonce = sys.argv[1]
 class Echo(socketserver.BaseRequestHandler):
     def handle(self):

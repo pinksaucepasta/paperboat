@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"path"
-	"strconv"
 	"strings"
 )
 
@@ -20,7 +19,7 @@ func generationalUnit(config Config) bool {
 // RetiredGenerationLogPath is where launchd writes a generation's unit output (renderLaunchd's StandardOutPath).
 func RetiredGenerationLogPath(label string) string { return "/var/log/" + label + ".log" }
 
-// DaemonLogPath is where launchd writes the macOS per-user daemon's output: the user's Library/Logs (Console.app
+// DaemonLogPath is where launchd writes the macOS daemon's output: the user's Library/Logs (Console.app
 // lists it); /var/log is root's. The daemon keeps it bounded itself (localdaemon.KeepDaemonLogBounded).
 func DaemonLogPath(home string) string {
 	return path.Join(home, "Library", "Logs", "Paperboat", "paperboatd.log") // a macOS path on any build host
@@ -30,18 +29,8 @@ func validateCarrierConfig(config Config) error {
 	if config.Kind != CarrierKind {
 		return nil
 	}
-	if !safeInstance(config.Instance) {
-		return ErrInvalidDefinition
-	}
-	want := []string{"daemon", "__runtime-carrier"}
-	if config.Platform == "windows" {
-		if !validWindowsSessionOwnerInstance(config.Instance) {
-			return ErrInvalidDefinition
-		}
-		want = append(want, "--instance", config.Instance)
-	}
-	want = append(want, "--generation", config.Generation)
-	if len(config.Arguments) != len(want) {
+	want := []string{"daemon", "__runtime-carrier", "--generation", config.Generation}
+	if config.Instance != "" || len(config.Arguments) != len(want) {
 		return ErrInvalidDefinition
 	}
 	for i := range want {
@@ -52,10 +41,15 @@ func validateCarrierConfig(config Config) error {
 	return nil
 }
 
-// CarrierController addresses one native carrier generation of the enrolled account. On Linux and
+// LinuxCarrierUnit returns the systemd unit name of one native carrier generation.
+func LinuxCarrierUnit(generation string) string {
+	return "paperboat-carrier-" + generation + ".service"
+}
+
+// CarrierController addresses one native carrier generation of the host. On Linux and
 // macOS each generation has its own unit, so a new carrier serves before the old one retires.
-func CarrierController(platform, instance, generation string, enrolledUID int, runner Runner) (Controller, error) {
-	if !safeInstance(instance) || enrolledUID < 0 || !validSessionOwnerGeneration(generation) {
+func CarrierController(platform, generation string, enrolledUID int, runner Runner) (Controller, error) {
+	if enrolledUID < 0 || !validSessionOwnerGeneration(generation) {
 		return nil, ErrInvalidDefinition
 	}
 	switch platform {
@@ -63,33 +57,29 @@ func CarrierController(platform, instance, generation string, enrolledUID int, r
 		if runner == nil {
 			return nil, ErrInvalidDefinition
 		}
-		return SystemdController{Runner: runner, Unit: "paperboat-carrier-" + instance + "-" + generation + ".service"}, nil
+		return SystemdController{Runner: runner, Unit: LinuxCarrierUnit(generation)}, nil
 	case "darwin":
 		if runner == nil {
 			return nil, ErrInvalidDefinition
 		}
-		return LaunchdController{Runner: runner, UID: enrolledUID, Label: CarrierLabel + "." + instance + "." + generation}, nil
+		return LaunchdController{Runner: runner, UID: enrolledUID, Label: CarrierLabel + "." + generation}, nil
 	case "windows":
-		if !validWindowsSessionOwnerInstance(instance) {
-			return nil, ErrInvalidDefinition
-		}
 		return windowsSessionOwnerController()
 	default:
 		return nil, ErrUnsupportedPlatform
 	}
 }
 
-// HostdController addresses one hostd generation of the enrolled account on Linux and macOS.
+// HostdController addresses one hostd generation of the host on Linux and macOS.
 func HostdController(platform, generation string, enrolledUID int, runner Runner) (Controller, error) {
 	if runner == nil || enrolledUID < 0 || !validSessionOwnerGeneration(generation) {
 		return nil, ErrInvalidDefinition
 	}
-	instance := "u" + strconv.Itoa(enrolledUID)
 	switch platform {
 	case "linux":
-		return SystemdController{Runner: runner, Unit: "paperboat-hostd-" + instance + "-" + generation + ".service"}, nil
+		return SystemdController{Runner: runner, Unit: "paperboat-hostd-" + generation + ".service"}, nil
 	case "darwin":
-		return LaunchdController{Runner: runner, UID: enrolledUID, Label: HostdLabel + "." + instance + "." + generation}, nil
+		return LaunchdController{Runner: runner, UID: enrolledUID, Label: HostdLabel + "." + generation}, nil
 	default:
 		return nil, ErrUnsupportedPlatform
 	}
@@ -114,50 +104,50 @@ func QuitCarrier(ctx context.Context, controller Controller) error {
 	}
 }
 
-// WindowsCarrierName is the SCM identity of one carrier generation of an enrolled account, like the session
-// owner's: an update's candidate runs beside the serving generation.
-func WindowsCarrierName(instance, generation string) (string, error) {
-	if !validWindowsSessionOwnerInstance(instance) || !validSessionOwnerGeneration(generation) {
-		return "", ErrInvalidDefinition
-	}
-	return "PaperboatCarrier-" + instance + "-" + generation, nil
+// WindowsCarrierName is the SCM identity of one carrier generation: an update's candidate runs beside
+// the serving generation.
+func WindowsCarrierName(generation string) (string, error) {
+	return windowsGenerationServiceName("PaperboatCarrier-", generation)
 }
 
-// WindowsHostdName is the SCM identity of one hostd generation of an enrolled account: an update's new hostd runs
+// WindowsHostdName is the SCM identity of one hostd generation: an update's new hostd runs
 // beside the serving one and takes its listeners over (W21 Part B).
-func WindowsHostdName(instance, generation string) (string, error) {
-	if !validWindowsSessionOwnerInstance(instance) || !validSessionOwnerGeneration(generation) {
+func WindowsHostdName(generation string) (string, error) {
+	return windowsGenerationServiceName("PaperboatHostd-", generation)
+}
+
+// The SCM identities of the system install's one-per-host services. Whoever registers, queries, stops or removes
+// one of them names it through these.
+const (
+	WindowsUpdaterName     = "PaperboatUpdated"
+	WindowsActivatorName   = "PaperboatUpdateActivator"
+	WindowsLocalDaemonName = "PaperboatLocalDaemon"
+)
+
+func windowsGenerationServiceName(prefix, generation string) (string, error) {
+	if !validSessionOwnerGeneration(generation) {
 		return "", ErrInvalidDefinition
 	}
-	return "PaperboatHostd-" + instance + "-" + generation, nil
+	return prefix + generation, nil
 }
 
-// WindowsUpdaterName is the SCM identity of an enrolled account's updater service (updated.windowsUpdaterServiceName).
-func WindowsUpdaterName(instance string) (string, error) {
-	if !validWindowsSessionOwnerInstance(instance) {
-		return "", ErrInvalidDefinition
-	}
-	return "PaperboatUpdated-" + instance, nil
+// windowsCarrierNameGeneration is the generation a carrier's SCM name (WindowsCarrierName) carries.
+func windowsCarrierNameGeneration(name string) (string, bool) {
+	return windowsNameGeneration("PaperboatCarrier-", name)
 }
 
-// windowsCarrierNameParts splits a carrier generation's SCM name (WindowsCarrierName).
-func windowsCarrierNameParts(name string) (instance, generation string, valid bool) {
-	return windowsGenerationNameParts("PaperboatCarrier-", name)
+// windowsHostdNameGeneration is the generation a hostd's SCM name (WindowsHostdName) carries.
+func windowsHostdNameGeneration(name string) (string, bool) {
+	return windowsNameGeneration("PaperboatHostd-", name)
 }
 
-// windowsHostdNameParts splits a hostd generation's SCM name (WindowsHostdName).
-func windowsHostdNameParts(name string) (instance, generation string, valid bool) {
-	return windowsGenerationNameParts("PaperboatHostd-", name)
-}
-
-func windowsGenerationNameParts(prefix, name string) (instance, generation string, valid bool) {
+func windowsNameGeneration(prefix, name string) (string, bool) {
 	if len(name) < len(prefix) || !strings.EqualFold(name[:len(prefix)], prefix) {
-		return "", "", false
+		return "", false
 	}
-	suffix := name[len(prefix):]
-	if len(suffix) < 34 || suffix[len(suffix)-33] != '-' {
-		return "", "", false
+	generation := name[len(prefix):]
+	if !validSessionOwnerGeneration(generation) {
+		return "", false
 	}
-	instance, generation = suffix[:len(suffix)-33], suffix[len(suffix)-32:]
-	return instance, generation, validWindowsSessionOwnerInstance(instance) && validSessionOwnerGeneration(generation)
+	return generation, true
 }

@@ -22,7 +22,7 @@ func sessionOwnerInvocation(args []string, stderr io.Writer) (string, string, er
 	flags.SetOutput(stderr)
 	generation := flags.String("generation", "", "private store generation")
 	instance := flags.String("instance", "", "enrolled account instance")
-	if flags.Parse(args) != nil || flags.NArg() != 0 || !sessionowner.ValidGeneration(*generation) || (runtime.GOOS == "windows") != (*instance != "") {
+	if flags.Parse(args) != nil || flags.NArg() != 0 || !sessionowner.ValidGeneration(*generation) {
 		return "", "", sessionowner.ErrInvalid
 	}
 	return *generation, *instance, nil

@@ -488,10 +488,10 @@ func TestRecoverExpiredWindowsUninstallHelpersRefusesActiveOrMalformedRecords(t 
 func TestWindowsInstallUsesRunningBytesAndFixedLayout(t *testing.T) {
 	source := installsource.Source{Version: "dev", Platform: "windows", Architecture: "amd64", SHA256: strings.Repeat("a", 64), Length: 42, Distribution: installsource.Custom}
 	called := false
-	installExecutable := func(_ context.Context, path string, got installsource.Source, directory, _ string) (string, error) {
+	installExecutable := func(_ context.Context, path string, got installsource.Source, _ string) (string, error) {
 		called = true
-		if path != `C:\staged\pb.exe` || got != source || directory != "" {
-			t.Fatalf("install request path=%q source=%+v directory=%q", path, got, directory)
+		if path != `C:\staged\pb.exe` || got != source {
+			t.Fatalf("install request path=%q source=%+v", path, got)
 		}
 		return `C:\Program Files\Paperboat\users\owner\bin\pb.exe`, nil
 	}

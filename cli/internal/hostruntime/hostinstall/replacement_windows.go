@@ -29,7 +29,10 @@ import (
 // windowsInstallationState restores the protected native baseline, not a
 // caller-supplied official marker. Its source is the existing installed record.
 type windowsInstallationState struct {
-	layout              service.Layout
+	layout service.Layout
+	// ownerSID is the account the recovery runs for; "" for internal reads, which still require the captured and
+	// installed accounts to agree.
+	ownerSID            string
 	source              *installsource.Source
 	offline             bool
 	preparedCandidateID string
@@ -45,24 +48,27 @@ type windowsInstallationSnapshot struct {
 }
 
 func WindowsInstallationState(ownerSID string, source *installsource.Source) (service.NativeInstallationState, error) {
-	layout, err := service.WindowsUserLayout(ownerSID)
+	if !validSID(ownerSID) {
+		return nil, ErrInvalidRequest
+	}
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return nil, err
 	}
-	return windowsInstallationState{layout: layout, source: source}, nil
+	return windowsInstallationState{layout: layout, ownerSID: ownerSID, source: source}, nil
 }
 
 // WindowsPreparedInstallationState binds native recovery to the exact approved
 // candidate whose signed helper owns the deployment gate transaction.
 func WindowsPreparedInstallationState(ownerSID string, source *installsource.Source, candidateID string) (service.NativeInstallationState, error) {
-	if !validWindowsPreparedCandidateID(candidateID) || source == nil || source.Validate() != nil {
+	if !validSID(ownerSID) || !validWindowsPreparedCandidateID(candidateID) || source == nil || source.Validate() != nil {
 		return nil, ErrInvalidRequest
 	}
-	layout, err := service.WindowsUserLayout(ownerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return nil, err
 	}
-	return windowsInstallationState{layout: layout, source: source, preparedCandidateID: candidateID}, nil
+	return windowsInstallationState{layout: layout, ownerSID: ownerSID, source: source, preparedCandidateID: candidateID}, nil
 }
 
 func validWindowsPreparedCandidateID(candidateID string) bool {
@@ -73,15 +79,18 @@ func validWindowsPreparedCandidateID(candidateID string) bool {
 // WindowsInstallationStateForRecovery records an explicitly requested offline
 // bundle's retained signed proof. Offline mode is never inferred from failure.
 func WindowsInstallationStateForRecovery(ownerSID string, source *installsource.Source, offline bool) (service.NativeInstallationState, error) {
-	layout, err := service.WindowsUserLayout(ownerSID)
+	if !validSID(ownerSID) {
+		return nil, ErrInvalidRequest
+	}
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return nil, err
 	}
-	return windowsInstallationState{layout: layout, source: source, offline: offline}, nil
+	return windowsInstallationState{layout: layout, ownerSID: ownerSID, source: source, offline: offline}, nil
 }
 
 func (s windowsInstallationState) Capture(ctx context.Context) ([]byte, error) {
-	carrier, err := readCarrierConfigFile(ctx, s.layout.Instance)
+	carrier, err := readCarrierConfigFile(ctx, systemInstance)
 	var retained *CarrierConfig
 	if err == nil {
 		if err := carrier.Source.Verify(carrier.Executable); err != nil {
@@ -91,7 +100,7 @@ func (s windowsInstallationState) Capture(ctx context.Context) ([]byte, error) {
 	} else if !installNotExistOnly(err) {
 		return nil, err
 	}
-	config, err := LoadWindowsRuntimeConfigForInstance(s.layout.Instance)
+	config, err := LoadWindowsRuntimeConfig()
 	if installNotExistOnly(err) {
 		if retained != nil {
 			return nil, ErrInvalidRequest
@@ -148,25 +157,44 @@ func (s windowsInstallationState) AuthorizeRecovery(ctx context.Context, snapsho
 	if err := s.authorizePreparedSnapshot(state); err != nil {
 		return err
 	}
-	if state.Offline != s.offline || !validWindowsInstance(s.layout.Instance) || (state.Config == nil) != (state.Source == nil) || state.InstallationAbsent != (state.Config == nil) {
+	if state.Offline != s.offline || (state.Config == nil) != (state.Source == nil) || state.InstallationAbsent != (state.Config == nil) {
 		return ErrInvalidRequest
 	}
 	if state.Config == nil {
 		if state.Carrier != nil || s.source != nil || state.PreparedCandidateID != "" {
 			return ErrInvalidRequest
 		}
-		return nil
+		return s.authorizeOwner("")
 	}
 	config := *state.Config
-	if !validWindowsConfig(config) || config.Instance != s.layout.Instance || state.Source.Validate() != nil || *state.Source != config.Source {
+	if !validWindowsConfig(config) || state.Source.Validate() != nil || *state.Source != config.Source {
 		return ErrInvalidRequest
 	}
-	instance, err := WindowsInstanceForSID(config.OwnerSID)
-	if err != nil || instance != s.layout.Instance || s.source != nil && *s.source != *state.Source {
+	if s.source != nil && *s.source != *state.Source {
 		return ErrInvalidRequest
 	}
-	if state.Carrier != nil && (state.Carrier.Instance != s.layout.Instance || state.Carrier.OwnerSID != config.OwnerSID || state.Carrier.Validate() != nil) {
+	if state.Carrier != nil && (state.Carrier.Instance != systemInstance || state.Carrier.OwnerSID != config.OwnerSID || state.Carrier.Validate() != nil) {
 		return ErrInvalidRequest
+	}
+	return s.authorizeOwner(config.OwnerSID)
+}
+
+// authorizeOwner binds recovery to one account: the caller's, the captured installation's ("" when it captured
+// none) and the installed record's (absent mid-install) must all be the same.
+func (s windowsInstallationState) authorizeOwner(captured string) error {
+	installed, err := installedWindowsOwnerSID()
+	if err != nil {
+		return err
+	}
+	owner := s.ownerSID
+	for _, next := range []string{captured, installed} {
+		if next == "" {
+			continue
+		}
+		if owner != "" && !strings.EqualFold(owner, next) {
+			return ErrInvalidRequest
+		}
+		owner = next
 	}
 	return nil
 }
@@ -208,10 +236,10 @@ func (s windowsInstallationState) Restore(ctx context.Context, snapshot []byte) 
 	if err := s.authorizePreparedSnapshot(state); err != nil {
 		return err
 	}
-	if !validWindowsInstance(s.layout.Instance) || (state.Config == nil) != (state.Source == nil) || state.InstallationAbsent != (state.Config == nil) {
+	if (state.Config == nil) != (state.Source == nil) || state.InstallationAbsent != (state.Config == nil) {
 		return ErrInvalidRequest
 	}
-	if state.Carrier != nil && (state.Carrier.Instance != s.layout.Instance || state.Carrier.Validate() != nil) {
+	if state.Carrier != nil && (state.Carrier.Instance != systemInstance || state.Carrier.Validate() != nil) {
 		return ErrInvalidRequest
 	}
 	if state.Config == nil {
@@ -221,13 +249,12 @@ func (s windowsInstallationState) Restore(ctx context.Context, snapshot []byte) 
 		if err := restoreWindowsCarrierSnapshot(ctx, s.layout, nil); err != nil {
 			return err
 		}
-		if err := stopWindowsRuntimeServices(ctx, s.layout.Instance); err != nil {
+		if err := stopWindowsRuntimeServices(ctx, ""); err != nil {
 			return err
 		}
-		root, _ := WindowsInstanceRoot(s.layout.Instance)
-		path := filepath.Join(root, "runtime-install.json")
+		path := WindowsInstallConfigPath()
 		// Remove only the protected installation record created by this task.
-		if config, err := LoadWindowsRuntimeConfigForInstance(s.layout.Instance); err == nil {
+		if config, err := LoadWindowsRuntimeConfig(); err == nil {
 			// A failed first install keeps no sshd generation either.
 			retireWindowsSSHGenerationsExcept(ctx, config.OwnerSID, installsource.Source{})
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -239,14 +266,10 @@ func (s windowsInstallationState) Restore(ctx context.Context, snapshot []byte) 
 		return nil
 	}
 	config := *state.Config
-	if !validWindowsConfig(config) || config.Instance != s.layout.Instance || state.Source.Validate() != nil || state.Source.Platform != "windows" || state.Source.Architecture != config.Source.Architecture {
+	if !validWindowsConfig(config) || state.Source.Validate() != nil || state.Source.Platform != "windows" || state.Source.Architecture != config.Source.Architecture {
 		return ErrInvalidRequest
 	}
 	if s.source != nil && *state.Source != *s.source {
-		return ErrInvalidRequest
-	}
-	expected, err := WindowsInstanceForSID(config.OwnerSID)
-	if err != nil || expected != s.layout.Instance {
 		return ErrInvalidRequest
 	}
 	pin, err := WindowsPinnedSourcePath(s.layout, *state.Source)
@@ -309,7 +332,7 @@ func (s windowsInstallationState) Restore(ctx context.Context, snapshot []byte) 
 	}
 	// Carrier-only migration leaves the installed runtime identity unchanged.
 	// Its rollback runs inside Updated and must never stop its own service.
-	installed, loadErr := LoadWindowsRuntimeConfigForInstance(s.layout.Instance)
+	installed, loadErr := LoadWindowsRuntimeConfig()
 	if loadErr != nil && !installNotExistOnly(loadErr) {
 		return loadErr
 	}
@@ -327,11 +350,11 @@ func (s windowsInstallationState) Restore(ctx context.Context, snapshot []byte) 
 	// Keep what the candidate hostd wrote (its log is shared by every generation) so the activation failure names
 	// its cause; best effort, never failing the rollback.
 	recordWindowsCandidateHostdOutput(s.layout)
-	if err := stopWindowsRuntimeServices(ctx, s.layout.Instance); err != nil {
+	if err := stopWindowsRuntimeServices(ctx, ""); err != nil {
 		return err
 	}
 	// The attempt's hostd generation goes; the lifecycle starts the baseline's again.
-	if err := removeWindowsHostdGenerations(ctx, s.layout.Instance, sourceGenerationOrAbsent(*state.Source), false); err != nil {
+	if err := removeWindowsHostdGenerations(ctx, "", sourceGenerationOrAbsent(*state.Source), false); err != nil {
 		return err
 	}
 	// So does its sshd generation: a rollback leaves only the restored version (update matrix 12-05 S2/S5 found
@@ -344,11 +367,7 @@ func (s windowsInstallationState) Restore(ctx context.Context, snapshot []byte) 
 	if err := stageWindowsBinary(ctx, pin, current, rollback, *state.Source, config.OwnerSID, nil); err != nil {
 		return err
 	}
-	root, err := WindowsInstanceRoot(s.layout.Instance)
-	if err != nil {
-		return err
-	}
-	if err := writeWindowsConfigAt(config, root); err != nil {
+	if err := writeWindowsConfigAt(config, WindowsProgramDataRoot()); err != nil {
 		return err
 	}
 	if err := restoreSSH(); err != nil {
@@ -390,7 +409,7 @@ var windowsHostdRunning = func(ctx context.Context, layout service.Layout) (bool
 func prepareWindowsReplacementMaintenance(ctx context.Context, layout service.Layout, tokenFile, ownerSID string, force bool, timeout time.Duration) (func() error, error) {
 	// The installed configuration names the serving hostd generation; without one no hostd can be asked.
 	abort, err := func() error { return nil }, error(os.ErrNotExist)
-	if installed, loadErr := LoadWindowsRuntimeConfigForInstance(layout.Instance); loadErr == nil {
+	if installed, loadErr := LoadWindowsRuntimeConfig(); loadErr == nil {
 		abort, err = prepareMaintenance(ctx, installed.HostdSocket, tokenFile, force, timeout, ownerSID)
 	}
 	if err == nil {
@@ -477,15 +496,10 @@ type windowsCandidateRecord struct {
 }
 
 func windowsCandidateRecordPath(ownerSID string) (string, error) {
-	instance, err := WindowsInstanceForSID(ownerSID)
-	if err != nil {
-		return "", err
+	if !validSID(ownerSID) {
+		return "", ErrInvalidRequest
 	}
-	root, err := WindowsInstanceRoot(instance)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(root, "install-candidate.json"), nil
+	return filepath.Join(WindowsProgramDataRoot(), "install-candidate.json"), nil
 }
 
 // WindowsInstallInterrupted reports whether a replacement's candidate record is left: it is written before the
@@ -547,18 +561,17 @@ var withdrawRecordedCandidate = withdrawWindowsCandidate
 func withdrawWindowsCandidate(ctx context.Context, request Request, candidate candidateSessionOwner) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	instance, err := WindowsInstanceForSID(request.OwnerSID)
-	if err != nil {
-		return err
+	if !validSID(request.OwnerSID) {
+		return ErrInvalidRequest
 	}
 	// A first installation that failed leaves no record: nothing is committed.
-	installed, err := LoadWindowsRuntimeConfigForInstance(instance)
+	installed, err := LoadWindowsRuntimeConfig()
 	if err != nil && !installNotExistOnly(err) {
 		return err
 	}
 	return hostInstallFailure("remove the failed version's session owner and SSH service",
 		candidate.withdrawUnless(ctx, installed.SessionOwnerGeneration),
-		withdrawWindowsSSHCandidate(ctx, instance, request, installed.Source))
+		withdrawWindowsSSHCandidate(ctx, systemInstance, request, installed.Source))
 }
 
 func withdrawWindowsSSHCandidate(ctx context.Context, instance string, request Request, committed installsource.Source) error {
@@ -583,7 +596,7 @@ func withdrawWindowsSSHCandidate(ctx context.Context, instance string, request R
 		}
 		// The restored carrier knows which generations still hold connections; a busy one is retired by the
 		// updater's reconciliation once they end.
-		carrier, err := ReadCarrierConfig(ctx, instance)
+		carrier, err := ReadCarrierConfig(ctx)
 		if err != nil {
 			return err
 		}
@@ -625,16 +638,19 @@ func RecoverWindowsInstallation(ctx context.Context, ownerSID string, state serv
 }
 
 func recoverWindowsInstallationLocked(ctx context.Context, ownerSID string, state service.NativeInstallationState) (func(context.Context) error, error) {
-	layout, err := service.WindowsUserLayout(ownerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return nil, err
 	}
 	// Recovery must probe dependency readiness before starting Updated. Its
 	// startup may otherwise attempt LocalDaemon migration and re-enter this
 	// lifecycle journal while recovery still holds the journal lock.
-	config, err := LoadWindowsRuntimeConfigForInstance(layout.Instance)
+	config, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		return nil, err
+	}
+	if !strings.EqualFold(config.OwnerSID, ownerSID) {
+		return nil, ErrInvalidRequest
 	}
 	request := windowsRepairRequest(config)
 	restored, err := restoreInterruptedBaseline(ctx, request, layout, state)
@@ -642,7 +658,7 @@ func recoverWindowsInstallationLocked(ctx context.Context, ownerSID string, stat
 		return nil, err
 	}
 	if restored {
-		if config, err = LoadWindowsRuntimeConfigForInstance(layout.Instance); err != nil {
+		if config, err = LoadWindowsRuntimeConfig(); err != nil {
 			return nil, err
 		}
 		request = windowsRepairRequest(config)
@@ -660,7 +676,7 @@ func recoverWindowsInstallationLocked(ctx context.Context, ownerSID string, stat
 	// Linux's updater recovers with itself kept for last (RecoverInterrupted, self = the updater); here the
 	// recovering service is the carrier, the only one a killed install leaves running.
 	self := ""
-	if own, err := windowsCarrierIsThisProcess(ctx, layout.Instance); err != nil {
+	if own, err := windowsCarrierIsThisProcess(ctx, systemInstance); err != nil {
 		return nil, err
 	} else if own {
 		self = service.CarrierKind
@@ -689,7 +705,7 @@ func restoreInterruptedBaseline(ctx context.Context, request Request, layout ser
 		return false, nil // no replacement journal: nothing was interrupted (a journal that is invalid fails Recover)
 	}
 	if state == nil {
-		state = windowsInstallationState{layout: layout}
+		state = windowsInstallationState{layout: layout, ownerSID: request.OwnerSID}
 	}
 	return true, state.Restore(ctx, snapshot)
 }
@@ -707,14 +723,14 @@ func PrepareWindowsReplacement(ctx context.Context, request Request) (func(), er
 	if err := request.Source.Verify(request.Executable); err != nil {
 		return nil, err
 	}
-	layout, err := service.WindowsUserLayout(request.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return nil, err
 	}
-	if err := preflightWindowsCarrierCutover(ctx, layout.Instance, request.OwnerSID, request.StateRoot); err != nil {
+	if err := preflightWindowsCarrierCutover(ctx, systemInstance, request.OwnerSID, request.StateRoot); err != nil {
 		return nil, err
 	}
-	if previous, err := LoadWindowsRuntimeConfigForInstance(layout.Instance); err == nil {
+	if previous, err := LoadWindowsRuntimeConfig(); err == nil {
 		prior := previous.Source
 		if request.RollbackIdentity != nil {
 			prior = request.RollbackIdentity.Source
@@ -746,7 +762,7 @@ func PrepareWindowsReplacement(ctx context.Context, request Request) (func(), er
 		if statErr == nil {
 			return
 		}
-		if installed, err := LoadWindowsRuntimeConfigForInstance(layout.Instance); err == nil && sameCommittedArtifact(installed.Source, request.Source) {
+		if installed, err := LoadWindowsRuntimeConfig(); err == nil && sameCommittedArtifact(installed.Source, request.Source) {
 			return
 		}
 		// A session owner or SSH generation of the candidate that could not be
@@ -756,7 +772,7 @@ func PrepareWindowsReplacement(ctx context.Context, request Request) (func(), er
 		if err != nil {
 			return
 		}
-		descriptors, err := catalogue.ReadAll(context.WithoutCancel(ctx), layout.Instance)
+		descriptors, err := catalogue.ReadAll(context.WithoutCancel(ctx), systemInstance)
 		if err != nil {
 			return
 		}
@@ -808,7 +824,7 @@ func replaceWindowsInstallation(ctx context.Context, request Request, state serv
 }
 
 func replaceWindowsInstallationLocked(ctx context.Context, request Request, state service.NativeInstallationState, replace func(context.Context, func(context.Context) error) error, hooks PreparedUpdateHooks) error {
-	layout, err := service.WindowsUserLayout(request.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
@@ -826,7 +842,7 @@ func replaceWindowsInstallationLocked(ctx context.Context, request Request, stat
 	if err != nil {
 		return err
 	}
-	installed, err := LoadWindowsRuntimeConfigForInstance(layout.Instance)
+	installed, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		return err
 	}
@@ -836,10 +852,10 @@ func replaceWindowsInstallationLocked(ctx context.Context, request Request, stat
 	if hooks.Prepare != nil && (request.RollbackIdentity == nil || !installed.Committed || installed.Source != request.RollbackIdentity.Source || installed.MachineID != request.UserMachineID || installed.ControlURL != request.ControlURL || installed.Workspace != request.WorkspaceRoot || installed.ListenAddress != request.HelperListenAddress) {
 		return ErrInvalidRequest
 	}
-	if err := preflightWindowsCarrierCutover(ctx, layout.Instance, installed.OwnerSID, installed.StateRoot); err != nil {
+	if err := preflightWindowsCarrierCutover(ctx, systemInstance, installed.OwnerSID, installed.StateRoot); err != nil {
 		return err
 	}
-	present, err := windowsCarrierPresentForSSH(ctx, layout.Instance)
+	present, err := windowsCarrierPresentForSSH(ctx, systemInstance)
 	if err != nil {
 		return err
 	}
@@ -854,7 +870,7 @@ func replaceWindowsInstallationLocked(ctx context.Context, request Request, stat
 	// A new hostd generation takes the worker listener over while the serving one finishes its accepted work, so
 	// nothing drains for it (install_unix.go hostdHandover).
 	// A parked hostd (`pb stop`) admits no maintenance and has nothing to drain.
-	handover := windowsHostdHandover(layout.Instance, request.Source) || windowsHostdParked(request.StateRoot)
+	handover := windowsHostdHandover("", request.Source) || windowsHostdParked(request.StateRoot)
 	cutover := func(ctx context.Context) error {
 		if present && abort == nil && !handover {
 			timeout := hooks.DrainTimeout
@@ -892,7 +908,7 @@ func replaceWindowsInstallationLocked(ctx context.Context, request Request, stat
 	// (install_unix.go retireParked). One still running (a handover draining) is only disabled, whatever the owner
 	// flag became during the install.
 	// The update is committed: a removal that fails is left to the reconcile sweep, not reported as a failed update.
-	if err := removeWindowsHostdGenerations(ctx, layout.Instance, sourceGenerationOrAbsent(request.Source), true); err != nil {
+	if err := removeWindowsHostdGenerations(ctx, "", sourceGenerationOrAbsent(request.Source), true); err != nil {
 		slog.Warn("previous hostd generations not removed; the reconcile sweep retries", "error", err)
 	}
 	if windowsHostdParked(request.StateRoot) {
@@ -912,11 +928,10 @@ func InstallWindowsReplacement(ctx context.Context, request Request, cutover fun
 // StopWindowsUpdater stops only the updater, which a supplied install retires
 // before the replacement; hostd keeps serving until the replacement's cutover.
 func StopWindowsUpdater(ctx context.Context, ownerSID string) error {
-	instance, err := WindowsInstanceForSID(ownerSID)
-	if err != nil {
-		return err
+	if !validSID(ownerSID) {
+		return ErrInvalidRequest
 	}
-	return stopWindowsServicesFor(ctx, instance, "PaperboatUpdated")
+	return stopWindowsServicesFor(ctx, "", service.WindowsUpdaterName)
 }
 
 var stopWindowsServicesFor = stopWindowsServices
@@ -967,15 +982,18 @@ func windowsCapturedSourceProjection(body []byte, candidateID string) (*installs
 }
 
 func capturedWindowsSource(ctx context.Context, ownerSID, candidateID string) (installsource.Source, error) {
-	layout, err := service.WindowsUserLayout(ownerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return installsource.Source{}, err
 	}
-	config, err := LoadWindowsRuntimeConfigForInstance(layout.Instance)
+	config, err := LoadWindowsRuntimeConfig()
 	if err != nil {
 		return installsource.Source{}, err
 	}
-	manager, err := newWindowsLifecycleWithState(windowsRepairRequest(config), layout, windowsInstallationState{layout: layout})
+	if !strings.EqualFold(config.OwnerSID, ownerSID) {
+		return installsource.Source{}, ErrInvalidRequest
+	}
+	manager, err := newWindowsLifecycleWithState(windowsRepairRequest(config), layout, windowsInstallationState{layout: layout, ownerSID: ownerSID})
 	if err != nil {
 		return installsource.Source{}, err
 	}
@@ -998,7 +1016,7 @@ func capturedWindowsSource(ctx context.Context, ownerSID, candidateID string) (i
 }
 
 func recordWindowsCandidateHostdOutput(layout service.Layout) {
-	output, err := candidateoutput.ReadFileTail(WindowsHostdLogPath(layout.Instance), 16384)
+	output, err := candidateoutput.ReadFileTail(WindowsHostdLogPath(), 16384)
 	if err != nil && len(output) == 0 {
 		output = []byte("(candidate hostd output unavailable: " + err.Error() + ")")
 	}

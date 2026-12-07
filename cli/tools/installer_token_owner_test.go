@@ -22,7 +22,8 @@ func TestShellInstallerRootTrustsOnlyOwnTokenFiles(t *testing.T) {
 	if start < 0 || end < start {
 		t.Fatal("root token-file ownership block not found in install.sh")
 	}
-	block := body[start:end]
+	// macOS names its stat by path; the shell mock below replaces it.
+	block := strings.ReplaceAll(body[start:end], "/usr/bin/stat", "stat")
 	token := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(token, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
@@ -45,32 +46,34 @@ func TestShellInstallerRootTrustsOnlyOwnTokenFiles(t *testing.T) {
 		"missing file":                {"0", "0", "600", "755", "", true, false},
 		"not root: not checked":       {"1000", "1001", "666", "777", "", false, true},
 	} {
-		t.Run(name, func(t *testing.T) {
-			script := `set -eu
+		for osName, statFlag := range map[string]string{"linux": "-c", "darwin": "-f"} {
+			t.Run(osName+"/"+name, func(t *testing.T) {
+				script := `set -eu
 say() { printf '%s\n' "$*"; }
 id() { echo "$UID_"; }
-stat() { [ "$1" = -c ] || return 1; [ -e "$3" ] || return 1
-  if [ "$3" = "$TOKEN" ]; then case "$2" in %u) echo "$OWNER";; %a) [ -n "$MODE" ] || return 1; echo "$MODE";; esac; else echo "$DIRMODE"; fi; }
-pair=true; join=false; setup=false; no_setup=false; token=; token_file="$TOKEN"
+stat() { [ "$1" != -L ] || shift; [ "$1" = "$STATFLAG" ] || return 1; [ -e "$3" ] || return 1
+  if [ "$3" = "$TOKEN" ]; then case "$2" in %u) echo "$OWNER";; %a|%Mp%Lp) [ -n "$MODE" ] || return 1; echo "$MODE";; esac; else echo "$DIRMODE"; fi; }
+os="$OS_"; pair=true; join=false; setup=false; no_setup=false; token=; token_file="$TOKEN"
 ` + block + `
 echo "pair=$pair join=$join file=$token_file"`
-			command := exec.Command("sh", "-c", script)
-			path := token
-			if tc.missing {
-				path = token + ".missing"
-			}
-			command.Env = append(os.Environ(), "UID_="+tc.uid, "OWNER="+tc.owner, "MODE="+tc.mode, "DIRMODE="+tc.dirMode, "SUDO_UID="+tc.sudoUID, "TOKEN="+path)
-			out, err := command.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%v: %s", err, out)
-			}
-			got := string(out)
-			if tc.trusted != strings.Contains(got, "pair=true join=false file="+path) {
-				t.Fatalf("trusted=%v, got %q", tc.trusted, got)
-			}
-			if !tc.trusted && (!strings.Contains(got, "pair=false join=true file=\n") || !strings.Contains(got, "signing in instead")) {
-				t.Fatalf("an ignored token file must fall back to sign-in with one line, got %q", got)
-			}
-		})
+				command := exec.Command("sh", "-c", script)
+				path := token
+				if tc.missing {
+					path = token + ".missing"
+				}
+				command.Env = append(os.Environ(), "UID_="+tc.uid, "OWNER="+tc.owner, "MODE="+tc.mode, "DIRMODE="+tc.dirMode, "SUDO_UID="+tc.sudoUID, "TOKEN="+path, "OS_="+osName, "STATFLAG="+statFlag)
+				out, err := command.CombinedOutput()
+				if err != nil {
+					t.Fatalf("%v: %s", err, out)
+				}
+				got := string(out)
+				if tc.trusted != strings.Contains(got, "pair=true join=false file="+path) {
+					t.Fatalf("trusted=%v, got %q", tc.trusted, got)
+				}
+				if !tc.trusted && (!strings.Contains(got, "pair=false join=true file=\n") || !strings.Contains(got, "signing in instead")) {
+					t.Fatalf("an ignored token file must fall back to sign-in with one line, got %q", got)
+				}
+			})
+		}
 	}
 }

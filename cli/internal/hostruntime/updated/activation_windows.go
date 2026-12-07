@@ -37,10 +37,10 @@ import (
 )
 
 const (
-	windowsActivatorService   = "PaperboatUpdateActivator"
+	windowsActivatorService   = service.WindowsActivatorName
 	windowsHostdService       = "PaperboatHostd"
-	windowsUpdaterService     = "PaperboatUpdated"
-	windowsLocalDaemonService = "PaperboatLocalDaemon"
+	windowsUpdaterService     = service.WindowsUpdaterName
+	windowsLocalDaemonService = service.WindowsLocalDaemonName
 	windowsSSHService         = "PaperboatSshd"
 )
 
@@ -64,34 +64,12 @@ func (e windowsActivationFailure) Unwrap() []error {
 	return []error{errInvalidWindowsActivation, e.cause}
 }
 
-// windowsUpdaterServiceName is the account's updater service.
-func windowsUpdaterServiceName(ownerSID string) (string, error) {
-	instance, err := service.WindowsUserInstance(ownerSID)
-	if err != nil {
-		return "", err
-	}
-	return windowsUpdaterService + "-" + instance, nil
-}
-
-// windowsHostdServiceName is the hostd generation service of source (service.WindowsHostdName).
-func windowsHostdServiceName(ownerSID string, source installsource.Source) (instance, name string, err error) {
-	instance, err = service.WindowsUserInstance(ownerSID)
-	if err != nil {
-		return "", "", err
-	}
+// windowsHostdServiceName is the hostd generation service of source.
+func windowsHostdServiceName(source installsource.Source) (string, error) {
 	if source.Validate() != nil {
-		return "", "", errInvalidWindowsActivation
+		return "", errInvalidWindowsActivation
 	}
-	name, err = service.WindowsHostdName(instance, source.SHA256[:32])
-	return instance, name, err
-}
-
-func windowsInstanceNames(ownerSID string) (instance, updater, ssh, activator string, err error) {
-	instance, err = service.WindowsUserInstance(ownerSID)
-	if err != nil {
-		return "", "", "", "", err
-	}
-	return instance, windowsUpdaterService + "-" + instance, windowsSSHService + "-" + instance, windowsActivatorService + "-" + instance, nil
+	return service.WindowsHostdName(source.SHA256[:32])
 }
 
 // windowsReleasePaths is retained only as an internal transaction view while
@@ -141,7 +119,7 @@ func stageWindowsActivation(ctx context.Context, config WindowsConfig, release w
 	}
 	// Before any prior journal is reused or cleared: an automatic update never takes a rolled-back release, even one a
 	// manual download staged, and a refused one keeps the rolled-back journal that status reports.
-	layout, err := service.WindowsUserLayout(config.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return windowsActivationJournal{}, err
 	}
@@ -172,11 +150,7 @@ func stageWindowsActivation(ctx context.Context, config WindowsConfig, release w
 	}
 	// Resolve and validate every mutable SCM dependency before downloading any
 	// release bytes. An inconsistent installation fails cheaply and unchanged.
-	_, hostdName, err := windowsHostdServiceName(config.OwnerSID, config.Source)
-	if err != nil {
-		return windowsActivationJournal{}, err
-	}
-	updaterName, err := windowsUpdaterServiceName(config.OwnerSID)
+	hostdName, err := windowsHostdServiceName(config.Source)
 	if err != nil {
 		return windowsActivationJournal{}, err
 	}
@@ -184,11 +158,7 @@ func stageWindowsActivation(ctx context.Context, config WindowsConfig, release w
 	if err != nil {
 		return windowsActivationJournal{}, err
 	}
-	oldUpdater, err := queryWindowsServiceTarget(updaterName, "__runtime-updated")
-	if err != nil {
-		return windowsActivationJournal{}, err
-	}
-	instance, _, sshName, _, err := windowsInstanceNames(config.OwnerSID)
+	oldUpdater, err := queryWindowsServiceTarget(windowsUpdaterService, "__runtime-updated")
 	if err != nil {
 		return windowsActivationJournal{}, err
 	}
@@ -196,11 +166,11 @@ func stageWindowsActivation(ctx context.Context, config WindowsConfig, release w
 		kind   string
 		target *windowsServiceTarget
 	}{{service.HostdKind, &oldHostd}, {service.UpdaterKind, &oldUpdater}} {
-		owned := instance
+		generation := ""
 		if role.kind == service.HostdKind {
-			owned = instance + "-" + config.Source.SHA256[:32]
+			generation = config.Source.SHA256[:32]
 		}
-		identity, identityErr := service.VerifyOwnedWindowsRoleExecutable(role.kind, owned, role.target.Executable)
+		identity, identityErr := service.VerifyOwnedWindowsRoleExecutable(role.kind, generation, role.target.Executable)
 		if identityErr != nil {
 			return windowsActivationJournal{}, fmt.Errorf("native runtime declaration requires initial maintenance installation: %w", identityErr)
 		}
@@ -209,7 +179,7 @@ func stageWindowsActivation(ctx context.Context, config WindowsConfig, release w
 
 	oldSSH := windowsServiceTarget{}
 	{
-		oldSSH, err = queryOptionalWindowsServiceTarget(sshName)
+		oldSSH, err = queryOptionalWindowsServiceTarget(windowsSSHService)
 		if err != nil {
 			return windowsActivationJournal{}, err
 		}
@@ -287,7 +257,7 @@ func stageWindowsActivation(ctx context.Context, config WindowsConfig, release w
 	// The retained carrier owns accepted SSH streams. Preserve the original
 	// wrapper declaration; selected-source wrappers are published separately.
 	carrierBackend := &windowsSCMActivationBackend{config: config}
-	if err := carrierBackend.ensureRetainedCarrier(ctx, instance); err != nil {
+	if err := carrierBackend.ensureRetainedCarrier(ctx); err != nil {
 		return windowsActivationJournal{}, err
 	}
 	newSSH := oldSSH
@@ -300,8 +270,8 @@ func stageWindowsActivation(ctx context.Context, config WindowsConfig, release w
 		Runtime: staged, CLI: staged, Hostd: staged, Updater: staged, PreviousBinary: previousBinary,
 		OldHostd: oldHostd, OldUpdater: oldUpdater, OldSSH: oldSSH, NewSSH: newSSH,
 		LocalDaemonWasRunning: localDaemonWasRunning,
-		NewHostd:              windowsServiceTarget{Executable: paths.Runtime, SHA256: staged.SHA256, Length: staged.Length, Arguments: []string{"daemon", "__runtime-hostd", "--instance", instance}, WasRunning: oldHostd.WasRunning},
-		NewUpdater:            windowsServiceTarget{Executable: paths.Runtime, SHA256: staged.SHA256, Length: staged.Length, Arguments: []string{"daemon", "__runtime-updated", "--instance", instance}, WasRunning: oldUpdater.WasRunning},
+		NewHostd:              windowsServiceTarget{Executable: paths.Runtime, SHA256: staged.SHA256, Length: staged.Length, Arguments: []string{"daemon", "__runtime-hostd"}, WasRunning: oldHostd.WasRunning},
+		NewUpdater:            windowsServiceTarget{Executable: paths.Runtime, SHA256: staged.SHA256, Length: staged.Length, Arguments: []string{"daemon", "__runtime-updated"}, WasRunning: oldUpdater.WasRunning},
 	}
 	if !release.SupervisorMaintenance {
 		previousPaths, pathErr := canonicalWindowsRelease(layout, config.ActiveVersion)
@@ -324,7 +294,7 @@ func stageWindowsActivation(ctx context.Context, config WindowsConfig, release w
 	if journal.PreviousSource == nil {
 		return windowsActivationJournal{}, fmt.Errorf("%w: the installed source does not describe the active version", errInvalidWindowsActivation)
 	}
-	installed, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+	installed, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return windowsActivationJournal{}, err
 	}
@@ -661,16 +631,13 @@ func parseWindowsRuntimeServiceTarget(name, role, command string) (windowsServic
 	}
 	args, err := windows.DecomposeCommandLine(command)
 	if role == "__runtime-hostd" {
-		// A hostd generation: daemon __runtime-hostd --instance <instance> --generation <generation>.
-		if err != nil || len(args) != 7 || args[5] != "--generation" {
+		// A hostd generation: daemon __runtime-hostd --generation <generation>.
+		if err != nil || len(args) != 5 || args[3] != "--generation" || len(args[4]) != 32 || !lowerHex(args[4]) || name != base+"-"+args[4] {
 			return windowsServiceTarget{}, errInvalidWindowsActivation
 		}
-		if expected, nameErr := service.WindowsHostdName(args[4], args[6]); nameErr != nil || name != expected {
-			return windowsServiceTarget{}, errInvalidWindowsActivation
-		}
-		args = args[:5]
+		args = args[:3]
 	}
-	if err != nil || len(args) != 5 || !filepath.IsAbs(args[0]) || args[1] != "daemon" || args[2] != role || args[3] != "--instance" || len(args[4]) != 25 || args[4][0] != 'u' || !lowerHex(args[4][1:]) || role != "__runtime-hostd" && name != base+"-"+args[4] {
+	if err != nil || len(args) != 3 || !filepath.IsAbs(args[0]) || args[1] != "daemon" || args[2] != role || role != "__runtime-hostd" && name != base {
 		return windowsServiceTarget{}, errInvalidWindowsActivation
 	}
 	return windowsServiceTarget{Executable: filepath.Clean(args[0]), Arguments: append([]string(nil), args[1:]...)}, nil
@@ -711,23 +678,19 @@ func validPrivilegedWindowsServiceConfig(config mgr.Config, startType, errorCont
 	return strings.EqualFold(config.ServiceStartName, "LocalSystem") && start && config.ErrorControl == errorControl && config.SidType == windows.SERVICE_SID_TYPE_UNRESTRICTED && !config.DelayedAutoStart
 }
 
-func installWindowsActivatorService(executable, ownerSID string) error {
-	instance, _, _, name, err := windowsInstanceNames(ownerSID)
-	if err != nil {
-		return err
-	}
+func installWindowsActivatorService(executable string) error {
 	manager, err := mgr.Connect()
 	if err != nil {
 		return err
 	}
 	defer manager.Disconnect()
-	if current, openErr := manager.OpenService(name); openErr == nil {
+	if current, openErr := manager.OpenService(windowsActivatorService); openErr == nil {
 		defer current.Close()
 		config, e := current.Config()
 		if e != nil {
 			return e
 		}
-		config.BinaryPathName = windows.ComposeCommandLine([]string{executable, "daemon", "__runtime-activate", "--instance", instance})
+		config.BinaryPathName = windows.ComposeCommandLine([]string{executable, "daemon", "__runtime-activate"})
 		config.StartType = mgr.StartAutomatic
 		config.ErrorControl = mgr.ErrorSevere
 		config.ServiceStartName = "LocalSystem"
@@ -747,7 +710,7 @@ func installWindowsActivatorService(executable, ownerSID string) error {
 	} else if !errors.Is(openErr, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return openErr
 	}
-	item, err := manager.CreateService(name, executable, mgr.Config{DisplayName: "Paperboat Update Activator", Description: "Paperboat one-shot verified update activation", StartType: mgr.StartAutomatic, ErrorControl: mgr.ErrorSevere, ServiceStartName: "LocalSystem", SidType: windows.SERVICE_SID_TYPE_UNRESTRICTED}, "daemon", "__runtime-activate", "--instance", instance)
+	item, err := manager.CreateService(windowsActivatorService, executable, mgr.Config{DisplayName: "Paperboat Update Activator", Description: "Paperboat one-shot verified update activation", StartType: mgr.StartAutomatic, ErrorControl: mgr.ErrorSevere, ServiceStartName: "LocalSystem", SidType: windows.SERVICE_SID_TYPE_UNRESTRICTED}, "daemon", "__runtime-activate")
 	if err != nil {
 		return err
 	}
@@ -787,7 +750,7 @@ func standardWindowsRecoveryActions() []mgr.RecoveryAction {
 }
 
 func windowsRecoveryActionsForService(name string) []mgr.RecoveryAction {
-	if isWindowsSSHInstanceService(name) {
+	if isWindowsSSHService(name) {
 		return windowsopenssh.ServiceRecoveryActions()
 	}
 	if strings.HasPrefix(name, windowsHostdService+"-") {
@@ -820,17 +783,13 @@ func windowsRecoveryActionsMatch(actual, expected []mgr.RecoveryAction) bool {
 	return true
 }
 
-func startWindowsActivatorService(ownerSID string) error {
-	_, _, _, name, err := windowsInstanceNames(ownerSID)
-	if err != nil {
-		return err
-	}
+func startWindowsActivatorService() error {
 	manager, err := mgr.Connect()
 	if err != nil {
 		return err
 	}
 	defer manager.Disconnect()
-	item, err := manager.OpenService(name)
+	item, err := manager.OpenService(windowsActivatorService)
 	if err != nil {
 		return err
 	}
@@ -1025,8 +984,8 @@ func retryWindowsFileOperation(ctx context.Context, operation func() error) erro
 
 // The protected retained descriptor selects carrier bytes, independently of the
 // pending worker source. Absence cannot authorize a live legacy cutover.
-func (b *windowsSCMActivationBackend) ensureRetainedCarrier(ctx context.Context, instance string) error {
-	carrier, err := hostinstall.ReadCarrierConfig(ctx, instance)
+func (b *windowsSCMActivationBackend) ensureRetainedCarrier(ctx context.Context) error {
+	carrier, err := hostinstall.ReadCarrierConfig(ctx)
 	if err != nil {
 		return fmt.Errorf("Windows update requires a verified independent carrier: %w", err)
 	}
@@ -1060,11 +1019,7 @@ func (b *windowsSCMActivationBackend) activeHostdStatus(ctx context.Context) (ho
 // installedHostdClient dials the hostd generation the installed configuration names (its one record of the pipe):
 // an update moves it to the new generation while this updater keeps running.
 func installedHostdClient(config WindowsConfig, timeout time.Duration) (*hostdproto.Client, error) {
-	instance, err := service.WindowsUserInstance(config.OwnerSID)
-	if err != nil {
-		return nil, err
-	}
-	installed, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+	installed, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -1197,14 +1152,14 @@ func reconcileWindowsInstallVersion(ctx context.Context, config WindowsConfig) e
 	if err != nil {
 		return err
 	}
-	layout, err := service.WindowsUserLayout(config.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return err
 	}
 	if !windowsPinnedServiceExecutable(layout, executable) {
 		return errInvalidWindowsActivation
 	}
-	if _, err := service.VerifyOwnedWindowsRoleExecutable(service.UpdaterKind, layout.Instance, executable); err != nil {
+	if _, err := service.VerifyOwnedWindowsRoleExecutable(service.UpdaterKind, "", executable); err != nil {
 		return err
 	}
 	version, err := WindowsFeatureVersion(ctx, config)
@@ -1229,11 +1184,7 @@ func WindowsFeatureVersion(ctx context.Context, config WindowsConfig) (string, e
 // WindowsRuntimeSource selects code for a native runtime being started. It
 // deliberately permits protected uncommitted configuration during native health.
 func WindowsRuntimeSource(ctx context.Context, config WindowsConfig) (installsource.Source, error) {
-	instance, err := service.WindowsUserInstance(config.OwnerSID)
-	if err != nil {
-		return installsource.Source{}, err
-	}
-	installed, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+	installed, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return installsource.Source{}, err
 	}
@@ -1249,11 +1200,7 @@ func WindowsRuntimeSource(ctx context.Context, config WindowsConfig) (installsou
 // WindowsFeatureSource projects only the protected committed installation.
 // A temporary runtime Source is never promoted by observing candidate bytes.
 func WindowsFeatureSource(ctx context.Context, config WindowsConfig) (installsource.Source, error) {
-	instance, err := service.WindowsUserInstance(config.OwnerSID)
-	if err != nil {
-		return installsource.Source{}, err
-	}
-	installed, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+	installed, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return installsource.Source{}, err
 	}
@@ -1424,7 +1371,7 @@ func resumeWindowsActivation(ctx context.Context, config WindowsConfig) (bool, e
 	if !windowsActivationNeedsResume(journal, config.ActiveVersion, false) {
 		return false, nil
 	}
-	activatorOwnsTransaction, err := windowsActivatorOwnsTransaction(config.OwnerSID)
+	activatorOwnsTransaction, err := windowsActivatorOwnsTransaction()
 	if err != nil {
 		return false, err
 	}
@@ -1460,34 +1407,29 @@ func startVerifiedWindowsActivation(ctx context.Context, config WindowsConfig, j
 	// Signature verification can take long enough for an activator that was
 	// already starting to become visible in SCM. Re-check ownership immediately
 	// before mutating the activator service so this updater never steals a live
-	// transaction during that handoff window.
-	activatorOwnsTransaction, err := windowsActivatorOwnsTransaction(config.OwnerSID)
+	activatorOwnsTransaction, err := windowsActivatorOwnsTransaction()
 	if err != nil {
 		return false, err
 	}
 	if activatorOwnsTransaction {
 		return false, nil
 	}
-	if err := installWindowsActivatorService(helper, config.OwnerSID); err != nil {
+	if err := installWindowsActivatorService(helper); err != nil {
 		return false, err
 	}
-	if err := startWindowsActivatorService(config.OwnerSID); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+	if err := startWindowsActivatorService(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 		return false, err
 	}
 	return true, nil
 }
 
-func windowsActivatorOwnsTransaction(ownerSID string) (bool, error) {
-	_, _, _, name, err := windowsInstanceNames(ownerSID)
-	if err != nil {
-		return false, err
-	}
+func windowsActivatorOwnsTransaction() (bool, error) {
 	manager, err := mgr.Connect()
 	if err != nil {
 		return false, err
 	}
 	defer manager.Disconnect()
-	item, err := manager.OpenService(name)
+	item, err := manager.OpenService(windowsActivatorService)
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return false, nil
 	}
@@ -1504,7 +1446,7 @@ func windowsActivatorOwnsTransaction(ownerSID string) (bool, error) {
 
 func validWindowsActivationPaths(config WindowsConfig, journal windowsActivationJournal) bool {
 
-	layout, err := service.WindowsUserLayout(config.OwnerSID)
+	layout, err := service.DefaultLayout("windows")
 	if err != nil {
 		return false
 	}
@@ -1545,7 +1487,7 @@ func validWindowsActivationPaths(config WindowsConfig, journal windowsActivation
 		if target.Executable == "" {
 			continue
 		}
-		if !filepath.IsAbs(target.Executable) || filepath.Clean(target.Executable) != target.Executable || len(target.Arguments) != 4 || target.Arguments[2] != "--instance" || target.Arguments[3] != layout.Instance {
+		if !filepath.IsAbs(target.Executable) || filepath.Clean(target.Executable) != target.Executable || len(target.Arguments) != 2 || target.Arguments[0] != "daemon" {
 			return false
 		}
 		for _, argument := range target.Arguments {
@@ -1570,7 +1512,7 @@ func RunWindowsActivator(ctx context.Context, config WindowsConfig) (resultErr e
 	if journal.Stage == windowsActivationStaged && !config.Pending && config.Source.Version == journal.PreviousVersion {
 		// The native updater exits only after SCM acknowledges this activator.
 		// Wait for that owner to stop before taking its protected control pipe.
-		if err := waitWindowsUpdaterStopped(ctx, config.OwnerSID); err != nil {
+		if err := waitWindowsUpdaterStopped(ctx); err != nil {
 			return err
 		}
 		control, err = startWindowsActivatorControl(ctx, config)
@@ -1609,11 +1551,7 @@ func RunWindowsActivator(ctx context.Context, config WindowsConfig) (resultErr e
 // Keep the durable activator until its terminal feature installation has a
 // usable updater again. Retrying this terminal step never repeats cutover.
 func (b *windowsSCMActivationBackend) restoreFeatureUpdater(ctx context.Context, j windowsActivationJournal) error {
-	instance, err := service.WindowsUserInstance(b.config.OwnerSID)
-	if err != nil {
-		return err
-	}
-	installed, err := hostinstall.LoadWindowsRuntimeConfigForInstance(instance)
+	installed, err := hostinstall.LoadWindowsRuntimeConfig()
 	if err != nil {
 		return err
 	}
@@ -1630,14 +1568,14 @@ func (b *windowsSCMActivationBackend) restoreFeatureUpdater(ctx context.Context,
 	if err := installed.Source.Verify(b.config.Binary); err != nil {
 		return err
 	}
-	target, err := queryWindowsServiceTarget(windowsUpdaterService+"-"+instance, "__runtime-updated")
+	target, err := queryWindowsServiceTarget(windowsUpdaterService, "__runtime-updated")
 	if err != nil {
 		return err
 	}
 	if err := installed.Source.Verify(target.Executable); err != nil {
 		return err
 	}
-	return startNamedWindowsService(ctx, windowsUpdaterService+"-"+instance)
+	return startNamedWindowsService(ctx, windowsUpdaterService)
 }
 
 // Runtime observations include locally-built versions; update candidates still

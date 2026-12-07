@@ -353,7 +353,7 @@ func TestWindowsOwnerServiceLifecycleStopsLegacyButRequiresManagedStart(t *testi
 	}
 }
 
-func TestWindowsOwnerServiceNameIsolatedBySID(t *testing.T) {
+func TestWindowsOwnerServiceNameUsesSystemLocalDaemon(t *testing.T) {
 	first, err := windowsOwnerServiceName("S-1-5-21-1-2-3-1001")
 	if err != nil {
 		t.Fatal(err)
@@ -362,8 +362,11 @@ func TestWindowsOwnerServiceNameIsolatedBySID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first == second || !strings.HasPrefix(first, "PaperboatLocalDaemon-u") || !strings.HasPrefix(second, "PaperboatLocalDaemon-u") {
-		t.Fatalf("owner services are not isolated: %q %q", first, second)
+	if first != windowsLocalDaemonServiceName || second != windowsLocalDaemonServiceName {
+		t.Fatalf("unexpected local daemon service names: %q %q", first, second)
+	}
+	if _, err := windowsOwnerServiceName("not-a-sid"); !errors.Is(err, ErrInvalidInventoryConfig) {
+		t.Fatalf("invalid SID accepted: %v", err)
 	}
 }
 
@@ -483,9 +486,9 @@ func TestValidateOwnedWindowsDaemonAcceptsCanonicalRollbackRename(t *testing.T) 
 		BinaryRollback: filepath.Join(root, "releases", "pb.rollback.exe"),
 	}
 	previousLayout := windowsDaemonLayout
-	layoutOwnerSID := ""
-	windowsDaemonLayout = func(ownerSID string) (hostruntimeservice.Layout, error) {
-		layoutOwnerSID = ownerSID
+	called := false
+	windowsDaemonLayout = func() (hostruntimeservice.Layout, error) {
+		called = true
 		return layout, nil
 	}
 	t.Cleanup(func() { windowsDaemonLayout = previousLayout })
@@ -509,16 +512,8 @@ func TestValidateOwnedWindowsDaemonAcceptsCanonicalRollbackRename(t *testing.T) 
 	if err := validateOwnedWindowsDaemon(identity, record, identity.OwnerSID); err != nil {
 		t.Fatalf("canonical rollback rename rejected: %v", err)
 	}
-	if layoutOwnerSID != identity.OwnerSID {
-		t.Fatal("rollback validation did not resolve the owner-specific layout")
-	}
-	globalLayout, err := hostruntimeservice.DefaultLayout("windows")
-	if err != nil {
-		t.Fatal("global Windows layout unavailable")
-	}
-	identity.Executable = globalLayout.BinaryRollback
-	if err := validateOwnedWindowsDaemon(identity, record, identity.OwnerSID); !errors.Is(err, errUnsafeWindowsDaemonProcess) {
-		t.Fatal("global rollback path accepted for an enrolled owner")
+	if !called {
+		t.Fatal("rollback validation did not resolve the default layout")
 	}
 
 	identity.Executable = filepath.Join(layout.ReleasesRoot, "arbitrary.exe")

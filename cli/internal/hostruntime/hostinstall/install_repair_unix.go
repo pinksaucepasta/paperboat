@@ -19,7 +19,7 @@ func Commit(ctx context.Context, request Request) error {
 	if err := Validate(request, invokingUID()); err != nil {
 		return err
 	}
-	return commitPreparedInstallation(ctx, request, platformPaths(request.UID))
+	return commitPreparedInstallation(ctx, request, platformPaths())
 }
 
 // commitPreparedInstallation is the separate commit step (commit-supplied): like every commit, it records the new
@@ -77,6 +77,9 @@ func commitPreparedInstallationLocked(ctx context.Context, request Request, path
 	if err := writeInstallMetadata(paths.metadata, request); err != nil {
 		return err
 	}
+	if err := writeOperatorMarker(paths.runtimeState, request); err != nil {
+		return err
+	}
 	if err := removeJournal(paths.journal); err != nil {
 		return errors.Join(err, writeJournal(paths.journal, journal))
 	}
@@ -101,7 +104,7 @@ func repairUnix(ctx context.Context, request Request, nativeLockHeld bool) (resu
 	if err := Validate(request, invokingUID()); err != nil {
 		return err
 	}
-	paths := platformPaths(request.UID)
+	paths := platformPaths()
 	persisted, err := loadInstallMetadata(paths.metadata, request.UID)
 	if err != nil {
 		return err
@@ -126,9 +129,6 @@ func repairUnix(ctx context.Context, request Request, nativeLockHeld bool) (resu
 	}
 	request = persisted
 
-	if err := ensureSharedUserParents(paths); err != nil {
-		return err
-	}
 	hostd, updater, err := pendingInstallers(request, paths)
 	if err != nil {
 		return errors.Join(ErrInvalidRequest, err)
@@ -243,7 +243,7 @@ func RepairPersisted(ctx context.Context) error {
 		return ErrNotPrivileged
 	}
 	uid := invokingUID()
-	paths := platformPaths(uid)
+	paths := platformPaths()
 	request, err := loadInstallMetadata(paths.metadata, uid)
 	if err != nil {
 		return err

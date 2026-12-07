@@ -4,40 +4,41 @@ package service
 
 func windowsSessionOwnerController() (Controller, error) { return WindowsController{}, nil }
 
-// WindowsSessionOwnerName retains the account instance separately from the
-// bounded generation suffix used by its independent SCM declaration.
-func WindowsSessionOwnerName(instance, generation string) (string, error) {
-	if !validWindowsSessionOwnerInstance(instance) || !validSessionOwnerGeneration(generation) {
-		return "", ErrInvalidDefinition
-	}
-	return "PaperboatSessionOwner-" + instance + "-" + generation, nil
+// WindowsSessionOwnerName is the SCM identity of one session owner generation.
+func WindowsSessionOwnerName(generation string) (string, error) {
+	return windowsGenerationServiceName("PaperboatSessionOwner-"+sessionOwnerInstance+"-", generation)
 }
 
 func windowsConfiguredServiceName(config Config) string {
-	if config.Kind == SessionOwnerKind {
-		name, _ := WindowsSessionOwnerName(config.Instance, config.Generation)
-		return name
-	}
-	if config.Kind == CarrierKind {
-		name, _ := WindowsCarrierName(config.Instance, config.Generation)
-		return name
-	}
-	if config.Kind == HostdKind {
-		name, _ := WindowsHostdName(config.Instance, config.Generation)
+	switch config.Kind {
+	case SessionOwnerKind, CarrierKind, HostdKind:
+		name, _ := windowsRoleName(config.Kind, config.Generation)
 		return name
 	}
 	return windowsServiceName(config.Kind, config.Instance)
 }
 
-func OwnedWindowsSessionOwnerExecutable(instance, generation string) (WindowsExecutableIdentity, error) {
-	if _, err := WindowsSessionOwnerName(instance, generation); err != nil {
-		return WindowsExecutableIdentity{}, err
+// windowsRoleName is the SCM name of a role's installed service: the generational roles (hostd, carrier,
+// session owner) name their generation, every other role has one fixed name and no generation.
+func windowsRoleName(kind, generation string) (string, error) {
+	switch kind {
+	case SessionOwnerKind:
+		return WindowsSessionOwnerName(generation)
+	case CarrierKind:
+		return WindowsCarrierName(generation)
+	case HostdKind:
+		return WindowsHostdName(generation)
 	}
-	return OwnedWindowsRoleExecutable(SessionOwnerKind, instance+"-"+generation)
+	name := windowsServiceBaseNameForKind(kind)
+	if name == "" || generation != "" {
+		return "", ErrInvalidDefinition
+	}
+	return name, nil
 }
-func VerifyOwnedWindowsSessionOwnerExecutable(instance, generation, path string) (WindowsExecutableIdentity, error) {
-	if _, err := WindowsSessionOwnerName(instance, generation); err != nil {
-		return WindowsExecutableIdentity{}, err
-	}
-	return VerifyOwnedWindowsRoleExecutable(SessionOwnerKind, instance+"-"+generation, path)
+
+func OwnedWindowsSessionOwnerExecutable(generation string) (WindowsExecutableIdentity, error) {
+	return OwnedWindowsRoleExecutable(SessionOwnerKind, generation)
+}
+func VerifyOwnedWindowsSessionOwnerExecutable(generation, path string) (WindowsExecutableIdentity, error) {
+	return VerifyOwnedWindowsRoleExecutable(SessionOwnerKind, generation, path)
 }

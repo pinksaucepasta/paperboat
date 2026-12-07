@@ -9,7 +9,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -92,7 +91,7 @@ func TestTask39NativeUserFixture(t *testing.T) {
 		if json.Unmarshal(raw, &request) != nil {
 			t.Fatal("invalid request")
 		}
-		paths := platformPaths(os.Getuid())
+		paths := platformPaths()
 		token, err := os.ReadFile(paths.hostdToken)
 		if err != nil {
 			t.Fatal(err)
@@ -123,32 +122,31 @@ func TestTask39NativeUserFixture(t *testing.T) {
 			case <-time.After(100 * time.Millisecond):
 			}
 		}
-		otherUID, err := strconv.Atoi(os.Getenv("PAPERBOAT_TASK39_OTHER_UID"))
-		if err != nil {
-			t.Fatal(err)
+		return
+	}
+	if mode == "denied" {
+		// An account that is not the operator gets nothing from the system install: not the hostd token, not an
+		// answer from hostd or the updater, not the operator's machine identity.
+		paths := platformPaths()
+		if _, err := os.ReadFile(paths.hostdToken); !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("non-operator token access: %v", err)
 		}
-		other := platformPaths(otherUID)
-		if _, err = os.ReadFile(other.hostdToken); !errors.Is(err, os.ErrPermission) {
-			t.Fatalf("other user's token access: %v", err)
-		}
-		foreign, err := hostdproto.NewClient(other.hostdSocket, token, time.Second, "")
+		foreign, err := hostdproto.NewClient(paths.hostdSocket, make([]byte, 32), time.Second, "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err = foreign.Active(ctx); err == nil {
-			t.Fatal("another OS user's runtime accepted own token")
+			t.Fatal("hostd answered a non-operator account")
 		}
-		otherUpdater, err := updated.NewClient(other.updaterSocket, time.Second)
+		foreignUpdater, err := updated.NewClient(paths.updaterSocket, time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = otherUpdater.Status(ctx); err == nil {
-			t.Fatal("another OS user's updater accepted the caller")
+		if _, err = foreignUpdater.Status(ctx); err == nil {
+			t.Fatal("the updater answered a non-operator account")
 		}
-		if path := os.Getenv("PAPERBOAT_TASK39_OTHER_KEY"); path != "" {
-			if _, err = os.ReadFile(path); !errors.Is(err, os.ErrPermission) {
-				t.Fatalf("other user's identity access: %v", err)
-			}
+		if _, err = os.ReadFile(os.Getenv("PAPERBOAT_TASK39_OPERATOR_KEY")); !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("non-operator identity access: %v", err)
 		}
 		return
 	}
@@ -253,7 +251,7 @@ func TestTask39NativeUserFixture(t *testing.T) {
 func TestTask39TwoUserNativeInstallUpdateRemove(t *testing.T) {
 	names := strings.Split(os.Getenv("PAPERBOAT_TASK39_NATIVE_USERS"), ",")
 	if len(names) != 2 {
-		t.Skip("two disposable native OS users required")
+		t.Skip("two disposable native OS users required: the operator and a bystander")
 	}
 	if os.Geteuid() != 0 {
 		t.Fatal("real privileged native installation required")
@@ -264,15 +262,14 @@ func TestTask39TwoUserNativeInstallUpdateRemove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var requests []Request
-	child := func(account *user.User, mode string, other *Request) {
+	child := func(account *user.User, mode string, operator *Request) {
 		t.Helper()
 		uid, _ := strconv.Atoi(account.Uid)
 		gid, _ := strconv.Atoi(account.Gid)
 		cmd := exec.CommandContext(ctx, executable, "-test.run=^TestTask39NativeUserFixture$", "-test.count=1")
 		cmd.Env = []string{"HOME=" + account.HomeDir, "USER=" + account.Username, "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "PAPERBOAT_TASK39_USER_MODE=" + mode, "PAPERBOAT_TASK39_ORIGIN=" + os.Getenv("PAPERBOAT_TASK39_ORIGIN")}
-		if other != nil {
-			cmd.Env = append(cmd.Env, "PAPERBOAT_TASK39_OTHER_UID="+strconv.Itoa(other.UID), "PAPERBOAT_TASK39_OTHER_KEY="+filepath.Join(other.StateRoot, "machine-identity.json"))
+		if operator != nil {
+			cmd.Env = append(cmd.Env, "PAPERBOAT_TASK39_OPERATOR_KEY="+filepath.Join(operator.StateRoot, "machine-identity.json"))
 		}
 		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: []uint32{uint32(gid)}}}
 		output, err := cmd.CombinedOutput()
@@ -280,6 +277,7 @@ func TestTask39TwoUserNativeInstallUpdateRemove(t *testing.T) {
 			t.Fatalf("user %s %s failed: %v %s", account.Username, mode, err, output)
 		}
 	}
+	var accounts []*user.User
 	for _, name := range names {
 		if !strings.HasPrefix(name, "pb39") {
 			t.Fatal("refusing non-task user")
@@ -288,32 +286,33 @@ func TestTask39TwoUserNativeInstallUpdateRemove(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		child(account, "prepare", nil)
-		raw, err := os.ReadFile(filepath.Join(account.HomeDir, ".paperboat-task39/request.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var request Request
-		if json.Unmarshal(raw, &request) != nil {
-			t.Fatal("invalid prepared request")
-		}
-		requests = append(requests, request)
-		t.Setenv("PAPERBOAT_INVOKING_UID", strconv.Itoa(request.UID))
-		t.Cleanup(func() { // runs before t.Setenv's restore, so PAPERBOAT_INVOKING_UID is still this request's
-			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 90*time.Second)
-			defer cleanupCancel()
-			if err := Uninstall(cleanupCtx, request); err != nil {
-				t.Error("native cleanup:", err)
-			}
-		})
-		if err = Install(ctx, request); err != nil {
-			t.Fatal("native install:", err)
-		}
-		if err = Commit(context.Background(), request); err != nil {
-			t.Fatal(err)
-		}
-		t.Logf("installed production runtime for uid=%d", request.UID)
+		accounts = append(accounts, account)
 	}
+	operator, bystander := accounts[0], accounts[1]
+	child(operator, "prepare", nil)
+	raw, err := os.ReadFile(filepath.Join(operator.HomeDir, ".paperboat-task39/request.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a Request
+	if json.Unmarshal(raw, &a) != nil {
+		t.Fatal("invalid prepared request")
+	}
+	t.Setenv("PAPERBOAT_INVOKING_UID", strconv.Itoa(a.UID))
+	t.Cleanup(func() { // runs before t.Setenv's restore, so PAPERBOAT_INVOKING_UID is still this request's
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cleanupCancel()
+		if err := Uninstall(cleanupCtx, a); err != nil {
+			t.Error("native cleanup:", err)
+		}
+	})
+	if err = Install(ctx, a); err != nil {
+		t.Fatal("native install:", err)
+	}
+	if err = Commit(context.Background(), a); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("installed production runtime for uid=%d", a.UID)
 	assertProcessOwner := func(request Request) {
 		t.Helper()
 		output, err := exec.CommandContext(ctx, "ps", "-axo", "uid=,command=").Output()
@@ -321,7 +320,7 @@ func TestTask39TwoUserNativeInstallUpdateRemove(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer clear(output)
-		paths := platformPaths(request.UID)
+		paths := platformPaths()
 		committed, err := LoadEnrolledOwner(request.UID)
 		if err != nil {
 			t.Fatal(err)
@@ -345,28 +344,11 @@ func TestTask39TwoUserNativeInstallUpdateRemove(t *testing.T) {
 			t.Fatal("installed hostd process is absent")
 		}
 	}
-	for i, request := range requests {
-		assertProcessOwner(request)
-		account, _ := user.Lookup(request.User)
-		child(account, "check", &requests[1-i])
-	}
-	t.Log("both installed process owners and cross-user key/socket denials verified")
-	a, b := requests[0], requests[1]
-	aPaths, bPaths := platformPaths(a.UID), platformPaths(b.UID)
-	firstKey, _ := os.ReadFile(filepath.Join(a.StateRoot, "machine-identity.json"))
-	secondKey, _ := os.ReadFile(filepath.Join(b.StateRoot, "machine-identity.json"))
-	if len(firstKey) == 0 || len(secondKey) == 0 || bytes.Equal(firstKey, secondKey) {
-		t.Fatal("OS users did not get distinct private identities")
-	}
-	identityDigestB := sha256.Sum256(secondKey)
-	clear(firstKey)
-	clear(secondKey)
-	beforeB, err := os.ReadFile(bPaths.worker)
-	if err != nil {
-		t.Fatal(err)
-	}
-	digestB := sha256.Sum256(beforeB)
-	clear(beforeB)
+	assertProcessOwner(a)
+	child(operator, "check", nil)
+	child(bystander, "denied", &a)
+	t.Log("installed process owner and non-operator denials verified")
+	aPaths := platformPaths()
 	token, err := os.ReadFile(aPaths.hostdToken)
 	if err != nil {
 		t.Fatal(err)
@@ -444,41 +426,14 @@ func TestTask39TwoUserNativeInstallUpdateRemove(t *testing.T) {
 	if err != nil || !result.Updated {
 		t.Fatalf("native update failed: %v", err)
 	}
-	afterB, err := os.ReadFile(bPaths.worker)
-	if err != nil || sha256.Sum256(afterB) != digestB {
-		t.Fatal("updating A changed B binary")
-	}
-	clear(afterB)
-	afterIdentityB, err := os.ReadFile(filepath.Join(b.StateRoot, "machine-identity.json"))
-	if err != nil || sha256.Sum256(afterIdentityB) != identityDigestB {
-		t.Fatal("updating A changed B private identity")
-	}
-	clear(afterIdentityB)
-	bAccount, _ := user.Lookup(b.User)
-	child(bAccount, "check", &a)
-	t.Setenv("PAPERBOAT_INVOKING_UID", strconv.Itoa(a.UID))
+	child(bystander, "denied", &a)
 	if err = Uninstall(ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	bToken, err := os.ReadFile(bPaths.hostdToken)
-	if err != nil {
-		t.Fatal(err)
+	if _, err = os.Stat(aPaths.hostdToken); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("uninstall left the hostd token: %v", err)
 	}
-	defer clear(bToken)
-	bClient, err := hostdproto.NewClient(bPaths.hostdSocket, bToken, time.Second, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	status, err := bClient.Active(ctx)
-	if err != nil || status.WorkerID != "runtime-"+b.Artifact.Version {
-		t.Fatal("removing A stopped or updated B")
-	}
-	afterIdentityB, err = os.ReadFile(filepath.Join(b.StateRoot, "machine-identity.json"))
-	if err != nil || sha256.Sum256(afterIdentityB) != identityDigestB {
-		t.Fatal("removing A changed B private identity")
-	}
-	clear(afterIdentityB)
-	t.Logf("two-user native install/update/remove verified: platform=%s uid_a=%d uid_b=%d unchanged_b_sha256=%s", runtime.GOOS, a.UID, b.UID, hex.EncodeToString(digestB[:]))
+	t.Logf("native install/update/remove verified: platform=%s operator_uid=%d", runtime.GOOS, a.UID)
 }
 
 func TestTask39NativeCleanup(t *testing.T) {
@@ -488,7 +443,7 @@ func TestTask39NativeCleanup(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Fatal("privileged cleanup required")
 	}
-	for _, name := range strings.Split(os.Getenv("PAPERBOAT_TASK39_NATIVE_USERS"), ",") {
+	for _, name := range strings.Split(os.Getenv("PAPERBOAT_TASK39_NATIVE_USERS"), ",")[:1] {
 		if !strings.HasPrefix(name, "pb39") {
 			t.Fatal("refusing non-task user")
 		}
@@ -506,7 +461,7 @@ func TestTask39NativeCleanup(t *testing.T) {
 		}
 		t.Setenv("PAPERBOAT_INVOKING_UID", strconv.Itoa(request.UID))
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-		hostd, updater, inspectErr := pendingInstallers(request, platformPaths(request.UID))
+		hostd, updater, inspectErr := pendingInstallers(request, platformPaths())
 		if inspectErr != nil {
 			t.Fatal(inspectErr)
 		}
@@ -514,7 +469,7 @@ func TestTask39NativeCleanup(t *testing.T) {
 			_, statErr := os.Stat(installer.DefinitionPath())
 			t.Logf("uid=%d definition=%s stat=%v", request.UID, installer.DefinitionPath(), statErr)
 		}
-		lifecycle, inspectErr := newLifecycleManager(request, platformPaths(request.UID), nil, hostd, updater)
+		lifecycle, inspectErr := newLifecycleManager(request, platformPaths(), nil, hostd, updater)
 		if inspectErr != nil {
 			t.Fatal(inspectErr)
 		}
@@ -566,7 +521,7 @@ func TestTask39CustomNativeInstalledLifecycle(t *testing.T) {
 		t.Fatal("refusing a non-task owner")
 	}
 	t.Setenv("PAPERBOAT_INVOKING_UID", value)
-	paths := platformPaths(uid)
+	paths := platformPaths()
 	request, err := loadInstallMetadata(paths.metadata, uid)
 	if err != nil || request.Source.Distribution != "custom" || request.Source.AutomaticUpdates {
 		t.Fatal("committed custom source required")

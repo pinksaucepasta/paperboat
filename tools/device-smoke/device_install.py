@@ -3,7 +3,6 @@
 import hashlib
 import json
 import lzma
-import os
 from pathlib import Path
 import shutil
 import signal
@@ -42,10 +41,8 @@ def check_inventory(request):
     """Nothing of another version may remain after the install (install_inventory_check.sh)."""
     root = ('/Library/PrivilegedHelperTools/Paperboat' if sys.platform == 'darwin'
             else '/usr/local/libexec/paperboat')
-    uid = os.getuid()
     sudo = ['sudo', '-S', '-p', ''] if request.get('password') else ['sudo', '-n']
-    command = sudo + ['/usr/bin/env', f'PAPERBOAT_INVOKING_UID={uid}',
-                      f'{root}/users/u{uid}/bin/pb', '__runtime-service', 'inventory', '--check']
+    command = sudo + [f'{root}/bin/pb', '__runtime-service', 'inventory', '--check']
     # Workspace tests stand a fixture in for the privileged inventory.
     command = request.get('inventory_command') or command
     result = subprocess.run(command, input=(request.get('password') or '') + '\n', capture_output=True, text=True,

@@ -16,7 +16,7 @@ controller (pb itself needs none): it needs git, python3 and, for its SSH reposi
 controller's 127.0.0.1:22, TCP forwarding (ssh -R) on the device and an elevated SSH session there (it stops and
 starts the config worker's service). preview-protocols and tunnel-protocols are probed from this
 controller (preview_protocol_client.go, as smoke.sh does). The origins of the survival, failure and protocol checks
-run here and are reached from the device through an ssh -R forward; the host service is PaperboatHostd-<instance>. ssh-tools runs scp and sftp only (Windows has no
+run here and are reached from the device through an ssh -R forward; the host service is PaperboatHostd. ssh-tools runs scp and sftp only (Windows has no
 rsync). terminal-matrix-1/-2 skip the rows that cut the network (it would cut this controller's SSH) and the echo
 latency row. access-machine, private-address and private-https run with the device as the client only (the origin on a
 Unix peer through pb exec); private_access_permission drives two Unix hosts over ssh. ssh-long holds a session for SMOKE_SSH_LONG_SECONDS (3601 for the real check; pass --timeout above it); exec-long holds one pb exec for SMOKE_EXEC_LONG_SECONDS (1801).
@@ -509,7 +509,7 @@ def build_parser():
     parser.add_argument('--owner-cmd', help="policy-team: ssh/docker prefix that runs pb as the team owner")
     parser.add_argument('--owner-machine-id', help='policy-team: the owner machine shared into the team')
     parser.add_argument('--owner-machine-name')
-    parser.add_argument('--owner-pb', default='.local/bin/pb')
+    parser.add_argument('--owner-pb', default='/usr/local/bin/pb')
     parser.add_argument('--restart-target-cmd', default='', help="terminal-matrix-2 N14: shell command restarting the peer's host runtime")
     parser.add_argument('--vault-password-file', help="owner-only file on the device: the device account's ENV vault password")
     parser.add_argument('--teammate-vault-password-file', help="the same for the device's second account profile")
@@ -523,7 +523,7 @@ def build_parser():
                         'its CLI session is replaced by the token')
     parser.add_argument('--token-allowed', help='policy-token: the machine name the token may exec on')
     parser.add_argument('--token-other', help='policy-token: another machine name of the account')
-    parser.add_argument('--token-pb', default='/home/pbt/.local/bin/pb',
+    parser.add_argument('--token-pb', default='/usr/local/bin/pb',
                         help='pb on the Unix API-token peer for policy-token and team-business')
     parser.add_argument('--member-cmd', help='team-two-account: ssh/docker prefix of a machine of the second account (enables approval and transfer)')
     parser.add_argument('--member-machine', help="team-two-account: that machine's id")

@@ -38,15 +38,8 @@ func TestUpdateProbeReadsInstalledNamespace(t *testing.T) {
 }
 
 func TestUpdateServiceDefinitionPath(t *testing.T) {
-	home := filepath.Join(string(filepath.Separator), "Users", "paperboat")
-	if got, want := updateServiceDefinitionPath("darwin", home, 501), filepath.Join(home, "Library", "LaunchAgents", service.DaemonLabel+".plist"); got != want {
+	if got, want := updateServiceDefinitionPath("darwin"), "/Library/LaunchDaemons/"+service.DaemonLabel+".plist"; got != want {
 		t.Fatalf("darwin definition path = %q, want %q", got, want)
-	}
-	if got, want := updateServiceDefinitionPath("linux", home, 501), filepath.Join(home, ".config", "systemd", "user", "paperboatd.service"); got != want {
-		t.Fatalf("linux definition path = %q, want %q", got, want)
-	}
-	if got, want := updateServiceDefinitionPath("linux", "/root", 0), "/etc/systemd/system/paperboatd.service"; got != want {
-		t.Fatalf("root linux definition path = %q, want %q", got, want)
 	}
 }
 
@@ -98,7 +91,7 @@ func TestUpdateProbeRejectsUnsafeDeclaration(t *testing.T) {
 
 func TestUpdateProbeMissingDeclaration(t *testing.T) {
 	home := shorttemp.Dir(t)
-	_, err := readServiceEnvironment("linux", home, updateServiceDefinitionPath("linux", home, 501), os.Geteuid())
+	_, err := readServiceEnvironment("linux", home, updateServiceDefinitionPath("linux"), os.Geteuid())
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing declaration: %v", err)
 	}
