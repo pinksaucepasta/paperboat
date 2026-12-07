@@ -379,12 +379,17 @@ func (s unixSweep) removeCommandLinks() error {
 			continue
 		}
 		for _, payload := range s.plan.payloadPaths {
-			if relative, err := filepath.Rel(s.at(payload), filepath.Clean(target)); err == nil && filepath.IsLocal(relative) {
+			relative, err := filepath.Rel(s.at(payload), filepath.Clean(target))
+			if err != nil || !filepath.IsLocal(relative) {
+				continue
+			}
+			// Only a link the sweep left dangling: if the payload could not be removed, the command stays usable.
+			if _, err := os.Lstat(target); errors.Is(err, os.ErrNotExist) {
 				if err := os.Remove(link); err != nil && !errors.Is(err, os.ErrNotExist) {
 					result = errors.Join(result, err)
 				}
-				break
 			}
+			break
 		}
 	}
 	return result
