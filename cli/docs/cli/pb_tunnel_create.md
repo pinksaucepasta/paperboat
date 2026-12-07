@@ -20,7 +20,7 @@ status.
 JSON output is supported with --json.
 
 ```
-pb tunnel create <name> [flags]
+pb tunnel create [name] [flags]
 ```
 
 ### Examples

@@ -250,7 +250,7 @@ func TestMixedTenFileBatchPreservesExactBytesForLocalAndRelayedDestinations(t *t
 				request.SourceMachineID, request.DeliveryClientID = "machine_local", "cli"
 			}
 			created, err := service.Create(context.Background(), request)
-			if err != nil || len(created) != MaxBatchFiles {
+			if err != nil || len(created) != len(contents) {
 				t.Fatalf("create count=%d err=%v", len(created), err)
 			}
 			for index, transfer := range created {

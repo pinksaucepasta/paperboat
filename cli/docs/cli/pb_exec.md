@@ -39,7 +39,7 @@ pb exec <machine> [flags] -- <argv...>
 ### Options
 
 ```
-      --cwd string         working directory on the machine, absolute in its own form (/... or a drive letter); default: its workspace root
+      --cwd string         working directory on the machine: absolute in its own form, or relative to its workspace root (the default)
       --env stringArray    set a remote environment variable NAME=value (repeatable; each name once)
   -h, --help               help for exec
       --json               emit paperboat.exec-event/v1 JSON Lines

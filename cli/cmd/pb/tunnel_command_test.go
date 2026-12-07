@@ -153,7 +153,7 @@ func TestTunnelHelpIsCanonicalAndSecretSafe(t *testing.T) {
 		t.Fatal(err)
 	}
 	help := output.String()
-	for _, required := range []string{"create <name>", "--port", "--from", "--domain", "--private", "--duration", "--wait", "--timeout", "--json"} {
+	for _, required := range []string{"create [name]", "--port", "--from", "--domain", "--private", "--duration", "--wait", "--timeout", "--json"} {
 		if !strings.Contains(help, required) {
 			t.Fatalf("help missing %q: %s", required, help)
 		}

@@ -47,7 +47,7 @@ func (s *Store) CreateFileTransfersWithinSpool(ctx context.Context, transfers []
 
 func (s *Store) CreateFileTransfersWithinLimits(ctx context.Context, transfers []FileTransfer, maxSpoolBytes int64, maxActiveBatches int) (resultErr error) {
 	defer protectStoreError(&resultErr)
-	if len(transfers) < 1 || len(transfers) > 10 {
+	if len(transfers) < 1 || len(transfers) > 10_000 {
 		return ErrConflict
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -377,7 +377,7 @@ func (s *Store) ReceiptFileTransfer(ctx context.Context, id, clientID, resultCod
 
 func (s *Store) ReceiptFileTransferBatch(ctx context.Context, receipts []FileTransferReceipt) (resultErr error) {
 	defer protectStoreError(&resultErr)
-	if len(receipts) == 0 || len(receipts) > 10 {
+	if len(receipts) == 0 || len(receipts) > 10_000 {
 		return ErrConflict
 	}
 	tx, err := s.db.BeginTx(ctx, nil)

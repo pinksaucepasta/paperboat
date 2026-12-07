@@ -30,7 +30,7 @@ pb access tunnel <tunnel-or-route> [flags]
 ```
   -h, --help            help for tunnel
       --json            print canonical JSON
-      --listen string   loopback address to listen on, 127.0.0.1 or ::1 with optional port (default: a free port) (default "127.0.0.1:0")
+      --listen string   IP address and port to listen on (default: loopback, a free port); 0.0.0.0 opens it to your network (default "127.0.0.1:0")
 ```
 
 ### Options inherited from parent commands

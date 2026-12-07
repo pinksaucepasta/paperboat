@@ -45,7 +45,7 @@ pb preview <port|url|path> [flags]
       --json                 print the canonical preview resource as JSON
       --private              limit the preview to this account
       --team                 require an explicit team grant for browser access
-      --ttl duration         bounded preview lifetime (maximum 24h)
+      --ttl duration         preview lifetime (maximum 24h); 0 keeps it until stopped (with --background: the 24h maximum)
 ```
 
 ### Options inherited from parent commands

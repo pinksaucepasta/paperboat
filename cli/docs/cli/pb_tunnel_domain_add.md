@@ -31,7 +31,7 @@ pb tunnel domain add <tunnel> <hostname> [flags]
 ```
   -h, --help               help for add
       --json               print canonical JSON
-      --route string       route to serve at the hostname
+      --route string       route to serve at the hostname (default: the tunnel's only route)
       --timeout duration   maximum time to wait for operation completion (default 2m0s)
       --wait               wait for the operation to reach a terminal state
 ```

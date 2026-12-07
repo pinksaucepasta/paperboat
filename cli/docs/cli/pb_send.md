@@ -41,6 +41,7 @@ pb send <path>... --to <machine> [flags]
 ```
   -h, --help             help for send
       --json             print a JSON result to stdout and progress events to stderr
+      --no-wait          when the recipient approves sends by hand, ask and exit instead of waiting (nothing is sent; the request stays in their list)
       --session string   terminal session ID for destination context
       --to string        destination machine name or ID
       --unlimited        send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode)
