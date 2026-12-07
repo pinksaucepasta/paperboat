@@ -34,8 +34,15 @@ type serviceConfig struct {
 	Runner      hostservice.Runner
 }
 
-// ErrSystemServiceMissing reports no local daemon unit: the privileged install step writes it, not this package.
-var ErrSystemServiceMissing = errors.New("the Paperboat local daemon service is not installed; run sudo pb install (or pb doctor --repair) to install it")
+// ErrSystemServiceMissing reports no local daemon unit: the privileged install step writes it, not this package. Its
+// own type names it in an error report's error_chain, which carries type names only (an errorString said nothing).
+var ErrSystemServiceMissing error = systemServiceMissingError{}
+
+type systemServiceMissingError struct{}
+
+func (systemServiceMissingError) Error() string {
+	return "the Paperboat local daemon service is not installed; run sudo pb install (or pb doctor --repair) to install it"
+}
 
 // InstallSystemService checks the local daemon unit the privileged install step wrote (as the operator
 // account, beside hostd). It writes no unit file: an installed unit is left as it is. Without systemd (a

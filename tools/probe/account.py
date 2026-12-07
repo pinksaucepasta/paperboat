@@ -56,7 +56,11 @@ def pb(*args, timeout=90):
         body = json.loads(done.stdout.splitlines()[0]) if done.stdout.strip() else {}
     except ValueError:
         body = {}
-    return done.returncode, body.get("data", body)
+    data = body.get("data", body)
+    if done.returncode and done.stderr.strip() and isinstance(data, dict):
+        # pb names a failure's step and cause on stderr; keep its tail in the canary log
+        data = {**data, "stderr": done.stderr.strip()[-600:]}
+    return done.returncode, data
 
 
 def wait_pair_host(seconds=90):
@@ -176,7 +180,7 @@ def pair(state):
                 raise RuntimeError(f"pb reset exited {rc}: {json.dumps(out)[:300]}")
             rc, out = run_pair(name)
         if rc:
-            raise RuntimeError(f"pb pair exited {rc}: {json.dumps(out)[:300]}")
+            raise RuntimeError(f"pb pair exited {rc}: {json.dumps(out)[:1000]}")
     finally:
         subprocess.run(on_host("truncate", "-s0", "/home/pbt/token"), timeout=30)
     machines = [m for m in probe_machines() if m.get("alias") == name]
