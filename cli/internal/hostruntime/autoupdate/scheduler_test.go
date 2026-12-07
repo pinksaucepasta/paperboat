@@ -535,3 +535,23 @@ func TestSchedulerObservedCheckKeepsTheDeferredRetry(t *testing.T) {
 		t.Fatalf("manual check moved the deferred retry from %v to %v", retry, state.NextCheckAt)
 	}
 }
+
+// A deferred retry already due when `pb update check` runs stays due (a machine woken after the retry time).
+func TestSchedulerObservedCheckKeepsADueDeferredRetryDue(t *testing.T) {
+	now := time.Now().UTC()
+	scheduler, err := New(Config{Now: func() time.Time { return now }, Random: func(time.Duration) (time.Duration, error) { return 0, nil },
+		Check: func(context.Context) (Result, error) { return Result{Version: "2026.10.08.1", Deferred: true}, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scheduler.CheckNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * DefaultRetryFloor)
+	if _, err := scheduler.ObserveCheck(context.Background(), func(context.Context) (Result, error) { return Result{Version: "2026.10.08.2"}, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if state := scheduler.Snapshot(); state.NextCheckAt.After(now) {
+		t.Fatalf("manual check moved a due deferred retry to %v (now %v)", state.NextCheckAt, now)
+	}
+}

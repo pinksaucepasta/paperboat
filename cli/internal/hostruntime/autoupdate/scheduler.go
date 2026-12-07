@@ -245,8 +245,11 @@ func (s *Scheduler) runCheck(ctx context.Context, check Check, observed bool) (R
 			state.NextCheckAt = next
 		}
 	}
-	if observed && earlierNext.After(checkedAt) && earlierNext.Before(state.NextCheckAt) {
+	if observed && !earlierNext.IsZero() && earlierNext.Before(state.NextCheckAt) {
 		state.NextCheckAt = earlierNext
+		if earlierNext.Before(checkedAt) { // an already due check stays due
+			state.NextCheckAt = checkedAt
+		}
 	}
 	s.state = state
 	s.mu.Unlock()
