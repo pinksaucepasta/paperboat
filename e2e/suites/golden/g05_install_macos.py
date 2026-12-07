@@ -3,7 +3,7 @@ import re
 
 from e2e.core import platforms as P
 from e2e.core.meta import golden
-from e2e.fixtures import build
+from e2e.fixtures import build, one_pb
 from e2e.platforms.linux import manifest_version
 from e2e.suites.golden import common, daemon_start, lifecycle
 
@@ -19,8 +19,10 @@ def short_host_name(hostname):
                  'pb setup names the computer after its shortened host name (no domain part)',
                  'the paperboatd launchd job is loaded with a running process', 'pb service status says running',
                  'pb doctor is healthy with every check passing', 'the account sees the machine Online',
+                 'one pb per computer (F23-01): the operator and root use it; a second OS user without administrator rights '
+                 'is refused with who to ask, with no second install, enrollment or machine record, no hang or crash',
                  'pb daemon start brings a stopped daemon back Online with hostd running, and run again says it already runs and leaves the same hostd process'],
-        timeout=900, needs=['account', 'devices:1'],
+        timeout=1500, needs=['account', 'devices:1'],
         breaks={'service-stopped': 'the daemon service is stopped after setup'})
 def run(t):
     account = t.account()
@@ -74,6 +76,9 @@ def run(t):
     with t.step('Online in the account'):
         item = lifecycle.wait_online(t, account, device.name)
         t.equal(item.get('id'), device.machine_id, 'the listed machine is the one pb setup returned')
+
+    with t.step('one pb per computer: a second user without administrator rights is refused', independent=True):
+        one_pb.one_pb_per_computer(t, account, device)
 
     with t.step('pb daemon start starts the stopped daemon, and a second one changes nothing'):
         daemon_start.check(t, account, device, device.name)

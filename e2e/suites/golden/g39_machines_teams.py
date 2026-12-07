@@ -26,7 +26,7 @@ smoke's paid team (Require SSO), so it never shares a cell. SSO hook: identity.s
 when e2e/fixtures/sso_idp.py lands, replace the `sso_user = smoke_g39.fixture_account(...)` line in run() with it."""
 from e2e.core import platforms as P
 from e2e.core.meta import golden
-from e2e.fixtures import devices, identity, smoke_g39, sso_idp, team_hosts_g39, teams
+from e2e.fixtures import devices, identity, one_pb, smoke_g39, sso_idp, team_hosts_g39, teams
 from e2e.suites.golden import common
 
 PEER_CHECKS = ('rename', 'availability', 'capabilities', 'settings')
@@ -222,7 +222,7 @@ def run(t):
 
     with t.step('one pb per computer: the operator and root use it, a second user without administrator rights is refused',
                 independent=True):
-        team_hosts_g39.one_pb_per_computer(t, owner, machine)
+        one_pb.one_pb_per_computer(t, owner, machine)
 
     with t.step('pb reset then pb pair replaces the machine record; a failed pair keeps the old one', independent=True):
         first = smoke_g39.run(t, peer, 'reset_lifecycle.py', 'reset', input='\n', limit=900)
