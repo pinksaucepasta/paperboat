@@ -52,6 +52,9 @@ func shellPathPlan(home, goos string) (posix []string, fish string) {
 	return posix, fish
 }
 
+// shellQuote single-quotes a path for a POSIX shell, including any single quotes it holds.
+func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
+
 func posixPathBlock(directory string) string {
 	quoted := shellQuote(directory)
 	return shellPathBegin + "\n" +
