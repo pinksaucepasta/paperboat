@@ -273,9 +273,7 @@ func New(config Config) (*Inbox, error) {
 	}
 	// A linked Inbox (a junction or symlink the user made) is written at its target, so file-level writes that
 	// refuse a link parent still work.
-	if resolved, err := filepath.EvalSymlinks(config.Path); err == nil {
-		config.Path = resolved
-	}
+	config.Path = linkTarget(config.Path)
 	if config.PollSeconds == 0 {
 		config.PollSeconds = 30
 	}

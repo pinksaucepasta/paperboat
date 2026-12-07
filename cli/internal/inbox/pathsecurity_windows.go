@@ -4,7 +4,6 @@ package inbox
 
 import (
 	"errors"
-	"os"
 
 	"golang.org/x/sys/windows"
 )

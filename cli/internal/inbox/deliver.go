@@ -25,9 +25,7 @@ var ErrDeliveredDigest = errors.New("delivered file does not match its digest")
 // is readable only by the owner, and never replaces a file already there (a taken name gets " (2)",
 // " (3)" ... before the extension). It returns the path the file was given.
 func Deliver(root, name string, size int64, digest [sha256.Size]byte, content io.Reader) (path string, err error) {
-	if resolved, resolveErr := filepath.EvalSymlinks(root); resolveErr == nil {
-		root = resolved
-	}
+	root = linkTarget(root)
 	if err := ValidatePath(root); err != nil {
 		return "", err
 	}
@@ -102,4 +100,17 @@ func publishExclusive(staged, name string) error {
 		return renameErr
 	}
 	return nil
+}
+
+// linkTarget is where a linked Inbox folder (the folder itself a symlink or junction) really is; any other path,
+// links in its parents included, is returned unchanged.
+func linkTarget(path string) string {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 && info.Mode()&os.ModeIrregular == 0 {
+		return path
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return path
 }
