@@ -611,8 +611,7 @@ func TestDoctorProxyDiagnosisIsTypedAndActionable(t *testing.T) {
 		state   string
 		want    string
 	}{
-		"pac":            {httptransport.ProxyAutomaticConfigurationUnsupported, "pac_unsupported", "HTTPS_PROXY"},
-		"authentication": {httptransport.ProxyAuthenticationRequired, "authentication_required", "credential-free"},
+		"authentication": {httptransport.ProxyAuthenticationRequired, "authentication_required", "user:password@"},
 		"invalid":        {httptransport.ProxyInvalid, "invalid_configuration", "no path"},
 		"unreachable":    {httptransport.ProxyUnreachable, "unreachable", "did not accept the connection"},
 	} {

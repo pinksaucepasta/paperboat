@@ -13,23 +13,15 @@ pb-uninstall - Completely remove Paperboat from this machine
 Completely remove Paperboat from this machine
 
 .PP
-Remove Paperboat services, binaries, credentials, configuration, and runtime state after exact host and confirmation checks. An Inbox that holds received files is kept, and uninstall names it; an empty Inbox is removed. Inspect retained account resources separately. On Windows, when Paperboat installed Microsoft OpenSSH during pairing, it is kept and one line says so: "Kept OpenSSH (C:\\Program Files\\OpenSSH): other programs may use it. Remove it from Settings → Apps if you don't need it." (JSON: openssh_kept and openssh_path).
+Remove Paperboat services, binaries, credentials, configuration, and runtime state. It asks once in a terminal; --yes skips the question (required without a terminal). An Inbox that holds received files is kept, and uninstall names it; an empty Inbox is removed. Inspect retained account resources separately. On Windows, when Paperboat installed Microsoft OpenSSH during pairing, it is kept and one line says so: "Kept OpenSSH (C:\\Program Files\\OpenSSH): other programs may use it. Remove it from Settings → Apps if you don't need it." (JSON: openssh_kept and openssh_path).
 
 .PP
 JSON output is supported with --json.
 
 
 .SH OPTIONS
-\fB--confirmation\fP=""
-	exact confirmation phrase: UNINSTALL PAPERBOAT
-
-.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for uninstall
-
-.PP
-\fB--hostname\fP=""
-	exact current hostname confirmation
 
 .PP
 \fB--json\fP[=false]
@@ -38,6 +30,10 @@ JSON output is supported with --json.
 .PP
 \fB--state-root\fP=""
 	additional Paperboat runtime state directory to remove
+
+.PP
+\fB-y\fP, \fB--yes\fP[=false]
+	remove without asking
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
@@ -60,7 +56,7 @@ JSON output is supported with --json.
 .SH EXAMPLE
 .EX
   pb uninstall
-  pb uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)"
+  pb uninstall --yes
 .EE
 
 

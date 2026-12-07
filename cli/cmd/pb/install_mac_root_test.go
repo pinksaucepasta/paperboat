@@ -8,7 +8,7 @@ import (
 
 func TestInstallRefusesRootOnMacOSUpFront(t *testing.T) {
 	var refusal commandRejection
-	if err := refuseMacRootInstall("darwin", 0); !errors.As(err, &refusal) || !refusal.valid() || !strings.Contains(err.Error(), "normal macOS user") {
+	if err := refuseMacRootInstall("darwin", 0); !errors.As(err, &refusal) || !refusal.valid() || !strings.Contains(err.Error(), "without sudo") {
 		t.Fatalf("root on macOS: got %v, want the up-front refusal", err)
 	}
 	for _, c := range []struct {

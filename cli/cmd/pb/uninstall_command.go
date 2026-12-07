@@ -42,35 +42,8 @@ func uninstallCommand() *cobra.Command {
 			if err != nil || strings.TrimSpace(hostname) == "" {
 				return commandPreparationFailure{step: prepareMachineName, cause: err}
 			}
-			first, _ := command.Flags().GetString("confirmation")
-			second, _ := command.Flags().GetString("hostname")
-			// Explicit confirmation flags replace the prompts; prompt only for
-			// values the caller did not supply.
-			promptFirst := !jsonOutput && !command.Flags().Changed("confirmation")
-			promptSecond := !jsonOutput && !command.Flags().Changed("hostname")
-			if promptFirst || promptSecond {
-				reader := bufio.NewReader(command.InOrStdin())
-				fmt.Fprintln(command.ErrOrStderr(), "This permanently removes Paperboat services, binaries, credentials, configuration, and runtime state. The Paperboat Inbox is kept if it holds files you received.")
-				if promptFirst {
-					fmt.Fprint(command.ErrOrStderr(), "Type UNINSTALL PAPERBOAT to continue: ")
-					first, err = reader.ReadString('\n')
-					if err != nil && !errors.Is(err, io.EOF) {
-						return err
-					}
-				}
-				if promptSecond {
-					fmt.Fprintf(command.ErrOrStderr(), "Type this machine hostname (%s) to confirm: ", hostname)
-					second, err = reader.ReadString('\n')
-					if err != nil && !errors.Is(err, io.EOF) {
-						return err
-					}
-				}
-			}
-			if strings.TrimSpace(first) != "UNINSTALL PAPERBOAT" {
-				return usageError{err: errors.New("uninstall confirmation did not match"), publicMessage: "The confirmation must be exactly: UNINSTALL PAPERBOAT"}
-			}
-			if !hostnameConfirmed(runtime.GOOS, strings.TrimSpace(second), hostname) {
-				return usageError{err: errors.New("hostname confirmation did not match"), publicMessage: fmt.Sprintf("The hostname confirmation must be this machine's exact hostname: %s", hostname)}
+			if err := confirmRemoval(command, "Remove Paperboat from this computer?", "pb uninstall"); err != nil {
+				return err
 			}
 			jsonWriter := command.OutOrStdout()
 			if jsonOutput {
@@ -243,8 +216,7 @@ func uninstallCommand() *cobra.Command {
 		SilenceUsage: true, SilenceErrors: true,
 	}
 	command.Flags().String("state-root", "", "additional Paperboat runtime state directory to remove")
-	command.Flags().String("confirmation", "", "exact confirmation phrase: UNINSTALL PAPERBOAT")
-	command.Flags().String("hostname", "", "exact current hostname confirmation")
+	addYesFlags(command, "remove without asking")
 	command.Flags().Bool("json", false, "print JSON")
 	return command
 }
@@ -690,13 +662,38 @@ func uninstallJSONResult(hostname string, removedByName []string) map[string]any
 	return result
 }
 
-// hostnameConfirmed matches the typed hostname exactly, except on Windows, whose hostnames are
-// case-insensitive ($env:COMPUTERNAME is upper case while the hostname pb reads may not be).
-func hostnameConfirmed(goos, typed, hostname string) bool {
-	if goos == "windows" {
-		return strings.EqualFold(typed, hostname)
+// addYesFlags registers --yes and keeps the old typed-confirmation flags as hidden aliases of it (both given, non-empty).
+func addYesFlags(command *cobra.Command, usage string) {
+	command.Flags().BoolP("yes", "y", false, usage)
+	for _, name := range []string{"confirmation", "hostname"} {
+		command.Flags().String(name, "", "same as --yes (deprecated)")
+		_ = command.Flags().MarkHidden(name)
 	}
-	return typed == hostname
+}
+
+// removalInputIsTerminal is the terminal check of confirmRemoval; tests replace it.
+var removalInputIsTerminal = updateInputIsTerminal
+
+// confirmRemoval asks question [y/N] in a terminal. --yes (or an old confirmation flag) skips it; without a terminal,
+// or with --json, it refuses with one line naming --yes.
+func confirmRemoval(command *cobra.Command, question, name string) error {
+	oldPhrase, _ := command.Flags().GetString("confirmation")
+	oldHost, _ := command.Flags().GetString("hostname")
+	if yes, _ := command.Flags().GetBool("yes"); yes || strings.TrimSpace(oldPhrase) != "" && strings.TrimSpace(oldHost) != "" {
+		return nil
+	}
+	if jsonOutput, _ := command.Flags().GetBool("json"); jsonOutput || !removalInputIsTerminal(command) {
+		return usageError{err: errors.New("confirmation needed"), publicMessage: name + " needs --yes when it is not run in a terminal.", refusal: true}
+	}
+	fmt.Fprint(command.ErrOrStderr(), question+" [y/N] ")
+	answer, err := bufio.NewReader(io.LimitReader(command.InOrStdin(), 128)).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if answer = strings.ToLower(strings.TrimSpace(answer)); answer != "y" && answer != "yes" {
+		return usageError{err: errors.New("not confirmed"), publicMessage: "Nothing was removed.", refusal: true}
+	}
+	return nil
 }
 
 // keptOpenSSHMessage is the one line pb uninstall prints when Paperboat had installed Microsoft OpenSSH: it stays.

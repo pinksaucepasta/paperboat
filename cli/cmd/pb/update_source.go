@@ -337,20 +337,45 @@ func updaterActivation(ctx context.Context) (updated.ControlResponse, error) {
 	return client.Status(probe)
 }
 
-// refuseUpdateWhileActivating refuses at once while an activation is finishing; a status that cannot be read proceeds.
-func refuseUpdateWhileActivating(ctx context.Context) error {
+// updateActivating reports whether an activation is finishing; a status that cannot be read counts as not activating,
+// except on Windows, where the activator closes the updater's pipe while it switches services and SCM state still says.
+func updateActivating(ctx context.Context) (bool, updated.ControlResponse) {
 	response, err := updaterActivation(ctx)
 	if err != nil {
-		// Windows: the activator closes the updater's pipe while it switches services; its SCM state still says.
-		if running, _ := updateDependenciesOf(ctx).activating(); running {
-			return activationRefusal(updated.ControlResponse{}, hostdproto.ErrMaintenanceBusy)
+		running, _ := updateDependenciesOf(ctx).activating()
+		return running, updated.ControlResponse{}
+	}
+	return response.Activating, response
+}
+
+// activationPollInterval is how often waitForActivation looks again; tests shorten it.
+var activationPollInterval = 2 * time.Second
+
+// waitForActivation waits, showing a spinner with the step and elapsed time, while an activation is finishing, then
+// returns so the caller continues (a check reports, an update proceeds or says it is current). Only an activation that
+// is overdue (or outlives a full window while pb waits) is refused, with the activation's own explanation.
+func waitForActivation(command *cobra.Command, ctx context.Context) error {
+	activating, response := updateActivating(ctx)
+	if !activating {
+		return nil
+	}
+	end := hostruntimecmd.StartWaitStep(command.ErrOrStderr(), "Waiting for the current update to finish activating...")
+	deadline := time.Now().Add(activationWindow + activationMargin)
+	for activating {
+		if time.Now().After(deadline) || activationOverdue(response.Transaction, time.Now()) {
+			end(false)
+			return activationRefusal(response, hostdproto.ErrMaintenanceBusy)
 		}
-		return nil
+		select {
+		case <-ctx.Done():
+			end(false)
+			return ctx.Err()
+		case <-time.After(activationPollInterval):
+		}
+		activating, response = updateActivating(ctx)
 	}
-	if !response.Activating {
-		return nil
-	}
-	return activationRefusal(response, hostdproto.ErrMaintenanceBusy)
+	end(true)
+	return nil
 }
 
 // fetchSignedReleaseVersion reads the version of the signed official release for this platform.

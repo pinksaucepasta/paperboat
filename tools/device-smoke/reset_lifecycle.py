@@ -52,16 +52,14 @@ def reset_phase(password):
         TOKENS.unlink()
         TOKENS.mkdir()
     token = p.enrollment_file(PB, alias, TOKENS)
-    # Confirmation is exact, and a wrong hostname must be refused without changing anything.
-    wrong = p.command_result(PB, 'reset', '--enrollment-token-file', str(token), '--confirmation',
-                             'RESET PAPERBOAT', '--hostname', 'not-this-host', '--json',
+    # Without --yes an unattended (--json) reset is refused without changing anything.
+    wrong = p.command_result(PB, 'reset', '--enrollment-token-file', str(token), '--json',
                              terminal=True, password=password)
-    if wrong.returncode == 0:
-        raise RuntimeError('reset accepted the wrong hostname')
+    if wrong.returncode == 0 or '--yes' not in (wrong.stdout + wrong.stderr):
+        raise RuntimeError('reset without --yes was not refused naming --yes')
     if json.loads((root / 'machine-registration.json').read_text())['machine_id'] != before['machine_id']:
         raise RuntimeError('refused reset still changed the enrollment')
-    reset = p.invoke(PB, 'reset', '--enrollment-token-file', str(token), '--confirmation',
-                     'RESET PAPERBOAT', '--hostname', p.hostname(PB), '--json',
+    reset = p.invoke(PB, 'reset', '--enrollment-token-file', str(token), '--yes', '--json',
                      raw=True, terminal=True, password=password)
     if '"reset":true' not in reset.replace(' ', ''):
         raise RuntimeError('reset did not report reset')

@@ -981,15 +981,10 @@ func doctorProxyDiagnosis(err error) (proxyDoctorDiagnosis, bool) {
 		return proxyDoctorDiagnosis{}, false
 	}
 	switch proxyErr.Failure {
-	case httptransport.ProxyAutomaticConfigurationUnsupported:
-		return proxyDoctorDiagnosis{
-			State:    "pac_unsupported",
-			Recovery: "This network requires PAC/WPAD, which Paperboat does not execute. Configure a credential-free explicit HTTPS proxy with HTTPS_PROXY (or PAPERBOAT_HTTPS_PROXY for a managed service).",
-		}, true
 	case httptransport.ProxyAuthenticationRequired:
 		return proxyDoctorDiagnosis{
 			State:    "authentication_required",
-			Recovery: "The configured proxy requires authentication, which Paperboat does not accept in proxy URLs. Configure a credential-free explicit proxy.",
+			Recovery: "The configured proxy requires authentication: put the user name and password in the proxy URL (http://user:password@proxy:port).",
 		}, true
 	case httptransport.ProxyUnreachable:
 		return proxyDoctorDiagnosis{
@@ -999,7 +994,7 @@ func doctorProxyDiagnosis(err error) (proxyDoctorDiagnosis, bool) {
 	case httptransport.ProxyInvalid:
 		return proxyDoctorDiagnosis{
 			State:    "invalid_configuration",
-			Recovery: "Configure a credential-free http:// or https:// proxy URL with no path, query, or fragment.",
+			Recovery: "Configure an http:// or https:// proxy URL with no path, query, or fragment.",
 		}, true
 	default:
 		return proxyDoctorDiagnosis{}, false

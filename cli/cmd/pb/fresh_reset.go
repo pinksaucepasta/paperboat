@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -47,22 +49,23 @@ func freshEnrollmentResetCommand() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(command *cobra.Command, _ []string) error {
+			if err := macRootRunsAsSudoUser(runtime.GOOS, os.Geteuid()); err != nil {
+				return err
+			}
 			hostname, err := os.Hostname()
 			if err != nil || strings.TrimSpace(hostname) == "" {
 				return errors.New("could not resolve this machine hostname")
 			}
-			confirmation, _ := command.Flags().GetString("confirmation")
-			confirmedHostname, _ := command.Flags().GetString("hostname")
-			if strings.TrimSpace(confirmation) != "RESET PAPERBOAT" || strings.TrimSpace(confirmedHostname) != hostname {
-				return invocationError(errors.New("fresh enrollment reset confirmation did not match"))
+			if err := confirmRemoval(command, "Reset Paperboat on this computer?", "pb reset"); err != nil {
+				return err
 			}
 			tokenFile, _ := command.Flags().GetString("enrollment-token-file")
-			if tokenFile == "" {
-				return invocationError(errors.New("fresh enrollment reset requires --enrollment-token-file"))
-			}
-			token, err := bootstrap.ReadEnrollmentTokenFile(tokenFile)
-			if err != nil {
-				return localArgumentError("pb reset cannot use the enrollment token file: it must be an absolute path without repeated slashes, a regular file (no links) only you can read (mode 0600; owner-only ACL on Windows), at most 512 bytes, holding the token")
+			var token string
+			if tokenFile != "" {
+				token, err = bootstrap.ReadEnrollmentTokenFile(tokenFile)
+				if err != nil {
+					return localArgumentError("pb reset cannot use the enrollment token file: it must be an absolute path without repeated slashes, a regular file (no links) only you can read (mode 0600; owner-only ACL on Windows), at most 512 bytes, holding the token")
+				}
 			}
 			stateRoot, _ := command.Flags().GetString("state-root")
 			if stateRoot == "" {
@@ -71,9 +74,12 @@ func freshEnrollmentResetCommand() *cobra.Command {
 					return err
 				}
 			}
-			resume, err := bootstrap.ResumeMatchesEnrollmentToken(stateRoot, token)
-			if err != nil {
-				return fmt.Errorf("classify fresh enrollment retry: %w", err)
+			resume := false
+			if token != "" {
+				resume, err = bootstrap.ResumeMatchesEnrollmentToken(stateRoot, token)
+				if err != nil {
+					return fmt.Errorf("classify fresh enrollment retry: %w", err)
+				}
 			}
 			asJSON, _ := command.Flags().GetBool("json")
 			if resume {
@@ -116,14 +122,22 @@ func freshEnrollmentResetCommand() *cobra.Command {
 			if asJSON {
 				return writeCLIJSON(command.OutOrStdout(), result)
 			}
-			_, err = fmt.Fprintln(command.OutOrStdout(), "Paperboat setup was removed. The Paperboat Inbox was preserved.")
+			if _, err = fmt.Fprintln(command.OutOrStdout(), "Paperboat setup was removed. The Paperboat Inbox was preserved."); err != nil {
+				return err
+			}
 			printForeignPaths(command.OutOrStdout(), foreign)
-			return err
+			if tokenFile == "" {
+				return nil
+			}
+			// A token was given: add this computer again with it (the installer runs --json and pairs itself).
+			// user-console: the pairing runs in the user's own terminal, like the reset.
+			pair := exec.CommandContext(command.Context(), executable, "pair", "--enrollment-token-file", tokenFile)
+			pair.Stdin, pair.Stdout, pair.Stderr = os.Stdin, command.OutOrStdout(), command.ErrOrStderr()
+			return pair.Run()
 		},
 	}
-	command.Flags().String("confirmation", "", "exact confirmation phrase: RESET PAPERBOAT")
-	command.Flags().String("hostname", "", "exact current hostname confirmation")
-	command.Flags().String("enrollment-token-file", "", "absolute owner-only dashboard enrollment token file")
+	addYesFlags(command, "reset without asking")
+	command.Flags().String("enrollment-token-file", "", "optional absolute owner-only enrollment token file; the computer is added again with it after the reset")
 	command.Flags().String("state-root", "", "additional Paperboat runtime state directory to remove")
 	command.Flags().Bool("json", false, "print JSON")
 	return command

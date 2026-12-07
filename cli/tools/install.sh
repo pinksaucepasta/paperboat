@@ -187,8 +187,12 @@ if [ "$setup" = true ] || [ "$pair" = true ]; then join=false; fi
 [ -z "$recovery_output" ] || [ "$setup" = true ] || usage_error "--recovery-output requires --setup"
 
 case $(uname -s) in Darwin) os=darwin ;; Linux) os=linux ;; *) fail "only macOS and Linux are supported" ;; esac
+# On macOS Paperboat installs for a user (launchd agents in their session): under sudo, pb runs as the user who ran sudo.
+mac_user=
 if [ "$os" = darwin ] && [ "$(id -u)" -eq 0 ]; then
-  fail "On macOS, Paperboat installs for your own user, not root. Run \`pb install\`, \`pb pair\` and \`pb update\` (or the install command) as your normal macOS user without sudo; it asks for administrator approval when it needs it."
+  case ${SUDO_USER:-} in ''|root) fail "On macOS, Paperboat installs for your own user, not root: run the install command without sudo" ;; esac
+  [ "$(id -u "$SUDO_USER" 2>/dev/null || echo 0)" != 0 ] || fail "On macOS, Paperboat installs for your own user, not root: run the install command without sudo"
+  mac_user=$SUDO_USER
 fi
 case $(uname -m) in x86_64|amd64) arch=amd64 ;; arm64|aarch64) arch=arm64 ;; *) fail "unsupported architecture: $(uname -m)" ;; esac
 [ "$os" != darwin ] || [ "$arch" = arm64 ] || fail "macOS releases support arm64"
@@ -273,6 +277,12 @@ install_packages() {
 # admin_ready asks for the sudo password up front, on its own line, so a step spinner never draws over the prompt.
 # It fails when the root helper would still prompt mid-step (doas has no -v); the caller then runs without a spinner.
 admin_ready() {
+  # Under sudo on macOS pb works as that user and asks for administrator approval as them.
+  if [ -n "$mac_user" ]; then
+    sudo -u "$mac_user" sudo -n true 2>/dev/null && return 0
+    sudo -u "$mac_user" sudo -v && sudo -u "$mac_user" sudo -n true 2>/dev/null
+    return
+  fi
   [ -n "$SUDO" ] || return 0
   [ "$SUDO" = sudo ] || return 1
   sudo -n true 2>/dev/null && return 0
@@ -349,6 +359,12 @@ else
 fi
 chmod 0755 "$product_file"
 installer_pb=$product_file
+# Under sudo on macOS pb runs itself as that user: it must reach the staged binary (kept root-owned, as verified) and
+# own the staged token file (owner-only check).
+if [ -n "$mac_user" ]; then
+  chmod 0711 "$temporary"
+  [ "$pair" != true ] || chown "$mac_user" "$staged_token_file"
+fi
 
 # Linux without systemd (a container): pb install only places the binary, and pb pair (with a token) or pb login
 # starts the user's daemon and `pb daemon --foreground` detached, as that user (root included). A reset would stop and remove a service this machine cannot have.
@@ -382,11 +398,9 @@ no_systemd=false
 if [ "$os" = linux ] && [ ! -d /run/systemd/system ]; then no_systemd=true; fi
 
 if [ "$pair" = true ] && [ "$no_systemd" = false ]; then
-  host=$(hostname)
-  [ -n "$host" ] || fail "could not resolve this machine hostname"
   # Any sudo password is asked before the step spins (admin_ready); without sudo -v the reset runs without a spinner.
   if admin_ready; then reset_step=run_step; else reset_step=run_plain; fi
-  "$reset_step" "Clearing the previous Paperboat setup" "$installer_pb" reset --confirmation 'RESET PAPERBOAT' --hostname "$host" --enrollment-token-file "$token_file" --json > "$temporary/reset.json" || {
+  "$reset_step" "Clearing the previous Paperboat setup" "$installer_pb" reset --yes --enrollment-token-file "$token_file" --json > "$temporary/reset.json" || {
     status=$?
     # pb's user-facing error message (never a secret) names why reset failed; the token stays in its file.
     reason=$(pb_error_message "$temporary/reset.json")

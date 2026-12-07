@@ -103,9 +103,9 @@ still finishes and says that browser HTTPS isn't set up; `pb status` and `pb doc
 pb uninstall
 ```
 
-It asks you to type `UNINSTALL PAPERBOAT` and the machine's hostname, then removes the service, the
+It asks `Remove Paperboat from this computer? [y/N]`, then removes the service, the
 binaries, the credentials, the configuration and the runtime state. Your Paperboat Inbox and the files in
-it are kept. For scripts, pass `--confirmation "UNINSTALL PAPERBOAT" --hostname <hostname> --json`.
+it are kept. For scripts, pass `--yes`.
 The machine stays in your account until you remove it with `pb machine revoke <machine>` or in the
 dashboard.
 

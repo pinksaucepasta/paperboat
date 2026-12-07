@@ -11,11 +11,11 @@ import (
 
 func TestIsForegroundDaemonMatchesOnlyPbDaemonForeground(t *testing.T) {
 	for cmdline, want := range map[string]bool{
-		"/home/u/.local/bin/pb\x00daemon\x00--foreground\x00":          true,
-		"pb\x00daemon\x00--config\x00/x\x00--foreground\x00":           true,
-		"pb\x00daemon\x00__runtime-hostd\x00":                          false,
-		"pb\x00uninstall\x00--confirmation\x00UNINSTALL PAPERBOAT\x00": false,
-		"/usr/bin/sleep\x00daemon\x00--foreground\x00":                 false,
+		"/home/u/.local/bin/pb\x00daemon\x00--foreground\x00": true,
+		"pb\x00daemon\x00--config\x00/x\x00--foreground\x00":  true,
+		"pb\x00daemon\x00__runtime-hostd\x00":                 false,
+		"pb\x00uninstall\x00--yes\x00":                        false,
+		"/usr/bin/sleep\x00daemon\x00--foreground\x00":        false,
 	} {
 		if got := isForegroundDaemon([]byte(cmdline)); got != want {
 			t.Errorf("%q: %v, want %v", cmdline, got, want)

@@ -32,23 +32,31 @@ func TestProxySnapshotSelectionAndNoProxy(t *testing.T) {
 	}
 }
 
-func TestProxyPolicyRejectsCredentialsMalformedAndPACOnly(t *testing.T) {
+func TestProxyPolicyRejectsMalformed(t *testing.T) {
 	for name, snapshot := range map[string]ProxySnapshot{
-		"credentials": {HTTPSProxy: "http://user:secret@proxy.test"},
-		"scheme":      {HTTPSProxy: "socks5://proxy.test"},
-		"path":        {HTTPSProxy: "http://proxy.test/path"},
-		"pac":         {PACOnly: true},
+		"scheme": {HTTPSProxy: "socks5://proxy.test"},
+		"path":   {HTTPSProxy: "http://proxy.test/path"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, err := proxyFunction(snapshot)
 			var proxyErr *ProxyError
-			if !errors.As(err, &proxyErr) {
+			if !errors.As(err, &proxyErr) || proxyErr.Failure != ProxyInvalid {
 				t.Fatalf("err=%v", err)
 			}
-			if name == "pac" && proxyErr.Failure != ProxyAutomaticConfigurationUnsupported {
-				t.Fatalf("failure=%d", proxyErr.Failure)
-			}
 		})
+	}
+}
+
+// Like Go's http.ProxyFromEnvironment and Tailscale: user:password in the proxy URL is accepted; net/http sends it as
+// Proxy-Authorization (also on CONNECT).
+func TestProxyPolicyAcceptsCredentials(t *testing.T) {
+	proxy, _, err := proxyFunction(ProxySnapshot{HTTPSProxy: "http://user:secret@proxy.test:8080"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, _ := http.NewRequest(http.MethodGet, "https://remote.test", nil)
+	if got, err := proxy(request); err != nil || got == nil || got.User.Username() != "user" {
+		t.Fatalf("proxy=%v err=%v", got, err)
 	}
 }
 
@@ -57,8 +65,8 @@ func TestValidateProxySnapshotUsesTransportPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	var proxyErr *ProxyError
-	if err := ValidateProxySnapshot(ProxySnapshot{HTTPSProxy: "http://user:secret@proxy.test"}); !errors.As(err, &proxyErr) || proxyErr.Failure != ProxyInvalid {
-		t.Fatalf("err=%v", err)
+	if err := ValidateProxySnapshot(ProxySnapshot{HTTPSProxy: "http://user:secret@proxy.test"}); err != nil {
+		t.Fatalf("credentials refused: %v", err)
 	}
 	err := ValidateProxySnapshot(ProxySnapshot{HTTPSProxy: "http://private-proxy-canary%zz"})
 	var parser *url.Error
@@ -68,7 +76,8 @@ func TestValidateProxySnapshotUsesTransportPolicy(t *testing.T) {
 
 }
 
-func TestPACOnlyAllowsOnlyExplicitNoProxyDestinations(t *testing.T) {
+// Paperboat never runs PAC scripts: with only a PAC setting it connects directly, as Tailscale does without a proxy.
+func TestPACOnlyConnectsDirectly(t *testing.T) {
 	proxy, _, err := proxyFunction(ProxySnapshot{PACOnly: true, NoProxy: "api.example.test", Generation: 7})
 	if err != nil {
 		t.Fatal(err)
@@ -79,8 +88,8 @@ func TestPACOnlyAllowsOnlyExplicitNoProxyDestinations(t *testing.T) {
 		t.Fatalf("control bypass selected=%v err=%v", selected, err)
 	}
 	request.URL, _ = url.Parse("https://example.test/")
-	if _, err := proxy(request); err == nil {
-		t.Fatal("PAC-only destination outside NO_PROXY was accepted")
+	if selected, err := proxy(request); err != nil || selected != nil {
+		t.Fatalf("PAC-only destination selected=%v err=%v", selected, err)
 	}
 }
 
@@ -309,9 +318,10 @@ func TestPriorityProxySourcePreservesAdministratorBypassWithSystemPAC(t *testing
 			t.Fatalf("%s selected=%v err=%v", raw, selected, err)
 		}
 	}
+	// Paperboat never runs PAC: every other destination connects directly too.
 	request, _ := http.NewRequest(http.MethodGet, "https://example.test/", nil)
-	if _, err := selectProxy(request); err == nil {
-		t.Fatal("system PAC destination outside administrator bypass was accepted")
+	if selected, err := selectProxy(request); err != nil || selected != nil {
+		t.Fatalf("selected=%v err=%v", selected, err)
 	}
 }
 
@@ -335,9 +345,7 @@ func TestNativeSystemProxySnapshotIsSafe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, policyErr := proxyFunction(snapshot)
-	var proxyErr *ProxyError
-	if policyErr != nil && (!errors.As(policyErr, &proxyErr) || proxyErr.Failure != ProxyAutomaticConfigurationUnsupported) {
+	if _, _, policyErr := proxyFunction(snapshot); policyErr != nil {
 		t.Fatalf("snapshot rejected: %v", policyErr)
 	}
 }

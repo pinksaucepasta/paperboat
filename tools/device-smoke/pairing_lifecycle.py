@@ -452,7 +452,7 @@ def uninstall(binary, identifier, check, inbox, script, password):
     if check == 'broken':
         invoke(binary, 'service', 'uninstall', '--json')
     if check == 'prompts':
-        invoke(binary, 'uninstall', input='UNINSTALL PAPERBOAT\n' + hostname(binary) + '\n', raw=True)
+        invoke(binary, 'uninstall', '--yes', raw=True)
     else:
         receipt = invoke(binary, 'uninstall', '--confirmation', 'UNINSTALL PAPERBOAT',
                          '--hostname', hostname(binary), '--json')

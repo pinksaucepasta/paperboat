@@ -13,27 +13,19 @@ pb-reset - Remove the current Paperboat setup before fresh enrollment
 Remove the current Paperboat setup before fresh enrollment
 
 .PP
-Remove the current local Paperboat setup before fresh enrollment. Exact confirmation and host identity guard against resetting the wrong machine; use uninstall for a complete local removal.
+Remove the current local Paperboat setup. It asks once in a terminal; --yes skips the question (required without a terminal). With --enrollment-token-file the computer is added again afterwards. Use uninstall for a complete local removal.
 
 .PP
 JSON output is supported with --json.
 
 
 .SH OPTIONS
-\fB--confirmation\fP=""
-	exact confirmation phrase: RESET PAPERBOAT
-
-.PP
 \fB--enrollment-token-file\fP=""
-	absolute owner-only dashboard enrollment token file
+	optional absolute owner-only enrollment token file; the computer is added again with it after the reset
 
 .PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for reset
-
-.PP
-\fB--hostname\fP=""
-	exact current hostname confirmation
 
 .PP
 \fB--json\fP[=false]
@@ -42,6 +34,10 @@ JSON output is supported with --json.
 .PP
 \fB--state-root\fP=""
 	additional Paperboat runtime state directory to remove
+
+.PP
+\fB-y\fP, \fB--yes\fP[=false]
+	reset without asking
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
@@ -63,7 +59,8 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
-  pb reset --confirmation "RESET PAPERBOAT" --hostname "$(hostname)" --enrollment-token-file /root/pb-token
+  pb reset
+  pb reset --yes --enrollment-token-file "$HOME/pb-token"
 .EE
 
 

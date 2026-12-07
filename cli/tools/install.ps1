@@ -210,8 +210,7 @@ try {
   Unblock-File -LiteralPath $download -ErrorAction SilentlyContinue
 
   if ($null -ne $tokenFile) {
-    # pb compares with the DNS host name (real case, full length), not the NetBIOS name (upper case, 15 characters).
-    $resetRaw = Invoke-PaperboatStep 'Clearing the previous Paperboat setup' { & $download 'reset' '--confirmation' 'RESET PAPERBOAT' '--hostname' ([System.Net.Dns]::GetHostName()) '--enrollment-token-file' $tokenFile '--json' }
+    $resetRaw = Invoke-PaperboatStep 'Clearing the previous Paperboat setup' { & $download 'reset' '--yes' '--enrollment-token-file' $tokenFile '--json' }
     if ($LASTEXITCODE -ne 0) { Fail "pb reset failed with exit code $LASTEXITCODE; run the command again to retry enrollment." }
     try {
       $resetResult = ([string]::Join([Environment]::NewLine, [string[]]$resetRaw)) | ConvertFrom-Json

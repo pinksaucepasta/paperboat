@@ -321,19 +321,6 @@ func TestCLIJSONServerValidationRefusalIsNotLocalIO(t *testing.T) {
 	}
 }
 
-// A hostname that differs from the real one is refused and the message names the exact hostname.
-func TestUninstallNamesTheExactHostnameOnAMismatch(t *testing.T) {
-	hostname, err := os.Hostname()
-	if err != nil {
-		t.Skip(err)
-	}
-	var stdout, stderr bytes.Buffer
-	code := run(context.Background(), []string{"uninstall", "--confirmation", "UNINSTALL PAPERBOAT", "--hostname", strings.ToUpper(hostname) + "x"}, &stdout, &stderr)
-	if code != 2 || !strings.Contains(stderr.String(), "exact hostname: "+hostname) {
-		t.Fatalf("exit=%d stderr=%q", code, stderr.String())
-	}
-}
-
 // F21-168: at the local service's preview cap the failure names that limit with its own code, not "the service did not
 // keep the preview open: it is restarting" (39 of 1,000 creations on staging).
 func TestPreviewSessionLimitIsTypedAndNamed(t *testing.T) {

@@ -133,6 +133,7 @@ Source: `paperboat-private/research/test-lists-20261130.md` (PO rows). Same rule
 - **PO-26** Dashboards: SLO, funnel panels, reproducible events: none (no test yet)
 
 ## Soon: right after the smoke
+- PAC proxies via the OS (Tailscale net/tshttpproxy): Windows WinHttpGetProxyForUrl, macOS CFNetworkCopyProxiesForURL (cgo). Today a PAC-only network connects directly; credentials in proxy URLs are accepted.
 
 ### Server suite: timing-only failures on a slow gate host (1 Dec)
 

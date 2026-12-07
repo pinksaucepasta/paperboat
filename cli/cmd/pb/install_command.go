@@ -25,7 +25,7 @@ func suppliedInstallTimeout(platform string) time.Duration {
 func platformInstallCommand() *cobra.Command {
 	command := &cobra.Command{Use: "install", Short: "Install this executable and its local service", Args: commandArgs(cobra.NoArgs), SilenceUsage: true, SilenceErrors: true,
 		RunE: func(c *cobra.Command, _ []string) error {
-			if err := refuseMacRootInstall(runtime.GOOS, os.Geteuid()); err != nil {
+			if err := macRootRunsAsSudoUser(runtime.GOOS, os.Geteuid()); err != nil {
 				return err
 			}
 			if err := refuseRecipeInstallWithoutRoot(c); err != nil {
@@ -128,8 +128,8 @@ func refuseInvalidGivenServer(command *cobra.Command) error {
 	return err
 }
 
-// refuseMacRootInstall stops `pb install`, `pb pair` and `pb update` as root on macOS before any step: the install is per user (launchd
-// agents in the user's session), and a root install failed midway at the machine guard step.
+// refuseMacRootInstall reports a root run on macOS: the install is per user (launchd agents in the user's session),
+// and a root install failed midway at the machine guard step.
 func refuseMacRootInstall(platform string, euid int) error {
 	if platform == "darwin" && euid == 0 {
 		return commandRejection{reason: commandRejectMacRootInstall}

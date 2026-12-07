@@ -6,7 +6,7 @@ Remove the current Paperboat setup before fresh enrollment
 
 Remove the current Paperboat setup before fresh enrollment
 
-Remove the current local Paperboat setup before fresh enrollment. Exact confirmation and host identity guard against resetting the wrong machine; use uninstall for a complete local removal.
+Remove the current local Paperboat setup. It asks once in a terminal; --yes skips the question (required without a terminal). With --enrollment-token-file the computer is added again afterwards. Use uninstall for a complete local removal.
 
 JSON output is supported with --json.
 
@@ -17,18 +17,18 @@ pb reset [flags]
 ### Examples
 
 ```
-  pb reset --confirmation "RESET PAPERBOAT" --hostname "$(hostname)" --enrollment-token-file /root/pb-token
+  pb reset
+  pb reset --yes --enrollment-token-file "$HOME/pb-token"
 ```
 
 ### Options
 
 ```
-      --confirmation string            exact confirmation phrase: RESET PAPERBOAT
-      --enrollment-token-file string   absolute owner-only dashboard enrollment token file
+      --enrollment-token-file string   optional absolute owner-only enrollment token file; the computer is added again with it after the reset
   -h, --help                           help for reset
-      --hostname string                exact current hostname confirmation
       --json                           print JSON
       --state-root string              additional Paperboat runtime state directory to remove
+  -y, --yes                            reset without asking
 ```
 
 ### Options inherited from parent commands

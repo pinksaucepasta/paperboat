@@ -44,6 +44,7 @@ type updateResult struct {
 func updateCommand() *cobra.Command {
 	command := &cobra.Command{Use: "update", Short: "Update pb from the signed Paperboat release", Args: commandArgs(cobra.NoArgs), RunE: actionUpdate}
 	command.Flags().Bool("json", false, "print JSON")
+	command.Flags().BoolP("yes", "y", false, "install without asking")
 	command.Flags().Bool("force", false, "install now, allowing interruption of work that cannot be preserved")
 	command.Flags().String("from", "", "install an executable, package, or verified offline bundle from a local path or HTTPS URL")
 	check := &cobra.Command{Use: "check", Short: "Check the signed Paperboat release without installing it", Args: commandArgs(cobra.NoArgs), RunE: actionUpdateCheck}
@@ -88,12 +89,12 @@ func readLocalDaemonSnapshot(ctx context.Context) (localapi.Snapshot, error) {
 }
 
 func actionUpdateCheck(command *cobra.Command, _ []string) error {
-	ctx, cancel := context.WithTimeout(command.Context(), 30*time.Second)
-	defer cancel()
-	// During an activation the check cannot decide eligibility (hostd does not answer): say what is happening instead.
-	if err := refuseUpdateWhileActivating(ctx); err != nil {
+	// During an activation the check cannot decide eligibility (hostd does not answer): wait for it to finish first.
+	if err := waitForActivation(command, command.Context()); err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(command.Context(), 30*time.Second)
+	defer cancel()
 	client, err := newUpdateControlClient(ctx, 30*time.Second)
 	if err != nil {
 		return err
@@ -200,6 +201,12 @@ type updateStatusResult struct {
 }
 
 func actionUpdateStatus(command *cobra.Command, _ []string) error {
+	return updateStatus(command, false)
+}
+
+// updateStatus reads the updater's status; while the activator still runs and the updater does not answer, it waits
+// once for the activation and reads again, then reports the activation as busy.
+func updateStatus(command *cobra.Command, waited bool) error {
 	ctx, cancel := context.WithTimeout(command.Context(), 10*time.Second)
 	defer cancel()
 	client, err := newUpdateControlClient(ctx, 10*time.Second)
@@ -217,7 +224,13 @@ func actionUpdateStatus(command *cobra.Command, _ []string) error {
 		return writeUpdateStatusResult(command, result)
 	}
 	if running, _ := updateDependenciesOf(ctx).activating(); running {
-		return activationRefusal(updated.ControlResponse{}, hostdproto.ErrMaintenanceBusy)
+		if waited {
+			return activationRefusal(updated.ControlResponse{}, hostdproto.ErrMaintenanceBusy)
+		}
+		if err := waitForActivation(command, command.Context()); err != nil {
+			return err
+		}
+		return updateStatus(command, true)
 	}
 	if updaterRestarting(ctx, err) {
 		// The updater socket is gone while the updater restarts to activate an approved update (the test host 2026-10-27).
@@ -377,11 +390,12 @@ func writeUpdateStatusResult(command *cobra.Command, result updateStatusResult) 
 }
 
 func actionUpdateDownload(command *cobra.Command, _ []string) error {
-	ctx, cancel := context.WithTimeout(command.Context(), 15*time.Minute)
-	defer cancel()
-	if err := refuseUpdateWhileActivating(ctx); err != nil {
+	// The wait comes before the work deadline starts: an activation may take most of its 10 minutes.
+	if err := waitForActivation(command, command.Context()); err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(command.Context(), 15*time.Minute)
+	defer cancel()
 	client, err := newUpdateControlClient(ctx, 15*time.Minute)
 	if err != nil {
 		return err
@@ -403,19 +417,27 @@ func writePreparedUpdate(command *cobra.Command, candidate *workerupdate.Prepare
 	}
 }
 
+// updateNeedsPrompt reports whether `pb update` asks before installing: only in a terminal, without --yes, --force or
+// --json (like `tailscale update`, an unattended run proceeds).
+func updateNeedsPrompt(command *cobra.Command, ctx context.Context, force bool) bool {
+	yes, _ := command.Flags().GetBool("yes")
+	return !force && !yes && !updateJSON(command) && updateDependenciesOf(ctx).inputIsTerminal(command)
+}
+
+// askUpdateInstall asks with the default Yes: an empty answer installs.
 func askUpdateInstall(command *cobra.Command, version string) (bool, error) {
-	fmt.Fprintf(command.OutOrStdout(), "Install Paperboat %s now? [y/N] ", version)
+	fmt.Fprintf(command.OutOrStdout(), "Install Paperboat %s now? [Y/n] ", version)
 	answer, err := bufio.NewReader(io.LimitReader(command.InOrStdin(), 128)).ReadString('\n')
-	if err != nil {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return false, fmt.Errorf("read update approval: %w", err)
 	}
 	answer = strings.TrimSpace(strings.ToLower(answer))
-	return answer == "y" || answer == "yes", nil
+	return answer == "" || answer == "y" || answer == "yes", nil
 }
 
 // updatePendingEnrollmentInstall installs the signed release when it is newer than this build; the check is the same
-// signed metadata read `pb update check` makes. It follows the rules of a downloaded candidate: without --force, JSON
-// or unattended runs only report the release, and a terminal asks first. The bundle is bound to the version checked here.
+// signed metadata read `pb update check` makes. It follows the rules of a downloaded candidate: a terminal asks first
+// (default Yes), unattended, --json and --yes runs proceed. The bundle is bound to the version checked here.
 func updatePendingEnrollmentInstall(command *cobra.Command, ctx context.Context, client *updated.Client, force bool) error {
 	latest, err := checkSignedRelease(ctx, client)
 	if err != nil {
@@ -428,16 +450,7 @@ func updatePendingEnrollmentInstall(command *cobra.Command, ctx context.Context,
 	if !available {
 		return writeDownloadedUpdate(command, updated.ControlResponse{})
 	}
-	if !force && (updateJSON(command) || !updateDependenciesOf(ctx).inputIsTerminal(command)) {
-		if err := writeUpdateCheckResult(command, latest, true); err != nil {
-			return err
-		}
-		if !updateJSON(command) {
-			fmt.Fprintln(command.OutOrStdout(), "Install it with `pb update` in a terminal, or `pb update --force`.")
-		}
-		return nil
-	}
-	if !force {
+	if updateNeedsPrompt(command, ctx, force) {
 		approved, err := askUpdateInstall(command, latest)
 		if err != nil {
 			return err
@@ -472,7 +485,7 @@ func updateInputIsTerminal(command *cobra.Command) bool {
 var updateApprovalIDPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 func actionUpdate(command *cobra.Command, _ []string) error {
-	if err := refuseMacRootInstall(runtime.GOOS, os.Geteuid()); err != nil {
+	if err := macRootRunsAsSudoUser(runtime.GOOS, os.Geteuid()); err != nil {
 		return err
 	}
 	if err := refuseInvalidGivenServer(command); err != nil {
@@ -483,23 +496,30 @@ func actionUpdate(command *cobra.Command, _ []string) error {
 	if from != "" {
 		return actionUpdateFrom(command, from, force)
 	}
-	ctx, cancel := context.WithTimeout(command.Context(), 15*time.Minute)
-	defer cancel()
-	client, err := newUpdateControlClient(ctx, 15*time.Minute)
-	if err != nil {
-		return err
-	}
 	approvalID, _ := command.Flags().GetString("approve")
 	if approvalID != "" && !updateApprovalIDPattern.MatchString(approvalID) {
 		return commandRejection{reason: commandRejectUpdateApprovalID}
 	}
-	if err := refuseUpdateWhileActivating(ctx); err != nil {
-		// A rerun (an interrupted `pb update`) of the activation in its stability window gets that activation's result.
+	if activating, response := updateActivating(command.Context()); activating {
+		// A rerun (an interrupted `pb update`) of the activation in its stability window gets that activation's result;
+		// an explicit approval or a failing activation is refused at once. Any other update waits for it below.
 		if approvalID == "" {
-			if result, same := sameActivationResult(ctx); same {
+			if result, same := sameActivationResult(command.Context()); same {
 				return writeUpdateResult(command, result, result.Version)
 			}
 		}
+		if approvalID != "" || response.ActivationFailure != "" || response.Transaction.Failure != "" {
+			return activationRefusal(response, hostdproto.ErrMaintenanceBusy)
+		}
+	}
+	// The wait comes before the work deadline starts: an activation may take most of its 10 minutes.
+	if err := waitForActivation(command, command.Context()); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(command.Context(), 15*time.Minute)
+	defer cancel()
+	client, err := newUpdateControlClient(ctx, 15*time.Minute)
+	if err != nil {
 		return err
 	}
 	targetVersion := ""
@@ -519,10 +539,10 @@ func actionUpdate(command *cobra.Command, _ []string) error {
 			}
 			return updateControlFailure("download signed update", err)
 		}
-		if response.Candidate == nil || (!force && (updateJSON(command) || !updateDependenciesOf(ctx).inputIsTerminal(command))) {
+		if response.Candidate == nil {
 			return writeDownloadedUpdate(command, response)
 		}
-		if !force {
+		if updateNeedsPrompt(command, ctx, force) {
 			writePreparedUpdate(command, response.Candidate)
 			approved, err := askUpdateInstall(command, response.Candidate.Version)
 			if err != nil {

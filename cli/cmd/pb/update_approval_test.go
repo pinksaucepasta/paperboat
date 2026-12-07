@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -206,44 +205,38 @@ func TestUpdateApprovalFlowStagesAndInstallsOnlyTheReviewedCandidate(t *testing.
 		requireUpdateRequests(t, fixture, expectedUpdateRequest("download", ""))
 	})
 
-	t.Run("non-terminal update stages without installing", func(t *testing.T) {
-		fixture := startUpdateApprovalControlFixture(t)
-		stdout, _, err := runUpdateApprovalCommand(t, fixture, []string{"update"}, "y\n", false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(stdout, updateApprovalCandidateID) || strings.Contains(stdout, "Install Paperboat") {
-			t.Fatalf("non-terminal update did not leave the candidate staged: %q", stdout)
-		}
-		requireUpdateRequests(t, fixture, expectedUpdateRequest("download", ""))
-	})
+	// Like `tailscale update`: an unattended, --json or --yes run installs without asking.
+	for _, c := range []struct {
+		name  string
+		args  []string
+		input string
+		tty   bool
+	}{
+		{"non-terminal", []string{"update"}, "", false},
+		{"json", []string{"update", "--json"}, "", true},
+		{"yes", []string{"update", "--yes"}, "", true},
+		{"empty answer takes the default yes", []string{"update"}, "\n", true},
+	} {
+		t.Run(c.name+" installs the exact candidate", func(t *testing.T) {
+			fixture := startUpdateApprovalControlFixture(t)
+			if _, _, err := runUpdateApprovalCommand(t, fixture, c.args, c.input, c.tty); err != nil {
+				t.Fatal(err)
+			}
+			requireUpdateRequests(t, fixture,
+				expectedUpdateRequest("download", ""),
+				expectedUpdateRequest("install", updateApprovalCandidateID),
+			)
+		})
+	}
 
-	t.Run("JSON update stages without prompting or installing", func(t *testing.T) {
+	t.Run("interactive no keeps the candidate downloaded", func(t *testing.T) {
 		fixture := startUpdateApprovalControlFixture(t)
-		stdout, _, err := runUpdateApprovalCommand(t, fixture, []string{"update", "--json"}, "y\n", true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var envelope struct {
-			Data updated.ControlResponse `json:"data"`
-		}
-		if err := json.Unmarshal([]byte(stdout), &envelope); err != nil {
-			t.Fatalf("JSON update output = %q: %v", stdout, err)
-		}
-		if envelope.Data.Candidate == nil || envelope.Data.Candidate.ID != updateApprovalCandidateID {
-			t.Fatalf("JSON output did not return the exact staged candidate: %+v", envelope.Data)
-		}
-		requireUpdateRequests(t, fixture, expectedUpdateRequest("download", ""))
-	})
-
-	t.Run("empty interactive answer declines installation", func(t *testing.T) {
-		fixture := startUpdateApprovalControlFixture(t)
-		stdout, _, err := runUpdateApprovalCommand(t, fixture, []string{"update"}, "\n", true)
+		stdout, _, err := runUpdateApprovalCommand(t, fixture, []string{"update"}, "n\n", true)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !strings.Contains(stdout, "installation was not requested") {
-			t.Fatalf("default decline was not reported: %q", stdout)
+			t.Fatalf("decline was not reported: %q", stdout)
 		}
 		requireUpdateRequests(t, fixture, expectedUpdateRequest("download", ""))
 	})
@@ -286,7 +279,7 @@ func TestUpdateApprovalFlowStagesAndInstallsOnlyTheReviewedCandidate(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			if strings.Contains(stdout, "[y/N]") {
+			if strings.Contains(stdout, "[Y/n]") {
 				t.Fatal("force unexpectedly prompted")
 			}
 			install := expectedUpdateRequest("install", updateApprovalCandidateID)
@@ -392,7 +385,7 @@ func TestUpdateOnAnUnpairedInstallInstallsTheSignedBundleAfterApproval(t *testin
 	if installed.calls != 1 || installed.executable != "" || !strings.HasSuffix(installed.bundle, ".pb-update") || installed.force || installed.bundle != installed.exportedTo {
 		t.Fatalf("supplied install = %+v", installed)
 	}
-	if want := "Updated Paperboat from 2026.09.01.1 to " + updateApprovalCandidateVersion + "."; !strings.Contains(stdout, want) || !strings.Contains(stdout, "Install Paperboat "+updateApprovalCandidateVersion+" now? [y/N]") {
+	if want := "Updated Paperboat from 2026.09.01.1 to " + updateApprovalCandidateVersion + "."; !strings.Contains(stdout, want) || !strings.Contains(stdout, "Install Paperboat "+updateApprovalCandidateVersion+" now? [Y/n]") {
 		t.Fatalf("output %q lacks the approval prompt or %q", stdout, want)
 	}
 }
@@ -405,8 +398,8 @@ func TestUpdateOnAnUnpairedInstallDoesNotInstallWhenTheAnswerIsNo(t *testing.T) 
 	}
 }
 
-// Without --force a JSON or unattended run only reports the release, as it does for a downloaded candidate.
-func TestUpdateOnAnUnpairedInstallOnlyReportsWithoutForceWhenJSONOrUnattended(t *testing.T) {
+// Like `tailscale update`: a JSON or unattended run installs without asking, as it does for a downloaded candidate.
+func TestUpdateOnAnUnpairedInstallInstallsWhenJSONOrUnattended(t *testing.T) {
 	for name, tc := range map[string]struct {
 		terminal bool
 		args     []string
@@ -418,7 +411,7 @@ func TestUpdateOnAnUnpairedInstallOnlyReportsWithoutForceWhenJSONOrUnattended(t 
 		t.Run(name, func(t *testing.T) {
 			var installed pendingInstallRecord
 			stdout, stderr, err := runPendingUpdate(t, &installed, tc.terminal, "y\n", tc.args...)
-			if err != nil || installed.calls != 0 || installed.exportedTo != "" || !strings.Contains(stdout, updateApprovalCandidateVersion) {
+			if err != nil || installed.calls != 1 || installed.force {
 				t.Fatalf("unattended unpaired update: err=%v installs=%d exported=%q %q %q", err, installed.calls, installed.exportedTo, stdout, stderr)
 			}
 		})
@@ -594,38 +587,39 @@ func TestUpdateRerunDuringAFailedActivationIsNotOK(t *testing.T) {
 	}
 }
 
-// Smoke rehearsal (removed machine, .10→.11): during the approved activation `pb update` printed "available", --force
-// --json returned ok with an empty result, and later forms waited 36 s on the updater's lock and failed generically.
-// Every update form now reads status first and refuses at once while the activation finishes.
-func TestUpdateDuringAnActivationRefusesAtOnceAsBusy(t *testing.T) {
+// Smoke rehearsal (removed machine, .10→.11): during an activation every update form failed or refused. Each form now
+// waits (spinner, step, elapsed) until the activation finishes, then continues: no busy refusal, the updater is used after.
+func TestUpdateDuringAnActivationWaitsThenContinues(t *testing.T) {
+	previous := activationPollInterval
+	activationPollInterval = 20 * time.Millisecond
+	t.Cleanup(func() { activationPollInterval = previous })
 	for _, args := range [][]string{
-		{"update"}, {"update", "--json"}, {"update", "--force"}, {"update", "--force", "--json"},
-		{"update", "--approve", updateApprovalCandidateID, "--json"}, {"update", "download", "--json"},
-		{"update", "check"}, {"update", "check", "--json"},
+		{"update"}, {"update", "--json"}, {"update", "--force", "--json"},
+		{"update", "download", "--json"}, {"update", "check", "--json"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			fixture := startUpdateApprovalControlFixture(t)
 			fixture.setActivating()
 			ctx := withUpdateDependencies(t.Context(), func(deps *updateDependencies) {
 				deps.socket = func() (string, error) { return fixture.socket, nil }
-				deps.inputIsTerminal = func(*cobra.Command) bool { return true }
+				deps.inputIsTerminal = func(*cobra.Command) bool { return false }
 				deps.releaseVersion = func(context.Context) (string, error) { return "2026.09.03.1", nil } // a newer release than the activation's
+			})
+			time.AfterFunc(200*time.Millisecond, func() {
+				fixture.mu.Lock()
+				fixture.activating = false
+				fixture.mu.Unlock()
 			})
 			var stdout, stderr bytes.Buffer
 			started := time.Now()
-			code := run(ctx, args, &stdout, &stderr)
+			run(ctx, args, &stdout, &stderr)
 			output := stdout.String() + stderr.String()
-			if code == 0 || time.Since(started) > 10*time.Second {
-				t.Fatalf("exit %d after %v: %q", code, time.Since(started), output)
+			if time.Since(started) < 150*time.Millisecond || strings.Contains(output, "update_busy") || strings.Contains(output, "is in progress") {
+				t.Fatalf("did not wait for the activation after %v: %q", time.Since(started), output)
 			}
-			want := "An update to " + updateApprovalCandidateVersion + " is in progress: verifying the new version (up to 10 minutes). Run `pb update status` to follow it, and `pb update` again once it has finished."
-			if !strings.Contains(output, want) || strings.Contains(output, `"ok":true`) {
-				t.Fatalf("busy refusal missing: %q", output)
+			if !strings.Contains(stderr.String(), "Waiting for the current update to finish activating") {
+				t.Fatalf("no wait step shown: %q", stderr.String())
 			}
-			if slices.Contains(args, "--json") && !strings.Contains(output, `"code":"update_busy"`) {
-				t.Fatalf("JSON code is not update_busy: %q", output)
-			}
-			requireUpdateRequests(t, fixture)
 		})
 	}
 }
@@ -709,20 +703,26 @@ func TestUpdateCheckWhileTheUpdaterRestartsSaysRetry(t *testing.T) {
 // Windows: while the activator switches services nothing answers on the updater's pipe; the activator service
 // itself runs, and check and status say an update is in progress (winpool 12-02: check said "available", status
 // "updater is not answering" for the first ~35 s of an activation).
-func TestUpdateCheckAndStatusWhileTheActivatorRunsSayInProgress(t *testing.T) {
+func TestUpdateCheckAndStatusWhileTheActivatorRunsWaitForIt(t *testing.T) {
+	previous := activationPollInterval
+	activationPollInterval = 10 * time.Millisecond
+	t.Cleanup(func() { activationPollInterval = previous })
 	fixture := startUpdateApprovalControlFixture(t)
 	fixture.mu.Lock()
 	fixture.drop = true
 	fixture.mu.Unlock()
-	var installed pendingInstallRecord
-	ctx := withUpdateDependencies(pendingUpdateContext(t, fixture, &installed, false), func(deps *updateDependencies) {
-		deps.activating = func() (bool, error) { return true, nil }
-	})
 	for _, args := range [][]string{{"update", "check"}, {"update", "status"}, {"update", "--json"}} {
+		var installed pendingInstallRecord
+		var mu sync.Mutex
+		polls := 0
+		ctx := withUpdateDependencies(pendingUpdateContext(t, fixture, &installed, false), func(deps *updateDependencies) {
+			// The activator runs for a few looks, then finishes.
+			deps.activating = func() (bool, error) { mu.Lock(); defer mu.Unlock(); polls++; return polls <= 3, nil }
+		})
 		var stdout, stderr bytes.Buffer
-		code := run(ctx, args, &stdout, &stderr)
-		if out := stdout.String() + stderr.String(); code == 0 || !strings.Contains(out, "is in progress") || strings.Contains(out, "not answering") {
-			t.Fatalf("%v while the activator runs: %d %q %q", args, code, stdout.String(), stderr.String())
+		run(ctx, args, &stdout, &stderr)
+		if out := stdout.String() + stderr.String(); !strings.Contains(stderr.String(), "Waiting for the current update to finish activating") || strings.Contains(out, "is in progress") {
+			t.Fatalf("%v while the activator runs: %q %q", args, stdout.String(), stderr.String())
 		}
 	}
 }

@@ -230,9 +230,9 @@ for reproducible output. No separate hand-maintained command inventory is used.
 `pb update check` checks signed release metadata without changing the installation.
 `pb update download` downloads and verifies an available release without running it.
 Review the reported version, platform, size and SHA-256 digest, then install with
-`pb update --approve <candidate-id>`. Interactive `pb update` presents the same
-download for confirmation; JSON and noninteractive use only download unless an
-exact candidate ID is supplied.
+`pb update --approve <candidate-id>`. `pb update` installs the newest release; in a
+terminal it asks first (default yes), and `--yes`, `--json` and noninteractive use
+install without asking. While an earlier update is still activating, it waits.
 
 `pb update --from PATH_OR_HTTPS_URL` installs a local or HTTPS executable, package or
 verified offline bundle; `pb update bundle` saves an official update with its signed

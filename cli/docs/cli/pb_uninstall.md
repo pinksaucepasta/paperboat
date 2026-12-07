@@ -6,7 +6,7 @@ Completely remove Paperboat from this machine
 
 Completely remove Paperboat from this machine
 
-Remove Paperboat services, binaries, credentials, configuration, and runtime state after exact host and confirmation checks. An Inbox that holds received files is kept, and uninstall names it; an empty Inbox is removed. Inspect retained account resources separately. On Windows, when Paperboat installed Microsoft OpenSSH during pairing, it is kept and one line says so: "Kept OpenSSH (C:\Program Files\OpenSSH): other programs may use it. Remove it from Settings → Apps if you don't need it." (JSON: openssh_kept and openssh_path).
+Remove Paperboat services, binaries, credentials, configuration, and runtime state. It asks once in a terminal; --yes skips the question (required without a terminal). An Inbox that holds received files is kept, and uninstall names it; an empty Inbox is removed. Inspect retained account resources separately. On Windows, when Paperboat installed Microsoft OpenSSH during pairing, it is kept and one line says so: "Kept OpenSSH (C:\Program Files\OpenSSH): other programs may use it. Remove it from Settings → Apps if you don't need it." (JSON: openssh_kept and openssh_path).
 
 JSON output is supported with --json.
 
@@ -18,17 +18,16 @@ pb uninstall [flags]
 
 ```
   pb uninstall
-  pb uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)"
+  pb uninstall --yes
 ```
 
 ### Options
 
 ```
-      --confirmation string   exact confirmation phrase: UNINSTALL PAPERBOAT
-  -h, --help                  help for uninstall
-      --hostname string       exact current hostname confirmation
-      --json                  print JSON
-      --state-root string     additional Paperboat runtime state directory to remove
+  -h, --help                help for uninstall
+      --json                print JSON
+      --state-root string   additional Paperboat runtime state directory to remove
+  -y, --yes                 remove without asking
 ```
 
 ### Options inherited from parent commands

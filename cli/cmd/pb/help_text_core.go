@@ -58,9 +58,10 @@ hostname such as Name.local is shortened to its first label for the machine name
   pb install --install-dir /usr/local/bin --json`},
 	"pb uninstall": {Example: `
   pb uninstall
-  pb uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)"`},
+  pb uninstall --yes`},
 	"pb reset": {Example: `
-  pb reset --confirmation "RESET PAPERBOAT" --hostname "$(hostname)" --enrollment-token-file /root/pb-token`},
+  pb reset
+  pb reset --yes --enrollment-token-file "$HOME/pb-token"`},
 	"pb doctor": {
 		Long: `Check this computer, or this computer and one machine you name.
 

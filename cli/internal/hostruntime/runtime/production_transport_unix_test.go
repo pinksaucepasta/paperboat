@@ -45,9 +45,8 @@ func TestProductionTransportAdministratorProxyTakesPrecedence(t *testing.T) {
 
 func TestProductionTransportRejectsUnsafeAdministratorProxyAtStartup(t *testing.T) {
 	for name, value := range map[string]string{
-		"credentials": "http://operator:secret@proxy.test",
-		"scheme":      "socks5://proxy.test",
-		"path":        "http://proxy.test/path",
+		"scheme": "socks5://proxy.test",
+		"path":   "http://proxy.test/path",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := productionTransport("", func(key string) string {
