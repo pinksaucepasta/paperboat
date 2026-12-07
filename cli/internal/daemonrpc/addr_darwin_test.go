@@ -33,7 +33,11 @@ func TestDarwinSocketNamespaceIndependentOfTemporaryEnvironment(t *testing.T) {
 	if err := os.Chmod(filepath.Dir(expected), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if got := DefaultSocketAddress(); got != "" {
-		t.Fatalf("unsafe parent accepted or fallback selected: %q", got)
+	// Paperboat's own directory loosened afterwards is put back to 0700, never refused.
+	if got := DefaultSocketAddress(); got != expected {
+		t.Fatalf("loosened own directory: endpoint=%q, want %q", got, expected)
+	}
+	if info, err := os.Lstat(filepath.Dir(expected)); err != nil || info.Mode().Perm() != 0700 {
+		t.Fatalf("own directory not re-secured: %v, %v", info, err)
 	}
 }

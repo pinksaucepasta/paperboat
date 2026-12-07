@@ -52,8 +52,8 @@ func (c DetachedController) path(definitionPath string) string {
 func detachedPIDPath(definitionPath string) string { return definitionPath + ".pid" }
 func detachedLogPath(definitionPath string) string { return definitionPath + ".log" }
 
-// detachedCommand reads the command and environment the unit declares. Only files this user owns and others
-// cannot write are trusted, as for the unit systemd itself would load.
+// detachedCommand reads the command and environment the unit declares. The unit lives in the user's own
+// directory, whose permissions are theirs to choose; it must be a regular file of at most 64 KiB.
 func detachedCommand(definitionPath string) (string, []string, []string, error) {
 	file, err := os.OpenFile(definitionPath, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {

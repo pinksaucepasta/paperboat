@@ -483,6 +483,9 @@ func TestInstallDoesNotRewriteExistingConfigRootPermissions(t *testing.T) {
 }
 
 func TestInstallSecuresExistingServiceDefinitionDirectory(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("only root's system declaration directory is reset to 0755; a user's own directory is left as it is")
+	}
 	root := t.TempDir()
 	directory := filepath.Join(root, "etc", "systemd", "system")
 	if err := os.MkdirAll(directory, 0o775); err != nil {
