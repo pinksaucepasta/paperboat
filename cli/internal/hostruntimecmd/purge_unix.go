@@ -358,6 +358,38 @@ func newHostUnixSweep(plan unixPurgePlan) unixSweep {
 
 func (s unixSweep) at(path string) string { return filepath.Join(s.root, path) }
 
+// commandLinkDirectories are where an install links the pb command into PATH.
+var commandLinkDirectories = []string{"/usr/local/bin", "/usr/bin"}
+
+// removeCommandLinks removes a pb command link that points into this account's own install, which the sweep
+// just removed; a file, or a link to anything else, is not pb's and stays. A reset keeps the CLI and its link.
+func (s unixSweep) removeCommandLinks() error {
+	if s.keepCLI != "" {
+		return nil
+	}
+	var result error
+	for _, directory := range commandLinkDirectories {
+		link := s.at(filepath.Join(directory, "pb"))
+		info, err := os.Lstat(link)
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			continue
+		}
+		target, err := os.Readlink(link)
+		if err != nil || !filepath.IsAbs(target) {
+			continue
+		}
+		for _, payload := range s.plan.payloadPaths {
+			if relative, err := filepath.Rel(s.at(payload), filepath.Clean(target)); err == nil && filepath.IsLocal(relative) {
+				if err := os.Remove(link); err != nil && !errors.Is(err, os.ErrNotExist) {
+					result = errors.Join(result, err)
+				}
+				break
+			}
+		}
+	}
+	return result
+}
+
 func (s unixSweep) removePath(path string) error { return s.remove(s.at(path)) }
 
 // purgeAccount runs the ordered teardown and returns one failure naming every
@@ -382,6 +414,7 @@ func (s unixSweep) purgeAccount(ctx context.Context) error {
 	}
 
 	result = errors.Join(result, withPurgeStage("account_sweep", s.sweepAccount(ctx)))
+	result = errors.Join(result, withPurgeStage("account_sweep", s.removeCommandLinks()))
 
 	// The machine guard is shared by every account, so it goes only when no
 	// install record remains. An unreadable record set keeps the guard.

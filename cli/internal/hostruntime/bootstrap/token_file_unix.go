@@ -13,8 +13,13 @@ func insecureEnrollmentTokenFile(_ string, info os.FileInfo) string {
 	if !ok || !info.Mode().IsRegular() || stat.Nlink != 1 || info.Size() == 0 || info.Size() > 512 {
 		return tokenFileShape
 	}
-	if info.Mode().Perm() != 0o600 {
-		return "only its owner may read and write it (chmod 600)"
+	// Who may read it is the user's choice; only another account owning it, or being able to change it, is a
+	// reason to refuse: either could plant a token that enrolls this machine into their account.
+	if int(stat.Uid) != os.Geteuid() && stat.Uid != 0 {
+		return "it belongs to another account"
+	}
+	if info.Mode().Perm()&0o022 != 0 {
+		return "other accounts can change it (chmod go-w)"
 	}
 	return ""
 }

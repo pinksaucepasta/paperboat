@@ -28,12 +28,22 @@ func TestEnrollmentTokenFileIsProtectedAndConsumed(t *testing.T) {
 	}
 }
 
-func TestEnrollmentTokenFileRejectsBroadPermissions(t *testing.T) {
+// Who can read the token is the user's choice: a 0644 file of their own is read. A file others can change is not.
+func TestEnrollmentTokenFileAcceptsReadableAndRejectsWritableByOthers(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "enrollment-token")
 	if err := os.WriteFile(path, []byte("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOP"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReadEnrollmentTokenFile(path); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "chmod 600") {
-		t.Fatalf("broadly readable token file: %v", err)
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadEnrollmentTokenFile(path); err != nil {
+		t.Fatalf("a 0644 token file of the user's own was refused: %v", err)
+	}
+	if err := os.Chmod(path, 0o664); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadEnrollmentTokenFile(path); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "other accounts can change it") {
+		t.Fatalf("a group-writable token file: %v", err)
 	}
 }
