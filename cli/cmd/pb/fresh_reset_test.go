@@ -450,7 +450,7 @@ func TestPairWithANewTokenReplacesTheOldEnrollment(t *testing.T) {
 		t.Fatal(err)
 	}
 	var steps []string
-	command := pairCommand()
+	pair := pairCommand()
 	ctx := withAuthDependencies(noServer(t, t.Context()), func(d *authDependencies) {
 		d.pairBootstrap = func(context.Context, []string, io.Reader, io.Writer, io.Writer) int {
 			steps = append(steps, "pair")
@@ -474,14 +474,14 @@ func TestPairWithANewTokenReplacesTheOldEnrollment(t *testing.T) {
 			return nil
 		}
 	})
-	command.SetContext(ctx)
-	command.PersistentFlags().String("server", "", "")
-	command.PersistentFlags().String("config", "", "")
+	pair.SetContext(ctx)
+	pair.PersistentFlags().String("server", "", "")
+	pair.PersistentFlags().String("config", "", "")
 	var stderr bytes.Buffer
-	command.SetOut(&bytes.Buffer{})
-	command.SetErr(&stderr)
-	command.SetArgs([]string{"--server", "https://api.example.test", "--enrollment-token-file", freshResetTokenFile(t), "--state-root", stateRoot})
-	_ = command.Execute()
+	pair.SetOut(&bytes.Buffer{})
+	pair.SetErr(&stderr)
+	pair.SetArgs([]string{"--server", "https://api.example.test", "--enrollment-token-file", freshResetTokenFile(t), "--state-root", stateRoot})
+	_ = pair.Execute()
 	if got := strings.Join(steps, ","); got != "leave,cleanup,pair" {
 		t.Fatalf("steps=%s stderr=%s", got, stderr.String())
 	}
@@ -506,18 +506,18 @@ func TestPairWithAnUnreadableTokenLeavesTheEnrollment(t *testing.T) {
 	if err := store.SaveRegistration(identity.Registration{ServerURL: "https://api.example.test", MachineID: "machine_old", EnvironmentID: "machine_old", PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: stateRoot, InstallationGeneration: 1, UpdatedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
-	command := pairCommand()
+	pair := pairCommand()
 	ctx := withInstallDependencies(noServer(t, t.Context()), func(d *installDependencies) {
 		d.freshCleanup = func(*cobra.Command) error { t.Fatal("cleanup ran for an unreadable token"); return nil }
 		d.disconnectMachine = func(*command.Context) error { t.Fatal("the old machine left for an unreadable token"); return nil }
 	})
-	command.SetContext(ctx)
-	command.PersistentFlags().String("server", "", "")
-	command.PersistentFlags().String("config", "", "")
-	command.SetOut(&bytes.Buffer{})
-	command.SetErr(&bytes.Buffer{})
-	command.SetArgs([]string{"--enrollment-token-file", filepath.Join(t.TempDir(), "missing"), "--state-root", stateRoot})
-	if err := command.Execute(); err == nil {
+	pair.SetContext(ctx)
+	pair.PersistentFlags().String("server", "", "")
+	pair.PersistentFlags().String("config", "", "")
+	pair.SetOut(&bytes.Buffer{})
+	pair.SetErr(&bytes.Buffer{})
+	pair.SetArgs([]string{"--enrollment-token-file", filepath.Join(t.TempDir(), "missing"), "--state-root", stateRoot})
+	if err := pair.Execute(); err == nil {
 		t.Fatal("a missing token file paired")
 	}
 	if left, err := store.Registration(); err != nil || left.MachineID != "machine_old" {
@@ -538,19 +538,19 @@ func TestPairWhileTheServerIsDownLeavesTheEnrollment(t *testing.T) {
 	if err := store.SaveRegistration(identity.Registration{ServerURL: "https://api.example.test", MachineID: "machine_old", EnvironmentID: "machine_old", PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: stateRoot, InstallationGeneration: 1, UpdatedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
-	command := pairCommand()
+	pair := pairCommand()
 	ctx := withInstallDependencies(noServer(t, t.Context()), func(d *installDependencies) {
 		d.serverAnswers = func(context.Context, string) error { return errors.New("connection refused") }
 		d.disconnectMachine = func(*command.Context) error { t.Fatal("the old machine left while the server was down"); return nil }
 		d.freshCleanup = func(*cobra.Command) error { t.Fatal("cleanup ran while the server was down"); return nil }
 	})
-	command.SetContext(ctx)
-	command.PersistentFlags().String("server", "", "")
-	command.PersistentFlags().String("config", "", "")
-	command.SetOut(&bytes.Buffer{})
-	command.SetErr(&bytes.Buffer{})
-	command.SetArgs([]string{"--enrollment-token-file", freshResetTokenFile(t), "--state-root", stateRoot})
-	if err := command.Execute(); err == nil {
+	pair.SetContext(ctx)
+	pair.PersistentFlags().String("server", "", "")
+	pair.PersistentFlags().String("config", "", "")
+	pair.SetOut(&bytes.Buffer{})
+	pair.SetErr(&bytes.Buffer{})
+	pair.SetArgs([]string{"--enrollment-token-file", freshResetTokenFile(t), "--state-root", stateRoot})
+	if err := pair.Execute(); err == nil {
 		t.Fatal("a re-pair with the server down succeeded")
 	}
 	if left, err := store.Registration(); err != nil || left.MachineID != "machine_old" {
