@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -64,5 +66,15 @@ func TestLocalServiceUnavailableIsExplained(t *testing.T) {
 	err := fmt.Errorf("pb exec: %w", errors.Join(localapi.ErrTransportUnavailable, errors.New("dial unix /run/user/1000/paperboat/daemon.sock: connect: no such file or directory")))
 	if message := commandFailureMessage(err, classifyCommandFailure(err)); message != localServiceUnavailableMessage {
 		t.Fatalf("message = %q", message)
+	}
+}
+
+// A service that accepted the request but never answered is an expected, explained failure (issue #141), not
+// "could not finish the command" reported as a bug.
+func TestLocalServiceNotAnsweringIsExplained(t *testing.T) {
+	err := fmt.Errorf("pb status: %w", errors.Join(localapi.ErrDaemonNotAnswering, &url.Error{Op: "Get", URL: "http://paperboat.local/v1/snapshot", Err: context.DeadlineExceeded}))
+	failure := classifyCommandFailure(err)
+	if message := commandFailureMessage(err, failure); failure.kind == commandUnexpected || message != localServiceNotAnsweringMessage {
+		t.Fatalf("kind=%v message=%q", failure.kind, message)
 	}
 }

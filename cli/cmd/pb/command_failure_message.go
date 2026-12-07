@@ -83,6 +83,10 @@ func commandFailureMessage(err error, failure commandFailure) string {
 		// container login that started none). Say that instead of the generic line.
 		return localServiceUnavailableMessage
 	}
+	if failure.kind != commandCanceled && failure.kind != commandInteractiveCanceled && boundedErrorWalk(err, func(leaf error) bool { return leaf == localapi.ErrDaemonNotAnswering }) {
+		// The service accepted the request but never answered (issue #141): say so instead of the generic line.
+		return localServiceNotAnsweringMessage
+	}
 	// A terminal whose access was withdrawn ends with the reason, not the generic message (X-21).
 	var ended accessEndedError
 	if boundedErrorWalk(err, func(e error) bool { v, ok := e.(accessEndedError); ended = v; return ok }) {
@@ -533,6 +537,8 @@ func localPathFailure(err *os.PathError) string {
 	}
 	return ""
 }
+
+const localServiceNotAnsweringMessage = "This computer's Paperboat service did not answer in time. Run `pb doctor` to see why, then retry."
 
 const localServiceUnavailableMessage = "This computer's Paperboat service is not running, so the command could not be sent. Run `pb login` to start it (or `pb doctor` to see why it stopped), then retry."
 
