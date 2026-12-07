@@ -500,7 +500,7 @@ const previewOwnerOfflineMessage = "The machine serving this preview is offline 
 const requestBodyIdleMessage = "The upload stopped sending data, so Paperboat ended the request. Check your connection and try again."
 
 // previewStartingWait bounds how long a request to an admitted preview waits for its route.
-const previewStartingWait = carrierReattachWait
+const previewStartingWait = 5 * time.Second
 
 // awaitPreviewRoute rechecks an admitted preview's route until it attaches, the request ends or
 // previewStartingWait passes.

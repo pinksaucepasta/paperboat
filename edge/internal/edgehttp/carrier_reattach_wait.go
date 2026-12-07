@@ -15,8 +15,9 @@ import (
 const (
 	// carrierReattachWindow is how long after a carrier loss a request may wait for its route.
 	carrierReattachWindow = 30 * time.Second
-	// carrierReattachWait bounds one request's wait; a re-dial plus admission normally takes 1-2 s.
-	carrierReattachWait = 5 * time.Second
+	// carrierReattachWait bounds one request's wait. Region edge logs (2026-12-07) show a machine's
+	// re-dial plus admission taking 8-9 s; the tunnel open timeout (10 s) bounds it there anyway.
+	carrierReattachWait = 10 * time.Second
 	carrierReattachPoll = 50 * time.Millisecond
 	// lostCarriersMax caps the remembered losses; the oldest window has always expired well before.
 	lostCarriersMax = 4096
