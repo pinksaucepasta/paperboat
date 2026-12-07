@@ -5,15 +5,8 @@ import { boatPath, linkTarget, socials } from "../site"
 ---
 
 <footer class="footer">
-  <!-- A boat in the bottom right corner. Its cut-off bottom row comes back along the top on the right, and its
-       cut-off right side comes back on the left at the top. -->
+  <!-- A large, faint boat in the bottom right corner, running off the right and bottom edges. -->
   <svg class="footer-boat" viewBox="0 0 600 360" aria-hidden="true">
-    <path fill-rule="evenodd" fill="currentColor" d={boatPath} />
-  </svg>
-  <svg class="footer-boat footer-boat-bottom" viewBox="0 300 600 60" aria-hidden="true">
-    <path fill-rule="evenodd" fill="currentColor" d={boatPath} />
-  </svg>
-  <svg class="footer-boat footer-boat-right" viewBox="390 120 210 240" aria-hidden="true">
     <path fill-rule="evenodd" fill="currentColor" d={boatPath} />
   </svg>
   <div class="wrap footer-inner">
@@ -209,9 +202,7 @@ import { boatPath, linkTarget, socials } from "../site"
 
   /* A large, faint boat in the bottom right corner. The column right of the sail's widest row sits on the right
      edge (the sail one cell past it, the bow beyond), and its bottom row sits below the bottom edge. A cell is a
-     sixth of the boat's height. In the boat's 600 x 360 units, the cut-off bottom row (y 300 to 360) comes back
-     along the top edge, right where it was cut; the cut-off right side (x 390 to 600, which has boxes from y 120
-     down) comes back on the left edge, starting at the top. */
+     sixth of the boat's height. */
   .footer {
     --boat-h: clamp(180px, 30vw, 400px);
     --boat-past-right: calc(var(--boat-h) * 7 / 12);
@@ -227,20 +218,6 @@ import { boatPath, linkTarget, socials } from "../site"
     height: var(--boat-h);
     color: rgb(255 255 255 / 0.09);
     pointer-events: none;
-  }
-
-  .footer-boat-bottom {
-    top: 0;
-    bottom: auto;
-    height: var(--boat-past-bottom);
-  }
-
-  .footer-boat-right {
-    top: 0;
-    left: 0;
-    right: auto;
-    bottom: auto;
-    height: calc(var(--boat-h) * 2 / 3);
   }
 
   @media (min-width: 720px) {
