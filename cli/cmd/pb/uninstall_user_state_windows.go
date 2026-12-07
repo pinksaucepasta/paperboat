@@ -49,18 +49,46 @@ func checkWindowsUserStatePath(profile, path string) error {
 	return nil
 }
 
-// linkStaysInProfile reports whether the link at path resolves to a place still below the profile.
+// linkStaysInProfile reports whether the link at path resolves to a place still below the profile. Go's
+// EvalSymlinks does not follow junctions, so both places are read from an open handle's final path.
 func linkStaysInProfile(profile, path string) bool {
-	root, err := filepath.EvalSymlinks(profile)
+	root, err := windowsFinalPath(profile)
 	if err != nil {
 		return false
 	}
-	target, err := filepath.EvalSymlinks(path)
+	target, err := windowsFinalPath(path)
 	if err != nil {
 		return false
 	}
 	relative, err := filepath.Rel(root, target)
 	return err == nil && (relative == "." || filepath.IsLocal(relative))
+}
+
+// windowsFinalPath is where path really is, every link and junction on the way followed.
+func windowsFinalPath(path string) (string, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return "", err
+	}
+	handle, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return "", err
+	}
+	defer windows.CloseHandle(handle)
+	buffer := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetFinalPathNameByHandle(handle, &buffer[0], uint32(len(buffer)), 0)
+	if err != nil {
+		return "", err
+	}
+	if int(n) >= len(buffer) {
+		return "", errors.New("final path too long")
+	}
+	final := windows.UTF16ToString(buffer[:n])
+	if strings.HasPrefix(final, `\\?\UNC\`) {
+		return `\\` + final[len(`\\?\UNC\`):], nil
+	}
+	return strings.TrimPrefix(final, `\\?\`), nil
 }
 
 // retryWindowsRemoval removes one user state path for the elevated helper. The user can write there, so a link
