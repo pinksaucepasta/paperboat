@@ -33,10 +33,12 @@ func repairOwnDirectory(path string) error {
 		// Opened without following links, so a swapped-in symlink never changes another file's mode.
 		fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 		if err != nil {
+			//paperboat:allow-source-policy atomic-replacement owner=config reason=move-aside-unusable-own-credential-state
 			return os.Rename(path, fmt.Sprintf("%s.replaced-%d", path, time.Now().UnixNano()))
 		}
 		defer unix.Close(fd)
 		return unix.Fchmod(fd, 0o700)
 	}
+	//paperboat:allow-source-policy atomic-replacement owner=config reason=move-aside-unusable-own-credential-state
 	return os.Rename(path, fmt.Sprintf("%s.replaced-%d", path, time.Now().UnixNano()))
 }

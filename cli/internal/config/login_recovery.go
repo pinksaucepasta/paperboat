@@ -55,6 +55,7 @@ func removeOrMoveAside(path string) error {
 	if err == nil || credentialAbsenceOnly(err) {
 		return nil
 	}
+	//paperboat:allow-source-policy atomic-replacement owner=config reason=move-aside-unusable-own-credential-state
 	if renameErr := os.Rename(path, fmt.Sprintf("%s.replaced-%d", path, time.Now().UnixNano())); renameErr != nil {
 		return errors.Join(err, renameErr)
 	}
