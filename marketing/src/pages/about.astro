@@ -22,7 +22,7 @@ const jobs = [
 
 // What we hold ourselves to.
 const principles = [
-  { title: "Beside your VPN", body: "Paperboat is not a VPN replacement. It installs beside your company VPN with no network adapter, so the two never fight over routes." },
+  { title: "With or without your VPN", body: "Move off your VPN when you're ready. Until then, Paperboat installs beside it with no network adapter, so the two never fight over routes." },
   { title: "Your keys stay yours", body: "Terminals, files and secrets are encrypted between your machines. Our servers route them and can't read them." },
   { title: "Open source", body: "The client is MIT licensed; the server and console are AGPL-3.0. Read the code that runs on your machines." },
   { title: "Built on the tools you use", body: "ssh, git, your editor and your browser keep working as they are. Paperboat gives them a way through." },
@@ -70,14 +70,15 @@ const principles = [
           needs to own your routes. It runs beside what you already have.
         </p>
         <p>
-          Companies run on their VPN, and it does its job: it puts you on the network. What it doesn't do is the work that comes after. A shell
+          A VPN puts you on the network. What it doesn't do is the work that comes after. A shell
           that survives a dropped connection, SSH without keys copied by hand, a private address for every port, secrets that reach the right
           machine and no other. Without those, every remote machine costs a little setup, and together they decide which machines are worth
           the trouble.
         </p>
         <p>
-          We think every machine you own should be one command away, with nothing to configure in between. Paperboat does that beside the VPN you
-          already have, with no network adapter of its own, and goes as close to what one gives you as userspace networking allows.
+          We think every machine you own should be one command away, with nothing to configure in between. Paperboat does that with no network adapter
+          of its own: move off your VPN, or run Paperboat right beside it. It goes as close to what a VPN gives you as userspace networking
+          allows.
         </p>
         <p class="more"><a href="/mission/">Read our mission →</a></p>
       </div>
