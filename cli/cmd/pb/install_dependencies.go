@@ -39,6 +39,7 @@ type installDependencies struct {
 	guardStatus        func(context.Context) (machineguard.RuntimeStatus, error) // the only owner of the local access domain
 	applyLocalAccess   func(context.Context, *config.Config, string) error
 	disconnectMachine  func(*command.Context) error
+	serverAnswers      func(context.Context, string) error
 	awaitingEnrollment func(context.Context) bool // the local daemon says this computer is signed out or not added
 	inheritedServer    func() (string, bool)      // saved or installed server a plain pb install keeps (known=false: cannot tell)
 	// addToShellPath adds the pb directory to the user's shell startup files (nil: leave them alone, as in tests).
@@ -62,6 +63,7 @@ func defaultInstallDependencies() installDependencies {
 		guardStatus:        machineGuardStatus,
 		applyLocalAccess:   applyLocalAccessConfig,
 		disconnectMachine:  disconnectOwnMachine,
+		serverAnswers:      serverAnswersAsAPI,
 		awaitingEnrollment: localDaemonAwaitingEnrollment,
 		addToShellPath:     addCurrentUserShellPath,
 		inheritedServer:    inheritedInstallServer,

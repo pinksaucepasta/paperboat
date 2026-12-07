@@ -109,15 +109,20 @@ func pairCommand() *cobra.Command {
 				if err := pairTokenReadable(command); err != nil {
 					return err
 				}
-				if flag := command.Flags().Lookup("server"); flag != nil && strings.TrimSpace(flag.Value.String()) == "" {
-					if err := command.Flags().Set("server", registration.ServerURL); err != nil {
+				// The computer keeps its server: another --server is refused before anything changes, as before.
+				if flag := command.Flags().Lookup("server"); flag != nil {
+					if given := strings.TrimSpace(flag.Value.String()); given == "" {
+						if err := command.Flags().Set("server", registration.ServerURL); err != nil {
+							return err
+						}
+					} else if normalized, err := pairPreflightServerURL(given); err != nil {
 						return err
+					} else if normalized != registration.ServerURL {
+						return errors.New("this machine is set up for a different Paperboat server")
 					}
 				}
-				if serverValue, _ := command.Flags().GetString("server"); strings.TrimSpace(serverValue) != "" {
-					if _, err := pairPreflightServerURL(strings.TrimSpace(serverValue)); err != nil {
-						return err
-					}
+				if err := installDependenciesOf(command.Context()).serverAnswers(command.Context(), registration.ServerURL); err != nil {
+					return err
 				}
 				if err := repairOverEnrollment(command, registration); err != nil {
 					return err
@@ -126,6 +131,11 @@ func pairCommand() *cobra.Command {
 					return fmt.Errorf("open machine identity: %w", err)
 				}
 				registration, err = identityStore.Registration()
+				if err == nil && registration.MachineID != "" {
+					// The wipe did not reach this registration (another state root, or a purge left in place): never pair
+					// over it with the old identity.
+					return errors.New("the old machine was removed, but its local registration in " + stateRoot + " could not be cleared; remove it (pb reset), then run pb pair again")
+				}
 			}
 			fresh := onlyNotExistCause(err)
 			if fresh {
@@ -710,7 +720,9 @@ func repairOverEnrollment(command *cobra.Command, old identity.Registration) err
 	if cfg, err := config.Load(configPath); err == nil {
 		if store, err := config.ProfileStoreFor(cfg); err == nil {
 			if profile, err := store.Load(old.ServerURL); err == nil {
-				leaving = firstNonEmpty(profile.Account.Email, profile.Account.DisplayName, profile.Account.ID) + " (machine " + old.MachineID + ")"
+				if who := firstNonEmpty(profile.Account.Email, profile.Account.DisplayName, profile.Account.ID); who != "" {
+					leaving = who + " (machine " + old.MachineID + ")"
+				}
 				// A team-managed machine leaves its team: name it (machineWorkspaceSummary says "Personal" or the teams).
 				if where := machineWorkspaceSummary(command.Context(), store, old.ServerURL, old.MachineID); where != "" {
 					leaving += " in " + where
@@ -721,6 +733,9 @@ func repairOverEnrollment(command *cobra.Command, old identity.Registration) err
 	if _, err := fmt.Fprintf(command.ErrOrStderr(), "Re-pairing: this computer leaves %s and joins the account or team of this pairing token.\n", leaving); err != nil {
 		return err
 	}
+	if err := bootstrap.ClearReplacement(); err != nil {
+		return fmt.Errorf("clear the old replacement note before re-pairing: %w", err)
+	}
 	// The old machine leaves with its own credential before the wipe (pb uninstall's self-removal), so the console does
 	// not list it twice whatever account the new token belongs to, as a Tailscale re-auth replaces the node. Best effort.
 	if err := installDependenciesOf(command.Context()).disconnectMachine(actionContext(command, nil)); err != nil {
@@ -728,12 +743,9 @@ func repairOverEnrollment(command *cobra.Command, old identity.Registration) err
 			return err
 		}
 	}
-	if err := bootstrap.ClearReplacement(); err != nil {
-		return fmt.Errorf("clear the old replacement note before re-pairing: %w", err)
-	}
 	if err := installDependenciesOf(command.Context()).freshCleanup(command); err != nil {
 		if !privilegedCleanupOnly(err) {
-			return err
+			return fmt.Errorf("the old machine left its account, but this computer's old setup could not be fully removed; run pb pair again: %w", err)
 		}
 		preserved, inboxErr := freshResetPreserved(command)
 		if inboxErr != nil {

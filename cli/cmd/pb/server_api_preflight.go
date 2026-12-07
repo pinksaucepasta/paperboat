@@ -155,3 +155,14 @@ func pairServerURLBeforeIdentity(command *cobra.Command, stateRoot string) error
 	}
 	return checkServerIsAPI(command.Context(), authDependenciesOf(command.Context()).httpClient(), normalized)
 }
+
+// serverAnswersAsAPI is the strict check a re-pair makes before it wipes anything: the server must answer
+// /v1/client-configuration now. Unlike checkServerIsAPI, no answer is a refusal.
+func serverAnswersAsAPI(ctx context.Context, serverURL string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if _, err := api.New(serverURL, config.Credential{}, authDependenciesOf(ctx).httpClient()).ClientConfiguration(ctx); err != nil {
+		return fmt.Errorf("the Paperboat server %s does not answer, so this computer's current enrollment was left as it is; retry when it is reachable: %w", serverURL, err)
+	}
+	return nil
+}

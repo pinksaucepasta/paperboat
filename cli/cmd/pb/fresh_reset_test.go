@@ -458,6 +458,7 @@ func TestPairWithANewTokenReplacesTheOldEnrollment(t *testing.T) {
 		}
 	})
 	ctx = withInstallDependencies(ctx, func(d *installDependencies) {
+		d.serverAnswers = func(context.Context, string) error { return nil }
 		d.disconnectMachine = func(*command.Context) error {
 			steps = append(steps, "leave")
 			return errors.New("server unreachable")
@@ -518,6 +519,39 @@ func TestPairWithAnUnreadableTokenLeavesTheEnrollment(t *testing.T) {
 	command.SetArgs([]string{"--enrollment-token-file", filepath.Join(t.TempDir(), "missing"), "--state-root", stateRoot})
 	if err := command.Execute(); err == nil {
 		t.Fatal("a missing token file paired")
+	}
+	if left, err := store.Registration(); err != nil || left.MachineID != "machine_old" {
+		t.Fatalf("enrollment changed: %v %+v", err, left)
+	}
+}
+
+// A server that does not answer never lets a re-pair wipe a working enrollment (Sonnet review): nothing leaves or is
+// removed, and the enrollment stays.
+func TestPairWhileTheServerIsDownLeavesTheEnrollment(t *testing.T) {
+	isolatedReplacementNote(t)
+	stateRoot := t.TempDir()
+	store, err := identity.Open(identity.Config{StateRoot: stateRoot})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := store.Current()
+	if err := store.SaveRegistration(identity.Registration{ServerURL: "https://api.example.test", MachineID: "machine_old", EnvironmentID: "machine_old", PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: stateRoot, InstallationGeneration: 1, UpdatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	command := pairCommand()
+	ctx := withInstallDependencies(noServer(t, t.Context()), func(d *installDependencies) {
+		d.serverAnswers = func(context.Context, string) error { return errors.New("connection refused") }
+		d.disconnectMachine = func(*command.Context) error { t.Fatal("the old machine left while the server was down"); return nil }
+		d.freshCleanup = func(*cobra.Command) error { t.Fatal("cleanup ran while the server was down"); return nil }
+	})
+	command.SetContext(ctx)
+	command.PersistentFlags().String("server", "", "")
+	command.PersistentFlags().String("config", "", "")
+	command.SetOut(&bytes.Buffer{})
+	command.SetErr(&bytes.Buffer{})
+	command.SetArgs([]string{"--enrollment-token-file", freshResetTokenFile(t), "--state-root", stateRoot})
+	if err := command.Execute(); err == nil {
+		t.Fatal("a re-pair with the server down succeeded")
 	}
 	if left, err := store.Registration(); err != nil || left.MachineID != "machine_old" {
 		t.Fatalf("enrollment changed: %v %+v", err, left)
