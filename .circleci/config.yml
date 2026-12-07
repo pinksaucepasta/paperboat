@@ -23,6 +23,12 @@ parameters:
   lint:
     type: string
     default: "" # LINT_ONLY=1: gofmt, vet, policy checks and extras only (circle-test.sh --lint)
+  shard:
+    type: string
+    default: "" # shard jobs: 1-based shard (needs shards); ci-job.sh computes the package list itself,
+  shards:
+    type: string
+    default: "" # shard jobs: shard count (needs shard); keeps long package lists out of the API call
   ref:
     type: string
     default: "" # the ci/ branch holding the commit to test (an API run uses main's config and fetches it)
@@ -168,3 +174,5 @@ workflows:
           ref: << pipeline.parameters.ref >>
           packages: << pipeline.parameters.packages >>
           lint: << pipeline.parameters.lint >>
+          shard: << pipeline.parameters.shard >>
+          shards: << pipeline.parameters.shards >>

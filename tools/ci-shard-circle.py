@@ -94,7 +94,8 @@ def main():
             plan = [plan[args.shard - 1]]
         for number, (seconds, pkgs) in enumerate(plan, 1):
             print(f"shard {number}: {len(pkgs)} packages, ~{seconds}s", flush=True)
-            units.append((f"shard {number}", [str(ROOT / "tools/circle-test.sh"), args.job, "-p", " ".join(pkgs)],
+            units.append((f"shard {number}", [str(ROOT / "tools/circle-test.sh"), args.job,
+                          "--shard", str(number), "--shards", str(shards)],
                           f"{len(pkgs)} packages, ~{seconds}s"))
     if args.dry:
         for label, cmd, desc in units:
