@@ -144,6 +144,7 @@ console.log(JSON.stringify(out))'''
         self.assertIn('the page finishes loading', got['false'])
 
 
+@unittest.skipUnless(NODE, 'no node on this host')  # sweep.mjs's tables are read by running it
 class Polls(unittest.TestCase):
     def test_every_polling_file_of_the_console_is_in_the_table(self):
         listed = {poll['source'] for poll in node('s.POLLS')} | set(node('s.NOT_HTTP'))

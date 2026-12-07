@@ -463,5 +463,85 @@ class TwoAccounts(unittest.TestCase):
         self.assertTrue((config.DEVICE_SMOKE / 'team_two_account.py').is_file())
 
 
+class Computer:
+    """The operator's paired machine; `answer` is what the second user's pb says."""
+
+    def __init__(self, answer=(1, 'Paperboat on this computer is set up for the account "alice". Ask alice.'),
+                 may_sudo=False, left='', root=0, pids=(7, 7)):
+        self.answer, self.may_sudo, self.left, self.root, self.pids = answer, may_sudo, left, root, list(pids)
+        self.scripts = []
+
+    def result(self, code, out=''):
+        done = SimpleNamespace(code=code, stdout=out, output=out)
+        done.ok = lambda: done
+        return done
+
+    def sh(self, script, **_):
+        self.scripts.append(script)
+        if script == 'id -un':
+            return self.result(0, 'alice\n')
+        if script.endswith('sudo -n true'):
+            return self.result(0 if self.may_sudo else 1)
+        if ' env -i ' in script:
+            return self.result(*self.answer)
+        if script.startswith('sudo -n find '):
+            return self.result(0, self.left)
+        if script == 'sudo -n /usr/local/bin/pb status':
+            return self.result(self.root, 'ok')
+        return self.result(0)
+
+    def pb(self, *args, **_):
+        return self.result(0, 'ok')
+
+    def hostd_state(self):
+        return {'pid': self.pids.pop(0)}
+
+
+class OnePbPerComputer(unittest.TestCase):
+    def run_check(self, computer, added=()):
+        lists = [[{'id': 'm1'}], [{'id': 'm1'}] + [{'id': item} for item in added]]
+        account = SimpleNamespace(machines=lambda: lists.pop(0))
+        ticket = Ticket()
+        H.one_pb_per_computer(ticket, account, computer)
+        return ticket
+
+    def failure(self, computer, **how):
+        with self.assertRaises(V.CheckFailed) as caught:
+            self.run_check(computer, **how)
+        return str(caught.exception)
+
+    def test_a_clear_refusal_passes_and_the_user_has_no_sudo_and_is_removed(self):
+        computer = Computer()
+        ticket = self.run_check(computer)
+        asked = [script for script in computer.scripts if ' env -i ' in script]
+        self.assertEqual(len(asked), len(H.refused_commands('x')))
+        for script in asked:
+            self.assertIn('timeout 60 /usr/local/bin/pb ', script)
+        self.assertTrue(any(script.startswith('sudo -n useradd -m ') for script in computer.scripts))
+        self.assertFalse(any('usermod' in script or '-aG' in script for script in computer.scripts))
+        self.assertEqual(len(ticket.cleanups), 1)
+        ticket.cleanups[0][1]()
+        self.assertIn('userdel -r pbe2eb', computer.scripts[-1])
+
+    def test_a_hang_a_crash_a_success_or_a_generic_error_is_not_a_refusal(self):
+        for answer, why in (((124, ''), 'no answer within 60 s'), ((2, 'panic: nil map'), 'crashed'),
+                            ((0, 'set up for alice'), 'was not refused'),
+                            ((1, 'pb: The operation timed out.'), 'does not say'),
+                            ((1, 'needs administrator rights (sudo), alice'), 'does not say'),
+                            ((1, 'managed by another account'), 'does not say')):
+            with self.subTest(answer=answer):
+                self.assertIn(why, self.failure(Computer(answer=answer)))
+
+    def test_anything_of_their_own_a_new_record_a_refused_root_or_a_restarted_hostd_fails(self):
+        self.assertIn('of their own', self.failure(Computer(left='/home/b/.local/state/paperboat/runtime/machine-registration.json')))
+        self.assertIn("new machine records: ['m2']", self.failure(Computer(), added=('m2',)))
+        self.assertIn('pb status by root exit 1', self.failure(Computer(root=1)))
+        self.assertIn('hostd changed from pid 7 to 9', self.failure(Computer(pids=(7, 9))))
+
+    def test_a_host_that_lets_the_new_account_sudo_is_no_proof(self):
+        with self.assertRaises(V.SetupError):
+            self.run_check(Computer(may_sudo=True))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -639,6 +639,7 @@ controller they run as subprocesses. A step passes on exit 0, no `FAIL` line or 
 | invite/accept/decline/cancel, role, remove, leave, transfer ownership | `teammate_login.py`, `team_lifecycle.py --roles` | the owner's machine; the second account is a profile signed in with its 1-day token |
 | roles, SSO/SCIM status and commands, audit search and export, HTTPS and S3 streaming | `team_business.py --identity-commands` | the controller, against two machines of the smoke team's owner |
 | share/grant/approval/attach/transfer of a team machine with two accounts (not its suspension section: it writes the server database) | `team_two_account.py` | the controller, against the owner's machine and a fifth machine of the second account |
+| one pb per computer (F23-01): operator and root use it, a second OS user without administrator rights is refused | none (`fixtures/team_hosts_g39.py`) | the owner's machine, with a throwaway user |
 | team billing: seats, invoices, cancel, yearly, top-up, refund, failed renewal | `billing_checks.py` through `fixture_checks.py <name>` | the controller (two chains, beside the rest of the row) |
 
 SSO sign-in and Require SSO: `sso_windows.py` needs a Windows device and a controller browser, so the same sequence runs on a Linux device

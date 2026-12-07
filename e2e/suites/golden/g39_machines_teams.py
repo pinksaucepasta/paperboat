@@ -15,6 +15,8 @@ it reports becomes one step.
              Windows device, so its sequence runs on a Linux device (fixtures/identity.py).
   two accounts  team_two_account.py (share/grant/approval/attach/transfer; its `suspension` section writes the server database,
              which a cell never has, so it is skipped) against the owner's machine and a fifth machine of the second account.
+  one pb     F23-01 on the owner's machine: its operator account and root use pb, a second OS account without administrator
+             rights is refused with who to ask, and gets no install, enrollment or machine record of its own.
   billing    billing_checks.py through fixture_checks.py: a team's seats, invoices, cancel, yearly plan, top-up, the
              sandbox purchase with its refund and a failed renewal. They make their own accounts and need the Stripe
              sandbox settings, so a run without them is SETUP-FAIL.
@@ -103,6 +105,8 @@ def leave_smoke_team_as_found(t, owner_device, team):
                  'account roles, remove, leave and transfer ownership work and leave the team as it was',
                  'with two accounts a machine is shared, granted, approved and attached to a team, transferred to the team and '
                  'removed',
+                 'one pb per computer (F23-01): the operator account and root use it; a second OS user without administrator '
+                 'rights is refused with who to ask, with no second install, enrollment or machine record, no hang or crash',
                  'SSO sign-in works for the SSO user, and Require SSO refuses a non-SSO member until exempt or switched off',
                  'SCIM status, setup and group-role mapping; audit log search and export; the audit stream reaches an HTTPS '
                  'receiver and an S3 store',
@@ -215,6 +219,10 @@ def run(t):
         t.check(rows, f'team_two_account.py printed no result row: exit {done.code} {done.detail()}')
         bad = [f'{name}: {detail}' for verdict, name, detail in rows if verdict != 'PASS']
         t.check(done.code == 0 and not bad, f'team_two_account.py exit {done.code}: ' + '; '.join(bad[:4]))
+
+    with t.step('one pb per computer: the operator and root use it, a second user without administrator rights is refused',
+                independent=True):
+        team_hosts_g39.one_pb_per_computer(t, owner, machine)
 
     with t.step('pb reset then pb pair replaces the machine record; a failed pair keeps the old one', independent=True):
         first = smoke_g39.run(t, peer, 'reset_lifecycle.py', 'reset', input='\n', limit=900)

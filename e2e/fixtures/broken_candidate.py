@@ -36,7 +36,7 @@ LATE_PATCH = ('\t\tgo func() { // ROLLBACK-TEST SABOTAGE (never committed to the
               f'\t\t\ttime.Sleep({LATE_SECONDS} * time.Second)\n'
               '\t\t\tos.Exit(1)\n'
               '\t\t}()\n')
-IMPORT_ANCHOR = '\t"os"\n\t"strings"\n'
+IMPORT_ANCHOR = '\t"os"\n'  # one line only: its neighbours in the import block change with the product
 IMPORT_PATCH = '\t"time"\n'
 HEALTH_ANCHOR = '\t_, _ = io.WriteString(writer, `{"live":true}`)\n'
 
