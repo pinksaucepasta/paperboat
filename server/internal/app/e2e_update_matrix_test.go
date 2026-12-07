@@ -819,8 +819,13 @@ func (m *mx) automaticUpdateAfterOffline(rule []string) (err error) {
 		return err
 	}
 	restored = true
-	// The retry is 5 to 7.5 minutes after the offline check, then a download and an activation.
-	return waitFor(12*time.Minute, func() error {
+	// The updater's own retry time, then a download and an activation. Both the settings wake and the window check ran
+	// offline, so the retry backoff doubled (main d6516384a7: up to ~15 min, past a fixed 12-minute wait); read it.
+	wait := time.Until(offline.NextCheck) + 6*time.Minute
+	if wait < 6*time.Minute || wait > 25*time.Minute {
+		return fmt.Errorf("offline automatic check: next check %v is not a retry", offline.NextCheck)
+	}
+	return waitFor(wait, func() error {
 		if v, err := m.pbVersion(m.name); err != nil || v != m.want {
 			return fmt.Errorf("the automatic update has not applied %s once back online: version %q (%v)", m.want, v, err)
 		}
