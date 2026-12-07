@@ -76,6 +76,14 @@ func TestE2EServe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// TestE2ECore's first start in a fresh work directory (no tokens.json yet) begins from an empty schema: a testwrapper
+	// retry reuses the job's database, and the previous attempt's seed made every retry fail on users_pkey in 7 s.
+	// Only the single stage (its edge config); the multi stage's instances share one database while they run.
+	if _, statErr := os.Stat(filepath.Join(directory, "tokens.json")); statErr != nil && os.Getenv("PAPERBOAT_E2E_ACME_URL") != "" && os.Getenv("PAPERBOAT_E2E_FOLLOWER") == "" {
+		if _, err := migrations.SQL().ExecContext(context.Background(), `DROP SCHEMA IF EXISTS paperboat CASCADE`); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := db.Migrate(context.Background(), migrations); err != nil {
 		t.Fatal(err)
 	}
