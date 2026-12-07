@@ -22,7 +22,7 @@ class ThrowawayNamesTest(unittest.TestCase):
             self.assertTrue(selected(prefix + '123', self.regex), prefix)
 
     def test_check_names_match(self):
-        for name in ('test-pbu1-1795274770-again', 'sh-r1-5', 'pbt1-x', 'test-slr-9', 'test-rc-1-ab', 'worktree2-a', 'w3-x', 'fx-peer-110301-87ba'):
+        for name in ('test-pbu1-1795274770-again', 'sh-r1-5', 'pbt1-x', 'test-slr-9', 'test-rc-1-ab', 'worktree2-a', 'w3-x', 'fx-peer-110301-87ba', 'circlepool-b1-3', 'macpool-b1-2', 'winpool-1'):
             self.assertTrue(selected(name, self.regex), name)
 
     def test_unlisted_names_do_not_match(self):
