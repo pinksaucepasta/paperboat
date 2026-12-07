@@ -7,9 +7,8 @@ Disconnect and revoke a machine
 Disconnect a machine and revoke its enrollment: its credentials lose authority and it
 leaves your list. Revoking is not undone; the machine has to be enrolled again.
 
-Confirmation is two steps. Run the command without --confirm: it changes nothing, shows what
-would happen and prints a six-character code (exit status 2). Run the same command again with
---confirm CODE within 5 minutes. The code works once and only for that exact command and target.
+Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
+the command needs --yes.
 
 Revoking a machine that is already disconnected reports success. If the device was lost or
 compromised, rotate your ENV keys afterwards.
@@ -24,15 +23,15 @@ pb machine revoke <machine> [flags]
 
 ```
   pb machine revoke old-laptop
-  pb machine revoke old-laptop --confirm K3M9QX --json
+  pb machine revoke old-laptop --yes --json
 ```
 
 ### Options
 
 ```
-      --confirm string   six-character confirmation code from the preview
-  -h, --help             help for revoke
-      --json             print JSON
+  -h, --help   help for revoke
+      --json   print JSON
+      --yes    do not ask for confirmation
 ```
 
 ### Options inherited from parent commands

@@ -6,7 +6,7 @@ Delete a closed terminal session record
 
 Delete a closed terminal session record
 
-Delete a closed non-default terminal session record, or use --all for all such records in the environment. Close a running terminal first. With --all, run the command once to receive a short-lived confirmation token, then run the displayed command to proceed. The confirmation code confirms only single-session deletion.
+Delete a closed non-default terminal session record, or use --all for all such records in the environment. Close a running terminal first. It asks before deleting; pass --yes to skip the question, and without a terminal the command needs --yes.
 
 Terminal sessions persist independently of a single connection and can be reattached after a disconnect. Sharing grants explicit access to a named session. Closing, deleting, and removing a participant have different effects; inspect the selected session before acting.
 
@@ -20,16 +20,16 @@ pb session delete <environment> [<session>] [flags]
 
 ```
   pb session delete Studio sess-1234
-  pb session delete Studio --all --confirm A1B2C3
+  pb session delete Studio --all --yes
 ```
 
 ### Options
 
 ```
-      --all              delete all sessions in the environment
-      --confirm string   six-character confirmation code from the preview
-  -h, --help             help for delete
-      --json             print JSON
+      --all    delete all sessions in the environment
+  -h, --help   help for delete
+      --json   print JSON
+      --yes    do not ask for confirmation
 ```
 
 ### Options inherited from parent commands

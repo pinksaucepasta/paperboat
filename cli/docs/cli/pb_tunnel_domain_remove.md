@@ -6,9 +6,8 @@ Stop serving a tunnel at a hostname
 
 Stop serving a tunnel at a hostname. The workspace domain and its DNS records stay.
 
-Confirmation is two steps. Run the command without --confirm: it changes nothing, shows what
-would happen and prints a six-character code (exit status 2). Run the same command again with
---confirm CODE within 5 minutes. The code works once and only for that exact command and target.
+Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
+the command needs --yes.
 
 JSON output is supported with --json.
 
@@ -20,17 +19,17 @@ pb tunnel domain remove <tunnel> <hostname> [flags]
 
 ```
   pb tunnel domain remove web app.example.com
-  pb tunnel domain remove web app.example.com --confirm A1B2C3
+  pb tunnel domain remove web app.example.com --yes
 ```
 
 ### Options
 
 ```
-      --confirm string     six-character confirmation code from the preview
   -h, --help               help for remove
       --json               print canonical JSON
       --timeout duration   maximum time to wait for operation completion (default 2m0s)
       --wait               wait for the operation to reach a terminal state
+      --yes                do not ask for confirmation
 ```
 
 ### Options inherited from parent commands

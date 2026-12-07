@@ -14,9 +14,8 @@ Disconnect a machine and revoke its enrollment: its credentials lose authority a
 leaves your list. Revoking is not undone; the machine has to be enrolled again.
 
 .PP
-Confirmation is two steps. Run the command without --confirm: it changes nothing, shows what
-would happen and prints a six-character code (exit status 2). Run the same command again with
---confirm CODE within 5 minutes. The code works once and only for that exact command and target.
+Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
+the command needs --yes.
 
 .PP
 Revoking a machine that is already disconnected reports success. If the device was lost or
@@ -27,16 +26,16 @@ JSON output is supported with --json.
 
 
 .SH OPTIONS
-\fB--confirm\fP=""
-	six-character confirmation code from the preview
-
-.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for revoke
 
 .PP
 \fB--json\fP[=false]
 	print JSON
+
+.PP
+\fB--yes\fP[=false]
+	do not ask for confirmation
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
@@ -59,7 +58,7 @@ JSON output is supported with --json.
 .SH EXAMPLE
 .EX
   pb machine revoke old-laptop
-  pb machine revoke old-laptop --confirm K3M9QX --json
+  pb machine revoke old-laptop --yes --json
 .EE
 
 

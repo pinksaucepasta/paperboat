@@ -13,7 +13,7 @@ pb-env-unset - Remove one environment variable
 Remove one environment variable
 
 .PP
-Delete one ENV name from the selected personal, team, or host scope. The confirmation code confirms removal. Authorized devices receive refreshed encrypted layers with the deleted value omitted; running processes retain their environment.
+Delete one ENV name from the selected personal, team, or host scope. The confirmation names the entry. Authorized devices receive refreshed encrypted layers with the deleted value omitted; running processes retain their environment.
 
 .PP
 ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
@@ -23,10 +23,6 @@ JSON output is supported with --json.
 
 
 .SH OPTIONS
-\fB--confirm\fP=""
-	six-character confirmation code from the preview
-
-.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for unset
 
@@ -45,6 +41,10 @@ JSON output is supported with --json.
 .PP
 \fB--vault\fP=""
 	remove the name from this named vault instead of your ENV
+
+.PP
+\fB--yes\fP[=false]
+	do not ask for confirmation
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS

@@ -13,7 +13,7 @@ pb-config-sync-apply - Apply the reviewed file configuration to this machine
 Apply the reviewed file configuration to this machine
 
 .PP
-Read and resolve the machine configuration, preview its effective assignment, then apply the confirmed revision. Use --confirm with the displayed code in noninteractive use. Synced files are plaintext in Git, and prior content remains in repository history.
+Read and resolve the machine configuration, preview its effective assignment, then apply the reviewed revision. It asks before changing anything; pass --yes to skip the question, and without a terminal the command needs --yes. Synced files are plaintext in Git, and prior content remains in repository history.
 
 .PP
 Configuration commands distinguish local CLI settings from synchronized repository content. Inspect current state before changing it; synchronization reports conflicts instead of silently overwriting one side. The --json option provides structured output for scripts where supported.
@@ -23,10 +23,6 @@ JSON output is supported with --json.
 
 
 .SH OPTIONS
-\fB--confirm\fP=""
-	six-character confirmation code from the preview
-
-.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for apply
 
@@ -37,6 +33,10 @@ JSON output is supported with --json.
 .PP
 \fB--repository\fP=""
 	registered repository ID or name for initial bootstrap
+
+.PP
+\fB--yes\fP[=false]
+	do not ask for confirmation
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
@@ -59,7 +59,7 @@ JSON output is supported with --json.
 .SH EXAMPLE
 .EX
   pb config sync apply
-  pb config sync apply --confirm A1B2C3
+  pb config sync apply --yes
 .EE
 
 

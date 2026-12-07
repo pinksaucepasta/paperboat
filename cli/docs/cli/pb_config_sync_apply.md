@@ -6,7 +6,7 @@ Apply the reviewed file configuration to this machine
 
 Apply the reviewed file configuration to this machine
 
-Read and resolve the machine configuration, preview its effective assignment, then apply the confirmed revision. Use --confirm with the displayed code in noninteractive use. Synced files are plaintext in Git, and prior content remains in repository history.
+Read and resolve the machine configuration, preview its effective assignment, then apply the reviewed revision. It asks before changing anything; pass --yes to skip the question, and without a terminal the command needs --yes. Synced files are plaintext in Git, and prior content remains in repository history.
 
 Configuration commands distinguish local CLI settings from synchronized repository content. Inspect current state before changing it; synchronization reports conflicts instead of silently overwriting one side. The --json option provides structured output for scripts where supported.
 
@@ -20,16 +20,16 @@ pb config sync apply [flags]
 
 ```
   pb config sync apply
-  pb config sync apply --confirm A1B2C3
+  pb config sync apply --yes
 ```
 
 ### Options
 
 ```
-      --confirm string      six-character confirmation code from the preview
   -h, --help                help for apply
       --json                print safe effective projection as JSON
       --repository string   registered repository ID or name for initial bootstrap
+      --yes                 do not ask for confirmation
 ```
 
 ### Options inherited from parent commands

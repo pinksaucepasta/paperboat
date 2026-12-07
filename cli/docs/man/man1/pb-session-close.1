@@ -13,7 +13,7 @@ pb-session-close - Close one or all terminal sessions
 Close one or all terminal sessions
 
 .PP
-Close one selected terminal session or every applicable session with --all. Closing ends the remote process and deletes its recent output; the closed record remains temporarily. With --all, run the command once to receive a short-lived confirmation token, then run the displayed command to proceed. The same code flow applies to one session.
+Close one selected terminal session or every applicable session with --all. Closing ends the remote process and deletes its recent output; the closed record remains temporarily. It asks before changing anything; pass --yes to skip the question, and without a terminal the command needs --yes.
 
 .PP
 Terminal sessions persist independently of a single connection and can be reattached after a disconnect. Sharing grants explicit access to a named session. Closing, deleting, and removing a participant have different effects; inspect the selected session before acting.
@@ -27,16 +27,16 @@ JSON output is supported with --json.
 	close all sessions in the environment
 
 .PP
-\fB--confirm\fP=""
-	six-character confirmation code from the preview
-
-.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for close
 
 .PP
 \fB--json\fP[=false]
 	print JSON
+
+.PP
+\fB--yes\fP[=false]
+	do not ask for confirmation
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
@@ -60,7 +60,7 @@ JSON output is supported with --json.
 .EX
   pb session close Studio sess-1234
   pb session close Studio --all
-  pb session close Studio --all --confirm A1B2C3
+  pb session close Studio --all --yes
 .EE
 
 

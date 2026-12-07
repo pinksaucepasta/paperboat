@@ -15,19 +15,14 @@ at your own provider are not touched, and audit history stays. With --ephemeral,
 temporary preview instead.
 
 .PP
-Confirmation is two steps. Run the command without --confirm: it changes nothing, shows what
-would happen and prints a six-character code (exit status 2). Run the same command again with
---confirm CODE within 5 minutes. The code works once and only for that exact command and target.
+Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
+the command needs --yes.
 
 .PP
 JSON output is supported with --json.
 
 
 .SH OPTIONS
-\fB--confirm\fP=""
-	six-character confirmation code from the preview
-
-.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for delete
 
@@ -42,6 +37,10 @@ JSON output is supported with --json.
 .PP
 \fB--wait\fP[=false]
 	wait for the operation to reach a terminal state
+
+.PP
+\fB--yes\fP[=false]
+	do not ask for confirmation
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
@@ -68,7 +67,7 @@ JSON output is supported with --json.
 .SH EXAMPLE
 .EX
   pb tunnel delete web
-  pb tunnel delete web --confirm A1B2C3 --json
+  pb tunnel delete web --yes --json
 .EE
 
 

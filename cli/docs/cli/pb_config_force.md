@@ -6,7 +6,7 @@ Force a scoped configuration direction
 
 Force a scoped configuration direction
 
-Force one pull or push direction for the named environment, optionally limited to a path. This bypasses the normal conflict choice for that scope; the confirmation code confirms the direction.
+Force one pull or push direction for the named environment, optionally limited to a path. This bypasses the normal conflict choice for that scope; the confirmation names the direction.
 
 Configuration commands distinguish local CLI settings from synchronized repository content. Inspect current state before changing it; synchronization reports conflicts instead of silently overwriting one side. The --json option provides structured output for scripts where supported.
 
@@ -19,9 +19,9 @@ pb config force <pull|push> <environment> [path] [flags]
 ### Options
 
 ```
-      --confirm string   six-character confirmation code from the preview
-  -h, --help             help for force
-      --json             print JSON
+  -h, --help   help for force
+      --json   print JSON
+      --yes    do not ask for confirmation
 ```
 
 ### Options inherited from parent commands

@@ -8,9 +8,8 @@ Remove a domain from the workspace. A domain that a tunnel or preview still uses
 and the message names the hostnames to remove first (pb tunnel domain remove). DNS records at
 your provider are not touched; delete them there.
 
-Confirmation is two steps. Run the command without --confirm: it changes nothing, shows what
-would happen and prints a six-character code (exit status 2). Run the same command again with
---confirm CODE within 5 minutes. The code works once and only for that exact command and target.
+Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
+the command needs --yes.
 
 JSON output is supported with --json.
 
@@ -22,15 +21,15 @@ pb domain remove <domain> [flags]
 
 ```
   pb domain remove dev.example.com
-  pb domain remove dev.example.com --confirm A1B2C3
+  pb domain remove dev.example.com --yes
 ```
 
 ### Options
 
 ```
-      --confirm string   six-character confirmation code from the preview
-  -h, --help             help for remove
-      --json             print JSON
+  -h, --help   help for remove
+      --json   print JSON
+      --yes    do not ask for confirmation
 ```
 
 ### Options inherited from parent commands

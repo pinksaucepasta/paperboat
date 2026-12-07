@@ -6,7 +6,7 @@ Close one or all terminal sessions
 
 Close one or all terminal sessions
 
-Close one selected terminal session or every applicable session with --all. Closing ends the remote process and deletes its recent output; the closed record remains temporarily. With --all, run the command once to receive a short-lived confirmation token, then run the displayed command to proceed. The same code flow applies to one session.
+Close one selected terminal session or every applicable session with --all. Closing ends the remote process and deletes its recent output; the closed record remains temporarily. It asks before changing anything; pass --yes to skip the question, and without a terminal the command needs --yes.
 
 Terminal sessions persist independently of a single connection and can be reattached after a disconnect. Sharing grants explicit access to a named session. Closing, deleting, and removing a participant have different effects; inspect the selected session before acting.
 
@@ -21,16 +21,16 @@ pb session close <environment> [<session>] [flags]
 ```
   pb session close Studio sess-1234
   pb session close Studio --all
-  pb session close Studio --all --confirm A1B2C3
+  pb session close Studio --all --yes
 ```
 
 ### Options
 
 ```
-      --all              close all sessions in the environment
-      --confirm string   six-character confirmation code from the preview
-  -h, --help             help for close
-      --json             print JSON
+      --all    close all sessions in the environment
+  -h, --help   help for close
+      --json   print JSON
+      --yes    do not ask for confirmation
 ```
 
 ### Options inherited from parent commands
