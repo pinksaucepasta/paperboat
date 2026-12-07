@@ -135,6 +135,11 @@ class ContainerDevice(PosixDevice):
     def _docker(self, arguments, timeout=60, input=None):
         return self.host.run(f'{self.docker} {arguments}', timeout=timeout, input=input)
 
+    def exec_words(self):
+        """What follows `ssh <host>` to run a command in this container, as root: for the smoke scripts that are given
+        a machine as a command line of their own (one remote string, which the host's shell reads)."""
+        return [*self.docker.split(), 'exec', '-i', '-e', 'HOME=/root', self.container]
+
     def _root_flag(self):
         """What makes a `docker exec` root's: nothing, unless the container itself runs as someone else."""
         return '' if self.run_uid is None else '-u 0 '

@@ -20,6 +20,7 @@ from pathlib import Path
 
 from e2e.core import config, verdict as V
 from e2e.fixtures import s3_fixture
+from e2e.platforms.container import ContainerDevice
 
 STAGE = 'pbts'
 STAGE_BOUND = 180
@@ -94,7 +95,8 @@ def run(t, device, script, *args, limit):
 
 def ssh_prefix(device):
     """The ssh words that reach `device`, for a member's pb (the smoke takes a command and appends its arguments)."""
-    return ' '.join(shlex.quote(word) for word in device.host.argv('')[:-1])
+    inside = device.exec_words() if isinstance(device, ContainerDevice) else []
+    return ' '.join(shlex.quote(word) for word in device.host.argv('')[:-1] + inside)
 
 
 def secret_file(t, device, name, text):

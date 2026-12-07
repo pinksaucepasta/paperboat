@@ -73,6 +73,25 @@ class Places(unittest.TestCase):
         names = [c.name for c in claims]
         self.assertEqual((names[0] == names[1], names[1] == names[2]), (True, False), names)
 
+    def test_only_a_pool_runner_holds_containers(self):
+        with mock.patch.object(pool, 'candidates', lambda *a: ['az-static', 'linuxpool-2']):
+            self.assertEqual([c.name for c in self.take('a', 2)], ['linuxpool-2'] * 2)
+
+    def test_a_new_pack_host_is_swept_and_a_kept_one_is_joined_by_nobody(self):
+        claims = self.take('a', 1)
+        ran = [str(call) for call in pool.golden_host(claims[0].name).run.call_args_list]
+        self.assertTrue(any('name=az-box-c' in call for call in ran), ran)
+        claims[0].keep('its container could not be removed')
+        self.assertNotEqual(self.take('b', 1)[0].name, claims[0].name)
+
+    def test_a_smoke_that_names_a_packed_machine_runs_inside_it(self):
+        from e2e.fixtures import smoke_g31k, smoke_g36
+        host = mock.Mock(alias='linuxpool-1', **{'argv.return_value': ['ssh', '-o', 'A=b', 'linuxpool-1', '']})
+        device = PackedDevice('x', P.UBUNTU, host)
+        for module in (smoke_g36, smoke_g31k):
+            self.assertEqual(module.ssh_prefix(device),
+                             f'ssh -o A=b linuxpool-1 sudo -n docker exec -i -e HOME=/root {device.container}')
+
     def test_it_takes_all_or_nothing(self):
         for slot in (1, 2, 3):
             (self.world.locks / f'linuxpool-{slot}').mkdir(parents=True)

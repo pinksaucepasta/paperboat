@@ -223,6 +223,15 @@ class Place(Slot):
     """One machine's place on a shared pack host."""
     table, what = 'packs', 'pack'
 
+    def keep(self, why):
+        """Its machine could not be cleared: nobody else joins the host, whose lock goes when this cell's process does
+        (settle); whoever opens it again sweeps it first."""
+        self._stop.set()
+        with state() as found:
+            if self.name in found[self.table]:
+                found[self.table][self.name]['slots'] = 0
+        self.log(f'NOT freeing {self.name}: {why}')
+
     def set_memory(self, memory_kb):
         units = pack_units(memory_kb)
         with state() as found:
@@ -259,6 +268,11 @@ def occupy(packs, name, place, weight, first, log):
     return Place(name, entry['purpose'], place, first, log)
 
 
+# what a cell that was killed left on a host: its containers and boxes, which nothing else removes
+SWEEP = ('sudo -n docker ps -aq --filter name=az-box-c --filter name=pbe2e- | '
+         'xargs -r sudo -n docker rm -f -v >/dev/null 2>&1; true')
+
+
 def open_pack_host(packs, name, log):
     """Lock a new pack host. -> whether it is ours (False: another lane got it first)."""
     guard.require_golden(name, pool.ssh_alias(name))
@@ -267,6 +281,7 @@ def open_pack_host(packs, name, log):
         done = slot_tool('take', name, str(pool.HOLD_MINUTES), purpose)
         if done.returncode or done.stdout.split()[:1] != [name]:
             return False
+    pool.golden_host(name).run(SWEEP, timeout=90)  # before anyone can join: the state is locked here
     packs[name] = {'purpose': purpose, 'lease_end': None, 'slots': pack_units(), 'users': {}, 'weights': {}}
     return True
 
@@ -350,8 +365,6 @@ def take_all(ticket, count, need, purpose, rejected, log=lambda text: None, brow
         mine = waiting.setdefault(ticket, {'pid': os.getpid(), 'since': now})
         mine.update(hosts=hosts, seen=now)
         free = pool.candidates(LINUX, need, rejected, log) if hosts else []
-        if opening:  # a box is not a host to put containers on
-            free = [name for name in free if not name.startswith(pool.BOX_PREFIX)]
         usable = len(free) + held_by_golden_cells(pool.board()) if hosts else 0
         kept_for_others = sum(
             entry['hosts'] for other, entry in waiting.items()
@@ -372,7 +385,8 @@ def take_all(ticket, count, need, purpose, rejected, log=lambda text: None, brow
                     if claim:
                         claims.append(claim)
                 elif len(opened) < opening:
-                    if open_pack_host(packs, name, log):
+                    # pool runners only: their size is known, and boxpool.sh starts boxes on nothing else
+                    if guard.POOL_RUNNER.fullmatch(name) and open_pack_host(packs, name, log):
                         opened.append(name)
                 else:
                     break

@@ -50,9 +50,9 @@ class Containers(unittest.TestCase):
         for test_id, row in plan.ROWS.items():
             if row.box:
                 self.assertGreater(len(row.box), 10, test_id)
-        for test_id in ('G-04', 'G-13', 'G-22', 'G-25', 'G-26', 'G-27', 'G-32', 'G-33', 'G-35', 'G-37', 'G-39', 'G-45',
+        for test_id in ('G-04', 'G-09', 'G-13', 'G-22', 'G-25', 'G-26', 'G-27', 'G-32', 'G-33', 'G-35', 'G-37', 'G-39', 'G-45',
                         'G-46', 'G-47', 'G-48', 'G-51'):
-            # installer, sshd restarts, systemd units, updater, uninstall, network cuts, docker on the machine, reboot
+            # installer, pb service stop, sshd restarts, systemd units, updater, uninstall, network cuts, docker on the machine, reboot
             self.assertEqual(plan.ROWS[test_id].box, '', test_id)
 
     def test_containers_split_the_eligible_rows_off_into_a_box_cell_on_linux_and_web_only(self):
@@ -60,8 +60,8 @@ class Containers(unittest.TestCase):
         plain, _ = plan.group_cells(tests, None, ['linux', 'macos'], 1)
         boxed, _ = plan.group_cells(tests, None, ['linux', 'macos'], 1, containers=True)
         names = {(g.name, g.platform): g.ids for g in boxed}
-        self.assertEqual(names[('presence-box', 'linux')], ['G-10', 'G-11', 'G-09'])
-        self.assertEqual(names[('presence', 'linux')], ['G-37'])
+        self.assertEqual(names[('presence-box', 'linux')], ['G-10', 'G-11'])
+        self.assertEqual(names[('presence', 'linux')], ['G-37', 'G-09'])
         self.assertEqual(names[('publish', 'linux')], ['G-22'], 'a systemd unit stays where systemd is')
         self.assertNotIn(('presence-box', 'macos'), names, 'a Mac row tests the Mac, not a container')
         self.assertEqual(sorted(i for g in plain for i in g.ids if g.platform == 'linux'),

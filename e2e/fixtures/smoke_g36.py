@@ -17,6 +17,7 @@ import tarfile
 
 from e2e.core import config, verdict as V
 from e2e.suites.golden import common
+from e2e.platforms.container import ContainerDevice
 
 LINE = re.compile(r'^(PASS|FAIL) (\S.*)$')
 SECRET = re.compile(r'pbat_[A-Za-z0-9_-]+|pbr_[a-z0-9_]+')
@@ -130,7 +131,8 @@ def from_here(script, *args, environment=None, timeout=900):
 
 def ssh_prefix(device):
     """`ssh <options> <host>` for the device, the --owner-cmd / --member-cmd of the smoke scripts that name machines by it."""
-    return shlex.join(device.host.argv('')[:-1])
+    inside = device.exec_words() if isinstance(device, ContainerDevice) else []
+    return shlex.join(device.host.argv('')[:-1] + inside)
 
 
 def receipt(text):

@@ -184,14 +184,17 @@ def acquire(t, role, platform, among=None, unused=False):
                 device.cleanup()
             finally:
                 removal_logs.save_after(t, device)  # while it is still held
-                stuck = netblock.pending(host=claim.name)
+                # a box has a name of its own, which its block records carry
+                stuck = netblock.pending(host=device.host.claimed_as if getattr(device, 'box_on', None) else claim.name)
                 if stuck:  # the cell's own cleanup could not lift a block: not a clean host, so not handed back
                     claim.keep('a network block on it is not verified removed')
                     raise AssertionError(netblock.loud(stuck[0], 'the host was not handed back'))
                 try:
                     packed.drop(device)
-                finally:
-                    claim.release()
+                except BaseException:
+                    claim.keep('its container could not be removed')
+                    raise
+                claim.release()
 
     def record_problem(what, text):
         path = t.dir / f'problem-{device.label}-{secrets.token_hex(2)}.log'

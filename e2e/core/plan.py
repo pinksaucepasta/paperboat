@@ -66,7 +66,7 @@ ROWS = {
     'G-06': own('Windows installer + pb setup on a fresh host; uninstalled at its cleanup'),
     'G-07': own('stock containers without systemd: restarts the container, kill -9 of the daemon, foreign-owned inbox', box='it is the container row already; its containers can share hosts (density) instead of one host each'),
     'G-08': own('pairs fresh machines with one-shot tokens and asserts the account lists exactly one machine', box='pb pair with a token in a container: the row has a container branch (hostname, foreground daemon)'),
-    'G-09': last('presence', 10, 'stops the observed machine (pb service stop, Windows OS stop); it is started again at the row\'s end', box="pb service stop/start and the offline bound; the foreground daemon is the service in container mode"),
+    'G-09': last('presence', 10, 'stops the observed machine (pb service stop, Windows OS stop); it is started again at the row\'s end'),
     'G-10': shared('presence', 'console terminal on a paired machine; sessions it opens are its own', box="terminal sessions over the daemon's websocket; no service manager involved"),
     'G-11': shared('presence', 'pb new/detach/attach on a paired machine; the session it leaves is its own', box='pb new/detach/attach is the daemon and a pty'),
     'G-12': shared('pair', 'takes the target offline for the offline-error step; brings it back at the row\'s end', box="exec output, exit code, stdin; the offline error is the server's presence, a stopped foreground daemon is as offline"),
@@ -519,12 +519,17 @@ def wave(cells, count, table=None):
     """{pool name: hosts} the first `count` cells of a run hold at once: what `e2e run --preclaim` claims before the
     first cell starts (fixtures/warm.py). A browser runner is a Linux host."""
     names = {'linux': P.LINUX_POOL, 'macos': 'macpool', 'windows': 'winpool'}
-    held = {}
+    held, browsers = {}, 0
     for cost in first_costs(cells, count, table):
+        share = cost['hosts'].get('browser', 0)
+        browsers += share
         for key, need in cost['hosts'].items():
             if key in names:
-                held[names[key]] = held.get(names[key], 0) + need
-    return {name: math.ceil(need - 1e-9) for name, need in held.items()}
+                held[names[key]] = held.get(names[key], 0) + need - (share if key == 'linux' else 0)
+    # browser hosts and the machines' hosts are locked apart, so each is rounded up by itself
+    if browsers:
+        held[P.LINUX_POOL] = math.ceil(held.get(P.LINUX_POOL, 0) - 1e-9) + math.ceil(browsers - 1e-9)
+    return {name: math.ceil(need - 1e-9) for name, need in held.items() if need > 1e-9}
 
 
 def wants_browser(cells, count, table=None):
