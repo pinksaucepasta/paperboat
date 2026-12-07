@@ -27,9 +27,9 @@ const (
 	defaultOwnerSessionLeaseTTL = 15 * time.Second
 	maxOwnerSessionLeaseTTL     = 5 * time.Minute
 	// BackgroundPreviewMaximumTTL is shared with the control-plane preview
-	// lease ceiling. Background ownership is intentionally bounded and is
-	// never restored after the daemon exits.
-	BackgroundPreviewMaximumTTL = 24 * time.Hour
+	// lease ceiling. A background preview started without a TTL runs until it
+	// is stopped (like `tailscale serve --bg`); this only bounds the lease.
+	BackgroundPreviewMaximumTTL = 10 * 365 * 24 * time.Hour
 	defaultOwnerSessionLeaseMax = 1024
 	ownerSessionLeaseBodyLimit  = 16 << 10
 )

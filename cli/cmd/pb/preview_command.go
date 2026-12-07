@@ -82,7 +82,7 @@ func configureEphemeralLaunchFlags(command *cobra.Command) {
 	command.MarkFlagsMutuallyExclusive("private", "team")
 	addViewerAllowFlag(command, "preview")
 	command.MarkFlagsMutuallyExclusive(viewerAllowFlag, "team")
-	command.Flags().Duration("ttl", 0, "preview lifetime (maximum 24h); 0 keeps it until stopped (with --background: the 24h maximum)")
+	command.Flags().Duration("ttl", 0, "preview lifetime (maximum 24h); 0 keeps it until stopped (also with --background)")
 	command.Flags().Bool("background", false, "hand the preview to this computer's background service and return once ready (default lifetime 30m)")
 	command.Flags().StringArray("domain", nil, "attach a verified custom domain (repeatable)")
 	command.Flags().String("host-header", "", "send this Host to the origin instead of the public host (http, https, h2c targets; for dev servers with a host allow-list)")
@@ -137,13 +137,8 @@ func runPreviewCobra(command *cobra.Command, args []string) error {
 	}
 	background, _ := command.Flags().GetBool("background")
 	if background && ttl == 0 {
-		// An explicit --ttl 0 keeps the preview until it is stopped; the background service holds it for its longest lifetime.
-		ttl = previewBackgroundDefaultTTL
-		if command.Flags().Changed("ttl") {
-			ttl = previewMaximumTTL
-		}
-	}
-	if ttl > previewMaximumTTL {
+		ttl = previewUntilStoppedTTL
+	} else if ttl > previewMaximumTTL {
 		return previewInvalid(ErrPreviewInvalidDuration, "ttl must not exceed 24h")
 	}
 	allowed, err := viewerAllowList(command)

@@ -232,7 +232,7 @@ func (m previewConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 func (m previewConsoleModel) panelsContent() string {
 	expiry := "until you stop it"
-	if m.lease.UserDeadline != nil {
+	if m.lease.UserDeadline != nil && time.Until(*m.lease.UserDeadline) < previewMaximumTTL*365 {
 		expiry = m.lease.UserDeadline.Local().Format(time.RFC1123)
 	}
 	ui := preferences.FromContext(m.ctx).TUI

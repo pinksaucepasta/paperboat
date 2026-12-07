@@ -107,8 +107,10 @@ func closePreviewCarrier(ctx context.Context, carrier preview.Carrier, primary e
 }
 
 const (
-	previewBackgroundDefaultTTL = 30 * time.Minute
-	previewMaximumTTL           = 24 * time.Hour
+	previewMaximumTTL = 24 * time.Hour
+	// previewUntilStoppedTTL is the deadline of a background preview started without --ttl:
+	// like `tailscale serve --bg` it runs until `pb preview stop` (the ceiling only bounds the lease).
+	previewUntilStoppedTTL = preview.BackgroundPreviewMaximumTTL
 )
 
 func newProductionPreviewCarrier(ctx context.Context, target preview.LeaseTarget, machineID, ownerSessionID string) (preview.Carrier, error) {
