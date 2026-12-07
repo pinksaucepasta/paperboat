@@ -91,6 +91,10 @@ func (s *Service) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 		logWindowEnded("no update available", settings, result.Version)
 		return result, autoupdate.SaveMaintenanceState(statePath, settings, now, false, active)
 	}
+	// The owner may have stopped or signed out the machine while the download ran: no activation, the window stays due.
+	if probe, err := s.config.Participants.Probe(ctx); err == nil && !automaticUpdateEligible(probe) {
+		return autoupdate.Result{Version: s.currentManager().ActiveVersion(), Deferred: true}, nil
+	}
 	if err := autoupdate.SaveMaintenanceState(statePath, settings, now, true, active); err != nil {
 		return result, err
 	}

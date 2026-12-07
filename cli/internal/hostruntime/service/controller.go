@@ -433,6 +433,10 @@ func (c LaunchdController) Apply(ctx context.Context, path string, upgrading boo
 // disabled reads launchd's per-domain override that `launchctl disable` sets ("label" => disabled, or
 // => true before macOS 13), in both per-user domains for an agent: the owner may have disabled either.
 // An unreadable list counts as enabled: the start then reports its own failure.
+// Disabled is disabled for callers outside this package: the automatic updater's daemon probe counts a job the
+// owner disabled with `launchctl disable` (even one still loaded) as not enabled.
+func (c LaunchdController) Disabled(ctx context.Context) bool { return c.disabled(ctx) }
+
 func (c LaunchdController) disabled(ctx context.Context) bool {
 	runner, ok := c.Runner.(OutputRunner)
 	if !ok {

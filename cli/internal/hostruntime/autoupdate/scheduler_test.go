@@ -513,3 +513,25 @@ func TestSchedulerDeferredCheckRetriesSoonWithoutFailure(t *testing.T) {
 		t.Fatalf("deferred check state = %+v, want no failure and a retry after %v", state, DefaultRetryFloor)
 	}
 }
+
+// `pb update check` (an observed check) while the automatic check is deferred keeps the RetryFloor retry: the machine
+// that was just started or signed in updates within minutes, not after the full interval.
+func TestSchedulerObservedCheckKeepsTheDeferredRetry(t *testing.T) {
+	now := time.Now().UTC()
+	scheduler, err := New(Config{Now: func() time.Time { return now }, Random: func(time.Duration) (time.Duration, error) { return 0, nil },
+		Check: func(context.Context) (Result, error) { return Result{Version: "2026.10.08.1", Deferred: true}, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scheduler.CheckNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	retry := scheduler.Snapshot().NextCheckAt
+	now = now.Add(time.Minute)
+	if _, err := scheduler.ObserveCheck(context.Background(), func(context.Context) (Result, error) { return Result{Version: "2026.10.08.2"}, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if state := scheduler.Snapshot(); !state.NextCheckAt.Equal(retry) {
+		t.Fatalf("manual check moved the deferred retry from %v to %v", retry, state.NextCheckAt)
+	}
+}

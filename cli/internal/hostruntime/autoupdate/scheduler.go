@@ -175,11 +175,11 @@ func (s *Scheduler) Run(ctx context.Context) error {
 }
 
 func (s *Scheduler) CheckNow(ctx context.Context) (Result, error) {
-	return s.runCheck(ctx, s.config.Check)
+	return s.runCheck(ctx, s.config.Check, false)
 }
 
 func (s *Scheduler) runOnce(ctx context.Context) error {
-	_, err := s.runCheck(ctx, s.config.Check)
+	_, err := s.runCheck(ctx, s.config.Check, false)
 	return err
 }
 
@@ -191,14 +191,17 @@ func (s *Scheduler) ObserveCheck(ctx context.Context, check Check) (Result, erro
 	if check == nil {
 		return Result{}, ErrInvalidConfig
 	}
-	return s.runCheck(ctx, check)
+	return s.runCheck(ctx, check, true)
 }
 
-func (s *Scheduler) runCheck(ctx context.Context, check Check) (Result, error) {
+// runCheck records one check. An observed (manual, read-only) check never moves the next automatic check later: a
+// deferred machine keeps its RetryFloor retry when the owner runs `pb update check` meanwhile.
+func (s *Scheduler) runCheck(ctx context.Context, check Check, observed bool) (Result, error) {
 	checkedAt := s.config.Now().UTC()
 	result, err := check(ctx)
 	s.mu.Lock()
 	state := s.state
+	earlierNext := state.NextCheckAt
 	state.CheckedAt = checkedAt
 	state.Version, state.Updated = result.Version, result.Updated
 	pending := state.BlockedReason == BlockedActiveTerminalSessions && state.RequiredVersion != "" && (err != nil || !result.Updated)
@@ -241,6 +244,9 @@ func (s *Scheduler) runCheck(ctx context.Context, check Check) (Result, error) {
 		if next := s.config.NextCheck(checkedAt, state.NextCheckAt); next.After(checkedAt) && next.Before(state.NextCheckAt) {
 			state.NextCheckAt = next
 		}
+	}
+	if observed && earlierNext.After(checkedAt) && earlierNext.Before(state.NextCheckAt) {
+		state.NextCheckAt = earlierNext
 	}
 	s.state = state
 	s.mu.Unlock()

@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"golang.org/x/sys/windows"
 )
@@ -155,12 +156,28 @@ func (config WindowsConfig) LocalDaemonReady() bool {
 
 // AutomaticUpdateEligible is a machine the automatic updater acts on: not stopped by its owner, local daemon running
 // and not Disabled (user decision 2026-12-07).
-func (config WindowsConfig) AutomaticUpdateEligible() bool {
-	return windowsAutomaticEligible(config.OwnerSID, config.RuntimeStateRoot)
+func (config WindowsConfig) AutomaticUpdateEligible(ctx context.Context) bool {
+	return windowsAutomaticEligible(config.OwnerSID, config.RuntimeStateRoot) && !windowsDaemonAwaitingEnrollment(ctx, config)
 }
 
 // windowsAutomaticEligible is a variable only so tests can replace the service and owner-stop probe.
 var windowsAutomaticEligible = hostinstall.WindowsAutomaticUpdateEligible
+
+// windowsDaemonAwaitingEnrollment reads the owner's daemon snapshot over its local API pipe, as the Unix update probe
+// reads it (localdaemon.ProbeCurrentUserForUpdate): signed-out, removed, revoked and never-paired daemons all wait for
+// enrollment. A snapshot that cannot be read does not block: the updater must still repair a broken app.
+var windowsDaemonAwaitingEnrollment = func(ctx context.Context, config WindowsConfig) bool {
+	stateDir, err := windowsLocalAPIStateDir(config.RuntimeStateRoot)
+	if err != nil {
+		return false
+	}
+	paths, err := localapi.WindowsPaths(stateDir, config.OwnerSID)
+	if err != nil {
+		return false
+	}
+	snapshot, err := localapi.ReadSystemOwnerSnapshot(ctx, paths.SocketPath, config.OwnerSID, 5*time.Second)
+	return err == nil && snapshot.DaemonState == "awaiting_enrollment"
+}
 
 func validWindowsConfig(config WindowsConfig) bool {
 	paths := []string{config.StateRoot, config.RuntimeStateRoot, config.Binary, config.BinaryRollback, config.BinaryStaged, config.TokenFile, config.InstallState}

@@ -50,6 +50,10 @@ func ProbeCurrentUserForUpdate(ctx context.Context) (UpdateProbe, error) {
 	result := UpdateProbe{Schema: UpdateProbeSchema}
 	client, status, err := currentUserDaemon(ctx)
 	result.Enabled = status.Enabled
+	// launchd reports any loaded job as enabled; `launchctl disable` alone is the owner's off switch too.
+	if launchd, ok := updateDaemonController().(service.LaunchdController); ok && result.Enabled && launchd.Disabled(ctx) {
+		result.Enabled = false
+	}
 	if err != nil || client == nil {
 		return result, err
 	}
