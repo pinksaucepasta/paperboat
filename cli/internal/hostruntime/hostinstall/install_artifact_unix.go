@@ -68,10 +68,31 @@ func verifyArtifact(path string, uid int, platform string) (resultErr error) {
 	if err != nil {
 		return hostInstallFailure("inspecting installation state failed", ErrInvalidRequest, err)
 	}
-	if !info.Mode().IsRegular() || !os.SameFile(lstat, info) || info.Mode().Perm()&0o022 != 0 || info.Size() < 1 || info.Size() > 256<<20 || (ownerUID(info) != uid && ownerUID(info) != 0) {
+	if !info.Mode().IsRegular() || !os.SameFile(lstat, info) || info.Mode().Perm()&0o022 != 0 || info.Size() < 1 || info.Size() > 256<<20 || !acceptedOwner(ownerUID(info), uid) {
 		return ErrInvalidRequest
 	}
 	return nil
+}
+
+// acceptedOwner reports whether a supplied executable owned by owner may be
+// installed by uid: its own files, root's, and under sudo the files of the
+// user who ran sudo (`sudo ./pb install` on a download that user owns). That
+// user can already act as root, so trusting their file adds no authority.
+func acceptedOwner(owner, uid int) bool { return acceptedOwnerFor(owner, uid, os.Geteuid(), os.Getenv) }
+
+func acceptedOwnerFor(owner, uid, euid int, getenv func(string) string) bool {
+	if owner == uid || owner == 0 {
+		return true
+	}
+	return uid == 0 && euid == 0 && owner == sudoUID(getenv)
+}
+
+func sudoUID(getenv func(string) string) int {
+	parsed, err := strconv.Atoi(getenv("SUDO_UID"))
+	if err != nil || parsed <= 0 {
+		return -1
+	}
+	return parsed
 }
 
 func suppliedExecutableProblem(path string, info os.FileInfo, uid int) error {
@@ -80,7 +101,7 @@ func suppliedExecutableProblem(path string, info os.FileInfo, uid int) error {
 		return &SuppliedExecutableError{Path: path, Reason: "is not a regular file", Fix: "run the real pb file directly, not a link or directory"}
 	case info.Mode().Perm()&0o022 != 0:
 		return &SuppliedExecutableError{Path: path, Reason: fmt.Sprintf("is writable by other users (mode %04o)", info.Mode().Perm()), Fix: "run `chmod go-w " + path + "`"}
-	case ownerUID(info) != uid && ownerUID(info) != 0:
+	case !acceptedOwner(ownerUID(info), uid):
 		return &SuppliedExecutableError{Path: path, Reason: "is owned by another user", Fix: "copy it to a file you own (or run `sudo chown " + strconv.Itoa(uid) + " " + path + "`)"}
 	}
 	return nil

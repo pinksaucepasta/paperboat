@@ -40,3 +40,34 @@ func TestCheckSuppliedExecutableNamesGroupWritableMode(t *testing.T) {
 		t.Fatalf("symlink: %v", err)
 	}
 }
+
+// Blacksmith finding: `sudo ./pb install` on a download owned by the sudo user
+// was refused as "owned by another user".
+func TestAcceptedOwnerTrustsTheSudoUser(t *testing.T) {
+	env := func(value string) func(string) string {
+		return func(key string) string {
+			if key == "SUDO_UID" {
+				return value
+			}
+			return ""
+		}
+	}
+	for _, testCase := range []struct {
+		name             string
+		owner, uid, euid int
+		sudo             string
+		want             bool
+	}{
+		{"own file", 1001, 1001, 1001, "", true},
+		{"root file", 0, 1001, 1001, "", true},
+		{"sudo user's file under sudo", 1001, 0, 0, "1001", true},
+		{"other user's file under sudo", 1002, 0, 0, "1001", false},
+		{"root without sudo", 1001, 0, 0, "", false},
+		{"bad SUDO_UID", 1001, 0, 0, "x", false},
+		{"SUDO_UID ignored when not root", 1002, 1001, 1001, "1002", false},
+	} {
+		if got := acceptedOwnerFor(testCase.owner, testCase.uid, testCase.euid, env(testCase.sudo)); got != testCase.want {
+			t.Errorf("%s: got %v, want %v", testCase.name, got, testCase.want)
+		}
+	}
+}
