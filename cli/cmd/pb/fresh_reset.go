@@ -16,6 +16,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/spf13/cobra"
 )
@@ -262,7 +264,10 @@ func runFreshEnrollmentCleanup(command *cobra.Command) error {
 			}
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(command.Context()), daemoncmd.ServiceElevationTimeout())
 			defer cancel()
-			return removeLocalDaemonService(ctx, executable)
+			return stopFreshEnrollmentDaemons(
+				func() error { return removeLocalDaemonService(ctx, executable) },
+				func() error { return hostruntimecmd.RemoveUserSupervisor(ctx) },
+				func() error { return stopForegroundDaemons(ctx) })
 		}, func() error {
 			if homeErr != nil {
 				return homeErr
@@ -331,4 +336,17 @@ func performFreshEnrollmentCleanup(inboxErr error, removeDaemon, removeSSHConfig
 		return freshResetCleanupError{err: cleanupErr}
 	}
 	return nil
+}
+
+// stopFreshEnrollmentDaemons stops everything that runs the old enrollment before a reset, login --fresh or re-pair:
+// the daemon service and, on a host without systemd, the detached supervisor and any `pb daemon --foreground` started
+// in a terminal, as uninstall does. A supervisor left running kept its lock and old identity, so the new pairing saw
+// it (foregroundRunning) and started no supervisor for the new machine, which stayed offline. A reset run by the
+// supervisor itself (usermode.Env declared) does not stop its own parent.
+func stopFreshEnrollmentDaemons(removeService, removeSupervisor, stopForeground func() error) error {
+	err := errors.Join(removeService(), removeSupervisor())
+	if _, underSupervisor := os.LookupEnv(usermode.Env); !underSupervisor {
+		err = errors.Join(err, stopForeground())
+	}
+	return err
 }

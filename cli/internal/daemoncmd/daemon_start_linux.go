@@ -27,7 +27,7 @@ func runDetachedDaemonStart(command *cobra.Command) error {
 	if keyPath == "" {
 		keyPath, _ = config.DefaultPath()
 	}
-	logPath := filepath.Join(os.TempDir(), "paperboat-daemon.log")
+	logPath := daemonStartLogPath(os.TempDir(), os.Geteuid())
 	env := systemenv.Host(runtime.GOOS)
 	return daemonStarter{
 		running: func() bool { return foregroundDaemonRunning("/proc", os.Getpid(), os.Geteuid()) },
@@ -128,4 +128,10 @@ func spawnForegroundDaemon(configPath, logPath string) error {
 		return err
 	}
 	return command.Process.Release()
+}
+
+// daemonStartLogPath is per account: the log is owner-only, so one shared name made every other user's
+// `pb daemon start` fail to open it once the first had created it.
+func daemonStartLogPath(tmp string, uid int) string {
+	return filepath.Join(tmp, "paperboat-daemon-"+strconv.Itoa(uid)+".log")
 }
