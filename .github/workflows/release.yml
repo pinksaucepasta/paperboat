@@ -151,7 +151,11 @@ jobs:
                       'Build Linux amd64 executable', 'Build Linux arm64 executable',
                       'Build and natively qualify Windows amd64 executable',
                       'Build and natively qualify Windows arm64 executable',
-                      'Build macOS arm64 executable'}
+                      'Build macOS arm64 executable',
+                      'Service images server', 'Service images relay', 'Service images edge',
+                      'Relay and edge images pull without credentials',
+                      "Require the commit's CI to be green (already run, not re-run)",
+                      'Release rehearsal (tools/circle-test.sh release)', 'Require the skew check'}
           jobs = [job for page in json.loads((root/'qualification-jobs.json').read_text()) for job in page['jobs']]
           qualified = {job['name'] for job in jobs if job.get('status') == 'completed' and job.get('conclusion') == 'success'}
           if not expected <= qualified:
@@ -239,12 +243,18 @@ jobs:
             "$RELEASE_URL/metadata/root.json" -o "$RUNNER_TEMP/paperboat-root.json"
           fi
 
-  # ---- The release chain (tag push): checks -> deploy -> server-deployed -> publication -> self-host. ----
-  # Step 1 runs in parallel with the five platform builds and the service images: the commit's existing CI verdict, the
-  # release rehearsal and the skew check. Each only requires what already ran for this exact commit (the tag goes on a
-  # main commit whose CI is green); nothing is re-run that already passed. Step 2: `deploy` waits for all of them.
-  # Any red job stops the chain; deploy/release.py rolls back its own step. Manual dispatch (release_tag +
-  # qualification_run) skips all of this and runs the gated part only, as before.
+  # ---- The release chain. Event-driven; no job waits for a deploy and no GitHub runner ever connects to our hosts. ----
+  # 1. A tag push runs, in parallel: the five platform builds (candidates kept as artifacts for 30 days), the
+  #    server/relay/edge images (ghcr), the commit's CI verdict (ci-gate: read, not re-run), the release rehearsal and
+  #    the skew gate. Each of the last three only requires what already ran for this exact commit. The run ends there.
+  # 2. Oracle deploys: tools/release-deploy.sh <tag> runs deploy/release.py with the tag's images and the run's pb
+  #    binaries (backup -> migrations -> canary -> probes -> traffic -> canary clients -> promote -> regions -> console;
+  #    it rolls back its own step on red) and, only when that exits 0, dispatches this workflow with action=release,
+  #    release_tag and qualification_run (the tag-push run) and records a GitHub Deployment for the tag.
+  # 3. That dispatched (publish) run requires the tag-push run to have qualified (builds, images and the three checks
+  #    green, release-authority), then fleet-deployed (every public endpoint reports the tag's commit; a few
+  #    retries over minutes), then release-publication (draft release from the qualified artifacts, TUF) and
+  #    selfhost-release. Re-dispatching it is safe at any point: every publication step is idempotent.
 
   # The CI verdict of the tag's commit, read, not re-run: the `CI` check of test.yml (macOS and Windows jobs, then every
   # CircleCI job through tools/ci_gate.py) must be green on this exact SHA.
@@ -395,17 +405,17 @@ jobs:
           echo "::error::The skew check is $state for $RELEASE_SOURCE_SHA. On the release commit run SKEW_CHECK_PUBLISH=1 tools/device-smoke/skew_check.sh <previous release>, then re-run this job."
           exit 1
 
-  # Server first, then client: the pb CLI is not published before the server that understands it is live. Only
-  # release-publication waits for this job; the images, which the deploy needs, and the platform builds do not. On a tag
-  # push the `deploy` job (deploy/release.py) runs first, so this job checks what it just shipped; a dispatch with
-  # release_tag and qualification_run has no deploy job and checks the server as deployed by hand.
-  server-deployed:
-    name: Require the deployed server to contain this release's server and shared commits
-    needs: [release-authority, deploy]
-    # A skipped deploy counts only on a dispatch; on a tag push a red or skipped deploy (any red check before it) stops the chain.
-    if: ${{ !cancelled() && needs.release-authority.result == 'success' && (github.event_name == 'workflow_dispatch' || needs.deploy.result == 'success') }}
+  # Server and fleet first, then client: the pb CLI is not published before every component that understands it runs
+  # this release. Only the publish run (dispatch) has this job. It reads public version endpoints only
+  # (tools/check_fleet_deployed.py, repository variable PAPERBOAT_FLEET): the server, each region's edge and relay, and
+  # the console must report the tag's commit. If oracle's deploy has not finished, it goes red after a few minutes;
+  # dispatch the publish run again once deploy/release.py has exited 0.
+  fleet-deployed:
+    name: Require the whole fleet to run this release's commit
+    needs: release-authority
+    if: ${{ !cancelled() && needs.release-authority.result == 'success' && github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 8
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -413,15 +423,12 @@ jobs:
         with:
           ref: ${{ needs.release-authority.outputs.source_sha }}
           fetch-depth: 1
-      - name: Require the deployed server to contain this release's server and shared commits
+      - name: Every public endpoint reports the release commit
         env:
-          SERVER_URL: ${{ needs.release-authority.outputs.server_url }}
+          PAPERBOAT_FLEET: ${{ vars.PAPERBOAT_FLEET }}
           SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
         shell: bash
-        run: |
-          set -euo pipefail
-          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --filter=blob:none --unshallow origin; fi
-          python3 ../tools/check_server_deployed.py --server-url "$SERVER_URL" --release "$SOURCE_SHA"
+        run: python3 ../tools/check_fleet_deployed.py --release "$SOURCE_SHA" --attempts 20 --interval 30
 
   linux-amd64:
     if: github.event_name == 'push'
@@ -477,7 +484,7 @@ jobs:
           path: cli/dist/pb-linux-amd64
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
+          retention-days: 30
 
   linux-arm64:
     if: github.event_name == 'push'
@@ -533,7 +540,7 @@ jobs:
           path: cli/dist/pb-linux-arm64
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
+          retention-days: 30
 
   windows-amd64:
     if: github.event_name == 'push'
@@ -625,14 +632,14 @@ jobs:
           path: cli/dist/pb-windows-amd64.exe
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
+          retention-days: 30
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: paperboat-candidate-windows-amd64-qualification
           path: ${{ runner.temp }}/windows-amd64-native-qualification.json
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
+          retention-days: 30
 
   windows-arm64:
     if: github.event_name == 'push'
@@ -724,14 +731,14 @@ jobs:
           path: cli/dist/pb-windows-arm64.exe
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
+          retention-days: 30
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: paperboat-candidate-windows-arm64-qualification
           path: ${{ runner.temp }}/windows-arm64-native-qualification.json
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
+          retention-days: 30
 
   darwin-arm64:
     if: github.event_name == 'push'
@@ -783,12 +790,12 @@ jobs:
           path: cli/dist/pb-darwin-arm64
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
+          retention-days: 30
 
   release-publication:
-    if: ${{ always() && needs.release-authority.result == 'success' && needs.server-deployed.result == 'success' && (github.event_name == 'workflow_dispatch' || (needs.linux-amd64.result == 'success' && needs.linux-arm64.result == 'success' && needs.windows-amd64.result == 'success' && needs.windows-arm64.result == 'success' && needs.darwin-arm64.result == 'success')) }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && needs.release-authority.result == 'success' && needs.fleet-deployed.result == 'success' }}
     name: Publish five qualified products and signed TUF metadata
-    needs: [release-authority, server-deployed, linux-amd64, linux-arm64, windows-amd64, windows-arm64, darwin-arm64]
+    needs: [release-authority, fleet-deployed, linux-amd64, linux-arm64, windows-amd64, windows-arm64, darwin-arm64]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 80
     environment: paperboat-tuf-published
@@ -1437,7 +1444,7 @@ jobs:
           exit "$failed"
 
   selfhost-release:
-    # After release-publication: it also publishes TUF metadata, which only the server-deployed gate lets through.
+    # After release-publication: it also publishes TUF metadata, which only the fleet-deployed gate lets through.
     if: ${{ !cancelled() && needs.release-publication.result == 'success' && needs.service-containers-public.result == 'success' }}
     needs: [release-publication, service-containers-public]
     defaults:

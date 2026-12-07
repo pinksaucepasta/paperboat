@@ -28,24 +28,28 @@ class ServiceImageContractTest(unittest.TestCase):
         self.assertIn('test "$(git rev-parse HEAD)" = "$source_sha"', source["run"])
         self.assertIn('printf \'sha=%s\\n\' "$source_sha" >> "$GITHUB_OUTPUT"', source["run"])
 
-    def test_images_build_on_the_tag_before_the_server_deployed_gate_and_the_cli_waits_for_it(self):
+    def test_images_build_on_the_tag_and_the_cli_publishes_only_from_the_publish_run_after_the_fleet_check(self):
         release = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
         jobs = release["jobs"]
         images, public, selfhost = jobs["service-containers"], jobs["service-containers-public"], jobs["selfhost-release"]
-        gate, publication = jobs["server-deployed"], jobs["release-publication"]
-        # tag -> images -> (deploy/release.py) -> CLI publish: the images wait for nothing but the source check.
+        gate, publication = jobs["fleet-deployed"], jobs["release-publication"]
+        # tag -> images -> (oracle: deploy/release.py) -> publish run: the images wait for nothing but the source check.
         self.assertEqual(images["needs"], "release-authority")
         self.assertIn("github.event_name == 'push'", images["if"])
         self.assertEqual(images["permissions"]["packages"], "write")
         self.assertEqual(public["needs"], ["release-authority", "service-containers"])
-        # Only the CLI publication (and the self-host TUF/release assets after it) waits for the deployed server.
-        self.assertTrue(any("check_server_deployed.py" in step.get("run", "") for step in gate["steps"]))
-        self.assertFalse(any("check_server_deployed.py" in step.get("run", "")
+        # Only the CLI publication (and the self-host TUF/release assets after it) waits for the deployed fleet, and only
+        # in the dispatched publish run: a tag push never publishes and no job waits for a deploy.
+        self.assertTrue(any("check_fleet_deployed.py" in step.get("run", "") for step in gate["steps"]))
+        self.assertFalse(any("check_fleet_deployed.py" in step.get("run", "")
                              for step in jobs["release-authority"]["steps"]))
-        self.assertIn("server-deployed", publication["needs"])
-        self.assertIn("needs.server-deployed.result == 'success'", publication["if"])
+        self.assertIn("workflow_dispatch", gate["if"])
+        self.assertIn("fleet-deployed", publication["needs"])
+        self.assertIn("needs.fleet-deployed.result == 'success'", publication["if"])
+        self.assertIn("github.event_name == 'workflow_dispatch'", publication["if"])
+        self.assertNotIn("deploy", jobs)  # no GitHub job connects to our hosts
         for build in ("linux-amd64", "linux-arm64", "windows-amd64", "windows-arm64", "darwin-arm64"):
-            self.assertNotIn("server-deployed", jobs[build]["needs"])
+            self.assertNotIn("fleet-deployed", jobs[build]["needs"])
         self.assertEqual(selfhost["needs"], ["release-publication", "service-containers-public"])
         self.assertEqual(selfhost["permissions"]["contents"], "write")
         # One workflow now: the jobs run in the release's group, and none of them is a call into another workflow.
