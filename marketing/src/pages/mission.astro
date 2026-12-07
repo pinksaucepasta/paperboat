@@ -2,8 +2,8 @@
 /**
  * The mission: remote machines as simple as the one in front of you, without a TUN device, and as
  * close to what a TUN device gives you as userspace allows. Claims about TUN clients and userspace
- * limits cite Tailscale's and NetBird's own docs; Paperboat's side is what ships today or the plan
- * as written in WHITEBOARD.md ("After release: product gaps").
+ * limits cite Tailscale's and NetBird's own docs. Paperboat's side is what ships today; planned items
+ * say what they do for the user, never how they will work (the designs aren't settled).
  */
 import Page from "../layouts/Page.astro"
 import NightEnd from "../components/NightEnd.astro"
@@ -14,26 +14,24 @@ const sources = {
   userspace: "https://tailscale.com/docs/concepts/userspace-networking",
   otherVpns: "https://tailscale.com/docs/reference/faq/other-vpns",
   macSysext: "https://tailscale.com/docs/concepts/macos-sysext",
-  wintun: "https://github.com/tailscale/wintun",
-  tuntap: "https://docs.kernel.org/networking/tuntap.html",
   netbirdDocker: "https://docs.netbird.io/get-started/install/docker",
 }
 
-// What a network adapter costs you, each with the page that says so.
+// What a network adapter costs, each with the page that says so.
 const costs = [
   {
-    title: "An administrator, every time",
-    body: "A TUN device is a kernel interface. Creating one takes root on Linux, a kernel driver on Windows, and an approved system extension on macOS.",
+    title: "It needs an administrator",
+    body: "A TUN device lives in the kernel. Setting one up takes root on Linux, a kernel driver on Windows and an approved system extension on macOS.",
     source: sources.macSysext,
   },
   {
-    title: "A fight with the VPN you already have",
-    body: "Company VPNs that claim all traffic, address ranges that overlap, and phones that allow one VPN at a time all collide with a second network adapter.",
+    title: "It clashes with other VPNs",
+    body: "Company VPNs that take over all traffic, overlapping address ranges and phones that allow one VPN at a time all get in the way of a second adapter.",
     source: sources.otherVpns,
   },
   {
-    title: "Privileges your containers don't have",
-    body: "Inside a container or a CI job, a TUN client needs NET_ADMIN and /dev/net/tun, which most platforms won't grant.",
+    title: "Containers won't allow it",
+    body: "A TUN client inside a container or CI job needs NET_ADMIN and /dev/net/tun, and most platforms grant neither.",
     source: sources.netbirdDocker,
   },
 ]
@@ -44,27 +42,27 @@ type Status = "yes" | "planned" | "no"
 const rows: { what: string; tun: string; space: string; us: string; status: Status; source?: string }[] = [
   { what: "Reach a TCP port on another machine", tun: "Yes", space: "Yes", us: "An HTTPS name per port, and a 127.100.x.y address for raw TCP", status: "yes" },
   { what: "Open a web app by name", tun: "Yes, with the VPN's DNS", space: "Yes", us: "https://5432.laptop… or a name you choose", status: "yes" },
-  { what: "SSH, scp, rsync and VS Code Remote-SSH", tun: "Yes", space: "Yes", us: "Managed certificates, nothing to copy", status: "yes" },
-  { what: "Run inside a container or CI job", tun: "With NET_ADMIN and /dev/net/tun", space: "Yes", us: "Yes, as an ordinary process", status: "yes", source: sources.netbirdDocker },
-  { what: "Run next to a company VPN", tun: "Often conflicts", space: "Yes", us: "Yes. Behind a firewall that inspects TLS, exclude *.pprbt.dev", status: "yes", source: sources.otherVpns },
+  { what: "SSH, scp, rsync and VS Code Remote-SSH", tun: "Yes", space: "Yes", us: "With managed certificates", status: "yes" },
+  { what: "Run inside a container or CI job", tun: "Only with NET_ADMIN and /dev/net/tun", space: "Yes", us: "Yes, as an ordinary process", status: "yes", source: sources.netbirdDocker },
+  { what: "Run next to a company VPN", tun: "Often conflicts", space: "Yes", us: "Yes (exclude *.pprbt.dev from TLS inspection)", status: "yes", source: sources.otherVpns },
   { what: "Reach other devices on a machine's LAN", tun: "Yes, through a subnet router", space: "Yes, through a mapping or a proxy", us: "Printers, NAS and servers, without pb on them", status: "planned" },
   { what: "UDP", tun: "Yes", space: "Yes, through a proxy or a mapping", us: "UDP to your machines", status: "planned" },
-  { what: "Every app, with no setup at all", tun: "Yes", space: "No: each app uses a proxy or a mapped address", us: "More apps with no setup", status: "planned", source: sources.userspace },
-  { what: "ping and other ICMP", tun: "Yes", space: "No; only the daemon's own ping", us: "No", status: "no", source: sources.kernelVsUser },
-  { what: "Other IP protocols (SCTP, GRE)", tun: "Yes", space: "No; only TCP and UDP", us: "No", status: "no", source: sources.kernelVsUser },
+  { what: "Every app, with no setup at all", tun: "Yes", space: "No, each app has to use a proxy or a mapped address", us: "More apps with no setup", status: "planned", source: sources.userspace },
+  { what: "ping and other ICMP", tun: "Yes", space: "No, only the client's own ping", us: "No", status: "no", source: sources.kernelVsUser },
+  { what: "Other IP protocols (SCTP, GRE)", tun: "Yes", space: "No, only TCP and UDP", us: "No", status: "no", source: sources.kernelVsUser },
   { what: "Inbound on your own address", tun: "Yes", space: "No", us: "Tunnels and previews instead", status: "no", source: sources.userspace },
 ]
 const label: Record<Status, string> = { yes: "Today", planned: "Planned", no: "Not possible" }
 
-// What is being built next, from WHITEBOARD.md "After release: product gaps (user 12-07)".
+// What is being built next. Each says what it does for the user, not how.
 const next = [
-  { status: "Planned", title: "Devices behind a machine", body: "Reach devices on a machine's network, such as printers, NAS and servers, without installing pb on them." },
-  { status: "Planned", title: "Exit node", body: "Send your apps' traffic out through one of your machines, for office-only sites or on public Wi-Fi." },
-  { status: "Planned", title: "UDP", body: "Voice, video, games and DNS to your machines, not only TCP." },
-  { status: "Planned", title: "Whole networks for your team", body: "Give your team a machine's network, under the same access rules as everything else." },
-  { status: "Planned", title: "Wake-on-LAN", body: "Wake a sleeping machine from anywhere." },
-  { status: "Planned", title: "Through company firewalls", body: "Connections that work even when a firewall inspects TLS, with no exception to set up." },
-  { status: "Planned", title: "Self-host everything", body: "Run the whole service on your own servers, not only relays and edges." },
+  { title: "Devices behind a machine", body: "Reach devices on a machine's network, such as printers, NAS and servers, without installing pb on them." },
+  { title: "Exit node", body: "Send your apps' traffic out through one of your machines, for office-only sites or on public Wi-Fi." },
+  { title: "UDP", body: "Voice, video, games and DNS to your machines, as well as TCP." },
+  { title: "Whole networks for your team", body: "Give your team a machine's network, under the same access rules as everything else." },
+  { title: "Wake-on-LAN", body: "Wake a sleeping machine from anywhere." },
+  { title: "Firewalls that inspect TLS", body: "Connect from company networks whose firewall opens encrypted traffic." },
+  { title: "Self-host everything", body: "Run the whole service on your own servers. Relays and edges can be self-hosted today." },
 ]
 ---
 
@@ -75,25 +73,24 @@ const next = [
 >
   <div class="d-page">
     <section class="wrap m-head">
-      <h1 class="m-title">Every machine, as simple as the one in front of you</h1>
+      <h1 class="m-title">Every machine as simple as the one in front of you</h1>
       <p class="m-lede">
-        Paperboat makes your remote machines feel local: their terminals, ports, files and secrets, from anywhere. It does this without a
-        network adapter, and goes as far toward one as userspace networking allows.
+        Paperboat gives you the terminals, ports, files and secrets of your remote machines from anywhere. It works without a network
+        adapter, and we're taking it as close to what one can do as userspace networking allows.
       </p>
     </section>
 
     <section class="wrap block" aria-labelledby="why-title">
-      <h2 class="d-title s-title" id="why-title">Replace your VPN, or run beside it</h2>
+      <h2 class="d-title s-title" id="why-title">Use it instead of a VPN, or next to one</h2>
       <div class="prose-block">
         <p>
-          Ready to move off your VPN? For reaching your machines, Paperboat covers it, and adds the work a VPN was never built for:
-          terminals that survive a dropped connection, SSH without keys to copy, a private HTTPS address for every port, files and encrypted
-          secrets between machines, ready-made machines from a recipe, and public links when you want them. Not ready yet? Keep it.
-          Paperboat runs right beside it.
+          For reaching your own machines, Paperboat can take the place of a VPN. It also does work a VPN was never meant to do. Terminals keep
+          running when your connection drops, SSH works without copying keys, every port gets a private HTTPS address, and a recipe sets up
+          each new machine the same way as the last. If you'd rather keep your VPN for now, Paperboat runs next to it with nothing to change.
         </p>
         <p>
-          To run beside a VPN, Paperboat can't be one. A VPN client gives each device a virtual network
-          card, a TUN device, and routes packets through it. It is the most complete way to join machines, and it asks a lot of the machine.
+          That is why Paperboat has no network adapter of its own. A VPN client gives each device a virtual network card, called a TUN device,
+          and sends packets through it. It's the most complete way to connect machines, but the adapter has real costs.
         </p>
       </div>
       <ul class="cells">
@@ -111,8 +108,8 @@ const next = [
       </ul>
       <div class="prose-block">
         <p>
-          Paperboat runs as an ordinary program. It installs beside your VPN with no network adapter, so the two never fight over routes. The
-          same program runs where a VPN can't go: inside containers and CI jobs, and on laptops where you aren't the administrator. Behind a company proxy, it follows the system's proxy settings, PAC files
+          Paperboat is an ordinary program instead. It installs next to your VPN and leaves your routes alone. It also runs inside containers
+          and CI jobs, and on laptops where you don't have admin rights. Behind a company proxy, it uses the system's proxy settings, PAC files
           included.
         </p>
       </div>
@@ -122,9 +119,9 @@ const next = [
       <h2 class="d-title s-title" id="limits-title">How close userspace gets</h2>
       <div class="prose-block">
         <p>
-          A program without a network adapter can carry TCP and UDP, answer by name, and reach a whole LAN through a proxy or a mapped
-          address. It cannot see raw packets, so ping, other IP protocols and inbound traffic to your own address stay with TUN. Here is the
-          whole map, and where Paperboat stands on it.
+          Without a network adapter, a program can still carry TCP and UDP, resolve names, and reach a whole LAN through a proxy or a mapped
+          address. It can't see raw packets, so ping, other IP protocols and inbound connections to your own address still need a TUN device.
+          The table shows each capability and where Paperboat stands today.
         </p>
       </div>
       <div class="frame scroll">
@@ -167,7 +164,7 @@ const next = [
         {
           next.map((item) => (
             <li class="cell">
-              <span class="tag d-mono">{item.status.toUpperCase()}</span>
+              <span class="tag d-mono">PLANNED</span>
               <b>{item.title}</b>
               <p>{item.body}</p>
             </li>
@@ -177,12 +174,11 @@ const next = [
     </section>
 
     <section class="wrap block last" aria-labelledby="line-title">
-      <h2 class="d-title s-title" id="line-title">Where we draw the line</h2>
+      <h2 class="d-title s-title" id="line-title">What we won't do</h2>
       <div class="prose-block">
         <p>
-          We won't install a network adapter to close the last gaps. If you need ping across machines, protocols beyond TCP and UDP, or every
-          app routed with no setup, a TUN client is the right tool, and Paperboat runs fine beside it. For everything else, the machine in
-          front of you and the one across the world should feel the same.
+          We won't add a network adapter to close the last gaps. If you need ping between machines, protocols other than TCP and UDP, or every
+          app routed with no setup, use a VPN client. Paperboat works fine next to it.
         </p>
         <p class="more"><a href="/about/">About Paperboat →</a></p>
       </div>

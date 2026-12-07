@@ -10,30 +10,30 @@ import { sourceUrl } from "../site"
 
 // What it does, one cell per job, each linking to its feature page.
 const jobs = [
-  { href: "/features/terminal/", title: "Terminals that stay open", body: "A shell on any machine that keeps running when your laptop sleeps or the Wi-Fi drops. Pick it up from another device." },
-  { href: "/features/ssh/", title: "SSH without keys to manage", body: "Short-lived certificates, so ssh, scp, rsync, git and VS Code Remote-SSH work with nothing to copy." },
-  { href: "/features/private-access/", title: "Every port, by name", body: "Each service gets its own HTTPS address, visible only to the people you allow." },
-  { href: "/features/files/", title: "Files between machines", body: "Send a file or folder to any machine, and find it waiting there." },
-  { href: "/features/env/", title: "Secrets, encrypted end to end", body: "ENV values sealed on your device, readable only by the machines you choose." },
-  { href: "/features/tunnels/", title: "Public links, when you want them", body: "Share a preview that ends on reboot, or a tunnel that stays up." },
-  { href: "/features/recipes/", title: "Machines set up the same way", body: "One recipe brings a new machine, or a hundred sandboxes for agents, to the same ready state." },
-  { href: "/features/teams/", title: "Teams with rules", body: "Access rules, machine approval, SSO and an audit log for the people you work with." },
+  { href: "/features/terminal/", title: "Terminals that stay open", body: "A shell keeps running when your laptop sleeps or the Wi-Fi drops, and you can pick it up from another device." },
+  { href: "/features/ssh/", title: "SSH without keys to manage", body: "Short-lived certificates let ssh, scp, rsync, git and VS Code Remote-SSH work with nothing to copy." },
+  { href: "/features/private-access/", title: "Every port by name", body: "Each service gets its own HTTPS address, and only the people you allow can open it." },
+  { href: "/features/files/", title: "Files between machines", body: "Send a file or folder to any of your machines and it waits there for you." },
+  { href: "/features/env/", title: "Encrypted secrets", body: "ENV values are sealed on your device, and only the machines you choose can read them." },
+  { href: "/features/tunnels/", title: "Public links", body: "Share a preview that ends when the machine reboots, or a tunnel that stays up." },
+  { href: "/features/recipes/", title: "Machines set up the same way", body: "A recipe brings a new machine, or a hundred sandboxes for agents, to the same ready state." },
+  { href: "/features/teams/", title: "Teams", body: "Access rules, machine approval, SSO and an audit log for the people you work with." },
 ]
 
 // What we hold ourselves to.
 const principles = [
-  { title: "With or without your VPN", body: "Move off your VPN when you're ready. Until then, Paperboat installs beside it with no network adapter, so the two never fight over routes." },
-  { title: "Your keys stay yours", body: "Terminals, files and secrets are encrypted between your machines. Our servers route them and can't read them." },
-  { title: "Open source", body: "The client is MIT licensed; the server and console are AGPL-3.0. Read the code that runs on your machines." },
-  { title: "Built on the tools you use", body: "ssh, git, your editor and your browser keep working as they are. Paperboat gives them a way through." },
-  { title: "Straight about limits", body: "We say what userspace can't do, and point you to the tool that can when that's what you need." },
-  { title: "Yours to host", body: "Run your own relays and edges today, close to your machines. The whole server comes next." },
+  { title: "Works with or without your VPN", body: "Move off your VPN when you're ready. Until then, Paperboat installs next to it and leaves your routes alone." },
+  { title: "Your data stays yours", body: "Terminals, files and secrets are encrypted between your machines. Our servers pass them along and can't read them." },
+  { title: "Open source", body: "The client is MIT licensed, and the server and console are AGPL-3.0. You can read the code that runs on your machines." },
+  { title: "Your tools keep working", body: "ssh, git, your editor and your browser work the way they always have. Paperboat gives them a way through." },
+  { title: "Clear about limits", body: "We say what userspace networking can't do, and we'll point you to the right tool when you need it." },
+  { title: "Yours to host", body: "You can run your own relays and edges today, close to your machines. The rest of the server is next." },
 ]
 ---
 
 <Page
   title="About us | Paperboat"
-  description="Paperboat makes remote machines feel local: terminals, SSH, ports, files and secrets, with no VPN adapter."
+  description="Paperboat gives you terminals, SSH, ports, files and secrets on every machine you own, with no VPN adapter."
   schema={[breadcrumbSchema(Astro.site, [["About", "/about/"]])]}
 >
   <div class="d-page">
@@ -62,30 +62,28 @@ const principles = [
     </section>
 
     <section class="wrap block" aria-labelledby="why-title">
-      <h2 class="d-title s-title" id="why-title">Why it exists</h2>
+      <h2 class="d-title s-title" id="why-title">Why we built it</h2>
       <div class="prose-block">
         <p>
-          Paperboat started from a simple problem: we needed to reach our machines, but the VPN we were on wasn't ours to replace, and adding
-          another network adapter beside it wasn't an option. So we built on userspace networking: nothing that fights your VPN, nothing that
-          needs to own your routes. It runs beside what you already have.
+          We needed to reach our own machines from a network whose VPN we couldn't replace. Adding a second network adapter next to it wasn't
+          an option either, so we built Paperboat on userspace networking. It doesn't compete with your VPN for routes, and it runs alongside
+          whatever you already have.
         </p>
         <p>
-          A VPN puts you on the network. What it doesn't do is the work that comes after. A shell
-          that survives a dropped connection, SSH without keys copied by hand, a private address for every port, secrets that reach the right
-          machine and no other. Without those, every remote machine costs a little setup, and together they decide which machines are worth
-          the trouble.
+          A VPN puts you on a network, and the rest is still up to you. You keep a shell alive through dropped connections, copy SSH keys around,
+          open ports and move secrets by hand. Every remote machine ends up needing a bit of setup, and over time that decides which machines are
+          worth the trouble.
         </p>
         <p>
-          We think every machine you own should be one command away, with nothing to configure in between. Paperboat does that with no network adapter
-          of its own: move off your VPN, or run Paperboat right beside it. It goes as close to what a VPN gives you as userspace networking
-          allows.
+          We think every machine you own should be one command away. Paperboat can replace your VPN for that, or run next to it, and we keep
+          taking it closer to what a VPN can do without adding an adapter.
         </p>
         <p class="more"><a href="/mission/">Read our mission →</a></p>
       </div>
     </section>
 
     <section class="wrap block" aria-labelledby="hold-title">
-      <h2 class="d-title s-title" id="hold-title">What we hold to</h2>
+      <h2 class="d-title s-title" id="hold-title">Our principles</h2>
       <ul class="cells">
         {
           principles.map((item) => (
