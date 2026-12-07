@@ -173,10 +173,18 @@ func removeOwned(section string, keep map[string]bool) error {
 		// blocks (a FIFO swapped in) or follows a link.
 		file, err := os.OpenFile(path, os.O_RDONLY|manualOpenFlags, 0)
 		if err != nil {
-			continue
+			// Gone, or swapped for a link or special file since the listing: not a page to remove. Anything
+			// else (a page pb cannot read) is reported.
+			if info, statErr := os.Lstat(path); statErr != nil && errors.Is(statErr, os.ErrNotExist) || statErr == nil && !info.Mode().IsRegular() {
+				continue
+			}
+			return err
 		}
 		if info, statErr := file.Stat(); statErr != nil || !info.Mode().IsRegular() {
 			_ = file.Close()
+			if statErr != nil {
+				return statErr
+			}
 			continue
 		}
 		prefix := make([]byte, len(manualMarker))

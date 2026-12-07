@@ -114,6 +114,7 @@ install_dir_requested=false
 setup=false
 pair=false
 join=true
+no_setup=false
 token=${PB_TOKEN:-}
 token_file=
 machine_name=${PB_NAME:-}
@@ -170,7 +171,7 @@ while [ "$#" -gt 0 ]; do
       shift 2 ;;
     --setup) setup=true; shift ;;
     --pair) pair=true; shift ;;
-    --no-setup) setup=false; pair=false; join=false; shift ;;
+    --no-setup) setup=false; pair=false; join=false; no_setup=true; shift ;;
     --no-modify-path) PB_NO_MODIFY_PATH=1; export PB_NO_MODIFY_PATH; shift ;;
     -h|--help) usage; exit 0 ;;
     *) say "pb installer: unknown option: $1"; usage >&2; exit 2 ;;
@@ -201,22 +202,31 @@ temporary=$(cd "$temporary" && pwd -P)
 temporary=/${temporary#"${temporary%%[!/]*}"}
 cleanup() { rm -rf -- "$temporary"; }
 trap cleanup EXIT HUP INT TERM
-# Run as root, a token file is used only if root or the sudo-invoking user owns it and nobody else can change it:
-# another local account must not be able to plant a token that enrolls this machine into their account.
+# Run as root, a token file is used only if root or the sudo-invoking user owns it, nobody else can change it, and
+# nobody else can swap it in its folder (a folder others can write must be sticky): another local account must not
+# be able to plant a token that enrolls this machine into their account. Root on macOS is refused above, so only
+# GNU/busybox stat runs here.
+writable_by_others() { case "$1" in *[2367]? | *[2367]) return 0 ;; *) return 1 ;; esac; }
 if [ -n "$token_file" ] && [ "$(id -u)" = 0 ]; then
-  if stat -f '%u' "$token_file" >/dev/null 2>&1; then
-    token_owner=$(stat -f '%u' "$token_file"); token_mode=$(stat -f '%Lp' "$token_file")
-  else
-    token_owner=$(stat -c '%u' "$token_file" 2>/dev/null); token_mode=$(stat -c '%a' "$token_file" 2>/dev/null)
-  fi
+  token_owner=$(stat -c '%u' "$token_file" 2>/dev/null) || token_owner=
+  token_mode=$(stat -c '%a' "$token_file" 2>/dev/null) || token_mode=
+  token_dir_mode=$(stat -c '%a' "$(dirname -- "$token_file")" 2>/dev/null) || token_dir_mode=
   token_trusted=false
-  if [ ! -L "$token_file" ] && { [ "$token_owner" = 0 ] || { [ -n "${SUDO_UID:-}" ] && [ "$token_owner" = "$SUDO_UID" ]; }; }; then
-    case "$token_mode" in *[2367]? | *[2367]) ;; *) token_trusted=true ;; esac
+  if [ ! -L "$token_file" ] && [ -f "$token_file" ] && { [ "$token_owner" = 0 ] || { [ -n "${SUDO_UID:-}" ] && [ "$token_owner" = "$SUDO_UID" ]; }; }; then
+    case "$token_mode$token_dir_mode" in *[!0-7]*) ;; *)
+      if [ ${#token_mode} -ge 3 ] && [ ${#token_dir_mode} -ge 3 ] && ! writable_by_others "$token_mode"; then
+        case "$token_dir_mode" in
+          [1357]???) token_trusted=true ;;
+          *) writable_by_others "$token_dir_mode" || token_trusted=true ;;
+        esac
+      fi ;;
+    esac
   fi
   if [ "$token_trusted" != true ]; then
-    printf '%s\n' "Ignoring $token_file: run as root, it must be owned by root or by you and not writable by others; signing in instead." >&2
+    say "Ignoring $token_file: run as root, it must be owned by root or by you, and neither it nor its folder writable by others; signing in instead."
     token_file=
-    [ -n "$token" ] || pair=false
+    pair=false
+    [ "$setup" = true ] || [ "$no_setup" = true ] || join=true
   fi
 fi
 if [ "$pair" = true ]; then
