@@ -12,10 +12,11 @@ import (
 
 // confirmationTestCommand is one destructive command whose mutation body is the shared confirmation.
 func confirmationTestCommand(args ...string) (*cobra.Command, *bytes.Buffer, *bytes.Buffer) {
-	command := &cobra.Command{Use: "mutate", RunE: func(command *cobra.Command, _ []string) error {
+	command := &cobra.Command{Use: "mutate", SilenceUsage: true, SilenceErrors: true, RunE: func(command *cobra.Command, _ []string) error {
 		return confirmMutation(command, "scope", "Delete the test resource?")
 	}}
 	addYesFlag(command)
+	command.Flags().Bool("json", false, "print JSON")
 	command.SetIn(&bytes.Buffer{}) // never a terminal: the command cannot prompt in a test
 	var output, errorsOutput bytes.Buffer
 	command.SetOut(&output)

@@ -57,18 +57,6 @@ func TestPersistentJSONBeforeCommandFeedsExistingJSONHandler(t *testing.T) {
 	}
 }
 
-func TestJSONRejectsRemovedYesFlagBeforeBackend(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	code := run(context.Background(), []string{"session", "close", "demo", "work", "--yes", "--json"}, &stdout, &stderr)
-	if code != 2 {
-		t.Fatalf("exit = %d, want 2; stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	assertCLIJSONFailure(t, stdout.Bytes(), "invalid_invocation", "usage")
-	if stderr.Len() != 0 {
-		t.Fatalf("stderr = %q, want empty", stderr.String())
-	}
-}
-
 func TestRootJSONReturnsCommandCatalog(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := run(context.Background(), []string{"--json"}, &stdout, &stderr); code != 0 {
