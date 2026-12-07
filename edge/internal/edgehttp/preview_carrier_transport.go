@@ -373,7 +373,9 @@ func (r *DataCarrierPreviewRegistry) DetachAdmission(admission datacarrier.Expec
 	delete(r.byRoute, admission.RouteID)
 	delete(r.byHost, entry.host)
 	entry.close()
-	r.lost.mark(entry.host) // the carrier connection released it; the machine re-dials
+	if serverDone(entry.route.Server) {
+		r.lost.mark(entry.host) // the carrier closed (not a withdrawal); the machine re-dials
+	}
 	return nil
 }
 

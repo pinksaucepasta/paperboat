@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 )
 
 // A machine's carrier to this edge closes now and then (peer goaway, keepalive loss, a worker
@@ -19,8 +21,9 @@ const (
 	// re-dial plus admission taking 8-9 s; the tunnel open timeout (10 s) bounds it there anyway.
 	carrierReattachWait = 10 * time.Second
 	carrierReattachPoll = 50 * time.Millisecond
-	// lostCarriersMax caps the remembered losses; the oldest window has always expired well before.
-	lostCarriersMax = 4096
+	// lostCarriersMax caps the remembered losses (about 100 bytes each); large enough that a worker
+	// handover closing every carrier at once still records them all.
+	lostCarriersMax = 1 << 17
 )
 
 // lostCarriers remembers when each route key last lost a carrier. Zero value is ready to use.
@@ -75,6 +78,19 @@ func (l *lostCarriers) recent(key string) bool {
 		return false
 	}
 	return true
+}
+
+// serverDone reports whether a carrier connection has closed, as opposed to a route withdrawn from a live one.
+func serverDone(server *datacarrier.Server) bool {
+	if server == nil {
+		return false
+	}
+	select {
+	case <-server.Done():
+		return true
+	default:
+		return false
+	}
 }
 
 // awaitCarrier polls ready until it reports true, ctx ends or wait passes.

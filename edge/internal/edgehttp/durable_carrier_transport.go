@@ -333,7 +333,9 @@ func (r *DataCarrierRouteRegistry) Detach(server *datacarrier.Server) error {
 	}
 	delete(r.byKey, key)
 	entry.once.Do(func() { close(entry.done) })
-	r.lost.mark(tunnelLossKey(entry.identity.AccountID, entry.identity.TunnelID))
+	if serverDone(server) {
+		r.lost.mark(tunnelLossKey(entry.identity.AccountID, entry.identity.TunnelID))
+	}
 	return nil
 }
 
