@@ -75,6 +75,7 @@ go_module() {
     install_pwsh
   fi
   cd "$root/$module" || exit 2
+  if [ -z "$PACKAGES" ]; then # a shard skips vet and policy: the unsharded job covers them
   [ "$module" != shared ] || check ../tools/check-shared-imports.sh
   step "gofmt"; unformatted=$(gofmt -l .); [ -z "$unformatted" ] || { echo "gofmt: $unformatted"; failed=1; }
   step "go vet"; check go vet ./...
@@ -89,6 +90,7 @@ go_module() {
       apt_install ripgrep
       check ../tools/verify-source-policy.sh "$module"; check ../tools/verify-static-analysis.sh "$module"
     fi
+  fi
   fi
   if [ "$module" = server ]; then # the packaged-helper enrollment tests run a real pbh
     (cd ../helper && CGO_ENABLED=0 go build -o /tmp/pbh ./cmd/pbh) || failed=1; export PBH_TEST_BINARY=/tmp/pbh

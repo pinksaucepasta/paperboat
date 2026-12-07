@@ -88,9 +88,17 @@ def main():
     results, threads, start = {}, [], time.time()
 
     def worker(label, cmd, desc, results):
-        done = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
-        text = done.stdout + done.stderr
+        for attempt in (1, 2, 3):
+            startAttempt = time.time()
+            done = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+            text = done.stdout + done.stderr
+            if done.returncode == 0 or time.time() - startAttempt > 120:
+                break  # passed, or it really ran: no retry
+            print(f"{label}: attempt {attempt} died in {int(time.time() - startAttempt)}s, retrying", flush=True)
+            time.sleep(30)
         failing = [l for l in text.splitlines() if "FAIL" in l][:6]
+        if done.returncode != 0 and not failing:
+            failing = text.splitlines()[-5:]  # a start failure has no FAIL lines; keep its error
         results[label] = done.returncode
         print(f"{label} ({desc}): {'ok' if done.returncode == 0 else 'FAIL'} in {int(time.time() - start)}s" +
               (f" failing: {failing}" if failing else ""), flush=True)
