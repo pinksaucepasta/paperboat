@@ -207,9 +207,10 @@ const pendingBeginsPerResource = 4096
 // least recently used ones (Redeem).
 const maxBrowserSessionsPerAccount = 128
 
-// expiredSessionRetention keeps an expired browser session row this long after it lapsed (well past decisionTTL, so
-// an edge's cached decision never outlives the row it was made from) before Cleanup deletes it.
-const expiredSessionRetention = time.Hour
+// expiredSessionRetention keeps an expired browser session row this long after it lapsed before Cleanup deletes it:
+// well past decisionTTL, and a connector stream admitted on the session (AuthorizeGrant, which skips expiry) keeps
+// revalidating for this long after the session lapsed; after that its row is gone and the stream closes.
+const expiredSessionRetention = 24 * time.Hour
 
 func (s *Service) Begin(ctx context.Context, in BeginRequest) (BeginResult, error) {
 	host, err := validHost(in.Host)
@@ -683,8 +684,8 @@ func (s *Service) Cleanup(ctx context.Context, limit int) (int64, error) {
 		return 0, ErrInvalid
 	}
 	now := s.now()
-	// Revoked rows, and rows that lapsed more than expiredSessionRetention ago: an expired session can never be used
-	// again, and without this they accumulated for every sign-in.
+	// Revoked rows, and rows that lapsed more than expiredSessionRetention ago: no new request is admitted on an
+	// expired session, and without this the rows accumulated for every sign-in.
 	result, err := s.db.Pool().Exec(ctx, `WITH doomed AS (SELECT grant_id FROM browser_access_sessions WHERE (revoked_at IS NOT NULL AND revoked_at<=$1) OR expires_at<=$3 ORDER BY expires_at LIMIT $2) DELETE FROM browser_access_sessions s USING doomed d WHERE s.grant_id=d.grant_id`, now, limit, now.Add(-expiredSessionRetention))
 	if err != nil {
 		return 0, err
