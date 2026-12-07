@@ -52,15 +52,15 @@ func TestWinHTTPAnswer(t *testing.T) {
 
 func withPACEvaluator(t *testing.T, evaluate func(context.Context, ProxySnapshot, *url.URL) (string, error)) {
 	t.Helper()
-	previous, previousTimeout := pacEvaluate, pacTimeout
+	previous, previousTimeout, previousCold := pacEvaluate, pacTimeout, pacColdTimeout
 	pacEvaluate = evaluate
 	pacState.Lock()
-	pacState.entries = nil
+	pacState.entries, pacState.generation = nil, 0
 	pacState.Unlock()
 	t.Cleanup(func() {
-		pacEvaluate, pacTimeout = previous, previousTimeout
+		pacEvaluate, pacTimeout, pacColdTimeout = previous, previousTimeout, previousCold
 		pacState.Lock()
-		pacState.entries = nil
+		pacState.entries, pacState.generation = nil, 0
 		pacState.Unlock()
 	})
 }
@@ -161,7 +161,7 @@ func TestPACTimeoutBacksOffAndLateAnswerFillsCache(t *testing.T) {
 		<-release
 		return "PROXY p.corp:8080", nil
 	})
-	pacTimeout = 50 * time.Millisecond
+	pacTimeout, pacColdTimeout = 50*time.Millisecond, 50*time.Millisecond
 	snapshot := withGeneration(ProxySnapshot{AutoDetect: true})
 	started := time.Now()
 	if got := proxyFor(t, snapshot, "https://a.example.test/secret/path?q=1"); got != "" {
@@ -195,7 +195,7 @@ func TestPACAnswerForOldSettingIsDropped(t *testing.T) {
 		<-release
 		return "PROXY old.corp:8080", nil
 	})
-	pacTimeout = 20 * time.Millisecond
+	pacTimeout, pacColdTimeout = 20*time.Millisecond, 20*time.Millisecond
 	old := withGeneration(ProxySnapshot{PACOnly: true, PACURL: "http://old/p.pac"})
 	proxyFor(t, old, "https://a.example.test/")
 	withPACEvaluator(t, func(context.Context, ProxySnapshot, *url.URL) (string, error) { return "DIRECT", nil })
@@ -273,5 +273,21 @@ func TestUseForDefaultTransportKeepsLoopbackDirect(t *testing.T) {
 		if err != nil || got == nil && want != "" || got != nil && got.String() != want {
 			t.Errorf("%s: got %v %v, want %q", target, got, err, want)
 		}
+	}
+}
+
+// A cold first discovery (WPAD in a fresh process) gets the longer wait; once the OS has answered, the short one.
+func TestPACFirstEvaluationWaitsLonger(t *testing.T) {
+	withPACEvaluator(t, func(context.Context, ProxySnapshot, *url.URL) (string, error) {
+		time.Sleep(150 * time.Millisecond)
+		return "PROXY p.corp:8080", nil
+	})
+	pacTimeout, pacColdTimeout = 30*time.Millisecond, 2*time.Second
+	snapshot := withGeneration(ProxySnapshot{AutoDetect: true})
+	if got := proxyFor(t, snapshot, "https://api.example.test/"); got != "http://p.corp:8080" {
+		t.Fatalf("cold first request went direct: %q", got)
+	}
+	if got := proxyFor(t, snapshot, "https://other.example.test/"); got != "" {
+		t.Fatalf("warm slow evaluation should be bounded by pacTimeout, got %q", got)
 	}
 }

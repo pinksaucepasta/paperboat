@@ -19,6 +19,13 @@ import (
 // pacTimeout bounds one OS PAC evaluation (a variable for tests).
 var pacTimeout = 5 * time.Second
 
+// pacColdTimeout bounds the first evaluation of a setting in this process. A cold WinHTTP WPAD discovery (DHCP,
+// then DNS) took over 5 s in a fresh Windows Sandbox, and a short-lived pb command has no earlier answer to fall
+// back on: going direct there fails the command on a network that blocks direct traffic. Once the OS has answered
+// (its auto-proxy service caches discovery machine-wide), later evaluations are fast and keep the 5 s bound. It
+// stays under the sign-in client's 15 s timeout (the API client allows 30 s).
+var pacColdTimeout = 10 * time.Second
+
 const (
 	pacCacheTTL       = 30 * time.Second // like the scutil cache: a PAC change reaches new requests within 30 s
 	pacFailureBackoff = 30 * time.Second // a PAC URL that failed is asked again at most twice a minute
@@ -44,6 +51,7 @@ var pacState struct {
 	entries     map[string]pacEntry
 	inflight    map[string]chan struct{} // one OS evaluation per host at a time
 	failedUntil time.Time
+	answered    bool // an evaluation of this generation has finished (answer or error)
 }
 
 func pacProxyFunc(snapshot ProxySnapshot) func(*http.Request) (*url.URL, error) {
@@ -85,6 +93,7 @@ func resolvePAC(ctx context.Context, snapshot ProxySnapshot, target *url.URL) *u
 	pacState.Lock()
 	if pacState.generation != snapshot.Generation || pacState.entries == nil {
 		pacState.generation, pacState.entries, pacState.inflight, pacState.failedUntil = snapshot.Generation, map[string]pacEntry{}, map[string]chan struct{}{}, time.Time{}
+		pacState.answered = false
 	}
 	cached, found := pacState.entries[key]
 	if found && time.Since(cached.at) < pacCacheTTL || time.Now().Before(pacState.failedUntil) {
@@ -96,11 +105,15 @@ func resolvePAC(ctx context.Context, snapshot ProxySnapshot, target *url.URL) *u
 		done = make(chan struct{})
 		pacState.inflight[key] = done
 		// WinHTTP cannot be cancelled: the evaluation runs on its own and a late answer still fills the cache.
-		go evaluatePAC(pacEvaluate, snapshot, probe, key, done)
+		go evaluatePAC(pacEvaluate, 4*pacColdTimeout, snapshot, probe, key, done)
+	}
+	wait := pacTimeout
+	if !pacState.answered {
+		wait = pacColdTimeout
 	}
 	pacState.Unlock()
 
-	timer := time.NewTimer(pacTimeout)
+	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
 	case <-done:
@@ -134,8 +147,8 @@ func pacBackoff(snapshot ProxySnapshot) time.Duration {
 	return pacFailureBackoff
 }
 
-func evaluatePAC(evaluate func(context.Context, ProxySnapshot, *url.URL) (string, error), snapshot ProxySnapshot, probe *url.URL, key string, done chan struct{}) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*pacTimeout)
+func evaluatePAC(evaluate func(context.Context, ProxySnapshot, *url.URL) (string, error), limit time.Duration, snapshot ProxySnapshot, probe *url.URL, key string, done chan struct{}) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	value, err := evaluate(ctx, snapshot, probe)
 	pacState.Lock()
@@ -147,6 +160,7 @@ func evaluatePAC(evaluate func(context.Context, ProxySnapshot, *url.URL) (string
 	if pacState.inflight[key] == done {
 		delete(pacState.inflight, key)
 	}
+	pacState.answered = true
 	if err != nil {
 		pacState.failedUntil = time.Now().Add(pacBackoff(snapshot))
 		return
@@ -155,6 +169,7 @@ func evaluatePAC(evaluate func(context.Context, ProxySnapshot, *url.URL) (string
 		pacState.entries = map[string]pacEntry{}
 	}
 	pacState.entries[key] = pacEntry{at: time.Now(), proxy: parsePACAnswer(value)}
+	pacState.failedUntil = time.Time{} // the OS answers again: a late success ends the backoff for every host
 }
 
 // parsePACAnswer takes the first entry pb can use from a FindProxyForURL answer: DIRECT, or PROXY/HTTP host:port as
