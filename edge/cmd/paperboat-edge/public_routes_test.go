@@ -138,3 +138,30 @@ func TestPublicIngressFailureIsSafeAndRecovers(t *testing.T) {
 		t.Fatal("proxy failure exported private request/origin data")
 	}
 }
+
+func TestPublicIngressReportsOnlyTheBuildCommitOnTheInfrastructureHost(t *testing.T) {
+	saved := commit
+	commit = strings.Repeat("b", 40)
+	t.Cleanup(func() { commit = saved })
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusAccepted) })
+	handler := publicIngressHandler(nil, "infra.example.test", "127.0.0.1:1", next, nil)
+	for _, tc := range []struct {
+		method, host string
+		code         int
+		body         string
+	}{
+		{http.MethodGet, "infra.example.test", http.StatusOK, `{"commit":"` + strings.Repeat("b", 40) + `"}`},
+		{http.MethodHead, "infra.example.test", http.StatusOK, ""},
+		{http.MethodPost, "infra.example.test", http.StatusNotFound, "404 page not found\n"},
+		{http.MethodGet, "other.example.test", http.StatusAccepted, ""},
+	} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(tc.method, "https://"+tc.host+"/version", nil))
+		if response.Code != tc.code || response.Body.String() != tc.body {
+			t.Errorf("%s %s: got %d %q, want %d %q", tc.method, tc.host, response.Code, response.Body.String(), tc.code, tc.body)
+		}
+		if tc.code == http.StatusOK && (response.Header().Get("Content-Type") != "application/json" || response.Header().Get("Cache-Control") != "no-store") {
+			t.Errorf("%s %s headers: %v", tc.method, tc.host, response.Header())
+		}
+	}
+}

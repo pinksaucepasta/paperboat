@@ -250,7 +250,7 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 	}
 	defer tcp.Close()
 	wssTLS := &tls.Config{Certificates: []tls.Certificate{pair}, ClientAuth: tls.RequestClientCert, MinVersion: tls.VersionTLS12}
-	httpServer := &http.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "relay_wss", Report: reporter.HTTPFailure}, server.WSSHandler()), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16 << 10}
+	httpServer := &http.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "relay_wss", Report: reporter.HTTPFailure}, versionHandler(server.WSSHandler())), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16 << 10}
 	ctx, cancel := context.WithCancel(processCtx)
 	defer cancel()
 	// The operator-approved WSS TCP port also serves STUN over UDP. This

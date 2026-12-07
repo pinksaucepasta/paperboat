@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"log"
 	"net"
@@ -75,6 +76,18 @@ func publicIngressHandler(routes []config.PublicRoute, infrastructureHost, healt
 		if host == infrastructureHost {
 			if request.URL.Path == "/healthz" {
 				healthProxy.ServeHTTP(writer, request)
+				return
+			}
+			// The build's source commit and nothing else, for the release's fleet check.
+			if request.URL.Path == "/version" && (request.Method == http.MethodGet || request.Method == http.MethodHead) {
+				body, _ := json.Marshal(struct {
+					Commit string `json:"commit"`
+				}{commit})
+				writer.Header().Set("Content-Type", "application/json")
+				writer.Header().Set("Cache-Control", "no-store")
+				if request.Method == http.MethodGet {
+					_, _ = writer.Write(body)
+				}
 				return
 			}
 			http.NotFound(writer, request)
