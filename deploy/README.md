@@ -215,10 +215,10 @@ One command on oracle runs the whole release and exits: **`python3 deploy/releas
 origin/main; config `~/.config/paperboat-release/release.json`). Oracle is a stable local process, so it may wait on
 GitHub runs for hours; no GitHub job waits for it or connects to our hosts. Phases, in order (`deploy/release_chain.py`):
 
-1. **ci**: refuses (exit 3) only when main's HEAD already has a red `CI` check; it never waits. Main's CI runs while the tag run builds.
-2. **tag**: the annotated tag `<version>` on HEAD, pushed at once. The tag's Release workflow runs in parallel the five platform builds
-   (kept as artifacts for 30 days), the server/relay/edge images (ghcr), `ci-gate` (polls the commit's CI verdict, at most 45 min, red
-   fails it; nothing is re-run), `rehearsal` (`tools/circle-test.sh release`, status `paperboat/release-rehearsal`) and `skew` (`tools/circle-test.sh
+1. **ci**: main's HEAD must have a fully green `CI` check (macOS, Windows, every CircleCI job); it is waited for (60 min at most) and a red one refuses (exit 3). Nothing is tagged before.
+2. **tag**: the annotated tag `<version>` on HEAD, pushed. The tag's Release workflow runs in parallel the five platform builds
+   (kept as artifacts for 30 days), the server/relay/edge images (ghcr), `ci-gate` (reads the commit's CI verdict; nothing is
+   re-run), `rehearsal` (`tools/circle-test.sh release`, status `paperboat/release-rehearsal`) and `skew` (`tools/circle-test.sh
    skew`: the previous release's pb/edge/relay/pbh and server against this commit, client and schema skew, on a CircleCI machine
    with Docker and PostgreSQL; status `paperboat/skew-check`; both skipped when already green, skew skipped with the repository
    variable `PAPERBOAT_SKEW_GATE=off`, pre-launch only). Only when all of them are green, `draft-release` creates the DRAFT release
