@@ -186,6 +186,10 @@ const faq = [
     a: "Your machines that already trust each other keep working with the access they last verified. A revocation that was delivered before the outage stays in force.",
   },
   {
+    q: "Does it work behind a company proxy or firewall?",
+    a: "Yes. Paperboat follows the operating system's proxy settings, including PAC auto-config files. It needs outbound HTTPS on port 443 to *.pprbt.dev, and uses UDP 443 when the network allows it. If your firewall inspects TLS, exclude *.pprbt.dev from inspection.",
+  },
+  {
     q: "Can a teammate I removed still get in?",
     a: "No, once revocation reaches your machines. Machines refresh urgently on a revoke event, typically within about 3 seconds. A machine that misses the push refreshes within 20 minutes. Every relay grant and network configuration expires after at most 12 hours. They keep anything already copied to their own machines, so rotate ENV keys and change those secrets.",
   },
