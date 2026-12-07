@@ -52,13 +52,14 @@ func TestWinHTTPAnswer(t *testing.T) {
 
 func withPACEvaluator(t *testing.T, evaluate func(context.Context, ProxySnapshot, *url.URL) (string, error)) {
 	t.Helper()
-	previous, previousTimeout, previousCold := pacEvaluate, pacTimeout, pacColdTimeout
+	previous, previousTimeout, previousCold, previousRetry, previousResolvable := pacEvaluate, pacTimeout, pacColdTimeout, pacRetryInterval, wpadResolvable
+	wpadResolvable = func(context.Context) bool { return true }
 	pacEvaluate = evaluate
 	pacState.Lock()
 	pacState.entries, pacState.generation = nil, 0
 	pacState.Unlock()
 	t.Cleanup(func() {
-		pacEvaluate, pacTimeout, pacColdTimeout = previous, previousTimeout, previousCold
+		pacEvaluate, pacTimeout, pacColdTimeout, pacRetryInterval, wpadResolvable = previous, previousTimeout, previousCold, previousRetry, previousResolvable
 		pacState.Lock()
 		pacState.entries, pacState.generation = nil, 0
 		pacState.Unlock()
@@ -289,5 +290,61 @@ func TestPACFirstEvaluationWaitsLonger(t *testing.T) {
 	}
 	if got := proxyFor(t, snapshot, "https://other.example.test/"); got != "" {
 		t.Fatalf("warm slow evaluation should be bounded by pacTimeout, got %q", got)
+	}
+}
+
+// A cold WPAD discovery that fails fast (12180 while DHCP/DNS settle) is retried within the cold window.
+func TestColdWPADFailureIsRetried(t *testing.T) {
+	var calls atomic.Int32
+	withPACEvaluator(t, func(context.Context, ProxySnapshot, *url.URL) (string, error) {
+		if calls.Add(1) <= 2 {
+			return "", errors.New("ERROR_WINHTTP_AUTODETECTION_FAILED")
+		}
+		return "PROXY p.corp:8080", nil
+	})
+	pacTimeout, pacColdTimeout, pacRetryInterval = 30*time.Millisecond, 2*time.Second, 20*time.Millisecond
+	if got := proxyFor(t, withGeneration(ProxySnapshot{AutoDetect: true}), "https://api.example.test/"); got != "http://p.corp:8080" || calls.Load() != 3 {
+		t.Fatalf("got %q after %d calls", got, calls.Load())
+	}
+}
+
+// A configured PAC URL that fails is not retried: only WPAD discovery has the cold race.
+func TestPACURLFailureIsNotRetried(t *testing.T) {
+	var calls atomic.Int32
+	withPACEvaluator(t, func(context.Context, ProxySnapshot, *url.URL) (string, error) {
+		calls.Add(1)
+		return "", errors.New("download failed")
+	})
+	pacTimeout, pacColdTimeout, pacRetryInterval = 30*time.Millisecond, 500*time.Millisecond, 20*time.Millisecond
+	if got := proxyFor(t, withGeneration(ProxySnapshot{PACOnly: true, PACURL: "http://wpad.corp/p.pac"}), "https://api.example.test/"); got != "" || calls.Load() != 1 {
+		t.Fatalf("got %q after %d calls", got, calls.Load())
+	}
+}
+
+// Without a WPAD host on the network a failed discovery is not retried, and an always-failing one stays bounded.
+func TestColdWPADRetryNeedsResolvableHostAndIsBounded(t *testing.T) {
+	var calls atomic.Int32
+	withPACEvaluator(t, func(context.Context, ProxySnapshot, *url.URL) (string, error) {
+		calls.Add(1)
+		return "", errors.New("ERROR_WINHTTP_AUTODETECTION_FAILED")
+	})
+	wpadResolvable = func(context.Context) bool { return false }
+	pacTimeout, pacColdTimeout, pacRetryInterval = 30*time.Millisecond, time.Second, 20*time.Millisecond
+	started := time.Now()
+	if got := proxyFor(t, withGeneration(ProxySnapshot{AutoDetect: true}), "https://a.example.test/"); got != "" || calls.Load() != 1 || time.Since(started) > 500*time.Millisecond {
+		t.Fatalf("no-WPAD network: %q after %d calls in %v", got, calls.Load(), time.Since(started))
+	}
+	withPACEvaluator(t, func(context.Context, ProxySnapshot, *url.URL) (string, error) {
+		calls.Add(1)
+		return "", errors.New("ERROR_WINHTTP_AUTODETECTION_FAILED")
+	})
+	calls.Store(0)
+	pacTimeout, pacColdTimeout, pacRetryInterval = 30*time.Millisecond, 300*time.Millisecond, 20*time.Millisecond
+	started = time.Now()
+	if got := proxyFor(t, withGeneration(ProxySnapshot{AutoDetect: true, NoProxy: "other"}), "https://a.example.test/"); got != "" || time.Since(started) > 2*time.Second {
+		t.Fatalf("bounded: %q after %v", got, time.Since(started))
+	}
+	if n := calls.Load(); n < 2 || n > 20 {
+		t.Fatalf("%d attempts, want a bounded retry", n)
 	}
 }

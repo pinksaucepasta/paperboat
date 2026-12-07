@@ -26,6 +26,9 @@ var pacTimeout = 5 * time.Second
 // stays under the sign-in client's 15 s timeout (the API client allows 30 s).
 var pacColdTimeout = 10 * time.Second
 
+// pacRetryInterval spaces the retries of a cold WPAD discovery that failed (a variable for tests).
+var pacRetryInterval = time.Second
+
 const (
 	pacCacheTTL       = 30 * time.Second // like the scutil cache: a PAC change reaches new requests within 30 s
 	pacFailureBackoff = 30 * time.Second // a PAC URL that failed is asked again at most twice a minute
@@ -105,7 +108,13 @@ func resolvePAC(ctx context.Context, snapshot ProxySnapshot, target *url.URL) *u
 		done = make(chan struct{})
 		pacState.inflight[key] = done
 		// WinHTTP cannot be cancelled: the evaluation runs on its own and a late answer still fills the cache.
-		go evaluatePAC(pacEvaluate, 4*pacColdTimeout, snapshot, probe, key, done)
+		// A cold WPAD discovery may fail fast (ERROR_WINHTTP_AUTODETECTION_FAILED) while DHCP/DNS are still settling:
+		// the first evaluation retries within the cold window instead of sending the first command direct.
+		retryUntil := time.Time{}
+		if !pacState.answered && snapshot.PACURL == "" {
+			retryUntil = time.Now().Add(pacColdTimeout - pacTimeout) // the last attempt still fits in the cold wait
+		}
+		go evaluatePAC(pacEvaluate, 4*pacColdTimeout, retryUntil, pacRetryInterval, wpadResolvable, snapshot, probe, key, done)
 	}
 	wait := pacTimeout
 	if !pacState.answered {
@@ -140,6 +149,15 @@ func resolvePAC(ctx context.Context, snapshot ProxySnapshot, target *url.URL) *u
 	return cached.proxy
 }
 
+// wpadResolvable reports whether the WPAD host name resolves on this network (DNS discovery's first step; a
+// variable for tests).
+var wpadResolvable = func(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	addresses, err := net.DefaultResolver.LookupHost(ctx, "wpad")
+	return err == nil && len(addresses) > 0
+}
+
 func pacBackoff(snapshot ProxySnapshot) time.Duration {
 	if snapshot.PACURL == "" {
 		return wpadFailureBackoff
@@ -147,10 +165,21 @@ func pacBackoff(snapshot ProxySnapshot) time.Duration {
 	return pacFailureBackoff
 }
 
-func evaluatePAC(evaluate func(context.Context, ProxySnapshot, *url.URL) (string, error), limit time.Duration, snapshot ProxySnapshot, probe *url.URL, key string, done chan struct{}) {
+func evaluatePAC(evaluate func(context.Context, ProxySnapshot, *url.URL) (string, error), limit time.Duration, retryUntil time.Time, interval time.Duration, resolvable func(context.Context) bool, snapshot ProxySnapshot, probe *url.URL, key string, done chan struct{}) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	value, err := evaluate(ctx, snapshot, probe)
+	// Retry only where a WPAD host answers: a home network without WPAD fails fast once and goes direct at once,
+	// instead of every short-lived pb command waiting out the window.
+	if err != nil && !retryUntil.IsZero() && resolvable(ctx) {
+		for err != nil && ctx.Err() == nil && time.Now().Add(interval).Before(retryUntil) {
+			select {
+			case <-time.After(interval):
+				value, err = evaluate(ctx, snapshot, probe)
+			case <-ctx.Done(): // the loop ends; the error is recorded below like any failure
+			}
+		}
+	}
 	pacState.Lock()
 	defer pacState.Unlock()
 	defer close(done)
