@@ -17,6 +17,9 @@ parameters:
   count:
     type: string
     default: "1" # go test -count
+  packages:
+    type: string
+    default: "" # go test packages (space separated, default all); shards a module across pipelines
   ref:
     type: string
     default: "" # the ci/ branch holding the commit to test (an API run uses main's config and fetches it)
@@ -38,6 +41,9 @@ jobs:
       ref:
         type: string
         default: ""
+      packages:
+        type: string
+        default: ""
       events:
         type: boolean
         default: false # the skip audit reads the go test events every Go job leaves in the workspace
@@ -48,6 +54,7 @@ jobs:
       RUN: << parameters.run >>
       COUNT: << parameters.count >>
       REF: << parameters.ref >>
+      PACKAGES: << parameters.packages >>
     steps:
       - checkout
       - run:
@@ -130,3 +137,4 @@ workflows:
           run: << pipeline.parameters.run >>
           count: << pipeline.parameters.count >>
           ref: << pipeline.parameters.ref >>
+          packages: << pipeline.parameters.packages >>

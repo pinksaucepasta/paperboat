@@ -2,7 +2,8 @@
 # The one place the CI checks are written down. .circleci/config.yml runs every Linux job through it and .github/workflows/test.yml runs
 # the macOS and Windows jobs through it, so a step exists once. Nothing here is specific to a CI service except the Go install, which only
 # CircleCI's bare machine needs.
-#   tools/ci-job.sh <job>        env: RUN (go test -run pattern; narrows the run and skips the policy checks), COUNT (go test -count)
+#   tools/ci-job.sh <job>        env: RUN (go test -run pattern; narrows the run and skips the policy checks), COUNT (go test -count),
+#                             PACKAGES (space-separated go packages; a shard of tools/ci-shard-circle.py, extras run only unsharded)
 # Jobs:
 #   shared cli relay edge helper server   one Go module: vet, policy and static analysis, go test -race, and the module's extra suites
 #   console admin                         bun run check
@@ -19,7 +20,7 @@
 # Every check of a job runs even after one fails; the exit status is 1 when any failed.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
-root=$PWD job=${1:-${MODULE:-}} RUN=${RUN:-} COUNT=${COUNT:-1}
+root=$PWD job=${1:-${MODULE:-}} RUN=${RUN:-} COUNT=${COUNT:-1} PACKAGES=${PACKAGES:-}
 [ -n "$job" ] || { sed -n '2,3p;5,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 events=$root/gotest-events/$job; mkdir -p "$events"
 # tools/testwrapper.py records a test that failed and passed on retry here; tools/flaky_issues.py turns each into an issue.
@@ -93,6 +94,17 @@ go_module() {
     (cd ../helper && CGO_ENABLED=0 go build -o /tmp/pbh ./cmd/pbh) || failed=1; export PBH_TEST_BINARY=/tmp/pbh
   fi
   step "go test -race"
+  if [ -n "$PACKAGES" ]; then
+    # A package shard (tools/circle-test.sh -p): only these packages, no extras; the unsharded job covers vet, policy and extras.
+    # A list given by hand may name packages this module excludes by build constraints, which go test
+    # refuses as "setup failed": keep the packages that have tests here (as platform_job does).
+    pkgs=$(go list -e -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' $PACKAGES)
+    if [ -z "$pkgs" ]; then echo "no test packages in this shard"; return 0; fi
+    check run_go main -race -count="$COUNT" -timeout 30m -exec "$root/tools/pg-test-exec.sh" "${run[@]}" $pkgs
+    step "tests left the tree clean" # a test that changes a tracked file or leaves an untracked one fails here
+    status=$(git -C "$root" status --porcelain); [ -z "$status" ] || { echo "tests changed tracked files or left untracked files behind:"; echo "$status"; failed=1; }
+    return
+  fi
   check run_go main -race -count="$COUNT" -timeout 30m -exec "$root/tools/pg-test-exec.sh" "${run[@]}" ./...
   case $module in
     server) server_extras ;; cli) cli_extras ;; edge) edge_extras ;; helper) helper_extras ;;
