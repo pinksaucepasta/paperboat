@@ -234,6 +234,41 @@ def t_batch(src, dst):
         inbox_clean(dst, before)
 
 
+def t_modes(src, dst):
+    """Received files follow the receiver's policy: no setuid/setgid, no executable bit, owner-only; the sender's mode is not copied."""
+    before = inbox_listing(dst)
+    sent = []
+    try:
+        if src.os == 'windows':
+            variants = [('tool.exe', None), ('plain.txt', None)]
+        else:
+            variants = [('suid.bin', '4755'), ('exec.sh', '0755'), ('wide.txt', '0777'), ('private.txt', '0600')]
+        for name, mode in variants:
+            data = ('mode %s\n' % name).encode() + os.urandom(48)
+            done = src.pb('send', sent_file(src, name, data, mode), '--to', dst.alias, timeout=120)
+            assert done.rc == 0, '%s not sent: %s' % (name, (done.text + done.errtext)[-160:])
+            found = landed(dst, before, data)
+            assert found, '%s did not arrive' % name
+            sent.append((name, found[0]))
+        root = inbox_path(dst)
+        if dst.os == 'windows':
+            for name, stored in sent:
+                script = ("$a = (Get-Acl -LiteralPath ('%s\\' + '%s')).Access | Where-Object { $_.IdentityReference.Value -match 'Everyone|BUILTIN\\\\Users|Authenticated Users' }; "
+                          "if ($a) { 'OPEN' } else { 'OWNER' }" % (root, stored.replace("'", "''")))
+                out = dst.sh(script).text.strip()
+                assert out.endswith('OWNER'), '%s on Windows is readable by other accounts' % name
+            return 'files arrive owner-only on %s (no Everyone/Users entry)' % dst.name
+        bad = []
+        for name, stored in sent:
+            mode = int(dst.sh('stat -c %%a -- "%s/%s" 2>/dev/null || stat -f %%Lp -- "%s/%s"' % (root, stored, root, stored)).text.strip() or '0', 8)
+            if mode & 0o7177:
+                bad.append('%s mode %o' % (name, mode))
+        assert not bad, 'the receiver kept sender permission bits: ' + ', '.join(bad)
+        return 'sender modes (4755, 0755, 0777, 0600) all arrive without setuid, group/other or exec bits'
+    finally:
+        inbox_clean(dst, before)
+
+
 def t_refuse(src, dst):
     """A symbolic link given as the thing to send is followed on every OS, like scp: the target's bytes arrive under the
     link's name (links inside a folder are skipped and counted: t_folder)."""

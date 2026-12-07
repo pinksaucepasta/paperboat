@@ -227,6 +227,7 @@ func deliverFolderToThisComputer(root string, source filetransfer.Source) (strin
 			}
 			return "", err
 		}
+		//paperboat:allow-source-policy atomic-replacement owner=file-transfer reason=self-send-folder-publish-into-claimed-name
 		if err := os.Rename(staging, candidate); err != nil {
 			return "", err
 		}
