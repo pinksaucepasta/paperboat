@@ -267,6 +267,16 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(wrapper.caller_timeout(items, tail), 300)
         self.assertEqual(wrapper.without_timeout(tail), ['-args', '-test.run', 'X'])
         self.assertIsNone(wrapper.caller_timeout(*wrapper.parse(['-timeout=0', './...'])))
+        # A retry keeps the subtests the caller selected (an e2e shard's cells), only under the failed test.
+        for selection, want in (
+                ('TestE2ECore/update-matrix/(S5_|S9_)', '^TestE2ECore$/update-matrix/(S5_|S9_)'),
+                ('^TestE2ECore$/update-matrix/[/|]x', '^TestE2ECore$/update-matrix/[/|]x'),
+                ('TestE2ECore/a|TestOther/b|Core/c', '^TestE2ECore$/a|^TestE2ECore$/c'),
+                ('TestE2ECore/a|TestE2ECore', '^TestE2ECore$'),
+                ('TestOther/a', '^TestE2ECore$'),
+                ('^TestE2ECore$', '^TestE2ECore$')):
+            for flags in (['-run', selection], ['-run=' + selection], ['-test.run', selection]):
+                self.assertEqual(wrapper.rerun_pattern(wrapper.parse(flags + ['./...'])[0], 'TestE2ECore'), want, flags)
 
 
 if __name__ == '__main__':

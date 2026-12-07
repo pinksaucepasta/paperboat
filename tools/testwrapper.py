@@ -35,8 +35,8 @@ spec.loader.exec_module(gotest_json)
 # go test and build flags that take no value; every other flag written without "=" takes the next argument.
 BOOLEAN_FLAGS = frozenset('a asan benchmem buildvcs c cover failfast fullpath i json linkshared modcacherw msan n race '
                           'short trimpath v work x'.split())
-# Not repeated on the rerun: it selects its own test, runs it once with its own timeout, and must not overwrite the first
-# run's profiles.
+# Not repeated on the rerun: it selects its own test (keeping the caller's subtest selection, see rerun_pattern), runs it
+# once with its own timeout, and must not overwrite the first run's profiles.
 RERUN_DROPS = frozenset('run count failfast shuffle coverprofile cpuprofile memprofile blockprofile mutexprofile '
                         'trace outputdir bench list timeout'.split())
 # Retry limits (Tailscale's testwrapper: maxRetries, minRetries, perTestBudget, maxRetryTime, perAttemptCap/Floor).
@@ -117,9 +117,46 @@ def attempt_timeout(first_seconds, limit=None):
     return max(1, int(min(seconds, limit))) if limit else seconds
 
 
+def split_run(pattern):
+    """A -run pattern as go test reads it (testing/match.go splitRegexp): alternatives split by "|", each split into one
+    regexp per test level by "/"; neither splits inside brackets or parentheses."""
+    alternatives, levels, start, classes, parens, index = [], [], 0, 0, 0, 0
+    while index < len(pattern):
+        char = pattern[index]
+        if char == '\\':
+            index += 1
+        elif char == '[':
+            classes += 1
+        elif char == ']':
+            classes = max(0, classes - 1)
+        elif char in '()' and not classes:
+            parens += 1 if char == '(' else -1
+        elif char in '/|' and not classes and not parens:
+            levels.append(pattern[start:index])
+            start = index + 1
+            if char == '|':
+                alternatives.append(levels)
+                levels = []
+        index += 1
+    return alternatives + [levels + [pattern[start:]]]
+
+
+def rerun_pattern(items, test):
+    """The retry's -run: the failed top-level test, narrowed to the subtests the caller's -run selected in it. Without them
+    the retry of an e2e shard would run every other shard's cells too."""
+    only = f'^{re.escape(test)}$'
+    selections = [tokens[1] if len(tokens) > 1 else tokens[0].partition('=')[2] for name, tokens in items if name == 'run']
+    if not selections:
+        return only
+    below = [levels[1:] for levels in split_run(selections[-1]) if re.search(levels[0], test)]  # the last -run wins
+    if not below or not all(below):  # an alternative without a "/" selects the whole test
+        return only
+    return '|'.join('/'.join([only] + levels) for levels in below)
+
+
 def rerun_command(go_test, items, tail, package, test, timeout):
     flags = [token for name, tokens in items if name and name != 'json' and name not in RERUN_DROPS for token in tokens]
-    return go_test + ['-json'] + flags + [f'-timeout={timeout}s', '-count=1', '-run', f'^{re.escape(test)}$', package] + tail
+    return go_test + ['-json'] + flags + [f'-timeout={timeout}s', '-count=1', '-run', rerun_pattern(items, test), package] + tail
 
 
 class Result:

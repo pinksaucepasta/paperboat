@@ -336,11 +336,38 @@ func (e *e2eCore) publish(phase, machine, kind, port string, gated bool, args ..
 	if err := e.serveMarker(machine, port, marker); err != nil {
 		return err
 	}
-	out, err := e.pb(machine, append([]string{kind, port}, args...)...)
+	out, err := e.createPublication(machine, append([]string{kind, port}, args...))
 	if err != nil {
 		return err
 	}
 	return e.fetchThroughEdge(kind, out, marker, gated)
+}
+
+// routeNotReady matches pb's --json refusal of a create that never reached the machine because its route is not up:
+// after an edge restart the machine's carrier takes a moment to attach to the new process
+// (GetActiveHelperRouteForMachine), which awaitEdgeReady and awaitEdgeServes do not cover.
+var routeNotReady = regexp.MustCompile(`"code":\s*"(machine_unavailable|machine_route_moving)"`)
+
+// routeReturnsWithin bounds that wait.
+const routeReturnsWithin = time.Minute
+
+// createPublication runs the pb command that publishes, again while the machine's route is not up yet; each run is a
+// new create with its own Idempotency-Key. Any other failure returns at once.
+func (e *e2eCore) createPublication(machine string, args []string) (string, error) {
+	var out string
+	err := waitFor(routeReturnsWithin, func() error {
+		var err error
+		out, err = e.pb(machine, args...)
+		if err == nil {
+			return nil
+		}
+		if !routeNotReady.MatchString(out) {
+			return backoffStop{err}
+		}
+		e.t.Logf("%s on %s: the route is not up yet, creating again: %v", args[0], machine, err)
+		return err
+	})
+	return out, err
 }
 
 // serveMarker serves marker over HTTP on port in machine. It binds 127.0.0.1, the preview's target: pb's own local-name listeners hold 127.100.0.x on the same port
