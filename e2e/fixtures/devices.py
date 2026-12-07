@@ -111,7 +111,8 @@ def acquire(t, role, platform, among=None, unused=False):
             if claim.first:
                 claim.set_memory(memory_kb(device.host))
         if isinstance(claim, hostbudget.Place) or (t.platform in P.CONTAINERS and not slot):
-            check = device.host.run(f'{ContainerDevice.docker} info --format {{{{.ServerVersion}}}}', timeout=90)
+            limits = f'{hostbudget.PACK_SYSCTL} && ' if isinstance(claim, hostbudget.Place) else ''
+            check = device.host.run(f'{limits}{ContainerDevice.docker} info --format {{{{.ServerVersion}}}}', timeout=90)
             if check.code:
                 raise V.SetupError(f'docker is not usable: {check.output[-300:]}')
 
