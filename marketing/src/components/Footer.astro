@@ -200,12 +200,12 @@ import { boatPath, linkTarget, socials } from "../site"
     transition: color 0.15s ease;
   }
 
-  /* A large, faint boat in the bottom right corner: the sail's right edge on the right edge, and its bottom row
-     (one sixth of its height) below the footer's bottom edge. */
+  /* A large, faint boat in the bottom right corner, pushed one pixel cell (a sixth of its height) past the right
+     edge and one below the bottom edge. */
   .footer-boat {
     --boat-h: clamp(180px, 30vw, 400px);
     position: absolute;
-    right: 0;
+    right: calc(var(--boat-h) / -6);
     bottom: calc(var(--boat-h) / -6);
     z-index: -1;
     width: auto;
