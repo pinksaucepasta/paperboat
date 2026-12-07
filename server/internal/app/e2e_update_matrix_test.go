@@ -702,6 +702,10 @@ func (m *mx) upgradeOffline() error {
 // returns that window's start. A retime to a time already passed today waits for tomorrow (updated
 // anchorMaintenanceWindow), and a window minutes ahead is what an owner who wants the update today sets.
 func (m *mx) maintenanceSoon() (time.Time, error) {
+	// A window that would fall after midnight is tomorrow's: wait for the machine's date to change first (at most 4 min).
+	if _, err := m.run(5*time.Minute, "docker", "exec", m.ctr(m.name), "bash", "-c", `while [ "$(date +%H:%M)" \> "23:55" ]; do sleep 5; done`); err != nil {
+		return time.Time{}, err
+	}
 	out, err := m.docker(m.name, "bash", "-c", `t=$(date -d '+3 min' +%H:%M); echo "$(date +%H:%M) $t $(date -d "$t" +%s)"`)
 	fields := strings.Fields(out)
 	if err != nil || len(fields) != 3 {

@@ -436,7 +436,9 @@ func (e *e2eCore) startServer(first bool) error {
 	if err := os.MkdirAll(filepath.Join(e.work, "release"), 0o700); err != nil { // P3 publishes its channel into release/tuf
 		return err
 	}
-	cmd := exec.Command(os.Args[0], "-test.run", "^TestE2EServe$", "-test.v", "-test.timeout", "30m")
+	// The server lives as long as TestE2ECore may (tools/ci-job.sh e2e_job: -timeout 45m); at 30m it died mid-matrix
+	// once the P3 cells waited for maintenance windows.
+	cmd := exec.Command(os.Args[0], "-test.run", "^TestE2EServe$", "-test.v", "-test.timeout", "45m")
 	cmd.Env = append(os.Environ(), "PAPERBOAT_E2E_DIR="+e.work, "PAPERBOAT_E2E_MINT_KEY="+e.mintKey, "PAPERBOAT_E2E_URL=https://"+e.host+":"+e.port,
 		"PAPERBOAT_E2E_LISTEN=0.0.0.0:"+e.port, "PAPERBOAT_E2E_INTERNAL="+e.internal, "PAPERBOAT_E2E_TLS_CERT="+filepath.Join(e.work, "tls.pem"), "PAPERBOAT_E2E_TLS_KEY="+filepath.Join(e.work, "tls.key"),
 		"PAPERBOAT_E2E_ACME_URL="+e.acmeDirectory(), "PAPERBOAT_E2E_EDGE_CREDENTIAL="+e.mintKey+"-edge-credential",
