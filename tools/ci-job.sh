@@ -240,9 +240,14 @@ e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is
   echo "127.0.0.1 e2e-server.example.test" | sudo tee -a /etc/hosts >/dev/null # the edge's control client dials the server by name
   sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80 >/dev/null # the edge serves HTTP and HTTPS on 80 and 443
   cd server || exit 2
-  PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_THROUGHPUT=${THROUGHPUT:+1} python3 ../tools/testwrapper.py go test -count=1 -timeout 60m -v -run '^TestE2ECore$' ./internal/app | tee /tmp/core.log
+  PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_THROUGHPUT=${THROUGHPUT:+1} python3 ../tools/testwrapper.py go test -count=1 -timeout 60m -v -run "${RUN:-^TestE2ECore$}" ./internal/app | tee /tmp/core.log
   [ "${PIPESTATUS[0]}" = 0 ] || failed=1
-  grep -q -- '^--- PASS: TestE2ECore ' /tmp/core.log || { echo "TestE2ECore did not pass (skipped or missing)"; failed=1; } # a skipped test exits 0
+  if [ -z "$RUN" ]; then
+    grep -q -- '^--- PASS: TestE2ECore ' /tmp/core.log || { echo "TestE2ECore did not pass (skipped or missing)"; failed=1; } # a skipped test exits 0
+  else
+    # An e2e shard (tools/ci-shard-circle.py e2e): its matrix cells must have run; a -run that matches nothing is green but empty.
+    grep -qE -- '--- (PASS|FAIL|SKIP): TestE2ECore/update-matrix/' /tmp/core.log || { echo "e2e shard ran no update-matrix cells for -run $RUN"; failed=1; }
+  fi
 }
 
 skew_job() { # tools/device-smoke/skew_check.sh runs the same two stages on a host over ssh; here they run on this machine
