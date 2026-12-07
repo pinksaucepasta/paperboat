@@ -391,7 +391,7 @@ class Sso(unittest.TestCase):
         with mock.patch.object(identity, 'login_as', logged), \
                 mock.patch.object(identity.common, 'pb_json', side_effect=lambda t, d, *a, **k: (
                     {'server_url': 'https://api.example.test'} if a[0] == 'config' else json.loads(d.pb(*a).stdout))):
-            identity.require_sso(t, device, 'member-account', 'tok', 'smoke-team', '/home/u', skip_enforce=skip_enforce)
+            identity.require_sso(t, device, 'member-account', 'tok', 'smoke-team', skip_enforce=skip_enforce)
         return t, device, state, logged
 
     def test_the_full_sequence_passes_against_a_team_that_behaves(self):
@@ -411,7 +411,7 @@ class Sso(unittest.TestCase):
                 mock.patch.object(identity.common, 'pb_json', return_value={'account': {'id': 'account_m'},
                                                                            'server_url': 'https://api.example.test'}):
             with self.assertRaises(V.CheckFailed):
-                identity.require_sso(t, device, 'm', 'tok', 'smoke-team', '/home/u')
+                identity.require_sso(t, device, 'm', 'tok', 'smoke-team')
 
     def test_the_sabotage_switch_leaves_require_sso_off_and_the_expected_refusal_fails_the_step(self):
         t, device = Ticket(), Calls([])
@@ -420,7 +420,7 @@ class Sso(unittest.TestCase):
                 mock.patch.object(identity.common, 'pb_json', side_effect=lambda t, d, *a, **k: (
                     {'server_url': 'https://api.example.test'} if a[0] == 'config' else json.loads(d.pb(*a).stdout))):
             with self.assertRaises(V.CheckFailed):
-                identity.require_sso(t, device, 'member-account', 'tok', 'smoke-team', '/home/u', skip_enforce=True)
+                identity.require_sso(t, device, 'member-account', 'tok', 'smoke-team', skip_enforce=True)
         self.assertFalse(any('--confirm' in text for text in device.seen))
         self.assertFalse(state['required'])
 

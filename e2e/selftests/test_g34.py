@@ -195,14 +195,10 @@ class GrantScript(unittest.TestCase):
     def run_script(self, scoped='1', http='200'):
         with tempfile.TemporaryDirectory() as home:
             bin_dir = Path(home) / 'bin'
-            (Path(home) / '.local' / 'bin').mkdir(parents=True)
             bin_dir.mkdir()
-            for name, body in (('curl', FAKE_CURL), ('git', FAKE_GIT)):
+            for name, body in (('curl', FAKE_CURL), ('git', FAKE_GIT), ('pb', FAKE_PB)):
                 (bin_dir / name).write_text(body)
                 (bin_dir / name).chmod(0o755)
-            pb = Path(home) / '.local' / 'bin' / 'pb'
-            pb.write_text(FAKE_PB)
-            pb.chmod(0o755)
             credentials = Path(home) / '.config' / 'paperboat' / 'credentials'
             (credentials / 'profiles').mkdir(parents=True)
             (credentials / 'secrets').mkdir()

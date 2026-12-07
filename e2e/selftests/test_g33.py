@@ -909,9 +909,10 @@ class BuildMode(unittest.TestCase):
             release.mkdir()
             home.mkdir()
             asset = release / f'pb-linux-{arch}'
+            system = Path(folder, 'system')  # stands for /usr/local/bin, which only root writes
             asset.write_text('#!/bin/sh\ncase $1 in\n'
-                             '  install) mkdir -p "$3" && cp "$0" "$3/pb" && '
-                             'printf \'{"ok":true,"data":{"executable":"%s/pb"}}\\n\' "$3" ;;\n'
+                             f'  install) mkdir -p {system} && cp "$0" {system}/pb && '
+                             f'printf \'{{"ok":true,"data":{{"executable":"{system}/pb"}}}}\\n\' ;;\n'
                              '  *) echo served-build ;;\nesac\n')
             sums, signature, signers = g33.signed_release(g33.FAKE_RELEASE, asset.name, build.digest(asset))
             (release / 'SHA256SUMS').write_text(sums)
@@ -924,7 +925,7 @@ class BuildMode(unittest.TestCase):
                                       text=True, timeout=120, stdin=subprocess.DEVNULL)
             done = one_liner()
             self.assertEqual((done.returncode, done.stdout.strip()), (0, 'served-build'), done.stderr[-1500:])
-            self.assertTrue((home / '.local' / 'bin' / 'pb').exists())
+            self.assertTrue((system / 'pb').exists())
             asset.write_text(asset.read_text() + '# changed after signing\n')
             self.assertIn('digest mismatch', one_liner().stderr)
 

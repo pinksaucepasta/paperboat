@@ -124,14 +124,15 @@ class Client(unittest.TestCase):
 
     def test_env_keeps_the_process_environment_and_moves_home(self):
         client = controller_pb.Client.__new__(controller_pb.Client)
-        client.home = Path('/tmp/g31-home')
+        client.home, client.binary = Path('/tmp/g31-home'), Path('/tmp/g31-home/bin/pb')
         env = client.env()
         self.assertEqual(env['HOME'], '/tmp/g31-home')
+        self.assertEqual(env['PAPERBOAT_SMOKE_PB'], '/tmp/g31-home/bin/pb')  # the checks run the build, not a system pb
         self.assertEqual(env['PATH'], os.environ.get('PATH', ''))
 
     def test_env_has_no_session_bus_so_pb_never_asks_the_controllers_keyring(self):
         client = controller_pb.Client.__new__(controller_pb.Client)
-        client.home = Path('/tmp/g31-home')
+        client.home, client.binary = Path('/tmp/g31-home'), Path('/tmp/g31-home/bin/pb')
         with mock.patch.dict(os.environ, {'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/run/user/1/bus'}):
             self.assertNotIn('DBUS_SESSION_BUS_ADDRESS', client.env())
 
