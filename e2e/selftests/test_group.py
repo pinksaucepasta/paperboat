@@ -385,10 +385,11 @@ class Schedule(unittest.TestCase):
     def test_the_first_wave_is_the_hosts_the_first_cells_hold(self):
         own = [(fake_test('G-90', None, needs=('account', 'devices:2')), P.LINUX, 1),
                (fake_test('G-91', None, needs=('account', 'devices:1')), P.LINUX, 1)]
-        wave = plan.wave(own, 1)
-        self.assertEqual(list(wave), ['linuxpool'])
-        self.assertGreaterEqual(wave['linuxpool'], 2)
-        self.assertGreater(plan.wave(own, 2)['linuxpool'], wave['linuxpool'])
+        with mock.patch.dict('os.environ', {'E2E_PACK': '0'}):  # whole hosts
+            wave = plan.wave(own, 1)
+            self.assertEqual(list(wave), ['linuxpool'])
+            self.assertGreaterEqual(wave['linuxpool'], 2)
+            self.assertGreater(plan.wave(own, 2)['linuxpool'], wave['linuxpool'])
 
     def test_the_first_wave_wants_a_browser_only_when_one_of_its_cells_opens_one(self):
         with_browser = (fake_test('G-90', None, needs=('account', 'devices:1')), P.LINUX, 1)

@@ -252,9 +252,9 @@ class Plan(unittest.TestCase):
     def test_modal_boxes_hold_sandboxes_not_pool_hosts(self):
         test = next(t for t in meta.collect().values() if plans.ROWS[t.id].box and any(n.startswith('devices:') for n in t.needs))
         plans.MODAL = False
-        plain = plans.hosts_of(test, P.LINUX, box=True)
+        plain = plans.hosts_of(test, P.LINUX)
         plans.MODAL = True
-        modal = plans.hosts_of(test, P.LINUX, box=True)
+        modal = plans.hosts_of(test, P.LINUX)
         self.assertNotIn('modal', plain)
         self.assertGreater(modal['modal'], 0)
         self.assertLess(modal['linux'], plain['linux'])

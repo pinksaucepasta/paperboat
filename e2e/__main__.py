@@ -67,11 +67,8 @@ def main(argv=None):
     for name in ('linux', 'macos', 'windows', 'web', 'containers'):
         planning.add_argument(f'--jobs-{name}', type=int, default=0,
                               help=f'cells of the {name} queue at once (any of these gives one more estimate)')
-    planning.add_argument('--containers', action='store_true',
-                          help='Linux rows marked box=... in plan.py run their machines as Docker containers on one host')
     planning.add_argument('--modal', action='store_true',
-                          help='with --containers: the box cells\' machines are Modal sandboxes (one each, E2E_MODAL_SLOTS at once)')
-    planning.add_argument('--box-density', type=int, default=0, help='containers per Linux host (default 4)')
+                          help='the packed cells\' machines are Modal sandboxes (one each, E2E_MODAL_SLOTS at once)')
     planning.add_argument('--runs', default='', help='run dirs with a results.json to take durations from (comma separated)')
     warming = commands.add_parser('warm', help='claim hosts as `run --preclaim` does, hold them, free them (no cells)')
     warming.add_argument('wanted', help='pool=count,...: linuxpool=3,winpool=1,macpool=1')
@@ -135,19 +132,14 @@ def main(argv=None):
 
     if args.command == 'plan':
         select = (split(args.tests) or None, split(args.platforms) or None, args.copies)
-        plans.BOX_DENSITY = args.box_density or plans.BOX_DENSITY
         plans.MODAL = args.modal
-        args.containers = args.containers or args.modal
         plans.BROWSER_HOSTS = args.browser_hosts or plans.BROWSER_HOSTS
         limit = args.limit * 60
-        groups, own = plans.group_cells(tests, *select, containers=args.containers, limit=limit)
+        groups, own = plans.group_cells(tests, *select, containers=plans.packs(), limit=limit)
         by = {name: getattr(args, f'jobs_{name}') for name in ('linux', 'macos', 'windows', 'web', 'containers')
               if getattr(args, f'jobs_{name}')}
         jobs, roots = tuple(int(n) for n in split(args.jobs)), split(args.runs) or None
-        print(plans.render(groups, own, jobs, roots, by or None, args.containers))
-        if args.containers:
-            plain = plans.group_cells(tests, *select, limit=limit)
-            print('\n'.join(plans.compare(plain, (groups, own), jobs, roots, by or None)))
+        print(plans.render(groups, own, jobs, roots, by or None))
         return 0
     broken = dict(pair.split(':', 1) for pair in split(args.broken))
     from e2e.core import config

@@ -39,6 +39,7 @@ STATIC_PLATFORMS = {P.LINUX_POOL: P.LINUX, 'macpool': P.MACOS, 'winpool': P.WIND
 STATIC_NAME = re.compile(r'(?!(?:linux|circle|mac|win)pool\b)[A-Za-z0-9][A-Za-z0-9._-]{0,62}')
 STATIC_ALIAS = re.compile(r'(?:[A-Za-z0-9_][A-Za-z0-9._-]{0,62}@)?[A-Za-z0-9][A-Za-z0-9._-]{0,252}')
 BOX_PREFIX = 'az-box-'  # a box: a privileged systemd container on a claimed pool host (tools/device-smoke/boxpool.sh)
+CELL_BOX_PREFIX = BOX_PREFIX + 'c'  # one cell's own box (fixtures/packed.py): listed so it can be reached, offered to nobody
 HOLD_MINUTES = 20   # a dead cell's runner is free again after this long
 RENEW_SECONDS = 240
 
@@ -336,6 +337,7 @@ def static_candidates(pool, text, rejected, log=lambda text: None):
     not list at all (the runner tool cannot lock them)."""
     real = os.environ.get('E2E_REAL_HOSTS') == '1'  # a cell with a row that needs a real machine (plan.ROWS `real`)
     names = offered([host.name for host in static_hosts().values() if host.platform == STATIC_PLATFORMS.get(pool)
+                     and not host.name.startswith(CELL_BOX_PREFIX)
                      and not (real and host.name.startswith(BOX_PREFIX))], rejected, log)
     lines = {parts[0]: parts[1:3] for parts in (line.split() for line in text.splitlines()) if len(parts) >= 3}
     return ([name for name in names if lines.get(name) == ['up', 'FREE']],

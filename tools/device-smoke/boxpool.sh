@@ -6,6 +6,8 @@
 #   boxpool.sh up [K]       claim a pool host (a Blacksmith VM when none is free), start K boxes on it (default: from its CPUs and RAM)
 #   boxpool.sh reap         end every box host whose boxes are all free and hand the host back (run after the cells ended)
 #   boxpool.sh list         box hosts and their boxes
+#   boxpool.sh box HOST NAME     one box NAME on HOST, a pool host the caller holds (a packed E2E cell's own machine)
+#   boxpool.sh unbox HOST NAME   remove it and its registration
 #
 # One flavour only: a privileged systemd container. Plain unprivileged Docker is what pb needs to run, but Linux rows install
 # pb as system services and use iptables/nft and docker, which need systemd as PID 1 and the
@@ -22,7 +24,6 @@ KEY=${BOXPOOL_KEY:-$HOME/.ssh/winpool_controller}
 SESSION=${BOXPOOL_SESSION:-e2e-boxpool}
 RUNNER=${BOXPOOL_RUNNER:-$HOME/bin/runner}
 IMAGE=e2e-box:1
-PORT_BASE=22200
 HOLD=60
 mkdir -p "$STATE" "$(dirname "$STATIC")"
 
@@ -62,8 +63,8 @@ configure() {
 register() { # HOST NAME PORT: the ssh alias and the static-hosts line, each file under its own lock
   local host=$1 name=$2 port=$3
   ( flock 8
-    printf 'Host %s\n  HostName 127.0.0.1\n  Port %s\n  User runner\n  ProxyJump %s\n  IdentityFile %s\n  IdentitiesOnly yes\n  UserKnownHostsFile %s\n  StrictHostKeyChecking accept-new\n  LogLevel ERROR\n' \
-      "$name" "$port" "$host" "$KEY" "$KNOWN" >> "$CONF"
+    printf 'Host %s\n  HostName 127.0.0.1\n  Port %s\n  User runner\n  ProxyJump %s\n  IdentityFile %s\n  IdentitiesOnly yes\n  UserKnownHostsFile %s\n  StrictHostKeyChecking accept-new\n  HostKeyAlias %s\n  LogLevel ERROR\n' \
+      "$name" "$port" "$host" "$KEY" "$KNOWN" "$name" >> "$CONF"
     printf '%s\t%s\tlinux\n' "$name" "$name" >> "$STATIC" ) 8>"$STATE/files.lock"
 }
 
@@ -71,7 +72,41 @@ unregister() { # NAME
   ( flock 8
     sed -i "/^$1\t/d" "$STATIC"
     sed -i "/^Host $1\$/,/^  LogLevel ERROR\$/d" "$CONF"
-    ssh-keygen -q -R "[127.0.0.1]:$2" -f "$KNOWN" >/dev/null 2>&1 || true ) 8>"$STATE/files.lock"
+    ssh-keygen -q -R "$1" -f "$KNOWN" >/dev/null 2>&1 || true ) 8>"$STATE/files.lock"
+}
+
+image() { # HOST: built once, under the host's own lock (several cells ask at the same moment)
+  on "$1" "flock /tmp/pbe2e-box-image.lock sh -c '$CT_DOCKER image inspect $IMAGE >/dev/null 2>&1 || $CT_DOCKER build -q -t $IMAGE -'" <<<"$DOCKERFILE" >/dev/null
+}
+
+# HOST NAME: a running box with ssh host keys of its own (pb refuses two machines with the same ones), registered
+start_box() {
+  local host=$1 name=$2 port pub
+  pub=$(on "$host" 'cat ~/.ssh/authorized_keys')
+  on "$host" "$CT_DOCKER run -d --name $name --hostname $name --privileged --cgroupns=host --restart=no \
+    -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run:mode=755 --tmpfs /run/lock -p 127.0.0.1::22 $IMAGE >/dev/null"
+  port=$(on "$host" "$CT_DOCKER port $name 22/tcp" | sed -n '1s/.*://p')
+  [[ $port =~ ^[0-9]+$ ]] || die "$name has no ssh port"
+  printf '%s\n' "$pub" | on "$host" "$CT_DOCKER exec -i $name sh -c 'cat > /home/runner/.ssh/authorized_keys && chown runner:runner /home/runner/.ssh/authorized_keys && chmod 600 /home/runner/.ssh/authorized_keys'"
+  on "$host" "$CT_DOCKER exec $name sh -c 'rm -f /etc/ssh/ssh_host_* && ssh-keygen -A >/dev/null && for i in \$(seq 60); do systemctl restart ssh 2>/dev/null && exit 0; sleep 1; done; exit 1'" \
+    || die "$name: sshd did not start"
+  register "$host" "$name" "$port"
+  for _ in $(seq 60); do ssh -o BatchMode=yes -o ConnectTimeout=10 "$name" 'sudo -n true' </dev/null >/dev/null 2>&1 && { echo "$port"; return 0; }; sleep 3; done
+  die "$name did not answer over ssh"
+}
+
+box() { # HOST NAME
+  [[ ${1:-} =~ ^[a-z]+pool-[0-9]+$ && ${2:-} =~ ^az-box-c[0-9a-f]+$ ]] || die 'usage: box <pool host> az-box-c<hex>'
+  configure
+  image "$1"
+  start_box "$1" "$2" >/dev/null
+}
+
+unbox() { # HOST NAME
+  [[ ${1:-} =~ ^[a-z]+pool-[0-9]+$ && ${2:-} =~ ^az-box-c[0-9a-f]+$ ]] || die 'usage: unbox <pool host> az-box-c<hex>'
+  configure
+  unregister "$2"
+  on "$1" "$CT_DOCKER rm -f -v $2 >/dev/null 2>&1 || ! $CT_DOCKER inspect $2 >/dev/null 2>&1"
 }
 
 up() {
@@ -84,22 +119,13 @@ up() {
   trap 'runner free "$host" >/dev/null 2>&1 || true' ERR
   short=${host//[^0-9]/}; short=$(printf 'b%s' "$short")
   k=${want:-$(capacity "$host")}; [ "$k" -ge 1 ] || die "$host is too small for a box"
-  on "$host" "$CT_DOCKER image inspect $IMAGE >/dev/null 2>&1 || $CT_DOCKER build -q -t $IMAGE -" <<<"$DOCKERFILE" >/dev/null
-  local pub; pub=$(on "$host" 'cat ~/.ssh/authorized_keys')
+  image "$host"
   : > "$STATE/$host"
   echo "$purpose" > "$STATE/$host.purpose"
   for i in $(seq "$k"); do
-    name=az-box-$short-$i; port=$((PORT_BASE + i))
-    on "$host" "$CT_DOCKER run -d --name $name --hostname $name --privileged --cgroupns=host --restart=no \
-      -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run:mode=755 --tmpfs /run/lock -p 127.0.0.1:$port:22 $IMAGE >/dev/null"
-    printf '%s\n' "$pub" | on "$host" "$CT_DOCKER exec -i $name sh -c 'cat > /home/runner/.ssh/authorized_keys && chown runner:runner /home/runner/.ssh/authorized_keys && chmod 600 /home/runner/.ssh/authorized_keys'"
-    echo "$name $port" >> "$STATE/$host"
-    register "$host" "$name" "$port"
-  done
-  for i in $(seq "$k"); do
     name=az-box-$short-$i
-    for _ in $(seq 60); do ssh -o BatchMode=yes -o ConnectTimeout=10 "$name" 'sudo -n true' </dev/null 2>/dev/null && break; sleep 3; done \
-      || die "$name did not answer over ssh"
+    port=$(start_box "$host" "$name")
+    echo "$name $port" >> "$STATE/$host"
     echo "$name"
   done
   trap - ERR
@@ -109,7 +135,7 @@ teardown() { # HOST: remove its boxes, their registration, and free the host. Th
   local host=$1 name port
   while read -r name port <&3; do
     on "$host" "$CT_DOCKER rm -f $name >/dev/null 2>&1 || true" || true
-    unregister "$name" "$port"
+    unregister "$name"
     runner free "$name" >/dev/null 2>&1 || true
   done 3< "$STATE/$host"
   rm -f "$STATE/$host" "$STATE/$host.purpose"
@@ -135,5 +161,7 @@ case ${1:-} in
   up) shift; up "$@" ;;
   reap) reap ;;
   list) list ;;
-  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  box) shift; box "$@" ;;
+  unbox) shift; unbox "$@" ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

@@ -205,9 +205,7 @@ class ContainerDevice(PosixDevice):
         info = self.host.run(f'{self.docker} info --format {{{{.ServerVersion}}}}', timeout=90)
         if info.code:
             raise V.SetupError(f'docker is not usable on {self.host.alias} (exit {info.code}): {info.output[-500:]}')
-        pull = self._docker(f'pull -q {shlex.quote(self.image)}', timeout=600)
-        if pull.code:
-            raise V.SetupError(f'could not pull {self.image} on {self.host.alias}: {pull.stderr[-800:]}')
+        self._fetch_image()
         # The main process follows the daemon log, so `docker logs` holds what pb daemon printed.
         main = f'mkdir -p /var/log/pbe2e && : >> {DAEMON_LOG} && exec tail -n +1 -f {DAEMON_LOG}'
         self.created = True  # before the run: cleanup must remove a half-made container
@@ -222,6 +220,11 @@ class ContainerDevice(PosixDevice):
             self.sh(f'mkdir -p /var/log/pbe2e && : >> {DAEMON_LOG}', timeout=60).ok()
         digest = self._docker(f"image inspect --format '{{{{index .RepoDigests 0}}}}' {shlex.quote(self.image)}")
         self.image_digest = digest.stdout.strip()
+
+    def _fetch_image(self):
+        pull = self._docker(f'pull -q {shlex.quote(self.image)}', timeout=600)
+        if pull.code:
+            raise V.SetupError(f'could not pull {self.image} on {self.host.alias}: {pull.stderr[-800:]}')
 
     def _packages(self, table):
         done = self.sh(table[self.platform], timeout=600)
@@ -585,3 +588,31 @@ class ContainerDevice(PosixDevice):
                 self.pb_installs = {}
         if left:
             raise AssertionError(f'LEFT BEHIND on {self.label}: ' + '; '.join(left))
+
+
+# The machine a packed cell gets where it asked for a Linux one: pb's container mode (no systemd), on an image that has
+# what a Linux row finds on a server (sudo, python3, sshd, the usual tools). The container rows keep stock images.
+PACK_IMAGE = 'pbe2e-plain:1'
+PACK_PACKAGES = ('ca-certificates curl openssh-client openssh-server sudo python3 rsync procps iproute2 iputils-ping '
+                 'bash-completion zsh fish git jq unzip')
+PACK_DOCKERFILE = (f'FROM {P.CONTAINER_IMAGES[P.UBUNTU]}\n'
+                   'RUN export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && '
+                   f'apt-get install -y -qq --no-install-recommends {PACK_PACKAGES} >/dev/null && rm -f /etc/ssh/ssh_host_*\n')
+
+
+class PackedDevice(ContainerDevice):
+    def __init__(self, label, platform, host, log=lambda result: None):
+        super().__init__(label, platform, host, log)
+        self.image = PACK_IMAGE
+
+    def _fetch_image(self):
+        """Built once per host, under the host's own lock: the cells that share it ask at the same moment."""
+        build = f'{self.docker} image inspect {PACK_IMAGE} >/dev/null 2>&1 || {self.docker} build -q -t {PACK_IMAGE} - >/dev/null'
+        done = self.host.run(f'flock /tmp/pbe2e-pack-image.lock sh -c {shlex.quote(build)}', timeout=900,
+                             input=PACK_DOCKERFILE.encode())
+        if done.code:
+            raise V.SetupError(f'could not build {PACK_IMAGE} on {self.host.alias}: {done.output[-800:]}')
+
+    def _packages(self, table):
+        """Already in the image; an sshd host key of this machine's own, as every server has."""
+        self.sh('ssh-keygen -A >/dev/null', timeout=120).ok()

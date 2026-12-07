@@ -6,7 +6,7 @@ import secrets
 import time
 
 from e2e.core import config, platforms as P, verdict as V
-from e2e.fixtures import blacksmith, build, durations, hostbudget, hostmark, modal_host, netblock, pool, removal_logs, uninstall
+from e2e.fixtures import blacksmith, build, durations, hostbudget, hostmark, modal_host, netblock, packed, pool, removal_logs, uninstall
 from e2e.platforms import guard
 from e2e.platforms.container import ContainerDevice
 from e2e.platforms.linux import LinuxDevice
@@ -110,7 +110,7 @@ def acquire(t, role, platform, among=None, unused=False):
             claim.set_lease(lease_ends[claim.name])
             if claim.first:
                 claim.set_memory(memory_kb(device.host))
-        if t.platform in P.CONTAINERS and not slot:
+        if isinstance(claim, hostbudget.Place) or (t.platform in P.CONTAINERS and not slot):
             check = device.host.run(f'{ContainerDevice.docker} info --format {{{{.ServerVersion}}}}', timeout=90)
             if check.code:
                 raise V.SetupError(f'docker is not usable: {check.output[-300:]}')
@@ -121,13 +121,34 @@ def acquire(t, role, platform, among=None, unused=False):
     shared = False  # a slot on a browser host that other cells use too
     reserved = t.linux_hosts or []
     # a slot is the browser's alone; with a host per cell (E2E_BROWSER_SLOTS=1) the browser takes a reserved host
-    slots = [claim for claim in reserved if isinstance(claim, hostbudget.Slot)]
-    hosts = [claim for claim in reserved if claim not in slots]
+    places = [claim for claim in reserved if isinstance(claim, hostbudget.Place)]
+    slots = [claim for claim in reserved if isinstance(claim, hostbudget.Slot) and claim not in places]
+    hosts = [claim for claim in reserved if claim not in slots and claim not in places]
     wanted = next(iter(slots if role == 'browser' and slots else hosts), None)
+
+    def packed_machine(name):
+        host = pool.golden_host(name)
+        if not host.probe():
+            raise V.SetupError('does not answer over ssh')
+        left = pool.require_lease(host, name, need, t.log)
+        lease_ends[name] = None if left is None else time.time() + left
+        label = f'{role}-{name}-{secrets.token_hex(2)}'
+        device = packed.machine(platform, label, host, hostbudget.packing(), lambda result: t.command(label, result))
+        device.keep_logs = functools.partial(removal_logs.save, t)
+        return device
+
     if among is None and role != 'browser' and modal_host.wants(platform, t.test):  # the browser runner needs Playwright's pool host
         claim = modal_host.take(t, platform, need, purpose)  # a sandbox of its own: no pool host, nothing shared
         try:
             device = prepare(claim.name)
+        except BaseException:
+            claim.release()
+            raise
+    elif linux and places and among is None and role != 'browser':
+        claim = places[0]
+        reserved.remove(claim)
+        try:
+            device = packed_machine(claim.name)
         except BaseException:
             claim.release()
             raise
@@ -166,7 +187,10 @@ def acquire(t, role, platform, among=None, unused=False):
                 if stuck:  # the cell's own cleanup could not lift a block: not a clean host, so not handed back
                     claim.keep('a network block on it is not verified removed')
                     raise AssertionError(netblock.loud(stuck[0], 'the host was not handed back'))
-                claim.release()
+                try:
+                    packed.drop(device)
+                finally:
+                    claim.release()
 
     def record_problem(what, text):
         path = t.dir / f'problem-{device.label}-{secrets.token_hex(2)}.log'
@@ -287,8 +311,14 @@ def reserve_linux(t, need, prepare):
     if not count:
         t.linux_hosts = []
         return
+    browser = hostbudget.wants_browser(t.test)
+    machines, weight = 0, 1
+    if hostbudget.packing():  # the cell's machines are containers on shared hosts; only the browser keeps its own
+        machines, count = count - int(browser), int(browser)
+        weight = 1 if t.platform in P.CONTAINERS else hostbudget.UNITS[hostbudget.packing()]
     purpose = f'golden {t.test.id} {t.platform}#{t.copy} {t.tag} linux x{count}'
-    claims = list(hostbudget.reserve(t, count, need, purpose, prepare, browser=hostbudget.wants_browser(t.test)))
+    packed_places = {'machines': machines, 'weight': weight} if machines else {}
+    claims = list(hostbudget.reserve(t, count, need, purpose, prepare, browser=browser, **packed_places))
     t.linux_hosts = claims
     t.cleanup(lambda: hostbudget.release(claims, t.log), 'free reserved Linux hosts the cell never used')
 

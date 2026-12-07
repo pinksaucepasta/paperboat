@@ -51,7 +51,8 @@ def plan(tests, ids=None, platforms=None, copies=3, data=None):
 def plan_grouped(tests, ids=None, platforms=None, copies=3, data=None):
     """The cells of `e2e run --grouped`: the group cells (longest first), then the cells of their own as plan() orders
     them. Every group cell is one process; every row of it still gets a record."""
-    groups, own = plans.group_cells(tests, ids, platforms, copies, limit=plans.LIMIT)
+    # packed: a group's rows that allow containers without systemd are a cell of their own (`<name>-box`)
+    groups, own = plans.group_cells(tests, ids, platforms, copies, containers=plans.packs(), limit=plans.LIMIT)
     table = plans.measured()
     groups.sort(key=lambda group: (-plans.group_cost(group, table, None)['seconds'], group.name, group.platform, group.copy))
     return groups + (longest_first(own, data) if own else [])
@@ -74,7 +75,7 @@ def launch(run_dir, run_id, test, platform, copy, broken, operator_lock, announc
         with open(directory / 'process.log', 'wb') as output:
             process = subprocess.Popen(argv, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT,
                                        stdin=subprocess.DEVNULL, start_new_session=True,
-                                       env=dict(os.environ, E2E_RUN_DIR=str(run_dir), **(extra_env or {}), **plans.real_env([test.id])))
+                                       env=dict(os.environ, E2E_RUN_DIR=str(run_dir), **(extra_env or {}), **plans.cell_env([test.id])))
             hung = False
             try:
                 process.wait(QUEUE_WAIT + RUNNER_WAIT + SETUP_BUDGET + test.timeout + CLEANUP_GRACE)
@@ -121,7 +122,7 @@ def launch_group(run_dir, run_id, group, broken, announce, extra_env=None):
     with open(directory / 'process.log', 'wb') as output:
         process = subprocess.Popen(argv, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                    start_new_session=True,
-                                   env=dict(os.environ, E2E_RUN_DIR=str(run_dir), **(extra_env or {}), **plans.real_env(group.ids)))
+                                   env=dict(os.environ, E2E_RUN_DIR=str(run_dir), **(extra_env or {}), **plans.cell_env(group.ids)))
         hung = False
         try:
             process.wait(budget)

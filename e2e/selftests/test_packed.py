@@ -1,0 +1,149 @@
+"""Packed cells: which machines a cell gets, their places on shared hosts, and that a place is a container of the cell's
+own. The claim code is the real one over test_mac_last's fake runner tool. No ssh, no docker."""
+import os
+import subprocess
+import unittest
+from unittest import mock
+
+from e2e.core import context, meta, platforms as P, plan, verdict as V
+from e2e.fixtures import devices, hostbudget, packed, pool
+from e2e.platforms.container import PackedDevice
+from e2e.platforms.linux import LinuxDevice
+from e2e.selftests.test_hostbudget import world_of
+
+BOARD = ''.join(f'linuxpool-{slot} up FREE\n' for slot in range(1, 5))
+
+
+class Kinds(unittest.TestCase):
+    def test_a_cell_gets_the_lightest_machine_all_its_rows_allow(self):
+        self.assertEqual(plan.machine_kind(['G-10', 'G-11']), 'plain')
+        self.assertEqual(plan.machine_kind(['G-12', 'G-13']), 'systemd')
+        self.assertEqual(plan.machine_kind(['G-10', 'G-47']), 'real')
+        for test_id in ('G-32', 'G-47', 'G-48'):
+            self.assertEqual(plan.machine_kind([test_id]), 'real', test_id)
+
+    def test_the_runner_tells_the_cell_and_e2e_pack_0_turns_it_off(self):
+        with mock.patch.dict(os.environ, {'E2E_PACK': ''}):
+            self.assertEqual(plan.cell_env(['G-10']), {'E2E_MACHINES': 'plain'})
+            self.assertEqual(plan.cell_env(['G-04']), {'E2E_MACHINES': 'systemd'})
+            self.assertEqual(plan.cell_env(['G-47']), {'E2E_REAL_HOSTS': '1', 'E2E_MACHINES': ''})
+        with mock.patch.dict(os.environ, {'E2E_PACK': '0'}):
+            self.assertEqual(plan.cell_env(['G-10']), {'E2E_MACHINES': ''})
+
+    def test_the_plan_counts_a_packed_machine_as_its_share_of_a_host(self):
+        with mock.patch.dict(os.environ, {'E2E_PACK': '', 'E2E_PACK_UNITS': '10'}):
+            self.assertEqual(plan.machine_hosts(2, ['G-10'], P.LINUX), 0.2)
+            self.assertEqual(plan.machine_hosts(2, ['G-13'], P.LINUX), 0.4)
+            self.assertEqual(plan.machine_hosts(4, ['G-07'], P.ALPINE), 0.4)
+            self.assertEqual(plan.machine_hosts(2, ['G-47'], P.LINUX), 2)
+
+
+class Places(unittest.TestCase):
+    def setUp(self):
+        self.world = world_of(self, BOARD)
+        patch = mock.patch.dict(os.environ, {'E2E_PACK_UNITS': '4'})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def held(self):
+        return sorted(path.name for path in self.world.locks.glob('*') if (path / 'owner').exists())
+
+    def take(self, ticket, machines, weight=1, count=0):
+        claims = hostbudget.take_all(ticket, count, 100, f'golden {ticket}', {}, machines=machines, weight=weight)
+        if claims:
+            self.addCleanup(hostbudget.release, claims)
+        return claims
+
+    def test_cells_share_hosts_and_the_last_one_out_frees_them(self):
+        first = self.take('a', 3)
+        second = self.take('b', 3)
+        one = first[0].name
+        self.assertEqual([c.name for c in first], [one] * 3)
+        other = second[1].name
+        self.assertEqual([c.name for c in second], [one, other, other], 'the free unit first, then a new host')
+        self.assertNotEqual(one, other)
+        self.assertEqual(self.held(), sorted([one, other]))
+        hostbudget.release(first)
+        self.assertEqual(self.held(), sorted([one, other]), 'the other cell is still on it')
+        hostbudget.release(second)
+        self.assertEqual(self.held(), [])
+
+    def test_a_heavier_machine_takes_more_of_a_host(self):
+        claims = self.take('a', 3, weight=2)
+        names = [c.name for c in claims]
+        self.assertEqual((names[0] == names[1], names[1] == names[2]), (True, False), names)
+
+    def test_it_takes_all_or_nothing(self):
+        for slot in (1, 2, 3):
+            (self.world.locks / f'linuxpool-{slot}').mkdir(parents=True)
+            (self.world.locks / f'linuxpool-{slot}' / 'owner').write_text('another lane\n')
+        self.assertIsNone(self.take('a', 8))
+        self.assertEqual(self.held(), ['linuxpool-1', 'linuxpool-2', 'linuxpool-3'])
+
+    def test_a_host_of_known_size_holds_what_its_memory_does(self):
+        with mock.patch.dict(os.environ, {'E2E_PACK_UNITS': ''}):
+            self.assertEqual(hostbudget.pack_units(None), hostbudget.PACK_UNITS)
+            self.assertEqual(hostbudget.pack_units(16_000_000), 18)
+            self.assertEqual(hostbudget.pack_units(1_000_000), 2)
+
+
+class Machines(unittest.TestCase):
+    def claim(self, kind, test_id='G-10'):
+        world = world_of(self, BOARD)
+        calls = []
+
+        def boxpool(*arguments, **_):
+            calls.append(arguments)
+            return subprocess.CompletedProcess([], 0, '', '')
+        def host(name):
+            return mock.MagicMock(alias=name, claimed_as=name, **{'probe.return_value': True, 'run.return_value.code': 0,
+                                                                 'run.return_value.output': 'MemTotal: 16374000 kB\n'})
+        for patch in (mock.patch.dict(os.environ, {'E2E_MACHINES': kind}), mock.patch.object(packed, 'boxpool', boxpool),
+                      mock.patch.object(pool, 'golden_host', host),
+                      mock.patch.object(devices.uninstall, 'check'), mock.patch.object(devices.removal_logs, 'save_after'),
+                      mock.patch.object(PackedDevice, 'cleanup', lambda self: calls.append(('cleanup', self.label))),
+                      mock.patch.object(LinuxDevice, 'cleanup', lambda self: calls.append(('cleanup', self.label)))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        test = meta.golden('G-12', title='t', platforms=(P.LINUX,), asserts=['a'], timeout=60, needs=('devices:2',),
+                           breaks={'x': 'break x'})(lambda t: None).golden
+        t = world.cell(test, P.LINUX)
+        found = [devices.acquire(t, role, P.LINUX) for role in ('client', 'target')]
+        return world, t, found, calls
+
+    def test_plain_machines_are_containers_of_their_own_on_one_shared_host(self):
+        world, t, (client, target), _ = self.claim('plain')
+        self.assertIsInstance(client, PackedDevice)
+        self.assertNotEqual((client.container, client.label), (target.container, target.label))
+        self.assertEqual(client.os, 'container')
+        self.assertEqual(len([e for e in world.events if e[0] == 'take']), 1, 'one host for both')
+
+    def test_systemd_machines_are_boxes_started_on_the_host_and_removed_with_the_cell(self):
+        world, t, (client, target), calls = self.claim('systemd')
+        self.assertIsInstance(client, LinuxDevice)
+        boxes = [c for c in calls if c[0] == 'box']
+        self.assertEqual(len(boxes), 2)
+        self.assertEqual(boxes[0][1], boxes[1][1], 'both on the one shared host')
+        self.assertTrue(all(c[2].startswith(pool.CELL_BOX_PREFIX) for c in boxes), boxes)
+        self.assertEqual(len({c[2] for c in boxes}), 2)
+
+    def test_a_box_that_cannot_start_is_removed_and_fails_the_setup(self):
+        calls = []
+
+        def boxpool(*arguments, **_):
+            calls.append(arguments[0])
+            return subprocess.CompletedProcess([], 1 if arguments[0] == 'box' else 0, 'no docker', '')
+        with mock.patch.object(packed, 'boxpool', boxpool):
+            with self.assertRaisesRegex(V.SetupError, 'no docker'):
+                packed.machine(P.LINUX, 'x', mock.Mock(alias='linuxpool-1'), 'systemd', lambda result: None)
+        self.assertEqual(calls, ['box', 'unbox'])
+
+    def test_a_cells_own_box_is_offered_to_nobody(self):
+        hosts = {name: pool.StaticHost(name, name, P.LINUX) for name in ('az-box-c0abc', 'az-box-b2-1')}
+        with mock.patch.object(pool, 'static_hosts', return_value=hosts), mock.patch.object(pool.guard, 'require_golden'):
+            board = 'az-box-c0abc up FREE\naz-box-b2-1 up FREE\n'
+            self.assertEqual(pool.static_candidates(P.LINUX_POOL, board, {})[0], ['az-box-b2-1'])
+
+
+if __name__ == '__main__':
+    unittest.main()

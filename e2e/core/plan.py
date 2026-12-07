@@ -66,7 +66,7 @@ ROWS = {
     'G-06': own('Windows installer + pb setup on a fresh host; uninstalled at its cleanup'),
     'G-07': own('stock containers without systemd: restarts the container, kill -9 of the daemon, foreign-owned inbox', box='it is the container row already; its containers can share hosts (density) instead of one host each'),
     'G-08': own('pairs fresh machines with one-shot tokens and asserts the account lists exactly one machine', box='pb pair with a token in a container: the row has a container branch (hostname, foreground daemon)'),
-    'G-09': last('presence', 10, 'stops the observed machine (pb service stop, Windows OS stop); it is started again at the row\'s end'),
+    'G-09': last('presence', 10, 'stops the observed machine (pb service stop, Windows OS stop); it is started again at the row\'s end', box="pb service stop/start and the offline bound; the foreground daemon is the service in container mode"),
     'G-10': shared('presence', 'console terminal on a paired machine; sessions it opens are its own', box="terminal sessions over the daemon's websocket; no service manager involved"),
     'G-11': shared('presence', 'pb new/detach/attach on a paired machine; the session it leaves is its own', box='pb new/detach/attach is the daemon and a pty'),
     'G-12': shared('pair', 'takes the target offline for the offline-error step; brings it back at the row\'s end', box="exec output, exit code, stdin; the offline error is the server's presence, a stopped foreground daemon is as offline"),
@@ -91,23 +91,44 @@ ROWS = {
     'G-31': shared('web-pages', 'records and replays a session on a paired machine; the vault it makes stays on the account', box="a recording is the daemon's pty and the console player"),
     'G-32': own('network cuts, relay and edge failover on hosts placed in EU and US', real="hosts placed in the EU and the US (needs placed:2, claimed by name): Modal's region= option exists (docs/guide/region-selection) but the placed-host claim is not built on it yet"),
     'G-33': own('the published one-liner on a Mac/Windows host no pb was ever installed on; uninstalled at its end'),
-    'G-34': own('recipe machines pulling a private GitHub config; two fresh machines, revoked at its end, no cell account'),
+    'G-34': own('recipe machines pulling a private GitHub config; two fresh machines, revoked at its end, no cell account', box="recipe machines pull a private config; no service manager involved"),
     'G-35': own('recipe env vault on a fresh target machine that ends uninstalled'),
-    'G-36': last('team', 35, 'buys the cell team (shared with G-15) and member, shares the machine into it, sets a deny rule and tokens; the smoke restores the policy, the token holder ends signed out, the share is removed'),
+    'G-36': last('team', 35, 'buys the cell team (shared with G-15) and member, shares the machine into it, sets a deny rule and tokens; the smoke restores the policy, the token holder ends signed out, the share is removed', box="private local access, policy and tokens on the daemon; no service manager involved"),
     'G-37': last('presence', 5, 'buys its own team for session sharing, revokes and pauses machines and services of its own throwaway containers, starts docker containers on the client host'),
     'G-39': own('buys its own team, signs a second account in, enrolls containers and changes the smoke\'s paid team (Require SSO): its README says OWN'),
-    'G-40': shared('pair', 'exec --timeout, Ctrl-C, a 30-minute command, pb ping and pb wait on the paired machines; its remote processes end with the row'),
+    'G-40': shared('pair', 'exec --timeout, Ctrl-C, a 30-minute command, pb ping and pb wait on the paired machines; its remote processes end with the row', box="exec timeout, Ctrl-C, long command, ping and wait are the daemon"),
     'G-42': own('signs a throwaway account up and deletes it; the shared account is only read'),
-    'G-44': shared('pair', 'generates and sources completion scripts, reads machine names; installs only a missing bash-completion package'),
+    'G-44': shared('pair', 'generates and sources completion scripts, reads machine names; installs only a missing bash-completion package', box="completion scripts and machine names"),
     'G-45': own('cuts the network of its two machines (the client for a 5 minute blip and a refused-relay window, the target for UDP): its README says OWN'),
     'G-46': own('cuts the API addresses on its own hosts and drives its own paired containers'),
     'G-47': own('restarts the daemon and reboots its own claimed hosts (sudo -n systemctl reboot / shutdown -r now, Windows reboot); sleep/wake is a recorded SKIP; a rebooted host is no fixture for another row', real="a real reboot: on a Modal Linux host `systemctl reboot` neither changed the boot id nor brought ssh back within 185 s (measured 2026-12-03); the harness cannot reboot a sandbox's kernel"),
-    'G-48': own('plan limits on a throwaway account of its own: refuses oversized transfers and bursts that block sign-in from the host network for about a minute; free_plan.py refuses an account that bought seats'),
+    'G-48': own('plan limits on a throwaway account of its own: refuses oversized transfers and bursts that block sign-in from the host network for about a minute; free_plan.py refuses an account that bought seats', real="its sign-in burst gets the egress address refused for about a minute, which every container on the host shares"),
     'G-51': own('buys, cancels and removes seats on throwaway accounts of its own with fixture containers on the Linux host'),
-    'G-52': last('pair', 25, 'logout, pb switch, an interrupted pb setup and pb reset then pb pair: signs the shared machine out and re-pairs it (proven enrolled in cleanup), so G-13 stays the last of the cell'),
-    'G-54': shared('pair', 'reads the CLI against the reference pages and runs refusals; the offline machine step restores the target in cleanup'),
-    'G-57': own('buys its own paid team (Stripe sandbox) for the team bucket, then cancels the plan at once: the plan loss ends the account fixture, split from G-31 so G-31 stays under 30 minutes'),
+    'G-52': last('pair', 25, 'logout, pb switch, an interrupted pb setup and pb reset then pb pair: signs the shared machine out and re-pairs it (proven enrolled in cleanup), so G-13 stays the last of the cell', box="switch, logout, setup recovery and reset then pair on the daemon"),
+    'G-54': shared('pair', 'reads the CLI against the reference pages and runs refusals; the offline machine step restores the target in cleanup', box="reads the CLI against the reference pages and runs refusals"),
+    'G-57': own('buys its own paid team (Stripe sandbox) for the team bucket, then cancels the plan at once: the plan loss ends the account fixture, split from G-31 so G-31 stays under 30 minutes', box="the owner machine does plain pb operations; the bucket is on its own fixture host"),
 }
+
+
+def machine_kind(ids):
+    """What the Linux machines of a cell running these rows can be: 'real' hosts, 'plain' containers without systemd
+    (every row says its checks are the same there: Row.box), else 'systemd' containers."""
+    rows = [ROWS.get(i, Row('', '')) for i in ids]
+    if any(row.real for row in rows):
+        return 'real'
+    return 'plain' if all(row.box for row in rows) else 'systemd'
+
+
+def cell_env(ids):
+    """What the runner tells a cell about its machines. E2E_PACK=0: every Linux machine is a whole host, as before."""
+    kind = machine_kind(ids)
+    if kind == 'real' or not packs():
+        return dict(real_env(ids), E2E_MACHINES='')
+    return {'E2E_MACHINES': kind}
+
+
+def packs():
+    return os.environ.get('E2E_PACK') != '0'
 
 
 def real_env(ids):
@@ -182,16 +203,12 @@ def check_order(ids):
 
 
 
-# A Linux host with 4 vCPU and about 8 GB (a pool runner; fixtures/hostbudget.py counts 4 browser slots on 7.5 GB or more)
-# holds 4 device containers: a pb daemon with a shell is about 150 MB and a few percent of one CPU, a stock image 100 MB on
-# disk; the headroom is for the build copy, docker itself and a row's transfers. E2E_BOX_DENSITY or `plan --box-density`.
-BOX_DENSITY = int(os.environ.get('E2E_BOX_DENSITY') or 4)
 # `plan --modal`: a box cell's machines are Modal sandboxes (fixtures/modal_host.py), one each, not containers on a pool
 # host. The workspace's concurrent-container limit is their pool: 250, measured on 2026-12-02 (Starter plan documents 100).
 MODAL = False
 MODAL_SLOTS = int(os.environ.get('E2E_MODAL_SLOTS') or 250)
 
-GROUPED = P.HOSTS + (P.WEB,)  # the platforms a group cell exists for; a container row is always a cell of its own
+GROUPED = P.HOSTS + (P.WEB,)  # the platforms a group cell exists for; a stock-image container row is a cell of its own
 
 
 @dataclasses.dataclass(frozen=True)
@@ -201,7 +218,7 @@ class Group:
     platform: str
     copy: int
     tests: tuple
-    box: bool = False  # its machines are Docker containers on one claimed Linux host (`plan --containers`)
+    box: bool = False  # its machines are containers without systemd (every row says so: Row.box)
 
     @property
     def ids(self):
@@ -220,7 +237,7 @@ def group_cells(tests, ids=None, platforms=None, copies=3, containers=False, lim
     """([Group], [(Test, platform, copy)]): the group cells (one per group name, platform and copy) and the cells of
     their own (OWN rows, container rows) of the selection. The same selection rules as runner.plan: an unknown id or an
     empty selection is an error. `containers`: on Linux (and the web cells, whose machines are Linux), the rows whose
-    Row.box says their checks are the same in a container run in a `<name>-box` cell of Docker containers on one host.
+    Row.box says their checks are the same in a container run in a `<name>-box` cell of their own.
     `limit`: seconds; a group whose cell would take longer is split into `<name>`, `<name>-2`, ... (pack()), each with its
     own sign-up and machines."""
     unknown = sorted(set(ids or ()) - set(tests))
@@ -353,21 +370,26 @@ def pack(tests, platform, limit=LIMIT, table=None):
                   key=lambda rows: rows[0].id)
 
 
-def box_hosts(devices):
-    """Linux hosts for `devices` containers: BOX_DENSITY to a host, and two hosts at least once there are two devices, so
-    that a pair of them still crosses a real network and the relay path (a same-host pair may take a local path)."""
-    return 0 if not devices else max(2 if devices >= 2 else 1, -(-devices // BOX_DENSITY))
+def machine_hosts(devices, ids, platform):
+    """Linux hosts that `devices` machines of a cell running these rows hold: whole ones, or their share of the pack
+    hosts they sit on (hostbudget.pack_units, a systemd container weighing more than a plain one)."""
+    from e2e.fixtures import hostbudget
+    kind = machine_kind(ids)
+    if kind == 'real' or not packs():
+        return devices
+    weight = 1 if platform in P.CONTAINERS else hostbudget.UNITS[kind]
+    return devices * weight / hostbudget.pack_units()
 
 
-def hosts_of(test, platform, box=False):
+def hosts_of(test, platform):
     """{pool: hosts} a cell of the row holds all the time: Linux (devices, the browser runner's share), the Mac or Windows
     host when the row claims one (the platform's machine is one of the devices), and `browser`: that share alone, which
-    the runner's browser hosts (E2E_BROWSER_SLOTS cells each) are limited in. `box`: its devices are containers."""
+    the runner's browser hosts (E2E_BROWSER_SLOTS cells each) are limited in."""
     from e2e.fixtures import hostbudget
     browser = int(hostbudget.wants_browser(test)) / hostbudget.browser_slots()
     devices = hostbudget.linux_need(test, platform) - int(hostbudget.wants_browser(test))
     modal = MODAL and platform != P.ALPINE and not ROWS.get(test.id, Row('', '')).real
-    pools = {'linux': (0 if modal else box_hosts(devices) if box else devices) + browser, 'browser': browser}
+    pools = {'linux': (0 if modal else machine_hosts(devices, [test.id], platform)) + browser, 'browser': browser}
     if modal and devices:  # E2E_MODAL=1: every Linux machine is a Modal sandbox, a Mac's or Windows host's peer too
         pools['modal'] = devices
     if platform in (P.MACOS, P.WINDOWS) and any(need.startswith('devices:') for need in test.needs):
@@ -386,21 +408,15 @@ def installs_of(test):
     return sum(int(n.partition(':')[2]) for n in test.needs if n.startswith('devices:'))
 
 
-def boxed(test, platform, containers):
-    """A cell of its own is run in containers: asked for, the row says its checks are the same, and its machines are
-    Linux ones (a Mac or Windows row tests that OS)."""
-    return bool(containers and platform not in (P.MACOS, P.WINDOWS) and ROWS.get(test.id, Row('', '')).box)
-
-
 def job_pool(platform):
     """The queue a platform's cells wait in: one per `e2e run` of the golden (containers share one)."""
     return 'containers' if platform in P.CONTAINERS else platform
 
 
-def own_cost(test, platform, table=None, data=None, containers=False):
+def own_cost(test, platform, table=None, data=None):
     fixture, steps, cleanup = cell_parts([test], platform, table)
     return {'seconds': fixture + steps + cleanup, 'fixture': fixture, 'steps': steps, 'setup': fixture,
-            'hosts': hosts_of(test, platform, boxed(test, platform, containers)), 'source': row_steps(test, platform, table)[1],
+            'hosts': hosts_of(test, platform), 'source': row_steps(test, platform, table)[1],
             'accounts': accounts_of(test), 'installs': installs_of(test), 'jobs': job_pool(platform),
             'label': f'{test.id} {platform}', 'why': ROWS[test.id].why if test.id in ROWS else ''}
 
@@ -415,7 +431,7 @@ def group_cost(group, table=None, data=None):
     share = int(wanted['account']) / hostbudget.browser_slots()
     peers = machines - (1 if group.platform in (P.MACOS, P.WINDOWS) and machines else 0)
     modal = MODAL and group.platform != P.ALPINE and not any(test.id in ROWS and ROWS[test.id].real for test in group.tests)
-    linux = (0 if modal else box_hosts(machines) if group.box else peers) + share
+    linux = (0 if modal else machine_hosts(peers, group.ids, group.platform)) + share
     hosts = {'linux': linux, 'browser': share}
     if modal and peers:
         hosts['modal'] = peers
@@ -524,10 +540,10 @@ def scenarios(jobs=JOBS, by=None):
     return found
 
 
-def estimate(groups, own, jobs=JOBS, roots=None, data=None, by=None, pools=None, containers=False):
+def estimate(groups, own, jobs=JOBS, roots=None, data=None, by=None, pools=None):
     """The plan's cost, grouped against today's mode for the same selection: one cell per row, platform and copy."""
     table = measured(roots)
-    grouped_cells = [group_cost(group, table) for group in groups] + [own_cost(t, p, table, None, containers) for t, p, _ in own]
+    grouped_cells = [group_cost(group, table) for group in groups] + [own_cost(t, p, table, None) for t, p, _ in own]
     todays = list(own)
     for group in groups:
         todays += [(test, group.platform, group.copy) for test in group.tests]
@@ -576,26 +592,10 @@ def limiting(result, label):
     return name, seconds, ramp, run['wall']
 
 
-def compare(plain, with_boxes, jobs=JOBS, roots=None, by=None):
-    """Lines: the grouped plan without and with `--containers`. plain, with_boxes: (groups, own) of group_cells."""
-    one = estimate(*plain, jobs, roots, by=by)['grouped']
-    two = estimate(*with_boxes, jobs, roots, by=by, containers=True)['grouped']
-    sizes = pool_sizes()
-    lines = ['', f'{"WITHOUT / WITH --containers":30}{"grouped":>12}{"+ containers":>14}']
-    for label, key in (('cells', 'cells'), ('sign-ups (accounts)', 'accounts'), ('installs + pairings', 'installs')):
-        lines.append(f'{label:30}{one[key]:>12}{two[key]:>14}')
-    lines.append(f'{"host-hours linux":30}{one["host_seconds"]["linux"] / 3600:>12.1f}{two["host_seconds"]["linux"] / 3600:>14.1f}')
-    lines.append(f'{"lower bound, linux (h)":30}{one["host_seconds"]["linux"] / 3600 / sizes["linux"]:>12.2f}'
-                 f'{two["host_seconds"]["linux"] / 3600 / sizes["linux"]:>14.2f}')
-    for label in one['runs']:
-        lines.append(f'{"wall, " + label + " (min)":30}{one["runs"][label]["wall"] / 60:>12.0f}{two["runs"][label]["wall"] / 60:>14.0f}')
-    return lines
-
-
-def render(groups, own, jobs=JOBS, roots=None, by=None, containers=False):
+def render(groups, own, jobs=JOBS, roots=None, by=None):
     """The text `python3 -m e2e plan` prints."""
     from e2e.core import group as G
-    result = estimate(groups, own, jobs, roots, by=by, containers=containers)
+    result = estimate(groups, own, jobs, roots, by=by)
     cells = result['cells']
     lines = [f'GROUP CELLS (each: one sign-up, its rows\' machines paired once, one team if a row needs it, one browser '
              f'runner; at most {LIMIT // 60} min)']

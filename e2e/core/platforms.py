@@ -1,7 +1,7 @@
 """Platform ids and the one place that pins the stock container images.
 
-The images are the unmodified official ones. The harness never builds an image: whatever pb needs on top of
-them must come from the published installer.
+The images are the unmodified official ones, and the container rows run exactly those: whatever pb needs on top of
+them must come from the published installer. A packed cell's machines (fixtures/packed.py) are images built on top.
 """
 import os
 
