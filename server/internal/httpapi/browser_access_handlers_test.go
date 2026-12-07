@@ -55,6 +55,7 @@ func TestBrowserAccessClassificationPreservesMixedOperationalFailure(t *testing.
 		{"access denied", browseraccess.ErrAccessDenied, 403, "forbidden"},
 		{"no edge decision", browseringress.ErrNoEdgeDecision, 503, "edge_decision_unavailable"},
 		{"capacity", lazyaccess.ErrCapacity, 429, "activation_limit"},
+		{"browser access capacity", browseraccess.ErrCapacity, 429, "browser_access_busy"},
 		{"activation timeout", &lazyaccess.ActivationError{Code: "activation_timeout"}, 504, "activation_timeout"},
 	} {
 		tests = append(tests, struct {
