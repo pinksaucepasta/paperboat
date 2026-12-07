@@ -273,7 +273,8 @@ e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is
   echo "127.0.0.1 e2e-server.example.test" | sudo tee -a /etc/hosts >/dev/null # the edge's control client dials the server by name
   sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80 >/dev/null # the edge serves HTTP and HTTPS on 80 and 443
   cd server || exit 2
-  PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_THROUGHPUT=${THROUGHPUT:+1} python3 ../tools/testwrapper.py go test -count=1 -timeout 60m -v -run "${RUN:-^TestE2ECore$}" ./internal/app | tee /tmp/core.log
+  # TestE2ECore takes 15-17 min, so a retry needs more than the wrapper's default 600 s budget (a retry that cannot finish only times out)
+  PB_TESTWRAPPER_BUDGET=1500 PB_TESTWRAPPER_TOTAL=1500 PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_THROUGHPUT=${THROUGHPUT:+1} python3 ../tools/testwrapper.py go test -count=1 -timeout 60m -v -run "${RUN:-^TestE2ECore$}" ./internal/app | tee /tmp/core.log
   [ "${PIPESTATUS[0]}" = 0 ] || failed=1
   if [ -z "$RUN" ]; then
     grep -q -- '^--- PASS: TestE2ECore ' /tmp/core.log || { echo "TestE2ECore did not pass (skipped or missing)"; failed=1; } # a skipped test exits 0
