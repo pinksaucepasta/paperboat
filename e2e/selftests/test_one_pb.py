@@ -90,6 +90,24 @@ class Check(unittest.TestCase):
             self.run_check(computer, **how)
         return str(caught.exception)
 
+    def test_install_and_uninstall_answer_for_themselves(self):
+        sudo = 'Removing the Paperboat system runtime needs administrator rights (sudo)'
+        for args, code, output, why in ((('install',), 0, 'Installed', ''), (('install',), 1, sudo, ''),
+                                        (('uninstall', '--yes'), 1, sudo, ''),
+                                        (('uninstall', '--yes'), 0, 'Uninstalled', 'was not refused'),
+                                        (('install',), 1, 'pb: The operation timed out.', 'needs an administrator'),
+                                        (('status',), 1, sudo, 'does not say'), (('status',), 0, SAID, 'was not refused')):
+            with self.subTest(args=args, code=code, output=output):
+                got = one_pb.refusal_problem(args, code, output, 'alice')
+                self.assertIn(why, got) if why else self.assertEqual(got, '')
+
+    def test_only_a_windows_standard_user_may_be_told_another_account_without_its_name(self):
+        said = 'Paperboat on this computer is set up for another account. Ask that account or an administrator.'
+        self.assertEqual(one_pb.refusal_problem(('status',), 2, said, 'alice', windows=True), '')
+        self.assertIn('does not say', one_pb.refusal_problem(('status',), 2, said, 'alice'))
+        self.run_check(Computer(os='windows', answer=(2, said)))
+        self.assertIn('does not say', self.failure(Computer(os='linux', answer=(2, said))))
+
     def test_a_hang_a_crash_a_success_or_a_generic_error_is_not_a_refusal(self):
         for answer, why in (((124, ''), 'no answer within 60 s'), ((2, 'panic: nil map'), 'crashed'),
                             ((0, SAID), 'was not refused'), ((1, 'pb: The operation timed out.'), 'does not say'),

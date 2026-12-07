@@ -2,6 +2,10 @@
 call (root; on Windows the operator's elevated session) use it, and a second OS account without administrator rights is
 refused with the account to ask, getting no pb, sign-in, enrollment or machine record of its own.
 
+Two cases differ, as pb's own gate does (cli/cmd/pb/operator_gate*.go): `install` and `uninstall` are not gated, they
+need an administrator themselves (an install of the version already there has nothing to do and may succeed); and a
+Windows standard user cannot read the install record, so is told "another account" without its name.
+
 G-39 runs it on Linux, G-05 on macOS, G-06 on Windows. The second account is the harness's own and is removed again."""
 import json
 import re
@@ -15,6 +19,8 @@ PB = '/usr/local/bin/pb'
 WINDOWS_PB = r'C:\Program Files\Paperboat\bin\pb.exe'
 ANSWER_BOUND = 60  # a refusal answers at once; a command still waiting here is a hang
 REFUSAL = re.compile(r'(?i)set up for|managed by')  # beside the operator's name: who to ask
+NAMELESS = 'set up for another account. Ask that account or an administrator.'  # Windows only
+ADMINISTRATOR = re.compile(r'(?i)administrator|sudo')  # what `install` and `uninstall` say instead
 CRASH = re.compile(r'(?m)^(panic:|fatal error:|goroutine \d+ \[)')
 # kill -9 after the bound, exit 124: macOS has no `timeout`, and a Go program ignores the SIGALRM of a bare alarm
 BOUNDED = ("perl -e 'my $s = shift; my $p = fork; if (!$p) { exec @ARGV; exit 127 } "
@@ -28,14 +34,19 @@ def refused_commands(name):
             ('uninstall', '--yes'))
 
 
-def refusal_problem(code, output, operator):
-    """Why this answer to the second account is not a clear refusal, or ''."""
+def refusal_problem(args, code, output, operator, windows=False):
+    """Why this answer to the second account's `pb args` is not a clear refusal, or ''."""
     if CRASH.search(output):
         return 'crashed'
     if code == 124:
         return f'no answer within {ANSWER_BOUND} s'
     if code == 0:
-        return 'was not refused'
+        # nothing to install; that nothing changed is checked after all the commands
+        return '' if args[0] == 'install' else 'was not refused'
+    if args[0] in ('install', 'uninstall'):
+        return '' if ADMINISTRATOR.search(output) else 'does not say that it needs an administrator'
+    if windows and NAMELESS in output:
+        return ''
     if operator.casefold() not in output.casefold() or not REFUSAL.search(output):
         return f'does not say that the computer is set up for {operator}'
     return ''
@@ -200,7 +211,7 @@ def one_pb_per_computer(t, account, machine):
     answers, left = (windows_second_user if windows else unix_second_user)(t, machine, commands)
     problems = []
     for args, code, output in answers:
-        why = refusal_problem(code, output, operator)
+        why = refusal_problem(args, code, output, operator, windows)
         if why:
             said = re.sub(r'https://\S+', '<url>', t.redact(output))[-300:]
             problems.append(f'the second user\'s pb {" ".join(args[:2])} {why} (exit {code}: {said!r})')
