@@ -92,3 +92,59 @@ func TestRestartWithoutPaperboatRestoresTheLastRelays(t *testing.T) {
 		t.Fatalf("relays of an older generation were restored: %d", n)
 	}
 }
+
+// A re-enrolled machine kept its earlier enrollment's pair beside the new one, and a reader of
+// peer-network-relays-v1-*.json matched both. A shared store (the CLI's profile directory) keeps every endpoint's pair.
+func TestRefreshRemovesSupersededPeerNetworkFilesFromASingleEndpointStore(t *testing.T) {
+	for _, single := range []bool{true, false} {
+		a, cfg, signer, _ := networkTestAuthority(t)
+		a.options.SingleEndpointStore = single
+		store, issuer, account, self := a.options.Store, a.options.Issuer, a.options.Self.AccountID, a.options.Self.EndpointID
+		if err := store.SavePeerNetworkConfiguration(issuer, account, "endpoint_earlier", "earlier"); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SavePeerNetworkRelays(issuer, account, "endpoint_earlier", []byte("{}")); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.Refresh(t.Context(), relayAnswer{api.PeerNetworkConfigurationResult{Configuration: networkToken(t, signer, cfg)}}); err != nil {
+			t.Fatal(err)
+		}
+		for endpoint, want := range map[string]bool{self: true, "endpoint_earlier": !single} {
+			configuration, err := store.LoadPeerNetworkConfiguration(issuer, account, endpoint, MaxConfigurationBytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			relays, err := store.LoadPeerNetworkRelays(issuer, account, endpoint, maxPersistedRelaysBytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (configuration != "") != want || (relays != nil) != want {
+				t.Fatalf("single=%t %s: configuration kept=%t relays kept=%t, want %t", single, endpoint, configuration != "", relays != nil, want)
+			}
+		}
+		_ = a.Close()
+
+		// A restart alone removes a pair that is already there (installed pb updated over a two-pair store).
+		if err := store.SavePeerNetworkRelays(issuer, account, "endpoint_earlier", []byte("{}")); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SavePeerNetworkConfiguration(issuer, account, "endpoint_earlier", "earlier"); err != nil {
+			t.Fatal(err)
+		}
+		restarted, err := NewAuthority(a.options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := restarted.Restore(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		_ = restarted.Close()
+		relays, err := store.LoadPeerNetworkRelays(issuer, account, "endpoint_earlier", maxPersistedRelaysBytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (relays == nil) != single {
+			t.Fatalf("single=%t: earlier relays removed at restart=%t", single, relays == nil)
+		}
+	}
+}

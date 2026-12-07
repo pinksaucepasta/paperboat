@@ -36,6 +36,19 @@ func (a *Authority) saveRelays(candidateSet string, grants []string) {
 		return
 	}
 	a.savedRelays = digest
+	// Apply wrote the configuration before this: the new pair is on disk, so older pairs can go.
+	a.removeSupersededFiles()
+}
+
+// removeSupersededFiles drops the pairs an earlier enrollment left in this machine's own store; a failure is retried
+// by the next changed relay state or restart.
+func (a *Authority) removeSupersededFiles() {
+	if !a.options.SingleEndpointStore {
+		return
+	}
+	if err := a.options.Store.RemoveSupersededPeerNetworkFiles(a.options.Issuer, a.options.Self.AccountID, a.options.Self.EndpointID); err != nil {
+		diagnosticlog.TryWarn("superseded peer network files were not removed", "error", err)
+	}
 }
 
 // restoreRelays applies the persisted relay state to the configuration Restore just installed. A failure leaves only

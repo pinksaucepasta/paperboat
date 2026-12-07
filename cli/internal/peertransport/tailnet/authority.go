@@ -87,6 +87,9 @@ type AuthorityOptions struct {
 	// LocalMachineID is the machine this engine runs on (its enrolled registration), so a dial to that
 	// machine's own host runtime is known to be local; empty when the machine is not enrolled.
 	LocalMachineID string
+	// SingleEndpointStore says Store holds this endpoint's files only (the host runtime's state root), so those an
+	// earlier enrollment left there are removed once this one's are written.
+	SingleEndpointStore bool
 	// IdleRefresh is the average renewal when no change was announced; zero is the default IdleRefresh. An engine
 	// that does not hear every change (the carrier wakes on machine_access only) sets a shorter one.
 	IdleRefresh time.Duration
@@ -566,6 +569,8 @@ func (a *Authority) Restore(ctx context.Context) error {
 	a.updateMu.Unlock()
 	if installed {
 		a.restoreRelays(ctx)
+		// A restart cleans a store that already holds two pairs: renewals answered "unchanged" write nothing.
+		a.removeSupersededFiles()
 	}
 	return err
 }

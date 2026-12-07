@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // PeerNetworkState is one atomic secure-store record. Keys are independent of
@@ -177,6 +178,44 @@ func (s ProfileStore) LoadPeerNetworkRelays(issuer, accountID, endpointID string
 		return nil, err
 	}
 	return readOwnerFile(path, limit)
+}
+
+// RemoveSupersededPeerNetworkFiles removes the configuration and relay files of every other endpoint, once both files
+// of this one are written (an earlier enrollment's pair stayed beside the new one, 2026-12-08). Only for a store that
+// holds a single endpoint, the host runtime's: the CLI's profile directory keeps one pair per account and session.
+func (s ProfileStore) RemoveSupersededPeerNetworkFiles(issuer, accountID, endpointID string) error {
+	configuration, err := s.peerNetworkConfigurationPath(issuer, accountID, endpointID)
+	if err != nil {
+		return err
+	}
+	relays, err := s.peerFilePath("peer-network-relays-v1-", issuer, accountID, endpointID)
+	if err != nil {
+		return err
+	}
+	for _, path := range []string{configuration, relays} {
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+	}
+	entries, err := os.ReadDir(s.Path)
+	if err != nil {
+		return err
+	}
+	var failed error
+	for _, entry := range entries {
+		name := entry.Name()
+		superseded := strings.HasPrefix(name, "peer-network-config-v1-") && strings.HasSuffix(name, ".jwt") && name != filepath.Base(configuration) ||
+			strings.HasPrefix(name, "peer-network-relays-v1-") && strings.HasSuffix(name, ".json") && name != filepath.Base(relays)
+		if !superseded {
+			continue
+		}
+		if err := os.Remove(filepath.Join(s.Path, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			failed = errors.Join(failed, err)
+		}
+	}
+	return failed
 }
 
 // SavePeerLocalTrust replaces the persisted local trust with data, atomically, mode 0600.
