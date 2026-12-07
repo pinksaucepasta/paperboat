@@ -3,8 +3,11 @@
 package tufroot
 
 import (
+	"bytes"
 	"encoding/json"
-	"os/exec"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -50,16 +53,57 @@ func TestReleaseBuildTrustsOnlyTheProductionRoot(t *testing.T) {
 // The e2etest seam (a linked test root and artifact host) exists only in builds with that tag. Only the seam's own Go
 // files and Go tests may name it: no workflow, script, Makefile, Dockerfile or config in the repository can build with it.
 func TestNoBuildOutsideTestsSetsE2ETestTag(t *testing.T) {
-	out, err := exec.Command("git", "grep", "-l", "-I", "--full-name", "-e", "e2etest", "-e", "e2eRoot", "-e", "e2eDownloadHost", "--", ":/").Output()
+	// Walk the files directly instead of `git grep`: tools/remote-test.sh and CI copies carry no .git.
+	repo, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
-		t.Fatalf("git grep: %v", err)
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "cli", "go.mod")); err != nil {
+		t.Fatalf("repository root not found at %s: %v", repo, err)
+	}
+	var found []string
+	needles := [][]byte{[]byte("e2etest"), []byte("e2eRoot"), []byte("e2eDownloadHost")}
+	err = filepath.WalkDir(repo, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if name := entry.Name(); path != repo && (strings.HasPrefix(name, ".") || name == "node_modules") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !entry.Type().IsRegular() {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0 { // binary, as git grep -I skips
+			return nil
+		}
+		for _, needle := range needles {
+			if bytes.Contains(data, needle) {
+				relative, _ := filepath.Rel(repo, path)
+				found = append(found, filepath.ToSlash(relative))
+				break
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk repository: %v", err)
 	}
 	seam := map[string]bool{
 		"shared/tufroot/tufroot.go": true, "shared/tufroot/tufroot_e2etest.go": true,
 		"shared/releaseindex/download_host.go": true, "shared/releaseindex/download_host_e2etest.go": true,
 		"cli/tools/tuf-repository/e2e_none.go": true, "cli/tools/tuf-repository/e2e_root.go": true,
 	}
-	for _, path := range strings.Fields(string(out)) {
+	if len(found) == 0 {
+		t.Fatal("the walk found not even the seam's own files")
+	}
+	for _, path := range found {
 		if !seam[path] && !strings.HasSuffix(path, "_test.go") {
 			t.Errorf("%s names the e2etest seam: only the seam's files and Go tests may", path)
 		}
