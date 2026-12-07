@@ -247,10 +247,10 @@ jobs:
   # 1. A tag push runs, in parallel: the five platform builds (candidates kept as artifacts for 30 days), the
   #    server/relay/edge images (ghcr), the commit's CI verdict (ci-gate: read, not re-run), the release rehearsal and
   #    the skew gate. Each of the last three only requires what already ran for this exact commit. The run ends there.
-  # 2. Oracle deploys: tools/release-deploy.sh <tag> runs deploy/release.py with the tag's images and the run's pb
-  #    binaries (backup -> migrations -> canary -> probes -> traffic -> canary clients -> promote -> regions -> console;
-  #    it rolls back its own step on red) and, only when that exits 0, dispatches this workflow with action=release,
-  #    release_tag and qualification_run (the tag-push run) and records a GitHub Deployment for the tag.
+  # 2. Oracle runs `deploy/release.py <version>`, which pushed this tag, waited for this run, deploys (backup -> migrations
+  #    -> canary -> probes -> traffic -> canary clients -> promote -> regions -> console; it rolls back its own step on red)
+  #    and, only when that exits 0, dispatches this workflow with action=release, release_tag and qualification_run
+  #    (the tag-push run).
   # 3. That dispatched (publish) run requires the tag-push run to have qualified (builds, images and the three checks
   #    green, release-authority), then fleet-deployed (every public endpoint reports the tag's commit; a few
   #    retries over minutes), then release-publication (draft release from the qualified artifacts, TUF) and

@@ -211,31 +211,33 @@ request or service reference carry that one.
 
 ## Release deploy (one command, every step gated)
 
-A release goes out in this order: **tag → checks and builds → `tools/release-deploy.sh` on oracle → publish run**. The
-chain is event-driven: no job waits for a deploy (a runner can lose its lease, a job ends after 6 h) and no GitHub runner
-ever connects to our hosts.
+One command on oracle runs the whole release and exits: **`python3 deploy/release.py <version>`** (from a checkout of
+origin/main; config `~/.config/paperboat-release/release.json`). Oracle is a stable local process, so it may wait on
+GitHub runs for hours; no GitHub job waits for it or connects to our hosts. Phases, in order (`deploy/release_chain.py`):
 
-1. Pushing the release tag starts the Release workflow, in parallel: the five platform builds (their candidates are kept
-   as artifacts for 30 days), the server/relay/edge images (`service-containers`, ghcr), and three checks that only
-   *read* what already ran for the commit: `ci-gate` (the `CI` check of `test.yml` and every CircleCI job, through
-   `tools/ci_gate.py`; nothing is re-run), `rehearsal` (`tools/circle-test.sh release`, recorded as the commit status
-   `paperboat/release-rehearsal`; a commit that already has it green is not rehearsed again) and `skew-gate` (waits for
-   the `paperboat/skew-check` status below). The run ends there; it publishes nothing.
-2. On oracle, `tools/release-deploy.sh <tag>` waits for that run to be green, then runs `deploy/release.py` (below) with
-   the tag's images and the run's `pb-linux-*` artifacts. Any red step rolls back by itself and stops: nothing is
-   dispatched. On exit 0 it records a GitHub Deployment for the tag and dispatches the publish run:
-   `gh workflow run release.yml -f action=release -f release_tag=<tag> -f qualification_run=<tag-push run>`.
-3. The publish run checks that the tag-push run qualified (builds, images, the three checks), then `fleet-deployed`
-   (`tools/check_fleet_deployed.py`): every public endpoint reports the tag's commit, with a few retries over minutes: the
-   server `/v1/server-version`, each region's edge `/version` (infrastructure host) and relay `/version` (WSS port), and the
-   console `/api/version`. The list is the repository variable `PAPERBOAT_FLEET` (JSON list of `name`, `kind`, `url`
-   and `insecure` for a private certificate; every kind must be present). Then `release-publication` (draft release
-   from the qualified artifacts, signed TUF metadata) and `selfhost-release`. Dispatching the publish run again is safe
-   at any point; it is also the way to retry after a failed publish or a lost trigger.
+1. **ci**: main's HEAD must have a green `CI` check (macOS, Windows, every CircleCI job). Refused otherwise (exit 3).
+2. **skew**: `SKEW_CHECK_PUBLISH=1 tools/device-smoke/skew_check.sh` against the previous release records
+   `paperboat/skew-check` on HEAD (skipped when that status is already green or the repository variable
+   `PAPERBOAT_SKEW_GATE=off`, pre-launch only). Red: refused, nothing changed.
+3. **tag**: the annotated tag `<version>` on HEAD, pushed. The tag's Release workflow builds the five products (kept as
+   artifacts for 30 days) and the server/relay/edge images, reads the commit's CI verdict (`ci-gate`), rehearses the
+   release (`tools/circle-test.sh release`, recorded as `paperboat/release-rehearsal`, skipped when already green) and ends;
+   it publishes nothing.
+4. **build**: release.py polls that run until it ends and requires it green.
+5. **deploy**: the steps below with the run's images (ghcr, by tag) and `pb-linux-*` artifacts; the server host pulls the
+   private server image with oracle's GitHub login for the length of the deploy. Red: that step is rolled back, nothing is
+   published, exit 1/2/3.
+6. **publish**: dispatches the publish run (`release.yml` action=release with the tag and the tag-push run) and waits for
+   it. It requires the tag run's jobs green, then `fleet-deployed` (`tools/check_fleet_deployed.py`): the public version
+   endpoints (server `/v1/server-version`, each region's edge `/version` on its infrastructure host and relay `/version` on
+   the WSS port, console `/api/version`; the repository variable `PAPERBOAT_FLEET` lists them) must all report the tag's
+   commit. Then `release-publication` (draft release from the qualified artifacts, signed TUF metadata, latest) and
+   `selfhost-release`: TUF signing stays in GitHub, where the keys live.
 
-Only the repository variable `PAPERBOAT_FLEET` and the environment `production` secrets of the rehearsal
-(`CIRCLECI_TOKEN`, `CIRCLECI_PROJECT`, `CIRCLECI_DEFINITION`) belong to this chain. The server host pulls the private
-server image with this host's GitHub login for the length of the deploy (`release-deploy.sh` logs it in and out).
+Every phase's result is in `~/.local/state/paperboat-release/release-<version>.json`; running the same command again resumes
+where it stopped (a finished phase is not repeated; after the server was promoted, the deploy resumes at the regions that are
+not done). Dispatching the publish run by hand is always safe too. Secrets of the chain: the environment `production`
+secrets of the rehearsal (`CIRCLECI_TOKEN`, `CIRCLECI_PROJECT`, `CIRCLECI_DEFINITION`) and the variable `PAPERBOAT_FLEET`.
 
 The skew check before the CLI publishes (`paperboat/skew-check`, see `release.yml`) is on by default. Pre-launch only,
 the repository variable `PAPERBOAT_SKEW_GATE=off` skips it and the job logs `skew gate off: pre-launch zero-compat`;

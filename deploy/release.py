@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""One manual release deploy, every step gated (deploy/README.md "Release deploy"). Run from the build host's checkout:
+"""The release, every step gated (deploy/README.md "Release deploy"). Run on oracle from a checkout of origin/main:
 
+  release.py <version>     the whole release: CI check, skew check, tag, build, deploy (the steps below), publish (release_chain.py);
+                           running it again resumes where it stopped
   release.py --config <release.json> --commit <sha> --server-image <ref> --relay-image <ref> --edge-image <ref> --pb-dir <dir>
+                           only the deploy steps below (what the rehearsal runs)
 
 Steps, in order; a red step rolls back that step and stops, nothing goes further:
   backup      full database dump on the database host, restored into a scratch database to verify it; its path is kept in
@@ -59,8 +62,15 @@ class Release:
     def __init__(self, cfg, args, sh, local, wall=time.time, sleep=time.sleep, say=print, require_main=main_commit.require):
         self.c, self.a, self.sh, self.local = cfg, args, sh, local
         self.wall, self.sleep, self.say, self.require_main = wall, sleep, say, require_main
-        self.state = {"commit": args.commit, "steps": {}}
         self.state_path = Path(cfg.get("state_dir", Path.home() / ".local/state/paperboat-release")) / f"{args.commit}.json"
+        self.state = {"commit": args.commit, "steps": {}}
+        if self.state_path.exists():  # a rerun resumes: see run()
+            try:
+                earlier = json.loads(self.state_path.read_text())
+                if earlier.get("commit") == args.commit:
+                    self.state = earlier
+            except ValueError:
+                pass
         self.migrated = False  # pre-deploy migrations may have run: a restore needs the backup
         self.since = ""
         self.regions_before = {}
@@ -206,6 +216,9 @@ class Release:
     def regions(self):
         for region in self.c["regions"]:
             host = region["host"]
+            if self.state.get("regions", {}).get(region["name"], {}).get("done"):
+                self.say(f"{region['name']}: already on this release (an earlier run)")
+                continue
             rc, out = self.sh(host, region.get("images", gate.EDGE_IMAGES))
             before = gate.parse_edge(out)
             self.must(rc or set(before) != {"relay", "edge"}, out, f"reading {region['name']}'s relay and edge images")
@@ -273,7 +286,13 @@ class Release:
             self.say(f"refused: the deploy lock is held ({holder.strip()[-200:]}); nothing was changed")
             return 3
         try:
+            # A rerun after the server was promoted resumes there: the new server serves, so backup..promote are not repeated,
+            # finished regions and the console are skipped. Before the promote every step is rolled back on red, so all run again.
+            promoted = self.state["steps"].get("promote") == "ok"
             for step in STEPS:
+                if promoted and (STEPS.index(step) <= STEPS.index("promote") or self.state["steps"].get(step) == "ok"):
+                    self.say(f"== {step}: done by an earlier run")
+                    continue
                 self.say(f"== {step}")
                 try:
                     getattr(self, step)()
@@ -341,13 +360,29 @@ def shell(target, script, stdin=None, timeout=1800):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--config", required=True, help="release.json (deploy/release.example.json; kept outside the checkout)")
-    p.add_argument("--commit", required=True, help="40-hex release commit on origin/main; every image carries it")
-    p.add_argument("--server-image", required=True)
-    p.add_argument("--relay-image", required=True)
-    p.add_argument("--edge-image", required=True)
-    p.add_argument("--pb-dir", required=True, help="holds pb-linux-amd64 and pb-linux-arm64 (the tag run's candidate artifacts)")
+    p.add_argument("version", nargs="?", help="the release version YYYY.MM.DD.N: the whole release (release_chain.py)")
+    p.add_argument("--config", help="release.json (deploy/release.example.json; kept outside the checkout); default ~/.config/paperboat-release/release.json with a version")
+    p.add_argument("--commit", help="40-hex release commit on origin/main; every image carries it")
+    p.add_argument("--server-image")
+    p.add_argument("--relay-image")
+    p.add_argument("--edge-image")
+    p.add_argument("--pb-dir", help="holds pb-linux-amd64 and pb-linux-arm64 (the tag run's candidate artifacts)")
     a = p.parse_args(argv)
+    if a.version:
+        import release_chain
+        cfg = json.loads(Path(a.config or Path.home() / ".config/paperboat-release/release.json").read_text())
+
+        def deploy(values):
+            args = argparse.Namespace(**values)
+            return Release(cfg, args, shell, lambda script, stdin=None: shell("local", script, stdin)).run()
+        try:
+            return release_chain.Chain(cfg, a.version, HERE.parent, deploy).go()
+        except release_chain.Refused as refused:
+            print(f"refused: {refused}; nothing was changed")
+            return 3
+    missing = [name for name in ("config", "commit", "server_image", "relay_image", "edge_image", "pb_dir") if not getattr(a, name)]
+    if missing:
+        p.error("give a version, or all of --config --commit --server-image --relay-image --edge-image --pb-dir (missing: " + ", ".join(missing) + ")")
     cfg = json.loads(Path(a.config).read_text())
     return Release(cfg, a, shell, lambda script, stdin=None: shell("local", script, stdin)).run()
 
