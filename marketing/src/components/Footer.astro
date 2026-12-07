@@ -5,10 +5,14 @@ import { boatPath, linkTarget, socials } from "../site"
 ---
 
 <footer class="footer">
-  <!-- Cropped at the sail's right edge, so the bow runs off the page. -->
-  <svg class="footer-boat" viewBox="0 0 450 360" aria-hidden="true">
-    <path fill-rule="evenodd" fill="currentColor" d={boatPath}></path>
-  </svg>
+  <!-- One boat that wraps around: what runs off the right and bottom edges comes back in on the left and top. -->
+  {
+    ["", "wrap-x", "wrap-y", "wrap-x wrap-y"].map((wrap) => (
+      <svg class={`footer-boat ${wrap}`} viewBox="0 0 600 360" aria-hidden="true">
+        <path fill-rule="evenodd" fill="currentColor" d={boatPath} />
+      </svg>
+    ))
+  }
   <div class="wrap footer-inner">
     <div class="footer-brand">
       <Lockup />
@@ -200,18 +204,33 @@ import { boatPath, linkTarget, socials } from "../site"
     transition: color 0.15s ease;
   }
 
-  /* A large, faint boat in the bottom right corner, pushed one pixel cell (a sixth of its height) past the right
-     edge and one below the bottom edge. */
-  .footer-boat {
+  /* A large, faint boat in the bottom right corner. The column right of the sail's widest row sits on the right
+     edge (the sail one cell past it, the bow beyond), and its bottom row sits below the bottom edge. A cell is a
+     sixth of the boat's height. Copies shifted by the footer's width and height bring the cut-off parts back in on
+     the left and top, as if the footer wrapped around. */
+  .footer {
     --boat-h: clamp(180px, 30vw, 400px);
+    --boat-past-right: calc(var(--boat-h) * 7 / 12);
+    --boat-past-bottom: calc(var(--boat-h) / 6);
+  }
+
+  .footer-boat {
     position: absolute;
-    right: calc(var(--boat-h) / -6);
-    bottom: calc(var(--boat-h) / -6);
+    right: calc(var(--boat-past-right) * -1);
+    bottom: calc(var(--boat-past-bottom) * -1);
     z-index: -1;
     width: auto;
     height: var(--boat-h);
     color: rgb(255 255 255 / 0.09);
     pointer-events: none;
+  }
+
+  .footer-boat.wrap-x {
+    right: calc(100% - var(--boat-past-right));
+  }
+
+  .footer-boat.wrap-y {
+    bottom: calc(100% - var(--boat-past-bottom));
   }
 
   @media (min-width: 720px) {
