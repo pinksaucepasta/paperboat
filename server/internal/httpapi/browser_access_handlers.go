@@ -38,6 +38,10 @@ func browserAccessError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, lazyaccess.ErrCapacity):
 		w.Header().Set("Retry-After", "1")
 		writeError(w, r, 429, "activation_limit", "Private service activation is busy. Retry after one second.")
+	case expectedHTTPErrorOnly(err, browseraccess.ErrCapacity):
+		// A bounded resource is full (pending sign-ins, machine credentials): a retryable 429, never the 503 default.
+		w.Header().Set("Retry-After", "1")
+		writeError(w, r, 429, "browser_access_busy", "Too many sign-ins are in progress for this address. Retry after one second.")
 	case expectedHTTPErrorOnly(err, browseraccess.ErrInvalid):
 		writeError(w, r, 400, "invalid_request", "Invalid browser access request.")
 	case expectedHTTPErrorOnly(err, browseraccess.ErrExpired, browseraccess.ErrAlreadyRedeemed):
