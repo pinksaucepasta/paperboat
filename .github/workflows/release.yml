@@ -253,7 +253,7 @@ jobs:
     if: ${{ github.event_name == 'push' }}
     needs: release-authority
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 110
     permissions:
       contents: read
       checks: read
@@ -355,7 +355,7 @@ jobs:
     if: ${{ github.event_name == 'push' }}
     needs: release-authority
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 65
     permissions:
       contents: read
       statuses: read
@@ -366,7 +366,7 @@ jobs:
       RELEASE_SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
     steps:
       - name: Wait for the skew check from our hosts and require it to pass
-        timeout-minutes: 45
+        timeout-minutes: 60
         env:
           GH_TOKEN: ${{ github.token }}
           # Repository variable PAPERBOAT_SKEW_GATE: unset or "on" requires the check; "off" skips it, pre-launch only
@@ -416,7 +416,6 @@ jobs:
     env:
       SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
       GH_TOKEN: ${{ github.token }}
-      DEPLOY_HOSTS: coolify db anvit eu-1 us-west-1 console oracle
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -445,7 +444,17 @@ jobs:
           # release.json names tailnet hosts by short name; ssh them by their tailnet address, checked against the
           # known host key of the name.
           : > "$HOME/.ssh/config"
-          for h in $DEPLOY_HOSTS; do
+          # Every ssh target of the release config (plus the console host), user@ stripped.
+          hosts=$(python3 -I - "$RUNNER_TEMP/release.json" <<'PYHOSTS'
+          import json, sys
+          c = json.load(open(sys.argv[1]))
+          found = {c["server_host"], c["database_host"], "root@console"}
+          for key in ("vantages", "canary_machines", "regions"):
+              found |= {x["host"] for x in c.get(key, [])}
+          print("\n".join(sorted(h.rpartition("@")[2] for h in found if h != "local")))
+          PYHOSTS
+          )
+          for h in $hosts; do
             ip=$(tailscale ip -4 "$h" | head -n1)
             test -n "$ip" || { echo "::error::$h is not reachable on the tailnet (tag:ci needs an ACL grant to it)"; exit 1; }
             printf 'Host %s\n  HostName %s\n  HostKeyAlias %s\n  IdentityFile ~/.ssh/id_ed25519\n  IdentitiesOnly yes\n  BatchMode yes\n  StrictHostKeyChecking yes\n  ServerAliveInterval 30\n\n' "$h" "$ip" "$h" >> "$HOME/.ssh/config"
@@ -468,7 +477,7 @@ jobs:
           set -euo pipefail
           server=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["server_host"])' "$RUNNER_TEMP/release.json")
           # shellcheck disable=SC2029  # the user name is expanded here on purpose
-          printf '%s' "$GH_TOKEN" | ssh "$server" "docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin" >/dev/null
+          printf '%s' "$GH_TOKEN" | ssh -o BatchMode=yes "$server" "docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin" >/dev/null
           echo "REGISTRY_HOST=$server" >> "$GITHUB_ENV"
       - name: deploy/release.py
         shell: bash
