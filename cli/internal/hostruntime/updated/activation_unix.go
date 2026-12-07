@@ -888,6 +888,8 @@ var knownActivationSentinels = []struct {
 	{"ParticipantReadiness", ErrParticipantReadiness},
 	{"InstallationPending", ErrInstallationPending},
 	{"StagedPayloadConsumed", workerupdate.ErrStagedPayloadConsumed},
+	{"PreparedPayloadChanged", workerupdate.ErrPreparedPayloadChanged},
+	{"PreparedWrongTarget", workerupdate.ErrPreparedWrongTarget},
 }
 
 type unixParticipantReadiness struct {
