@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -248,15 +247,7 @@ func (e *e2eCore) updateFromRevoked(owner string) error {
 	if _, err := e.pbBound(2*time.Minute, name, "service", "stop", "--json"); err != nil {
 		return err
 	}
-	out, err := e.pb(owner, "machine", "revoke", name) // the preview prints the confirmation code
-	if err != nil {
-		out += err.Error()
-	}
-	code := regexp.MustCompile(`--confirm ([A-Za-z0-9]{6})`).FindStringSubmatch(out)
-	if code == nil {
-		return fmt.Errorf("pb machine revoke %s: no confirmation code: %s", name, lastBytes(out, 300))
-	}
-	if _, err := e.pb(owner, "machine", "revoke", name, "--confirm", code[1]); err != nil {
+	if _, err := e.pb(owner, "machine", "revoke", name, "--yes"); err != nil {
 		return err
 	}
 	return e.updateStopped(name)
