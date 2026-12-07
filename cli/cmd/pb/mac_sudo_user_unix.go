@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"os/user"
@@ -47,6 +48,10 @@ func macRootRunsAsSudoUser(platform string, euid int) error {
 		}
 		environment = append(environment, entry)
 	}
+	// macOS setgroups takes at most 16 groups (NGROUPS); an admin user often has more, which failed the start.
+	if len(groups) > 16 {
+		groups = groups[:16]
+	}
 	child := exec.Command(executable, os.Args[1:]...) // other-os: macOS only
 	child.Stdin, child.Stdout, child.Stderr, child.Env = os.Stdin, os.Stdout, os.Stderr, environment
 	child.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: groups}}
@@ -56,6 +61,7 @@ func macRootRunsAsSudoUser(platform string, euid int) error {
 		os.Exit(exit.ExitCode())
 	}
 	if err != nil {
+		fmt.Fprintf(os.Stderr, "pb could not start as %s: %v\n", name, err)
 		return commandRejection{reason: commandRejectMacRootInstall}
 	}
 	os.Exit(0)
