@@ -60,7 +60,7 @@ class Computer:
             return result(0, json.dumps({'results': [{'code': code, 'output': out}] * len(self.inputs[-1]['lines']),
                                          'left': self.left.split()}))
         if script in ('id -un', '$env:USERNAME'):
-            return result(0, 'alice\\n')
+            return result(0, 'alice\n')
         if script.endswith('sudo -n true'):
             return result(0 if self.may_sudo else 1)
         if ' env -i ' in script:
