@@ -559,7 +559,7 @@ class ContainerEvidence(unittest.TestCase):
 
     def test_a_non_root_box_is_read_as_its_own_user_with_its_home_and_path(self):
         commands = self.commands('pbuser')
-        self.assertEqual(len(commands), 4)
+        self.assertEqual(len(commands), 6)  # daemon, diagnostics, runtime, doctor, status, state
         for command in commands:
             self.assertIn('-u pbuser -e HOME=/home/pbuser', command)
             self.assertIn('/usr/local/bin:$PATH', command)
