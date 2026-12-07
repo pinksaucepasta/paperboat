@@ -180,12 +180,18 @@ func deliverFolderToThisComputer(root string, source filetransfer.Source) (strin
 			return "", fmt.Errorf("%s/%s: %s", source.Basename, rel, reason)
 		}
 		path := filepath.Join(staging, filepath.FromSlash(rel))
+		if inside, err := filepath.Rel(staging, path); err != nil || inside == ".." || strings.HasPrefix(inside, ".."+string(filepath.Separator)) || filepath.IsAbs(inside) {
+			return "", fmt.Errorf("%s/%s: outside the folder", source.Basename, rel)
+		}
 		switch header.Typeflag {
 		case tar.TypeDir:
-			if err := os.Mkdir(path, 0o700); err != nil {
+			if err := os.MkdirAll(path, 0o700); err != nil {
 				return "", err
 			}
 		case tar.TypeReg:
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				return "", err
+			}
 			out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 			if err != nil {
 				return "", err
@@ -209,8 +215,17 @@ func deliverFolderToThisComputer(root string, source filetransfer.Source) (strin
 	}
 	for index := 1; index <= 1000; index++ {
 		candidate := filepath.Join(root, transfername.Numbered(source.Basename, index))
-		if _, err := os.Lstat(candidate); !errors.Is(err, os.ErrNotExist) {
-			continue
+		if runtime.GOOS == "windows" {
+			// Windows rename never replaces an existing name, so it is the claim.
+			if _, err := os.Lstat(candidate); !errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+		} else if err := os.Mkdir(candidate, 0o700); err != nil {
+			// Claim the name first (exclusive); the rename then replaces only this empty folder.
+			if errors.Is(err, os.ErrExist) {
+				continue
+			}
+			return "", err
 		}
 		if err := os.Rename(staging, candidate); err != nil {
 			return "", err

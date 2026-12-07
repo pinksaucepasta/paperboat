@@ -182,7 +182,7 @@ func Prepare(paths []string, limits Limits) (*PreparedBatch, error) {
 			return nil, fmt.Errorf("file changed while opening: %s", path)
 		}
 		if opened.Size() < 0 || opened.Size() > limits.MaxFileBytes {
-			return nil, &LimitError{Scope: LimitFileBytes, Name: filepath.Base(path), Value: opened.Size(), Limit: limits.MaxFileBytes}
+			return nil, &LimitError{Scope: LimitFileBytes, Name: basename, Value: opened.Size(), Limit: limits.MaxFileBytes}
 		}
 		total += opened.Size()
 		if total > limits.MaxBatchBytes {

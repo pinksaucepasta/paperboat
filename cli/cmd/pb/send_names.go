@@ -15,7 +15,13 @@ import (
 // sender wait for an Inbox that can never be written.
 func receiverNameRefusal(alias, platform string, sources []filetransfer.Source) error {
 	var reasons []string
+	seen := map[string]bool{}
 	for _, source := range sources {
+		// Renaming can give two files one name ("a:b" and "a_b" on Windows): refuse rather than overwrite.
+		if seen[source.Basename] {
+			reasons = append(reasons, fmt.Sprintf("%q: two files would arrive under this name", source.Basename))
+		}
+		seen[source.Basename] = true
 		if reason := transfername.Refusal(platform, source.Basename); reason != "" {
 			reasons = append(reasons, fmt.Sprintf("%q: %s", source.Basename, reason))
 		}
@@ -27,6 +33,14 @@ func receiverNameRefusal(alias, platform string, sources []filetransfer.Source) 
 			if reason := transfername.FolderPathRefusal(platform, rel); reason != "" {
 				reasons = append(reasons, fmt.Sprintf("%q: %s", source.Basename+"/"+rel, reason))
 			}
+		}
+		paths := map[string]bool{}
+		for _, rel := range source.Folder.Paths {
+			if paths[rel] {
+				reasons = append(reasons, fmt.Sprintf("%q: two entries would arrive under this name", source.Basename+"/"+rel))
+				break
+			}
+			paths[rel] = true
 		}
 		if reason := transfername.FolderCollision(platform, source.Folder.Paths); reason != "" {
 			reasons = append(reasons, fmt.Sprintf("in %q: %s", source.Basename, reason))

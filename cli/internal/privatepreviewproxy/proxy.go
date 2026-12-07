@@ -48,7 +48,7 @@ func ListenNetwork(host string) (string, bool) {
 	if ip == nil || strings.Contains(host, "%") {
 		return "", false
 	}
-	if ip.To4() != nil && !strings.Contains(host, ":") {
+	if ip.To4() != nil {
 		return "tcp4", true
 	}
 	return "tcp6", true

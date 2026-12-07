@@ -35,7 +35,7 @@ func sendCommand() *cobra.Command {
 	command.Flags().String("to", "", "destination machine name or ID")
 	command.Flags().String("session", "", "terminal session ID for destination context")
 	command.Flags().Bool("json", false, "print a JSON result to stdout and progress events to stderr")
-	command.Flags().Bool("no-wait", false, "when the recipient approves sends by hand, ask and exit instead of waiting; send again once it is approved")
+	command.Flags().Bool("no-wait", false, "when the recipient approves sends by hand, ask and exit instead of waiting (nothing is sent; the request stays in their list)")
 	command.Flags().Bool("unlimited", false, "send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode)")
 	addSendManagementCommands(command)
 	return command
