@@ -102,6 +102,17 @@ func pairCommand() *cobra.Command {
 				return fmt.Errorf("open machine identity: %w", err)
 			}
 			registration, err := identityStore.Registration()
+			if err == nil && registration.MachineID != "" && pairTokenGiven(command) {
+				// A new pairing token re-pairs an enrolled computer, as `tailscale up --authkey` (user decision 12-07): the old
+				// enrollment is replaced with no flag or prompt, and one line names what it leaves.
+				if err := repairOverEnrollment(command, registration); err != nil {
+					return err
+				}
+				if identityStore, err = identity.Open(identity.Config{StateRoot: stateRoot}); err != nil {
+					return fmt.Errorf("open machine identity: %w", err)
+				}
+				registration, err = identityStore.Registration()
+			}
 			fresh := onlyNotExistCause(err)
 			if fresh {
 				registration = identity.Registration{}
@@ -653,4 +664,47 @@ func setupDoneBySignIn(command *cobra.Command, jsonOutput bool) error {
 	}
 	_, err := fmt.Fprintln(command.OutOrStdout(), message)
 	return err
+}
+
+func pairTokenGiven(command *cobra.Command) bool {
+	token, _ := command.Flags().GetString("enrollment-token")
+	tokenFile, _ := command.Flags().GetString("enrollment-token-file")
+	return strings.TrimSpace(token) != "" || strings.TrimSpace(tokenFile) != ""
+}
+
+// repairOverEnrollment removes this computer's current enrollment before a new token pairs it. The old record stays on
+// its account (the new token may belong to another account or team, which cannot retire it); only administrator-rights
+// failures of the system runtime are tolerated, as when login re-adds a removed computer.
+func repairOverEnrollment(command *cobra.Command, old identity.Registration) error {
+	leaving := old.MachineID
+	configPath, _ := command.Flags().GetString("config")
+	if cfg, err := config.Load(configPath); err == nil {
+		if store, err := config.ProfileStoreFor(cfg); err == nil {
+			if profile, err := store.Load(old.ServerURL); err == nil {
+				leaving = firstNonEmpty(profile.Account.Email, profile.Account.DisplayName, profile.Account.ID) + " (machine " + old.MachineID + ")"
+			}
+		}
+	}
+	if _, err := fmt.Fprintf(command.ErrOrStderr(), "Re-pairing: this computer leaves %s and joins the account or team of this pairing token.\n", leaving); err != nil {
+		return err
+	}
+	if err := bootstrap.ClearReplacement(); err != nil {
+		return fmt.Errorf("clear the old replacement note before re-pairing: %w", err)
+	}
+	if err := installDependenciesOf(command.Context()).freshCleanup(command); err != nil {
+		if !privilegedCleanupOnly(err) {
+			return err
+		}
+		preserved, inboxErr := freshResetPreserved(command)
+		if inboxErr != nil {
+			return err
+		}
+		if purgeErr := installDependenciesOf(command.Context()).purgeUserState(command, preserved); purgeErr != nil {
+			return errors.Join(err, purgeErr)
+		}
+		if _, err := fmt.Fprintln(command.ErrOrStderr(), leftSystemServiceLine(runtime.GOOS)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

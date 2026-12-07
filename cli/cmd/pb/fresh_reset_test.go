@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
@@ -431,5 +433,54 @@ func TestIncompleteRemovalNamesFailedStagesAndWhatRemains(t *testing.T) {
 				t.Fatalf("%q lacks %q", message, want)
 			}
 		}
+	}
+}
+
+// A new pairing token re-pairs an enrolled computer (user decision 12-07, as `tailscale up --authkey`): the old
+// enrollment is wiped with no flag or prompt, one line names what it leaves, and the token pairs it.
+func TestPairWithANewTokenReplacesTheOldEnrollment(t *testing.T) {
+	isolatedReplacementNote(t)
+	stateRoot := t.TempDir()
+	store, err := identity.Open(identity.Config{StateRoot: stateRoot})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := store.Current()
+	if err := store.SaveRegistration(identity.Registration{ServerURL: "https://api.example.test", MachineID: "machine_old", EnvironmentID: "machine_old", PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: stateRoot, InstallationGeneration: 1, UpdatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	var steps []string
+	command := pairCommand()
+	ctx := withAuthDependencies(noServer(t, t.Context()), func(d *authDependencies) {
+		d.pairBootstrap = func(context.Context, []string, io.Reader, io.Writer, io.Writer) int {
+			steps = append(steps, "pair")
+			return 1
+		}
+	})
+	ctx = withInstallDependencies(ctx, func(d *installDependencies) {
+		d.freshCleanup = func(*cobra.Command) error {
+			steps = append(steps, "cleanup")
+			entries, _ := os.ReadDir(stateRoot)
+			for _, entry := range entries {
+				if err := os.RemoveAll(filepath.Join(stateRoot, entry.Name())); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	})
+	command.SetContext(ctx)
+	command.PersistentFlags().String("server", "", "")
+	command.PersistentFlags().String("config", "", "")
+	var stderr bytes.Buffer
+	command.SetOut(&bytes.Buffer{})
+	command.SetErr(&stderr)
+	command.SetArgs([]string{"--server", "https://api.example.test", "--enrollment-token-file", freshResetTokenFile(t), "--state-root", stateRoot})
+	_ = command.Execute()
+	if got := strings.Join(steps, ","); got != "cleanup,pair" {
+		t.Fatalf("steps=%s stderr=%s", got, stderr.String())
+	}
+	if strings.Count(stderr.String(), "Re-pairing: this computer leaves") != 1 || !strings.Contains(stderr.String(), "machine_old") {
+		t.Fatalf("the re-pair was not named once:\n%s", stderr.String())
 	}
 }
