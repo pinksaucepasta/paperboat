@@ -40,15 +40,11 @@ func keepExecutableIntent(repository *git.Repository) error {
 	return repository.Storer.SetIndex(index)
 }
 
-// repositoryClean reports that nothing is staged. Where files carry no POSIX bits the working-tree column of the status
-// reports every executable file as modified for its mode alone; that is not a change to publish (an empty commit would be
-// pushed on every cycle and fail against the peer's head), so only what is staged counts.
-func repositoryClean(status git.Status) bool {
-	if platformHasExecBits {
-		return status.IsClean()
-	}
-	return stagedClean(status)
-}
+// repositoryClean reports that nothing is staged. The reconciler stages everything (AddOptions{All: true}) first, so a
+// working-tree-only difference is never a change to publish: where files carry no POSIX bits every executable file shows
+// as modified for its mode alone, and anywhere go-git's racy-entry check can report a just-checked-out file (a committed
+// symlink included) as modified. Either would push an empty commit, or refuse the repository over an entry nothing changed.
+func repositoryClean(status git.Status) bool { return stagedClean(status) }
 
 func stagedClean(status git.Status) bool {
 	for _, file := range status {

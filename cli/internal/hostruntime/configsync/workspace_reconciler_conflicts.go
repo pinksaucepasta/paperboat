@@ -128,8 +128,9 @@ func removeManagedPath(root, relative string) error {
 func validateRepositoryBatch(root string, status git.Status, policy RuntimePolicy) error {
 	var total int64
 	for relative, fileStatus := range status {
-		if relative == ".git" || strings.HasPrefix(relative, ".git/") ||
+		if relative == ".git" || strings.HasPrefix(relative, ".git/") || fileStatus.Staging == git.Unmodified ||
 			fileStatus.Worktree == git.Deleted || fileStatus.Staging == git.Deleted {
+			// Staging Unmodified: not part of this commit (a racy working-tree report), so nothing to validate.
 			continue
 		}
 		path := filepath.Join(root, filepath.FromSlash(relative))

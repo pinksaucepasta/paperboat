@@ -695,3 +695,26 @@ func TestMappedReconcileReportsARepositoryLinkAndKeepsSyncingTheRest(t *testing.
 		t.Fatalf("the repository link is not reported: %#v", r.diagnostics.Skipped)
 	}
 }
+
+// Flake on 8dd4c9ad35: go-git's racy-entry check reported the committed repository link as modified in the working tree
+// only (nothing staged); that entry was then validated as a file to publish and refused the whole repository.
+func TestRepositoryBatchIgnoresWorkingTreeOnlyEntries(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation needs privilege on Windows")
+	}
+	root := resolvedTempDir(t)
+	if err := os.Symlink(filepath.Join(root, "missing"), filepath.Join(root, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	status := git.Status{"link.txt": &git.FileStatus{Staging: git.Unmodified, Worktree: git.Modified}}
+	if repositoryClean(status) != true {
+		t.Fatal("a working-tree-only entry counts as a change to publish")
+	}
+	if err := validateRepositoryBatch(root, status, testRuntimeDescriptor().Policy); err != nil {
+		t.Fatalf("working-tree-only link refused: %v", err)
+	}
+	status["link.txt"].Staging = git.Added
+	if err := validateRepositoryBatch(root, status, testRuntimeDescriptor().Policy); !errors.Is(err, ErrConfigRepositoryInvalid) {
+		t.Fatalf("staged link accepted: %v", err)
+	}
+}
