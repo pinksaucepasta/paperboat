@@ -228,6 +228,9 @@ func (s unixSweep) versionLeftovers(ctx context.Context, sources hostinstall.Inv
 	// referenced holds release slots (not pins) a live owned process executes; nothing else under
 	// releases/ but pins/ may stay.
 	referenced := map[string]bool{}
+	if sources.Staged != "" {
+		referenced[sources.Staged] = true // a signed update in flight keeps its verified candidate
+	}
 	releases := filepath.Dir(paths.pins)
 	var findings []inventoryFinding
 	now := s.now()

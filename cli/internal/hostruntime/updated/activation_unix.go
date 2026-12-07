@@ -539,9 +539,10 @@ func (s *Service) noteActivationFailure(ctx context.Context, manager stuckAttemp
 	return true, retireUnixHandoff(ctx, s.config.StateRoot, s.config.ActivationController)
 }
 
-// helperLockWait bounds how long a starting activation helper waits for the activation lock. The queue path starts
-// the helper's unit (systemctl start --no-block) while it still holds the lock, so the helper's first attempt used to
-// fail at once and lean on systemd's restart (main e2e S8_interrupted_P3 failed after that restart, 2026-12-07).
+// helperLockWait bounds how long a starting activation helper waits for the activation lock: the queue path starts
+// the helper's unit (systemctl start --no-block) while it still holds the lock, and the updater's startup repair and
+// inventory hold it too, so a first attempt that failed at once leaned on systemd's restart (main e2e
+// S8_interrupted_P3, 2026-12-07).
 var helperLockWait = 30 * time.Second
 
 func (s *Service) runActivationHelperOnce(ctx context.Context) (resultErr error) {
@@ -886,6 +887,7 @@ var knownActivationSentinels = []struct {
 	{"LifecycleNotReady", service.ErrLifecycleNotReady},
 	{"ParticipantReadiness", ErrParticipantReadiness},
 	{"InstallationPending", ErrInstallationPending},
+	{"StagedPayloadConsumed", workerupdate.ErrStagedPayloadConsumed},
 }
 
 type unixParticipantReadiness struct {

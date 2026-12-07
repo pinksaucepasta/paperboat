@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow"
 )
 
 // InventorySources is what one account's install may keep after an install,
@@ -37,6 +38,10 @@ type InventorySources struct {
 	// Pending names the record of an unfinished transaction: the installation journal, or a signed
 	// update's native-install receipt. Its release slots and candidate are still in use.
 	Pending string
+	// Staged is the release slot holding a signed update's verified candidate while that update is in flight (its
+	// journal is not idle): awaiting approval or its activation helper. It is no leftover: the startup inventory
+	// deleted it under a queued activation and the helper then abandoned the update (main e2e S8_interrupted_P3).
+	Staged string
 }
 
 // LoadInventorySources reads the account's sources from the files the install owns.
@@ -51,6 +56,14 @@ func LoadInventorySources(ctx context.Context, uid int) (InventorySources, error
 		return sources, err
 	}
 	sources.Pending = pending
+	journal, err := updateflow.Load(filepath.Join(paths.updateState, "transaction.json"))
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return sources, err // an unreadable journal may name a candidate: delete nothing
+	case journal.Stage != updateflow.StageIdle:
+		sources.Staged = journal.StagedPath
+	}
 	digest, activated, err := fileDigest(paths.worker)
 	if installNotExistOnly(err) {
 		return sources, nil

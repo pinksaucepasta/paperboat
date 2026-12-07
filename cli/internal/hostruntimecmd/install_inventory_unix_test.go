@@ -680,3 +680,24 @@ func TestInstallInventoryRestartsAStaleUserDaemonUnit(t *testing.T) {
 		}
 	}
 }
+
+// A signed update in flight (journal not idle: awaiting approval or its activation helper) keeps its verified
+// candidate: the updater's startup inventory deleted it under a queued activation and the helper then abandoned the
+// update (main e2e S8_interrupted_P3, 2026-12-07). With no update in flight the slot is a leftover as before.
+func TestInstallInventoryKeepsTheCandidateOfASignedUpdateInFlight(t *testing.T) {
+	activated := time.Unix(1_800_000_000, 0)
+	staged := invRoot + "/releases/pb.staged"
+	h := newInventoryHost(t, digestA, activated, activated.Add(time.Hour), append(append([]string(nil), versionFiles(digestA)...), staged),
+		managedProcess(4001, invPin(digestA), "paperboat-hostd-u1001-"+digestA[:32]+".service", activated.Add(time.Minute)),
+	)
+	h.sources.Staged = staged
+	if err := h.sweep.settleInventory(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	h.assertExactlyActive(append(versionFiles(digestA), staged), nil, 4001)
+	h.sources.Staged = ""
+	if err := h.sweep.settleInventory(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	h.assertExactlyActive(versionFiles(digestA), []string{staged}, 4001)
+}
