@@ -123,7 +123,7 @@ func TestPrepareBoundFollowsTheTransferMode(t *testing.T) {
 	}
 	command := &cobra.Command{}
 	command.Flags().Bool("unlimited", true, "")
-	prepared, err := prepareSendSources(context.Background(), command, nil, []string{big})
+	prepared, err := prepareSendSources(context.Background(), command, nil, []string{big}, "linux")
 	if err != nil {
 		t.Fatalf("an Unlimited send over 2 GB was refused: %v", err)
 	}

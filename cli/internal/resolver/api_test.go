@@ -172,7 +172,7 @@ func TestValidateFileTransferRequiresExactRouteScopeAndPolicy(t *testing.T) {
 	}
 	bad = *transfer
 	bad.Policy = transfer.Policy
-	bad.Policy.MaxBatchFiles = 11
+	bad.Policy.MaxBatchFiles = 10_001
 	if err := r.validateFileTransfer(&bad, terminalURL, expires); err == nil {
 		t.Fatal("accepted policy outside bounds")
 	}
