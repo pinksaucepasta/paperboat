@@ -216,12 +216,7 @@ def main():
             echo.server_close()
             for identifier in paid_created:  # only the tunnel this run created, by its ID, on the paid workspace
                 try:
-                    code, value = paid_pb(prefix, 'delete', identifier)
-                    # pb answers the unconfirmed delete with its envelope: the token is under data (error.code confirmation_required)
-                    data = value.get('data') if isinstance(value, dict) else None
-                    token = data.get('confirmation_token') if isinstance(data, dict) else None
-                    if token:
-                        code, value = paid_pb(prefix, 'delete', identifier, '--confirm', token)
+                    code, value = paid_pb(prefix, 'delete', identifier, '--yes')
                     if code != 0:
                         raise RuntimeError('paid tunnel %s was not deleted: %s' % (identifier, str(value)[-200:]))
                 except BaseException:

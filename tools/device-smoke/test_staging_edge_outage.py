@@ -65,13 +65,11 @@ class Host:
         elif '.local/bin/pb preview' in script:
             out = json.dumps({'id': 'preview_1', 'endpoint': 'https://b.pub.stg.example.test'})
         elif 'tunnel delete' in script:
-            if '--confirm' in script:
+            if '--yes' in script:
                 self.deleted.append('tunnel')
                 out = '{"tunnel": {"id": "tunnel_1"}}'
-            elif 'tunnel' in self.deleted:
-                out, code = '{"error": {"code": "not_found"}}', 1
             else:
-                out, code = '{"data": {"confirmation_token": "ABC123"}}', 1
+                out, code = '{"error": {"code": "confirmation_required"}}', 2
         return subprocess.CompletedProcess(argv, code, out, '')
 
     def index(self, needle):

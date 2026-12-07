@@ -420,10 +420,8 @@ def policy_capabilities(m):
         step('F18-02 with preview_manage the member stops the team preview', code == 0, out)
     finally:
         pb(owner, '--workspace %s preview delete %s --json' % (team, preview))
-        code, out = pb(owner, '--workspace %s tunnel delete %s --json' % (team, tunnel))
-        try:
-            pb(owner, '--workspace %s tunnel delete %s --confirm %s --json' % (team, tunnel, parsed(out)['confirmation_token']))
-        except (ValueError, KeyError):
+        code, out = pb(owner, '--workspace %s tunnel delete %s --yes --json' % (team, tunnel))
+        if code != 0:
             step('the team tunnel is deleted', False, out)
     return line_verdict('policy-capabilities', 0, '\n'.join(steps),
                         'terminal, browser terminal, managed SSH, files, preview and tunnel management, inspect and replay each follow their own policy action', 24)
@@ -688,11 +686,7 @@ def tunnel_create(m):
         return done.returncode, done.stdout, done.stdout + done.stderr
 
     def delete(tunnel):
-        code, out, _ = pb('tunnel delete %s --json' % tunnel)
-        value = json.loads(out) if out.strip().startswith('{') else {}
-        confirmation = (value.get('data') or value).get('confirmation_token')
-        if confirmation:
-            code = pb('tunnel delete %s --confirm %s --json' % (tunnel, confirmation))[0]
+        code, out, _ = pb('tunnel delete %s --yes --json' % tunnel)
         step('delete %s' % tunnel, code == 0, out)
 
     name = 'tor-c279-%s' % m.run_id

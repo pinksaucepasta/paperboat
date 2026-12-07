@@ -416,15 +416,11 @@ def delete_preview(s, identifier, missing_ok=False):
 
 
 def delete_tunnel(s, identifier, missing_ok=False):
-    """identifier: the tunnel's id, or its name. pb asks for the code its own preview prints."""
-    code, value = s.pb('tunnel', 'delete', identifier, check=False)
-    token = (value.get('data') or {}).get('confirmation_token')
-    if not token:
+    """identifier: the tunnel's id, or its name."""
+    code, value = s.pb('tunnel', 'delete', identifier, '--yes', '--wait', check=False)
+    if code:
         if missing_ok and 'not_found' in json.dumps(value):
             return
-        raise RuntimeError('pb tunnel delete %s gave no confirmation code: exit %d %s' % (identifier, code, json.dumps(value)[:150]))
-    code, value = s.pb('tunnel', 'delete', identifier, '--confirm', token, '--wait', check=False)
-    if code:
         raise RuntimeError('pb tunnel delete %s: exit %d %s' % (identifier, code, json.dumps(value)[:150]))
 
 

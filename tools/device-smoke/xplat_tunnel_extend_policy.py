@@ -131,13 +131,7 @@ def t_policy(dev):
         return 'allow -> %s generation %s; list shows both (text and json); expired, re-approved by ID -> generation %s expiring %s; get matches' % (policy, generation, new_gen, stamp)
     finally:
         if policy:
-            done = dev.pb('tunnel', 'policy', 'revoke', policy, '--json', timeout=60)
-            try:
-                token = find(unwrap(done.text), 'confirmation_token')
-            except ValueError:
-                token = None
-            if token:
-                dev.pb('tunnel', 'policy', 'revoke', policy, '--confirm', token, '--json', timeout=60)
+            dev.pb('tunnel', 'policy', 'revoke', policy, '--json', timeout=60)
 
 
 def check(row, key, action):

@@ -5,7 +5,7 @@ Runs on the machine under test: `python3 config_customize.py`. Nothing outside a
   C231 import: a shortcut + exec default document is validated and saved; show returns it; a bad file is refused
   C230 explain: the shortcut expands to exec ... uptime with executes=false and runs nothing
   C229 editor: Appearance -> Theme -> mono -> Save changes in a real pty; the saved file has theme mono and keeps
-       the imported shortcut; reset (preview code, then --confirm) restores the defaults
+       the imported shortcut; reset --yes restores the defaults
 """
 import json
 import os

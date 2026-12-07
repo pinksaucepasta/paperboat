@@ -153,11 +153,7 @@ def run(t):
                         'pull': {'repository_id': repository_id}})
         current['paths'] = {tracked: {'local_path': landing, 'kind': 'file'}}
         target.write(machine_file, json.dumps(current).encode())
-        confirmation = target.pb('config', 'sync', 'apply', '--json', timeout=120)
-        step = common.payload(common.document(confirmation.stdout or confirmation.stderr))
-        t.check(step.get('confirmation_token'), f'config sync apply gave no confirmation step: {confirmation.stdout[-300:]}')
-        common.pb_json(t, target, 'config', 'sync', 'apply', '--confirm', step['confirmation_token'], '--json',
-                       timeout=180)
+        common.pb_json(t, target, 'config', 'sync', 'apply', '--yes', '--json', timeout=180)
         t.wait_until(lambda: settled(first), SYNC_BOUND, 'the repository file to reach the machine', interval=6)
 
     with t.step('pb config status shows the machine synced', independent=True):

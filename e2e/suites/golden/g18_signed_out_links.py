@@ -8,11 +8,8 @@ ENGINES = ('chromium', 'webkit')
 
 
 def confirmed(t, machine, *args):
-    first = machine.pb(*args, '--json', timeout=150)
-    answer = common.payload(common.document(first.stdout or first.stderr))
-    token = answer.get('confirmation_token') if isinstance(answer, dict) else None
-    t.check(token, f'pb {" ".join(args)} gave no confirmation step: exit {first.code} {first.stdout[-500:]}')
-    return common.pb_json(t, machine, *args, '--confirm', token, '--json', timeout=150)
+    """pb destructive commands take --yes when they cannot ask on a terminal."""
+    return common.pb_json(t, machine, *args, '--yes', '--json', timeout=150)
 
 
 @golden('G-18', title='Signed-out visitor of a Free public preview/tunnel gets sign-in; the owner gets the origin',

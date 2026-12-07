@@ -73,11 +73,11 @@ class Host:
             name = re.search(r'tunnel delete (\S+)', script).group(1)
             if self.delete_fails:
                 code, out = 1, '{"error": {"code": "internal"}}'
-            elif '--confirm' in script:
+            elif '--yes' in script:
                 self.deleted.append(name)
                 out = '{"tunnel": {"id": "tunnel_1"}}'
             else:
-                out, code = '{"data": {"confirmation_token": "ABC123"}}', 1
+                out, code = '{"error": {"code": "confirmation_required"}}', 2
         return subprocess.CompletedProcess(argv, code, out, '')
 
     def disturbed(self):

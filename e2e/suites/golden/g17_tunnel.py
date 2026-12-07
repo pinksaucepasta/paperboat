@@ -8,12 +8,8 @@ STOP_BOUND = 60
 
 
 def confirmed(t, machine, *args):
-    """pb's two-step confirmation: the first run returns a token, the second one carries it."""
-    first = machine.pb(*args, '--json', timeout=150)
-    answer = common.payload(common.document(first.stdout or first.stderr))
-    token = answer.get('confirmation_token') if isinstance(answer, dict) else None
-    t.check(token, f'pb {" ".join(args)} gave no confirmation step: exit {first.code} {first.stdout[-500:]}')
-    return common.pb_json(t, machine, *args, '--confirm', token, '--json', timeout=150)
+    """pb destructive commands take --yes when they cannot ask on a terminal."""
+    return common.pb_json(t, machine, *args, '--yes', '--json', timeout=150)
 
 
 @golden('G-17', title='pb tunnel create: public URL serves, status/list agree, stop ends it', platforms=P.HOSTS,
