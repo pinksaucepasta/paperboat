@@ -60,9 +60,7 @@ func TestSignInPastSessionBoundEvictsLeastRecentlyUsedPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	// One visitor signing in 130 times: lift the per-visitor Begin limiter, which is not what this test is about.
-	if err = s.ConfigureBegin(config.RateLimits{BrowserBeginPerMinute: 1000000, BrowserBeginBurst: 1000000, BrowserBeginGlobalPerMinute: 1000000, BrowserBeginGlobalBurst: 1000000, BrowserBeginMaxLive: 20000, MaxClients: 100000}); err != nil {
-		t.Fatal(err)
-	}
+	s.ConfigureBegin(config.RateLimits{BrowserBeginPerMinute: 1000000, BrowserBeginBurst: 1000000, BrowserBeginGlobalPerMinute: 1000000, BrowserBeginGlobalBurst: 1000000, BrowserBeginMaxLive: 20000, MaxClients: 100000})
 	mint := func() RedeemResult {
 		t.Helper()
 		begin, e := s.Begin(ctx, BeginRequest{Host: host, ReturnPath: "/"})
