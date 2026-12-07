@@ -37,23 +37,13 @@ func TestRuntimeWorkerEntryActivatesFencedHostdLease(t *testing.T) {
 	}
 	serverCtx, stopServer := context.WithCancel(context.Background())
 	serverDone := make(chan error, 1)
-	go func() { serverDone <- server.Run(serverCtx) }()
-	t.Cleanup(func() { stopServer(); <-serverDone })
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if _, err := os.Stat(filepath.Join(root, "socket", "hostd.sock")); err == nil {
-			break
-		}
-		select {
-		case err := <-serverDone:
-			t.Fatalf("hostd socket failed to start: %v", err)
-		default:
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("hostd socket did not start")
-		}
-		time.Sleep(time.Millisecond)
+	// Bind before serving: the socket file appears at bind, before listen, so polling for it is not readiness.
+	listener, err := server.Listen(filepath.Join(root, "socket", "hostd.sock"))
+	if err != nil {
+		t.Fatalf("hostd socket failed to start: %v", err)
 	}
+	go func() { serverDone <- server.Serve(serverCtx, listener) }()
+	t.Cleanup(func() { stopServer(); <-serverDone })
 
 	workerCtx, stopWorker := context.WithCancel(context.Background())
 	defer stopWorker()
@@ -305,9 +295,13 @@ func workerStartupFixture(t *testing.T) (*hostdproto.Server, string, []byte, []s
 	if err != nil {
 		t.Fatal(err)
 	}
+	listener, err := server.Listen(endpoint) // bound and listening on return: callers need no readiness wait
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- server.Run(ctx) }()
+	go func() { done <- server.Serve(ctx, listener) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {

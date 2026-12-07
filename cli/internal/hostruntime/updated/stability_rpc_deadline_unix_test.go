@@ -53,7 +53,12 @@ func TestUnixDefaultGateAllowsSignedStabilityBeyondShortRPCDeadline(t *testing.T
 		t.Fatal(err)
 	}
 	stopped := make(chan error, 1)
-	go func() { stopped <- server.Run(ctx) }()
+	// Bind before serving: the socket file appears at bind, before listen, so polling for it is not readiness.
+	listener, err := server.Listen(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { stopped <- server.Serve(ctx, listener) }()
 	defer func() {
 		cancel()
 		select {
@@ -65,16 +70,6 @@ func TestUnixDefaultGateAllowsSignedStabilityBeyondShortRPCDeadline(t *testing.T
 			t.Error("IPC server did not stop")
 		}
 	}()
-	deadline := time.Now().Add(time.Second)
-	for {
-		if _, e := os.Stat(socket); e == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("IPC listener not ready")
-		}
-		time.Sleep(time.Millisecond)
-	}
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

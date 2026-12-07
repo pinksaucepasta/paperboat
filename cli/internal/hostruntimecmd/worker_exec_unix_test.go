@@ -38,16 +38,6 @@ func TestNativeWorkerProcessUsesSealedCapabilityAndOwnerLifetime(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("PAPERBOAT_NATIVE_STARTUP_TEST_CHILD", "1")
 			server, endpoint, token, _ := workerStartupFixture(t)
-			deadline := time.Now().Add(3 * time.Second)
-			for {
-				if _, err := os.Stat(endpoint); err == nil {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatal("isolated owner listener readiness expired")
-				}
-				time.Sleep(time.Millisecond)
-			}
 			executable, err := os.Executable()
 			if err != nil {
 				t.Fatal(err)
