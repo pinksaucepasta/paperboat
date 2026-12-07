@@ -6,6 +6,8 @@ Installed by `make hooks`. Nothing compiles on the pushing machine (oracle's `go
 Always here, with no way to skip them short of `git push --no-verify`:
   - gofmt on the pushed Go files;
   - refusal of exact file rollbacks across changes made on origin/main in the last 48 hours without a Reverts trailer.
+  - tools/verify-source-policy.sh for every touched module in (cli, server, edge, relay, shared), on the
+    pushed commit (a scratch archive, never the working tree); a violation fails the push the way CI would.
 
 On a remote host, through tools/remote-test.sh (only the modules and packages the push changed):
   - go build and go vet of the pushed commit, so a file left out of a commit (the usual way main stops compiling)
@@ -33,6 +35,8 @@ from functools import lru_cache
 
 ZERO = "0" * 40
 MODULES = ("cli", "relay", "edge", "server", "helper", "shared")
+# Modules the source-policy gate covers: the ones whose Go code the policy rules watch.
+POLICY_MODULES = ("cli", "server", "edge", "relay", "shared")
 TIMEOUT = 600
 GO_TIMEOUT = 900  # one go command on the remote host, cold cache included
 REMOTE_TIMEOUT = 2400  # one host's whole check: sync, wait for the host and every go command
@@ -157,6 +161,39 @@ def touched(paths):
     if paths is None or any(p in ("go.work", "go.work.sum") for p in paths):
         return list(MODULES)
     return [m for m in MODULES if any(p.startswith(m + "/") for p in paths)]
+
+
+def source_policy(local, modules):
+    """Failure lines for tools/verify-source-policy.sh on the pushed commit, per touched policy module.
+
+    Runs on a scratch archive of the commit, never the working tree (a file left out of the commit is
+    checked as committed). Local and fast (ripgrep, no build); a violation refuses the push here instead
+    of turning main red in CI.
+    """
+    mods = [m for m in modules if m in POLICY_MODULES]
+    if not mods:
+        return []
+    with tempfile.TemporaryDirectory(prefix="pre-push-policy-") as scratch:
+        archive = subprocess.run(["git", "archive", local], capture_output=True, timeout=TIMEOUT)
+        if archive.returncode:
+            raise RuntimeError(f"git archive {local[:10]}: {archive.stderr.decode(errors='replace').strip()}")
+        untar = subprocess.run(["tar", "-x", "-C", scratch], input=archive.stdout, capture_output=True, timeout=TIMEOUT)
+        if untar.returncode:
+            raise RuntimeError(f"unpacking the pushed commit: {untar.stderr.decode(errors='replace').strip()}")
+        failures = []
+        for module in mods:
+            if not Path(scratch, module, "go.mod").is_file():
+                continue  # the push removed the module: nothing to check
+            script = Path(scratch, "tools/verify-source-policy.sh")
+            if not script.is_file():
+                raise RuntimeError("tools/verify-source-policy.sh is missing from the pushed commit")
+            result = subprocess.run([str(script), module], cwd=Path(scratch, module), capture_output=True,
+                                    text=True, timeout=TIMEOUT, env=tree_env())
+            if result.returncode == 69:
+                raise RuntimeError("ripgrep (rg) is required for the source-policy check")
+            if result.returncode:
+                failures.append(f"{module}: source-policy failed\n{(result.stdout + result.stderr).strip()}")
+    return failures
 
 
 def run(argv, cwd, env=None):
@@ -353,11 +390,12 @@ def main():
             failures = recent_file_rollbacks(local, remote, main)
             paths = changed_paths(local, remote)
             failures += unformatted(local, paths)
+            modules = touched(paths)
+            failures += source_policy(local, modules)
             if not failures:
-                modules = touched(paths)
                 if modules and skip_remote:
                     print(f"pre-push: WARNING: PB_PREPUSH_SKIP=1: the remote go build and vet of {', '.join(modules)} at "
-                          f"{local[:10]} were SKIPPED. Only gofmt and the rollback check ran. Nothing here has compiled "
+                          f"{local[:10]} were SKIPPED. Only gofmt, the rollback check and the source-policy check ran. Nothing here has compiled "
                           "this commit: do not push a tree you have not built.", file=sys.stderr)
                 elif modules:
                     failures = check(local, modules, paths)

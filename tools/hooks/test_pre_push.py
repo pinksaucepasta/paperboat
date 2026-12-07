@@ -56,6 +56,7 @@ class PrePushTest(unittest.TestCase):
         self.write("cli/go.mod", "module example.test/cli\n\ngo 1.21\n")
         self.write("cli/a/a.go", "package a\n\nfunc A() int { return 1 }\n")
         self.write("README.md", "x\n")
+        self.write_policy_stub()
         self.base = self.commit("base")
 
     def write(self, path, text):
@@ -105,6 +106,32 @@ esac
             self.assertEqual(result.returncode, 1, result.stderr)
             self.assertIn("cli/a/b.go is not gofmt-formatted", result.stderr)
         self.assertEqual(self.contacted(), [])  # refused here, no remote host used
+
+    def write_policy_stub(self):
+        self.write("tools/verify-source-policy.sh",
+                   "#!/bin/sh\n# test stand-in: fails when the module holds violation.go\n"
+                   '[ ! -e violation.go ] || { echo "policy: unreviewed occurrence at violation.go:1"; exit 1; }\n')
+        (self.repo / "tools/verify-source-policy.sh").chmod(0o755)
+
+    def test_a_source_policy_violation_is_refused_even_when_the_build_is_skipped(self):
+        self.write_policy_stub()
+        self.write("cli/violation.go", "package a\n\nfunc Violation() int { return 1 }\n")
+        head = self.commit("violation")
+        for skip in ("1", None):
+            result = self.push(head, self.base, PB_PREPUSH_SKIP=skip)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("cli: source-policy failed", result.stderr)
+            self.assertIn("policy: unreviewed occurrence at violation.go:1", result.stderr)
+        self.assertEqual(self.contacted(), [])  # refused here, no remote host used
+
+    def test_source_policy_passes_silently_on_a_clean_module(self):
+        self.write_policy_stub()
+        self.write("cli/a/a.go", "package a\n\nfunc A() int { return 2 }\n")
+        head = self.commit("clean")
+        result = self.push(head, self.base, PB_PREPUSH_SKIP="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("source-policy failed", result.stderr)
+        self.assertEqual(self.contacted(), [])
 
     def test_skip_does_not_build(self):
         self.write("cli/a/b.go", "package a\n\nfunc B() int { return Helper() }\n")  # Helper is undefined
