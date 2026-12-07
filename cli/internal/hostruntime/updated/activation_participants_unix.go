@@ -33,7 +33,11 @@ func (s *Service) applyPrepared(ctx context.Context, candidate workerupdate.Prep
 		timeout = 2 * time.Minute
 	}
 	candidate.Stage = func(prepareCtx context.Context) error {
-		probe, err := probeParticipants(prepareCtx, s.config.Participants)
+		// The first observation follows the machine guard's restart, when one probe can hang: retry it within the
+		// same window instead of rolling back on one attempt (issue #141).
+		probeCtx, cancelProbe := context.WithTimeout(prepareCtx, timeout)
+		probe, err := retryProbeParticipants(probeCtx, s.config.Participants)
+		cancelProbe()
 		if err != nil {
 			return participantFailure("probe", errors.Join(ErrParticipantReadiness, err))
 		}

@@ -364,7 +364,9 @@ func (s *Service) queueActivationWithApproval(ctx context.Context, approvalID st
 			return result, err
 		}
 	}
-	baseline, err := probeParticipants(ctx, s.config.Participants)
+	baselineCtx, cancelBaseline := context.WithTimeout(ctx, 3*participantProbeTimeout)
+	baseline, err := retryProbeParticipants(baselineCtx, s.config.Participants)
+	cancelBaseline()
 	if err != nil {
 		return result, errors.Join(ErrParticipantReadiness, err)
 	}
@@ -925,8 +927,26 @@ func probeParticipants(ctx context.Context, participants UnixParticipants) (Unix
 	return participants.Probe(ctx)
 }
 
+// retryProbeParticipants probes until one bounded probe answers or ctx ends, for single observations taken where
+// the daemon can be briefly unresponsive (just after the machine guard restarted); it returns the last error.
+func retryProbeParticipants(ctx context.Context, participants UnixParticipants) (UnixParticipantProbe, error) {
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		probe, err := probeParticipants(ctx, participants)
+		if err == nil {
+			return probe, nil
+		}
+		select {
+		case <-ctx.Done():
+			return probe, errors.Join(err, ctx.Err())
+		case <-ticker.C:
+		}
+	}
+}
+
 func (g *unixParticipantReadiness) probe(ctx context.Context, version string) error {
-	probe, err := probeParticipants(ctx, g.participants)
+	probe, err := retryProbeParticipants(ctx, g.participants)
 	if err != nil {
 		return participantFailure("probe", errors.Join(ErrParticipantReadiness, err))
 	}

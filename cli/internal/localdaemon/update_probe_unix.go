@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -23,6 +24,10 @@ import (
 )
 
 const UpdateProbeSchema = "paperboat.update-probe/v1"
+
+// updateProbeStepTimeout bounds each step of the updater's daemon probe (the service manager's status, the daemon's
+// snapshot) and names the step that did not answer, so a stuck probe says where it hung (issue #141).
+const updateProbeStepTimeout = 4 * time.Second
 
 // UpdateProbe is the minimum authenticated daemon observation needed by the
 // privileged updater. Machine identities and user content never cross this IPC.
@@ -57,9 +62,11 @@ func ProbeCurrentUserForUpdate(ctx context.Context) (UpdateProbe, error) {
 	if err != nil || client == nil {
 		return result, err
 	}
-	snapshot, err := client.Snapshot(ctx)
+	snapshotCtx, cancel := context.WithTimeout(ctx, updateProbeStepTimeout)
+	defer cancel()
+	snapshot, err := client.Snapshot(snapshotCtx)
 	if err != nil {
-		return result, err
+		return result, fmt.Errorf("daemon snapshot: %w", err)
 	}
 	result.Version, result.State, result.Running = snapshot.DaemonVersion, snapshot.DaemonState, true
 	result.Machines = uint32(len(snapshot.Machines))
@@ -108,9 +115,14 @@ func currentUserDaemon(ctx context.Context) (*localapi.Client, service.NativeCon
 	if err != nil {
 		return nil, service.NativeControllerStatus{}, err
 	}
-	status, err := updateDaemonController().Inspect(ctx, "")
-	if err != nil || !status.Running {
-		return nil, status, err
+	inspectCtx, cancel := context.WithTimeout(ctx, updateProbeStepTimeout)
+	status, err := updateDaemonController().Inspect(inspectCtx, "")
+	cancel()
+	if err != nil {
+		return nil, status, fmt.Errorf("daemon service status: %w", err)
+	}
+	if !status.Running {
+		return nil, status, nil
 	}
 	paths, err := localapi.ResolvePaths(func(key string) string { return environment[key] }, home, os.Geteuid())
 	if err != nil {

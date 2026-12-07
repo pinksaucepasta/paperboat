@@ -44,8 +44,14 @@ func newUnixUpdateParticipants(binary string, uid, gid int) (updated.UnixPartici
 	return &unixUpdateParticipants{binary: binary, uid: uid, gid: gid}, nil
 }
 
+// updateProbeTimeout bounds one probe child: it answers in well under a second, and one hung child used to hold a
+// whole readiness window (issue #141). Callers that wait for readiness probe again.
+const updateProbeTimeout = 10 * time.Second
+
 func (p *unixUpdateParticipants) Probe(ctx context.Context) (updated.UnixParticipantProbe, error) {
 	var result updated.UnixParticipantProbe
+	ctx, cancel := context.WithTimeout(ctx, updateProbeTimeout)
+	defer cancel()
 	body, err := p.run(ctx)
 	if err != nil {
 		return result, err

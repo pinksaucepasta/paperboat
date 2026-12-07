@@ -186,3 +186,17 @@ func TestReadinessRetriesAHungProbe(t *testing.T) {
 		}
 	}
 }
+
+// Single observations (Stage's first probe, the baseline, recovery) also retry a hung probe within their window.
+func TestSingleProbeRetriesAHungProbe(t *testing.T) {
+	bound := participantProbeTimeout
+	participantProbeTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { participantProbeTimeout = bound })
+	ready := UnixParticipantProbe{Running: true, Version: "2", UpdaterVersion: "2", State: "ready", Machines: 1}
+	participants := &hangingParticipants{sequencedParticipants: sequencedParticipants{probes: []UnixParticipantProbe{ready}}}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if probe, err := retryProbeParticipants(ctx, participants); err != nil || probe.State != "ready" || !participants.hung {
+		t.Fatalf("a hung first probe must be retried: probe=%+v err=%v hung=%v", probe, err, participants.hung)
+	}
+}
