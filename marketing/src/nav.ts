@@ -29,7 +29,7 @@ export const footerColumns: { title: string; links: NavLink[] }[] = [
       { href: "/pricing/", label: "Pricing" },
       { href: "/security/", label: "Security" },
       { href: "/docs/", label: "Docs" },
-  { href: "/blog/", label: "Blog" },
+      { href: "/blog/", label: "Blog" },
       { href: consoleUrl, label: "Console" },
     ],
   },
@@ -44,6 +44,8 @@ export const footerColumns: { title: string; links: NavLink[] }[] = [
   {
     title: "Resources",
     links: [
+      { href: "/about/", label: "About" },
+      { href: "/mission/", label: "Mission" },
       ...(statusUrl ? [{ href: "/status/", label: "Status" }] : []),
       { href: sourceUrl, label: "Source code" },
       { href: "/report-abuse/", label: "Report abuse" },

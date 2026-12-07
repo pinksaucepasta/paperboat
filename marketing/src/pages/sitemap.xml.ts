@@ -14,6 +14,8 @@ export const paths = [
   ...compares.map((item) => `/compare/${item.slug}/`),
   "/pricing/",
   "/security/",
+  "/about/",
+  "/mission/",
   "/docs/",
   "/docs/put-any-server-behind-paperboat/",
   "/report-abuse/",

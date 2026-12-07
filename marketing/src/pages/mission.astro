@@ -1,0 +1,387 @@
+---
+/**
+ * The mission: remote machines as simple as the one in front of you, without a TUN device, and as
+ * close to what a TUN device gives you as userspace allows. Claims about TUN clients and userspace
+ * limits cite Tailscale's and NetBird's own docs; Paperboat's side is what ships today or the plan
+ * as written in WHITEBOARD.md ("After release: product gaps").
+ */
+import Page from "../layouts/Page.astro"
+import NightEnd from "../components/NightEnd.astro"
+import { breadcrumbSchema } from "../schema"
+
+const sources = {
+  kernelVsUser: "https://tailscale.com/docs/reference/kernel-vs-userspace-routers",
+  userspace: "https://tailscale.com/docs/concepts/userspace-networking",
+  otherVpns: "https://tailscale.com/docs/reference/faq/other-vpns",
+  macSysext: "https://tailscale.com/docs/concepts/macos-sysext",
+  wintun: "https://github.com/tailscale/wintun",
+  tuntap: "https://docs.kernel.org/networking/tuntap.html",
+  netbirdDocker: "https://docs.netbird.io/get-started/install/docker",
+}
+
+// What a network adapter costs you, each with the page that says so.
+const costs = [
+  {
+    title: "An administrator, every time",
+    body: "A TUN device is a kernel interface. Creating one takes root on Linux, a driver like Wintun on Windows, and an approved system extension on macOS.",
+    source: sources.macSysext,
+  },
+  {
+    title: "A fight with the VPN you already have",
+    body: "Company VPNs that claim all traffic, address ranges that overlap, and phones that allow one VPN at a time all collide with a second network adapter.",
+    source: sources.otherVpns,
+  },
+  {
+    title: "Privileges your containers don't have",
+    body: "Inside a container or a CI job, a TUN client needs NET_ADMIN and /dev/net/tun, which most platforms won't grant.",
+    source: sources.netbirdDocker,
+  },
+]
+
+// One row per thing a network can give you. `tun` and `space` are what the two approaches allow;
+// `us` is what Paperboat does today, or its plan.
+type Status = "yes" | "planned" | "no"
+const rows: { what: string; tun: string; space: string; us: string; status: Status; source?: string }[] = [
+  { what: "Reach a TCP port on another machine", tun: "Yes", space: "Yes", us: "An HTTPS name per port, and a 127.100.x.y address for raw TCP", status: "yes" },
+  { what: "Open a web app by name", tun: "Yes, with MagicDNS", space: "Yes", us: "https://5432.laptop… or a name you choose", status: "yes" },
+  { what: "SSH, scp, rsync and VS Code Remote-SSH", tun: "Yes", space: "Yes", us: "Managed certificates, nothing to copy", status: "yes" },
+  { what: "Run inside a container or CI job", tun: "With NET_ADMIN and /dev/net/tun", space: "Yes", us: "Yes, as an ordinary process", status: "yes", source: sources.netbirdDocker },
+  { what: "Run next to a company VPN", tun: "Often conflicts", space: "Yes", us: "Yes", status: "yes", source: sources.otherVpns },
+  { what: "Reach other devices on a machine's LAN", tun: "Yes, through a subnet router", space: "Yes, through a mapping or a proxy", us: "Subnet sharing, with failover", status: "planned" },
+  { what: "UDP", tun: "Yes", space: "Yes, through a proxy or a mapping", us: "Through pb proxy and the loopback mapping", status: "planned" },
+  { what: "Apps that need the real address", tun: "Yes", space: "Yes, through a SOCKS5 or HTTP proxy", us: "pb proxy, SOCKS5 and HTTP", status: "planned", source: sources.userspace },
+  { what: "Every app, with no setup at all", tun: "Yes", space: "No: each app uses a proxy or a mapped address", us: "Mapped addresses cover any TCP app", status: "planned", source: sources.userspace },
+  { what: "ping and other ICMP", tun: "Yes", space: "No; only the daemon's own ping", us: "No", status: "no", source: sources.kernelVsUser },
+  { what: "Other IP protocols (SCTP, GRE)", tun: "Yes", space: "No; only TCP and UDP", us: "No", status: "no", source: sources.kernelVsUser },
+  { what: "Inbound on your own address", tun: "Yes", space: "No", us: "Tunnels and previews instead", status: "no", source: sources.userspace },
+]
+const label: Record<Status, string> = { yes: "Today", planned: "Planned", no: "Not possible" }
+
+// What is being built next, from WHITEBOARD.md "After release: product gaps (user 12-07)".
+const next = [
+  { status: "In progress", title: "Company proxies, PAC included", body: "Paperboat follows the system's proxy settings, auto-config files too." },
+  { status: "Planned", title: "LAN devices behind a machine", body: "Map a device on a machine's network to a 127.100.x.y address and a name, with no clash with your own LAN." },
+  { status: "Planned", title: "pb proxy", body: "A local SOCKS5 and HTTP proxy for apps that need the real address, as in Tailscale's userspace mode." },
+  { status: "Planned", title: "UDP", body: "Through the proxy and the loopback mapping." },
+  { status: "Planned", title: "Subnet sharing with failover", body: "A machine shares its LAN once an admin approves it, with access rules per subnet." },
+  { status: "Planned", title: "Wake-on-LAN", body: "An awake machine wakes a sleeping one on the same network." },
+  { status: "Planned", title: "Relays through inspecting firewalls", body: "Connections that pass company firewalls which open TLS, as Tailscale's relays do." },
+  { status: "Planned", title: "Self-host everything", body: "The server and console installed with pbh, like relays and edges today." },
+]
+---
+
+<Page
+  title="Our mission | Paperboat"
+  description="Remote machines as simple as the one in front of you, with no VPN adapter, and as close to one as userspace allows."
+  schema={[breadcrumbSchema(Astro.site, [["Mission", "/mission/"]])]}
+>
+  <div class="d-page">
+    <section class="wrap m-head">
+      <h1 class="m-title">Every machine, as simple as the one in front of you</h1>
+      <p class="m-lede">
+        Paperboat makes your remote machines feel local: their terminals, ports, files and secrets, from anywhere. It does this without a
+        network adapter, and goes as far toward one as userspace networking allows.
+      </p>
+    </section>
+
+    <section class="wrap block" aria-labelledby="why-title">
+      <h2 class="d-title s-title" id="why-title">Why no VPN adapter</h2>
+      <div class="prose-block">
+        <p>
+          Tailscale, NetBird and WireGuard give each device a virtual network card, a TUN device, and route packets through it. It is the most
+          complete way to join machines: every protocol, every app, no setup per app. It also asks a lot of the machine.
+        </p>
+      </div>
+      <ul class="cells">
+        {
+          costs.map((item) => (
+            <li class="cell">
+              <b>{item.title}</b>
+              <p>
+                {item.body}
+                <a class="src" href={item.source} target="_blank" rel="noopener" aria-label="Source">↗</a>
+              </p>
+            </li>
+          ))
+        }
+      </ul>
+      <div class="prose-block">
+        <p>
+          Paperboat runs as an ordinary program. It installs where a VPN can't, runs next to the one you have, and works inside containers and
+          CI jobs unchanged. Then it does the rest of the work you came for: terminals that survive a dropped connection, managed SSH, files,
+          encrypted secrets, public links.
+        </p>
+      </div>
+    </section>
+
+    <section class="wrap block" aria-labelledby="limits-title">
+      <h2 class="d-title s-title" id="limits-title">How close userspace gets</h2>
+      <div class="prose-block">
+        <p>
+          A program without a network adapter can carry TCP and UDP, answer by name, and reach a whole LAN through a proxy or a mapped
+          address. It cannot see raw packets, so ping, other IP protocols and inbound traffic to your own address stay with TUN. Here is the
+          whole map, and where Paperboat stands on it.
+        </p>
+      </div>
+      <div class="frame scroll">
+        <table class="map">
+          <thead>
+            <tr>
+              <th scope="col"><span class="visually-hidden">Capability</span></th>
+              <th scope="col">With a TUN device</th>
+              <th scope="col">In userspace</th>
+              <th scope="col">Paperboat</th>
+            </tr>
+          </thead>
+          <tbody>
+            {
+              rows.map((row) => (
+                <tr>
+                  <th scope="row">{row.what}</th>
+                  <td>{row.tun}</td>
+                  <td>
+                    {row.space}
+                    {row.source && (
+                      <a class="src" href={row.source} target="_blank" rel="noopener" aria-label="Source">↗</a>
+                    )}
+                  </td>
+                  <td class="us">
+                    <span class={`status ${row.status}`}>{label[row.status]}</span>
+                    <span class="us-text">{row.us}</span>
+                  </td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="wrap block" aria-labelledby="next-title">
+      <h2 class="d-title s-title" id="next-title">What we're building next</h2>
+      <ul class="cells">
+        {
+          next.map((item) => (
+            <li class="cell">
+              <span class={`tag d-mono ${item.status === "In progress" ? "now" : ""}`}>{item.status.toUpperCase()}</span>
+              <b>{item.title}</b>
+              <p>{item.body}</p>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section class="wrap block last" aria-labelledby="line-title">
+      <h2 class="d-title s-title" id="line-title">Where we draw the line</h2>
+      <div class="prose-block">
+        <p>
+          We won't install a network adapter to close the last gaps. If you need ping across machines, protocols beyond TCP and UDP, or every
+          app routed with no setup, a TUN client is the right tool, and Paperboat runs fine beside it. For everything else, the machine in
+          front of you and the one across the world should feel the same.
+        </p>
+        <p class="more"><a href="/about/">About Paperboat →</a></p>
+      </div>
+    </section>
+
+    <NightEnd />
+  </div>
+</Page>
+
+<style>
+  .m-head {
+    display: grid;
+    justify-items: center;
+    gap: var(--s5);
+    padding-block: clamp(64px, 8vw, 104px) clamp(24px, 4vw, 40px);
+    text-align: center;
+  }
+
+  .m-title {
+    max-width: 15em;
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: var(--text-h1);
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+    color: var(--ink);
+    text-wrap: balance;
+  }
+
+  /* em, not px: the lede font is fluid, so the width follows it. */
+  .m-lede {
+    max-width: 36em;
+    font-size: var(--text-lede);
+    line-height: 1.55;
+    color: var(--fog);
+    text-wrap: balance;
+  }
+
+  .block {
+    padding-top: clamp(72px, 9vw, 112px);
+  }
+
+  .last {
+    padding-bottom: clamp(72px, 9vw, 112px);
+  }
+
+  .s-title {
+    margin-bottom: var(--s5);
+  }
+
+  .prose-block {
+    max-width: 44em;
+  }
+
+  .prose-block p {
+    font-size: var(--text-body);
+    line-height: 1.65;
+    color: var(--text);
+    text-wrap: pretty;
+  }
+
+  .prose-block p + p {
+    margin-top: var(--s4);
+  }
+
+  .cells + .prose-block {
+    margin-top: var(--s6);
+  }
+
+  .more a {
+    font-weight: 500;
+    color: var(--cobalt);
+  }
+
+  /* Points: the home page's hairline cells; flex, so the last row stretches and no box is empty. */
+  .cells {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1px;
+    margin-top: var(--s6);
+    background: var(--rule);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+  }
+
+  .cells > li {
+    flex: 1 1 280px;
+    display: flex;
+    flex-direction: column;
+    padding: var(--s5);
+    background: var(--paper);
+  }
+
+  .cell b {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .cell p {
+    margin-top: var(--s2);
+    font-size: var(--text-ui);
+    line-height: 1.55;
+    color: var(--fog);
+    text-wrap: pretty;
+  }
+
+  .tag {
+    margin-bottom: 14px;
+    font-size: var(--text-tiny);
+    letter-spacing: 0.05em;
+    color: var(--fog);
+  }
+
+  .tag.now {
+    color: var(--cobalt);
+  }
+
+  .src {
+    margin-left: 4px;
+    font-size: var(--text-small);
+    color: var(--fog);
+  }
+
+  .src:hover {
+    color: var(--cobalt);
+  }
+
+  /* The map: one hairline table in a frame. */
+  .frame {
+    margin-top: var(--s6);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+  }
+
+  .map {
+    width: 100%;
+    min-width: 820px;
+    border-collapse: collapse;
+    font-size: var(--text-ui);
+    line-height: 1.5;
+  }
+
+  .map th,
+  .map td {
+    padding: 14px var(--s5);
+    border-bottom: 1px solid var(--rule);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .map thead th {
+    padding-block: 18px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .map tbody th {
+    width: 26%;
+    font-weight: 500;
+    color: var(--ink);
+  }
+
+  .map td {
+    color: var(--text);
+    text-wrap: pretty;
+  }
+
+  .map tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+
+  .us {
+    width: 30%;
+  }
+
+  .status {
+    display: inline-block;
+    margin-right: var(--s2);
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: var(--text-small);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .status.yes {
+    background: color-mix(in srgb, var(--cobalt) 12%, var(--paper));
+    color: var(--cobalt);
+  }
+
+  .status.planned {
+    background: var(--surface);
+    color: var(--ink);
+  }
+
+  .status.no {
+    background: var(--surface);
+    color: var(--fog);
+  }
+
+  .us-text {
+    color: var(--ink);
+  }
+</style>

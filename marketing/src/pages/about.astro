@@ -1,0 +1,217 @@
+---
+/**
+ * About: what Paperboat is, what it does, and the principles it is built on. No company facts that
+ * aren't settled (founding date, headcount, funding, office) and no personal names.
+ */
+import Page from "../layouts/Page.astro"
+import NightEnd from "../components/NightEnd.astro"
+import { breadcrumbSchema } from "../schema"
+import { sourceUrl } from "../site"
+
+// What it does, one cell per job, each linking to its feature page.
+const jobs = [
+  { href: "/features/terminal/", title: "Terminals that stay open", body: "A shell on any machine that keeps running when your laptop sleeps or the Wi-Fi drops. Pick it up from another device." },
+  { href: "/features/ssh/", title: "SSH without keys to manage", body: "Short-lived certificates, so ssh, scp, rsync, git and VS Code Remote-SSH work with nothing to copy." },
+  { href: "/features/private-access/", title: "Every port, by name", body: "Each service gets its own HTTPS address, visible only to the people you allow." },
+  { href: "/features/files/", title: "Files between machines", body: "Send a file or folder to any machine, and find it waiting there." },
+  { href: "/features/env/", title: "Secrets, encrypted end to end", body: "ENV values sealed on your device, readable only by the machines you choose." },
+  { href: "/features/tunnels/", title: "Public links, when you want them", body: "Share a preview that ends on reboot, or a tunnel that stays up." },
+  { href: "/features/recipes/", title: "Machines set up the same way", body: "One recipe brings a new machine, or a hundred sandboxes for agents, to the same ready state." },
+  { href: "/features/teams/", title: "Teams with rules", body: "Access rules, machine approval, SSO and an audit log for the people you work with." },
+]
+
+// What we hold ourselves to.
+const principles = [
+  { title: "No network adapter", body: "Paperboat runs as an ordinary program. It installs where a VPN can't and runs beside the one you already have." },
+  { title: "Your keys stay yours", body: "Terminals, files and secrets are encrypted between your machines. Our servers route them and can't read them." },
+  { title: "Open source", body: "The client is MIT licensed; the server and console are AGPL-3.0. Read the code that runs on your machines." },
+  { title: "Built on the tools you use", body: "ssh, git, your editor and your browser keep working as they are. Paperboat gives them a way through." },
+  { title: "Straight about limits", body: "We say what userspace can't do, and point you to the tool that can when that's what you need." },
+  { title: "Yours to host", body: "Run your own relays and edges today, close to your machines. The whole server comes next." },
+]
+---
+
+<Page
+  title="About us | Paperboat"
+  description="Paperboat makes remote machines feel local: terminals, SSH, ports, files and secrets, with no VPN adapter."
+  schema={[breadcrumbSchema(Astro.site, [["About", "/about/"]])]}
+>
+  <div class="d-page">
+    <section class="wrap a-head">
+      <h1 class="a-title">About Paperboat</h1>
+      <p class="a-lede">
+        Paperboat connects the machines you work on, from a laptop to a rack of servers, so each one feels like the machine in front of you.
+        It needs no network adapter and no open ports, and it works from wherever you are.
+      </p>
+    </section>
+
+    <section class="wrap block" aria-labelledby="do-title">
+      <h2 class="d-title s-title" id="do-title">What we do</h2>
+      <ul class="cells">
+        {
+          jobs.map((job) => (
+            <li>
+              <a class="cell" href={job.href}>
+                <b>{job.title}</b>
+                <p>{job.body}</p>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section class="wrap block" aria-labelledby="why-title">
+      <h2 class="d-title s-title" id="why-title">Why it exists</h2>
+      <div class="prose-block">
+        <p>
+          Working on another machine still means a VPN that needs an administrator, a port opened in a firewall, or an SSH key copied by hand.
+          Each one is a small tax, and together they decide which machines are worth the trouble.
+        </p>
+        <p>
+          We think every machine you own should be one command away, with nothing to configure in between. Our mission is to make that true
+          without a VPN adapter, and to get as close to what one gives you as userspace networking allows.
+        </p>
+        <p class="more"><a href="/mission/">Read our mission →</a></p>
+      </div>
+    </section>
+
+    <section class="wrap block" aria-labelledby="hold-title">
+      <h2 class="d-title s-title" id="hold-title">What we hold to</h2>
+      <ul class="cells">
+        {
+          principles.map((item) => (
+            <li>
+              <div class="cell">
+                <b>{item.title}</b>
+                <p>{item.body}</p>
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section class="wrap block last" aria-labelledby="where-title">
+      <h2 class="d-title s-title" id="where-title">Where it runs</h2>
+      <div class="prose-block">
+        <p>
+          Paperboat runs on Linux and Windows, on Intel and Arm, and on Apple Silicon Macs. Our relays and edges run in Europe and the United
+          States, and you can <a href="/features/self-hosting/">run your own</a>. The source is on <a href={sourceUrl} target="_blank" rel="noopener">GitHub</a>.
+        </p>
+      </div>
+    </section>
+
+    <NightEnd />
+  </div>
+</Page>
+
+<style>
+  .a-head {
+    display: grid;
+    justify-items: center;
+    gap: var(--s5);
+    padding-block: clamp(64px, 8vw, 104px) clamp(24px, 4vw, 40px);
+    text-align: center;
+  }
+
+  .a-title {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: var(--text-h1);
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+    color: var(--ink);
+    text-wrap: balance;
+  }
+
+  .a-lede {
+    max-width: 36em;
+    font-size: var(--text-lede);
+    line-height: 1.55;
+    color: var(--fog);
+    text-wrap: balance;
+  }
+
+  .block {
+    padding-top: clamp(72px, 9vw, 112px);
+  }
+
+  .last {
+    padding-bottom: clamp(72px, 9vw, 112px);
+  }
+
+  .s-title {
+    margin-bottom: var(--s5);
+  }
+
+  .prose-block {
+    max-width: 44em;
+  }
+
+  .prose-block p {
+    font-size: var(--text-body);
+    line-height: 1.65;
+    color: var(--text);
+    text-wrap: pretty;
+  }
+
+  .prose-block p + p {
+    margin-top: var(--s4);
+  }
+
+  .prose-block a {
+    color: var(--cobalt);
+  }
+
+  .more a {
+    font-weight: 500;
+  }
+
+  .cells {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1px;
+    margin-top: var(--s6);
+    background: var(--rule);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+  }
+
+  .cells > li {
+    flex: 1 1 280px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .cell {
+    flex: 1;
+    display: block;
+    padding: var(--s5);
+    background: var(--paper);
+    color: inherit;
+    text-decoration: none;
+  }
+
+  a.cell:hover {
+    background: var(--surface);
+  }
+
+  a.cell:hover b {
+    color: var(--cobalt);
+  }
+
+  .cell b {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .cell p {
+    margin-top: var(--s2);
+    font-size: var(--text-ui);
+    line-height: 1.55;
+    color: var(--fog);
+    text-wrap: pretty;
+  }
+</style>
