@@ -67,6 +67,19 @@ class FleetCheck(unittest.TestCase):
         self.assertFalse(green)
         self.assertEqual(sum(line.startswith("FAIL") for line in lines), 2)
 
+    def test_a_node_that_comes_up_in_a_later_round_passes(self):
+        import http.client
+        rounds = []
+
+        def open_(request, timeout, context):
+            if request.full_url == URLS["edge"] and len(rounds) < 1:
+                rounds.append(1)
+                raise http.client.RemoteDisconnected("restarting")
+            return opener({u: SHA for u in URLS.values()})(request, timeout, context)
+        slept = []
+        code = fleet_check.main(["--release", SHA, "--fleet", json.dumps(FLEET), "--attempts", "3", "--interval", "1"], opener=open_, sleep=slept.append)
+        self.assertEqual((code, len(slept)), (0, 1))
+
     def test_a_commit_that_is_not_40_hex_never_matches(self):
         answers = {u: SHA for u in URLS.values()} | {URLS["server"]: {"data": {"commit": "unknown"}}}
         green, lines = fleet_check.check(FLEET, SHA, opener(answers))

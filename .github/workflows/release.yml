@@ -13,7 +13,7 @@ on:
         required: false
         type: string
       qualification_run:
-        description: 'release: original tag-push Release run with six successful qualification jobs'
+        description: 'release: original tag-push Release run whose builds, images, checks and draft release all succeeded'
         required: false
         type: string
       # console-build: builds the production console for tools/console-prod.sh (the browser terminal and vault WASM, then
@@ -446,7 +446,7 @@ jobs:
     needs: release-authority
     if: ${{ !cancelled() && needs.release-authority.result == 'success' && github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:

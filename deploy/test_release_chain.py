@@ -13,6 +13,7 @@ class Fake:
     def __init__(self, ci="success", run_status="completed:success", publish_status="completed:success", fleet_rc=0, draft="true", remote_tag="", head=SHA):
         self.calls, self.ci, self.run_status, self.publish_status = [], ci, run_status, publish_status
         self.fleet_rc, self.draft, self.remote_tag, self.head = fleet_rc, draft, remote_tag, head
+        self.dispatch_failures = 0
         self.now = 1_000_000
 
     def run(self, command, input=None, timeout=300):
@@ -38,8 +39,11 @@ class Fake:
             return 0, "Org/Repo\n"
         if "run list" in text and "--event push" in text:
             return 0, "111\n"
+        if "workflow run" in text and self.dispatch_failures:
+            self.dispatch_failures -= 1
+            return 1, "HTTP 502"
         if "run list" in text and "workflow_dispatch" in text:
-            return 0, "222\n"
+            return 0, ("100\n" if "max // 0" in text else "222\n")
         if "run view 111" in text:
             return 0, self.run_status + "\n"
         if "run view 222" in text:
@@ -129,6 +133,23 @@ class ReleaseChain(unittest.TestCase):
             c = chain(fake, lambda a: 0, d)
             c.go()
             self.assertEqual(c.state["sha"], "c" * 40)
+
+    def test_a_failed_dispatch_is_not_recorded_and_the_rerun_dispatches_again(self):
+        fake = Fake()
+        fake.dispatch_failures = 1
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(chain(fake, lambda a: 0, d).go(), 1)
+            self.assertEqual(chain(fake, lambda a: 0, d).go(), 0)
+        self.assertEqual(sum(c.startswith("gh workflow run") for c in fake.calls), 2)
+
+    def test_the_publish_run_is_the_first_dispatch_run_after_the_one_seen_before_dispatching(self):
+        fake = Fake()
+        with tempfile.TemporaryDirectory() as d:
+            c = chain(fake, lambda a: 0, d)
+            self.assertEqual(c.go(), 0)
+            self.assertEqual(c.state["publish_after"], 100)
+            self.assertEqual(c.state["publish_run"], "222")
+        self.assertTrue(any("databaseId > 100" in x for x in fake.calls))
 
     def test_versions_must_be_release_versions(self):
         for bad in ("2026.12.8.1", "v1", "2026.12.08", "2026.12.08.01"):

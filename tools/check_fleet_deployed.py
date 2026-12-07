@@ -19,7 +19,7 @@ All endpoints are checked in every round; a round that finds any wrong or unreac
 endpoint's state is printed in every round (a failure never hides another one); exit 0 only if the last round is
 all green. "insecure": true skips certificate verification for an endpoint that serves a private certificate (the
 commit is not a secret; this gate catches a forgotten node, it does not authenticate one)."""
-import argparse, json, os, re, ssl, sys, time, urllib.error, urllib.request
+import argparse, http.client, json, os, re, ssl, sys, time, urllib.error, urllib.request
 from urllib.parse import urlsplit
 
 PATHS = {"server": "/v1/server-version", "edge": "/version", "relay": "/version", "console": "/api/version"}
@@ -64,7 +64,7 @@ def read_commit(entry, opener=urllib.request.urlopen):
     try:
         with opener(urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "paperboat-fleet-check"}), timeout=15, context=context) as response:
             body = json.loads(response.read(65536))
-    except (urllib.error.URLError, OSError, ValueError) as error:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as error:
         return None, f"unreachable or not JSON: {error}"
     data = body.get("data") if entry["kind"] == "server" and isinstance(body, dict) else body
     commit = data.get("commit") if isinstance(data, dict) else None

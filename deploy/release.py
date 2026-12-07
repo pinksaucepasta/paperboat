@@ -370,7 +370,11 @@ def main(argv=None):
     a = p.parse_args(argv)
     if a.version:
         import release_chain
-        cfg = json.loads(Path(a.config or Path.home() / ".config/paperboat-release/release.json").read_text())
+        try:
+            cfg = json.loads(Path(a.config or Path.home() / ".config/paperboat-release/release.json").read_text())
+        except (OSError, ValueError) as error:
+            print(f"refused: the release config is unreadable ({error}); nothing was changed")
+            return 3
 
         def deploy(values):
             args = argparse.Namespace(**values)

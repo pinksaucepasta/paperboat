@@ -102,7 +102,7 @@ class Chain:
             raise Refused(f"no tag-push run of release.yml for {v} at {sha}")
         self.state["run"] = run
         self.save()
-        while True:  # polled, not `gh run watch`: a dropped connection must not end the wait
+        while True:  # polled, not `gh run watch`; a failed poll ends this phase and the command resumes here when run again
             status = self.gh("run", "view", run, "--repo", self.repo, "--json", "status,conclusion", "--jq", '.status + ":" + .conclusion')
             if status.startswith("completed"):
                 break
@@ -144,16 +144,22 @@ class Chain:
         draft = self.gh("release", "view", v, "--repo", self.repo, "--json", "isDraft", "--jq", ".isDraft", what=f"reading the draft release {v} (the tag run's draft-release job creates it)")
         if draft == "true":  # public, not Latest: the TUF metadata must go live before Latest moves (release.yml release-publication)
             self.gh("release", "edit", v, "--repo", self.repo, "--draft=false", "--latest=false")
-        since = self.state.get("dispatched") or self.wall()
-        if not self.state.get("dispatched"):
-            self.state["dispatched"] = since
+        if self.state.get("publish_after") is None:
+            # The newest dispatch run of release.yml before ours: the publish run is the first one numbered above it.
+            newest = self.gh("run", "list", "--repo", self.repo, "--workflow", "release.yml", "--event", "workflow_dispatch", "--limit", "20", "--json", "databaseId",
+                             "--jq", "[.[].databaseId] | max // 0")
+            self.state["publish_after"] = int(newest or 0)
+            try:
+                self.gh("workflow", "run", "release.yml", "--repo", self.repo, "--ref", "main", "-f", "action=release", "-f", f"release_tag={v}", "-f", f"qualification_run={run}")
+            except Refused:
+                self.state.pop("publish_after")  # nothing was dispatched: the next run dispatches
+                raise
             self.save()
-            self.gh("workflow", "run", "release.yml", "--repo", self.repo, "--ref", "main", "-f", "action=release", "-f", f"release_tag={v}", "-f", f"qualification_run={run}")
-        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(since - 120))
+        after = self.state["publish_after"]
         publish = ""
         for _ in range(60):
-            publish = self.gh("run", "list", "--repo", self.repo, "--workflow", "release.yml", "--event", "workflow_dispatch", "--limit", "20", "--json", "databaseId,createdAt",
-                              "--jq", f'[.[] | select(.createdAt >= "{stamp}")] | sort_by(.createdAt) | last | .databaseId // empty')
+            publish = self.gh("run", "list", "--repo", self.repo, "--workflow", "release.yml", "--event", "workflow_dispatch", "--limit", "20", "--json", "databaseId,displayTitle",
+                              "--jq", f'[.[] | select(.databaseId > {after}) | select(.displayTitle | startswith("Release "))] | sort_by(.databaseId) | first | .databaseId // empty')
             if publish:
                 break
             self.sleep(10)
@@ -168,7 +174,7 @@ class Chain:
                 break
             self.sleep(60)
         if status != "completed:success":
-            self.state.pop("dispatched", None)  # the next run of this command dispatches a fresh publish run (idempotent)
+            self.state.pop("publish_after", None)  # the next run of this command dispatches a fresh publish run (idempotent)
             raise Refused(f"the publish run {publish} is {status}; the deployed fleet stays, run this command again to retry the publish")
 
     def go(self):

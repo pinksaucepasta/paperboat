@@ -229,7 +229,7 @@ GitHub runs for hours; no GitHub job waits for it or connects to our hosts. Phas
    exit 1/2/3.
 5. **fleet**: `tools/check_fleet_deployed.py`: the public version endpoints (server `/v1/server-version`, each region's edge
    `/version` on its infrastructure host and relay `/version` on the WSS port, console `/api/version`; the repository variable
-   `PAPERBOAT_FLEET` lists them) must all report the tag's commit.
+   `PAPERBOAT_FLEET` lists them) must all report the tag's commit. Edge and relay entries need `"insecure": true`: both serve their own enrolled certificate, not a public one.
 6. **publish**: the draft is made public (`gh release edit --draft=false --latest=false`), then the publish run (`release.yml`
    action=release with the tag and the tag-push run) is dispatched and waited for. It requires the tag run's jobs green and the
    fleet check, then signs the TUF metadata **fresh at go-live** (its targets/snapshot/timestamp versions chain on the live origin,
