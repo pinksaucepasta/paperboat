@@ -57,6 +57,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--job", default="cli")
     parser.add_argument("--shards", type=int, default=None)
+    parser.add_argument("--shard", type=int, default=None,
+                        help="with --print, emit only this shard (1-based): its packages, or the e2e -run pattern")
+    parser.add_argument("--print", action="store_true",
+                        help="print only, for tools/ci-job.sh: the shard's packages (space separated) or -run pattern")
     parser.add_argument("--weights", default=str(ROOT / "tools/ci-shard-weights-linux.json"))
     parser.add_argument("--dry", action="store_true", help="print the shards, dispatch nothing")
     parser.add_argument("--timeout", type=int, default=5400)
@@ -64,7 +68,13 @@ def main():
     shards = args.shards or (6 if args.job == "e2e" else 5)
     units = []  # (label, command, description)
     if args.job == "e2e":
-        for number, (cells, states, pattern) in enumerate(e2e_shards(shards), 1):
+        plan = e2e_shards(shards)
+        if args.shard is not None:
+            if args.print:
+                print(plan[args.shard - 1][2])
+                return 0
+            plan = [plan[args.shard - 1]]
+        for number, (cells, states, pattern) in enumerate(plan, 1):
             print(f"shard {number}: {cells} cells ({', '.join(states)}), -run '{pattern}'", flush=True)
             units.append((f"shard {number}", [str(ROOT / "tools/circle-test.sh"), "e2e", "-run", pattern],
                           f"{cells} cells ({', '.join(states)})"))
@@ -77,6 +87,11 @@ def main():
         found = packages(args.job)
         weighed = {pkg: weights.get(pkg, DEFAULT) for pkg in found}
         plan = shards_mod.split_even(weighed, shards)
+        if args.shard is not None:
+            if args.print:
+                print(" ".join(plan[args.shard - 1][1]))
+                return 0
+            plan = [plan[args.shard - 1]]
         for number, (seconds, pkgs) in enumerate(plan, 1):
             print(f"shard {number}: {len(pkgs)} packages, ~{seconds}s", flush=True)
             units.append((f"shard {number}", [str(ROOT / "tools/circle-test.sh"), args.job, "-p", " ".join(pkgs)],

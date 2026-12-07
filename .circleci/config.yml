@@ -29,6 +29,9 @@ jobs:
     parameters:
       job:
         type: string
+      module:
+        type: string
+        default: "" # lint job: the module it checks (cli, server)
       size:
         type: string
         default: large # 4 vCPU, like GitHub's ubuntu-latest; medium (2 vCPU) for jobs that are not CPU bound
@@ -44,6 +47,12 @@ jobs:
       packages:
         type: string
         default: ""
+      shard:
+        type: string
+        default: "" # shard jobs of the test workflow: 1-based shard (needs shards)
+      shards:
+        type: string
+        default: "" # shard jobs of the test workflow: shard count (needs shard)
       events:
         type: boolean
         default: false # the skip audit reads the go test events every Go job leaves in the workspace
@@ -55,6 +64,9 @@ jobs:
       COUNT: << parameters.count >>
       REF: << parameters.ref >>
       PACKAGES: << parameters.packages >>
+      MODULE: << parameters.module >>
+      SHARD: << parameters.shard >>
+      SHARDS: << parameters.shards >>
     steps:
       - checkout
       - run:
@@ -108,24 +120,38 @@ workflows:
         - matches: {pattern: "^(main|ci/.*)$", value: << pipeline.git.branch >>}
     jobs:
       - ci: {name: shared, job: shared}
-      - ci: {name: cli, job: cli, size: xlarge}
+      - ci: {name: cli-lint, job: lint, module: cli}
+      - ci: {name: cli-shard-1, job: cli, size: xlarge, shard: "1", shards: "5"}
+      - ci: {name: cli-shard-2, job: cli, size: xlarge, shard: "2", shards: "5"}
+      - ci: {name: cli-shard-3, job: cli, size: xlarge, shard: "3", shards: "5"}
+      - ci: {name: cli-shard-4, job: cli, size: xlarge, shard: "4", shards: "5"}
+      - ci: {name: cli-shard-5, job: cli, size: xlarge, shard: "5", shards: "5"}
       - ci: {name: relay, job: relay}
       - ci: {name: edge, job: edge}
       - ci: {name: helper, job: helper}
-      - ci: {name: server, job: server, size: xlarge}
+      - ci: {name: server-lint, job: lint, module: server}
+      - ci: {name: server-shard-1, job: server, size: xlarge, shard: "1", shards: "4"}
+      - ci: {name: server-shard-2, job: server, size: xlarge, shard: "2", shards: "4"}
+      - ci: {name: server-shard-3, job: server, size: xlarge, shard: "3", shards: "4"}
+      - ci: {name: server-shard-4, job: server, size: xlarge, shard: "4", shards: "4"}
       - ci: {name: console, job: console}
       - ci: {name: admin, job: admin}
       - ci: {name: smoke, job: smoke, size: medium}
       - ci: {name: policy, job: policy, size: medium}
-      - ci: {name: e2e, job: e2e}
+      - ci: {name: e2e-shard-1, job: e2e, shard: "1", shards: "6"}
+      - ci: {name: e2e-shard-2, job: e2e, shard: "2", shards: "6"}
+      - ci: {name: e2e-shard-3, job: e2e, shard: "3", shards: "6"}
+      - ci: {name: e2e-shard-4, job: e2e, shard: "4", shards: "6"}
+      - ci: {name: e2e-shard-5, job: e2e, shard: "5", shards: "6"}
+      - ci: {name: e2e-shard-6, job: e2e, shard: "6", shards: "6"}
       - ci:
           name: skip-audit
           job: skip-audit
           size: medium
           events: true
-          requires: [shared, cli, relay, edge, helper, server]
+          requires: [shared, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper, server-shard-1, server-shard-2, server-shard-3, server-shard-4]
       - gate:
-          requires: [shared, cli, relay, edge, helper, server, console, admin, smoke, policy, e2e, skip-audit]
+          requires: [shared, cli-lint, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4, console, admin, smoke, policy, e2e-shard-1, e2e-shard-2, e2e-shard-3, e2e-shard-4, e2e-shard-5, e2e-shard-6, skip-audit]
   narrow:
     when:
       not:
