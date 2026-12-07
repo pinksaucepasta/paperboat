@@ -65,6 +65,11 @@ const principles = [
       <h2 class="d-title s-title" id="why-title">Why it exists</h2>
       <div class="prose-block">
         <p>
+          Paperboat started from a simple problem: we needed to reach our machines, but the VPN we were on wasn't ours to replace, and adding
+          another network adapter beside it wasn't an option. So we built on userspace networking: nothing that fights your VPN, nothing that
+          needs to own your routes. It runs beside what you already have.
+        </p>
+        <p>
           Companies run on their VPN, and it does its job: it puts you on the network. What it doesn't do is the work that comes after. A shell
           that survives a dropped connection, SSH without keys copied by hand, a private address for every port, secrets that reach the right
           machine and no other. Without those, every remote machine costs a little setup, and together they decide which machines are worth

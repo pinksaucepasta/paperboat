@@ -23,7 +23,7 @@ const sources = {
 const costs = [
   {
     title: "An administrator, every time",
-    body: "A TUN device is a kernel interface. Creating one takes root on Linux, a driver like Wintun on Windows, and an approved system extension on macOS.",
+    body: "A TUN device is a kernel interface. Creating one takes root on Linux, a kernel driver on Windows, and an approved system extension on macOS.",
     source: sources.macSysext,
   },
   {
@@ -43,7 +43,7 @@ const costs = [
 type Status = "yes" | "planned" | "no"
 const rows: { what: string; tun: string; space: string; us: string; status: Status; source?: string }[] = [
   { what: "Reach a TCP port on another machine", tun: "Yes", space: "Yes", us: "An HTTPS name per port, and a 127.100.x.y address for raw TCP", status: "yes" },
-  { what: "Open a web app by name", tun: "Yes, with MagicDNS", space: "Yes", us: "https://5432.laptop… or a name you choose", status: "yes" },
+  { what: "Open a web app by name", tun: "Yes, with the VPN's DNS", space: "Yes", us: "https://5432.laptop… or a name you choose", status: "yes" },
   { what: "SSH, scp, rsync and VS Code Remote-SSH", tun: "Yes", space: "Yes", us: "Managed certificates, nothing to copy", status: "yes" },
   { what: "Run inside a container or CI job", tun: "With NET_ADMIN and /dev/net/tun", space: "Yes", us: "Yes, as an ordinary process", status: "yes", source: sources.netbirdDocker },
   { what: "Run next to a company VPN", tun: "Often conflicts", space: "Yes", us: "Yes. Behind a firewall that inspects TLS, exclude *.pprbt.dev", status: "yes", source: sources.otherVpns },
@@ -61,11 +61,11 @@ const label: Record<Status, string> = { yes: "Today", planned: "Planned", no: "N
 const next = [
   { status: "In progress", title: "Company proxies, PAC included", body: "Paperboat follows the system's proxy settings, auto-config files too." },
   { status: "Planned", title: "LAN devices behind a machine", body: "Map a device on a machine's network to a 127.100.x.y address and a name, with no clash with your own LAN." },
-  { status: "Planned", title: "pb proxy", body: "A local SOCKS5 and HTTP proxy for apps that need the real address, as in Tailscale's userspace mode." },
+  { status: "Planned", title: "pb proxy", body: "A local SOCKS5 and HTTP proxy for apps that need the real address." },
   { status: "Planned", title: "UDP", body: "Through the proxy and the loopback mapping." },
   { status: "Planned", title: "Subnet sharing with failover", body: "A machine shares its LAN once an admin approves it, with access rules per subnet." },
   { status: "Planned", title: "Wake-on-LAN", body: "An awake machine wakes a sleeping one on the same network." },
-  { status: "Planned", title: "Relays through inspecting firewalls", body: "Connections that pass company firewalls which open TLS, as Tailscale's relays do." },
+  { status: "Planned", title: "Relays through inspecting firewalls", body: "Relayed connections that work through firewalls which inspect TLS." },
   { status: "Planned", title: "Self-host everything", body: "The server and console installed with pbh, like relays and edges today." },
 ]
 ---
@@ -94,8 +94,8 @@ const next = [
           between machines, ready-made machines from a recipe, and public links when you want them.
         </p>
         <p>
-          To sit beside a VPN, Paperboat can't be one. VPN clients such as Tailscale, NetBird and WireGuard give each device a virtual network
-          card, a TUN device, and route packets through it. It is the most complete way to join machines, and it asks a lot of the machine.
+          To sit beside a VPN, Paperboat can't be one. A VPN client gives each device a virtual network
+          card, a TUN device, and routes packets through it. It is the most complete way to join machines, and it asks a lot of the machine.
         </p>
       </div>
       <ul class="cells">
