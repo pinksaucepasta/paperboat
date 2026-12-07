@@ -42,10 +42,18 @@ export const footerColumns: { title: string; links: NavLink[] }[] = [
     ],
   },
   {
-    title: "Resources",
+    title: "Company",
     links: [
       { href: "/about/", label: "About" },
       { href: "/mission/", label: "Mission" },
+      { href: "/careers/", label: "Careers" },
+      { href: "/brand/", label: "Brand" },
+      { href: "/contact/", label: "Contact" },
+    ],
+  },
+  {
+    title: "Resources",
+    links: [
       ...(statusUrl ? [{ href: "/status/", label: "Status" }] : []),
       { href: sourceUrl, label: "Source code" },
       { href: "/report-abuse/", label: "Report abuse" },

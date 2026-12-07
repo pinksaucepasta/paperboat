@@ -1,0 +1,394 @@
+---
+/**
+ * Brand: the press kit. Rules from the brand guidelines (v1, October 2026), updated to the site as it is
+ * now: ink is #141414 and headings are Geist. Files come from brand-assets.mjs (public/brand/).
+ */
+import Page from "../layouts/Page.astro"
+import { breadcrumbSchema } from "../schema"
+import { company } from "../legal-data"
+import { sourceUrl } from "../site"
+
+const files = [
+  { name: "paperboat-lockup-color", title: "Full-colour logo", note: "For light backgrounds. The default on marketing pages.", tone: "light" },
+  { name: "paperboat-lockup-ink", title: "Ink logo", note: "For light backgrounds, documents and print.", tone: "light" },
+  { name: "paperboat-lockup-white", title: "White logo", note: "For dark backgrounds and the brand gradient.", tone: "dark" },
+  { name: "paperboat-mark-blue", title: "Mark in brand blue", note: "When the name is already on screen.", tone: "light" },
+  { name: "paperboat-mark-ink", title: "Mark in ink", note: "One colour, for light backgrounds.", tone: "light" },
+  { name: "paperboat-mark-white", title: "Mark in white", note: "One colour, for dark backgrounds.", tone: "dark" },
+  { name: "paperboat-app-icon", title: "App icon", note: "For tight spaces such as avatars and app lists.", tone: "light" },
+]
+
+const colors = [
+  { name: "Sky", hex: "#4275F8", use: "Top of the gradient, focus rings" },
+  { name: "Cobalt", hex: "#1D52EB", use: "The brand blue, buttons and links" },
+  { name: "Deep", hex: "#0F3DD8", use: "Bottom of the gradient" },
+  { name: "Hull", hex: "#EAF0FF", use: "The boat's fill on the app icon" },
+  { name: "Ink", hex: "#141414", use: "The logo and text on light backgrounds" },
+]
+
+const rules = [
+  "Leave clear space around the logo equal to a third of the mark's height.",
+  "Keep the mark at least 12 px tall, and the full logo at least 18 px. Below that, use the app icon.",
+  "For crisp edges on screen, use heights divisible by 6 px, such as 12, 18, 24 or 36.",
+  "Use the full-colour logo only on light backgrounds. On dark ones, use the white logo.",
+]
+
+const donts = [
+  "Recolour the logo or use tints of the blue",
+  "Stretch, squash or rotate it",
+  "Add shadows, glows or other effects",
+  "Change the typeface or the case of the wordmark",
+  "Change the space between the mark and the name",
+  "Put it on another gradient or a busy photo",
+  "Put the blue logo on a blue background",
+]
+---
+
+<Page
+  title="Brand and press | Paperboat"
+  description="The Paperboat logo, colours and type, with files to download and the rules for using them in your own work."
+  schema={[breadcrumbSchema(Astro.site, [["Brand", "/brand/"]])]}
+>
+  <div class="d-page">
+    <section class="wrap b-head">
+      <h1 class="b-title">Brand</h1>
+      <p class="b-lede">
+        The Paperboat logo, colours and type. Use them when you write about Paperboat or show that your product works with it.
+      </p>
+    </section>
+
+    <section class="wrap block" aria-labelledby="files-title">
+      <h2 class="d-title s-title" id="files-title">Logo files</h2>
+      <ul class="files">
+        {
+          files.map((file) => (
+            <li class="file">
+              <div class={`preview ${file.tone}`}>
+                <img src={`/brand/${file.name}.svg`} alt={file.title} loading="lazy" />
+              </div>
+              <div class="file-text">
+                <b>{file.title}</b>
+                <p>{file.note}</p>
+                <span class="links">
+                  <a href={`/brand/${file.name}.svg`} download>SVG</a>
+                  <a href={`/brand/${file.name}.png`} download>PNG</a>
+                </span>
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section class="wrap block" aria-labelledby="name-title">
+      <h2 class="d-title s-title" id="name-title">The name</h2>
+      <div class="prose-block">
+        <p>
+          Write Paperboat as one word with a capital P in sentences. The wordmark in the logo is always lowercase, and it's the only place
+          the name appears that way.
+        </p>
+      </div>
+    </section>
+
+    <section class="wrap block" aria-labelledby="use-title">
+      <h2 class="d-title s-title" id="use-title">Using the logo</h2>
+      <div class="two">
+        <div class="list-card">
+          <b>Do</b>
+          <ul>{rules.map((rule) => <li>{rule}</li>)}</ul>
+        </div>
+        <div class="list-card">
+          <b>Don't</b>
+          <ul>{donts.map((rule) => <li>{rule}</li>)}</ul>
+        </div>
+      </div>
+      <div class="prose-block after">
+        <p>
+          Next to another company's logo, give both the same visual size and separate them with a thin line. Never merge the two logos,
+          recolour ours to match theirs or blend the names into one word.
+        </p>
+      </div>
+    </section>
+
+    <section class="wrap block" aria-labelledby="color-title">
+      <h2 class="d-title s-title" id="color-title">Colour</h2>
+      <div class="gradient"><span>Brand gradient, top to bottom, Sky to Cobalt at 55% to Deep</span></div>
+      <ul class="swatches">
+        {
+          colors.map((color) => (
+            <li>
+              <span class="chip" style={`background: ${color.hex}`} />
+              <b>{color.name}</b>
+              <code>{color.hex}</code>
+              <p>{color.use}</p>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section class="wrap block" aria-labelledby="type-title">
+      <h2 class="d-title s-title" id="type-title">Type</h2>
+      <ul class="types">
+        <li>
+          <span class="sample brand">paperboat</span>
+          <b>Figtree</b>
+          <p>The wordmark, set in SemiBold, or Medium when it's white on a dark background.</p>
+        </li>
+        <li>
+          <span class="sample sans">Every machine you own</span>
+          <b>Geist</b>
+          <p>Headings and everything you read.</p>
+        </li>
+        <li>
+          <span class="sample mono">pb ssh laptop</span>
+          <b>JetBrains Mono</b>
+          <p>Commands, addresses and anything you might copy.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section class="wrap block last" aria-labelledby="mark-title">
+      <h2 class="d-title s-title" id="mark-title">Trademark</h2>
+      <div class="prose-block">
+        <p>
+          Paperboat and the Paperboat logo are trademarks. You're welcome to use them to refer to Paperboat or to say your software works with
+          it. Please don't use them for a fork, a hosted service or anything that looks official. The
+          <a href={`${sourceUrl}/blob/main/TRADEMARKS.md`} target="_blank" rel="noopener">trademark policy</a> has the details, and press
+          questions go to <a href={`mailto:${company.contactEmail}`}>{company.contactEmail}</a>.
+        </p>
+      </div>
+    </section>
+  </div>
+</Page>
+
+<style>
+  .b-head {
+    display: grid;
+    justify-items: center;
+    gap: var(--s5);
+    padding-block: clamp(64px, 8vw, 104px) clamp(24px, 4vw, 40px);
+    text-align: center;
+  }
+
+  .b-title {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: var(--text-h1);
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+    color: var(--ink);
+  }
+
+  .b-lede {
+    max-width: 36em;
+    font-size: var(--text-lede);
+    line-height: 1.55;
+    color: var(--fog);
+    text-wrap: balance;
+  }
+
+  .block {
+    padding-top: clamp(56px, 7vw, 88px);
+  }
+
+  .last {
+    padding-bottom: clamp(72px, 9vw, 112px);
+  }
+
+  .s-title {
+    margin-bottom: var(--s5);
+  }
+
+  .prose-block {
+    max-width: 44em;
+  }
+
+  .prose-block p {
+    font-size: var(--text-body);
+    line-height: 1.65;
+    color: var(--text);
+    text-wrap: pretty;
+  }
+
+  .prose-block a {
+    color: var(--cobalt);
+  }
+
+  .after {
+    margin-top: var(--s6);
+  }
+
+  /* Files: one card each, preview on top. */
+  .files {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+    gap: var(--s4);
+    margin-top: var(--s6);
+  }
+
+  .file {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+    overflow: hidden;
+  }
+
+  .preview {
+    display: grid;
+    place-items: center;
+    height: 160px;
+    padding: var(--s5);
+    border-bottom: 1px solid var(--rule);
+    background: var(--surface);
+  }
+
+  .preview.dark {
+    background: var(--ink);
+  }
+
+  .preview img {
+    max-width: 80%;
+    max-height: 96px;
+  }
+
+  .file-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    padding: var(--s5);
+  }
+
+  .file-text b,
+  .list-card b,
+  .swatches b,
+  .types b {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .file-text p,
+  .swatches p,
+  .types p {
+    margin-top: var(--s2);
+    font-size: var(--text-ui);
+    line-height: 1.55;
+    color: var(--fog);
+  }
+
+  .links {
+    display: flex;
+    gap: var(--s5);
+    margin-top: auto;
+    padding-top: var(--s4);
+    font-size: var(--text-ui);
+  }
+
+  .links a {
+    font-weight: 500;
+    color: var(--cobalt);
+  }
+
+  /* Do and don't. */
+  .two {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s4);
+    margin-top: var(--s6);
+  }
+
+  .list-card {
+    flex: 1 1 340px;
+    padding: var(--s5);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+  }
+
+  .list-card ul {
+    display: grid;
+    gap: var(--s2);
+    margin-top: var(--s3);
+    padding-left: 1.1em;
+    list-style: disc;
+    font-size: var(--text-ui);
+    line-height: 1.55;
+    color: var(--text);
+  }
+
+  /* Colour. */
+  .gradient {
+    display: flex;
+    align-items: flex-end;
+    height: 140px;
+    margin-top: var(--s6);
+    padding: var(--s5);
+    border-radius: var(--radius-lg);
+    background: var(--brand-gradient);
+    color: #fff;
+    font-size: var(--text-ui);
+    font-weight: 500;
+  }
+
+  .swatches,
+  .types {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+    gap: var(--s5);
+    margin-top: var(--s5);
+  }
+
+  .types {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  }
+
+  .chip {
+    display: block;
+    height: 72px;
+    margin-bottom: var(--s3);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+  }
+
+  .swatches code {
+    display: block;
+    margin-top: 2px;
+    font-family: var(--font-mono);
+    font-size: var(--text-small);
+    color: var(--text);
+  }
+
+  .types li {
+    padding: var(--s5);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+  }
+
+  .sample {
+    display: block;
+    margin-bottom: var(--s4);
+    font-size: var(--text-h3);
+    line-height: 1.2;
+    color: var(--ink);
+  }
+
+  .sample.brand {
+    font-family: var(--font-brand);
+    font-weight: 600;
+    letter-spacing: -0.025em;
+  }
+
+  .sample.sans {
+    font-family: var(--font-sans);
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
+
+  .sample.mono {
+    font-family: var(--font-mono);
+    font-size: var(--text-card);
+  }
+</style>

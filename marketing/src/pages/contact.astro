@@ -1,0 +1,173 @@
+---
+/** Contact: one address for people, and the right place for each other kind of message. */
+import Page from "../layouts/Page.astro"
+import { breadcrumbSchema } from "../schema"
+import { company } from "../legal-data"
+import { sourceUrl } from "../site"
+
+const routes = [
+  {
+    title: "Help with Paperboat",
+    body: "Start with the docs. If something is broken, open an issue on GitHub so others can find the answer too.",
+    links: [
+      { href: "/docs/", label: "Docs" },
+      { href: `${sourceUrl}/issues`, label: "GitHub issues", external: true },
+    ],
+  },
+  {
+    title: "Security issues",
+    body: "Report a vulnerability privately through a GitHub security advisory. Please don't open a public issue.",
+    links: [
+      { href: `${sourceUrl}/security/advisories/new`, label: "Report privately", external: true },
+      { href: "/security/", label: "How Paperboat is secured" },
+    ],
+  },
+  {
+    title: "Abuse",
+    body: "Tell us about a Paperboat link or tunnel that hosts malware, phishing or anything else that breaks our rules.",
+    links: [{ href: "/report-abuse/", label: "Report abuse" }],
+  },
+  {
+    title: "Privacy and legal",
+    body: "Questions about your data, our policies or a legal notice.",
+    links: [
+      { href: `mailto:${company.privacyEmail}`, label: company.privacyEmail },
+      { href: `mailto:${company.legalEmail}`, label: company.legalEmail },
+    ],
+  },
+  {
+    title: "Press",
+    body: "Logos, colours and how to write the name are on the brand page. For anything else, email us.",
+    links: [{ href: "/brand/", label: "Brand" }],
+  },
+]
+---
+
+<Page
+  title="Contact us | Paperboat"
+  description="How to reach the people behind Paperboat, and where to send support, security, abuse and press questions."
+  schema={[breadcrumbSchema(Astro.site, [["Contact", "/contact/"]])]}
+>
+  <div class="d-page">
+    <section class="wrap c-head">
+      <h1 class="c-title">Contact us</h1>
+      <p class="c-lede">
+        For questions about Paperboat, plans, teams or anything else, write to
+        <a href={`mailto:${company.contactEmail}`}>{company.contactEmail}</a>. Your email reaches the people who build it.
+      </p>
+    </section>
+
+    <section class="wrap block last" aria-labelledby="routes-title">
+      <h2 class="d-title s-title" id="routes-title">Other ways to reach us</h2>
+      <ul class="cells">
+        {
+          routes.map((route) => (
+            <li class="cell">
+              <b>{route.title}</b>
+              <p>{route.body}</p>
+              <span class="links">
+                {route.links.map((link) =>
+                  link.external ? (
+                    <a href={link.href} target="_blank" rel="noopener">{link.label} ↗</a>
+                  ) : (
+                    <a href={link.href}>{link.label}</a>
+                  ),
+                )}
+              </span>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+  </div>
+</Page>
+
+<style>
+  .c-head {
+    display: grid;
+    justify-items: center;
+    gap: var(--s5);
+    padding-block: clamp(64px, 8vw, 104px) clamp(24px, 4vw, 40px);
+    text-align: center;
+  }
+
+  .c-title {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: var(--text-h1);
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+    color: var(--ink);
+  }
+
+  .c-lede {
+    max-width: 36em;
+    font-size: var(--text-lede);
+    line-height: 1.55;
+    color: var(--fog);
+    text-wrap: balance;
+  }
+
+  .c-lede a {
+    color: var(--cobalt);
+    font-weight: 500;
+  }
+
+  .block {
+    padding-top: clamp(56px, 7vw, 88px);
+  }
+
+  .last {
+    padding-bottom: clamp(72px, 9vw, 112px);
+  }
+
+  .s-title {
+    margin-bottom: var(--s5);
+  }
+
+  .cells {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1px;
+    margin-top: var(--s6);
+    background: var(--rule);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+  }
+
+  .cells > li {
+    flex: 1 1 340px;
+    display: flex;
+    flex-direction: column;
+    padding: var(--s5);
+    background: var(--paper);
+  }
+
+  .cell b {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .cell p {
+    margin-top: var(--s2);
+    font-size: var(--text-ui);
+    line-height: 1.55;
+    color: var(--fog);
+    text-wrap: pretty;
+  }
+
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2) var(--s5);
+    margin-top: auto;
+    padding-top: var(--s4);
+    font-size: var(--text-ui);
+  }
+
+  .links a {
+    font-weight: 500;
+    color: var(--cobalt);
+  }
+</style>

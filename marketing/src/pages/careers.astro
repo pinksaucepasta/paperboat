@@ -1,0 +1,100 @@
+---
+/** Careers: no open roles yet (user, 2026-12-07). List a role here when one opens. */
+import Page from "../layouts/Page.astro"
+import { breadcrumbSchema } from "../schema"
+import { company } from "../legal-data"
+import { sourceUrl } from "../site"
+---
+
+<Page
+  title="Careers at Paperboat"
+  description="Work on Paperboat, the open source way to reach every machine you own. There are no open roles right now."
+  schema={[breadcrumbSchema(Astro.site, [["Careers", "/careers/"]])]}
+>
+  <div class="d-page">
+    <section class="wrap k-head">
+      <h1 class="k-title">Careers</h1>
+      <p class="k-lede">We're a small team building Paperboat in the open. There are no open roles right now.</p>
+    </section>
+
+    <section class="wrap block last" aria-labelledby="roles-title">
+      <h2 class="d-title s-title" id="roles-title">Open roles</h2>
+      <div class="empty">
+        <b>No open roles</b>
+        <p>
+          When we open a role, it will be listed here. If you'd like us to keep you in mind, write to
+          <a href={`mailto:${company.contactEmail}`}>{company.contactEmail}</a> with a few lines about yourself and a link to something
+          you've built.
+        </p>
+        <p>
+          Paperboat is open source, so the best way to see how we work is the code itself. Issues and pull requests are welcome on
+          <a href={sourceUrl} target="_blank" rel="noopener">GitHub</a>.
+        </p>
+      </div>
+    </section>
+  </div>
+</Page>
+
+<style>
+  .k-head {
+    display: grid;
+    justify-items: center;
+    gap: var(--s5);
+    padding-block: clamp(64px, 8vw, 104px) clamp(24px, 4vw, 40px);
+    text-align: center;
+  }
+
+  .k-title {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: var(--text-h1);
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+    color: var(--ink);
+  }
+
+  .k-lede {
+    max-width: 36em;
+    font-size: var(--text-lede);
+    line-height: 1.55;
+    color: var(--fog);
+    text-wrap: balance;
+  }
+
+  .block {
+    padding-top: clamp(56px, 7vw, 88px);
+  }
+
+  .last {
+    padding-bottom: clamp(72px, 9vw, 112px);
+  }
+
+  .s-title {
+    margin-bottom: var(--s5);
+  }
+
+  .empty {
+    margin-top: var(--s6);
+    padding: var(--s6);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+  }
+
+  .empty b {
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .empty p {
+    max-width: 44em;
+    margin-top: var(--s3);
+    font-size: var(--text-body);
+    line-height: 1.65;
+    color: var(--text);
+  }
+
+  .empty a {
+    color: var(--cobalt);
+  }
+</style>

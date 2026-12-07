@@ -38,6 +38,8 @@ export const company = {
   legalEmail: mailbox("legal"),
   abuseEmail: mailbox("abuse"),
   privacyEmail: mailbox("privacy"),
+  /** General questions, press and careers (user, 2026-12-07). */
+  contactEmail: mailbox("contact"),
   /** The user's final answer (2026-11-19). */
   effective: "14 November 2026",
 }

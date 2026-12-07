@@ -11,7 +11,6 @@ import { breadcrumbSchema } from "../schema"
 
 const sources = {
   tuntap: "https://docs.kernel.org/networking/tuntap.html",
-  oneVpn: "https://developer.android.com/reference/android/net/VpnService",
   docker: "https://docs.docker.com/engine/containers/run/",
 }
 
@@ -24,8 +23,7 @@ const costs = [
   },
   {
     title: "It clashes with other VPNs",
-    body: "Company VPNs that take over all traffic, overlapping address ranges and phones that allow one VPN at a time all get in the way of a second adapter.",
-    source: sources.oneVpn,
+    body: "Company VPNs that take over all traffic and address ranges that overlap both get in the way of a second adapter.",
   },
   {
     title: "Agent sandboxes can't run it",
@@ -98,7 +96,7 @@ const next = [
               <b>{item.title}</b>
               <p>
                 {item.body}
-                <a class="src" href={item.source} target="_blank" rel="noopener" aria-label="Source">↗</a>
+                {item.source && <a class="src" href={item.source} target="_blank" rel="noopener" aria-label="Source">↗</a>}
               </p>
             </li>
           ))
