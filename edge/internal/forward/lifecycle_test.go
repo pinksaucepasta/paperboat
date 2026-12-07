@@ -210,6 +210,14 @@ func TestMeshSwapZeroFailedForwards(t *testing.T) {
 			var failures atomic.Int64
 			var visits sync.WaitGroup
 			done := make(chan struct{})
+			// The visitors report through t, so none may outlive the subtest: a t.Fatal below (the replacement not
+			// linking, a forward sent to the draining process) returns early, and a visitor failing against the
+			// meshes that t.Cleanup then stops would panic with "Fail in goroutine after ... has completed".
+			stopVisits := sync.OnceFunc(func() {
+				close(done)
+				visits.Wait()
+			})
+			defer stopVisits()
 			loop := func(via func() *node, name string) {
 				visits.Go(func() {
 					for {
@@ -277,8 +285,7 @@ func TestMeshSwapZeroFailedForwards(t *testing.T) {
 				}
 				time.Sleep(200 * time.Millisecond)
 			}
-			close(done)
-			visits.Wait()
+			stopVisits()
 			if failures.Load() != 0 || serving.Load().mesh.Stats().Accepted == 0 {
 				t.Fatalf("failures %d, last process %+v", failures.Load(), serving.Load().mesh.Stats())
 			}
