@@ -36,7 +36,10 @@ func startReadinessServer(t *testing.T, initial localapi.Snapshot) (*localapi.Sn
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, err := localapi.NewServer(localapi.ServerConfig{SocketPath: socket, OwnerUID: os.Geteuid(), OwnerGID: os.Getegid(), Source: store})
+	// Wait for the server's Listening event: the socket file exists from bind, before listen, and a dial in
+	// that window is refused (issue #135).
+	listening := make(chan struct{})
+	server, err := localapi.NewServer(localapi.ServerConfig{SocketPath: socket, OwnerUID: os.Geteuid(), OwnerGID: os.Getegid(), Source: store, Listening: func() { close(listening) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,20 +47,10 @@ func startReadinessServer(t *testing.T, initial localapi.Snapshot) (*localapi.Sn
 	done := make(chan error, 1)
 	go func() { done <- server.Run(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
-	deadline := time.Now().Add(time.Second)
-	for {
-		if _, err = os.Lstat(socket); err == nil {
-			break
-		}
-		select {
-		case serveErr := <-done:
-			t.Fatalf("local API failed: %v", serveErr)
-		default:
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("local API did not listen")
-		}
-		time.Sleep(time.Millisecond)
+	select {
+	case <-listening:
+	case serveErr := <-done:
+		t.Fatalf("local API failed: %v", serveErr)
 	}
 	return store, localapi.Paths{SocketPath: socket}
 }

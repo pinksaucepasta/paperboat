@@ -114,6 +114,9 @@ type ServerConfig struct {
 	InspectorRequests    InspectorBroker
 	RecordingControl     func(context.Context, Peer, RecordingControlRequest) (RecordingControlResult, error)
 	RelayInventory       func(context.Context) (RelayInventory, error)
+	// Listening, when set, is called once the socket accepts connections (after listen, chmod and the
+	// identity check). The socket file appears earlier, at bind, so its existence is not readiness.
+	Listening            func()
 	FileTransfers        FileTransferBroker
 	VaultCustody         *VaultCustodyStore
 	Authorize            ReadAuthorizer
@@ -190,6 +193,9 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	listener, err := s.listen(ctx)
 	if err != nil {
 		return localListenerFailure{cause: err}
+	}
+	if s.config.Listening != nil {
+		s.config.Listening()
 	}
 	defer func() {
 		closeErr := listener.Close()
