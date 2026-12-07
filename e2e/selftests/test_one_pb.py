@@ -46,19 +46,26 @@ def result(code, out=''):
 class Computer:
     """The operator's paired machine; `answer` is what the second user's pb says."""
 
-    def __init__(self, os='linux', answer=(1, SAID), may_sudo=False, left='', root=0, pids=(7, 7), report=None):
+    def __init__(self, os='linux', answer=(1, SAID), may_sudo=False, left='', root=0, pids=(7, 7), report=None,
+                 made=(), system=('pb 1', 'pb 1')):
         self.os, self.answer, self.may_sudo, self.left, self.root = os, answer, may_sudo, left, root
         self.pids, self.report, self.scripts, self.inputs = list(pids), report, [], []
+        self.made, self.system, self.listings = list(made), list(system), 0
 
     def sh(self, script, input=None, **_):
         self.scripts.append(script)
+        if script == one_pb.SYSTEM[self.os]:
+            return result(0, self.system.pop(0))
+        if script.startswith('sudo -n find ') and '-name pb' not in script:  # the account's files, around install
+            self.listings += 1
+            return result(0, '\n'.join(['/h/.profile'] + (self.made if self.listings > 1 else [])))
         if input is not None:
             self.inputs.append(json.loads(input))
             if self.report is not None:
                 return result(*self.report)
             code, out = self.answer
             return result(0, json.dumps({'results': [{'code': code, 'output': out}] * len(self.inputs[-1]['lines']),
-                                         'left': self.left.split()}))
+                                         'left': self.left.split(), 'made': self.made}))
         if script in ('id -un', '$env:USERNAME'):
             return result(0, 'alice\n')
         if script.endswith('sudo -n true'):
@@ -80,7 +87,7 @@ class Computer:
 
 class Check(unittest.TestCase):
     def run_check(self, computer, added=()):
-        lists = [[{'id': 'm1'}], [{'id': 'm1'}] + [{'id': item} for item in added]]
+        lists = [[{'id': 'm1'}], [{'id': 'm1'}] + [{'id': item} for item in added]]  # before, after
         ticket = Ticket()
         one_pb.one_pb_per_computer(ticket, SimpleNamespace(machines=lambda: lists.pop(0)), computer)
         return ticket
@@ -92,7 +99,9 @@ class Check(unittest.TestCase):
 
     def test_install_and_uninstall_answer_for_themselves(self):
         sudo = 'Removing the Paperboat system runtime needs administrator rights (sudo)'
-        for args, code, output, why in ((('install',), 0, 'Installed', ''), (('install',), 1, sudo, ''),
+        for args, code, output, why in ((('install',), 0, 'Paperboat 1 is already installed at /x; nothing changed.', ''),
+                                        (('install',), 0, 'Installed Paperboat 1', 'already installed'),
+                                        (('install',), 1, sudo, ''),
                                         (('uninstall', '--yes'), 1, sudo, ''),
                                         (('uninstall', '--yes'), 0, 'Uninstalled', 'was not refused'),
                                         (('install',), 1, 'pb: The operation timed out.', 'needs an administrator'),
@@ -121,7 +130,9 @@ class Check(unittest.TestCase):
         for os in ('linux', 'macos', 'windows'):
             with self.subTest(os=os):
                 self.assertIn('of their own', self.failure(Computer(os=os, left='/x/runtime/machine-registration.json')))
-                self.assertIn("new machine records: ['m2']", self.failure(Computer(os=os), added=('m2',)))
+                self.assertIn("1 before, 2 after (['m2'])", self.failure(Computer(os=os), added=('m2',)))
+                self.assertIn('install made files', self.failure(Computer(os=os, made=['/h/.local/state/paperboat/x'])))
+                self.assertIn('services changed', self.failure(Computer(os=os, system=('pb 1', 'pb 2'))))
                 self.assertIn('hostd changed from pid 7 to 9', self.failure(Computer(os=os, pids=(7, 9))))
 
     def test_root_must_work_on_linux_and_macos(self):

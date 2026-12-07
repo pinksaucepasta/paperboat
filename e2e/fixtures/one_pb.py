@@ -3,7 +3,8 @@ call (root; on Windows the operator's elevated session) use it, and a second OS 
 refused with the account to ask, getting no pb, sign-in, enrollment or machine record of its own.
 
 Two cases differ, as pb's own gate does (cli/cmd/pb/operator_gate*.go): `install` and `uninstall` are not gated, they
-need an administrator themselves (an install of the version already there has nothing to do and may succeed); and a
+need an administrator themselves (an install of the version already there may instead say it is already installed, and
+creates no file of theirs, unit, enrollment or machine record); and a
 Windows standard user cannot read the install record, so is told "another account" without its name.
 
 G-39 runs it on Linux, G-05 on macOS, G-06 on Windows. The second account is the harness's own and is removed again."""
@@ -21,6 +22,17 @@ ANSWER_BOUND = 60  # a refusal answers at once; a command still waiting here is 
 REFUSAL = re.compile(r'(?i)set up for|managed by')  # beside the operator's name: who to ask
 NAMELESS = 'set up for another account. Ask that account or an administrator.'  # Windows only
 ADMINISTRATOR = re.compile(r'(?i)administrator|sudo')  # what `install` and `uninstall` say instead
+ALREADY = 'already installed'  # all a successful `install` of the second account may say
+# the system pb and its services, none of which any command of the second account may touch
+SYSTEM = {
+    'linux': 'for f in /usr/local/bin/pb /usr/local/libexec/paperboat/bin/pb /etc/systemd/system/paperboat*; do '
+             '[ -e "$f" ] && sudo -n stat -c "%n %i %s %Y" "$f"; done; true',
+    'macos': 'for f in /usr/local/bin/pb /Library/PrivilegedHelperTools/Paperboat/bin/pb /Library/LaunchDaemons/*paperboat*; do '
+             '[ -e "$f" ] && sudo -n stat -f "%N %i %z %m" "$f"; done; true',
+    'windows': f"Get-Item -LiteralPath '{WINDOWS_PB}' | ForEach-Object {{ \"$($_.FullName) $($_.Length) $($_.LastWriteTimeUtc.Ticks)\" }}; "
+               "Get-CimInstance Win32_Service -Filter \"Name like 'Paperboat%'\" | ForEach-Object "
+               '{ "service $($_.Name) $($_.StartMode) $($_.PathName)" }',
+}
 CRASH = re.compile(r'(?m)^(panic:|fatal error:|goroutine \d+ \[)')
 # kill -9 after the bound, exit 124: macOS has no `timeout`, and a Go program ignores the SIGALRM of a bare alarm
 BOUNDED = ("perl -e 'my $s = shift; my $p = fork; if (!$p) { exec @ARGV; exit 127 } "
@@ -41,8 +53,9 @@ def refusal_problem(args, code, output, operator, windows=False):
     if code == 124:
         return f'no answer within {ANSWER_BOUND} s'
     if code == 0:
-        # nothing to install; that nothing changed is checked after all the commands
-        return '' if args[0] == 'install' else 'was not refused'
+        if args[0] != 'install':
+            return 'was not refused'
+        return '' if ALREADY in output.casefold() else 'succeeded without saying that pb is already installed'
     if args[0] in ('install', 'uninstall'):
         return '' if ADMINISTRATOR.search(output) else 'does not say that it needs an administrator'
     if windows and NAMELESS in output:
@@ -81,6 +94,9 @@ class UnixUser:
         return self.device.sh(f'cd / && sudo -n -u {self.name} env -i HOME={self.home} PATH=/usr/local/bin:/usr/bin:/bin '
                               f'{BOUNDED} {ANSWER_BOUND} {PB} {words} </dev/null 2>&1', timeout=ANSWER_BOUND + 60)
 
+    def files(self):
+        return set(self.device.sh(f'sudo -n find {self.home} ! -type d', timeout=60).ok().stdout.splitlines())
+
     def own_pb(self):
         """A pb, sign-in or enrollment of their own; the empty folders a command may make are none of these."""
         return self.device.sh(f"sudo -n find {self.home} \\( -name pb -o -path '*/credentials/*' -o "
@@ -98,14 +114,17 @@ class UnixUser:
 
 
 def unix_second_user(t, device, commands):
-    """-> ([(args, exit, output)], what the account now has of its own)."""
+    """-> ([(args, exit, output)], what the account now has of its own, the files its `pb install` made)."""
     other = UnixUser(t, device)
     other.create()
-    answers = []
+    answers, made = [], []
     for args in commands:
+        before = other.files() if args[0] == 'install' else None
         done = other.pb(*args)
+        if before is not None:
+            made = sorted(other.files() - before)
         answers.append((args, done.code, done.stdout))
-    return answers, other.own_pb()
+    return answers, other.own_pb(), made
 
 
 # ---- Windows: a standard user gets no logon over ssh, so their commands run in a scheduled task with their password,
@@ -121,22 +140,25 @@ def lsa_rights():
 # runs as the standard user: each command bounded, then what the account has of its own
 WINDOWS_AS_THEM = r'''
 $d = Split-Path -Parent $MyInvocation.MyCommand.Path
-$results = @()
+$results = @(); $made = @()
+$paperboat = { @(Get-ChildItem -Recurse -Force -File -ErrorAction SilentlyContinue (Join-Path $env:LOCALAPPDATA 'Paperboat'), (Join-Path $env:APPDATA 'Paperboat'), (Join-Path $env:USERPROFILE '.config\paperboat'), (Join-Path $env:USERPROFILE '.local') | ForEach-Object { $_.FullName }) }
 foreach ($line in @(Get-Content -LiteralPath (Join-Path $d 'commands.txt') -Encoding UTF8)) {
   $psi = [Diagnostics.ProcessStartInfo]::new()
   $psi.FileName = 'PBEXE'; $psi.Arguments = $line; $psi.UseShellExecute = $false
   $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
   $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false); $psi.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
+  if ($line -eq 'install') { $before = & $paperboat }
   $p = [Diagnostics.Process]::Start($psi); $p.StandardInput.Close()
   $out = $p.StandardOutput.ReadToEndAsync(); $err = $p.StandardError.ReadToEndAsync()
   if ($p.WaitForExit(BOUNDMS)) { $code = $p.ExitCode } else { $p.Kill(); $code = 124 }
   $text = ''; if ($out.Wait(5000)) { $text += $out.Result }; if ($err.Wait(5000)) { $text += $err.Result }
   $results += @{ code = $code; output = $text }
+  if ($line -eq 'install') { $made = @(& $paperboat | Where-Object { $before -notcontains $_ }) }
 }
 $left = @(Get-ChildItem -Recurse -Force -File -ErrorAction SilentlyContinue (Join-Path $env:LOCALAPPDATA 'Paperboat'), (Join-Path $env:USERPROFILE '.config\paperboat') |
   Where-Object { $_.Name -eq 'pb.exe' -or $_.Name -eq 'machine-registration.json' -or $_.FullName -match '\\credentials\\|\\runtime\\identity' } |
   ForEach-Object { $_.FullName })
-[IO.File]::WriteAllText((Join-Path $d 'report.tmp'), (ConvertTo-Json -Compress -Depth 4 -InputObject @{ results = $results; left = $left }))
+[IO.File]::WriteAllText((Join-Path $d 'report.tmp'), (ConvertTo-Json -Compress -Depth 4 -InputObject @{ results = $results; left = $left; made = $made }))
 Move-Item -LiteralPath (Join-Path $d 'report.tmp') -Destination (Join-Path $d 'report.json')
 '''.replace('PBEXE', WINDOWS_PB).replace('BOUNDMS', str(ANSWER_BOUND * 1000))
 
@@ -197,7 +219,8 @@ def windows_second_user(t, device, commands):
     except (IndexError, KeyError, ValueError):
         raise V.SetupError(f'the commands of the standard user did not run (exit {done.code}): '
                            f'{t.redact(done.output)[-900:]}') from None
-    return [(args, item['code'], item['output']) for args, item in zip(commands, results)], report.get('left') or []
+    return ([(args, item['code'], item['output']) for args, item in zip(commands, results)], report.get('left') or [],
+            report.get('made') or [])
 
 
 # ---- the check
@@ -205,10 +228,11 @@ def one_pb_per_computer(t, account, machine):
     """Everything is tried; every problem is reported together."""
     windows = machine.os == 'windows'
     operator = machine.sh('$env:USERNAME' if windows else 'id -un', timeout=60).ok().stdout.strip()
-    machines = {item.get('id') for item in account.machines()}
+    machines = sorted(str(item.get('id')) for item in account.machines())
     hostd = machine.hostd_state()['pid']
+    system = sorted(machine.sh(SYSTEM[machine.os], timeout=90).ok().stdout.splitlines())
     commands = refused_commands(t.unique('other'))
-    answers, left = (windows_second_user if windows else unix_second_user)(t, machine, commands)
+    answers, left, made = (windows_second_user if windows else unix_second_user)(t, machine, commands)
     problems = []
     for args, code, output in answers:
         why = refusal_problem(args, code, output, operator, windows)
@@ -217,15 +241,21 @@ def one_pb_per_computer(t, account, machine):
             problems.append(f'the second user\'s pb {" ".join(args[:2])} {why} (exit {code}: {said!r})')
     if left:
         problems.append(f'the second user now has a pb, sign-in or enrollment of their own: {left[:6]}')
+    if made:
+        problems.append(f'the second user\'s pb install made files: {made[:6]}')
+    changed = sorted(set(system) ^ set(machine.sh(SYSTEM[machine.os], timeout=90).ok().stdout.splitlines()))
+    if changed:
+        problems.append(f'the system pb or its services changed: {changed[:6]}')
     uses = [('the operator (elevated)' if windows else 'the operator', machine.pb('status', timeout=90))]
     if not windows:
         uses.append(('root', machine.sh(f'sudo -n {PB} status', timeout=90)))
     for who, done in uses:
         if done.code:
             problems.append(f'pb status by {who} exit {done.code}: {done.output[-300:]!r}')
-    added = {item.get('id') for item in account.machines()} - machines
-    if added:
-        problems.append(f'the account has new machine records: {sorted(added)}')
+    now_listed = sorted(str(item.get('id')) for item in account.machines())
+    if now_listed != machines:
+        problems.append(f'the account\'s machines changed: {len(machines)} before, {len(now_listed)} after '
+                        f'({sorted(set(now_listed) ^ set(machines))})')
     now = machine.hostd_state()['pid']
     if now != hostd:
         problems.append(f'the operator\'s hostd changed from pid {hostd} to {now}')
