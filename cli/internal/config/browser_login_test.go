@@ -3,9 +3,8 @@ package config
 import (
 	"bytes"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
-	"io"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -63,13 +62,17 @@ func TestBrowserLoginParseFailureRetainsCauseWithoutExposingStoredState(t *testi
 		ref: `{"device_code":"PRIVATE_DEVICE_CODE",`,
 	}}
 	store := ProfileStore{Path: root, Secrets: secrets}
+	// A damaged pending sign-in is dropped, never a reason to stop (user decision 12-07): the callback starts from an
+	// empty state and nothing of the stored value leaks.
 	callbackCalled := false
-	err := store.WithBrowserLogin(issuer, func(*BrowserLoginState, func() error) error {
+	err := store.WithBrowserLogin(issuer, func(state *BrowserLoginState, _ func() error) error {
 		callbackCalled = true
+		if *state != (BrowserLoginState{}) {
+			t.Errorf("damaged pending state was used: %+v", state)
+		}
 		return nil
 	})
-	var syntaxErr *json.SyntaxError
-	if err == nil || err.Error() != "pending login is invalid" || (!errors.As(err, &syntaxErr) && !errors.Is(err, io.ErrUnexpectedEOF)) || strings.Contains(err.Error(), "PRIVATE_DEVICE_CODE") || callbackCalled {
+	if err != nil || !callbackCalled || strings.Contains(fmt.Sprint(err), "PRIVATE_DEVICE_CODE") {
 		t.Fatalf("parse failure=%v callbackCalled=%t", err, callbackCalled)
 	}
 }

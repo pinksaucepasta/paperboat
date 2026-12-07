@@ -125,6 +125,7 @@ func apiTokenSignIn(c *command.Context, cfg *config.Config, store config.Profile
 			return &apiTokenMachineRemoved{account: removed.account, session: t, me: me, enrollment: removed.resume.Enrollment}
 		}
 	}
+	var err error
 	previous, previousAccount := "", ""
 	if old, e := store.Load(issuer); e == nil {
 		previous, previousAccount = old.CLIClientSessionID, old.Account.ID

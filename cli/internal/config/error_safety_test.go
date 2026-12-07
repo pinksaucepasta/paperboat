@@ -187,16 +187,18 @@ func TestCredentialAbsenceConsumersRejectMixedOperationalCause(t *testing.T) {
 	} else {
 		check("peer network state", err, secrets)
 	}
-	store, secrets = newStore()
+	// A pending sign-in that cannot be read is dropped and sign-in starts over (user decision 12-07).
+	store, _ = newStore()
 	callbackCalled := false
-	err := store.WithBrowserLogin(issuer, func(*BrowserLoginState, func() error) error {
+	if err := store.WithBrowserLogin(issuer, func(state *BrowserLoginState, _ func() error) error {
 		callbackCalled = true
+		if *state != (BrowserLoginState{}) {
+			t.Errorf("unreadable pending state was used: %+v", state)
+		}
 		return nil
-	})
-	if callbackCalled {
-		t.Fatal("browser login callback ran after a mixed read failure")
+	}); err != nil || !callbackCalled {
+		t.Fatalf("an unreadable pending sign-in stopped login: err=%v callback=%t", err, callbackCalled)
 	}
-	check("browser login state", err, secrets)
 }
 
 func TestPeerNetworkStateWriteFailureRetainsCauseWithStaticText(t *testing.T) {
