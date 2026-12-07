@@ -364,7 +364,7 @@ func (s *Service) queueActivationWithApproval(ctx context.Context, approvalID st
 			return result, err
 		}
 	}
-	baseline, err := s.config.Participants.Probe(ctx)
+	baseline, err := probeParticipants(ctx, s.config.Participants)
 	if err != nil {
 		return result, errors.Join(ErrParticipantReadiness, err)
 	}
@@ -896,7 +896,7 @@ func (g *unixParticipantReadiness) waitReady(ctx context.Context, version string
 	var settle DegradedSettle
 	wait := ParticipantNotReady
 	for {
-		probe, err := g.participants.Probe(ctx)
+		probe, err := probeParticipants(ctx, g.participants)
 		if err != nil {
 			wait, last = ParticipantNotReady, participantFailure("probe", errors.Join(ErrParticipantReadiness, err))
 		} else if wait, last = ClassifyParticipant(probe, version, g.handoff.Baseline, g.handoff.RequireInventory); wait == ParticipantReadyNow {
@@ -912,8 +912,21 @@ func (g *unixParticipantReadiness) waitReady(ctx context.Context, version string
 	}
 }
 
+// participantProbeTimeout bounds one daemon probe. A probe answers in well under a second; one that hung (its
+// child pb daemon __update-probe stuck right after the machine guard restarted) used to hold the whole
+// RecoveryTimeout and roll back a healthy automatic update (main e2e S1_healthy_P3, issue #141). A bounded
+// attempt is killed and the wait probes again. A variable for tests.
+var participantProbeTimeout = 10 * time.Second
+
+// probeParticipants is one bounded daemon probe.
+func probeParticipants(ctx context.Context, participants UnixParticipants) (UnixParticipantProbe, error) {
+	ctx, cancel := context.WithTimeout(ctx, participantProbeTimeout)
+	defer cancel()
+	return participants.Probe(ctx)
+}
+
 func (g *unixParticipantReadiness) probe(ctx context.Context, version string) error {
-	probe, err := g.participants.Probe(ctx)
+	probe, err := probeParticipants(ctx, g.participants)
 	if err != nil {
 		return participantFailure("probe", errors.Join(ErrParticipantReadiness, err))
 	}

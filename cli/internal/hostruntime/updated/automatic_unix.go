@@ -26,7 +26,7 @@ func (s *Service) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 	// and Pangolin update only a running client). A stopped, disabled or signed-out machine is left as it is, with no
 	// download and no failure, and checked again soon: it updates once it runs and is signed in, or by `pb update`.
 	// A probe that cannot answer does not block: the updater must still repair a broken app.
-	if probe, err := s.config.Participants.Probe(ctx); err == nil && !automaticUpdateEligible(probe) {
+	if probe, err := probeParticipants(ctx, s.config.Participants); err == nil && !automaticUpdateEligible(probe) {
 		return autoupdate.Result{Version: s.currentManager().ActiveVersion(), Deferred: true}, nil
 	}
 	s.controlMu.Lock()
@@ -92,7 +92,7 @@ func (s *Service) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 		return result, autoupdate.SaveMaintenanceState(statePath, settings, now, false, active)
 	}
 	// The owner may have stopped or signed out the machine while the download ran: no activation, the window stays due.
-	if probe, err := s.config.Participants.Probe(ctx); err == nil && !automaticUpdateEligible(probe) {
+	if probe, err := probeParticipants(ctx, s.config.Participants); err == nil && !automaticUpdateEligible(probe) {
 		return autoupdate.Result{Version: s.currentManager().ActiveVersion(), Deferred: true}, nil
 	}
 	if err := autoupdate.SaveMaintenanceState(statePath, settings, now, true, active); err != nil {

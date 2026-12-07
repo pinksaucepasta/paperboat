@@ -152,3 +152,37 @@ func TestPreviousDaemonDegradedPastTheSettleWindowIsWaitedFor(t *testing.T) {
 		t.Fatalf("previous daemon degraded until the timeout: %v, want a readiness failure", err)
 	}
 }
+
+// hangingParticipants hangs its first probe until the caller gives up, then answers ready.
+type hangingParticipants struct {
+	sequencedParticipants
+	hung bool
+}
+
+func (h *hangingParticipants) Probe(ctx context.Context) (UnixParticipantProbe, error) {
+	if !h.hung {
+		h.hung = true
+		<-ctx.Done()
+		return UnixParticipantProbe{}, ctx.Err()
+	}
+	return h.sequencedParticipants.Probe(ctx)
+}
+
+// One hung probe must not hold the whole readiness wait: it is bounded and the wait probes again (issue #141: a
+// stuck probe child used the full RecoveryTimeout and rolled back a healthy automatic update).
+func TestReadinessRetriesAHungProbe(t *testing.T) {
+	bound := participantProbeTimeout
+	participantProbeTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { participantProbeTimeout = bound })
+	ready := UnixParticipantProbe{Running: true, Version: "2", UpdaterVersion: "2", State: "ready", Machines: 1}
+	handoff := &unixActivationHandoff{Baseline: UnixParticipantProbe{Running: true, Version: "1", UpdaterVersion: "1", State: "ready", Machines: 1}, RequireInventory: true}
+	for _, candidate := range []bool{true, false} {
+		participants := &hangingParticipants{sequencedParticipants: sequencedParticipants{probes: []UnixParticipantProbe{ready}}}
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		err := (&unixParticipantReadiness{participants: participants, handoff: handoff}).waitReady(ctx, "2", candidate)
+		cancel()
+		if err != nil || !participants.hung {
+			t.Fatalf("candidate=%v: a hung first probe must be retried: err=%v hung=%v", candidate, err, participants.hung)
+		}
+	}
+}

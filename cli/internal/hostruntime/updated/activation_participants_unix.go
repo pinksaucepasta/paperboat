@@ -33,7 +33,7 @@ func (s *Service) applyPrepared(ctx context.Context, candidate workerupdate.Prep
 		timeout = 2 * time.Minute
 	}
 	candidate.Stage = func(prepareCtx context.Context) error {
-		probe, err := s.config.Participants.Probe(prepareCtx)
+		probe, err := probeParticipants(prepareCtx, s.config.Participants)
 		if err != nil {
 			return participantFailure("probe", errors.Join(ErrParticipantReadiness, err))
 		}
@@ -66,7 +66,7 @@ func (s *Service) applyPrepared(ctx context.Context, candidate workerupdate.Prep
 		if handoff.Baseline.Running {
 			routingTouched = true
 			// A retry after Source commit can already have the exact routing daemon.
-			probe, probeErr := s.config.Participants.Probe(validateCtx)
+			probe, probeErr := probeParticipants(validateCtx, s.config.Participants)
 			if probeErr != nil || !probe.Running || probe.Version != candidate.Source.Version {
 				if err := s.config.Participants.Restart(validateCtx); err != nil {
 					return participantFailure("restart_daemon", errors.Join(ErrParticipantReadiness, err))
