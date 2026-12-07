@@ -28,9 +28,10 @@ const (
 
 // lostCarriers remembers when each route key last lost a carrier. Zero value is ready to use.
 type lostCarriers struct {
-	mu  sync.Mutex
-	at  map[string]time.Time
-	now func() time.Time
+	mu     sync.Mutex
+	at     map[string]time.Time
+	now    func() time.Time
+	pruned time.Time // last sweep of expired entries
 }
 
 func (l *lostCarriers) clock() time.Time {
@@ -50,7 +51,9 @@ func (l *lostCarriers) mark(key string) {
 	if l.at == nil {
 		l.at = make(map[string]time.Time)
 	}
-	if len(l.at) >= lostCarriersMax {
+	// Sweep expired entries once per window (and whenever the cap is reached), so the map holds only recent losses.
+	if len(l.at) >= lostCarriersMax || now.Sub(l.pruned) > carrierReattachWindow {
+		l.pruned = now
 		for k, t := range l.at {
 			if now.Sub(t) > carrierReattachWindow {
 				delete(l.at, k)
