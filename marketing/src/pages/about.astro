@@ -4,6 +4,7 @@
  * aren't settled (founding date, headcount, funding, office) and no personal names.
  */
 import Page from "../layouts/Page.astro"
+import Icon from "../components/Icon.astro"
 import NightEnd from "../components/NightEnd.astro"
 import { breadcrumbSchema } from "../schema"
 import { sourceUrl } from "../site"
@@ -78,7 +79,7 @@ const principles = [
           We think every machine you own should be one command away. Paperboat can replace your VPN for that, or run next to it, and we keep
           taking it closer to what a VPN can do without adding an adapter.
         </p>
-        <p class="more"><a href="/mission/">Read our mission →</a></p>
+        <p class="more"><a href="/mission/">Read our mission <Icon name="arrow-right" class="link-arrow" /></a></p>
       </div>
     </section>
 

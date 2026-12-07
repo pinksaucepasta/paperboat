@@ -6,6 +6,7 @@
  * say what they do for the user, never how they will work (the designs aren't settled).
  */
 import Page from "../layouts/Page.astro"
+import Icon from "../components/Icon.astro"
 import NightEnd from "../components/NightEnd.astro"
 import { breadcrumbSchema } from "../schema"
 
@@ -96,7 +97,7 @@ const next = [
               <b>{item.title}</b>
               <p>
                 {item.body}
-                {item.source && <a class="src" href={item.source} target="_blank" rel="noopener" aria-label="Source">↗</a>}
+                {item.source && <a class="src" href={item.source} target="_blank" rel="noopener" aria-label="Source"><Icon name="arrow-up-right" class="link-arrow" /></a>}
               </p>
             </li>
           ))
@@ -139,7 +140,7 @@ const next = [
                   <td>
                     {row.space}
                     {row.source && (
-                      <a class="src" href={row.source} target="_blank" rel="noopener" aria-label="Source">↗</a>
+                      <a class="src" href={row.source} target="_blank" rel="noopener" aria-label="Source"><Icon name="arrow-up-right" class="link-arrow" /></a>
                     )}
                   </td>
                   <td class="us">
@@ -178,7 +179,7 @@ const next = [
           We won't add a network adapter to close the last gaps. If you need ping between machines, protocols other than TCP and UDP, or every
           app routed with no setup, use a VPN client. Paperboat works fine next to it.
         </p>
-        <p class="more"><a href="/about/">About Paperboat →</a></p>
+        <p class="more"><a href="/about/">About Paperboat <Icon name="arrow-right" class="link-arrow" /></a></p>
       </div>
     </section>
 

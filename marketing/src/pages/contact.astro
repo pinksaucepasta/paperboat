@@ -1,6 +1,7 @@
 ---
 /** Contact: one address for people, and the right place for each other kind of message. */
 import Page from "../layouts/Page.astro"
+import Icon from "../components/Icon.astro"
 import { breadcrumbSchema } from "../schema"
 import { company } from "../legal-data"
 import { sourceUrl } from "../site"
@@ -68,7 +69,7 @@ const routes = [
               <span class="links">
                 {route.links.map((link) =>
                   link.external ? (
-                    <a href={link.href} target="_blank" rel="noopener">{link.label} ↗</a>
+                    <a href={link.href} target="_blank" rel="noopener">{link.label} <Icon name="arrow-up-right" class="link-arrow" /></a>
                   ) : (
                     <a href={link.href}>{link.label}</a>
                   ),
