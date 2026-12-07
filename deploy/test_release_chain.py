@@ -168,7 +168,7 @@ class ReleaseChain(unittest.TestCase):
             self.assertEqual(c.go(), 0)
             self.assertEqual(c.state["publish_after"], 100)
             self.assertEqual(c.state["publish_run"], "222")
-        self.assertTrue(any("databaseId > 100" in x for x in fake.calls))
+        self.assertTrue(any("databaseId > 100" in x and f'displayTitle == "Release {V}"' in x for x in fake.calls))
 
     def test_a_stale_local_tag_is_replaced_and_a_failed_ls_remote_is_not_a_missing_tag(self):
         fake = Fake()

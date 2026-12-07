@@ -280,6 +280,10 @@ class Release:
         if not 1 <= int(self.c.get("share", 5)) <= 50:
             self.say("refused: share is a percentage from 1 to 50; nothing was changed")
             return 3
+        if str(self.state["steps"].get("promote", "")).startswith("stopped"):
+            self.say("refused: an earlier run stopped at the promote after the switch (the new server serves, its post-deploy "
+                     "migration failed): act by hand (deploy/README.md), then clear the state file; nothing was changed")
+            return 2
         owner = shlex.quote(f"release {self.a.commit[:12]} {iso(self.wall())}")
         rc, holder = self.sh(self.c["server_host"], f"set -o noclobber; echo {owner} > {d}/deploy.lock")
         if rc != 0:
@@ -288,10 +292,6 @@ class Release:
         try:
             # A rerun after the server was promoted resumes there: the new server serves, so backup..promote are not repeated,
             # finished regions and the console are skipped. Before the promote every step is rolled back on red, so all run again.
-            if str(self.state["steps"].get("promote", "")).startswith("stopped"):
-                self.say("refused: an earlier run stopped at the promote after the switch (the new server serves, its post-deploy "
-                         "migration failed): act by hand (deploy/README.md), then clear the state file; nothing was changed")
-                return 2
             promoted = self.state["steps"].get("promote") == "ok"
             for step in STEPS:
                 if promoted and (STEPS.index(step) <= STEPS.index("promote") or self.state["steps"].get(step) == "ok"):

@@ -97,6 +97,54 @@ class ReleaseTest(unittest.TestCase):
         self.assertNotIn("--canary-stop", " ".join(s for _, s in fake.calls))
         self.assertIn("rm -f /opt/paperboat/deploy.lock", fake.calls[-1][1])
 
+    def rerun(self, fake, steps, regions=None, **extra):
+        """A second run on the state an earlier one left: steps are {step: result}, regions {name: {"done": True}}."""
+        with tempfile.TemporaryDirectory() as d:
+            state = {"commit": COMMIT, "steps": steps, "backup": {"host": "db", "path": "/b/database-1.dump"}, **extra}
+            if regions:
+                state["regions"] = regions
+            (release.Path(d) / f"{COMMIT}.json").write_text(json.dumps(state))
+            out = []
+            r = release.Release({**CFG, "state_dir": d}, SimpleNamespace(commit=COMMIT, server_image="srv:new", relay_image="relay:new",
+                                                                         edge_image="edge:new", pb_dir=PB_DIR),
+                                fake.sh, fake.local, wall=fake.wall, sleep=fake.sleep, say=out.append, require_main=lambda c: None)
+            return r.run(), "\n".join(out)
+
+    def test_a_rerun_after_the_promote_resumes_at_the_regions_that_are_not_done(self):
+        fake = Fake()
+        ok = {s: "ok" for s in release.STEPS[: release.STEPS.index("promote") + 1]}
+        code, out = self.rerun(fake, {**ok, "regions": "red: eu"}, {"india": {"done": True}})
+        self.assertEqual(code, 0)
+        text = "\n".join(s for _, s in fake.calls)
+        for skipped in ("paperboat-backup", "--canary --image", "--canary-weight", "./pb install"):
+            self.assertNotIn(skipped, text)
+        self.assertEqual([h for h, s in fake.calls if "install --relay-image relay:new" in s], ["edge-eu", "edge-us"])
+        self.assertIn("console-prod.sh", text)
+        self.assertIn("india: already on this release", out)
+
+    def test_a_rerun_after_a_red_before_the_promote_runs_every_step_again(self):
+        fake = Fake()
+        code, _ = self.rerun(fake, {"backup": "ok", "migrations": "ok", "canary": "ok", "probes": "red: x; rolled back"})
+        self.assertEqual(code, 0)
+        self.assertTrue(any("paperboat-backup" in s for _, s in fake.calls))
+        self.assertTrue(any("--canary --image" in s for _, s in fake.calls))
+
+    def test_a_rerun_after_a_failed_post_deploy_migration_is_refused(self):
+        fake = Fake()
+        code, out = self.rerun(fake, {"backup": "ok", "promote": "stopped: the new server serves, but the rollout failed"})
+        self.assertEqual(code, 2)
+        self.assertIn("act by hand", out)
+        self.assertEqual(fake.calls, [])  # nothing touched, not even the deploy lock
+
+    def test_a_state_of_another_commit_is_not_resumed(self):
+        fake = Fake()
+        with tempfile.TemporaryDirectory() as d:
+            (release.Path(d) / f"{COMMIT}.json").write_text(json.dumps({"commit": "f" * 40, "steps": {"promote": "ok"}}))
+            r = release.Release({**CFG, "state_dir": d}, SimpleNamespace(commit=COMMIT, server_image="srv:new", relay_image="relay:new",
+                                                                         edge_image="edge:new", pb_dir=PB_DIR),
+                                fake.sh, fake.local, wall=fake.wall, sleep=fake.sleep, say=lambda *_: None, require_main=lambda c: None)
+            self.assertEqual(r.state["steps"], {})
+
     def test_each_red_step_rolls_back_that_step_and_stops(self):
         cases = {
             "paperboat-backup": ("backup", False), "migration_check.py": ("migrations", False),

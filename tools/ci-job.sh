@@ -239,7 +239,7 @@ skew_job() { # tools/device-smoke/skew_check.sh runs the same two stages on a ho
   printf '%s' 'postgres://postgres:postgres@localhost:5432/lane_test?sslmode=disable' > "$HOME/.pb-test-pg-dsn"
   git fetch -q --tags origin || true
   local prev prev_sha dest=pb-skew/ci
-  prev=$(git tag --sort=-creatordate | grep -E '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.(0|[1-9][0-9]*)$' | grep -vxF "$RUN" | head -n1)
+  prev=$(git tag | grep -E '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.(0|[1-9][0-9]*)$' | grep -vxF "$RUN" | sort -V | tail -n1)
   [ -n "$prev" ] || { echo "skew: no previous release tag to test against"; failed=1; return; }
   prev_sha=$(git rev-parse "$prev^{commit}") || { failed=1; return; }
   rm -rf "${HOME:?}/$dest"; mkdir -p "$HOME/$dest/head" "$HOME/$dest/previous-src" "$HOME/$dest/previous"

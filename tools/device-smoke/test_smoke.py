@@ -1662,7 +1662,7 @@ class SkewCheckScript(unittest.TestCase):
         text = (HERE / 'skew_check.sh').read_text()
         self.assertNotIn('linuxpool', text)  # the host is given (argument, SKEW_HOST or targets.json), never started here
         self.assertIn('SKEW_HOST', text)
-        self.assertIn('export GOCACHE=$(mktemp -d', text)
+        self.assertIn('export GOCACHE=$(mktemp -d', (HERE / 'skew_run.sh').read_text())  # the stages moved to skew_run.sh (also run by tools/ci-job.sh skew)
         for need in ('docker info', '.pb-test-pg-dsn', '(80|443)', '-ge 20'):
             self.assertIn(need, text)
         self.assertLess(text.index('PREFLIGHT\n'), text.index('rsync -az'))  # before anything is copied or built

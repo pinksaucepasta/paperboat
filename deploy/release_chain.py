@@ -79,6 +79,9 @@ class Chain:
 
     def tag(self):
         sha, v = self.state["sha"], self.v
+        self.git("fetch", "-q", "origin", "main", what="fetching origin/main")
+        if self.git("rev-parse", "origin/main") != sha:  # main moved while CI was waited for
+            raise Refused(f"origin/main moved from {sha} while the CI check was waited for: run this command again")
         rc, remote = self.run_(["git", "-C", str(self.root), "ls-remote", "origin", f"refs/tags/{v}", f"refs/tags/{v}^{{}}"], None, 120)
         if rc != 0:
             raise Refused(f"reading the tags of origin failed (exit {rc}): {remote.strip()[-200:]}")
@@ -169,7 +172,7 @@ class Chain:
         publish = ""
         for _ in range(60):
             publish = self.gh("run", "list", "--repo", self.repo, "--workflow", "release.yml", "--event", "workflow_dispatch", "--limit", "20", "--json", "databaseId,displayTitle",
-                              "--jq", f'[.[] | select(.databaseId > {after}) | select(.displayTitle | startswith("Release "))] | sort_by(.databaseId) | first | .databaseId // empty')
+                              "--jq", f'[.[] | select(.databaseId > {after}) | select(.displayTitle == "Release {v}")] | sort_by(.databaseId) | first | .databaseId // empty')
             if publish:
                 break
             self.sleep(10)
