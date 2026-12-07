@@ -133,7 +133,7 @@ account(s), pairs its own container machine(s) on `SMOKE_FIXTURE_HOST` (a Linux 
 `console-public` (read only) and `console-terminal-fleet` use the smoke team owner's session.
 
 The browser need not run on the controller. `console_browser.sh` starts a Playwright server in a container on
-`BROWSER_HOST` (default `ubuntu@anvit`, refused above load 25), forwards it over SSH and prints the settings the rows
+`BROWSER_HOST` (default `ana@hermes`, refused above load 25), forwards it over SSH and prints the settings the rows
 read; scripts and session files stay on the controller:
 
     eval "$(tools/device-smoke/console_browser.sh up)"     # down: remove the container and the forward

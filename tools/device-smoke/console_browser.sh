@@ -3,7 +3,7 @@
 # path) reached through an SSH forward. Idempotent. Prints the exports a console row needs; eval them.
 #   eval "$(tools/device-smoke/console_browser.sh up)"     # down: remove the container and the forward
 set -euo pipefail
-HOST=${BROWSER_HOST:-ubuntu@anvit} PORT=${BROWSER_PORT:-3979} NAME=pb-console-pw
+HOST=${BROWSER_HOST:-ana@hermes} PORT=${BROWSER_PORT:-3979} NAME=pb-console-pw
 REAL=${PW_REAL_MODULE:-$HOME/.config/paperboat-dev/pw/node_modules/playwright-core/index.mjs}
 HERE=$(cd "$(dirname "$0")" && pwd)
 URLFILE=$HOME/.config/paperboat-dev/console-browser.url SOCK=$HOME/.ssh/console-browser-$PORT.sock
