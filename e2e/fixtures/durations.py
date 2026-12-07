@@ -38,6 +38,16 @@ def lease_capped(need):
     return min(need, cap) if cap else need
 
 
+CIRCLE_LEASE_CAP = 1800  # a circlepool host lives 60 minutes: asked for more, long cells queue forever
+
+
+def capped_for(name, need):
+    """The lease asked of the machine `name`: at most CIRCLE_LEASE_CAP of a circlepool one (E2E_LEASE_CAP overrides)."""
+    if name.rpartition('-')[0] != 'circlepool':
+        return need
+    return min(need, int(os.environ.get('E2E_LEASE_CAP') or CIRCLE_LEASE_CAP))
+
+
 def lease_need(test, platform, data=None):
     """Seconds of lease a runner must still have when a cell of `test` on `platform` claims it."""
     if getattr(test, 'lease_term', 0):  # a grouped cell holds its runners for all its rows

@@ -24,7 +24,7 @@ import time
 from typing import NamedTuple
 
 from e2e.core import config, platforms as P, verdict as V
-from e2e.fixtures import modal_host
+from e2e.fixtures import durations, modal_host
 from e2e.platforms import guard
 from e2e.platforms.ssh import SshHost
 
@@ -167,6 +167,7 @@ def require_lease(host, name, need, log=lambda text: None):
         log(f'{name} is a static host or a Modal sandbox (its own timeout covers the cell): no lease end, needed {need}s')
         return None
     pool_name = name.rpartition('-')[0]
+    need = durations.capped_for(name, need)
     noted, probed = lease_left(name), runner_lease_left(host, pool_name)
     left = probed if probed is not None else noted
     log(f'lease of {name}: on the runner {"unknown" if probed is None else int(probed)}s, '
@@ -242,7 +243,7 @@ def order(names, need, now=None):
         left = lease_left(name, now)
         if left is None:
             unknown.append(name)
-        elif left >= need:
+        elif left >= durations.capped_for(name, need):
             known.append(name)
     random.shuffle(known)
     random.shuffle(unknown)

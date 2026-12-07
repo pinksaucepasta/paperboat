@@ -38,6 +38,18 @@ class Kinds(unittest.TestCase):
             self.assertEqual(plan.machine_hosts(2, ['G-47'], P.LINUX), 2)
 
 
+class CircleLease(unittest.TestCase):
+    def test_a_circlepool_host_is_never_asked_for_more_than_half_an_hour(self):
+        from e2e.fixtures import durations
+        with mock.patch.dict(os.environ, {'E2E_LEASE_CAP': ''}):
+            self.assertEqual(durations.capped_for('circlepool-3', 4000), 1800)
+            self.assertEqual(durations.capped_for('circlepool-3', 600), 600)
+            for name in ('linuxpool-3', 'macpool-1', 'winpool-2', 'az-box-b1-1'):
+                self.assertEqual(durations.capped_for(name, 4000), 4000, name)
+        with mock.patch.dict(os.environ, {'E2E_LEASE_CAP': '2400'}):
+            self.assertEqual(durations.capped_for('circlepool-3', 4000), 2400)
+
+
 class Places(unittest.TestCase):
     def setUp(self):
         self.world = world_of(self, BOARD)

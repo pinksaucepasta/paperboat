@@ -29,7 +29,7 @@ import threading
 import time
 
 from e2e.core import platforms as P, verdict as V
-from e2e.fixtures import blacksmith, modal_host, pool, warm
+from e2e.fixtures import blacksmith, durations, modal_host, pool, warm
 from e2e.platforms import guard
 
 LINUX = P.LINUX_POOL
@@ -249,7 +249,8 @@ def pack_plan(packs, machines, weight, need, rejected):
     `need`), and how many machines are left for hosts to be opened."""
     now = time.time()
     left = {name: room(entry) for name, entry in packs.items()
-            if name not in rejected and (entry.get('lease_end') is None or entry['lease_end'] - now >= need)}
+            if name not in rejected
+            and (entry.get('lease_end') is None or entry['lease_end'] - now >= durations.capped_for(name, need))}
     joins = []
     while len(joins) < machines:
         fits = sorted(name for name, units in left.items() if units >= weight)
@@ -292,7 +293,7 @@ def joinable(browsers, need, rejected):
     names = [name for name, entry in browsers.items()
              if name not in rejected
              and len(entry['users']) < min(browser_slots(), entry.get('slots') or host_slots(None))
-             and (entry.get('lease_end') is None or entry['lease_end'] - now >= need)]
+             and (entry.get('lease_end') is None or entry['lease_end'] - now >= durations.capped_for(name, need))]
     return max(sorted(names), key=lambda name: len(browsers[name]['users']), default=None)
 
 
