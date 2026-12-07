@@ -22,6 +22,7 @@
 # their packages, e2e shards run their update-matrix cells. The same split tools/ci-shard-circle.py dispatches by
 # hand, so the config and the dispatcher never drift apart.
 # Every check of a job runs even after one fails; the exit status is 1 when any failed.
+# On CircleCI the saved go test events also become JUnit XML in /tmp/ci-results (junit_results).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 root=$PWD job=${1:-${MODULE:-}} RUN=${RUN:-} COUNT=${COUNT:-1} PACKAGES=${PACKAGES:-} SHARD=${SHARD:-} SHARDS=${SHARDS:-} LINT_ONLY=${LINT_ONLY:-}
@@ -274,7 +275,7 @@ e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is
   sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80 >/dev/null # the edge serves HTTP and HTTPS on 80 and 443
   cd server || exit 2
   # TestE2ECore takes 15-17 min, so a retry needs more than the wrapper's default 600 s budget (a retry that cannot finish only times out)
-  PB_TESTWRAPPER_BUDGET=1500 PB_TESTWRAPPER_TOTAL=1500 PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_THROUGHPUT=${THROUGHPUT:+1} python3 ../tools/testwrapper.py go test -count=1 -timeout 60m -v -run "${RUN:-^TestE2ECore$}" ./internal/app | tee /tmp/core.log
+  PB_TESTWRAPPER_BUDGET=1500 PB_TESTWRAPPER_TOTAL=1500 PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_THROUGHPUT=${THROUGHPUT:+1} python3 "$wrapper" --save "$events/core.jsonl" go test -count=1 -timeout 60m -v -run "${RUN:-^TestE2ECore$}" ./internal/app | tee /tmp/core.log
   [ "${PIPESTATUS[0]}" = 0 ] || failed=1
   if [ -z "$RUN" ]; then
     grep -q -- '^--- PASS: TestE2ECore ' /tmp/core.log || { echo "TestE2ECore did not pass (skipped or missing)"; failed=1; } # a skipped test exits 0
@@ -325,6 +326,18 @@ platform_job() { # macOS and Windows: build, vet and test shared or cli; Go come
   check python3 "$wrapper" --save "$RUNNER_TEMP/gotest-events/${RUNNER_OS:-local}.jsonl" go test ${RACE:-} -timeout 15m -count "$COUNT" ${RUN:+-v -run "$RUN"} $packages
 }
 
+# junit_results: one JUnit XML per saved events file, for CircleCI's store_test_results. A report that cannot be written only warns.
+junit_results() {
+  [ -n "${CIRCLECI:-}" ] || return 0
+  local f
+  for f in "$events"/*.jsonl; do
+    [ -s "$f" ] || continue
+    # grep: the saved stream may hold non-JSON lines, which gotestsum refuses
+    GOWORK=off go run gotest.tools/gotestsum@v1.13.0 --junitfile "/tmp/ci-results/$(basename "$f" .jsonl).xml" --raw-command -- grep '^{' "$f" >/dev/null ||
+      echo "WARNING: no JUnit report for $f"
+  done
+}
+
 case $job in
   shared | cli | relay | edge | helper | server) go_module ;;
   console | admin) bun_module ;;
@@ -337,4 +350,5 @@ case $job in
   release) check tools/release-rehearsal.sh ;; # the whole release deploy, three runs (deploy/README.md "Release deploy"); only when named
   *) echo "ci-job: unknown job '$job'" >&2; exit 2 ;;
 esac
+junit_results
 exit $failed

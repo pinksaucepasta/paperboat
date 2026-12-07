@@ -76,6 +76,7 @@ jobs:
       SHARD: << parameters.shard >>
       SHARDS: << parameters.shards >>
       LINT_ONLY: << parameters.lint >>
+      PYTHONUNBUFFERED: "1" # the job's output goes through tee: keep Python's lines in order with the subprocesses'
     steps:
       - checkout
       - run:
@@ -98,18 +99,31 @@ jobs:
       - run:
           name: tools/ci-job.sh << parameters.job >>
           no_output_timeout: 60m
-          command: tools/ci-job.sh << parameters.job >>
+          # The whole output is also an artifact: the v2 API gives no step log, so it is how a failure is read later.
+          command: |
+            set -o pipefail
+            mkdir -p /tmp/ci-output /tmp/ci-results
+            tools/ci-job.sh << parameters.job >> 2>&1 | tee /tmp/ci-output/ci-job.log
       - save_cache:
           key: go-<< parameters.job >>-{{ checksum "go.work.sum" }}-{{ epoch }}
           paths:
             - ~/.cache/go-build
             - ~/go/pkg/mod
+      - store_artifacts: # the job's output, kept after a failure too
+          path: /tmp/ci-output
+          destination: ci-output
+          when: always
+      - store_test_results: # JUnit XML of the Go tests (tools/ci-job.sh junit_results): the job's test list
+          path: /tmp/ci-results
+          when: always
       - store_artifacts: # every go test event, for the skip audit and for comparing runs; kept after a failure too
           path: gotest-events
           destination: gotest-events
+          when: always
       - store_artifacts: # the tests that failed and passed on retry (tools/flaky_issues.py reads them)
           path: flaky
           destination: flaky
+          when: always
       - persist_to_workspace:
           root: .
           paths:
