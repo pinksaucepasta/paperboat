@@ -13,12 +13,15 @@ class Fake:
     def __init__(self, ci="success", run_status="completed:success", publish_status="completed:success", fleet_rc=0, draft="true", remote_tag="", head=SHA):
         self.calls, self.ci, self.run_status, self.publish_status = [], ci, run_status, publish_status
         self.fleet_rc, self.draft, self.remote_tag, self.head = fleet_rc, draft, remote_tag, head
-        self.dispatch_failures = 0
+        self.dispatch_failures, self.inputs, self.local_tag = 0, [], ""
         self.now = 1_000_000
 
     def run(self, command, input=None, timeout=300):
         text = " ".join(command)
         self.calls.append(text)
+        self.inputs.append(input)
+        if "rev-parse -q --verify" in text and self.local_tag:
+            return 0, self.local_tag + "\n"
         if "check-runs" in text:
             return 0, self.ci + "\n"
         if "variable get" in text:
@@ -79,6 +82,22 @@ class ReleaseChain(unittest.TestCase):
             self.assertIn(f"release_tag={V}", text)
             self.assertIn("qualification_run=111", text)
             self.assertTrue(all(v == "ok" for v in json.loads((Path(d) / f"release-{V}.json").read_text())["phases"].values()))
+
+    def test_pending_ci_is_waited_for_before_the_tag(self):
+        class Slow(Fake):
+            polls = 0
+
+            def run(self, command, input=None, timeout=300):
+                if "check-runs" in " ".join(command):
+                    self.calls.append(" ".join(command))
+                    self.polls += 1
+                    return 0, ("pending\n" if self.polls < 3 else "success\n")
+                return super().run(command, input, timeout)
+        fake = Slow()
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(chain(fake, lambda a: 0, d).go(), 0)
+        self.assertEqual(fake.polls, 3)
+        self.assertLess(max(i for i, c in enumerate(fake.calls) if "check-runs" in c), min(i for i, c in enumerate(fake.calls) if f"tag -a {V}" in c))
 
     def test_red_ci_refuses_before_anything_changes(self):
         fake, deployed = Fake(ci="failure"), []
@@ -150,6 +169,35 @@ class ReleaseChain(unittest.TestCase):
             self.assertEqual(c.state["publish_after"], 100)
             self.assertEqual(c.state["publish_run"], "222")
         self.assertTrue(any("databaseId > 100" in x for x in fake.calls))
+
+    def test_a_stale_local_tag_is_replaced_and_a_failed_ls_remote_is_not_a_missing_tag(self):
+        fake = Fake()
+        fake.local_tag = "d" * 40
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(chain(fake, lambda a: 0, d).go(), 0)
+        text = "\n".join(fake.calls)
+        self.assertIn(f"tag -d {V}", text)
+        self.assertIn(f"tag -a {V}", text)
+
+    def test_the_registry_token_goes_to_docker_login_on_stdin_only(self):
+        fake = Fake()
+        with tempfile.TemporaryDirectory() as d:
+            chain(fake, lambda a: 0, d).go()
+        login = [i for i, c in enumerate(fake.calls) if "docker login" in c]
+        self.assertEqual(len(login), 1)
+        self.assertEqual(fake.inputs[login[0]], "tok\n")
+        self.assertFalse(any("tok" in c.replace("token", "") for c in fake.calls if "docker login" in c))
+
+    def test_the_deploy_is_refused_unless_the_checkout_is_the_release_commit(self):
+        fake = Fake()
+        with tempfile.TemporaryDirectory() as d:
+            c = chain(fake, lambda a: 0, d)
+            c.go()  # all done
+            c.state["phases"]["deploy"] = "red: x"
+            c.state["phases"].pop("fleet", None)
+            fake.head = "e" * 40  # the operator pulled main after the tag
+            self.assertEqual(c.go(), 1)
+        self.assertIn("not at the release commit", c.state["phases"]["deploy"])
 
     def test_versions_must_be_release_versions(self):
         for bad in ("2026.12.8.1", "v1", "2026.12.08", "2026.12.08.01"):

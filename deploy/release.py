@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The release, every step gated (deploy/README.md "Release deploy"). Run on oracle from a checkout of origin/main:
 
-  release.py <version>     the whole release: CI check, skew check, tag, build, deploy (the steps below), publish (release_chain.py);
+  release.py <version>     the whole release: CI check, tag, build, deploy (the steps below), fleet check, publish (release_chain.py);
                            running it again resumes where it stopped
   release.py --config <release.json> --commit <sha> --server-image <ref> --relay-image <ref> --edge-image <ref> --pb-dir <dir>
                            only the deploy steps below (what the rehearsal runs)
@@ -288,6 +288,10 @@ class Release:
         try:
             # A rerun after the server was promoted resumes there: the new server serves, so backup..promote are not repeated,
             # finished regions and the console are skipped. Before the promote every step is rolled back on red, so all run again.
+            if str(self.state["steps"].get("promote", "")).startswith("stopped"):
+                self.say("refused: an earlier run stopped at the promote after the switch (the new server serves, its post-deploy "
+                         "migration failed): act by hand (deploy/README.md), then clear the state file; nothing was changed")
+                return 2
             promoted = self.state["steps"].get("promote") == "ok"
             for step in STEPS:
                 if promoted and (STEPS.index(step) <= STEPS.index("promote") or self.state["steps"].get(step) == "ok"):

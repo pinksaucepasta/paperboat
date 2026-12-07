@@ -215,10 +215,10 @@ One command on oracle runs the whole release and exits: **`python3 deploy/releas
 origin/main; config `~/.config/paperboat-release/release.json`). Oracle is a stable local process, so it may wait on
 GitHub runs for hours; no GitHub job waits for it or connects to our hosts. Phases, in order (`deploy/release_chain.py`):
 
-1. **ci**: main's HEAD must have a green `CI` check (macOS, Windows, every CircleCI job). Refused otherwise (exit 3).
-2. **tag**: the annotated tag `<version>` on HEAD, pushed. The tag's Release workflow runs in parallel the five platform builds
-   (kept as artifacts for 30 days), the server/relay/edge images (ghcr), `ci-gate` (reads the commit's CI verdict; nothing is
-   re-run), `rehearsal` (`tools/circle-test.sh release`, status `paperboat/release-rehearsal`) and `skew` (`tools/circle-test.sh
+1. **ci**: refuses (exit 3) only when main's HEAD already has a red `CI` check; it never waits. Main's CI runs while the tag run builds.
+2. **tag**: the annotated tag `<version>` on HEAD, pushed at once. The tag's Release workflow runs in parallel the five platform builds
+   (kept as artifacts for 30 days), the server/relay/edge images (ghcr), `ci-gate` (polls the commit's CI verdict, at most 45 min, red
+   fails it; nothing is re-run), `rehearsal` (`tools/circle-test.sh release`, status `paperboat/release-rehearsal`) and `skew` (`tools/circle-test.sh
    skew`: the previous release's pb/edge/relay/pbh and server against this commit, client and schema skew, on a CircleCI machine
    with Docker and PostgreSQL; status `paperboat/skew-check`; both skipped when already green, skew skipped with the repository
    variable `PAPERBOAT_SKEW_GATE=off`, pre-launch only). Only when all of them are green, `draft-release` creates the DRAFT release
@@ -237,6 +237,7 @@ GitHub runs for hours; no GitHub job waits for it or connects to our hosts. Phas
    signed at tag time could not be activated), activates it on the origin, marks the release **Latest** and publishes the self-host
    bundle. The release becomes Latest only after the TUF metadata is live: the workflow verifies the public metadata first.
 
+Exit 2 (a rollback or the post-deploy migration failed) is never resumed by itself: a person acts first.
 Every phase's result is in `~/.local/state/paperboat-release/release-<version>.json`; running the same command again resumes
 where it stopped (a finished phase is not repeated; after the server was promoted, the deploy resumes at the regions that are
 not done). Dispatching the publish run by hand is always safe too. Secrets of the chain: the environment `production`

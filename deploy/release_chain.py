@@ -3,9 +3,9 @@ checkout of origin/main: it is a stable local process, so it may wait on GitHub 
 this host or connects to it. Phases, in order; each result is kept in ~/.local/state/paperboat-release/release-<version>.json,
 so running the same command again resumes where it stopped (a finished phase is not repeated; the deploy engine resumes by itself):
 
-  ci       main's HEAD must have a green `CI` check (test.yml: macOS, Windows, every CircleCI job). Refused otherwise.
-  tag      the annotated tag <version> on HEAD, pushed. The tag workflow builds the five products and the images, reads the CI
-           verdict, rehearses the release (tools/circle-test.sh release), runs the skew check (tools/circle-test.sh skew) and, only
+  ci       main's HEAD must have a fully green `CI` check (test.yml: macOS, Windows, every CircleCI job); waited for (60 min), refused when red.
+  tag      the annotated tag <version> on HEAD, pushed. The tag workflow builds the five products and the images, reads the commit's CI
+           verdict (ci-gate), rehearses the release (tools/circle-test.sh release), runs the skew check (tools/circle-test.sh skew) and, only
            when all of that is green, creates the DRAFT release (qualified bytes, signed SHA256SUMS). It publishes nothing.
   build    waits for that run and requires it green.
   deploy   release.py's steps (backup .. console) with the run's images and pb binaries. Red: that step is rolled back, the draft
@@ -63,6 +63,7 @@ class Chain:
 
     # phases
     def ci(self):
+        """Main's HEAD must have a fully green `CI` check before anything is tagged: waited for (60 min at most), refused when red."""
         sha = self.state["sha"]
         deadline = self.wall() + 3600
         while True:
@@ -79,12 +80,17 @@ class Chain:
     def tag(self):
         sha, v = self.state["sha"], self.v
         rc, remote = self.run_(["git", "-C", str(self.root), "ls-remote", "origin", f"refs/tags/{v}", f"refs/tags/{v}^{{}}"], None, 120)
+        if rc != 0:
+            raise Refused(f"reading the tags of origin failed (exit {rc}): {remote.strip()[-200:]}")
         peeled = {line.split()[1]: line.split()[0] for line in remote.splitlines() if len(line.split()) == 2}
         existing = peeled.get(f"refs/tags/{v}^{{}}") or peeled.get(f"refs/tags/{v}")
         if existing and existing != sha:
             raise Refused(f"tag {v} already exists at {existing}, not main's HEAD {sha}: use the next version")
         if not existing:
-            rc, _ = self.run_(["git", "-C", str(self.root), "rev-parse", "-q", "--verify", f"refs/tags/{v}"], None, 60)
+            rc, local = self.run_(["git", "-C", str(self.root), "rev-parse", "-q", "--verify", f"refs/tags/{v}^{{commit}}"], None, 60)
+            if rc == 0 and local.strip() != sha:  # a tag an earlier, interrupted run made at a commit main has left behind
+                self.git("tag", "-d", v, what=f"deleting the stale local tag {v}")
+                rc = 1
             if rc != 0:
                 self.git("tag", "-a", v, "-m", f"Release {v}", sha)
             self.git("push", "origin", f"refs/tags/{v}", what=f"pushing tag {v}")
@@ -112,11 +118,15 @@ class Chain:
 
     def deploy_phase(self):
         sha, v, run = self.state["sha"], self.v, self.state["run"]
+        self.state.pop("deploy_exit", None)
+        if self.git("rev-parse", "HEAD") != sha:  # the deploy's own code (migration_check.py, gated-deploy.py) must be the release commit's
+            raise Refused(f"this checkout is not at the release commit {sha}: git checkout --detach {sha}, then run this command again")
         images = {kind: f"ghcr.io/{self.repo.lower()}/{kind}:{v}" for kind in ("server", "relay", "edge")}
         pb = tempfile.mkdtemp(prefix="pb-release-")
         for arch in ("amd64", "arm64"):
             self.gh("run", "download", run, "--repo", self.repo, "-n", f"paperboat-candidate-product-linux-{arch}", "-D", pb, what=f"downloading pb-linux-{arch}", timeout=900)
         host = self.c["server_host"]
+        self.run_(["ssh", "-o", "BatchMode=yes", host, "docker logout ghcr.io"], None, 60)  # a login an interrupted run left behind
         # The server image is private: the server host pulls it with this host's GitHub login for the length of the deploy.
         user = self.gh("api", "user", "-q", ".login")
         token = self.gh("auth", "token")

@@ -246,7 +246,7 @@ jobs:
 
   # ---- The release chain. Event-driven; no GitHub job waits for a deploy or connects to our hosts. ----
   # `deploy/release.py <version>` on oracle runs it end to end (deploy/README.md "Release deploy"):
-  # 1. It checks main's CI, tags and pushes the tag. The tag run, in parallel: the five platform builds (candidates kept for
+  # 1. It tags and pushes the tag at once (refusing only on an already red CI). The tag run, in parallel with main's own CI: the five platform builds (candidates kept for
   #    30 days), the server/relay/edge images (ghcr), the commit's CI verdict (ci-gate: read, not re-run), the release
   #    rehearsal and the skew check (both on CircleCI, recorded as commit statuses, not repeated when already green), and
   #    only when all of those are green draft-release: the DRAFT release with the qualified bytes and signed SHA256SUMS.
@@ -261,13 +261,15 @@ jobs:
   #    selfhost-release. Re-dispatching it is safe at any point: every step is idempotent.
 
   # The CI verdict of the tag's commit, read, not re-run: the `CI` check of test.yml (macOS and Windows jobs, then every
-  # CircleCI job through tools/ci_gate.py) must be green on this exact SHA.
+  # CircleCI job through tools/ci_gate.py) must be green on this exact SHA. The tag is pushed the moment the commit is on
+  # main, so main's CI is usually still running: this job polls it (45 min at most, red fails it at once) while the builds,
+  # rehearsal and skew check run; the draft release waits for it.
   ci-gate:
     name: Require the commit's CI to be green (already run, not re-run)
     if: ${{ github.event_name == 'push' }}
     needs: release-authority
     runs-on: ubuntu-24.04
-    timeout-minutes: 110
+    timeout-minutes: 60
     permissions:
       contents: read
       checks: read
@@ -287,7 +289,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for _ in $(seq 360); do
+          for _ in $(seq 270); do
             state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA/check-runs?per_page=100" \
               --jq '[.check_runs[] | select(.name == "CI")] | sort_by(.id) | last | if . == null then "missing" else (.conclusion // "pending") end')
             case "$state" in
@@ -297,8 +299,8 @@ jobs:
             esac
             sleep 10
           done
-          [ "$state" = success ] || { echo "::error::The CI check of $SOURCE_SHA is still $state after 60 min."; exit 1; }
-          python3 tools/ci_gate.py --repo "$GITHUB_REPOSITORY" --sha "$SOURCE_SHA" --start-wait 120 --timeout 1800
+          [ "$state" = success ] || { echo "::error::The CI check of $SOURCE_SHA is still $state after 45 min."; exit 1; }
+          python3 tools/ci_gate.py --repo "$GITHUB_REPOSITORY" --sha "$SOURCE_SHA" --start-wait 120 --timeout 600
 
   # tools/circle-test.sh release (the whole deploy/release.py flow on one throwaway machine, CircleCI). Recorded on the
   # commit as the status paperboat/release-rehearsal; a commit that already has it green is not rehearsed again.
