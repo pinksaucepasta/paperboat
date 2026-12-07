@@ -536,6 +536,11 @@ var suppliedInstallBound = 15 * time.Minute
 // privilegedInstallCommand is a variable so a workspace test can record the privileged children it would start.
 var privilegedInstallCommand = func(ctx context.Context, effectiveUID int, rootHome, invokingUID, executable string, arguments ...string) *exec.Cmd {
 	args := []string{"PAPERBOAT_INVOKING_UID=" + invokingUID}
+	if sudoUID, err := strconv.Atoi(os.Getenv("SUDO_UID")); effectiveUID == 0 && err == nil && sudoUID > 0 {
+		// The transient service starts with a clean environment: carry the sudo user so the step accepts the pb
+		// file that user downloaded (`curl -o pb && sudo ./pb install`).
+		args = append(args, "SUDO_UID="+strconv.Itoa(sudoUID))
+	}
 	if diagnostics.TerminalHopsEnabled() {
 		args = append(args, "PAPERBOAT_TERMINAL_HOPS=1")
 	}
