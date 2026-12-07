@@ -18,7 +18,7 @@ def run(t):
     account = t.account()
     device = t.device('machine')
     with t.setup('copy the build under test to the device (the published installer serves releases, not this build)'):
-        # No lingering is enabled and nothing else is prepared: that is the installer's own job.
+        # Nothing is prepared: that is the installer's own job.
         staged = device.stage_build(build.manifest())
         version = manifest_version(build.manifest())
         t.note('install', 'build')

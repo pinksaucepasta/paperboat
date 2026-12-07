@@ -141,7 +141,7 @@ set -u
 umask 077
 command -v curl >/dev/null 2>&1 || { echo "RESULT missing=curl"; exit 0; }
 command -v git >/dev/null 2>&1 || { echo "RESULT missing=git"; exit 0; }
-pb="$HOME/.local/bin/pb"; [ -x "$pb" ] || pb=pb
+pb=/usr/local/bin/pb; [ -x "$pb" ] || pb=pb
 "$pb" config sync validate --json >/dev/null 2>&1
 server=$("$pb" config show --json 2>/dev/null | sed -n 's/.*"server_url" *: *"\([^"]*\)".*/\1/p' | head -n 1)
 profile=$(ls -t "$HOME/.config/paperboat/credentials/profiles/"*.json 2>/dev/null | head -n 1)

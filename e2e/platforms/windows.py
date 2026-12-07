@@ -18,7 +18,7 @@ from e2e.platforms.base import LIMIT, MACHINE_ID, NAME, SESSIONS_END, Device, Re
 from e2e.platforms.linux import manifest_version
 from e2e.platforms.ssh import SshProc
 
-EXE_GLOB = r'C:\Program Files\Paperboat\users\*\bin\pb.exe'
+EXE = r'C:\Program Files\Paperboat\bin\pb.exe'  # the machine's one pb
 # `pb uninstall` returns while its elevated helper still removes things; the status file its receipt names says when
 # the helper has finished. The helper's plan expires 5 minutes after it is made (cli/cmd/pb/uninstall_product_windows.go).
 HELPER_LIMIT = 360  # the helper gives itself 5 minutes from its plan; a minute more for it to say how that ended
@@ -86,7 +86,7 @@ class WindowsDevice(Device):
 
     def exe(self):
         if not self.pb_path:
-            found = self.sh(f'(Get-ChildItem -ErrorAction SilentlyContinue {ps_quote(EXE_GLOB)} | Select-Object -First 1).FullName')
+            found = self.sh(f'(Get-ChildItem -ErrorAction SilentlyContinue {ps_quote(EXE)} | Select-Object -First 1).FullName')
             self.pb_path = found.stdout.strip()
             if not self.pb_path:
                 raise V.CheckFailed(f'no pb.exe installed on {self.label}')
@@ -338,7 +338,7 @@ class WindowsDevice(Device):
                 'Where-Object { ($_.FullName -match "diagnostics" -or $_.Extension -eq ".log") -and $_.Extension -ne ".zip" } | '
                 'Sort-Object LastWriteTime -Descending | Select-Object -First 30 | ForEach-Object { "== $($_.FullName)"; '
                 'Get-Content -Tail 800 -ErrorAction SilentlyContinue -LiteralPath $_.FullName }')
-        doctor = (f'$e = (Get-ChildItem -ErrorAction SilentlyContinue {ps_quote(EXE_GLOB)} | Select-Object -First 1).FullName; '
+        doctor = (f'$e = (Get-ChildItem -ErrorAction SilentlyContinue {ps_quote(EXE)} | Select-Object -First 1).FullName; '
                   'if ($e) { & $e service status --json 2>&1 | ForEach-Object { "$_" }; & $e doctor --json 2>&1 | ForEach-Object { "$_" } } else { "pb is not installed" }; exit 0')
         services = ('Get-CimInstance Win32_Service -Filter "Name like \'Paperboat%\'" | Format-List Name,State,StartMode,ProcessId,ExitCode | Out-String -Width 300; '
                     'Get-CimInstance Win32_Process | Where-Object { $_.Name -match "^(pb|paperboat)" } | Format-List ProcessId,ParentProcessId,Name,CommandLine | Out-String -Width 300')
@@ -385,7 +385,7 @@ Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(pb|
         return result
 
     def uninstall_script(self):
-        return (f'$e = (Get-ChildItem -ErrorAction SilentlyContinue {ps_quote(EXE_GLOB)} | Select-Object -First 1).FullName; '
+        return (f'$e = (Get-ChildItem -ErrorAction SilentlyContinue {ps_quote(EXE)} | Select-Object -First 1).FullName; '
                 'if (-not $e) { exit 0 }; '
                 "$o = & $e uninstall --confirmation 'UNINSTALL PAPERBOAT' --hostname ([System.Net.Dns]::GetHostName()) --json | Out-String; $o; "
                 'if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; '

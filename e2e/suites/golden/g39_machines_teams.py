@@ -14,8 +14,7 @@ it reports becomes one step.
              on the cell's own host). Runs beside the other parts. Then SSO sign-in and Require SSO: sso_windows.py drives a
              Windows device, so its sequence runs on a Linux device (fixtures/identity.py).
   two accounts  team_two_account.py (share/grant/approval/attach/transfer; its `suspension` section writes the server database,
-             which a cell never has, so it is skipped) and multi_account_host.sh (two OS users on one host, two accounts, one
-             machine name) on the owner's host with the second account's profile and a fifth machine of that account.
+             which a cell never has, so it is skipped) against the owner's machine and a fifth machine of the second account.
   billing    billing_checks.py through fixture_checks.py: a team's seats, invoices, cancel, yearly plan, top-up, the
              sandbox purchase with its refund and a failed renewal. They make their own accounts and need the Stripe
              sandbox settings, so a run without them is SETUP-FAIL.
@@ -25,7 +24,7 @@ smoke's paid team (Require SSO), so it never shares a cell. SSO hook: identity.s
 when e2e/fixtures/sso_idp.py lands, replace the `sso_user = smoke_g39.fixture_account(...)` line in run() with it."""
 from e2e.core import platforms as P
 from e2e.core.meta import golden
-from e2e.fixtures import build, devices, identity, smoke_g39, sso_idp, team_hosts_g39, teams
+from e2e.fixtures import devices, identity, smoke_g39, sso_idp, team_hosts_g39, teams
 from e2e.suites.golden import common
 
 PEER_CHECKS = ('rename', 'availability', 'capabilities', 'settings')
@@ -76,14 +75,11 @@ def business_arguments(team, api, pb, biz, peer, command, peer_command, store):
 def run_business(t, biz, peer, team, store_down):
     """team_business.py on the controller against the two operator machines. Runs beside the main body: no assertions."""
     store = '' if store_down else smoke_g39.start_s3(t, biz, t.unique('g39s3'))
-    home = biz.sh('printf %s "$HOME"').ok().stdout.strip()
-    uid = biz.sh('id -u').ok().stdout.strip()
     api = common.pb_json(t, biz, 'config', 'show', '--json')['server_url']
-    environment = f'XDG_RUNTIME_DIR=/run/user/{uid}'
     if store_down:  # the audit stream is pointed at a store nothing runs
         store = f'{smoke_g39.ssh_prefix(biz)} true'
-    arguments = business_arguments(team, api, f'{home}/.local/bin/pb', biz, peer, smoke_g39.ssh_prefix(biz, environment),
-                                   smoke_g39.ssh_prefix(peer, environment), store)
+    arguments = business_arguments(team, api, biz.pb_path, biz, peer, smoke_g39.ssh_prefix(biz),
+                                   smoke_g39.ssh_prefix(peer), store)
     return smoke_g39.controller(t, 'team_business.py', *arguments, limit=BUSINESS_BOUND)
 
 
@@ -106,7 +102,7 @@ def leave_smoke_team_as_found(t, owner_device, team):
                  'the team commands list, show, invite, cancel and refuse what one account alone cannot do; with a second '
                  'account roles, remove, leave and transfer ownership work and leave the team as it was',
                  'with two accounts a machine is shared, granted, approved and attached to a team, transferred to the team and '
-                 'removed; two OS users of one host with two accounts reach their own machine of the same name and not the other\'s',
+                 'removed',
                  'SSO sign-in works for the SSO user, and Require SSO refuses a non-SSO member until exempt or switched off',
                  'SCIM status, setup and group-role mapping; audit log search and export; the audit stream reaches an HTTPS '
                  'receiver and an S3 store',
@@ -146,7 +142,6 @@ def run(t):
             devices.provision(t, device, operator, t.unique(role))
             common.sign_in(t, device, operator)
         leave_smoke_team_as_found(t, biz, smoke_team)
-        home = biz.sh('printf %s "$HOME"').ok().stdout.strip()
 
     business = smoke_g39.Background(lambda: run_business(t, biz, biz_peer, smoke_team, store_down))
     billing = [smoke_g39.Background(lambda names=names: run_billing(t, names, smoke_g39.stripe_env()))
@@ -194,7 +189,7 @@ def run(t):
         identity.sso_login(t, biz_peer, sso_user, smoke_team)
     with t.step('Require SSO refuses a non-SSO member until exempt or switched off', independent=True):
         owner_token = smoke_g39.mint_token(t, operator, t.unique('g39sso'))
-        identity.require_sso(t, biz_peer, smoke_member, owner_token, smoke_team, home, skip_enforce=not_enforced)
+        identity.require_sso(t, biz_peer, smoke_member, owner_token, smoke_team, skip_enforce=not_enforced)
 
     for number, chain in enumerate(billing, 1):
         finished = {}
@@ -209,28 +204,17 @@ def run(t):
         t.equal((status.get('sso') or {}).get('required'), False, 'Require SSO on the smoke team')
         t.check(not (status.get('sso') or {}).get('exempt'), f'members are still exempt: {status.get("sso")}')
 
-    # destructive steps last: the second account's machine joins the team and is removed, a second user on a host,
-    # then the peer is reset and re-paired, then revoked
+    # destructive steps last: the second account's machine joins the team and is removed, then the peer is reset and
+    # re-paired, then revoked
     with t.step('team machines with two accounts: share, grant, approval, resources, transfer to the team and back',
                 independent=True):
-        member_home = member_machine.sh('printf %s "$HOME"').ok().stdout.strip()
-        member_uid = member_machine.sh('id -u').ok().stdout.strip()
         done = smoke_g39.controller(t, 'team_two_account.py', *team_hosts_g39.two_account_arguments(
-            team.id, machine, machine.machine_id, team_hosts_g39.member_prefix(member_machine, member_uid),
-            member_machine.machine_id, f'{member_home}/.local/bin/pb'), limit=1800)
+            team.id, machine, machine.machine_id, team_hosts_g39.member_prefix(member_machine),
+            member_machine.machine_id, member_machine.pb_path), limit=1800)
         rows = team_hosts_g39.results(done.output)
         t.check(rows, f'team_two_account.py printed no result row: exit {done.code} {done.detail()}')
         bad = [f'{name}: {detail}' for verdict, name, detail in rows if verdict != 'PASS']
         t.check(done.code == 0 and not bad, f'team_two_account.py exit {done.code}: ' + '; '.join(bad[:4]))
-
-    with t.step('two accounts on one host: each reaches its own machine of the same name through the one gateway',
-                independent=True):
-        teammate_profile()
-        owner_home = machine.sh('printf %s "$HOME"').ok().stdout.strip()
-        done = smoke_g39.controller(t, 'multi_account_host.sh', *team_hosts_g39.multi_account_arguments(
-            machine.host.alias, machine.binary_for_host(build.manifest()), team_hosts_g39.second_account_pb(owner_home)),
-            limit=1500)
-        smoke_g39.expect(t, done, 'multi_account_host.sh', check='multi-account-host')
 
     with t.step('pb reset then pb pair replaces the machine record; a failed pair keeps the old one', independent=True):
         first = smoke_g39.run(t, peer, 'reset_lifecycle.py', 'reset', input='\n', limit=900)

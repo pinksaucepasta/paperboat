@@ -65,7 +65,7 @@ def run(t):
     with t.step('launchd agent loaded and running'):
         lifecycle.service_running(t, device)
         state = device.service_manager_state()
-        t.check(state.get('pid', '').isdigit(), f'launchd has no running {device.AGENT}: {state}')
+        t.check(state.get('pid', '').isdigit(), f'launchd has no running {device.AGENT} in the system domain: {state}')
         t.note('launchd_domain', state.get('domain', ''))
 
     with t.step('pb doctor clean', independent=True):

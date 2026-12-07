@@ -84,7 +84,8 @@ class Commands(unittest.TestCase):
     def test_a_service_manager_job_per_os(self):
         linux = Shell(P.LINUX, 'a value\n')
         self.assertEqual(g35.service_value(linux, 'G35_X', 't1'), 'a value')
-        self.assertIn('systemd-run --user', linux.scripts[0])
+        self.assertIn('sudo -n systemd-run', linux.scripts[0])  # a job of the system manager, which the hook reaches
+        self.assertNotIn('--user', linux.scripts[0])
         self.assertIn('printenv G35_X', linux.scripts[0])
         mac = Shell(P.MACOS, 'a value\n')
         self.assertEqual(g35.service_value(mac, 'G35_X', 't1'), 'a value')

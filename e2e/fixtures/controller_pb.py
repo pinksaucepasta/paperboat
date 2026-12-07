@@ -1,6 +1,7 @@
-"""A pb client on the controller, for the tools/device-smoke checks that run pb locally (a Unix check uses the pb of its own
-HOME: ~/.local/bin/pb). The client gets a HOME of its own, signed in to the row's account; close() logs it out and removes
-that HOME, with the vault password file in it."""
+"""A pb client on the controller, for the tools/device-smoke checks that run pb locally. The controller gets no system-wide
+install: the client has a HOME of its own with a copy of the build in it, which the checks are told to run
+(PAPERBOAT_SMOKE_PB), signed in to the row's account; close() logs it out and removes that HOME, with the vault password
+file in it."""
 import json
 import os
 import platform
@@ -47,7 +48,7 @@ class Client:
     def __init__(self, t, account):
         self.t, self.account = t, account
         self.home = Path(tempfile.mkdtemp(prefix='g31-pb-'))
-        self.binary = self.home / '.local' / 'bin' / 'pb'
+        self.binary = self.home / 'bin' / 'pb'
         self.binary.parent.mkdir(parents=True)
         shutil.copy(build.manifest().parent / binary_name(platform.machine()), self.binary)
         self.binary.chmod(0o755)
@@ -55,7 +56,7 @@ class Client:
     def env(self):
         # no session bus: the controller user's (locked) desktop keyring would fail every login ("OS credential store
         # unavailable"); without it pb keeps its login in the HOME like on a pool runner
-        env = dict(os.environ, HOME=str(self.home))
+        env = dict(os.environ, HOME=str(self.home), PAPERBOAT_SMOKE_PB=str(self.binary))
         env.pop('DBUS_SESSION_BUS_ADDRESS', None)
         return env
 

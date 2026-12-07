@@ -259,12 +259,12 @@ class MacScripts(unittest.TestCase):
 
     def test_folders_a_dangling_link_and_the_service_log_are_evidence(self):
         (self.home / 'Paperboat').mkdir()
-        (self.home / '.local/bin').mkdir(parents=True)
-        (self.home / '.local/bin/pb').symlink_to('/nowhere')
+        (self.root / 'usr/local/bin').mkdir(parents=True)
+        (self.root / 'usr/local/bin/pb').symlink_to('/nowhere')
         (self.root / 'Library/Application Support/Paperboat').mkdir(parents=True)
         self.log.write_text('service state: com.pinksaucepasta.paperboat.hostd.x spawned\n')
         found = hostmark.evidence(self.device())
-        self.assertEqual(found, [f'{self.home}/Paperboat', f'{self.home}/.local/bin/pb',
+        self.assertEqual(found, [f'{self.home}/Paperboat', f'{self.root}/usr/local/bin/pb',
                                  f'{self.root}/Library/Application Support/Paperboat',
                                  'launchd.log names a Paperboat service'])
 

@@ -27,10 +27,10 @@ def login_as(t, device, account):
 class Profile:
     """An isolated pb profile next to the device's own: its own config, credentials and XDG directories."""
 
-    def __init__(self, t, device, name, home):
+    def __init__(self, t, device, name):
         self.t, self.device = t, device
         self.root = f'{device.workdir}/{name}'
-        self.pb = f'{home}/.local/bin/pb'
+        self.pb = '/usr/local/bin/pb'
         self.environment = ' '.join(f'{key}={shlex.quote(f"{self.root}/{child}")}' for key, child in (
             ('HOME', 'home'), ('XDG_CONFIG_HOME', 'config'), ('XDG_DATA_HOME', 'data'), ('XDG_STATE_HOME', 'state'),
             ('XDG_CACHE_HOME', 'cache')))
@@ -69,13 +69,13 @@ def sso_login(t, device, sso_user, team):
     t.equal(got.code, 0, f'pb team get as the SSO user (exit; {got.stderr[-200:]})')
 
 
-def require_sso(t, device, member, owner_token, team, home, skip_enforce=False):
+def require_sso(t, device, member, owner_token, team, skip_enforce=False):
     """F19-04: Require SSO on the shared team turns a non-SSO member away, an exemption lets them in, and the team is
     left as it was (Require SSO off, nobody exempt)."""
     done = login_as(t, device, member)
     t.equal(done.code, 0, 'pb login as the non-SSO member: exit code')
     member_id = common.pb_json(t, device, 'auth', 'status', '--json')['account']['id']
-    owner = Profile(t, device, 'sso-owner', home)
+    owner = Profile(t, device, 'sso-owner')
     owner.create()
     signed = owner.run('login', '--api-token', '-', input=owner_token + '\n')
     t.equal(signed.code, 0, f'the owner profile signs in with its token (exit; {signed.stderr[-200:]})')

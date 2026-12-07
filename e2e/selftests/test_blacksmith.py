@@ -952,7 +952,7 @@ class NormaliseHome(unittest.TestCase):
         base = tempfile.mkdtemp()
         self.addCleanup(lambda: __import__('shutil').rmtree(base, ignore_errors=True))
         home = Path(base) / 'home'
-        for name in ('.config/systemd/user', '.local/state', '.cache'):
+        for name in ('.config', '.local/state', '.cache'):
             (home / name).mkdir(parents=True)
         for path in [home, *home.rglob('*')]:
             path.chmod(modes)
@@ -970,7 +970,7 @@ class NormaliseHome(unittest.TestCase):
 
     def test_world_writable_directories_of_the_home_become_private_and_it_is_logged(self):
         home, t = self.run_script(0o777)
-        for name in ('', '.config', '.local/state', '.cache', '.config/systemd/user'):
+        for name in ('', '.config', '.local/state', '.cache'):
             self.assertEqual((home / name).stat().st_mode & 0o022, 0, name)
         self.assertIn('PBE2E-HOME-NORMALISED bad: none', t.log.call_args[0][0])
 

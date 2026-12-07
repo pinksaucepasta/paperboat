@@ -16,16 +16,16 @@ from e2e.suites.golden import (g04_install_linux, g05_install_macos, g06_install
                                g09_presence, g25_update, g26_uninstall, g27_doctor, lifecycle)
 
 GENERATION = 'd81044c5a6324ec1b9b80764697ecfe1'
-HOSTD = f'com.pinksaucepasta.paperboat.hostd.u501.{GENERATION}'
+HOSTD = f'com.pinksaucepasta.paperboat.hostd.{GENERATION}'
 SERVICE_STATUS = ('{"schema_version":"1.0","ok":true,"data":{"host_services_running":true,"service":"paperboatd",'
                   '"status":"running"}}')
 EVIDENCE = f'''58926\t0\tcom.pinksaucepasta.paperboatd
-56245\t0\tcom.pinksaucepasta.paperboat.session-owner.u501.{GENERATION}
--\t0\tcom.pinksaucepasta.paperboat.update-activate.u501
-58580\t0\tcom.pinksaucepasta.paperboat.carrier.u501.{GENERATION}
+56245\t0\tcom.pinksaucepasta.paperboat.session-owner.system.{GENERATION}
+-\t0\tcom.pinksaucepasta.paperboat.update-activate
+58580\t0\tcom.pinksaucepasta.paperboat.carrier.{GENERATION}
 58748\t0\tio.paperboat.machineguard
-58627\t0\tcom.pinksaucepasta.paperboat.runtime-privileged.u501
-58643\t0\tcom.pinksaucepasta.paperboat.updated.u501
+58627\t0\tcom.pinksaucepasta.paperboat.runtime-config
+58643\t0\tcom.pinksaucepasta.paperboat.updated
 -\t0\t{HOSTD}
 '''
 
@@ -33,7 +33,7 @@ EVIDENCE = f'''58926\t0\tcom.pinksaucepasta.paperboatd
 def mac(listing):
     device = macos.MacDevice.__new__(macos.MacDevice)
     device.label = 'the Mac'
-    device.sh = lambda script, **_: base.Result(0, 'uid=501\n' + listing, '', 0.0, script)
+    device.sh = lambda script, **_: base.Result(0, listing, '', 0.0, script)
     device.pb = lambda *args, **_: base.Result(0, SERVICE_STATUS, '', 0.0, 'pb ' + ' '.join(args))
     return device
 
@@ -83,10 +83,10 @@ class Mac(Case):
         device = mac(EVIDENCE.replace(f'-\t0\t{HOSTD}\n', ''))
         state = device.hostd_state()
         self.assertEqual(state['pid'], 0)
-        self.assertIn('no com.pinksaucepasta.paperboat.hostd job of user 501', state['detail'])
+        self.assertIn('no com.pinksaucepasta.paperboat.hostd job is loaded', state['detail'])
 
-    def test_only_this_users_hostd_with_a_pid_counts(self):
-        other = f'777\t0\tcom.pinksaucepasta.paperboat.hostd.u5012.{GENERATION}\n'
+    def test_only_a_hostd_with_a_pid_counts(self):
+        other = f'777\t0\tcom.pinksaucepasta.paperboat.hostd-other.{GENERATION}\n'
         self.assertEqual(mac(EVIDENCE + other).hostd_state()['pid'], 0)
         live = mac(EVIDENCE.replace(f'-\t0\t{HOSTD}', f'612\t0\t{HOSTD}'))
         self.assertEqual(lifecycle.hostd_up(self.t, live, timeout=0)['pid'], 612)
@@ -109,33 +109,34 @@ class Stays(Case):
 
 class Platforms(unittest.TestCase):
     def test_systemd(self):
-        unit = f'paperboat-hostd-u1001-{GENERATION}.service'
-        live = of(linux.LinuxDevice, f'uid=1001\nMainPID=812 Id={unit} ActiveState=active SubState=running \n')
+        unit = f'paperboat-hostd-{GENERATION}.service'
+        live = of(linux.LinuxDevice, f'MainPID=812 Id={unit} ActiveState=active SubState=running \n')
         self.assertEqual(live.hostd_state()['pid'], 812)
-        looping = of(linux.LinuxDevice, f'uid=1001\nMainPID=0 Id={unit} ActiveState=activating SubState=auto-restart \n')
+        looping = of(linux.LinuxDevice, f'MainPID=0 Id={unit} ActiveState=activating SubState=auto-restart \n')
         self.assertEqual(looping.hostd_state()['pid'], 0)
         self.assertIn('activating/auto-restart', looping.hostd_state()['detail'])
-        gone = of(linux.LinuxDevice, 'uid=1001\n')
+        gone = of(linux.LinuxDevice, '')
         self.assertEqual(gone.hostd_state(), {'pid': 0, 'detail': 'no paperboat-hostd unit is loaded'})
 
-    def test_the_linux_script_asks_systemd_for_this_users_hostd_units(self):
+    def test_the_linux_script_asks_systemd_for_the_hostd_units(self):
         with tempfile.TemporaryDirectory() as directory:
             fake = Path(directory) / 'systemctl'
             fake.write_text('#!/bin/sh\nif [ "$1" = list-units ]; then echo "$*" >&2; '
-                            'echo "paperboat-hostd-u7-a.service loaded active running x"; '
+                            'echo "paperboat-hostd-a.service loaded active running x"; '
                             'else printf "MainPID=5\\nId=%s\\nActiveState=active\\nSubState=running\\n" "$2"; fi\n')
             fake.chmod(0o755)
             done = subprocess.run(['sh', '-c', linux.LinuxDevice.HOSTD], capture_output=True, text=True, check=True,
                                   env={'PATH': f'{directory}:/usr/bin:/bin'}, timeout=30)
-        self.assertRegex(done.stderr, r'paperboat-hostd-u\d+-\*\.service')
+        self.assertIn('paperboat-hostd.service paperboat-hostd-*.service', done.stderr)
+        self.assertNotIn('--user', done.stderr)
         self.assertEqual(of(linux.LinuxDevice, done.stdout).hostd_state()['pid'], 5)
 
     def test_windows_judges_the_hostd_service_alone(self):
         def device(*rows):
             return of(windows.WindowsDevice, ''.join(row + '\n' for row in rows))
-        others = ['PaperboatLocalDaemon-u1|Running|40|Auto', 'PaperboatCarrier-u1-a|Running|41|Auto']
-        self.assertEqual(device(*others, 'PaperboatHostd-u1-a|Running|42|Auto').hostd_state()['pid'], 42)
-        stopped = device(*others, 'PaperboatHostd-u1-a|Stopped|0|Auto').hostd_state()
+        others = ['PaperboatLocalDaemon|Running|40|Auto', 'PaperboatCarrier-a|Running|41|Auto']
+        self.assertEqual(device(*others, 'PaperboatHostd-a|Running|42|Auto').hostd_state()['pid'], 42)
+        stopped = device(*others, 'PaperboatHostd-a|Stopped|0|Auto').hostd_state()
         self.assertEqual(stopped['pid'], 0)
         self.assertIn('Stopped', stopped['detail'])
         self.assertEqual(device(*others).hostd_state(), {'pid': 0, 'detail': 'there is no PaperboatHostd service'})

@@ -43,7 +43,7 @@ def image_of(request):
 
 # A Linux host: what a pool runner is for the Linux driver (platforms/linux.py). systemd is PID 1 of a PID namespace the boot
 # script makes (a vm sandbox's own PID 1 is Modal's agent), with sshd one of its services; the user is `runner` with sudo -n,
-# lingering; a restart of that init (`systemctl reboot`, `shutdown -r now`) comes back as a new boot with a new boot id.
+# a restart of that init (`systemctl reboot`, `shutdown -r now`) comes back as a new boot with a new boot id.
 LINUX_PACKAGES = ('systemd systemd-sysv dbus dbus-user-session libpam-systemd sudo openssh-server procps iproute2 iptables '
                   'nftables curl ca-certificates python3 git rsync unzip jq cron util-linux kmod docker.io bash-completion zsh fish')
 LINUX_BOOT = r"""#!/bin/sh
@@ -68,7 +68,7 @@ def linux_image(request):
              "printf 'PasswordAuthentication no\\nPermitRootLogin no\\nLogLevel VERBOSE\\n' > /etc/ssh/sshd_config.d/e2e.conf",
              'id runner >/dev/null 2>&1 || useradd -m -s /bin/bash -u 1001 runner', "usermod -p '*' runner",
              "echo 'runner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner && chmod 440 /etc/sudoers.d/runner",
-             'usermod -aG docker runner || true', 'mkdir -p /var/lib/systemd/linger && touch /var/lib/systemd/linger/runner',
+             'usermod -aG docker runner || true',
              'install -d -m 700 -o runner -g runner /home/runner/.ssh',
              'echo ' + base64.b64encode((request['public_key'] + '\n').encode()).decode() + ' | base64 -d > '
              '/home/runner/.ssh/authorized_keys && chown runner:runner /home/runner/.ssh/authorized_keys && '

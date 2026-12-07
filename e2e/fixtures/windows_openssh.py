@@ -9,7 +9,7 @@ Proven means all of:
   none (cli/internal/windowsopenssh/install_record.go, setup.go): schema 1, that folder, the approved version, and a
   moment inside this cell. A record that is there and says anything else proves nothing, whatever else there is. A
   build whose source writes it and left none did not install OpenSSH.
-  Only for a build not known to write it: <ProgramData>\\Paperboat\\users\\<instance>\\ssh\\firewall-state.json has
+  Only for a build not known to write it: <ProgramData>\\Paperboat\\ssh\\firewall-state.json has
   two snapshots of two different moments, both inside this cell: only an install writes that (provision.go: one
   before and one after its installer); a repair, or adopting an OpenSSH that was there, writes one moment twice
   (firewall.go RepairFirewallOwnership);
@@ -36,13 +36,8 @@ _START = '''$ErrorActionPreference = 'Stop'
 BEFORE = _START + '''"folder`t$(Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'OpenSSH'))"
 'PBE2E-OPENSSH-READ'
 '''
-RECORD = _START + '''$users = Join-Path $env:ProgramData 'Paperboat\\users'
-if (Test-Path -LiteralPath $users) {
-  foreach ($user in @(Get-ChildItem -LiteralPath $users -Directory -Force)) {
-    $file = Join-Path $user.FullName 'ssh\\firewall-state.json'
-    if (Test-Path -LiteralPath $file) { "firewall`t$([Convert]::ToBase64String([IO.File]::ReadAllBytes($file)))" }
-  }
-}
+RECORD = _START + '''$file = Join-Path $env:ProgramData 'Paperboat\\ssh\\firewall-state.json'
+if (Test-Path -LiteralPath $file) { "firewall`t$([Convert]::ToBase64String([IO.File]::ReadAllBytes($file)))" }
 $own = Join-Path $env:ProgramData 'Paperboat\\openssh-install.json'
 if (Test-Path -LiteralPath $own) { "installed`t$([Convert]::ToBase64String([IO.File]::ReadAllBytes($own)))" }
 'PBE2E-OPENSSH-READ'

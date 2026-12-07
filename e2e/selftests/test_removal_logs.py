@@ -551,9 +551,8 @@ class PosixReads(unittest.TestCase):
         self.assertIn('did not finish', pblogs.posix_result(base.Result(124, 'half', 'timed out'))[1])
 
     def test_the_services_journals_are_read_without_a_keyword_filter(self):
-        system, user = LinuxDevice.unit_journal_commands('--since=@100')
-        self.assertEqual(system, 'sudo -n journalctl --since=@100 -u "paperboat*" --no-pager -o short-iso')
-        self.assertEqual(user, 'journalctl --user --since=@100 -u "paperboat*" --no-pager -o short-iso')
+        self.assertEqual(LinuxDevice.unit_journal_command('--since=@100'),
+                         'sudo -n journalctl --since=@100 -u "paperboat*" --no-pager -o short-iso')
 
     def test_the_windows_reads_are_whole_scripts(self):
         scripts = pblogs.windows_scripts()

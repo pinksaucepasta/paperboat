@@ -72,7 +72,7 @@ still fail a cell. `failed_steps`, and `report.md` line by line, list every fail
 do it immediately before every `uninstall` and `purge` and before a container is removed (diagnostic events, renewal
 lines and renewal records are read last; each directory's newest file comes before any older one): the cleanup check, a row's own uninstall,
 a finished lane's leftovers; G-33 does it before the person's own uninstall. A second removal saves again only if
-something of pb is still there. Linux: Paperboat's system and user unit journals since the cell started (hostd among
+something of pb is still there. Linux: Paperboat's system unit journals since the cell started (hostd among
 them) and other accounts'; containers: `docker logs` and the daemon log; macOS and Windows: the service log files. All:
 `logs`, `diagnostics`, `renewal-lines` and `renewal-state`. A renewal attempt the build records is a diagnostic event
 from `renewal.go` with `reason`, `after_backoff` and `first_in_process` (a local failure: `error_class`,
@@ -187,9 +187,9 @@ With `E2E_MODAL=1` every machine a row asks for as P.LINUX is a Modal sandbox in
 (`fixtures/modal_host.py`, `modal_worker.py`); only the browser runner and rows `core/plan.py` marks `real=...` keep pool
 hosts (G-47: a real reboot of a pool runner; G-32: region placement by the server's view of the host's address, not yet proven on a Modal `region` sandbox). The sandbox is a
 `runtime='vm'` one (real kernel: iptables, nft, tc, dockerd) with Ubuntu 24.04, systemd as PID 1 of its own PID namespace,
-user `runner` (sudo -n, linger), sshd, a fresh boot id per boot, and the packages the rows use (`LINUX_PACKAGES`). It is
+user `runner` (sudo -n), sshd, a fresh boot id per boot, and the packages the rows use (`LINUX_PACKAGES`). It is
 a Linux host for the rows: ssh as `runner`, host key pinned at the start (G-13 rotates it on purpose). Measured on one
-host 2026-12-03: systemd, user manager, `systemd-run --user`, journalctl, /proc/<pid>/ns/pid, writes under /etc /var/lib
+host 2026-12-03: systemd, journalctl, /proc/<pid>/ns/pid, writes under /etc /var/lib
 /run, apt, tc, iptables, nft netdev egress + the `netblock` apply/present/remove scripts with their systemd timer, docker
 (privileged, build, a systemd container), the server/install host/UDP, 127.100.x listeners, zsh/fish/bash-completion and
 sshd host-key rotation all work. `region` (`us`, `eu`, ...) places a sandbox (egress country measured DE / US).
@@ -400,7 +400,7 @@ the row's 3600 s bound next to the steps above.
 A creator machine of a throwaway account makes an ENV vault (`pb env init`, `pb env vault create`, `pb env set --value-stdin`) with one
 value that holds a space, a quote and a dollar sign, and a recipe `{"env": {"vaults": [<vault>]}}`; a fresh machine pairs with `PB_RECIPE`.
 The value must be what every NEW process sees: `pb exec`, an interactive login shell, `pb ssh <machine> -- printenv` (non-interactive),
-and a job the service manager starts (`systemd-run --user --pipe --wait`, `launchctl submit`, a SYSTEM scheduled task on Windows). The container
+and a job the service manager starts (`sudo systemd-run --pipe --wait`, `launchctl submit`, a SYSTEM scheduled task on Windows). The container
 row runs `pb daemon start`, then `pb env run -- printenv` and `bash -lc printenv`. The vault value is then changed and must reach the machine
 within 6 minutes, and `pb uninstall` must remove it from `/etc/environment`, `/etc/profile.d`, `/etc/systemd`, the shared rc files and `/etc/paperboat`
 (Windows: the machine environment variable and `ProgramData\Paperboat\env-hook.json`) and leave the platform's leftover check clean.
@@ -639,7 +639,6 @@ controller they run as subprocesses. A step passes on exit 0, no `FAIL` line or 
 | invite/accept/decline/cancel, role, remove, leave, transfer ownership | `teammate_login.py`, `team_lifecycle.py --roles` | the owner's machine; the second account is a profile signed in with its 1-day token |
 | roles, SSO/SCIM status and commands, audit search and export, HTTPS and S3 streaming | `team_business.py --identity-commands` | the controller, against two machines of the smoke team's owner |
 | share/grant/approval/attach/transfer of a team machine with two accounts (not its suspension section: it writes the server database) | `team_two_account.py` | the controller, against the owner's machine and a fifth machine of the second account |
-| two OS users on one host, two accounts, one machine name | `multi_account_host.sh` | the controller, driving docker containers on the owner's machine; the second account is the `teammate_login.py` profile |
 | team billing: seats, invoices, cancel, yearly, top-up, refund, failed renewal | `billing_checks.py` through `fixture_checks.py <name>` | the controller (two chains, beside the rest of the row) |
 
 SSO sign-in and Require SSO: `sso_windows.py` needs a Windows device and a controller browser, so the same sequence runs on a Linux device

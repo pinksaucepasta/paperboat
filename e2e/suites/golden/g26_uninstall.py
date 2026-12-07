@@ -41,7 +41,7 @@ def run(t):
         keep_binary = None
         if 'binary-left' == t._broken:
             keep_binary = installed_path(device)
-            device.sh(f'cp "{keep_binary}" "{keep_binary}.e2e-copy"' if not device.is_windows else
+            device.sh(f'cp "{keep_binary}" "$HOME/.pb-e2e-binary-copy"' if not device.is_windows else
                       f"Copy-Item '{keep_binary}' \"$env:USERPROFILE\\pb-e2e-copy.exe\"").ok()
 
     with t.step('pb uninstall'):
@@ -70,7 +70,8 @@ def run(t):
             device.sh(f"New-Item -ItemType Directory -Force -Path (Split-Path '{keep_binary}') | Out-Null; "
                       f"Copy-Item \"$env:USERPROFILE\\pb-e2e-copy.exe\" '{keep_binary}'").ok()
         else:
-            device.sh(f'mkdir -p "$(dirname "{keep_binary}")" && mv "{keep_binary}.e2e-copy" "{keep_binary}"').ok()
+            root = '' if device.os == 'container' else 'sudo -n '  # the system pb is root's; a stock box is root already
+            device.sh(f'{root}mv "$HOME/.pb-e2e-binary-copy" "{keep_binary}"').ok()
 
     with t.step('nothing of pb is left'):
         def clean():
@@ -110,7 +111,7 @@ def installed_path(device):
         return device.exe()
     if device.os == 'container':
         return device.installed_binary()
-    return device.sh('printf %s "$HOME/.local/bin/pb"').ok().stdout.strip()
+    return device.pb_path
 
 
 def inbox_directory(t, device):

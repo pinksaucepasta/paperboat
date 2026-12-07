@@ -97,10 +97,6 @@ def ssh_prefix(device):
     return ' '.join(shlex.quote(word) for word in device.host.argv('')[:-1])
 
 
-def home(device):
-    return device.sh('printf %s "$HOME"', timeout=60).ok().stdout.strip()
-
-
 def secret_file(t, device, name, text):
     """A 0600 file on the device holding `text` (secret, registered first), removed at cleanup. -> its path."""
     t.secret(text)
@@ -176,7 +172,7 @@ def run_local(t, client, session, password, script, *args, limit):
 def key_rotation_step(t, client, session, password, team, machine, member, password_file):
     """recordings_key_rotation.py on the controller: replace keeps older recordings readable, reset makes them unreadable,
     and a member replays on the way. The team must have no recording key yet (its first recording makes generation 1)."""
-    member_cmd = f'{ssh_prefix(member)} {shlex.quote(home(member) + "/.local/bin/pb")}'
+    member_cmd = f'{ssh_prefix(member)} /usr/local/bin/pb'
     result = run_local(t, client, session, password, 'recordings_key_rotation.py', machine.machine_id, '--team', team.id,
                        '--vault-password-file', password_file, '--member-cmd', member_cmd, limit=KEY_ROTATION_LIMIT)
     return expect(t, result, 'recordings_key_rotation.py', check='recording-key-rotation')
@@ -187,7 +183,7 @@ def member_vault(t, member, password):
     path = secret_file(t, member, 'g31k-member.pw', password + '\n')
     recovery = f'{member.workdir}/g31k-member.recovery'
     t.cleanup(lambda: member.sh(f'rm -f {shlex.quote(recovery)}', timeout=60), f'remove the member recovery file on {member.label}')
-    pb = '"$HOME/.local/bin/pb"'  # an init that failed because the vault exists is fine: the unlock below decides
+    pb = '/usr/local/bin/pb'  # an init that failed because the vault exists is fine: the unlock below decides
     member.sh(f'{pb} env init --password-file {shlex.quote(path)} --recovery-file {shlex.quote(recovery)} --json >/dev/null 2>&1; '
               f'{pb} env unlock --password-stdin --json < {shlex.quote(path)} >/dev/null', timeout=180).ok()
 

@@ -113,7 +113,7 @@ def registration(device):
 
 
 def controller(t, script, *args, limit=1800, env=None):
-    """A smoke script that runs on this controller (fixture_checks.py, team_business.py, multi_account_host.sh): -> Run."""
+    """A smoke script that runs on this controller (fixture_checks.py, team_business.py): -> Run."""
     command = ['bash' if script.endswith('.sh') else sys.executable, str(config.DEVICE_SMOKE / script), *map(str, args)]
     t.log(f'controller: {script} {" ".join(map(str, args))[:300]}')
     try:

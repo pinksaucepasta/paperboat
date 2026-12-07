@@ -12,17 +12,13 @@ from e2e.platforms.linux import LinuxDevice
 class MacDevice(LinuxDevice):
     os = 'macos'
     BINARIES = {'Darwin arm64': 'pb-darwin-arm64'}
-    PREP = 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"; '
+    PREP = 'export PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"; '  # sshd's own PATH has no /usr/local/bin
     AGENT = 'com.pinksaucepasta.paperboatd'
-
-    def prepare_service_manager(self):
-        pass  # launchd is always there
 
     def service_manager_state(self):
         """What launchd says about the daemon: {'label', 'pid', 'domain'}; empty when it is not loaded."""
-        script = (f'for d in "gui/$(id -u)" "user/$(id -u)" system; do '
-                  f'out=$(launchctl print "$d/{self.AGENT}" 2>/dev/null) || continue; '
-                  'echo "domain=$d"; echo "$out" | sed -nE "s/^[[:space:]]*(pid|state) = (.*)$/\\1=\\2/p"; break; done; true')
+        script = (f'out=$(sudo -n launchctl print "system/{self.AGENT}" 2>/dev/null) || exit 0; '
+                  'echo "domain=system"; echo "$out" | sed -nE "s/^[[:space:]]*(pid|state) = (.*)$/\\1=\\2/p"')
         out = self.sh(script, timeout=60).ok().stdout
         state = dict(line.split('=', 1) for line in out.splitlines() if '=' in line)
         if state:
@@ -30,19 +26,18 @@ class MacDevice(LinuxDevice):
         return state
 
     # hostd is a system-domain job of its own; `launchctl list` prints "PID status label", PID "-" without a process
-    HOSTD = ('echo "uid=$(id -u)"; jobs=$(sudo -n launchctl list) || exit 1; '
+    HOSTD = ('jobs=$(sudo -n launchctl list) || exit 1; '
              'printf "%s\\n" "$jobs" | grep -F com.pinksaucepasta.paperboat; true')
     HOSTD_LABEL = 'com.pinksaucepasta.paperboat.hostd'
 
     def hostd_state(self):
         lines = self.sh(self.HOSTD, timeout=60).ok().stdout.splitlines()
-        uid = next((line[4:].strip() for line in lines if line.startswith('uid=')), '')
-        own = f'{self.HOSTD_LABEL}.u{uid}.'
+        generation = f'{self.HOSTD_LABEL}.'
         jobs = [fields for fields in (line.split() for line in lines)
-                if len(fields) == 3 and (fields[2] == self.HOSTD_LABEL or fields[2].startswith(own))]
+                if len(fields) == 3 and (fields[2] == self.HOSTD_LABEL or fields[2].startswith(generation))]
         pid = next((int(fields[0]) for fields in jobs if fields[0].isdigit() and int(fields[0]) > 0), 0)
         said = '; '.join(f'{label} pid={at} last exit={status}' for at, status, label in jobs)
-        return {'pid': pid, 'detail': said or f'no {self.HOSTD_LABEL} job of user {uid} is loaded in the system domain'}
+        return {'pid': pid, 'detail': said or f'no {self.HOSTD_LABEL} job is loaded in the system domain'}
 
     # ---- switched off: launchd jobs, as "domain label plist"
     JOBS = r"""
@@ -125,7 +120,7 @@ true
 
     LEFTOVERS = r'''
 for p in "$HOME/.local/bin/pb" /usr/local/bin/pb /opt/homebrew/bin/pb; do { [ -e "$p" ] || [ -L "$p" ]; } && echo "binary $p"; done
-for d in "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" /Library/PrivilegedHelperTools/com.pinksaucepasta.paperboat* /var/lib/paperboat "$HOME/.config/paperboat" /etc/paperboat; do
+for d in "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" /Library/PrivilegedHelperTools/Paperboat /Library/PrivilegedHelperTools/io.paperboat.machineguard /Library/PrivilegedHelperTools/com.pinksaucepasta.paperboat* /var/lib/paperboat "$HOME/.config/paperboat" /etc/paperboat; do
   sudo -n test -e "$d" && echo "state $d"; done
 for f in /etc/bashrc /etc/zshenv; do sudo -n grep -qi "paperboat-env-hook" "$f" 2>/dev/null && echo "state $f (recipe ENV hook)"; done
 for f in "$HOME"/Library/LaunchAgents/*paperboat* /Library/LaunchAgents/*paperboat* /Library/LaunchDaemons/*paperboat*; do [ -e "$f" ] && echo "unit $f"; done
@@ -147,7 +142,7 @@ for f in "$HOME"/Library/LaunchAgents/*paperboat* /Library/LaunchAgents/*paperbo
 for f in /Library/LaunchDaemons/*paperboat*; do [ -e "$f" ] && { sudo -n launchctl bootout system "$f"; sudo -n rm -f "$f"; }; done
 sudo -n pkill -x pb; sudo -n pkill '^paperboat'
 rm -f "$HOME/.local/bin/pb"; sudo -n rm -f /usr/local/bin/pb /opt/homebrew/bin/pb
-sudo -n rm -rf "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" /Library/PrivilegedHelperTools/com.pinksaucepasta.paperboat* /var/lib/paperboat "$HOME/.config/paperboat /etc/paperboat"
+sudo -n rm -rf "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" /Library/PrivilegedHelperTools/Paperboat /Library/PrivilegedHelperTools/io.paperboat.machineguard /Library/PrivilegedHelperTools/com.pinksaucepasta.paperboat* /var/lib/paperboat "$HOME/.config/paperboat" /etc/paperboat
 rm -f "$HOME"/.pb-e2e-token-* /tmp/pb-new-*
 true
 '''

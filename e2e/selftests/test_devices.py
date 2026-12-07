@@ -551,7 +551,7 @@ class ContainerEvidence(unittest.TestCase):
         box = container.ContainerDevice('box-debian', 'debian', Host())
         box.created, box.owner = True, owner
         if owner:
-            box.pb_path = f'/home/{owner}/.local/bin/pb'
+            box.pb_path = '/usr/local/bin/pb'
         with tempfile.TemporaryDirectory() as directory:
             box.collect(directory, 0)
         self.assertIsNone(box.user)
@@ -562,8 +562,8 @@ class ContainerEvidence(unittest.TestCase):
         self.assertEqual(len(commands), 4)
         for command in commands:
             self.assertIn('-u pbuser -e HOME=/home/pbuser', command)
-            self.assertIn('$HOME/.local/bin:$PATH', command)
-        self.assertTrue(any('/home/pbuser/.local/bin/pb doctor' in command for command in commands))
+            self.assertIn('/usr/local/bin:$PATH', command)
+        self.assertTrue(any('/usr/local/bin/pb doctor' in command for command in commands))
         self.assertFalse(any('/root' in command for command in commands))
 
     def test_a_root_box_is_read_as_root(self):

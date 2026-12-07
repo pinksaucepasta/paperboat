@@ -177,8 +177,7 @@ def run(t):
     def machine_tags():
         if windows:
             return report('machine_tags.py', '--owner-cmd', 'windows', '--target', peer.name)
-        home = subject.sh('printf %s "$HOME"').ok().stdout.strip()
-        return report('machine_tags.py', '--owner-cmd', 'bash -c', '--target', peer.name, '--pb', home + '/.local/bin/pb')
+        return report('machine_tags.py', '--owner-cmd', 'bash -c', '--target', peer.name, '--pb', subject.pb_path)
 
     def from_here(script, *args):
         environment = S.windows_environment(subject) if windows else None
@@ -186,12 +185,12 @@ def run(t):
         return S.Report(text, code)
 
     def scoped_tokens():
-        return from_here('policy_token.py', '--allowed', peer.name, '--other', subject.name, '--pb', '.local/bin/pb',
+        return from_here('policy_token.py', '--allowed', peer.name, '--other', subject.name, '--pb', '/usr/local/bin/pb',
                          '--owner-cmd', owner_command(subject), '--token-cmd', S.ssh_prefix(holder))
 
     def team_deny():
         return from_here('policy_team.py', '--team', team.id, '--machine-id', subject.machine_id, '--machine-name', subject.name,
-                         '--owner-cmd', owner_command(subject), '--owner-pb', '.local/bin/pb', '--member-cmd', S.ssh_prefix(teammate))
+                         '--owner-cmd', owner_command(subject), '--owner-pb', '/usr/local/bin/pb', '--member-cmd', S.ssh_prefix(teammate))
 
     local, tunnel = S.Lazy(local_access), S.Lazy(private_tunnel)
     policy, tags = S.Lazy(lambda: report('policy_cli.py', peer.name)), S.Lazy(machine_tags)

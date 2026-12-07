@@ -256,7 +256,7 @@ def service_value(device, name, tag):
         script = (f'launchctl submit -l {job} -o {out} -e {out} -- /usr/bin/printenv {name}; sleep 4; '
                   f'launchctl remove {job} 2>/dev/null; cat {out} 2>/dev/null; rm -f {out}')
         return device.sh(script, timeout=90).stdout.rstrip('\n')
-    script = f'systemd-run --user --quiet --pipe --wait --collect --unit={job} printenv {name} 2>/dev/null; true'
+    script = f'sudo -n systemd-run --quiet --pipe --wait --collect --unit={job} printenv {name} 2>/dev/null; true'
     return device.sh(script, timeout=90).stdout.rstrip('\n')
 
 

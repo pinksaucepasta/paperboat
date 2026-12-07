@@ -219,7 +219,7 @@ class Person:
         removal_logs.save(self.t, self.device, "the throwaway user's own pb uninstall", force=True)
 
     def _uninstall_check(self):
-        installed = f'{self.home}/.local/bin/pb'
+        installed = '/usr/local/bin/pb'
         if self.device.sh(f'sudo -n test -e {installed}', timeout=60).code:
             self.save_logs()  # what a failed install left goes with the account
             return self.t.note('uninstall_not_checked_person', 'pb was never installed for the throwaway user')
@@ -227,7 +227,7 @@ class Person:
         inbox_before, unread = ({}, None) if why else uninstall.read_inbox(self.device, home=self.home)
         self.save_logs()
         window = self.shell()
-        window.send(f'"$HOME/.local/bin/pb" {UNINSTALL}; echo "PBE2E-END-$?"\r')
+        window.send(f'{installed} {UNINSTALL}; echo "PBE2E-END-$?"\r')
         said = T.converse(window, 420, password=self.password)
         screen = str(window.screen())
         output = self.t.redact(screen)

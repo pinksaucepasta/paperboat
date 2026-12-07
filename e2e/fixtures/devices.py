@@ -212,12 +212,12 @@ def acquire(t, role, platform, among=None, unused=False):
 # what pb creates is checked the way the product does, so an unfixable one is named now and not by `pb install`.
 NORMALISE_HOME = r'''set -u
 me=$(id -u)
-for d in "$HOME" "$HOME/.config" "$HOME/.config/systemd" "$HOME/.config/systemd/user" "$HOME/.local" "$HOME/.local/share" "$HOME/.local/state" "$HOME/.cache"; do
+for d in "$HOME" "$HOME/.config" "$HOME/.local" "$HOME/.local/share" "$HOME/.local/state" "$HOME/.cache"; do
   if [ -d "$d" ] && [ ! -L "$d" ] && [ "$(stat -c %u "$d")" = "$me" ]; then chmod go-w "$d" || true; fi
 done
 find "$HOME" -maxdepth 3 -type d -user "$me" -perm /022 -exec chmod go-w {} + 2>/dev/null || true
 bad=''
-for leaf in "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" "$HOME/.cache/paperboat" /run/user/$me; do
+for leaf in "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" "$HOME/.cache/paperboat"; do
   p=$(dirname "$leaf")
   while :; do
     if [ -d "$p" ]; then

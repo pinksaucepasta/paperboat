@@ -57,10 +57,9 @@ def manifest_version(manifest):
 class LinuxDevice(PosixDevice):
     os = 'linux'
     BINARIES = {'Linux x86_64': 'pb-linux-amd64', 'Linux aarch64': 'pb-linux-arm64'}
-    # pb needs the user's systemd manager: lingering keeps it up for an ssh-only login
-    PREP = ('export PATH="$HOME/.local/bin:$PATH"; export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; ')
-    LINGER = ('sudo -n loginctl enable-linger "$(id -un)" && sudo -n systemctl start "user@$(id -u).service"')
-    pb_path = '"$HOME/.local/bin/pb"'
+    # one system-wide pb per machine; its services are system units that run as the account that installed it
+    PREP = 'export PATH="/usr/local/bin:$PATH"; '
+    pb_path = '/usr/local/bin/pb'
 
     def __init__(self, label, platform, host, log=lambda result: None):
         super().__init__(label, platform, log)
@@ -125,11 +124,6 @@ class LinuxDevice(PosixDevice):
             raise V.SetupError(f'no build for {uname.stdout.strip()!r} on {self.label}')
         return Path(manifest).parent / binary
 
-    def prepare_service_manager(self):
-        done = self.sh(self.LINGER, timeout=90)
-        if done.code:
-            raise V.SetupError(f'no user systemd manager on {self.label}: {done.output[-500:]}')
-
     def stage_build(self, manifest, destination='/tmp/pb-new'):
         """The build under test as a file on the device, not installed."""
         stage(self.binary_for_host(manifest), self.host.alias, destination, self.host.options)
@@ -137,7 +131,6 @@ class LinuxDevice(PosixDevice):
 
     def install_build(self, manifest):
         staged = self.stage_build(manifest, f'/tmp/pb-new-{secrets.token_hex(3)}')
-        self.prepare_service_manager()
         done = self.sh(f'{staged} install --json; rc=$?; rm -f {staged}; exit $rc', timeout=900)
         if done.code == 0:
             version = manifest_version(manifest)
@@ -150,7 +143,6 @@ class LinuxDevice(PosixDevice):
 
     def install_published(self, url, options='', environment=None):
         """`curl -fsSL URL | sh`, the published one-liner, as this host's user."""
-        self.prepare_service_manager()
         done = self.piped_installer(url, options, environment)
         if done.code == 0:
             self.installed()
@@ -176,9 +168,7 @@ class LinuxDevice(PosixDevice):
     # sessions, which writes /run/nologin and locks every non-root login (including the harness) out of the host. It
     # is a oneshot firewall rule with no process; a switched-off machine loses nothing by keeping it.
     KEEP = 'paperboat-machineguard-deny.service'
-    UNITS = ('systemctl --user list-units "paperboat*" --state=active,activating,reloading,deactivating --no-legend --plain '
-             '2>/dev/null | awk \'{print "user " $1}\'; '
-             'sudo -n systemctl list-units "paperboat*" --state=active,activating,reloading,deactivating --no-legend --plain '
+    UNITS = ('sudo -n systemctl list-units "paperboat*" --state=active,activating,reloading,deactivating --no-legend --plain '
              '| awk \'$1 != "paperboat-machineguard-deny.service" {print "system " $1}\'')
     # this host's own processes: pb inside containers on the same runner is not this machine
     PROCESSES = ('mine=$(readlink /proc/self/ns/pid); for p in $(pgrep "^(pb$|paperboat)" 2>/dev/null); do '
@@ -192,13 +182,11 @@ class LinuxDevice(PosixDevice):
     def running(self):
         return self._services() + [line for line in self.sh(self.PROCESSES, timeout=90).ok().stdout.splitlines() if line]
 
-    def _units(self, services):
-        """[(systemctl, journalctl, [unit])] per scope of the recorded services."""
-        for scope, control, journal in (('user', 'systemctl --user', 'journalctl --user'),
-                                        ('system', 'sudo -n systemctl', 'sudo -n journalctl')):
-            units = [shlex.quote(entry.split()[1]) for entry in services if entry.startswith(scope + ' ')]
-            if units:
-                yield control, journal, units
+    @staticmethod
+    def _units(services):
+        """[(systemctl, journalctl, [unit])] of the recorded services ("system <unit>"); nothing when there are none."""
+        units = [shlex.quote(entry.split()[1]) for entry in services]
+        return [('sudo -n systemctl', 'sudo -n journalctl', units)] if units else []
 
     def _stop_services(self, services):
         for control, _, units in self._units(services):
@@ -225,9 +213,9 @@ class LinuxDevice(PosixDevice):
                 '[ "$(sudo -n readlink /proc/$p/ns/pid 2>/dev/null)" = "$mine" ] && sudo -n kill -9 "$p"; done; true',
                 timeout=90).ok()
 
-    # hostd is a system unit of its own, one per user and generation; paperboatd.service (the daemon) is the user's
-    HOSTD = ('echo "uid=$(id -u)"; units=$(systemctl list-units --type=service --all --no-legend --plain '
-             '"paperboat-hostd-u$(id -u)-*.service") || exit 1; for u in $(printf "%s\\n" "$units" | awk \'{print $1}\'); do '
+    # hostd is a system unit of its own: the stable one and one per generation, beside paperboatd.service (the daemon)
+    HOSTD = ('units=$(systemctl list-units --type=service --all --no-legend --plain '
+             '"paperboat-hostd.service" "paperboat-hostd-*.service") || exit 1; for u in $(printf "%s\\n" "$units" | awk \'{print $1}\'); do '
              'systemctl show "$u" -p Id -p ActiveState -p SubState -p MainPID | tr "\\n" " "; echo; done')
 
     def hostd_state(self):
@@ -241,25 +229,22 @@ class LinuxDevice(PosixDevice):
 
     def service_manager_state(self):
         """What systemd says about the daemon: dict with ActiveState, SubState, MainPID, FragmentPath."""
-        out = self.sh('systemctl --user show paperboatd.service -p ActiveState -p SubState -p MainPID -p FragmentPath '
+        out = self.sh('systemctl show paperboatd.service -p ActiveState -p SubState -p MainPID -p FragmentPath '
                       '-p UnitFileState', timeout=60).ok().stdout
         return dict(line.split('=', 1) for line in out.splitlines() if '=' in line)
 
     # ---- evidence
     @staticmethod
-    def unit_journal_commands(since):
-        """(system, user): every line of Paperboat's own services, system units (hostd, carrier, ...) and the user's
-        daemon, unfiltered: a keyword filter drops the lines that say why something failed."""
-        options = f'{since} -u "paperboat*" --no-pager -o short-iso'
-        return f'sudo -n journalctl {options}', f'journalctl --user {options}'
+    def unit_journal_command(since):
+        """Every line of Paperboat's own services (all system units: daemon, hostd, carrier, ...), unfiltered: a keyword
+        filter drops the lines that say why something failed."""
+        return f'sudo -n journalctl {since} -u "paperboat*" --no-pager -o short-iso'
 
     @classmethod
     def unit_journals(cls, since):
-        system, user = cls.unit_journal_commands(since)
-        return (f'echo "== system units"; {system} 2>&1 | tail -c {LIMIT}; echo "== user units"; {user} 2>&1 | '
-                f'tail -c {LIMIT}; true')
+        return f'{cls.unit_journal_command(since)} 2>&1 | tail -c {LIMIT}; true'
 
-    # a user unit of another account (a throwaway user's daemon) is in neither journal above
+    # what another account's own processes (a throwaway user's pb) wrote outside Paperboat's units
     @staticmethod
     def other_accounts_journals(since):
         return f'''found=
@@ -276,24 +261,21 @@ done
 
     def removal_streams(self, since):
         window = f'--since=@{int(since)}'
-        system, user = self.unit_journal_commands(window)
 
         def plain(script, seconds):
             return self.sh(script, timeout=seconds)
-        return {'system-units': pblogs.posix_stream(plain, system),
-                'user-units': pblogs.posix_stream(plain, user),
+        return {'system-units': pblogs.posix_stream(plain, self.unit_journal_command(window)),
                 'other-accounts-units': pblogs.posix_stream(plain, self.other_accounts_journals(window)),
                 **pblogs.posix_file_streams(lambda script, seconds: plain(pblogs.as_root(script), seconds))}
 
     def collect(self, directory, since):
         window = f'--since=@{int(since)}'
         self._collect(directory, {
-            'journal-user': f'journalctl --user {window} --no-pager -o short-iso 2>&1 | grep -iE "paperboat|pb\\b|hostd|carrier" | tail -c {LIMIT}; true',
             'journal-system': f'sudo -n journalctl {window} --no-pager -o short-iso 2>&1 | grep -iE "paperboat|pb\\b|hostd|carrier|session-owner|sshd" | tail -c {LIMIT}; true',
             'paperboat-units': self.unit_journals(window),
             'logs': pblogs.as_root(pblogs.log_files_script()),
             'renewal-state': pblogs.as_root(pblogs.renewal_state_script()),
-            'service': 'pb service status --json 2>&1; systemctl --user list-units "paperboat*" --all --no-pager 2>&1; '
+            'service': 'pb service status --json 2>&1; '
                        'sudo -n systemctl list-units "paperboat*" --all --no-pager 2>&1; true',
             'doctor': 'timeout 90 pb doctor --json 2>&1; true',
             'diagnostics': pblogs.as_root(pblogs.diagnostics_script()),
@@ -305,8 +287,8 @@ done
 
     # Host processes only: pb inside containers on the same runner is not an install on this host.
     LEFTOVERS = r'''
-for p in "$HOME/.local/bin/pb" /usr/local/bin/pb /usr/bin/pb; do [ -e "$p" ] && echo "binary $p"; done
-for d in "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" /var/lib/paperboat /etc/paperboat /usr/lib/paperboat /usr/local/lib/paperboat /opt/paperboat /etc/profile.d/paperboat-env.sh /etc/systemd/system.conf.d/paperboat-env.conf /etc/fish/conf.d/paperboat-env.fish; do
+for p in /usr/local/bin/pb /usr/bin/pb "$HOME/.local/bin/pb"; do { [ -e "$p" ] || [ -L "$p" ]; } && echo "binary $p"; done
+for d in "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" /var/lib/paperboat /var/lib/paperboat-installer /var/lib/paperboat-machineguard /etc/paperboat /usr/lib/paperboat /usr/local/lib/paperboat /usr/local/libexec/paperboat /usr/local/libexec/paperboat-machineguard /opt/paperboat /etc/profile.d/paperboat-env.sh /etc/systemd/system.conf.d/paperboat-env.conf /etc/fish/conf.d/paperboat-env.fish; do
   sudo -n test -e "$d" && echo "state $d"; done
 # the recipe ENV hook also edits shared files; a line or block of it left there is a leftover
 for f in /etc/environment /etc/bash.bashrc /etc/bashrc /etc/zshenv /etc/zsh/zshenv; do sudo -n grep -qiE "paperboat-env-hook|paperboat recipe ENV" "$f" 2>/dev/null && echo "state $f (recipe ENV hook)"; done
@@ -325,18 +307,17 @@ true
         return self.without_plain_logs([line for line in out.stdout.splitlines() if line.strip()])
 
     def uninstall(self):
-        return self.sh('if [ -x "$HOME/.local/bin/pb" ]; then "$HOME/.local/bin/pb" uninstall --confirmation "UNINSTALL PAPERBOAT" '
+        return self.sh('if [ -x /usr/local/bin/pb ]; then /usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT" '
                        '--hostname "$(hostname)" --json; fi', timeout=600)
 
     PURGE = r'''
-for u in $(systemctl --user list-unit-files 'paperboat*' --no-legend 2>/dev/null | awk '{print $1}'); do systemctl --user disable --now "$u"; done
 # the deny unit is disabled but never stopped: stopping it locks every non-root login out of the host (see KEEP)
 for u in $(sudo -n systemctl list-unit-files 'paperboat*' --no-legend 2>/dev/null | awk '{print $1}'); do
   if [ "$u" = paperboat-machineguard-deny.service ]; then sudo -n systemctl disable "$u"; else sudo -n systemctl disable --now "$u"; fi; done
 rm -f "$HOME"/.config/systemd/user/paperboat*; sudo -n rm -f /etc/systemd/system/paperboat*
-systemctl --user daemon-reload 2>/dev/null; sudo -n systemctl daemon-reload
+sudo -n systemctl daemon-reload
 rm -f "$HOME/.local/bin/pb"; sudo -n rm -f /usr/local/bin/pb
-sudo -n rm -rf "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" /var/lib/paperboat /etc/paperboat /usr/lib/paperboat /usr/local/lib/paperboat /opt/paperboat
+sudo -n rm -rf "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" /var/lib/paperboat /var/lib/paperboat-installer /var/lib/paperboat-updated /var/lib/paperboat-machineguard /etc/paperboat /usr/lib/paperboat /usr/local/lib/paperboat /usr/local/libexec/paperboat /usr/local/libexec/paperboat-machineguard /opt/paperboat
 sudo -n rm -f /etc/profile.d/paperboat-env.sh /etc/systemd/system.conf.d/paperboat-env.conf /etc/fish/conf.d/paperboat-env.fish
 rm -f "$HOME"/.pb-e2e-token-* /tmp/pb-new-*
 true

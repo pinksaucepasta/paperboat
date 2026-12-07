@@ -45,7 +45,8 @@ def not_run(t, part, why):
                  'before',
                  'pb daemon start in the stock container, without systemd, starts the daemon detached and the machine comes '
                  'back Online; run again it says the daemon already runs and leaves the same hostd process',
-                 'non-root: an ordinary user can install (the published installer, without a terminal, names pb login); '
+                 'non-root: an ordinary user who may sudo can install the one system pb (the published installer, without a '
+                 'terminal, names pb login); '
                  'pb login run by that user, approved in the browser, alone makes the account list the machine Online; '
                  'pb exec and pb ssh work from the user to another machine, and from that machine to the user\'s, as '
                  'that user',
@@ -363,8 +364,10 @@ def install_as_user(t, box):
     else:
         done = box.install_build_as_user(build.manifest(), USER)
     t.equal(done.code, 0, f'install as an ordinary user ({done.output[-1500:]})')
-    binary = box.sh(f'ls /home/{USER}/.local/bin/pb', timeout=60)
-    t.equal(binary.code, 0, f'pb is not in the user\'s ~/.local/bin: {done.output[-800:]}')
+    binary = box.sh('ls /usr/local/bin/pb', timeout=60)
+    t.equal(binary.code, 0, f'pb is not at /usr/local/bin/pb: {done.output[-800:]}')
+    own = box.sh(f'test ! -e /home/{USER}/.local/bin/pb', timeout=60)
+    t.equal(own.code, 0, f'the install also put a pb in the user\'s ~/.local/bin: {done.output[-800:]}')
     box.pb_path = binary.stdout.strip()
     return done
 

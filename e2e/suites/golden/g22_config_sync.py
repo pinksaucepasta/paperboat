@@ -62,14 +62,14 @@ def worker(t, machine, action):
         getattr(machine, f'daemon_{action}')()
         return
     if machine.platform == P.LINUX:
-        machine.sh(f'systemctl --user {action} paperboat-runtime-config.service', timeout=90).ok()
+        machine.sh(f'sudo -n systemctl {action} paperboat-runtime-config.service', timeout=90).ok()
     elif machine.platform == P.MACOS:
         label = 'com.pinksaucepasta.paperboat.runtime-config'
-        script = (f'launchctl bootout "gui/$(id -u)/{label}"; for i in $(seq 50); do '
-                  f'launchctl print "gui/$(id -u)/{label}" >/dev/null 2>&1 || exit 0; sleep 0.2; done; exit 1'
+        script = (f'sudo -n launchctl bootout system/{label}; for i in $(seq 50); do '
+                  f'sudo -n launchctl print system/{label} >/dev/null 2>&1 || exit 0; sleep 0.2; done; exit 1'
                   if action == 'stop' else
-                  f'for i in $(seq 25); do launchctl bootstrap "gui/$(id -u)" '
-                  f'"$HOME/Library/LaunchAgents/{label}.plist" && exit 0; sleep 0.4; done; exit 1')
+                  f'for i in $(seq 25); do sudo -n launchctl bootstrap system '
+                  f'/Library/LaunchDaemons/{label}.plist && exit 0; sleep 0.4; done; exit 1')
         machine.sh(script, timeout=90).ok()
     else:
         verb = 'Stop-Service -Force' if action == 'stop' else 'Start-Service'
@@ -78,29 +78,24 @@ def worker(t, machine, action):
 
 
 def mask_worker(t, machine):
-    """Block the worker's unit before apply installs it.
+    """Keep the worker from running before apply.
 
-    The unit only exists once apply installs it, so a stop before apply fails
-    inside the sabotage command itself (there is nothing to stop), and a stop
-    after apply loses to the worker's first sync. A non-regular file at the
-    definition path is deterministic instead: the installer refuses it, apply
-    fails with the worker unable to start, and nothing is ever written.
+    On Linux and macOS the install step has already written its system unit and apply writes none, so the unit is
+    stopped and nothing starts it again. On Windows the service only exists once apply installs it, and a stop after
+    apply loses to the worker's first sync: a non-regular file at the definition path is deterministic instead, as the
+    installer refuses it, apply fails with the worker unable to start, and nothing is ever written.
     """
     if machine.platform in P.CONTAINERS:  # the worker is the foreground daemon: with it stopped nothing can be written
         t.cleanup(machine.daemon_start, 'start the daemon again')
         machine.daemon_stop()
         return
-    if machine.platform == P.LINUX:
-        block = 'systemctl --user mask paperboat-runtime-config.service'
-        undo = 'systemctl --user unmask paperboat-runtime-config.service'
-    elif machine.platform == P.MACOS:
-        plist = '~/Library/LaunchAgents/com.pinksaucepasta.paperboat.runtime-config.plist'
-        block = f'mkdir -p ~/Library/LaunchAgents && ln -sf /dev/null {plist}'
-        undo = f'test ! -L {plist} || rm -f {plist}'
-    else:
-        path = 'C:\\ProgramData\\Paperboat\\services\\PaperboatRuntimeConfig.json'
-        block = f"New-Item -ItemType Directory -Force -Path '{path}' | Out-Null"
-        undo = f"if (Test-Path -PathType Container '{path}') {{ Remove-Item -Force '{path}' }}"
+    if machine.platform in (P.LINUX, P.MACOS):
+        t.cleanup(lambda: worker(t, machine, 'start'), 'start the config sync worker again')
+        worker(t, machine, 'stop')
+        return
+    path = 'C:\\ProgramData\\Paperboat\\services\\PaperboatRuntimeConfig.json'
+    block = f"New-Item -ItemType Directory -Force -Path '{path}' | Out-Null"
+    undo = f"if (Test-Path -PathType Container '{path}') {{ Remove-Item -Force '{path}' }}"
     # pool machines are reused: the block must not outlive the cell (registered first, so a half-done block is undone too)
     t.cleanup(lambda: machine.sh(undo, timeout=90).ok(), 'remove the config worker block')
     machine.sh(block, timeout=90).ok()
@@ -121,8 +116,8 @@ def mask_worker(t, machine):
                  'accepts the app, and a forged /github/connect link or /github/callback code is refused with nothing '
                  'connected'],
         timeout=3600, needs=['account', 'devices:1', 'browser', 'team'],
-        breaks={'worker-stopped': 'the config sync worker cannot start: its unit definition is masked before apply, '
-                                   'so nothing can be written'})
+        breaks={'worker-stopped': 'the config sync worker does not run: it is stopped (Windows: its definition is '
+                                   'blocked) before apply, so nothing can be written'})
 def run(t):
     account = t.account()
     session = t.browser(account, 'console')  # before the machine: on macOS and Windows that host is claimed last

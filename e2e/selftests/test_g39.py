@@ -161,7 +161,7 @@ class Business(unittest.TestCase):
         self.assertEqual(sum(len(found) for found in parts.values()), len(BUSINESS))
 
     def test_the_command_line_wires_both_machines_the_store_and_the_identity_commands(self):
-        arguments = g39.business_arguments('smoke-team', 'https://api.example.test', '/home/u/.local/bin/pb',
+        arguments = g39.business_arguments('smoke-team', 'https://api.example.test', '/usr/local/bin/pb',
                                            SimpleNamespace(name='biz-1'), SimpleNamespace(name='peer-1'),
                                            'ssh a env X=1', 'ssh b env X=1', 'ssh a sudo -n docker exec -i vgw')
         self.assertEqual(arguments[arguments.index('--team') + 1], 'smoke-team')
@@ -430,10 +430,10 @@ class Sso(unittest.TestCase):
         self.assertFalse(identity.refused(SimpleNamespace(code=0, stdout='team_sso_required', stderr='')))
 
     def test_the_owner_profile_is_isolated_in_its_own_xdg_and_home_directories(self):
-        profile = identity.Profile(Ticket(), Calls([]), 'sso-owner', '/home/u')
+        profile = identity.Profile(Ticket(), Calls([]), 'sso-owner')
         for name in ('HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME'):
             self.assertIn(f'{name}=/work/p/sso-owner/', profile.environment)
-        self.assertEqual(profile.pb, '/home/u/.local/bin/pb')
+        self.assertEqual(profile.pb, '/usr/local/bin/pb')
         self.assertEqual(profile.config, '/work/p/sso-owner/config.json')
 
 
@@ -446,31 +446,20 @@ class TwoAccounts(unittest.TestCase):
 
     def test_the_command_line_names_the_owner_host_both_machines_and_skips_the_database_section(self):
         owner = SimpleNamespace(host=SimpleNamespace(alias='box.example.test'))
-        arguments = H.two_account_arguments('team-x', owner, 'machine_o', 'ssh m env X=1', 'machine_m', '/home/m/.local/bin/pb')
+        arguments = H.two_account_arguments('team-x', owner, 'machine_o', 'ssh m env X=1', 'machine_m', '/usr/local/bin/pb')
         pairs = dict(zip(arguments[::2], arguments[1::2]))
         self.assertEqual(pairs, {'--team': 'team-x', '--owner-ssh': 'box.example.test', '--machine': 'machine_o',
                                  '--member-cmd': 'ssh m env X=1', '--member-machine': 'machine_m',
-                                 '--member-pb': '/home/m/.local/bin/pb', '--skip': 'suspension'})
+                                 '--member-pb': '/usr/local/bin/pb', '--skip': 'suspension'})
 
-    def test_the_member_machine_is_reached_by_ssh_with_the_runtime_directory(self):
-        self.assertEqual(H.member_prefix(Shell(), '1001'), 'ssh -o BatchMode=yes box.example.test env XDG_RUNTIME_DIR=/run/user/1001')
-
-    def test_the_second_account_pb_is_the_teammate_profile_with_no_quote_the_script_could_not_remove(self):
-        command = H.second_account_pb('/home/u')
-        root = '/home/u/.local/state/paperboat/device-smoke/teammate'
-        for part in (f'HOME={root}/home', f'XDG_CONFIG_HOME={root}/config', f'--config {root}/config.json', '/home/u/.local/bin/pb'):
-            self.assertIn(part, command)
-        self.assertTrue(command.startswith('env '))
-        self.assertNotIn("'", command)
-        with self.assertRaises(V.SetupError):
-            H.second_account_pb("/home/o'brien")
-        self.assertEqual(H.multi_account_arguments('box', '/b/pb-linux-amd64', 'cmd x'), ['box', '/b/pb-linux-amd64', 'cmd x'])
+    def test_the_member_machine_is_reached_by_plain_ssh(self):
+        self.assertEqual(H.member_prefix(Shell()), 'ssh -o BatchMode=yes box.example.test')
 
     def test_the_shell_script_runs_under_bash_on_the_controller(self):
         with mock.patch.object(S.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout='', stderr='')) as called:
-            S.controller(Ticket(), 'multi_account_host.sh', 'box', '/b/pb', 'cmd')
+            S.controller(Ticket(), 'boxpool.sh', 'reap')
         self.assertEqual(called.call_args.args[0][0], 'bash')
-        self.assertTrue((config.DEVICE_SMOKE / 'multi_account_host.sh').is_file())
+        self.assertTrue((config.DEVICE_SMOKE / 'boxpool.sh').is_file())
         self.assertTrue((config.DEVICE_SMOKE / 'team_two_account.py').is_file())
 
 

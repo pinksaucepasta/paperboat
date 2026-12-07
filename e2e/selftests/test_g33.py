@@ -399,7 +399,7 @@ class Setup(unittest.TestCase):
 
 class PathChanges(unittest.TestCase):
     """The sabotage and the leftover check know what the install added only by what changed, whatever marks it."""
-    BLOCK = '# >>> anything at all >>>\nexport PATH="$HOME/.local/bin:$PATH"\n# <<< anything at all <<<\n'
+    BLOCK = '# >>> anything at all >>>\nexport PATH="$HOME/anything/bin:$PATH"\n# <<< anything at all <<<\n'
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -429,7 +429,7 @@ class PathChanges(unittest.TestCase):
     def install(self):
         (self.home / '.zshrc').write_text(self.BLOCK)
         (self.home / '.profile').write_text('alias a=b\n' + self.BLOCK)
-        (self.home.parent / 'paths.d' / 'any-name').write_text(f'{self.home}/.local/bin\n')
+        (self.home.parent / 'paths.d' / 'any-name').write_text(f'{self.home}/anything/bin\n')
 
     def test_the_sabotage_puts_back_exactly_what_the_install_changed(self):
         before = self.state()
@@ -490,7 +490,7 @@ class WindowsPath(unittest.TestCase):
 class OpenSshAllowance(unittest.TestCase):
     """Only the OpenSSH Paperboat installed in this cell, and only its one PATH entry, may stay."""
     ENTRY = 'Machine|C:\\Program Files\\OpenSSH\\'
-    OWN_BIN = 'Machine|C:\\Program Files\\Paperboat\\users\\u1\\bin'
+    OWN_BIN = 'Machine|C:\\Program Files\\Paperboat\\bin'
     BEFORE = ['Machine|C:\\Windows\\System32\\OpenSSH\\', 'User|C:\\tools']
 
     def setUp(self):

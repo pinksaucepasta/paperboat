@@ -278,7 +278,7 @@ class AsTheTestLeftIt(Cell):
 
     def check_order(self):
         def body(t, device):
-            device._offline = ['user paperboat-hostd.service']  # the test stopped the service
+            device._offline = ['system paperboat-hostd.service']  # the test stopped the service
             device._procs.append(Session(device.sent))
             device.sent.clear()
         with mock.patch.object(self.driver, 'come_online', autospec=True,
@@ -574,10 +574,9 @@ class ThirtySecondsAfter(unittest.TestCase):
 
 class WhatCountsAsInstalled(unittest.TestCase):
     def test_only_an_installer_that_exits_zero(self):
-        for code, want in ((1, {}), (0, {None: '"$HOME/.local/bin/pb"'})):
+        for code, want in ((1, {}), (0, {None: '/usr/local/bin/pb'})):
             device = LinuxDevice('x', P.LINUX, mock.Mock())
-            with mock.patch.object(device, 'prepare_service_manager'), \
-                    mock.patch.object(device, 'piped_installer', return_value=base.Result(code, '', '')):
+            with mock.patch.object(device, 'piped_installer', return_value=base.Result(code, '', '')):
                 device.install_published('https://get.example.test')
             self.assertEqual(sorted(device.pb_installs), sorted(want))
 
@@ -603,7 +602,6 @@ class Containers(unittest.TestCase):
         box.daemon_running = lambda: False
         box.pb_path = '/usr/local/bin/pb'
         box.installed()
-        box.pb_path = '/home/pbuser/.local/bin/pb'
         box.installed('pbuser')
         return box
 
@@ -621,8 +619,8 @@ class Containers(unittest.TestCase):
             results = box.uninstall_installs()
         self.assertEqual([who for who, _ in results], [' as pbuser', ' as root'])
         self.assertEqual([(user, script.split()[0]) for user, script in self.ran],
-                         [('pbuser', '/home/pbuser/.local/bin/pb'), (None, '/usr/local/bin/pb')])
-        self.assertEqual((box.pb_installs, box.user, box.pb_path), ({}, None, '/home/pbuser/.local/bin/pb'))
+                         [('pbuser', '/usr/local/bin/pb'), (None, '/usr/local/bin/pb')])
+        self.assertEqual((box.pb_installs, box.user, box.pb_path), ({}, None, '/usr/local/bin/pb'))
 
     def test_an_exited_container_cannot_be_asked(self):
         box = self.box()

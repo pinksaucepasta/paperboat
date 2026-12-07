@@ -41,7 +41,8 @@ PUBLISHED_PACKAGES = {
     P.ALPINE: 'apk add --no-cache -q ca-certificates curl',
 }
 
-ROOT_INSTALL_DIR = '/usr/local/bin'
+SYSTEM_PB = '/usr/local/bin/pb'  # the machine's one pb, whoever installs it
+SUDOERS = '/etc/sudoers.d/pbe2e'
 
 # Inside the container.
 DAEMON_LOG = '/var/log/pbe2e/daemon.log'
@@ -145,7 +146,7 @@ class ContainerDevice(PosixDevice):
 
     def _prelude(self):
         # Where pb is installed. A `docker exec` shell has no login profile that would add it.
-        return 'PATH="$HOME/.local/bin:$PATH"; export PATH\n'
+        return 'PATH="/usr/local/bin:$PATH"; export PATH\n'
 
     @contextlib.contextmanager
     def as_user(self, user):
@@ -245,13 +246,11 @@ class ContainerDevice(PosixDevice):
         self.sh('chmod 755 /tmp/pb-new').ok()
 
     def install_build(self, manifest):
-        """The build under test, copied in and installed with `pb install` the way the installer does it as root
-        (cli/tools/install.sh: root installs into /usr/local/bin)."""
+        """The build under test, copied in and installed with `pb install` the way the installer does it."""
         self._copy_build(manifest)
-        done = self.sh(f'/tmp/pb-new install --install-dir {ROOT_INSTALL_DIR} --json; rc=$?; rm -f /tmp/pb-new; exit $rc',
-                       timeout=300)
+        done = self.sh('/tmp/pb-new install --json; rc=$?; rm -f /tmp/pb-new; exit $rc', timeout=300)
         if done.code == 0:
-            self.pb_path = f'{ROOT_INSTALL_DIR}/pb'
+            self.pb_path = SYSTEM_PB
             self.installed()
         return done
 
@@ -261,15 +260,22 @@ class ContainerDevice(PosixDevice):
         make = f'adduser -D {uid}{user}' if self.platform == P.ALPINE else f'useradd -m {uid}-s /bin/sh {user}'
         self.sh(f'id -u {user} >/dev/null 2>&1 || {make}', timeout=120).ok()
 
+    def allow_sudo(self, user):
+        """The system-wide install, and its removal, need root: the account gets sudo, which a stock image lacks."""
+        package = ('apk add --no-cache -q sudo' if self.platform == P.ALPINE else
+                   'export DEBIAN_FRONTEND=noninteractive; apt-get install -y -qq sudo >/dev/null')
+        self.sh(f'{package} && mkdir -p /etc/sudoers.d && echo "{user} ALL=(ALL) NOPASSWD:ALL" > {SUDOERS} && '
+                f'chmod 440 {SUDOERS}', timeout=600).ok()
+
     def install_build_as_user(self, manifest, user):
-        """The same, run by an ordinary user: the installer's non-root layout, ~/.local/bin."""
+        """The same, run by an ordinary user who may sudo: pb install asks for root itself."""
         self._copy_build(manifest)
         self.add_user(user)
-        self.owner, self.pb_path = user, f'/home/{user}/.local/bin/pb'
-        done = self.sh('/tmp/pb-new install --install-dir "$HOME/.local/bin" --json', timeout=300, user=user)
+        self.allow_sudo(user)
+        self.owner, self.pb_path = user, SYSTEM_PB
+        done = self.sh('/tmp/pb-new install --json', timeout=300, user=user)
         self.sh('rm -f /tmp/pb-new', timeout=60)
         if done.code == 0:
-            self.pb_path = f'/home/{user}/.local/bin/pb'
             self.installed(user)
         return done
 
@@ -282,13 +288,14 @@ class ContainerDevice(PosixDevice):
         self._packages(PACKAGES if user else PUBLISHED_PACKAGES)
         if user:
             self.add_user(user)
+            self.allow_sudo(user)
             self.owner = user
         result = self.piped_installer(url, options, environment, user=user)
         if result.code == 0:
             found = self.sh('command -v pb', timeout=60, user=user).stdout.strip()
             if not found.startswith('/'):
-                return Result(1, result.stdout, result.stderr + '\nthe installer exited 0 but left no pb on PATH or in '
-                              '~/.local/bin', result.seconds, result.command, result.installer_sha256)
+                return Result(1, result.stdout, result.stderr + '\nthe installer exited 0 but left no pb on PATH',
+                              result.seconds, result.command, result.installer_sha256)
             self.pb_path = found
             self.installed(user)
         return result
@@ -452,7 +459,7 @@ class ContainerDevice(PosixDevice):
                 'state': 'cat /etc/os-release; echo; id; echo "HOME=$HOME PATH=$PATH"; '
                          'ps -o pid,ppid,user,args 2>/dev/null || ps 2>/dev/null; '
                          'for p in /proc/[0-9]*; do printf "%s " "${p#/proc/}"; tr "\\0" " " < "$p/cmdline"; echo; done 2>/dev/null; '
-                         'ls -la /var/lib/paperboat /run/paperboat-hostd "$HOME/.local/bin" "$HOME/.local/state" '
+                         'ls -la /var/lib/paperboat /run/paperboat-hostd /usr/local/bin/pb "$HOME/.local/state" '
                          '"$HOME/.local/state/paperboat-container" "$HOME/.config/paperboat" 2>&1; true',
             })
 
@@ -510,7 +517,7 @@ class ContainerDevice(PosixDevice):
         return state.code == 0 and state.stdout.strip() == 'true'
 
     def uninstall_installs(self):
-        """Each user's own pb, as that user; root's last, as it may hold what the others use."""
+        """pb uninstall as each account that installed it, as that account; root last."""
         results = []
         before = self.pb_path
         for user, path in sorted(self.pb_installs.items(), key=lambda item: item[0] is None):
