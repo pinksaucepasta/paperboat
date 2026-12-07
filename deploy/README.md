@@ -211,16 +211,28 @@ request or service reference carry that one.
 
 ## Release deploy (one command, every step gated)
 
-A release goes out in this order: **tag → images → `deploy/release.py` → CLI publish**.
+A release goes out in this order: **tag → checks (parallel with the builds and images) → `deploy/release.py` → CLI publish**,
+all in one run of the Release workflow, started by pushing the release tag onto a main commit whose CI is green.
 
-1. Pushing the release tag builds and pushes the server, relay and edge images to ghcr at once, ungated (the Release
-   workflow's `service-containers` job). The platform builds run in parallel. The `server-deployed` job
-   (`tools/check_server_deployed.py`) fails until the server is deployed, so the tag-push run ends red and
-   `release-publication` (binaries, GitHub release assets, TUF/update metadata) and the self-host release stay skipped.
-2. `deploy/release.py` (below) deploys those images from the build host's checkout.
-3. After the deploy, run the gated part: open the tag-push run and **Re-run failed jobs** (artifacts live 7 days), or
-   dispatch the Release workflow with `release_tag` and `qualification_run` (the tag-push run). A dispatch does not
-   rebuild the images.
+1. Pushing the release tag starts, in parallel: the five platform builds, the server/relay/edge images (`service-containers`,
+   ghcr, ungated), and three checks that only *read* what already ran for the commit: `ci-gate` (the `CI` check of
+   `test.yml` and every CircleCI job, through `tools/ci_gate.py`; nothing is re-run), `rehearsal` (`tools/circle-test.sh
+   release`, recorded as the commit status `paperboat/release-rehearsal`; a commit that already has it green is not
+   rehearsed again) and `skew-gate` (waits for the `paperboat/skew-check` status below).
+2. When all of them are green, the `deploy` job (GitHub-hosted runner, environment `production`) joins the tailnet
+   (Tailscale OAuth client, tag `tag:ci`) and runs `deploy/release.py` with the tag's images and the tag run's
+   `pb-linux-*` artifacts (below). Any red job before it stops the chain; `release.py` rolls back its own step.
+3. `server-deployed` (`tools/check_server_deployed.py`) then checks the deployed server, `release-publication` (binaries,
+   GitHub release assets, TUF/update metadata) and `selfhost-release` follow. Re-run failed jobs on the tag-push run
+   resumes from the red job (artifacts live 7 days). A manual dispatch of the Release workflow with `release_tag` and
+   `qualification_run` (the tag-push run) has no `deploy` and runs the gated part only, for a release deployed by hand
+   (`deploy/release.py` from the build host, as below).
+
+Secrets of the chain (GitHub environment `production`; `GITHUB_TOKEN` covers the registry and the console build):
+`PAPERBOAT_DEPLOY_SSH_KEY`, `PAPERBOAT_DEPLOY_KNOWN_HOSTS` (ssh to the server, database, region, console and canary
+hosts), `PAPERBOAT_DEPLOY_CONFIG` (the `release.json`; its `local` canary machines name the build host instead),
+`TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET` (a Tailscale OAuth client allowed to mint `tag:ci` keys; the ACL lets `tag:ci`
+reach those hosts on port 22), `CIRCLECI_TOKEN`, `CIRCLECI_PROJECT`, `CIRCLECI_DEFINITION` (the rehearsal).
 
 The skew check before the CLI publishes (`paperboat/skew-check`, see `release.yml`) is on by default. Pre-launch only,
 the repository variable `PAPERBOAT_SKEW_GATE=off` skips it and the job logs `skew gate off: pre-launch zero-compat`;

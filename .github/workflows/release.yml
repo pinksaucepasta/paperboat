@@ -239,12 +239,273 @@ jobs:
             "$RELEASE_URL/metadata/root.json" -o "$RUNNER_TEMP/paperboat-root.json"
           fi
 
+  # ---- The release chain (tag push): checks -> deploy -> server-deployed -> publication -> self-host. ----
+  # Step 1 runs in parallel with the five platform builds and the service images: the commit's existing CI verdict, the
+  # release rehearsal and the skew check. Each only requires what already ran for this exact commit (the tag goes on a
+  # main commit whose CI is green); nothing is re-run that already passed. Step 2: `deploy` waits for all of them.
+  # Any red job stops the chain; deploy/release.py rolls back its own step. Manual dispatch (release_tag +
+  # qualification_run) skips all of this and runs the gated part only, as before.
+
+  # The CI verdict of the tag's commit, read, not re-run: the `CI` check of test.yml (macOS and Windows jobs, then every
+  # CircleCI job through tools/ci_gate.py) must be green on this exact SHA.
+  ci-gate:
+    name: Require the commit's CI to be green (already run, not re-run)
+    if: ${{ github.event_name == 'push' }}
+    needs: release-authority
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-authority.outputs.source_sha }}
+          fetch-depth: 1
+      - name: The CI check of the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for _ in $(seq 360); do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.name == "CI")] | sort_by(.id) | last | if . == null then "missing" else (.conclusion // "pending") end')
+            case "$state" in
+              success) break ;;
+              missing|pending) echo "the CI check is $state for $SOURCE_SHA; waiting" ;;
+              *) echo "::error::The CI check of $SOURCE_SHA is $state. Fix it on main, then tag a commit whose CI is green."; exit 1 ;;
+            esac
+            sleep 10
+          done
+          [ "$state" = success ] || { echo "::error::The CI check of $SOURCE_SHA is still $state after 60 min."; exit 1; }
+          python3 tools/ci_gate.py --repo "$GITHUB_REPOSITORY" --sha "$SOURCE_SHA" --start-wait 120 --timeout 1800
+
+  # tools/circle-test.sh release (the whole deploy/release.py flow on one throwaway machine, CircleCI). Recorded on the
+  # commit as the status paperboat/release-rehearsal; a commit that already has it green is not rehearsed again.
+  rehearsal:
+    name: Release rehearsal (tools/circle-test.sh release)
+    if: ${{ github.event_name == 'push' }}
+    needs: release-authority
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment: production
+    permissions:
+      contents: write
+      statuses: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-authority.outputs.source_sha }}
+          fetch-depth: 1
+      - name: Already rehearsed on this commit?
+        id: prior
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA/status" --jq '[.statuses[] | select(.context == "paperboat/release-rehearsal")][0].state // "missing"')
+          echo "paperboat/release-rehearsal on $SOURCE_SHA: $state"
+          printf 'state=%s\n' "$state" >> "$GITHUB_OUTPUT"
+      - name: Run the rehearsal on CircleCI
+        if: ${{ steps.prior.outputs.state != 'success' }}
+        env:
+          CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
+          CIRCLECI_PROJECT: ${{ secrets.CIRCLECI_PROJECT }}
+          CIRCLECI_DEFINITION: ${{ secrets.CIRCLECI_DEFINITION }}
+          GIT_AUTHOR_NAME: paperboat-release
+          GIT_AUTHOR_EMAIL: release@users.noreply.github.com
+          GIT_COMMITTER_NAME: paperboat-release
+          GIT_COMMITTER_EMAIL: release@users.noreply.github.com
+        shell: bash
+        run: |
+          set -euo pipefail
+          for v in CIRCLECI_TOKEN CIRCLECI_PROJECT CIRCLECI_DEFINITION; do test -n "${!v}" || { echo "::error::secret $v is required (environment production)"; exit 1; }; done
+          conf="$RUNNER_TEMP/circle"; install -d -m 0700 "$conf" "$HOME/.config/circleci"
+          printf '%s\n' "$CIRCLECI_PROJECT" > "$conf/circlepool.project"
+          printf '%s\n' "$CIRCLECI_DEFINITION" > "$conf/circlepool.definition"
+          printf '%s\n' "$CIRCLECI_TOKEN" > "$HOME/.config/circleci/token"
+          chmod 0600 "$conf"/* "$HOME/.config/circleci/token"
+          CIRCLEPOOL_CONFIG_DIR="$conf" tools/circle-test.sh release
+      - name: Record the rehearsal on the commit
+        if: ${{ steps.prior.outputs.state != 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
+        shell: bash
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SOURCE_SHA" -f state=success -f context=paperboat/release-rehearsal \
+            -f description="tools/circle-test.sh release passed" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  # The skew check (tools/device-smoke/skew_check.sh against the previous release) runs on our own hosts and records
+  # paperboat/skew-check on the commit; this job only waits for it, before the deploy. PAPERBOAT_SKEW_GATE=off skips it
+  # (pre-launch), as in release-publication.
+  skew-gate:
+    name: Require the skew check
+    if: ${{ github.event_name == 'push' }}
+    needs: release-authority
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      statuses: read
+    defaults:
+      run:
+        working-directory: .
+    env:
+      RELEASE_SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
+    steps:
+      - name: Wait for the skew check from our hosts and require it to pass
+        timeout-minutes: 45
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Repository variable PAPERBOAT_SKEW_GATE: unset or "on" requires the check; "off" skips it, pre-launch only
+          # (zero users, zero compatibility). Delete it at launch (CHECKLIST.md "R. Release safety").
+          SKEW_GATE: ${{ vars.PAPERBOAT_SKEW_GATE }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${SKEW_GATE:-on}" in
+            on) ;;
+            off)
+              echo "::warning::skew gate off: pre-launch zero-compat (repository variable PAPERBOAT_SKEW_GATE=off); delete it at launch"
+              echo 'skew gate off: pre-launch zero-compat. paperboat/skew-check was not required.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0 ;;
+            *) echo "::error::PAPERBOAT_SKEW_GATE must be unset, on or off, not '$SKEW_GATE'"; exit 1 ;;
+          esac
+          for _ in $(seq 180); do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_SOURCE_SHA/status" --jq '[.statuses[] | select(.context == "paperboat/skew-check")][0].state // "missing"')
+            case "$state" in
+              success) exit 0 ;;
+              missing|pending) echo "skew check is $state for $RELEASE_SOURCE_SHA; waiting" ;;
+              *) break ;;
+            esac
+            sleep 15
+          done
+          echo "::error::The skew check is $state for $RELEASE_SOURCE_SHA. On the release commit run SKEW_CHECK_PUBLISH=1 tools/device-smoke/skew_check.sh <previous release>, then re-run this job."
+          exit 1
+
+  # Step 2: everything above green, then the gated deploy from a GitHub-hosted runner that joins the tailnet.
+  # deploy/release.py: backup -> migrations -> server canary -> probes -> traffic -> canary clients -> promote -> regions
+  # (edges + relay via pbh) -> console. It rolls back its own step on red. Secrets: environment `production` (see
+  # deploy/README.md "Release deploy"). The images are the ones service-containers built for this tag.
+  deploy:
+    name: Deploy (deploy/release.py)
+    if: ${{ github.event_name == 'push' }}
+    needs: [release-authority, service-containers, service-containers-public, linux-amd64, linux-arm64, windows-amd64, windows-arm64, darwin-arm64, ci-gate, rehearsal, skew-gate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    environment: production
+    permissions:
+      contents: read
+      actions: write   # tools/console-prod.sh dispatches the console build and downloads it
+      packages: read   # the server image is private: the server host logs in with this token for the pull
+    defaults:
+      run:
+        working-directory: .
+    env:
+      SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
+      GH_TOKEN: ${{ github.token }}
+      DEPLOY_HOSTS: coolify db anvit eu-1 us-west-1 console oracle
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-authority.outputs.source_sha }}
+          fetch-depth: 0
+      - name: Join the tailnet
+        uses: tailscale/github-action@6cae46e2d796f265265cfcf628b72a32b4d7cade # v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+      - name: SSH identity, host keys and release config
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.PAPERBOAT_DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.PAPERBOAT_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_CONFIG: ${{ secrets.PAPERBOAT_DEPLOY_CONFIG }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for v in DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS DEPLOY_CONFIG; do test -n "${!v}" || { echo "::error::secret PAPERBOAT_$v is required (environment production)"; exit 1; }; done
+          install -d -m 0700 "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          printf '%s\n' "$DEPLOY_CONFIG" > "$RUNNER_TEMP/release.json"
+          chmod 0600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts" "$RUNNER_TEMP/release.json"
+          # release.json names tailnet hosts by short name; ssh them by their tailnet address, checked against the
+          # known host key of the name.
+          : > "$HOME/.ssh/config"
+          for h in $DEPLOY_HOSTS; do
+            ip=$(tailscale ip -4 "$h" | head -n1)
+            test -n "$ip" || { echo "::error::$h is not reachable on the tailnet (tag:ci needs an ACL grant to it)"; exit 1; }
+            printf 'Host %s\n  HostName %s\n  HostKeyAlias %s\n  IdentityFile ~/.ssh/id_ed25519\n  IdentitiesOnly yes\n  BatchMode yes\n  StrictHostKeyChecking yes\n  ServerAliveInterval 30\n\n' "$h" "$ip" "$h" >> "$HOME/.ssh/config"
+          done
+          chmod 0600 "$HOME/.ssh/config"
+          python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$RUNNER_TEMP/release.json"
+      - name: Candidate pb binaries for the canary clients
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -d "$RUNNER_TEMP/pb"
+          for arch in amd64 arm64; do
+            gh run download "$GITHUB_RUN_ID" -n "paperboat-candidate-product-linux-$arch" -D "$RUNNER_TEMP/pb"
+          done
+          ls "$RUNNER_TEMP/pb"
+          test -s "$RUNNER_TEMP/pb/pb-linux-amd64" && test -s "$RUNNER_TEMP/pb/pb-linux-arm64"
+      - name: Registry access of the server host for the private server image
+        shell: bash
+        run: |
+          set -euo pipefail
+          server=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["server_host"])' "$RUNNER_TEMP/release.json")
+          # shellcheck disable=SC2029  # the user name is expanded here on purpose
+          printf '%s' "$GH_TOKEN" | ssh "$server" "docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin" >/dev/null
+          echo "REGISTRY_HOST=$server" >> "$GITHUB_ENV"
+      - name: deploy/release.py
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY,,}"; tag="${GITHUB_REF_NAME}"
+          python3 deploy/release.py --config "$RUNNER_TEMP/release.json" --commit "$SOURCE_SHA" \
+            --server-image "ghcr.io/$repo/server:$tag" --relay-image "ghcr.io/$repo/relay:$tag" \
+            --edge-image "ghcr.io/$repo/edge:$tag" --pb-dir "$RUNNER_TEMP/pb"
+      - name: Server host logs out of the registry
+        if: ${{ always() && env.REGISTRY_HOST != '' }}
+        shell: bash
+        run: ssh "$REGISTRY_HOST" 'docker logout ghcr.io' >/dev/null || true
+      # The release state (each step's result, the backup's path, each region's previous images) lives on the runner only.
+      - name: Collect the release state
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          install -d "$RUNNER_TEMP/release-state"
+          cp -r "$HOME/.local/state/paperboat-release/." "$RUNNER_TEMP/release-state/" 2>/dev/null || true
+      - name: Keep the release state
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-state
+          path: ${{ runner.temp }}/release-state
+          if-no-files-found: ignore
+
   # Server first, then client: the pb CLI is not published before the server that understands it is live. Only
-  # release-publication waits for this job; the images, which the deploy needs, and the platform builds do not. After
-  # deploy/release.py, rerun this job (Re-run failed jobs) or dispatch with release_tag and qualification_run.
+  # release-publication waits for this job; the images, which the deploy needs, and the platform builds do not. On a tag
+  # push the `deploy` job (deploy/release.py) runs first, so this job checks what it just shipped; a dispatch with
+  # release_tag and qualification_run has no deploy job and checks the server as deployed by hand.
   server-deployed:
     name: Require the deployed server to contain this release's server and shared commits
-    needs: release-authority
+    needs: [release-authority, deploy]
+    # A skipped deploy counts only on a dispatch; on a tag push a red or skipped deploy (any red check before it) stops the chain.
+    if: ${{ !cancelled() && needs.release-authority.result == 'success' && (github.event_name == 'workflow_dispatch' || needs.deploy.result == 'success') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 8
     permissions:
