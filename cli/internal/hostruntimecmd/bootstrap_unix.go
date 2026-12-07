@@ -44,7 +44,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	flags.SetOutput(stderr)
 	serverURL := flags.String("server", "", "Paperboat server URL")
 	legacyToken := flags.String("enrollment-token", "", "dashboard enrollment token (deprecated; use --enrollment-token-file)")
-	tokenFile := flags.String("enrollment-token-file", "", "absolute owner-only dashboard enrollment token file")
+	tokenFile := flags.String("enrollment-token-file", "", "absolute protected dashboard enrollment token file")
 	name := flags.String("name", "", "User machine name")
 	shell := flags.String("shell", "", "Absolute login shell (default: auto-detect)")
 	stateRoot := flags.String("state-root", "", "Paperboat runtime state directory")

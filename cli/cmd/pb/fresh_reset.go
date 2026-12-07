@@ -62,7 +62,7 @@ func freshEnrollmentResetCommand() *cobra.Command {
 			}
 			token, err := bootstrap.ReadEnrollmentTokenFile(tokenFile)
 			if err != nil {
-				return localArgumentError("pb reset cannot use the enrollment token file: it must be an absolute path without repeated slashes, a regular file (no links) only you can read (mode 0600; owner-only ACL on Windows), at most 512 bytes, holding the token")
+				return localArgumentError("pb reset cannot use the enrollment token file: it must be an absolute path without repeated slashes, a regular file (no links) of your own that other accounts cannot change (owner-only ACL on Windows), at most 512 bytes, holding the token")
 			}
 			stateRoot, _ := command.Flags().GetString("state-root")
 			if stateRoot == "" {
@@ -123,7 +123,7 @@ func freshEnrollmentResetCommand() *cobra.Command {
 	}
 	command.Flags().String("confirmation", "", "exact confirmation phrase: RESET PAPERBOAT")
 	command.Flags().String("hostname", "", "exact current hostname confirmation")
-	command.Flags().String("enrollment-token-file", "", "absolute owner-only dashboard enrollment token file")
+	command.Flags().String("enrollment-token-file", "", "absolute protected dashboard enrollment token file")
 	command.Flags().String("state-root", "", "additional Paperboat runtime state directory to remove")
 	command.Flags().Bool("json", false, "print JSON")
 	return command

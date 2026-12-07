@@ -24,7 +24,7 @@ pb reset [flags]
 
 ```
       --confirmation string            exact confirmation phrase: RESET PAPERBOAT
-      --enrollment-token-file string   absolute owner-only dashboard enrollment token file
+      --enrollment-token-file string   absolute protected dashboard enrollment token file
   -h, --help                           help for reset
       --hostname string                exact current hostname confirmation
       --json                           print JSON
