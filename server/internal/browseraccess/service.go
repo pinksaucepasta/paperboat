@@ -203,6 +203,14 @@ func (s *Service) beginAllowed(clientIP string) bool {
 // pendingBeginsPerResource bounds unauthenticated sign-in transactions open at once for one resource.
 const pendingBeginsPerResource = 4096
 
+// maxBrowserSessionsPerAccount bounds an account's live browser resource sessions; a sign-in past it revokes the
+// least recently used ones (Redeem).
+const maxBrowserSessionsPerAccount = 128
+
+// expiredSessionRetention keeps an expired browser session row this long after it lapsed (well past decisionTTL, so
+// an edge's cached decision never outlives the row it was made from) before Cleanup deletes it.
+const expiredSessionRetention = time.Hour
+
 func (s *Service) Begin(ctx context.Context, in BeginRequest) (BeginResult, error) {
 	host, err := validHost(in.Host)
 	if err != nil || !validReturn(in.ReturnPath) {
@@ -456,12 +464,18 @@ func (s *Service) Redeem(ctx context.Context, in RedeemRequest) (RedeemResult, e
 		}
 		absolute := minTime(now.Add(s.sessionPolicy.ResourceAbsoluteLifetime), authExp, a.sessionCap)
 		expiry := minTime(now.Add(s.sessionPolicy.ResourceIdleLifetime), absolute)
-		var active int
-		if err = tx.QueryRow(ctx, `SELECT count(*) FROM browser_access_sessions WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>$2`, account, now).Scan(&active); err != nil {
+		// A new sign-in always succeeds, as on Google, GitHub or Tailscale: at the per-account bound the account's
+		// least recently used browser sessions are revoked to make room. Refusing instead answered every sign-in
+		// 503 once 128 sessions were live, which the 24 h idle lifetime (fba4f4fce5) reached within about an hour
+		// of a canary signing in every few minutes (2026-12-07 22:40Z). The per-account lock serializes concurrent
+		// redeems so the bound holds.
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('browser_sessions:'||$1))`, account); err != nil {
 			return err
 		}
-		if active >= 128 {
-			return ErrCapacity
+		if _, err = tx.Exec(ctx, `UPDATE browser_access_sessions SET revoked_at=$2 WHERE grant_id IN (
+SELECT grant_id FROM browser_access_sessions WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>$2
+ORDER BY last_seen_at DESC, issued_at DESC, grant_id DESC OFFSET $3)`, account, now, maxBrowserSessionsPerAccount-1); err != nil {
+			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO browser_access_sessions(grant_id,token_hash,account_id,hostname,resource_kind,resource_id,resource_generation,route_id,viewer_policy_generation,preview_owner_session_id,owner_account_id,access_mode,team_id,team_generation,membership_generation,binding_generation,grant_generation,trusted_session_id,trusted_session_version,trusted_session_expires_at,issued_at,last_seen_at,absolute_expires_at,expires_at,viewer_policy_team_id,viewer_policy_team_generation,viewer_policy_membership_generation,viewer_policy_binding_generation) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$21,$22,$23,$24,$25,$26,$27)`, grant, th[:], account, host, kind, id, a.sessionGeneration(), a.route, a.policyGeneration, nullString(a.previewOwnerSession), owner, mode, nullString(a.team), nullUint(a.td.TeamGeneration), nullUint(a.td.MembershipGeneration), nullUint(a.td.BindingGeneration), nullUint(a.td.GrantGeneration), sessionID, sessionVersion, authExp, now, absolute, expiry, nullString(a.policyTeam), nullInt64(a.policyTeamGeneration), nullInt64(a.policyMembershipGeneration), nullInt64(a.policyBindingGeneration))
 		if err != nil {
@@ -661,7 +675,7 @@ func (s *Service) authorize(ctx context.Context, host, kind, id, route, predicat
 	return out, err
 }
 
-// Cleanup removes revoked authority and expired, unconsumed login transactions.
+// Cleanup removes revoked authority, long-expired browser sessions and expired, unconsumed login transactions.
 // Expired admission credentials remain available for live revocation checks. Callers may repeat it; a bound
 // keeps maintenance from monopolizing the database.
 func (s *Service) Cleanup(ctx context.Context, limit int) (int64, error) {
@@ -669,7 +683,9 @@ func (s *Service) Cleanup(ctx context.Context, limit int) (int64, error) {
 		return 0, ErrInvalid
 	}
 	now := s.now()
-	result, err := s.db.Pool().Exec(ctx, `WITH doomed AS (SELECT grant_id FROM browser_access_sessions WHERE revoked_at IS NOT NULL AND revoked_at<=$1 ORDER BY expires_at LIMIT $2) DELETE FROM browser_access_sessions s USING doomed d WHERE s.grant_id=d.grant_id`, now, limit)
+	// Revoked rows, and rows that lapsed more than expiredSessionRetention ago: an expired session can never be used
+	// again, and without this they accumulated for every sign-in.
+	result, err := s.db.Pool().Exec(ctx, `WITH doomed AS (SELECT grant_id FROM browser_access_sessions WHERE (revoked_at IS NOT NULL AND revoked_at<=$1) OR expires_at<=$3 ORDER BY expires_at LIMIT $2) DELETE FROM browser_access_sessions s USING doomed d WHERE s.grant_id=d.grant_id`, now, limit, now.Add(-expiredSessionRetention))
 	if err != nil {
 		return 0, err
 	}
