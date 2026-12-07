@@ -132,6 +132,40 @@ Source: `paperboat-private/research/test-lists-20261130.md` (PO rows). Same rule
 - **PO-25** Operator runbooks: drain, break-glass, restore, abuse, staged: none (no test yet)
 - **PO-26** Dashboards: SLO, funnel panels, reproducible events: none (no test yet)
 
+## After release: product gaps (user 12-07)
+
+Compared with Tailscale, NetBird and Pangolin. Tailscale and the NetBird client (everything outside management/, signal/, relay/, combined/) are BSD-3 and may be reused with credit; Pangolin and the NetBird server parts are AGPL and are reference only.
+
+### Needs planning with the user first
+- **Subnet routes + HA failover:** a pb machine shares its LAN; each LAN device maps to a 127.100.x.y loopback address plus a name (no clash with the local LAN, no TUN), and `pb proxy` (SOCKS/HTTP) covers apps that need the real address. Admin approves shared subnets, with access rules per subnet. Reuse the private-TCP loopback mapping. Part of the closest-to-TUN goal.
+- **Remote-host names / split DNS:** names for LAN devices behind a machine (pb machines and services already have names).
+- **Wake-on-LAN:** standard magic packet sent by an awake pb machine on the same LAN for a device without pb; uses the same "machine acts for its LAN" permission model as subnet routes. A v1 lane was started and cancelled 12-07, to be designed with subnet routes.
+
+### Company networks
+- **PAC proxy support:** in progress on branch t3/pac-proxy (Tailscale tshttpproxy model); push after the release.
+- **Relays and edges behind TLS-inspecting firewalls:** today pb works only when IT excludes our relay/edge hosts from inspection. Relays and edges use mutual TLS (relay/derpquic/authority.go:151, edge/internal/datacarrier/endpoint.go:69-83) and the client pins them (cli/internal/peertransport/tailnet/relay.go:645, cli/internal/hostruntime/preview/attachment_session_source.go:537-551, attachment_types.go:104). Copy Tailscale DERP: outer TLS with system roots and no client certificate; the client proves its key inside the stream; payload already end-to-end. For previews, a design where the edge does not decrypt (the machine holds the certificate) or an inner identity check. Multi-day across cli, server, relay and edge.
+- **Inner encryption for server calls (Tailscale Noise-style), or at least every request signed with the machine key:** today a TLS-inspecting firewall can see bearer tokens. Do it after the shared server client below.
+
+### Code health
+- **One shared server client:** about 30 parts of cli/ build their own requests and attach the bearer token themselves (grep '"Bearer "' in cli/). Move them all onto one client, so signing, inner encryption, retries and proxy handling are each one change.
+
+### Features
+- Device posture checks (OS version, disk encryption, EDR).
+- Mobile apps (iOS, Android; needs the OS VPN API).
+- MCP server for agents.
+- Time-bound / on-demand access.
+- Gates on public tunnels: PIN, email code, geo, WAF rules (Pangolin).
+- Network flow logs.
+- Sharing a machine with another account.
+- Tailnet-lock-style signed machine keys.
+- Webhooks; Terraform provider.
+- Browser client (RDP/VNC/SSH in the browser).
+- Embed pb in programs (tsnet-like SDK).
+- Locking pb settings through MDM profiles (rollout itself is already covered by recipes).
+
+### CI and tests
+- CircleCI glue cleanup; e2e setup speedup.
+
 ## Soon: right after the smoke
 - PAC proxies via the OS (Tailscale net/tshttpproxy): Windows WinHttpGetProxyForUrl, macOS CFNetworkCopyProxiesForURL (cgo). Today a PAC-only network connects directly; credentials in proxy URLs are accepted.
 
