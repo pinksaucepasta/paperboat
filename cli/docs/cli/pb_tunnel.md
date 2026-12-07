@@ -31,7 +31,7 @@ pb tunnel [--ephemeral] [<port|url|path>] [flags]
 
 ```
       --allow strings        let these people open the private preview too, after signing in: email addresses or *@domain (comma-separated or repeatable; implies --private)
-      --background           hand the preview to this computer's background service and return once ready (default lifetime 30m)
+      --background           hand the preview to this computer's background service and return once ready (runs until stopped unless --ttl is set)
       --domain stringArray   attach a verified custom domain (repeatable)
       --ephemeral            use the temporary preview lifecycle
   -h, --help                 help for tunnel
@@ -39,7 +39,7 @@ pb tunnel [--ephemeral] [<port|url|path>] [flags]
       --json                 print the canonical preview resource as JSON
       --private              limit the preview to this account
       --team                 require an explicit team grant for browser access
-      --ttl duration         preview lifetime (maximum 24h); 0 keeps it until stopped (with --background: the 24h maximum)
+      --ttl duration         preview lifetime (maximum 24h); 0 keeps it until stopped (also with --background)
 ```
 
 ### Options inherited from parent commands

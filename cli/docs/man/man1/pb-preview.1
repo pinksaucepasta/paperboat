@@ -24,8 +24,8 @@ and waits up to 15 minutes for its DNS and certificate.
 
 .PP
 The preview runs while the command runs; Ctrl+C stops it. --background hands it to this
-computer's background service and returns once it is ready, with a default lifetime of 30
-minutes.
+computer's background service and returns once it is ready; it runs until pb preview stop unless --ttl
+is set.
 
 .PP
 JSON output is supported with --json.
@@ -37,7 +37,7 @@ JSON output is supported with --json.
 
 .PP
 \fB--background\fP[=false]
-	hand the preview to this computer's background service and return once ready (default lifetime 30m)
+	hand the preview to this computer's background service and return once ready (runs until stopped unless --ttl is set)
 
 .PP
 \fB--domain\fP=[]
@@ -65,7 +65,7 @@ JSON output is supported with --json.
 
 .PP
 \fB--ttl\fP=0s
-	preview lifetime (maximum 24h); 0 keeps it until stopped (with --background: the 24h maximum)
+	preview lifetime (maximum 24h); 0 keeps it until stopped (also with --background)
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
