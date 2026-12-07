@@ -458,6 +458,10 @@ func TestPairWithANewTokenReplacesTheOldEnrollment(t *testing.T) {
 		}
 	})
 	ctx = withInstallDependencies(ctx, func(d *installDependencies) {
+		d.disconnectMachine = func(*command.Context) error {
+			steps = append(steps, "leave")
+			return errors.New("server unreachable")
+		}
 		d.freshCleanup = func(*cobra.Command) error {
 			steps = append(steps, "cleanup")
 			entries, _ := os.ReadDir(stateRoot)
@@ -477,8 +481,12 @@ func TestPairWithANewTokenReplacesTheOldEnrollment(t *testing.T) {
 	command.SetErr(&stderr)
 	command.SetArgs([]string{"--server", "https://api.example.test", "--enrollment-token-file", freshResetTokenFile(t), "--state-root", stateRoot})
 	_ = command.Execute()
-	if got := strings.Join(steps, ","); got != "cleanup,pair" {
+	if got := strings.Join(steps, ","); got != "leave,cleanup,pair" {
 		t.Fatalf("steps=%s stderr=%s", got, stderr.String())
+	}
+	// The old machine leaves first with its own credential; a refusal only says it may still be listed.
+	if !strings.Contains(stderr.String(), "may still be listed") {
+		t.Fatalf("a failed leave was not named:\n%s", stderr.String())
 	}
 	if strings.Count(stderr.String(), "Re-pairing: this computer leaves") != 1 || !strings.Contains(stderr.String(), "machine_old") {
 		t.Fatalf("the re-pair was not named once:\n%s", stderr.String())
@@ -500,6 +508,7 @@ func TestPairWithAnUnreadableTokenLeavesTheEnrollment(t *testing.T) {
 	command := pairCommand()
 	ctx := withInstallDependencies(noServer(t, t.Context()), func(d *installDependencies) {
 		d.freshCleanup = func(*cobra.Command) error { t.Fatal("cleanup ran for an unreadable token"); return nil }
+		d.disconnectMachine = func(*command.Context) error { t.Fatal("the old machine left for an unreadable token"); return nil }
 	})
 	command.SetContext(ctx)
 	command.PersistentFlags().String("server", "", "")

@@ -266,7 +266,7 @@ func startFresh(c *command.Context, replacesRecord bool) error {
 		leftSystemService = true // sign-in still finishes; adding the computer then says what it needs
 	}
 	if leftSystemService {
-		if _, err := fmt.Fprintln(c.ErrWriter, leftSystemServiceLine(runtime.GOOS)); err != nil {
+		if _, err := fmt.Fprintln(c.ErrWriter, leftSystemServiceLine(runtime.GOOS, "pb login")); err != nil {
 			return err
 		}
 	}
@@ -416,11 +416,12 @@ func uninstallStepFailures(err error) []uninstallStepFailure {
 	return found
 }
 
-// leftSystemServiceLine names the one command that replaces the old system service a re-add could not remove or
-// reinstall: a sign-in from a terminal where the system can ask for administrator rights (never a root sign-in).
-func leftSystemServiceLine(goos string) string {
+// leftSystemServiceLine names the one command that replaces the old system service a re-add or re-pair could not
+// remove or reinstall: the command the user ran, again, from a session where administrator rights can be granted (never
+// a root sign-in).
+func leftSystemServiceLine(goos, rerun string) string {
 	if goos == "windows" {
-		return "Paperboat left its old system service in place (replacing it needs administrator rights). Run pb login again and approve the Windows administrator prompt to replace it."
+		return "Paperboat left its old system service in place (replacing it needs administrator rights). Run " + rerun + " again and approve the Windows administrator prompt to replace it."
 	}
-	return "Paperboat left its old system service in place (replacing it needs administrator rights). Run pb login again in a terminal where sudo can ask for your password to replace it."
+	return "Paperboat left its old system service in place (replacing it needs administrator rights). Run " + rerun + " again in a terminal where sudo can ask for your password to replace it."
 }

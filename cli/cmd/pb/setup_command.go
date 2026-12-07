@@ -705,17 +705,28 @@ func pairTokenGiven(command *cobra.Command) bool {
 // its account (the new token may belong to another account or team, which cannot retire it); only administrator-rights
 // failures of the system runtime are tolerated, as when login re-adds a removed computer.
 func repairOverEnrollment(command *cobra.Command, old identity.Registration) error {
-	leaving := old.MachineID
+	leaving := "machine " + old.MachineID
 	configPath, _ := command.Flags().GetString("config")
 	if cfg, err := config.Load(configPath); err == nil {
 		if store, err := config.ProfileStoreFor(cfg); err == nil {
 			if profile, err := store.Load(old.ServerURL); err == nil {
 				leaving = firstNonEmpty(profile.Account.Email, profile.Account.DisplayName, profile.Account.ID) + " (machine " + old.MachineID + ")"
+				// A team-managed machine leaves its team: name it (machineWorkspaceSummary says "Personal" or the teams).
+				if where := machineWorkspaceSummary(command.Context(), store, old.ServerURL, old.MachineID); where != "" {
+					leaving += " in " + where
+				}
 			}
 		}
 	}
 	if _, err := fmt.Fprintf(command.ErrOrStderr(), "Re-pairing: this computer leaves %s and joins the account or team of this pairing token.\n", leaving); err != nil {
 		return err
+	}
+	// The old machine leaves with its own credential before the wipe (pb uninstall's self-removal), so the console does
+	// not list it twice whatever account the new token belongs to, as a Tailscale re-auth replaces the node. Best effort.
+	if err := installDependenciesOf(command.Context()).disconnectMachine(actionContext(command, nil)); err != nil {
+		if _, err := fmt.Fprintf(command.ErrOrStderr(), "The old machine %s could not be removed from its account and may still be listed; remove it in the console (Machines, Remove) if so.\n", old.MachineID); err != nil {
+			return err
+		}
 	}
 	if err := bootstrap.ClearReplacement(); err != nil {
 		return fmt.Errorf("clear the old replacement note before re-pairing: %w", err)
@@ -731,7 +742,7 @@ func repairOverEnrollment(command *cobra.Command, old identity.Registration) err
 		if purgeErr := installDependenciesOf(command.Context()).purgeUserState(command, preserved); purgeErr != nil {
 			return errors.Join(err, purgeErr)
 		}
-		if _, err := fmt.Fprintln(command.ErrOrStderr(), leftSystemServiceLine(runtime.GOOS)); err != nil {
+		if _, err := fmt.Fprintln(command.ErrOrStderr(), leftSystemServiceLine(runtime.GOOS, "pb pair")); err != nil {
 			return err
 		}
 	}
