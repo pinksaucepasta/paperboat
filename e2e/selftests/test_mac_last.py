@@ -75,7 +75,7 @@ class World:
 
     def make(self, platform, label, host, log):
         device = mock.MagicMock(label=label, platform=platform, host=host, os=platform,
-                                is_windows=platform == P.WINDOWS, pb_installs={})
+                                is_windows=platform == P.WINDOWS, pb_installs={}, box_on=None)
         # G-33 makes a user at sysadminctl's prompt and will not go on without having been asked
         device.terminal.return_value.screen.return_value = 'User password:'
         ruled = []
