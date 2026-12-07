@@ -46,7 +46,7 @@ const rows: { what: string; tun: string; space: string; us: string; status: Stat
   { what: "Open a web app by name", tun: "Yes, with MagicDNS", space: "Yes", us: "https://5432.laptop… or a name you choose", status: "yes" },
   { what: "SSH, scp, rsync and VS Code Remote-SSH", tun: "Yes", space: "Yes", us: "Managed certificates, nothing to copy", status: "yes" },
   { what: "Run inside a container or CI job", tun: "With NET_ADMIN and /dev/net/tun", space: "Yes", us: "Yes, as an ordinary process", status: "yes", source: sources.netbirdDocker },
-  { what: "Run next to a company VPN", tun: "Often conflicts", space: "Yes", us: "Yes", status: "yes", source: sources.otherVpns },
+  { what: "Run next to a company VPN", tun: "Often conflicts", space: "Yes", us: "Yes. Behind a firewall that inspects TLS, exclude *.pprbt.dev", status: "yes", source: sources.otherVpns },
   { what: "Reach other devices on a machine's LAN", tun: "Yes, through a subnet router", space: "Yes, through a mapping or a proxy", us: "Subnet sharing, with failover", status: "planned" },
   { what: "UDP", tun: "Yes", space: "Yes, through a proxy or a mapping", us: "Through pb proxy and the loopback mapping", status: "planned" },
   { what: "Apps that need the real address", tun: "Yes", space: "Yes, through a SOCKS5 or HTTP proxy", us: "pb proxy, SOCKS5 and HTTP", status: "planned", source: sources.userspace },
@@ -85,11 +85,17 @@ const next = [
     </section>
 
     <section class="wrap block" aria-labelledby="why-title">
-      <h2 class="d-title s-title" id="why-title">Why no VPN adapter</h2>
+      <h2 class="d-title s-title" id="why-title">Beside your VPN, not instead of it</h2>
       <div class="prose-block">
         <p>
-          Tailscale, NetBird and WireGuard give each device a virtual network card, a TUN device, and route packets through it. It is the most
-          complete way to join machines: every protocol, every app, no setup per app. It also asks a lot of the machine.
+          Companies run on their VPN, and they should keep it. A traditional corporate VPN does one job well: it puts your laptop on the
+          company network. Paperboat is not a replacement for it. It covers the work a corporate VPN was never built for: terminals that
+          survive a dropped connection, SSH without keys to copy, a private HTTPS address for every port, files and encrypted secrets
+          between machines, ready-made machines from a recipe, and public links when you want them.
+        </p>
+        <p>
+          To sit beside a VPN, Paperboat can't be one. VPN clients such as Tailscale, NetBird and WireGuard give each device a virtual network
+          card, a TUN device, and route packets through it. It is the most complete way to join machines, and it asks a lot of the machine.
         </p>
       </div>
       <ul class="cells">
@@ -107,9 +113,8 @@ const next = [
       </ul>
       <div class="prose-block">
         <p>
-          Paperboat runs as an ordinary program. It installs where a VPN can't, runs next to the one you have, and works inside containers and
-          CI jobs unchanged. Then it does the rest of the work you came for: terminals that survive a dropped connection, managed SSH, files,
-          encrypted secrets, public links.
+          Paperboat runs as an ordinary program. It installs beside your VPN with no network adapter, so the two never fight over routes. The
+          same program runs where a VPN can't go: inside containers and CI jobs, and on laptops where you aren't the administrator.
         </p>
       </div>
     </section>
