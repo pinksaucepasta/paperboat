@@ -49,7 +49,6 @@ const rows: { what: string; tun: string; space: string; us: string; status: Stat
   { what: "Run next to a company VPN", tun: "Often conflicts", space: "Yes", us: "Yes. Behind a firewall that inspects TLS, exclude *.pprbt.dev", status: "yes", source: sources.otherVpns },
   { what: "Reach other devices on a machine's LAN", tun: "Yes, through a subnet router", space: "Yes, through a mapping or a proxy", us: "Printers, NAS and servers, without pb on them", status: "planned" },
   { what: "UDP", tun: "Yes", space: "Yes, through a proxy or a mapping", us: "UDP to your machines", status: "planned" },
-  { what: "Apps that need the real address", tun: "Yes", space: "Yes, through a SOCKS5 or HTTP proxy", us: "Apps that need the real address", status: "planned", source: sources.userspace },
   { what: "Every app, with no setup at all", tun: "Yes", space: "No: each app uses a proxy or a mapped address", us: "More apps with no setup", status: "planned", source: sources.userspace },
   { what: "ping and other ICMP", tun: "Yes", space: "No; only the daemon's own ping", us: "No", status: "no", source: sources.kernelVsUser },
   { what: "Other IP protocols (SCTP, GRE)", tun: "Yes", space: "No; only TCP and UDP", us: "No", status: "no", source: sources.kernelVsUser },
@@ -60,7 +59,6 @@ const label: Record<Status, string> = { yes: "Today", planned: "Planned", no: "N
 // What is being built next, from WHITEBOARD.md "After release: product gaps (user 12-07)".
 const next = [
   { status: "Planned", title: "Devices behind a machine", body: "Reach devices on a machine's network, such as printers, NAS and servers, without installing pb on them." },
-  { status: "Planned", title: "Apps that need the real address", body: "Tools that need a machine's own address, working as they are." },
   { status: "Planned", title: "UDP", body: "Voice, video, games and DNS to your machines, not only TCP." },
   { status: "Planned", title: "Whole networks for your team", body: "Give your team a machine's network, under the same access rules as everything else." },
   { status: "Planned", title: "Wake-on-LAN", body: "Wake a sleeping machine from anywhere." },
