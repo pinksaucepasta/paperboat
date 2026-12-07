@@ -463,6 +463,10 @@ class ContainerDevice(PosixDevice):
                 'daemon': f'tail -c {LIMIT} {DAEMON_LOG} 2>&1; echo; echo "exit: $(cat {DAEMON_EXIT} 2>/dev/null)"',
                 'diagnostics': 'for f in /var/lib/paperboat/diagnostics/* "$HOME"/.local/state/paperboat*/diagnostics/*; do '
                                '[ -f "$f" ] && { echo "== $f"; tail -c 200000 "$f"; }; done; true',
+                # the foreground daemon's own runtime logs: why it did not come up is only there
+                'runtime': 'find "$HOME/.local/state/paperboat-container" -type f -size -2000k 2>/dev/null | head -60 | '
+                           'while read -r f; do case "$f" in *.log|*.ndjson|*.txt) echo "== $f"; tail -c 100000 "$f";; '
+                           '*) echo "-- $f";; esac; done; true',
                 'doctor': f'{self.pb_path} doctor --json 2>&1; true',
                 'state': 'cat /etc/os-release; echo; id; echo "HOME=$HOME PATH=$PATH"; '
                          'ps -o pid,ppid,user,args 2>/dev/null || ps 2>/dev/null; '
