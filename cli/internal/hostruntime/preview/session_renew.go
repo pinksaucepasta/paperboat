@@ -97,7 +97,8 @@ func (s *Session) renewLoop(ctx context.Context) error {
 				if ctx.Err() != nil {
 					return nil
 				}
-				if bounded && errors.Is(err, context.DeadlineExceeded) && !expiresAt.After(s.config.Now().UTC()) {
+				// Whatever the renewal answered, a lease now past its deadline has expired.
+				if bounded && !expiresAt.After(s.config.Now().UTC()) {
 					return ErrLeaseExpired
 				}
 				if !retryableLeaseError(err) {

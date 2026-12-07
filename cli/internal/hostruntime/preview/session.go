@@ -521,11 +521,15 @@ func validateSessionLease(lease Lease, config SessionConfig, now time.Time) erro
 	}
 	// A foreground lease (no user deadline) outlives a sleep: after a wake the local clock is past its deadline until
 	// the first renew reaches the server, and only the server decides when it ended.
-	if lease.LeaseDeadline.IsZero() || lease.UserDeadline != nil && !lease.LeaseDeadline.After(now.UTC()) {
-		return fmt.Errorf("%w: lease deadline has already passed", ErrSessionInvalid)
+	if lease.LeaseDeadline.IsZero() {
+		return fmt.Errorf("%w: server returned no lease deadline", ErrSessionInvalid)
+	}
+	// A passed deadline is an expiry wherever it is noticed: at create, at readiness or in a renewal's answer.
+	if lease.UserDeadline != nil && !lease.LeaseDeadline.After(now.UTC()) {
+		return fmt.Errorf("%w: %w: lease deadline has already passed", ErrSessionInvalid, ErrLeaseExpired)
 	}
 	if lease.UserDeadline != nil && !lease.UserDeadline.After(now.UTC()) {
-		return fmt.Errorf("%w: user deadline has already passed", ErrSessionInvalid)
+		return fmt.Errorf("%w: %w: user deadline has already passed", ErrSessionInvalid, ErrLeaseExpired)
 	}
 	if config.UserDeadline != nil {
 		if lease.UserDeadline == nil || lease.UserDeadline.After(config.UserDeadline.UTC()) || lease.LeaseDeadline.After(config.UserDeadline.UTC()) {
@@ -624,7 +628,7 @@ func (s *Session) run() {
 	var leaseStopErr error
 	// The server owns expiration. A host clock ahead of the server would turn
 	// natural expiry into an explicit stop if we sent one here.
-	if s.config.LeaseLifecycle == LeaseLifecycleOwned && !s.leaseOutlivesSession() && !errors.Is(renewErr, ErrLeaseExpired) {
+	if s.config.LeaseLifecycle == LeaseLifecycleOwned && !s.leaseOutlivesSession() && !errors.Is(errors.Join(carrierErr, renewErr), ErrLeaseExpired) {
 		leaseStopCtx, cancelLeaseStop := context.WithTimeout(context.Background(), s.config.ShutdownTimeout)
 		leaseStopErr = stopLease(leaseStopCtx, s.config.LeaseClient, s.currentLease(), s.stopIdempotencyKey)
 		cancelLeaseStop()

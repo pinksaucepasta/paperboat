@@ -514,6 +514,69 @@ func TestSessionWithUserDeadlineStillExpiresOnAClockJump(t *testing.T) {
 	}
 }
 
+// The user deadline passes between create and readiness: the expiry is reported as one, and no stop is sent
+// because the server owns expiration.
+func TestSessionReadyAfterTheUserDeadlineReportsExpiry(t *testing.T) {
+	var jump atomic.Int64
+	jumped := make(chan struct{})
+	client := &sessionLeaseClient{}
+	carrier := &sessionCarrier{closed: make(chan struct{}), run: func(ctx context.Context, lease Lease, ready func(Lease) error) error {
+		<-jumped
+		return ready(sessionReadyLease(lease))
+	}}
+	deadline := time.Now().UTC().Add(time.Hour)
+	session, err := Start(context.Background(), SessionConfig{
+		LeaseClient: client, Carrier: carrier, OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground",
+		Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, UserDeadline: &deadline,
+		Now:           func() time.Time { return time.Now().UTC().Add(time.Duration(jump.Load())) },
+		RenewInterval: time.Hour, ShutdownTimeout: time.Second, DisableParentWatch: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jump.Store(int64(2 * time.Hour))
+	close(jumped)
+	if err := session.Wait(); !errors.Is(err, ErrLeaseExpired) {
+		t.Fatalf("late readiness error = %v, want ErrLeaseExpired", err)
+	}
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	if len(client.stopLeases) != 0 {
+		t.Fatalf("stop requests = %d, want none for an expired lease", len(client.stopLeases))
+	}
+}
+
+type jumpOnRenewClient struct {
+	*sessionLeaseClient
+	jump *atomic.Int64
+}
+
+func (c jumpOnRenewClient) Renew(ctx context.Context, lease Lease, idempotencyKey string) (Lease, error) {
+	c.jump.Store(int64(2 * time.Hour))
+	return c.sessionLeaseClient.Renew(ctx, lease, idempotencyKey)
+}
+
+// The user deadline passes while a renewal is in flight: the late answer is an expiry, not a lost lease.
+func TestSessionRenewAnsweredAfterTheUserDeadlineReportsExpiry(t *testing.T) {
+	var jump atomic.Int64
+	client := jumpOnRenewClient{sessionLeaseClient: &sessionLeaseClient{}, jump: &jump}
+	carrier := &sessionCarrier{closed: make(chan struct{})}
+	deadline := time.Now().UTC().Add(time.Hour)
+	session, err := Start(context.Background(), SessionConfig{
+		LeaseClient: client, Carrier: carrier, OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground",
+		Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, UserDeadline: &deadline,
+		Now:           func() time.Time { return time.Now().UTC().Add(time.Duration(jump.Load())) },
+		RenewInterval: 20 * time.Millisecond, ShutdownTimeout: time.Second, DisableParentWatch: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = session.Wait()
+	if !errors.Is(err, ErrLeaseExpired) || errors.Is(err, ErrLeaseLost) {
+		t.Fatalf("late renewal error = %v, want only ErrLeaseExpired", err)
+	}
+}
+
 func TestSessionIdempotencyKeyUsesInjectedRandomSource(t *testing.T) {
 	var next byte
 	reader := sessionReaderFunc(func(value []byte) (int, error) {
