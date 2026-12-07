@@ -169,9 +169,15 @@ func removeOwned(section string, keep map[string]bool) error {
 			continue
 		}
 		path := filepath.Join(section, name)
-		file, err := os.Open(path)
+		// The section may be writable by others: what is opened is checked on the handle, and opening never
+		// blocks (a FIFO swapped in) or follows a link.
+		file, err := os.OpenFile(path, os.O_RDONLY|manualOpenFlags, 0)
 		if err != nil {
-			return err
+			continue
+		}
+		if info, statErr := file.Stat(); statErr != nil || !info.Mode().IsRegular() {
+			_ = file.Close()
+			continue
 		}
 		prefix := make([]byte, len(manualMarker))
 		_, readErr := io.ReadFull(file, prefix)

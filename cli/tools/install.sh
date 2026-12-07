@@ -201,6 +201,24 @@ temporary=$(cd "$temporary" && pwd -P)
 temporary=/${temporary#"${temporary%%[!/]*}"}
 cleanup() { rm -rf -- "$temporary"; }
 trap cleanup EXIT HUP INT TERM
+# Run as root, a token file is used only if root or the sudo-invoking user owns it and nobody else can change it:
+# another local account must not be able to plant a token that enrolls this machine into their account.
+if [ -n "$token_file" ] && [ "$(id -u)" = 0 ]; then
+  if stat -f '%u' "$token_file" >/dev/null 2>&1; then
+    token_owner=$(stat -f '%u' "$token_file"); token_mode=$(stat -f '%Lp' "$token_file")
+  else
+    token_owner=$(stat -c '%u' "$token_file" 2>/dev/null); token_mode=$(stat -c '%a' "$token_file" 2>/dev/null)
+  fi
+  token_trusted=false
+  if [ ! -L "$token_file" ] && { [ "$token_owner" = 0 ] || { [ -n "${SUDO_UID:-}" ] && [ "$token_owner" = "$SUDO_UID" ]; }; }; then
+    case "$token_mode" in *[2367]? | *[2367]) ;; *) token_trusted=true ;; esac
+  fi
+  if [ "$token_trusted" != true ]; then
+    printf '%s\n' "Ignoring $token_file: run as root, it must be owned by root or by you and not writable by others; signing in instead." >&2
+    token_file=
+    [ -n "$token" ] || pair=false
+  fi
+fi
 if [ "$pair" = true ]; then
   staged_token_file="$temporary/enrollment-token"
   if [ -n "$token_file" ]; then
