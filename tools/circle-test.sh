@@ -23,7 +23,7 @@ while [ $# -gt 0 ]; do
     -run | --run) [ $# -ge 2 ] || usage; run=$2; shift 2 ;;
     -count | --count) [ $# -ge 2 ] || usage; count=$2; shift 2 ;;
     -h | --help) usage ;;
-    shared | cli | relay | edge | helper | server | console | admin | smoke | policy | e2e | e2e-multi | release) modules+=("$1"); shift ;;
+    shared | cli | relay | edge | helper | server | console | admin | smoke | policy | e2e | e2e-multi | release | skew) modules+=("$1"); shift ;;
     *) echo "circle-test: unknown argument '$1'" >&2; usage ;;
   esac
 done

@@ -155,7 +155,8 @@ jobs:
                       'Service images server', 'Service images relay', 'Service images edge',
                       'Relay and edge images pull without credentials',
                       "Require the commit's CI to be green (already run, not re-run)",
-                      'Release rehearsal (tools/circle-test.sh release)', 'Require the skew check'}
+                      'Release rehearsal (tools/circle-test.sh release)', 'Skew check (tools/circle-test.sh skew)',
+                      'Create the draft release from the qualified products'}
           jobs = [job for page in json.loads((root/'qualification-jobs.json').read_text()) for job in page['jobs']]
           qualified = {job['name'] for job in jobs if job.get('status') == 'completed' and job.get('conclusion') == 'success'}
           if not expected <= qualified:
@@ -243,18 +244,21 @@ jobs:
             "$RELEASE_URL/metadata/root.json" -o "$RUNNER_TEMP/paperboat-root.json"
           fi
 
-  # ---- The release chain. Event-driven; no job waits for a deploy and no GitHub runner ever connects to our hosts. ----
-  # 1. A tag push runs, in parallel: the five platform builds (candidates kept as artifacts for 30 days), the
-  #    server/relay/edge images (ghcr), the commit's CI verdict (ci-gate: read, not re-run), the release rehearsal and
-  #    the skew gate. Each of the last three only requires what already ran for this exact commit. The run ends there.
-  # 2. Oracle runs `deploy/release.py <version>`, which pushed this tag, waited for this run, deploys (backup -> migrations
-  #    -> canary -> probes -> traffic -> canary clients -> promote -> regions -> console; it rolls back its own step on red)
-  #    and, only when that exits 0, dispatches this workflow with action=release, release_tag and qualification_run
-  #    (the tag-push run).
-  # 3. That dispatched (publish) run requires the tag-push run to have qualified (builds, images and the three checks
-  #    green, release-authority), then fleet-deployed (every public endpoint reports the tag's commit; a few
-  #    retries over minutes), then release-publication (draft release from the qualified artifacts, TUF) and
-  #    selfhost-release. Re-dispatching it is safe at any point: every publication step is idempotent.
+  # ---- The release chain. Event-driven; no GitHub job waits for a deploy or connects to our hosts. ----
+  # `deploy/release.py <version>` on oracle runs it end to end (deploy/README.md "Release deploy"):
+  # 1. It checks main's CI, tags and pushes the tag. The tag run, in parallel: the five platform builds (candidates kept for
+  #    30 days), the server/relay/edge images (ghcr), the commit's CI verdict (ci-gate: read, not re-run), the release
+  #    rehearsal and the skew check (both on CircleCI, recorded as commit statuses, not repeated when already green), and
+  #    only when all of those are green draft-release: the DRAFT release with the qualified bytes and signed SHA256SUMS.
+  #    The run ends there; nothing is public.
+  # 2. release.py deploys (backup -> migrations -> canary -> probes -> traffic -> canary clients -> promote -> regions ->
+  #    console; it rolls back its own step on red and leaves the draft unpublished), checks that every public endpoint reports
+  #    the tag's commit, makes the draft public (not Latest) and dispatches this workflow with action=release, release_tag and
+  #    qualification_run (the tag-push run), then waits for it.
+  # 3. That dispatched (publish) run requires the tag run's jobs (incl. the draft) green, fleet-deployed, then
+  #    release-publication: the TUF metadata is signed fresh here (its versions chain on the live origin and tuf-refresh.yml
+  #    re-signs the timestamp every 6 hours, so it cannot be pre-signed), activated, the release marked Latest, then
+  #    selfhost-release. Re-dispatching it is safe at any point: every step is idempotent.
 
   # The CI verdict of the tag's commit, read, not re-run: the `CI` check of test.yml (macOS and Windows jobs, then every
   # CircleCI job through tools/ci_gate.py) must be green on this exact SHA.
@@ -357,31 +361,36 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/statuses/$SOURCE_SHA" -f state=success -f context=paperboat/release-rehearsal \
             -f description="tools/circle-test.sh release passed" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
-  # The skew check (tools/device-smoke/skew_check.sh against the previous release) runs on our own hosts and records
-  # paperboat/skew-check on the commit; this job only waits for it, before the deploy. PAPERBOAT_SKEW_GATE=off skips it
-  # (pre-launch), as in release-publication.
-  skew-gate:
-    name: Require the skew check
+  # The skew check: the previous release's pb/edge/relay/pbh against this commit's server, then the previous server on this
+  # commit's migrated schema (tools/ci-job.sh skew -> tools/device-smoke/skew_run.sh on a CircleCI machine with Docker and
+  # PostgreSQL; it touches none of our hosts). Recorded as the commit status paperboat/skew-check, which release-publication
+  # requires; a commit that already has it green is not checked again. PAPERBOAT_SKEW_GATE=off skips it (pre-launch).
+  skew:
+    name: Skew check (tools/circle-test.sh skew)
     if: ${{ github.event_name == 'push' }}
     needs: release-authority
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 150
+    environment: production
     permissions:
-      contents: read
-      statuses: read
+      contents: write
+      statuses: write
     defaults:
       run:
         working-directory: .
-    env:
-      RELEASE_SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
     steps:
-      - name: Wait for the skew check from our hosts and require it to pass
-        timeout-minutes: 60
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-authority.outputs.source_sha }}
+          fetch-depth: 1
+      - name: Skew gate and an existing result
+        id: prior
         env:
           GH_TOKEN: ${{ github.token }}
           # Repository variable PAPERBOAT_SKEW_GATE: unset or "on" requires the check; "off" skips it, pre-launch only
           # (zero users, zero compatibility). Delete it at launch (CHECKLIST.md "R. Release safety").
           SKEW_GATE: ${{ vars.PAPERBOAT_SKEW_GATE }}
+          SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -389,21 +398,43 @@ jobs:
             on) ;;
             off)
               echo "::warning::skew gate off: pre-launch zero-compat (repository variable PAPERBOAT_SKEW_GATE=off); delete it at launch"
-              echo 'skew gate off: pre-launch zero-compat. paperboat/skew-check was not required.' >> "$GITHUB_STEP_SUMMARY"
-              exit 0 ;;
+              echo 'skew gate off: pre-launch zero-compat. The skew check was not run.' >> "$GITHUB_STEP_SUMMARY"
+              echo state=off >> "$GITHUB_OUTPUT"; exit 0 ;;
             *) echo "::error::PAPERBOAT_SKEW_GATE must be unset, on or off, not '$SKEW_GATE'"; exit 1 ;;
           esac
-          for _ in $(seq 180); do
-            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_SOURCE_SHA/status" --jq '[.statuses[] | select(.context == "paperboat/skew-check")][0].state // "missing"')
-            case "$state" in
-              success) exit 0 ;;
-              missing|pending) echo "skew check is $state for $RELEASE_SOURCE_SHA; waiting" ;;
-              *) break ;;
-            esac
-            sleep 15
-          done
-          echo "::error::The skew check is $state for $RELEASE_SOURCE_SHA. On the release commit run SKEW_CHECK_PUBLISH=1 tools/device-smoke/skew_check.sh <previous release>, then re-run this job."
-          exit 1
+          state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA/status" --jq '[.statuses[] | select(.context == "paperboat/skew-check")][0].state // "missing"')
+          echo "paperboat/skew-check on $SOURCE_SHA: $state"
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+      - name: Run the skew check on CircleCI
+        if: ${{ steps.prior.outputs.state != 'off' && steps.prior.outputs.state != 'success' }}
+        env:
+          CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
+          CIRCLECI_PROJECT: ${{ secrets.CIRCLECI_PROJECT }}
+          CIRCLECI_DEFINITION: ${{ secrets.CIRCLECI_DEFINITION }}
+          GIT_AUTHOR_NAME: paperboat-release
+          GIT_AUTHOR_EMAIL: release@users.noreply.github.com
+          GIT_COMMITTER_NAME: paperboat-release
+          GIT_COMMITTER_EMAIL: release@users.noreply.github.com
+        shell: bash
+        run: |
+          set -euo pipefail
+          for v in CIRCLECI_TOKEN CIRCLECI_PROJECT CIRCLECI_DEFINITION; do test -n "${!v}" || { echo "::error::secret $v is required (environment production)"; exit 1; }; done
+          conf="$RUNNER_TEMP/circle"; install -d -m 0700 "$conf" "$HOME/.config/circleci"
+          printf '%s\n' "$CIRCLECI_PROJECT" > "$conf/circlepool.project"
+          printf '%s\n' "$CIRCLECI_DEFINITION" > "$conf/circlepool.definition"
+          printf '%s\n' "$CIRCLECI_TOKEN" > "$HOME/.config/circleci/token"
+          chmod 0600 "$conf"/* "$HOME/.config/circleci/token"
+          # -run names the release being tagged: the previous release is the newest other release tag.
+          CIRCLEPOOL_CONFIG_DIR="$conf" tools/circle-test.sh skew -run "$RELEASE_VERSION"
+      - name: Record the skew check on the commit
+        if: ${{ steps.prior.outputs.state != 'off' && steps.prior.outputs.state != 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
+        shell: bash
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SOURCE_SHA" -f state=success -f context=paperboat/skew-check \
+            -f description="the previous release against this commit's server and schema" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
   # Server and fleet first, then client: the pb CLI is not published before every component that understands it runs
   # this release. Only the publish run (dispatch) has this job. It reads public version endpoints only
@@ -791,6 +822,211 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
+
+  # The tag run's last job: the DRAFT release, only when everything before it is green (builds, images, CI verdict,
+  # rehearsal, skew check). The qualified bytes, the signed SHA256SUMS and the file schemas are uploaded and verified;
+  # nothing is public. deploy/release.py makes it public after the deploy, and the publish run (release-publication)
+  # signs the TUF metadata fresh at go-live: its versions chain on the live origin and tuf-refresh.yml re-signs the
+  # timestamp every 6 hours, so metadata signed now could not be activated later.
+  draft-release:
+    if: ${{ github.event_name == 'push' }}
+    name: Create the draft release from the qualified products
+    needs: [release-authority, linux-amd64, linux-arm64, windows-amd64, windows-arm64, darwin-arm64, service-containers, service-containers-public, ci-gate, rehearsal, skew]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    environment: paperboat-tuf-published
+    permissions:
+      contents: write
+      actions: read
+    env:
+      RELEASE_SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-authority.outputs.source_sha }}
+          fetch-depth: 1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: cli/go.mod
+          cache: true
+          cache-dependency-path: cli/go.sum
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          run-id: ${{ needs.release-authority.outputs.artifact_run_id }}
+          github-token: ${{ github.token }}
+          pattern: paperboat-candidate-product-*
+          path: ${{ runner.temp }}/candidate-artifacts
+          merge-multiple: true
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          run-id: ${{ needs.release-authority.outputs.artifact_run_id }}
+          github-token: ${{ github.token }}
+          name: paperboat-candidate-windows-amd64-qualification
+          path: ${{ runner.temp }}/candidate-qualification
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          run-id: ${{ needs.release-authority.outputs.artifact_run_id }}
+          github-token: ${{ github.token }}
+          name: paperboat-candidate-windows-arm64-qualification
+          path: ${{ runner.temp }}/candidate-qualification
+      - name: Validate the exact five-asset candidate set
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/candidate-artifacts" <<'PY'
+          import pathlib
+          import sys
+
+          root = pathlib.Path(sys.argv[1])
+          entries = list(root.iterdir())
+          if any(not item.is_file() or item.is_symlink() for item in entries):
+              raise SystemExit("candidate artifact directory contains a non-regular entry")
+          expected = {
+              "pb-darwin-arm64",
+              "pb-linux-amd64",
+              "pb-linux-arm64",
+              "pb-windows-amd64.exe",
+              "pb-windows-arm64.exe",
+          }
+          actual = {item.name for item in entries}
+          if actual != expected:
+              raise SystemExit(f"candidate artifact set is {sorted(actual)}, expected {sorted(expected)}")
+          if any(not (root / name).is_file() or (root / name).is_symlink() or (root / name).stat().st_size == 0 for name in expected):
+              raise SystemExit("candidate contains a missing, empty, or unsafe package")
+          PY
+      - name: Create or resume the immutable GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Recheck after qualification: a tag changed during the builds must
+          # never publish these bytes under a different source identity.
+          remote_commit=$(git ls-remote origin "refs/tags/$RELEASE_VERSION" "refs/tags/$RELEASE_VERSION^{}" | awk '$2 ~ /\^\{\}$/ { peeled=$1 } $2 !~ /\^\{\}$/ { commit=$1 } END { print peeled ? peeled : commit }')
+          test "$remote_commit" = "$RELEASE_SOURCE_SHA" || { echo 'Release tag changed during qualification.' >&2; exit 1; }
+          if ! gh release view "$RELEASE_VERSION" --repo "$PAPERBOAT_GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$RELEASE_VERSION" --repo "$PAPERBOAT_GITHUB_REPOSITORY" --verify-tag --title "Paperboat $RELEASE_VERSION" --notes "Paperboat $RELEASE_VERSION; source $RELEASE_SOURCE_SHA" --draft --latest=false
+          fi
+      - name: Sign SHA256SUMS with the release key
+        env:
+          PAPERBOAT_RELEASE_SIGNING_KEY: ${{ secrets.PAPERBOAT_RELEASE_SIGNING_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$PAPERBOAT_RELEASE_SIGNING_KEY"
+          sums="$RUNNER_TEMP/release-sums"
+          mkdir "$sums"
+          cp "$RUNNER_TEMP/candidate-artifacts/"* "$sums/"
+          key="$RUNNER_TEMP/release-signing-key"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$PAPERBOAT_RELEASE_SIGNING_KEY" > "$key")
+          # The installers carry the public key; this refuses a release neither of them can verify.
+          sh tools/sign-release-assets.sh "$sums" "$RELEASE_VERSION" "$key" tools/install.sh tools/install.ps1
+          rm -f "$key"
+          # The new assets are the checksum file, its signature and the three installers (get.<domain> and
+          # get.<domain>/selfhost serve them from the Latest release, so a one-liner runs the script of the release it
+          # installs); the five products upload from candidate-artifacts.
+          find "$sums" -type f ! -name SHA256SUMS ! -name SHA256SUMS.sig -delete
+          cp tools/install.sh tools/install.ps1 "$sums/"
+          cp ../helper/deploy/install.sh "$sums/selfhost-install.sh"
+          test "$(grep -c . "$sums/SHA256SUMS")" = 6
+      - name: Add the file schemas of this release as assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The bytes of `pb <file> schema` for this release ($id names it), so a "$schema" key can point at
+          # https://github.com/<owner>/<repo>/releases/latest/download/<name>.schema.json or at the tag's copy.
+          # This runner's own architecture runs the binary; both print the same bytes.
+          case "$(uname -m)" in aarch64 | arm64) arch=arm64 ;; *) arch=amd64 ;; esac
+          pb="$RUNNER_TEMP/candidate-artifacts/pb-linux-$arch"
+          chmod +x "$pb"
+          export HOME="$RUNNER_TEMP/schema-home"
+          mkdir -p "$HOME"
+          "$pb" policy schema > "$RUNNER_TEMP/release-sums/policy.schema.json"
+          "$pb" recipe schema > "$RUNNER_TEMP/release-sums/recipe.schema.json"
+          "$pb" config sync schema > "$RUNNER_TEMP/release-sums/config-sync.schema.json"
+          for name in policy recipe config-sync; do
+            grep -qF "\"\$id\": \"urn:paperboat:schema:$name:$RELEASE_VERSION\"" "$RUNNER_TEMP/release-sums/$name.schema.json"
+          done
+      - name: Upload only missing draft assets; never replace published bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in "$RUNNER_TEMP/candidate-artifacts/"* "$RUNNER_TEMP/release-sums/"*; do
+            gh release view "$RELEASE_VERSION" --repo "$PAPERBOAT_GITHUB_REPOSITORY" --json tagName,isDraft,assets > "$RUNNER_TEMP/release-upload.json"
+            decision=$(python3 - "$RUNNER_TEMP/release-upload.json" "$file" <<'PYUPLOAD'
+          import hashlib, json, pathlib, sys
+          release = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          path = pathlib.Path(sys.argv[2])
+          assets = [item for item in release['assets'] if item['name'] == path.name]
+          if len(assets) > 1:
+              raise SystemExit('duplicate release asset')
+          if assets:
+              asset = assets[0]
+              if asset.get('size') != path.stat().st_size or asset.get('digest') != 'sha256:' + hashlib.sha256(path.read_bytes()).hexdigest():
+                  raise SystemExit('existing immutable release asset differs from qualified bytes')
+              print('present')
+          elif not release['isDraft']:
+              raise SystemExit('published release is missing a qualified product; immutable release cannot be changed')
+          else:
+              print('upload')
+          PYUPLOAD
+            )
+            if [ "$decision" = upload ]; then
+              # An ambiguous successful upload is recognized on the next attempt.
+              uploaded=false
+              for attempt in 1 2 3; do
+                if timeout --signal=TERM 300 gh release upload "$RELEASE_VERSION" "$file" --repo "$PAPERBOAT_GITHUB_REPOSITORY"; then uploaded=true; break; fi
+                gh release view "$RELEASE_VERSION" --repo "$PAPERBOAT_GITHUB_REPOSITORY" --json assets > "$RUNNER_TEMP/release-upload.json"
+                if python3 - "$RUNNER_TEMP/release-upload.json" "$file" <<'PYRETRY'
+          import hashlib, json, pathlib, sys
+          path = pathlib.Path(sys.argv[2])
+          assets = [item for item in json.loads(pathlib.Path(sys.argv[1]).read_text())['assets'] if item['name'] == path.name]
+          raise SystemExit(0 if len(assets) == 1 and assets[0].get('size') == path.stat().st_size and assets[0].get('digest') == 'sha256:' + hashlib.sha256(path.read_bytes()).hexdigest() else 1)
+          PYRETRY
+                then uploaded=true; break; fi
+                if [ "$attempt" -lt 3 ]; then sleep $((attempt * 10)); fi
+              done
+              test "$uploaded" = true || { echo 'Qualified product upload failed; rerun failed jobs to reuse artifact bytes.' >&2; exit 1; }
+            fi
+          done
+      - name: Verify GitHub asset bytes and exact asset set without re-downloading
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release view "$RELEASE_VERSION" --repo "$PAPERBOAT_GITHUB_REPOSITORY" --json tagName,assets > "$RUNNER_TEMP/release.json"
+          python3 - "$RUNNER_TEMP/release.json" "$RUNNER_TEMP/candidate-artifacts" "$RUNNER_TEMP/release-sums" <<'PY'
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import sys
+
+          release = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          roots = [pathlib.Path(path) for path in sys.argv[2:]]
+          release_version = os.environ['RELEASE_VERSION']
+          repository = os.environ['PAPERBOAT_GITHUB_REPOSITORY']
+          if release.get('tagName') != release_version:
+              raise SystemExit(f'GitHub release tag is {release.get("tagName")!r}, expected {release_version!r}')
+          expected = {path.name: path for root in roots for path in root.iterdir() if path.is_file()}
+          assets = {asset['name']: asset for asset in release.get('assets', [])}
+          if set(assets) != set(expected):
+              raise SystemExit(f'GitHub asset set is {sorted(assets)}, expected {sorted(expected)}')
+          for name, path in expected.items():
+              asset = assets[name]
+              digest = asset.get('digest')
+              if asset.get('size') != path.stat().st_size:
+                  raise SystemExit(f'GitHub asset size mismatch: {name}')
+              if not digest:
+                  raise SystemExit(f'GitHub API did not return a digest for {name}')
+              expected_digest = 'sha256:' + hashlib.sha256(path.read_bytes()).hexdigest()
+              if digest != expected_digest:
+                  raise SystemExit(f'GitHub asset digest mismatch: {name}')
+          PY
 
   release-publication:
     if: ${{ always() && github.event_name == 'workflow_dispatch' && needs.release-authority.result == 'success' && needs.fleet-deployed.result == 'success' }}

@@ -10,9 +10,9 @@ V = "2026.12.08.1"
 class Fake:
     """gh/git/ssh answers by command fragment; every call is recorded."""
 
-    def __init__(self, ci="success", run_status="completed:success", publish_status="completed:success", skew_rc=0, gate="", remote_tag="", head=SHA):
+    def __init__(self, ci="success", run_status="completed:success", publish_status="completed:success", fleet_rc=0, draft="true", remote_tag="", head=SHA):
         self.calls, self.ci, self.run_status, self.publish_status = [], ci, run_status, publish_status
-        self.skew_rc, self.gate, self.remote_tag, self.head = skew_rc, gate, remote_tag, head
+        self.fleet_rc, self.draft, self.remote_tag, self.head = fleet_rc, draft, remote_tag, head
         self.now = 1_000_000
 
     def run(self, command, input=None, timeout=300):
@@ -21,11 +21,11 @@ class Fake:
         if "check-runs" in text:
             return 0, self.ci + "\n"
         if "variable get" in text:
-            return 0, self.gate
-        if "commits/" in text and "/status" in text:
-            return 0, "missing\n"
-        if "skew_check.sh" in text:
-            return self.skew_rc, "skew log\n"
+            return 0, '[{"name":"api","kind":"server","url":"https://api.example.test"}]'
+        if "check_fleet_deployed.py" in text:
+            return self.fleet_rc, "fleet log\n"
+        if "release view" in text:
+            return 0, self.draft + "\n"
         if "ls-remote" in text:
             return 0, (f"{self.remote_tag}\trefs/tags/{V}\n" if self.remote_tag else "")
         if "rev-parse -q --verify" in text:
@@ -70,7 +70,7 @@ class ReleaseChain(unittest.TestCase):
             self.assertEqual(deployed[0]["server_image"], f"ghcr.io/org/repo/server:{V}")
             self.assertEqual(deployed[0]["commit"], SHA)
             text = "\n".join(fake.calls)
-            order = [text.index(x) for x in ("check-runs", "skew_check.sh", f"tag -a {V}", f"push origin refs/tags/{V}", "run download 111", "docker login", "workflow run release.yml")]
+            order = [text.index(x) for x in ("check-runs", f"tag -a {V}", f"push origin refs/tags/{V}", "run download 111", "docker login", "check_fleet_deployed.py", f"release edit {V}", "workflow run release.yml")]
             self.assertEqual(order, sorted(order))
             self.assertIn(f"release_tag={V}", text)
             self.assertIn("qualification_run=111", text)
@@ -83,15 +83,18 @@ class ReleaseChain(unittest.TestCase):
         self.assertEqual(deployed, [])
         self.assertFalse(any("tag -a" in c or "push" in c for c in fake.calls))
 
-    def test_the_skew_gate_off_skips_the_check_and_a_red_check_stops_before_the_tag(self):
-        fake = Fake(gate="off")
+    def test_a_fleet_that_does_not_report_the_release_publishes_nothing(self):
+        fake = Fake(fleet_rc=1)
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(chain(fake, lambda a: 0, d).go(), 1)
+        self.assertFalse(any("release edit" in c or "workflow run" in c for c in fake.calls))
+
+    def test_an_already_public_release_is_not_edited_again(self):
+        fake = Fake(draft="false")
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(chain(fake, lambda a: 0, d).go(), 0)
-        self.assertFalse(any("skew_check.sh" in c for c in fake.calls))
-        fake = Fake(skew_rc=8)
-        with tempfile.TemporaryDirectory() as d:
-            self.assertEqual(chain(fake, lambda a: 0, d).go(), 3)
-        self.assertFalse(any("tag -a" in c for c in fake.calls))
+        self.assertFalse(any("release edit" in c for c in fake.calls))
+        self.assertTrue(any("workflow run" in c for c in fake.calls))
 
     def test_a_red_tag_run_stops_before_the_deploy(self):
         fake, deployed = Fake(run_status="completed:failure"), []

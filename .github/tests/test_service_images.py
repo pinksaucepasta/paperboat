@@ -48,6 +48,13 @@ class ServiceImageContractTest(unittest.TestCase):
         self.assertIn("needs.fleet-deployed.result == 'success'", publication["if"])
         self.assertIn("github.event_name == 'workflow_dispatch'", publication["if"])
         self.assertNotIn("deploy", jobs)  # no GitHub job connects to our hosts
+        # The draft release exists only when every check of the tag run is green; nothing in the tag run publishes.
+        draft = jobs["draft-release"]
+        for needed in ("ci-gate", "rehearsal", "skew", "linux-amd64", "darwin-arm64", "service-containers", "service-containers-public"):
+            self.assertIn(needed, draft["needs"])
+        self.assertIn("github.event_name == 'push'", draft["if"])
+        self.assertIn("workflow_dispatch", publication["if"])
+        self.assertIn("Create the draft release from the qualified products", str(jobs["release-authority"]["steps"]))
         for build in ("linux-amd64", "linux-arm64", "windows-amd64", "windows-arm64", "darwin-arm64"):
             self.assertNotIn("fleet-deployed", jobs[build]["needs"])
         self.assertEqual(selfhost["needs"], ["release-publication", "service-containers-public"])

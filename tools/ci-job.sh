@@ -10,6 +10,9 @@
 #   policy                                the repository's own checks (tools, deploy, probe, migration numbers, domains, doc links)
 #   e2e | e2e-multi                       the end-to-end core / three server instances
 #   release                               tools/release-rehearsal.sh (the whole release deploy on one machine; only when named)
+#   skew                                  the previous release's pb/edge/relay/pbh and server against this commit, client and schema skew
+#                                         (tools/device-smoke/skew_run.sh on this machine); RUN names the release being tagged, so
+#                                         the previous release is the newest other release tag; only when named
 #   skip-audit                            tools/skip-audit.py over the events of every Go job (gotest-events/<job>/*.jsonl)
 #   platform                              macOS or Windows: MODULE=shared|cli; SHARED_STEPS=false skips go build and go vet;
 #                                         PACKAGES, RACE, NATIVE as in .github/workflows/test.yml
@@ -209,7 +212,7 @@ policy_job() {
   check python3 -m unittest discover -s tools -p test_testwrapper.py # builds a tiny fake module with the runner's Go
   check python3 tools/check_domains.py; in_dir tools python3 -m unittest test_check_domains
   check python3 tools/check_doc_links.py; in_dir tools python3 -m unittest test_check_doc_links
-  in_dir tools python3 -m unittest test_check_server_deployed
+  in_dir tools python3 -m unittest test_check_server_deployed test_check_fleet_deployed
   check python3 -m unittest discover -s deploy -p 'test_*.py'
   d=$(ls server/internal/db/migrations | sed -n 's/^\([0-9][0-9]*\)_.*/\1/p' | sort | uniq -d)
   [ -z "$d" ] || { echo "duplicate migration numbers: $d"; failed=1; }
@@ -228,6 +231,22 @@ e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is
   PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_THROUGHPUT=${THROUGHPUT:+1} python3 ../tools/testwrapper.py go test -count=1 -timeout 45m -v -run '^TestE2ECore$' ./internal/app | tee /tmp/core.log
   [ "${PIPESTATUS[0]}" = 0 ] || failed=1
   grep -q -- '^--- PASS: TestE2ECore ' /tmp/core.log || { echo "TestE2ECore did not pass (skipped or missing)"; failed=1; } # a skipped test exits 0
+}
+
+skew_job() { # tools/device-smoke/skew_check.sh runs the same two stages on a host over ssh; here they run on this machine
+  install_go; apt_install postgresql-client
+  start_postgres skewpg 5432 postgres || { failed=1; return; }
+  printf '%s' 'postgres://postgres:postgres@localhost:5432/lane_test?sslmode=disable' > "$HOME/.pb-test-pg-dsn"
+  git fetch -q --tags origin || true
+  local prev prev_sha dest=pb-skew/ci
+  prev=$(git tag --sort=-creatordate | grep -E '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.(0|[1-9][0-9]*)$' | grep -vxF "$RUN" | head -n1)
+  [ -n "$prev" ] || { echo "skew: no previous release tag to test against"; failed=1; return; }
+  prev_sha=$(git rev-parse "$prev^{commit}") || { failed=1; return; }
+  rm -rf "${HOME:?}/$dest"; mkdir -p "$HOME/$dest/head" "$HOME/$dest/previous-src" "$HOME/$dest/previous"
+  git archive HEAD -- . ':!console' ':!marketing' ':!admin' | tar x -C "$HOME/$dest/head"
+  git archive "$prev_sha" -- . ':!console' ':!marketing' ':!admin' | tar x -C "$HOME/$dest/previous-src"
+  echo "skew: previous release $prev ($prev_sha) against this commit"
+  GITHUB_SHA=$(git rev-parse HEAD) PREV_SHA=$prev_sha bash tools/device-smoke/skew_run.sh "$dest" || failed=1
 }
 
 skip_audit() { # No silent skips: a Go test that skipped in every step and ran in none fails, unless tools/skip-allowlist.txt names where it runs.
@@ -263,6 +282,7 @@ case $job in
   e2e | e2e-multi) e2e_job ;;
   skip-audit) skip_audit ;;
   platform) platform_job ;;
+  skew) skew_job ;; # the previous release against this commit; only when named
   release) check tools/release-rehearsal.sh ;; # the whole release deploy, three runs (deploy/README.md "Release deploy"); only when named
   *) echo "ci-job: unknown job '$job'" >&2; exit 2 ;;
 esac

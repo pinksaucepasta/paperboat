@@ -4,20 +4,21 @@ this host or connects to it. Phases, in order; each result is kept in ~/.local/s
 so running the same command again resumes where it stopped (a finished phase is not repeated; the deploy engine resumes by itself):
 
   ci       main's HEAD must have a green `CI` check (test.yml: macOS, Windows, every CircleCI job). Refused otherwise.
-  skew     tools/device-smoke/skew_check.sh against the previous release records paperboat/skew-check on HEAD; the repository
-           variable PAPERBOAT_SKEW_GATE=off skips it (pre-launch), as in release.yml.
-  tag      the annotated tag <version> on HEAD, pushed. The tag workflow builds the five products and the images, reads
-           the CI verdict, rehearses the release (tools/circle-test.sh release) and ends; it publishes nothing.
+  tag      the annotated tag <version> on HEAD, pushed. The tag workflow builds the five products and the images, reads the CI
+           verdict, rehearses the release (tools/circle-test.sh release), runs the skew check (tools/circle-test.sh skew) and, only
+           when all of that is green, creates the DRAFT release (qualified bytes, signed SHA256SUMS). It publishes nothing.
   build    waits for that run and requires it green.
-  deploy   release.py's steps (backup .. console) with the run's images and pb binaries. Red: that step is rolled back, nothing
-           is published, exit 1/2/3 as release.py.
-  publish  dispatches the publish run of release.yml (it requires the tag run's jobs, then the public version endpoints of the
-           whole fleet to report this commit, then publishes the draft release as latest, TUF, self-host) and waits for it.
+  deploy   release.py's steps (backup .. console) with the run's images and pb binaries. Red: that step is rolled back, the draft
+           stays unpublished, exit 1/2/3 as release.py.
+  fleet    every public version endpoint (tools/check_fleet_deployed.py, repository variable PAPERBOAT_FLEET) reports this commit.
+  publish  makes the draft release public (not yet Latest), dispatches the publish run of release.yml and waits for it: it signs the
+           TUF metadata fresh (versions chain on the live origin, so it cannot be pre-signed), activates it, marks the release Latest
+           and publishes the self-host bundle.
 """
 import json, re, shlex, subprocess, sys, tempfile, time
 from pathlib import Path
 
-PHASES = ("ci", "skew", "tag", "build", "deploy", "publish")
+PHASES = ("ci", "tag", "build", "deploy", "fleet", "publish")
 VERSION = re.compile(r"\d{4}\.\d{2}\.\d{2}\.(0|[1-9][0-9]*)")
 
 
@@ -75,23 +76,6 @@ class Chain:
             self.say(f"the CI check of {sha[:12]} is {state}; waiting")
             self.sleep(30)
 
-    def skew(self):
-        sha = self.state["sha"]
-        rc, gate = self.run_(["gh", "variable", "get", "PAPERBOAT_SKEW_GATE", "--repo", self.repo], None, 60)
-        gate = gate.strip() if rc == 0 else ""
-        if gate == "off":
-            self.say("skew gate off: pre-launch zero-compat (repository variable PAPERBOAT_SKEW_GATE=off); delete it at launch")
-            return
-        if gate not in ("", "on"):
-            raise Refused(f"PAPERBOAT_SKEW_GATE must be unset, on or off, not {gate!r}")
-        status = self.gh("api", f"repos/{self.repo}/commits/{sha}/status", "--jq",
-                         '[.statuses[] | select(.context == "paperboat/skew-check")][0].state // "missing"', what="reading the skew status")
-        if status == "success":
-            return
-        rc, text = self.run_(["env", "SKEW_CHECK_PUBLISH=1", str(self.root / "tools/device-smoke/skew_check.sh")], None, 4 * 3600)
-        if rc != 0:
-            raise Refused(f"the skew check failed (exit {rc}): {text.strip()[-300:]}; nothing was changed")
-
     def tag(self):
         sha, v = self.state["sha"], self.v
         rc, remote = self.run_(["git", "-C", str(self.root), "ls-remote", "origin", f"refs/tags/{v}", f"refs/tags/{v}^{{}}"], None, 120)
@@ -145,8 +129,21 @@ class Chain:
             self.state["deploy_exit"] = code
             raise Refused(f"deploy/release.py exited {code}: the draft release stays unpublished (see the state file of {sha})")
 
+    def fleet(self):
+        sha = self.state["sha"]
+        rc, fleet = self.run_(["gh", "variable", "get", "PAPERBOAT_FLEET", "--repo", self.repo], None, 60)
+        if rc != 0 or not fleet.strip():
+            raise Refused("the repository variable PAPERBOAT_FLEET is not set (tools/check_fleet_deployed.py)")
+        rc, text = self.run_([sys.executable, str(self.root / "tools/check_fleet_deployed.py"), "--release", sha, "--fleet", fleet.strip(), "--attempts", "20", "--interval", "30"], None, 3600)
+        self.say(text.strip()[-800:])
+        if rc != 0:
+            raise Refused("the fleet does not run this release yet; nothing is published")
+
     def publish(self):
         v, run = self.v, self.state["run"]
+        draft = self.gh("release", "view", v, "--repo", self.repo, "--json", "isDraft", "--jq", ".isDraft", what=f"reading the draft release {v} (the tag run's draft-release job creates it)")
+        if draft == "true":  # public, not Latest: the TUF metadata must go live before Latest moves (release.yml release-publication)
+            self.gh("release", "edit", v, "--repo", self.repo, "--draft=false", "--latest=false")
         since = self.state.get("dispatched") or self.wall()
         if not self.state.get("dispatched"):
             self.state["dispatched"] = since
@@ -197,7 +194,7 @@ class Chain:
                 self.save()
                 if phase == "deploy":
                     return self.state.get("deploy_exit", 1)
-                return 3 if phase in ("ci", "skew", "tag") else 1
+                return 3 if phase in ("ci", "tag") else 1
             self.state["phases"][phase] = "ok"
             self.save()
         self.say(f"release {self.v} done: deployed and published")
