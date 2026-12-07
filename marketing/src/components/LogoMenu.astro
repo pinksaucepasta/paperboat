@@ -1,0 +1,109 @@
+---
+/**
+ * Right-clicking the logo in the header or footer opens a small menu: copy the logo as SVG, download it, or open
+ * the brand page. Other pages' links keep the browser's own menu. Files come from brand-assets.mjs.
+ */
+const svgPath = "/brand/paperboat-lockup-color.svg"
+---
+
+<div class="logo-menu" role="menu" aria-label="Paperboat logo" hidden data-logo-menu data-svg={svgPath}>
+  <button type="button" role="menuitem" class="logo-menu-item" data-copy>Copy logo as SVG</button>
+  <a role="menuitem" class="logo-menu-item" href={svgPath} download>Download logo as SVG</a>
+  <a role="menuitem" class="logo-menu-item" href="/brand/">Brand and press kit</a>
+</div>
+
+<script>
+  const menu = document.querySelector<HTMLElement>("[data-logo-menu]")!
+  const copy = menu.querySelector<HTMLButtonElement>("[data-copy]")!
+  const items = [...menu.querySelectorAll<HTMLElement>(".logo-menu-item")]
+  const copyLabel = copy.textContent
+  let opener: HTMLElement | null = null
+
+  const close = (refocus = false) => {
+    if (menu.hidden) return
+    menu.hidden = true
+    copy.textContent = copyLabel
+    if (refocus) opener?.focus()
+  }
+
+  const open = (x: number, y: number) => {
+    menu.hidden = false
+    const { width, height } = menu.getBoundingClientRect()
+    menu.style.left = `${Math.max(8, Math.min(x, innerWidth - width - 8))}px`
+    menu.style.top = `${Math.max(8, Math.min(y, innerHeight - height - 8))}px`
+    items[0].focus()
+  }
+
+  document.querySelectorAll<HTMLElement>(".nav .lockup, .footer .lockup").forEach((logo) => {
+    logo.addEventListener("contextmenu", (event) => {
+      event.preventDefault()
+      opener = logo
+      open(event.clientX, event.clientY)
+    })
+  })
+
+  copy.addEventListener("click", async () => {
+    try {
+      const svg = await (await fetch(menu.dataset.svg!)).text()
+      await navigator.clipboard.writeText(svg)
+      copy.textContent = "Copied"
+      setTimeout(() => close(true), 700)
+    } catch {
+      copy.textContent = "Couldn't copy"
+    }
+  })
+
+  items.forEach((item) => item.addEventListener("click", () => item !== copy && close()))
+
+  menu.addEventListener("keydown", (event) => {
+    const at = items.indexOf(document.activeElement as HTMLElement)
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault()
+      items[(at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus()
+    } else if (event.key === "Escape" || event.key === "Tab") {
+      event.preventDefault()
+      close(true)
+    }
+  })
+
+  document.addEventListener("pointerdown", (event) => {
+    if (!menu.contains(event.target as Node)) close()
+  })
+  addEventListener("scroll", () => close(), { passive: true })
+  addEventListener("resize", () => close())
+  addEventListener("blur", () => close())
+</script>
+
+<style>
+  .logo-menu {
+    position: fixed;
+    z-index: 100;
+    display: grid;
+    min-width: 220px;
+    padding: var(--s1);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+    box-shadow: var(--shadow-panel);
+  }
+
+  .logo-menu[hidden] {
+    display: none;
+  }
+
+  .logo-menu-item {
+    display: block;
+    padding: var(--s2) var(--s3);
+    border-radius: 8px;
+    font-size: var(--text-ui);
+    text-align: left;
+    color: var(--ink);
+    text-decoration: none;
+  }
+
+  .logo-menu-item:hover,
+  .logo-menu-item:focus-visible {
+    background: var(--surface);
+    outline: none;
+  }
+</style>
