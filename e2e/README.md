@@ -177,9 +177,19 @@ browser steps screenshots and a HAR. Everything text is redacted.
 
 Platforms: `linux` `macos` `windows` `debian` `ubuntu` `alpine` `web`. The three container platforms belong to
 the Docker row (G-07) only; every other device row runs on the three hosts. `web` is a browser-only row: one cell
-stands for every OS. Container image tags are pinned only in `core/platforms.py`. No image is ever built:
-containers are the stock official ones, installed with the published one-liner, running
+stands for every OS. Container image tags are pinned only in `core/platforms.py`. The container rows build no image:
+their containers are the stock official ones, installed with the published one-liner, running
 `pb daemon --foreground` (no systemd).
+
+## Packed Linux machines (the default; `E2E_PACK=0` turns it off)
+
+A runner-started cell's Linux machines are containers on a pool host shared with other cells (`fixtures/packed.py`,
+`hostbudget.Place`), made for the cell and removed with it, each with its own address, hostname and ssh host keys. The
+kind follows the cell's rows (`core/plan.py`): `plain` when every row has `box=...` (pb's container mode, no systemd, 1
+unit); else `systemd` (privileged, driven over ssh as a Linux host, 2 units; `boxpool.sh box`); a `real=...` row keeps
+whole hosts (G-47 reboot, G-32 region by egress address, G-48 sign-in burst from the shared address). A group's `box`
+rows run as a cell of their own (`<name>-box`). A host's units come from its memory (`E2E_PACK_UNITS` overrides). The
+browser runner stays a host (slots, below); macOS and Windows machines are hosts.
 
 ## Linux hosts on Modal (`E2E_MODAL=1`)
 
