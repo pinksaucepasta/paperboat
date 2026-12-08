@@ -4,6 +4,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
 	"sync"
 	"time"
@@ -26,7 +27,14 @@ func (s *hostBandwidthService) Shutdown(ctx context.Context) error {
 		}
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		s.err = s.recorder.Close(closeCtx)
+		err := s.recorder.Close(closeCtx)
+		// Close persists the final counters before reporting them, and the next generation resumes delivery, so a
+		// control-plane failure here (network refused, deadline) loses nothing; storage failures stay real.
+		var staged interface{ DiagnosticStage() string }
+		if errors.As(err, &staged) && staged.DiagnosticStage() == "control_request" {
+			err = nil
+		}
+		s.err = err
 	})
 	return s.err
 }
