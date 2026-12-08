@@ -259,6 +259,7 @@ policy_job() {
   check python3 tools/check_domains.py; in_dir tools python3 -m unittest test_check_domains
   check python3 tools/check_doc_links.py; in_dir tools python3 -m unittest test_check_doc_links
   in_dir tools python3 -m unittest test_check_server_deployed test_check_fleet_deployed
+  in_dir tools python3 -m unittest test_console_sourcemaps
   check python3 -m unittest discover -s deploy -p 'test_*.py'
   d=$(ls server/internal/db/migrations | sed -n 's/^\([0-9][0-9]*\)_.*/\1/p' | sort | uniq -d)
   [ -z "$d" ] || { echo "duplicate migration numbers: $d"; failed=1; }
