@@ -10,6 +10,7 @@ from e2e.fixtures import devices, durations, hostbudget, packed, pool
 from e2e.platforms.container import PackedDevice
 from e2e.platforms.linux import LinuxDevice
 from e2e.selftests.test_hostbudget import world_of
+from e2e.suites.golden import g13_ssh
 
 BOARD = ''.join(f'linuxpool-{slot} up FREE\n' for slot in range(1, 5))
 
@@ -211,6 +212,29 @@ class Rename(unittest.TestCase):
         self.assertRaises(V.SetupError, device.set_hostname, 'g08-x')
         self.assertEqual((device.hostname, device.host.run.call_count), ('old', 1))
         self.assertRaises(ValueError, device.set_hostname, 'x; reboot')
+
+
+class RotatedHostKey(unittest.TestCase):
+    def test_a_box_that_got_new_host_keys_is_forgotten_by_name_and_others_are_left_alone(self):
+        box = mock.Mock(box_on='linuxpool-1', host=mock.Mock(claimed_as='az-box-cab12'))
+        with mock.patch.object(packed.subprocess, 'run', return_value=mock.Mock(returncode=0)) as run:
+            packed.forget_host_key(box)
+            packed.forget_host_key(mock.Mock(box_on=None))
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args.args[0],
+                         ['ssh-keygen', '-q', '-f', str(packed.BOX_KNOWN_HOSTS), '-R', 'az-box-cab12'])
+
+    def test_a_key_that_could_not_be_forgotten_is_a_setup_failure(self):
+        box = mock.Mock(box_on='linuxpool-1', host=mock.Mock(claimed_as='az-box-cab12'))
+        with mock.patch.object(packed.subprocess, 'run', return_value=mock.Mock(returncode=255, stderr='no')):
+            self.assertRaises(V.SetupError, packed.forget_host_key, box)
+
+    def test_g13_forgets_it_after_each_change_of_the_keys(self):
+        t, device = mock.Mock(), mock.Mock(platform=P.LINUX, box_on='linuxpool-1')
+        with mock.patch.object(g13_ssh.packed, 'forget_host_key') as forget:
+            g13_ssh.rotate_host_key(t, device)
+            g13_ssh.set_host_key(t, device, 'private', 'public')
+        self.assertEqual(forget.call_args_list, [mock.call(device), mock.call(device)])
 
 
 if __name__ == '__main__':

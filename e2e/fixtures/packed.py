@@ -6,11 +6,27 @@ system services gets a privileged systemd container reached over ssh (tools/devi
 harness drives exactly as a Linux host."""
 import secrets
 import subprocess
+from pathlib import Path
 
 from e2e.core import config, platforms as P, verdict as V
 from e2e.fixtures import pool
 from e2e.platforms.container import ContainerDevice, PackedDevice
 from e2e.platforms.linux import LinuxDevice
+
+
+# the file boxpool.sh pins each box's ssh host key in (its KNOWN), under the box's name
+BOX_KNOWN_HOSTS = Path.home() / '.ssh' / 'boxpool_known_hosts'
+
+
+def forget_host_key(device):
+    """After a row changed a box's sshd host keys on purpose: the controller still pins the old key, so ssh would refuse
+    the box from then on. Anything that is not a box: nothing to do."""
+    if not getattr(device, 'box_on', None):
+        return
+    done = subprocess.run(['ssh-keygen', '-q', '-f', str(BOX_KNOWN_HOSTS), '-R', device.host.claimed_as],
+                          capture_output=True, text=True, timeout=30, check=False, stdin=subprocess.DEVNULL)
+    if done.returncode:
+        raise V.SetupError(f'could not forget the old host key of {device.host.claimed_as}: {done.stderr[-300:]}')
 
 
 def boxpool(*arguments, timeout=900):
