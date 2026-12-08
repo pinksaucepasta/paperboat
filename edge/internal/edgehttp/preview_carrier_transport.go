@@ -369,13 +369,19 @@ func (r *DataCarrierPreviewRegistry) DetachAdmission(admission datacarrier.Expec
 		}
 		return ErrDataCarrierPreviewRegistryStale
 	}
-	r.dropStandbyLocked(admission.RouteID)
 	delete(r.byRoute, admission.RouteID)
 	delete(r.byHost, entry.host)
 	entry.close()
 	if serverDone(entry.route.Server) {
-		r.lost.mark(entry.host) // the carrier closed (not a withdrawal); the machine re-dials
+		// The carrier closed (not a withdrawal): the machine's standby carrier of the route serves on at
+		// once, as detachEntry does; only with none left does a request hold for the re-dial.
+		r.promoteStandbyLocked(admission.RouteID)
+		if _, kept := r.byRoute[admission.RouteID]; !kept {
+			r.lost.mark(entry.host)
+		}
+		return nil
 	}
+	r.dropStandbyLocked(admission.RouteID)
 	return nil
 }
 

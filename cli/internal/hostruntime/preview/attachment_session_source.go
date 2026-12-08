@@ -487,9 +487,11 @@ func (s *MachineAttachmentSessionSource) prepareCarrier(accountID, hostID, machi
 		return machineAttachmentSessionKey{}, connector.DataCarrierIdentity{}, tls.Certificate{}, connector.NetworkDialerConfig{}, connector.DataCarrierPoolConfig{}, err
 	}
 	poolConfig := s.carrier
-	poolConfig.MaximumCarriers = 1
+	// A primary and a standby carrier to this edge, as cloudflared keeps several HA connections: when
+	// one dies the edge sends new requests to the other at once, and the pool re-dials the lost one.
+	poolConfig.MaximumCarriers = 2
 	poolConfig.EdgeID, poolConfig.EdgeProcessEpoch = edgeNodeID, edgeProcessEpoch
-	poolConfig.FailureDomains = []string{edgeNodeID}
+	poolConfig.FailureDomains = []string{edgeNodeID, edgeNodeID + "/standby"}
 	poolConfig.Session = liveIdentity
 	switch {
 	case hasHTTP3 && hasHTTP2:

@@ -52,15 +52,27 @@ type DataCarrierRouteRegistry struct {
 	once             sync.Once
 	mu               sync.RWMutex
 	closed           bool
-	byKey            map[string]*dataCarrierRouteEntry
-	connected        chan struct{}
+	// byKey holds every attached carrier, keyed by its identity plus an attach serial: a machine keeps a
+	// primary and a standby carrier of one identity on each edge (cloudflared's HA connections), so a
+	// carrier that dies leaves a live sibling serving new requests at once instead of a re-attach wait.
+	byKey map[string]*dataCarrierRouteEntry
+	// replicas indexes byKey by identity key, oldest first, at most maximumCarrierReplicas each.
+	replicas  map[string][]*dataCarrierRouteEntry
+	serial    uint64
+	connected chan struct{}
 	// lost records tunnels whose carrier just ended, so a request holds for the re-attach.
 	lost lostCarriers
 }
 
 func tunnelLossKey(accountID, tunnelID string) string { return accountID + "/" + tunnelID }
 
+// maximumCarrierReplicas bounds the carriers one identity keeps on an edge: the machine's primary and
+// standby plus one reconnect each that overlaps a not-yet-detected dead predecessor. Attaching past it
+// evicts the oldest, as a same-identity attach replaced its predecessor before standby carriers.
+const maximumCarrierReplicas = 4
+
 type dataCarrierRouteEntry struct {
+	key                       string
 	identity                  datacarrier.Identity
 	machineIdentityPublicKey  string
 	machineIdentityThumbprint string
@@ -118,7 +130,7 @@ func NewDataCarrierRouteRegistry(config DataCarrierRouteRegistryConfig) (*DataCa
 	if err != nil {
 		return nil, ErrDataCarrierRouteInvalid
 	}
-	return &DataCarrierRouteRegistry{ingressAuthority: config.IngressAuthority, ingressLimits: limits, usage: config.Usage, publicTCPIdle: config.PublicTCPIdleTimeout, addressAllowed: config.AddressAllowed, done: make(chan struct{}), byKey: make(map[string]*dataCarrierRouteEntry), connected: make(chan struct{}, 1)}, nil
+	return &DataCarrierRouteRegistry{ingressAuthority: config.IngressAuthority, ingressLimits: limits, usage: config.Usage, publicTCPIdle: config.PublicTCPIdleTimeout, addressAllowed: config.AddressAllowed, done: make(chan struct{}), byKey: make(map[string]*dataCarrierRouteEntry), replicas: make(map[string][]*dataCarrierRouteEntry), connected: make(chan struct{}, 1)}, nil
 }
 
 // Attach registers one already-authenticated server. The Server identity is
@@ -164,27 +176,34 @@ func (r *DataCarrierRouteRegistry) attachState(server *datacarrier.Server, machi
 		return ErrDataCarrierRouteInvalid
 	}
 	entry := &dataCarrierRouteEntry{identity: identity, machineIdentityPublicKey: machineIdentityPublicKey, machineIdentityThumbprint: machineIdentityThumbprint, server: server, done: make(chan struct{}), state: normalizeReplicaState(state)}
-	key := carrierRouteIdentityKey(identity)
+	identityKey := carrierRouteIdentityKey(identity)
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
 		return ErrDataCarrierRouteUnavailable
 	}
-	old := r.byKey[key]
-	if old != nil {
-		if old.server == server {
-			if old.machineIdentityPublicKey != "" && (old.machineIdentityPublicKey != machineIdentityPublicKey || old.machineIdentityThumbprint != machineIdentityThumbprint) {
-				r.mu.Unlock()
-				return ErrDataCarrierRouteUnavailable
-			}
-			old.machineIdentityPublicKey = machineIdentityPublicKey
-			old.machineIdentityThumbprint = machineIdentityThumbprint
+	if old := r.replicaFor(server); old != nil {
+		if old.machineIdentityPublicKey != "" && (old.machineIdentityPublicKey != machineIdentityPublicKey || old.machineIdentityThumbprint != machineIdentityThumbprint) {
 			r.mu.Unlock()
-			return nil
+			return ErrDataCarrierRouteUnavailable
 		}
-		old.once.Do(func() { close(old.done) })
+		old.machineIdentityPublicKey = machineIdentityPublicKey
+		old.machineIdentityThumbprint = machineIdentityThumbprint
+		r.mu.Unlock()
+		return nil
 	}
+	siblings := r.replicas[identityKey]
+	for len(siblings) >= maximumCarrierReplicas {
+		oldest := siblings[0]
+		siblings = siblings[1:]
+		delete(r.byKey, oldest.key)
+		oldest.once.Do(func() { close(oldest.done) })
+	}
+	r.serial++
+	key := identityKey + "\x00" + fmt.Sprint(r.serial)
+	entry.key = key
 	r.byKey[key] = entry
+	r.replicas[identityKey] = append(siblings, entry)
 	r.mu.Unlock()
 	select {
 	case r.connected <- struct{}{}:
@@ -206,11 +225,10 @@ func (r *DataCarrierRouteRegistry) UpdateReplicaState(server *datacarrier.Server
 	if err := validateReplicaState(server, state); err != nil {
 		return err
 	}
-	key := carrierRouteIdentityKey(server.Identity())
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	entry := r.byKey[key]
-	if entry == nil || entry.server != server {
+	entry := r.replicaFor(server)
+	if entry == nil {
 		return ErrDataCarrierRouteUnavailable
 	}
 	entry.state = normalizeReplicaState(state)
@@ -223,7 +241,7 @@ func (r *DataCarrierRouteRegistry) recordOpenLatency(entry *dataCarrierRouteEntr
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	current := r.byKey[carrierRouteIdentityKey(entry.identity)]
+	current := r.byKey[entry.key]
 	if current != entry || len(entry.state.RouteIDs) == 0 {
 		return
 	}
@@ -309,10 +327,71 @@ func (r *DataCarrierRouteRegistry) detach(entry *dataCarrierRouteEntry, key stri
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if current := r.byKey[key]; current == entry {
-		delete(r.byKey, key)
-		entry.once.Do(func() { close(entry.done) })
-		r.lost.mark(tunnelLossKey(entry.identity.AccountID, entry.identity.TunnelID))
+		r.remove(entry)
+		if !r.siblingLive(entry) {
+			r.lost.mark(tunnelLossKey(entry.identity.AccountID, entry.identity.TunnelID))
+		}
 	}
+}
+
+// remove deletes entry from both indexes and ends its watch; the caller holds r.mu.
+func (r *DataCarrierRouteRegistry) remove(entry *dataCarrierRouteEntry) {
+	delete(r.byKey, entry.key)
+	identityKey := carrierRouteIdentityKey(entry.identity)
+	siblings := r.replicas[identityKey]
+	for index, sibling := range siblings {
+		if sibling == entry {
+			siblings = append(siblings[:index:index], siblings[index+1:]...)
+			break
+		}
+	}
+	if len(siblings) == 0 {
+		delete(r.replicas, identityKey)
+	} else {
+		r.replicas[identityKey] = siblings
+	}
+	entry.once.Do(func() { close(entry.done) })
+}
+
+// replicaFor returns the entry server is attached as; the caller holds r.mu.
+func (r *DataCarrierRouteRegistry) replicaFor(server *datacarrier.Server) *dataCarrierRouteEntry {
+	for _, entry := range r.replicas[carrierRouteIdentityKey(server.Identity())] {
+		if entry.server == server {
+			return entry
+		}
+	}
+	return nil
+}
+
+// siblingLive reports whether another carrier of entry's tunnel is still attached, so its loss needs no
+// re-attach hold: new requests go to that sibling at once. The caller holds r.mu.
+func (r *DataCarrierRouteRegistry) siblingLive(entry *dataCarrierRouteEntry) bool {
+	for _, sibling := range r.byKey {
+		if sibling != entry && sibling.identity.AccountID == entry.identity.AccountID && sibling.identity.TunnelID == entry.identity.TunnelID && !serverDone(sibling.server) {
+			return true
+		}
+	}
+	return false
+}
+
+// exactEntry returns the best carrier attached under identity: a live, not draining one first, then
+// the least loaded, then the newest. The caller holds r.mu.
+func (r *DataCarrierRouteRegistry) exactEntry(identity datacarrier.Identity) *dataCarrierRouteEntry {
+	var best *dataCarrierRouteEntry
+	bestRank, bestLoad := -1, 0
+	for _, entry := range r.replicas[carrierRouteIdentityKey(identity)] {
+		rank, load := 0, 0
+		if entry.server != nil && !serverDone(entry.server) {
+			rank, load = 1, entry.server.ActiveStreams()
+			if !entry.server.DrainingNow() {
+				rank = 2
+			}
+		}
+		if rank > bestRank || rank == bestRank && load <= bestLoad {
+			best, bestRank, bestLoad = entry, rank, load
+		}
+	}
+	return best
 }
 
 // Detach is pointer-fenced so a closed/replaced carrier cannot remove a new
@@ -321,19 +400,14 @@ func (r *DataCarrierRouteRegistry) Detach(server *datacarrier.Server) error {
 	if r == nil || server == nil {
 		return ErrDataCarrierRouteInvalid
 	}
-	key := carrierRouteIdentityKey(server.Identity())
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	entry := r.byKey[key]
+	entry := r.replicaFor(server)
 	if entry == nil {
 		return nil
 	}
-	if entry.server != server {
-		return ErrDataCarrierRouteUnavailable
-	}
-	delete(r.byKey, key)
-	entry.once.Do(func() { close(entry.done) })
-	if serverDone(server) {
+	r.remove(entry)
+	if serverDone(server) && !r.siblingLive(entry) {
 		r.lost.mark(tunnelLossKey(entry.identity.AccountID, entry.identity.TunnelID))
 	}
 	return nil
@@ -366,9 +440,8 @@ func (r *DataCarrierRouteRegistry) Close() error {
 	r.once.Do(func() {
 		r.mu.Lock()
 		r.closed = true
-		for key, entry := range r.byKey {
-			delete(r.byKey, key)
-			entry.once.Do(func() { close(entry.done) })
+		for _, entry := range r.byKey {
+			r.remove(entry)
 		}
 		r.mu.Unlock()
 		close(r.done)
@@ -423,7 +496,8 @@ func (r *DataCarrierRouteRegistry) entriesFor(rule route.RouteRule, requestID st
 	defer r.mu.RUnlock()
 	var eligible []*dataCarrierRouteEntry
 	for _, entry := range r.byKey {
-		if !carrierForRoute(entry, rule) {
+		// A closed carrier awaiting its detach is never picked: its live standby serves at once.
+		if !carrierForRoute(entry, rule) || serverDone(entry.server) {
 			continue
 		}
 		// Legacy exact assignments remain usable until their admission metadata
@@ -466,7 +540,7 @@ func (r *DataCarrierRouteRegistry) entryForExactAssignment(rule route.RouteRule)
 	identity := datacarrier.Identity{AccountID: rule.AccountID, HostID: rule.HostID, TunnelID: rule.TunnelID, ConnectorID: rule.ConnectorID, SessionID: rule.ConnectorSessionID, ProcessGeneration: rule.ConnectorProcessGeneration, Generation: rule.ConfigGeneration}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	entry := r.byKey[carrierRouteIdentityKey(identity)]
+	entry := r.exactEntry(identity)
 	if entry == nil {
 		return nil, fmt.Errorf("%w: exact carrier missing for %s (host %s session %s)", ErrDataCarrierRouteUnavailable, rule.RouteID, rule.HostID, rule.ConnectorSessionID)
 	}

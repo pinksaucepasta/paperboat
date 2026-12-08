@@ -117,6 +117,9 @@ func TestDurableReplicaOldSessionCleanupCannotRemoveReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	selected, err := registry.entryFor(rule, "request_after_cleanup")
+	for deadline := time.Now().Add(2 * time.Second); registry.Len() != 1 && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
 	if err != nil || selected.server != newServer || registry.Len() != 1 {
 		t.Fatalf("selected=%v len=%d err=%v", selected, registry.Len(), err)
 	}

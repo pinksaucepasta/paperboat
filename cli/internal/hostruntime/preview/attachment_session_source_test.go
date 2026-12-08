@@ -116,10 +116,10 @@ func TestMachineAttachmentSessionSourceSharesAndReleasesMachineCarrier(t *testin
 	}
 	capturedEndpoint, capturedPool := endpointConfig, poolConfig
 	mu.Unlock()
-	if capturedPool.MaximumCarriers != 1 || capturedPool.Preferred != connector.HTTP3 || capturedPool.Fallback != connector.HTTP2 || capturedPool.SingleTransport {
+	if capturedPool.MaximumCarriers != 2 || capturedPool.Preferred != connector.HTTP3 || capturedPool.Fallback != connector.HTTP2 || capturedPool.SingleTransport {
 		t.Fatalf("pool config = %+v", capturedPool)
 	}
-	if capturedPool.EdgeID != admission.Binding.EdgeNodeID || len(capturedPool.FailureDomains) != 1 || capturedPool.FailureDomains[0] != admission.Binding.EdgeNodeID {
+	if capturedPool.EdgeID != admission.Binding.EdgeNodeID || len(capturedPool.FailureDomains) != 2 || capturedPool.FailureDomains[0] != admission.Binding.EdgeNodeID || capturedPool.FailureDomains[1] != admission.Binding.EdgeNodeID+"/standby" {
 		t.Fatalf("pool binding = %+v", capturedPool)
 	}
 	if capturedEndpoint.QUIC.Address != "edge.example.test:9443" || capturedEndpoint.TCPMux.Address != "edge.example.test:8443" {

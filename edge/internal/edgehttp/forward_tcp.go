@@ -107,7 +107,7 @@ func (r *DataCarrierRouteRegistry) carrierFor(d connectorprotocol.IngressDecisio
 	identity := datacarrier.Identity{AccountID: d.Binding.AccountID, HostID: d.Binding.HostID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	entry := r.byKey[carrierRouteIdentityKey(identity)]
+	entry := r.exactEntry(identity)
 	return !r.closed && entry != nil && entry.server != nil
 }
 

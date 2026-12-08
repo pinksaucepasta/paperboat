@@ -72,7 +72,7 @@ func (r *DataCarrierRouteRegistry) ForwardPublicTCP(ctx context.Context, connect
 	defer lease.Release()
 	identity := datacarrier.Identity{AccountID: open.AccountID, HostID: authority.Binding.HostID, TunnelID: open.TunnelID, ConnectorID: open.ConnectorID, SessionID: open.SessionID, ProcessGeneration: open.ProcessGeneration, Generation: open.Generation}
 	r.mu.RLock()
-	entry := r.byKey[carrierRouteIdentityKey(identity)]
+	entry := r.exactEntry(identity)
 	if r.closed || entry == nil || entry.server == nil {
 		r.mu.RUnlock()
 		return ErrDataCarrierRouteUnavailable

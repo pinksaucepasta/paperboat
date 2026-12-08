@@ -42,6 +42,9 @@ type DataCarrierPool struct {
 	maximumCarriers int
 	retries         map[int]carrierSlotRetry
 	fallbackUntil   time.Time
+	// redial wakes the repair loop when a carrier ends, so its slot is dialed again at once instead of
+	// at the next repair tick (cloudflared re-dials a lost HA connection right away).
+	redial chan struct{}
 	// slotCarriers is the last carrier of each slot, so the log can say what a new one replaced; guarded by mu.
 	slotCarriers map[int]*DataCarrier
 	// healthClock drives the health monitor; nil is real time. Tests step it.
@@ -101,6 +104,7 @@ func NewDataCarrierPool(ctx context.Context, config DataCarrierPoolConfig, diale
 		targetExpiry:    config.TargetsExpireAt,
 		maximumCarriers: config.MaximumCarriers,
 		retries:         make(map[int]carrierSlotRetry),
+		redial:          make(chan struct{}, 1),
 	}, nil
 }
 
@@ -328,6 +332,10 @@ func (p *DataCarrierPool) acceptCarrier(carrier *DataCarrier, target DataCarrier
 	for {
 		stream, open, err := carrier.AcceptStream(p.ctx)
 		if err != nil {
+			select {
+			case p.redial <- struct{}{}:
+			default: // a redial is already pending
+			}
 			return
 		}
 		stream.edgeTarget = target
@@ -507,6 +515,7 @@ func (p *DataCarrierPool) repair() {
 		case <-p.ctx.Done():
 			return
 		case <-timer.C:
+		case <-p.redial:
 		}
 		p.mu.RLock()
 		state := p.state
@@ -525,7 +534,10 @@ const preferFallbackFor = 5 * time.Minute
 
 func (p *DataCarrierPool) dialWithFallback(ctx context.Context, slot int) (DataCarrierDialResult, Transport, int, error) {
 	first, second := p.config.Preferred, p.config.Fallback
-	if time.Now().Before(p.fallbackUntil) {
+	// A standby carrier to the same edge (an odd slot of a pool without placement targets) dials the
+	// other transport first, so one network fault (UDP blocked mid-session) does not end both.
+	standby := len(p.targets) == 0 && slot%2 == 1 && first != second
+	if time.Now().Before(p.fallbackUntil) != standby {
 		first, second = second, first
 	}
 	request := func(transport Transport, attempt int) DataCarrierDialRequest {
@@ -549,9 +561,12 @@ func (p *DataCarrierPool) dialWithFallback(ctx context.Context, slot int) (DataC
 		if err := validateDataCarrierDialResult(secondRequest, secondResult); err != nil {
 			return DataCarrierDialResult{}, second, 2, err
 		}
-		if second == p.config.Fallback {
+		// The standby's own transport order says nothing about the primary's.
+		switch {
+		case standby:
+		case second == p.config.Fallback:
 			p.fallbackUntil = time.Now().Add(preferFallbackFor)
-		} else {
+		default:
 			p.fallbackUntil = time.Time{}
 		}
 		return secondResult, second, 2, nil
