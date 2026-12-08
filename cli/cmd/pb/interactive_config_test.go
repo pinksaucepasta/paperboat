@@ -83,14 +83,14 @@ func TestGitHubConnectionPollingCancellation(t *testing.T) {
 
 func TestConfigSyncEnrollmentOnlyTreatsPureMissingRegistrationAsNotEnrolled(t *testing.T) {
 	missing := &os.PathError{Op: "lstat", Path: "/private/identity/machine-registration.json", Err: os.ErrNotExist}
-	if err := configSyncEnrollmentError("", missing); err == nil || !strings.Contains(err.Error(), "not enrolled") {
+	if err := configSyncEnrollmentError("", missing); err == nil || !strings.Contains(err.Error(), "has not been added") {
 		t.Fatalf("missing registration error=%v, want setup guidance", err)
 	}
 
 	operationalCause := errors.New("operation failed")
 	joined := &os.PathError{Op: "lstat", Path: "/private/identity/machine-registration.json", Err: errors.Join(os.ErrNotExist, operationalCause)}
 	err := configSyncEnrollmentError("", joined)
-	if err == nil || strings.Contains(err.Error(), "not enrolled") || !errors.Is(err, operationalCause) {
+	if err == nil || strings.Contains(err.Error(), "has not been added") || !errors.Is(err, operationalCause) {
 		t.Fatalf("mixed registration failure was misclassified or lost: %v", err)
 	}
 	var pathErr *os.PathError

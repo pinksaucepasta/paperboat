@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
@@ -13,10 +14,22 @@ func TestSignedOutJSONRefusalIsAuthenticationRequired(t *testing.T) {
 		{"machine", "list"},
 		{"machine", "rename", "target", "other"},
 		{"session", "list"},
+		{"inbox", "path"},
+		{"inbox", "set", os.TempDir()},
+		{"config", "sync", "validate"},
+		{"config", "sync", "apply", "--yes"},
 	} {
 		t.Run(strings.Join(command, " "), func(t *testing.T) {
 			_, configPath := localDaemonReadinessTestConfig(t, false)
 			var stdout, stderr bytes.Buffer
+			if command[0] == "config" {
+				// the review commands read the machine's source file first
+				if code := run(t.Context(), []string{"--config", configPath, "--no-customization", "config", "sync", "init"}, &stdout, &stderr); code != 0 {
+					t.Fatalf("config sync init code=%d stderr=%q", code, stderr.String())
+				}
+				stdout.Reset()
+				stderr.Reset()
+			}
 			code := run(t.Context(), append([]string{"--config", configPath, "--no-customization", "--json"}, command...), &stdout, &stderr)
 			var document struct {
 				OK    bool `json:"ok"`

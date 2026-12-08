@@ -147,6 +147,11 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 	}
 	owner := soleCommandOwner(err)
 	switch typed := owner.(type) {
+	case commandPreparationFailure:
+		// A computer that was never added is signed out: its step is pb login.
+		if typed.step == prepareMachineNotAdded {
+			result.Code, result.Category, result.StateChanged = "authentication_required", "authentication", false
+		}
 	case *envCommandFailure:
 		if failure.kind != commandOperational && failure.kind != commandRejected {
 			break
