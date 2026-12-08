@@ -1,0 +1,42 @@
+---
+/**
+ * The bottom of the footer: a paper boat on dark water at night (public/footer/sea-*, the
+ * lower part of the picture; its sky was pure black). It slides up under the links and fades in from the footer's black, so it reads as the
+ * footer's background rather than a picture below it. Narrow screens crop its left side, keeping the boat at the right.
+ */
+---
+
+<div class="portal" aria-hidden="true">
+  <picture>
+    <source
+      type="image/webp"
+      srcset="/footer/sea-1000.webp 1000w, /footer/sea-2000.webp 2000w"
+      sizes="max(100vw, 640px)"
+    />
+    <img src="/footer/sea-1000.webp" alt="" width="2000" height="514" loading="lazy" decoding="async" />
+  </picture>
+</div>
+
+<style>
+  .portal {
+    position: relative;
+    z-index: -1;
+    display: flex;
+    justify-content: flex-end;
+    margin-top: var(--s5);
+    overflow-x: clip;
+    pointer-events: none;
+  }
+
+  /* The top of the picture melts into the footer's black, and its sides fade too, so no edge shows anywhere. */
+  .portal img {
+    display: block;
+    flex: none;
+    width: max(100vw, 640px);
+    max-width: none;
+    height: auto;
+    mask-image: linear-gradient(to bottom, transparent 0%, #000 25%), linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
+    mask-composite: intersect;
+    -webkit-mask-composite: source-in;
+  }
+</style>

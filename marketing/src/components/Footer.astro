@@ -1,14 +1,12 @@
 ---
 import Lockup from "../../../brand/src/components/Lockup.astro"
 import { footerColumns, legalLinks } from "../nav"
-import { boatPath, linkTarget, socials } from "../site"
+import Portal from "./Portal.astro"
+import { linkTarget, socials } from "../site"
 ---
 
 <footer class="footer">
-  <!-- A large, faint boat in the bottom right corner, running off the right and bottom edges. -->
-  <svg class="footer-boat" viewBox="0 0 600 360" aria-hidden="true">
-    <path fill-rule="evenodd" fill="currentColor" d={boatPath} />
-  </svg>
+  <img class="footer-art" src="/footer/sea-2000.webp" alt="" width="2000" height="514" loading="lazy" decoding="async" />
   <div class="wrap footer-inner">
     <div class="footer-brand">
       <Lockup />
@@ -46,7 +44,7 @@ import { boatPath, linkTarget, socials } from "../site"
       ))
     }
   </div>
-  <div class="wrap">
+  <div class="wrap footer-bottom">
     <div class="footer-base">
       <p>© 2026 Paperboat</p>
       <nav aria-label="Legal">
@@ -63,6 +61,7 @@ import { boatPath, linkTarget, socials } from "../site"
       </nav>
     </div>
   </div>
+  <Portal />
 </footer>
 
 <style>
@@ -71,7 +70,7 @@ import { boatPath, linkTarget, socials } from "../site"
     position: relative;
     isolation: isolate;
     overflow: hidden;
-    padding-block: clamp(56px, 7vw, 88px) var(--s6);
+    padding-top: clamp(56px, 7vw, 88px);
     background: #010106;
     color: rgb(255 255 255 / 0.6);
   }
@@ -200,33 +199,35 @@ import { boatPath, linkTarget, socials } from "../site"
     transition: color 0.15s ease;
   }
 
-  /* A large, faint boat in the bottom right corner. The column right of the sail's widest row sits on the right
-     edge (the sail one cell past it, the bow beyond), and its bottom row sits below the bottom edge. A cell is a
-     sixth of the boat's height. */
-  .footer {
-    --boat-h: clamp(180px, 30vw, 400px);
-    --boat-past-right: calc(var(--boat-h) * 7 / 12);
-    --boat-past-bottom: calc(var(--boat-h) / 6);
-  }
-
-  .footer-boat {
-    position: absolute;
-    right: calc(var(--boat-past-right) * -1);
-    bottom: calc(var(--boat-past-bottom) * -1);
-    z-index: -1;
-    width: auto;
-    height: var(--boat-h);
-    color: rgb(255 255 255 / 0.09);
-    pointer-events: none;
-  }
-
   @media (min-width: 720px) {
     .footer-inner {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
 
+  .footer-art {
+    display: none;
+  }
+
+  /* Wide screens: the water and the paper boat run along the bottom of the footer, just under the legal line, with
+     the boat at the right. public/footer/sea-2000.webp is the lower part of the picture at full size and quality,
+     loaded lazily; the picture's sky was pure black, so the footer's own black stands in for it. */
   @media (min-width: 1100px) {
+    .footer {
+      padding-top: clamp(64px, 6vw, 96px);
+      padding-bottom: calc(100vw * 514 / 2000 - 40px);
+    }
+
+    .footer-art {
+      display: block;
+      position: absolute;
+      inset: auto 0 0;
+      z-index: -2;
+      width: 100%;
+      height: auto;
+      mask-image: linear-gradient(transparent, #000 20%);
+    }
+
     .footer-inner {
       grid-template-columns: minmax(0, 1.6fr) repeat(5, minmax(0, 1fr));
     }
@@ -237,6 +238,11 @@ import { boatPath, linkTarget, socials } from "../site"
 
     .links a {
       min-height: 28px;
+    }
+
+    /* The picture below the links is only for narrower screens. */
+    .footer :global(.portal) {
+      display: none;
     }
   }
 </style>
