@@ -33,19 +33,28 @@ func configCredentialIssue(service *controlplane.ConfigCredentialService) http.H
 		}
 		result, err := service.Issue(r.Context(), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), proof, body, r.Method, r.URL.Path)
 		if err != nil {
-			if errors.Is(err, controlplane.ErrConfigCredentialReplay) {
-				writeError(w, r, http.StatusConflict, "operation_conflict", "Credential operation conflicts with an existing request.")
-				return
-			}
-			if errors.Is(err, controlplane.ErrConfigCredentialInvalid) {
-				logHTTPRejection(r, http.StatusUnauthorized, "credential_invalid", err)
-				writeError(w, r, http.StatusUnauthorized, "credential_invalid", "Credential is invalid.")
-			} else {
-				writeError(w, r, http.StatusServiceUnavailable, "configuration_unavailable", "Configuration credential issuance is temporarily unavailable.", err)
-			}
+			writeConfigCredentialIssueFailure(w, r, err)
 			return
 		}
 		noStore(w)
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: result})
+	}
+}
+
+// writeConfigCredentialIssueFailure maps a refused issuance (GO-6N). A rejected machine proof, including a reused
+// proof nonce (ErrHelperProof), is the caller's credential, not an outage: it gets the same answer as every other
+// machine-proof route (writeMachineProofFailure: 400 clock_skew, 401 for a rejected proof). Only store/signing
+// failures stay 503.
+func writeConfigCredentialIssueFailure(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, controlplane.ErrConfigCredentialReplay):
+		writeError(w, r, http.StatusConflict, "operation_conflict", "Credential operation conflicts with an existing request.")
+	case errors.Is(err, controlplane.ErrConfigCredentialInvalid):
+		logHTTPRejection(r, http.StatusUnauthorized, "credential_invalid", err)
+		writeError(w, r, http.StatusUnauthorized, "credential_invalid", "Credential is invalid.")
+	case machineProofRejected(err):
+		writeMachineProofFailure(w, r, err, "credential_invalid", "Credential is invalid.")
+	default:
+		writeError(w, r, http.StatusServiceUnavailable, "configuration_unavailable", "Configuration credential issuance is temporarily unavailable.", err)
 	}
 }
