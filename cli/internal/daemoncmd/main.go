@@ -481,13 +481,6 @@ func localDaemonCommand() *cobra.Command {
 				coordinatorConfig.ConnectNameClient = func(ctx context.Context) (guardedNameClient, error) {
 					return machineguard.Connect(ctx, machineguard.DefaultSocket)
 				}
-				if usermode.ForegroundChild() {
-					coordinatorConfig.ConnectNameClient = func(ctx context.Context) (guardedNameClient, error) {
-						return awaitContainerGuard(ctx, containerGuardWait, func(ctx context.Context) (guardedNameClient, error) {
-							return machineguard.Connect(ctx, machineguard.DefaultSocket)
-						})
-					}
-				}
 			}
 			coordinator, err := NewCoordinator(coordinatorConfig)
 			if err != nil {

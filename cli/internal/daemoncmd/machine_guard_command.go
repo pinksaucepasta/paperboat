@@ -24,7 +24,11 @@ func AddMachineGuardCommand(root *cobra.Command) {
 			// Only pb daemon --foreground passes this (hostruntimecmd): the guard of a container with no
 			// service manager, which records the server's local access domain as pb install would.
 			controlURL, _ := cmd.Flags().GetString("control-url")
-			domain, err := machineGuardBrowserDomain(cmd.Context(), controlURL)
+			// A restart reuses the recorded domain: no network call before the socket opens.
+			domain, err := machineguard.RecordedDefaultBrowserDomain()
+			if err != nil || domain == "" {
+				domain, err = machineGuardBrowserDomain(cmd.Context(), controlURL)
+			}
 			if err != nil {
 				fmt.Fprintln(cmd.ErrOrStderr(), "machine guard stopped: local access domain:", err)
 				return err

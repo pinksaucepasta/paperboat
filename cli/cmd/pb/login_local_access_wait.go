@@ -11,8 +11,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
-// localAccessStartWait matches the container daemon's own wait for the guard its supervisor starts.
-var localAccessStartWait = 20 * time.Second
+// localAccessStartWait bounds the step: login no longer depends on the guard (a local-access-only failure does not
+// fail the refresh), so this only covers a guard a few seconds old.
+var localAccessStartWait = 3 * time.Second
 
 // containerGuardStarting reports a root container whose foreground supervisor has not yet opened the machine
 // guard's socket: the daemon's refresh would wait for it, so pb login says so first. A var so tests can set it.

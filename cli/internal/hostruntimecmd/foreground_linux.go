@@ -171,6 +171,11 @@ func RunForeground(ctx context.Context, stdout, stderr io.Writer) int {
 		"PAPERBOAT_WORKSPACE_ROOT": foregroundWorkspace, "PAPERBOAT_WORKSPACE": foregroundWorkspace, "HOME": foregroundWorkspace,
 		"PAPERBOAT_CONTROL_URL": config.controlURL, usermode.Env: "1",
 	}, "PAPERBOAT_ENROLLMENT_CREDENTIAL", "PAPERBOAT_ENROLLMENT_CREDENTIAL_ENV", "NOTIFY_SOCKET")
+	// The machine guard starts first, before pairing and the owners, so its socket is open by the time the daemon
+	// (and a pb login run right after docker run) asks for it.
+	guardCtx, stopGuard := context.WithCancel(ctx)
+	guardDone := startForegroundGuard(guardCtx, executable, config.controlURL, environ, stderr)
+	defer func() { stopGuard(); <-guardDone }() // also when hostd exits by itself
 	if _, err := enrollment.LoadRuntimeIdentityForRenewal(runtimeRoot, serverclock.Now().UTC()); err != nil {
 		if err := pairForeground(ctx, executable, account, runtimeRoot, config, environ, stdout, stderr); err != nil {
 			return fail(err)
@@ -201,9 +206,6 @@ func RunForeground(ctx context.Context, stdout, stderr io.Writer) int {
 		environ = foregroundEnvironment(environ, map[string]string{usermode.SSHHostKeyEnv: sshTarget.keyDir})
 	}
 	startForegroundSSHD(ctx, sshTarget, stderr)
-	guardCtx, stopGuard := context.WithCancel(ctx)
-	guardDone := startForegroundGuard(guardCtx, executable, config.controlURL, environ, stderr)
-	defer func() { stopGuard(); <-guardDone }() // also when hostd exits by itself
 	status := superviseHostd(ctx, executable, account, environ, stdout, stderr)
 	// The control socket closes first, then the owners stop and refuse new starts: no request can begin a child
 	// that outlives the supervisor.
