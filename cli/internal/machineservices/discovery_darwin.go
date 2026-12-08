@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path"
@@ -32,7 +33,11 @@ const maximumNetstatBytes = 4 * maximumSnapshotBytes
 func snapshot(ctx context.Context) ([]Service, error) {
 	guardCtx, cancelGuard := context.WithTimeout(ctx, 1200*time.Millisecond)
 	defer cancelGuard()
-	services, guardErr := guardSnapshot(guardCtx)
+	services, guardErr := askGuard(guardCtx)
+	// A guard that closes the connection mid-request is restarting or handing over: one new connection answers.
+	if errors.Is(guardErr, io.EOF) || errors.Is(guardErr, net.ErrClosed) {
+		services, guardErr = askGuard(guardCtx)
+	}
 	if guardErr == nil {
 		guardFailing.Store(false)
 		return services, nil
@@ -45,6 +50,8 @@ func snapshot(ctx context.Context) ([]Service, error) {
 }
 
 var guardFailing atomic.Bool
+
+var askGuard = guardSnapshot // a variable for tests
 
 // reportGuardFailure reports, once until the guard answers again, that a running guard failed to list: the table
 // read that follows may silently hold only this user's sockets. No guard, or one too old to list, is not reported.
