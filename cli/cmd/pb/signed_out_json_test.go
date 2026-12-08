@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -74,6 +75,9 @@ func noServiceStart(t *testing.T) context.Context {
 
 // A computer that was added but whose service does not answer is told to start it.
 func TestStoppedLocalServiceNamesServiceStart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("starting a stopped Windows service needs an administrator: its commands keep pb doctor --repair")
+	}
 	for _, command := range [][]string{{"approve", "pbx"}, {"resolve", "pbx"}, {"status"}, {"access", "tunnel", "pbx"}} {
 		t.Run(strings.Join(command, " "), func(t *testing.T) {
 			_, configPath := localDaemonReadinessTestConfig(t, true)
