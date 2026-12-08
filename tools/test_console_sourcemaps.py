@@ -35,10 +35,15 @@ class Case(unittest.TestCase):
             "#!/bin/sh\n"
             f'echo "$* url=${{SENTRY_URL:-}} org=${{SENTRY_ORG:-}} project=${{SENTRY_PROJECT:-}} token=${{SENTRY_AUTH_TOKEN:-}}'
             f' maps=$(find "$PB_STATIC" -name "*.js.map" | wc -l)" >>"{self.log}"\n'
-            '[ "$2" != upload ] || exit "${UPLOAD_EXIT:-0}"\n')
+            '[ "$2" != upload ] || exit "${UPLOAD_EXIT:-0}"\n'
+            # inject rewrites every script in the directory it is given; INJECT_EXIT stops it halfway.
+            'find "$3" -name "*.js" -exec sh -c \'printf "${INJECT_EXIT:+trunc}" >"$1"; [ -n "${INJECT_EXIT:-}" ] || '
+            'printf injected >"$1"\' _ {} \\;\n'
+            'exit "${INJECT_EXIT:-0}"\n')
         self.cli.chmod(0o755)
         self.token = self.tmp / "token"
         self.token.write_text(TOKEN + "\n")
+        self.token.chmod(0o600)
 
     def run_script(self, build=None, dist="d", **env):
         build = build or self.build
@@ -68,18 +73,30 @@ class SourceMaps(Case):
         self.assertEqual(done.returncode, 0, done.stderr)
         inject, upload = self.calls()
         static = self.build / "d/static"
-        self.assertTrue(inject.startswith(f"sourcemaps inject {static} "), inject)
+        self.assertTrue(inject.startswith(f"sourcemaps inject {self.build}/static.inject "), inject)
         self.assertNotIn(TOKEN, inject)
         self.assertEqual(upload, f"sourcemaps upload --release {RELEASE} --url-prefix ~/_next/static {static} "
                                  f"url=https://errors.example.test org=paperboat project=console token={TOKEN} maps=1")
         self.assertEqual(self.served_maps(), [])
-        self.assertTrue((self.build / "d/static/chunks/a.js").exists())
+        self.assertEqual((self.build / "d/static/chunks/a.js").read_text(), "injected")
+        self.assertFalse((self.build / "static.inject").exists())
         self.assertTrue((self.build / "public/icon.svg").exists())
         self.assertTrue((self.build / "d/server/page.js.map").exists(), "server maps are not served and stay")
         self.assertNotIn(TOKEN, done.stdout + done.stderr)
 
     def test_a_failed_upload_warns_and_still_removes_maps(self):
         self.assert_warned(self.run_script(UPLOAD_EXIT="1"), "upload failed")
+
+    def test_a_failed_inject_leaves_the_scripts_as_built(self):
+        self.assert_warned(self.run_script(INJECT_EXIT="1"), "could not inject")
+        self.assertEqual((self.build / "d/static/chunks/a.js").read_text(), "x")
+        self.assertFalse((self.build / "static.inject").exists())
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_a_token_file_open_to_others_is_not_used(self):
+        self.token.chmod(0o644)
+        self.assert_warned(self.run_script(), "open to other users")
+        self.assertEqual(self.calls(), [])
 
     def test_without_a_token_nothing_is_uploaded(self):
         self.assert_warned(self.run_script(PB_GLITCHTIP_TOKEN_FILE=str(self.tmp / "none")), "no upload token")

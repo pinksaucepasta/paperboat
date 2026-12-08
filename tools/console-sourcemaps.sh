@@ -45,10 +45,18 @@ upload() {
   file=${PB_GLITCHTIP_TOKEN_FILE:-$HOME/.config/glitchtip/token}
   token=$(cat "$file" 2>/dev/null) || token=
   [ -n "$token" ] || { warn "no upload token in $file"; return 0; }
+  case $(stat -L -c %a "$file") in
+    *00) ;;
+    *) warn "$file is open to other users (chmod 600 it)"; return 0 ;;
+  esac
   cli=$(sentry_cli) || { warn "sentry-cli $version could not be installed"; return 0; }
-  # inject gives each script and its map one debug id; it changes the scripts, so it runs before the host gets them.
-  SENTRY_DISABLE_UPDATE_CHECK=1 timeout 300 "$cli" sourcemaps inject "$static" >/dev/null ||
-    { warn "sentry-cli could not inject debug ids"; return 0; }
+  # inject gives each script and its map one debug id. It rewrites the scripts in place, so it works on a copy that
+  # replaces the build only when it finished: a half-written script must never reach the host.
+  copy=$build/static.inject
+  { cp -a "$static" "$copy" && SENTRY_DISABLE_UPDATE_CHECK=1 timeout 300 "$cli" sourcemaps inject "$copy" >/dev/null; } ||
+    { rm -rf "$copy"; warn "sentry-cli could not inject debug ids"; return 0; }
+  rm -rf "$static"
+  mv "$copy" "$static"
   # '~' is Sentry's "any origin", not a home directory.
   # shellcheck disable=SC2088
   SENTRY_DISABLE_UPDATE_CHECK=1 SENTRY_URL=$url SENTRY_ORG=paperboat SENTRY_PROJECT=console SENTRY_AUTH_TOKEN=$token \
