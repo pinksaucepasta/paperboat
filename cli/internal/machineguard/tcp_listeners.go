@@ -3,6 +3,7 @@ package machineguard
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 )
@@ -37,7 +38,7 @@ func (g *guardServer) listTCP(ctx context.Context, uid string) ([]TCPListener, e
 	defer release()
 	listeners, err := g.cfg.TCPListeners(ctx, uint32(owner))
 	if err != nil {
-		return nil, errors.New("machine guard could not list TCP listeners")
+		return nil, fmt.Errorf("machine guard could not list TCP listeners: %w", err)
 	}
 	return boundTCPListeners(listeners), nil
 }
