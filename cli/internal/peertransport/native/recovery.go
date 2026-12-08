@@ -22,6 +22,10 @@ func (e *ReconnectRequiredError) Error() string {
 
 func (e *ReconnectRequiredError) Unwrap() error { return e.Err }
 
+// ReconnectRequired marks a peer that closed or lost its connection (restart, update): the session manager reconnects,
+// so reporters treat it as expected rather than a fault.
+func (e *ReconnectRequiredError) ReconnectRequired() bool { return e != nil }
+
 func reconnectRequired(peerID string, err error, locallyClosing bool) error {
 	if err == nil || locallyClosing || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err

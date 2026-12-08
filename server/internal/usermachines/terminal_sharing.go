@@ -266,9 +266,11 @@ func (s *Service) terminalSessionInventory(ctx context.Context, account string, 
 }
 
 // Live metadata is optional enrichment of an already-authorized page. The BFF
-// allows ten seconds for the whole request; one three-second page budget leaves
-// room for authorization/database reads and returns unavailable rows on slow hosts.
-const terminalInventoryObservationBudget = 3 * time.Second
+// allows ten seconds for the whole request; a two-second page budget leaves room
+// for authorization/database reads and returns unavailable rows on slow hosts. It
+// stays under the route-health slow threshold (3 s, httpapi.routeHealthSlow), so one
+// unreachable machine does not make every console poll count as a slow request.
+const terminalInventoryObservationBudget = 2 * time.Second
 const terminalInventoryObservationConcurrency = 4
 
 // The page rows are already authorized: describe them as they are instead of looking each one up again
