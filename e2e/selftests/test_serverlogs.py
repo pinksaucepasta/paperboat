@@ -42,14 +42,16 @@ class Collect(unittest.TestCase):
         window = self.collect(where=None)
         self.assertIn('NOT COLLECTED tracker-events.json', window)
 
-    def test_it_reads_the_server_and_both_regions_edge_and_relay(self):
+    def test_it_reads_the_server_and_every_regions_edge_and_relay(self):
         window = self.collect()
         self.assertEqual(self.asked, [(('server-logs',), False),
                                       (('edge-logs', 'eu-1'), False), (('edge-logs', 'eu-1'), True),
                                       (('edge-logs', 'us-west-1'), False), (('edge-logs', 'us-west-1'), True),
+                                      (('edge-logs', 'anvit'), False), (('edge-logs', 'anvit'), True),
                                       (('tracker-events', 'o1.ingest.de.sentry.io', '42', 'paperboat:v'), False)])
         self.assertEqual(sorted(path.name for path in self.directory.glob('*.log')),
-                         ['edge-eu-1.log', 'edge-us-west-1.log', 'relay-eu-1.log', 'relay-us-west-1.log', 'server.log'])
+                         ['edge-anvit.log', 'edge-eu-1.log', 'edge-us-west-1.log', 'relay-anvit.log', 'relay-eu-1.log',
+                          'relay-us-west-1.log', 'server.log'])
         self.assertNotIn('NOT COLLECTED', window)
         self.t.note.assert_not_called()
 
@@ -66,7 +68,7 @@ class Collect(unittest.TestCase):
             with self.subTest(said=said):
                 window = self.collect(lambda arguments, relay:
                                       failure if 'us-west-1' in arguments else (0, b'a log line\n', b''))
-                self.assertEqual(len(self.asked), 6)  # server, 2 edges, 2 relays, the tracker
+                self.assertEqual(len(self.asked), 8)  # server, 3 edges, 3 relays, the tracker
                 (key, note), = [call.args for call in self.t.note.call_args_list]
                 self.assertEqual(key, 'logs_not_collected')
                 for name in ('edge-us-west-1.log', 'relay-us-west-1.log'):

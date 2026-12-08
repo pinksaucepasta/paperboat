@@ -562,15 +562,16 @@ class Product:
         self.forced_home = None                     # what every machine names as its home, whatever is blocked
         self.unreachable = set()                    # addresses no machine reaches, blocked or not
         self.cut_takes_both = False                 # a cut of one node loses the other too
+        self.third = ()                             # hosted regions beyond the two, nearer than the other one
 
     def home(self, machine):
         if self.forced_home is not None:
             return self.forced_home
-        order = [machine.region, 'us' if machine.region == 'eu' else 'eu']
+        order = [machine.region, *self.third, 'us' if machine.region == 'eu' else 'eu']
         if self.wrong_home == machine.label:
             order.reverse()
         node = {'eu': EU_IP, 'us': US_IP}
-        return next((region for region in order if node[region] not in machine.blocked), '')
+        return next((region for region in order if node.get(region) not in machine.blocked), '')
 
     def pb_json(self, t, device, *args, **how):
         if device.offline:
@@ -590,7 +591,7 @@ class Product:
             return value
         if args[:2] == ('relay', 'list'):
             return {'relays': [{'region': r, 'name': r.upper() + ' region', 'source': 'paperboat',
-                                'status': 'reported_ready'} for r in ('eu', 'us')]}
+                                'status': 'reported_ready'} for r in ('eu', 'us', *self.third)]}
         if args[:2] == ('edge', 'list'):
             return {'regions': [{'id': r, 'name': r.upper() + ' edge region', 'source': 'paperboat', 'status': 'ready'}
                                 for r in ('eu', 'us')]}
@@ -661,7 +662,7 @@ class WholeRow(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.directory = directory.name
 
-    def run_row(self, broken=''):
+    def run_row(self, broken='', eu_region=''):
         product = self.product
         t = T(meta.load('G-32'), P.LINUX, 'run', 1, Path(self.directory) / (broken or 'whole'), broken=broken)
 
@@ -712,7 +713,7 @@ class WholeRow(unittest.TestCase):
         def device(self_t, role, platform=None, among=None):
             return product.machines[role.upper()]
         environment = {'E2E_G32_EU_NODE': 'eu.node.example.test', 'E2E_G32_US_NODE': 'us.node.example.test',
-                       'E2E_G32_EU_REGION': '', 'E2E_G32_US_REGION': 'us'}
+                       'E2E_G32_EU_REGION': eu_region, 'E2E_G32_US_REGION': 'us'}
         fakes = [
             mock.patch.dict('os.environ', environment), mock.patch.object(T, 'device', device),
             mock.patch.object(T, 'account', lambda self_t, role='owner': object()),
@@ -774,7 +775,7 @@ class WholeRow(unittest.TestCase):
         self.assertEqual(self.blocks_seen[1:], [('US', (EU_IP,)), ('EU', (EU_IP,))])
         self.assertIn(f"cut the US relay ['{US_IP}'] on the EU machine only; its home was region us, NOT its own "
                       'region eu', t.notes['relay_cut'])
-        self.assertIn('home in region us (NOT its own region eu), loses the US relay and moves to the EU relay',
+        self.assertIn('home in region us (NOT its own region eu), loses the US relay and moves to another region\'s relay',
                       self.steps_run(t))
         self.assertIn('relay_failover_seconds', t.notes)
         self.assertIn('returned to us', t.notes['after the unblock'])
@@ -818,9 +819,19 @@ class WholeRow(unittest.TestCase):
         self.assertEqual(self.blocks_seen, [('EU', (EU_IP,)), ('US', (EU_IP,)), ('EU', (EU_IP,))])
         self.assertIn(f"cut the EU relay ['{EU_IP}'] on the EU machine only; its home was region eu, its own region",
                       t.notes['relay_cut'])
-        self.assertIn('home in region eu (its own region), loses the EU relay and moves to the US relay within 90 s',
+        self.assertIn('home in region eu (its own region), loses the EU relay and moves to another region\'s relay within 90 s',
                       self.steps_run(t))
         self.assertNotIn('relay_failover', t.notes)
+
+    def test_with_a_third_region_a_move_to_it_passes_and_staying_put_still_fails(self):
+        self.product.third = ('ap',)
+        t, stopped = self.run_row(eu_region='eu')  # three regions: the run names the EU one
+        self.assertIsNone(stopped)
+        self.assertEqual(self.failed(t), [])
+        self.assertEqual(t.notes['relay_failover_to'], 'ap')
+        with mock.patch.object(self.product, 'home', lambda machine: machine.region):  # never leaves the cut relay
+            t, _ = self.run_row(eu_region='eu')
+        self.assertTrue(any('relay failover' in step for step in self.failed(t)), t.failed_steps)
 
     def only(self, broken, *wanted):
         t, stopped = self.run_row(broken)
@@ -837,7 +848,8 @@ class WholeRow(unittest.TestCase):
         self.only('us-daemon-stopped', 'exec, ssh and send EU -> US', 'exec, ssh and send US -> EU')
         self.only('console-relays-down', 'the console shows both regions')
         t = self.only('both-relays-blocked', 'relay failover')
-        self.assertIn("move to 'us' within 90 s", t.failed_steps[0]['reason'])
+        self.assertIn("to leave 'eu' within 90 s", t.failed_steps[0]['reason'])
+        self.assertIn("expected one of ['us']", t.failed_steps[0]['reason'])
         t = self.only('survivor-edge-blocked', 'edge failover')
         self.assertIn('requests through the other edge failed', t.failed_steps[0]['reason'])
         self.assertEqual(sorted(meta.load('G-32').breaks), sorted(

@@ -93,6 +93,17 @@ def require_home(t, side, region, bound, what):
     return t.wait_until(probe, bound, what, interval=3)
 
 
+def require_moved(t, side, allowed, bound, what):
+    """`side` names a home relay in one of `allowed`: after a cut the product picks the nearest region still answering,
+    which with more than two hosted regions need not be the other test region."""
+    def probe():
+        got = home_region(t, side.device)
+        assert got in allowed, (f'{side.label} machine (host {side.device.label}): home relay region is {got!r}, '
+                                f'expected one of {sorted(allowed)}')
+        return got
+    return t.wait_until(probe, bound, what, interval=3)
+
+
 def hosted_relays(t, device):
     """{region id: row} of Paperboat's own relay regions in `pb relay list`."""
     value = common.pb_json(t, device, 'relay', 'list', '--json', timeout=90)
@@ -262,7 +273,7 @@ def judge(t, found, since, hosts):
                  'pb status, pb doctor, pb relay list, pb edge list, the console Network page and the machine page '
                  'show both regions',
                  'with the relay pb status names as its home cut off, whichever of the two regions that is, the EU '
-                 "machine moves its home to the other region's relay within 90 s and exec still works both ways",
+                 "machine moves its home to another region's relay within 90 s and exec still works both ways",
                  'with one edge cut off from the machines and the visitor, the tunnel and the preview serve through the '
                  'other edge without one failed request, and the cut-off edge serves both again within 90 s of being '
                  'reachable'],
@@ -462,8 +473,12 @@ def relay_failover(t, eu, us, addresses, keep):
             t.note('relay_failover', str(problem))
             raise
         where = 'its own region' if home == subject.region else f'NOT its own region {subject.region}'
+        # read before the cut; the sabotage cuts the other test region's relay only, so it still asks for that one
+        allowed = {other.region}
+        if not t.broken('both-relays-blocked'):
+            allowed |= {region for region in hosted_relays(t, subject.device) if region and region != home}
         with t.step(f'relay failover: the {subject.label} machine, home in region {home} ({where}), loses the '
-                    f'{cut.label} relay and moves to the {other.label} relay within {MOVE_BOUND} s', independent=True):
+                    f'{cut.label} relay and moves to another region\'s relay within {MOVE_BOUND} s', independent=True):
             with cut_off(t, subject.device, addresses[cut.label], f'the {cut.label} home relay',
                          just_before=still_home) as at:
                 t.note('relay_cut', f'cut the {cut.label} relay {addresses[cut.label]} on the {subject.label} machine '
@@ -475,9 +490,10 @@ def relay_failover(t, eu, us, addresses, keep):
                     second = also_cut(t, subject.device, addresses[other.label], keep,
                                       f'the {other.label} relay (sabotage)')
                 with second:
-                    require_home(t, subject, other.region, max(1, MOVE_BOUND - (time.monotonic() - at)),
-                                 f'the home relay to move to {other.region!r} within {MOVE_BOUND} s of the cut')
+                    now = require_moved(t, subject, allowed, max(1, MOVE_BOUND - (time.monotonic() - at)),
+                                        f'the home relay to leave {home!r} within {MOVE_BOUND} s of the cut')
                     t.note('relay_failover_seconds', round(time.monotonic() - at, 1))
+                    t.note('relay_failover_to', now)
                     exec_works(t, subject.device, peer.device)
                     exec_works(t, peer.device, subject.device)
                     moved = True

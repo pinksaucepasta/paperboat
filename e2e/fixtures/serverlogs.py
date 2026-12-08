@@ -10,7 +10,7 @@ from e2e.core import verdict as V
 from e2e.fixtures import build
 
 TOOL = Path.home() / 'bin' / 'pb-rehearsal-ro'
-EDGES = ('eu-1', 'us-west-1')  # the EU and US nodes that serve the rehearsal, by the tool's names (oracle is no edge)
+EDGES = ('eu-1', 'us-west-1', 'anvit')  # the EU, US and India nodes that serve the rehearsal, by the tool's names
 # bytes kept per stream, the newest ones. The server writes about 0.4 MB a minute across its containers, so a long cell's
 # window is tens of MB: 3 MB once kept only the last 8 minutes of a 18-minute failure.
 LIMIT = 32_000_000
