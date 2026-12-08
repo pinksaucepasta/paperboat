@@ -109,7 +109,7 @@ $CT_DOCKER exec $T bash -c "echo bob:\$PW | chpasswd"
 printf %s "\$PW" | $CT_DOCKER exec -i -u $CT_USER $C bash -c 'umask 077; cat > ~/bob_pw'
 $CT_DOCKER exec -u $CT_USER $C bash -c 'umask 077; ssh-keygen -q -t ed25519 -N "" -f $CT_HOME/bob_key; cat $CT_HOME/bob_key.pub' | $CT_DOCKER exec -i $T bash -c 'install -d -m 700 -o bob -g bob /home/bob/.ssh; cat > /home/bob/.ssh/authorized_keys; chown bob:bob /home/bob/.ssh/authorized_keys; chmod 600 /home/bob/.ssh/authorized_keys'
 $CT_DOCKER exec -u $CT_USER $C rm -f $CT_HOME/bob_key.pub
-$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $C timeout 600 bash $CT_HOME/run.sh $ALIAS $T
+$CT_DOCKER exec -u $CT_USER -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR -e CT_USER=$CT_USER $C timeout 600 bash $CT_HOME/run.sh $ALIAS $T
 EOF
 )
 detail=$(grep -E "^(domain=|RESULT)" <<<"$res" | tr '\n' ' ')

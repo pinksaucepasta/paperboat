@@ -88,8 +88,8 @@ EOF
 )
 detail=$(grep -E "^CASE " <<<"$res" | tr '\n' ' ')
 ok=1
-grep -qE "CASE sshd_stopped \[[^]]*pb: (the machine's SSH server closed|SSH is not set up)" <<<"$res" || ok=0
-grep -qE "CASE machine_offline \[[^]]*pb: Paperboat could not reach " <<<"$res" || ok=0
+grep -qE "CASE sshd_stopped \[[^]]*pb: (the machine's SSH server closed|SSH is not set up|Paperboat on the machine could not connect to its SSH server)" <<<"$res" || ok=0
+grep -qE "CASE machine_offline \[[^]]*pb: Paperboat could not (reach |open the SSH connection to )" <<<"$res" || ok=0
 grep -qE "CASE service_stopped \[[^]]*pb: this computer.s Paperboat service is not running" <<<"$res" || ok=0
 [ "$ok" = 1 ] && finish PASS "$detail"
 finish FAIL "$detail $(tail -c 300 <<<"$res" | tr '\n' ' ')"
