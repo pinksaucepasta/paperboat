@@ -4,6 +4,8 @@ name: Test
 # the same steps, tools/ci-job.sh. The `CI` job at the end is the one check that says whether everything passed on a commit: these two jobs
 # and every CircleCI job (it waits for CircleCI's commit statuses, bounded by a timeout). Runs on every push to main and to a ci/** branch
 # and on dispatch (tools/ci-test.sh and tools/ci-shards.py dispatch it for a worktree's commit).
+# A push that changes only paths no test builds or runs (tools/ci_changes.py: marketing/, WHITEBOARD.md) skips the platform jobs, and `CI`
+# takes the verdict of the earlier run that tested the same code, plus CircleCI's `policy` and `gate` of this commit.
 
 on:
   push:
@@ -54,9 +56,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: changed paths
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.changes.outputs.skip }}
+      anchor: ${{ steps.changes.outputs.anchor }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 200
+      - id: changes
+        if: ${{ github.event_name == 'push' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: python3 tools/ci_changes.py github --repo "$GITHUB_REPOSITORY" --sha "$SHA" >> "$GITHUB_OUTPUT"
+
   # Build and test shared and cli on macOS and Windows (Windows through tools/win-test.sh, without the race detector unless winrace is set).
   platform:
     name: ${{ matrix.module }} on ${{ matrix.os }}
+    needs: changes
+    # Also runs when `changes` failed: only a clear "skip" skips.
+    if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' }}
     # macOS runs on Blacksmith: hosted macos-latest gave this repo a runner to one of two simultaneous
     # jobs and cancelled the other after 15-20 min unacquired ("capacity constraints", runs 47134143163, 47125216259, 2026-12-03).
     runs-on: ${{ matrix.os == 'macos-latest' && 'blacksmith-6vcpu-macos-26' || matrix.os }}
@@ -116,7 +142,7 @@ jobs:
   # The one check for a commit: both jobs above and every CircleCI job. A narrowed dispatch is not a commit's verdict, so only pushes wait.
   ci:
     name: CI
-    needs: platform
+    needs: [changes, platform]
     if: ${{ always() && github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -133,10 +159,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PLATFORM: ${{ needs.platform.result }}
           SHA: ${{ github.sha }}
+          SKIP: ${{ needs.changes.outputs.skip }}
+          ANCHOR: ${{ needs.changes.outputs.anchor }}
         run: |
-          [ "$PLATFORM" = success ] || { echo "macOS or Windows: $PLATFORM" >&2; exit 1; }
+          inherit=()
+          if [ "$SKIP" = true ]; then
+            echo "no code changed since $ANCHOR: its run is this commit's platform and Linux verdict"
+            inherit=(--inherit "$ANCHOR")
+          else
+            [ "$PLATFORM" = success ] || { echo "macOS or Windows: $PLATFORM" >&2; exit 1; }
+          fi
           # CircleCI jobs can sit queued 30+ min before the first status appears, so wait up to an hour for the pipeline to start
-          python3 tools/ci_gate.py --repo "$GITHUB_REPOSITORY" --sha "$SHA" --timeout 8400 --start-wait 3600
+          python3 tools/ci_gate.py --repo "$GITHUB_REPOSITORY" --sha "$SHA" --timeout 8400 --start-wait 3600 "${inherit[@]}"
       # Every test that failed and passed on retry (macOS, Windows and the CircleCI jobs) gets an issue on main, and the alert relay
       # sends it. Never fails the gate: it only reports.
       - name: flaky tests

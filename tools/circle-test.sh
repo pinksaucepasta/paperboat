@@ -81,7 +81,9 @@ while [ ${#pending[@]} -gt 0 ]; do
   [ $SECONDS -lt $deadline ] || { echo "circle-test: gave up waiting after 90 min for: ${pending[*]}" >&2; exit 1; }
   next=()
   for m in "${pending[@]}"; do
-    wf=$(api "pipeline/${pipeline[$m]}/workflow" 2>/dev/null | jq -c '.items[0] // empty') || wf=""
+    # The config's `setup` workflow continues into the job's own: it counts only when it failed, never as the job's success.
+    wf=$(api "pipeline/${pipeline[$m]}/workflow" 2>/dev/null | jq -c '[(.items[]? | select(.name != "setup")),
+      (.items[]? | select(.name == "setup" and (.status | IN("failed", "error", "canceled", "unauthorized"))))][0] // empty') || wf=""
     st=$(jq -r '.status // empty' <<<"$wf")
     case $st in
       "" | running | on_hold | not_run | failing) next+=("$m") ;;
