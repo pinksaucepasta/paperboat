@@ -12,17 +12,17 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 )
 
 // installedHostdOwnerClient reaches this account's hostd with the installation token, which only the
 // enrolled user (and root) can read; os.ErrNotExist means no hostd is installed for this account.
 func installedHostdOwnerClient(timeout time.Duration) (hostdproto.WorkerControlClient, error) {
-	uid := os.Getuid()
-	layout, err := service.DefaultLayout(runtime.GOOS)
+	socket, tokenPath, err := installedHostdEndpoint()
 	if err != nil {
 		return nil, err
 	}
-	file, err := os.Open(filepath.Join(hostinstall.RuntimeStateDir(uid), "hostd.token"))
+	file, err := os.Open(tokenPath)
 	if err != nil {
 		return nil, err
 	}
@@ -32,5 +32,21 @@ func installedHostdOwnerClient(timeout time.Duration) (hostdproto.WorkerControlC
 		return nil, err
 	}
 	defer clear(token)
-	return hostdproto.NewClient(layout.HostdSocket, token, timeout, "")
+	return hostdproto.NewClient(socket, token, timeout, "")
+}
+
+// installedHostdEndpoint is the system hostd's socket and token, or, without systemd (a container), the hostd that
+// pb daemon --foreground supervises: the system paths never exist there, so pb service stop and start never reached
+// it and the machine stayed online after a stop.
+func installedHostdEndpoint() (socket, tokenPath string, err error) {
+	if hostruntimecmd.NoSystemd() {
+		if socket, tokenPath, ok := hostruntimecmd.ForegroundHostdEndpoint(os.Getenv); ok {
+			return socket, tokenPath, nil
+		}
+	}
+	layout, err := service.DefaultLayout(runtime.GOOS)
+	if err != nil {
+		return "", "", err
+	}
+	return layout.HostdSocket, filepath.Join(hostinstall.RuntimeStateDir(os.Getuid()), "hostd.token"), nil
 }

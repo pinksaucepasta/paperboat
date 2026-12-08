@@ -232,7 +232,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		}
 		// Paperboat runs as this user's own daemon (root included), started detached from its unit file because
 		// there is no systemd to start it.
-		return startUserDaemonWithoutSystemd(ctx, stderr)
+		return startUserDaemonWithoutSystemd(ctx, stderr, *stateRoot)
 	}
 	source, err := installsource.Inspect(artifactPath, buildinfo.Version, buildinfo.Distribution)
 	if err != nil {

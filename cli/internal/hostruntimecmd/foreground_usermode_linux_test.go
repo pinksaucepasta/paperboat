@@ -65,7 +65,7 @@ func TestUserSupervisorDefinitionRunsForegroundOnTheLoginState(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
 	environment := map[string]string{"HOME": home, "XDG_STATE_HOME": filepath.Join(home, ".local", "state")}
-	path, err := userSupervisorDefinition(func(key string) string { return environment[key] }, "/opt/pb/pb", "https://api.example.test/")
+	path, err := userSupervisorDefinition(func(key string) string { return environment[key] }, "/opt/pb/pb", "https://api.example.test/", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,6 +81,26 @@ func TestUserSupervisorDefinitionRunsForegroundOnTheLoginState(t *testing.T) {
 	}
 	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
 		t.Fatalf("unit mode %v", info.Mode().Perm())
+	}
+}
+
+// pb pair --state-root enrolls into its own root: the supervisor's unit names that root, not the default one.
+func TestUserSupervisorDefinitionNamesThePairingStateRoot(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
+	environment := map[string]string{"HOME": home, "XDG_STATE_HOME": filepath.Join(home, ".local", "state")}
+	custom := filepath.Join(home, "data", "state")
+	path, err := userSupervisorDefinition(func(key string) string { return environment[key] }, "/opt/pb/pb", "", custom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), "Environment=\"PAPERBOAT_RUNTIME_STATE_ROOT="+custom+"\"\n") {
+		t.Fatalf("unit = %q, want state root %s", body, custom)
 	}
 }
 

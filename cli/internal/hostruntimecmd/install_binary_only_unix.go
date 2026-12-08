@@ -33,7 +33,7 @@ func installBinaryOnly(ctx context.Context, executable string, stderr io.Writer)
 			err = command.Run()
 		}
 		if err != nil {
-			return "", fmt.Errorf("installing pb to %s needs root or sudo: %w", target, err)
+			return "", fmt.Errorf("installing pb to %s: %w: %w", target, ErrSystemCommandNotWritable, err)
 		}
 	}
 	// pb pair (with a token) and pb login start pb daemon --foreground themselves on a machine without systemd.
