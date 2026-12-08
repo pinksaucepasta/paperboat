@@ -12,7 +12,7 @@ cd "$(dirname "$0")/../cli"
 wrapper=$(cd ../tools && pwd)/testwrapper.py
 packages="./internal/hostruntime/service ./internal/hostruntime/hostinstall ./internal/hostruntimecmd ./internal/localdaemon
   ./internal/hostruntime/updated ./internal/hostruntime/releaseeligibility ./internal/hostruntime/sessionowner
-  ./internal/hostruntime/environmentkey ./internal/machineguard ./internal/machineservices"
+  ./internal/hostruntime/environmentkey ./internal/machineguard ./internal/machineservices ./cmd/pb ./internal/hostruntime/runtime"
 # The two-OS-user gateway checks (F23-01, F23-02) run processes under these uids; they need no account.
 # Root gets its own home, build cache and module cache, so nothing of the caller's ever becomes root's (a root-owned file
 # there fails every later build with "permission denied"). Its module cache fills from the caller's downloads, read only,
