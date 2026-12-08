@@ -18,9 +18,14 @@ class Fake:
 
     def __init__(self, red="", code=1):
         self.calls, self.red, self.code, self.now = [], red, code, 1_000_000
+        self.server_env, self.stdins = "", []
 
-    def sh(self, host, script):
+    def sh(self, host, script, stdin=None):
         self.calls.append((host, script))
+        if stdin is not None:
+            self.stdins.append((host, script, stdin))
+        if "server.env" in script:
+            return 0, self.server_env
         if self.red and self.red in script:
             return self.code, "boom"
         if "uname -m" in script:
@@ -168,11 +173,11 @@ class ReleaseTest(unittest.TestCase):
         fake = Fake()
         r_calls = []
 
-        def sh(host, script):
+        def sh(host, script, stdin=None):
             r_calls.append((host, script))
             if host == "v-us" and any("install --relay-image relay:new" in s and h == "edge-india" for h, s in r_calls):
                 return 1, "us down"
-            return original(host, script)
+            return original(host, script, stdin)
         original, fake.sh = fake.sh, sh
         code, state, said = run(fake)
         self.assertEqual(code, 1)
@@ -186,12 +191,12 @@ class ReleaseTest(unittest.TestCase):
         fake = Fake()
         r_calls, late = [], {"left": 2}
 
-        def sh(host, script):
+        def sh(host, script, stdin=None):
             r_calls.append((host, script))
             if host == "v-us" and late["left"] and any("install --relay-image relay:new" in s and h == "edge-india" for h, s in r_calls):
                 late["left"] -= 1  # the first two rounds after India's install: its relay is not in the set yet
                 return 1, "relay set names no key"
-            return original(host, script)
+            return original(host, script, stdin)
         original, fake.sh = fake.sh, sh
         code, state, said = run(fake)
         self.assertEqual(code, 0, said)
@@ -216,12 +221,12 @@ class ReleaseTest(unittest.TestCase):
         fake = Fake()
         original = fake.sh
 
-        def sh(host, script):
+        def sh(host, script, stdin=None):
             if "pb version --json" in script and host == "local":
                 return 0, json.dumps({"data": {"version": "2026.12.02.1", "commit": SERVING}})
             if "./pb install" in script and host == "c-host":
                 return 1, "tuf: invalid metadata"
-            return original(host, script)
+            return original(host, script, stdin)
         fake.sh = sh
         code, state, said = run(fake)
         self.assertEqual(code, 1)
@@ -233,7 +238,7 @@ class ReleaseTest(unittest.TestCase):
     def test_an_unknown_canary_arch_is_red_before_any_copy(self):
         fake = Fake()
         original = fake.sh
-        fake.sh = lambda h, s: (0, "riscv64\n") if "uname -m" in s and h == "c-host" else original(h, s)
+        fake.sh = lambda h, s, stdin=None: (0, "riscv64\n") if "uname -m" in s and h == "c-host" else original(h, s, stdin)
         code, state, said = run(fake)
         self.assertEqual(code, 1)
         self.assertIn("no release pb for arch riscv64", said)
@@ -243,7 +248,7 @@ class ReleaseTest(unittest.TestCase):
     def test_a_wrong_digest_after_the_copy_is_red_and_names_upgraded_machines(self):
         fake = Fake()
         original = fake.sh
-        fake.sh = lambda h, s: (0, "0" * 64) if "sha256sum" in s and h == "local" and "c-host" in s else original(h, s)
+        fake.sh = lambda h, s, stdin=None: (0, "0" * 64) if "sha256sum" in s and h == "local" and "c-host" in s else original(h, s, stdin)
         code, state, said = run(fake)
         self.assertEqual(code, 1)
         self.assertIn("c-host pb-canary-b: copying pb", said)
@@ -275,7 +280,7 @@ class ReleaseTest(unittest.TestCase):
     def test_a_failed_rollout_that_already_switched_is_not_called_rolled_back(self):
         fake = Fake(red="paperboat --image srv:new")
         original = fake.sh
-        fake.sh = lambda h, s: (0, "srv:new\n") if "server-rollout.json" in s and any("paperboat --image srv:new" in c for _, c in fake.calls) else original(h, s)
+        fake.sh = lambda h, s, stdin=None: (0, "srv:new\n") if "server-rollout.json" in s and any("paperboat --image srv:new" in c for _, c in fake.calls) else original(h, s, stdin)
         code, state, said = run(fake)
         self.assertEqual(code, 2)
         self.assertTrue(state["steps"]["promote"].startswith("stopped"))
@@ -285,10 +290,10 @@ class ReleaseTest(unittest.TestCase):
         fake = Fake()
         original = fake.sh
 
-        def sh(host, script):
+        def sh(host, script, stdin=None):
             if "support_report_groups" in script:
                 raise KeyboardInterrupt
-            return original(host, script)
+            return original(host, script, stdin)
         fake.sh = sh
         with self.assertRaises(KeyboardInterrupt):
             run(fake)
@@ -327,6 +332,62 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertEqual(state["steps"], {})
         self.assertFalse(any("paperboat-backup" in s for _, s in fake.calls))
+
+
+DSN = "https://0123abcdef@o1.ingest.example.test/42"
+
+
+class Sentry(unittest.TestCase):
+    def test_each_node_gets_the_server_dsn_on_stdin_before_pbh_install(self):
+        fake = Fake()
+        fake.server_env = "sudo: noise on stderr\n" + DSN + "\n"
+        code, state, said = run(fake)
+        self.assertEqual(code, 0, said)
+        for n in ("india", "eu", "us"):
+            write = next(i for i, (h, s) in enumerate(fake.calls) if h == f"edge-{n}" and "sentry-dsn" in s)
+            self.assertLess(write, index(fake, "pbh install", write))
+            self.assertIn("echo production >", fake.calls[write][1])
+        self.assertEqual([(h, i) for h, _, i in fake.stdins], [(f"edge-{n}", DSN + "\n") for n in ("india", "eu", "us")])
+        self.assertFalse(any(DSN in s for _, s in fake.calls))
+        self.assertNotIn(DSN, said)
+        self.assertNotIn("0123abcdef", json.dumps(state))
+        self.assertEqual(sum("server.env" in s for _, s in fake.calls), 1)
+
+    def test_a_canary_region_is_labelled_canary(self):
+        fake = Fake()
+        fake.server_env = DSN + "\n"
+        regions = [{**r, "sentry_environment": "canary"} if r["name"] == "eu" else r for r in CFG["regions"]]
+        code, _, said = run(fake, regions=regions)
+        self.assertEqual(code, 0, said)
+        writes = {h: s for h, s, _ in fake.stdins}
+        self.assertIn("echo canary >", writes["edge-eu"])
+        self.assertIn("echo production >", writes["edge-india"])
+
+    def test_no_dsn_warns_and_the_release_goes_on(self):
+        for env in ("", "not a dsn https://x\n", "disabled\n"):
+            fake = Fake()
+            fake.server_env = env
+            code, _, said = run(fake)
+            self.assertEqual(code, 0, said)
+            self.assertIn("WARNING", said)
+            self.assertEqual(fake.stdins, [])
+            self.assertEqual(sum("pbh install" in s for _, s in fake.calls), 3)
+
+    def test_a_failed_write_warns_and_the_release_goes_on(self):
+        fake = Fake(red="sentry-dsn")
+        fake.server_env = DSN + "\n"
+        code, _, said = run(fake)
+        self.assertEqual(code, 0, said)
+        self.assertIn("writing the Sentry DSN failed", said)
+        self.assertNotIn(DSN, said)
+
+    def test_a_staging_stand_in_gets_no_dsn(self):
+        fake = Fake()
+        fake.server_env = DSN + "\n"
+        regions = [{**r, "install": "stand-in {relay} {edge}"} for r in CFG["regions"]]
+        code, _, said = run(fake, regions=regions)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(fake.stdins, [])
 
 
 class Install(unittest.TestCase):

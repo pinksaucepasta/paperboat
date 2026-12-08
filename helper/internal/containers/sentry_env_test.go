@@ -19,7 +19,7 @@ func TestSentryEnvironmentPassesTheDSNFilePathNeverTheDSN(t *testing.T) {
 		t.Fatal(err)
 	}
 	args, err := sentryEnvironment(dir, "2026.11.18.1", "")
-	want := []string{"--env", "PAPERBOAT_SENTRY_ENABLED=true", "--env", "PAPERBOAT_SENTRY_DSN_FILE=" + path, "--env", "PAPERBOAT_SENTRY_RELEASE=2026.11.18.1"}
+	want := []string{"--env", "PAPERBOAT_SENTRY_ENABLED=true", "--env", "PAPERBOAT_SENTRY_DSN_FILE=" + path, "--env", "PAPERBOAT_SENTRY_RELEASE=2026.11.18.1", "--env", "PAPERBOAT_SENTRY_ENVIRONMENT=production"}
 	if err != nil || !slices.Equal(args, want) {
 		t.Fatalf("args=%v err=%v", args, err)
 	}
@@ -98,3 +98,56 @@ func TestCapabilityNodeIDReadsTheGeneratedRuntimeArguments(t *testing.T) {
 		t.Fatalf("id=%q", id)
 	}
 }
+
+// Both the relay and the edge ("tunnel") containers get the DSN file, the switch and the environment label.
+func TestSentryEnvironmentLabelsRelayAndEdgeContainers(t *testing.T) {
+	for name, tc := range map[string]struct {
+		file  *string
+		label string
+	}{
+		"absent":   {nil, "production"},
+		"canary":   {ptr("canary\n"), "canary"},
+		"invalid":  {ptr("Canary Prod!"), "production"},
+		"empty":    {ptr(""), "production"},
+		"too long": {ptr(strings.Repeat("a", 100)), "production"},
+		"33 chars": {ptr(strings.Repeat("a", 33)), "production"},
+	} {
+		dir := t.TempDir()
+		dsnPath := filepath.Join(dir, SentryDSNFile)
+		if err := os.WriteFile(dsnPath, []byte("https://publickey@example.invalid/1"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if tc.file != nil {
+			if err := os.WriteFile(filepath.Join(dir, SentryEnvironmentFile), []byte(*tc.file), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, capability := range []string{"relay", "tunnel"} {
+			args, err := sentryEnvironment(dir, "2026.11.18.1", capabilityNodeID(dir, capability))
+			if err != nil {
+				t.Fatalf("%s %s: %v", name, capability, err)
+			}
+			for _, want := range []string{"PAPERBOAT_SENTRY_ENABLED=true", "PAPERBOAT_SENTRY_DSN_FILE=" + dsnPath, "PAPERBOAT_SENTRY_ENVIRONMENT=" + tc.label} {
+				if !slices.Contains(args, want) {
+					t.Fatalf("%s %s: %q missing from %v", name, capability, want, args)
+				}
+			}
+		}
+	}
+}
+
+func TestSentryEnvironmentLabelIgnoresASymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target")
+	if err := os.WriteFile(target, []byte("canary"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, SentryEnvironmentFile)); err != nil {
+		t.Fatal(err)
+	}
+	if got := sentryEnvironmentLabel(dir); got != "production" {
+		t.Fatalf("label=%q", got)
+	}
+}
+
+func ptr(s string) *string { return &s }
