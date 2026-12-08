@@ -114,7 +114,8 @@ class Places(unittest.TestCase):
     def test_a_host_of_known_size_holds_what_its_memory_does(self):
         with mock.patch.dict(os.environ, {'E2E_PACK_UNITS': ''}):
             self.assertEqual(hostbudget.pack_units(None), hostbudget.PACK_UNITS)
-            self.assertEqual(hostbudget.pack_units(8_070_000), 16)
+            self.assertEqual(hostbudget.pack_units(8_070_000), 20)
+            self.assertEqual(hostbudget.pack_units(7_962_872), 20, 'a circlepool host')
             self.assertEqual(hostbudget.pack_units(32_000_000), hostbudget.PACK_MAX)
             self.assertEqual(hostbudget.pack_units(1_000_000), 2)
 

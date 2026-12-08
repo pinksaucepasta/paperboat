@@ -188,7 +188,7 @@ A runner-started cell's Linux machines are containers on a pool host shared with
 kind follows the cell's rows (`core/plan.py`): `plain` when every row has `box=...` (pb's container mode, no systemd, 1
 unit); else `systemd` (privileged, driven over ssh as a Linux host, 2 units; `boxpool.sh box`); a `real=...` row keeps
 whole hosts (G-47 reboot, G-32 region by egress address, G-48 sign-in burst from the shared address). A group's `box`
-rows run as a cell of their own (`<name>-box`). A host's units come from its memory (16 on 8 GB; `E2E_PACK_UNITS` overrides). The
+rows run as a cell of their own (`<name>-box`). A host's units come from its memory (20 on 8 GB; `E2E_PACK_UNITS` overrides). The
 browser runner stays a host (slots, below); macOS and Windows machines are hosts. On circlepool
 (`E2E_LINUX_POOL=circlepool`, 60 minute hosts) a claim asks at most 30 minutes of lease (`E2E_LEASE_CAP` overrides).
 
