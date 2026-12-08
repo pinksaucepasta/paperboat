@@ -445,9 +445,11 @@ def billing_usage_categories(m):
     if code:  # what each end knew about the port, kept beside the check's log
         seen = []
         for end, where, name in (('peer', peer_prefix, peer), ('sender', prefix, sender)):
-            user = m.at(where, 'ss -ltn; %s status --json; %s machine list --all --json' % (fx.PB, fx.PB), check=False, timeout=120)
+            user = m.at(where, '; '.join(['echo "-- ss"; ss -ltnp', 'echo "-- resolve"; %s resolve %s --json' % (fx.PB, peer),
+                                         'echo "-- curl"; python3 -c "import urllib.request as u; print(len(u.urlopen(\'http://127.0.0.1:8765/blob.bin\', timeout=5).read()))"',
+                                         'echo "-- status"; %s status --json | head -c 8000' % fx.PB]), check=False, timeout=120)
             logs = docker_exec(fx.HOST, name, ENDS_LOGS, timeout=120, check=False)
-            seen.append('== %s\n%s\n%s' % (end, user.stdout[-6000:], logs.stdout[-60000:]))
+            seen.append('== %s\n%s\n%s\n%s' % (end, user.stdout[:20000], user.stderr[:4000], logs.stdout[-60000:]))
         fx.keep('billing-usage-categories-ends', '\n'.join(seen))
     start = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 3600))
     before = edge_bytes(usage_since(m, state, start))
