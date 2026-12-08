@@ -231,8 +231,9 @@ type unansweredPeerFailure struct{}
 func (unansweredPeerFailure) Error() string            { return "private peer dial failure" }
 func (unansweredPeerFailure) TransportRetryable() bool { return true }
 
-// G-12: a machine that just stopped is still listed online, and nothing answers the dial to it.
-func TestExecUnansweredDialToAListedOnlineMachineNamesItAsOffline(t *testing.T) {
+// G-12: a machine that just stopped is still listed online, and nothing answers the dial to it. Text and JSON name it
+// and do not claim it is offline: the server has not said so.
+func TestExecUnansweredDialToAListedOnlineMachineSaysItCouldNotReachIt(t *testing.T) {
 	for _, jsonOutput := range []bool{false, true} {
 		t.Run(fmt.Sprintf("json=%t", jsonOutput), func(t *testing.T) {
 			var descriptors atomic.Int32
@@ -262,7 +263,7 @@ func TestExecUnansweredDialToAListedOnlineMachineNamesItAsOffline(t *testing.T) 
 			if jsonOutput {
 				output = stdout.String()
 			}
-			if !strings.Contains(output, "target is offline; start Paperboat on it") || strings.Contains(output, "private peer") {
+			if !strings.Contains(output, "Paperboat could not reach target. It may be offline") || strings.Contains(output, "target is offline") || strings.Contains(output, "private peer") {
 				t.Fatalf("output=%q", output)
 			}
 		})
