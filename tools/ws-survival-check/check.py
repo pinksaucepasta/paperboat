@@ -8,7 +8,9 @@ edge, so the restart is the install handover (edge/internal/handover): a second 
 inherits the sockets and the first one drains and exits, as pbh does (helper/internal/containers/launcher.go).
 
 Asserted:
-  * one websocket held for the whole run, an echo every second, survives the edge restart;
+  * one tunnel websocket held for the whole run, an echo every second, is kept across the edge restart: it stays open,
+    or gets a clean close 1001 at the drain deadline (30 s). A drop without a close frame (1006) fails;
+  * the replaced edge exits by that deadline;
   * after the restart, new HTTPS requests, new websockets and HTTP/3 requests work, also once only the replacement
     is left;
   * right after the machine's active carrier is killed, new HTTPS requests and new websockets succeed within 1 s.
@@ -318,16 +320,16 @@ class Stack:
 
     def publish(self):
         def create():
-            return self.in_machine("/usr/local/bin/pb", "preview", str(ECHO_PORT), "--background", "--ttl", "30m",
+            return self.in_machine("/usr/local/bin/pb", "tunnel", str(ECHO_PORT), "--ephemeral", "--background",
                                    "--json", user="pbt")
 
-        out = wait_for("pb preview", 120, create)
+        out = wait_for("pb tunnel", 120, create)
         match = re.search(r"[a-z0-9.-]+\.public\.example\.test", out)
         if not match:
-            raise Invalid(f"pb preview printed no public name: {out[-500:]}")
+            raise Invalid(f"pb tunnel printed no public name: {out[-500:]}")
         hostname = match.group(0)
 
-        wait_for("preview through the edge", 120, lambda: self.get(hostname) or True)
+        wait_for("tunnel through the edge", 120, lambda: self.get(hostname) or True)
         return hostname
 
     # Requests from outside, as a visitor makes them.
@@ -481,16 +483,21 @@ class Stack:
             if "handover certificates imported" not in f.read():
                 self.fail("the replacement edge did not inherit the sockets (no handover line in edge-2.log)")
 
-    def after_drain(self, hostname):
-        """With the held websocket closed the old edge must exit; what answers then is the replacement alone."""
+    def after_drain(self, hostname, client, state, drain):
+        """The old edge must be gone by the drain deadline; what answers then is the replacement alone."""
         old = self.processes.get("edge-1")
         if old is None or "edge-2" not in self.processes:
             return
+        deadline = state["at"] + drain
         try:
-            old.wait(120)
+            old.wait(max(1.0, deadline + 15 - client.elapsed()))
         except subprocess.TimeoutExpired:
-            self.fail("the old edge was still running 120 s after the held websocket ended")
-            self.stop("edge-1", 10)
+            pass
+        ended = state.get("old_exit", client.elapsed() if old.poll() is not None else None)
+        if ended is None or ended > deadline + 15:
+            self.fail(f"the old edge outlived the {drain}s drain bound: "
+                      + ("still running" if ended is None else f"exited {ended - state['at']:.0f}s after the restart"))
+        self.stop("edge-1", 10)
         time.sleep(2)
         if self.processes["edge-2"].poll() is not None:
             self.fail(f"the replacement edge exited {self.processes['edge-2'].returncode} (edge-2.log)")
@@ -541,7 +548,7 @@ def check(stack, args):
         stack.log(f"setup: {step.__name__}")
         step()
     hostname = stack.publish()
-    stack.log(f"preview https://{hostname}/ answers through the edge")
+    stack.log(f"tunnel https://{hostname}/ answers through the edge")
     client = ws.Client((stack.gateway, 443), hostname, stack.path("pebble-roots.pem"), stack.log)
     wait_for("websocket upgrade through the edge", 60, lambda: client.open() or True)
     stack.probe("before any fault", hostname, ("get", "websocket", "http3"), 10.0)
@@ -569,10 +576,10 @@ def check(stack, args):
     client.run(args.duration, args.grace, on_second)
     for thread in threads:
         thread.join(180)
-    held(stack, client, kill)
+    held(stack, client, kill, handover, args.drain)
     client.close()
     if "at" in handover:
-        stack.after_drain(hostname)
+        stack.after_drain(hostname, client, handover, args.drain)
 
     if 0 <= args.handover_at < args.duration and "at" not in handover:
         problems.append("the edge restart did not run")
@@ -585,20 +592,24 @@ def check(stack, args):
     return 1 if stack.failures else 2 if problems else 0
 
 
-def held(stack, client, kill):
+def held(stack, client, kill, handover, drain):
     """Judges the held websocket."""
-    killed_at = kill.get("at")
-    excused = False
+    killed_at, restarted_at = kill.get("at"), handover.get("at")
+    cut = None  # when an allowed end cut the connection: echoes still in flight then are not required
     if client.closed:
-        at, reason = client.closed
-        excused = killed_at is not None and at >= killed_at and kill.get("held") == kill.get("victim")
-        if excused:
+        at, reason, code = client.closed
+        if code == 1001 and restarted_at is not None and -5 <= at - restarted_at - drain <= 10:
+            cut = at
+            stack.log(f"REPORT held websocket got a clean close 1001 {at - restarted_at:.0f}s after the restart")
+        elif killed_at is not None and at >= killed_at and kill.get("held") == kill.get("victim"):
+            cut = killed_at
             stack.log(f"REPORT held websocket dropped with the killed carrier, {at - killed_at:.1f}s after the kill: {reason}")
         else:
-            stack.fail(f"held websocket closed at t={at:.1f}s: {reason}")
-    elif killed_at is not None:
-        stack.log(f"REPORT held websocket still open at the end (its carrier {kill.get('held')}, killed {kill.get('victim')})")
-    required = [s for s in client.payload if not excused or client.sent_at[s] - client.start < killed_at - 1]
+            after = f", {at - restarted_at:.0f}s after the restart" if restarted_at is not None and at >= restarted_at else ""
+            stack.fail(f"held websocket closed with {code} at t={at:.1f}s{after}: {reason}")
+    else:
+        stack.log("REPORT held websocket still open at the end")
+    required = [s for s in client.payload if cut is None or client.sent_at[s] - client.start < cut - 1]
     lost = [s for s in required if s not in client.rtt]
     if lost:
         stack.fail(f"held websocket: {len(lost)} of {len(required)} echoes never returned, first seq={lost[0]}")
@@ -615,6 +626,7 @@ def main():
     parser.add_argument("--duration", type=int, default=300, help="seconds of echoes (default 300)")
     parser.add_argument("--handover-at", type=int, default=60, help="edge restart second, -1 to skip")
     parser.add_argument("--kill-at", type=int, default=180, help="carrier kill second (12 or later), -1 to skip")
+    parser.add_argument("--drain", type=int, default=30, help="the edge's release drain bound in seconds")
     parser.add_argument("--grace", type=int, default=30, help="seconds to wait for late echoes at the end")
     args = parser.parse_args()
     name = socket.gethostname().lower()

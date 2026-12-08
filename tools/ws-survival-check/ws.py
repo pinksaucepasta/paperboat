@@ -160,6 +160,14 @@ def echo_once(sock, buffer, payload):
             return
 
 
+class Closed(ConnectionError):
+    """The peer sent a close frame with this status code."""
+
+    def __init__(self, code, text):
+        super().__init__(f"close frame code={code} text={text!r}")
+        self.code = code
+
+
 class Client:
     """The held websocket: seq=N once a second, every echo required in order on the one connection."""
 
@@ -168,7 +176,7 @@ class Client:
         self.sock, self.buffer = None, bytearray()
         self.pending = collections.deque()  # sequence numbers awaiting their echo
         self.payload, self.sent_at, self.rtt, self.violations = {}, {}, {}, []
-        self.closed = None  # (seconds, reason) once the connection is gone
+        self.closed = None  # (seconds, reason, close code) once the connection is gone; 1006 is no close frame
         self.pad = 0  # extra bytes per message, so check.py can see which carrier holds this connection
         self.start = None
 
@@ -178,8 +186,8 @@ class Client:
     def elapsed(self):
         return time.monotonic() - self.start if self.start else 0.0
 
-    def drop(self, reason):
-        self.closed = (self.elapsed(), reason)
+    def drop(self, reason, code=1006):
+        self.closed = (self.elapsed(), reason, code)
         self.log(f"t={self.closed[0]:6.1f}s held websocket CLOSED unechoed={list(self.pending)[:8]} reason={reason}")
         self.sock.close()
         self.sock = None
@@ -197,8 +205,13 @@ class Client:
         while (got := parse(self.buffer)) is not None:
             opcode, payload = got
             if opcode == CLOSE:
-                code = struct.unpack(">H", payload[:2])[0] if len(payload) >= 2 else None
-                raise ConnectionError(f"close frame code={code} text={payload[2:]!r}")
+                code = struct.unpack(">H", payload[:2])[0] if len(payload) >= 2 else 1005
+                if len(payload) >= 2:
+                    try:
+                        self.send(CLOSE, payload[:2])
+                    except (OSError, ConnectionError):
+                        pass
+                raise Closed(code, payload[2:])
             if opcode == PING:
                 self.send(PONG, payload)
             elif opcode == TEXT:
@@ -252,6 +265,8 @@ class Client:
                 continue
             try:
                 self.receive(wait)
+            except Closed as closed:
+                self.drop(str(closed), closed.code)
             except (OSError, ConnectionError) as error:
                 self.drop(str(error))
         self.duration = seq
