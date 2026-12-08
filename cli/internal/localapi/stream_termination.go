@@ -5,6 +5,8 @@ import (
 	"io"
 	"net"
 	"reflect"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 )
 
 func normalPeerStreamTermination(err error) bool {
@@ -25,7 +27,7 @@ func normalPeerStreamTermination(err error) bool {
 				return false
 			}
 		}
-		if value.Type().Comparable() && (current == context.Canceled || current == io.EOF || current == io.ErrClosedPipe || current == net.ErrClosed) {
+		if value.Type().Comparable() && (current == context.Canceled || current == io.EOF || current == io.ErrClosedPipe || current == net.ErrClosed || native.OrderlyStreamReset(current)) {
 			continue
 		}
 		switch wrapped := current.(type) {
