@@ -8,7 +8,7 @@ import uuid
 
 import winhost
 from install_lifecycle import registration
-from pairing_lifecycle import check_machine_revoked, confirmed_command, denied_exec, invoke
+from pairing_lifecycle import check_machine_revoked, denied_exec, invoke
 
 COMMAND_TIMEOUT = 45
 POLICY_APPLY_TIMEOUT = 30
@@ -65,10 +65,7 @@ def wait_policy(pb, machine_id, kind, version, expected):
 
 def availability(pb, machine_id, mode):
     args = ['machine', 'availability', machine_id, '--mode', mode.replace('_', '-')]
-    if mode == 'keep_awake':
-        result = confirmed_command(pb, *args, timeout=COMMAND_TIMEOUT)
-    else:
-        result = invoke(pb, *args, '--json', timeout=COMMAND_TIMEOUT)
+    result = invoke(pb, *args, '--json', timeout=COMMAND_TIMEOUT)  # no confirmation: the command has no --yes
     policy = result['availability']
     wait_policy(pb, machine_id, 'availability', policy['desired_version'], mode)
 
