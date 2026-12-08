@@ -12,7 +12,9 @@ from e2e.fixtures import packed, product_checks
 from e2e.suites.golden import common, sshsetup
 
 PENDING = re.compile(r'pb ssh trust-host (\S+) --fingerprint ([^\s`"\']+)')
-SHARED_BOUND = 300  # both runtimes restart, publish the key and the server names the clone
+# the key is published when the host runtime sees the file change, else at its 5 minute fallback (a Mac does not see an
+# in-place replacement), then the server names the clone and the daemons refresh
+SHARED_BOUND = 480
 KEY_BOUND = 180  # the restarted host runtime reports the new key; keys reach the target after trust
 # the managed fragment's line per machine (cli/internal/managedssh: formatOwnedOpenSSH)
 MANAGED_MATCH = re.compile(r'Match host (\S+) user "([^"]*)" exec \S.*')

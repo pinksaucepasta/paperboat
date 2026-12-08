@@ -64,8 +64,9 @@ def unix_shells_accept(scripts):
         # interactive shell loads from its rc file and this one does not, so it is loaded first (Homebrew's on macOS,
         # with Homebrew's bash: /bin/bash there is 3.2).
         shell = next((path for path in ('/opt/homebrew/bin/bash', '/usr/local/bin/bash') if os.access(path, os.X_OK)), 'bash')
-        loader = ('for f in /usr/share/bash-completion/bash_completion /opt/homebrew/etc/profile.d/bash_completion.sh '
-                  '/usr/local/etc/profile.d/bash_completion.sh; do [ ! -r "$f" ] || { . "$f"; break; }; done; '
+        # the loader itself, not Homebrew's profile.d shim, which does nothing in a shell without a prompt
+        loader = ('for f in /usr/share/bash-completion/bash_completion /opt/homebrew/share/bash-completion/bash_completion '
+                  '/usr/local/share/bash-completion/bash_completion; do [ ! -r "$f" ] || { . "$f"; break; }; done; '
                   'source "$1" && complete -p pb')
         registered = subprocess.run([shell, '-c', loader, 'x', str(bash)], capture_output=True, text=True, timeout=30)
         if registered.returncode or ' pb' not in registered.stdout:
