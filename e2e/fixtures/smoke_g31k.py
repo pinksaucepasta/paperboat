@@ -58,8 +58,11 @@ class Run:
 
 def expect(t, run, what, check):
     """One step's assertion: exit 0 and a receipt `check` with status PASS and no failed step."""
-    t.check(run.code == 0, f'{what}: exit {run.code}: {run.detail()}')
     receipt = run.receipt(check)
+    # the tail of a long receipt holds only the skipped steps: name the ones that failed
+    failed = '; '.join(f"{step.get('step')}: {step.get('error') or step.get('reason', '')}"
+                       for step in (receipt or {}).get('steps', []) if step.get('status') == 'FAIL')
+    t.check(run.code == 0, f'{what}: exit {run.code}: {failed[:1500] or run.detail()}')
     t.check(receipt is not None, f'{what}: no receipt {check!r}: {run.detail()}')
     t.check(receipt.get('status') == 'PASS', f'{what}: {"; ".join(run.failed_steps(receipt))[:600] or run.detail()}')
     return receipt
