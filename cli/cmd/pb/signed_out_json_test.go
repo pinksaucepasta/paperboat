@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 // Signed out, every command's --json refusal is authentication_required with the sign-in step (G-54).
@@ -35,7 +36,7 @@ func TestSignedOutJSONRefusalIsAuthenticationRequired(t *testing.T) {
 	} {
 		t.Run(strings.Join(command, " "), func(t *testing.T) {
 			_, configPath := localDaemonReadinessTestConfig(t, false)
-			isolateCommandCredentialLocation(t, t.TempDir()) // xdg caches its config home at start
+			isolateCommandCredentialLocation(t, shorttemp.Dir(t)) // xdg caches its config home at start; config sync refuses a symlinked path (macOS /var)
 			var stdout, stderr bytes.Buffer
 			if command[0] == "config" && command[1] == "sync" {
 				// the review commands read the machine's source file first
@@ -81,7 +82,7 @@ func TestStoppedLocalServiceNamesServiceStart(t *testing.T) {
 	for _, command := range [][]string{{"approve", "pbx"}, {"resolve", "pbx"}, {"status"}, {"access", "tunnel", "pbx"}} {
 		t.Run(strings.Join(command, " "), func(t *testing.T) {
 			_, configPath := localDaemonReadinessTestConfig(t, true)
-			isolateCommandCredentialLocation(t, t.TempDir())
+			isolateCommandCredentialLocation(t, shorttemp.Dir(t))
 			var stdout, stderr bytes.Buffer
 			code := run(noServiceStart(t), append(append([]string{"--config", configPath, "--no-customization"}, command...), "--json"), &stdout, &stderr)
 			if code == 0 || !strings.Contains(stdout.String(), `"code":"service_not_running"`) || !strings.Contains(stdout.String(), "`pb service start`") {
@@ -99,7 +100,7 @@ func TestSignedInUnaddedComputerNamesSetup(t *testing.T) {
 	for _, command := range [][]string{{"approve", "pbx"}, {"resolve", "pbx"}, {"status"}, {"access", "tunnel", "pbx"}} {
 		t.Run(strings.Join(command, " "), func(t *testing.T) {
 			_, configPath := localDaemonReadinessTestConfig(t, false)
-			writeTestProfile(t, t.TempDir(), configPath, "https://api.paperboat.test")
+			writeTestProfile(t, shorttemp.Dir(t), configPath, "https://api.paperboat.test")
 			var stdout, stderr bytes.Buffer
 			code := run(noServiceStart(t), append(append([]string{"--config", configPath, "--no-customization"}, command...), "--json"), &stdout, &stderr)
 			if code == 0 || !strings.Contains(stdout.String(), `"code":"computer_not_added"`) || !strings.Contains(stdout.String(), "`pb setup`") {
