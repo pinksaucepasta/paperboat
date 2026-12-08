@@ -19,7 +19,8 @@ func TestUninstallFailsOverTheContainersRootBinary(t *testing.T) {
 	text := string(source)
 	check := strings.Index(text, "hostruntimecmd.ForegroundBinaryLeft()")
 	success := strings.Index(text, "platformUninstallSuccessMessage()")
-	if check < 0 || success < 0 || check > success {
+	jsonSuccess := strings.Index(text, "uninstallJSONResult(hostname")
+	if check < 0 || success < 0 || jsonSuccess < 0 || check > success || check > jsonSuccess {
 		t.Fatal("uninstall no longer checks for the container's root-owned pb before reporting success")
 	}
 	if got := (uninstallCleanupError{err: uninstallStepFailure{name: uninstallSystemRuntimeStep, err: &os.PathError{Op: "remove", Path: "/usr/local/bin/pb", Err: os.ErrPermission}}}).Error(); !strings.Contains(got, "/usr/local/bin/pb") || !strings.Contains(got, "sudo pb uninstall") {

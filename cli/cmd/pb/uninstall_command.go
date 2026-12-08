@@ -195,9 +195,12 @@ func uninstallCommand() *cobra.Command {
 				}
 				return uninstallCleanupError{err: cleanupErr}
 			}
-			// A container's root-owned pb outlives this user's uninstall: say so and fail, never "completely removed".
+			// A container's pb in /usr/local/bin: removed when this user may, else uninstall fails naming it and the
+			// root retry, never "completely removed" over it.
 			if left := hostruntimecmd.ForegroundBinaryLeft(); left != "" {
-				return uninstallCleanupError{err: uninstallStepFailure{name: uninstallSystemRuntimeStep, err: &fs.PathError{Op: "remove", Path: left, Err: fs.ErrPermission}}}
+				if err := os.Remove(left); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					return uninstallCleanupError{err: uninstallStepFailure{name: uninstallSystemRuntimeStep, err: err}}
+				}
 			}
 			var keptInboxes []string
 			if operator != nil {
