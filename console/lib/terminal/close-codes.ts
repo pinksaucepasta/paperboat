@@ -120,11 +120,12 @@ export function ticketCloseCode(reason: unknown): CloseCode | null {
 }
 
 /**
- * The wait before the next automatic reconnect. A brief cut (a `pb update` network handover, a Wi-Fi
- * blip) heals in seconds, so the first minute of an outage retries every second, as EternalTerminal
- * does (src/base/ClientConnection.cpp); after that the wait doubles up to 15 s.
+ * The wait before the next automatic reconnect. A brief cut (an edge restart, a `pb update` network
+ * handover, a Wi-Fi blip) heals in seconds, so the first minute of an outage retries every second, as
+ * EternalTerminal does (src/base/ClientConnection.cpp); after that every 2 s, so a terminal is never
+ * more than about 2 s from coming back once the path heals.
  */
 export function nextReconnectDelay(previousMs: number, outageMs: number): number {
   if (outageMs < 60_000) return 1000
-  return Math.min(Math.max(previousMs, 1000) * 2, 15_000)
+  return 2000
 }

@@ -33,7 +33,7 @@ func TestBrowserConnectionFailureRetainsCauseWithOwnedMessage(t *testing.T) {
 
 // F13-03 / F3-19: the edge closes with a typed reason (shared/terminalend); the worker maps it to the
 // state the console shows, by reason first and by the close number when the reason is empty. A dropped
-// network (1006) or a plain close stays an end of stream, which reconnects.
+// network (1006), an edge going away (1001) or a plain close stays an end of stream, which reconnects.
 func TestEdgeClosesMapToTypedOutcomes(t *testing.T) {
 	for _, c := range []struct {
 		code         int
@@ -57,7 +57,7 @@ func TestEdgeClosesMapToTypedOutcomes(t *testing.T) {
 			t.Fatalf("close %d %q: got %#v, want state %s code %s", c.code, c.reason, got, c.state, c.typed)
 		}
 	}
-	if closeFailure(1006, "", false) != io.EOF || closeFailure(0, "", false) != io.EOF || closeFailure(1000, "", true) != io.EOF {
+	if closeFailure(1006, "", false) != io.EOF || closeFailure(0, "", false) != io.EOF || closeFailure(1000, "", true) != io.EOF || closeFailure(1001, "", true) != io.EOF || closeFailure(1001, "server shutting down", true) != io.EOF {
 		t.Fatal("a dropped network or a plain close is not a plain end of stream")
 	}
 }

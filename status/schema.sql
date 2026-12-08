@@ -3,11 +3,13 @@
 CREATE TABLE IF NOT EXISTS reports (
   vantage TEXT NOT NULL, bucket INTEGER NOT NULL, ts INTEGER NOT NULL, probe_ts INTEGER NOT NULL DEFAULT 0, net_ok INTEGER NOT NULL,
   build TEXT NOT NULL DEFAULT '', results TEXT NOT NULL DEFAULT '{}', PRIMARY KEY (vantage, bucket));
+CREATE INDEX IF NOT EXISTS reports_probe_ts ON reports (vantage, probe_ts); -- the replay lookup on every probe post
 CREATE TABLE IF NOT EXISTS unit_state (unit TEXT PRIMARY KEY, state TEXT NOT NULL, since INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS uptime_day (
   component TEXT NOT NULL, day TEXT NOT NULL, up INTEGER NOT NULL DEFAULT 0, degraded INTEGER NOT NULL DEFAULT 0,
   down INTEGER NOT NULL DEFAULT 0, delayed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (component, day));
+CREATE INDEX IF NOT EXISTS uptime_day_day ON uptime_day (day); -- today's rows are read every minute (an update of the counters does not write it)
 CREATE TABLE IF NOT EXISTS incidents (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT NOT NULL, components TEXT NOT NULL,
   created INTEGER NOT NULL, updated INTEGER NOT NULL, resolved INTEGER,

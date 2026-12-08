@@ -509,9 +509,10 @@ test("alerts: the pull endpoint needs its own token, is absent without one, page
   assert.deepEqual(rest.alerts.map((a) => a.id), ["alert-000002"])
   const none = (await (await pull(`?after=${all.next}`)).json()) as { alerts: unknown[]; next: number }
   assert.deepEqual([none.alerts.length, none.next], [0, all.next])
-  // bounded: more than 1000 rows are cut to the newest 1000 by the next evaluation
+  // bounded: more than 1000 rows are cut to the newest 1000 by the next hourly prune
   const now = Date.now()
   await db.batch(Array.from({ length: 1100 }, (_, i) => db.prepare("INSERT INTO alerts (vantage, id, kind, step, text, at, received) VALUES ('vantage-b', ?, 'red', 's', 't', 'a', ?)").bind(`bulk-${String(i).padStart(5, "0")}`, now)))
+  await db.prepare("DELETE FROM kv WHERE k = 'pruned_hour'").run() // the prune of this hour has not run yet
   await evaluate(db, now)
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM alerts").first<{ n: number }>())!.n, 1000)
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM alerts WHERE id = 'alert-000001'").first<{ n: number }>())!.n, 0) // the oldest went
@@ -780,4 +781,29 @@ test("a webhook endpoint that does not answer the challenge is refused and nothi
     assert.equal((await hook("subscribe", { url: "https://silent.example.test/x" })).status, 422)
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM webhooks WHERE url LIKE '%silent%'").first<{ n: number }>())!.n, 0)
   } finally { globalThis.fetch = real }
+})
+
+test("prunes run once an hour; the page reads past days from the hourly copy and today's live, and drops a vantage silent for an hour", async () => {
+  const t = Date.UTC(2027, 0, 10, 8, 0, 5)
+  for (const stmt of ["DELETE FROM reports", "DELETE FROM uptime_day", "DELETE FROM kv WHERE k IN ('pruned_hour', 'uptime_past')"]) await db.prepare(stmt).run()
+  const day = (d: string, up: number) => db.prepare("INSERT OR REPLACE INTO uptime_day (component, day, up) VALUES ('api', ?, ?)").bind(d, up).run()
+  await day("2027-01-09", 7)
+  await day("2027-01-10", 1)
+  await saveReport(db, "vantage-b", t, t, true, "b1", report("vantage-b"))
+  const view = async (now: number) => {
+    const snap = await buildSnapshot(db, now)
+    return { days: snap.public.components.find((c) => c.id === "api")!.days.map((d) => [d.day, d.up]), last: snap.admin.vantages.find((v) => v.vantage === "vantage-b")!.last }
+  }
+  assert.deepEqual(await view(t), { days: [["2027-01-09", 7], ["2027-01-10", 1]], last: t })
+  await day("2027-01-09", 8)
+  await day("2027-01-10", 2)
+  assert.deepEqual((await view(t + 60_000)).days, [["2027-01-09", 7], ["2027-01-10", 2]]) // same hour: the copy of the past, today from the table
+  assert.deepEqual((await view(t + 3_600_000)).days, [["2027-01-09", 8], ["2027-01-10", 2]]) // next hour: read again
+  assert.equal((await view(t + 3_700_000)).last, null) // silent for over an hour, pruned or not
+  const stored = async () => (await db.prepare("SELECT COUNT(*) AS n FROM reports WHERE ts = ?").bind(t).first<{ n: number }>())!.n
+  await evaluate(db, t + 60_000) // prunes hour 8: the report is a minute old and stays
+  await evaluate(db, t + 3_590_000)
+  assert.equal(await stored(), 1)
+  await evaluate(db, t + 3_700_000) // hour 9: over an hour old, deleted
+  assert.equal(await stored(), 0)
 })

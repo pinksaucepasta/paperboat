@@ -59,7 +59,8 @@ def build(args):
         raise RuntimeError('committed build already exists; use its manifest instead of rebuilding')
     values = dict(Version=version, Commit=commit, ProtocolVersion='1',
                   DefaultServerURL=args.server_url, DefaultReleaseURL='',
-                  DefaultSentryDSN=dsn, DefaultSentryRelease='paperboat:' + version)
+                  DefaultSentryDSN=dsn, DefaultSentryRelease='paperboat:' + version,
+                  DefaultSentryEnvironment='dev')
     flags = ' '.join('-X github.com/pinksaucepasta/paperboat/cli/internal/buildinfo.' + key + '=' + value
                      for key, value in values.items())
     with tempfile.TemporaryDirectory(prefix='paperboat-device-source-') as directory:
