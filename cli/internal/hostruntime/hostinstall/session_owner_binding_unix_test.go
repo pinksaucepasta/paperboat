@@ -18,14 +18,7 @@ func TestSessionOwnerPolicyChangeReusesProtectedBinding(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("requires protected native catalog custody")
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	home, err = filepath.EvalSymlinks(home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	home := protectedScratchParent(t)
 	root, err := os.MkdirTemp(home, "pb-owner-binding-")
 	if err != nil {
 		t.Fatal(err)
