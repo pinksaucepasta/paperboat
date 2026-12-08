@@ -251,9 +251,9 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 			if intent == unixPreparedUpdate {
 				return err
 			}
-			// The candidate's session owner is withdrawn (an archive row it rewrote put back) before the journal that
-			// carries that row goes: a kill in between must leave the journal for recovery.
-			return errors.Join(err, updated.RollbackUnixNativeInstall(paths.updateState), candidateOwner.withdraw(context.WithoutCancel(ctx), paths.metadata, request.UID), removeJournal(paths.journal))
+			// The candidate's session owner is withdrawn below, after lifecycle.Replace has moved hostd and the
+			// worker back: withdrawing it here left them on the candidate without its descriptor (GO-4E).
+			return errors.Join(err, updated.RollbackUnixNativeInstall(paths.updateState), removeJournal(paths.journal))
 		}
 		if coldCarrier {
 			if err := prepareColdUnixCarrier(ctx, request, paths, candidateUnits.Carrier); err != nil {
@@ -294,8 +294,9 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 		return commitUnixCutover(ctx, intent, request, paths, parked, journal, validate)
 	})
 	resultErr = errors.Join(resultErr, carrierUpgrade.finish(ctx, resultErr != nil))
-	if resultErr != nil {
-		// A failed attempt leaves no session owner of its own version.
+	if resultErr != nil && !errors.Is(resultErr, service.ErrLifecycleRollbackIncomplete) {
+		// A failed attempt leaves no session owner of its own version; an incomplete rollback left hostd and the
+		// worker on the candidate, which still need its descriptor (GO-4E).
 		resultErr = errors.Join(resultErr, service.RollbackIncomplete(candidateOwner.withdraw(context.WithoutCancel(ctx), paths.metadata, request.UID)))
 	}
 	if resultErr != nil {
