@@ -9,7 +9,7 @@ machines, one golden step per smoke check (fixtures/smoke_g36.py reads their PAS
   machine_tags.py          C262, F18-11: pb machine tag add/remove/set, machine list --tag, policy file, pb status
   policy_token.py          F18-06: a token scoped to exec on one machine, and to a tag, and its end
   policy_team.py           F18-02/04/05/07/08: a team member is refused with no rule, allowed by a grant, refused again by a deny
-                           rule (the owner's own access cannot be denied), and the rule is named by explain
+                           rule (which a personal deny turns off for the owner too), and the rule is named by explain
 then, once the smoke restored the team policy, the member is allowed again by a grant and runs a command.
 The controller is the platform under test (Linux, macOS or Windows); the others are Linux peers.
 
@@ -63,7 +63,7 @@ DENY = [('owner reads the team policy', 'the owner reads the team policy'),
         ('deny wins over the grant: the member is refused', 'the deny rule blocks the member\'s exec'),
         ('explain names the deny rule', 'pb policy explain names the deny rule (denied_by_rule)'),
         ('F18-04 who-can no longer lists the member', 'who-can no longer lists the member'),
-        ('F18-04 the owner guard holds against any deny', 'no deny takes the machine from its owner'),
+        ('F18-04 a personal deny turns the machine off for its owner too', 'a deny rule beats the owner, and explain names it'),
         ('F18-04 what-can has no exec on the machine for the member', 'what-can has no exec for the member'),
         ('F18-04 explain on a draft without the deny allows the member', 'explain on a draft without the deny allows'),
         ('F18-08 a member reads the policy and cannot edit everything', 'a member reads the policy, cannot edit all'),
@@ -210,7 +210,7 @@ def run(t):
 
     with t.step('C126 pb access tunnel: help names the loopback listener', independent=True):
         t.check(tunnel_result().get('help') is True, f'help check: {tunnel_result()}')
-    with t.step('C126 pb access tunnel: no argument, a non-loopback listener and an unknown route are refused', independent=True):
+    with t.step('C126 pb access tunnel: no argument, a listener that is no IP address and an unknown route are refused', independent=True):
         errors = tunnel_result().get('errors') or []
         t.check(len(errors) == 3 and all(item.get('status') == 'PASS' for item in errors), f'refusals: {errors}')
     for number, how in enumerate(('route id', 'tunnel id')):

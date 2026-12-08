@@ -147,7 +147,7 @@ def main():
     args = parser.parse_args()
     pb = winhost.pb_path()
     errors = [error_case(pb, ['access', 'tunnel', '--json']),
-              error_case(pb, ['access', 'tunnel', args.route, '--listen', '0.0.0.0:0', '--json']),
+              error_case(pb, ['access', 'tunnel', args.route, '--listen', 'localhost:0', '--json']),  # not an IP literal
               error_case(pb, ['access', 'tunnel', 'missing-' + args.nonce, '--json'])]
     helped = command_result(pb, 'access', 'tunnel', '--help', timeout=30)
     help_ok = helped.returncode == 0 and 'Usage:' in helped.stdout and 'loopback' in helped.stdout

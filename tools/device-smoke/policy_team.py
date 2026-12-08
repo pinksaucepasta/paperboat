@@ -7,7 +7,7 @@ MEMBER runs pb as an accepted member of the team on another machine (MEMBER_CMD,
 `ssh tester@host.example.test`). The check shares the owner machine into the team, then:
   no rule -> the member's exec is refused; a simple-view grant (pb team machine grant) -> exec
   works; a deny rule in the policy file -> exec is refused again and explain names the rule.
-With the deny saved it also checks F18-04 (a failing in-file test blocks a save, owner guard,
+With the deny saved it also checks F18-04 (a failing in-file test blocks a save, a personal deny beats the owner,
 who-can, what-can, explain on a draft), F18-05 (the review before save, audit events) and F18-08
 (a member reads, explains only themselves, and cannot add a rule on another's machine) and F18-07
 (pb team grant ... env is the member's env:team rule; explain follows grant and revoke).
@@ -167,13 +167,13 @@ def deny_checks(a, owner, member, step, doc, marker):
              rc == 0 and rc2 == 0 and ('"machine:' + renamed + '"') in text and ('"' + target + '"') not in text, out + err + text[-200:])
     finally:
         owner('machine', 'rename', a.machine_id, a.machine_name)
-    # The owner guard (PLAN F18 evaluation step 2) is the personal workspace's: a draft that denies
-    # everything still leaves the owner every action on their own machine.
+    # The access policy is the one way to turn a service off (user decision 2026-12-04): a personal deny
+    # reaches the owner too, who can always edit the policy again (shared/policy/README.md).
     me = 'user:' + email(a.owner_cmd, a.owner_pb)
     deny_all = scratch(a.owner_cmd, 'f18-deny-all.jsonc')
     put(a.owner_cmd, deny_all, json.dumps({'rules': [{'src': ['*'], 'dst': ['machine:*'], 'deny': ['*']}]}))
     dec = explain(owner, 'personal', '--src', me, '--dst', target, '--action', 'exec', '--file', deny_all).get('decision') or {}
-    step('F18-04 the owner guard holds against any deny (personal draft)', dec.get('allowed') is True and dec.get('reason') == 'owner', str(dec))
+    step('F18-04 a personal deny turns the machine off for its owner too (draft)', dec.get('allowed') is False and dec.get('reason') == 'denied_by_rule', str(dec))
     what = explain(owner, a.team, '--src', who).get('what_can') or []
     step('F18-04 what-can has no exec on the machine for the member',
          not any(x.get('target') == target and x.get('action') == 'exec' for x in what), str(what)[:300])

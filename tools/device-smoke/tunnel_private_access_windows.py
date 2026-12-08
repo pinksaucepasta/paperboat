@@ -60,7 +60,7 @@ def main():
             time.sleep(1)
         tunnel, route = origin.stdout().split(b'\n')[0].decode().split()[:2]
         errors = [error_case(pb, ['access', 'tunnel', '--json']),
-                  error_case(pb, ['access', 'tunnel', route, '--listen', '0.0.0.0:0', '--json']),
+                  error_case(pb, ['access', 'tunnel', route, '--listen', 'localhost:0', '--json']),  # not an IP literal
                   error_case(pb, ['access', 'tunnel', 'missing-' + nonce, '--json'])]
         helped = command_result(pb, 'access', 'tunnel', '--help', timeout=30)
         help_ok = helped.returncode == 0 and 'Usage:' in helped.stdout and 'loopback' in helped.stdout
