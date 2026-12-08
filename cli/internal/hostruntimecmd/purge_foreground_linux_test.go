@@ -102,3 +102,39 @@ func TestPurgeForegroundLayoutRemovesANonRootLayout(t *testing.T) {
 		t.Fatalf("a non-root uninstall removed the system binary: %v", err)
 	}
 }
+
+// G-07/G-52: stopping the daemon removed a leftover supervisor's whole layout, including the running
+// /usr/local/bin/pb; the system purge (and reset) that followed then failed resolving it ("Could not remove
+// /usr/local/bin/pb: no such file or directory", exit 1). The fallback keeps the binary for the final purge.
+func TestLeftoverSupervisorPurgeKeepsTheRunningBinary(t *testing.T) {
+	useForegroundLayout(t)
+	if err := realPurgeLeftoverForeground(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(foregroundBinary); err != nil {
+		t.Fatalf("the leftover purge removed the running pb: %v", err)
+	}
+	if _, err := os.Lstat(foregroundState); !os.IsNotExist(err) {
+		t.Fatalf("supervisor state survived: %v", err)
+	}
+}
+
+// G-07 user mode: a non-root uninstall in a container cannot remove root's /usr/local/bin/pb and must say so.
+func TestForegroundBinaryLeftNamesRootsBinaryForAUser(t *testing.T) {
+	useForegroundLayout(t)
+	foregroundPurgeAsRoot = func() bool { return false }
+	if got := ForegroundBinaryLeft(); got != foregroundBinary {
+		t.Fatalf("ForegroundBinaryLeft() = %q, want %q", got, foregroundBinary)
+	}
+	foregroundPurgeAsRoot = func() bool { return true }
+	if got := ForegroundBinaryLeft(); got != "" {
+		t.Fatalf("root removes the binary itself; got %q", got)
+	}
+	foregroundPurgeAsRoot = func() bool { return false }
+	if err := os.Remove(foregroundBinary); err != nil {
+		t.Fatal(err)
+	}
+	if got := ForegroundBinaryLeft(); got != "" {
+		t.Fatalf("no binary left; got %q", got)
+	}
+}

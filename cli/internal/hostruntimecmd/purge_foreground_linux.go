@@ -22,9 +22,14 @@ var foregroundBinary = "/usr/local/bin/pb"
 // state tree and socket directories (foregroundDirs), its session-owner runtime directory and the binary. None of
 // it is named for an account, so the per-account sweep never saw it (G-07 stock root container: uninstall reported
 // uninstalled:true and left all of it).
-func foregroundLayoutPaths() []string {
+func foregroundLayoutPaths() []string { return foregroundLayoutPathsWith(true) }
+
+// foregroundLayoutPathsWith leaves out the binary when withBinary is false: the binary may be the pb running this
+// uninstall or reset, and every later step resolves it (G-07: removing it while the daemon stopped failed the
+// system purge with "Could not remove /usr/local/bin/pb: no such file or directory", exit 1).
+func foregroundLayoutPathsWith(withBinary bool) []string {
 	paths := []string{filepath.Join(os.TempDir(), "paperboat-"+strconv.Itoa(os.Geteuid()))}
-	if foregroundPurgeAsRoot() {
+	if withBinary && foregroundPurgeAsRoot() {
 		paths = append(paths, foregroundBinary) // a user's own pb goes with its per-user install
 	}
 	if state, run, err := foregroundDirs(os.Getenv); err == nil {
@@ -35,18 +40,24 @@ func foregroundLayoutPaths() []string {
 
 // purgeForegroundLayout removes the container layout on a machine without systemd, for root or any user, then fails naming anything
 // still there, so uninstall never reports success over it. It runs after the foreground daemon was stopped.
-func purgeForegroundLayout() error {
+func purgeForegroundLayout() error { return purgeForegroundPaths(true) }
+
+// purgeForegroundState is purgeForegroundLayout without the binary: a leftover supervisor's state, removed while
+// the daemon stops. The binary goes last, in the system purge (or stays, for reset).
+func purgeForegroundState() error { return purgeForegroundPaths(false) }
+
+func purgeForegroundPaths(withBinary bool) error {
 	if !NoSystemd() {
 		return nil
 	}
 	var result error
-	for _, path := range foregroundLayoutPaths() {
+	for _, path := range foregroundLayoutPathsWith(withBinary) {
 		if err := removeContainerPath(path); err != nil {
 			result = errors.Join(result, err)
 		}
 	}
 	var left []string
-	for _, path := range foregroundLayoutPaths() {
+	for _, path := range foregroundLayoutPathsWith(withBinary) {
 		if remainingContainerPath(path) {
 			left = append(left, path)
 		}
@@ -98,4 +109,16 @@ func remainingContainerPath(path string) bool {
 		return err != nil || len(entries) > 0
 	}
 	return true
+}
+
+// ForegroundBinaryLeft names the container's root-owned pb that a non-root uninstall cannot remove (empty when there
+// is none, or when root runs it): uninstall must not report success over it (G-07 user mode).
+func ForegroundBinaryLeft() string {
+	if foregroundPurgeAsRoot() || !NoSystemd() {
+		return ""
+	}
+	if _, err := os.Lstat(foregroundBinary); err != nil {
+		return ""
+	}
+	return foregroundBinary
 }
