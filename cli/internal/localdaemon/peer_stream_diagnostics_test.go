@@ -3,12 +3,14 @@ package localdaemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"syscall"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -22,7 +24,7 @@ func TestLocalPeerBridgeOwnsUnexpectedFailureAndPreservesReference(t *testing.T)
 	var faults []errorreport.Fault
 	restore := errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) { faults = append(faults, f) })
 	defer restore()
-	for _, err := range []error{nil, io.EOF, context.Canceled, net.ErrClosed, errors.Join(io.EOF, context.Canceled)} {
+	for _, err := range []error{nil, io.EOF, context.Canceled, net.ErrClosed, errors.Join(io.EOF, context.Canceled), tunnel.ErrTransportLost, fmt.Errorf("bridge: %w", tunnel.ErrTransportLost)} {
 		reportLocalPeerBridgeFailure(ctx, err)
 	}
 	if len(faults) != 0 {
