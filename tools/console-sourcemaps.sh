@@ -1,0 +1,68 @@
+#!/bin/sh
+# Uploads a console build's browser source maps to GlitchTip under its release, then removes every source map from what
+# the console host will serve (<dist>/static and public). Run by tools/console-prod.sh on the unpacked build.
+# Usage: tools/console-sourcemaps.sh <build dir> <dist dir name> <release>
+# Environment: NEXT_PUBLIC_SENTRY_DSN (the console's DSN: its host is the GlitchTip to upload to; PB_GLITCHTIP_URL
+# overrides it), PB_GLITCHTIP_TOKEN_FILE (default ~/.config/glitchtip/token), SENTRY_CLI (another sentry-cli, for tests).
+# A skipped or failed upload warns and exits 0. Only a map that cannot be removed fails, so none is ever published.
+set -eu
+[ $# = 3 ] || { echo "usage: console-sourcemaps.sh <build dir> <dist dir name> <release>" >&2; exit 2; }
+build=$1 dist=$2 release=$3
+static=$build/$dist/static
+[ -d "$static" ] || { echo "console-sourcemaps: $static is not a console build" >&2; exit 1; }
+version=3.8.2
+
+warn() {
+  echo "console-sourcemaps: WARNING: $*; the deploy continues and browser stack traces of $release stay minified" >&2
+}
+
+# The pinned release binary, checked against its published digest before every use: it is handed the upload token.
+sentry_cli() {
+  [ -z "${SENTRY_CLI:-}" ] || { echo "$SENTRY_CLI"; return 0; }
+  case $(uname -s)-$(uname -m) in
+    Linux-aarch64) sum=b6e49fca868a36d20da2ada1832a0ce2f9ac7012c128207518b09d6b6c991f4d ;;
+    Linux-x86_64) sum=c958865f9d4000183509ea21b1f04925d5390de6d8d87386b9e69f2b305070c3 ;;
+    *) return 1 ;;
+  esac
+  bin=${XDG_CACHE_HOME:-$HOME/.cache}/paperboat/sentry-cli-$version
+  if ! echo "$sum  $bin" | sha256sum -c - >/dev/null 2>&1; then
+    mkdir -p "${bin%/*}" &&
+      curl -fsSL --max-time 180 -o "$bin.part" \
+        "https://github.com/getsentry/sentry-cli/releases/download/$version/sentry-cli-Linux-$(uname -m)" &&
+      echo "$sum  $bin.part" | sha256sum -c - >/dev/null &&
+      chmod 755 "$bin.part" && mv "$bin.part" "$bin" || return 1
+  fi
+  echo "$bin"
+}
+
+upload() {
+  [ -n "$(find "$static" -name '*.js.map' | head -n 1)" ] || { warn "the build has no browser source maps"; return 0; }
+  url=${PB_GLITCHTIP_URL:-$(printf %s "${NEXT_PUBLIC_SENTRY_DSN:-}" | sed -n 's#^https://[^@/]*@\([^/]*\)/.*#https://\1#p')}
+  case $url in
+    '') warn "no GlitchTip address (set NEXT_PUBLIC_SENTRY_DSN in the console's env, or PB_GLITCHTIP_URL)"; return 0 ;;
+    *sentry.io | *sentry.io/*) warn "the DSN is hosted Sentry, which must not get the GlitchTip token"; return 0 ;;
+  esac
+  file=${PB_GLITCHTIP_TOKEN_FILE:-$HOME/.config/glitchtip/token}
+  token=$(cat "$file" 2>/dev/null) || token=
+  [ -n "$token" ] || { warn "no upload token in $file"; return 0; }
+  cli=$(sentry_cli) || { warn "sentry-cli $version could not be installed"; return 0; }
+  # inject gives each script and its map one debug id; it changes the scripts, so it runs before the host gets them.
+  SENTRY_DISABLE_UPDATE_CHECK=1 timeout 300 "$cli" sourcemaps inject "$static" >/dev/null ||
+    { warn "sentry-cli could not inject debug ids"; return 0; }
+  # '~' is Sentry's "any origin", not a home directory.
+  # shellcheck disable=SC2088
+  SENTRY_DISABLE_UPDATE_CHECK=1 SENTRY_URL=$url SENTRY_ORG=paperboat SENTRY_PROJECT=console SENTRY_AUTH_TOKEN=$token \
+    timeout 600 "$cli" sourcemaps upload --release "$release" --url-prefix '~/_next/static' "$static" ||
+    { warn "the source map upload failed"; return 0; }
+  echo "console-sourcemaps: uploaded the browser source maps of $release"
+}
+
+upload
+
+served=$static
+[ ! -d "$build/public" ] || served="$static $build/public"
+# shellcheck disable=SC2086 # two directories of a mktemp tree, no spaces
+find $served -name '*.map' -delete
+# shellcheck disable=SC2086
+left=$(find $served -name '*.map')
+[ -z "$left" ] || { echo "console-sourcemaps: source maps are still in the build, not deploying:" >&2; echo "$left" >&2; exit 1; }

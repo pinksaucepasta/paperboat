@@ -4,6 +4,7 @@
 # The build runs on a GitHub runner (.github/workflows/release.yml, action console-build: Go for the terminal WASM, then next build) into
 # the slot the host is NOT serving from; the host installs the production dependencies for its own platform and starts
 # the new slot. A new slot that does not answer leaves the previous build running.
+# Browser source maps go to GlitchTip from this machine and never to the host (tools/console-sourcemaps.sh).
 # Usage: tools/console-prod.sh   (any worktree; PB_CONSOLE_PROD_HOST overrides the ssh target, the `console_host` target;
 # PB_CONSOLE_COMMIT=<40-hex commit on origin/main> builds that commit instead of the tip of main, as a release does)
 set -eu
@@ -31,9 +32,10 @@ trap 'rm -rf "$work"' EXIT
 # The browser-public build values (NEXT_PUBLIC_*) of the host's console.env; nothing else of it leaves the host.
 public() { ssh "$host" "sed -n 's/^$1=//p' /etc/paperboat-console/console.env" | tr -d '"'"'"; }
 nonce="$(printf %.7s "$want")-$(date +%s)-$$"
+dsn=$(public NEXT_PUBLIC_SENTRY_DSN)
 gh workflow run release.yml --ref main -f action=console-build -f commit="$want" -f slot="$new" -f nonce="$nonce" \
   -f posthog_key="$(public NEXT_PUBLIC_POSTHOG_KEY)" -f posthog_host="$(public NEXT_PUBLIC_POSTHOG_HOST)" \
-  -f sentry_dsn="$(public NEXT_PUBLIC_SENTRY_DSN)" \
+  -f sentry_dsn="$dsn" -f source_maps=true \
   -f docs_url="$(public NEXT_PUBLIC_PAPERBOAT_DOCS_URL)" -f support_email="$(public NEXT_PUBLIC_PAPERBOAT_SUPPORT_EMAIL)"
 run=
 for _ in $(seq 60); do
@@ -47,6 +49,8 @@ echo "console-prod: building ${want%${want#???????}} into $new (run $run)"
 timeout 1800 gh run watch "$run" --exit-status >/dev/null || { echo "console-prod: build run $run failed; $old keeps running" >&2; exit 1; }
 gh run download "$run" -n console-build -D "$work"
 mkdir "$work/c" && tar -xzf "$work/console-build.tgz" -C "$work/c"
+# Uploads the browser source maps to GlitchTip and removes them from the build; a failed upload only warns.
+NEXT_PUBLIC_SENTRY_DSN=$dsn sh "$here/console-sourcemaps.sh" "$work/c" "$new" "$want"
 cd "$work/c"
 ssh "$host" "rm -rf $dir/$new"
 rsync -a --delete --exclude '.next-*' --exclude node_modules --exclude slot.env package.json bun.lock bunfig.toml next.config.ts patches public "$host:$dir/"

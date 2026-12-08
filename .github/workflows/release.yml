@@ -28,6 +28,7 @@ on:
       sentry_dsn: {description: 'console-build: NEXT_PUBLIC_SENTRY_DSN', required: false, type: string, default: ''}
       docs_url: {description: 'console-build: NEXT_PUBLIC_PAPERBOAT_DOCS_URL', required: false, type: string, default: ''}
       support_email: {description: 'console-build: NEXT_PUBLIC_PAPERBOAT_SUPPORT_EMAIL', required: false, type: string, default: ''}
+      source_maps: {description: 'console-build: also build browser source maps (the dispatcher must upload and delete them)', required: false, type: boolean, default: false}
       # quick-update: the all-rows `pb update` run for one or more refs in parallel, one runner each (tools/quick-update/dispatch.sh).
       refs:
         description: 'quick-update: space separated refs (branch or sha) to test, one runner each; empty = the dispatched ref'
@@ -1932,6 +1933,7 @@ jobs:
           NEXT_PUBLIC_SENTRY_DSN: '${{ inputs.sentry_dsn }}'
           NEXT_PUBLIC_PAPERBOAT_DOCS_URL: '${{ inputs.docs_url }}'
           NEXT_PUBLIC_PAPERBOAT_SUPPORT_EMAIL: '${{ inputs.support_email }}'
+          PB_CONSOLE_SOURCE_MAPS: "${{ inputs.source_maps && '1' || '' }}"
         run: |
           bun install --frozen-lockfile
           bun run build

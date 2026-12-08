@@ -20,6 +20,8 @@ const nextConfig: NextConfig = {
   env: { NEXT_PUBLIC_SENTRY_RELEASE: release ?? "" },
   // tools/console-prod.sh builds into the slot the live server is not running from.
   distDir: process.env.NEXT_DIST_DIR || ".next",
+  // Only for tools/console-prod.sh, which uploads the browser maps to GlitchTip and deletes them before the host gets them.
+  ...(process.env.PB_CONSOLE_SOURCE_MAPS === "1" && { productionBrowserSourceMaps: true }),
   cacheComponents: true,
   partialPrefetching: true,
   allowedDevOrigins: publicHost ? [publicHost] : [],
