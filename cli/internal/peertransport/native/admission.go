@@ -28,6 +28,14 @@ const (
 	StreamAborted quic.StreamErrorCode = 0x5045
 )
 
+// OrderlyStreamReset reports whether err is the reset a stream's owner sends, on either side, when it closes the stream
+// (code 0, see streamConn.Close) or abandons it (StreamAborted). A refusal, any other code and every connection error
+// are not.
+func OrderlyStreamReset(err error) bool {
+	reset, ok := err.(*quic.StreamError)
+	return ok && reset != nil && (reset.ErrorCode == 0 || reset.ErrorCode == StreamAborted)
+}
+
 type AdmissionRefusal struct {
 	Code quic.StreamErrorCode
 	Err  error

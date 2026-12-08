@@ -12,7 +12,9 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
+	"github.com/pinksaucepasta/paperboat/shared/quicend"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/quic-go/quic-go"
 )
 
 var ErrInvalid = errors.New("invalid native application session")
@@ -136,7 +138,6 @@ func normalHandlerTermination(err error) bool {
 		return true
 	}
 	queue := []error{err}
-	seen := make(map[error]struct{})
 	visited := 0
 	for len(queue) != 0 {
 		if visited >= 16 {
@@ -156,11 +157,12 @@ func normalHandlerTermination(err error) bool {
 				return false
 			}
 		}
-		if typeOf.Comparable() {
-			if _, exists := seen[current]; exists {
+		// quic-go's connection errors also unwrap to net.ErrClosed: a lost or broken connection is not a normal end.
+		switch current.(type) {
+		case *quic.IdleTimeoutError, *quic.StatelessResetError, *quic.TransportError, *quic.ApplicationError:
+			if _, failed := quicend.Classify(current); failed {
 				return false
 			}
-			seen[current] = struct{}{}
 		}
 		switch wrapped := current.(type) {
 		case interface{ Unwrap() []error }:
@@ -202,5 +204,5 @@ func normalHandlerLeaf(err error, typeOf reflect.Type) bool {
 	if !typeOf.Comparable() {
 		return false
 	}
-	return err == io.EOF || err == net.ErrClosed || err == context.Canceled
+	return err == io.EOF || err == net.ErrClosed || err == context.Canceled || native.OrderlyStreamReset(err)
 }
