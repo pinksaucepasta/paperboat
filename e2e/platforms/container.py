@@ -318,10 +318,15 @@ class ContainerDevice(PosixDevice):
         """The foreground enrollment names the machine after the hostname, so it is set before the first start."""
         if name == self.hostname:
             return
-        # sethostname(2) needs CAP_SYS_ADMIN, which only this one exec gets.
-        script = f'hostname {name} && printf "127.0.1.1 %s\\n" {name} >> /etc/hosts && [ "$(hostname)" = {name} ]'
-        done = self._docker(f'exec --privileged {self._root_flag()}{self.container} sh -c {shlex.quote(script)}',
-                            timeout=60)
+        if not NAME.fullmatch(name):
+            raise ValueError(f'bad machine name {name!r}')
+        # Docker 29 keeps the container's seccomp filter on `exec --privileged`, so sethostname(2) is refused inside: the
+        # host sets it in the container's UTS namespace. The pid check keeps it off the host's own name.
+        done = self.host.run(f'pid=$({self.docker} inspect -f "{{{{.State.Pid}}}}" {self.container}) && '
+                             f'[ "$pid" -gt 1 ] && sudo -n nsenter -t "$pid" -u hostname {name}', timeout=60)
+        if not done.code:
+            script = f'printf "127.0.1.1 %s\\n" {name} >> /etc/hosts && [ "$(hostname)" = {name} ]'
+            done = self._docker(f'exec {self._root_flag()}{self.container} sh -c {shlex.quote(script)}', timeout=60)
         if done.code:
             raise V.SetupError(f'could not set the container hostname to {name}: {done.stderr[-500:]}')
         self.hostname = name
