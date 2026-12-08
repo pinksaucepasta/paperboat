@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
@@ -22,7 +23,7 @@ func hostJobs(plan unixPurgePlan) func(context.Context) (map[int]string, error) 
 			if !systemdBooted() {
 				return map[int]string{}, nil // no service manager: no unit runs anything
 			}
-			output, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "show", "--property=Id,MainPID", "paperboat*").Output()
+			output, err := listSystemdUnits(ctx)
 			if err != nil {
 				return nil, fmt.Errorf("list Paperboat systemd units: %w", err)
 			}
@@ -47,6 +48,43 @@ func hostJobs(plan unixPurgePlan) func(context.Context) (map[int]string, error) 
 		}
 		return jobs, nil
 	}
+}
+
+// systemctlShow runs the unit listing; tests replace it.
+var systemctlShow = func(ctx context.Context) ([]byte, error) {
+	return exec.CommandContext(ctx, "/usr/bin/systemctl", "show", "--property=Id,MainPID", "paperboat*").Output()
+}
+
+// systemdListAttempts and systemdListWait bound the listing's retries:
+// `systemctl show` can fail while the install's units restart (GO-4C).
+var (
+	systemdListAttempts = 3
+	systemdListWait     = 500 * time.Millisecond
+)
+
+// listSystemdUnits retries a failing `systemctl show` a few times and keeps
+// its stderr in the error so a persistent failure says why.
+func listSystemdUnits(ctx context.Context) ([]byte, error) {
+	var err error
+	for attempt := 0; attempt < systemdListAttempts; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, errors.Join(err, ctx.Err())
+			case <-time.After(systemdListWait):
+			}
+		}
+		var output []byte
+		output, err = systemctlShow(ctx)
+		if err == nil {
+			return output, nil
+		}
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
+			err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exit.Stderr)))
+		}
+	}
+	return nil, err
 }
 
 // hostImageInodes lists the text-mapped inodes of a macOS process (its image
