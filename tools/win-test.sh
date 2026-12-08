@@ -72,6 +72,8 @@ fi
 summary=$(python3 - "$EVENTS"/*.jsonl <<'PY'
 import collections, json, sys
 counts, skipped, broken = collections.Counter(), [], []
+# A crashed test binary (fatal error, fault) prints only its own test: name the tests that ran before it in that process.
+recent, running = collections.defaultdict(lambda: collections.deque(maxlen=40)), collections.defaultdict(dict)
 for path in sys.argv[1:]:
     for line in open(path):
         try:
@@ -80,12 +82,21 @@ for path in sys.argv[1:]:
             continue
         if not event.get('Test') and event.get('Action') == 'fail':
             broken.append(event['Package'].rsplit('/cli/', 1)[-1])
+        package, test, action = event.get('Package', ''), event.get('Test'), event.get('Action')
+        if test and action == 'run':
+            running[package][test] = True
+        if test and action in ('pass', 'fail', 'skip'):
+            running[package].pop(test, None)
+            recent[package].append('%s %s' % (action, test))
         if event.get('Test') and event.get('Action') in ('pass', 'fail', 'skip'):
             counts[event['Action']] += 1
             if event['Action'] == 'skip':
                 skipped.append('%s %s' % (event['Package'].rsplit('/internal/', 1)[-1], event['Test']))
 print('tests: %d passed, %d failed, %d skipped; failed packages: %s' % (counts['pass'], counts['fail'], counts['skip'], ' '.join(sorted(set(broken))) or 'none'))
 print('\n'.join('skipped: ' + s for s in sorted(skipped)))
+for package in sorted(set(p for p in running if running[p])):
+    print('%s: unfinished at exit: %s' % (package, ' '.join(running[package])))
+    print('\n'.join('  before it: ' + line for line in recent[package]))
 PY
 )
 echo "$summary"
