@@ -22,3 +22,6 @@ func RunForeground(_ context.Context, _, stderr io.Writer) int {
 
 // foregroundRunning is false off Linux: there is no container supervisor.
 func foregroundRunning() bool { return false }
+
+// foregroundSupervisorSeen is false off Linux: there is no container supervisor.
+func foregroundSupervisorSeen() bool { return false }

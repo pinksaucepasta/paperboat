@@ -323,3 +323,12 @@ func removeBrowserDomainSelection(state string) error {
 	}
 	return nil
 }
+
+// RecordedDefaultBrowserDomain is the local access domain this machine's guard recorded, or "" when none is.
+func RecordedDefaultBrowserDomain() (string, error) {
+	domains, err := loadBrowserDomains(DefaultStateDir)
+	if err != nil {
+		return "", err
+	}
+	return domains.Default, nil
+}

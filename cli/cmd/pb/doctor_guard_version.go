@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"runtime"
 	"time"
 
@@ -23,6 +24,9 @@ func probeDoctorGuardVersion(ctx context.Context) doctorpkg.Check {
 	status, err := doctorDependenciesOf(ctx).guardStatus(ctx)
 	if err != nil && doctorDependenciesOf(ctx).guardNotExpected() {
 		check.Summary = "This computer runs no machine guard: pb runs in the foreground (container) mode."
+		if os.Geteuid() > 0 {
+			check.Summary = "This computer runs no machine guard: pb runs in the foreground (container) mode as a non-root user, so local access is unavailable (pb runs as root)."
+		}
 		return check
 	}
 	if err != nil {

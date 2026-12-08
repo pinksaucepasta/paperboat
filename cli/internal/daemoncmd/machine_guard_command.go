@@ -19,7 +19,23 @@ var machineGuardBrowserDomain = hostinstall.MachineGuardBrowserDomain
 func AddMachineGuardCommand(root *cobra.Command) {
 	command := &cobra.Command{Use: "machine-guard", Short: "Manage protected local machine access"}
 	run := &cobra.Command{Use: "run", Short: "Run the machine guard under service supervision", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		err := machineguard.Serve(cmd.Context(), machineguard.Config{TCPListeners: machineservices.GuardLister()})
+		cfg := machineguard.Config{TCPListeners: machineservices.GuardLister()}
+		if container, _ := cmd.Flags().GetBool("container"); container {
+			// Only pb daemon --foreground passes this (hostruntimecmd): the guard of a container with no
+			// service manager, which records the server's local access domain as pb install would.
+			controlURL, _ := cmd.Flags().GetString("control-url")
+			// A restart reuses the recorded domain: no network call before the socket opens.
+			domain, err := machineguard.RecordedDefaultBrowserDomain()
+			if err != nil || domain == "" {
+				domain, err = machineGuardBrowserDomain(cmd.Context(), controlURL)
+			}
+			if err != nil {
+				fmt.Fprintln(cmd.ErrOrStderr(), "machine guard stopped: local access domain:", err)
+				return err
+			}
+			cfg.Container, cfg.BrowserDomain = true, domain
+		}
+		err := machineguard.Serve(cmd.Context(), cfg)
 		if err != nil {
 			// The service log is the only place a stopped guard can say why; pb's error printer hides untyped errors.
 			fmt.Fprintln(cmd.ErrOrStderr(), "machine guard stopped:", err)
@@ -49,6 +65,10 @@ func AddMachineGuardCommand(root *cobra.Command) {
 		undo.Discard()
 		return writeDaemonCommandResult(cmd, map[string]any{"installed": true}, "Machine guard installed.")
 	}}
+	run.Flags().Bool("container", false, "container mode, set by pb daemon --foreground")
+	run.Flags().String("control-url", "", "Paperboat server URL (container mode)")
+	_ = run.Flags().MarkHidden("container")
+	_ = run.Flags().MarkHidden("control-url")
 	install.Flags().Bool("json", false, "print JSON")
 	install.Flags().String("browser-domain", "", "local access domain of the Paperboat server (kept when already recorded)")
 	uninstall := newMachineGuardUninstallCommand(machineguard.Uninstall)

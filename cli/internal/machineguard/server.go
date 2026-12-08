@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"log/slog"
 	"maps"
 	"net"
 	"net/netip"
@@ -22,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -48,6 +50,8 @@ type guardedLease struct {
 	storedName   int // bytes of its name in systemd's descriptor store; 0 when not stored
 }
 type guardServer struct {
+	rulesApplied    bool // the rules were applied once: container mode no longer falls back
+	rulesSkipped    bool // container mode applied no protection rules (no nft or CAP_NET_ADMIN)
 	mu              sync.Mutex
 	listenersMu     sync.Mutex // guards listing; "tcp_listeners" never runs under mu
 	listing         map[uint32]bool
@@ -134,6 +138,11 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 		}
 		return false
 	}}
+	if cfg.BrowserDomain != "" {
+		if err := recordDefaultBrowserDomain(cfg.StateDir, cfg.BrowserDomain); err != nil {
+			return fmt.Errorf("record the local access domain: %w", err)
+		}
+	}
 	g.restoreInherited()
 	defer retirePlatform(cfg)
 	defer g.startPreviewPAC(ctx)()
@@ -142,13 +151,6 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 		return err
 	}
 	clearStartFailure(cfg.Socket)
-	trustCtx, trustCancel := context.WithTimeout(ctx, guardTrustTimeout)
-	err = g.prepareLocalCA(trustCtx)
-	trustCancel()
-	// Pending trust leaves the guard serving; RuntimeStatus reports TrustReady=false.
-	if err != nil && !isTrustPending(err) {
-		return fmt.Errorf("prepare trusted local browser CA: %w", err)
-	}
 	// Default-deny rules intentionally survive process exit and are restored before
 	// user sessions at boot.
 	listener, err := listenControl(cfg.Socket)
@@ -180,6 +182,22 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 			go g.serveConnection(ctx, conn)
 		}
 	}()
+	// The local CA and its trust (key generation, update-ca-certificates, a macOS keychain prompt: up to
+	// guardTrustTimeout) run after the socket is open, so a daemon connects at once and local machine names work
+	// meanwhile; certificate requests fail until the CA is ready and RuntimeStatus reports TrustReady=false.
+	caCtx, cancelCA := context.WithCancel(ctx)
+	caDone := make(chan struct{})
+	go func() {
+		defer safego.Report()
+		defer close(caDone)
+		trustCtx, trustCancel := context.WithTimeout(caCtx, guardTrustTimeout)
+		defer trustCancel()
+		// Pending trust leaves the guard serving; RuntimeStatus reports TrustReady=false.
+		if err := prepareGuardCA(g, trustCtx); err != nil && !isTrustPending(err) && caCtx.Err() == nil {
+			g.fail(fmt.Errorf("prepare trusted local browser CA: %w", err))
+		}
+	}()
+	defer func() { cancelCA(); <-caDone }()
 	if err := notifyReady(); err != nil {
 		return err
 	}
@@ -205,6 +223,13 @@ func serveOutcome(ctx context.Context, acceptErrors, failures <-chan error) erro
 		}
 	}
 }
+
+// prepareGuardCA is the CA and trust step Serve runs once its socket is open; tests replace it.
+var prepareGuardCA = (*guardServer).prepareLocalCA
+
+// directBind is a container guard serving without protection rules (no nft or CAP_NET_ADMIN): with no nat
+// redirect and no socket marks, every listener binds its own ip:port, unmarked. One guard runs per process.
+var directBind atomic.Bool
 
 // leaseAdoptionWindow is how long an inherited lease waits for its daemon to re-acquire it.
 var leaseAdoptionWindow = time.Minute
@@ -536,7 +561,7 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 			return nil, err
 		}
 		bind := key
-		if portRedirects {
+		if portRedirects && !directBind.Load() {
 			bind = net.JoinHostPort(in.IP, "0") // the nat rule sends key here
 		}
 		listener, err := listenProtected(ctx, bind, g.cfg.LoopbackCIDR)
@@ -812,10 +837,20 @@ func (g *guardServer) applyRules(ctx context.Context) error {
 		}
 		return leases[i].port < leases[j].port
 	})
+	if g.rulesSkipped {
+		return nil
+	}
 	if err := applyPolicy(ctx, g.cfg, leases); err != nil {
-		return err
+		if !g.cfg.Container || g.rulesApplied {
+			return err // a later failure with the table in the kernel is a real failure, never a fallback
+		}
+		// A container without nft or CAP_NET_ADMIN: its own network namespace is the boundary. Logged once.
+		g.rulesSkipped = true
+		directBind.Store(true)
+		slog.Warn("machine guard protection rules skipped in container mode", "error", err)
 	}
 	g.policyPending = false
+	g.rulesApplied = !g.rulesSkipped
 	return nil
 }
 

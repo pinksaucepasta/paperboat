@@ -171,6 +171,11 @@ func RunForeground(ctx context.Context, stdout, stderr io.Writer) int {
 		"PAPERBOAT_WORKSPACE_ROOT": foregroundWorkspace, "PAPERBOAT_WORKSPACE": foregroundWorkspace, "HOME": foregroundWorkspace,
 		"PAPERBOAT_CONTROL_URL": config.controlURL, usermode.Env: "1",
 	}, "PAPERBOAT_ENROLLMENT_CREDENTIAL", "PAPERBOAT_ENROLLMENT_CREDENTIAL_ENV", "NOTIFY_SOCKET")
+	// The machine guard starts first, before pairing and the owners, so its socket is open by the time the daemon
+	// (and a pb login run right after docker run) asks for it.
+	guardCtx, stopGuard := context.WithCancel(ctx)
+	guardDone := startForegroundGuard(guardCtx, executable, config.controlURL, environ, stderr)
+	defer func() { stopGuard(); <-guardDone }() // also when hostd exits by itself
 	if _, err := enrollment.LoadRuntimeIdentityForRenewal(runtimeRoot, serverclock.Now().UTC()); err != nil {
 		if err := pairForeground(ctx, executable, account, runtimeRoot, config, environ, stdout, stderr); err != nil {
 			return fail(err)
@@ -481,4 +486,60 @@ func userForegroundRuntime(environ func(string) string) (string, error) {
 		runtimeRoot = root
 	}
 	return filepath.Clean(runtimeRoot), nil
+}
+
+// foregroundGuardRestartMax bounds the wait before the container guard is started again.
+var foregroundGuardRestartMax = 30 * time.Second
+
+// foregroundGuardEUID is the supervisor's effective uid; tests replace it.
+var foregroundGuardEUID = os.Geteuid
+
+// startForegroundGuard runs the machine guard that systemd runs on a system install, in container mode, and starts
+// it again when it stops: the local daemon dials it for local access (127.100.x.y listeners, page certificates).
+// pb runs as root; a non-root container runs without local access (pb doctor says so). The returned channel closes
+// once the guard has stopped after ctx ends.
+func startForegroundGuard(ctx context.Context, executable, controlURL string, environ []string, stderr io.Writer) <-chan struct{} {
+	done := make(chan struct{})
+	if foregroundGuardEUID() != 0 {
+		close(done)
+		return done
+	}
+	go func() {
+		defer close(done)
+		wait := time.Second
+		for ctx.Err() == nil {
+			started := time.Now()
+			command := exec.Command(executable, "daemon", "machine-guard", "run", "--container", "--control-url", controlURL)
+			command.Stdout, command.Stderr = stderr, stderr
+			command.Env = foregroundEnvironment(environ, nil, "NOTIFY_SOCKET") // no enrollment credential
+			if err := command.Start(); err != nil {
+				fmt.Fprintln(stderr, "paperboat container: starting the machine guard failed:", err)
+			} else {
+				exited := make(chan struct{})
+				go func() { _ = command.Wait(); close(exited) }()
+				select {
+				case <-exited:
+				case <-ctx.Done():
+					_ = command.Process.Signal(syscall.SIGTERM)
+					select {
+					case <-exited:
+					case <-time.After(foregroundStopLimit):
+						_ = command.Process.Kill()
+						<-exited
+					}
+					return
+				}
+			}
+			if time.Since(started) > time.Minute {
+				wait = time.Second
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			wait = min(wait*2, foregroundGuardRestartMax)
+		}
+	}()
+	return done
 }

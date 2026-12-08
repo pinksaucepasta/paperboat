@@ -61,7 +61,11 @@ func (g *guardServer) routeGateway(ctx context.Context, uid string, port int) (*
 	gateway := g.gateways[port]
 	if gateway == nil {
 		// A free port: the guard's nat/rdr rule sends the gateway address there (portRedirects).
-		listener, err := listenProtected(ctx, net.JoinHostPort(splitdns.BrowserGatewayIP, "0"), g.cfg.LoopbackCIDR)
+		bind := "0"
+		if directBind.Load() { // no nat rule to send the gateway port to a free one
+			bind = strconv.Itoa(port)
+		}
+		listener, err := listenProtected(ctx, net.JoinHostPort(splitdns.BrowserGatewayIP, bind), g.cfg.LoopbackCIDR)
 		if err != nil {
 			return nil, err
 		}

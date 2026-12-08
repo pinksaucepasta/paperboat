@@ -290,6 +290,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 				return fmt.Errorf("sign-in saved; unlock the credential store and retry `pb login`: %w", err)
 			}
 		}
+		awaitContainerLocalAccess(c.Context, c.ErrWriter, c.Bool("json"))
 		// A live step: completing the sign-in and refreshing the daemon can take up to a minute after approval.
 		endFinish := func(bool) {}
 		if !c.Bool("json") {

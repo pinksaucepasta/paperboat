@@ -8,6 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	"github.com/pinksaucepasta/paperboat/cli/internal/endpointbinary"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -233,6 +234,11 @@ func currentUserServiceConfig(executable string) (serviceConfig, error) {
 		if value := strings.TrimSpace(os.Getenv(key)); value != "" && filepath.IsAbs(value) {
 			environment[key] = filepath.Clean(value)
 		}
+	}
+	// A daemon started under the container supervisor (pb daemon --foreground) must know it: its container-mode
+	// branches key on usermode.Env, which the supervisor sets on its children but this map would drop.
+	if os.Getenv(usermode.Env) == "1" {
+		environment[usermode.Env] = "1"
 	}
 	// The daemon must open the config the installing command used, byte for byte (a relative one made absolute).
 	if value := os.Getenv(config.EnvConfigPath); value != "" {

@@ -62,8 +62,8 @@ func lockedGuardImage(err error) bool {
 
 // macpool-6 at load 13-21: a 10 s wait with 500 ms probes timed out and rolled back a rev12->rev15 update that
 // passes idle.
-// The guard opens its control socket only after its rules and its local CA (up to guardTrustTimeout), so an install
-// that gave up sooner stopped a guard that was still starting (macpool at load ~50: rolled back after 60 s).
+// The guard used to open its control socket only after its rules and its local CA (up to guardTrustTimeout); it now
+// opens it after the rules, but the budget stays (an older guard being replaced still waits for its CA).
 const (
 	guardTrustTimeout        = 2 * time.Minute
 	guardInstallReadyTimeout = guardTrustTimeout + time.Minute

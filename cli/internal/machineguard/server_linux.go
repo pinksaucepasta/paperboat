@@ -45,6 +45,9 @@ func peerUID(conn *net.UnixConn) (uint32, error) {
 }
 func listenProtected(ctx context.Context, address, _ string) (net.Listener, error) {
 	config := net.ListenConfig{Control: func(_, _ string, raw syscall.RawConn) error {
+		if directBind.Load() {
+			return nil // SO_MARK needs CAP_NET_ADMIN, and no rule matches the mark without nft
+		}
 		var optionErr error
 		err := raw.Control(func(fd uintptr) { optionErr = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_MARK, guardMark) })
 		return errors.Join(err, optionErr)
@@ -153,7 +156,9 @@ func shutdownListener(listener net.Listener) error {
 	}
 	var optionErr, shutdownErr error
 	err = raw.Control(func(fd uintptr) {
-		optionErr = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_MARK, 0)
+		if !directBind.Load() {
+			optionErr = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_MARK, 0)
+		}
 		shutdownErr = unix.Shutdown(int(fd), unix.SHUT_RDWR)
 	})
 	return errors.Join(err, optionErr, shutdownErr, listener.Close())

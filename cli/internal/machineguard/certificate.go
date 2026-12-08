@@ -237,8 +237,11 @@ func (g *guardServer) prepareLocalCA(ctx context.Context) error {
 	}
 	// The CA is complete once generated. Only system trust installation may be
 	// pending, so every approved namespace CA is still prepared.
+	// The control socket is open while this runs (Serve): the CA is published under g.mu.
+	g.mu.Lock()
 	g.ca = ca
 	g.trustReady = false
+	g.mu.Unlock()
 	var trustErr error
 	for domain := range domains.approved() {
 		current := ca
@@ -256,7 +259,9 @@ func (g *guardServer) prepareLocalCA(ctx context.Context) error {
 	if trustErr != nil {
 		return trustErr
 	}
+	g.mu.Lock()
 	g.trustReady = domains.Default != ""
+	g.mu.Unlock()
 	return nil
 }
 
