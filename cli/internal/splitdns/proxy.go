@@ -613,7 +613,11 @@ func (p *Proxy) Stop(ctx context.Context) error {
 	for _, server := range append([]*http.Server{p.httpServer, p.httpsServer}, p.portServers...) {
 		if server != nil {
 			if err := server.Shutdown(ctx); err != nil {
-				record(err)
+				// A canceled ctx is a requested stop (the daemon stopping for an update): closing the server
+				// at once is the expected way out, not a cleanup fault. A deadline still is one.
+				if !errors.Is(err, context.Canceled) {
+					record(err)
+				}
 				record(server.Close())
 			}
 		}
