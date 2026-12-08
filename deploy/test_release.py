@@ -390,6 +390,79 @@ class Sentry(unittest.TestCase):
         self.assertEqual(fake.stdins, [])
 
 
+class SentryShell(unittest.TestCase):
+    """The real node write and server read scripts, run locally: /var/lib -> a temp dir, sudo stubbed out."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.state = os.path.join(self.root, "paperboat-selfhost")
+        os.mkdir(self.state)
+        self.dsn = os.path.join(self.state, "sentry-dsn")
+        with open(self.dsn, "w") as f:
+            f.write("https://old@o.example.test/1\n")
+
+    def write(self, stdin, env="production"):
+        script = release.WRITE_NODE_SENTRY.replace("{env}", env).replace("/var/lib", self.root).replace("sudo -n ", "")
+        return release.shell("local", script, stdin=stdin)
+
+    def read(self, d):
+        return release.shell("local", release.READ_SERVER_DSN.replace("{d}", d).replace("sudo -n ", ""))
+
+    def test_a_good_dsn_replaces_the_old_one(self):
+        rc, out = self.write(DSN + "\n", "canary")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(open(self.dsn).read(), DSN + "\n")
+        self.assertEqual(open(os.path.join(self.state, "sentry-environment")).read(), "canary\n")
+        self.assertEqual(oct(os.stat(self.dsn).st_mode & 0o777), "0o600")
+        self.assertEqual([n for n in os.listdir(self.root) if n.startswith(".pb-")], [])
+
+    def test_symlinks_at_the_destination_and_old_temp_names_are_not_followed(self):
+        victim = os.path.join(self.root, "victim")
+        with open(victim, "w") as f:
+            f.write("keep\n")
+        os.remove(self.dsn)
+        for name in ("sentry-dsn", "sentry-environment", ".sentry-dsn.tmp", ".sentry-environment.tmp"):
+            os.symlink(victim, os.path.join(self.state, name))
+        rc, out = self.write(DSN + "\n")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(open(victim).read(), "keep\n")
+        self.assertFalse(os.path.islink(self.dsn))
+        self.assertEqual(open(self.dsn).read(), DSN + "\n")
+
+    def test_empty_cut_or_bad_stdin_keeps_the_old_dsn(self):
+        for stdin in ("", DSN, DSN[:20] + "\n", "not a dsn\n", DSN + "\n" + DSN + "\n"):
+            rc, _ = self.write(stdin)
+            self.assertNotEqual(rc, 0, repr(stdin))
+            self.assertEqual(open(self.dsn).read(), "https://old@o.example.test/1\n")
+            self.assertEqual([n for n in os.listdir(self.root) if n.startswith(".pb-")], [])
+
+    def server(self, env, secret=None):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "server.env"), "w") as f:
+            f.write(env)
+        if secret is not None:
+            os.mkdir(os.path.join(d, "secrets"))
+            with open(os.path.join(d, "secrets", "sentry_dsn"), "w") as f:
+                f.write(secret)
+        return d
+
+    def test_the_server_read_follows_the_server(self):
+        for env in ("PAPERBOAT_SENTRY_ENABLED=0\nPAPERBOAT_SENTRY_DSN=" + DSN + "\n", 'PAPERBOAT_SENTRY_ENABLED="False"\r\n'):
+            rc, out = self.read(self.server(env))
+            self.assertEqual((rc, out.strip()), (0, "disabled"))
+        rc, out = self.read(self.server('PAPERBOAT_SENTRY_DSN=" ' + DSN + '"\r\n'))
+        self.assertEqual((rc, out.strip()), (0, DSN))
+        rc, out = self.read(self.server("PAPERBOAT_SENTRY_DSN=https://x@wrong/1\nPAPERBOAT_SENTRY_DSN_FILE='/run/secrets/sentry_dsn'\n", DSN))
+        self.assertEqual((rc, out.strip()), (0, DSN))
+
+    def test_an_unreadable_server_env_is_not_zero(self):
+        d = tempfile.mkdtemp()
+        rc, _ = self.read(d)
+        self.assertNotEqual(rc, 0)
+        rc, _ = self.read(os.path.join(d, "missing"))
+        self.assertNotEqual(rc, 0)
+
+
 class Install(unittest.TestCase):
     def test_pbh_by_default_and_a_configured_command_otherwise(self):
         self.assertEqual(release.install({}, "r:1", "e:1"),

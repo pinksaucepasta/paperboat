@@ -157,11 +157,13 @@ Edge and relay report to Sentry only when the host holds `/var/lib/paperboat-sel
 mode 0600, the project DSN); `pbh` passes its path to the containers it starts, the image build supplies the
 release (`paperboat-edge:<version>`). The optional `/var/lib/paperboat-selfhost/sentry-environment` names the Sentry
 environment (`production` when absent or not a lowercase name). `release.py` writes both files on each region node
-before its `pbh install`: the DSN is the server's own (`server.env`: the `PAPERBOAT_SENTRY_DSN_FILE` secret, else
+without an `install` override, before its `pbh install`: the DSN is the server's own (`server.env`: the `PAPERBOAT_SENTRY_DSN_FILE` secret, else
 `PAPERBOAT_SENTRY_DSN`), passed on stdin only, and the environment is the region's `sentry_environment` (`production`
 by default, or `canary`). With no usable server DSN or a failed write it warns and the release goes on. For a manual
 install, write both files by hand before the `pbh install` of the new images: a container whose image did not change
-is adopted as it is and would keep running without them.
+is adopted as it is and would keep running without them. `PAPERBOAT_SENTRY_ENVIRONMENT` is passed only by a node
+`pbh` that includes this change (`release.py` does not upgrade `pbh`; an older one still passes the DSN and events are
+tagged `production`), and takes effect when the containers are recreated.
 
 **Launch check (every production edge and relay host; do not open to users until it passes).** The DSN is
 never printed:
@@ -169,11 +171,11 @@ never printed:
 ```sh
 sudo stat -c '%U %a %s' /var/lib/paperboat-selfhost/sentry-dsn   # root 600, size not 0
 for c in $(sudo docker ps --format '{{.Names}}' | grep -E '^paperboat-pbh-.*-(edge|relay)$'); do
-  echo "$c $(sudo docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" | grep -c '^PAPERBOAT_SENTRY_DSN_FILE=')"   # 1 for each
+  echo "$c $(sudo docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" | grep -c '^PAPERBOAT_SENTRY_DSN_FILE=') $(sudo docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" | grep -c '^PAPERBOAT_SENTRY_ENVIRONMENT=')"   # 1 1 for each
 done
 # Send one test error through the real reporter; exit 0 = delivered. Run it for the edge image and the relay image.
-sudo docker run --rm -e PAPERBOAT_SENTRY_ENABLED=true -e PAPERBOAT_SENTRY_DSN_FILE=/run/pb-dsn -e PAPERBOAT_SENTRY_RELEASE=<version> -e PAPERBOAT_SENTRY_NODE=<node id> -v /var/lib/paperboat-selfhost/sentry-dsn:/run/pb-dsn:ro <edge image> -report-test; echo "exit $?"
-sudo docker run --rm -e PAPERBOAT_SENTRY_ENABLED=true -e PAPERBOAT_SENTRY_DSN_FILE=/run/pb-dsn -e PAPERBOAT_SENTRY_RELEASE=<version> -e PAPERBOAT_SENTRY_NODE=<node id> -v /var/lib/paperboat-selfhost/sentry-dsn:/run/pb-dsn:ro <relay image> -report-test; echo "exit $?"
+sudo docker run --rm -e PAPERBOAT_SENTRY_ENABLED=true -e PAPERBOAT_SENTRY_DSN_FILE=/run/pb-dsn -e PAPERBOAT_SENTRY_RELEASE=<version> -e PAPERBOAT_SENTRY_NODE=<node id> -e PAPERBOAT_SENTRY_ENVIRONMENT=<production|canary> -v /var/lib/paperboat-selfhost/sentry-dsn:/run/pb-dsn:ro <edge image> -report-test; echo "exit $?"
+sudo docker run --rm -e PAPERBOAT_SENTRY_ENABLED=true -e PAPERBOAT_SENTRY_DSN_FILE=/run/pb-dsn -e PAPERBOAT_SENTRY_RELEASE=<version> -e PAPERBOAT_SENTRY_NODE=<node id> -e PAPERBOAT_SENTRY_ENVIRONMENT=<production|canary> -v /var/lib/paperboat-selfhost/sentry-dsn:/run/pb-dsn:ro <relay image> -report-test; echo "exit $?"
 ```
 
 `-report-test` sends exactly one error event and exits without reading any deployment config, opening a listener or

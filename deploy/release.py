@@ -50,18 +50,25 @@ SERVING_IMAGE = ("cd {d} && c=$(python3 -c \"import json;print(json.load(open('s
                  "|| docker compose ps -q server) && docker inspect --format '{{{{.Config.Image}}}}' \"$c\"")
 
 
-# Prints the server's DSN as the server reads it (DSN_FILE wins over DSN), or "disabled".
-READ_SERVER_DSN = ("cd {d} && e=$(sudo -n sed -n 's/^PAPERBOAT_SENTRY_ENABLED=//p' server.env | tail -n 1) && "
-                   "if [ \"$e\" = false ]; then echo disabled; exit 0; fi; "
-                   "f=$(sudo -n sed -n 's/^PAPERBOAT_SENTRY_DSN_FILE=//p' server.env | tail -n 1); "
-                   "if [ -n \"$f\" ]; then sudo -n head -c 4096 \"secrets/${{f#/run/secrets/}}\"; echo; "
-                   "else sudo -n sed -n 's/^PAPERBOAT_SENTRY_DSN=//p' server.env | tail -n 1; fi")
-DSN_PATTERN = re.compile(r"https://[A-Za-z0-9]+@[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9/_-]+")
-# The DSN comes on stdin; root-owned 0600 files, replaced atomically.
+# Prints the server's DSN as the server reads it (DSN_FILE wins over DSN), or "disabled"; non-zero when unreadable.
+# Placeholders are filled with str.replace, not format.
+READ_SERVER_DSN = ("cd {d} && sudo -n test -r server.env || exit 3; "
+                   "v() { sudo -n sed -n \"s/^$1=//p\" server.env | tail -n 1 | tr -d \"\\\"' \\r\"; }; "
+                   "e=$(v PAPERBOAT_SENTRY_ENABLED); case \"$e\" in 0|f|F|false|FALSE|False) echo disabled; exit 0;; esac; "
+                   "f=$(v PAPERBOAT_SENTRY_DSN_FILE); "
+                   "if [ -n \"$f\" ]; then sudo -n head -c 4096 \"secrets/${f#/run/secrets/}\" || exit 4; echo; "
+                   "else v PAPERBOAT_SENTRY_DSN; fi")
+DSN_RE = r"https://[A-Za-z0-9]+@[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9/_-]+"
+DSN_PATTERN = re.compile(DSN_RE)
+# The DSN comes on stdin. Temp files live in /var/lib (root-only, same filesystem, never mounted into the containers,
+# unlike the state directory); mv -T replaces a destination symlink instead of following it. A short or cut stdin
+# (no trailing newline, not a whole DSN) leaves sentry-dsn as it was.
 WRITE_NODE_SENTRY = ("sudo -n sh -c 'set -e; d=/var/lib/paperboat-selfhost; umask 077; "
-                     "head -c 4096 > $d/.sentry-dsn.tmp; chmod 600 $d/.sentry-dsn.tmp; mv -f $d/.sentry-dsn.tmp $d/sentry-dsn; "
-                     "echo {env} > $d/.sentry-environment.tmp; chmod 644 $d/.sentry-environment.tmp; "
-                     "mv -f $d/.sentry-environment.tmp $d/sentry-environment'")
+                     "a=$(mktemp /var/lib/.pb-sentry-dsn.XXXXXX); b=$(mktemp /var/lib/.pb-sentry-env.XXXXXX); "
+                     "trap \"rm -f \\\"$a\\\" \\\"$b\\\"\" EXIT; "
+                     "head -c 4096 > \"$a\"; [ \"$(wc -l < \"$a\")\" -eq 1 ]; grep -Eqx \"" + DSN_RE + "\" \"$a\"; "
+                     "echo {env} > \"$b\"; chmod 600 \"$a\"; chmod 644 \"$b\"; "
+                     "mv -fT \"$a\" \"$d/sentry-dsn\"; mv -fT \"$b\" \"$d/sentry-environment\"'")
 
 
 class Red(Exception):
@@ -267,7 +274,7 @@ class Release:
         if not hasattr(self, "_dsn"):
             self._dsn = None
             d = shlex.quote(self.c["directory"])
-            rc, out = self.sh(self.c["server_host"], READ_SERVER_DSN.format(d=d))
+            rc, out = self.sh(self.c["server_host"], READ_SERVER_DSN.replace("{d}", d))
             lines = out.splitlines()
             if rc == 0 and "disabled" in (line.strip() for line in lines):
                 self.say("WARNING: server error reporting is off (PAPERBOAT_SENTRY_ENABLED=false); regions get no Sentry DSN")
@@ -287,9 +294,9 @@ class Release:
             label = "production"
         dsn = self.server_dsn()
         if dsn is None:
-            self.say(f"WARNING: {region['name']}: no Sentry DSN written; its relay and edge report nothing")
+            self.say(f"WARNING: {region['name']}: no Sentry DSN written; its relay and edge report only with a DSN embedded in their images")
             return
-        rc, _ = self.sh(region["host"], WRITE_NODE_SENTRY.format(env=label), stdin=dsn + "\n")
+        rc, _ = self.sh(region["host"], WRITE_NODE_SENTRY.replace("{env}", label), stdin=dsn + "\n")
         if rc != 0:  # the output is not said: it could echo the DSN
             self.say(f"WARNING: {region['name']}: writing the Sentry DSN failed (exit {rc}); the release goes on without it")
         else:
