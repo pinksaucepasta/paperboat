@@ -90,3 +90,21 @@ func TestStoppedLocalServiceNamesServiceStart(t *testing.T) {
 		})
 	}
 }
+
+// Signed in but never added, the step is pb setup: not "could not access local files", and not a sign-in.
+func TestSignedInUnaddedComputerNamesSetup(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Windows command that cannot reach its service keeps pb doctor --repair")
+	}
+	for _, command := range [][]string{{"approve", "pbx"}, {"resolve", "pbx"}, {"status"}, {"access", "tunnel", "pbx"}} {
+		t.Run(strings.Join(command, " "), func(t *testing.T) {
+			_, configPath := localDaemonReadinessTestConfig(t, false)
+			writeTestProfile(t, t.TempDir(), configPath, "https://api.paperboat.test")
+			var stdout, stderr bytes.Buffer
+			code := run(noServiceStart(t), append(append([]string{"--config", configPath, "--no-customization"}, command...), "--json"), &stdout, &stderr)
+			if code == 0 || !strings.Contains(stdout.String(), `"code":"computer_not_added"`) || !strings.Contains(stdout.String(), "`pb setup`") {
+				t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+			}
+		})
+	}
+}

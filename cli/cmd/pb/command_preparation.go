@@ -31,6 +31,7 @@ const (
 	prepareSSHCertificate
 	prepareSSHHostVerification
 	prepareServiceStopped
+	prepareSignedInNotAdded
 )
 
 // Only finite local phases become public prose. The original error remains
@@ -47,6 +48,8 @@ func (e commandPreparationFailure) Error() string {
 		return "Paperboat could not read this machine's registration. Run `pb doctor`, then repair the state or run `pb setup`."
 	case prepareMachineNotAdded:
 		return "This computer has not been added to Paperboat yet. Run `pb login` (or `pb setup`) to add it, then retry."
+	case prepareSignedInNotAdded:
+		return "You are signed in, but this computer has not been added to Paperboat yet. Run `pb setup` to add it, then retry."
 	case prepareServiceStopped:
 		return "This computer's Paperboat service is not running. Run `pb service start` (or `pb doctor` to see why it stopped), then retry."
 	case prepareInboxRegistration:
