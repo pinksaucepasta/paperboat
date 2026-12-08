@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -558,8 +559,9 @@ type proxyShutdownFailure struct{ cause error }
 func (proxyShutdownFailure) Error() string   { return "local browser proxy shutdown failed" }
 func (e proxyShutdownFailure) Unwrap() error { return e.cause }
 
-// Only normal closed-listener teardown may be suppressed; independent release
-// faults still belong to the shutdown owner, even when joined with net.ErrClosed.
+// Only normal teardown may be suppressed: a listener already closed, or the machine guard that holds it closing the
+// connection while we release (io.EOF). Independent release faults still belong to the shutdown owner, even when
+// joined with those.
 func proxyClosedOnly(err error) (pure bool) {
 	defer func() {
 		if recover() != nil {
@@ -577,7 +579,7 @@ func proxyClosedOnly(err error) (pure bool) {
 		if current == nil {
 			return false
 		}
-		if current == net.ErrClosed {
+		if current == net.ErrClosed || current == io.EOF {
 			leaves++
 			continue
 		}

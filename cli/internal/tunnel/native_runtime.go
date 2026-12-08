@@ -341,6 +341,15 @@ type cliNativeAuthorizedStream struct {
 	err     error
 }
 
+// CloseWrite passes the half-close on: net.Conn does not promote it, and without it the SSH client's input EOF ended
+// the whole stream (and was reported as a failure) instead of letting the remaining output arrive.
+func (s *cliNativeAuthorizedStream) CloseWrite() error {
+	if closer, ok := s.Conn.(interface{ CloseWrite() error }); ok {
+		return closer.CloseWrite()
+	}
+	return ErrInputEOFUnsupported
+}
+
 func (s *cliNativeAuthorizedStream) Close() error {
 	s.once.Do(func() { s.err = errors.Join(s.Conn.Close(), s.session.Close()) })
 	return s.err

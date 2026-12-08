@@ -1,8 +1,11 @@
+//go:build linux || darwin || windows
+
 package machineguard
 
 import (
 	"context"
 	"errors"
+	"syscall"
 	"testing"
 )
 
@@ -54,5 +57,19 @@ func TestListTCPAdmitsOneScanPerUserAndStopsWaiting(t *testing.T) {
 	}
 	if _, err := g.listTCP(context.Background(), "502"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestListTCPKeepsWhyTheTableReadFailed(t *testing.T) {
+	var cause error
+	g := &guardServer{cfg: Config{TCPListeners: func(context.Context, uint32) ([]TCPListener, error) { return nil, cause }}}
+	for _, cause = range []error{context.DeadlineExceeded, syscall.EMFILE} {
+		if _, err := g.listTCP(context.Background(), "501"); !errors.Is(err, cause) {
+			t.Fatalf("err=%v lost cause %v", err, cause)
+		}
+	}
+	cause = context.DeadlineExceeded
+	if _, err := g.listTCP(context.Background(), "501"); errorCode(err) != "deadline_exceeded" {
+		t.Fatalf("the daemon would not learn the table read timed out: %v", err)
 	}
 }

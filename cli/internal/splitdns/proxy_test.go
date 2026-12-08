@@ -451,3 +451,36 @@ func TestProxyStopWithCanceledContextIsClean(t *testing.T) {
 		t.Fatal("stop left the request running")
 	}
 }
+
+// GO-3X: releasing a guard-owned listener while the guard itself is going away answers io.EOF.
+func TestProxyStopTreatsAGuardThatHungUpAsClean(t *testing.T) {
+	for name, test := range map[string]struct {
+		cause  error
+		failed bool
+	}{
+		"guard hung up":          {cause: errors.Join(errors.Join(io.EOF), nil)},
+		"release failed as well": {cause: errors.Join(io.EOF, syscall.EIO), failed: true},
+		"truncated answer":       {cause: io.ErrUnexpectedEOF, failed: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			proxy, err := NewProxy(ProxyConfig{Domain: testBrowserDomain, Routes: map[string]BrowserRoute{"3000.studio.local.example.test": {Address: netip.MustParseAddr("127.0.0.1"), Port: 3000}}, IssueCertificate: func(context.Context, string) (tls.Certificate, error) { return tls.Certificate{}, nil }, DialContext: (&net.Dialer{}).DialContext})
+			if err != nil {
+				t.Fatal(err)
+			}
+			httpListener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			httpsListener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := proxy.StartListeners(&proxyFailCloseListener{Listener: httpListener, cause: test.cause}, httpsListener); err != nil {
+				t.Fatal(err)
+			}
+			if err := proxy.Stop(context.Background()); (err != nil) != test.failed {
+				t.Fatalf("stop err=%v, want failure=%t", err, test.failed)
+			}
+		})
+	}
+}
