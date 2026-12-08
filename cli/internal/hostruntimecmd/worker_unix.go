@@ -74,11 +74,6 @@ func reexecHostd() error {
 	return syscall.Exec(executable, os.Args, os.Environ())
 }
 
-// errHostdStoppedServing ends a hostd that a signal stopped while it was the serving generation. The exit is not
-// clean on purpose: launchd (KeepAlive SuccessfulExit false) and systemd (Restart=on-failure) keep a generation that
-// exits 0 down, which is right only for one that handed over; a plain `kill` left the machine offline for good.
-var errHostdStoppedServing = errors.New("hostd stopped by a signal")
-
 func runHostdWith(ctx context.Context, output io.Writer, newHost hostdHostFactory, startWorker hostdWorkerFactory) (resultErr error) {
 	if newHost == nil || startWorker == nil {
 		return errors.New("hostd requires lifecycle factories")
