@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from e2e.core import context, meta, platforms as P, plan, verdict as V
-from e2e.fixtures import devices, hostbudget, packed, pool
+from e2e.fixtures import devices, durations, hostbudget, packed, pool
 from e2e.platforms.container import PackedDevice
 from e2e.platforms.linux import LinuxDevice
 from e2e.selftests.test_hostbudget import world_of
@@ -175,6 +175,16 @@ class Machines(unittest.TestCase):
         with mock.patch.object(pool, 'static_hosts', return_value=hosts), mock.patch.object(pool.guard, 'require_golden'):
             board = 'az-box-c0abc up FREE\naz-box-b2-1 up FREE\n'
             self.assertEqual(pool.static_candidates(P.LINUX_POOL, board, {})[0], ['az-box-b2-1'])
+
+
+class Hold(unittest.TestCase):
+    def test_a_circlepool_host_can_be_taken_as_long_as_the_harness_offers_it(self):
+        # `runner take` wants the hold plus 20 minutes of lease left; the harness offers a host that has capped_for.
+        offered = durations.capped_for('circlepool-3', 10 ** 6)
+        self.assertLessEqual((pool.hold_minutes('circlepool-3') + pool.TAKE_MARGIN_MINUTES) * 60, offered)
+        self.assertGreater(pool.hold_minutes('circlepool-3') * 60, pool.RENEW_SECONDS)
+        for name in ('linuxpool-3', 'winpool-3', 'az-wu2-3'):
+            self.assertEqual(pool.hold_minutes(name), pool.HOLD_MINUTES, name)
 
 
 if __name__ == '__main__':

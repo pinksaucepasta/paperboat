@@ -188,7 +188,7 @@ class Slot:
                 self.lost = True
                 self.log(f'the {self.what} host lock on {self.name} is no longer ours: not renewing')
                 return False
-            done = slot_tool('renew', self.name, str(pool.HOLD_MINUTES))
+            done = slot_tool('renew', self.name, str(pool.hold_minutes(self.name)))
         if done.returncode:
             self.log(f'could not renew {self.name}: {done.stderr[-300:]}')
         return True
@@ -279,8 +279,9 @@ def open_pack_host(packs, name, log):
     guard.require_golden(name, pool.ssh_alias(name))
     purpose = f'golden packed machines {secrets.token_hex(4)}'
     if not warm.adopt(name, purpose, session=SLOT_SESSION, log=log):
-        done = slot_tool('take', name, str(pool.HOLD_MINUTES), purpose)
+        done = slot_tool('take', name, str(pool.hold_minutes(name)), purpose)
         if done.returncode or done.stdout.split()[:1] != [name]:
+            pool.refused(name, done, log)
             return False
     pool.golden_host(name).run(SWEEP, timeout=90)  # before anyone can join: the state is locked here
     packs[name] = {'purpose': purpose, 'lease_end': None, 'slots': pack_units(), 'users': {}, 'weights': {}}
@@ -334,8 +335,9 @@ def open_browser_host(browsers, name, ticket, log):
     purpose = f'golden browser slots {secrets.token_hex(4)}'
     from e2e.fixtures import warm
     if not warm.adopt(name, purpose, session=SLOT_SESSION, log=log):  # a warm host is taken over, with the slot session
-        done = slot_tool('take', name, str(pool.HOLD_MINUTES), purpose)
+        done = slot_tool('take', name, str(pool.hold_minutes(name)), purpose)
         if done.returncode or done.stdout.split()[:1] != [name]:
+            pool.refused(name, done, log)
             return None
     users = {ticket: os.getpid()}
     browsers[name] = {'purpose': purpose, 'lease_end': None, 'slots': host_slots(None), 'users': users}

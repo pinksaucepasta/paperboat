@@ -42,6 +42,7 @@ BOX_PREFIX = 'az-box-'  # a box: a privileged systemd container on a claimed poo
 CELL_BOX_PREFIX = BOX_PREFIX + 'c'  # one cell's own box (fixtures/packed.py): listed so it can be reached, offered to nobody
 HOLD_MINUTES = 20   # a dead cell's runner is free again after this long
 RENEW_SECONDS = 240
+TAKE_MARGIN_MINUTES = 20  # `runner take` refuses a pool host with less lease left than the hold plus this
 
 
 def run_tool(*arguments, timeout=150, session=None):
@@ -250,6 +251,20 @@ def order(names, need, now=None):
     return known + unknown
 
 
+def hold_minutes(name):
+    """The hold to take and renew `name` for. A circlepool host lives 60 minutes: with the full hold `runner take` refused
+    it after its first 20, so its hold is what leaves the lease durations.capped_for asks of it."""
+    asked = durations.capped_for(name, (HOLD_MINUTES + TAKE_MARGIN_MINUTES) * 60) // 60
+    return max(5, asked - TAKE_MARGIN_MINUTES)
+
+
+def refused(name, done, log, told=set()):
+    """Say once why `runner take` would not give `name`: unsaid, cells queued an hour beside an idle host."""
+    if name not in told:
+        told.add(name)
+        log(f'runner take {name} refused: {" ".join(done.stderr.split())[:300]}')
+
+
 class Claim:
     def __init__(self, name, purpose, log=lambda text: None):
         self.name, self.purpose, self.log = name, purpose, log
@@ -273,7 +288,7 @@ class Claim:
                 self.lost = True
                 self.log(f'runner lock on {self.name} is no longer ours: not renewing')
                 return
-            done = self.runner('renew', self.name, str(HOLD_MINUTES))
+            done = self.runner('renew', self.name, str(hold_minutes(self.name)))
             if done.returncode:
                 self.log(f'could not renew {self.name}: {done.stderr[-300:]}')
 
@@ -313,9 +328,10 @@ def try_claim(name, purpose, log=lambda text: None):
     from e2e.fixtures import warm
     if warm.adopt(name, purpose, log=log):
         return Claim(name, purpose, log)
-    done = run_tool('take', name, str(HOLD_MINUTES), purpose)
+    done = run_tool('take', name, str(hold_minutes(name)), purpose)
     if done.returncode == 0 and done.stdout.split() and done.stdout.split()[0] == name:
         return Claim(name, purpose, log)
+    refused(name, done, log)
     return None
 
 
