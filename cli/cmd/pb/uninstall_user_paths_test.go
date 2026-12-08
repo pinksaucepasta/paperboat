@@ -37,6 +37,9 @@ func TestUninstallRemovesTheDaemonRuntimeRoot(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("only Linux keeps the runtime root outside the state root")
 	}
+	if os.Geteuid() == 0 {
+		t.Skip("root's daemon has no per-user runtime root (localapi.RemovalCandidates)")
+	}
 	home, runtimeDir := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)

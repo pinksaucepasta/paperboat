@@ -44,6 +44,19 @@ func installedToken(t *testing.T) string {
 	return path
 }
 
+// nonRootTokenOwner returns the uid owning token; run as root it hands the token to nobody (65534) first,
+// since a root-owned token means a root operator, which the gate and update admit by design.
+func nonRootTokenOwner(t *testing.T, token string) int {
+	t.Helper()
+	if os.Geteuid() != 0 {
+		return os.Geteuid()
+	}
+	if err := os.Lchown(token, 65534, 65534); err != nil {
+		t.Fatal(err)
+	}
+	return 65534
+}
+
 func TestOperatorGateRefusesOtherAccountBeforeRunning(t *testing.T) {
 	token := installedToken(t)
 	for _, args := range [][]string{{"status"}, {"login"}, {"setup"}, {"pair"}, {"service", "install"}} {
@@ -178,7 +191,8 @@ func TestOperatorGateFailsClosed(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	restore = fakeOperatorInstall(t, link, os.Geteuid())
+	// Root is always admitted (it can read the token anyway), so the symlink is checked for the token's owner.
+	restore = fakeOperatorInstall(t, link, nonRootTokenOwner(t, target))
 	defer restore()
 	if err := enforceOperatorGateFor(t, "status"); err == nil {
 		t.Fatal("symlinked token admitted")
