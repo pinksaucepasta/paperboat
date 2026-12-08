@@ -96,6 +96,11 @@ func serverDone(server *datacarrier.Server) bool {
 	}
 }
 
+// carrierLeaving reports whether a carrier's host sent a goaway or the connection has closed.
+func carrierLeaving(server *datacarrier.Server) bool {
+	return server != nil && (server.DrainingNow() || serverDone(server))
+}
+
 // awaitCarrier polls ready until it reports true, ctx ends or wait passes.
 func awaitCarrier(ctx context.Context, wait time.Duration, ready func() bool) bool {
 	deadline := time.NewTimer(wait)

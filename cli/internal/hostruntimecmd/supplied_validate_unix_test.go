@@ -100,7 +100,7 @@ func TestFailedSuppliedInstallRestartsTheDaemonOnTheRestoredVersion(t *testing.T
 	t.Cleanup(func() { suppliedUpdateReadyTimeout = previous })
 	baseline := updated.UnixParticipantProbe{Running: true, Version: "1", UpdaterVersion: "1", State: "ready", Machines: 1}
 	notReady := &scriptedParticipants{probes: []updated.UnixParticipantProbe{{Running: true, Version: "1", UpdaterVersion: "1", State: "ready", Machines: 1}}}
-	stage, validate, recover := daemonValidation(notReady, "2", baseline)
+	_, stage, validate, recover := daemonValidation(notReady, "2", baseline)
 	if err := recover(t.Context()); err != nil || notReady.restarts != 0 {
 		t.Fatalf("install failed before validation: recover err=%v restarts=%d, want no restart", err, notReady.restarts)
 	}
@@ -114,7 +114,7 @@ func TestFailedSuppliedInstallRestartsTheDaemonOnTheRestoredVersion(t *testing.T
 		t.Fatalf("after failed validation: recover err=%v restarts=%d, want the daemon restarted again on the restored version", err, notReady.restarts)
 	}
 	broken := &scriptedParticipants{probes: []updated.UnixParticipantProbe{{Running: true, Version: "2", UpdaterVersion: "2", State: "ready", Machines: 1}}}
-	stage, validate, recover = daemonValidation(broken, "2", baseline)
+	_, stage, validate, recover = daemonValidation(broken, "2", baseline)
 	if err := stage(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func restartAndAwaitDaemon(ctx context.Context, p updated.UnixParticipants, vers
 
 func TestSuppliedDaemonStartsBeforeCutoverAndValidationDoesNotRestartIt(t *testing.T) {
 	p := &scriptedParticipants{probes: []updated.UnixParticipantProbe{{Running: true, Version: "2", UpdaterVersion: "2", State: "ready", Machines: 1}}}
-	stage, validate, _ := daemonValidation(p, "2", updated.UnixParticipantProbe{Running: true, Version: "1", State: "ready", Machines: 1})
+	_, stage, validate, _ := daemonValidation(p, "2", updated.UnixParticipantProbe{Running: true, Version: "1", State: "ready", Machines: 1})
 	if err := stage(t.Context()); err != nil {
 		t.Fatal(err)
 	}

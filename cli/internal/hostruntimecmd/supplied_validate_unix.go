@@ -22,18 +22,18 @@ var suppliedUpdateReadyTimeout = 60 * time.Second
 // must report that version (and be ready, unless it was already unhealthy before for a local reason). A
 // machine without a running user daemon has nothing to prove. Its baseline is taken now, before anything
 // changes.
-func suppliedUpdateValidator(ctx context.Context, request hostinstall.Request) (stage, validate, recover func(context.Context) error) {
+func suppliedUpdateValidator(ctx context.Context, request hostinstall.Request) (drain func(context.Context), stage, validate, recover func(context.Context) error) {
 	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	participants, err := newUnixUpdateParticipants(layout.Binary, request.UID, request.GID)
 	if err != nil {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	baseline, baselineErr := participants.Probe(ctx)
 	if baselineErr != nil || !baseline.Running {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	return daemonValidation(participants, request.Source.Version, baseline)
 }
@@ -41,10 +41,29 @@ func suppliedUpdateValidator(ctx context.Context, request hostinstall.Request) (
 // The routing daemon starts on the promoted binary while hostd still serves.
 // Validation only waits for complete candidate readiness. If any later step
 // fails, native rollback restores the binary before recover restarts the daemon.
-func daemonValidation(participants updated.UnixParticipants, version string, baseline updated.UnixParticipantProbe) (stage, validate, recover func(context.Context) error) {
+func daemonValidation(participants updated.UnixParticipants, version string, baseline updated.UnixParticipantProbe) (drain func(context.Context), stage, validate, recover func(context.Context) error) {
 	restarted := false
+	// A drained daemon (planned handover before the guard restarts) is started, not restarted: it is stopped.
+	var handover updated.UnixDaemonHandover
+	staged := false
+	drain = func(ctx context.Context) {
+		drainer, ok := participants.(updated.UnixParticipantDrainer)
+		if !ok {
+			return
+		}
+		// A failed drain leaves the daemon running; the stage below restarts it as before.
+		if drained, err := drainer.Drain(ctx); err == nil && drained != nil {
+			handover, restarted = drained, true
+		}
+	}
 	stage = func(ctx context.Context) error {
-		restarted = true
+		restarted, staged = true, true
+		if handover != nil {
+			if err := handover.Start(ctx); err != nil {
+				return errors.Join(errors.New("the user's Paperboat daemon could not be started on the new version"), err)
+			}
+			return nil
+		}
 		if err := participants.Restart(ctx); err != nil {
 			return errors.Join(errors.New("the user's Paperboat daemon could not be restarted on the new version"), err)
 		}
@@ -59,12 +78,20 @@ func daemonValidation(participants updated.UnixParticipants, version string, bas
 		}
 		restartCtx, cancel := context.WithTimeout(ctx, suppliedUpdateReadyTimeout)
 		defer cancel()
+		if handover != nil && !staged {
+			// The attempt failed between the drain and its stage: the daemon is stopped, and starting it runs the
+			// restored binary. Once staged (started on the candidate) it is restarted onto the restored one below.
+			if err := handover.Start(restartCtx); err != nil {
+				return errors.Join(errors.New("the user's Paperboat daemon could not be started on the restored version; run pb doctor"), err)
+			}
+			return nil
+		}
 		if err := participants.Restart(restartCtx); err != nil {
 			return errors.Join(errors.New("the user's Paperboat daemon could not be restarted on the restored version; run pb doctor"), err)
 		}
 		return nil
 	}
-	return stage, validate, recover
+	return drain, stage, validate, recover
 }
 
 // degradedSteps names what the daemon reported failing, e.g. local machine access, for the rollback message.

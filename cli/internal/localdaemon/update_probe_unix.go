@@ -153,6 +153,27 @@ func RestartCurrentUserForUpdate(ctx context.Context) error {
 	})
 }
 
+// HoldVaultCustodyForUpdate holds this account's unlocked ENV vaults while the privileged updater stops the
+// daemon, restarts the machine guard and starts the daemon on the new binary: it exports them from the running
+// daemon, writes "ready" to out, waits until in closes (the updater has started the daemon), then gives them to
+// the daemon running by then.
+func HoldVaultCustodyForUpdate(ctx context.Context, in io.Reader, out io.Writer) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	if _, err := updateServiceEnvironment(runtime.GOOS, home); err != nil {
+		return err
+	}
+	return handOverVaultCustody(ctx, currentUserDaemonClient, func() error {
+		if _, err := io.WriteString(out, "ready\n"); err != nil {
+			return err
+		}
+		_, err := io.Copy(io.Discard, in)
+		return err
+	})
+}
+
 // HandOverVaultCustody runs restart, a step that replaces this account's daemon, and keeps its unlocked ENV
 // vaults unlocked across it.
 func HandOverVaultCustody(ctx context.Context, restart func() error) error {

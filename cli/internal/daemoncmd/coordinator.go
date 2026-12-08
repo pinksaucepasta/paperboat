@@ -29,7 +29,9 @@ type Coordinator struct {
 	cfg CoordinatorConfig
 	// lifeMu guards lifeCancel apart from mu: Stop cancels every running stage before it waits for mu (a
 	// reconcile holds mu while a stage runs). Prior art: Tailscale's shutdownCertRefreshLoop runs without b.mu.
-	lifeMu     sync.Mutex
+	lifeMu sync.Mutex
+	// stopping is set when Stop begins: a reconcile failure after that is the shutdown itself, not a fault to report.
+	stopping   atomic.Bool
 	lifeCancel context.CancelFunc
 	// stageParent is the running reconcile's caller ctx (under mu), which every stage's budget derives from.
 	stageParent       context.Context
@@ -169,6 +171,7 @@ func (c *Coordinator) Start(parent context.Context) (err error) {
 	// Completed delayed cleanup no longer blocks a fresh lifecycle, but its
 	// original failure remains observable rather than disappearing on restart.
 	defer func() { c.observe(parent, "lifecycle", cleanupErr) }()
+	c.stopping.Store(false)
 	c.ctx, c.cancel = context.WithCancel(parent)
 	c.lifeMu.Lock()
 	c.lifeCancel = c.cancel
@@ -311,7 +314,9 @@ func (c *Coordinator) reportReconcileError(err error) {
 	c.reportReconcileFailure(ctx, "reconciliation", err)
 }
 func (c *Coordinator) reportReconcileFailure(ctx context.Context, stage string, err error) {
-	if err == nil {
+	// A failure while the daemon stops (an update's handover drains it, then the machine guard restarts) is the
+	// shutdown, not a broken local access step: nothing is reported (canaries 2026-12-07, broken_pipe).
+	if err == nil || c.stopping.Load() || ctx.Err() != nil {
 		return
 	}
 	c.reportMu.Lock()
@@ -666,7 +671,9 @@ func (c *Coordinator) applySnapshotLocked(parent context.Context, peers []*daemo
 }
 
 func (c *Coordinator) Stop() error {
+	c.stopping.Store(true)
 	c.resetReconcileRetry()
+	c.drainForwards(c.cfg.ForwardDrain)
 	// Cancel first: every reconcile stage ends at once, so mu is free after at most one in-flight certutil write
 	// (machineguard nssWriteBudget, 10 s) and a cancelled guard call; cleanup then has connectTimeout (5 s): Stop
 	// takes at most ~16 s, under systemd's 60 s stop timeout (TestStopEndsAReconcileStagePromptly).
@@ -770,6 +777,48 @@ func (c *Coordinator) awaitBrowserRoute(ctx context.Context, state *browserGatew
 		case <-ctx.Done():
 			return false
 		case <-ticker.C:
+		}
+	}
+}
+
+// drainForwards stops accepting new local forwards and waits, up to wait, for the open ones to finish, so a
+// planned restart lets short requests complete. A connection still open after that ends with the process: the
+// kernel closes its sockets (Tailscale userspace networking and cloudflared drop proxied connections the same way).
+func (c *Coordinator) drainForwards(wait time.Duration) {
+	if wait <= 0 {
+		return
+	}
+	c.mu.Lock()
+	routes := make([]*guardedRoute, 0, len(c.routes))
+	for _, route := range c.routes {
+		routes = append(routes, route)
+	}
+	c.mu.Unlock()
+	if len(routes) == 0 {
+		return
+	}
+	for _, route := range routes {
+		_ = route.stopAccepting()
+	}
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		idle := true
+		for _, route := range routes {
+			if !route.idle() {
+				idle = false
+				break
+			}
+		}
+		if idle {
+			return
+		}
+		select {
+		case <-deadline.C:
+			return
+		case <-tick.C:
 		}
 	}
 }

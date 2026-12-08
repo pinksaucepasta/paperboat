@@ -295,10 +295,20 @@ func (r *DataCarrierPreviewRegistry) watchEntry(entry *dataCarrierPreviewRouteEn
 	if entry == nil || entry.route.Server == nil {
 		return
 	}
-	select {
-	case <-entry.route.Server.Done():
-		r.detachEntry(entry)
-	case <-r.done:
+	// A host goaway (host_draining) is a re-attach in waiting: mark the route lost now, so a request
+	// between the old carrier closing and the new one attaching holds for it.
+	draining := entry.route.Server.Draining()
+	for {
+		select {
+		case <-entry.route.Server.Done():
+			r.detachEntry(entry)
+			return
+		case <-draining:
+			draining = nil
+			r.lost.mark(entry.host)
+		case <-r.done:
+			return
+		}
 	}
 }
 

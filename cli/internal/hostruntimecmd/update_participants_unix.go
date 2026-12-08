@@ -96,7 +96,20 @@ func (p *unixUpdateParticipants) daemonConnections(ctx context.Context) (livecon
 }
 
 func (p *unixUpdateParticipants) run(ctx context.Context, flags ...string) ([]byte, error) {
-	if ctx == nil || p == nil || !filepath.IsAbs(p.binary) || p.uid < 0 || p.gid < 0 {
+	if ctx == nil {
+		return nil, updated.ErrInvalidConfig
+	}
+	command, err := p.command(ctx, flags...)
+	if err != nil {
+		return nil, err
+	}
+	return runUpdateProbe(ctx, command)
+}
+
+// command is the probe child for flags, run as the enrolled user in its own process group (killed whole when
+// ctx ends).
+func (p *unixUpdateParticipants) command(ctx context.Context, flags ...string) (*exec.Cmd, error) {
+	if p == nil || !filepath.IsAbs(p.binary) || p.uid < 0 || p.gid < 0 {
 		return nil, updated.ErrInvalidConfig
 	}
 	owner, err := hostinstall.LoadEnrolledOwner(p.uid)
@@ -115,7 +128,7 @@ func (p *unixUpdateParticipants) run(ctx context.Context, flags ...string) ([]by
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Credential: &syscall.Credential{Uid: uint32(owner.UID), Gid: uint32(owner.GID), Groups: []uint32{uint32(owner.GID)}}}
 	command.Cancel = func() error { return syscall.Kill(-command.Process.Pid, syscall.SIGKILL) }
 	command.WaitDelay = time.Second
-	return runUpdateProbe(ctx, command)
+	return command, nil
 }
 
 func runUpdateProbe(ctx context.Context, command *exec.Cmd) ([]byte, error) {

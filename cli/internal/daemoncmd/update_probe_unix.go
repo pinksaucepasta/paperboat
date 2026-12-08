@@ -17,10 +17,13 @@ import (
 func init() { platformUpdateProbeCommand = updateProbeCommand }
 
 func updateProbeCommand() *cobra.Command {
-	var restart, connections bool
+	var restart, connections, holdCustody bool
 	command := &cobra.Command{Use: "__update-probe", Hidden: true, Args: cobra.NoArgs, RunE: func(command *cobra.Command, _ []string) error {
 		if restart {
 			return localdaemon.RestartCurrentUserForUpdate(command.Context())
+		}
+		if holdCustody {
+			return localdaemon.HoldVaultCustodyForUpdate(command.Context(), command.InOrStdin(), command.OutOrStdout())
 		}
 		if connections {
 			open, err := localdaemon.OpenConnectionsCurrentUser(command.Context())
@@ -40,6 +43,7 @@ func updateProbeCommand() *cobra.Command {
 		return json.NewEncoder(command.OutOrStdout()).Encode(probe)
 	}}
 	command.Flags().BoolVar(&restart, "restart", false, "restart the enrolled user's daemon")
+	command.Flags().BoolVar(&holdCustody, "hold-custody", false, "hold the enrolled user's unlocked vaults while the updater stops and starts the daemon")
 	command.Flags().BoolVar(&connections, "connections", false, "report the SSH and forward connections the enrolled user's daemon carries")
 	return command
 }

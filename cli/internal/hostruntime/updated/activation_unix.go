@@ -57,6 +57,21 @@ type UnixParticipants interface {
 	OpenConnections(context.Context) (liveconnections.Counts, error)
 }
 
+// UnixParticipantDrainer is a UnixParticipants that can hand the routing daemon over before the machine guard
+// restarts: the old daemon stops gracefully (its open local forwards finish, bounded; it exits 0 with nothing to
+// report) while its unlocked vaults are held, instead of being left on a guard that restarts under it (canaries
+// 2026-12-07: broken_pipe, then exit 1). Drain returns nil, nil when there is nothing to hand over or this platform
+// cannot (only a root updater on systemd can keep the unit stopped).
+type UnixParticipantDrainer interface {
+	Drain(context.Context) (UnixDaemonHandover, error)
+}
+
+// UnixDaemonHandover is a drained daemon waiting to start. Start starts it (on whatever binary is installed by
+// then) and gives it the held vaults; it is safe to call more than once and must be called on every path.
+type UnixDaemonHandover interface {
+	Start(context.Context) error
+}
+
 // UnixActivationController operates fixed native jobs, never a release-selected
 // command. Install registers the verified previous executable as a durable job.
 type UnixActivationController interface {

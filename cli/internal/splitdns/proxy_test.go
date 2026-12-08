@@ -399,3 +399,47 @@ func TestProxyServesMachineHostOnItsPublishedPort(t *testing.T) {
 		t.Fatalf("port without a published service answered %d", response.StatusCode)
 	}
 }
+
+// A daemon stopping cancels the shutdown context of its browser proxy; that is the stop, not a fault. Recording
+// it failed the daemon's cleanup and exited 1 during an update (pb-canary-us 2026-12-07, support_fb891ad2).
+func TestProxyStopWithCanceledContextIsClean(t *testing.T) {
+	started := make(chan struct{})
+	proxy, err := NewProxy(ProxyConfig{Domain: testBrowserDomain, Routes: map[string]BrowserRoute{"3000.studio.local.example.test": {Address: netip.MustParseAddr("127.0.0.1"), Port: 3000}}, IssueCertificate: func(context.Context, string) (tls.Certificate, error) { return tls.Certificate{}, nil }, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		close(started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpsListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := proxy.StartListeners(httpListener, httpsListener); err != nil {
+		t.Fatal(err)
+	}
+	transport := &http.Transport{}
+	defer transport.CloseIdleConnections()
+	go func() {
+		request, _ := http.NewRequest(http.MethodGet, "http://"+httpListener.Addr().String()+"/", nil)
+		request.Host = "3000.studio.local.example.test"
+		if response, _ := (&http.Client{Transport: transport, Timeout: 2 * time.Second}).Do(request); response != nil {
+			response.Body.Close()
+		}
+	}()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("request did not reach the origin dial")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := proxy.Stop(ctx); err != nil {
+		t.Fatalf("stop with a canceled context (an open request) failed: %v", err)
+	}
+}

@@ -45,6 +45,10 @@ import (
 
 var platformUpdateProbeCommand func() *cobra.Command
 
+// daemonForwardDrain is how long a stopping daemon lets open local forwards finish: short requests complete,
+// long-lived connections end with the process (the kernel closes their sockets).
+const daemonForwardDrain = 10 * time.Second
+
 // The network registration retry schedule: doubling from a second to five minutes, jittered.
 const (
 	registerNetworkFirstRetry   = time.Second
@@ -468,6 +472,7 @@ func localDaemonCommand() *cobra.Command {
 					errorreport.Current().ObserveFailure(command.Context(), "paperboat-daemon", "connect", "lifecycle", "local_access_failed", writeErr)
 				}
 			}
+			coordinatorConfig.ForwardDrain = daemonForwardDrain
 			coordinatorConfig.DialMachine = access.DialMachine
 			coordinatorConfig.ConnectNameClient = func(ctx context.Context) (guardedNameClient, error) {
 				return machineguard.Connect(ctx, machineguard.DefaultSocket)
@@ -476,11 +481,14 @@ func localDaemonCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err = coordinator.Start(command.Context()); err != nil {
+			// The coordinator outlives the stop signal until Stop below, which lets open local forwards finish
+			// (bounded by ForwardDrain) before it ends them: an update's handover stops this daemon that way.
+			if err = coordinator.Start(context.WithoutCancel(command.Context())); err != nil {
 				return err
 			}
 			defer func() {
-				if cleanupErr := coordinator.Stop(); cleanupErr != nil {
+				// Only a real release fault fails the stop; the ends of canceled work are the stop itself.
+				if cleanupErr := lifecycleCleanup(coordinator.Stop()); cleanupErr != nil {
 					resultErr = coordinatorFailure("Paperboat daemon cleanup failed", resultErr, cleanupErr)
 				}
 			}()

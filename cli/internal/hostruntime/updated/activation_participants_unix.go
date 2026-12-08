@@ -32,7 +32,49 @@ func (s *Service) applyPrepared(ctx context.Context, candidate workerupdate.Prep
 	if timeout <= 0 {
 		timeout = 2 * time.Minute
 	}
+	// Planned handover: before the native cutover restarts the machine guard, the running routing daemon is
+	// stopped gracefully (its forwards finish, bounded; it exits 0) with its vaults held, instead of being left
+	// degraded on a restarting guard (broken_pipe, then a reconcile error and on pb-canary-us an exit 1, canaries
+	// 2026-12-07). Stage starts it on the candidate. Every exit starts it, whatever happened in between.
+	var handover UnixDaemonHandover
+	defer func() {
+		if handover != nil {
+			_ = handover.Start(context.WithoutCancel(ctx))
+		}
+	}()
+	candidate.Drain = func(drainCtx context.Context) {
+		drainer, ok := s.config.Participants.(UnixParticipantDrainer)
+		if !ok {
+			return
+		}
+		probeCtx, cancelProbe := context.WithTimeout(drainCtx, timeout)
+		probe, err := retryProbeParticipants(probeCtx, s.config.Participants)
+		cancelProbe()
+		if err != nil || !probe.Running {
+			return // Stage judges a daemon it cannot see, as before
+		}
+		drained, err := drainer.Drain(drainCtx)
+		if err != nil || drained == nil {
+			return
+		}
+		handover = drained
+		handoff.Baseline.Running = true
+		if probe.State == "ready" || probe.Machines > 0 {
+			handoff.RequireInventory = true
+		}
+	}
 	candidate.Stage = func(prepareCtx context.Context) error {
+		if handover != nil {
+			// The previous daemon stopped before the guard restart: nothing to wait for, start it on the candidate.
+			if err := writeUnixHandoff(s.config.StateRoot, handoff); err != nil {
+				return err
+			}
+			routingTouched = true
+			if err := handover.Start(prepareCtx); err != nil {
+				return participantFailure("restart_daemon", errors.Join(ErrParticipantReadiness, err))
+			}
+			return nil
+		}
 		// The first observation follows the machine guard's restart, when one probe can hang: retry it within the
 		// same window instead of rolling back on one attempt (issue #141).
 		probeCtx, cancelProbe := context.WithTimeout(prepareCtx, timeout)
@@ -86,6 +128,15 @@ func (s *Service) applyPrepared(ctx context.Context, candidate workerupdate.Prep
 	if errors.Is(err, service.ErrLifecycleUncertain) {
 		return installsource.Source{}, errors.Join(err, workerupdate.ErrBlocked)
 	}
+	startedRestored := false
+	if handover != nil && !routingTouched {
+		// Failed between the drain and Stage: the native owner restored the baseline, so starting the drained
+		// daemon runs it; the restart below is then unnecessary.
+		routingTouched, startedRestored = true, true
+		if startErr := handover.Start(context.WithoutCancel(ctx)); startErr != nil {
+			err = errors.Join(err, participantFailure("restart_daemon", errors.Join(ErrParticipantReadiness, startErr)))
+		}
+	}
 	// The native owner must have restored and re-authorized the exact baseline
 	// before a user daemon can restart against it. Pending recovery fails closed.
 	source, sourceErr := s.config.LoadInstalledSource()
@@ -100,7 +151,10 @@ func (s *Service) applyPrepared(ctx context.Context, candidate workerupdate.Prep
 	if !routingTouched {
 		return source, err
 	}
-	restartErr := s.config.Participants.Restart(recoveryCtx)
+	var restartErr error
+	if !startedRestored {
+		restartErr = s.config.Participants.Restart(recoveryCtx)
+	}
 	if restartErr != nil {
 		return installsource.Source{}, errors.Join(err, participantFailure("restart_daemon", errors.Join(ErrParticipantReadiness, restartErr)))
 	}

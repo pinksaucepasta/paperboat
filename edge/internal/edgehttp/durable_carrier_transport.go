@@ -297,11 +297,23 @@ func (r *DataCarrierRouteRegistry) watch(entry *dataCarrierRouteEntry, key strin
 	if entry == nil || entry.server == nil {
 		return
 	}
-	select {
-	case <-entry.server.Done():
-		r.detach(entry, key)
-	case <-entry.done:
-	case <-r.done:
+	// A host goaway (host_draining: a planned restart, such as an update handover) is a re-attach in
+	// waiting: mark the tunnel lost now, so a request arriving between the old carrier closing and the
+	// new one attaching holds for it instead of failing.
+	draining := entry.server.Draining()
+	for {
+		select {
+		case <-entry.server.Done():
+			r.detach(entry, key)
+			return
+		case <-draining:
+			draining = nil
+			r.lost.mark(tunnelLossKey(entry.identity.AccountID, entry.identity.TunnelID))
+		case <-entry.done:
+			return
+		case <-r.done:
+			return
+		}
 	}
 }
 
@@ -887,11 +899,39 @@ func (r *DataCarrierRouteRegistry) openWithTimeout(openCtx, lifetimeCtx context.
 	for index, entry := range entries[:min(len(entries), 2)] {
 		last := index == len(entries)-1 || index == 1
 		stream, err := r.openOnEntry(openCtx, lifetimeCtx, entry, rule, requestID, last)
+		if err != nil && last && openCtx.Err() == nil && carrierLeaving(entry.server) && r.lost.recent(tunnelLossKey(rule.AccountID, rule.TunnelID)) {
+			// The only carrier is a draining host's (an update handover) and it has stopped serving:
+			// wait for the machine's new carrier and open there once.
+			return r.openAfterReattach(openCtx, lifetimeCtx, rule, requestID, err)
+		}
 		if err == nil || last || openCtx.Err() != nil || !errors.Is(err, ErrDataCarrierRouteTransport) {
 			return stream, err
 		}
 	}
 	return nil, ErrDataCarrierRouteUnavailable
+}
+
+// openAfterReattach waits for a carrier that is neither draining nor closed and opens one stream on
+// it; when none attaches in time the original failure stands.
+func (r *DataCarrierRouteRegistry) openAfterReattach(openCtx, lifetimeCtx context.Context, rule route.RouteRule, requestID string, failure error) (io.ReadWriteCloser, error) {
+	var fresh *dataCarrierRouteEntry
+	awaitCarrier(openCtx, carrierReattachWait, func() bool {
+		entries, err := r.routeEntries(openCtx, rule, requestID)
+		if err != nil {
+			return false
+		}
+		for _, entry := range entries {
+			if !carrierLeaving(entry.server) {
+				fresh = entry
+				return true
+			}
+		}
+		return false
+	})
+	if fresh == nil {
+		return nil, failure
+	}
+	return r.openOnEntry(openCtx, lifetimeCtx, fresh, rule, requestID, true)
 }
 
 // openOnEntry opens one stream on entry. Only the last candidate opens on a draining carrier: a host

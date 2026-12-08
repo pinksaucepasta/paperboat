@@ -613,7 +613,13 @@ func (p *Proxy) Stop(ctx context.Context) error {
 	for _, server := range append([]*http.Server{p.httpServer, p.httpsServer}, p.portServers...) {
 		if server != nil {
 			if err := server.Shutdown(ctx); err != nil {
-				record(err)
+				// A canceled shutdown context is the owner stopping (the daemon cancels it at stop): Close below
+				// ends what is left, and only its result is a fault. Recording the cancellation, one per server,
+				// failed a daemon stop with open browser routes and exited 1 (pb-canary-us 2026-12-07,
+				// support_fb891ad2). A deadline the owner set is still reported.
+				if !errors.Is(err, context.Canceled) {
+					record(err)
+				}
 				record(server.Close())
 			}
 		}

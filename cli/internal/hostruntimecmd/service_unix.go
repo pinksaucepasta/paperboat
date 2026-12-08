@@ -146,9 +146,9 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, stdo
 		if args[0] == "install-supplied" {
 			// Bound to the request the installation runs with: an offline bundle's version is known only
 			// once the helper has verified the bundle.
-			hooks.Bind = func(resolved hostinstall.Request) (stage, validate func(context.Context) error) {
-				stage, validate, recover = suppliedUpdateValidator(ctx, resolved)
-				return stage, validate
+			hooks.Bind = func(resolved hostinstall.Request) (drain func(context.Context), stage, validate func(context.Context) error) {
+				drain, stage, validate, recover = suppliedUpdateValidator(ctx, resolved)
+				return drain, stage, validate
 			}
 		}
 		err := hostinstall.SuppliedBinary(ctx, request, args[0], hooks)

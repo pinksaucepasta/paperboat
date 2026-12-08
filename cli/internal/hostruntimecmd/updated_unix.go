@@ -231,7 +231,7 @@ func runUpdated(ctx context.Context, args []string, _ io.Writer, stderr io.Write
 		recoveryExecutable = filepath.Join(stateRoot, "activation", "pb")
 	}
 	applyPrepared := func(applyCtx context.Context, candidate workerupdate.PreparedActivation) (installsource.Source, error) {
-		hooks := hostinstall.PreparedUpdateHooks{Stage: candidate.Stage, DrainTimeout: candidate.Signed.DrainTimeout, Prepare: candidate.Prepare, Validate: candidate.Validate}
+		hooks := hostinstall.PreparedUpdateHooks{Drain: candidate.Drain, Stage: candidate.Stage, DrainTimeout: candidate.Signed.DrainTimeout, Prepare: candidate.Prepare, Validate: candidate.Validate}
 		if err := hostinstall.ActivatePreparedUpdate(applyCtx, uid, candidate.Executable, candidate.Source, candidate.Force, hooks); err != nil {
 			return installsource.Source{}, err
 		}

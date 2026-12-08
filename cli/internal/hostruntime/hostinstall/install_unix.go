@@ -144,6 +144,9 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 				return err
 			}
 		}
+		if hooks.Drain != nil {
+			hooks.Drain(ctx)
+		}
 		// Every installation and update, signed updates included, brings the guard to this build's
 		// version; the undo puts the prior guard back if the update does not commit.
 		undo, err := installMachineGuardReversible(ctx, request, &machineguard.UnitSet{Files: candidateUnits.Guard, Revision: candidateUnits.GuardRevision})

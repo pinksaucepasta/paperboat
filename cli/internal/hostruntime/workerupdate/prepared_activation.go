@@ -18,6 +18,9 @@ type PreparedActivation struct {
 	Executable string
 	Source     installsource.Source
 	Force      bool
+	// Drain runs before the machine guard restarts: the routing daemon is handed over (stopped with its unlocked
+	// vaults held) instead of being left on a guard that restarts under it. Best effort; nil means none.
+	Drain func(context.Context)
 	// Stage runs after verified binary promotion, before workload admission pauses.
 	Stage func(context.Context) error
 	// Prepare fences feature-worker mutations after hostd has fenced and

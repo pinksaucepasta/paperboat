@@ -100,7 +100,10 @@ type CoordinatorConfig struct {
 	RetryBase            time.Duration
 	RetryMax             time.Duration
 	ReportReconcileError func(error)
-	IssueCertificate     func(context.Context, string, string, int) (tls.Certificate, error)
+	// ForwardDrain bounds how long Stop lets open local forwards finish once it has stopped accepting new
+	// ones (a planned restart, such as an update handover); zero ends them at once.
+	ForwardDrain     time.Duration
+	IssueCertificate func(context.Context, string, string, int) (tls.Certificate, error)
 }
 
 type guardedRoute struct {
