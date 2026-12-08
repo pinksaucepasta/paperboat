@@ -27,6 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localwait"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/identitybootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
@@ -348,9 +349,6 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 		case ErrAccessTunnelUnavailable, ErrAccessTunnelGone:
 			set(commandOperational, current)
 			continue
-		case syscall.ECONNREFUSED, syscall.ECONNRESET, syscall.ETIMEDOUT, syscall.ENETUNREACH, syscall.EHOSTUNREACH:
-			set(commandOperational, current)
-			continue
 		// The machine's disk, not a bug: GO-2S was one daemon on a read-only file system, 4,135 events in 11 hours.
 		case syscall.EROFS, syscall.ENOSPC, syscall.EDQUOT:
 			set(commandOperational, current)
@@ -363,8 +361,12 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 			set(commandCanceled, current)
 			continue
 		}
-		if _, ok := current.(syscall.Errno); ok {
-			set(commandUnexpected, current)
+		if errno, ok := current.(syscall.Errno); ok {
+			if connectionFailure(errno) {
+				set(commandOperational, current)
+			} else {
+				set(commandUnexpected, current)
+			}
 			continue
 		}
 		if value.Type().Comparable() {
@@ -449,6 +451,12 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 		result.supportReference = ""
 	}
 	return result
+}
+
+// connectionFailure reports a failed or lost connection. Winsock numbers its own errors, so a refused dial on Windows
+// is not syscall.ECONNREFUSED (GO-6F). Only for a bare errno: a wrapper's other causes are classified on their own.
+func connectionFailure(errno syscall.Errno) bool {
+	return neterr.Refused(errno) || neterr.Reset(errno) || neterr.Aborted(errno) || neterr.Timeout(errno) || neterr.Unreachable(errno)
 }
 
 // missingEndpoint reports one unbranched chain that ends in "no such file".
