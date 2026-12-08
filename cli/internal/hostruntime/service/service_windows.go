@@ -1082,7 +1082,8 @@ func waitWindowsService(ctx context.Context, service *mgr.Service, want svc.Stat
 		return ErrLifecycleInvalid
 	}
 	operationCtx, cancel := context.WithTimeout(ctx, windowsServiceOperationTimeout)
-	defer cancel()
+	defer func() { cancel() }()
+	extended := false
 	for {
 		status, err := service.Query()
 		if err != nil {
@@ -1099,10 +1100,32 @@ func waitWindowsService(ctx context.Context, service *mgr.Service, want svc.Stat
 			if ctx.Err() != nil {
 				cause = ctx.Err()
 			}
+			if !extended && windowsServiceWaitRetriable(status.State, want, cause) {
+				// A slow starter (AV scan, busy disk) is still making progress: give it one more bounded wait.
+				extended = true
+				cancel()
+				operationCtx, cancel = context.WithTimeout(ctx, windowsServiceOperationTimeout)
+				continue
+			}
 			return windowsServiceWaitError(service.Name, status.State, want, cause)
 		case <-timer.C:
 		}
 	}
+}
+
+// windowsServiceWaitRetriable reports a wait that hit its own deadline while SCM still shows the service moving
+// towards want; a terminal wrong state or a caller cancellation is final.
+func windowsServiceWaitRetriable(have, want svc.State, cause error) bool {
+	if !errors.Is(cause, context.DeadlineExceeded) {
+		return false
+	}
+	switch have {
+	case svc.StartPending, svc.ContinuePending:
+		return want == svc.Running
+	case svc.StopPending, svc.PausePending:
+		return want == svc.Stopped || want == svc.Paused
+	}
+	return false
 }
 
 // windowsServiceWaitError names the service and the state it is stuck in: a bare deadline told Windows test machine's operator

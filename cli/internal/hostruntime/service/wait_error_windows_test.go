@@ -23,3 +23,23 @@ func TestWindowsServiceWaitErrorNamesTheStuckService(t *testing.T) {
 		}
 	}
 }
+
+// GO-34: a restore wait that hit its own deadline while SCM still says StartPending gets one more bounded wait;
+// a terminal wrong state or a caller cancellation does not.
+func TestWindowsServiceWaitRetriesOnlyAPendingDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		have, want svc.State
+		cause      error
+		retry      bool
+	}{
+		{svc.StartPending, svc.Running, context.DeadlineExceeded, true},
+		{svc.StopPending, svc.Stopped, context.DeadlineExceeded, true},
+		{svc.Stopped, svc.Running, context.DeadlineExceeded, false},
+		{svc.StartPending, svc.Stopped, context.DeadlineExceeded, false},
+		{svc.StartPending, svc.Running, context.Canceled, false},
+	} {
+		if got := windowsServiceWaitRetriable(tc.have, tc.want, tc.cause); got != tc.retry {
+			t.Fatalf("%v -> %v (%v) retry = %v", tc.have, tc.want, tc.cause, got)
+		}
+	}
+}
