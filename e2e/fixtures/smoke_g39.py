@@ -112,6 +112,17 @@ def registration(device):
     return json.loads(text)
 
 
+def latest_registration(t, device, earlier):
+    """registration(device), or the record read before a `pb reset` that no `pb pair` followed (earlier: [record])."""
+    try:
+        return registration(device)
+    except Exception:  # noqa: BLE001 - without an earlier record the read's own error is the answer
+        if not earlier:
+            raise
+        t.log('the peer has no registration since its reset: revoking the record it had before')
+        return earlier[0]
+
+
 def controller(t, script, *args, limit=1800, env=None):
     """A smoke script that runs on this controller (fixture_checks.py, team_business.py): -> Run."""
     command = ['bash' if script.endswith('.sh') else sys.executable, str(config.DEVICE_SMOKE / script), *map(str, args)]

@@ -141,19 +141,20 @@ def leaves_before(t, member, owner):
         leave_first(t, member)
 
 
-def create_with_member(t, owner_account, member_account):
-    """Setup: a paid team owned by owner_account that member_account was invited to and joined.
+def create_with_member(t, owner_account, member_account, seats=2):
+    """Setup: a paid team owned by owner_account that member_account was invited to and joined. Two seats are then full:
+    a row that invites a further address asks for three.
     -> Team with .id and .slug. In a grouped cell the first row to ask buys it and every later row gets the same."""
-    return t.once(('team', owner_account.ref, member_account.ref),
-                  lambda cell: _create_with_member(cell, owner_account, member_account))
+    return t.once(('team', owner_account.ref, member_account.ref) + (() if seats == 2 else (seats,)),
+                  lambda cell: _create_with_member(cell, owner_account, member_account, seats))
 
 
-def _create_with_member(t, owner_account, member_account):
+def _create_with_member(t, owner_account, member_account, seats=2):
     if owner_account.runner is not member_account.runner:
         raise V.SetupError('both accounts of a team must live on the cell\'s one browser runner')
     with t.setup('a paid team with an invited member'):
         leaves_before(t, member_account, owner_account)
-        team_id = create(t, owner_account, invite=member_account.email)
+        team_id = create(t, owner_account, seats=seats, invite=member_account.email)
         accept(t, member_account, team_id)
         team = Team(team_id, owner_account, member_account)
         status, _ = member_account.api('GET', f'/teams/{team_id}')

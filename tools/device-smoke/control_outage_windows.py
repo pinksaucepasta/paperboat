@@ -61,7 +61,7 @@ class Env:
     def cut(self, containers, seconds):
         """Firewall block on the Windows pb.exe (lifted by a timer on the device whatever happens here) and an iptables
         DROP in each container, both for the API address and port only; returns what restore() needs."""
-        block = self.device.cut_network(seconds, addresses=self.ips, ports=[self.port])
+        block = self.device.cut_network(seconds, addresses=self.ips, ports=[self.port], restart=False)  # a restart would end the long execs under test
         return block, c.host_run(self.host, self.rules("-I", containers, " && "), 60)
 
     def rules(self, action, containers, joiner):

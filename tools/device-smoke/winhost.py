@@ -152,6 +152,9 @@ NET_CUT = ("if($req.action -eq 'remove'){Remove-NetFirewallRule -DisplayName $re
            "$a=@{DisplayName=$req.name;Direction=$d;Action='Block';Program=$x;RemoteAddress=@($req.addr)}\n"
            "if($req.ports){$a.Protocol=$pr;$a.RemotePort=@($req.ports)}\n"
            "[void](New-NetFirewallRule @a)}}}\n"
+           # $req.keep: the caller needs the sessions of the running pb.exe to live (the control outage drill). A TCP flow needs no
+           # restart: Windows ends the established connections the rule blocks (see CLIENT_CUT), and the caller proves the cut took.
+           "if($req.keep){exit 0}\n"
            # Windows Firewall judges a flow once, when its socket first uses it: a pb.exe that already talks to the addresses keeps
            # sending and receiving through a new Block rule (2026-11-17: 193 of 442 packets per 30 s still left the machine). Stopping
            # the pb.exe that own such sockets (their services restart them) makes every flow new, so the rule decides it.
@@ -751,12 +754,15 @@ class WindowsDevice:
             finally:
                 self.stop(pid)
 
-    def cut_network(self, seconds, addresses=None, inbound=True, ports=None, protocols=('TCP',)):
+    def cut_network(self, seconds, addresses=None, inbound=True, ports=None, protocols=('TCP',), restart=True):
         """Drop pb.exe's traffic to `addresses`, only those `ports` (of `protocols`, TCP unless told) when given, until release(), or after `seconds`
-        when a detached timer on the device removes the rule whatever happens to this controller."""
+        when a detached timer on the device removes the rule whatever happens to this controller. restart=False (TCP only)
+        leaves every pb.exe running, with its open sessions."""
+        if not restart and (not ports or list(protocols) != ['TCP']):
+            raise ValueError('only a TCP port cut takes effect without restarting pb.exe')
         if not addresses:  # NET_CUT stops pb.exe: a full cut would kill the client and terminal worker under test
             raise DeviceError('a full network cut on Windows is made on the peer: set SMOKE_PEER_CUT (container_cut.sh HOST CONTAINER)')
-        return self._cut(seconds, NET_CUT, addresses, '', dict(addr=list(addresses), inbound=inbound, ports=ports, protos=list(protocols)))
+        return self._cut(seconds, NET_CUT, addresses, '', dict(addr=list(addresses), inbound=inbound, ports=ports, protos=list(protocols), keep=not restart))
 
     def cut_peer_udp(self, seconds, addresses):
         """Drop UDP between the device and `addresses` (the peer's: PEER_UDP_CUT) without restarting any pb.exe; same release rules as cut_network."""

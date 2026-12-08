@@ -143,7 +143,7 @@ def run(t):
         common.sign_in(t, peer, owner)
         common.sign_in(t, member_machine, member)
     with t.setup('a paid team with the second account in it'):
-        team = teams.create_with_member(t, owner, member)
+        team = teams.create_with_member(t, owner, member, seats=3)  # team_commands.py invites a third address
     with t.setup('the smoke fixtures: paid team, operator, member and SSO user sessions, Stripe sandbox'):
         smoke_team = smoke_g39.smoke_team()
         operator = smoke_g39.fixture_account(t, 'operator', smoke_g39.operator_state())
@@ -173,7 +173,9 @@ def run(t):
         """The second account's profile on the owner's machine (teammate_login.py with its 1-day token), made once."""
         if not profile:
             token = smoke_g39.mint_token(t, member, t.unique('g39mate'))
-            t.cleanup(lambda: machine.sh('rm -rf "$HOME/.local/state/paperboat/device-smoke/teammate"', timeout=60),
+            # the empty parent is the harness's too: left behind, uninstall reports it and the cleanup check fails
+            t.cleanup(lambda: machine.sh('d="$HOME/.local/state/paperboat/device-smoke"; rm -rf "$d/teammate"; '
+                                         'rmdir "$d" 2>/dev/null || true', timeout=60),
                       'the teammate profile of the second account')
             login = smoke_g39.run(t, machine, 'teammate_login.py', team.id, input=token + '\n', limit=300)
             t.check(login.code == 0, f'teammate_login.py exit {login.code}: {login.detail()}')
@@ -231,7 +233,10 @@ def run(t):
                 independent=True):
         one_pb.one_pb_per_computer(t, owner, machine)
 
+    peer_record = []  # `pb reset` removes the registration file: read it first, for the revoke if the pair then fails
+
     with t.step('pb reset then pb pair replaces the machine record; a failed pair keeps the old one', independent=True):
+        peer_record.append(smoke_g39.registration(peer))
         first = smoke_g39.run(t, peer, 'reset_lifecycle.py', 'reset', input='\n', limit=900)
         t.check(first.code == 0, f'reset_lifecycle.py reset exit {first.code}: {first.detail()}')
         phase = next((item for item in first.receipts if item.get('phase') == 'reset'), None)
@@ -246,7 +251,7 @@ def run(t):
             t.check(item.get(flag) is True, f'reset + pair: {flag} is {item.get(flag)}')
 
     with t.step('machine revoke: the revoked machine is gone from the account and refused', independent=True):
-        target = smoke_g39.registration(peer)
+        target = smoke_g39.latest_registration(t, peer, peer_record)
         account_id = smoke_g39.registration(machine)['account_id']
         done = smoke_g39.run(t, machine, 'machine_lifecycle.py', 'revoke', '--machine-id', target['machine_id'],
                               '--expected-account', account_id, limit=600)

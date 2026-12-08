@@ -260,6 +260,13 @@ class Wiring(unittest.TestCase):
             S.require_stripe_sandbox()
             self.assertEqual(S.stripe_env(), values)
 
+    def test_a_reset_peer_that_never_paired_is_revoked_by_the_record_it_had(self):
+        device, t = mock.Mock(), mock.Mock()
+        device.sh.return_value.ok.side_effect = RuntimeError('no such file')
+        self.assertEqual({'machine_id': 'old'}, S.latest_registration(t, device, [{'machine_id': 'old'}]))
+        with self.assertRaises(RuntimeError):
+            S.latest_registration(t, device, [])
+
     def test_a_missing_fixture_setting_is_setup_fail_naming_it_not_a_keyerror(self):
         values = {'SMOKE_STRIPE_SANDBOX_HOST': 'h', 'SMOKE_STRIPE_SANDBOX_KEY_FILE': 'k', 'SMOKE_CONSOLE_ORIGIN': 'o',
                   'SMOKE_PW_CHROMIUM': 'c', 'SMOKE_FIXTURE_HOST': ''}

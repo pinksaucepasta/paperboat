@@ -351,6 +351,16 @@ class WindowsChecksRunner(unittest.TestCase):
         self.assertIn("RemotePort=@($req.ports)", winhost.NET_CUT)  # ports= narrows the cut to those TCP ports
         self.assertLess(winhost.NET_CUT.index("Get-NetFirewallRule -DisplayName 'PaperboatSmoke-cut-*'"), winhost.NET_CUT.index('New-NetFirewallRule'))  # stale rules of a killed cut go first
         self.assertIn('Stop-Process -Force', winhost.NET_CUT)  # sockets open before the rule keep passing until their pb.exe is replaced
+        kept = {}
+        device.ps = lambda step, script, **kw: kept.update(kw if kw.get('action') == 'add' else {}) or (0, '')
+        device.cut_network(5, addresses=['203.0.113.7'], ports=[443], restart=False).release()
+        self.assertTrue(kept['keep'])  # the sessions under test stay: the script leaves before it stops any pb.exe
+        self.assertLess(winhost.NET_CUT.index('if($req.keep){exit 0}'), winhost.NET_CUT.index('Stop-Process'))
+        self.assertGreater(winhost.NET_CUT.index('if($req.keep){exit 0}'), winhost.NET_CUT.index('New-NetFirewallRule'))
+        for refused in ({}, dict(ports=[443], protocols=('UDP',))):  # only a TCP cut takes without a restart
+            with self.assertRaises(ValueError):
+                device.cut_network(5, addresses=['203.0.113.7'], restart=False, **refused)
+        device.ps = lambda step, script, **kw: calls.append((script, kw.get('action'), kw.get('addr'), kw.get('inbound'))) or (0, '')
         calls.clear()
         device.start = lambda argv, directory: (_ for _ in ()).throw(winhost.DeviceError('no timer'))
         with self.assertRaises(winhost.DeviceError):
