@@ -148,7 +148,9 @@ foreach ($line in @(Get-Content -LiteralPath (Join-Path $d 'commands.txt') -Enco
   $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
   $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false); $psi.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
   if ($line -eq 'install') { $before = & $paperboat }
-  $p = [Diagnostics.Process]::Start($psi); $p.StandardInput.Close()
+  # a pb Windows would not start leaves no process: say why instead of an empty answer
+  try { $p = [Diagnostics.Process]::Start($psi) } catch { $results += @{ code = $null; output = "could not start pb: $($_.Exception.Message)" }; continue }
+  $p.StandardInput.Close()
   $out = $p.StandardOutput.ReadToEndAsync(); $err = $p.StandardError.ReadToEndAsync()
   if ($p.WaitForExit(BOUNDMS)) { $code = $p.ExitCode } else { $p.Kill(); $code = 124 }
   $text = ''; if ($out.Wait(5000)) { $text += $out.Result }; if ($err.Wait(5000)) { $text += $err.Result }
