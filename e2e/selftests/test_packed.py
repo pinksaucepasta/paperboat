@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from e2e.core import context, meta, platforms as P, plan, verdict as V
-from e2e.fixtures import devices, hostbudget, packed, pool
+from e2e.fixtures import devices, durations, hostbudget, packed, pool
 from e2e.platforms.container import PackedDevice
 from e2e.platforms.linux import LinuxDevice
 from e2e.selftests.test_hostbudget import world_of
@@ -114,7 +114,8 @@ class Places(unittest.TestCase):
     def test_a_host_of_known_size_holds_what_its_memory_does(self):
         with mock.patch.dict(os.environ, {'E2E_PACK_UNITS': ''}):
             self.assertEqual(hostbudget.pack_units(None), hostbudget.PACK_UNITS)
-            self.assertEqual(hostbudget.pack_units(8_070_000), 16)
+            self.assertEqual(hostbudget.pack_units(8_070_000), 20)
+            self.assertEqual(hostbudget.pack_units(7_962_872), 20, 'a circlepool host')
             self.assertEqual(hostbudget.pack_units(32_000_000), hostbudget.PACK_MAX)
             self.assertEqual(hostbudget.pack_units(1_000_000), 2)
 
@@ -175,6 +176,41 @@ class Machines(unittest.TestCase):
         with mock.patch.object(pool, 'static_hosts', return_value=hosts), mock.patch.object(pool.guard, 'require_golden'):
             board = 'az-box-c0abc up FREE\naz-box-b2-1 up FREE\n'
             self.assertEqual(pool.static_candidates(P.LINUX_POOL, board, {})[0], ['az-box-b2-1'])
+
+
+class Hold(unittest.TestCase):
+    def test_a_circlepool_host_can_be_taken_as_long_as_the_harness_offers_it(self):
+        # `runner take` wants the hold plus 20 minutes of lease left; the harness offers a host that has capped_for.
+        offered = durations.capped_for('circlepool-3', 10 ** 6)
+        self.assertLessEqual((pool.hold_minutes('circlepool-3') + pool.TAKE_MARGIN_MINUTES) * 60, offered)
+        self.assertGreater(pool.hold_minutes('circlepool-3') * 60, pool.RENEW_SECONDS)
+        for name in ('linuxpool-3', 'winpool-3', 'az-wu2-3'):
+            self.assertEqual(pool.hold_minutes(name), pool.HOLD_MINUTES, name)
+
+
+class Rename(unittest.TestCase):
+    def box(self, code=0):
+        device = PackedDevice.__new__(PackedDevice)
+        device.hostname, device.container, device.run_uid = 'old', 'pbe2e-ubuntu-1', None
+        device.host = mock.Mock()
+        device.host.run.return_value = mock.Mock(code=code, stderr='refused')
+        return device
+
+    def test_the_host_renames_in_the_containers_uts_namespace(self):
+        device = self.box()
+        device.set_hostname('g08-aaf978-4db4')
+        rename, hosts = [call.args[0] for call in device.host.run.call_args_list]
+        self.assertIn('[ "$pid" -gt 1 ] && sudo -n nsenter -t "$pid" -u hostname g08-aaf978-4db4', rename)
+        self.assertIn('{{.State.Pid}}', rename)
+        self.assertIn('/etc/hosts', hosts)
+        self.assertNotIn('--privileged', hosts)
+        self.assertEqual(device.hostname, 'g08-aaf978-4db4')
+
+    def test_a_refused_rename_or_a_name_that_is_no_host_name_changes_nothing(self):
+        device = self.box(code=1)
+        self.assertRaises(V.SetupError, device.set_hostname, 'g08-x')
+        self.assertEqual((device.hostname, device.host.run.call_count), ('old', 1))
+        self.assertRaises(ValueError, device.set_hostname, 'x; reboot')
 
 
 if __name__ == '__main__':

@@ -48,9 +48,10 @@ FULL_SLOTS_MEMORY_KB = 7_500_000  # MemTotal: an "8 GB" VM reports about 8,070,0
 # containers on a pool host it shares with other cells, each machine taking this many of the host's units.
 UNITS = {'plain': 1, 'systemd': 2}   # a stock container without systemd; a privileged systemd one
 # Measured on a circlepool host (2 vCPU, 7.8 GB, 2026-12-08): 60 plain and 10 systemd containers ran side by side idle, a
-# systemd one 50-140 MB. 16 units keep the memory for the rows' own activity; the 2 vCPUs are why not more.
-PACK_UNITS = 16                      # units of a pack host of unknown size (E2E_PACK_UNITS overrides every size)
-PACK_RESERVE_KB, UNIT_KB = 1_500_000, 400_000  # left to the host and docker; one unit with a row's activity
+# systemd one 50-140 MB. Running rows (14 plain containers, same day): 2.1 GB used, load 1.6. So 20 units on 8 GB;
+# the 2 vCPUs are why not more.
+PACK_UNITS = 20                      # units of a pack host of unknown size (E2E_PACK_UNITS overrides every size)
+PACK_RESERVE_KB, UNIT_KB = 1_500_000, 320_000  # left to the host and docker; one unit with a row's activity
 PACK_MAX = 24                        # whatever the memory: the pool's bigger hosts have 4 vCPUs
 # several systemd (and watching) containers share the kernel's inotify limits: 128 instances ran out at ten
 PACK_SYSCTL = 'sudo -n sysctl -qw fs.inotify.max_user_instances=8192 fs.inotify.max_user_watches=524288'
@@ -188,7 +189,7 @@ class Slot:
                 self.lost = True
                 self.log(f'the {self.what} host lock on {self.name} is no longer ours: not renewing')
                 return False
-            done = slot_tool('renew', self.name, str(pool.HOLD_MINUTES))
+            done = slot_tool('renew', self.name, str(pool.hold_minutes(self.name)))
         if done.returncode:
             self.log(f'could not renew {self.name}: {done.stderr[-300:]}')
         return True
@@ -279,8 +280,9 @@ def open_pack_host(packs, name, log):
     guard.require_golden(name, pool.ssh_alias(name))
     purpose = f'golden packed machines {secrets.token_hex(4)}'
     if not warm.adopt(name, purpose, session=SLOT_SESSION, log=log):
-        done = slot_tool('take', name, str(pool.HOLD_MINUTES), purpose)
+        done = slot_tool('take', name, str(pool.hold_minutes(name)), purpose)
         if done.returncode or done.stdout.split()[:1] != [name]:
+            pool.refused(name, done, log)
             return False
     pool.golden_host(name).run(SWEEP, timeout=90)  # before anyone can join: the state is locked here
     packs[name] = {'purpose': purpose, 'lease_end': None, 'slots': pack_units(), 'users': {}, 'weights': {}}
@@ -334,8 +336,9 @@ def open_browser_host(browsers, name, ticket, log):
     purpose = f'golden browser slots {secrets.token_hex(4)}'
     from e2e.fixtures import warm
     if not warm.adopt(name, purpose, session=SLOT_SESSION, log=log):  # a warm host is taken over, with the slot session
-        done = slot_tool('take', name, str(pool.HOLD_MINUTES), purpose)
+        done = slot_tool('take', name, str(pool.hold_minutes(name)), purpose)
         if done.returncode or done.stdout.split()[:1] != [name]:
+            pool.refused(name, done, log)
             return None
     users = {ticket: os.getpid()}
     browsers[name] = {'purpose': purpose, 'lease_end': None, 'slots': host_slots(None), 'users': users}

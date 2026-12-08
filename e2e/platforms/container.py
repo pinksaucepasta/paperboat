@@ -49,7 +49,10 @@ DAEMON_LOG = '/var/log/pbe2e/daemon.log'
 DAEMON_PID = '/var/log/pbe2e/daemon.pid'
 DAEMON_EXIT = '/var/log/pbe2e/daemon.exit'
 # Made by `pb daemon --foreground` once the machine is enrolled and the session owner serves.
-HOSTD_SOCKET = '/run/paperboat-hostd/hostd.sock'
+# Sets $s to the socket `pb daemon --foreground` serves, in the container's own environment (cli foregroundDirs): it
+# is the foreground layout's, never the system install's /run/paperboat-hostd.
+HOSTD_SOCKET = ('s=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/paperboat}; '
+                's=${s:-${XDG_STATE_HOME:-$HOME/.local/state}/paperboat-container/run}/hostd/hostd.sock; ')
 
 # Fixture web server. Debian and Ubuntu images have perl-base; Alpine has busybox nc.
 PERL_SERVER = r'''
@@ -315,10 +318,15 @@ class ContainerDevice(PosixDevice):
         """The foreground enrollment names the machine after the hostname, so it is set before the first start."""
         if name == self.hostname:
             return
-        # sethostname(2) needs CAP_SYS_ADMIN, which only this one exec gets.
-        script = f'hostname {name} && printf "127.0.1.1 %s\\n" {name} >> /etc/hosts && [ "$(hostname)" = {name} ]'
-        done = self._docker(f'exec --privileged {self._root_flag()}{self.container} sh -c {shlex.quote(script)}',
-                            timeout=60)
+        if not NAME.fullmatch(name):
+            raise ValueError(f'bad machine name {name!r}')
+        # Docker 29 keeps the container's seccomp filter on `exec --privileged`, so sethostname(2) is refused inside: the
+        # host sets it in the container's UTS namespace. The pid check keeps it off the host's own name.
+        done = self.host.run(f'pid=$({self.docker} inspect -f "{{{{.State.Pid}}}}" {self.container}) && '
+                             f'[ "$pid" -gt 1 ] && sudo -n nsenter -t "$pid" -u hostname {name}', timeout=60)
+        if not done.code:
+            script = f'printf "127.0.1.1 %s\\n" {name} >> /etc/hosts && [ "$(hostname)" = {name} ]'
+            done = self._docker(f'exec {self._root_flag()}{self.container} sh -c {shlex.quote(script)}', timeout=60)
         if done.code:
             raise V.SetupError(f'could not set the container hostname to {name}: {done.stderr[-500:]}')
         self.hostname = name
@@ -352,8 +360,8 @@ class ContainerDevice(PosixDevice):
         if self.daemon_running():
             raise V.CheckFailed('pb daemon --foreground is already running in the container')
         # A socket left by an earlier run is not removed (the product must cope); it just does not count as serving.
-        identity = f'stat -c "%i:%Y:%Z" {HOSTD_SOCKET} 2>/dev/null'
-        before = self.sh(f'rm -f {DAEMON_EXIT} {DAEMON_PID}; {identity} || true', timeout=30).ok().stdout.strip()
+        identity = 'stat -c "%i:%Y:%Z" "$s" 2>/dev/null'
+        before = self.sh(f'rm -f {DAEMON_EXIT} {DAEMON_PID}; {HOSTD_SOCKET}{identity} || true', timeout=30).ok().stdout.strip()
         script = (f'{self._prelude()}{credential}'
                   f'{self.pb_path} daemon --foreground >> {DAEMON_LOG} 2>&1 & '
                   f'echo $! > {DAEMON_PID}; wait $!; echo $? > {DAEMON_EXIT}')
@@ -364,8 +372,8 @@ class ContainerDevice(PosixDevice):
             raise V.SetupError(f'docker exec -d failed in {self.container}: {launch.stderr[-500:]}')
         state, code, note = '', 124, f'neither serving nor exited within {timeout}s'
         while time.monotonic() - started < timeout:
-            probe = self.sh(f'if [ -s {DAEMON_EXIT} ]; then echo "exit $(cat {DAEMON_EXIT})"; '
-                            f'elif [ -S {HOSTD_SOCKET} ] && [ "$({identity})" != {shlex.quote(before)} ]; then echo serving; fi',
+            probe = self.sh(f'{HOSTD_SOCKET}if [ -s {DAEMON_EXIT} ]; then echo "exit $(cat {DAEMON_EXIT})"; '
+                            f'elif [ -S "$s" ] && [ "$({identity})" != {shlex.quote(before)} ]; then echo serving; fi',
                             timeout=30)
             state = probe.stdout.strip()
             if state:
