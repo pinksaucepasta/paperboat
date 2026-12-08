@@ -1,0 +1,58 @@
+"""start_daemon waits on the socket `pb daemon --foreground` serves; the shell it sends runs here for real."""
+import pathlib
+import socket
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+from e2e.platforms import base, container
+
+
+class Box(container.ContainerDevice):
+    """The container is a directory: commands run in this shell with its environment, the daemon is a bound socket."""
+
+    def __init__(self, env, path):
+        self.env, self.path, self.server = env, path, None
+        self.pb_path, self.container = '/usr/local/bin/pb', 'box'
+
+    def sh(self, script, timeout=60, **kwargs):
+        done = subprocess.run(['sh', '-c', script], env=self.env, capture_output=True, text=True, check=False)
+        return base.Result(done.returncode, done.stdout, done.stderr)
+
+    def daemon_running(self):
+        return False
+
+    def _docker(self, command, timeout=60, input=None):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.server = socket.socket(socket.AF_UNIX)
+        self.server.bind(str(self.path))
+        return base.Result(0, '', '')
+
+
+class ForegroundSocket(unittest.TestCase):
+    def start(self, env, relative):
+        with tempfile.TemporaryDirectory(dir='/tmp') as root:  # a unix socket path must stay short
+            root = pathlib.Path(root)
+            box = Box({'PATH': '/usr/bin:/bin', **{key: str(root / value) for key, value in env.items()}},
+                      root / relative)
+            with mock.patch.multiple(container, DAEMON_EXIT=str(root / 'exit'), DAEMON_PID=str(root / 'pid'),
+                                     DAEMON_LOG=str(root / 'log')):
+                try:
+                    return box.start_daemon(timeout=3).code
+                finally:
+                    if box.server:
+                        box.server.close()
+
+    def test_serving_is_the_socket_of_the_foreground_layout(self):
+        self.assertEqual(self.start({'HOME': 'h'}, 'h/.local/state/paperboat-container/run/hostd/hostd.sock'), 0)
+        self.assertEqual(self.start({'HOME': 'h', 'XDG_STATE_HOME': 's'},
+                                    's/paperboat-container/run/hostd/hostd.sock'), 0)
+        self.assertEqual(self.start({'HOME': 'h', 'XDG_RUNTIME_DIR': 'r'}, 'r/paperboat/hostd/hostd.sock'), 0)
+
+    def test_a_socket_somewhere_else_is_not_serving(self):
+        self.assertEqual(self.start({'HOME': 'h'}, 'run/paperboat-hostd/hostd.sock'), 124)
+
+
+if __name__ == '__main__':
+    unittest.main()
