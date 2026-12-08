@@ -172,6 +172,9 @@ def drill(env, args):
         return rc == 0 and "warm-ssh" in out, out.strip()[-200:]
     ok, detail = c.eventually(warm_ssh, 180)
     res.add("baseline pb ssh L->W", ok, detail)
+    # without it a terminal that never worked on this machine reads as an outage fault
+    ok, detail = c.eventually(lambda: terminal_lw(env, "baseline-term"), 170, 10)
+    res.add("baseline pb connect terminal L->W", ok, detail)
     with env.scratch() as directory:
         wl = start_long(env, args.outage_seconds + 420, directory)
         ok, detail = c.eventually(lambda: long_started(env, wl), 90, 3)  # a long exec that never started proves nothing across the cut

@@ -93,7 +93,7 @@ def main():
     ok_ends = [end for _, end, rc_ in rows if rc_ == 0]
     gaps = [(later - earlier, earlier) for earlier, later in zip(ok_ends, ok_ends[1:])]
     dark, at = max(gaps, default=(0.0, 0.0))
-    outages = sum(1 for gap, _ in gaps if gap > 3.0)
+    outages = sum(1 for gap, at_ in gaps if gap > 3.0 and at_ + gap > started)  # a stall over before the install is not its
     before = sum(1 for _, end, rc_ in rows if rc_ == 0 and end < started)
     quiet = [gap for (gap, at_) in gaps if at_ < started - 1]  # gaps before the install began: the probe's own cadence
     result = {
