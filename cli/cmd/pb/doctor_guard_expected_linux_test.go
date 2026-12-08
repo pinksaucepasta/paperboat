@@ -20,6 +20,8 @@ func TestDoctorGuardNotExpectedUnderTheForegroundSupervisor(t *testing.T) {
 
 func TestDoctorGuardExpectedOnceInstalled(t *testing.T) {
 	t.Setenv(usermode.Env, "")
+	t.Setenv("HOME", t.TempDir()) // no supervisor lock from this machine's own pb daemon --foreground
+	t.Setenv("XDG_STATE_HOME", "")
 	defer func(previous string) { guardUnitPath = previous }(guardUnitPath)
 	guardUnitPath = filepath.Join(t.TempDir(), "paperboat-machineguard.service")
 	if err := os.WriteFile(guardUnitPath, []byte("unit"), 0o644); err != nil {
