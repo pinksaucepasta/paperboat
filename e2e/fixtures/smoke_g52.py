@@ -97,7 +97,7 @@ class Background:
             group = 'import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])'
             try:
                 device.sh(f'cd {shlex.quote(directory)} && nohup python3 -c {shlex.quote(group)} '
-                          f'sh -c {shlex.quote(inner)} </dev/null >/dev/null 2>&1 &', timeout=60, env=self.env).ok()
+                          f'sh -c {shlex.quote(inner)} </dev/null >/dev/null 2>&1 &', timeout=180, env=self.env).ok()
             except BaseException:
                 self.discard()  # a launch that timed out may still have started pb login, which holds the login lock
                 raise

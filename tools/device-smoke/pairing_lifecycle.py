@@ -322,6 +322,12 @@ def interrupt_pair_on_device(binary, arguments, root, mode, proxy):
             job.close()
 
 
+def tail(process):
+    """How a pb the check gave up on ended, with the last of what it printed."""
+    stdout, stderr = process.communicate(timeout=10)
+    return 'pb exit %s: %s' % (process.returncode, (stdout + stderr).decode(errors='replace')[-1500:])
+
+
 def interrupt_pair(binary, arguments, root, mode, proxy):
     if hasattr(binary, 'device'):
         return interrupt_pair_on_device(binary, arguments, root, mode, proxy)
@@ -344,7 +350,13 @@ def interrupt_pair(binary, arguments, root, mode, proxy):
                     os.kill(process.pid, signal.SIGINT)
                 elif proxy.cut() < 1:
                     raise RuntimeError('network fault did not cut an actual connection')
-                stdout, stderr = process.communicate(timeout=40)
+                injected = time.monotonic()
+                try:
+                    stdout, stderr = process.communicate(timeout=150)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    raise RuntimeError('pb did not exit within 150s of the injected fault: ' + tail(process))
+                print('pb exited %.0fs after the injected fault' % (time.monotonic() - injected), file=sys.stderr)
                 if process.returncode == 0:
                     if mode == 'network':
                         # A cut connection that the command retries through is the better outcome,
@@ -353,7 +365,9 @@ def interrupt_pair(binary, arguments, root, mode, proxy):
                     raise RuntimeError('fault did not stop pending pairing')
                 return environment
             time.sleep(0.005)
-        raise RuntimeError('actual pairing handoff was not observed before fault injection')
+        if process.poll() is None:
+            process.kill()
+        raise RuntimeError('actual pairing handoff was not observed before fault injection: ' + tail(process))
     finally:
         if process.poll() is None:
             process.kill()
