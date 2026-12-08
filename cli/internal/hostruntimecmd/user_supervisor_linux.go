@@ -14,7 +14,7 @@ import (
 // startUserSupervisorDetached runs `pb daemon --foreground` (user mode) as a detached process, on the state root
 // pb login/pair enrolled into, through the same DetachedController that runs the user daemon: a unit file beside
 // the supervisor's state names the command, a pid file keeps it to one instance however often login runs.
-func startUserSupervisorDetached(ctx context.Context, serverURL string) error {
+func startUserSupervisorDetached(ctx context.Context, serverURL, stateRoot string) error {
 	executable, err := os.Executable()
 	if err == nil {
 		executable, err = filepath.EvalSymlinks(executable)
@@ -22,15 +22,17 @@ func startUserSupervisorDetached(ctx context.Context, serverURL string) error {
 	if err != nil {
 		return err
 	}
-	definition, err := userSupervisorDefinition(os.Getenv, executable, serverURL)
+	definition, err := userSupervisorDefinition(os.Getenv, executable, serverURL, stateRoot)
 	if err != nil {
 		return err
 	}
 	return service.DetachedController{Definition: definition}.Start(ctx, "")
 }
 
-// userSupervisorDefinition writes the unit the detached supervisor starts from and returns its path.
-func userSupervisorDefinition(environ func(string) string, executable, serverURL string) (string, error) {
+// userSupervisorDefinition writes the unit the detached supervisor starts from and returns its path. stateRoot is the
+// root the pairing enrolled into (pb pair --state-root or PAPERBOAT_RUNTIME_STATE_ROOT); empty is the default one. A
+// unit naming the default root while the pairing enrolled elsewhere supervised an empty state.
+func userSupervisorDefinition(environ func(string) string, executable, serverURL, stateRoot string) (string, error) {
 	path, err := userSupervisorPath(environ)
 	if err != nil || !filepath.IsAbs(executable) {
 		return "", errors.New("the Paperboat machine service needs HOME and an absolute pb path")
@@ -39,9 +41,12 @@ func userSupervisorDefinition(environ func(string) string, executable, serverURL
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return "", err
 	}
-	runtimeRoot, err := helperconfig.DefaultStateRoot(environ)
-	if err != nil {
-		return "", err
+	runtimeRoot := stateRoot
+	if runtimeRoot == "" {
+		var err error
+		if runtimeRoot, err = helperconfig.DefaultStateRoot(environ); err != nil {
+			return "", err
+		}
 	}
 	quote := func(value string) string {
 		value = strings.NewReplacer(`\`, `\\`, `"`, `\"`, `%`, `%%`, `$`, `$$`).Replace(value)

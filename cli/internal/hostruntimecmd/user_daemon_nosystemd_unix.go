@@ -15,7 +15,7 @@ import (
 
 // startUserDaemonWithoutSystemd starts a non-root user's daemon after pairing on a host without systemd and waits
 // until it serves this version, as pairing does after installing its services elsewhere.
-func startUserDaemonWithoutSystemd(ctx context.Context, stderr io.Writer) (err error) {
+func startUserDaemonWithoutSystemd(ctx context.Context, stderr io.Writer, stateRoot string) (err error) {
 	step := newPairStep(stderr, "Starting Paperboat for this user...")
 	step.spin()
 	defer func() { step.end(err == nil) }()
@@ -36,7 +36,7 @@ func startUserDaemonWithoutSystemd(ctx context.Context, stderr io.Writer) (err e
 	if enrolledByForegroundSupervisor() || foregroundRunning() {
 		return nil
 	}
-	if err := startUserSupervisorDetached(ctx, cfg.ServerURL); err != nil {
+	if err := startUserSupervisorDetached(ctx, cfg.ServerURL, stateRoot); err != nil {
 		return runtimeFailure("starting the Paperboat machine service for this user failed", err)
 	}
 	fmt.Fprintln(stderr, "Enrollment accepted. This machine has no systemd, so Paperboat runs as this user's own background service.")
