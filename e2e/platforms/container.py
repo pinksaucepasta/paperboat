@@ -43,6 +43,7 @@ PUBLISHED_PACKAGES = {
 
 SYSTEM_PB = '/usr/local/bin/pb'  # the machine's one pb, whoever installs it
 SUDOERS = '/etc/sudoers.d/pbe2e'
+SUDO_RETRY = 'Run `sudo pb uninstall` to finish removing Paperboat.'  # cli/cmd/pb/errors_types.go uninstallRetryHint
 
 # Inside the container.
 DAEMON_LOG = '/var/log/pbe2e/daemon.log'
@@ -538,13 +539,17 @@ class ContainerDevice(PosixDevice):
         return state.code == 0 and state.stdout.strip() == 'true'
 
     def uninstall_installs(self):
-        """pb uninstall as each account that installed it, as that account; root last."""
+        """pb uninstall as each account that installed it, as that account; root last. An account whose uninstall cannot
+        remove the system's pb is told to run `sudo pb uninstall`: it does that, and that run is the one judged."""
         results = []
         before = self.pb_path
         for user, path in sorted(self.pb_installs.items(), key=lambda item: item[0] is None):
             self.pb_path = path
             with self.as_user(user):
-                results.append((f' as {user or "root"}', self.uninstall()))
+                done, who = self.uninstall(), user or 'root'
+                if user and done.code and SUDO_RETRY in done.output:
+                    done, who = self.uninstall(sudo=True), f'{user}, then with sudo as pb said'
+                results.append((f' as {who}', done))
         self.pb_path = before
         return results
 
@@ -552,12 +557,12 @@ class ContainerDevice(PosixDevice):
         self.wait_after_uninstall()
         return self.installed_leftovers()
 
-    def uninstall(self):
+    def uninstall(self, sudo=False):
         """The user's own removal: `pb uninstall`, with nothing stopped first. A running `pb daemon --foreground` is
         left to it: stopping that is pb's job. That daemon is never the container's PID 1 here (PID 1 is the init of
         `docker run --init`, and every daemon is started by `docker exec`)."""
-        return self.sh(f'{self.pb_path} uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)" --json',
-                       timeout=300)
+        return self.sh(f'{"sudo -n " if sudo else ""}{self.pb_path} uninstall --confirmation "UNINSTALL PAPERBOAT" '
+                       '--hostname "$(hostname)" --json', timeout=300)
 
     # ---- test API
     def serve_http(self, body):

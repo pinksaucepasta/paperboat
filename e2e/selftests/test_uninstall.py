@@ -622,6 +622,37 @@ class Containers(unittest.TestCase):
                          [('pbuser', '/usr/local/bin/pb'), (None, '/usr/local/bin/pb')])
         self.assertEqual((box.pb_installs, box.user, box.pb_path), ({}, None, '/usr/local/bin/pb'))
 
+    def test_a_user_told_to_uninstall_with_sudo_does_and_that_run_is_judged(self):
+        told = '{"ok":false,"error":{"message":"Could not remove /usr/local/bin/pb: permission denied. ' \
+               'Run `sudo pb uninstall` to finish removing Paperboat."}}'
+        for sudo_code in (0, 1):
+            box = self.box()
+
+            def sh(script, sudo_code=sudo_code, box=box, **_):
+                self.ran.append((box.user, script))
+                if box.user and not script.startswith('sudo -n '):
+                    return base.Result(1, told, '')
+                return base.Result(sudo_code if box.user else 0, told if box.user and sudo_code else '', '')
+            box.sh = sh
+            with mock.patch.object(guard, 'require_wipeable'):
+                results = box.uninstall_installs()
+            self.assertEqual([(who, done.code) for who, done in results],
+                             [(' as pbuser, then with sudo as pb said', sudo_code), (' as root', 0)])
+            self.assertEqual([(user, script.split()[0]) for user, script in self.ran],
+                             [('pbuser', '/usr/local/bin/pb'), ('pbuser', 'sudo'), (None, '/usr/local/bin/pb')])
+
+    def test_any_other_failed_uninstall_is_not_run_again(self):
+        box = self.box()
+
+        def sh(script, **_):
+            self.ran.append((box.user, script))
+            return base.Result(1, 'Failed: stop local daemon. Retry `pb uninstall`.', '')
+        box.sh = sh
+        with mock.patch.object(guard, 'require_wipeable'):
+            results = box.uninstall_installs()
+        self.assertEqual([who for who, _ in results], [' as pbuser', ' as root'])
+        self.assertEqual(len(self.ran), 2)
+
     def test_an_exited_container_cannot_be_asked(self):
         box = self.box()
         box.host.probe.return_value = True
