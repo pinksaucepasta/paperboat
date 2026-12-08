@@ -166,6 +166,12 @@ def drill(env, args):
     for label, fn in (("L->W", exec_lw), ("W->L", exec_wl)):
         ok, detail = c.eventually(lambda: fn(env, "baseline-" + label[0] + label[-1]), 180)
         res.add(f"baseline exec {label}", ok, detail)
+    # the control plane issues the SSH certificate pb keeps for hours: one connection before the cut
+    def warm_ssh():
+        rc, out = env.ct(L, f"{PB} ssh {W} -- echo warm-ssh", 90)
+        return rc == 0 and "warm-ssh" in out, out.strip()[-200:]
+    ok, detail = c.eventually(warm_ssh, 180)
+    res.add("baseline pb ssh L->W", ok, detail)
     with env.scratch() as directory:
         wl = start_long(env, args.outage_seconds + 420, directory)
         ok, detail = c.eventually(lambda: long_started(env, wl), 90, 3)  # a long exec that never started proves nothing across the cut

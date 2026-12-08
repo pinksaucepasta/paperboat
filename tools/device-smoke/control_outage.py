@@ -158,6 +158,11 @@ def restore_control_plane(host, args):
     return host_run(host, "; ".join(blackholes(NAMES.values(), args.api_ip, "del")), 60)
 
 
+def warm_ssh(host, src, dst):
+    rc, out = in_ct(host, NAMES[src], f"{PB} ssh {NAMES[dst]} -- echo warm-ssh", 90)
+    return rc == 0 and "warm-ssh" in out, out.strip()[-200:]
+
+
 def drill(args):
     host = load()["host"]
     res = Result(args.redact)
@@ -165,6 +170,10 @@ def drill(args):
     for src, dst in (("a", "b"), ("b", "a")):
         ok, detail = eventually(lambda: exec_ok(host, src, dst, f"baseline-{src}{dst}"), 180)
         res.add(f"baseline exec {src}->{dst}", ok, detail)
+    # the control plane issues the SSH certificate pb keeps for hours: one connection before the cut, as someone who
+    # already works with the machine has made
+    ok, detail = eventually(lambda: warm_ssh(host, "a", "b"), 180)
+    res.add("baseline pb ssh a->b", ok, detail)
     ok, detail = eventually(lambda: exec_ok(host, "r", "b", "baseline-rb"), 120)
     res.add("baseline exec r->b before sign-out", ok, detail)
     ok, detail = revoke_machine(host, NAMES["a"], active_name(host, NAMES["a"], NAMES["r"]))
