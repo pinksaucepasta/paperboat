@@ -899,7 +899,7 @@ func (t *DataCarrierPreviewTransport) roundTripRoute(request *http.Request, host
 	if response.StatusCode == http.StatusSwitchingProtocols {
 		// ReverseProxy bridges upgraded connections only when the response body
 		// is writable. Keep the buffered reader for bytes arriving with the 101.
-		response.Body = &dataCarrierRouteUpgradeBody{reader: responseReader, stream: application, stopCancel: stopCancel, writeDone: writeDone, closeRequestBody: closeRequestBody, lifetimeCancel: lifetimeCancel}
+		response.Body = newUpgradeBody(response, &dataCarrierRouteUpgradeBody{reader: responseReader, stream: application, stopCancel: stopCancel, writeDone: writeDone, closeRequestBody: closeRequestBody, lifetimeCancel: lifetimeCancel})
 	} else {
 		response.Body = &dataCarrierPreviewResponseBody{body: response.Body, stream: application, stopCancel: stopCancel, writeDone: writeDone, closeRequestBody: closeRequestBody, lifetimeCancel: lifetimeCancel}
 	}

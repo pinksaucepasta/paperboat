@@ -809,7 +809,7 @@ func (t *DataCarrierRouteTransport) RoundTrip(request *http.Request) (*http.Resp
 	}
 	response.Request = request
 	if response.StatusCode == http.StatusSwitchingProtocols {
-		response.Body = &dataCarrierRouteUpgradeBody{reader: responseReader, stream: stream, stopCancel: stopCancel, writeDone: writeDone, closeRequestBody: closeRequestBody}
+		response.Body = newUpgradeBody(response, &dataCarrierRouteUpgradeBody{reader: responseReader, stream: stream, stopCancel: stopCancel, writeDone: writeDone, closeRequestBody: closeRequestBody})
 	} else {
 		response.Body = &dataCarrierPreviewResponseBody{body: response.Body, stream: stream, stopCancel: stopCancel, writeDone: writeDone, closeRequestBody: closeRequestBody}
 	}
@@ -829,20 +829,21 @@ type dataCarrierRouteUpgradeBody struct {
 	lifetimeCancel   context.CancelFunc
 	once             sync.Once
 	err              error
+	upgradeBodyState
 }
 
 func (b *dataCarrierRouteUpgradeBody) Read(payload []byte) (int, error) {
 	if b == nil || b.reader == nil {
 		return 0, io.EOF
 	}
-	return b.reader.Read(payload)
+	return b.readUpgrade(payload)
 }
 
 func (b *dataCarrierRouteUpgradeBody) Write(payload []byte) (int, error) {
 	if b == nil || b.stream == nil {
 		return 0, net.ErrClosed
 	}
-	return b.stream.Write(payload)
+	return b.writeUpgrade(payload)
 }
 
 func (b *dataCarrierRouteUpgradeBody) Close() error {
@@ -850,6 +851,10 @@ func (b *dataCarrierRouteUpgradeBody) Close() error {
 		return nil
 	}
 	b.once.Do(func() {
+		if b.closed != nil {
+			close(b.closed)
+			defer upgradedStreams.remove(b)
+		}
 		stopPreviewStreamLifetime(b.lifetimeCancel)
 		if b.stopCancel != nil {
 			b.stopCancel()

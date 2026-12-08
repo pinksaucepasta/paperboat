@@ -27,3 +27,13 @@ func TestDefaultDrainWindowIsSixtySeconds(t *testing.T) {
 		t.Fatalf("default drain window %v, want 1m", got)
 	}
 }
+
+// A released edge serves its open streams 30 s (cloudflared's grace period), then closes them cleanly.
+func TestReleaseDrainWindowIsThirtySeconds(t *testing.T) {
+	if releaseDrainWindow != 30*time.Second {
+		t.Fatalf("release drain window %v, want 30s", releaseDrainWindow)
+	}
+	if got := min(drainWindowFor(config.DefaultShutdownTimeout), releaseDrainWindow); got != 30*time.Second {
+		t.Fatalf("release drain %v", got)
+	}
+}

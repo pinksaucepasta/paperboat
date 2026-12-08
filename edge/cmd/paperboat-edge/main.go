@@ -241,7 +241,8 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 	select {
 	case <-root.Done():
 	case <-released:
-		// The replacement accepts and reports from now on; this process only drains.
+		// The replacement accepts and reports from now on; this process only drains, for releaseDrainWindow.
+		drainWindow = min(drainWindow, releaseDrainWindow)
 		service.Handover.SetSilent(true)
 		if service.Handover.ReleaseMesh != nil {
 			service.Handover.ReleaseMesh()
@@ -256,6 +257,12 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
 	service.Handover.Drain(ctx, time.Now().Add(drainWindow))
+	// The drain ended: close the upgraded streams still open cleanly (WebSocket close 1001), not as a cut (1006).
+	closing, stopClosing := context.WithTimeout(ctx, upgradeCloseBound)
+	if open := edgehttp.CloseUpgradedStreams(closing); open != 0 {
+		fmt.Fprintf(os.Stderr, "drain: %d upgraded streams did not close within %v\n", open, upgradeCloseBound)
+	}
+	stopClosing()
 	shutdownErr := service.Shutdown(ctx)
 	if runtimeErr != nil {
 		return serviceFailure{error: errors.Join(runtimeErr, shutdownErr), definition: "service_run"}
@@ -276,6 +283,13 @@ func drainWindowFor(shutdown time.Duration) time.Duration { return shutdown / 2 
 func terminalMoveGrace(drainWindow time.Duration) time.Duration {
 	return min(drainWindow/2, 10*time.Second)
 }
+
+// releaseDrainWindow is how long a released process keeps serving its open streams before it closes them
+// (cloudflared's default grace period); its replacement serves everything new.
+const releaseDrainWindow = 30 * time.Second
+
+// upgradeCloseBound bounds the clean close of the upgraded streams at the end of a drain.
+const upgradeCloseBound = 5 * time.Second
 
 // handoverWarmTimeout bounds a replacement's warm-up; the serving process keeps serving meanwhile.
 const handoverWarmTimeout = 30 * time.Second
