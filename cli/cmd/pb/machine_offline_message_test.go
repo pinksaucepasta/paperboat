@@ -48,3 +48,19 @@ func TestServerMachineOfflineRefusalNamesTheMachine(t *testing.T) {
 		t.Fatalf("commandFailureMessage = %q, want %q", got, offlineBuildBox)
 	}
 }
+
+// A transfer refused because the session host is offline is not blamed on the destination, and the reverse.
+func TestTransferRefusalNamesTheOfflineSide(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeAPIData(t, w, map[string]any{"target": map[string]string{"name": "build-box"}})
+	}))
+	defer server.Close()
+	client := api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client())
+	for serverMessage, want := range map[string]string{"Session host is offline.": "build-box", "Destination machine is offline.": "laptop"} {
+		refusal := &api.APIError{Status: http.StatusConflict, Code: "machine_offline", ServerMessage: serverMessage}
+		err := forTransferMachine(t.Context(), client, "session_1", "laptop", refusal)
+		if got := commandFailureMessage(err, classifyCommandFailure(err)); !strings.HasPrefix(got, want+" is offline;") {
+			t.Errorf("%s: message = %q, want %s named", serverMessage, got, want)
+		}
+	}
+}

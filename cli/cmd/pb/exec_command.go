@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -173,6 +174,12 @@ func actionRemoteExec(c *command.Context, requested string, request tunnel.ExecR
 		}
 		if remote, ok := err.(*localapi.RemoteError); ok && localapi.Refusal(remote.Code) {
 			return fail(255, remote.Code, false, false, err)
+		}
+		// Nothing answered and nothing started, with Paperboat reachable: the machine stopped and the server still lists
+		// it online. While Paperboat is unreachable too it may be this computer's own network, so that is not claimed.
+		var unanswered *localapi.RemoteError
+		if !controlPlaneDown && !credentialUnreachable && errors.As(err, &unanswered) && unanswered.Code == "peer_transport_unavailable" {
+			return fail(255, "transport_unavailable", false, false, &api.APIError{Code: "machine_offline", Machine: cmp.Or(machine.Alias, machine.ID)})
 		}
 		// The connection never opened, so nothing was started on the machine.
 		return fail(255, "transport_unavailable", false, false, withTargetUserMachine(&execNotStartedError{err}, machine))

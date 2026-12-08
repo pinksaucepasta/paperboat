@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -17,6 +18,29 @@ func machineOfflineError(err error) bool {
 // offlineMachineError is what every command says about a machine that is offline (pb service stop, powered off).
 func offlineMachineError(alias string) error {
 	return fmt.Errorf("%s is offline; start Paperboat on it (`pb service start`) or repair it (`pb doctor`), then retry", alias)
+}
+
+// forSessionMachine names the machine that hosts a terminal session on a machine_offline refusal about it: the server's
+// answer carries no name. The refusal comes back unnamed when the session cannot be read.
+func forSessionMachine(ctx context.Context, client *api.Client, sessionID string, err error) error {
+	if !machineOfflineError(err) {
+		return err
+	}
+	session, lookupErr := client.TerminalSharing(ctx, sessionID)
+	if lookupErr != nil {
+		return err
+	}
+	return api.ForMachine(err, session.Target.Name)
+}
+
+// forTransferMachine names the machine a file transfer was refused for: the destination, or the session's own machine
+// when the server says the session host is the one offline.
+func forTransferMachine(ctx context.Context, client *api.Client, sessionID, destination string, err error) error {
+	var refusal *api.APIError
+	if sessionID != "" && errors.As(err, &refusal) && strings.HasPrefix(refusal.ServerMessage, "Session host") {
+		return forSessionMachine(ctx, client, sessionID, err)
+	}
+	return api.ForMachine(err, destination)
 }
 
 // retryWhileMachineOffline runs call again while it answers machine_offline, for at most the context's machine-blip grace.
