@@ -359,7 +359,7 @@ func (s *Service) run(ctx context.Context, ready func() error) (resultErr error)
 		return err
 	}
 	defer func() {
-		if closeErr := listener.Close(); closeErr != nil && closeErr != net.ErrClosed {
+		if closeErr := closeControlListener(listener); closeErr != nil {
 			resultErr = errors.Join(resultErr, closeErr)
 		}
 		if removeErr := os.Remove(s.control.socketPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
@@ -636,4 +636,13 @@ func (s *Service) finalizePrepared(ctx context.Context, committed installsource.
 		warnManualRefresh(s.config.RefreshManuals(ctx))
 	}
 	return autoupdate.ClearOwnerMaintenance(filepath.Join(s.config.StateRoot, "owner-maintenance.json"))
+}
+
+// closeControlListener closes the control listener after serve may already have closed it on cancellation; the
+// second close is an *net.OpError wrapping net.ErrClosed, never the bare sentinel, and is not a shutdown failure.
+func closeControlListener(listener net.Listener) error {
+	if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		return err
+	}
+	return nil
 }
