@@ -18,9 +18,12 @@ func TestForegroundStartsTheGuardBeforePairingAndOwners(t *testing.T) {
 	}
 	text := string(source)
 	start := strings.Index(text, "func RunForeground(")
-	end := strings.Index(text[start:], "\n}\n")
-	if start < 0 || end < 0 {
+	if start < 0 {
 		t.Fatal("RunForeground not found")
+	}
+	end := strings.Index(text[start:], "\n}\n")
+	if end < 0 {
+		t.Fatal("RunForeground's end not found")
 	}
 	body := text[start : start+end]
 	guard := strings.Index(body, "startForegroundGuard(")

@@ -118,6 +118,9 @@ func containerServiceConfig(executable, configPath, serverURL string) (serviceCo
 		return serviceConfig{}, err
 	}
 	config.Executable, config.ConfigPath, config.ServerURL = resolved, configPath, serverURL
+	// A container with no systemd: pb login may start this daemon before the foreground supervisor holds its
+	// lock, so the daemon is told it runs in container mode.
+	config.Environment[usermode.Env] = "1"
 	return config, nil
 }
 

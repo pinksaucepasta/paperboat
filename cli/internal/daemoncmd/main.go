@@ -472,7 +472,7 @@ func localDaemonCommand() *cobra.Command {
 					errorreport.Current().ObserveFailure(command.Context(), "paperboat-daemon", "connect", "lifecycle", "local_access_failed", writeErr)
 				}
 			}
-			if !inContainerMode() || os.Geteuid() == 0 {
+			if !containerSkipsGuard() {
 				// The foreground (container) supervisor runs the machine guard in container mode when it is root, as
 				// pb always is. A non-root container has no guard: dialing its socket only failed with not_found and
 				// left the daemon degraded, so that unsupported case runs without local machine names.
