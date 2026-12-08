@@ -667,7 +667,9 @@ func (s *Server) peerStream(writer http.ResponseWriter, request *http.Request, r
 		if stream != nil {
 			_ = stream.Close()
 		}
-		errorreport.Current().CaptureFailure(request.Context(), "paperboatd", "peer_stream", "stream_open", "native_private_failed", err)
+		if !peerReconnectRequired(err) {
+			errorreport.Current().CaptureFailure(request.Context(), "paperboatd", "peer_stream", "stream_open", "native_private_failed", err)
+		}
 		s.recordCause(request.Context(), "peer_stream", err)
 		if writeServerRefusal(writer, requestID, err) || writeCredentialExpired(writer, requestID, err) {
 			return
@@ -1126,4 +1128,11 @@ func recordPeerStreamStep(ctx context.Context, step string, value PeerStreamRequ
 		fields["duration_ms"] = strconv.FormatInt(took.Milliseconds(), 10)
 	}
 	_ = recorder.RecordWithSupportReference("peer_stream", step, "info", supportref.FromContext(ctx), fields)
+}
+
+// peerReconnectRequired reports a peer connection that closed or was lost (the target restarted or updated). The caller
+// answers peer_transport_unavailable and the CLI reconnects, so it is not reported as a fault (GlitchTip GO-6M).
+func peerReconnectRequired(err error) bool {
+	var reconnect interface{ ReconnectRequired() bool }
+	return errors.As(err, &reconnect) && reconnect.ReconnectRequired()
 }
