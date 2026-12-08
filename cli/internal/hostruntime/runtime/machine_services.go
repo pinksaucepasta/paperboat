@@ -254,6 +254,9 @@ func (s *runtimeObservationSender) observeMachineServiceFailure(ctx context.Cont
 	if phase == 1 {
 		stage = "target_connect"
 	}
+	if ctx != nil && context.Cause(ctx) == context.Canceled {
+		return // a plain cancel is the daemon stopping: whatever discovery returned then says nothing about the machine
+	}
 	if ctx != nil && ctx.Err() != nil {
 		// The operation and cancellation can race. Keep both the native failure
 		// and a custom context cause for the final diagnostic owner.
