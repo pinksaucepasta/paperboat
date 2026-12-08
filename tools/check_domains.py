@@ -27,6 +27,8 @@ ALLOWED = {
     "console/.env.example": "the sidebar's Docs and Support values for the console build (user decision 2026-12-02)",
     "e2e/published.json": "the published install and site addresses the golden path tests as a user gets them",
     "LICENSE": "the public contact address",
+    "marketing/src/pages/mission.astro": "tells company admins which domain to exclude from TLS inspection (*.pprbt.dev)",
+    "marketing/src/pages/security.astro": "the firewall/proxy answer names the domain to allow and to exclude from TLS inspection (*.pprbt.dev)",
     "tools/check_domains.py": "this check",
     "tools/test_check_domains.py": "this check's tests",
 }
