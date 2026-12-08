@@ -1,11 +1,15 @@
 # Every Linux test of the repository. The steps are in tools/ci-job.sh (one place: GitHub Actions runs the macOS and Windows jobs through the
-# same script); this file only says which jobs run, where and in what order. CircleCI's GitHub integration reports each job back as a
+# same script); .circleci/continue.yml says which jobs run, where and in what order. CircleCI's GitHub integration reports each job back as a
 # commit status `ci/circleci: <job>`; `gate` is the one that says whether all of them passed. "Everything passed" is this pipeline and
 # .github/workflows/test.yml (macOS and Windows) green on the same commit.
-#   - workflow `test`: every push to main and to a ci/** branch (tools/ci-test.sh pushes one for a worktree's commit).
-#   - workflow `narrow`: started by tools/ci-test.sh through the API with a job, a go test -run pattern and a count, on a commit
-#     that is not pushed with a run of its own (its message has "[skip ci]").
+# This file is the setup config (CircleCI dynamic configuration): one small job that continues into continue.yml, telling it to skip the
+# code tests when tools/ci_changes.py finds only skippable paths since the previous pipeline of the branch (kept in the cache; a new
+# branch starts from main's). A narrow run (parameter `module`) always continues unchanged.
 version: 2.1
+setup: true
+
+orbs:
+  continuation: circleci/continuation@1.0.0
 
 parameters:
   module:
@@ -34,159 +38,43 @@ parameters:
     default: "" # the ci/ branch holding the commit to test (an API run uses main's config and fetches it)
 
 jobs:
-  ci:
-    parameters:
-      job:
-        type: string
-      lint:
-        type: string
-        default: "" # LINT_ONLY=1: gofmt, vet, policy checks and extras only (cli-lint, server-lint); the shards run the tests
-      size:
-        type: string
-        default: large # 4 vCPU, like GitHub's ubuntu-latest; medium (2 vCPU) for jobs that are not CPU bound
-      run:
-        type: string
-        default: ""
-      count:
-        type: string
-        default: "1"
-      ref:
-        type: string
-        default: ""
-      packages:
-        type: string
-        default: ""
-      shard:
-        type: string
-        default: "" # shard jobs of the test workflow: 1-based shard (needs shards)
-      shards:
-        type: string
-        default: "" # shard jobs of the test workflow: shard count (needs shard)
-      events:
-        type: boolean
-        default: false # the skip audit reads the go test events every Go job leaves in the workspace
-    machine:
-      image: ubuntu-2404:current
-    resource_class: << parameters.size >>
-    environment:
-      RUN: << parameters.run >>
-      COUNT: << parameters.count >>
-      REF: << parameters.ref >>
-      PACKAGES: << parameters.packages >>
-      SHARD: << parameters.shard >>
-      SHARDS: << parameters.shards >>
-      LINT_ONLY: << parameters.lint >>
-      PYTHONUNBUFFERED: "1" # the job's output goes through tee: keep Python's lines in order with the subprocesses'
-    steps:
-      - checkout
-      - run:
-          name: the commit under test
-          command: |
-            [ -z "$REF" ] && { git log --oneline -1; exit 0; }
-            [[ $REF =~ ^ci/[A-Za-z0-9._/-]+$ ]] || { echo "ref must be a ci/ branch"; exit 1; }
-            git fetch -q origin "refs/heads/$REF" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - when:
-          condition: << parameters.events >>
-          steps:
-            - attach_workspace:
-                at: .
-      - run: mkdir -p ~/.cache/go-build ~/go/pkg/mod # the cache paths exist for every job, Go or not
-      # Each run saves its own entry; the newest one of the job is restored (CircleCI keeps entries for 15 days).
-      - restore_cache:
-          keys:
-            - go-<< parameters.job >>-{{ checksum "go.work.sum" }}-
-            - go-<< parameters.job >>-
-      - run:
-          name: tools/ci-job.sh << parameters.job >>
-          no_output_timeout: 60m
-          # The whole output is also an artifact: the v2 API gives no step log, so it is how a failure is read later.
-          command: |
-            set -o pipefail
-            mkdir -p /tmp/ci-output /tmp/ci-results
-            tools/ci-job.sh << parameters.job >> 2>&1 | tee /tmp/ci-output/ci-job.log
-      - save_cache:
-          key: go-<< parameters.job >>-{{ checksum "go.work.sum" }}-{{ epoch }}
-          paths:
-            - ~/.cache/go-build
-            - ~/go/pkg/mod
-      - store_artifacts: # the job's output, kept after a failure too
-          path: /tmp/ci-output
-          destination: ci-output
-          when: always
-      - store_test_results: # JUnit XML of the Go tests (tools/ci-job.sh junit_results): the job's test list
-          path: /tmp/ci-results
-          when: always
-      - store_artifacts: # every go test event, for the skip audit and for comparing runs; kept after a failure too
-          path: gotest-events
-          destination: gotest-events
-          when: always
-      - store_artifacts: # the tests that failed and passed on retry (tools/flaky_issues.py reads them)
-          path: flaky
-          destination: flaky
-          when: always
-      - persist_to_workspace:
-          root: .
-          paths:
-            - gotest-events
-  gate:
+  setup:
     docker:
       - image: cimg/base:stable
     resource_class: small
     steps:
-      - run: echo "every job of this pipeline passed"
+      - checkout
+      - restore_cache:
+          keys:
+            - last-pipeline-<< pipeline.git.branch >>-
+            - last-pipeline-main-
+      - run:
+          name: what changed since the previous pipeline
+          environment:
+            MODULE: << pipeline.parameters.module >>
+          command: |
+            skip=false
+            [ -n "$MODULE" ] || skip=$(python3 tools/ci_changes.py circle ~/.ci-last-head) || skip=false
+            printf '{"skip_code": %s}' "$skip" | tee /tmp/continue.json
+            git rev-parse HEAD > ~/.ci-last-head
+      - continuation/continue:
+          configuration_path: .circleci/continue.yml
+          parameters: /tmp/continue.json
+      - when:
+          condition:
+            equal: ["", << pipeline.parameters.module >>]
+          steps:
+            - save_cache:
+                key: last-pipeline-<< pipeline.git.branch >>-{{ .Revision }}-{{ epoch }}
+                paths:
+                  - ~/.ci-last-head
 
 workflows:
-  test:
+  setup:
     when:
-      and:
-        - equal: ["", << pipeline.parameters.module >>]
+      or:
         - matches: {pattern: "^(main|ci/.*)$", value: << pipeline.git.branch >>}
+        - not:
+            equal: ["", << pipeline.parameters.module >>]
     jobs:
-      - ci: {name: shared, job: shared}
-      - ci: {name: cli-lint, job: cli, lint: "1"}
-      - ci: {name: cli-shard-1, job: cli, shard: "1", shards: "5"}
-      - ci: {name: cli-shard-2, job: cli, shard: "2", shards: "5"}
-      - ci: {name: cli-shard-3, job: cli, shard: "3", shards: "5"}
-      - ci: {name: cli-shard-4, job: cli, shard: "4", shards: "5"}
-      - ci: {name: cli-shard-5, job: cli, shard: "5", shards: "5"}
-      - ci: {name: relay, job: relay}
-      - ci: {name: edge, job: edge}
-      - ci: {name: helper, job: helper}
-      - ci: {name: server-lint, job: server, lint: "1"}
-      - ci: {name: server-shard-1, job: server, shard: "1", shards: "4"}
-      - ci: {name: server-shard-2, job: server, shard: "2", shards: "4"}
-      - ci: {name: server-shard-3, job: server, shard: "3", shards: "4"}
-      - ci: {name: server-shard-4, job: server, shard: "4", shards: "4"}
-      - ci: {name: console, job: console}
-      - ci: {name: admin, job: admin}
-      - ci: {name: smoke, job: smoke, size: medium}
-      - ci: {name: policy, job: policy, size: medium}
-      - ci: {name: e2e-shard-1, job: e2e, shard: "1", shards: "6"}
-      - ci: {name: e2e-shard-2, job: e2e, shard: "2", shards: "6"}
-      - ci: {name: e2e-shard-3, job: e2e, shard: "3", shards: "6"}
-      - ci: {name: e2e-shard-4, job: e2e, shard: "4", shards: "6"}
-      - ci: {name: e2e-shard-5, job: e2e, shard: "5", shards: "6"}
-      - ci: {name: e2e-shard-6, job: e2e, shard: "6", shards: "6"}
-      - ci:
-          name: skip-audit
-          job: skip-audit
-          size: medium
-          events: true
-          requires: [shared, cli-lint, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4]
-      - gate:
-          requires: [shared, cli-lint, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4, console, admin, smoke, policy, e2e-shard-1, e2e-shard-2, e2e-shard-3, e2e-shard-4, e2e-shard-5, e2e-shard-6, skip-audit]
-  narrow:
-    when:
-      not:
-        equal: ["", << pipeline.parameters.module >>]
-    jobs:
-      - ci:
-          name: << pipeline.parameters.module >>
-          job: << pipeline.parameters.module >>
-          run: << pipeline.parameters.run >>
-          count: << pipeline.parameters.count >>
-          ref: << pipeline.parameters.ref >>
-          packages: << pipeline.parameters.packages >>
-          lint: << pipeline.parameters.lint >>
-          shard: << pipeline.parameters.shard >>
-          shards: << pipeline.parameters.shards >>
+      - setup

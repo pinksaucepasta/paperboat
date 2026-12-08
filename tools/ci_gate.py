@@ -3,11 +3,12 @@
 `gate` job, passed. Run by the `CI` job of .github/workflows/test.yml after the macOS and Windows jobs, so one check means "every Linux job and every
 macOS and Windows job of this commit is green".
 
-  tools/ci_gate.py --repo OWNER/NAME --sha SHA [--timeout SECONDS] [--start-wait SECONDS]
+  tools/ci_gate.py --repo OWNER/NAME --sha SHA [--timeout SECONDS] [--start-wait SECONDS] [--inherit SHA]
 
 CircleCI reports each job to GitHub as a commit status or a check run named `ci/circleci: <job>` (read with `gh api`, the GH_TOKEN of the
 job). Every job is waited for, so one run reports every failure; the exit status is 1 on a failure, on a gate that never ran and on a timeout.
-No job reported within --start-wait (default 600) means CircleCI did not start for this commit, which is a failure too."""
+No job reported within --start-wait (default 600) means CircleCI did not start for this commit, which is a failure too.
+--inherit names the earlier commit whose code this one has unchanged (tools/ci_changes.py): its test.yml push run must also have passed."""
 import argparse, json, subprocess, sys, time
 
 PREFIX = "ci/circleci"
@@ -61,6 +62,17 @@ def verdict(jobs, waited, start_wait):
     return True, True, f"all {len(jobs)} CircleCI jobs passed"
 
 
+def run_verdict(repo, sha, fetch=gh):
+    """(done, ok, message) of the test.yml push runs of the inherited commit."""
+    runs = [r for page in pages(fetch(f"repos/{repo}/actions/workflows/test.yml/runs?head_sha={sha}&event=push&per_page=100"))
+            for r in page.get("workflow_runs", [])]
+    if any(r.get("conclusion") == "success" for r in runs):
+        return True, True, f"the run of {sha} passed"
+    if any(r.get("status") != "completed" for r in runs):
+        return False, False, f"waiting for the run of {sha}"
+    return True, False, f"the run of {sha} {'did not pass' if runs else 'is missing'}"
+
+
 def main(argv=None, fetch=gh, now=time.monotonic, sleep=time.sleep):
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", required=True)
@@ -68,12 +80,16 @@ def main(argv=None, fetch=gh, now=time.monotonic, sleep=time.sleep):
     parser.add_argument("--timeout", type=int, default=8400)
     parser.add_argument("--start-wait", type=int, default=600)
     parser.add_argument("--interval", type=int, default=60)
+    parser.add_argument("--inherit")
     args = parser.parse_args(argv)
     begin, message = now(), ""
     while True:
         waited = now() - begin
         try:
             done, ok, message = verdict(circle_jobs(args.repo, args.sha, fetch), waited, args.start_wait)
+            if args.inherit:  # both are waited for, so one run reports every failure
+                run_done, run_ok, run_message = run_verdict(args.repo, args.inherit, fetch)
+                done, ok, message = done and run_done, ok and run_ok, f"{message}; {run_message}"
         except (OSError, ValueError, subprocess.SubprocessError) as error:  # a failed poll (rate limit, network) is retried until the timeout
             done, ok, message = False, False, f"could not read the commit's statuses: {error}"
         print(f"ci gate ({int(waited)} s): {message}", flush=True)
