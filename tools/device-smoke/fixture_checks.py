@@ -64,7 +64,7 @@ def path(key):
 def run(argv, timeout=120, stdin=None, check=True, env=None):
     done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, input=stdin, env=env, stdin=None if stdin is not None else subprocess.DEVNULL)
     if check and done.returncode:
-        raise RuntimeError('%s failed (%d): %s' % (argv[0], done.returncode, (done.stdout + done.stderr)[-300:]))
+        raise RuntimeError('%s failed (%d): %s' % (argv[0], done.returncode, (done.stdout + done.stderr)[-2500:]))
     return done
 
 
