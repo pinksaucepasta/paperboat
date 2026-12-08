@@ -113,14 +113,12 @@ func TestOperatorGateNoInstallNoGate(t *testing.T) {
 }
 
 func TestOperatorGateRootActsForInstalledOperator(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("needs a non-root test account as the operator")
-	}
 	t.Setenv("SUDO_USER", "mallory")
 	t.Setenv("SUDO_UID", "4242")
 	token := installedToken(t)
+	owner := nonRootTokenOwner(t, token)
 	_, reexec, err := runGated(t, token, 0, "status")
-	if err != nil || reexec == nil || reexec.uid != os.Geteuid() || reexec.name != "alice" {
+	if err != nil || reexec == nil || reexec.uid != owner || reexec.name != "alice" {
 		t.Fatalf("root: reexec=%+v err=%v", reexec, err)
 	}
 	if _, reexec, _ := runGated(t, token, 0, "install"); reexec != nil {
@@ -129,10 +127,8 @@ func TestOperatorGateRootActsForInstalledOperator(t *testing.T) {
 }
 
 func TestOperatorGateRootKeepsRootForServiceControls(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("needs a non-root test account as the operator")
-	}
 	token := installedToken(t)
+	nonRootTokenOwner(t, token)
 	for _, args := range [][]string{{"service", "start"}, {"service", "restart"}} {
 		ran, reexec, err := runGated(t, token, 0, args...)
 		if err != nil || !ran || reexec != nil {
@@ -191,11 +187,16 @@ func TestOperatorGateFailsClosed(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	// Root is always admitted (it can read the token anyway), so the symlink is checked for the token's owner.
-	restore = fakeOperatorInstall(t, link, nonRootTokenOwner(t, target))
+	owner := nonRootTokenOwner(t, target)
+	restore = fakeOperatorInstall(t, link, owner)
 	defer restore()
 	if err := enforceOperatorGateFor(t, "status"); err == nil {
 		t.Fatal("symlinked token admitted")
+	}
+	// Root is admitted as root on an untrusted install (it can read the token anyway), never re-run as its owner.
+	operatorEUID = func() int { return 0 }
+	if err := enforceOperatorGateFor(t, "status"); err != nil {
+		t.Fatalf("root refused on an untrusted install: %v", err)
 	}
 }
 
