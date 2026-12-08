@@ -13,9 +13,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"time"
 )
 
@@ -279,9 +281,7 @@ func (s unixCarrierInstallation) finishFileRollback() error {
 	}
 	// hostd and the worker are back on the baseline: the journaled candidate's session owner is withdrawn now, while
 	// the journal that names it still exists, so a kill or a failed withdraw leaves it for recovery to retry (GO-4E).
-	// A descriptor that cannot be read or proven the candidate's stays and is left to the inventory, as recovery
-	// reports it: keeping the journal for it would fail every later restore and install until removed by hand.
-	if err := withdrawJournaledCandidate(context.Background(), s.paths, s.request.UID, journaledCandidateRunner); err != nil && !errors.Is(err, sessionowner.ErrInvalid) {
+	if err := withdrawJournaledCandidate(context.Background(), s.paths, s.request.UID, journaledCandidateRunner); err != nil {
 		return err
 	}
 	return removeJournal(s.paths.journal)
@@ -301,10 +301,44 @@ func withdrawJournaledCandidate(ctx context.Context, paths installPaths, uid int
 		return err
 	}
 	request, active, err := recoveryRequest(paths, uid, journal)
+	if errors.Is(err, errPendingUnreadable) {
+		return nil // as recovery: the unprovable services and candidate stay, and the journal must not wedge on them
+	}
 	if err != nil {
 		return err
 	}
-	return withdrawInterruptedCandidate(ctx, paths, request, active, runner, journal.Source, journal.PreviousSessionOwner)
+	if request.Schema == "" || active == journal.Source.SHA256 {
+		return nil
+	}
+	catalog := sessionOwnerCatalogAt(paths, request)
+	catalog.Runner = runner
+	if _, err := os.Lstat(catalog.Root); installNotExistOnly(err) {
+		return nil // no catalogue: no session owner was ever staged
+	}
+	// A descriptor whose contents are invalid stays for the inventory, as recovery reports it: keeping the journal
+	// for it would fail every later restore and install until it is removed by hand. A file system error proves
+	// nothing about the candidate, whose owner may still run: that keeps the journal for a retry.
+	withdrawErr := withdrawCandidateOwner(ctx, paths.metadata, request.UID, catalog, journal.Source, journal.PreviousSessionOwner)
+	if invalidDescriptorContents(withdrawErr) {
+		withdrawErr = nil
+	}
+	pruneErr := pruneSessionOwnerPinsAt(ctx, catalog, paths, request.UID, request.StateRoot, active)
+	if invalidDescriptorContents(pruneErr) {
+		pruneErr = nil // the same invalid descriptor fails the catalogue read of the pin prune
+	}
+	return errors.Join(withdrawErr, pruneErr)
+}
+
+// invalidDescriptorContents is a sessionowner.ErrInvalid that carries no file system or system call error.
+func invalidDescriptorContents(err error) bool {
+	if !errors.Is(err, sessionowner.ErrInvalid) {
+		return false
+	}
+	var pathErr *fs.PathError
+	var linkErr *os.LinkError
+	var syscallErr *os.SyscallError
+	var errno syscall.Errno
+	return !errors.As(err, &pathErr) && !errors.As(err, &linkErr) && !errors.As(err, &syscallErr) && !errors.As(err, &errno)
 }
 
 // baselineHostd is the native view of the baseline hostd generation a rollback restores.

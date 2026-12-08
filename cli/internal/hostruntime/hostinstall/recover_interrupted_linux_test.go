@@ -382,3 +382,44 @@ func TestFileRollbackLeavesAnUnreadableCandidateDescriptorToTheInventory(t *test
 		t.Fatalf("journal left behind: %v", err)
 	}
 }
+
+// A descriptor that could not be read because of a file system error is not proven invalid: the candidate's owner
+// may still run, so the restore keeps the journal for recovery to retry (only invalid contents release it).
+func TestFileRollbackKeepsTheJournalWhenTheCandidateDescriptorCannotBeRead(t *testing.T) {
+	paths, request, _ := interruptedInstall(t)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staged := filepath.Join(paths.root, "candidate")
+	if err = os.WriteFile(staged, append(image, 2), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := installsource.Inspect(staged, "candidate", installsource.Custom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal, err := loadJournal(paths.journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal.Source = candidate
+	if err = writeJournal(paths.journal, journal); err != nil {
+		t.Fatal(err)
+	}
+	// The catalogue root is a file: reading the candidate's descriptor fails with ENOTDIR, a file system error.
+	catalog := sessionOwnerCatalogAt(paths, request)
+	if err = os.WriteFile(catalog.Root, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = (unixCarrierInstallation{request: request, paths: paths}).finishFileRollback(); err == nil {
+		t.Fatal("the rollback finished although the candidate's descriptor could not be read")
+	}
+	if _, err = os.Lstat(paths.journal); err != nil {
+		t.Fatalf("the journal went although the candidate was not withdrawn: %v", err)
+	}
+}
