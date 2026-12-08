@@ -298,7 +298,7 @@ class Release:
             return
         rc, _ = self.sh(region["host"], WRITE_NODE_SENTRY.replace("{env}", label), stdin=dsn + "\n")
         if rc != 0:  # the output is not said: it could echo the DSN
-            self.say(f"WARNING: {region['name']}: writing the Sentry DSN failed (exit {rc}); the release goes on without it")
+            self.say(f"WARNING: {region['name']}: writing the Sentry DSN failed (exit {rc}); the release goes on; the node's Sentry files may be partly updated")
         else:
             self.say(f"{region['name']}: Sentry DSN written (environment {label})")
 
