@@ -112,4 +112,4 @@ func removeUserSupervisor(ctx context.Context, environ func(string) string) erro
 var supervisorStillRunning = foregroundRunning
 
 // purgeLeftoverForeground removes a unit-less supervisor's state; a variable for tests.
-var purgeLeftoverForeground = purgeForegroundLayout
+var purgeLeftoverForeground = purgeForegroundState

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -193,6 +194,10 @@ func uninstallCommand() *cobra.Command {
 					fmt.Fprintln(command.OutOrStdout(), "Paperboat attempted every local removal step. The Paperboat Inbox was preserved.")
 				}
 				return uninstallCleanupError{err: cleanupErr}
+			}
+			// A container's root-owned pb outlives this user's uninstall: say so and fail, never "completely removed".
+			if left := hostruntimecmd.ForegroundBinaryLeft(); left != "" {
+				return uninstallCleanupError{err: uninstallStepFailure{name: uninstallSystemRuntimeStep, err: &fs.PathError{Op: "remove", Path: left, Err: fs.ErrPermission}}}
 			}
 			var keptInboxes []string
 			if operator != nil {
