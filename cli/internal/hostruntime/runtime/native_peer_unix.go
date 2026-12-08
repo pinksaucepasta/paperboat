@@ -625,6 +625,12 @@ func (s *productionNativePeerService) recordPeerState(
 		return
 	}
 	fault := errorreport.ProjectFault(ctx, "paperboat-daemon", "peer_identity", "peer_authority", "peer_authority_failed", err)
+	if fault.Stage == "listener_accept" && errors.Is(err, net.ErrClosed) {
+		// Only this process closes the listener (the authority dropped or replaced its network). supervise still
+		// rebuilds it, and a rebuild that fails is reported.
+		s.recordPeerEvent(ctx, "stopped")
+		return
+	}
 	if previous != nil && !errors.Is(previous, errNativePeerPending) {
 		prior := errorreport.ProjectFault(ctx, "paperboat-daemon", "peer_identity", "peer_authority", "peer_authority_failed", previous)
 		if fault.Stage == prior.Stage && fault.Code == prior.Code && fault.Cause == prior.Cause && fault.Errno == prior.Errno && fault.HTTPStatus == prior.HTTPStatus {
