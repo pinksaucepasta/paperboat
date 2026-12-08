@@ -335,3 +335,50 @@ func TestFileRollbackWithdrawsTheJournaledCandidateBeforeTheJournal(t *testing.T
 		t.Fatalf("the journal went while the candidate's session-owner descriptor stayed: %v", err)
 	}
 }
+
+// An unreadable candidate descriptor is cleanup, not a failed rollback: the restore still removes the journal, or
+// every later restore and install fails on it until the descriptor is removed by hand.
+func TestFileRollbackLeavesAnUnreadableCandidateDescriptorToTheInventory(t *testing.T) {
+	paths, request, _ := interruptedInstall(t)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staged := filepath.Join(paths.root, "candidate")
+	if err = os.WriteFile(staged, append(image, 1), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := installsource.Inspect(staged, "candidate", installsource.Custom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal, err := loadJournal(paths.journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal.Source = candidate
+	if err = writeJournal(paths.journal, journal); err != nil {
+		t.Fatal(err)
+	}
+	catalog := sessionOwnerCatalogAt(paths, request)
+	if err = os.Mkdir(catalog.Root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	descriptor, err := sessionowner.Find(catalog.Root, candidate.SHA256[:32])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(descriptor, []byte("{not a descriptor"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = (unixCarrierInstallation{request: request, paths: paths}).finishFileRollback(); err != nil {
+		t.Fatalf("an unreadable candidate descriptor failed the rollback: %v", err)
+	}
+	if _, err = os.Lstat(paths.journal); !os.IsNotExist(err) {
+		t.Fatalf("journal left behind: %v", err)
+	}
+}

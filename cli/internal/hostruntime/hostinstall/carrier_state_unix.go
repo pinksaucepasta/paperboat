@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/candidateoutput"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"os"
 	"path/filepath"
@@ -278,7 +279,9 @@ func (s unixCarrierInstallation) finishFileRollback() error {
 	}
 	// hostd and the worker are back on the baseline: the journaled candidate's session owner is withdrawn now, while
 	// the journal that names it still exists, so a kill or a failed withdraw leaves it for recovery to retry (GO-4E).
-	if err := withdrawJournaledCandidate(context.Background(), s.paths, s.request.UID, journaledCandidateRunner); err != nil {
+	// A descriptor that cannot be read or proven the candidate's stays and is left to the inventory, as recovery
+	// reports it: keeping the journal for it would fail every later restore and install until removed by hand.
+	if err := withdrawJournaledCandidate(context.Background(), s.paths, s.request.UID, journaledCandidateRunner); err != nil && !errors.Is(err, sessionowner.ErrInvalid) {
 		return err
 	}
 	return removeJournal(s.paths.journal)
