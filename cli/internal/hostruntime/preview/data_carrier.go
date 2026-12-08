@@ -25,6 +25,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+
+	yamux "github.com/libp2p/go-yamux/v5"
+	"github.com/quic-go/quic-go"
 )
 
 var (
@@ -989,10 +992,21 @@ func (c *DataCarrierPreviewCarrier) forwardRaw(ctx context.Context, stream *conn
 	cancel()
 	_ = stream.Close()
 	_ = origin.Close()
-	if firstErr != nil && !errors.Is(firstErr, io.EOF) && !errors.Is(firstErr, net.ErrClosed) && !errors.Is(firstErr, io.ErrClosedPipe) && !errors.Is(firstErr, context.Canceled) {
+	if firstErr != nil && !errors.Is(firstErr, io.EOF) && !errors.Is(firstErr, net.ErrClosed) && !errors.Is(firstErr, io.ErrClosedPipe) && !errors.Is(firstErr, context.Canceled) && !peerDroppedStream(firstErr) {
 		return &RetryableCarrierError{Err: errors.Join(ErrDataCarrierPreviewForward, firstErr)}
 	}
 	return nil
+}
+
+// peerDroppedStream reports the edge resetting a visitor's stream without an error code, on either carrier: the visitor
+// left. A reset with a code, our own reset and a lost carrier session are failures.
+func peerDroppedStream(err error) bool {
+	var carried *yamux.StreamError
+	if errors.As(err, &carried) {
+		return carried.Remote && carried.ErrorCode == 0
+	}
+	var reset *quic.StreamError
+	return errors.As(err, &reset) && reset.Remote && reset.ErrorCode == 0
 }
 
 func closeWithTimeout(stream io.Closer, timeout time.Duration) error {
