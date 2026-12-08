@@ -16,6 +16,9 @@ BASH_COMPLETION = ('b=bash; for f in /opt/homebrew/bin/bash /usr/local/bin/bash;
                    'for f in /usr/share/bash-completion/bash_completion /opt/homebrew/etc/profile.d/bash_completion.sh '
                    '/usr/local/etc/profile.d/bash_completion.sh; do [ -r "$f" ] && exit 0; done; '
                    'echo "no bash-completion v2, which the pb bash script needs (apt install bash-completion)" >&2; exit 1')
+# a hosted Mac has only the system's bash 3.2: both come from Homebrew, whose directory a non-login ssh does not have on PATH
+MAC_BASH = ('[ -x /opt/homebrew/bin/bash ] && [ -r /opt/homebrew/etc/profile.d/bash_completion.sh ] || '
+            'HOMEBREW_NO_AUTO_UPDATE=1 /opt/homebrew/bin/brew install -q bash bash-completion@2')
 
 
 @golden('G-44', title='Shell completion: scripts for bash, zsh, fish, PowerShell; commands and machine names', platforms=P.HOSTS,
@@ -30,6 +33,8 @@ def run(t):
     with t.setup('copy the smoke check to the client machines'):
         staged = {client.label: smokerun.stage(client, 'completion_lifecycle') for client, _ in directions}
         for client, _ in directions:
+            if client.platform == P.MACOS:
+                client.sh(MAC_BASH, timeout=600).ok()
             if not client.is_windows:
                 client.sh(BASH_COMPLETION, timeout=60).ok()
     if t.broken('daemon-stopped'):
