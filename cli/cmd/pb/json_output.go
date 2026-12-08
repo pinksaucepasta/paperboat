@@ -147,6 +147,14 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 	}
 	owner := soleCommandOwner(err)
 	switch typed := owner.(type) {
+	case commandPreparationFailure:
+		// A computer that was never added is signed out: its step is pb login.
+		if typed.step == prepareMachineNotAdded {
+			result.Code, result.Category, result.StateChanged = "authentication_required", "authentication", false
+		}
+		if typed.step == prepareServiceStopped {
+			result.Code, result.Category, result.StateChanged, result.Retryable = "service_not_running", "unavailable_retryable", false, true
+		}
 	case *envCommandFailure:
 		if failure.kind != commandOperational && failure.kind != commandRejected {
 			break
@@ -411,7 +419,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		result.Code, result.Category = "operation_canceled", "canceled"
 	case commandRejected:
 		switch failure.owner {
-		case api.ErrUnauthenticated, config.ErrSecretNotFound:
+		case api.ErrUnauthenticated, config.ErrSecretNotFound, config.ErrNoCredentials:
 			result.Code, result.Category = "authentication_required", "authentication"
 		case preferences.ErrChanged:
 			if owner == preferences.ErrChanged {

@@ -90,7 +90,7 @@ func actionPing(command *cobra.Command, args []string) error {
 			return pingPrepared{}, err
 		}
 		if !machine.Online {
-			return pingPrepared{}, &api.APIError{Code: "machine_offline", Message: "This machine is offline."}
+			return pingPrepared{}, &api.APIError{Code: "machine_offline", Message: "This machine is offline.", Machine: machine.Alias}
 		}
 		if err := requireLocalDaemonService(prepareCtx, dependencies.cfg); err != nil {
 			return pingPrepared{}, fmt.Errorf("prepare local peer transport: %w", err)

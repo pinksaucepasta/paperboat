@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
@@ -991,7 +992,7 @@ func friendlyAPIError(err error) string {
 	case resolver.MachineUnreachableCode:
 		return apiErr.Message
 	case "machine_offline":
-		return "the machine is offline; start or repair Paperboat on it (`pb doctor`), then retry"
+		return offlineMachineError(cmp.Or(apiErr.Machine, "the machine")).Error()
 	case "machine_revoked":
 		return "this machine has been disconnected or revoked; repair or reconnect it in the Paperboat dashboard"
 	}

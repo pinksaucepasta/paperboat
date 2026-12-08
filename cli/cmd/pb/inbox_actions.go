@@ -165,12 +165,20 @@ func configuredInboxPath() (string, error) {
 	}
 	registration, err := store.Registration()
 	if err != nil {
-		return "", commandPreparationFailure{step: prepareInboxRegistration, cause: err}
+		return "", inboxRegistrationFailure(err)
 	}
 	if err := inbox.ValidatePath(registration.InboxPath); err != nil {
 		return registration.InboxPath, err
 	}
 	return registration.InboxPath, nil
+}
+
+// inboxRegistrationFailure tells a computer that was never added from a registration that cannot be read.
+func inboxRegistrationFailure(err error) error {
+	if onlyNotExistCause(err) {
+		return commandPreparationFailure{step: prepareMachineNotAdded, cause: err}
+	}
+	return commandPreparationFailure{step: prepareInboxRegistration, cause: err}
 }
 
 func inboxPathCommand(c *command.Context) error {
@@ -247,7 +255,7 @@ func setInboxPath(c *command.Context, typed string) error {
 	}
 	registration, err := store.Registration()
 	if err != nil {
-		return commandPreparationFailure{step: prepareInboxRegistration, cause: err}
+		return inboxRegistrationFailure(err)
 	}
 	registration.InboxPath = path
 	registration.UpdatedAt = time.Now().UTC()

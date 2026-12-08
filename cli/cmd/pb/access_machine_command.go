@@ -96,7 +96,7 @@ func newProductionAccessMachineRuntime(command *cobra.Command, selector string) 
 	_, err = dependencies.auth.Credential()
 	if err != nil {
 		if errors.Is(err, config.ErrNoCredentials) || errors.Is(err, config.ErrSecretNotFound) {
-			return nil, "", errors.New("Paperboat sign-in credentials are unavailable; run the enrollment command from the Paperboat dashboard, then retry")
+			return nil, "", err
 		}
 		return nil, "", &accessMachineStepError{step: "loading this computer's Paperboat sign-in", action: "Run `pb doctor`, then sign in again with `pb login` if it reports the sign-in.", cause: err}
 	}

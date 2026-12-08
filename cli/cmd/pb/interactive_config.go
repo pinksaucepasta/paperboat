@@ -112,12 +112,12 @@ func configSyncSourceExists(path string) (bool, error) {
 func configSyncEnrollmentError(machineID string, err error) error {
 	if err != nil {
 		if onlyNotExistCause(err) {
-			return errors.New("this machine is not enrolled; complete Paperboat setup before enabling config sync")
+			return commandPreparationFailure{step: prepareMachineNotAdded, cause: err}
 		}
 		return configSyncRegistrationFailure{cause: err}
 	}
 	if machineID == "" {
-		return errors.New("this machine is not enrolled; complete Paperboat setup before enabling config sync")
+		return commandPreparationFailure{step: prepareMachineNotAdded}
 	}
 	return nil
 }

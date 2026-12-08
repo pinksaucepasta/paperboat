@@ -55,8 +55,20 @@ type APIError struct {
 	RetryAfter time.Duration
 	// Team is set by the CLI command that knows which team the request was about; it is never decoded
 	// from the response. A team_suspended refusal names it.
-	Team  string
-	cause error
+	Team string
+	// Machine is set by the CLI code that knows which machine the request was about; it is never decoded
+	// from the response. A machine_offline refusal names it.
+	Machine string
+	cause   error
+}
+
+// ForMachine records on a machine_offline refusal in err which machine it is about, and returns err.
+func ForMachine(err error, machine string) error {
+	var refusal *APIError
+	if errors.As(err, &refusal) && refusal.Code == "machine_offline" && refusal.Machine == "" {
+		refusal.Machine = machine
+	}
+	return err
 }
 
 func (e *APIError) Unwrap() error {

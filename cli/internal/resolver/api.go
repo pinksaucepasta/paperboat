@@ -134,13 +134,13 @@ func (r *APIResolver) Resolve(ctx context.Context, req ConnectRequest) (ConnectI
 				outcome = "offline"
 				return offline, nil
 			}
-			return ConnectInfo{}, fmt.Errorf("connect to environment %q: %w", req.Machine, createErr)
+			return ConnectInfo{}, fmt.Errorf("connect to environment %q: %w", req.Machine, api.ForMachine(createErr, target.name))
 		}
 	} else {
 		var connectErr error
 		resp, connectErr = r.connect(ctx, target, req.TerminalSessionID)
 		if connectErr != nil {
-			return ConnectInfo{}, fmt.Errorf("connect to environment %q: %w", req.Machine, connectErr)
+			return ConnectInfo{}, fmt.Errorf("connect to environment %q: %w", req.Machine, api.ForMachine(connectErr, target.name))
 		}
 	}
 
@@ -151,7 +151,7 @@ func (r *APIResolver) Resolve(ctx context.Context, req ConnectRequest) (ConnectI
 	waitErr := error(nil)
 	resp, waitErr = r.waitConnectable(ctx, target, sessionID, resp)
 	if waitErr != nil {
-		return ConnectInfo{}, waitErr
+		return ConnectInfo{}, api.ForMachine(waitErr, target.name)
 	}
 	if resp.Environment.ID != "" {
 		environmentID = resp.Environment.ID
@@ -349,7 +349,7 @@ func terminalCapabilityError(machine api.UserMachine) error {
 		return nil
 	}
 	if !machine.Online || !machine.Capabilities.TerminalHost.Observed {
-		return &api.APIError{Status: http.StatusConflict, Code: "machine_offline", Message: "This terminal host is offline."}
+		return &api.APIError{Status: http.StatusConflict, Code: "machine_offline", Message: "This terminal host is offline.", Machine: machine.Alias}
 	}
 	return nil
 }

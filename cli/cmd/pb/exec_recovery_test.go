@@ -226,6 +226,74 @@ func runExecRecoveryHandshake(t *testing.T, transient bool) {
 	}
 }
 
+type unansweredPeerFailure struct{}
+
+func (unansweredPeerFailure) Error() string            { return "private peer dial failure" }
+func (unansweredPeerFailure) TransportRetryable() bool { return true }
+
+// G-12: a machine that just stopped is still listed online, and nothing answers the dial to it. Text and JSON name it
+// and do not claim it is offline: the server has not said so.
+func TestExecUnansweredDialToAListedOnlineMachineSaysItCouldNotReachIt(t *testing.T) {
+	for _, jsonOutput := range []bool{false, true} {
+		t.Run(fmt.Sprintf("json=%t", jsonOutput), func(t *testing.T) {
+			var descriptors atomic.Int32
+			configPath, paths, cfg := execCommandBrokerFixture(t, &descriptors, true)
+			cfg.PeerStreams = execRecoveryBroker(func(context.Context, localapi.Peer, localapi.PeerStreamRequest) (net.Conn, error) {
+				return nil, unansweredPeerFailure{}
+			})
+			server, err := localapi.NewServer(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			go func() { done <- server.Run(ctx) }()
+			defer stopLocalDaemonReadinessServer(t, cancel, done)
+			waitForCommandSocket(t, paths.SocketPath)
+			var stdout, stderr bytes.Buffer
+			args := []string{"--config", configPath, "--no-customization", "exec", "target"}
+			if jsonOutput {
+				args = append(args, "--json")
+			}
+			args = append(args, "--", "fixture-command")
+			if code := run(t.Context(), args, &stdout, &stderr); code != 255 {
+				t.Fatalf("exit code=%d, want 255; stderr=%q", code, stderr.String())
+			}
+			output := stderr.String()
+			if jsonOutput {
+				output = stdout.String()
+			}
+			if !strings.Contains(output, "Paperboat could not reach target. It may be offline") || strings.Contains(output, "target is offline") || strings.Contains(output, "private peer") {
+				t.Fatalf("output=%q", output)
+			}
+		})
+	}
+}
+
+// pb send --session asks where the session's files may go; the server's refusal carries only "Session host".
+func TestSendFromASessionOnAnOfflineMachineNamesIt(t *testing.T) {
+	var descriptors atomic.Int32
+	configPath, paths, cfg := execCommandBrokerFixture(t, &descriptors, true)
+	server, err := localapi.NewServer(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- server.Run(ctx) }()
+	defer stopLocalDaemonReadinessServer(t, cancel, done)
+	waitForCommandSocket(t, paths.SocketPath)
+	file := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(file, []byte("notes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run(t.Context(), []string{"--config", configPath, "--no-customization", "send", "--session", "session_offline", file}, &stdout, &stderr)
+	if code == 0 || !strings.Contains(stderr.String(), "build-box is offline; start Paperboat on it") {
+		t.Fatalf("exit code=%d stderr=%q", code, stderr.String())
+	}
+}
+
 func execRecoveryBackend(t *testing.T, machine api.UserMachine, descriptors *atomic.Int32) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -234,6 +302,16 @@ func execRecoveryBackend(t *testing.T, machine api.UserMachine, descriptors *ato
 			writeAPIData(t, w, api.UserMachinePage{Items: []api.UserMachine{machine}, Pagination: api.Pagination{Limit: 200, Total: 1}})
 		case "/v1/workspaces": // an unknown name is also looked up in the account's team workspaces
 			writeAPIData(t, w, map[string]any{"items": []map[string]string{{"id": "personal", "name": "Personal", "kind": "personal", "role": "owner"}}})
+		case "/v1/machines/machine_target/update-status":
+			writeAPIData(t, w, map[string]any{})
+		case "/v1/terminal-sessions/session_offline/transfer-destination", "/v1/transfer-destination-default":
+			writeAPIData(t, w, api.TransferDestinationDefault{})
+		case "/v1/terminal-sessions/session_offline/transfer-destinations":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"error":{"code":"machine_offline","message":"Session host is offline."}}`)
+		case "/v1/terminal-sessions/session_offline/sharing":
+			writeAPIData(t, w, map[string]any{"id": "session_offline", "target": map[string]string{"name": "build-box"}})
 		case "/v1/machines/machine_target/exec-descriptor":
 			var body struct {
 				OperationID string `json:"operation_id"`
@@ -280,7 +358,7 @@ func TestExecOfflineTargetReportsCertainFailureWithoutOpeningStream(t *testing.T
 			}
 			args = append(args, "--", "fixture-command")
 			code := run(blip, args, &stdout, &stderr)
-			// 255 is the reserved "nothing ran" code, in human and JSON mode alike.
+			// 255 is the reserved "nothing ran" code, in human and JSON mode alike. The message names the machine (G-12).
 			if code != 255 {
 				t.Fatalf("offline exit code=%d, want 255", code)
 			}
@@ -295,10 +373,10 @@ func TestExecOfflineTargetReportsCertainFailureWithoutOpeningStream(t *testing.T
 					t.Fatal(err)
 				}
 				if event.ErrorCode != "machine_offline" || event.Changed || event.Uncertain ||
-					!strings.Contains(event.Detail, "offline") || !strings.Contains(event.Detail, "retry") {
+					!strings.Contains(event.Detail, "target is offline") || !strings.Contains(event.Detail, "retry") {
 					t.Fatalf("offline outcome=%+v", event)
 				}
-			} else if !strings.Contains(stderr.String(), "offline") || !strings.Contains(stderr.String(), "retry") {
+			} else if !strings.Contains(stderr.String(), "target is offline") || !strings.Contains(stderr.String(), "retry") {
 				t.Fatalf("offline guidance missing: %q", stderr.String())
 			}
 			if opens.Load() != 0 || descriptors.Load() != 0 {

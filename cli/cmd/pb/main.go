@@ -583,7 +583,7 @@ recovery instructions before retrying an operation that may have created resourc
 	resolve.Args = commandArgs(resolve.Args)
 	resolveRun := resolve.RunE
 	resolve.RunE = func(command *cobra.Command, args []string) error {
-		return rejectDaemonAccount(resolveRun(command, args))
+		return explainNoLocalService(configPathFlag(command), rejectDaemonAccount(resolveRun(command, args)))
 	}
 	root.AddCommand(resolve)
 	approve := daemoncmd.ApproveCommand()
@@ -593,7 +593,7 @@ recovery instructions before retrying an operation that may have created resourc
 		if revoke, _ := command.Flags().GetBool("revoke"); revoke {
 			return localArgumentError("pb approve only approves a peer. To revoke a machine, run `pb machine revoke <machine>`; it asks for confirmation and ends that machine's enrollment.")
 		}
-		return rejectApprovalRefusal(rejectDaemonAccount(approveRun(command, args)))
+		return explainNoLocalService(configPathFlag(command), rejectApprovalRefusal(rejectDaemonAccount(approveRun(command, args))))
 	}
 	root.AddCommand(approve)
 	root.AddCommand(privilegedServiceOperationCommand())
@@ -817,7 +817,7 @@ func transferClientForCommand(cobraCommand *cobra.Command, args []string) (trans
 	// automatic one; an undeclared request was refused as "pb too old" and shown as "server rejected the request".
 	descriptor, err := backend.MachineFileTransferDescriptorForRequest(ctx.Context, destination.ID, sourceMachineID, sessionID, "", "", api.TransferDeclaration{Mode: "automatic", Bytes: 1})
 	if err != nil {
-		return nil, api.UserMachine{}, nil, friendlyCommandError(err)
+		return nil, api.UserMachine{}, nil, friendlyCommandError(forTransferMachine(ctx.Context, backend, sessionID, destination.Alias, err))
 	}
 	target := &resolver.FileTransferTarget{Endpoint: descriptor.Endpoint, SourceMachineID: descriptor.SourceMachineID, DestinationMachineID: descriptor.DestinationMachineID, InitiatingUserID: descriptor.InitiatingUserID, Auth: resolver.AuthTarget{Method: descriptor.Auth.Method, Token: descriptor.Auth.Token, ExpiresAt: descriptor.Auth.ExpiresAt.UTC().Format(time.RFC3339Nano), ResourceID: descriptor.Auth.AccessSessionID}, Policy: descriptor.Policy}
 	client, lease, err := installDependenciesOf(ctx.Context).transferClient(ctx.Context, target, destination, newIdempotencyKey())

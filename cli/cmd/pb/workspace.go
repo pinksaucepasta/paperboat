@@ -66,9 +66,6 @@ func selectWorkspace(command *cobra.Command, args []string) (bool, error) {
 	source := (&sessionauth.Source{Store: store, Issuer: cfg.ServerURL}).WithContext(ctx.Context)
 	credential, err := source.Credential()
 	if err != nil {
-		if errors.Is(err, config.ErrNoCredentials) || errors.Is(err, config.ErrSecretNotFound) {
-			return false, errors.New("not signed in to Paperboat; run `pb login` before switching workspaces")
-		}
 		return false, err
 	}
 	client := api.New(cfg.ServerURL, credential, nil)
@@ -520,9 +517,6 @@ func e2eeWorkspaceIdentity(commandContext *command.Context) (*config.Config, con
 		return nil, config.ProfileStore{}, config.Profile{}, err
 	}
 	profile, err := store.Load(cfg.ServerURL)
-	if errors.Is(err, config.ErrNoCredentials) {
-		return nil, config.ProfileStore{}, config.Profile{}, errors.New("not signed in to Paperboat; run `pb login` before switching workspaces")
-	}
 	if err != nil {
 		return nil, config.ProfileStore{}, config.Profile{}, err
 	}

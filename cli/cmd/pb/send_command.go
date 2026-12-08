@@ -88,7 +88,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		} else if sessionID != "" {
 			eligible, eligibleErr := client.EligibleTerminalSessionTransferDestinations(ctx.Context, sessionID)
 			if eligibleErr != nil {
-				return friendlyCommandError(eligibleErr)
+				return friendlyCommandError(forSessionMachine(ctx.Context, client, sessionID, eligibleErr))
 			}
 			eligible = slices.DeleteFunc(eligible, func(machine api.UserMachine) bool { return machine.ID == sourceMachineID })
 			switch len(eligible) {
@@ -187,7 +187,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		if limit := serverTransferLimit(err, prepared.Sources); limit != nil {
 			return limit
 		}
-		return friendlyCommandError(err)
+		return friendlyCommandError(forTransferMachine(ctx.Context, client, sessionID, destination.Alias, err))
 	}
 	if acceptance.Stored {
 		return sendStoredFiles(ctx.Context, cobraCommand, client, acceptance, prepared.Sources, destination.Alias, jsonOutput)
@@ -252,7 +252,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 				return client.MachineFileTransferDescriptorForRequest(ctx.Context, destination.ID, sourceMachineID, sessionID, descriptorRequestID, descriptorDigest, declared)
 			})
 			if err != nil {
-				return friendlyCommandError(err)
+				return friendlyCommandError(forTransferMachine(ctx.Context, client, sessionID, destination.Alias, err))
 			}
 		}
 		var accessSessionIDs []string
@@ -307,7 +307,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 					return client.MachineFileTransferDescriptorForRequest(renewCtx, destination.ID, sourceMachineID, sessionID, descriptorRequestID, descriptorDigest, declared)
 				})
 				if renewErr != nil {
-					return filetransfer.NativeGrant{}, renewErr
+					return filetransfer.NativeGrant{}, forTransferMachine(renewCtx, client, sessionID, destination.Alias, renewErr)
 				}
 				accessSessionIDs = append(accessSessionIDs, fresh.Auth.AccessSessionID)
 				return grantForDescriptor(renewCtx, fresh)

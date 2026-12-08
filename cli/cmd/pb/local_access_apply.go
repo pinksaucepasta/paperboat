@@ -18,6 +18,10 @@ import (
 // Provision trust before activating the daemon. Restore the previous domain
 // and daemon if activation fails.
 func applyLocalAccessConfig(ctx context.Context, cfg *config.Config, domain string) error {
+	return explainNoLocalService(cfg.Path(), applyInstalledLocalAccess(ctx, cfg, domain))
+}
+
+func applyInstalledLocalAccess(ctx context.Context, cfg *config.Config, domain string) error {
 	defaultConfig, err := config.Load("")
 	if err != nil {
 		return err

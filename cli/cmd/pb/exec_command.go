@@ -64,7 +64,7 @@ func actionRemoteExec(c *command.Context, requested string, request tunnel.ExecR
 		// offline, for the host to admit from its own signed scopes (F21-01, no time limit).
 		err = nil
 	}
-	if onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return leaf == config.ErrNoCredentials }) {
+	if onlyEnvironmentFailureLeaves(err, noSignIn) {
 		err = fmt.Errorf("authentication required: %w", err)
 		return fail(255, "authentication_required", false, false, err)
 	}
@@ -558,6 +558,10 @@ func safeExecError(err error) string {
 	if errors.Is(err, resolver.ErrMachineAmbiguous) {
 		return "More than one machine has that name. Run `pb machine list` and retry with the machine ID."
 	}
+	if onlyEnvironmentFailureLeaves(err, noSignIn) {
+		// Not signed in: the refusal every other command gives, with its next step (G-54).
+		return commandFailureMessage(err, classifyCommandFailure(err))
+	}
 	if execSessionRefusal(err) {
 		return "Your Paperboat session is no longer valid. " + dashboardEnrollmentGuidance + " Then retry."
 	}
@@ -584,9 +588,20 @@ func safeExecError(err error) string {
 	}
 	var notStarted *execNotStartedError
 	if errors.As(err, &notStarted) {
+		// Nothing answered the dial: the same sentence the command's text output and pb connect print. It does not claim
+		// the machine is offline; only the server's own machine_offline does.
+		var unanswered *localapi.RemoteError
+		if errors.As(err, &unanswered) && unanswered.Code == "peer_transport_unavailable" {
+			return peerTransportUnavailableMessage(targetMachineName(err))
+		}
 		return "Paperboat could not open a connection to the machine, so the command did not run. Retry; run `pb doctor` if this continues."
 	}
 	return "Remote execution did not finish. Check the machine connection and retry; the remote outcome may be unknown."
+}
+
+// noSignIn is an error leaf that means this computer holds no sign-in.
+func noSignIn(leaf error) bool {
+	return leaf == config.ErrNoCredentials || leaf == config.ErrSecretNotFound
 }
 
 // execNotStartedError is an exec whose connection to the machine never opened: the command did not run.

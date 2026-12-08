@@ -35,7 +35,7 @@ func resolveSSHCommandTarget(ctx *command.Context, requested string) (*api.Clien
 	}
 	target, err := client.ManagedSSHTarget(ctx.Context, machine.ID, uint64(machine.InstallationGeneration))
 	if err != nil {
-		return nil, api.UserMachine{}, api.ManagedSSHTarget{}, sshTargetLookupError(requested, err)
+		return nil, api.UserMachine{}, api.ManagedSSHTarget{}, sshTargetLookupError(requested, api.ForMachine(err, machine.Alias))
 	}
 	return client, machine, target, nil
 }

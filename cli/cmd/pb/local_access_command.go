@@ -89,6 +89,9 @@ func loadLocalAccessConfig(command *cobra.Command) (*config.Config, error) {
 // applyLocalAccessChange applies a new local access domain.
 func applyLocalAccessChange(command *cobra.Command, cfg *config.Config, domain, action, message string) error {
 	if err := installDependenciesOf(command.Context()).applyLocalAccess(command.Context(), cfg, domain); err != nil {
+		if answer, ok := localServiceAnswer(err); ok {
+			return answer
+		}
 		return localAccessFailure("local browser settings could not be applied. Inspect them with `pb config local-access show` before retrying.", err)
 	}
 	if action == "domain-set" {

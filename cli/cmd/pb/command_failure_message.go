@@ -71,6 +71,10 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	if err == nil {
 		return ""
 	}
+	// Before the generic local-service messages, which the cause underneath would otherwise choose.
+	if answer, ok := localServiceAnswer(err); ok {
+		return answer.Error()
+	}
 	var skew *machineVersionSkewError
 	if boundedErrorWalk(err, func(e error) bool { v, ok := e.(*machineVersionSkewError); skew = v; return ok }) {
 		return skew.message

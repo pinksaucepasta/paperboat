@@ -125,7 +125,7 @@ func sessionList(c *command.Context) error {
 	}
 	sessions, total, err := client.ListUserMachineTerminalSessionsPage(c.Context, target.id, commandInventoryFilters(c), maxItems)
 	if err != nil {
-		return friendlyCommandError(err)
+		return friendlyCommandError(api.ForMachine(err, target.name))
 	}
 	if c.Bool("json") {
 		return json.NewEncoder(c.Writer).Encode(map[string]any{"version": "1", "environment": map[string]string{"id": target.id, "kind": target.kind, "alias": target.name}, "sessions": sessions, "total": total})
