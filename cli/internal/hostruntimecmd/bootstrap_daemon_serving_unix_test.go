@@ -22,14 +22,18 @@ func TestBoundDaemonServesWhenOnlyTheControlPlaneIsUnreachable(t *testing.T) {
 	}{
 		"ready":                     {localdaemon.UpdateProbe{Running: true, Version: version, State: "ready"}, true},
 		"control plane unreachable": {localdaemon.UpdateProbe{Running: true, Version: version, State: "degraded", ControlPlaneUnavailableOnly: true}, true},
-		"degraded otherwise":        {localdaemon.UpdateProbe{Running: true, Version: version, State: "degraded"}, false},
+		"degraded otherwise":        {localdaemon.UpdateProbe{Running: true, Version: version, State: "degraded"}, true},
 		// a test VM, 2026-11-05: a second OS user's pair failed on a daemon whose only item was its local access.
 		"local access only":      {localdaemon.UpdateProbe{Running: true, Version: version, State: "degraded", Health: []string{"local_access_unavailable"}}, true},
-		"local access and other": {localdaemon.UpdateProbe{Running: true, Version: version, State: "degraded", Health: []string{"local_access_unavailable", "machine_list_unavailable"}}, false},
-		"still starting":         {localdaemon.UpdateProbe{Running: true, Version: version, State: "starting"}, true},
-		"not enrolled":           {localdaemon.UpdateProbe{Running: true, Version: version, State: "awaiting_enrollment"}, false},
-		"old daemon":             {localdaemon.UpdateProbe{Running: true, Version: "dev-old", State: "ready"}, false},
-		"not running":            {localdaemon.UpdateProbe{Version: version, State: "ready"}, false},
+		"local access and other": {localdaemon.UpdateProbe{Running: true, Version: version, State: "degraded", Health: []string{"local_access_unavailable", "machine_list_unavailable"}}, true},
+		// GO-6H/GO-67, 2026-12-07: pair failed after 60 s on an enrolled daemon retrying its local machine list.
+		"machine list unavailable": {localdaemon.UpdateProbe{Running: true, Version: version, State: "degraded", Health: []string{"machine_list_unavailable", "machine_services"}, HealthTitles: []string{"Paperboat could not read your machine list on this computer", "Reading the services your machines publish"}}, true},
+		"degraded, old version":    {localdaemon.UpdateProbe{Running: true, Version: "dev-old", State: "degraded", Health: []string{"machine_list_unavailable"}}, false},
+		"still starting":           {localdaemon.UpdateProbe{Running: true, Version: version, State: "starting"}, true},
+		"not enrolled":             {localdaemon.UpdateProbe{Running: true, Version: version, State: "awaiting_enrollment"}, false},
+		"not enrolled, signed out": {localdaemon.UpdateProbe{Running: true, Version: version, State: "awaiting_enrollment", Health: []string{"authentication_required"}}, false},
+		"old daemon":               {localdaemon.UpdateProbe{Running: true, Version: "dev-old", State: "ready"}, false},
+		"not running":              {localdaemon.UpdateProbe{Version: version, State: "ready"}, false},
 	} {
 		if got := boundDaemonServing(test.probe, version); got != test.want {
 			t.Errorf("%s: serving=%t, want %t", name, got, test.want)
@@ -85,6 +89,18 @@ func TestPairingOnADegradedDaemonNamesTheFailingStep(t *testing.T) {
 	}
 	got := pairedMessage(t.Context(), probe)
 	if !strings.Contains(got, title) || !strings.Contains(got, "pb doctor") || strings.Contains(got, "is ready") {
+		t.Fatalf("message=%q", got)
+	}
+}
+
+// GO-6H: a pair bound to a daemon degraded for any reason still says so instead of claiming it is ready.
+func TestPairingOnAMachineListDegradedDaemonSaysDegraded(t *testing.T) {
+	title := "Paperboat could not read your machine list on this computer"
+	probe := func(context.Context) (localdaemon.UpdateProbe, error) {
+		return localdaemon.UpdateProbe{Running: true, Version: "dev-test", State: "degraded", Health: []string{"machine_list_unavailable"}, HealthTitles: []string{title}}, nil
+	}
+	got := pairedMessage(t.Context(), probe)
+	if !strings.Contains(got, "Paperboat is paired, but its local service is degraded: "+title) || strings.Contains(got, "is ready") {
 		t.Fatalf("message=%q", got)
 	}
 }
