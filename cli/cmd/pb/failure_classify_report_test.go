@@ -112,3 +112,24 @@ func TestADaemonExitStatusIsNotReportedAgain(t *testing.T) {
 		t.Fatal("a fault beside the exit status is no longer reported")
 	}
 }
+
+// GO-6G: a command on a computer that was never added is a refusal; another preparation step with the same cause is
+// still reported.
+func TestACommandOnAnUnaddedComputerIsNotReported(t *testing.T) {
+	cause := &os.PathError{Op: "lstat", Path: "machine-registration.json", Err: syscall.ENOENT}
+	err := commandPreparationFailure{step: prepareMachineNotAdded, cause: cause}
+	if kind := classifyCommandFailure(err).kind; kind != commandRejected {
+		t.Fatalf("kind = %v, want commandRejected", kind)
+	}
+	if message := userFacingError(err); message != err.Error() {
+		t.Fatalf("message = %q", message)
+	}
+	for name, other := range map[string]error{
+		"unreadable registration": commandPreparationFailure{step: prepareMachineRegistration, cause: cause},
+		"not added and a fault":   errors.Join(err, errors.New("bug")),
+	} {
+		if !unexpectedCLIError(other) {
+			t.Fatalf("%s: no longer reported", name)
+		}
+	}
+}

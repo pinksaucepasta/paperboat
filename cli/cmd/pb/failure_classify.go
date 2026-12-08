@@ -320,6 +320,13 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 		case transferCutError:
 			set(commandOperational, current)
 			continue
+		case commandPreparationFailure:
+			// A computer that was never added: the step is the answer and the missing record only shows it (GO-6G). Every
+			// other preparation step is classified by its cause.
+			if owner.step == prepareMachineNotAdded {
+				set(commandRejected, current)
+				continue
+			}
 		}
 		switch current {
 		case hostdproto.ErrMaintenanceBusy:
