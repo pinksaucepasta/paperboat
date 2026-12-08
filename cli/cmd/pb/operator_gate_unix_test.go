@@ -320,3 +320,30 @@ func TestOperatorGateInstallOnExistingInstall(t *testing.T) {
 		t.Fatalf("first install: ran=%v err=%v", ran, err)
 	}
 }
+
+// After `pb reset` the install root keeps the CLI but the state directory (marker, token) is gone: a normal
+// account's `pb install` is a first install; other commands stay refused, and a present state directory still gates.
+func TestOperatorGateInstallAfterResetResidue(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "libexec")
+	if err := os.MkdirAll(filepath.Join(root, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(dir, "state")
+	restore := fakeOperatorInstall(t, filepath.Join(state, "hostd.token"), os.Geteuid()+1)
+	defer restore()
+	operatorMarkerPath = func() string { return filepath.Join(state, "operator.json") }
+	operatorInstallRoot = func() string { return root }
+	if err := enforceOperatorGateFor(t, "install"); err != nil {
+		t.Fatalf("install over reset residue refused: %v", err)
+	}
+	if err := enforceOperatorGateFor(t, "status"); err == nil {
+		t.Fatal("status over reset residue admitted")
+	}
+	if err := os.Mkdir(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := enforceOperatorGateFor(t, "install"); err == nil {
+		t.Fatal("install with a state directory but no marker or token admitted")
+	}
+}
