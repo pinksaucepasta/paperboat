@@ -135,7 +135,8 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           [ "$PLATFORM" = success ] || { echo "macOS or Windows: $PLATFORM" >&2; exit 1; }
-          python3 tools/ci_gate.py --repo "$GITHUB_REPOSITORY" --sha "$SHA" --timeout 8400
+          # CircleCI jobs can sit queued 30+ min before the first status appears, so wait up to an hour for the pipeline to start
+          python3 tools/ci_gate.py --repo "$GITHUB_REPOSITORY" --sha "$SHA" --timeout 8400 --start-wait 3600
       # Every test that failed and passed on retry (macOS, Windows and the CircleCI jobs) gets an issue on main, and the alert relay
       # sends it. Never fails the gate: it only reports.
       - name: flaky tests
