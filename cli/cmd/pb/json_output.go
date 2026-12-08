@@ -152,6 +152,9 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		if typed.step == prepareMachineNotAdded {
 			result.Code, result.Category, result.StateChanged = "authentication_required", "authentication", false
 		}
+		if typed.step == prepareSignedInNotAdded {
+			result.Code, result.Category, result.StateChanged = "computer_not_added", "conflict", false
+		}
 		if typed.step == prepareServiceStopped {
 			result.Code, result.Category, result.StateChanged, result.Retryable = "service_not_running", "unavailable_retryable", false, true
 		}
