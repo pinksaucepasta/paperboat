@@ -3,6 +3,10 @@ package sessionowner
 import (
 	"context"
 	"errors"
+	"net"
+	"os"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -47,5 +51,40 @@ func TestActiveOwnerOtherFailuresAreNotRetried(t *testing.T) {
 		return nil
 	}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// GO-R: at boot or mid-update the updater's control socket may not exist yet; hostd waits for it instead of
+// crash-looping, and a persistent absence fails with a message naming the updater.
+func TestActiveOwnerWaitsForAMissingUpdaterSocket(t *testing.T) {
+	oldWait, oldGrace, oldUpdater := waitOwner, activeOwnerGrace, updaterGrace
+	t.Cleanup(func() { waitOwner, activeOwnerGrace, updaterGrace = oldWait, oldGrace, oldUpdater })
+	activeOwnerGrace, updaterGrace = 10*time.Millisecond, 5*time.Second
+	started := false
+	waitOwner = func(ctx context.Context, d Descriptor) (*workloadbridge.Client, error) {
+		if !started {
+			<-ctx.Done()
+			return nil, errors.Join(ctx.Err(), session.ErrOwnerUnavailable)
+		}
+		return &workloadbridge.Client{}, nil
+	}
+	attempts := 0
+	missing := &net.OpError{Op: "dial", Net: "unix", Err: os.NewSyscallError("connect", syscall.ENOENT)}
+	start := func(context.Context, string) error {
+		attempts++
+		if attempts < 3 {
+			return missing
+		}
+		started = true
+		return nil
+	}
+	if client, err := connectActiveOwner(context.Background(), Descriptor{Generation: "g1"}, start); err != nil || client == nil || attempts != 3 {
+		t.Fatalf("client=%v err=%v attempts=%d", client, err, attempts)
+	}
+	updaterGrace = 0
+	started, attempts = false, 0
+	_, err := connectActiveOwner(context.Background(), Descriptor{Generation: "g1"}, func(context.Context, string) error { attempts++; return missing })
+	if err == nil || !strings.Contains(err.Error(), "updater was not running") || attempts != 1 {
+		t.Fatalf("persistent absence: err=%v attempts=%d", err, attempts)
 	}
 }
