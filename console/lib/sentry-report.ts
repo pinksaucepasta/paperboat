@@ -11,9 +11,14 @@ const reported = new WeakSet<object>()
  * A 500 is still reported: the control plane answered with a fault. maskEvent tags the event with the reference shown.
  */
 export function reportShownError(error: unknown) {
-  if (typeof error !== "object" || error === null || reported.has(error)) return
-  if (error instanceof ApiError && error.status >= 400 && error.status < 500) return
-  if (error instanceof ApiError && (error.status === 0 || error.status === 502 || error.status === 503 || error.status === 504)) return
+  if (typeof error !== "object" || error === null || reported.has(error) || !reportsShownError(error)) return
   reported.add(error)
   captureException(error)
+}
+
+/** Whether a shown error is unexpected enough to report: not a 4xx answer and not an unavailable control plane. */
+export function reportsShownError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true
+  if (error.status >= 400 && error.status < 500) return false
+  return !(error.status === 0 || error.status === 502 || error.status === 503 || error.status === 504)
 }
