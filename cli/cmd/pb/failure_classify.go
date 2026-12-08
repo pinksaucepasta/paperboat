@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -26,6 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localwait"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/identitybootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
@@ -255,7 +257,7 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 		case managedssh.NativeExitError:
 			set(commandNativeExit, current)
 			continue
-		case exitCodeError, jsonFailureExitCodeError:
+		case exitCodeError, jsonFailureExitCodeError, daemoncmd.ExitCodeError:
 			set(commandNativeExit, current)
 			continue
 		case *tunnel.RemoteExecError:
@@ -315,6 +317,16 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 		case *TunnelOperationWaitTimeoutError:
 			set(commandDeadline, current)
 			continue
+		case transferCutError:
+			set(commandOperational, current)
+			continue
+		case commandPreparationFailure:
+			// A computer that was never added: the step is the answer and the missing record only shows it (GO-6G). Every
+			// other preparation step is classified by its cause.
+			if owner.step == prepareMachineNotAdded {
+				set(commandRejected, current)
+				continue
+			}
 		}
 		switch current {
 		case hostdproto.ErrMaintenanceBusy:
@@ -344,9 +356,6 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 		case ErrAccessTunnelUnavailable, ErrAccessTunnelGone:
 			set(commandOperational, current)
 			continue
-		case syscall.ECONNREFUSED, syscall.ECONNRESET, syscall.ETIMEDOUT, syscall.ENETUNREACH, syscall.EHOSTUNREACH:
-			set(commandOperational, current)
-			continue
 		// The machine's disk, not a bug: GO-2S was one daemon on a read-only file system, 4,135 events in 11 hours.
 		case syscall.EROFS, syscall.ENOSPC, syscall.EDQUOT:
 			set(commandOperational, current)
@@ -359,8 +368,12 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 			set(commandCanceled, current)
 			continue
 		}
-		if _, ok := current.(syscall.Errno); ok {
-			set(commandUnexpected, current)
+		if errno, ok := current.(syscall.Errno); ok {
+			if connectionFailure(errno) {
+				set(commandOperational, current)
+			} else {
+				set(commandUnexpected, current)
+			}
 			continue
 		}
 		if value.Type().Comparable() {
@@ -377,7 +390,13 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 				set(commandUnexpected, current)
 				continue
 			}
+			// A local daemon dial is joined with ErrTransportUnavailable; that sentinel already names a missing socket or
+			// pipe, so its ENOENT is not a second, unexplained failure (GO-Z, GO-3G).
+			daemonUnreachable := slices.Contains(children, localapi.ErrTransportUnavailable)
 			for _, child := range children {
+				if daemonUnreachable && missingEndpoint(child) {
+					continue
+				}
 				remaining = append(remaining, causeFrame{err: child, status: frame.status})
 			}
 			continue
@@ -386,6 +405,9 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 		if pathErr, ok := current.(*os.PathError); ok {
 			if errors.Is(pathErr.Err, syscall.EROFS) || errors.Is(pathErr.Err, syscall.ENOSPC) || errors.Is(pathErr.Err, syscall.EDQUOT) {
 				set(commandOperational, current)
+			} else if errors.Is(pathErr.Err, fs.ErrPermission) {
+				// The account may not use that file (GO-1M: preferences left root-owned): its owner fixes that, not pb.
+				set(commandRejected, current)
 			} else {
 				set(commandUnexpected, current)
 			}
@@ -436,6 +458,27 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 		result.supportReference = ""
 	}
 	return result
+}
+
+// connectionFailure reports a failed or lost connection. Winsock numbers its own errors, so a refused dial on Windows
+// is not syscall.ECONNREFUSED (GO-6F). Only for a bare errno: a wrapper's other causes are classified on their own.
+func connectionFailure(errno syscall.Errno) bool {
+	return neterr.Refused(errno) || neterr.Reset(errno) || neterr.Aborted(errno) || neterr.Timeout(errno) || neterr.Unreachable(errno)
+}
+
+// missingEndpoint reports one unbranched chain that ends in "no such file".
+func missingEndpoint(err error) bool {
+	for count := 0; err != nil && count < 8; count++ {
+		if _, joined := err.(interface{ Unwrap() []error }); joined {
+			return false
+		}
+		wrapper, ok := err.(interface{ Unwrap() error })
+		if !ok {
+			return errors.Is(err, fs.ErrNotExist)
+		}
+		err = wrapper.Unwrap()
+	}
+	return false
 }
 
 func unexpectedCLIError(err error) bool { return classifyCommandFailure(err).kind == commandUnexpected }
@@ -498,7 +541,7 @@ func soleCommandOwner(err error) error {
 			return commandRejection{reason: commandRejectUpdateNotReady, detail: notReady.Step}
 		}
 		switch err.(type) {
-		case *sessionauth.CredentialFailure, accessTunnelCauseError, *filetransfer.LimitError, updateOpenConnectionsRefusal, destinationStorageFullError, destinationFileTooLargeError, destinationBusyError, destinationGoneError, *sshTargetNotReadyError, *hostinstall.SuppliedExecutableError, *accessMachineStepError, commandRejection, *envCommandFailure, *envHostRefreshFailure, *recordingReplayFailure, updateCompletionFailure, setupFailureError, machineReplacementError, commandPreparationFailure, *api.APIError, *localapi.RemoteError, *TunnelCreateExistingError, *TunnelCreateChangedError, *TunnelOperationOutcomeError, *TunnelOperationWaitTimeoutError, uninstallCleanupError, freshResetCleanupError, preferenceLoadFailure, usageError, unsupportedJSONOutputError, managedssh.NativeExitError, managedssh.NativeLaunchError, exitCodeError, jsonFailureExitCodeError, *sshDialError, *managedssh.RefusedError:
+		case *sessionauth.CredentialFailure, accessTunnelCauseError, *filetransfer.LimitError, updateOpenConnectionsRefusal, destinationStorageFullError, destinationFileTooLargeError, destinationBusyError, destinationGoneError, *sshTargetNotReadyError, *hostinstall.SuppliedExecutableError, *accessMachineStepError, commandRejection, *envCommandFailure, *envHostRefreshFailure, *recordingReplayFailure, updateCompletionFailure, setupFailureError, machineReplacementError, commandPreparationFailure, *api.APIError, *localapi.RemoteError, *TunnelCreateExistingError, *TunnelCreateChangedError, *TunnelOperationOutcomeError, *TunnelOperationWaitTimeoutError, uninstallCleanupError, freshResetCleanupError, preferenceLoadFailure, usageError, unsupportedJSONOutputError, managedssh.NativeExitError, managedssh.NativeLaunchError, exitCodeError, daemoncmd.ExitCodeError, jsonFailureExitCodeError, *sshDialError, *managedssh.RefusedError:
 			return err
 		}
 		wrapper, ok := err.(interface{ Unwrap() error })

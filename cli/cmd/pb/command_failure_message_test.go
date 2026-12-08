@@ -9,12 +9,12 @@ import (
 func TestSetupCommandFailuresAreCaptured(t *testing.T) {
 	for _, operation := range []string{"login", "pair", "setup", "install", "update"} {
 		for _, kind := range []commandFailureKind{commandOperational, commandDeadline, commandRejected} {
-			if !capturesSetupFailure(kind, operation) {
+			if !capturesSetupFailure(kind, operation, nil) {
 				t.Fatalf("%s kind %d not captured", operation, kind)
 			}
 		}
 	}
-	if capturesSetupFailure(commandRejected, "status") || capturesSetupFailure(commandUsage, "login") {
+	if capturesSetupFailure(commandRejected, "status", nil) || capturesSetupFailure(commandUsage, "login", nil) {
 		t.Fatal("non-setup or usage failures must keep the observe-only path")
 	}
 }

@@ -59,7 +59,7 @@ func ErrnoCause(value syscall.Errno) string {
 	case syscall.ENOSPC, syscall.EMFILE, syscall.ENFILE, syscall.ENOMEM:
 		return "resource_exhausted"
 	}
-	return "system_error"
+	return platformErrnoCause(value)
 }
 
 // TypeName is the bounded Go type name of an error (pointers dereferenced), or "error".

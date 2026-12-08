@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -356,7 +357,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 			}
 		}
 		if err != nil {
-			return err
+			return transferCut(err)
 		}
 	}
 	if acceptance.Status == "approved" {
@@ -379,6 +380,28 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		fmt.Fprintf(cobraCommand.OutOrStdout(), "%s: delivered to %s on %s%s\n", item.Basename, path, destination.Alias, note)
 	}
 	return nil
+}
+
+// transferCutError is a transfer whose stream ended early and outlived the client's own resume window (GO-4F): the
+// link failed, not pb. Only the transfer step names it; an unexpected EOF anywhere else stays a bug report.
+type transferCutError struct{ cause error }
+
+func (e transferCutError) Error() string { return "file transfer: " + e.cause.Error() }
+func (e transferCutError) Unwrap() error { return e.cause }
+
+// transferCut marks a transfer failure that is one unbranched chain ending in io.ErrUnexpectedEOF.
+func transferCut(err error) error {
+	for current, count := err, 0; current != nil && count < 8; count++ {
+		if current == io.ErrUnexpectedEOF {
+			return transferCutError{cause: err}
+		}
+		wrapper, ok := current.(interface{ Unwrap() error })
+		if !ok {
+			break
+		}
+		current = wrapper.Unwrap()
+	}
+	return err
 }
 
 // batchTotal is the declared size of a send: every prepared file, directories expanded.

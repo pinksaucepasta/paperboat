@@ -18,6 +18,14 @@ func Reset(err error) bool { return matches(err, syscall.ECONNRESET, winsockRese
 // Aborted reports whether err says the connection was aborted locally or by the network stack.
 func Aborted(err error) bool { return matches(err, syscall.ECONNABORTED, winsockAborted) }
 
+// Timeout reports whether err says the connection attempt or the connection timed out.
+func Timeout(err error) bool { return matches(err, syscall.ETIMEDOUT, winsockTimedOut) }
+
+// Unreachable reports whether err says there is no route to the network or the host.
+func Unreachable(err error) bool {
+	return matches(err, syscall.ENETUNREACH, winsockNetUnreachable) || matches(err, syscall.EHOSTUNREACH, winsockHostUnreachable)
+}
+
 func matches(err error, portable, winsock syscall.Errno) bool {
 	return errors.Is(err, portable) || (winsock != 0 && errors.Is(err, winsock))
 }

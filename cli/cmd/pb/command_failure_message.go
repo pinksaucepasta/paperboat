@@ -217,17 +217,17 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	if cleanup, ok := soleCommandOwner(err).(uninstallCleanupError); ok {
 		return cleanup.Error()
 	}
+	// A refused file keeps the local-files wording the user got when this was still reported as unexpected.
+	if pathErr, ok := failure.owner.(*os.PathError); ok && failure.kind == commandRejected {
+		return localFilesMessage(pathErr)
+	}
 	if failure.kind == commandUnexpected {
 		if launch, ok := failure.owner.(managedssh.NativeLaunchError); ok {
 			return nativeLaunchMessage(launch)
 		}
 
 		if pathErr, ok := failure.owner.(*os.PathError); ok {
-			detail := ""
-			if failure := localPathFailure(pathErr); failure != "" {
-				detail = " (" + failure + ")"
-			}
-			return "Paperboat could not access local files" + detail + ". Check file permissions and the local Paperboat service, then retry; run `pb doctor` if this continues."
+			return localFilesMessage(pathErr)
 		}
 		if failure.owner == syscall.EACCES || failure.owner == syscall.EPERM {
 			return "Paperboat could not access a local resource. Check permissions and the local Paperboat service, then retry; run `pb doctor` if this continues."
@@ -523,6 +523,14 @@ func credentialStoreUnreadable(err error) bool {
 		found = found || leaf == config.ErrCredentialStoreUnavailable
 		return true
 	}) && found
+}
+
+func localFilesMessage(err *os.PathError) string {
+	detail := ""
+	if failure := localPathFailure(err); failure != "" {
+		detail = " (" + failure + ")"
+	}
+	return "Paperboat could not access local files" + detail + ". Check file permissions and the local Paperboat service, then retry; run `pb doctor` if this continues."
 }
 
 // localPathFailure names a file failure's operation, path and cause only inside Paperboat's system locations.

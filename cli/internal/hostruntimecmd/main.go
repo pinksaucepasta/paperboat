@@ -306,7 +306,7 @@ func finishRuntimeCommand(ctx context.Context, operation string, output io.Write
 	if unowned == nil {
 		return code
 	}
-	if (code == LegacyCarrierRunningExitCode && !outputFailed && runtimeCausesOnly(err, hostinstall.ErrLegacyCarrierRunning)) || (code == 2 && !outputFailed) || (code == ServiceUsageExitCode && !outputFailed) || fault.Outcome == "canceled" || fault.Outcome == "rejected" || operation == "doctor" {
+	if (code == LegacyCarrierRunningExitCode && !outputFailed && runtimeCausesOnly(err, hostinstall.ErrLegacyCarrierRunning)) || (code == 2 && !outputFailed) || (code == ServiceUsageExitCode && !outputFailed) || fault.Outcome == "canceled" || fault.Outcome == "rejected" || operation == "doctor" || !outputFailed && expectedRuntimeFailure(err) {
 		observeRuntimeFailure(ctx, operation, err)
 	} else {
 		errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", operation, "command", "unexpected_cli_failure", unowned)

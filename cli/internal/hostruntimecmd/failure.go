@@ -78,6 +78,48 @@ func runtimeContextFailure(ctx context.Context) error {
 	return ctx.Err()
 }
 
+// errHostdStoppedServing ends a hostd that a signal stopped while it was the serving generation. The exit is not
+// clean on purpose: launchd (KeepAlive SuccessfulExit false) and systemd (Restart=on-failure) keep a generation that
+// exits 0 down, which is right only for one that handed over; a plain `kill` left the machine offline for good.
+var errHostdStoppedServing = errors.New("hostd stopped by a signal")
+
+// errAlreadyEnrolled refuses a fresh pairing over this OS user's existing enrollment.
+var errAlreadyEnrolled = runtimeFailure("this OS user already has a Paperboat machine enrollment; if it was removed from the account, run `pb login` to add it again; to complete or repair it, sign in to the same account and run `pb setup --name <machine-alias>`; run `pb uninstall` only before enrolling another account")
+
+// expectedRuntimeFailure reports a terminal failure that is not a fault in pb, so it is observed and not sent as an
+// exception: a signal stopping hostd (GO-3A), pairing an enrolled account again (GO-39), or sudo refusing or missing
+// (GO-4T). A failure joined beside any of them is still sent.
+func expectedRuntimeFailure(err error) bool {
+	return runtimeCausesOnly(err, errHostdStoppedServing, errAlreadyEnrolled) || sudoRefused(err)
+}
+
+// sudoRefused follows single wrappers to the authored failure that carries sudo's refusal. That failure also keeps
+// sudo's exit status and the install inventory's copy of the refusal among its causes.
+func sudoRefused(err error) bool {
+	for count := 0; err != nil && count < 8; count++ {
+		if failure, ok := err.(*CommandFailure); ok && failure != nil {
+			for _, cause := range failure.causes {
+				if _, refused := cause.(*AdministratorRequiredError); refused {
+					return true
+				}
+			}
+		}
+		switch wrapped := err.(type) {
+		case interface{ Unwrap() []error }:
+			children := wrapped.Unwrap()
+			if len(children) != 1 {
+				return false
+			}
+			err = children[0]
+		case interface{ Unwrap() error }:
+			err = wrapped.Unwrap()
+		default:
+			return false
+		}
+	}
+	return false
+}
+
 // Complete, bounded proof is required before absence, cancellation, or a
 // domain outcome may authorize recovery or suppress a terminal fault.
 func runtimeCausesOnly(err error, allowed ...error) bool {

@@ -72,12 +72,13 @@ func retryableInitialConnectFailure(err error) (retryable bool) {
 		if !unary && !joined && errors.Is(current, context.Canceled) {
 			return false
 		}
+		if errno, ok := current.(syscall.Errno); ok && connectionFailure(errno) {
+			return true
+		}
 		switch current {
 		case context.Canceled, context.DeadlineExceeded:
 			return false
-		case tunnel.ErrPeerStreamOpen, tunnel.ErrTransportLost, localapi.ErrTransportUnavailable,
-			syscall.ECONNREFUSED, syscall.ECONNRESET, syscall.ETIMEDOUT,
-			syscall.ENETUNREACH, syscall.EHOSTUNREACH, syscall.EPIPE,
+		case tunnel.ErrPeerStreamOpen, tunnel.ErrTransportLost, localapi.ErrTransportUnavailable, syscall.EPIPE,
 			io.EOF, io.ErrUnexpectedEOF, io.ErrClosedPipe, net.ErrClosed, os.ErrDeadlineExceeded:
 			return true
 		}
