@@ -11,7 +11,7 @@ func stubApplyPolicy(t *testing.T, result error) *int {
 	calls := 0
 	previous := applyPolicy
 	applyPolicy = func(context.Context, Config, []*guardedLease) error { calls++; return result }
-	t.Cleanup(func() { applyPolicy = previous })
+	t.Cleanup(func() { applyPolicy = previous; directBind.Store(false) })
 	return &calls
 }
 
@@ -22,7 +22,7 @@ func TestSystemGuardFailsWhenProtectionRulesFail(t *testing.T) {
 	if err := g.applyRules(t.Context()); err == nil {
 		t.Fatal("a system guard served without its protection rules")
 	}
-	if g.rulesSkipped {
+	if g.rulesSkipped || directBind.Load() {
 		t.Fatal("a system guard marked its rules skipped")
 	}
 }
@@ -45,7 +45,7 @@ func TestContainerGuardServesWithoutProtectionRules(t *testing.T) {
 			t.Fatalf("container guard failed without nft: %v", err)
 		}
 	}
-	if !g.rulesSkipped || *calls != 1 {
-		t.Fatalf("skipped=%v calls=%d", g.rulesSkipped, *calls)
+	if !g.rulesSkipped || *calls != 1 || !directBind.Load() {
+		t.Fatalf("skipped=%v calls=%d direct=%v", g.rulesSkipped, *calls, directBind.Load())
 	}
 }

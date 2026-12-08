@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -212,6 +213,10 @@ func serveOutcome(ctx context.Context, acceptErrors, failures <-chan error) erro
 		}
 	}
 }
+
+// directBind is a container guard serving without protection rules (no nft or CAP_NET_ADMIN): with no nat
+// redirect and no socket marks, every listener binds its own ip:port, unmarked. One guard runs per process.
+var directBind atomic.Bool
 
 // leaseAdoptionWindow is how long an inherited lease waits for its daemon to re-acquire it.
 var leaseAdoptionWindow = time.Minute
@@ -543,7 +548,7 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 			return nil, err
 		}
 		bind := key
-		if portRedirects {
+		if portRedirects && !directBind.Load() {
 			bind = net.JoinHostPort(in.IP, "0") // the nat rule sends key here
 		}
 		listener, err := listenProtected(ctx, bind, g.cfg.LoopbackCIDR)
@@ -828,6 +833,7 @@ func (g *guardServer) applyRules(ctx context.Context) error {
 		}
 		// A container without nft or CAP_NET_ADMIN: its own network namespace is the boundary. Logged once.
 		g.rulesSkipped = true
+		directBind.Store(true)
 		slog.Warn("machine guard protection rules skipped in container mode", "error", err)
 	}
 	g.policyPending = false
