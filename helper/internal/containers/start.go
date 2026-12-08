@@ -68,7 +68,8 @@ func sentryEnvironment(stateDir, release, node string) ([]string, error) {
 	if !sentryReleasePattern.MatchString(release) {
 		return nil, errors.New("pbh's own version is not a usable Sentry release")
 	}
-	env := []string{"--env", "PAPERBOAT_SENTRY_ENABLED=true", "--env", "PAPERBOAT_SENTRY_DSN_FILE=" + path, "--env", "PAPERBOAT_SENTRY_RELEASE=" + release}
+	env := []string{"--env", "PAPERBOAT_SENTRY_ENABLED=true", "--env", "PAPERBOAT_SENTRY_DSN_FILE=" + path, "--env", "PAPERBOAT_SENTRY_RELEASE=" + release,
+		"--env", "PAPERBOAT_SENTRY_ENVIRONMENT=" + sentryEnvironmentLabel(stateDir)}
 	if sentryNodePattern.MatchString(node) {
 		env = append(env, "--env", "PAPERBOAT_SENTRY_NODE="+node)
 	}
@@ -76,6 +77,40 @@ func sentryEnvironment(stateDir, release, node string) ([]string, error) {
 }
 
 var sentryNodePattern = regexp.MustCompile(`^node_[0-9a-f-]{36}$`)
+
+// SentryEnvironmentFile is the optional file in the state directory that names the Sentry environment of the relay and
+// edge (release.py writes "production" or "canary"). Absent means production.
+const SentryEnvironmentFile = "sentry-environment"
+
+const maxSentryEnvironmentBytes = 64
+
+var sentryEnvironmentPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
+// sentryEnvironmentLabel reads the environment label. An unusable file only warns and falls back to production: the
+// label must never turn reporting off or keep a container from starting.
+func sentryEnvironmentLabel(stateDir string) string {
+	const fallback = "production"
+	path := filepath.Join(stateDir, SentryEnvironmentFile)
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return fallback
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxSentryEnvironmentBytes {
+		fmt.Fprintln(os.Stderr, "pbh: WARNING:", path, "must be a regular file of at most", maxSentryEnvironmentBytes, "bytes; reporting as", fallback)
+		return fallback
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) > maxSentryEnvironmentBytes {
+		fmt.Fprintln(os.Stderr, "pbh: WARNING: cannot read", path, "; reporting as", fallback)
+		return fallback
+	}
+	label := strings.TrimSpace(string(data))
+	if !sentryEnvironmentPattern.MatchString(label) {
+		fmt.Fprintln(os.Stderr, "pbh: WARNING:", path, "does not hold a lowercase environment name; reporting as", fallback)
+		return fallback
+	}
+	return label
+}
 
 // capabilityNodeID is the registered node id of one capability's container, from the runtime arguments the claim
 // generated (the same source the readiness check uses). Empty when it cannot be found: the container then reports

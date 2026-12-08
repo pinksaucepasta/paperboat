@@ -155,8 +155,15 @@ Rolling back is the same command with the previous image tags.
 
 Edge and relay report to Sentry only when the host holds `/var/lib/paperboat-selfhost/sentry-dsn` (root-owned,
 mode 0600, the project DSN); `pbh` passes its path to the containers it starts, the image build supplies the
-release (`paperboat-edge:<version>`). Write the file before the `pbh install` of the new images: a container
-whose image did not change is adopted as it is and would keep running without it.
+release (`paperboat-edge:<version>`). The optional `/var/lib/paperboat-selfhost/sentry-environment` names the Sentry
+environment (`production` when absent or not a lowercase name). `release.py` writes both files on each region node
+without an `install` override, before its `pbh install`: the DSN is the server's own (`server.env`: the `PAPERBOAT_SENTRY_DSN_FILE` secret, else
+`PAPERBOAT_SENTRY_DSN`), passed on stdin only, and the environment is the region's `sentry_environment` (`production`
+by default, or `canary`). With no usable server DSN or a failed write it warns and the release goes on. For a manual
+install, write both files by hand before the `pbh install` of the new images: a container whose image did not change
+is adopted as it is and would keep running without them. `PAPERBOAT_SENTRY_ENVIRONMENT` is passed only by a node
+`pbh` that includes this change (`release.py` does not upgrade `pbh`; an older one still passes the DSN and events are
+tagged `production`), and takes effect when the containers are recreated.
 
 **Launch check (every production edge and relay host; do not open to users until it passes).** The DSN is
 never printed:
@@ -164,11 +171,11 @@ never printed:
 ```sh
 sudo stat -c '%U %a %s' /var/lib/paperboat-selfhost/sentry-dsn   # root 600, size not 0
 for c in $(sudo docker ps --format '{{.Names}}' | grep -E '^paperboat-pbh-.*-(edge|relay)$'); do
-  echo "$c $(sudo docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" | grep -c '^PAPERBOAT_SENTRY_DSN_FILE=')"   # 1 for each
+  echo "$c $(sudo docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" | grep -c '^PAPERBOAT_SENTRY_DSN_FILE=') $(sudo docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" | grep -c '^PAPERBOAT_SENTRY_ENVIRONMENT=')"   # 1 1 for each
 done
 # Send one test error through the real reporter; exit 0 = delivered. Run it for the edge image and the relay image.
-sudo docker run --rm -e PAPERBOAT_SENTRY_ENABLED=true -e PAPERBOAT_SENTRY_DSN_FILE=/run/pb-dsn -e PAPERBOAT_SENTRY_RELEASE=<version> -e PAPERBOAT_SENTRY_NODE=<node id> -v /var/lib/paperboat-selfhost/sentry-dsn:/run/pb-dsn:ro <edge image> -report-test; echo "exit $?"
-sudo docker run --rm -e PAPERBOAT_SENTRY_ENABLED=true -e PAPERBOAT_SENTRY_DSN_FILE=/run/pb-dsn -e PAPERBOAT_SENTRY_RELEASE=<version> -e PAPERBOAT_SENTRY_NODE=<node id> -v /var/lib/paperboat-selfhost/sentry-dsn:/run/pb-dsn:ro <relay image> -report-test; echo "exit $?"
+sudo docker run --rm -e PAPERBOAT_SENTRY_ENABLED=true -e PAPERBOAT_SENTRY_DSN_FILE=/run/pb-dsn -e PAPERBOAT_SENTRY_RELEASE=<version> -e PAPERBOAT_SENTRY_NODE=<node id> -e PAPERBOAT_SENTRY_ENVIRONMENT=<production|canary> -v /var/lib/paperboat-selfhost/sentry-dsn:/run/pb-dsn:ro <edge image> -report-test; echo "exit $?"
+sudo docker run --rm -e PAPERBOAT_SENTRY_ENABLED=true -e PAPERBOAT_SENTRY_DSN_FILE=/run/pb-dsn -e PAPERBOAT_SENTRY_RELEASE=<version> -e PAPERBOAT_SENTRY_NODE=<node id> -e PAPERBOAT_SENTRY_ENVIRONMENT=<production|canary> -v /var/lib/paperboat-selfhost/sentry-dsn:/run/pb-dsn:ro <relay image> -report-test; echo "exit $?"
 ```
 
 `-report-test` sends exactly one error event and exits without reading any deployment config, opening a listener or
@@ -272,7 +279,7 @@ The state (each step's result, the backup's path, each region's previous images)
 | traffic | `--canary-weight <share>`: that percent of new API clients, sticky by cookie, for `traffic_seconds`; also red on any server 5xx in `support_report_groups` since the share started | share off, canary removed |
 | clients | on every `canary_machines` container (`{"host": <ssh target or local>, "container": <name>}`), `pb-linux-<arch>` from `--pb-dir` by the container's `uname -m` (x86_64, aarch64; any other is red), checked by sha256 after the copy, `./pb install` as `pbt` (as `tools/probe/canary-setup.sh`), then `/usr/local/bin/pb version --json` must name the release commit; every machine is tried and every failure named. Before the switch: builds are not compatible, so a canary left on the old pb fails against the new server (2026.12.05.2: the account canary's pair, right after promote). Prior art: Teleport keeps clients on the server's own version (`lib/automaticupgrades/channel.go` GetVersion) | share off, canary removed; machines already upgraded stay on the new pb and run red against the serving server until the next release or a manual reinstall |
 | promote | share off, `rollout-server.py --image` (drained handover), then the post-deploy migrations; the canary keeps running as the next release's canary slot | the previous server keeps serving, canary removed; a failed post-deploy migration stops the release with the new server serving (fix forward) |
-| regions | India, then EU, then US: both images must carry the release commit as their revision label, then `pbh install` of the new relay and edge, then the other regions' vantages (`status_report.py --check`) are retried until one round is green (`settle_seconds`: a new node reaches the canaries' signed relay sets and resolvers late), then stay green for `region_seconds` | that region gets its previous images back; later regions are untouched |
+| regions | India, then EU, then US: the node's Sentry DSN and environment files (region key `sentry_environment`: `production` or `canary`; skipped for a region with an `install` override), then both images must carry the release commit as their revision label, then `pbh install` of the new relay and edge, then the other regions' vantages (`status_report.py --check`) are retried until one round is green (`settle_seconds`: a new node reaches the canaries' signed relay sets and resolvers late), then stay green for `region_seconds` | that region gets its previous images back; later regions are untouched |
 | console | `PB_CONSOLE_COMMIT=<sha> tools/console-prod.sh`: the slot swap keeps the old slot when the new one does not answer | reported; the old slot serves |
 
 Exit 0 done, 1 red and rolled back, 2 a rollback or a post-deploy migration failed (act by hand), 3 refused before any
