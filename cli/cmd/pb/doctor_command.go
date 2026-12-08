@@ -1146,8 +1146,25 @@ func localConfigServiceState() string {
 		return windowsConfigServiceStatus()
 	}
 	// other-os: macOS only.
-	if err := exec.CommandContext(ctx, "launchctl", "print", "system/"+service.ConfigLabel).Run(); err == nil {
-		return "active"
+	output, err := exec.CommandContext(ctx, "launchctl", "print", "system/"+service.ConfigLabel).Output()
+	if err != nil {
+		return "installed_inactive"
+	}
+	disabled := service.LaunchdController{Runner: service.ExecRunner{}, UID: 0, Label: service.ConfigLabel}.Disabled(ctx)
+	return launchdConfigState(string(output), disabled)
+}
+
+// launchdConfigState is the config service's state from `launchctl print`: launchd prints any loaded job, so a job
+// the owner disabled (`launchctl disable`) or one that exited is installed but inactive, as systemctl is-active says
+// on Linux. Doctor called both active, hiding that configuration changes never applied.
+func launchdConfigState(printed string, disabled bool) string {
+	if disabled {
+		return "installed_inactive"
+	}
+	for _, line := range strings.Split(printed, "\n") {
+		if strings.TrimSpace(line) == "state = running" {
+			return "active"
+		}
 	}
 	return "installed_inactive"
 }
