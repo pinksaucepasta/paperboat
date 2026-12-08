@@ -49,3 +49,26 @@ func foregroundRunning() bool {
 	}
 	return !held
 }
+
+// foregroundSupervisorSeen is foregroundRunning without creating anything: a computer that never ran
+// pb daemon --foreground (every system install) has no lock file, and the probe must not add one.
+func foregroundSupervisorSeen() bool {
+	path := foregroundLockPath
+	if path == "" {
+		state, _, err := foregroundDirs(os.Getenv)
+		if err != nil {
+			return false
+		}
+		path = filepath.Join(state, "supervisor.lock")
+	}
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
+		return errors.Is(err, syscall.EWOULDBLOCK)
+	}
+	_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+	return false
+}

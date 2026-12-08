@@ -5,7 +5,7 @@ package main
 import (
 	"os"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 )
 
 // guardUnitPath is the system machine guard's unit; pb install writes it.
@@ -14,7 +14,7 @@ var guardUnitPath = "/etc/systemd/system/paperboat-machineguard.service"
 // doctorGuardNotExpected is the foreground container mode: started by its supervisor, or a computer without systemd
 // that never had the system machine guard installed (pb doctor run with docker exec has no supervisor environment).
 func doctorGuardNotExpected() bool {
-	if usermode.ForegroundChild() {
+	if hostruntimecmd.InContainerMode() { // docker exec has no supervisor env
 		return os.Geteuid() != 0 // as root, pb daemon --foreground runs the guard in container mode
 	}
 	if _, err := os.Stat(doctorSystemdRuntime); err == nil {
