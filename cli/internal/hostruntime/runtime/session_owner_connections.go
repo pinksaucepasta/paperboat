@@ -4,6 +4,9 @@ package runtime
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io/fs"
 	"path/filepath"
 	"time"
 
@@ -24,6 +27,10 @@ func productionSessionOwners(ctx context.Context, cfg runtimeconfig.Config, envi
 		return nil, sourceErr
 	}
 	active, err := sessionowner.Read(filepath.Join(catalogRoot, source.SHA256[:32]+".json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		// The service runs a build the install never registered (GO-4E): say what is missing and how to repair it.
+		return nil, fmt.Errorf("this Paperboat build's session-owner record is missing, so the installation is incomplete; run pb install again (or pb doctor): %w", err)
+	}
 	if err != nil {
 		return nil, err
 	}
