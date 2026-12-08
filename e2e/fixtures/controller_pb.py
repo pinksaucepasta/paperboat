@@ -1,7 +1,7 @@
-"""A pb client on the controller, for the tools/device-smoke checks that run pb locally. The controller gets no system-wide
-install: the client has a HOME of its own with a copy of the build in it, which the checks are told to run
-(PAPERBOAT_SMOKE_PB), signed in to the row's account; close() logs it out and removes that HOME, with the vault password
-file in it."""
+"""A pb client on the controller, for the tools/device-smoke checks that run pb locally. The controller gets no install:
+the client is a throwaway container with a HOME of its own (a directory the controller shares with it) holding a copy of
+the build, which the checks are told to run (PAPERBOAT_SMOKE_PB), signed in to the row's account; close() logs it out and
+removes the container and that HOME, with the vault password file in it."""
 import json
 import os
 import platform
@@ -21,18 +21,30 @@ from e2e.fixtures import build
 ARCH_BINARY = {'x86_64': 'pb-linux-amd64', 'aarch64': 'pb-linux-arm64'}  # the build's Linux binaries by controller arch
 APPROVAL = re.compile(r'"approval_url"\s*:\s*("(?:[^"\\]|\\.)*")')
 LOGIN_SECONDS = 90
-# pb's system install directory on Linux (cli/internal/hostruntime/service/layout.go). A controller that has a pb of its
-# own there is, to the client, a computer set up for someone else, and every sign-in is refused.
-INSTALL_ROOT = '/usr/local/libexec/paperboat'
+# `pb login` adds the computer it runs on to the account, installing as root when it can, so the client's computer is a
+# throwaway container on the controller, never the controller itself.
+IMAGE = 'ubuntu:24.04'
+CERTS = '/etc/ssl/certs/ca-certificates.crt'  # a stock image has none, and pb cannot reach the server without them
 
 
-def wrapper(binary, uid, gid):
-    """A `pb` that runs `binary` as this user in a private mount namespace without the controller's own install; the
-    controller's install and its running daemon are untouched."""
-    inside = ('home=$1; shift; mount -t tmpfs tmpfs ' + shlex.quote(os.path.dirname(INSTALL_ROOT)) +
-              f' && exec setpriv --reuid={uid} --regid={gid} --init-groups env HOME="$home" "$@"')
-    return (f'#!/bin/sh\nexec sudo -n --preserve-env unshare -m sh -c {shlex.quote(inside)} sh "$HOME" '
-            f'{shlex.quote(str(binary))} "$@"\n')
+def docker(*arguments, timeout=300):
+    return subprocess.run(['sudo', '-n', 'docker', *arguments], capture_output=True, text=True, timeout=timeout,
+                          check=False, stdin=subprocess.DEVNULL)
+
+
+def wrapper(container, home, binary, uid, gid):
+    """The `pb` the checks run: pb in the container, with this process's PAPERBOAT_* settings. What it wrote under
+    <home>/tmp (the checks' TMPDIR: exports they read back) is handed to this user afterwards."""
+    where = f'{shlex.quote(container)}'
+    return ('#!/bin/sh\n'
+            'flags=\n'
+            "for name in $(env | sed -n 's/^\\(PAPERBOAT_[A-Z0-9_]*\\)=.*/\\1/p'); do flags=\"$flags -e $name\"; done\n"
+            '[ -t 0 ] && flags="$flags -t"\n'
+            f'sudo -n --preserve-env docker exec -i $flags -e HOME={shlex.quote(str(home))} {where} '
+            f'{shlex.quote(str(binary))} "$@"\n'
+            'code=$?\n'
+            f'sudo -n docker exec {where} chown -R {uid}:{gid} {shlex.quote(str(home / "tmp"))} </dev/null >/dev/null 2>&1\n'
+            'exit $code\n')
 
 
 def binary_name(machine):
@@ -63,19 +75,24 @@ class Client:
         self.home = Path(tempfile.mkdtemp(prefix='g31-pb-'))
         self.binary = self.home / 'bin' / 'pb'
         self.binary.parent.mkdir(parents=True)
-        shared = os.path.lexists(INSTALL_ROOT)
-        real = self.home / 'build' / 'pb' if shared else self.binary
-        real.parent.mkdir(exist_ok=True)
+        (self.home / 'tmp').mkdir()
+        real = self.home / 'build' / 'pb'
+        real.parent.mkdir()
         shutil.copy(build.manifest().parent / binary_name(platform.machine()), real)
         real.chmod(0o755)
-        if shared:
-            self.binary.write_text(wrapper(real, os.getuid(), os.getgid()))
-            self.binary.chmod(0o755)
+        self.container = self.home.name.replace('_', '-').lower()
+        self.binary.write_text(wrapper(self.container, self.home, real, os.getuid(), os.getgid()))
+        self.binary.chmod(0o755)
+        started = docker('run', '-d', '--init', '--name', self.container, '--hostname', self.container,
+                         '-v', f'{self.home}:{self.home}', '-v', f'{CERTS}:{CERTS}:ro', IMAGE, 'sleep', 'infinity')
+        if started.returncode:
+            self.close()
+            raise V.SetupError(f'no container for the pb client on the controller: {started.stderr[-500:]}')
 
     def env(self):
         # no session bus: the controller user's (locked) desktop keyring would fail every login ("OS credential store
         # unavailable"); without it pb keeps its login in the HOME like on a pool runner
-        env = dict(os.environ, HOME=str(self.home), PAPERBOAT_SMOKE_PB=str(self.binary))
+        env = dict(os.environ, HOME=str(self.home), PAPERBOAT_SMOKE_PB=str(self.binary), TMPDIR=str(self.home / 'tmp'))
         env.pop('DBUS_SESSION_BUS_ADDRESS', None)
         return env
 
@@ -139,7 +156,11 @@ class Client:
 
     def close(self):
         try:
-            if self.binary.exists():
-                self.run('logout', '--json')  # best effort: the HOME is removed either way
+            self.run('logout', '--json')  # best effort: the container and the HOME are removed either way
         finally:
+            # what pb wrote there is root's: removed from inside before the container goes
+            docker('exec', self.container, 'find', str(self.home), '-mindepth', '1', '-delete')
+            removed = docker('rm', '-f', self.container)
             shutil.rmtree(self.home, ignore_errors=True)
+            if removed.returncode and 'No such container' not in removed.stderr:
+                raise AssertionError(f'LEFT BEHIND on the controller: the container {self.container}')

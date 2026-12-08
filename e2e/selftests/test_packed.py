@@ -218,27 +218,44 @@ class Rename(unittest.TestCase):
         self.assertRaises(ValueError, device.set_hostname, 'x; reboot')
 
 
-class ControllerWithItsOwnInstall(unittest.TestCase):
-    def client(self, install_root):
+class ControllerPbClient(unittest.TestCase):
+    def client(self, code=0):
+        ran = []
+
+        def docker(*arguments, **_):
+            ran.append(arguments)
+            return mock.Mock(returncode=code if arguments[0] == 'run' else 0, stderr='no docker')
+
         with tempfile.TemporaryDirectory() as made:
             (Path(made) / controller_pb.binary_name(platform.machine())).write_bytes(b'build')
-            with mock.patch.object(controller_pb, 'INSTALL_ROOT', install_root), \
-                    mock.patch.object(controller_pb.build, 'manifest', return_value=Path(made) / 'manifest.json'):
+            with mock.patch.object(controller_pb, 'docker', docker), \
+                    mock.patch.object(controller_pb.build, 'manifest', return_value=Path(made) / 'manifest.json'), \
+                    mock.patch.object(controller_pb.Client, 'run') as pb:
+                if code:
+                    self.assertRaises(V.SetupError, controller_pb.Client, mock.Mock(), mock.Mock())
+                    return None, ran
                 client = controller_pb.Client(mock.Mock(), mock.Mock())
-            self.addCleanup(shutil.rmtree, client.home, ignore_errors=True)
-            return client
+                self.addCleanup(shutil.rmtree, client.home, ignore_errors=True)
+                return client, ran
 
-    def test_the_client_hides_that_install_from_pb_only_when_there_is_one(self):
-        plain = self.client('/nonexistent/paperboat')
-        self.assertEqual(plain.binary.read_bytes(), b'build')
-        hidden = self.client('/usr')  # any path that exists
-        script = hidden.binary.read_text()
-        self.assertIn('sudo -n --preserve-env unshare -m sh -c', script)
-        self.assertIn('mount -t tmpfs tmpfs /', script)
-        self.assertIn(f'--reuid={os.getuid()} --regid={os.getgid()}', script)
-        self.assertIn(str(hidden.home / 'build' / 'pb'), script)
-        self.assertEqual((hidden.home / 'build' / 'pb').read_bytes(), b'build')
-        self.assertEqual(subprocess.run(['sh', '-n', str(hidden.binary)], check=False).returncode, 0)
+    def test_pb_runs_in_a_container_of_its_own_never_on_the_controller(self):
+        client, ran = self.client()
+        script = client.binary.read_text()
+        self.assertIn(f'docker exec -i $flags -e HOME={client.home} {client.container} {client.home}/build/pb "$@"', script)
+        self.assertEqual(subprocess.run(['sh', '-n', str(client.binary)], check=False).returncode, 0)
+        self.assertEqual(ran[0][0], 'run')
+        self.assertIn(f'{client.home}:{client.home}', ran[0])
+        self.assertEqual((client.home / 'build' / 'pb').read_bytes(), b'build')
+        self.assertEqual(client.env()['TMPDIR'], str(client.home / 'tmp'))
+        with mock.patch.object(controller_pb, 'docker', lambda *a, **_: ran.append(a) or mock.Mock(returncode=0)), \
+                mock.patch.object(client, 'run'):
+            client.close()
+        self.assertEqual(ran[-1], ('rm', '-f', client.container))
+        self.assertFalse(client.home.exists())
+
+    def test_no_container_is_a_setup_failure_and_leaves_nothing(self):
+        _, ran = self.client(code=1)
+        self.assertEqual(ran[-1][0], 'rm')
 
 
 class RotatedHostKey(unittest.TestCase):
