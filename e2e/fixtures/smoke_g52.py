@@ -96,7 +96,9 @@ class Background:
             # Its own process group, so discard() stops pb login too (macOS has no setsid command).
             group = 'import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])'
             try:
-                device.sh(f'cd {shlex.quote(directory)} && nohup python3 -c {shlex.quote(group)} '
+                # `;`, not `&&`: with && the & backgrounds a shell that keeps ssh open until pb login ends, while the
+                # approval it waits for is only given after this call returns
+                device.sh(f'cd {shlex.quote(directory)} || exit 1; nohup python3 -c {shlex.quote(group)} '
                           f'sh -c {shlex.quote(inner)} </dev/null >/dev/null 2>&1 &', timeout=180, env=self.env).ok()
             except BaseException:
                 self.discard()  # a launch that timed out may still have started pb login, which holds the login lock
