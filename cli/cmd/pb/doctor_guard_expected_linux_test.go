@@ -12,8 +12,9 @@ import (
 
 func TestDoctorGuardNotExpectedUnderTheForegroundSupervisor(t *testing.T) {
 	t.Setenv(usermode.Env, "1")
-	if !doctorGuardNotExpected() {
-		t.Fatal("a foreground supervisor child expects no machine guard")
+	// As root the supervisor runs the guard in container mode; a non-root container (unsupported) has none.
+	if got, want := doctorGuardNotExpected(), os.Geteuid() != 0; got != want {
+		t.Fatalf("doctorGuardNotExpected() = %v, want %v for euid %d", got, want, os.Geteuid())
 	}
 }
 

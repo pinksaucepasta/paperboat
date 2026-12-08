@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"log/slog"
 	"maps"
 	"net"
 	"net/netip"
@@ -48,6 +49,7 @@ type guardedLease struct {
 	storedName   int // bytes of its name in systemd's descriptor store; 0 when not stored
 }
 type guardServer struct {
+	rulesSkipped    bool // container mode applied no protection rules (no nft or CAP_NET_ADMIN)
 	mu              sync.Mutex
 	listenersMu     sync.Mutex // guards listing; "tcp_listeners" never runs under mu
 	listing         map[uint32]bool
@@ -134,6 +136,11 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 		}
 		return false
 	}}
+	if cfg.BrowserDomain != "" {
+		if err := recordDefaultBrowserDomain(cfg.StateDir, cfg.BrowserDomain); err != nil {
+			return fmt.Errorf("record the local access domain: %w", err)
+		}
+	}
 	g.restoreInherited()
 	defer retirePlatform(cfg)
 	defer g.startPreviewPAC(ctx)()
@@ -812,8 +819,16 @@ func (g *guardServer) applyRules(ctx context.Context) error {
 		}
 		return leases[i].port < leases[j].port
 	})
+	if g.rulesSkipped {
+		return nil
+	}
 	if err := applyPolicy(ctx, g.cfg, leases); err != nil {
-		return err
+		if !g.cfg.Container {
+			return err
+		}
+		// A container without nft or CAP_NET_ADMIN: its own network namespace is the boundary. Logged once.
+		g.rulesSkipped = true
+		slog.Warn("machine guard protection rules skipped in container mode", "error", err)
 	}
 	g.policyPending = false
 	return nil

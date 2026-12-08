@@ -95,6 +95,14 @@ type Config struct {
 	promptTrust bool
 	// TCPListeners lists the loopback and wildcard listeners as uid sees them, for "tcp_listeners" (macOS only).
 	TCPListeners func(ctx context.Context, uid uint32) ([]TCPListener, error)
+	// Container is the guard that pb daemon --foreground supervises in a container with no service manager. It
+	// still applies its protection rules when it can; when nft or CAP_NET_ADMIN is missing it serves without
+	// them, since the container's own network namespace keeps other hosts' users out of 127.100/16. Only the
+	// foreground supervisor sets it; system units never do.
+	Container bool
+	// BrowserDomain is recorded as the default local access domain before the CA is prepared, as pb install
+	// records it (container mode, where no install ran).
+	BrowserDomain string
 }
 type request struct {
 	Operation string            `json:"operation"`
