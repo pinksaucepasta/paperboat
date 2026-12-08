@@ -12,16 +12,22 @@ await drive(async (h) => {
   // sabotage: the console's relay list is down
   if (h.args.relaysDown) await h.main.route(/\/api\/v1\/relays(\?|$)/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: '{"error":{"code":"unavailable","message":"unavailable"}}' }))
 
-  h.step("/network: both regions in Relays and in Edges, each Ready")
+  h.step("/network: both regions in Relays, and the workspace's two edge regions, each Ready")
   await open(h, page, "/network")
-  for (const [heading, names] of [["Relays", relays], ["Edges", edges]]) {
-    const section = main(page).locator("section").filter({ has: page.getByRole("heading", { name: heading, exact: true }) }).last()
-    for (const name of names) {
-      const row = section.locator("tbody tr").filter({ has: page.getByRole("cell", { name, exact: true }) })
-      await see(page, row, `/network ${heading}: the ${name} region`, 45000)
-      await until(async () => (await row.first().innerText()).includes("Ready"), 60000, `/network ${heading}: ${name} is Ready`)
-    }
+  const section = (heading) => main(page).locator("section").filter({ has: page.getByRole("heading", { name: heading, exact: true }) }).last()
+  for (const name of relays) {
+    const row = section("Relays").locator("tbody tr").filter({ has: page.getByRole("cell", { name, exact: true }) })
+    await see(page, row, `/network Relays: the ${name} region`, 45000)
+    await until(async () => (await row.first().innerText()).includes("Ready"), 60000, `/network Relays: ${name} is Ready`)
   }
+  // Edges lists only the workspace's pair (primary and backup): any two of the serving regions, not the machines' two
+  const pair = section("Edges").locator("tbody tr")
+  await see(page, pair, "/network Edges: the workspace's pair", 45000)
+  await until(async () => {
+    const rows = await pair.allInnerTexts()
+    if (rows.length === 2 && rows.every((row) => row.includes("Ready"))) return true
+    throw new Error(`Edges shows: ${rows.join(" | ").replace(/\s+/g, " ").slice(0, 200)}`)
+  }, 60000, "/network Edges: two regions, each Ready")
   await h.shot(page, "network-regions")
 
   h.step("the machine page: both regions under Edge regions and Relay regions")
