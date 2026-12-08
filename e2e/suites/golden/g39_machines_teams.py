@@ -24,6 +24,9 @@ it reports becomes one step.
 Grouped runner class: OWN. The row buys its own team, signs in a second account, enrolls containers and changes the
 smoke's paid team (Require SSO), so it never shares a cell. SSO hook: identity.sso_login takes the SSO user's Account;
 when e2e/fixtures/sso_idp.py lands, replace the `sso_user = smoke_g39.fixture_account(...)` line in run() with it."""
+import os
+from pathlib import Path
+
 from e2e.core import platforms as P
 from e2e.core.meta import golden
 from e2e.fixtures import devices, identity, one_pb, smoke_g39, sso_idp, team_hosts_g39, teams
@@ -86,7 +89,11 @@ def run_business(t, biz, peer, team, store_down):
 
 
 def run_billing(t, names, env):
-    """Each billing check as fixture_checks.py runs it; one result per name."""
+    """Each billing check as fixture_checks.py runs it; one result per name. Their machines run the build under test,
+    not whatever binary the controller's smoke settings still name."""
+    manifest = os.environ.get('E2E_BUILD')
+    if manifest:
+        env = {**env, 'SMOKE_FIXTURE_PB': str(Path(manifest).parent / 'pb-linux-amd64')}
     return {name: smoke_g39.controller(t, 'fixture_checks.py', name, limit=BILLING_BOUND, env=env) for name in names}
 
 

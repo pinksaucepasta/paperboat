@@ -18,7 +18,8 @@ LOGIN_BOUND = 600
 def login_as(t, device, account):
     """`pb login --no-browser --json` on the device, approved in `account`'s console session. The device's CLI session is
     replaced. -> the process's result (the exit code is the sign-in's)."""
-    process = device.spawn_pb('login', '--no-browser', '--json')
+    # a computer already signed in only says so; --change-account asks for the approval again
+    process = device.spawn_pb('login', '--change-account', '--no-browser', '--json')
     match = process.expect(APPROVAL, 90)
     account.approve_cli_login(t.secret(json.loads(match[1])))
     return process.wait(LOGIN_BOUND)

@@ -449,7 +449,7 @@ def billing_usage_categories(m):
     return steps.result('billing-usage-categories', 'every traffic category recorded by path, billing grows by the charged paths only, tunnel downloads counted as edge bytes')
 
 
-TERMS_VERSION = '2026-11-19'  # server/internal/legalconsent: the wording a purchase request accepts
+TERMS_VERSION = '2026-12-02'  # server/internal/legalconsent: the wording a purchase request accepts
 
 
 def api_call(m, state, method, path, body=None):
