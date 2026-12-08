@@ -126,6 +126,7 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 	var guardRestore guardUndo
 	var carrierUpgrade *carrierUpgrade
 	var candidateOwner candidateSessionOwner
+	stageFailed := false // staging failed: the journal goes only after the candidate is withdrawn
 	resultErr = lifecycle.Replace(ctx, func(ctx context.Context) error {
 		if err := publishUnixControlLifetime(ctx, paths, hostd, coldCarrier); err != nil {
 			return err
@@ -251,9 +252,12 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 			if intent == unixPreparedUpdate {
 				return err
 			}
-			// The candidate's session owner is withdrawn (an archive row it rewrote put back) before the journal that
-			// carries that row goes: a kill in between must leave the journal for recovery.
-			return errors.Join(err, updated.RollbackUnixNativeInstall(paths.updateState), candidateOwner.withdraw(context.WithoutCancel(ctx), paths.metadata, request.UID), removeJournal(paths.journal))
+			// The candidate's session owner is withdrawn below, after lifecycle.Replace has moved hostd and the
+			// worker back: withdrawing it here left them on the candidate without its descriptor (GO-4E). The journal
+			// that carries its archive row goes only after that withdraw, so a kill or an incomplete rollback leaves
+			// it for recovery.
+			stageFailed = true
+			return errors.Join(err, updated.RollbackUnixNativeInstall(paths.updateState))
 		}
 		if coldCarrier {
 			if err := prepareColdUnixCarrier(ctx, request, paths, candidateUnits.Carrier); err != nil {
@@ -294,9 +298,14 @@ func installWithIntent(ctx context.Context, request Request, nativeLockHeld bool
 		return commitUnixCutover(ctx, intent, request, paths, parked, journal, validate)
 	})
 	resultErr = errors.Join(resultErr, carrierUpgrade.finish(ctx, resultErr != nil))
-	if resultErr != nil {
-		// A failed attempt leaves no session owner of its own version.
-		resultErr = errors.Join(resultErr, service.RollbackIncomplete(candidateOwner.withdraw(context.WithoutCancel(ctx), paths.metadata, request.UID)))
+	if resultErr != nil && !errors.Is(resultErr, service.ErrLifecycleRollbackIncomplete) {
+		// A failed attempt leaves no session owner of its own version; an incomplete rollback left hostd and the
+		// worker on the candidate, which still need its descriptor (GO-4E).
+		withdrawErr := candidateOwner.withdraw(context.WithoutCancel(ctx), paths.metadata, request.UID)
+		if withdrawErr == nil && stageFailed {
+			withdrawErr = removeJournal(paths.journal)
+		}
+		resultErr = errors.Join(resultErr, service.RollbackIncomplete(withdrawErr))
 	}
 	if resultErr != nil {
 		return errors.Join(resultErr, finishMachineGuard(ctx, guardRestore, resultErr))

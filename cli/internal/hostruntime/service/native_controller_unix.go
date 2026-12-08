@@ -139,6 +139,9 @@ func (c LaunchdController) Enable(ctx context.Context, path string) error {
 		return err
 	}
 	defer cancel()
+	if c.disabledAndUnloaded(operationCtx) {
+		return ErrServiceDisabled // launchd refuses to bootstrap a disabled label (GO-4Q)
+	}
 	err = c.Runner.Run(operationCtx, "launchctl", "bootstrap", c.domain(), path)
 	if err == nil {
 		return nil
@@ -163,6 +166,9 @@ func (c LaunchdController) Start(ctx context.Context, path string) error {
 		return err
 	}
 	defer cancel()
+	if c.disabledAndUnloaded(operationCtx) {
+		return ErrServiceDisabled // launchd refuses to bootstrap a disabled label (GO-4Q)
+	}
 	if err := c.startJob(operationCtx, path, false, false); err != nil {
 		return err
 	}
@@ -301,4 +307,10 @@ func (c SystemdController) stopped(ctx context.Context) bool {
 	}
 	status, err := c.Inspect(ctx, "")
 	return err == nil && !status.Running
+}
+
+// disabledAndUnloaded reports a label launchd will refuse to bootstrap (exit 5): disabled and not loaded. A disabled
+// job that is still loaded (a running baseline being restored) keeps working as before.
+func (c LaunchdController) disabledAndUnloaded(ctx context.Context) bool {
+	return c.disabled(ctx) && c.Runner.Run(ctx, "launchctl", "print", c.service()) != nil
 }

@@ -127,11 +127,13 @@ func recoverInterruptedInstall(ctx context.Context, paths installPaths, uid int,
 	if err != nil {
 		return Recovery{}, err
 	}
-	cleanup = errors.Join(cleanup, withdrawInterruptedCandidate(ctx, paths, request, active, runner, journal.Source, journal.PreviousSessionOwner))
 	finishSelf, err := restoreServices(ctx, request)
 	if err != nil {
 		return Recovery{}, err
 	}
+	// Only once hostd and the worker are back on the previous version: until then they still need the candidate's
+	// session-owner descriptor (GO-4E).
+	cleanup = errors.Join(cleanup, withdrawInterruptedCandidate(ctx, paths, request, active, runner, journal.Source, journal.PreviousSessionOwner))
 	if _, err = os.Lstat(paths.journal); installNotExistOnly(err) {
 		return Recovery{FinishSelf: finishSelf, Cleanup: cleanup, Undone: true}, errors.Join(removeInstallFile(paths.workerRollback), removeInstallFile(paths.workerNext))
 	} else if err != nil {

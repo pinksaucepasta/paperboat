@@ -14,6 +14,8 @@ type outputCommandRunner struct {
 	calls   [][]string
 	outputs []string
 	errors  []error
+	// skipDisabledProbe answers `launchctl print-disabled` with no listing, outside calls/outputs/errors.
+	skipDisabledProbe bool
 }
 
 func (r *outputCommandRunner) Run(ctx context.Context, name string, args ...string) error {
@@ -27,6 +29,9 @@ func (r *outputCommandRunner) Run(ctx context.Context, name string, args ...stri
 func (r *outputCommandRunner) Output(ctx context.Context, name string, args ...string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
+	}
+	if r.skipDisabledProbe && len(args) > 0 && args[0] == "print-disabled" {
+		return "", nil
 	}
 	r.calls = append(r.calls, append([]string{name}, args...))
 	index := len(r.calls) - 1
@@ -116,7 +121,7 @@ func TestSystemdNativeLifecycleAbsentAndCancellation(t *testing.T) {
 
 func TestLaunchdNativeLifecycleStopBootsOutAndStartReRegistersDeclaration(t *testing.T) {
 	absent := errors.New("launchctl: service not found")
-	runner := &outputCommandRunner{outputs: []string{"state = running\n", "", "", "", "", "", "", "state = running\n"}, errors: []error{nil, nil, absent, absent, absent}}
+	runner := &outputCommandRunner{skipDisabledProbe: true, outputs: []string{"state = running\n", "", "", "", "", "", "", "state = running\n"}, errors: []error{nil, nil, absent, absent, absent}}
 	controller := LaunchdController{Runner: runner, UID: 501, Label: "com.pinksaucepasta.paperboat.hostd"}
 	status, err := controller.Inspect(context.Background(), "/Library/LaunchDaemons/com.pinksaucepasta.paperboat.hostd.plist")
 	if err != nil || !status.Registered || !status.Enabled || !status.Running || !status.Ready {
@@ -152,7 +157,7 @@ func TestLaunchdNativeLifecycleStopBootsOutAndStartReRegistersDeclaration(t *tes
 }
 
 func TestLaunchdStartWaitsForThrottledJobToRun(t *testing.T) {
-	runner := &outputCommandRunner{outputs: []string{
+	runner := &outputCommandRunner{skipDisabledProbe: true, outputs: []string{
 		"",
 		"state = spawn scheduled\nactive count = 0\n",
 		"state = running\nactive count = 1\npid = 42\n",
@@ -179,7 +184,7 @@ func TestLaunchdStartWaitsForThrottledJobToRun(t *testing.T) {
 func TestLaunchdStartRetriesReservedLabelAfterStalePrint(t *testing.T) {
 	absent := errors.New("launchctl: exit status 113: Could not find service")
 	reserved := errors.New("launchctl: bootstrap failed: service already loaded")
-	runner := &outputCommandRunner{
+	runner := &outputCommandRunner{skipDisabledProbe: true,
 		outputs: []string{"", "", "", "", "", "", "state = running\nactive count = 1\npid = 42\n"},
 		errors:  []error{absent, reserved, nil, absent, nil, nil},
 	}
@@ -214,7 +219,7 @@ func (e launchdExitError) ExitCode() int { return int(e) }
 
 func TestLaunchdStartRetriesOperationInProgress(t *testing.T) {
 	inProgress := &CommandError{Tool: "launchctl", Cause: launchdExitError(37)}
-	runner := &outputCommandRunner{
+	runner := &outputCommandRunner{skipDisabledProbe: true,
 		outputs: []string{"", "", "state = running\nactive count = 1\npid = 42\n", "", "state = running\nactive count = 1\npid = 43\n"},
 		errors:  []error{inProgress, errors.New("service already loaded"), nil, nil},
 	}
@@ -409,7 +414,7 @@ func TestSystemdInspectPropagatesUnreachableSystemManagerError(t *testing.T) {
 
 // Enable bootstraps a RunAtLoad job, which launchd starts; Start must not kill that fresh process.
 func TestLaunchdEnableThenStartDoesNotRestartTheStartedJob(t *testing.T) {
-	runner := &outputCommandRunner{outputs: []string{"", "", "state = running\nactive count = 1\npid = 42\n"}}
+	runner := &outputCommandRunner{skipDisabledProbe: true, outputs: []string{"", "", "state = running\nactive count = 1\npid = 42\n"}}
 	controller := LaunchdController{Runner: runner, UID: 501, Label: HostdLabel}
 	path := "/Library/LaunchDaemons/" + HostdLabel + ".plist"
 	if err := controller.Enable(context.Background(), path); err != nil {
