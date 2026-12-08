@@ -991,6 +991,9 @@ func friendlyAPIError(err error) string {
 	case resolver.MachineUnreachableCode:
 		return apiErr.Message
 	case "machine_offline":
+		if apiErr.Machine != "" {
+			return fmt.Sprintf("machine %q is offline; start or repair Paperboat on it (run `pb doctor` there), then retry", apiErr.Machine)
+		}
 		return "the machine is offline; start or repair Paperboat on it (`pb doctor`), then retry"
 	case "machine_revoked":
 		return "this machine has been disconnected or revoked; repair or reconnect it in the Paperboat dashboard"

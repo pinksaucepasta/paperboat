@@ -217,35 +217,40 @@ func terminalHostError(machine api.UserMachine) error {
 		return &api.APIError{Code: "machine_capability_unavailable", Message: "The access policy gives you no terminal on this machine; see pb policy explain."}
 	}
 	if !machine.Online || !machine.Capabilities.TerminalHost.Observed {
-		return &api.APIError{Code: "machine_offline", Message: "This terminal host is offline."}
+		return &api.APIError{Code: "machine_offline", Message: "This terminal host is offline.", Machine: machine.Alias}
 	}
 	return nil
 }
 
 func listTerminalSessionsForTarget(ctx context.Context, client *api.Client, target environmentTarget) ([]api.TerminalSession, error) {
-	return client.ListUserMachineTerminalSessions(ctx, target.id)
+	sessions, err := client.ListUserMachineTerminalSessions(ctx, target.id)
+	return sessions, api.ForMachine(err, target.name)
 }
 
 // listStoredTerminalSessionsForTarget lists a machine's sessions without the host probe per session (live=false): for
 // callers that match names or states, where the live metadata would cost one host round trip per session.
 func listStoredTerminalSessionsForTarget(ctx context.Context, client *api.Client, target environmentTarget) ([]api.TerminalSession, error) {
-	return client.ListUserMachineTerminalSessionsFiltered(ctx, target.id, url.Values{"live": {"false"}})
+	sessions, err := client.ListUserMachineTerminalSessionsFiltered(ctx, target.id, url.Values{"live": {"false"}})
+	return sessions, api.ForMachine(err, target.name)
 }
 
 func createTerminalSessionForTarget(ctx context.Context, client *api.Client, target environmentTarget, name, idempotencyKey string) (api.TerminalSession, error) {
-	return client.CreateUserMachineTerminalSession(ctx, target.id, name, idempotencyKey)
+	session, err := client.CreateUserMachineTerminalSession(ctx, target.id, name, idempotencyKey)
+	return session, api.ForMachine(err, target.name)
 }
 
 func renameTerminalSessionForTarget(ctx context.Context, client *api.Client, target environmentTarget, sessionID, name string) (api.TerminalSession, error) {
-	return client.RenameUserMachineTerminalSession(ctx, target.id, sessionID, name)
+	session, err := client.RenameUserMachineTerminalSession(ctx, target.id, sessionID, name)
+	return session, api.ForMachine(err, target.name)
 }
 
 func closeTerminalSessionForTarget(ctx context.Context, client *api.Client, target environmentTarget, sessionID string) (api.TerminalSessionCloseResult, error) {
-	return client.CloseUserMachineTerminalSession(ctx, target.id, sessionID)
+	result, err := client.CloseUserMachineTerminalSession(ctx, target.id, sessionID)
+	return result, api.ForMachine(err, target.name)
 }
 
 func deleteTerminalSessionForTarget(ctx context.Context, client *api.Client, target environmentTarget, sessionID string) error {
-	return client.DeleteUserMachineTerminalSession(ctx, target.id, sessionID)
+	return api.ForMachine(client.DeleteUserMachineTerminalSession(ctx, target.id, sessionID), target.name)
 }
 
 func selectTerminalSession(ctx context.Context, client *api.Client, projectRef, name, ref string) (api.TerminalSession, environmentTarget, api.UserMachine, error) {

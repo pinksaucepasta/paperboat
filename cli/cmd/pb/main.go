@@ -817,7 +817,7 @@ func transferClientForCommand(cobraCommand *cobra.Command, args []string) (trans
 	// automatic one; an undeclared request was refused as "pb too old" and shown as "server rejected the request".
 	descriptor, err := backend.MachineFileTransferDescriptorForRequest(ctx.Context, destination.ID, sourceMachineID, sessionID, "", "", api.TransferDeclaration{Mode: "automatic", Bytes: 1})
 	if err != nil {
-		return nil, api.UserMachine{}, nil, friendlyCommandError(err)
+		return nil, api.UserMachine{}, nil, friendlyCommandError(api.ForMachine(err, destination.Alias))
 	}
 	target := &resolver.FileTransferTarget{Endpoint: descriptor.Endpoint, SourceMachineID: descriptor.SourceMachineID, DestinationMachineID: descriptor.DestinationMachineID, InitiatingUserID: descriptor.InitiatingUserID, Auth: resolver.AuthTarget{Method: descriptor.Auth.Method, Token: descriptor.Auth.Token, ExpiresAt: descriptor.Auth.ExpiresAt.UTC().Format(time.RFC3339Nano), ResourceID: descriptor.Auth.AccessSessionID}, Policy: descriptor.Policy}
 	client, lease, err := installDependenciesOf(ctx.Context).transferClient(ctx.Context, target, destination, newIdempotencyKey())

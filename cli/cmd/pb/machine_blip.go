@@ -44,7 +44,7 @@ func waitForMachineOnline(ctx context.Context, resolve func() (api.UserMachine, 
 	return retryWhileMachineOffline(ctx, func() (api.UserMachine, error) {
 		machine, err := resolve()
 		if err == nil && !machine.Online {
-			err = &api.APIError{Code: "machine_offline"}
+			err = &api.APIError{Code: "machine_offline", Machine: machine.Alias}
 		}
 		return machine, err
 	})

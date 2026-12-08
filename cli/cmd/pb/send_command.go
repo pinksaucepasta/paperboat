@@ -187,7 +187,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		if limit := serverTransferLimit(err, prepared.Sources); limit != nil {
 			return limit
 		}
-		return friendlyCommandError(err)
+		return friendlyCommandError(api.ForMachine(err, destination.Alias))
 	}
 	if acceptance.Stored {
 		return sendStoredFiles(ctx.Context, cobraCommand, client, acceptance, prepared.Sources, destination.Alias, jsonOutput)
@@ -252,7 +252,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 				return client.MachineFileTransferDescriptorForRequest(ctx.Context, destination.ID, sourceMachineID, sessionID, descriptorRequestID, descriptorDigest, declared)
 			})
 			if err != nil {
-				return friendlyCommandError(err)
+				return friendlyCommandError(api.ForMachine(err, destination.Alias))
 			}
 		}
 		var accessSessionIDs []string
@@ -307,7 +307,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 					return client.MachineFileTransferDescriptorForRequest(renewCtx, destination.ID, sourceMachineID, sessionID, descriptorRequestID, descriptorDigest, declared)
 				})
 				if renewErr != nil {
-					return filetransfer.NativeGrant{}, renewErr
+					return filetransfer.NativeGrant{}, api.ForMachine(renewErr, destination.Alias)
 				}
 				accessSessionIDs = append(accessSessionIDs, fresh.Auth.AccessSessionID)
 				return grantForDescriptor(renewCtx, fresh)
