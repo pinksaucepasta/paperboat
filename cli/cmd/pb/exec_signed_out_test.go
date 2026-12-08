@@ -14,6 +14,7 @@ import (
 func TestExecSignedOutNamesTheSignInStep(t *testing.T) {
 	for _, jsonOutput := range []bool{false, true} {
 		_, configPath := localDaemonReadinessTestConfig(t, false)
+		isolateCommandCredentialLocation(t, t.TempDir()) // xdg caches its config home at start
 		args := []string{"--config", configPath, "--no-customization", "exec", "target"}
 		if jsonOutput {
 			args = append(args, "--json")

@@ -21,6 +21,7 @@ func TestSignedOutJSONRefusalIsAuthenticationRequired(t *testing.T) {
 	} {
 		t.Run(strings.Join(command, " "), func(t *testing.T) {
 			_, configPath := localDaemonReadinessTestConfig(t, false)
+			isolateCommandCredentialLocation(t, t.TempDir()) // xdg caches its config home at start
 			var stdout, stderr bytes.Buffer
 			if command[0] == "config" {
 				// the review commands read the machine's source file first
