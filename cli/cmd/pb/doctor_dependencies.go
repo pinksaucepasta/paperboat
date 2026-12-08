@@ -37,6 +37,8 @@ type doctorDependencies struct {
 	guardStatus func(context.Context) (machineguard.RuntimeStatus, error)
 	// guardStartFailure is the reason the guard last stopped before serving.
 	guardStartFailure func() string
+	// guardNotExpected reports a computer that runs no machine guard by design (the foreground container mode).
+	guardNotExpected func() bool
 	// renewalRefused reads whether the daemon recorded that the server refused this machine's identity renewal (401).
 	renewalRefused func() bool
 	// machineRecord reads one machine's current record from the server.
@@ -53,6 +55,7 @@ func defaultDoctorDependencies() doctorDependencies {
 		serviceInstalled:  localServiceInstalled,
 		guardStatus:       readRunningMachineGuardStatus,
 		guardStartFailure: machineguard.StartFailure,
+		guardNotExpected:  doctorGuardNotExpected,
 		renewalRefused:    renewalRefusedInState,
 		machineRecord:     doctorMachineRecord,
 	}
