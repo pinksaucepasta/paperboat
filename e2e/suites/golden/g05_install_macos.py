@@ -13,9 +13,15 @@ def short_host_name(hostname):
     return hostname.strip().split('.')[0]
 
 
-@golden('G-05', title='macOS: install, pb setup, launchd agent, keychain, doctor clean', platforms=(P.MACOS,),
+# the daemon is a system job with no login keychain, so on macOS the sign-in is an owner-only file (cli ProfileStoreFor)
+SIGN_IN_MODES = ('for b in "$HOME/Library/Application Support/paperboat" "$HOME/.config/paperboat"; do '
+                 'd="$b/credentials/secrets"; ls "$d"/*.secret >/dev/null 2>&1 || continue; '
+                 'stat -f %Lp "$d" "$d"/*.secret | sort -u; exit 0; done; exit 4')
+
+
+@golden('G-05', title='macOS: install, pb setup, launchd agent, stored sign-in, doctor clean', platforms=(P.MACOS,),
         asserts=['pb install places pb and reports the build under test',
-                 'pb login keeps the sign-in in the login keychain without blocking on a prompt',
+                 'pb login keeps the sign-in in files only its owner can read (the daemon has no login keychain), without blocking on a prompt',
                  'pb setup names the computer after its shortened host name (no domain part)',
                  'the paperboatd launchd job is loaded with a running process', 'pb service status says running',
                  'pb doctor is healthy with every check passing', 'the account sees the machine Online',
@@ -43,11 +49,11 @@ def run(t):
         t.equal(receipt.get('version'), version, 'installed version')
         lifecycle.expect_version(t, device, version)
 
-    with t.step('pb login and the keychain'):
+    with t.step('pb login and where the sign-in is kept'):
         common.sign_in(t, device, account)  # bounded: a keychain prompt nobody answers fails here
-        # attributes only (no -w): the secret itself is never read
-        found = device.sh('security find-generic-password -s paperboat >/dev/null 2>&1', timeout=60)
-        t.equal(found.code, 0, 'a keychain item of service "paperboat" exists after pb login')
+        found = device.sh(SIGN_IN_MODES, timeout=60)  # names and modes only: the secret itself is never read
+        t.equal(found.code, 0, 'the sign-in is stored under the credential directory')
+        t.equal(sorted(found.stdout.split()), ['600', '700'], 'modes of the sign-in directory and its files')
 
     with t.step('pb setup with the shortened host name'):
         hostname = device.sh('hostname', timeout=60).ok().stdout.strip()
