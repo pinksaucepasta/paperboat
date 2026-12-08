@@ -5,6 +5,7 @@ Description=Paperboat production account probe (WorkOS sign-in, enrollment, devi
 Type=oneshot
 EnvironmentFile=%h/.config/paperboat-canary.env
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PB_SENTRY_ENVIRONMENT=canary
 ExecStart=/usr/bin/python3 %h/canary-main/tools/probe/canary.py --account
 TimeoutStartSec=480
 Nice=10

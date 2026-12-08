@@ -8,6 +8,7 @@ Type=oneshot
 # mode-0600 files in BROWSER_CANARY_SECRETS.
 EnvironmentFile=%h/.config/paperboat-browser-canary/env
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PB_SENTRY_ENVIRONMENT=canary
 ExecStart=/usr/bin/python3 %h/paperboat-browser-canary/tools/probe/browser_canary.py
 TimeoutStartSec=900
 Nice=10
