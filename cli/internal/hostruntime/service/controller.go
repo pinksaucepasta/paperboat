@@ -369,10 +369,18 @@ func (c LaunchdController) disabled(ctx context.Context) bool {
 // Callers that need a new process stop the job first (bootout).
 func (c LaunchdController) startJob(ctx context.Context, path string, bootstrap, verify bool) error {
 	service := c.service()
+	var refusedSince time.Time
 	for {
 		if bootstrap {
 			if err := c.Runner.Run(ctx, "launchctl", "bootstrap", c.domain(), path); err != nil {
 				if c.Runner.Run(ctx, "launchctl", "print", service) != nil {
+					// The bootout race settles while the old job exits; a refusal that outlasts that is launchd's
+					// answer, returned with its output instead of aging into the 90 s operation deadline (GO-4Q).
+					if refusedSince.IsZero() {
+						refusedSince = launchdNow()
+					} else if launchdNow().Sub(refusedSince) >= launchdBootstrapRefusalBound {
+						return err
+					}
 					if waitErr := waitLaunchdRetry(ctx, err); waitErr != nil {
 						return waitErr
 					}
@@ -399,6 +407,11 @@ func (c LaunchdController) startJob(ctx context.Context, path string, bootstrap,
 		}
 	}
 }
+
+// launchdBootstrapRefusalBound is how long a refused bootstrap is retried; an old job's exit fits well inside it.
+var launchdBootstrapRefusalBound = 30 * time.Second
+
+var launchdNow = time.Now
 
 func waitLaunchdRetry(ctx context.Context, cause error) error {
 	timer := time.NewTimer(500 * time.Millisecond)
