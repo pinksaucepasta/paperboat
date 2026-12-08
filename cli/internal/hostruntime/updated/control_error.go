@@ -85,11 +85,16 @@ func (e *ControlError) DiagnosticCode() string {
 // DiagnosticStatus marks the busy refusal (another update or activation owns the machine) as a 409 conflict, so
 // fault projection records it as rejected rather than a failure (GO-4N); real failures keep status 0 and report.
 func (e *ControlError) DiagnosticStatus() int {
-	if e != nil && e.Code == "activation_pending" {
+	// Only the bare refusal: the updater joins real local faults (unreadable handoff) onto the same code, and their
+	// message then carries more than the sentinel text; those stay failures.
+	if e != nil && e.Code == "activation_pending" && e.Message == activationPendingMessage {
 		return 409
 	}
 	return 0
 }
+
+// activationPendingMessage is ErrActivationPending's text (the variable is Unix-only; the client builds everywhere).
+const activationPendingMessage = "verified update activation is owned by the persistent recovery helper"
 
 func boundedControlErrorMessage(err error) string {
 	if err == nil {
