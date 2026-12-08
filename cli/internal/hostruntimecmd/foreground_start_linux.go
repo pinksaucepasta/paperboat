@@ -36,7 +36,7 @@ func lockForeground() (lock *os.File, held bool, err error) {
 	// A container-mode probe holds LOCK_SH for an instant (foregroundSupervisorSeen): retry briefly before
 	// calling that a running supervisor.
 	for deadline := time.Now().Add(50 * time.Millisecond); errors.Is(err, syscall.EWOULDBLOCK) && time.Now().Before(deadline); {
-		time.Sleep(5 * time.Millisecond)
+		<-time.After(5 * time.Millisecond)
 		err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	}
 	if err != nil {
