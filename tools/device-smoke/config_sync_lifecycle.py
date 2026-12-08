@@ -54,6 +54,8 @@ LAUNCHD_LABEL = 'com.pinksaucepasta.paperboat.runtime-config'  # cli/internal/ho
 WINDOWS_SERVICE = 'PaperboatRuntimeConfig*'  # service.windowsServiceName(ConfigKind, ...)
 DEVICE = winhost.device()  # the Windows device when PB_SMOKE_WINDOWS_PB is set; pb and the machine's files are there
 PB = winhost.pb_path() if DEVICE else 'pb'  # pb from PATH on the machine itself
+if DEVICE:  # run here for a Windows device: several such checks share this computer, each needs its own directory
+    ROOT = ROOT.with_name(f'{ROOT.name}-{os.getpid()}')
 MIRRORS = {}  # bare repository here -> its copy on the Windows device
 SYNC_WAIT = 240
 results = {}
@@ -562,6 +564,8 @@ def main():
             confirmed('config', 'unassign', alias)
             assert my_status(alias)['state'] == 'disabled'
             assert not [c for c in pb_json('config', 'conflict', 'list')['conflicts'] if c['environment_name'] == alias], 'conflict left behind'
+            if not DEVICE:  # Linux and macOS: the worker is a system unit the install writes and uninstall removes
+                return 'disabled, no conflict'
             wait('worker removed', worker_gone, 60, 3)
             return 'disabled, no conflict, worker gone'
         check('F11-04 unassign', unassign)
