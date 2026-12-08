@@ -95,6 +95,11 @@ func removeUserSupervisor(ctx context.Context, environ func(string) string) erro
 		return nil
 	}
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		// A supervisor started in a terminal, by an entrypoint or by pb daemon start writes no unit, but leaves its
+		// state (hostd token, sshd host keys) that a later supervisor reuses. Remove it unless one still runs.
+		if NoSystemd() && !supervisorStillRunning() {
+			return purgeLeftoverForeground()
+		}
 		return nil
 	}
 	if err := (service.DetachedController{Definition: path, StopGroup: true}).Remove(ctx, ""); err != nil {
@@ -102,3 +107,9 @@ func removeUserSupervisor(ctx context.Context, environ func(string) string) erro
 	}
 	return os.RemoveAll(filepath.Dir(path))
 }
+
+// supervisorStillRunning reports a supervisor holding its lock; a variable for tests.
+var supervisorStillRunning = foregroundRunning
+
+// purgeLeftoverForeground removes a unit-less supervisor's state; a variable for tests.
+var purgeLeftoverForeground = purgeForegroundLayout

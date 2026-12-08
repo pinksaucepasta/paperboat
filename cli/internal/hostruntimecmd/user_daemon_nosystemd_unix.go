@@ -60,3 +60,9 @@ func noSystemdDaemonInstaller(cfg *config.Config) func(context.Context) error {
 		return installNoSystemdDaemon(ctx, executable, cfg.Path(), cfg.ServerURL)
 	}
 }
+
+// StartContainerDaemon installs and starts this account's background daemon on a host without systemd (idempotent:
+// one instance runs per declaration). pb daemon start uses it after a container restart.
+func StartContainerDaemon(ctx context.Context, cfg *config.Config) error {
+	return noSystemdDaemonInstaller(cfg)(ctx)
+}

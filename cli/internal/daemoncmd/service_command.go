@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
@@ -23,6 +24,8 @@ const daemonServiceName = "paperboatd"
 var (
 	installDaemonService = localdaemon.CreateSystemService
 	removeDaemonService  = localdaemon.UninstallSystemService
+	// removeUserSupervisor stops the detached supervisor (hostd, sshd, session owners) a host without systemd runs.
+	removeUserSupervisor = hostruntimecmd.RemoveUserSupervisor
 	startDaemonService   = localdaemon.StartSystemService
 	stopDaemonService    = localdaemon.StopSystemService
 	inspectDaemonService = localdaemon.InspectSystemService
@@ -155,6 +158,11 @@ func waitDaemonStopped(ctx context.Context, executable string) error {
 func serviceInstallCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "install", Short: "Install the Paperboat daemon system service (runs as the operator account)", Args: commandArgs(cobra.NoArgs)}
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
+		if hostruntimecmd.NoSystemd() {
+			// Without systemd there is no service to install: this would start a bare daemon with no supervisor, host
+			// service or ssh and call it ready while the machine stayed offline.
+			return errNoServiceWithoutSystemd
+		}
 		configPath, _ := cmd.Flags().GetString("config")
 		serverURL, _ := cmd.Flags().GetString("server")
 		if configPath != "" && !filepath.IsAbs(configPath) {
@@ -202,6 +210,12 @@ func serviceUninstallCommand() *cobra.Command {
 		defer cancel()
 		if err = removeDaemonService(ctx, executable); err != nil {
 			return fmt.Errorf("uninstall Paperboat local daemon service: %w", err)
+		}
+		// Without systemd the supervisor kept hostd and its lock: a later pb daemon start said "already running".
+		if hostruntimecmd.NoSystemd() {
+			if err = removeUserSupervisor(ctx); err != nil {
+				return fmt.Errorf("stop the Paperboat machine service: %w", err)
+			}
 		}
 		message, removed := "Paperboat daemon service uninstalled", true
 		if localdaemon.UninstallKeepsSystemService() {
@@ -347,3 +361,6 @@ func runDaemonCommand() *cobra.Command {
 	cmd.Hidden = false
 	return cmd
 }
+
+// errNoServiceWithoutSystemd is pb service install on a host without systemd.
+var errNoServiceWithoutSystemd = errors.New("this computer has no systemd, so Paperboat runs without a service: run `pb daemon start`")
