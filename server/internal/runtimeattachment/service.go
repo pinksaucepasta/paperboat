@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"net"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -59,6 +60,10 @@ type Service struct {
 	AdmissionLifetime time.Duration
 	// Events wakes held endpoint pulls; nil answers every pull at once.
 	Events *machineevents.Hub
+	// CarrierDown, when set, recomputes the summary of the tunnels whose edge routes a lost carrier just
+	// made not ready, in its own transaction after the report commits, so the console stops showing Healthy within one report
+	// instead of waiting for the next route observation (tunnelv1.RefreshHealth; injected to avoid an import cycle).
+	CarrierDown func(ctx context.Context, tx *db.Tx, accountID string, tunnelIDs []string) error
 }
 
 func validRequest(p previewattachment.MachineProof, r runtimewire.Request) bool {
@@ -706,8 +711,9 @@ func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdg
 	// session, edge epoch, active), and serializable predicate locks on these hot
 	// rows made reports from both edges fail against heartbeats and attachments.
 	stale := false
+	var down map[string][]string // account -> tunnels a lost carrier just made not ready
 	err := s.DB.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		stale = false
+		stale, down = false, nil
 		seen := map[string]bool{}
 		ids, generations, sessions := make([]string, 0, len(observations)), make([]int64, 0, len(observations)), make([]string, 0, len(observations))
 		for _, o := range observations {
@@ -755,7 +761,7 @@ func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdg
 			}
 			if !o.Ready {
 				// The carrier to this edge is down: no endpoint route rides on it until it is back.
-				if _, err = tx.Exec(ctx, `UPDATE endpoint_edge_assignments SET observed_ready=false,observed_at=now() WHERE edge_node_id=$1 AND edge_process_epoch=$2 AND carrier_session_id=$3 AND observed_ready`, edge.NodeID, edge.ProcessEpoch, o.SessionID); err != nil {
+				if down, err = markCarrierDown(ctx, tx, edge, o.SessionID, down); err != nil {
 					return err
 				}
 			}
@@ -781,10 +787,61 @@ func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdg
 		}
 		return nil
 	})
+	if err == nil {
+		s.refreshDownTunnels(ctx, down)
+	}
 	if err == nil && stale {
 		return ErrStale
 	}
 	return err
+}
+
+// markCarrierDown clears the edge readiness of every endpoint route riding on the lost carrier session
+// and adds the affected tunnels to down (account -> tunnel ids).
+func markCarrierDown(ctx context.Context, tx *db.Tx, edge previewattachment.PreviewEdgeIdentity, sessionID string, down map[string][]string) (map[string][]string, error) {
+	rows, err := tx.Query(ctx, `WITH down AS (
+UPDATE endpoint_edge_assignments SET observed_ready=false,observed_at=now() WHERE edge_node_id=$1 AND edge_process_epoch=$2 AND carrier_session_id=$3 AND observed_ready RETURNING endpoint_id
+) SELECT DISTINCT e.account_id,e.tunnel_id FROM down d JOIN endpoints e ON e.id=d.endpoint_id WHERE e.kind='tunnel' AND e.tunnel_id IS NOT NULL ORDER BY 1,2`, edge.NodeID, edge.ProcessEpoch, sessionID)
+	if err != nil {
+		return down, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var account, tunnel string
+		if err := rows.Scan(&account, &tunnel); err != nil {
+			return down, err
+		}
+		if down == nil {
+			down = map[string][]string{}
+		}
+		down[account] = append(down[account], tunnel)
+	}
+	return down, rows.Err()
+}
+
+// refreshDownTunnels recomputes the summary of tunnels a lost carrier made not ready, so the console stops
+// showing Healthy within one edge report. It runs in its own transaction after the observation committed:
+// RefreshHealth locks tunnels then operations, the reverse of the observation's assignment rows, and a
+// tunnel mutation takes tunnels before assignments, so doing it inside the observe tx could deadlock.
+// A failure is only logged; the periodic sweep and the next route observation refresh it anyway.
+func (s *Service) refreshDownTunnels(ctx context.Context, down map[string][]string) {
+	if s.CarrierDown == nil || len(down) == 0 {
+		return
+	}
+	accounts := make([]string, 0, len(down))
+	for account := range down {
+		accounts = append(accounts, account)
+	}
+	sort.Strings(accounts)
+	for _, account := range accounts {
+		tunnels := down[account]
+		sort.Strings(tunnels)
+		if err := s.DB.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			return s.CarrierDown(ctx, tx, account, tunnels)
+		}); err != nil {
+			slog.Warn("carrier_down_health_refresh_failed", "account_id", account, "tunnels", len(tunnels), "error", err.Error())
+		}
+	}
 }
 
 type carrierState struct{ active, ready, set, current, everReady bool }

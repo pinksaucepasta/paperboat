@@ -54,7 +54,11 @@ type DataCarrierRouteRegistry struct {
 	closed           bool
 	byKey            map[string]*dataCarrierRouteEntry
 	connected        chan struct{}
+	// lost records tunnels whose carrier just ended, so a request holds for the re-attach.
+	lost lostCarriers
 }
+
+func tunnelLossKey(accountID, tunnelID string) string { return accountID + "/" + tunnelID }
 
 type dataCarrierRouteEntry struct {
 	identity                  datacarrier.Identity
@@ -307,6 +311,7 @@ func (r *DataCarrierRouteRegistry) detach(entry *dataCarrierRouteEntry, key stri
 	if current := r.byKey[key]; current == entry {
 		delete(r.byKey, key)
 		entry.once.Do(func() { close(entry.done) })
+		r.lost.mark(tunnelLossKey(entry.identity.AccountID, entry.identity.TunnelID))
 	}
 }
 
@@ -328,6 +333,9 @@ func (r *DataCarrierRouteRegistry) Detach(server *datacarrier.Server) error {
 	}
 	delete(r.byKey, key)
 	entry.once.Do(func() { close(entry.done) })
+	if serverDone(server) {
+		r.lost.mark(tunnelLossKey(entry.identity.AccountID, entry.identity.TunnelID))
+	}
 	return nil
 }
 
@@ -864,6 +872,13 @@ func (r *DataCarrierRouteRegistry) openWithTimeout(openCtx, lifetimeCtx context.
 		return nil, ErrDataCarrierRouteInvalid
 	}
 	entries, err := r.routeEntries(openCtx, rule, requestID)
+	if errors.Is(err, ErrDataCarrierRouteUnavailable) && r.lost.recent(tunnelLossKey(rule.AccountID, rule.TunnelID)) {
+		// The tunnel's carrier just ended; hold for the machine's re-attach instead of an instant 503.
+		awaitCarrier(openCtx, carrierReattachWait, func() bool {
+			entries, err = r.routeEntries(openCtx, rule, requestID)
+			return err == nil
+		})
+	}
 	if err != nil {
 		return nil, err
 	}
