@@ -260,7 +260,7 @@ func startFresh(c *command.Context, replacesRecord bool) error {
 		cancel()
 	}
 	if err != nil {
-		if replacesRecord {
+		if freshReinstallFatal(replacesRecord, err) {
 			return fmt.Errorf("reinstall after cleanup: %w", err)
 		}
 		leftSystemService = true // sign-in still finishes; adding the computer then says what it needs
@@ -424,4 +424,11 @@ func leftSystemServiceLine(goos, rerun string) string {
 		return "Paperboat left its old system service in place (replacing it needs administrator rights). Run " + rerun + " again and approve the Windows administrator prompt to replace it."
 	}
 	return "Paperboat left its old system service in place (replacing it needs administrator rights). Run " + rerun + " again in a terminal where sudo can ask for your password to replace it."
+}
+
+// freshReinstallFatal reports a reinstall failure that stops pb login --fresh. A container account that cannot write
+// the system command directory (non-root, no sudo) keeps running its verified pb where it is, as pairing does, so that
+// failure does not stop the sign-in.
+func freshReinstallFatal(replacesRecord bool, err error) bool {
+	return replacesRecord && !errors.Is(err, hostruntimecmd.ErrSystemCommandNotWritable)
 }
