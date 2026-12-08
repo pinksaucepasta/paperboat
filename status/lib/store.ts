@@ -16,6 +16,11 @@ const DAY = 86_400_000
 export const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 export const minute = (ms: number) => Math.floor(ms / 60_000) * 60_000
 export const HISTORY_DAYS = 90
+const HOUR = 3_600_000
+/** Reports older than this are gone from the page; the rows are deleted by the next hourly prune. */
+const REPORT_KEEP_MS = HOUR
+const hourOf = (ms: number) => Math.floor(ms / HOUR)
+// D1 bills every row a statement scans, and the cron runs every minute: the reads below stay on an index (schema.sql).
 export const ALERT_KEEP = 1000, ALERT_KEEP_MS = 30 * DAY // the alert log (lib/alerts.ts): newest rows and age
 /** How long a unit with no decision yet may show as "new / collecting data" before it is "delayed": a node that no probe ever reports must still show up. */
 export const NEW_MS = 30 * 60_000
@@ -45,8 +50,9 @@ export const RATE_MS = 20_000
 export async function admitProbe(db: D1Database, vantage: string, now: number, probeTs: number): Promise<"ok" | "replayed" | "rate"> {
   const dup = await db.prepare("SELECT 1 AS x FROM reports WHERE vantage = ? AND probe_ts = ?").bind(vantage, probeTs).first()
   if (dup) return "replayed"
-  const last = await db.prepare("SELECT MAX(ts) AS ts FROM reports WHERE vantage = ?").bind(vantage).first<{ ts: number | null }>()
-  return last?.ts != null && now - last.ts < RATE_MS ? "rate" : "ok"
+  // bucket is the minute of ts, so the vantage's newest bucket holds its newest ts.
+  const last = await db.prepare("SELECT ts FROM reports WHERE vantage = ? ORDER BY bucket DESC LIMIT 1").bind(vantage).first<{ ts: number }>()
+  return last && now - last.ts < RATE_MS ? "rate" : "ok"
 }
 
 interface Row { vantage: string; ts: number; results: string }
@@ -58,7 +64,8 @@ interface Row { vantage: string; ts: number; results: string }
  */
 export async function evaluate(db: D1Database, now: number): Promise<Record<string, Evidence[]>> {
   const cat = await loadCatalog(db)
-  const rows = (await db.prepare("SELECT vantage, ts, results FROM reports WHERE net_ok = 1 AND ts >= ? ORDER BY ts").bind(now - WINDOW_MS).all<Row>()).results
+  const rows = (await db.prepare("SELECT vantage, ts, results FROM reports WHERE vantage IN (SELECT value FROM json_each(?)) AND bucket >= ? AND net_ok = 1 AND ts >= ? ORDER BY ts")
+    .bind(JSON.stringify(cat.vantages), minute(now - WINDOW_MS), now - WINDOW_MS).all<Row>()).results
   const prevRows = (await db.prepare("SELECT unit, state, since FROM unit_state").all<{ unit: string; state: string; since: number }>()).results
   const prev = new Map(prevRows.map((r) => [r.unit, r.state as UnitState]))
   const since = new Map(prevRows.map((r) => [r.unit, r.since]))
@@ -105,11 +112,16 @@ export async function evaluate(db: D1Database, now: number): Promise<Record<stri
   const live = unitIds(cat) // a node that left the inventory takes its unit state with it
   for (const unit of prev.keys()) if (/^(edge|relay):/.test(unit) && !live.has(unit)) writes.push(db.prepare("DELETE FROM unit_state WHERE unit = ?").bind(unit))
   const put = (k: string, v: string) => db.prepare("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(k, v)
-  writes.push(db.prepare("DELETE FROM reports WHERE ts < ?").bind(now - 3_600_000))
   writes.push(put("evidence", JSON.stringify(evidence)), put("evaluated_at", String(now)))
-  writes.push(db.prepare("DELETE FROM alerts WHERE received < ? OR seq < (SELECT seq FROM alerts ORDER BY seq DESC LIMIT 1 OFFSET ?)").bind(now - ALERT_KEEP_MS, ALERT_KEEP - 1)) // the alert log stays bounded
-  writes.push(db.prepare("DELETE FROM uptime_day WHERE day < ?").bind(dayOf(now - (HISTORY_DAYS + 10) * DAY)))
-  writes.push(db.prepare("DELETE FROM kv WHERE (k LIKE 'sub:%' AND k < ?) OR (k LIKE 'idem:%' AND CAST(json_extract(v, '$.ts') AS INTEGER) < ?)").bind(`sub:${dayOf(now - 7 * DAY)}`, now - 86_400_000))
+  // The prunes scan their tables even when nothing is due, so they run once an hour (the marker commits with them).
+  const hour = String(hourOf(now))
+  if ((await db.prepare("SELECT v FROM kv WHERE k = 'pruned_hour'").first<{ v: string }>())?.v !== hour) {
+    writes.push(db.prepare("DELETE FROM reports WHERE ts < ?").bind(now - REPORT_KEEP_MS))
+    writes.push(db.prepare("DELETE FROM alerts WHERE received < ? OR seq < (SELECT seq FROM alerts ORDER BY seq DESC LIMIT 1 OFFSET ?)").bind(now - ALERT_KEEP_MS, ALERT_KEEP - 1)) // the alert log stays bounded
+    writes.push(db.prepare("DELETE FROM uptime_day WHERE day < ?").bind(dayOf(now - (HISTORY_DAYS + 10) * DAY)))
+    writes.push(db.prepare("DELETE FROM kv WHERE (k LIKE 'sub:%' AND k < ?) OR (k LIKE 'idem:%' AND CAST(json_extract(v, '$.ts') AS INTEGER) < ?)").bind(`sub:${dayOf(now - 7 * DAY)}`, now - 86_400_000))
+    writes.push(put("pruned_hour", hour))
+  }
   await db.batch(writes)
   return evidence
 }
@@ -117,6 +129,28 @@ export async function evaluate(db: D1Database, now: number): Promise<Record<stri
 async function inMaintenance(db: D1Database, component: string, now: number) {
   const rows = (await db.prepare("SELECT components FROM maintenance WHERE starts <= ? AND ends > ?").bind(now, now).all<{ components: string }>()).results
   return rows.some((r) => (JSON.parse(r.components) as string[]).includes(component))
+}
+
+type DayRow = UptimeDay & { component: string }
+
+/**
+ * The uptime counters of the last HISTORY_DAYS, oldest day first. evaluate counts into the current day only, so the past days
+ * are read from the table once an hour and kept in one kv row (a hand edit of a past day shows within the hour).
+ */
+async function uptimeDays(db: D1Database, now: number): Promise<DayRow[]> {
+  const hour = hourOf(now), today = dayOf(now)
+  const cols = "SELECT component, day, up, degraded, down, delayed FROM uptime_day"
+  const [cached, current] = await Promise.all([
+    db.prepare("SELECT v FROM kv WHERE k = 'uptime_past'").first<{ v: string }>(),
+    db.prepare(`${cols} WHERE day >= ? ORDER BY day`).bind(today).all<DayRow>(),
+  ])
+  try {
+    const past = cached ? (JSON.parse(cached.v) as { hour: number; rows: DayRow[] }) : null
+    if (past?.hour === hour) return [...past.rows, ...current.results]
+  } catch { /* an unreadable copy is read again from the table */ }
+  const rows = (await db.prepare(`${cols} WHERE day >= ? AND day < ? ORDER BY day`).bind(dayOf(now - HISTORY_DAYS * DAY), today).all<DayRow>()).results
+  await db.prepare("INSERT INTO kv (k, v) VALUES ('uptime_past', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify({ hour, rows })).run()
+  return [...rows, ...current.results]
 }
 
 /**
@@ -128,12 +162,14 @@ export async function buildSnapshot(db: D1Database, now: number, built = Date.no
   const cat = await loadCatalog(db)
   const [states, days, incidents, updates, maint, evid, heart, subs, evaluated] = await Promise.all([
     db.prepare("SELECT unit, state, since FROM unit_state").all<{ unit: string; state: UnitState; since: number }>(),
-    db.prepare("SELECT component, day, up, degraded, down, delayed FROM uptime_day WHERE day >= ? ORDER BY day").bind(dayOf(since)).all<UptimeDay & { component: string }>(),
+    uptimeDays(db, now),
     db.prepare("SELECT * FROM incidents WHERE resolved IS NULL OR resolved >= ? ORDER BY created DESC LIMIT 200").bind(since).all<{ id: string; title: string; status: string; components: string; created: number; updated: number; resolved: number | null; impact: Impact }>(),
     db.prepare("SELECT incident_id, status, body, ts FROM incident_updates WHERE ts >= ? ORDER BY ts DESC").bind(since).all<{ incident_id: string; status: string; body: string; ts: number }>(),
     db.prepare("SELECT * FROM maintenance WHERE ends >= ? ORDER BY starts").bind(now - 7 * DAY).all<{ id: string; title: string; body: string; components: string; starts: number; ends: number; created: number }>(),
     db.prepare("SELECT v FROM kv WHERE k = 'evidence'").first<{ v: string }>(),
-    db.prepare("SELECT vantage, MAX(ts) AS last, build, net_ok FROM reports GROUP BY vantage").all<{ vantage: string; last: number; build: string; net_ok: number }>(),
+    // Each vantage's newest report (its newest bucket), not a GROUP BY over every row.
+    db.prepare("SELECT r.vantage, r.ts AS last, r.build, r.net_ok FROM json_each(?) AS v JOIN reports AS r ON r.vantage = v.value AND r.bucket = (SELECT MAX(bucket) FROM reports WHERE vantage = v.value) WHERE r.ts >= ?")
+      .bind(JSON.stringify(cat.vantages), now - REPORT_KEEP_MS).all<{ vantage: string; last: number; build: string; net_ok: number }>(),
     db.prepare("SELECT COUNT(*) AS n FROM subscribers WHERE confirmed = 1").first<{ n: number }>(),
     db.prepare("SELECT v FROM kv WHERE k = 'evaluated_at'").first<{ v: string }>(),
   ])
@@ -141,7 +177,7 @@ export async function buildSnapshot(db: D1Database, now: number, built = Date.no
   const maintenance: Maintenance[] = maint.results.map((m) => ({ ...m, components: JSON.parse(m.components) }))
   const active = (id: string) => maintenance.some((m) => m.starts <= now && m.ends > now && m.components.includes(id))
   const components = cat.components.map((c) => {
-    const mine = days.results.filter((d) => d.component === c.id).map(({ day, up, degraded, down, delayed }) => ({ day, up, degraded, down, delayed }))
+    const mine = days.filter((d) => d.component === c.id).map(({ day, up, degraded, down, delayed }) => ({ day, up, degraded, down, delayed }))
     const comp = state.get(`comp:${c.id}`)
     return {
       id: c.id, name: c.name, note: c.note,
