@@ -1780,7 +1780,7 @@ func stopWindowsServiceNames(ctx context.Context, names []string) (resultErr err
 			if status.State != svc.StopPending {
 				// A start-pending service refuses the stop: it is sent again on the next turn.
 				_, controlErr := current.Control(svc.Stop)
-				if controlErr != nil && !errors.Is(controlErr, windows.ERROR_SERVICE_NOT_ACTIVE) && !errors.Is(controlErr, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL) && !errors.Is(controlErr, windows.ERROR_SERVICE_REQUEST_TIMEOUT) {
+				if controlErr != nil && !windowsStopRefusalIsTransient(controlErr) {
 					return hostInstallFailure("stopping Windows service failed", controlErr, current.Close())
 				}
 			}
@@ -2655,7 +2655,7 @@ func takeOverWindowsActivator(ctx context.Context, name string) (resultErr error
 		}
 		if status.State == svc.Running || status.State == svc.StartPending || status.State == svc.Paused {
 			// A start-pending service refuses the stop: it is sent again on the next turn.
-			if _, err := current.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) && !errors.Is(err, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL) && !errors.Is(err, windows.ERROR_SERVICE_REQUEST_TIMEOUT) {
+			if _, err := current.Control(svc.Stop); err != nil && !windowsStopRefusalIsTransient(err) {
 				return err
 			}
 		}
@@ -4476,4 +4476,11 @@ func windowsColdRoleInstallers(layout service.Layout) ([]*service.Installer, err
 		roles = append(roles, i)
 	}
 	return roles, nil
+}
+
+// windowsStopRefusalIsTransient reports a Stop refusal that the stop loops send again on their next turn:
+// a service mid-transition (start pending, controls not yet accepted) answers 1052 ERROR_INVALID_SERVICE_CONTROL.
+func windowsStopRefusalIsTransient(err error) bool {
+	return errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) || errors.Is(err, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL) ||
+		errors.Is(err, windows.ERROR_SERVICE_REQUEST_TIMEOUT) || errors.Is(err, windows.ERROR_INVALID_SERVICE_CONTROL)
 }
