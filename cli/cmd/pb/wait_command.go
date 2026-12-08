@@ -36,7 +36,7 @@ func waitCommand() *cobra.Command {
 			}
 			client, snapshot, err := localDaemonSnapshot(command, installDependenciesOf(command.Context()).installService)
 			if err != nil {
-				return fmt.Errorf("start local Paperboat daemon: %w", explainNoLocalService(err))
+				return fmt.Errorf("start local Paperboat daemon: %w", explainNoLocalService(configPathFlag(command), err))
 			}
 			waitCtx, cancel := context.WithTimeout(command.Context(), timeout)
 			defer cancel()

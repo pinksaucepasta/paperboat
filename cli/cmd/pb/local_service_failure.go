@@ -5,19 +5,23 @@ import (
 	"errors"
 	"os"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 )
 
 // explainNoLocalService says why a command could not use this computer's Paperboat service and what to run next: a
-// computer that was never added signs in, an added one whose service does not answer starts it. Every other failure,
-// including a service that is not installed (its own message), comes back unchanged.
-func explainNoLocalService(err error) error {
+// computer never set up (not added and not signed in) signs in, an added one whose service does not answer starts it.
+// Every other failure, including a service that is not installed (its own message), comes back unchanged.
+func explainNoLocalService(configPath string, err error) error {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return err
 	}
 	var preparation commandPreparationFailure
 	if _, lookup := configuredMachineID(); errors.As(lookup, &preparation) && preparation.step == prepareMachineNotAdded {
+		if signedInWith(configPath) {
+			return err
+		}
 		return commandPreparationFailure{step: prepareMachineNotAdded, cause: err}
 	}
 	if errors.Is(err, localdaemon.ErrServiceNotInstalled) || localDaemonStopped(err) {
@@ -27,6 +31,16 @@ func explainNoLocalService(err error) error {
 		return commandPreparationFailure{step: prepareServiceStopped, cause: err}
 	}
 	return err
+}
+
+// signedInWith reports a saved sign-in for the configured server.
+func signedInWith(configPath string) bool {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		return false
+	}
+	account, err := workspaceAccountID(cfg)
+	return err == nil && account != ""
 }
 
 // localServiceAnswer is a preparation failure that is itself the whole answer: what is wrong and the next step.

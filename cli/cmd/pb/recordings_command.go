@@ -299,7 +299,7 @@ func recordingsControl(c *command.Context, action string) error {
 	}
 	local, _, err := localDaemonSnapshot(parent, installDependenciesOf(c.Context).installService)
 	if err != nil {
-		return explainNoLocalService(err)
+		return explainNoLocalService(configPathFlag(parent), err)
 	}
 	result, err := local.RecordingControl(c.Context, localapi.RecordingControlRequest{SessionID: c.Args().First(), Action: action})
 	var remote *localapi.RemoteError
