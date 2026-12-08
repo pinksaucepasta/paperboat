@@ -280,7 +280,7 @@ func TestExecOfflineTargetReportsCertainFailureWithoutOpeningStream(t *testing.T
 			}
 			args = append(args, "--", "fixture-command")
 			code := run(blip, args, &stdout, &stderr)
-			// 255 is the reserved "nothing ran" code, in human and JSON mode alike.
+			// 255 is the reserved "nothing ran" code, in human and JSON mode alike. The message names the machine (G-12).
 			if code != 255 {
 				t.Fatalf("offline exit code=%d, want 255", code)
 			}
@@ -295,10 +295,10 @@ func TestExecOfflineTargetReportsCertainFailureWithoutOpeningStream(t *testing.T
 					t.Fatal(err)
 				}
 				if event.ErrorCode != "machine_offline" || event.Changed || event.Uncertain ||
-					!strings.Contains(event.Detail, "offline") || !strings.Contains(event.Detail, "retry") {
+					!strings.Contains(event.Detail, "target is offline") || !strings.Contains(event.Detail, "retry") {
 					t.Fatalf("offline outcome=%+v", event)
 				}
-			} else if !strings.Contains(stderr.String(), "offline") || !strings.Contains(stderr.String(), "retry") {
+			} else if !strings.Contains(stderr.String(), "target is offline") || !strings.Contains(stderr.String(), "retry") {
 				t.Fatalf("offline guidance missing: %q", stderr.String())
 			}
 			if opens.Load() != 0 || descriptors.Load() != 0 {
