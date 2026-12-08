@@ -54,6 +54,10 @@ def main():
             time.sleep(3)
     finally:
         removed = pb_exec(args.target, 'sudo', '-n', 'nft', 'delete', 'table', 'inet', TABLE)
+        # No fallback leaves the target unreachable until its timer lifts the block: wait for it, so the checks after
+        # this one start on a working machine instead of failing on its leftover.
+        while not removed and time.monotonic() - started < 270 and not pb_exec(args.target, 'true'):
+            time.sleep(5)
     print(json.dumps({'status': 'PASS' if recovered is not None and removed else 'FAIL',
                       'target': args.target, 'check': 'udp-blocked',
                       'recovery_seconds': None if recovered is None else round(recovered, 1),
