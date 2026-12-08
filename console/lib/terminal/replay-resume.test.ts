@@ -43,7 +43,7 @@ describe("terminal reattach replay", () => {
     p.output(7, "line-2\n")
     p.output(14, "line-3\n")
     p.output(21, "line-4\n")
-    p.output(18, "e-3\nline-4\nline-5\n") // a frame straddling what is shown
+    p.output(17, "e-3\nline-4\nline-5\n") // a frame straddling what is shown
     expect(p.screen).toBe("$ line-1\nline-2\nline-3\nline-4\nline-5\n")
     expect(p.gaps).toBe(0)
   })
