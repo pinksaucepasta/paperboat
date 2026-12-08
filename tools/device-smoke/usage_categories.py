@@ -38,6 +38,7 @@ from pathlib import Path
 import pty
 import select
 import subprocess
+import tempfile
 import sys
 import time
 import urllib.error
@@ -247,19 +248,26 @@ def private_access(target, port, workspace):
             finally:
                 DEVICE.stop(pid)
         return
-    forward = subprocess.Popen([str(PB), *arguments], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    said, last = tempfile.TemporaryFile(), 'no answer'
+    forward = subprocess.Popen([str(PB), *arguments], stdout=said, stderr=subprocess.STDOUT)
     try:
         for _ in range(30):
             time.sleep(2)
             try:
-                if len(urllib.request.urlopen('http://127.0.0.1:18081/blob.bin', timeout=60).read()) >= SIZE:
+                got = len(urllib.request.urlopen('http://127.0.0.1:18081/blob.bin', timeout=60).read())
+                if got >= SIZE:
                     return
-            except OSError:
-                continue
-        raise RuntimeError('private access never served the blob')
+                last = '%d of %d bytes' % (got, SIZE)
+            except OSError as problem:
+                last = str(problem)
+        ended = forward.poll()
+        said.seek(0)
+        raise RuntimeError('private access never served the blob (last fetch: %s; pb access %s, said: %s)' % (
+            last, 'still running' if ended is None else 'exited %d' % ended, said.read().decode(errors='replace')[-600:]))
     finally:
         forward.terminate()
         forward.wait()
+        said.close()
 
 
 def drive(target, work, skip=(), workspace='personal', private_port=0):
