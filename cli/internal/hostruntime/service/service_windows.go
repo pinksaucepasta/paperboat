@@ -1082,7 +1082,7 @@ func waitWindowsService(ctx context.Context, service *mgr.Service, want svc.Stat
 		return ErrLifecycleInvalid
 	}
 	operationCtx, cancel := context.WithTimeout(ctx, windowsServiceOperationTimeout)
-	defer func() { cancel() }()
+	defer cancel()
 	extended := false
 	for {
 		status, err := service.Query()
@@ -1104,7 +1104,9 @@ func waitWindowsService(ctx context.Context, service *mgr.Service, want svc.Stat
 				// A slow starter (AV scan, busy disk) is still making progress: give it one more bounded wait.
 				extended = true
 				cancel()
-				operationCtx, cancel = context.WithTimeout(ctx, windowsServiceOperationTimeout)
+				var extendedCancel context.CancelFunc
+				operationCtx, extendedCancel = context.WithTimeout(ctx, windowsServiceOperationTimeout)
+				defer extendedCancel() // runs once: extended guards this branch
 				continue
 			}
 			return windowsServiceWaitError(service.Name, status.State, want, cause)
