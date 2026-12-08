@@ -39,8 +39,12 @@ func signedInWith(configPath string) bool {
 	if err != nil {
 		return false
 	}
-	account, err := workspaceAccountID(cfg)
-	return err == nil && account != ""
+	store, err := readOnlyWorkspaceProfileStore(cfg)
+	if err != nil {
+		return false
+	}
+	_, err = store.Load(cfg.ServerURL)
+	return err == nil
 }
 
 // localServiceAnswer is a preparation failure that is itself the whole answer: what is wrong and the next step.
