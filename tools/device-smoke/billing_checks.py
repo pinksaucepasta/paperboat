@@ -403,6 +403,13 @@ def usage_since(m, state, start):
     return api(m, state, '/v1/usage?' + urllib.parse.urlencode({'start': start, 'end': end, 'limit': '200', 'workspace': 'personal'}))
 
 
+def last_error(text):
+    """The exception line of a script's output, from its start: a step keeps only the head of its detail."""
+    flat = ' '.join(text.split())
+    found = max(flat.rfind('Error: '), 0)
+    return flat[max(found - 20, 0):] if found else flat[-290:]
+
+
 def billing_usage_categories(m):
     """F13-02: every kind of pb traffic is recorded by path, and billing moves by exactly the charged paths. usage_categories.py runs on
     one throwaway container with its UDP blocked (so every flow takes the hosted relay) and drives exec, ssh, scp, rsync, sftp, send,
@@ -424,7 +431,7 @@ def billing_usage_categories(m):
     code, text = fx.on_machine(prefix, 'usage_categories.py', [peer, '--private-port', '8765'], 3000)
     found = fx.last_json(text)
     steps.add('F13-02', 'relayed terminal, exec, SSH/SCP/SFTP/rsync, file transfer and private access are each recorded, and billing grows by exactly the charged paths',
-              code == 0 and found.get('status') == 'PASS', json.dumps(found) if found else ' '.join(text.split())[-1400:])
+              code == 0 and found.get('status') == 'PASS', json.dumps(found) if found else last_error(text))
     start = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 3600))
     before = edge_bytes(usage_since(m, state, start))
     m.at(prefix, 'head -c %d /dev/urandom > edge.bin; (nohup python3 -m http.server 9317 --bind 127.0.0.1 >/dev/null 2>&1 &); sleep 1' % EDGE_BYTES)
