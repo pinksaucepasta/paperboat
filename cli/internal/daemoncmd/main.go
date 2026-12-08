@@ -27,6 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	previewruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimeentry"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -468,9 +469,13 @@ func localDaemonCommand() *cobra.Command {
 					errorreport.Current().ObserveFailure(command.Context(), "paperboat-daemon", "connect", "lifecycle", "local_access_failed", writeErr)
 				}
 			}
-			coordinatorConfig.DialMachine = access.DialMachine
-			coordinatorConfig.ConnectNameClient = func(ctx context.Context) (guardedNameClient, error) {
-				return machineguard.Connect(ctx, machineguard.DefaultSocket)
+			if !usermode.ForegroundChild() {
+				// The foreground (container) supervisor runs no system machine guard: dialing its socket only
+				// failed with not_found and left the daemon degraded, so that mode runs without local machine names.
+				coordinatorConfig.DialMachine = access.DialMachine
+				coordinatorConfig.ConnectNameClient = func(ctx context.Context) (guardedNameClient, error) {
+					return machineguard.Connect(ctx, machineguard.DefaultSocket)
+				}
 			}
 			coordinator, err := NewCoordinator(coordinatorConfig)
 			if err != nil {

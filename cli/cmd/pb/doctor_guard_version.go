@@ -21,6 +21,10 @@ func probeDoctorGuardVersion(ctx context.Context) doctorpkg.Check {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	status, err := doctorDependenciesOf(ctx).guardStatus(ctx)
+	if err != nil && doctorDependenciesOf(ctx).guardNotExpected() {
+		check.Summary = "This computer runs no machine guard: pb runs in the foreground (container) mode."
+		return check
+	}
 	if err != nil {
 		check.Status, check.Summary = doctorpkg.StatusWarning, "The machine guard could not be asked for its version."
 		if reason := doctorDependenciesOf(ctx).guardStartFailure(); reason != "" {
