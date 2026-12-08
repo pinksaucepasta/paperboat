@@ -99,11 +99,13 @@ pid, fd = pty.fork()
 if pid == 0:
     os.execv("/usr/local/bin/pb", ["pb", "connect", name])
 buf = b""
+def text(data):  # without the terminal's control sequences: ConPTY puts them inside the prompt and the output
+    return re.sub(rb"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[()=>][0-9A-Za-z]?", b"", data)
 def until(pattern, limit):
     global buf
     end = time.time() + limit
     while time.time() < end:
-        if re.search(pattern, buf):
+        if re.search(pattern, text(buf)):
             return True
         if select.select([fd], [], [], 0.5)[0]:
             try:
@@ -111,16 +113,19 @@ def until(pattern, limit):
             except OSError:
                 return False
             buf += data
-    return bool(re.search(pattern, buf))
+    return bool(re.search(pattern, text(buf)))
+stage = "no prompt in 120 s"
 if until(prompt.encode(), 120):
+    stage = "no answer in 20 s"
     time.sleep(1)
     os.write(fd, f"echo {tag}-{probe}\r".encode())
     ok = until(re.escape(f"{tag}-{answer}").encode(), 20)
+    seen = text(buf)[-400:]
     os.write(fd, b"exit\r")
     until(b"@@never@@", 3)
 else:
-    ok = False
-print("PASS" if ok else "FAIL", buf[-120:])
+    ok, seen = False, text(buf)[-400:]
+print("PASS" if ok else f"FAIL ({stage})", seen)
 '''
 
 
@@ -132,7 +137,7 @@ def terminal_lw(env, marker):
     env.ct(L, f"echo {encoded} | base64 -d > /tmp/term-probe.py", 30)
     probe = env.probe.replace("%%", "%")
     rc, out = env.ct(L, f"python3 /tmp/term-probe.py {W} {marker} '{probe}' '{env.answer}' '{getattr(env, 'prompt', '.')}'", 170)
-    return out.strip().startswith("PASS"), out.strip()[-160:]
+    return out.strip().startswith("PASS"), out.strip()[:700]
 
 
 def status_unavailable(env):
