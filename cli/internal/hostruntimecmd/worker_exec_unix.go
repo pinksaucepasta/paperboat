@@ -194,6 +194,10 @@ func (w *execWorker) Activate(ctx context.Context) (hostdproto.Status, error) {
 	w.control = nil
 	line, err := readWorkerLineContext(ctx, w.lines)
 	if err != nil {
+		// The worker died between ready and active: its stderr tail is the only explanation of a bare EOF.
+		if tail := w.stderr.String(); tail != "" {
+			err = errors.Join(err, errors.New("worker output: "+tail))
+		}
 		return hostdproto.Status{}, err
 	}
 	status, err := parseWorkerStatus(line, "active", w.workerID)
