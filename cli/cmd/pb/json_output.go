@@ -411,7 +411,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		result.Code, result.Category = "operation_canceled", "canceled"
 	case commandRejected:
 		switch failure.owner {
-		case api.ErrUnauthenticated, config.ErrSecretNotFound:
+		case api.ErrUnauthenticated, config.ErrSecretNotFound, config.ErrNoCredentials:
 			result.Code, result.Category = "authentication_required", "authentication"
 		case preferences.ErrChanged:
 			if owner == preferences.ErrChanged {

@@ -108,8 +108,11 @@ func currentCLISession(ctx *command.Context) (string, error) {
 		return "", err
 	}
 	profile, err := store.Load(d.cfg.ServerURL)
-	if err != nil || profile.CLIClientSessionID == "" {
-		return "", errors.Join(errors.New("this computer is not signed in; run `pb login`"), err)
+	if err != nil {
+		return "", err
+	}
+	if profile.CLIClientSessionID == "" {
+		return "", config.ErrNoCredentials
 	}
 	return profile.CLIClientSessionID, nil
 }
