@@ -341,7 +341,13 @@ func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, fre
 			})
 		}
 	}
-	for _, failure := range []error{sourceErr, reconcileErr, completionErr} {
+	// A local-access-only failure (the machine guard still starting, say) leaves the snapshot showing local access
+	// unavailable and the coordinator retrying; it does not fail the refresh a pb login asked for.
+	refreshReconcileErr := reconcileErr
+	if localAccessOnlyFailure(reconcileErr) {
+		refreshReconcileErr = nil
+	}
+	for _, failure := range []error{sourceErr, refreshReconcileErr, completionErr} {
 		if failure == nil {
 			continue
 		}
@@ -857,4 +863,18 @@ func pendingStepTitle(step, detail string) string {
 		what = "Some https://<machine>:<port> URLs are unavailable (https://<port>.<machine> works)"
 	}
 	return what + ": the " + strings.ReplaceAll(step, "_", " ") + " step failed and is retrying"
+}
+
+// localAccessOnlyFailure is a reconcile failure in a local access step that does not stop the rest of the daemon:
+// the guard connection or status, machine names, or the browser certificate. Authentication is never one.
+func localAccessOnlyFailure(err error) bool {
+	var step interface{ LocalAccessStep() string }
+	if err == nil || !errors.As(err, &step) || inventoryAuthenticationRequired(err) {
+		return false
+	}
+	switch step.LocalAccessStep() {
+	case "guard_connect", "guard_status", "machine_names", "browser_certificate":
+		return true
+	}
+	return false
 }

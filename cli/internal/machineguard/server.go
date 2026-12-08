@@ -151,13 +151,6 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 		return err
 	}
 	clearStartFailure(cfg.Socket)
-	trustCtx, trustCancel := context.WithTimeout(ctx, guardTrustTimeout)
-	err = g.prepareLocalCA(trustCtx)
-	trustCancel()
-	// Pending trust leaves the guard serving; RuntimeStatus reports TrustReady=false.
-	if err != nil && !isTrustPending(err) {
-		return fmt.Errorf("prepare trusted local browser CA: %w", err)
-	}
 	// Default-deny rules intentionally survive process exit and are restored before
 	// user sessions at boot.
 	listener, err := listenControl(cfg.Socket)
@@ -189,6 +182,22 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 			go g.serveConnection(ctx, conn)
 		}
 	}()
+	// The local CA and its trust (key generation, update-ca-certificates, a macOS keychain prompt: up to
+	// guardTrustTimeout) run after the socket is open, so a daemon connects at once and local machine names work
+	// meanwhile; certificate requests fail until the CA is ready and RuntimeStatus reports TrustReady=false.
+	caCtx, cancelCA := context.WithCancel(ctx)
+	caDone := make(chan struct{})
+	go func() {
+		defer safego.Report()
+		defer close(caDone)
+		trustCtx, trustCancel := context.WithTimeout(caCtx, guardTrustTimeout)
+		defer trustCancel()
+		// Pending trust leaves the guard serving; RuntimeStatus reports TrustReady=false.
+		if err := prepareGuardCA(g, trustCtx); err != nil && !isTrustPending(err) && caCtx.Err() == nil {
+			g.fail(fmt.Errorf("prepare trusted local browser CA: %w", err))
+		}
+	}()
+	defer func() { cancelCA(); <-caDone }()
 	if err := notifyReady(); err != nil {
 		return err
 	}
@@ -214,6 +223,9 @@ func serveOutcome(ctx context.Context, acceptErrors, failures <-chan error) erro
 		}
 	}
 }
+
+// prepareGuardCA is the CA and trust step Serve runs once its socket is open; tests replace it.
+var prepareGuardCA = (*guardServer).prepareLocalCA
 
 // directBind is a container guard serving without protection rules (no nft or CAP_NET_ADMIN): with no nat
 // redirect and no socket marks, every listener binds its own ip:port, unmarked. One guard runs per process.
