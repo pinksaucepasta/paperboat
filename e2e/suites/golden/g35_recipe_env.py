@@ -304,12 +304,8 @@ def normal_vault(t, creator, tag):
 
 
 def unset(creator, name):
-    """`pb env unset` asks for a confirmation code first (a destructive change); never raises, it is also the cleanup."""
-    first = creator.pb('env', 'unset', name, '--json', timeout=90)
-    step = common.payload(common.document(first.stdout or first.stderr))
-    code = step.get('confirmation_token') if isinstance(step, dict) else None
-    if code:
-        creator.pb('env', 'unset', name, '--json', '--confirm', code, timeout=90)
+    """`pb env unset` is confirmed with --yes (a destructive change); never raises, it is also the cleanup."""
+    creator.pb('env', 'unset', name, '--yes', '--json', timeout=90)
 
 
 def smoke_step(t, label, device, script, arguments, keys, timeout=900, also=None):

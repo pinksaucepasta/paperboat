@@ -118,17 +118,11 @@ class Calls:
 
 
 class Unset(unittest.TestCase):
-    def test_unset_asks_for_the_confirmation_code_then_confirms_with_it(self):
-        creator = Calls([(2, json.dumps({'ok': False, 'data': {'outcome': 'confirmation_required',
-                                                              'confirmation_token': 'ABC234'}})), (0, '{}')])
-        g35.unset(creator, 'G35N_X')
-        self.assertEqual(creator.calls[0], ('env', 'unset', 'G35N_X', '--json'))
-        self.assertEqual(creator.calls[1], ('env', 'unset', 'G35N_X', '--json', '--confirm', 'ABC234'))
-
-    def test_unset_of_a_value_that_is_not_there_stops_after_the_first_call(self):
-        creator = Calls([(1, json.dumps({'ok': False, 'error': {'code': 'not_found'}}))])
-        g35.unset(creator, 'G35N_X')
-        self.assertEqual(len(creator.calls), 1)
+    def test_unset_confirms_with_yes_in_one_call_and_never_raises(self):
+        for answer in ((0, '{}'), (1, json.dumps({'ok': False, 'error': {'code': 'not_found'}}))):
+            creator = Calls([answer])
+            g35.unset(creator, 'G35N_X')
+            self.assertEqual(creator.calls, [('env', 'unset', 'G35N_X', '--yes', '--json')])
 
 
 class Leftovers(unittest.TestCase):
