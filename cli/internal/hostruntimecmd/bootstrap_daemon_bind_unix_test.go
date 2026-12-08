@@ -41,7 +41,7 @@ func TestDaemonBindFailureNamesWhatTheProbeSaw(t *testing.T) {
 		"not running":   {want: "service is not running"},
 		"other version": {probe: localdaemon.UpdateProbe{Running: true, Version: "dev-old", State: "ready"}, want: `version "dev-old"`},
 		"no answer":     {err: errors.New("dial local API: connection refused"), want: "connection refused"},
-		"degraded":      {probe: localdaemon.UpdateProbe{Running: true, Version: version, State: "degraded", Health: []string{"managed_ssh_unavailable"}, HealthTitles: []string{"Managed SSH is unavailable: the host key step failed"}}, want: "the host key step failed"},
+		"not enrolled":  {probe: localdaemon.UpdateProbe{Running: true, Version: version, State: "awaiting_enrollment", Health: []string{"authentication_required"}}, want: `state "awaiting_enrollment"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)

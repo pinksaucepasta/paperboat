@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -92,9 +91,6 @@ func awaitBoundDaemon(ctx context.Context, probe func(context.Context) (localdae
 			if !lastProbe.Running {
 				return fmt.Errorf("the installed local daemon service is not running: %w", ctx.Err())
 			}
-			if lastProbe.State == "degraded" && len(lastProbe.HealthTitles) > 0 {
-				return fmt.Errorf("the installed local daemon is degraded (%s): %w", strings.Join(lastProbe.HealthTitles, "; "), ctx.Err())
-			}
 			return fmt.Errorf("the installed local daemon did not become ready at version %s (state %q, version %q): %w", expectedVersion, lastProbe.State, lastProbe.Version, ctx.Err())
 		case <-ticker.C:
 		}
@@ -102,23 +98,17 @@ func awaitBoundDaemon(ctx context.Context, probe func(context.Context) (localdae
 }
 
 // boundDaemonServing reports that the installed daemon was replaced and runs the expected version for
-// this enrollment: binding proves the cutover, not the control plane. A daemon still starting (its
-// first refresh not published yet) or degraded only because the control plane does not answer yet is
-// bound; on a slow server either can last longer than any fixed wait, and pairing reported failure on
-// machines that worked (2026-10-22). A daemon degraded only in its local access to other machines is bound
-// too: that item appears only after it read the machine list with the new enrollment, and the daemon retries
-// it by itself (a test VM, 2026-11-05: a second OS user's pair failed and left an unfinished enrollment). The
-// daemon's state stays visible in pb status and pb doctor. Not enrolled, degraded for another reason, the
-// wrong version, or not running is not bound.
+// this enrollment: binding proves the cutover, not the daemon's health. A daemon still starting (its first
+// refresh not published yet) or degraded for any reason is bound: a degraded daemon is enrolled (signed out is
+// awaiting_enrollment), it retries its items by itself, and pairing reported failure on machines that worked
+// (slow control plane 2026-10-22, local access 2026-11-05, local machine list GO-6H 2026-12-07). Like
+// `tailscale up` with health warnings, pairing succeeds and says the service is degraded; pb status and pb
+// doctor show why. Not enrolled, the wrong version, or not running is not bound.
 func boundDaemonServing(probe localdaemon.UpdateProbe, expectedVersion string) bool {
 	if !probe.Running || probe.Version != expectedVersion {
 		return false
 	}
-	return probe.State == "ready" || probe.State == "starting" || probe.State == "degraded" && (probe.ControlPlaneUnavailableOnly || localAccessOnly(probe.Health))
-}
-
-func localAccessOnly(codes []string) bool {
-	return len(codes) > 0 && !slices.ContainsFunc(codes, func(code string) bool { return code != "local_access_unavailable" })
+	return probe.State == "ready" || probe.State == "starting" || probe.State == "degraded"
 }
 
 // daemonSettleWindow bounds how long pairing waits, after binding, for a daemon that is still starting
