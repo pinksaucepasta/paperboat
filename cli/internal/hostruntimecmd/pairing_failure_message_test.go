@@ -204,3 +204,21 @@ func TestReadinessProbeKeysAreTheTagVocabulary(t *testing.T) {
 		}
 	}
 }
+
+type valueCauseError struct{ inner error }
+
+func (e valueCauseError) Error() string { return "value cause" }
+
+// GO-4W residual: a leaf whose dynamic type equals an allowed sentinel's, but which holds an unhashable value, must
+// not panic the identity comparison.
+func TestRuntimeCausesOnlyComparesSameTypeUnhashableLeaf(t *testing.T) {
+	allowed := valueCauseError{inner: errors.New("sentinel")}
+	for _, err := range []error{valueCauseError{inner: sliceCauseError{items: []string{"x"}}}} {
+		if runtimeCausesOnly(err, allowed) {
+			t.Fatal("an unhashable leaf counted as the sentinel")
+		}
+	}
+	if runtimeCausesOnly(allowed, valueCauseError{inner: sliceCauseError{items: []string{"x"}}}) {
+		t.Fatal("an unhashable sentinel matched a different leaf")
+	}
+}

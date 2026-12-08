@@ -115,7 +115,7 @@ func runtimeCausesOnly(err error, allowed ...error) bool {
 		sentinel := false
 		if value.Comparable() {
 			for _, candidate := range allowed {
-				if current == candidate {
+				if identicalError(current, candidate) {
 					sentinel = true
 					break
 				}
@@ -140,7 +140,7 @@ func runtimeCausesOnly(err error, allowed ...error) bool {
 		}
 		matched := false
 		for _, candidate := range allowed {
-			if value.Type().Comparable() && current == candidate {
+			if identicalError(current, candidate) {
 				matched = true
 				break
 			}
@@ -477,4 +477,14 @@ func (e *readinessProbeError) DiagnosticReadinessProbe() string {
 		return "updater_socket"
 	}
 	return ""
+}
+
+// identicalError compares two errors by identity without panicking: == on two interfaces of the same dynamic type
+// panics when either holds an uncomparable value (a struct carrying a slice-backed error), which crashed the
+// privileged service exit-code path (GO-4W).
+func identicalError(a, b error) bool {
+	if a == nil || b == nil || reflect.TypeOf(a) != reflect.TypeOf(b) {
+		return a == nil && b == nil
+	}
+	return reflect.ValueOf(a).Comparable() && reflect.ValueOf(b).Comparable() && a == b
 }
