@@ -138,6 +138,7 @@ func apiTokenSignIn(c *command.Context, cfg *config.Config, store config.Profile
 	if err = cfg.Save(); err != nil {
 		return fmt.Errorf("signed in; retry `pb login --api-token` to finish configuration: %w", err)
 	}
+	awaitContainerLocalAccess(c.Context, c.ErrWriter, c.Bool("json"))
 	if err = refreshSignedInDaemon(c.Context, cfg, previous != "" && signInChanged(previousAccount, previous, me.ID, t.CLIClientSessionID)); err != nil {
 		return browserLoginFailure{message: "Signed in with the API token, but the installed daemon could not refresh. Run the same pb login again, or pb doctor to check recovery.", cause: err}
 	}
