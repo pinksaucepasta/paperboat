@@ -78,6 +78,10 @@ SERVING = ('for i in $(seq 20); do python3 -c "import urllib.request as u; u.url
            '2>/dev/null && exit 0; sleep 1; done; echo "nothing serves the port" >&2; exit 1')
 
 
+ENDS_LOGS = ('journalctl --no-pager -n 400 2>/dev/null; for f in $(find /home /root /var/lib /var/log -path "*paperboat*" '
+             '-name "*.log*" -size -5M 2>/dev/null | head -n 12); do echo "-- $f"; tail -n 150 "$f"; done; true')
+
+
 def parse_steps(output):
     """The {"steps": [...]} line a billing browser script ends with; one failed step when there is none."""
     record = fx.last_json(output)
@@ -438,10 +442,13 @@ def billing_usage_categories(m):
     found = fx.last_json(text)
     steps.add('F13-02', 'relayed terminal, exec, SSH/SCP/SFTP/rsync, file transfer and private access are each recorded, and billing grows by exactly the charged paths',
               code == 0 and found.get('status') == 'PASS', json.dumps(found) if found else last_error(text))
-    if code:  # what each end knew about the port, for the diagnostics log
-        for end, where in (('peer', peer_prefix), ('sender', prefix)):
-            seen = m.at(where, 'ss -ltn; %s status --json; %s machine list --all --json' % (fx.PB, fx.PB), check=False, timeout=120)
-            print('%s after the failure:\n%s' % (end, seen.stdout[-6000:]))
+    if code:  # what each end knew about the port, kept beside the check's log
+        seen = []
+        for end, where, name in (('peer', peer_prefix, peer), ('sender', prefix, sender)):
+            user = m.at(where, 'ss -ltn; %s status --json; %s machine list --all --json' % (fx.PB, fx.PB), check=False, timeout=120)
+            logs = docker_exec(fx.HOST, name, ENDS_LOGS, timeout=120, check=False)
+            seen.append('== %s\n%s\n%s' % (end, user.stdout[-6000:], logs.stdout[-60000:]))
+        fx.keep('billing-usage-categories-ends', '\n'.join(seen))
     start = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 3600))
     before = edge_bytes(usage_since(m, state, start))
     m.at(prefix, 'head -c %d /dev/urandom > edge.bin; (nohup python3 -m http.server 9317 --bind 127.0.0.1 >/dev/null 2>&1 &); sleep 1' % EDGE_BYTES)
