@@ -243,7 +243,7 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 			if directory, dirErr := processDiagnosticsDirectory(ctx, executed); dirErr == nil {
 				_ = recordUnexpectedFailureCause(directory, operation, diagnosticReference, err)
 			}
-		} else if capturesSetupFailure(failure.kind, operation) {
+		} else if capturesSetupFailure(failure.kind, operation, failure.owner) {
 			setupFault = reporter.CaptureSetupFailure(faultCtx, processComponent(args), operation, "command", "command_failed", err)
 			diagnosticReference = setupFault.SupportReference
 			if directory, dirErr := processDiagnosticsDirectory(ctx, executed); dirErr == nil {
@@ -947,8 +947,13 @@ func subcommandOwnsVersionFlag(root *cobra.Command, args []string) bool {
 // exception. These print a support reference the user is told to share; an observed-only failure left that reference
 // with no GlitchTip event (2026.12.01.1 macOS: support_66b79296, support_e53725b7), so support could not see why the
 // computer was not added. Admission and flood limits still bound the volume.
-func capturesSetupFailure(kind commandFailureKind, operation string) bool {
+func capturesSetupFailure(kind commandFailureKind, operation string, owner error) bool {
 	if kind != commandOperational && kind != commandDeadline && kind != commandRejected {
+		return false
+	}
+	// A command's own refusal already says what happened and what to do (GO-46: the updater restarting). A failed
+	// update verification and a rolled-back update are failures worded as refusals, so those are still sent.
+	if refusal, ok := owner.(commandRejection); ok && refusal.reason != commandRejectUpdateVerification && refusal.reason != commandRejectUpdateNotReady {
 		return false
 	}
 	switch operation {

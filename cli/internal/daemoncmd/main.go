@@ -177,6 +177,10 @@ func foregroundRecipeEnv(command *cobra.Command) foregroundChild {
 
 type exitCodeError struct{ code int }
 
+// ExitCodeError lets pb's final classifier see that a runtime command's exit status already had its owner: the
+// failure was printed and reported where it happened (GO-N: this type was unknown to it, so every one was sent again).
+type ExitCodeError = exitCodeError
+
 func (e exitCodeError) Error() string                            { return "" }
 func (e exitCodeError) ExitCode() int                            { return e.code }
 func commandArgs(args cobra.PositionalArgs) cobra.PositionalArgs { return args }
