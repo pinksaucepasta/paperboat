@@ -77,9 +77,20 @@ func (e *ControlError) DiagnosticCode() string {
 		return "updater_update_failed"
 	case "check_failed":
 		return "updater_check_failed"
+	case "activation_pending":
+		return "updater_activation_pending"
 	default:
 		return "control_request_failed"
 	}
+}
+
+// DiagnosticStatus marks the busy refusal (another update or activation owns the machine) as a 409 conflict, so
+// fault projection records it as rejected rather than a failure (GO-4N); real failures keep status 0 and report.
+func (e *ControlError) DiagnosticStatus() int {
+	if e != nil && e.Code == "activation_pending" {
+		return 409
+	}
+	return 0
 }
 
 func boundedControlErrorMessage(err error) string {
