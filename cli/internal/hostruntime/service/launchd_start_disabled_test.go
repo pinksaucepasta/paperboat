@@ -56,3 +56,41 @@ func TestLaunchdStartAndEnableRefuseADisabledLabel(t *testing.T) {
 		}
 	}
 }
+
+// loadedDisabledLaunchd is a disabled label that is still loaded and running: a baseline being restored.
+type loadedDisabledLaunchd struct{ disabledLaunchd }
+
+func (r *loadedDisabledLaunchd) Run(ctx context.Context, name string, args ...string) error {
+	_, err := r.Output(ctx, name, args...)
+	return err
+}
+
+func (r *loadedDisabledLaunchd) Output(ctx context.Context, name string, args ...string) (string, error) {
+	switch args[0] {
+	case "print":
+		r.calls = append(r.calls, append([]string{name}, args...))
+		return "state = running\nactive count = 1\npid = 42\n", nil
+	case "kickstart":
+		r.calls = append(r.calls, append([]string{name}, args...))
+		return "", nil
+	}
+	return r.disabledLaunchd.Output(ctx, name, args...)
+}
+
+// The GO-4Q refusal is only for a label launchd would not bootstrap: a disabled label that is still loaded starts
+// and enables as before.
+func TestLaunchdStartAndEnableKeepALoadedDisabledLabel(t *testing.T) {
+	for name, call := range map[string]func(LaunchdController, context.Context) error{
+		"Start":  func(c LaunchdController, ctx context.Context) error { return c.Start(ctx, "/x/daemon.plist") },
+		"Enable": func(c LaunchdController, ctx context.Context) error { return c.Enable(ctx, "/x/daemon.plist") },
+	} {
+		runner := &loadedDisabledLaunchd{}
+		controller := LaunchdController{Runner: runner, UID: 502, Label: DaemonLabel}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		err := call(controller, ctx)
+		cancel()
+		if err != nil {
+			t.Fatalf("%s: err=%v calls=%v", name, err, runner.calls)
+		}
+	}
+}

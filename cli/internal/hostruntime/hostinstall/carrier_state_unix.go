@@ -276,7 +276,32 @@ func (s unixCarrierInstallation) finishFileRollback() error {
 	if err := removeInstallFile(s.paths.workerNext); err != nil {
 		return err
 	}
+	// hostd and the worker are back on the baseline: the journaled candidate's session owner is withdrawn now, while
+	// the journal that names it still exists, so a kill or a failed withdraw leaves it for recovery to retry (GO-4E).
+	if err := withdrawJournaledCandidate(context.Background(), s.paths, s.request.UID, journaledCandidateRunner); err != nil {
+		return err
+	}
 	return removeJournal(s.paths.journal)
+}
+
+// journaledCandidateRunner runs the session-owner unit commands of withdrawJournaledCandidate; tests replace it.
+var journaledCandidateRunner service.Runner = service.ExecRunner{}
+
+// withdrawJournaledCandidate withdraws the session owner of the candidate the install journal names, as recovery
+// does (withdrawInterruptedCandidate). No journal (a signed update keeps none): nothing to withdraw here.
+func withdrawJournaledCandidate(ctx context.Context, paths installPaths, uid int, runner service.Runner) error {
+	journal, err := loadJournal(paths.journal)
+	if installNotExistOnly(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	request, active, err := recoveryRequest(paths, uid, journal)
+	if err != nil {
+		return err
+	}
+	return withdrawInterruptedCandidate(ctx, paths, request, active, runner, journal.Source, journal.PreviousSessionOwner)
 }
 
 // baselineHostd is the native view of the baseline hostd generation a rollback restores.

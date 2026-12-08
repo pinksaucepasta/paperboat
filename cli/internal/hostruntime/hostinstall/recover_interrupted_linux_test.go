@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 )
 
@@ -266,5 +267,71 @@ func TestFailedServiceRestoreKeepsTheCandidateSessionOwner(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(runner.commands, "\n"), "disable --now paperboat-session-owner-") {
 		t.Fatalf("the candidate's session owner was stopped before the services were restored: %v", runner.commands)
+	}
+}
+
+// GO-4E: an in-process rollback ends in finishFileRollback, which used to remove the journal while the candidate's
+// session owner was still published; a kill before the installer's own withdraw left that descriptor with nothing
+// to retry it. The restore withdraws the journaled candidate before the journal goes.
+func TestFileRollbackWithdrawsTheJournaledCandidateBeforeTheJournal(t *testing.T) {
+	paths, request, _ := interruptedInstall(t)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staged := filepath.Join(paths.root, "candidate")
+	if err = os.WriteFile(staged, image, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := installsource.Inspect(staged, "candidate", installsource.Custom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinDir := filepath.Join(paths.root, "pins", candidate.SHA256)
+	if err = os.MkdirAll(pinDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(staged, filepath.Join(pinDir, "pb")); err != nil {
+		t.Fatal(err)
+	}
+	journal, err := loadJournal(paths.journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal.Source = candidate // the killed install was installing the candidate
+	if err = writeJournal(paths.journal, journal); err != nil {
+		t.Fatal(err)
+	}
+	runner := &withdrawRunner{}
+	catalog := sessionOwnerCatalogAt(paths, request)
+	catalog.Runner = runner
+	journaledCandidateRunner = runner
+	defer func() { journaledCandidateRunner = service.ExecRunner{} }()
+	runtimeRoot := filepath.Join(paths.root, "runtime")
+	if err = os.Mkdir(runtimeRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d := sessionowner.Descriptor{Schema: sessionowner.Schema, Generation: candidate.SHA256[:32], Instance: paths.instance, Source: candidate,
+		Executable: filepath.Join(pinDir, "pb"), RuntimeRoot: runtimeRoot, InitialStore: true, Endpoint: filepath.Join(paths.root, "owner", "control.sock"),
+		UID: request.UID, GID: request.GID, Workspace: paths.root, Shell: "/bin/sh"}
+	if err = catalog.Publish(context.Background(), d); err != nil {
+		t.Fatal(err)
+	}
+	descriptor, err := sessionowner.Find(catalog.Root, d.Generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = (unixCarrierInstallation{request: request, paths: paths}).finishFileRollback(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Lstat(paths.journal); !os.IsNotExist(err) {
+		t.Fatalf("journal left behind: %v", err)
+	}
+	if _, err = os.Lstat(descriptor); !os.IsNotExist(err) {
+		t.Fatalf("the journal went while the candidate's session-owner descriptor stayed: %v", err)
 	}
 }
