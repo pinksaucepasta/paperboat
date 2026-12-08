@@ -19,7 +19,7 @@ func statusCommand() *cobra.Command {
 		RunE: func(command *cobra.Command, args []string) error {
 			client, snapshot, err := localDaemonSnapshot(command, installDependenciesOf(command.Context()).installService)
 			if err != nil {
-				return fmt.Errorf("read local Paperboat status: %w", err)
+				return fmt.Errorf("read local Paperboat status: %w", explainNoLocalService(err))
 			}
 			// Signed out (revoked, or never added): say so like every other command, with the sign-in step.
 			if snapshot.DaemonState == "awaiting_enrollment" {

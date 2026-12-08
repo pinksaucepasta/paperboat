@@ -583,7 +583,7 @@ recovery instructions before retrying an operation that may have created resourc
 	resolve.Args = commandArgs(resolve.Args)
 	resolveRun := resolve.RunE
 	resolve.RunE = func(command *cobra.Command, args []string) error {
-		return rejectDaemonAccount(resolveRun(command, args))
+		return explainNoLocalService(rejectDaemonAccount(resolveRun(command, args)))
 	}
 	root.AddCommand(resolve)
 	approve := daemoncmd.ApproveCommand()
@@ -593,7 +593,7 @@ recovery instructions before retrying an operation that may have created resourc
 		if revoke, _ := command.Flags().GetBool("revoke"); revoke {
 			return localArgumentError("pb approve only approves a peer. To revoke a machine, run `pb machine revoke <machine>`; it asks for confirmation and ends that machine's enrollment.")
 		}
-		return rejectApprovalRefusal(rejectDaemonAccount(approveRun(command, args)))
+		return explainNoLocalService(rejectApprovalRefusal(rejectDaemonAccount(approveRun(command, args))))
 	}
 	root.AddCommand(approve)
 	root.AddCommand(privilegedServiceOperationCommand())

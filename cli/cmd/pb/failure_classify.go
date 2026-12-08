@@ -329,7 +329,7 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 		case commandPreparationFailure:
 			// A computer that was never added: the step is the answer and the missing record only shows it (GO-6G). Every
 			// other preparation step is classified by its cause.
-			if owner.step == prepareMachineNotAdded {
+			if owner.step == prepareMachineNotAdded || owner.step == prepareServiceStopped {
 				set(commandRejected, current)
 				continue
 			}

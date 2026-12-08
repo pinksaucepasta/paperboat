@@ -97,7 +97,7 @@ func runAccessTunnel(command *cobra.Command, args []string) error {
 	listenWarning(command, normalized)
 	runtime, err := accessDependenciesOf(command.Context()).tunnelRuntime()
 	if err != nil {
-		return err
+		return explainNoLocalService(err)
 	}
 	session, err := runtime.Start(command.Context(), args[0], normalized)
 	if err != nil {

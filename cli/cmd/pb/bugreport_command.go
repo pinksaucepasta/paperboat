@@ -27,7 +27,7 @@ func bugreportCommand() *cobra.Command {
 			upload, _ := command.Flags().GetBool("upload")
 			localClient, _, err := localDaemonSnapshot(command, installDependenciesOf(command.Context()).installService)
 			if err != nil {
-				return fmt.Errorf("start local Paperboat daemon: %w", err)
+				return fmt.Errorf("start local Paperboat daemon: %w", explainNoLocalService(err))
 			}
 			var server bugreportpkg.Server
 			if upload {
