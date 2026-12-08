@@ -251,6 +251,12 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 		case usageError, unsupportedJSONOutputError, *preferences.InvalidError:
 			set(commandUsage, current)
 			continue
+		case *hostruntimecmd.CommandFailure:
+			// sudo refused or is missing (GO-4T reached through pb install): the user grants the rights.
+			if hostruntimecmd.SudoRefused(owner) {
+				set(commandRejected, current)
+				continue
+			}
 		case managedssh.NativeLaunchError:
 			set(commandUnexpected, current)
 			continue
@@ -344,7 +350,7 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 		case errUsage:
 			set(commandUsage, current)
 			continue
-		case tunnelrouterules.ErrInvalid, api.ErrUnauthenticated, config.ErrSecretNotFound, config.ErrNoCredentials, environmentmanager.ErrVaultPending, environmentmanager.ErrVaultNotSetUp, environmentmanager.ErrVaultLocked, environmentmanager.ErrVaultChanged, environmentmanager.ErrVaultTeamGrantRequired, environmentmanager.ErrVariableNotConfigured, identitybootstrap.ErrPairingRequired, identitybootstrap.ErrEnrollmentExpired, preferences.ErrChanged, preferences.ErrBusy, localwait.ErrMachineNotFound, localwait.ErrMachineAmbiguous, resolver.ErrMachineNotFound, resolver.ErrMachineAmbiguous, resolver.ErrSharedSessionAuthority, localwait.ErrInvalid, tailnet.ErrAuthority, tailnet.ErrAdmission:
+		case tunnelrouterules.ErrInvalid, api.ErrUnauthenticated, config.ErrSecretNotFound, config.ErrNoCredentials, environmentmanager.ErrVaultPending, environmentmanager.ErrVaultNotSetUp, environmentmanager.ErrVaultLocked, environmentmanager.ErrVaultChanged, environmentmanager.ErrVaultTeamGrantRequired, environmentmanager.ErrVariableNotConfigured, identitybootstrap.ErrPairingRequired, identitybootstrap.ErrEnrollmentExpired, preferences.ErrChanged, preferences.ErrBusy, localdaemon.ErrServiceNotInstalled, localwait.ErrMachineNotFound, localwait.ErrMachineAmbiguous, resolver.ErrMachineNotFound, resolver.ErrMachineAmbiguous, resolver.ErrSharedSessionAuthority, localwait.ErrInvalid, tailnet.ErrAuthority, tailnet.ErrAdmission:
 			set(commandRejected, current)
 			continue
 		case tunnel.ErrTransportLost, localapi.ErrTransportUnavailable, localapi.ErrDaemonNotAnswering:
@@ -393,7 +399,12 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 			// A local daemon dial is joined with ErrTransportUnavailable; that sentinel already names a missing socket or
 			// pipe, so its ENOENT is not a second, unexplained failure (GO-Z, GO-3G).
 			daemonUnreachable := slices.Contains(children, localapi.ErrTransportUnavailable)
+			// Windows says "not installed" with its own errno beside the sentinel (ERROR_SERVICE_DOES_NOT_EXIST).
+			unregistered := slices.Contains(children, localdaemon.ErrServiceNotInstalled)
 			for _, child := range children {
+				if unregistered && child == error(syscall.Errno(1060)) {
+					continue
+				}
 				if daemonUnreachable && missingEndpoint(child) {
 					continue
 				}

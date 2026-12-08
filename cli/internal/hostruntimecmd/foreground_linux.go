@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
@@ -48,6 +49,30 @@ const (
 	foregroundStopLimit  = 60 * time.Second
 	foregroundPairLimit  = 5 * time.Minute
 )
+
+// errForegroundRefused marks a start the deployment has to fix (its settings, its state volume, a second start) or
+// an enrollment whose child already reported itself.
+var errForegroundRefused = errors.New("pb daemon --foreground was refused")
+
+type foregroundRefusal string
+
+func (e foregroundRefusal) Error() string { return string(e) }
+func (foregroundRefusal) Unwrap() error   { return errForegroundRefused }
+
+// reportForegroundStartFailure prints and reports a failed start. It is the only report: pb's final classifier sees
+// the exit status alone. A refusal, a stop or a full or read-only disk (and whatever else the failing step names as
+// expected) is observed; anything else, or anything joined beside those, is sent with a support reference.
+func reportForegroundStartFailure(ctx context.Context, stderr io.Writer, err error, expected ...error) {
+	message := "paperboat container: " + err.Error()
+	expected = append(expected, errForegroundRefused, context.Canceled, context.DeadlineExceeded, syscall.EROFS, syscall.ENOSPC, syscall.EDQUOT)
+	if ctx.Err() != nil || runtimeCausesOnly(err, expected...) {
+		fmt.Fprintln(stderr, message)
+		observeRuntimeFailure(ctx, "daemon", err)
+		return
+	}
+	fault := errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "daemon", "command", "unexpected_cli_failure", err)
+	fmt.Fprintln(stderr, message+"\npaperboat container: Support reference: "+fault.SupportReference+". Run `pb bugreport --upload` to send the details.")
+}
 
 // ForegroundDiagnosticsDirectory is where the supervisor keeps its own diagnostics, under its state directory
 // (the supplied image puts that on its state volume through XDG_STATE_HOME).
@@ -84,10 +109,10 @@ func foregroundFromEnv(environ func(string) string) (foregroundConfig, error) {
 	}
 	parsed, err := url.Parse(controlURL)
 	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return foregroundConfig{}, errors.New("PAPERBOAT_CONTROL_URL must be an https URL (this build has no usable default)")
+		return foregroundConfig{}, foregroundRefusal("PAPERBOAT_CONTROL_URL must be an https URL (this build has no usable default)")
 	}
 	if workspace := environ("PAPERBOAT_WORKSPACE"); workspace != "" && workspace != foregroundWorkspace {
-		return foregroundConfig{}, errors.New("PAPERBOAT_WORKSPACE must be " + foregroundWorkspace)
+		return foregroundConfig{}, foregroundRefusal("PAPERBOAT_WORKSPACE must be " + foregroundWorkspace)
 	}
 	return foregroundConfig{controlURL: strings.TrimRight(controlURL, "/"), token: strings.TrimSpace(environ("PAPERBOAT_ENROLLMENT_CREDENTIAL")), machineID: environ("PAPERBOAT_MACHINE_ID")}, nil
 }
@@ -100,8 +125,8 @@ func RunForeground(ctx context.Context, stdout, stderr io.Writer) int {
 	// would orphan a child already started.
 	ctx, stopSignals := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer stopSignals()
-	fail := func(err error) int {
-		fmt.Fprintln(stderr, "paperboat container: "+err.Error())
+	fail := func(err error, expected ...error) int {
+		reportForegroundStartFailure(ctx, stderr, err, expected...)
 		if ctx.Err() != nil {
 			return 0 // a stop signal ended the start; the error above is what it interrupted
 		}
@@ -110,7 +135,7 @@ func RunForeground(ctx context.Context, stdout, stderr io.Writer) int {
 	// One supervisor per machine: a second start (a detached start, an entrypoint) is refused.
 	lock, held, _ := lockForeground()
 	if !held {
-		return fail(errors.New("pb daemon --foreground is already running on this machine"))
+		return fail(foregroundRefusal("pb daemon --foreground is already running on this machine"))
 	}
 	if lock != nil {
 		defer lock.Close()
@@ -137,7 +162,7 @@ func RunForeground(ctx context.Context, stdout, stderr io.Writer) int {
 	}
 	runtimeRoot, tokenFile := foregroundRuntime, filepath.Join(foregroundState, "hostd", "token")
 	if err := prepareForegroundState(runtimeRoot, tokenFile); err != nil {
-		return fail(err)
+		return fail(err, os.ErrPermission) // a state volume this user may not write
 	}
 	environ := foregroundEnvironment(os.Environ(), map[string]string{
 		"PAPERBOAT_RUNTIME_STATE_ROOT": runtimeRoot, "PAPERBOAT_RUNTIME_CURRENT": executable,
@@ -156,7 +181,7 @@ func RunForeground(ctx context.Context, stdout, stderr io.Writer) int {
 		return fail(fmt.Errorf("reading the enrolled machine identity failed: %w", err))
 	}
 	if config.machineID != "" && config.machineID != identity.MachineID {
-		return fail(errors.New("PAPERBOAT_MACHINE_ID is not the machine enrolled in this state volume; unset it or use a new volume"))
+		return fail(foregroundRefusal("PAPERBOAT_MACHINE_ID is not the machine enrolled in this state volume; unset it or use a new volume"))
 	}
 	shell := foregroundShell()
 	serveCtx, stopOwnerSocket := context.WithCancel(ctx)
@@ -250,7 +275,7 @@ func prepareForegroundState(runtimeRoot, tokenFile string) error {
 	}
 	info, err := os.Lstat(tokenFile)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || info.Size() != 32 || !ownedBy(info, foregroundUID, foregroundGID) {
-		return errors.New("unsafe service capability token: remove " + tokenFile + " and restart to create a new one")
+		return foregroundRefusal("unsafe service capability token: remove " + tokenFile + " and restart to create a new one")
 	}
 	return nil
 }
@@ -265,7 +290,7 @@ func ensureForegroundDir(path string, mode os.FileMode, uid, gid int) error {
 	switch {
 	case err == nil:
 		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return errors.New("unsafe path " + path + ": it must be a plain directory")
+			return foregroundRefusal("unsafe path " + path + ": it must be a plain directory")
 		}
 	case errors.Is(err, os.ErrNotExist):
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -281,7 +306,7 @@ func ensureForegroundDir(path string, mode os.FileMode, uid, gid int) error {
 		return fmt.Errorf("securing %s failed: %w", path, err)
 	}
 	if info, err := os.Lstat(path); err != nil || !info.IsDir() || info.Mode().Perm() != mode || !ownedBy(info, uid, gid) {
-		return errors.New("unsafe path " + path + ": wrong owner or mode")
+		return foregroundRefusal("unsafe path " + path + ": wrong owner or mode")
 	}
 	return nil
 }
@@ -304,7 +329,7 @@ func runtimeCommand(ctx context.Context, executable string, account *user.User, 
 // writes belongs to hostd. The one-shot token goes through an owner-only file, never a command line.
 func pairForeground(ctx context.Context, executable string, account *user.User, runtimeRoot string, config foregroundConfig, environ []string, stdout, stderr io.Writer) error {
 	if config.token == "" {
-		return errors.New("this machine is not enrolled: set PAPERBOAT_ENROLLMENT_CREDENTIAL to a token from pb machine add for the first start")
+		return foregroundRefusal("this machine is not enrolled: set PAPERBOAT_ENROLLMENT_CREDENTIAL to a token from pb machine add for the first start")
 	}
 	tokenPath := filepath.Join(runtimeRoot, "enrollment-token")
 	file, err := os.OpenFile(tokenPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
@@ -326,9 +351,12 @@ func pairForeground(ctx context.Context, executable string, account *user.User, 
 	}
 	if err := command.Run(); err != nil {
 		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			// The enrollment printed its own reason just above; an exit status alone says nothing.
-			return errors.New("enrolling this machine failed: the reason is printed above")
+		if errors.As(err, &exit) && exit.Exited() {
+			// The enrollment printed and reported its own reason just above; an exit status alone says nothing.
+			return foregroundRefusal("enrolling this machine failed: the reason is printed above")
+		}
+		if pairCtx.Err() != nil {
+			err = pairCtx.Err() // killed by the stop or the pairing limit, before it could say anything
 		}
 		return fmt.Errorf("enrolling this machine failed (create a new token with pb machine add and restart): %w", err)
 	}
@@ -358,7 +386,7 @@ func superviseHostdOnce(stop context.Context, executable string, account *user.U
 		err = command.Start()
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, "paperboat container: starting the Paperboat service failed: "+err.Error())
+		reportForegroundStartFailure(stop, stderr, fmt.Errorf("starting the Paperboat service failed: %w", err))
 		return foregroundExitConfig, false
 	}
 	exited := make(chan error, 1)
@@ -396,7 +424,7 @@ func foregroundDirs(environ func(string) string) (state, run string, err error) 
 	home := environ("HOME")
 	if !filepath.IsAbs(home) || filepath.Clean(home) == "/" {
 		// the home becomes the 0700 workspace: never "/"
-		return "", "", errors.New("pb daemon --foreground needs HOME set to an absolute directory other than /")
+		return "", "", foregroundRefusal("pb daemon --foreground needs HOME set to an absolute directory other than /")
 	}
 	stateBase := filepath.Join(home, ".local", "state")
 	if base := environ("XDG_STATE_HOME"); filepath.IsAbs(base) {
@@ -423,13 +451,13 @@ func applyUserForegroundLayout(environ func(string) string) error {
 	for _, key := range []string{"XDG_STATE_HOME", "XDG_RUNTIME_DIR"} {
 		if base := environ(key); filepath.IsAbs(base) {
 			if info, err := os.Lstat(base); err == nil && (!info.IsDir() || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid())) {
-				return errors.New(key + " " + base + " is not a directory this user owns; point it at one, or unset it")
+				return foregroundRefusal(key + " " + base + " is not a directory this user owns; point it at one, or unset it")
 			}
 		}
 	}
 	// The home becomes the 0700 workspace it owns: never another user's (sudo keeping the caller's HOME).
 	if info, err := os.Lstat(environ("HOME")); err == nil && info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
-		return errors.New("HOME " + environ("HOME") + " belongs to another user; run pb daemon --foreground with that user's own HOME (sudo -H)")
+		return foregroundRefusal("HOME " + environ("HOME") + " belongs to another user; run pb daemon --foreground with that user's own HOME (sudo -H)")
 	}
 	foregroundUID, foregroundGID = os.Geteuid(), os.Getegid()
 	foregroundRootUID, foregroundRootGID = foregroundUID, foregroundGID

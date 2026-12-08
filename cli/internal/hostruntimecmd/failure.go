@@ -90,12 +90,12 @@ var errAlreadyEnrolled = runtimeFailure("this OS user already has a Paperboat ma
 // exception: a signal stopping hostd (GO-3A), pairing an enrolled account again (GO-39), or sudo refusing or missing
 // (GO-4T). A failure joined beside any of them is still sent.
 func expectedRuntimeFailure(err error) bool {
-	return runtimeCausesOnly(err, errHostdStoppedServing, errAlreadyEnrolled) || sudoRefused(err)
+	return runtimeCausesOnly(err, errHostdStoppedServing, errAlreadyEnrolled) || SudoRefused(err)
 }
 
-// sudoRefused follows single wrappers to the authored failure that carries sudo's refusal. That failure also keeps
+// SudoRefused follows single wrappers to the authored failure that carries sudo's refusal. That failure also keeps
 // sudo's exit status and the install inventory's copy of the refusal among its causes.
-func sudoRefused(err error) bool {
+func SudoRefused(err error) bool {
 	for count := 0; err != nil && count < 8; count++ {
 		if failure, ok := err.(*CommandFailure); ok && failure != nil {
 			for _, cause := range failure.causes {

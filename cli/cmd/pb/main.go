@@ -33,6 +33,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/dnsfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	filetransfer "github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
@@ -954,6 +955,9 @@ func capturesSetupFailure(kind commandFailureKind, operation string, owner error
 	// A command's own refusal already says what happened and what to do (GO-46: the updater restarting). A failed
 	// update verification and a rolled-back update are failures worded as refusals, so those are still sent.
 	if refusal, ok := owner.(commandRejection); ok && refusal.reason != commandRejectUpdateVerification && refusal.reason != commandRejectUpdateNotReady {
+		return false
+	}
+	if failure, ok := owner.(*hostruntimecmd.CommandFailure); ok && hostruntimecmd.SudoRefused(failure) {
 		return false
 	}
 	switch operation {
