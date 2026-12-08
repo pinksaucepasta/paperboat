@@ -77,8 +77,6 @@ func (e *ControlError) DiagnosticCode() string {
 		return "updater_update_failed"
 	case "check_failed":
 		return "updater_check_failed"
-	case "activation_pending":
-		return "updater_activation_pending"
 	default:
 		return "control_request_failed"
 	}

@@ -387,6 +387,7 @@ func (c LaunchdController) startJob(ctx context.Context, path string, bootstrap,
 					continue
 				}
 			}
+			refusedSince = time.Time{} // accepted (or already loaded): a later refusal gets its own bound
 		}
 		// Plain kickstart starts a stopped job and leaves a running one alone, like systemctl start.
 		// A RunAtLoad job is already starting after bootstrap; -k killed it and paid a second
