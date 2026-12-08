@@ -73,6 +73,11 @@ class Steps:
         return False, '%d/%d steps failed: %s log %s' % (len(failed), len(self.rows), '; '.join(failed)[:260] or 'no step ran', log)
 
 
+# fails unless something on 127.0.0.1:%d serves /blob.bin within about 20 s
+SERVING = ('for i in $(seq 20); do python3 -c "import urllib.request as u; u.urlopen(\'http://127.0.0.1:%d/blob.bin\', timeout=5).read(1)" '
+           '2>/dev/null && exit 0; sleep 1; done; echo "nothing serves the port" >&2; exit 1')
+
+
 def parse_steps(output):
     """The {"steps": [...]} line a billing browser script ends with; one failed step when there is none."""
     record = fx.last_json(output)
@@ -428,10 +433,15 @@ def billing_usage_categories(m):
     fx.stage(prefix)
     fx.ready(prefix, peer)
     m.at(peer_prefix, 'mkdir -p blob && head -c %d /dev/urandom > blob/blob.bin && cd blob && (nohup python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &) && sleep 1' % (2 * 1024 * 1024))
+    m.at(peer_prefix, SERVING % 8765)  # a service that never started is this check's fault, not pb's
     code, text = fx.on_machine(prefix, 'usage_categories.py', [peer, '--private-port', '8765'], 3000)
     found = fx.last_json(text)
     steps.add('F13-02', 'relayed terminal, exec, SSH/SCP/SFTP/rsync, file transfer and private access are each recorded, and billing grows by exactly the charged paths',
               code == 0 and found.get('status') == 'PASS', json.dumps(found) if found else last_error(text))
+    if code:  # what each end knew about the port, for the diagnostics log
+        for end, where in (('peer', peer_prefix), ('sender', prefix)):
+            seen = m.at(where, 'ss -ltn; %s status --json; %s machine list --all --json' % (fx.PB, fx.PB), check=False, timeout=120)
+            print('%s after the failure:\n%s' % (end, seen.stdout[-6000:]))
     start = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 3600))
     before = edge_bytes(usage_since(m, state, start))
     m.at(prefix, 'head -c %d /dev/urandom > edge.bin; (nohup python3 -m http.server 9317 --bind 127.0.0.1 >/dev/null 2>&1 &); sleep 1' % EDGE_BYTES)

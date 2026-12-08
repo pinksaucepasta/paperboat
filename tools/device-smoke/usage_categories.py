@@ -263,7 +263,7 @@ def private_access(target, port, workspace):
         ended = forward.poll()
         said.seek(0)
         raise RuntimeError('private access never served the blob (last fetch: %s; pb access %s, said: %s)' % (
-            last, 'still running' if ended is None else 'exited %d' % ended, said.read().decode(errors='replace')[-600:]))
+            last, 'still running' if ended is None else 'exited %d' % ended, said.read().decode(errors='replace')[-2000:]))
     finally:
         forward.terminate()
         forward.wait()
