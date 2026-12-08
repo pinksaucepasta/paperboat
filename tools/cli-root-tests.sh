@@ -36,9 +36,19 @@ for path in /usr/local/libexec/paperboat /var/lib/paperboat-installer; do
 done
 trust_before=$(sudo sh -c "ls -1 ${trust_glob}*.crt 2>/dev/null" || true)
 
+# Root's tests get their own temp dir: a root test that changes its temp dir's parent or leaves root-owned files
+# must not break the caller's later builds ("mkdir /tmp/go-build…: permission denied").
+roottmp=/tmp/pb-root-tmp
+sudo rm -rf "$roottmp" && sudo install -d -m 0700 "$roottmp"
+caller="$(id -u):$(id -g)"
+clidir=$(pwd)
+
 cleanup() {
   status=$?
   set +e
+  sudo rm -rf "$roottmp"
+  sudo chmod 1777 /tmp
+  sudo chown -R "$caller" "$clidir" 2>/dev/null
   if [ "$(uname -s)" = Linux ]; then
     sudo systemctl disable --now paperboat-machineguard.service paperboat-machineguard-deny.service 2>/dev/null
     sudo rm -rf $guard_paths $install_created
@@ -62,7 +72,7 @@ trap 'exit 130' INT TERM
 
 userdownloads=$(go env GOMODCACHE)/cache/download
 proxy=$(go env GOPROXY)
-sudo -H env "PATH=$PATH" GOTOOLCHAIN=local GOCACHE=/tmp/pb-root-gocache GOPATH=/tmp/pb-root-gopath \
+sudo -H env "PATH=$PATH" TMPDIR="$roottmp" GOTMPDIR="$roottmp" GOTOOLCHAIN=local GOCACHE=/tmp/pb-root-gocache GOPATH=/tmp/pb-root-gopath \
   GOMODCACHE=/tmp/pb-root-gopath/pkg/mod GOPROXY="file://$userdownloads,$proxy" GOFLAGS=-modcacherw \
   PB_TWO_USER_UIDS=64001,64002 \
   python3 "$wrapper" ${PB_TESTWRAPPER_SAVE:+--save "$PB_TESTWRAPPER_SAVE"} go test -count=1 -timeout 30m "$@" $packages
