@@ -67,7 +67,7 @@ describe("terminal close codes", () => {
 })
 
 describe("reconnect delay", () => {
-  test("the first minute of an outage retries every second, then backs off to 15 s", () => {
+  test("the first minute of an outage retries every second, then every 2 s", () => {
     expect(nextReconnectDelay(1000, 0)).toBe(1000)
     expect(nextReconnectDelay(1000, 59_999)).toBe(1000)
     expect(nextReconnectDelay(1000, 60_000)).toBe(2000)

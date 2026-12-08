@@ -41,14 +41,19 @@ func browserFileFailure(remoteCode string) (string, string) {
 // closeFailure turns the WebSocket close reason into the terminal's outcome: the plan-limit close is a
 // denial (no reconnect loop); any other close is a plain end of stream.
 // closeFailure turns a WebSocket close into the terminal's outcome. A close without a code (1006: the
-// network dropped) or an unexplained 1001 (the edge going away) reconnects. Otherwise the reason is a typed code (shared/terminalend), or the close
+// network dropped) or a 1001 (the edge going away) without one of our reasons reconnects. Otherwise the reason is a typed code (shared/terminalend), or the close
 // number names it when the reason is empty; the state event carries the typed code, which the console
 // branches on and words, plus the raw close number and whether the close was clean.
 func closeFailure(code int, reason string, clean bool) error {
-	if code == 0 || code == 1006 || (code == 1000 || code == 1001) && reason == "" {
+	if code == 0 || code == 1006 || code == 1000 && reason == "" {
 		return io.EOF
 	}
 	ended := terminalend.Parse(reason)
+	// 1001 (going away: an edge or proxy restarting) reconnects like a dropped network unless its reason is one of
+	// ours; proxies put their own prose there.
+	if code == 1001 && (reason == "" || ended == terminalend.Protocol) {
+		return io.EOF
+	}
 	if reason == "" {
 		ended = terminalend.ForCloseCode(code)
 	}

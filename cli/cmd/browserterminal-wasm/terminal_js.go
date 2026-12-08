@@ -250,11 +250,6 @@ func (connection *browserTerminal) connectAndServe() error {
 		if err != nil {
 			return &terminalConnectError{state: "transport-error", code: "invalid_checkpoint", message: "The machine could not restore the terminal screen.", cause: err}
 		}
-		// The machine also starts past the cursor on its own when the output since it outgrew one attachment's
-		// queue: that is a gap too, and the page shows the snapshot with the marker instead of a partial replay.
-		if !atLiveBoundary && fromSequence != 0 && attachState.ReplayFrom > fromSequence {
-			gap = true
-		}
 		if gap {
 			checkpoint = append(checkpoint, terminalprotocol.ReplayGapMarker...)
 		}

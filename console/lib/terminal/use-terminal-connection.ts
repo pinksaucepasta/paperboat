@@ -37,7 +37,6 @@ import {
 } from "@/lib/terminal/mobile-keys"
 import { HeldInput, holdsInput } from "@/lib/terminal/held-input"
 import { createLivenessProbe } from "@/lib/terminal/liveness-probe"
-import { compareSequence, keepsScreenOnAttach, normalizeSequence, placeOutput } from "@/lib/terminal/replay-resume"
 import { endedMessage, nextReconnectDelay, reconnectWait, terminalCloseCodes, ticketCloseCode, workerCloseCode } from "@/lib/terminal/close-codes"
 import { paletteSequence, type TerminalTheme } from "@/lib/terminal/themes"
 
@@ -73,6 +72,40 @@ export function terminalCanAttach(session: Pick<TerminalSession, "state" | "desi
   // `browser-session` (guests) reports the raw runtime state "running"; the other endpoints say
   // attached or detached for the same thing.
   return session.desired_state === "open" && ["attached", "detached", "running", "unavailable"].includes(session.state)
+}
+
+function normalizeSequence(value: string): string {
+  if (!/^\d{1,20}$/.test(value)) throw new Error("The terminal returned an invalid sequence number.")
+  return value.replace(/^0+(?=\d)/, "")
+}
+
+function compareSequence(left: string, right: string): number {
+  const a = normalizeSequence(left)
+  const b = normalizeSequence(right)
+  if (a.length !== b.length) return a.length < b.length ? -1 : 1
+  return a === b ? 0 : a < b ? -1 : 1
+}
+
+function subtractSequence(left: string, right: string): string {
+  const a = normalizeSequence(left)
+  const b = normalizeSequence(right)
+  if (compareSequence(a, b) < 0) throw new Error("Terminal output sequences moved backwards.")
+  let borrow = 0
+  let result = ""
+  for (let offset = 0; offset < a.length; offset++) {
+    const aIndex = a.length - 1 - offset
+    const bIndex = b.length - 1 - offset
+    let digit = Number(a[aIndex]) - borrow - (bIndex >= 0 ? Number(b[bIndex]) : 0)
+    borrow = digit < 0 ? 1 : 0
+    if (digit < 0) digit += 10
+    result = String(digit) + result
+  }
+  return result.replace(/^0+(?=\d)/, "")
+}
+
+function sequenceOffset(later: string, earlier: string): number {
+  const difference = subtractSequence(later, earlier)
+  return difference.length > 7 ? Number.MAX_SAFE_INTEGER : Number(difference)
 }
 
 function apiErrorMessage(error: unknown): string {
@@ -145,8 +178,6 @@ export function useTerminalConnection({
   const [reconnects, setReconnects] = useState(0)
   // Output frames the host sent again that were already on screen.
   const [replays, setReplays] = useState(0)
-  // Reattaches that kept the screen and replayed the missed output instead of resetting to a snapshot.
-  const [resumes, setResumes] = useState(0)
   // Checkpoints the machine sent again on one connection after the edge dropped output the page could
   // not keep up with: a repaint, not a reconnect.
   const [resyncs, setResyncs] = useState(0)
@@ -823,14 +854,7 @@ export function useTerminalConnection({
           setMobileModifiers(noMobileModifiers)
         }
         const screenSequence = normalizeSequence(event.screen_sequence)
-        // A new connection whose replay starts at or before what this page already shows: keep the screen and
-        // let the replayed output fill the gap (the output handler drops what was already drawn, by sequence).
-        // A resync, a first attach or a replay that starts past the page (the gap marker is in the screen)
-        // resets to the host's screen instead.
-        const shown = displaySequenceRef.current
-        const resumed = shown !== null && keepsScreenOnAttach(resync, shown, event.from_sequence)
-        if (resumed) setResumes((count) => count + 1)
-        if (!resumed) try {
+        try {
           // The host's screen is authoritative on every attach: it replaces the whole terminal, so partial
           // escape sequences, scrollback and the cells of the old screen cannot leak across attachments.
           const fresh = newCoreRef.current?.()
@@ -876,19 +900,21 @@ export function useTerminalConnection({
         const start = normalizeSequence(event.start_sequence)
         const next = normalizeSequence(event.next_sequence)
         const current = displaySequenceRef.current
-        const placed = placeOutput(current, start, next, event.data)
-        if (placed.kind === "seen" && current !== null) {
+        if (current !== null && compareSequence(next, current) <= 0) {
           setReplays((count) => count + 1)
           acknowledge(connectionID, current)
           return
         }
-        if (placed.kind !== "draw") {
+        if (current !== null && compareSequence(start, current) > 0) {
           setError("Some output was lost. Restoring the current screen.")
           dropConnection(connectionID)
           scheduleReconnect()
           return
         }
-        const data = placed.data
+        const data =
+          current !== null && compareSequence(start, current) < 0
+            ? event.data.subarray(sequenceOffset(current, start))
+            : event.data
         try {
           if (event.channel === 2) {
             const geometry = /^\x1b\[8;([1-9]\d{0,2});([1-9]\d{0,2})t$/.exec(new TextDecoder().decode(data))
@@ -1088,7 +1114,6 @@ export function useTerminalConnection({
     role,
     reconnects,
     replays,
-    resumes,
     resyncs,
     lastClose,
     error,
