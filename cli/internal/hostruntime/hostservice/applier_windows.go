@@ -23,10 +23,12 @@ var (
 	powerClearRequest  = windows.NewLazySystemDLL("kernel32.dll").NewProc("PowerClearRequest")
 )
 
+// REASON_CONTEXT: its union's largest arm (Detailed: module, id, count, strings) sets the size Windows reads.
 type powerRequestContext struct {
 	Version            uint32
 	Flags              uint32
 	SimpleReasonString *uint16
+	_                  [16]byte // the rest of the Detailed arm, so Windows never reads past the struct
 }
 
 type platformApplier struct {

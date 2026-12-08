@@ -5,6 +5,7 @@ package windowsopenssh
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 
 	"golang.org/x/sys/windows"
@@ -40,11 +41,14 @@ func serviceOwnerQueryACL(existing *windows.ACL, owner *windows.SID) (*windows.A
 	if existing == nil || owner == nil || !owner.IsValid() {
 		return nil, ErrServiceOwnership
 	}
-	return windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
+	acl, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
 		AccessPermissions: windows.SERVICE_QUERY_CONFIG | windows.SERVICE_QUERY_STATUS,
 		AccessMode:        windows.GRANT_ACCESS, Inheritance: windows.NO_INHERITANCE,
 		Trustee: windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: windows.TRUSTEE_IS_USER, TrusteeValue: windows.TrusteeValueFromSID(owner)},
 	}}, existing)
+	// TrusteeValue is a uintptr: the GC does not see owner through it.
+	runtime.KeepAlive(owner)
+	return acl, err
 }
 
 func serviceDACLString(acl *windows.ACL) (string, error) {
@@ -58,7 +62,10 @@ func serviceDACLString(acl *windows.ACL) (string, error) {
 	if err := descriptor.SetDACL(acl, true, false); err != nil {
 		return "", err
 	}
-	return descriptor.String(), nil
+	value := descriptor.String()
+	// The descriptor stores acl as a raw pointer the GC does not see.
+	runtime.KeepAlive(acl)
+	return value, nil
 }
 
 // Grant only observation rights on this owner's already-verified service.

@@ -122,6 +122,7 @@ func getCurrentProcessSecurityDescriptor() (*windows.SECURITY_DESCRIPTOR, error)
 		},
 	}}
 	dacl, err := windows.ACLFromEntries(access, nil)
+	runtime.KeepAlive(sid) // TrusteeValue is a uintptr the GC does not see
 	if err != nil {
 		return nil, wrapErr(err)
 	}
@@ -134,6 +135,7 @@ func getCurrentProcessSecurityDescriptor() (*windows.SECURITY_DESCRIPTOR, error)
 		return nil, wrapErr(err)
 	}
 	sd, err = sd.ToSelfRelative()
+	runtime.KeepAlive(dacl) // the absolute descriptor held dacl as a raw pointer the GC does not see
 	if err != nil {
 		return nil, wrapErr(err)
 	}

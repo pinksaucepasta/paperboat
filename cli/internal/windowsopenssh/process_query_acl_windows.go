@@ -4,6 +4,7 @@ package windowsopenssh
 
 import (
 	"fmt"
+	"runtime"
 
 	"golang.org/x/sys/windows"
 )
@@ -12,11 +13,14 @@ func sshdProcessOwnerQueryACL(existing *windows.ACL, owner *windows.SID) (*windo
 	if existing == nil || owner == nil || !owner.IsValid() {
 		return nil, ErrServiceOwnership
 	}
-	return windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
+	acl, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
 		AccessPermissions: windows.PROCESS_QUERY_LIMITED_INFORMATION,
 		AccessMode:        windows.GRANT_ACCESS, Inheritance: windows.NO_INHERITANCE,
 		Trustee: windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: windows.TRUSTEE_IS_USER, TrusteeValue: windows.TrusteeValueFromSID(owner)},
 	}}, existing)
+	// TrusteeValue is a uintptr: the GC does not see owner through it.
+	runtime.KeepAlive(owner)
+	return acl, err
 }
 
 // The SYSTEM wrapper calls this only with the handle of its own newly-created

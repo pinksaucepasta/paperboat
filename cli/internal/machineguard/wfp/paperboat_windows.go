@@ -207,6 +207,7 @@ func blobCondition(key windows.GUID, kind wtFwpDataType, v unsafe.Pointer) wtFwp
 }
 func sidDescriptor(sid *windows.SID) (*windows.SECURITY_DESCRIPTOR, error) {
 	acl, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{AccessPermissions: cFWP_ACTRL_MATCH_FILTER, AccessMode: windows.GRANT_ACCESS, Trustee: windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: windows.TRUSTEE_IS_USER, TrusteeValue: windows.TrusteeValueFromSID(sid)}}}, nil)
+	runtime.KeepAlive(sid) // TrusteeValue is a uintptr the GC does not see
 	if err != nil {
 		return nil, err
 	}
@@ -217,7 +218,9 @@ func sidDescriptor(sid *windows.SID) (*windows.SECURITY_DESCRIPTOR, error) {
 	if err = sd.SetDACL(acl, true, false); err != nil {
 		return nil, err
 	}
-	return sd.ToSelfRelative()
+	relative, err := sd.ToSelfRelative()
+	runtime.KeepAlive(acl) // sd holds acl as a raw pointer the GC does not see
+	return relative, err
 }
 
 var (
