@@ -80,3 +80,53 @@ func TestStreamOpenRequiresExactIdentityAndRouteFields(t *testing.T) {
 		})
 	}
 }
+
+func TestStreamOpenResumeFieldsRoundTrip(t *testing.T) {
+	open := testStreamOpen()
+	open.Kind = "websocket"
+	for i := range open.ResumeID {
+		open.ResumeID[i] = byte(0xa0 + i)
+	}
+	open.ResumeFrom = 1<<40 + 7
+	open.AttachSeq = 3
+	var wire bytes.Buffer
+	if err := WriteStreamOpen(&wire, open); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if !bytes.Contains(wire.Bytes(), []byte(`"resume_id":"a0a1a2a3a4a5a6a7a8a9aaabacadaeaf"`)) {
+		t.Fatalf("resume id not hex encoded: %s", wire.Bytes())
+	}
+	decoded, err := ReadStreamOpen(&wire)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if decoded != open {
+		t.Fatalf("decoded = %+v, want %+v", decoded, open)
+	}
+
+	plain := testStreamOpen()
+	wire.Reset()
+	if err := WriteStreamOpen(&wire, plain); err != nil {
+		t.Fatalf("write plain: %v", err)
+	}
+	if bytes.Contains(wire.Bytes(), []byte("resume")) || bytes.Contains(wire.Bytes(), []byte("attach_seq")) {
+		t.Fatalf("non-resumable preface carries resume fields: %s", wire.Bytes())
+	}
+
+	orphan := testStreamOpen()
+	orphan.AttachSeq = 1
+	if err := orphan.Validate(); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("attach seq without resume id: %v", err)
+	}
+	for _, bad := range []string{`"abc"`, `"zz000000000000000000000000000000"`, `"a0a1a2a3a4a5a6a7a8a9aaabacadaeaf00"`} {
+		payload := []byte(`{"protocol":"paperboat.connector","version":"1.0","account_id":"acct_1","tunnel_id":"tunnel_1","connector_id":"connector_1","session_id":"session_1","process_generation":2,"generation":3,"route_id":"route_1","request_id":"request_1","kind":"http","resume_id":` + bad + `}`)
+		var badWire bytes.Buffer
+		var length [4]byte
+		binary.BigEndian.PutUint32(length[:], uint32(len(payload)))
+		badWire.Write(length[:])
+		badWire.Write(payload)
+		if _, err := ReadStreamOpen(&badWire); err == nil {
+			t.Fatalf("malformed resume id %s accepted", bad)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package connectorprotocol
 
 import (
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 
@@ -42,6 +43,37 @@ type StreamOpen struct {
 	// request share one ID. Optional: older edges omit it and older devices
 	// ignore it. Diagnostic only; it never takes part in authorization.
 	SupportReference string `json:"support_reference,omitempty"`
+	// ResumeID names a resumable upgraded stream (shared/connectorprotocol/
+	// resume). Zero means the stream is not resumable; then ResumeFrom and
+	// AttachSeq must be zero too. A non-zero AttachSeq marks a reattach of a
+	// parked stream: ResumeFrom is the sender's received application-byte count.
+	ResumeID   ResumeID `json:"resume_id,omitzero"`
+	ResumeFrom uint64   `json:"resume_from,omitempty"`
+	AttachSeq  uint64   `json:"attach_seq,omitempty"`
+}
+
+// ResumeID is the 128-bit random identifier of a resumable stream, encoded on
+// the wire as 32 lowercase hex characters.
+type ResumeID [16]byte
+
+func (id ResumeID) IsZero() bool { return id == ResumeID{} }
+
+func (id ResumeID) MarshalText() ([]byte, error) {
+	out := make([]byte, hex.EncodedLen(len(id)))
+	hex.Encode(out, id[:])
+	return out, nil
+}
+
+func (id *ResumeID) UnmarshalText(text []byte) error {
+	if len(text) != hex.EncodedLen(len(id)) {
+		return ErrInvalidInput
+	}
+	var decoded ResumeID
+	if _, err := hex.Decode(decoded[:], text); err != nil {
+		return ErrInvalidInput
+	}
+	*id = decoded
+	return nil
 }
 
 func (s StreamOpen) Validate() error {
@@ -56,6 +88,9 @@ func (s StreamOpen) Validate() error {
 		return ErrInvalidInput
 	}
 	if s.SupportReference != "" && !supportref.Valid(s.SupportReference) {
+		return ErrInvalidInput
+	}
+	if s.ResumeID.IsZero() && (s.ResumeFrom != 0 || s.AttachSeq != 0) {
 		return ErrInvalidInput
 	}
 	return nil
