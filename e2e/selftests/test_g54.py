@@ -43,6 +43,8 @@ class Registration(unittest.TestCase):
         self.assertEqual(len({label for label, *_ in rows}), len(rows))
         self.assertIn(['exec', 'box-1', '--', 'true'], [args for label, args, *_ in rows if label.startswith('offline')])
         self.assertEqual([label for label, _, _, signed_out in rows if signed_out], ['signed out: machine list', 'signed out: exec'])
+        # pb accepts and sanitizes any machine name: renaming the shared target here would lose it for the rows after
+        self.assertNotIn(['machine', 'rename', 'box-1'], [args[:3] for _, args, *_ in rows])
 
 
 class Docs(unittest.TestCase):

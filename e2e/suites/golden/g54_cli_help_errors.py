@@ -3,8 +3,8 @@
 PL-73: the machine's own `pb --json` lists every command, `pb <command> --help --json` lists its flags; both are compared with
 the reference pages of the commit the pb under test was built from (cli/docs/cli/pb_*.md at the build manifest's commit, never the
 harness checkout, which may be another commit). Every mismatch is listed.
-PL-74: the common refusals (signed out, unknown machine, offline machine, a workspace the account is not in, a bad name, a bad
-flag, a bad subcommand) run in text and with --json; each says what failed and what to do next, JSON has a code, and nothing
+PL-74: the common refusals (signed out, unknown machine, offline machine, a workspace the account is not in, a bad
+flag, a bad subcommand; no machine name is refused, any name is sanitized) run in text and with --json; each says what failed and what to do next, JSON has a code, and nothing
 shows a raw Go error or a bare server error. A plan limit is not reachable on a throwaway Free account (limits of 100+)."""
 from e2e.core import platforms as P
 from e2e.core.meta import golden
@@ -27,7 +27,6 @@ def refusals(target):
         ('unknown machine: rename', ['machine', 'rename', NOPE, 'pbg54-new-name'], ('no machine', 'not found'), False),
         ('offline machine: exec', ['exec', target, '--', 'true'], ('offline',), False),
         ('not your workspace', ['--workspace', 'pbg54-not-a-member', 'machine', 'list'], ('workspace',), False),
-        ('bad machine name', ['machine', 'rename', target, 'Bad Name!'], ('name',), False),
         ('bad flag', ['exec', target, '--' + BAD_FLAG, '--', 'true'], (BAD_FLAG,), False),  # PL-74: names the flag
         ('bad subcommand', ['machine', 'pbg54zz'], ('pbg54zz',), False),
     ]
@@ -58,7 +57,7 @@ def restore(t, account, target):
         platforms=(P.LINUX,),
         asserts=['every command of `pb --json` has a reference page and every page is a command (group pages need a child)',
                  'the flags of `pb <command> --help --json` are exactly the flags of its reference page, for every command',
-                 'signed out, unknown machine, offline machine, a workspace not joined, a bad machine name, a bad flag and a bad '
+                 'signed out, unknown machine, offline machine, a workspace not joined, a bad flag and a bad '
                  'subcommand are each refused, in text and with --json, with a message that names what failed and a next step',
                  'every --json refusal carries an error code, and no output holds a raw Go error (dial tcp, context deadline '
                  'exceeded, unexpected EOF, %!, panic:, goroutine) or a bare 500 / Internal Server Error'],
