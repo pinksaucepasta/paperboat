@@ -1,12 +1,16 @@
 """Packed cells: which machines a cell gets, their places on shared hosts, and that a place is a container of the cell's
 own. The claim code is the real one over test_mac_last's fake runner tool. No ssh, no docker."""
 import os
+import platform
+import shutil
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from e2e.core import context, meta, platforms as P, plan, verdict as V
-from e2e.fixtures import devices, durations, hostbudget, packed, pool
+from e2e.fixtures import controller_pb, devices, durations, hostbudget, packed, pool
 from e2e.platforms.container import PackedDevice
 from e2e.platforms.linux import LinuxDevice
 from e2e.selftests.test_hostbudget import world_of
@@ -20,7 +24,7 @@ class Kinds(unittest.TestCase):
         self.assertEqual(plan.machine_kind(['G-10', 'G-11']), 'plain')
         self.assertEqual(plan.machine_kind(['G-12', 'G-13']), 'systemd')
         self.assertEqual(plan.machine_kind(['G-10', 'G-47']), 'real')
-        for test_id in ('G-32', 'G-47', 'G-48'):
+        for test_id in ('G-32', 'G-37', 'G-47', 'G-48'):
             self.assertEqual(plan.machine_kind([test_id]), 'real', test_id)
 
     def test_the_runner_tells_the_cell_and_e2e_pack_0_turns_it_off(self):
@@ -212,6 +216,29 @@ class Rename(unittest.TestCase):
         self.assertRaises(V.SetupError, device.set_hostname, 'g08-x')
         self.assertEqual((device.hostname, device.host.run.call_count), ('old', 1))
         self.assertRaises(ValueError, device.set_hostname, 'x; reboot')
+
+
+class ControllerWithItsOwnInstall(unittest.TestCase):
+    def client(self, install_root):
+        with tempfile.TemporaryDirectory() as made:
+            (Path(made) / controller_pb.binary_name(platform.machine())).write_bytes(b'build')
+            with mock.patch.object(controller_pb, 'INSTALL_ROOT', install_root), \
+                    mock.patch.object(controller_pb.build, 'manifest', return_value=Path(made) / 'manifest.json'):
+                client = controller_pb.Client(mock.Mock(), mock.Mock())
+            self.addCleanup(shutil.rmtree, client.home, ignore_errors=True)
+            return client
+
+    def test_the_client_hides_that_install_from_pb_only_when_there_is_one(self):
+        plain = self.client('/nonexistent/paperboat')
+        self.assertEqual(plain.binary.read_bytes(), b'build')
+        hidden = self.client('/usr')  # any path that exists
+        script = hidden.binary.read_text()
+        self.assertIn('sudo -n --preserve-env unshare -m sh -c', script)
+        self.assertIn('mount -t tmpfs tmpfs /', script)
+        self.assertIn(f'--reuid={os.getuid()} --regid={os.getgid()}', script)
+        self.assertIn(str(hidden.home / 'build' / 'pb'), script)
+        self.assertEqual((hidden.home / 'build' / 'pb').read_bytes(), b'build')
+        self.assertEqual(subprocess.run(['sh', '-n', str(hidden.binary)], check=False).returncode, 0)
 
 
 class RotatedHostKey(unittest.TestCase):

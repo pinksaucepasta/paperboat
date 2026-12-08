@@ -7,6 +7,7 @@ import os
 import platform
 import queue
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -20,6 +21,18 @@ from e2e.fixtures import build
 ARCH_BINARY = {'x86_64': 'pb-linux-amd64', 'aarch64': 'pb-linux-arm64'}  # the build's Linux binaries by controller arch
 APPROVAL = re.compile(r'"approval_url"\s*:\s*("(?:[^"\\]|\\.)*")')
 LOGIN_SECONDS = 90
+# pb's system install directory on Linux (cli/internal/hostruntime/service/layout.go). A controller that has a pb of its
+# own there is, to the client, a computer set up for someone else, and every sign-in is refused.
+INSTALL_ROOT = '/usr/local/libexec/paperboat'
+
+
+def wrapper(binary, uid, gid):
+    """A `pb` that runs `binary` as this user in a private mount namespace without the controller's own install; the
+    controller's install and its running daemon are untouched."""
+    inside = ('home=$1; shift; mount -t tmpfs tmpfs ' + shlex.quote(os.path.dirname(INSTALL_ROOT)) +
+              f' && exec setpriv --reuid={uid} --regid={gid} --init-groups env HOME="$home" "$@"')
+    return (f'#!/bin/sh\nexec sudo -n --preserve-env unshare -m sh -c {shlex.quote(inside)} sh "$HOME" '
+            f'{shlex.quote(str(binary))} "$@"\n')
 
 
 def binary_name(machine):
@@ -50,8 +63,14 @@ class Client:
         self.home = Path(tempfile.mkdtemp(prefix='g31-pb-'))
         self.binary = self.home / 'bin' / 'pb'
         self.binary.parent.mkdir(parents=True)
-        shutil.copy(build.manifest().parent / binary_name(platform.machine()), self.binary)
-        self.binary.chmod(0o755)
+        shared = os.path.lexists(INSTALL_ROOT)
+        real = self.home / 'build' / 'pb' if shared else self.binary
+        real.parent.mkdir(exist_ok=True)
+        shutil.copy(build.manifest().parent / binary_name(platform.machine()), real)
+        real.chmod(0o755)
+        if shared:
+            self.binary.write_text(wrapper(real, os.getuid(), os.getgid()))
+            self.binary.chmod(0o755)
 
     def env(self):
         # no session bus: the controller user's (locked) desktop keyring would fail every login ("OS credential store

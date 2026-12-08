@@ -94,7 +94,7 @@ ROWS = {
     'G-34': own('recipe machines pulling a private GitHub config; two fresh machines, revoked at its end, no cell account', box="recipe machines pull a private config; no service manager involved"),
     'G-35': own('recipe env vault on a fresh target machine that ends uninstalled'),
     'G-36': last('team', 35, 'buys the cell team (shared with G-15) and member, shares the machine into it, sets a deny rule and tokens; the smoke restores the policy, the token holder ends signed out, the share is removed', box="private local access, policy and tokens on the daemon; no service manager involved"),
-    'G-37': last('presence', 5, 'buys its own team for session sharing, revokes and pauses machines and services of its own throwaway containers, starts docker containers on the client host'),
+    'G-37': last('presence', 5, 'buys its own team for session sharing, revokes and pauses machines and services of its own throwaway containers, starts docker containers on the client host', real="its ssh checks run docker on the client host, which does not work inside a packed machine (overlayfs: invalid argument)"),
     'G-39': own('buys its own team, signs a second account in, enrolls containers and changes the smoke\'s paid team (Require SSO): its README says OWN'),
     'G-40': shared('pair', 'exec --timeout, Ctrl-C, a 30-minute command, pb ping and pb wait on the paired machines; its remote processes end with the row', box="exec timeout, Ctrl-C, long command, ping and wait are the daemon"),
     'G-42': own('signs a throwaway account up and deletes it; the shared account is only read'),
