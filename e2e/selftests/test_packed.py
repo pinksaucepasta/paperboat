@@ -241,9 +241,11 @@ class ControllerPbClient(unittest.TestCase):
     def test_pb_runs_in_a_container_of_its_own_never_on_the_controller(self):
         client, ran = self.client()
         script = client.binary.read_text()
-        self.assertIn(f'docker exec -i $flags -e HOME={client.home} {client.container} {client.home}/build/pb "$@"', script)
+        self.assertIn(f'docker exec -i --user {os.getuid()}:{os.getgid()} $flags -e HOME={client.home} {client.container} '
+                      f'{client.home}/build/pb "$@"', script)
         self.assertEqual(subprocess.run(['sh', '-n', str(client.binary)], check=False).returncode, 0)
         self.assertEqual(ran[0][0], 'run')
+        self.assertIn(f'useradd -o -u {os.getuid()}', ran[1][-1])
         self.assertIn(f'{client.home}:{client.home}', ran[0])
         self.assertEqual((client.home / 'build' / 'pb').read_bytes(), b'build')
         self.assertEqual(client.env()['TMPDIR'], str(client.home / 'tmp'))

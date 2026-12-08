@@ -22,7 +22,8 @@ ARCH_BINARY = {'x86_64': 'pb-linux-amd64', 'aarch64': 'pb-linux-arm64'}  # the b
 APPROVAL = re.compile(r'"approval_url"\s*:\s*("(?:[^"\\]|\\.)*")')
 LOGIN_SECONDS = 90
 # `pb login` adds the computer it runs on to the account, installing as root when it can, so the client's computer is a
-# throwaway container on the controller, never the controller itself.
+# throwaway container on the controller, never the controller itself. pb runs there as the controller's own user: it
+# refuses a HOME another account can change, and this one is shared.
 IMAGE = 'ubuntu:24.04'
 CERTS = '/etc/ssl/certs/ca-certificates.crt'  # a stock image has none, and pb cannot reach the server without them
 
@@ -33,18 +34,14 @@ def docker(*arguments, timeout=300):
 
 
 def wrapper(container, home, binary, uid, gid):
-    """The `pb` the checks run: pb in the container, with this process's PAPERBOAT_* settings. What it wrote under
-    <home>/tmp (the checks' TMPDIR: exports they read back) is handed to this user afterwards."""
+    """The `pb` the checks run: pb in the container as this user, with this process's PAPERBOAT_* settings."""
     where = f'{shlex.quote(container)}'
     return ('#!/bin/sh\n'
             'flags=\n'
             "for name in $(env | sed -n 's/^\\(PAPERBOAT_[A-Z0-9_]*\\)=.*/\\1/p'); do flags=\"$flags -e $name\"; done\n"
             '[ -t 0 ] && flags="$flags -t"\n'
-            f'sudo -n --preserve-env docker exec -i $flags -e HOME={shlex.quote(str(home))} {where} '
-            f'{shlex.quote(str(binary))} "$@"\n'
-            'code=$?\n'
-            f'sudo -n docker exec {where} chown -R {uid}:{gid} {shlex.quote(str(home / "tmp"))} </dev/null >/dev/null 2>&1\n'
-            'exit $code\n')
+            f'exec sudo -n --preserve-env docker exec -i --user {uid}:{gid} $flags -e HOME={shlex.quote(str(home))} {where} '
+            f'{shlex.quote(str(binary))} "$@"\n')
 
 
 def binary_name(machine):
@@ -85,6 +82,10 @@ class Client:
         self.binary.chmod(0o755)
         started = docker('run', '-d', '--init', '--name', self.container, '--hostname', self.container,
                          '-v', f'{self.home}:{self.home}', '-v', f'{CERTS}:{CERTS}:ro', IMAGE, 'sleep', 'infinity')
+        if not started.returncode:  # the image knows no such user, and pb looks its own up
+            started = docker('exec', self.container, 'sh', '-c',
+                             f'groupadd -o -g {os.getgid()} pbclient && useradd -o -u {os.getuid()} -g {os.getgid()} '
+                             f'-d {shlex.quote(str(self.home))} -M -s /bin/sh pbclient')
         if started.returncode:
             self.close()
             raise V.SetupError(f'no container for the pb client on the controller: {started.stderr[-500:]}')
@@ -158,8 +159,6 @@ class Client:
         try:
             self.run('logout', '--json')  # best effort: the container and the HOME are removed either way
         finally:
-            # what pb wrote there is root's: removed from inside before the container goes
-            docker('exec', self.container, 'find', str(self.home), '-mindepth', '1', '-delete')
             removed = docker('rm', '-f', self.container)
             shutil.rmtree(self.home, ignore_errors=True)
             if removed.returncode and 'No such container' not in removed.stderr:
