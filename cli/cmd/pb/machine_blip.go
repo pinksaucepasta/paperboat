@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -11,6 +12,11 @@ import (
 func machineOfflineError(err error) bool {
 	var remote *api.APIError
 	return errors.As(err, &remote) && remote.Code == "machine_offline"
+}
+
+// offlineMachineError is what every command says about a machine that is offline (pb service stop, powered off).
+func offlineMachineError(alias string) error {
+	return fmt.Errorf("%s is offline; start Paperboat on it (`pb service start`) or repair it (`pb doctor`), then retry", alias)
 }
 
 // retryWhileMachineOffline runs call again while it answers machine_offline, for at most the context's machine-blip grace.

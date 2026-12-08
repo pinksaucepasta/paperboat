@@ -333,7 +333,7 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 	if err != nil {
 		// Tried first: a listed "offline" can be stale. Only a failed dial to a machine marked offline is named as such.
 		if !machine.Online {
-			return sshOfflineMachineError(machine.Alias)
+			return offlineMachineError(machine.Alias)
 		}
 		if timedOut := named(err); timedOut != err {
 			return timedOut
@@ -362,11 +362,6 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 	err = copySSHProxy(connection, halfCloser, input, command.OutOrStdout())
 	explainEndedSSHProxy(command, machine, input.sawEOF(), func() (*api.Client, error) { return sshClientFor(ctx, nil) })
 	return finishSSHProxy(command.Context(), err, input.sawEOF())
-}
-
-// sshOfflineMachineError names a machine that is offline (pb service stop, powered off) after a dial to it failed.
-func sshOfflineMachineError(alias string) error {
-	return fmt.Errorf("%s is offline; start Paperboat on it (`pb service start`) or repair it (`pb doctor`), then retry", alias)
 }
 
 // finishSSHProxy is the proxy's result. A session that ended normally (OpenSSH closed its input, or exited and took the
