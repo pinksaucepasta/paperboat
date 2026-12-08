@@ -44,6 +44,10 @@ type ResumeUnavailableError struct{}
 func (ResumeUnavailableError) Error() string        { return "no resume secret is held for this terminal" }
 func (ResumeUnavailableError) LocalAPICode() string { return "resume_unavailable" }
 
+// DiagnosticStatus marks the answer as the designed 409 resume_unavailable refusal: the CLI asks for a fresh grant, so
+// fault reporting records a rejection, not a failure (GlitchTip GO-6I).
+func (ResumeUnavailableError) DiagnosticStatus() int { return 409 }
+
 // FileTransferUnknownHandleCode is the local API code for a file transfer stream whose lease handle this daemon does not
 // hold: leases live in the daemon's memory, so a restarted daemon (Windows replaces it in an update) knows none. The
 // sender then prepares a new lease and resumes at the receiver's committed offset instead of retrying the dead handle.
