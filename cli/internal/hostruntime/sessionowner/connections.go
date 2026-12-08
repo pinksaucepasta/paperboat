@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
@@ -288,10 +291,38 @@ func connectActiveOwner(ctx context.Context, active Descriptor, start func(conte
 	if err == nil || ctx.Err() != nil || !errors.Is(err, session.ErrOwnerUnavailable) && !errors.Is(err, context.DeadlineExceeded) {
 		return client, err
 	}
-	if startErr := start(ctx, active.Generation); startErr != nil {
+	if startErr := startOwnerWhenUpdaterUp(ctx, active.Generation, start); startErr != nil {
 		return nil, errors.Join(err, startErr)
 	}
 	return waitOwner(ctx, active)
+}
+
+// updaterGrace bounds how long hostd waits for the updater's control socket to appear: at boot and during an
+// update the updater legitimately starts after hostd, and failing at once crash-looped hostd (GO-R).
+var updaterGrace = 30 * time.Second
+
+// startOwnerWhenUpdaterUp asks updated to start the owner, retrying while its control socket is missing or
+// refusing; only an absence that outlasts updaterGrace fails, and it says so.
+func startOwnerWhenUpdaterUp(ctx context.Context, generation string, start func(context.Context, string) error) error {
+	deadline := time.Now().Add(updaterGrace)
+	for {
+		err := start(ctx, generation)
+		if err == nil || !updaterAbsent(err) {
+			return err
+		}
+		if !time.Now().Before(deadline) {
+			return fmt.Errorf("the Paperboat updater was not running after %s (its control socket is missing); check it with pb doctor: %w", updaterGrace, err)
+		}
+		select {
+		case <-ctx.Done():
+			return errors.Join(err, ctx.Err())
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
+func updaterAbsent(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED)
 }
 
 var waitOwner = WaitReady

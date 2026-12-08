@@ -160,6 +160,9 @@ func (w *execWorker) DumpStacks(ctx context.Context) (string, error) {
 	return w.dump.String(), err
 }
 
+// activateExitGrace bounds the wait for a worker that closed its output to be reaped before its stderr is read.
+var activateExitGrace = 2 * time.Second
+
 const stackDumpGrace = 3 * time.Second
 
 func (w *execWorker) Ready(ctx context.Context) (hostdproto.Status, error) {
@@ -194,6 +197,15 @@ func (w *execWorker) Activate(ctx context.Context) (hostdproto.Status, error) {
 	w.control = nil
 	line, err := readWorkerLineContext(ctx, w.lines)
 	if err != nil {
+		// The worker died between ready and active: its stderr tail is the only explanation of a bare EOF. The
+		// tail is copied until the process is reaped, so wait (bounded) for that before reading it.
+		select {
+		case <-w.exited:
+		case <-time.After(activateExitGrace):
+		}
+		if tail := w.stderr.String(); tail != "" {
+			err = errors.Join(err, errors.New("worker output: "+tail))
+		}
 		return hostdproto.Status{}, err
 	}
 	status, err := parseWorkerStatus(line, "active", w.workerID)
