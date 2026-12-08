@@ -49,3 +49,16 @@ func TestContainerGuardServesWithoutProtectionRules(t *testing.T) {
 		t.Fatalf("skipped=%v calls=%d direct=%v", g.rulesSkipped, *calls, directBind.Load())
 	}
 }
+
+// Once the container guard applied its rules, a later failure is an error, never a switch to direct binds.
+func TestContainerGuardKeepsFailingAfterRulesWereApplied(t *testing.T) {
+	stubApplyPolicy(t, nil)
+	g := &guardServer{cfg: Config{Container: true}}
+	if err := g.applyRules(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	applyPolicy = func(context.Context, Config, []*guardedLease) error { return errors.New("nft: busy") }
+	if err := g.applyRules(t.Context()); err == nil || g.rulesSkipped || directBind.Load() {
+		t.Fatalf("err=%v skipped=%v direct=%v", err, g.rulesSkipped, directBind.Load())
+	}
+}

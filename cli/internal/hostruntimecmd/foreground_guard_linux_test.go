@@ -33,7 +33,7 @@ func TestForegroundSupervisorStartsTheContainerGuard(t *testing.T) {
 	foregroundGuardEUID = func() int { return 0 }
 	script, record := fakeGuardExecutable(t)
 	ctx, cancel := context.WithCancel(t.Context())
-	done := startForegroundGuard(ctx, script, "https://rehearsal.example", io.Discard)
+	done := startForegroundGuard(ctx, script, "https://rehearsal.example", nil, io.Discard)
 	deadline := time.Now().Add(10 * time.Second)
 	var args []byte
 	for time.Now().Before(deadline) {
@@ -58,7 +58,7 @@ func TestForegroundSupervisorStartsNoGuardWhenNotRoot(t *testing.T) {
 	defer func(previous func() int) { foregroundGuardEUID = previous }(foregroundGuardEUID)
 	foregroundGuardEUID = func() int { return 1000 }
 	script, record := fakeGuardExecutable(t)
-	<-startForegroundGuard(t.Context(), script, "https://rehearsal.example", io.Discard)
+	<-startForegroundGuard(t.Context(), script, "https://rehearsal.example", nil, io.Discard)
 	time.Sleep(200 * time.Millisecond)
 	if _, err := os.Stat(record); err == nil {
 		t.Fatal("a non-root supervisor started the machine guard")

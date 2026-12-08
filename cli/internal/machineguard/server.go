@@ -50,6 +50,7 @@ type guardedLease struct {
 	storedName   int // bytes of its name in systemd's descriptor store; 0 when not stored
 }
 type guardServer struct {
+	rulesApplied    bool // the rules were applied once: container mode no longer falls back
 	rulesSkipped    bool // container mode applied no protection rules (no nft or CAP_NET_ADMIN)
 	mu              sync.Mutex
 	listenersMu     sync.Mutex // guards listing; "tcp_listeners" never runs under mu
@@ -828,8 +829,8 @@ func (g *guardServer) applyRules(ctx context.Context) error {
 		return nil
 	}
 	if err := applyPolicy(ctx, g.cfg, leases); err != nil {
-		if !g.cfg.Container {
-			return err
+		if !g.cfg.Container || g.rulesApplied {
+			return err // a later failure with the table in the kernel is a real failure, never a fallback
 		}
 		// A container without nft or CAP_NET_ADMIN: its own network namespace is the boundary. Logged once.
 		g.rulesSkipped = true
@@ -837,6 +838,7 @@ func (g *guardServer) applyRules(ctx context.Context) error {
 		slog.Warn("machine guard protection rules skipped in container mode", "error", err)
 	}
 	g.policyPending = false
+	g.rulesApplied = !g.rulesSkipped
 	return nil
 }
 

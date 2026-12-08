@@ -201,8 +201,9 @@ func RunForeground(ctx context.Context, stdout, stderr io.Writer) int {
 		environ = foregroundEnvironment(environ, map[string]string{usermode.SSHHostKeyEnv: sshTarget.keyDir})
 	}
 	startForegroundSSHD(ctx, sshTarget, stderr)
-	guardDone := startForegroundGuard(ctx, executable, config.controlURL, stderr)
-	defer func() { <-guardDone }() // the guard stops with ctx once the supervisor returns
+	guardCtx, stopGuard := context.WithCancel(ctx)
+	guardDone := startForegroundGuard(guardCtx, executable, config.controlURL, environ, stderr)
+	defer func() { stopGuard(); <-guardDone }() // also when hostd exits by itself
 	status := superviseHostd(ctx, executable, account, environ, stdout, stderr)
 	// The control socket closes first, then the owners stop and refuse new starts: no request can begin a child
 	// that outlives the supervisor.
@@ -495,7 +496,7 @@ var foregroundGuardEUID = os.Geteuid
 // it again when it stops: the local daemon dials it for local access (127.100.x.y listeners, page certificates).
 // pb runs as root; a non-root container runs without local access (pb doctor says so). The returned channel closes
 // once the guard has stopped after ctx ends.
-func startForegroundGuard(ctx context.Context, executable, controlURL string, stderr io.Writer) <-chan struct{} {
+func startForegroundGuard(ctx context.Context, executable, controlURL string, environ []string, stderr io.Writer) <-chan struct{} {
 	done := make(chan struct{})
 	if foregroundGuardEUID() != 0 {
 		close(done)
@@ -508,7 +509,7 @@ func startForegroundGuard(ctx context.Context, executable, controlURL string, st
 			started := time.Now()
 			command := exec.Command(executable, "daemon", "machine-guard", "run", "--container", "--control-url", controlURL)
 			command.Stdout, command.Stderr = stderr, stderr
-			command.Env = foregroundEnvironment(os.Environ(), nil, "NOTIFY_SOCKET")
+			command.Env = foregroundEnvironment(environ, nil, "NOTIFY_SOCKET") // no enrollment credential
 			if err := command.Start(); err != nil {
 				fmt.Fprintln(stderr, "paperboat container: starting the machine guard failed:", err)
 			} else {
