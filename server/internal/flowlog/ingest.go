@@ -210,7 +210,7 @@ func (s *Service) Ingest(ctx context.Context, machine string, generation int64, 
 // kept reports whether the workspace's plan keeps flow logs (its FlowRetention is not 0).
 func (s *Service) kept(ctx context.Context, tx *db.Tx, workspace string) (bool, error) {
 	var keep bool
-	err := tx.QueryRow(ctx, `SELECT CASE audit_retention_class($1) WHEN 'team' THEN $2 WHEN 'pro' THEN $3 ELSE $4 END>0`, workspace, s.cfg.FlowRetentionTeam.Seconds(), s.cfg.FlowRetentionPro.Seconds(), s.cfg.FlowRetentionFree.Seconds()).Scan(&keep)
+	err := tx.QueryRow(ctx, `SELECT CASE audit_retention_class($1) WHEN 'team' THEN $2::float8 WHEN 'pro' THEN $3::float8 ELSE $4::float8 END>0`, workspace, s.cfg.FlowRetentionTeam.Seconds(), s.cfg.FlowRetentionPro.Seconds(), s.cfg.FlowRetentionFree.Seconds()).Scan(&keep)
 	if err != nil {
 		return false, fmt.Errorf("read flow plan: %w", err)
 	}

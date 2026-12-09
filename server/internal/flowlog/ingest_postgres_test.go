@@ -356,7 +356,7 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 			if err := rows.Scan(&ws, &src, &consumer, &path, &reason, &final); err != nil {
 				t.Fatal(err)
 			}
-			got = append(got, fmt.Sprint(ws == "team:"+f.team, ws == "personal:"+f.owner, src == f.member, consumer, reason, final))
+			got = append(got, fmt.Sprintf("%v %v %v %s %s %v", ws == "team:"+f.team, ws == "personal:"+f.owner, src == f.member, consumer, reason, final))
 		}
 		want := []string{"true false true ssh policy true", "false true false file_transfer machine_not_in_workspace true"}
 		if fmt.Sprint(got) != fmt.Sprint(want) {
