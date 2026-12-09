@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"io"
 	"net"
 	"net/http"
@@ -48,7 +49,7 @@ func (r envHookResult) summary() string {
 // leaves stdout empty so the shell's eval is a no-op, and says one short
 // line on stderr when a person is watching.
 func emitEnvironmentHook(command *cobra.Command, shell string) {
-	if shell != "bash" && shell != "zsh" && shell != "fish" && shell != envHookPowerShell {
+	if shell != "bash" && shell != "zsh" && shell != "fish" && shell != envhook.PowerShell {
 		return
 	}
 	ctx, cancel := context.WithTimeout(command.Context(), envHookBudget)
@@ -82,7 +83,7 @@ func envHookAssignment(shell, name, value string) string {
 	switch shell {
 	case "fish":
 		return "set -gx " + name + " " + fishSingleQuote(value) + "\n"
-	case envHookPowerShell:
+	case envhook.PowerShell:
 		return "$env:" + name + " = " + powerShellValueLiteral(value) + "\n"
 	}
 	return "export " + name + "=" + shellSingleQuote(value) + "\n"

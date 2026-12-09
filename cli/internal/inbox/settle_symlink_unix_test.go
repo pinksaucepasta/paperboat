@@ -1,6 +1,6 @@
 //go:build !windows
 
-package main
+package inbox
 
 import (
 	"os"
@@ -22,7 +22,7 @@ func TestInboxSymlinkKeepsTheInbox(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(inbox, "link")); err != nil {
 		t.Fatal(err)
 	}
-	if kept := settleInboxes([]string{inbox}); len(kept) != 1 {
+	if kept := Settle([]string{inbox}); len(kept) != 1 {
 		t.Fatal("a symlink did not keep the Inbox")
 	}
 	if _, err := os.Stat(target); err != nil {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"os"
 	"os/exec"
 	"os/user"
@@ -144,7 +145,7 @@ func removeOperatorState(command *cobra.Command, operator uninstallAccount, pres
 	}
 	defer operator.enter()()
 	uid := uint32(operator.uid)
-	_, hookErr := removeEnvHookFromRCFiles(operator.home)
+	_, hookErr := envhook.RemoveFromRCFiles(operator.home)
 	_, configErr := managedssh.UninstallOpenSSHConfig(operator.home, uid)
 	return errors.Join(hookErr, configErr,
 		managedssh.UninstallManagedIdentityPublicKey(operator.home, uid), managedssh.UninstallManagedCertificates(operator.home, uid),

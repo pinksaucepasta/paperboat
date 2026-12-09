@@ -10,11 +10,13 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
@@ -46,6 +48,8 @@ func testHost(t *testing.T, platform string) (unixHost, *[]string) {
 		readyWait: time.Second,
 		now:       func() time.Time { return time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC) },
 		ensure:    statedir.Ensure,
+		// The fake source is a script: readSuppliedExecutable has its own tests.
+		readExecutable: func(path string, _ int, _ installsource.Source) ([]byte, error) { return os.ReadFile(path) },
 		readInstall: func() (statedir.Install, error) {
 			var record statedir.Install
 			data, err := os.ReadFile(statedir.InstallFile())
@@ -116,16 +120,20 @@ func TestResolveLoginUser(t *testing.T) {
 }
 
 func TestDecodeServiceRequestValidates(t *testing.T) {
-	good := `{"executable":"/tmp/pb","control_url":"https://pprbt.example","version":"2026.12.9"}`
+	source := `{"version":"2026.12.9","platform":"` + runtime.GOOS + `","architecture":"` + runtime.GOARCH + `","distribution":"custom","sha256":"` + strings.Repeat("ab", 32) + `","length":10}`
+	good := `{"executable":"/tmp/pb","control_url":"https://pprbt.example","source":` + source + `}`
 	if _, err := DecodeServiceRequest(strings.NewReader(good)); err != nil {
 		t.Fatal(err)
 	}
+	other := strings.Replace(good, runtime.GOARCH, map[string]string{"amd64": "arm64", "arm64": "amd64"}[runtime.GOARCH], 1)
 	for name, body := range map[string]string{
 		"relative executable": `{"executable":"pb","control_url":"https://x.example"}`,
 		"http remote":         `{"executable":"/tmp/pb","control_url":"http://x.example"}`,
 		"credentials in url":  `{"executable":"/tmp/pb","control_url":"https://u:p@x.example"}`,
 		"unknown field":       `{"executable":"/tmp/pb","control_url":"https://x.example","login_user":"root"}`,
 		"too large":           `{"executable":"/tmp/pb","control_url":"https://x.example","version":"` + strings.Repeat("a", MaxServiceRequest) + `"}`,
+		"no source":           `{"executable":"/tmp/pb","control_url":"https://pprbt.example"}`,
+		"other architecture":  other,
 	} {
 		if _, err := DecodeServiceRequest(strings.NewReader(body)); !errors.Is(err, ErrInvalidRequest) {
 			t.Errorf("%s: %v", name, err)
@@ -138,7 +146,7 @@ func TestDecodeServiceRequestValidates(t *testing.T) {
 
 func TestInstallWritesOneUnitTheRecordAndStartsIt(t *testing.T) {
 	h, commands := testHost(t, "linux")
-	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Version: "2026.12.9"}
+	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "2026.12.9"}}
 	if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -177,11 +185,11 @@ func TestInstallWritesOneUnitTheRecordAndStartsIt(t *testing.T) {
 
 func TestReinstallKeepsTheRecordedLoginUser(t *testing.T) {
 	h, _ := testHost(t, "linux")
-	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Version: "1"}
+	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
 	if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
 		t.Fatal(err)
 	}
-	request.Version = "2"
+	request.Source.Version = "2"
 	if err := h.install(context.Background(), request, LoginUser{Name: "root", UID: 0, GID: 0, Home: "/root"}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +202,7 @@ func TestReinstallKeepsTheRecordedLoginUser(t *testing.T) {
 func TestFailedFirstInstallRemovesWhatItCreated(t *testing.T) {
 	h, commands := testHost(t, "linux")
 	h.ready = func(context.Context) error { return errors.New("host child not ready") }
-	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Version: "1"}
+	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
 	err := h.install(context.Background(), request, loginAccount, nil)
 	if err == nil || !strings.Contains(err.Error(), "did not become ready") {
 		t.Fatalf("install did not fail on readiness: %v", err)
@@ -212,7 +220,7 @@ func TestFailedFirstInstallRemovesWhatItCreated(t *testing.T) {
 
 func TestFailedReinstallRestoresThePreviousFiles(t *testing.T) {
 	h, _ := testHost(t, "linux")
-	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Version: "1"}
+	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
 	if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +230,7 @@ func TestFailedReinstallRestoresThePreviousFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.ready = func(context.Context) error { return errors.New("not ready") }
-	if err := h.install(context.Background(), ServiceRequest{Executable: newer, ControlURL: "https://pprbt.example", Version: "2"}, loginAccount, nil); err == nil {
+	if err := h.install(context.Background(), ServiceRequest{Executable: newer, ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "2"}}, loginAccount, nil); err == nil {
 		t.Fatal("reinstall did not fail")
 	}
 	if data, _ := os.ReadFile(h.binary); !strings.Contains(string(data), "echo new\n") {

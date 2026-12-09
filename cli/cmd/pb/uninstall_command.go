@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"io"
 	"io/fs"
 	"os"
@@ -103,7 +104,7 @@ func uninstallCommand() *cobra.Command {
 					if homeErr != nil {
 						return homeErr
 					}
-					_, err := removeEnvHookFromRCFiles(home)
+					_, err := envhook.RemoveFromRCFiles(home)
 					return err
 				}},
 				{name: "remove the machine-wide ENV hook", run: func() error {
@@ -182,7 +183,7 @@ func uninstallCommand() *cobra.Command {
 					return removeUserStateAfterSystemPurge(daemonStopConfirmed, runtimePurged, func() error {
 						err := purgeUserPaperboatState(command, preservedInboxes)
 						if operator != nil {
-							rootKept = settleInboxes(rootInboxes) // settled while this process can still read root's home
+							rootKept = inbox.Settle(rootInboxes) // settled while this process can still read root's home
 							err = errors.Join(err, removeOperatorState(command, *operator, preservedInboxes))
 						}
 						return err
@@ -204,9 +205,9 @@ func uninstallCommand() *cobra.Command {
 			}
 			var keptInboxes []string
 			if operator != nil {
-				keptInboxes = append(rootKept, settleInboxes(operatorInboxes)...)
+				keptInboxes = append(rootKept, inbox.Settle(operatorInboxes)...)
 			} else {
-				keptInboxes = settleInboxes(preservedInboxes)
+				keptInboxes = inbox.Settle(preservedInboxes)
 			}
 			if jsonOutput {
 				result := uninstallJSONResult(hostname, removedByName)

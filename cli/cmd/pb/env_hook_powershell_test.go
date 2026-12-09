@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/base64"
+	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,7 +57,7 @@ func decodedPowerShellValue(t *testing.T, out string) string {
 
 func TestPowerShellAssignmentIsALiteralInTheRealShell(t *testing.T) {
 	script := powerShellEchoUTF8 + "Invoke-Expression ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" +
-		base64.StdEncoding.EncodeToString([]byte(envHookAssignment(envHookPowerShell, "PB_HOOK_TEST", powerShellHostile))) +
+		base64.StdEncoding.EncodeToString([]byte(envHookAssignment(envhook.PowerShell, "PB_HOOK_TEST", powerShellHostile))) +
 		"'))); Show 'PB_HOOK_TEST'; if ($env:PB_PWNED) { 'PWNED' }"
 	out := runPowerShell(t, script)
 	if got := decodedPowerShellValue(t, out); got != powerShellHostile {
@@ -65,8 +66,8 @@ func TestPowerShellAssignmentIsALiteralInTheRealShell(t *testing.T) {
 }
 
 func TestPowerShellHookLineIsOneMarkedLineWithTheQuotedPath(t *testing.T) {
-	line := envHookLine(envHookPowerShell, `C:\Users\O'Brien\pb.exe`)
-	if strings.Contains(line, "\n") || !strings.HasSuffix(line, envHookMarker) ||
+	line := envHookLine(envhook.PowerShell, `C:\Users\O'Brien\pb.exe`)
+	if strings.Contains(line, "\n") || !strings.HasSuffix(line, envhook.Marker) ||
 		!strings.Contains(line, `'C:\Users\O''Brien\pb.exe'`) || !strings.Contains(line, "env hook --emit powershell 2>$null") {
 		t.Fatalf("line = %q", line)
 	}
@@ -74,7 +75,7 @@ func TestPowerShellHookLineIsOneMarkedLineWithTheQuotedPath(t *testing.T) {
 
 func TestPowerShellProfileInstallIsIdempotentAndUninstallKeepsTheRest(t *testing.T) {
 	rc := filepath.Join(t.TempDir(), "PowerShell", "profile.ps1")
-	line := envHookLine(envHookPowerShell, `C:\Users\Zoë\pb.exe`)
+	line := envHookLine(envhook.PowerShell, `C:\Users\Zoë\pb.exe`)
 	if changed, err := writeEnvHookLine(rc, line, false); err != nil || !changed {
 		t.Fatalf("first install changed=%v err=%v", changed, err)
 	}
@@ -89,13 +90,13 @@ func TestPowerShellProfileInstallIsIdempotentAndUninstallKeepsTheRest(t *testing
 	if err := os.WriteFile(rc, []byte(own+line+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if kept, found := removeEnvHookLines(own + line + "\n"); found != 1 || kept != own {
+	if kept, found := envhook.RemoveLines(own + line + "\n"); found != 1 || kept != own {
 		t.Fatalf("uninstall kept %q found %d", kept, found)
 	}
 }
 
 func TestPowerShellHookNamesTheOnlySupportedShellsOnWindows(t *testing.T) {
-	files := envHookRCFiles(`C:\Users\a`, envHookPowerShell)
+	files := envhook.RCFiles(`C:\Users\a`, envhook.PowerShell)
 	if len(files) != 2 || filepath.Base(filepath.Dir(files[0])) != "WindowsPowerShell" || filepath.Base(filepath.Dir(files[1])) != "PowerShell" {
 		t.Fatalf("profiles = %v", files)
 	}
@@ -109,7 +110,7 @@ func TestPowerShellProfileWithCRLFKeepsItsLineEndings(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(rc), 0o755); err != nil || os.WriteFile(rc, []byte(own), 0o600) != nil {
 		t.Fatal("setup")
 	}
-	line := envHookLine(envHookPowerShell, `C:\Users\a\pb.exe`)
+	line := envHookLine(envhook.PowerShell, `C:\Users\a\pb.exe`)
 	for i, wantChanged := range []bool{true, false} {
 		if changed, err := writeEnvHookLine(rc, line, false); err != nil || changed != wantChanged {
 			t.Fatalf("install %d changed=%v err=%v", i, changed, err)
@@ -119,7 +120,7 @@ func TestPowerShellProfileWithCRLFKeepsItsLineEndings(t *testing.T) {
 	if string(data) != own+line+"\r\n" {
 		t.Fatalf("profile = %q", data)
 	}
-	if kept, found := removeEnvHookLines(string(data)); found != 1 || kept != own {
+	if kept, found := envhook.RemoveLines(string(data)); found != 1 || kept != own {
 		t.Fatalf("uninstall kept %q found %d", kept, found)
 	}
 }

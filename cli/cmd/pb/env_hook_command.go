@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -16,10 +17,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// envHookMarker ends the one line `pb env hook --install` owns in a shell rc
-// file; --uninstall removes exactly the lines that end with it.
-const envHookMarker = "# paperboat-env-hook"
-
 const envHookSchema = "paperboat.env-hook/v1"
 
 // envHookRecord is the account and workspace chosen at install time. It holds
@@ -29,22 +26,6 @@ type envHookRecord struct {
 	ServerURL   string `json:"server_url"`
 	AccountID   string `json:"account_id"`
 	WorkspaceID string `json:"workspace_id"`
-}
-
-var envHookShells = []string{"bash", "zsh", "fish"}
-
-// envHookPowerShell is the one Windows shell with a hook. cmd.exe has none: its
-// quoting cannot carry arbitrary values (`"`, `%`, `&` and newlines break out of
-// set "NAME=value"), conda and clink only use AutoRun for fixed code, never for
-// secrets; `pb env run -- cmd` hands values to the process without a parser.
-const envHookPowerShell = "powershell"
-
-// envHookShellsHere are the shells the hook supports on this OS.
-func envHookShellsHere() []string {
-	if runtime.GOOS == "windows" {
-		return []string{envHookPowerShell}
-	}
-	return envHookShells
 }
 
 func addEnvironmentHookCommand(root *cobra.Command) {
@@ -109,13 +90,13 @@ func runEnvironmentHook(command *cobra.Command, args []string) error {
 }
 
 func envHookShell(args []string) (string, error) {
-	shell := envHookPowerShell
+	shell := envhook.PowerShell
 	if len(args) == 1 {
 		shell = args[0]
 	} else if runtime.GOOS != "windows" {
 		shell = filepath.Base(os.Getenv("SHELL"))
 	}
-	for _, known := range envHookShellsHere() {
+	for _, known := range envhook.ShellsHere() {
 		if shell == known {
 			return shell, nil
 		}
@@ -132,18 +113,18 @@ func envHookShell(args []string) (string, error) {
 // only `pb env load`, loading into the current shell, and passes every other
 // call to the real pb unchanged.
 func envHookLine(shell, pb string) string {
-	if shell == envHookPowerShell {
+	if shell == envhook.PowerShell {
 		return powerShellHookLine(pb)
 	}
 	quoted := shellSingleQuote(pb)
 	if shell == "fish" {
 		return fmt.Sprintf("test -x %s; and %s env hook --emit fish 2>/dev/null | source; "+
 			"function pb; if test (count $argv) -eq 2; and test \"$argv[1]\" = env; and test \"$argv[2]\" = load; "+
-			"%s env hook --emit fish | source; else; %s $argv; end; end %s", quoted, quoted, quoted, quoted, envHookMarker)
+			"%s env hook --emit fish | source; else; %s $argv; end; end %s", quoted, quoted, quoted, quoted, envhook.Marker)
 	}
 	return fmt.Sprintf("[ -x %s ] && eval \"$(%s env hook --emit %s 2>/dev/null)\"; "+
 		"pb() { if [ $# -eq 2 ] && [ \"$1\" = env ] && [ \"$2\" = load ]; then eval \"$(%s env hook --emit %s)\"; "+
-		"else %s \"$@\"; fi; } %s", quoted, quoted, shell, quoted, shell, quoted, envHookMarker)
+		"else %s \"$@\"; fi; } %s", quoted, quoted, shell, quoted, shell, quoted, envhook.Marker)
 }
 
 // powerShellHookLine is envHookLine for PowerShell: same absolute path, silent
@@ -156,7 +137,7 @@ func powerShellHookLine(pb string) string {
 	quiet := strings.Replace(load, "powershell |", "powershell 2>$null |", 1)
 	return "if (Test-Path -LiteralPath " + q + ") { try { " + quiet + " } catch {} }; " +
 		"function pb { if ($args.Count -eq 2 -and $args[0] -eq 'env' -and $args[1] -eq 'load') { " + load + " } " +
-		"elseif ($MyInvocation.ExpectingInput) { $input | & " + q + " @args } else { & " + q + " @args } } " + envHookMarker
+		"elseif ($MyInvocation.ExpectingInput) { $input | & " + q + " @args } else { & " + q + " @args } } " + envhook.Marker
 }
 
 // envHookExecutable prefers the stable pb on PATH over this process's
@@ -171,26 +152,6 @@ func envHookExecutable() string {
 		return path
 	}
 	return "pb"
-}
-
-// envHookRCFiles are the startup files a shell reads; PowerShell has one per
-// edition (CurrentUserAllHosts of Windows PowerShell 5.1 and PowerShell 7).
-func envHookRCFiles(home, shell string) []string {
-	if shell == envHookPowerShell {
-		docs := envHookDocumentsDir(home)
-		return []string{filepath.Join(docs, "WindowsPowerShell", "profile.ps1"), filepath.Join(docs, "PowerShell", "profile.ps1")}
-	}
-	return []string{envHookRCFile(home, shell)}
-}
-
-func envHookRCFile(home, shell string) string {
-	switch shell {
-	case "zsh":
-		return filepath.Join(home, ".zshenv")
-	case "fish":
-		return filepath.Join(home, ".config", "fish", "config.fish")
-	}
-	return filepath.Join(home, ".bashrc")
 }
 
 func envHookRecordPath(command *cobra.Command) (string, error) {
@@ -238,7 +199,7 @@ func installEnvironmentHook(command *cobra.Command, shell string) error {
 	if err != nil {
 		return err
 	}
-	files := envHookRCFiles(home, shell)
+	files := envhook.RCFiles(home, shell)
 	state := "already installed in"
 	for _, rc := range files {
 		changed, err := writeEnvHookLine(rc, envHookLine(shell, envHookExecutable()), shell == "bash")
@@ -266,7 +227,7 @@ func writeEnvHookLine(path, line string, first bool) (bool, error) {
 	if info, statErr := os.Stat(path); statErr == nil {
 		mode = info.Mode().Perm()
 	}
-	kept, found := removeEnvHookLines(string(data))
+	kept, found := envhook.RemoveLines(string(data))
 	eol := "\n"
 	if strings.Contains(string(data), "\r\n") { // a CRLF file (a Windows profile) keeps its line endings
 		eol = "\r\n"
@@ -292,79 +253,12 @@ func writeEnvHookLine(path, line string, first bool) (bool, error) {
 	return true, atomicfile.Write(path, []byte(next), atomicfile.Options{Mode: mode, OwnerUID: -1, OwnerGID: -1})
 }
 
-func removeEnvHookLines(content string) (string, int) {
-	lines := strings.SplitAfter(content, "\n")
-	kept := make([]string, 0, len(lines))
-	found := 0
-	for _, line := range lines {
-		// A "[ -r … ] && . …" line is the recipe ENV's (systemenv), not this hook's.
-		if !strings.HasPrefix(line, "[ -r ") && strings.HasSuffix(strings.TrimRight(line, "\r\n"), envHookMarker) {
-			found++
-			continue
-		}
-		kept = append(kept, line)
-	}
-	return strings.Join(kept, ""), found
-}
-
-func envHookAllRCFiles(home string) []string {
-	var files []string
-	for _, shell := range envHookShellsHere() {
-		files = append(files, envHookRCFiles(home, shell)...)
-	}
-	return files
-}
-
-// removeEnvHookFromRCFiles takes pb's hook lines out of every startup file a
-// supported shell here reads, keeping every other byte. A symlinked startup
-// file (a dotfiles checkout) is edited at its target and stays a link.
-func removeEnvHookFromRCFiles(home string) ([]string, error) {
-	removed := []string{}
-	var failures []error
-	for _, rc := range envHookAllRCFiles(home) {
-		changed, err := removeEnvHookFromRCFile(home, rc)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("update %s: %w", rc, err))
-		} else if changed {
-			removed = append(removed, rc)
-		}
-	}
-	return removed, errors.Join(failures...)
-}
-
-func removeEnvHookFromRCFile(home, rc string) (bool, error) {
-	target, err := filepath.EvalSymlinks(rc)
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	data, err := os.ReadFile(target)
-	if err != nil {
-		return false, err
-	}
-	kept, found := removeEnvHookLines(string(data))
-	if found == 0 {
-		return false, nil
-	}
-	info, err := os.Stat(target)
-	if err != nil {
-		return false, err
-	}
-	uid, gid, err := envHookRCOwner(home, info)
-	if err != nil {
-		return false, err
-	}
-	return true, atomicfile.Write(target, []byte(kept), atomicfile.Options{Mode: info.Mode().Perm(), OwnerUID: uid, OwnerGID: gid})
-}
-
 func uninstallEnvironmentHook(command *cobra.Command) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
-	removed, err := removeEnvHookFromRCFiles(home)
+	removed, err := envhook.RemoveFromRCFiles(home)
 	if err != nil {
 		return err
 	}
@@ -390,10 +284,10 @@ func environmentHookStatus(command *cobra.Command) error {
 		return err
 	}
 	installed := []string{}
-	for _, rc := range envHookAllRCFiles(home) {
+	for _, rc := range envhook.AllRCFiles(home) {
 		data, err := os.ReadFile(rc)
 		if err == nil {
-			if _, found := removeEnvHookLines(string(data)); found > 0 {
+			if _, found := envhook.RemoveLines(string(data)); found > 0 {
 				installed = append(installed, rc)
 			}
 		}

@@ -19,7 +19,6 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"syscall"
@@ -75,9 +74,15 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 	if err != nil {
 		return "", err
 	}
-	request := hostinstall.ServiceRequest{Executable: executable, ControlURL: server, Version: source.Version}
+	request := hostinstall.ServiceRequest{Executable: executable, ControlURL: server, Source: source}
 	if err := hostinstall.ValidControlURL(server); err != nil {
 		return "", runtimeFailure("the server address for this computer is not valid; pass --server https://...", err)
+	}
+	if os.Geteuid() != 0 {
+		// The root step's file checks, before the administrator prompt, so a refusal names its fix.
+		if err := hostinstall.CheckSuppliedExecutable(executable, os.Getuid()); err != nil {
+			return "", err
+		}
 	}
 	step := newPairStep(os.Stderr, "Installing the Paperboat service...")
 	if os.Geteuid() == 0 {
@@ -120,7 +125,7 @@ func installServiceAsRoot(ctx context.Context, request hostinstall.ServiceReques
 	if err := hostinstall.InstallService(ctx, request, nil); err != nil {
 		return err
 	}
-	if err := documentation.Install("/usr/local/share/man"); err != nil {
+	if err := documentation.Install(hostinstall.ManualDirectory); err != nil {
 		fmt.Fprintln(os.Stderr, "Paperboat is installed, but its manuals could not be installed:", err)
 	}
 	return nil
@@ -245,7 +250,7 @@ func ExecuteResetPurge(context.Context, io.Reader, io.Writer, io.Writer) error {
 // newUnixManualRefresher and runInstallInventoryLocked belonged to the deleted multi-unit update path.
 // TODO(l9-p7): delete their caller (updated_unix.go).
 func newUnixManualRefresher(string, int, int) (func(context.Context) error, error) {
-	return func(context.Context) error { return documentation.Install(filepath.Join("/usr/local/share", "man")) }, nil
+	return func(context.Context) error { return documentation.Install(hostinstall.ManualDirectory) }, nil
 }
 
 func runInstallInventoryLocked(context.Context, int, bool) error { return nil }

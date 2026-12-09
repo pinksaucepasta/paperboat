@@ -32,6 +32,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
@@ -46,9 +47,9 @@ var (
 // passes directly. The login user is never part of it: root takes it from sudo (SUDO_UID) or is itself the login
 // user.
 type ServiceRequest struct {
-	Executable string `json:"executable"`  // the verified pb to copy to the fixed path
-	ControlURL string `json:"control_url"` // the server this machine uses (https, or http on loopback)
-	Version    string `json:"version"`
+	Executable string               `json:"executable"`  // the verified pb to copy to the fixed path
+	ControlURL string               `json:"control_url"` // the server this machine uses (https, or http on loopback)
+	Source     installsource.Source `json:"source"`      // what the caller verified: root copies only these bytes
 }
 
 // MaxServiceRequest bounds the request body read from stdin.
@@ -79,8 +80,8 @@ func (r ServiceRequest) validate() error {
 	if err := ValidControlURL(r.ControlURL); err != nil {
 		return err
 	}
-	if len(r.Version) > 128 || strings.ContainsAny(r.Version, "\x00\r\n") {
-		return fmt.Errorf("%w: version", ErrInvalidRequest)
+	if err := r.Source.Validate(); err != nil || r.Source.Platform != runtime.GOOS || r.Source.Architecture != runtime.GOARCH {
+		return fmt.Errorf("%w: the source of the executable is not a valid %s/%s build", ErrInvalidRequest, runtime.GOOS, runtime.GOARCH)
 	}
 	return nil
 }
@@ -159,20 +160,26 @@ type unixHost struct {
 	readyWait time.Duration
 	now       func() time.Time
 	ensure    func(statedir.Install) error
+	// readExecutable returns the checked bytes of the supplied pb (readSuppliedExecutable).
+	readExecutable func(path string, loginUID int, source installsource.Source) ([]byte, error)
 	// readInstall reads the root-owned record (statedir.ReadInstall checks its owner and mode).
 	readInstall func() (statedir.Install, error)
 	// uninstall
 	managedUnit  bool // systemd runs here (unit cgroup to kill)
 	stopSessions func(context.Context, statedir.Install) error
+	cleanHome    func(context.Context, statedir.Install) error
+	manDir       string // the manual directory install writes (documentation.Install); "" = none
 	processes    func(ctx context.Context, binary string) ([]int, error)
 	signal       func(pid int, sig syscall.Signal) error
 	stopWait     time.Duration
 }
 
 func defaultUnixHost() unixHost {
-	h := unixHost{platform: runtime.GOOS, binary: service.PaperboatdBinary, run: runCommand, ready: hostReady, readyWait: 90 * time.Second, now: time.Now, ensure: statedir.Ensure, readInstall: statedir.ReadInstall,
+	h := unixHost{platform: runtime.GOOS, binary: service.PaperboatdBinary, run: runCommand, ready: hostReady, readyWait: 90 * time.Second, now: time.Now, ensure: statedir.Ensure, readExecutable: readSuppliedExecutable, readInstall: statedir.ReadInstall,
 		processes: installedProcesses, signal: syscall.Kill, stopWait: 5 * time.Second}
 	h.stopSessions = stopSessionsAsLoginUser(h.binary)
+	h.cleanHome = cleanHomeAsLoginUser(h.binary, func(note string) { fmt.Fprintln(os.Stderr, note) })
+	h.manDir = ManualDirectory
 	if h.platform == "darwin" {
 		h.unitPath = service.PaperboatdLaunchdPath
 	} else {
@@ -267,14 +274,23 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	}
 
 	progress("Copying pb to " + h.binary)
-	undo, err := replaceFile(h.binary, func(target string) error { return copyExecutable(request.Executable, target) })
+	undo, err := replaceFile(h.binary, func(target string) error {
+		if same, err := sameFile(request.Executable, target); err == nil && same {
+			return nil // installing /usr/local/bin/pb over itself
+		}
+		data, err := h.readExecutable(request.Executable, account.UID, request.Source)
+		if err != nil {
+			return err
+		}
+		return atomicfile.Write(target, data, ownedBy(0o755))
+	})
 	if err != nil {
 		return fmt.Errorf("copying pb to %s: %w", h.binary, err)
 	}
 	changes = append(changes, installChange{h.binary, undo})
 
 	progress("Recording the login user " + account.Name)
-	record := statedir.Install{LoginUser: account.Name, UID: account.UID, GID: account.GID, Home: account.Home, ControlURL: request.ControlURL, Version: request.Version, Installed: h.now().UTC()}
+	record := statedir.Install{LoginUser: account.Name, UID: account.UID, GID: account.GID, Home: account.Home, ControlURL: request.ControlURL, Version: request.Source.Version, Installed: h.now().UTC()}
 	if previous, err := h.readInstall(); err == nil {
 		// A reinstall keeps the recorded login user; `sudo pb set --user` changes it.
 		record.LoginUser, record.UID, record.GID, record.Home = previous.LoginUser, previous.UID, previous.GID, previous.Home
@@ -328,6 +344,9 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	finishReplace(h.binary, statedir.InstallFile(), h.unitPath)
 	return nil
 }
+
+// ManualDirectory is where install writes pb's manual pages and uninstall removes exactly those.
+const ManualDirectory = "/usr/local/share/man"
 
 // fileOwner is the owner of every file the installer writes: root. Tests (not root) set -1 to keep their own.
 var fileOwner = 0
@@ -445,25 +464,6 @@ func finishReplace(paths ...string) {
 	for _, path := range paths {
 		_ = os.Remove(filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".pb-install-previous"))
 	}
-}
-
-// copyExecutable copies source to target atomically as a root-owned 0755 file.
-func copyExecutable(source, target string) error {
-	info, err := os.Stat(source)
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a regular file", source)
-	}
-	if same, err := sameFile(source, target); err == nil && same {
-		return nil // installing /usr/local/bin/pb over itself
-	}
-	data, err := os.ReadFile(source)
-	if err != nil {
-		return err
-	}
-	return atomicfile.Write(target, data, ownedBy(0o755))
 }
 
 func sameFile(a, b string) (bool, error) {

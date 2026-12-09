@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,11 +22,11 @@ import (
 )
 
 func TestEnvHookLineRunsPbByAbsolutePathForEachShell(t *testing.T) {
-	for _, shell := range envHookShells {
+	for _, shell := range envhook.Shells {
 		line := envHookLine(shell, "/opt/p b/pb")
 		start := fmt.Sprintf("env hook --emit %s 2>/dev/null", shell)
 		if !strings.Contains(line, "'/opt/p b/pb' ") && !strings.Contains(line, "$('/opt/p b/pb' ") || !strings.Contains(line, start) ||
-			!strings.HasSuffix(line, envHookMarker) || strings.Contains(line, "\n") {
+			!strings.HasSuffix(line, envhook.Marker) || strings.Contains(line, "\n") {
 			t.Fatalf("%s line = %q", shell, line)
 		}
 	}
@@ -51,7 +52,7 @@ func fakeLoadPB(t *testing.T) (dir string) {
 }
 
 func TestEnvLoadFunctionLoadsIntoTheCurrentShellInEveryShell(t *testing.T) {
-	for _, shell := range envHookShells {
+	for _, shell := range envhook.Shells {
 		t.Run(shell, func(t *testing.T) {
 			path, err := exec.LookPath(shell)
 			if err != nil {
@@ -88,7 +89,7 @@ func TestEnvLoadFunctionLoadsIntoTheCurrentShellInEveryShell(t *testing.T) {
 }
 
 func TestEnvHookUninstallRemovesThePbFunctionInEveryShell(t *testing.T) {
-	for _, shell := range envHookShells {
+	for _, shell := range envhook.Shells {
 		t.Run(shell, func(t *testing.T) {
 			path, err := exec.LookPath(shell)
 			if err != nil {
@@ -97,7 +98,7 @@ func TestEnvHookUninstallRemovesThePbFunctionInEveryShell(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
 			dir := fakeLoadPB(t)
-			rc := envHookRCFile(home, shell)
+			rc := envhook.RCFile(home, shell)
 			if _, err := writeEnvHookLine(rc, envHookLine(shell, filepath.Join(dir, "pb")), shell == "bash"); err != nil {
 				t.Fatal(err)
 			}
@@ -149,10 +150,10 @@ func TestEnvHookInstallIsIdempotentAndUninstallRemovesOnlyItsLine(t *testing.T) 
 		t.Fatalf("moved pb changed=%v err=%v", changed, err)
 	}
 	data, _ = os.ReadFile(rc)
-	if strings.Count(string(data), envHookMarker) != 1 || !strings.HasPrefix(string(data), moved+"\n") {
+	if strings.Count(string(data), envhook.Marker) != 1 || !strings.HasPrefix(string(data), moved+"\n") {
 		t.Fatalf("hook line not replaced in place:\n%s", data)
 	}
-	kept, found := removeEnvHookLines(string(data))
+	kept, found := envhook.RemoveLines(string(data))
 	if found != 1 || kept != original {
 		t.Fatalf("uninstall kept %q found %d", kept, found)
 	}
@@ -358,7 +359,7 @@ func loadNamesForTest(t *testing.T, url string) envHookResult {
 
 // The Windows console decodes native output with its OEM code page: the PowerShell assignment carries no byte above 0x7f.
 func TestPowerShellAssignmentIsASCIIOnly(t *testing.T) {
-	line := envHookAssignment(envHookPowerShell, "PB_EMOJI", "emoji \U0001F680 \u8239 \u00fc it's\nnext")
+	line := envHookAssignment(envhook.PowerShell, "PB_EMOJI", "emoji \U0001F680 \u8239 \u00fc it's\nnext")
 	for i := 0; i < len(line); i++ {
 		if line[i] >= 0x80 {
 			t.Fatalf("byte %#x at %d in %q", line[i], i, line)
@@ -373,8 +374,8 @@ func TestPowerShellAssignmentIsASCIIOnly(t *testing.T) {
 
 // `pb env hook --uninstall` keeps the recipe ENV's source line, which shares the marker.
 func TestRemoveEnvHookLinesKeepsRecipeLine(t *testing.T) {
-	recipe := "[ -r '/h/.config/paperboat/env.sh' ] && . '/h/.config/paperboat/env.sh' " + envHookMarker + "\n"
-	if kept, n := removeEnvHookLines(recipe + envHookLine("bash", "/usr/bin/pb") + "\n"); kept != recipe || n != 1 {
+	recipe := "[ -r '/h/.config/paperboat/env.sh' ] && . '/h/.config/paperboat/env.sh' " + envhook.Marker + "\n"
+	if kept, n := envhook.RemoveLines(recipe + envHookLine("bash", "/usr/bin/pb") + "\n"); kept != recipe || n != 1 {
 		t.Fatalf("kept %q (%d)", kept, n)
 	}
 }

@@ -30,6 +30,8 @@ import (
 	"syscall"
 	"time"
 
+	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
@@ -68,6 +70,13 @@ func (h unixHost) uninstall(ctx context.Context) error {
 		result = errors.Join(result, err)
 	}
 
+	// The login user's home, while the binary is still here to run the cleanup as that user.
+	if recordErr == nil && h.cleanHome != nil {
+		if err := h.cleanHome(ctx, record); err != nil {
+			result = errors.Join(result, fmt.Errorf("cleaning the login user's home: %w", err))
+		}
+	}
+
 	// 2. Only now: does anything still answer?
 	if answering := answeringSockets(ctx, []string{statedir.AdminSocket(), statedir.WorkSocket()}); len(answering) > 0 {
 		return errors.Join(result, fmt.Errorf("%w: %s; nothing was removed", ErrStillAnswering, strings.Join(answering, ", ")))
@@ -90,6 +99,10 @@ func (h unixHost) uninstall(ctx context.Context) error {
 		} else {
 			result = errors.Join(result, fmt.Errorf("%s is not a file; left in place", h.binary))
 		}
+	}
+	if h.manDir != "" {
+		// Exactly the pages install wrote (each carries pb's marker); shared directories and other pages stay.
+		result = errors.Join(result, documentation.Remove(h.manDir))
 	}
 	finishReplace(h.binary, h.unitPath)
 	return result
@@ -150,30 +163,27 @@ func answeringSockets(ctx context.Context, sockets []string) []string {
 }
 
 // stopSessionsAsLoginUser runs `pb daemon __sessions --stop` as the recorded login user (contract amendment item
-// 10/14): credentials from the root-owned record, a fresh environment, bounded.
+// 10/14). Without a binary or a login account the process sweep ends what remains.
 func stopSessionsAsLoginUser(binary string) func(context.Context, statedir.Install) error {
 	return func(ctx context.Context, record statedir.Install) error {
-		if info, err := os.Lstat(binary); err != nil || !info.Mode().IsRegular() {
-			return nil // no binary left to ask; the process sweep ends what remains
+		err := runAsLoginUser(ctx, binary, record, 20*time.Second, "daemon", "__sessions", "--stop")
+		if errors.Is(err, ErrLoginUserGone) || !exists(binary) {
+			return nil
 		}
-		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		defer cancel()
-		command := exec.CommandContext(ctx, binary, "daemon", "__sessions", "--stop")
-		command.Env = []string{"HOME=" + record.Home, "USER=" + record.LoginUser, "LOGNAME=" + record.LoginUser, "PATH=/usr/bin:/bin:/usr/sbin:/sbin"}
-		command.Dir = "/"
-		if os.Geteuid() == 0 && record.UID > 0 {
-			command.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(record.UID), Gid: uint32(record.GID), Groups: []uint32{uint32(record.GID)}}}
+		return err
+	}
+}
+
+// cleanHomeAsLoginUser runs `pb daemon __userdir home-cleanup` (CleanUserHome) as the recorded login user. A login
+// user that no longer exists has no home to clean: skipped with a note.
+func cleanHomeAsLoginUser(binary string, note func(string)) func(context.Context, statedir.Install) error {
+	return func(ctx context.Context, record statedir.Install) error {
+		err := runAsLoginUser(ctx, binary, record, 30*time.Second, "daemon", "__userdir", "home-cleanup")
+		if errors.Is(err, ErrLoginUserGone) {
+			note("Skipped cleaning the login user's home: " + err.Error())
+			return nil
 		}
-		command.WaitDelay = 2 * time.Second
-		output, err := command.CombinedOutput()
-		if err != nil {
-			detail := strings.TrimSpace(string(output))
-			if len(detail) > 256 {
-				detail = detail[:256]
-			}
-			return fmt.Errorf("%w (%s)", err, detail)
-		}
-		return nil
+		return err
 	}
 }
 
