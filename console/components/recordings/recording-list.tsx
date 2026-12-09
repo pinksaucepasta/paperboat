@@ -27,8 +27,10 @@ export function MachineRecordings() {
 export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   const workspace = useWorkspace()
   const { scope } = useListScope(tabMachine)
-  const personal = workspace?.kind === "personal"
-  const teamId = personal ? personalWorkspace : workspace?.kind === "team" ? workspace.id : ""
+  // Your personal machine shared into a team records under that team (recording_team_id), so its tab lists the team's.
+  const recordingTeam = tabMachine?.recording_team_id
+  const personal = !recordingTeam && workspace?.kind === "personal"
+  const teamId = recordingTeam || (personal ? personalWorkspace : workspace?.kind === "team" ? workspace.id : "")
   const pages = usePageParam(`${teamId}|${scope ?? ""}`)
   const query = useApiQuery(recordingsQuery(teamId, scope ?? undefined, pages.page))
   const team = useApiQuery({ ...teamQuery(teamId), enabled: Boolean(teamId) && !personal })

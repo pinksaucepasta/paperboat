@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
-import { convertBytes, editRecordingRules, formatClock, formatDuration, parseCast, playerClock, recordingNeedsEnv, recordingRules, recordingScope, recordingWorkspaceFor, recordsSessions, SegmentFramer, startRecording, toBase64 } from "@/lib/recordings"
+import { convertBytes, editRecordingRules, formatClock, formatDuration, parseCast, playerClock, recordingNeedsAdmin, recordingNeedsEnv, recordingRules, recordingScope, recordingWorkspaceFor, recordsSessions, SegmentFramer, startRecording, toBase64 } from "@/lib/recordings"
+import { ApiError } from "@/lib/api"
 
 const policy = `{
   "tags": { "tag:prod": [] },
@@ -146,4 +147,12 @@ test("a personal machine shared into a team records with the team's key, not a p
   expect(recordingWorkspaceFor({ owner_account: "acct-other" }, "acct-me")).toBeUndefined()
   expect(recordingWorkspaceFor({ owner_account: "acct-me", recording_team_id: "team-1" }, undefined)).toBeUndefined()
   expect(recordingWorkspaceFor(undefined, "acct-me")).toBeUndefined()
+})
+
+test("a member who cannot make the team's first key is told who can", async () => {
+  // The server refuses a plain member the team's first key (security admins only): recording_forbidden.
+  const refused = async () => {
+    throw new ApiError(403, "recording_forbidden", "The team's policy does not let you do this.")
+  }
+  await expect(startRecording(async () => "recording_unavailable", "team-1", refused)).rejects.toThrow(recordingNeedsAdmin)
 })

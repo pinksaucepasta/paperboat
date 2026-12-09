@@ -155,6 +155,10 @@ export async function createRecordingKey(teamId: string, viewers: Required<Recor
 
 export const recordingNeedsEnv = "Recordings are encrypted with ENV keys. Set up ENV first, then start the recording again."
 
+/** Making a team's first key needs a team owner or admin (security settings); a member's start cannot. */
+export const recordingNeedsAdmin =
+  "This machine records with its team's recording key, and the team has none yet. A team owner or admin creates it by starting a recording in one of their own web terminals on a team machine."
+
 /**
  * Generation 1 is made when the first recording needs it, never by a separate step. Resolves false when the key was
  * already there, true when it was just made. Two browsers at once: the server keeps one generation 1 and refuses the
@@ -182,10 +186,20 @@ export async function ensureRecordingKey(teamId: string): Promise<boolean> {
 export async function startRecording(
   control: (action: "record-start") => Promise<string | undefined>,
   teamId: string | undefined,
+  ensure: (teamId: string) => Promise<boolean> = ensureRecordingKey,
 ): Promise<string | undefined> {
   const code = await control("record-start")
   if (code !== "recording_unavailable" || !teamId) return code
-  if (!(await ensureRecordingKey(teamId))) return code
+  let made: boolean
+  try {
+    made = await ensure(teamId)
+  } catch (error) {
+    // A plain member's machine shared into a team: the server refuses them the team's first key (recording_forbidden),
+    // whose own sentence is about replay access.
+    if (error instanceof ApiError && error.code === "recording_forbidden") throw new Error(recordingNeedsAdmin)
+    throw error
+  }
+  if (!made) return code
   for (let attempt = 0; attempt < 10; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 1000))
     const retried = await control("record-start")
