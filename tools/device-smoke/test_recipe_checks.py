@@ -259,6 +259,14 @@ class RemovedMachine(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 self.unreadable(bad)
 
+    def test_the_runs_own_refusal_before_the_wipe_counts_but_other_failures_do_not(self):
+        ended = "pb: this machine's recipe access ended; the command did not run."
+        self.unreadable(self.device(1, '', ended))
+        self.unreadable(self.device(1, '', ended, os='windows'))
+        for bad in (self.device(1, '', 'pb: connection refused'), self.device(0, '', ended)):
+            with self.assertRaises(AssertionError):
+                self.unreadable(bad)
+
     def test_windows_prints_nothing_and_exits_0(self):
         self.unreadable(self.device(0, os='windows'))
         with self.assertRaises(AssertionError):

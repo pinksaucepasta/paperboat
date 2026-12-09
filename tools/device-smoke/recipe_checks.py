@@ -334,7 +334,12 @@ class Check:
             done = device.pb('env', 'run', '--', *args, timeout=90)
             need(value not in done.text, 'the removed machine still reads the vault value')
             need(not done.out.strip(), 'the removed machine still prints a value: %s' % done.tail(120))
-            need(done.code == (0 if device.os == 'windows' else 1), 'pb env run -- printenv RCP_SECRET exited %d, not 1: %s' % (done.code, done.tail(200)))
+            # Between the server's final answer and the daemon's wipe pb env run refuses on its own (L1 65f02466ef): exit != 0 and
+            # "recipe access ended"; after the wipe it runs and printenv finds nothing. Any other failure is not the removal.
+            ended = 'recipe access ended' in done.text
+            need(ended or done.code == (0 if device.os == 'windows' else 1) and not done.err.strip(),
+                 'pb env run -- printenv RCP_SECRET exited %d, neither unset nor "recipe access ended": %s' % (done.code, done.tail(200)))
+            need(not ended or done.code != 0, 'pb env run refused with "recipe access ended" but exited 0')
         wait_for('the vault value gone', probe, seconds)
 
     def refuse_system_hook(self, device):
