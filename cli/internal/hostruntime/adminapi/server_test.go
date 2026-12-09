@@ -56,6 +56,15 @@ func (f *fakeSupervisor) RecipeRemove(context.Context) error { return f.record(O
 func (f *fakeSupervisor) SetChannel(context.Context, SetChannelArgs) error {
 	return f.record(OpSetChannel)
 }
+func (f *fakeSupervisor) KeepAwake(context.Context, KeepAwakeArgs) error {
+	return f.record(OpKeepAwake)
+}
+func (f *fakeSupervisor) SSHAuthorizedKeys(context.Context, SSHAuthorizedKeysArgs) error {
+	return f.record(OpSSHAuthorizedKeys)
+}
+func (f *fakeSupervisor) UpdateSettings(context.Context, UpdateSettingsArgs) error {
+	return f.record(OpUpdateSettings)
+}
 func (f *fakeSupervisor) LoginUser() string { return "alice" }
 
 func validArgs(op Op) json.RawMessage {
