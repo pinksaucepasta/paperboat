@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/activity"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -130,7 +132,7 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	machines.ConfigureTeamInbox(inbox)
 	configs := controlplane.NewConfigAssignmentService(store, writer, "task44")
 
-	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: accounts, DeviceAuth: cliAuth, Teams: authority, Machines: machines, TeamInbox: inbox, ConfigAssignments: configs})}
+	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: accounts, DeviceAuth: cliAuth, Teams: authority, Machines: machines, TeamInbox: inbox, ConfigAssignments: configs, Activity: activity.New(store, cfg.Business)})}
 	suffix := fmt.Sprint(time.Now().UnixNano())
 	type actor struct {
 		id, token, cli string
@@ -446,10 +448,10 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	if _, err = authority.Authorize(ctx, outsider.id, otherTeam, "tunnel", separateTunnel, "use"); err != nil {
 		t.Fatalf("separate team tunnel lost: %v", err)
 	}
-	var activity teams.ActivityPage
-	call(owner, "GET", "/v1/teams/"+teamID+"/activity", nil, &activity, 200)
+	var page activity.Page
+	call(owner, "GET", "/v1/activity?workspace="+teamID+"&limit=200", nil, &page, 200)
 	events := map[string]bool{}
-	for _, item := range activity.Items {
+	for _, item := range page.Items {
 		raw, _ := json.Marshal(item)
 		for _, event := range []string{"terminal_session_joined", "config_default_adopted", "member_removed"} {
 			if bytes.Contains(raw, []byte(event)) {
