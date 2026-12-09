@@ -5,6 +5,8 @@ import (
 	"crypto/tls"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/dnscap"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/quicdial"
 	"github.com/pinksaucepasta/paperboat/shared/quicend"
 	"io"
@@ -124,7 +126,8 @@ func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3
 		tlsConfig.NextProtos = []string{"h2"}
 		protocols := new(http.Protocols)
 		protocols.SetHTTP2(true)
-		rt := &http.Transport{TLSClientConfig: tlsConfig, Protocols: protocols}
+		// The address the edge last verified at, so the fallback for a network without UDP also works while DNS is down.
+		rt := &http.Transport{TLSClientConfig: tlsConfig, Protocols: protocols, DialTLSContext: httptransport.CachedDialTLS(carrierDial, tlsConfig)}
 		transport = carrierRoundTripper{RoundTripper: rt, close: func() error { rt.CloseIdleConnections(); return nil }}
 	}
 	requestCtx, cancel := context.WithCancel(httptrace.WithClientTrace(context.WithoutCancel(ctx), &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
@@ -192,6 +195,11 @@ func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3
 		link.remote = *address
 	}
 	return link, identity, nil
+}
+
+// carrierDial opens the TCP connection under the HTTP/2 leg, with a resolver of its own (dnscap.New); tests replace it.
+var carrierDial = func(ctx context.Context, network, address string) (net.Conn, error) {
+	return (&net.Dialer{Resolver: dnscap.New()}).DialContext(ctx, network, address)
 }
 
 type carrierRoundTripper struct {
