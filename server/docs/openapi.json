@@ -16480,26 +16480,6 @@
             "type": "object",
             "additionalProperties": true,
             "description": "Documented detail keys only."
-          },
-          "area": {
-            "type": "string",
-            "enum": [
-              "account",
-              "machines",
-              "sessions",
-              "network",
-              "files",
-              "environment",
-              "team",
-              "billing",
-              "support",
-              "other"
-            ],
-            "description": "The event's area, from the server's event catalog."
-          },
-          "phrase": {
-            "type": "string",
-            "description": "What happened, in plain words, from the server's event catalog."
           }
         },
         "required": [
@@ -16512,9 +16492,7 @@
           "actor",
           "target",
           "result",
-          "details",
-          "area",
-          "phrase"
+          "details"
         ]
       },
       "ActivityPage": {
