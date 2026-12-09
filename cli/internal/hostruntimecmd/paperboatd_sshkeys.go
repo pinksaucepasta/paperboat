@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	clientapi "github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
@@ -223,8 +224,10 @@ func (d *paperboatd) checkedEnrollment(ctx context.Context, offered []byte) ([]b
 	var err error
 	wait := paperboatdOwnerRetry
 	for attempt := 1; ; attempt++ {
-		if claims, err = paperboatdPairingOwner(ctx, d.current().ControlURL, pairing.Credential); err == nil || attempt == ownerFetchAttempts {
-			break
+		claims, err = paperboatdPairingOwner(ctx, d.current().ControlURL, pairing.Credential)
+		var refusal *clientapi.APIError
+		if err == nil || attempt == ownerFetchAttempts || errors.As(err, &refusal) && refusal.Status < 500 {
+			break // a refusal (used, expired, invalid token) is final
 		}
 		select {
 		case <-ctx.Done():

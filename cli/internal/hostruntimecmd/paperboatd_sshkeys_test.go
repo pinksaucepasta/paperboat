@@ -358,6 +358,7 @@ func TestPaperboatdChecksThePairingOwnerBeforeTheHostChildGetsTheToken(t *testin
 		"token of another account": {account: "attacker", email: "attacker@example.test", calls: 1},
 		"confirmation forged":      {account: "attacker", email: "owner@example.test", calls: 1},
 		"server unreachable":       {err: errors.New("dial tcp: no route"), calls: ownerFetchAttempts},
+		"token already used":       {err: &clientapi.APIError{Status: 409, Code: "enrollment_token_used"}, calls: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := start(t)
