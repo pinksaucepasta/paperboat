@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile/atomicfiletest"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
@@ -76,14 +77,20 @@ func TestCollectTunnelHostDiagnosticsUsesLoopbackNoProxyAndStrictBounds(t *testi
 		_, _ = w.Write(responseBody)
 	}))
 	t.Cleanup(server.Close)
-	stateRoot := t.TempDir()
+	// Root ignores PAPERBOAT_RUNTIME_STATE_ROOT (statedir.UserOverride in previewRuntimeStateRoot), so the test uses
+	// statedir's own runtime directory under a test base: the same for root and a login user.
+	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", "")
+	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	stateRoot := statedir.RuntimeDir()
+	if err := os.MkdirAll(stateRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	runtimeDirectory := filepath.Join(stateRoot, "runtime")
 	if err := os.Mkdir(runtimeDirectory, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	descriptor := []byte(fmt.Sprintf(`{"schema":"paperboat.worker-local/v1","listen_address":%q}`, strings.TrimPrefix(server.URL, "http://")))
 	atomicfiletest.WriteOwnerOnly(t, filepath.Join(runtimeDirectory, "worker-local.json"), descriptor)
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", stateRoot)
 	t.Setenv("HTTP_PROXY", proxy.URL)
 	t.Setenv("NO_PROXY", "")
 	got, err := collectTunnelHostDiagnostics(t.Context())

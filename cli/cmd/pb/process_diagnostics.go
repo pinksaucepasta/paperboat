@@ -50,8 +50,9 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 		if directory == "" {
 			directory, storageErr = processDiagnosticsDirectory(ctx, command)
 		}
-		if storageErr == nil && notInstalled() && strings.HasPrefix(directory, filepath.Clean(statedir.Base())+string(filepath.Separator)) {
-			recorder = diagnostics.NewMemoryRecorder() // before install: nothing may create the state directory
+		if storageErr != nil && notInstalled() {
+			// Before `pb install` nobody may create the state directory: no disk diagnostics, and nothing to warn about.
+			storageErr, recorder = nil, diagnostics.NewMemoryRecorder()
 		} else if storageErr == nil {
 			reporter.PersistFloodState(filepath.Join(directory, "sentry-flood.json"))
 			recorder, storageErr = diagnostics.NewRecorder(diagnostics.DiskConfig{Directory: directory, OwnerUID: os.Geteuid()})
@@ -289,7 +290,7 @@ func processDiagnosticsDirectory(ctx context.Context, command *cobra.Command) (s
 	return filepath.Join(paths.StateRoot, "diagnostics"), nil
 }
 
-// diagnosticsStayInMemory names the commands that remove the diagnostics directory itself, and the one whose own
+// diagnosticsStayInMemory names the commands that remove the diagnostics directory itself, and those whose own
 // profile the user's uninstall never sees: the Windows elevated helper (the UAC bridge).
 func diagnosticsStayInMemory(command *cobra.Command, args []string, goos string) bool {
 	if command == nil {
@@ -305,6 +306,15 @@ func diagnosticsStayInMemory(command *cobra.Command, args []string, goos string)
 		return i >= 0 && i+1 < len(args) && (args[i+1] == "purge" || args[i+1] == elevation.BridgeCommand)
 	}
 	return false
+}
+
+// notInstalled: a system layout (Linux, macOS; not user mode) with no root/ yet.
+func notInstalled() bool {
+	if runtime.GOOS == "windows" || usermode.Enabled() {
+		return false
+	}
+	info, err := os.Lstat(statedir.RootDir())
+	return err != nil || !info.IsDir()
 }
 
 // rootDiagnosticsDirectory is where a root process on Linux or macOS (paperboatd, `sudo pb ...`) keeps its
