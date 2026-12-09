@@ -39,6 +39,9 @@ func runSetupOpenSSH(ctx context.Context, step func(context.Context) error) erro
 			return fmt.Errorf("set up managed SSH: %w; make sure the network allows downloading Microsoft OpenSSH (winget or "+
 				"Microsoft's installer from GitHub), then run the command again", err)
 		}
+		if errors.Is(err, context.Canceled) {
+			return fmt.Errorf("set up managed SSH: %w", err)
+		}
 		return fmt.Errorf("set up managed SSH: %w; run `pb doctor --repair`, then run the command again", err)
 	}
 	return nil
