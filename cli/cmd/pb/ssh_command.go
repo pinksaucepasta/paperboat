@@ -59,9 +59,6 @@ func actionSSH(command *cobra.Command, args []string) error {
 	if err != nil {
 		return friendlyCommandError(err)
 	}
-	if err := sshTargetHealth(command.Context(), machine.ID, machine.Alias); err != nil {
-		return err
-	}
 	domain, err := configuredManagedSSHDomain(ctx)
 	if err != nil {
 		return err
@@ -75,16 +72,36 @@ func actionSSH(command *cobra.Command, args []string) error {
 		return err
 	}
 	environment = pbSSHEnvironment(environment)
+	if client == nil { // resolved from the daemon's snapshot: its helpers need not read it again
+		environment = append(environment, sshParentTargetEntry(destination.Host, domain, machine))
+	}
 	if notice := agentForwardingNotice(machine.Platform, args[1:]); notice != "" {
 		fmt.Fprintln(command.ErrOrStderr(), notice)
 	}
-	err = executeManagedSSH(command, ctx, machine, destination, args[1:], dash == 1, environment)
+	err = executeManagedSSH(command, ctx, client, machine, target, destination, args[1:], dash == 1, environment)
+	// The daemon's view of the target's SSH explains a failed connection; a working one never waits for it.
+	if sshConnectionFailed(err) {
+		if notReady := sshTargetHealth(command.Context(), machine.ID, machine.Alias); notReady != nil {
+			return notReady
+		}
+	}
 	clientFor := func() (*api.Client, error) { return sshClientFor(ctx, client) }
 	if changed := changedSSHHostFailure(command.Context(), machine, err, clientFor); changed != nil {
 		return changed
 	}
 	explainSSHFailure(command, machine, err, clientFor)
 	return err
+}
+
+// sshConnectionFailed reports a failed connection (OpenSSH's exit 255, or pb's own SSH client that could not connect),
+// not a remote command's exit status.
+func sshConnectionFailed(err error) bool {
+	var native managedssh.NativeExitError
+	if errors.As(err, &native) {
+		return native.Code == 255
+	}
+	var remote exitCodeError
+	return err != nil && !errors.As(err, &remote)
 }
 
 // changedSSHHostFailure is the refusal for a host key outside the active set when pb ran SSH itself (Windows
@@ -274,22 +291,8 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 	setupCommand := *ctx
 	setupCommand.Context = setupCtx
 	ctx = &setupCommand
-	domain, err := configuredManagedSSHDomain(ctx)
+	domain, alias, machine, target, resolvedClient, err := sshProxyTarget(ctx, host)
 	if err != nil {
-		return err
-	}
-	alias, err := managedssh.ParseAliasHost(host, domain)
-	if err != nil {
-		return err
-	}
-	var machine api.UserMachine
-	var target api.ManagedSSHTarget
-	var resolvedClient *api.Client
-	if _, err := retryWhileMachineOffline(ctx.Context, func() (struct{}, error) {
-		var resolveErr error
-		resolvedClient, machine, target, resolveErr = resolveSSHCommandTargetWarm(ctx, alias)
-		return struct{}{}, resolveErr
-	}); err != nil {
 		if timedOut := named(err); timedOut != err {
 			return timedOut
 		}
@@ -338,8 +341,11 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 		if timedOut := named(err); timedOut != err {
 			return timedOut
 		}
-		if notReady := sshTargetHealth(command.Context(), machine.ID, machine.Alias); notReady != nil {
-			return notReady
+		// Under pb ssh the parent explains a failed connection with the same health once OpenSSH exits.
+		if os.Getenv(sshMessageOwnerEnv) == "" {
+			if notReady := sshTargetHealth(command.Context(), machine.ID, machine.Alias); notReady != nil {
+				return notReady
+			}
 		}
 		if resolvedClient != nil {
 			if skew := explainMachineVersionSkew(command.Context(), resolvedClient, machine, resolvedClient.Workspace(), err); skew != err {
@@ -362,6 +368,27 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 	err = copySSHProxy(connection, halfCloser, input, command.OutOrStdout())
 	explainEndedSSHProxy(command, machine, input.sawEOF(), func() (*api.Client, error) { return sshClientFor(ctx, nil) })
 	return finishSSHProxy(command.Context(), err, input.sawEOF())
+}
+
+// sshProxyTarget resolves the proxy's target: from its parent pb ssh when that passed one for host (no snapshot read),
+// else from the daemon's snapshot or the server, waiting out a machine that is offline for a moment. client is set when
+// the machine came from the server.
+func sshProxyTarget(ctx *command.Context, host string) (domain, alias string, machine api.UserMachine, target api.ManagedSSHTarget, client *api.Client, err error) {
+	domain, machine, fromParent := parentSSHTarget(host)
+	if !fromParent {
+		if domain, err = configuredManagedSSHDomain(ctx); err != nil {
+			return "", "", api.UserMachine{}, api.ManagedSSHTarget{}, nil, err
+		}
+	}
+	if alias, err = managedssh.ParseAliasHost(host, domain); err != nil || fromParent {
+		return domain, alias, machine, warmSSHTarget(machine), nil, err
+	}
+	_, err = retryWhileMachineOffline(ctx.Context, func() (struct{}, error) {
+		var resolveErr error
+		client, machine, target, resolveErr = resolveSSHCommandTargetWarm(ctx, alias)
+		return struct{}{}, resolveErr
+	})
+	return domain, alias, machine, target, client, err
 }
 
 // finishSSHProxy is the proxy's result. A session that ended normally (OpenSSH closed its input, or exited and took the
@@ -566,17 +593,23 @@ func actionSSHKnownHosts(command *cobra.Command, _ []string) error {
 	host, _ := command.Flags().GetString("host")
 	portText, _ := command.Flags().GetString("port")
 	ctx := actionContext(command, nil)
-	domain, err := configuredManagedSSHDomain(ctx)
-	if err != nil {
-		return err
+	domain, machine, fromParent := parentSSHTarget(host)
+	if !fromParent {
+		var err error
+		if domain, err = configuredManagedSSHDomain(ctx); err != nil {
+			return err
+		}
 	}
 	alias, err := managedssh.ParseAliasHost(host, domain)
 	if err != nil {
 		return err
 	}
-	client, machine, target, err := resolveSSHCommandTargetWarm(ctx, alias)
-	if err != nil {
-		return friendlyCommandError(err)
+	var client *api.Client
+	target := warmSSHTarget(machine)
+	if !fromParent {
+		if client, machine, target, err = resolveSSHCommandTargetWarm(ctx, alias); err != nil {
+			return friendlyCommandError(err)
+		}
 	}
 	if _, err := managedssh.ValidateDestinationPort(portText, target.Port); err != nil {
 		return err

@@ -40,19 +40,11 @@ func windowsSSHDependenciesOf(ctx context.Context) windowsSSHDependencies {
 	return dependenciesIn(ctx, defaultWindowsSSHDependencies)
 }
 
-func executeManagedSSH(cobraCommand *cobra.Command, ctx *command.Context, machine api.UserMachine, destination managedssh.Destination, passthrough []string, includePassthrough bool, environment []string) error {
-	client, liveMachine, liveTarget, err := resolveSSHCommandTargetWarm(ctx, machine.ID)
-	if err == nil {
-		client, err = sshClientFor(ctx, client)
-	}
+func executeManagedSSH(cobraCommand *cobra.Command, ctx *command.Context, client *api.Client, machine api.UserMachine, liveTarget api.ManagedSSHTarget, destination managedssh.Destination, passthrough []string, includePassthrough bool, environment []string) error {
+	client, err := sshClientFor(ctx, client)
 	if err != nil {
 		return friendlyCommandError(err)
 	}
-	liveDestination, err := managedssh.ResolveDestination(managedssh.DestinationInput{AliasDomain: destination.AliasDomain, Alias: liveMachine.Alias, RegisteredPort: liveTarget.Port, RequestedUser: destination.User, RegisteredUser: liveTarget.OSUser, HasRegisteredUser: true, Platform: liveMachine.Platform})
-	if err != nil {
-		return err
-	}
-	machine, destination = liveMachine, liveDestination
 	d, err := windowsManagedSSHDependencies(ctx)
 	if err != nil {
 		return err
