@@ -55,7 +55,10 @@ func (d *Dispatcher) exec(ctx context.Context, authorization Authorization, payl
 		}
 		ctx, refusal := d.execRecording(ctx, accountID, request.Record)
 		if refusal != "" {
-			return failure(refusal)
+			// A retried start of a run that already started replays it: the policy may have changed in between.
+			if _, err := d.config.Exec.Get(request.OperationID); err != nil {
+				return failure(refusal)
+			}
 		}
 		execution, replay, err := d.config.Exec.Start(ctx, execprocess.Request{OperationID: request.OperationID, Argv: request.Argv, CWD: request.CWD, Environment: request.Environment, Timeout: time.Duration(request.TimeoutMS) * time.Millisecond, PTY: request.PTY, Dimensions: pty.Dimensions{Columns: request.Columns, Rows: request.Rows}})
 		if err != nil {

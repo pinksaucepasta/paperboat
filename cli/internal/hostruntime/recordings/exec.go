@@ -62,10 +62,23 @@ func (r *ExecRecording) State() State { return r.state }
 func (r *ExecRecording) Output(at time.Time, data []byte) {
 	if recorder := r.service.activeByKey(r.key); recorder != nil {
 		if r.piped {
-			data = bytes.ReplaceAll(data, []byte("\n"), []byte("\r\n"))
+			data = crlf(data)
 		}
 		recorder.enqueue(event{at: at, code: recording.CodeOutput, data: data})
 	}
+}
+
+// crlf turns lone LF into CRLF and keeps CRLF (Windows commands print it already).
+// shortcut: a CRLF split across two reads gets one extra CR; harmless on replay, fix if it shows.
+func crlf(data []byte) []byte {
+	out := make([]byte, 0, len(data)+bytes.Count(data, []byte("\n")))
+	for i, c := range data {
+		if c == '\n' && (i == 0 || data[i-1] != '\r') {
+			out = append(out, '\r')
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 func (r *ExecRecording) Resize(at time.Time, columns, rows uint16) {

@@ -37,7 +37,7 @@ func TestExecRecordingHoldsOutputCRLFAndTheEnd(t *testing.T) {
 	}
 	now := time.Now()
 	r.Output(now, []byte("out\nline"))
-	r.Output(now, []byte("err\n"))
+	r.Output(now, []byte("err\r\n"))
 	code := 3
 	r.End(now, "exited 3", &code)
 	meta := execMeta(t, s, r.State().ID)

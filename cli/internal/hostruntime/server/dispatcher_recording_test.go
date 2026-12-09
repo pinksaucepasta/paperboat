@@ -49,7 +49,15 @@ func (f *fakeRecordingControl) ExecRecording(account string, manual bool) (*reco
 // startCapture is an exec service that keeps the context of each start.
 type startCapture struct {
 	execprocess.Service
-	starts []context.Context
+	starts  []context.Context
+	running bool
+}
+
+func (s *startCapture) Get(string) (execprocess.ExecutionService, error) {
+	if s.running {
+		return nil, nil
+	}
+	return nil, execprocess.ErrNotFound
 }
 
 func (s *startCapture) Start(ctx context.Context, request execprocess.Request) (execprocess.ExecutionService, bool, error) {
@@ -78,11 +86,18 @@ func TestExecStartCarriesTheRecordingDecisionBesideTheRequest(t *testing.T) {
 	if len(exec.starts) != 2 || execprocess.RecordingRequest(exec.starts[1]) != nil {
 		t.Fatal("an unrecorded run carried a recording request")
 	}
-	if want := []string{"acct_1 true", "acct_1 false", "acct_1 false"}; fmt.Sprint(control.execAsked) != fmt.Sprint(want) {
+	if want := []string{"acct_1 true", "acct_1 false", "acct_1 false"}; fmt.Sprint(control.execAsked[:3]) != fmt.Sprint(want) {
 		t.Fatalf("asked %v", control.execAsked)
 	}
+	// A retry of a run that already started replays it although --record is refused now.
+	control.execRefusal, exec.running = recordingcontrol.ErrForbidden, true
+	start(true)
+	if len(exec.starts) != 3 || execprocess.RecordingRequest(exec.starts[2]) != nil {
+		t.Fatal("a retried start of a running command was refused")
+	}
+	exec.running = false
 	d.config.Recordings = nil
-	if outcome := start(true); outcome.ErrorCode != wire.ErrorUnavailable || len(exec.starts) != 2 {
+	if outcome := start(true); outcome.ErrorCode != wire.ErrorUnavailable || len(exec.starts) != 3 {
 		t.Fatalf("--record on a host that cannot record: %+v", outcome)
 	}
 }
