@@ -30,10 +30,12 @@ var (
 type Adapter interface {
 	Name() string
 	Snapshot(context.Context) (json.RawMessage, error)
-	Install(context.Context, string) error
-	Owns(context.Context, string) (bool, error)
+	// Install changes only fields the prior snapshot (the journal's) lets Paperboat manage.
+	Install(context.Context, json.RawMessage, string) error
+	// Owns and OwnsTransition get the install's prior snapshot: fields Paperboat left alone are not drift.
+	Owns(context.Context, json.RawMessage, string) (bool, error)
 	// OwnsTransition accepts only fields containing either exact owned URL.
-	OwnsTransition(context.Context, string, string) (bool, error)
+	OwnsTransition(context.Context, json.RawMessage, string, string) (bool, error)
 	// OwnsRestoration accepts only prior values and this transaction's PAC values.
 	OwnsRestoration(context.Context, json.RawMessage, string, string) (bool, error)
 	Matches(context.Context, json.RawMessage) (bool, error)
@@ -121,7 +123,7 @@ func (m *Manager) Install(ctx context.Context, pacURL string) (resultErr error) 
 		return err
 	}
 
-	if err := m.adapter.Install(ctx, pacURL); err != nil {
+	if err := m.adapter.Install(ctx, j.Prior, pacURL); err != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
 		owned, ownershipErr := m.ownsJournal(cleanup, j)
@@ -282,9 +284,9 @@ func (m *Manager) ownsJournal(ctx context.Context, j journal) (bool, error) {
 		return m.adapter.OwnsRestoration(ctx, j.Prior, j.PACURL, j.PreviousPACURL)
 	}
 	if j.Phase == "refreshing" {
-		return m.adapter.OwnsTransition(ctx, j.PreviousPACURL, j.PACURL)
+		return m.adapter.OwnsTransition(ctx, j.Prior, j.PreviousPACURL, j.PACURL)
 	}
-	return m.adapter.Owns(ctx, j.PACURL)
+	return m.adapter.Owns(ctx, j.Prior, j.PACURL)
 }
 
 // Refresh changes only this transaction's owned PAC URL. The original user
@@ -320,7 +322,7 @@ func (m *Manager) Refresh(ctx context.Context, pacURL string) (resultErr error) 
 		if pacURL == j.PACURL {
 			target = j.PACURL
 		}
-		if err := m.adapter.Install(ctx, target); err != nil {
+		if err := m.adapter.Install(ctx, j.Prior, target); err != nil {
 			return err
 		}
 		j.PACURL = target
@@ -333,7 +335,7 @@ func (m *Manager) Refresh(ctx context.Context, pacURL string) (resultErr error) 
 	if j.Adapter != m.adapter.Name() || j.Phase != "applied" {
 		return ErrConflict
 	}
-	owned, err := m.adapter.Owns(ctx, j.PACURL)
+	owned, err := m.adapter.Owns(ctx, j.Prior, j.PACURL)
 	if err != nil {
 		return err
 	}
@@ -360,7 +362,7 @@ func (m *Manager) Refresh(ctx context.Context, pacURL string) (resultErr error) 
 	if err := m.write(j); err != nil {
 		return err
 	}
-	applyErr := m.adapter.Install(ctx, pacURL)
+	applyErr := m.adapter.Install(ctx, j.Prior, pacURL)
 	if applyErr != nil {
 		// Restore even after caller cancellation, but never overwrite an external
 		// setting observed after a partial apply. Multi-interface mixtures are

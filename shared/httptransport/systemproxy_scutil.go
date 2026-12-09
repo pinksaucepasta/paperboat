@@ -76,7 +76,7 @@ func parseScutilProxy(output string) ProxySnapshot {
 	result := ProxySnapshot{
 		NoProxy:            normalizeNativeExceptions(strings.Join(exceptions, ",")),
 		ExcludeSimpleHosts: values["ExcludeSimpleHostnames"] == "1",
-		PACOnly:            (values["ProxyAutoConfigEnable"] == "1" && !ownPAC(values["ProxyAutoConfigURLString"])) || values["ProxyAutoDiscoveryEnable"] == "1",
+		PACOnly:            (values["ProxyAutoConfigEnable"] == "1" && !IsOwnPAC(values["ProxyAutoConfigURLString"])) || values["ProxyAutoDiscoveryEnable"] == "1",
 	}
 	if values["HTTPEnable"] == "1" {
 		result.HTTPProxy = nativeProxyURL(values["HTTPProxy"], values["HTTPPort"])
@@ -84,7 +84,7 @@ func parseScutilProxy(output string) ProxySnapshot {
 	if values["HTTPSEnable"] == "1" {
 		result.HTTPSProxy = nativeProxyURL(values["HTTPSProxy"], values["HTTPSPort"])
 	}
-	if result.PACOnly && values["ProxyAutoConfigEnable"] == "1" && !ownPAC(values["ProxyAutoConfigURLString"]) {
+	if result.PACOnly && values["ProxyAutoConfigEnable"] == "1" && !IsOwnPAC(values["ProxyAutoConfigURLString"]) {
 		result.PACURL = values["ProxyAutoConfigURLString"]
 	}
 	if result.HTTPProxy != "" || result.HTTPSProxy != "" {
@@ -110,9 +110,11 @@ const (
 	PreviewPACPath = "/proxy.pac"
 )
 
-func ownPAC(raw string) bool {
+// IsOwnPAC reports the guard's exact PAC URL. Userinfo, a query or a fragment make it someone else's PAC, even on the
+// guard's port. privateproxyconfig uses it to leave every other enabled PAC in place.
+func IsOwnPAC(raw string) bool {
 	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "http" && u.Host == net.JoinHostPort("127.0.0.1", strconv.Itoa(PreviewPACPort)) && u.Path == PreviewPACPath
+	return err == nil && *u == url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(PreviewPACPort)), Path: PreviewPACPath}
 }
 
 func normalizeNativeExceptions(value string) string {

@@ -61,6 +61,12 @@ func TestParseScutilProxyOnlyOurOwnPACIsIgnored(t *testing.T) {
 	if got := parseScutilProxy(remote); !got.PACOnly {
 		t.Fatalf("remote PAC not reported: %+v", got)
 	}
+	// Only the exact guard URL is ours: a company agent may serve its PAC on the same port.
+	for _, pac := range []string{"http://127.0.0.1:17391/company.pac", "http://user@127.0.0.1:17391/proxy.pac", "http://127.0.0.1:17391/proxy.pac?x=1", "http://127.0.0.1:17391/proxy.pac#x"} {
+		if got := parseScutilProxy(dict("  ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : " + pac + "\n")); !got.PACOnly || got.PACURL != pac {
+			t.Fatalf("%s treated as ours: %+v", pac, got)
+		}
+	}
 }
 
 func TestParseScutilProxyIgnoresScopedBlock(t *testing.T) {
