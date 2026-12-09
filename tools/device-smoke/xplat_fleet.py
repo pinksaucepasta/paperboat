@@ -222,11 +222,14 @@ def pair(dev, kind):
     """Pair an installed device under its machine name with a fresh token (written only to a private file on it)."""
     token_file = dev.home + ('\\.pb-xplat-token' if dev.os == 'windows' else '/.pb-xplat-token')
     dev.write(token_file, mint_token(kind).encode(), mode='600')
+    confirm = []
     if dev.os == 'windows':
         winhost.RemotePath(dev.device, token_file).enrollment_token_file()
+        # The elevated pb pair confirms the account managed SSH trusts: the minting (controller's) account.
+        confirm = ['--yes', '--account', json.loads(controller_pb('auth', 'status', '--json').text)['data']['account']['id']]
     try:
         for attempt in range(2):
-            done = dev.pb('pair', '--enrollment-token-file', token_file, '--name', dev.name, '--json', timeout=180)
+            done = dev.pb('pair', '--enrollment-token-file', token_file, '--name', dev.name, '--json', *confirm, timeout=180)
             value = json.loads(done.text)
             if value.get('ok'):
                 return value['data'].get('machine_id')
