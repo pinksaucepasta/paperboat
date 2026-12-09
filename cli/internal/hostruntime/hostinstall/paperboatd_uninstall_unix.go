@@ -112,11 +112,14 @@ func (h unixHost) uninstall(ctx context.Context) error {
 			result = errors.Join(result, fmt.Errorf("%s is not a file; left in place", h.binary))
 		}
 	}
+	if h.link != "" {
+		result = errors.Join(result, removeOurLink(h.link, h.binary))
+	}
 	if h.manDir != "" {
 		// Exactly the pages install wrote (each carries pb's marker); shared directories and other pages stay.
 		result = errors.Join(result, documentation.Remove(h.manDir))
 	}
-	finishReplace(h.binary, h.unitPath)
+	finishReplace(h.binary, h.unitPath, h.link)
 	return result
 }
 

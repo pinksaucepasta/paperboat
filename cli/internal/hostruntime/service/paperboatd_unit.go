@@ -5,8 +5,12 @@ package service
 // environment, so paperboatd never runs anything a login user could have chosen.
 
 const (
-	// PaperboatdBinary is where the installer copies pb and what the unit runs.
+	// PaperboatdBinary is the pb command on every PATH. On Linux it is the binary the installer copies and the unit
+	// runs; on macOS it is a link to PaperboatdDarwinBinary.
 	PaperboatdBinary = "/usr/local/bin/pb"
+	// PaperboatdDarwinBinary is the binary launchd runs on macOS: below folders only root can change (Homebrew makes
+	// /usr/local/bin user-owned on Intel Macs, so a user could swap a file root runs there).
+	PaperboatdDarwinBinary = "/Library/Application Support/Paperboat/bin/pb"
 	// PaperboatdSystemdUnit is the Linux unit name.
 	PaperboatdSystemdUnit = "paperboatd.service"
 	// PaperboatdSystemdPath is the Linux unit file.
@@ -53,7 +57,7 @@ func PaperboatdLaunchdPlistText(logPath string) []byte {
 	<string>` + PaperboatdLaunchdLabel + `</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>` + PaperboatdBinary + `</string>
+		<string>` + xmlEscape(PaperboatdDarwinBinary) + `</string>
 		<string>daemon</string>
 	</array>
 	<key>UserName</key>
@@ -73,6 +77,14 @@ func PaperboatdLaunchdPlistText(logPath string) []byte {
 </dict>
 </plist>
 `)
+}
+
+// PaperboatdServiceBinary is the binary the service runs on goos.
+func PaperboatdServiceBinary(goos string) string {
+	if goos == "darwin" {
+		return PaperboatdDarwinBinary
+	}
+	return PaperboatdBinary
 }
 
 func xmlEscape(value string) string {

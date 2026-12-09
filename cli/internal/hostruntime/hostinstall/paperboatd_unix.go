@@ -35,6 +35,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 )
 
 var (
@@ -171,6 +172,7 @@ type unixHost struct {
 	managedUnit  bool // systemd runs here (unit cgroup to kill)
 	stopSessions func(context.Context, statedir.Install) error
 	cleanHome    func(context.Context, statedir.Install) error
+	link         string // macOS: the pb command on PATH, a link to binary; "" on Linux
 	manDir       string // the manual directory install writes (documentation.Install); "" = none
 	processes    func(ctx context.Context, binary string, loginUID int) ([]int, error)
 	signal       func(pid int, sig syscall.Signal) error
@@ -178,12 +180,13 @@ type unixHost struct {
 }
 
 func defaultUnixHost() unixHost {
-	h := unixHost{platform: runtime.GOOS, binary: service.PaperboatdBinary, run: runCommand, ready: hostReady, readyWait: 90 * time.Second, now: time.Now, ensure: statedir.Ensure, readExecutable: readSuppliedExecutable, readInstall: statedir.ReadInstall,
+	h := unixHost{platform: runtime.GOOS, binary: service.PaperboatdServiceBinary(runtime.GOOS), run: runCommand, ready: hostReady, readyWait: 90 * time.Second, now: time.Now, ensure: statedir.Ensure, readExecutable: readSuppliedExecutable, readInstall: statedir.ReadInstall,
 		processes: installedProcesses, signal: syscall.Kill, stopWait: 5 * time.Second}
 	h.stopSessions = stopSessionsAsLoginUser(h.binary)
 	h.cleanHome = cleanHomeAsLoginUser(h.binary, func(note string) { fmt.Fprintln(os.Stderr, note) })
 	h.manDir = ManualDirectory
 	if h.platform == "darwin" {
+		h.link = service.PaperboatdBinary
 		h.unitPath = service.PaperboatdLaunchdPath
 	} else {
 		h.unitPath = service.PaperboatdSystemdPath
@@ -289,6 +292,16 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	}
 
 	progress("Copying pb to " + h.binary)
+	binaryDir := filepath.Dir(h.binary)
+	if top := firstMissing(binaryDir); top != "" {
+		changes = append(changes, installChange{binaryDir, func(context.Context) error { return removeEmptyDirs(binaryDir, top) }})
+	}
+	if err := os.MkdirAll(binaryDir, 0o755); err != nil {
+		return fmt.Errorf("creating %s: %w", binaryDir, err)
+	}
+	if err := checkBinaryLocation(h.binary); err != nil {
+		return err
+	}
 	undo, err := replaceFile(h.binary, func(target string) error {
 		if same, err := sameFile(request.Executable, target); err == nil && same {
 			return nil // installing /usr/local/bin/pb over itself
@@ -303,6 +316,17 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 		return fmt.Errorf("copying pb to %s: %w", h.binary, err)
 	}
 	changes = append(changes, installChange{h.binary, undo})
+	if err := checkBinaryLocation(h.binary); err != nil {
+		return err
+	}
+	if h.link != "" {
+		progress("Linking " + h.link + " to " + h.binary)
+		undo, err := h.installLink()
+		if err != nil {
+			return fmt.Errorf("linking %s to %s: %w", h.link, h.binary, err)
+		}
+		changes = append(changes, installChange{h.link, undo})
+	}
 
 	progress("Recording the login user " + account.Name)
 	record := statedir.Install{LoginUser: account.Name, UID: account.UID, GID: account.GID, Home: account.Home, ControlURL: request.ControlURL, Version: request.Source.Version, Installed: h.now().UTC()}
@@ -359,7 +383,7 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	if err := h.waitReady(ctx); err != nil {
 		return err
 	}
-	finishReplace(h.binary, statedir.InstallFile(), h.unitPath)
+	finishReplace(h.binary, statedir.InstallFile(), h.unitPath, h.link)
 	return nil
 }
 
@@ -480,6 +504,9 @@ func replaceFile(path string, write func(target string) error) (undo func(contex
 // finishReplace removes the kept previous copies after a successful install (best effort).
 func finishReplace(paths ...string) {
 	for _, path := range paths {
+		if path == "" {
+			continue
+		}
 		_ = os.Remove(filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".pb-install-previous"))
 	}
 }
@@ -499,4 +526,139 @@ func sameFile(a, b string) (bool, error) {
 func exists(path string) bool {
 	_, err := os.Lstat(path)
 	return err == nil
+}
+
+// ErrUnsafeBinaryLocation means the binary the service runs as root, or a folder above it, can be changed by an
+// account other than root.
+var ErrUnsafeBinaryLocation = errors.New("the Paperboat service binary is in a place other accounts can change")
+
+// checkBinaryLocation refuses a service binary another account could swap: the file (when present), its folder and
+// every folder above it must be owned by root and writable only by root (the updater, rootupdate, checks the same).
+func checkBinaryLocation(binary string) error {
+	dir := filepath.Dir(binary)
+	err := ownerpath.CheckAncestors(dir, trustedUID())
+	if err == nil {
+		err = rootOnly(dir)
+	}
+	if _, statErr := os.Lstat(binary); err == nil && statErr == nil {
+		err = rootOnly(binary)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %v. pb runs as root from %s, so it and every folder above it must be owned by root and writable only by root; fix the owner and mode (for example `sudo chown root %s && sudo chmod go-w %s`) and run pb install again", ErrUnsafeBinaryLocation, err, binary, dir, dir)
+	}
+	return nil
+}
+
+func rootOnly(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || info.Mode()&os.ModeSymlink != 0 || (stat.Uid != 0 && int(stat.Uid) != trustedUID()) || info.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("%s is not owned by root or is writable by others (mode %s)", path, info.Mode())
+	}
+	return nil
+}
+
+// installLink points h.link (the pb command on PATH) at h.binary, atomically. Its folder is created root-owned 0755
+// only when missing; an existing one is never changed. undo puts back what was there.
+func (h unixHost) installLink() (undo func(context.Context) error, _ error) {
+	dir := filepath.Dir(h.link)
+	if !exists(dir) {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, err
+		}
+		if fileOwner >= 0 {
+			if err := os.Chown(dir, fileOwner, fileOwner); err != nil { // root:wheel
+				return nil, err
+			}
+		}
+	}
+	previousTarget, aside := "", ""
+	info, err := os.Lstat(h.link)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return nil, err
+	case info.Mode()&os.ModeSymlink != 0:
+		if previousTarget, err = os.Readlink(h.link); err != nil {
+			return nil, err
+		}
+		if previousTarget == h.binary {
+			return func(context.Context) error { return nil }, nil
+		}
+	case info.Mode().IsRegular():
+		// An older pb copied here: kept aside until the install succeeds.
+		aside = filepath.Join(dir, "."+filepath.Base(h.link)+".pb-install-previous")
+		_ = os.Remove(aside)
+		if err := os.Link(h.link, aside); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, fmt.Errorf("%s is not a file or a link; left in place", h.link)
+	}
+	if err := replaceLink(h.link, h.binary); err != nil {
+		return nil, err
+	}
+	return func(context.Context) error {
+		switch {
+		case aside != "":
+			return os.Rename(aside, h.link) // source-policy: restore the previous pb on a failed install
+		case previousTarget != "":
+			return replaceLink(h.link, previousTarget)
+		}
+		return removeOurLink(h.link, h.binary)
+	}, nil
+}
+
+// replaceLink makes path a symlink to target in one rename.
+func replaceLink(path, target string) error {
+	temporary := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".pb-install-link")
+	_ = os.Remove(temporary)
+	if err := os.Symlink(target, temporary); err != nil {
+		return err
+	}
+	if err := os.Rename(temporary, path); err != nil { // source-policy: atomic link swap
+		_ = os.Remove(temporary)
+		return err
+	}
+	return nil
+}
+
+// removeOurLink removes path only while it is a link to target: a pb command someone else put there stays.
+func removeOurLink(path, target string) error {
+	if current, err := os.Readlink(path); err != nil || current != target {
+		return nil
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// firstMissing is the topmost missing directory on the way to dir ("" when dir exists).
+func firstMissing(dir string) string {
+	top := ""
+	for current := dir; !exists(current); current = filepath.Dir(current) {
+		top = current
+		if filepath.Dir(current) == current {
+			break
+		}
+	}
+	return top
+}
+
+// removeEmptyDirs removes dir and its parents up to and including top, each only while empty (os.Remove refuses a
+// non-empty one): the folders an install created, nothing above them.
+func removeEmptyDirs(dir, top string) error {
+	for {
+		if err := os.Remove(dir); err != nil {
+			return nil
+		}
+		if dir == top || filepath.Dir(dir) == dir {
+			return nil
+		}
+		dir = filepath.Dir(dir)
+	}
 }

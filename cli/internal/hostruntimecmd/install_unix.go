@@ -241,7 +241,7 @@ func runPurge(ctx context.Context, args []string, _ io.Reader, _, _ io.Writer) (
 	if err := hostinstall.Uninstall(ctx); err != nil {
 		return nil, runtimeFailure("removing Paperboat from this computer did not finish; run `sudo pb uninstall` again", err)
 	}
-	return []string{service.PaperboatdBinary, statedir.Base(), statedir.RunDir()}, nil
+	return []string{service.PaperboatdServiceBinary(runtime.GOOS), statedir.Base(), statedir.RunDir()}, nil
 }
 
 // ExecutePurge runs the root uninstall for `pb uninstall` (TODO(l9-p4): pb uninstall calls OpUninstall, then this as

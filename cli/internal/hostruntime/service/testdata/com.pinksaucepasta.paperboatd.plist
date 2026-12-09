@@ -6,7 +6,7 @@
 	<string>com.pinksaucepasta.paperboatd</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/usr/local/bin/pb</string>
+		<string>/Library/Application Support/Paperboat/bin/pb</string>
 		<string>daemon</string>
 	</array>
 	<key>UserName</key>

@@ -518,3 +518,88 @@ func TestStopProcessesNeverKillsAReusedPid(t *testing.T) {
 		t.Fatalf("killed %v, want [200]", killed)
 	}
 }
+
+// Linux: pb runs as root from /usr/local/bin/pb, so a folder there that others can write is refused before anything
+// is written (L9 decision, same rule as rootupdate's checkBinaryLocation).
+func TestInstallRefusesABinaryFolderOthersCanWrite(t *testing.T) {
+	h, _ := testHost(t, "linux")
+	if err := os.Chmod(filepath.Dir(h.binary), 0o775); err != nil {
+		t.Fatal(err)
+	}
+	err := h.install(context.Background(), ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example"}, loginAccount, nil)
+	if !errors.Is(err, ErrUnsafeBinaryLocation) || !strings.Contains(err.Error(), "chmod go-w") {
+		t.Fatalf("install into a group-writable folder: %v", err)
+	}
+	for _, path := range []string{h.binary, h.unitPath, statedir.InstallFile()} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s written although the binary folder is unsafe: %v", path, err)
+		}
+	}
+}
+
+// macOS: the real binary sits below root-only folders and the pb command on PATH is a link to it. A missing link
+// folder is created; an older pb copied there is replaced; uninstall removes the link only while it is ours.
+func TestDarwinInstallLinksTheCommandToTheServiceBinary(t *testing.T) {
+	h, _ := testHost(t, "darwin")
+	h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "com.pinksaucepasta.paperboatd.plist")
+	h.binary = filepath.Join(filepath.Dir(filepath.Dir(h.binary)), "Library", "Paperboat", "bin", "pb")
+	h.link = filepath.Join(filepath.Dir(filepath.Dir(h.unitPath)), "usr-local", "bin", "pb")
+	if err := h.install(context.Background(), ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example"}, loginAccount, nil); err != nil {
+		t.Fatal(err)
+	}
+	if target, err := os.Readlink(h.link); err != nil || target != h.binary {
+		t.Fatalf("link %q -> %q (%v), want %q", h.link, target, err, h.binary)
+	}
+	if data, err := os.ReadFile(h.link); err != nil || !strings.Contains(string(data), "echo new") {
+		t.Fatalf("the command does not run the installed binary: %v", err)
+	}
+	// An older pb copied at the command path is replaced by the link, and no copy of it is kept.
+	if err := os.Remove(h.link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.link, []byte("old pb"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.install(context.Background(), ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example"}, loginAccount, nil); err != nil {
+		t.Fatal(err)
+	}
+	if target, _ := os.Readlink(h.link); target != h.binary {
+		t.Fatalf("older pb not replaced by the link: %q", target)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(h.link)); len(entries) != 1 {
+		t.Fatalf("leftovers next to the link: %v", entries)
+	}
+	if err := h.uninstall(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(h.link); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("our link left after uninstall: %v", err)
+	}
+	// Someone else's pb command is never removed.
+	if err := os.Symlink("/opt/elsewhere/pb", h.link); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeOurLink(h.link, h.binary); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(h.link); err != nil {
+		t.Fatalf("a foreign pb link was removed: %v", err)
+	}
+}
+
+func TestFailedDarwinFirstInstallRemovesTheLinkAndTheFoldersItCreated(t *testing.T) {
+	h, _ := testHost(t, "darwin")
+	h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "com.pinksaucepasta.paperboatd.plist")
+	top := filepath.Join(filepath.Dir(filepath.Dir(h.binary)), "Library")
+	h.binary = filepath.Join(top, "Paperboat", "bin", "pb")
+	h.link = filepath.Join(filepath.Dir(filepath.Dir(h.unitPath)), "usr-local", "bin", "pb")
+	h.ready = func(context.Context) error { return errors.New("not ready") }
+	if err := h.install(context.Background(), ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example"}, loginAccount, nil); err == nil {
+		t.Fatal("install did not fail")
+	}
+	for _, path := range []string{h.link, top} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s left after a failed first install: %v", path, err)
+		}
+	}
+}
