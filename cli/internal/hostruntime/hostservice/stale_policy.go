@@ -1,3 +1,5 @@
+//go:build !windows
+
 package hostservice
 
 // stalePolicy reports whether a requested availability policy is older than the one this host holds.
