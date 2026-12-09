@@ -134,13 +134,13 @@ func TestRoleMatrixPerOperation(t *testing.T) {
 func TestOnlyAnAdministratorCanBindTheOwner(t *testing.T) {
 	for _, role := range []Role{RoleUser, RoleOther} {
 		sup := &fakeSupervisor{}
-		response := handle(context.Background(), role, Request{Op: OpBindOwner, Args: validArgs(OpBindOwner)}, sup)
+		response := handle(context.Background(), role, Request{Op: OpBindOwner, Args: validArgs(OpBindOwner)}, sup, make(chan struct{}, 1))
 		if response.OK || response.Code != CodeRoleRequired || response.RoleRequired != RoleAdmin || len(sup.called()) != 0 {
 			t.Fatalf("bind-owner as %s: %+v calls %v", role, response, sup.called())
 		}
 	}
 	sup := &fakeSupervisor{}
-	if response := handle(context.Background(), RoleAdmin, Request{Op: OpBindOwner, Args: validArgs(OpBindOwner)}, sup); !response.OK {
+	if response := handle(context.Background(), RoleAdmin, Request{Op: OpBindOwner, Args: validArgs(OpBindOwner)}, sup, make(chan struct{}, 1)); !response.OK {
 		t.Fatalf("bind-owner as an administrator: %+v", response)
 	}
 }
