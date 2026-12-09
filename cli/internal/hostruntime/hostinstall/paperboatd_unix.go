@@ -297,10 +297,10 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 		}})
 	}
 	if !runExisted {
-		changes = append(changes, installChange{statedir.RunDir(), func(context.Context) error { return removeTree(statedir.RunDir()) }})
+		changes = append(changes, installChange{statedir.RunDir(), func(ctx context.Context) error { return removeTree(ctx, statedir.RunDir()) }})
 	}
 	if !baseExisted {
-		changes = append(changes, installChange{"the state directory", func(context.Context) error { return removeTree(statedir.Base()) }})
+		changes = append(changes, installChange{"the state directory", func(ctx context.Context) error { return removeTree(ctx, statedir.Base()) }})
 	}
 
 	progress("Copying pb to " + h.binary)

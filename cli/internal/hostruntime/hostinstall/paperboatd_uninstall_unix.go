@@ -102,8 +102,8 @@ func (h unixHost) uninstall(ctx context.Context) error {
 		}
 		result = errors.Join(result, h.forgetUnit(ctx))
 	}
-	result = errors.Join(result, removeFixedTree(statedir.RunDir()))
-	result = errors.Join(result, removeFixedTree(statedir.Base()))
+	result = errors.Join(result, removeFixedTree(ctx, statedir.RunDir()))
+	result = errors.Join(result, removeFixedTree(ctx, statedir.Base()))
 	if info, err := os.Lstat(h.binary); err == nil {
 		if info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 			if err := os.Remove(h.binary); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -126,14 +126,14 @@ func (h unixHost) uninstall(ctx context.Context) error {
 
 // removeFixedTree removes a fixed Paperboat path without following links. Below an ancestor another account can
 // change it removes nothing (the caller already proved nothing answers).
-func removeFixedTree(path string) error {
+func removeFixedTree(ctx context.Context, path string) error {
 	path = filepath.Clean(path)
 	if err := ownerpath.CheckAncestors(path, trustedUID()); err != nil {
 		// P-10: nothing is removed through a path another account controls; nothing answers, so say what stays.
 		fmt.Fprintf(os.Stderr, "Left %s in place: %v. Remove it yourself once you have checked its parent directories.\n", path, err)
 		return nil
 	}
-	return removeTree(path)
+	return removeTree(ctx, path)
 }
 
 // trustedUID is the account besides root whose directories may be ancestors (user mode: the foreground account).
@@ -145,20 +145,17 @@ var trustedUID = func() int {
 	return 0
 }
 
-// removeTreeBound caps one tree removal (a state volume with a huge tree must not hang pb uninstall).
-const removeTreeBound = 5 * time.Minute
+// removeTreeLimit caps one tree's removal; Paperboat's state is small, so only a runaway tree reaches it.
+const removeTreeLimit = 2 * time.Minute
 
-// removeTree removes path without following links and without entering another filesystem (a mount under
-// root/parked stays, named in the error).
-func removeTree(path string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), removeTreeBound)
+// removeTree removes path without following links and without entering another filesystem (a mount at path or
+// below it, such as one parked under root/parked, stays and is named in the error).
+func removeTree(ctx context.Context, path string) error {
+	ctx, cancel := context.WithTimeout(ctx, removeTreeLimit)
 	defer cancel()
 	err := statedir.RemoveTreeOnDevice(ctx, path)
-	if errors.Is(err, syscall.EBUSY) {
-		// A mount point (a container's state volume): its contents are gone, the mount itself stays.
-		if entries, readErr := os.ReadDir(path); readErr == nil && len(entries) == 0 {
-			return nil
-		}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("removing %s took too long; run the command again: %w", path, err)
 	}
 	return err
 }

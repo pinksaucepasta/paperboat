@@ -1,11 +1,13 @@
 package hostinstall
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // A mount under the state directory (P2 parks a login user's FUSE mount under root/parked) is never entered: its
@@ -30,7 +32,7 @@ func TestRemoveTreeStopsAtAnotherFilesystem(t *testing.T) {
 	if err := os.WriteFile(inside, []byte("not ours"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := removeTree(base)
+	err := removeTree(context.Background(), base)
 	if err == nil || !strings.Contains(err.Error(), "unmount it first") {
 		t.Fatalf("removeTree = %v, want the mount named", err)
 	}
@@ -39,5 +41,22 @@ func TestRemoveTreeStopsAtAnotherFilesystem(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(base, "root", "ours")); !os.IsNotExist(err) {
 		t.Fatalf("a file beside the mount stayed: %v", err)
+	}
+}
+
+// A removal that runs out of time says so and how to finish; it never reports success.
+func TestRemoveTreeOutOfTimeSaysRunAgain(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "base")
+	if err := os.MkdirAll(filepath.Join(base, "user"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	err := removeTree(ctx, base)
+	if err == nil || !strings.Contains(err.Error(), "took too long; run the command again") {
+		t.Fatalf("removeTree = %v, want the timeout named", err)
+	}
+	if _, err := os.Stat(base); err != nil {
+		t.Fatalf("nothing should have been removed: %v", err)
 	}
 }
