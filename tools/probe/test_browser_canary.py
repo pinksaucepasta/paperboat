@@ -183,6 +183,38 @@ class ConsoleStatus(unittest.TestCase):
             steps = bc.link_status(bc.Config(ENV), TUNNEL, PREVIEW, {})
         self.assertEqual([s["ok"] for s in steps], [False, False])
 
+    def api_with(self, answers):
+        """Each browser job takes the next answer {path: line}; returns (api result, the paths of each job)."""
+        jobs = []
+        def browser(cfg, job, hosts=None, **_):
+            jobs.append(job["paths"])
+            answer = answers[len(jobs) - 1]
+            return [{"path": p, **answer[p]} for p in job["paths"] if p in answer]
+        with patch.object(bc, "browser", browser), patch.object(bc, "API_RETRY_PAUSE", 0):
+            return bc.api(bc.Config(ENV), ["/v1/a", "/v1/b"]), jobs
+
+    def test_a_reset_on_the_way_to_the_console_is_asked_once_more(self):
+        reset = {"status": 0, "error": "apiRequestContext.get: read ECONNRESET"}
+        ok = {"status": 200, "body": {"data": {"items": []}}}
+        out, jobs = self.api_with([{"/v1/a": reset, "/v1/b": ok}, {"/v1/a": ok}])
+        self.assertEqual(jobs, [["/v1/a", "/v1/b"], ["/v1/a"]])  # only the lost path, once
+        self.assertEqual(out, {"/v1/a": (200, {"items": []}), "/v1/b": (200, {"items": []})})
+
+    def test_a_path_lost_twice_fails_with_both_errors(self):
+        reset = {"status": 0, "error": "read ECONNRESET"}
+        out, jobs = self.api_with([{"/v1/a": reset, "/v1/b": reset}, {"/v1/a": reset}])  # /v1/b: no line at all
+        self.assertEqual(len(jobs), 2)
+        self.assertEqual(out["/v1/a"][0], 0)
+        self.assertIn("read ECONNRESET (and again on a retry: read ECONNRESET)", out["/v1/a"][1])
+        self.assertIn("did not answer", out["/v1/b"][1])
+        with self.assertRaises(RuntimeError):
+            bc.items(out["/v1/a"])
+
+    def test_an_http_answer_is_never_retried(self):
+        out, jobs = self.api_with([{"/v1/a": {"status": 503, "body": {"error": "x"}}, "/v1/b": {"status": 500, "body": {}}}])
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual([out["/v1/a"][0], out["/v1/b"][0]], [503, 500])
+
     def listed(self, after_state, status=502):
         live = {"id": "preview_2", "state": "ready", "edge_state": "ready", "endpoint": "https://old.example.test",
                 "owner_machine_id": "m1"}
