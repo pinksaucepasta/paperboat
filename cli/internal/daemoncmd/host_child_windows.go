@@ -4,6 +4,9 @@ package daemoncmd
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -49,14 +52,19 @@ func startSessionsDetached(_ context.Context, executable string) error {
 	return nil
 }
 
-// hostChildHostdSocket is hostd's private lifecycle pipe, named for the login user; the pipe's ACL admits only that
-// SID and clients check the server's owner (hostdproto).
+// hostChildHostdSocket is hostd's private lifecycle pipe for this run: the login user's SID and a random part, so
+// another account cannot create the name first and keep the host child restarting. The pipe's ACL admits only that
+// SID and clients check the server's owner (hostdproto); the worker gets the name with --socket.
 func hostChildHostdSocket(string) (string, error) {
 	sid, err := hostdOwnerSID()
 	if err != nil {
 		return "", err
 	}
-	return `\\.\pipe\paperboat-hostd-` + sid, nil
+	var suffix [16]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		return "", fmt.Errorf("naming hostd's pipe failed: %w", err)
+	}
+	return `\\.\pipe\paperboat-hostd-` + sid + "-" + hex.EncodeToString(suffix[:]), nil
 }
 
 // hostdOwnerSID is the login user's SID: hostd's pipe must be served by that account.

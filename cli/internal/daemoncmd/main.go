@@ -102,7 +102,6 @@ func NewCommand() *cobra.Command {
 	root.AddCommand(userDirCommand())
 	root.AddCommand(bootstrapRuntimeCommand())
 	root.AddCommand(windowsSSHDServiceCommand())
-	root.AddCommand(windowsSSHGenerationCommand())
 	root.AddCommand(consoleModeQueryCommand())
 	root.AddCommand(runDaemonCommand())
 	root.AddCommand(daemonStartCommand())
@@ -211,20 +210,6 @@ func bootstrapRuntimeCommand() *cobra.Command {
 	}, SilenceUsage: true, SilenceErrors: true}
 }
 
-func windowsSSHGenerationCommand() *cobra.Command {
-	command := &cobra.Command{Use: "__runtime-ssh", Hidden: true, Args: commandArgs(cobra.NoArgs), SilenceUsage: true, SilenceErrors: true,
-		RunE: func(command *cobra.Command, _ []string) error {
-			generation, err := command.Flags().GetString("generation")
-			if err != nil {
-				return err
-			}
-			return runWindowsSSHGeneration(command.Context(), generation)
-		}}
-	command.Flags().String("generation", "", "protected SSH generation")
-	_ = command.MarkFlagRequired("generation")
-	return command
-}
-
 func windowsSSHDServiceCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:    "__windows-sshd-service",
@@ -255,23 +240,28 @@ func consoleModeQueryCommand() *cobra.Command {
 		}}
 }
 
+// paperboatdRun is runPaperboatd; tests replace it.
+var paperboatdRun = runPaperboatd
+
 func localDaemonCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:    "daemon",
 		Hidden: true,
 		Args:   commandArgs(cobra.NoArgs),
+		// pb daemon is paperboatd; the local daemon runs only inside the host child (pb daemon __host).
 		RunE: func(command *cobra.Command, _ []string) error {
-			// TODO(l9-p2): pb daemon becomes paperboatd; the local daemon runs only inside the host child.
-			return runLocalDaemonService(command.Context(), command, nil)
+			if code := paperboatdRun(command.Context(), command, false); code != 0 {
+				return exitCodeError{code: code}
+			}
+			return nil
 		},
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
 }
 
-// runLocalDaemonService is the local daemon (sign-in, inventory, outgoing connections, the work socket). It runs as
-// a part of the host child (pb daemon __host) until ctx ends.
-// runLocalDaemonService runs the local daemon; hooks (the host child's, else nil) add work-socket hooks to it.
+// runLocalDaemonService is the local daemon (sign-in, inventory, outgoing connections, the work socket). It runs only
+// as a part of the host child (pb daemon __host) until ctx ends; hooks add the host child's work-socket routes.
 func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks localDaemonHooks) (resultErr error) {
 	paths, err := currentLocalDaemonPaths()
 	if err != nil {

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -676,13 +677,18 @@ func (c *Client) Busy(ctx context.Context) (LocalBusy, error) {
 	return result, nil
 }
 
-// RecipeEnroll asks the host child to enroll this machine from a recipe token with the recipe machine key root keeps
-// (paperboatd as root only). It takes minutes at most: ctx bounds it.
-func (c *Client) RecipeEnroll(ctx context.Context, token string, machineKey []byte) (RecipeEnrollResult, error) {
-	body, err := json.Marshal(RecipeEnrollRequest{Token: token, MachineKey: machineKey})
-	if err != nil || len(body) > maxJSONBytes {
+// RecipeEnroll asks the host child to enroll this machine with the recipe session and root's recipe key (paperboatd's
+// recipeenv Enroll). The enroll limit bounds it, not the client's short timeout. The answer's unknown fields are ignored.
+func (c *Client) RecipeEnroll(ctx context.Context, value RecipeEnrollRequest) (RecipeEnrollResult, error) {
+	if !validRecipeEnrollRequest(value) {
 		return RecipeEnrollResult{}, ErrInvalidConfig
 	}
+	body, err := json.Marshal(value)
+	if err != nil || len(body) > recipeEnrollMaxBytes {
+		return RecipeEnrollResult{}, ErrInvalidConfig
+	}
+	ctx, cancel := context.WithTimeout(ctx, adminapi.RecipeEnrollLimit+recipeEnrollAnswerSlack)
+	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://paperboat.local/v1/local/recipe/enroll", bytes.NewReader(body))
 	if err != nil {
 		return RecipeEnrollResult{}, err
@@ -702,7 +708,7 @@ func (c *Client) RecipeEnroll(ctx context.Context, token string, machineKey []by
 		return RecipeEnrollResult{}, decodeRemoteErrorReader(response.StatusCode, limited)
 	}
 	var result RecipeEnrollResult
-	if response.Header.Get("Content-Type") != "application/json" || decodeStrictJSON(limited, &result) != nil || !result.Valid() {
+	if response.Header.Get("Content-Type") != "application/json" || json.NewDecoder(limited).Decode(&result) != nil || !validRecipeEnrollResult(result) {
 		return RecipeEnrollResult{}, ErrInvalidResponse
 	}
 	return result, nil

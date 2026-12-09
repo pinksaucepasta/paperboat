@@ -13,10 +13,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 )
 
-func sessionsEndpoint(generation string) string {
-	return `\\.\pipe\PaperboatSessionOwner-` + sessionowner.SessionsInstance + "-" + generation
-}
-
 func prepareSessionsEndpoint(d sessionowner.Descriptor) error {
 	return sessionowner.PrepareNativeEndpoint(d)
 }
@@ -44,14 +40,4 @@ func stopSessionsProcess(_ context.Context, pid int) error {
 		return nil
 	}
 	return process.Kill()
-}
-
-// currentWindowsSID is this process's user SID (P3 keeps it in worker_windows.go, which does not build on the
-// integration yet: see host_child_hostd_windows.go).
-func currentWindowsSID() (string, error) {
-	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
-	if err != nil || user == nil || user.User.Sid == nil || !user.User.Sid.IsValid() {
-		return "", errors.Join(errors.New("the login user's Windows SID is unavailable"), err)
-	}
-	return user.User.Sid.String(), nil
 }

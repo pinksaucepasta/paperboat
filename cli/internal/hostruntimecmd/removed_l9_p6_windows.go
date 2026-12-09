@@ -31,11 +31,6 @@ func runUpdated(context.Context, []string, io.Writer, io.Writer) error {
 }
 func runProduction(context.Context, io.Writer) error { return errRemovedWindowsRuntime }
 
-// runWorker: TODO(l9-p3, l9-p6): the Windows host child's hostd worker. P3's worker_windows.go needs the worker
-// feature and activation files P6 limited to Linux/macOS and runtime_windows.go P6 deleted; P3 and P6 settle it.
-func runWorker(context.Context, []string, io.Reader, io.Writer, io.Writer) error {
-	return errRemovedWindowsRuntime
-}
 func executeLocalDaemonService(ctx context.Context, _ []string, _ io.Writer, stderr io.Writer) int {
 	return finishRuntimeCommand(ctx, "daemon", stderr, errRemovedWindowsRuntime, 1)
 }
