@@ -47,5 +47,6 @@ pb ssh [user@]<machine> [-- <OpenSSH arguments...>] [flags]
 
 * [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
 * [pb ssh doctor](pb_ssh_doctor.md)	 - Check SSH integration for a machine
+* [pb ssh trust](pb_ssh_trust.md)	 - Let managed SSH on this Windows computer trust your Paperboat account (administrator)
 * [pb ssh trust-host](pb_ssh_trust-host.md)	 - Approve a changed SSH host identity
 
