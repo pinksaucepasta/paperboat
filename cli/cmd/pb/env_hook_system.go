@@ -100,7 +100,7 @@ func machineWideHint(env systemenv.Env) string {
 	if env.MachineWide() {
 		return ""
 	}
-	return " Machine-wide (system services, other users, launchd jobs) needs `sudo pb env hook --install --system` (Windows: from an elevated prompt)."
+	return " Machine-wide (services, other users) needs `sudo pb env hook --install --system` (Windows: from an elevated prompt)."
 }
 
 // systemEnvironmentHookStatus is the recipe ENV line of `pb env hook --status`: its scope and what it reaches.
