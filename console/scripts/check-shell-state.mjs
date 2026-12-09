@@ -120,13 +120,13 @@ const focusedIn = (p, placeholder, caret) =>
   p.evaluate(([text, at]) => document.activeElement?.getAttribute("placeholder") === text && document.activeElement.selectionStart === at, [placeholder, caret])
 const cases = [
   // First: a push to a route visited a few cases earlier reuses its revealed page and shows no shell, so keep the
-  // other /activity case at least three routes away.
+  // other /logs case at least three routes away.
   [
-    "Activity: an open filter menu",
-    "/activity",
+    "Logs: an open filter menu",
+    "/logs",
     async (p) => {
       if (await menu(p).count()) return
-      await p.locator(".shell-delay").getByRole("button", { name: "All activity" }).click()
+      await p.locator(".shell-delay").getByRole("button", { name: "All areas" }).click()
       // The popup renders after the click returns: wait, or the retry below would click again and close it.
       await menu(p).waitFor({ timeout: 2000 }).catch(() => {})
     },
@@ -160,8 +160,8 @@ const cases = [
   ],
   ["Config sync: search text", "/config", async (p) => p.getByPlaceholder("Search machines").fill("laptop"), async (p) => (await p.getByPlaceholder("Search machines").inputValue()) === "laptop" && (await focusedIn(p, "Search machines", 6)), undefined, async (p) => clearSearch(p)],
   [
-    "Activity: the Streaming view (the filters live in the URL)",
-    "/activity",
+    "Logs: the Streaming view (the filters live in the URL)",
+    "/logs",
     async (p) => checked(p, "Streaming").click(),
     async (p) => pressed(p, "Streaming"),
     "team", // the Streaming view is only offered to a team owner/admin/auditor
@@ -241,7 +241,7 @@ try {
   await settled(60000)
   failing = false // reads work from here on. The machine route is never prefetched (no link points at
   // a machine id), so its push always renders the live fallback instead of a cached page.
-  // Prime the team workspace the /activity case's Streaming view needs in the cache.
+  // Prime the team workspace the /logs case's Streaming view needs in the cache.
   await page.evaluate(() => window.next.router.push("/team"))
   await settled(60000)
   for (const [name, path, enter, survived, workspace, entered, shell = shellDelay] of cases) {

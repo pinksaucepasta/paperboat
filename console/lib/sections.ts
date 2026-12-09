@@ -38,7 +38,7 @@ export const sections = {
   config: { href: "/config", title: "Config sync", icon: SwapIcon, machineScoped: true },
   network: { href: "/network", title: "Network", icon: ShareNetworkIcon, machineScoped: false },
   usage: { href: "/usage", title: "Usage", icon: ChartBarIcon, machineScoped: true },
-  activity: { href: "/activity", title: "Activity", icon: ClockCounterClockwiseIcon, machineScoped: true },
+  logs: { href: "/logs", title: "Logs", icon: ClockCounterClockwiseIcon, machineScoped: true },
   access: { href: "/access", title: "Access", icon: ShieldCheckIcon, machineScoped: false },
   recipes: { href: "/recipes", title: "Recipes", icon: ScrollIcon, machineScoped: false },
   apiTokens: { href: "/settings/api-tokens", title: "API tokens", icon: LockKeyIcon, machineScoped: false },
@@ -54,7 +54,7 @@ export const navigationGroups: { label?: string; items: Section[] }[] = [
   { items: [machinesSection] },
   { label: "Connect", items: [sections.terminals, sections.previews, sections.tunnels, sections.files] },
   { label: "Configure", items: [sections.recipes, sections.environment, sections.config, sections.network] },
-  { label: "Monitor", items: [sections.usage, sections.activity] },
+  { label: "Monitor", items: [sections.usage, sections.logs] },
   { label: "Workspace", items: [sections.team, sections.access, sections.apiTokens, sections.billing] },
 ]
 
@@ -68,6 +68,6 @@ export const machineTabs: { slug: string; title: string }[] = [
   { slug: "environment", title: "Environment" },
   { slug: "config", title: "Config sync" },
   { slug: "usage", title: "Usage" },
-  { slug: "activity", title: "Activity" },
+  { slug: "logs", title: "Logs" },
   { slug: "recordings", title: "Recordings" },
 ]

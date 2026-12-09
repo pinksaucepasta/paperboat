@@ -15,7 +15,7 @@ import {
 import { useTimeFormat } from "@/lib/use-time-format"
 import { CopyRow } from "@/components/copy-button"
 import { ConfirmAction } from "@/components/list-toolbar"
-import { Row, Section } from "@/components/section"
+import { Row, Section, SettingRow } from "@/components/section"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -27,12 +27,13 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { Switch } from "@/components/ui/switch"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
 /*
- * Activity → Streaming: the team's audit log sent to a SIEM as it happens, at most one HTTPS and
+ * Logs → Streaming: the team's audit log (and, per destination, its network flow logs) sent to a SIEM as it happens, at most one HTTPS and
  * one S3-compatible destination (server/docs/teams-business.md "Streaming to a SIEM"). Owners and
  * admins set them up; auditors see their status.
  */
@@ -62,7 +63,7 @@ export function AuditStreams({ team, canConfigure }: { team: string; canConfigur
   }
   return (
     <div className="flex flex-col gap-10">
-      <p className="max-w-2xl text-sm text-muted-foreground">Events arrive within 30 seconds, in order.</p>
+      <p className="max-w-2xl text-sm text-muted-foreground">Events arrive within about a minute, in order.</p>
       {(["https", "s3"] as const).map((kind) => (
         <Destination
           key={kind}
@@ -89,10 +90,14 @@ function Destination({
 }) {
   const time = useTimeFormat()
   const queryClient = useQueryClient()
-  const [editing, setEditing] = useShellState("activity/audit-streams.tsx:editing", false)
+  const [editing, setEditing] = useShellState("logs/audit-streams.tsx:editing", false)
   const [removing, setRemoving] = useState(false)
   const test = useMutation({
     mutationFn: () => testAuditStream(team, kind),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: auditStreamsQuery(team).queryKey }),
+  })
+  const flows = useMutation({
+    mutationFn: (include: boolean) => saveAuditStream(team, kind, { ...storedInput(stream!), include_flows: include }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: auditStreamsQuery(team).queryKey }),
   })
   return (
@@ -133,6 +138,21 @@ function Destination({
             )}
           </Row>
           {stream.pending > 0 && <Row label="Waiting to be sent">{stream.pending} events</Row>}
+          <SettingRow
+            label="Include network flows"
+            htmlFor={`stream-${kind}-flows`}
+            description={
+              flows.isError ? <span className="text-destructive"><ErrorMessage error={flows.error} /></span> : undefined
+            }
+          >
+            <Switch
+              id={`stream-${kind}-flows`}
+              data-stream-flows={kind}
+              checked={flows.isPending ? flows.variables : stream.include_flows}
+              disabled={!canConfigure || flows.isPending}
+              onCheckedChange={(checked) => flows.mutate(checked)}
+            />
+          </SettingRow>
           {stream.last_error && (
             <p className="border-b border-divider py-3 text-sm text-destructive">Last error: {stream.last_error}</p>
           )}
@@ -166,7 +186,20 @@ function Destination({
   )
 }
 
-type Draft = Required<AuditStreamInput>
+/** The stored settings as a PUT body: empty secrets keep the stored ones, so saving them changes nothing else. */
+const storedInput = (stream: AuditStream): AuditStreamInput =>
+  stream.kind === "https"
+    ? { url: stream.url, header_name: stream.header_name ?? "", include_flows: stream.include_flows }
+    : {
+        url: stream.url,
+        region: stream.region ?? "",
+        bucket: stream.bucket ?? "",
+        prefix: stream.prefix ?? "",
+        access_key_id: stream.access_key_id ?? "",
+        include_flows: stream.include_flows,
+      }
+
+type Draft = Required<Omit<AuditStreamInput, "include_flows">>
 
 function StreamDialog({
   team,
@@ -192,20 +225,24 @@ function StreamDialog({
     access_key_id: stream?.access_key_id ?? "",
     secret_access_key: "",
   }
-  const [draft, setDraft] = useShellState("activity/audit-streams.tsx:draft", blank)
+  const [draft, setDraft] = useShellState("logs/audit-streams.tsx:draft", blank)
   const [secret, setSecret] = useState<string>()
   const keepsHeader = Boolean(stream?.header_name) && draft.header_name.trim() === stream?.header_name
   const save = useMutation({
     mutationFn: () => {
+      // Editing the destination keeps its flow setting (the switch owns it).
+      const include_flows = stream?.include_flows ?? false
       const input: AuditStreamInput =
         kind === "https"
           ? {
+              include_flows,
               url: draft.url.trim(),
               // An empty name clears the header; an empty value keeps the stored one (PUT semantics).
               header_name: draft.header_name.trim(),
               ...(draft.header_value && { header_value: draft.header_value }),
             }
           : {
+              include_flows,
               url: draft.url.trim(),
               region: draft.region.trim(),
               bucket: draft.bucket.trim(),

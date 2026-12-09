@@ -14091,10 +14091,19 @@ export interface components {
             details: {
                 [key: string]: unknown;
             };
+            /**
+             * @description The event's area, from the server's event catalog.
+             * @enum {string}
+             */
+            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "billing" | "support" | "other";
+            /** @description What happened, in plain words, from the server's event catalog. */
+            phrase: string;
         };
         ActivityPage: {
             items: components["schemas"]["ActivityEvent"][];
             next_cursor?: string;
+            /** @description How many days of events this workspace's plan keeps. */
+            retention_days: number;
         };
         ResourceBandwidthPathTotal: {
             /** @enum {string} */
@@ -14288,6 +14297,8 @@ export interface components {
             pending: number;
             /** @description HTTPS only, returned once when created. */
             signing_secret?: string;
+            /** @description Network flow logs are streamed with the audit events. */
+            include_flows: boolean;
         };
         AuditStreamInput: {
             /** Format: uri */
@@ -14299,6 +14310,8 @@ export interface components {
             prefix?: string;
             access_key_id?: string;
             secret_access_key?: string;
+            /** @description Also stream network flow logs; turning it on starts from the newest flow (no replay). */
+            include_flows?: boolean;
         };
         AccountDeletionRequest: {
             /** @description The account email, typed to confirm. */

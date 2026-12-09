@@ -27,7 +27,7 @@ export const queryKeys = {
   tunnelsPage: (workspace: string, options: object) => ["tunnels", workspace, "page", options],
   /** A config-sync status page; `options` as configStatusQuery takes them (lib/config-sync.ts). */
   configStatus: (options: object) => ["config-sync", options],
-  /** `params`: the activity filter as its query string (lib/activity.ts activityParams). */
+  /** `params`: the activity filter as its query string (lib/logs.ts activityParams). */
   activity: (params: string) => ["activity", params],
   machineOverview: ["machines", "overview"],
   machine: (id: string) => ["machines", "one", id],

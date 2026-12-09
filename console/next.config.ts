@@ -31,11 +31,13 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [{ source: "/.paperboat/access/login", destination: "/access-login" }]
   },
-  // Domains live on the Network page and Recordings on the Terminals page; old links still land there.
+  // Domains live on the Network page, Recordings on the Terminals page and Activity in Logs; old links still land there.
   async redirects() {
     return [
       { source: "/domains", destination: "/network#domains", permanent: false },
       { source: "/recordings", destination: "/terminals?view=recordings", permanent: false },
+      { source: "/activity", destination: "/logs", permanent: false },
+      { source: "/machines/:machineId/activity", destination: "/machines/:machineId/logs", permanent: false },
     ]
   },
   async headers() {

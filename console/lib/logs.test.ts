@@ -1,0 +1,89 @@
+import { expect, test } from "bun:test"
+import {
+  activityParams,
+  actorName,
+  defaultLogFilters,
+  exportHref,
+  flowParams,
+  rangeWindow,
+  readLogFilters,
+  reasonText,
+  switchView,
+  targetHref,
+  writeLogFilters,
+  type ActivityEvent,
+} from "@/lib/logs"
+
+const read = (query: string) => readLogFilters(new URLSearchParams(query))
+
+test("filters round-trip through the URL, writing only what differs from the defaults and keeping other keys", () => {
+  const filters = read("view=network&member=acct_1&range=custom&since=2026-12-01T00:00:00.000Z&until=2026-12-02T00:00:00.000Z&result=denied&protocol=ssh")
+  expect(filters).toMatchObject({ view: "network", member: "acct_1", range: "custom", denied: true, protocol: "ssh" })
+  const params = new URLSearchParams("machine=m1&q=stale&area=team")
+  writeLogFilters(filters, params)
+  expect(params.get("machine")).toBe("m1")
+  expect(params.has("q")).toBe(false)
+  expect(params.has("area")).toBe(false)
+  expect(readLogFilters(params)).toEqual(filters)
+  writeLogFilters(defaultLogFilters, params)
+  expect(params.toString()).toBe("machine=m1")
+})
+
+test("unknown URL values read as the defaults", () => {
+  const filters = read("view=nope&range=year&area=share&protocol=ftp&since=2026-12-01T00:00:00Z")
+  expect(filters).toEqual(defaultLogFilters)
+  // since/until only mean something with a custom range, and must be times.
+  expect(read("range=custom&since=garbage").since).toBe("")
+})
+
+test("switching views keeps member, range and result and resets the view's own filters", () => {
+  const activity = { ...read("member=a&range=week&result=denied"), area: "team" as const, action: "team.invite", q: "bob" }
+  const network = switchView(activity, "network")
+  expect(network).toMatchObject({ view: "network", member: "a", range: "week", denied: true, area: "all", action: "", q: "" })
+  expect(switchView({ ...network, protocol: "ssh" }, "activity").protocol).toBe("all")
+})
+
+test("each view sends its own parameter names", () => {
+  const filters = { ...read("member=a&result=denied&area=machines&action=x.y&q=z"), protocol: "ssh" as const }
+  const scope = { workspace: "team-a", machineId: "m1", filters, since: "2026-12-01T00:00:00.000Z" }
+  expect(activityParams(scope).toString()).toBe(
+    "workspace=team-a&machine_id=m1&actor=a&area=machines&action=x.y&q=z&result=denied&since=2026-12-01T00%3A00%3A00.000Z",
+  )
+  expect(flowParams(scope).toString()).toBe(
+    "workspace=team-a&machine_id=m1&src_account_id=a&consumer=ssh&outcome=denied&since=2026-12-01T00%3A00%3A00.000Z",
+  )
+  expect(exportHref({ ...scope, filters: { ...filters, view: "network" } }, "csv")).toStartWith("/api/v1/flows/export?")
+  expect(exportHref(scope, "json")).toStartWith("/api/v1/activity/export?")
+})
+
+test("a range resolves to a window at a moment; custom keeps its own ends", () => {
+  const now = Date.parse("2026-12-09T12:00:00Z")
+  expect(rangeWindow(read("range=day"), now)).toEqual({ since: "2026-12-08T12:00:00.000Z" })
+  expect(rangeWindow(read("range=day"), 0)).toEqual({})
+  expect(rangeWindow(read(""), now)).toEqual({})
+  expect(rangeWindow(read("range=custom&since=2026-12-01T00:00:00.000Z"), now)).toEqual({ since: "2026-12-01T00:00:00.000Z", until: undefined })
+})
+
+const event = (actor: ActivityEvent["actor"], target?: ActivityEvent["target"]) => ({ actor, target }) as ActivityEvent
+
+test("actors read as people or named systems, never as blank", () => {
+  expect(actorName(event({ kind: "user", id: "me" }), "me")).toBe("You")
+  expect(actorName(event({ kind: "user", id: "x" }))).toBe("Unknown user")
+  expect(actorName(event({ kind: "user", id: "x" }), "me", new Map([["x", "Ann"]]))).toBe("Ann")
+  expect(actorName(event({ kind: "api_token", id: "x", email: "a@example.test" }))).toBe("a@example.test (API token)")
+  expect(actorName(event({ kind: "recipe", id: "x" }))).toBe("Recipe")
+  expect(actorName(event({ kind: "operator", id: "x" }))).toBe("Paperboat support")
+})
+
+test("targets with a page link to it; others stay text", () => {
+  expect(targetHref({ kind: "machine", id: "m/1" })).toBe("/machines/m%2F1")
+  expect(targetHref({ kind: "recording", id: "r1" })).toBe("/recordings/r1")
+  expect(targetHref({ kind: "policy", id: "p" })).toBe("/access")
+  expect(targetHref({ kind: "team", id: "t" })).toBeUndefined()
+})
+
+test("refusal codes read as words", () => {
+  expect(reasonText("team_sso_required")).toBe("Needs an SSO sign-in")
+  expect(reasonText("some_new_code")).toBe("Some new code")
+  expect(reasonText(undefined)).toBe("")
+})
