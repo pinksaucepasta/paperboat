@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
@@ -162,6 +164,8 @@ func TestRecipeRefreshRemovesTheEnvOfARejectedMachine(t *testing.T) {
 	}{
 		{"rejected", &api.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated"}, true},
 		{"revoked", &api.APIError{Status: http.StatusNotFound, Code: "not_found"}, true},
+		// r19: after the revoke the daemon's token refresh is refused before GET /v1/recipe-machine is asked.
+		{"refresh-refused", &sessionauth.CredentialFailure{Cause: fmt.Errorf("refresh Paperboat session: %w", &api.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated"})}, true},
 		{"outage", &api.APIError{Status: http.StatusServiceUnavailable, Code: "unavailable"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
