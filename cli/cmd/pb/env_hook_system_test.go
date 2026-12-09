@@ -222,3 +222,23 @@ func noServiceManager(t *testing.T) {
 	envHookSystemManager = func(systemenv.Env) systemenv.Manager { return nil }
 	t.Cleanup(func() { envHookSystemManager = old })
 }
+
+// L9 P8: only paperboatd writes the machine scope (from root's recipe binding). A root `pb env hook
+// --install --system` (the host child when the login user is root, or sudo) reads no recipe key and
+// writes nothing machine-wide.
+func TestRootInstallLeavesMachineScopeToService(t *testing.T) {
+	env := machineEnvTestEnv(t)
+	noServiceManager(t)
+	command := &cobra.Command{}
+	var out bytes.Buffer
+	command.SetOut(&out)
+	if err := runSystemEnvironmentHook(command, true); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Paperboat service") {
+		t.Fatalf("output = %q", out.String())
+	}
+	if left := env.Leftovers(); len(left) != 0 {
+		t.Fatalf("root install wrote machine-wide files: %v", left)
+	}
+}
