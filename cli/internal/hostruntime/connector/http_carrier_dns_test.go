@@ -129,4 +129,13 @@ func TestHTTP2CarrierReachesTheEdgeAtItsKeptAddressWhileDNSIsDown(t *testing.T) 
 	if kept := dnscap.Cached("localhost"); kept.String() != edgeIP {
 		t.Fatalf("live DNS kept %s, want %s", kept, edgeIP)
 	}
+
+	// The HTTP/3 leg kept the edge (quicdial records its verified address the same way), then UDP and DNS went away.
+	dnscap.Verified("localhost", &net.UDPAddr{IP: net.ParseIP(impostorIP), Port: 443})
+	dnscap.Verified("localhost", &net.UDPAddr{IP: net.ParseIP(edgeIP), Port: 443})
+	took()
+	dnsUp.Store(false)
+	if err := dial(); err != nil || took() != edgeIP {
+		t.Fatalf("DNS down with the address the HTTP/3 leg kept: %v", err)
+	}
 }
