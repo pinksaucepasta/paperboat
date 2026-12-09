@@ -510,8 +510,26 @@ func (p *unixPlatform) ParkUserDir() error {
 	return nil
 }
 
-// park moves dir.path to dir.parking/user with one rename(2), after removing the tree parked there before (only the
-// latest is kept, without crossing into a mount).
+// RestoreUserDir undoes ParkUserDir when the new record could not be written (set-user): user/ first, then
+// RunDir()/user, each renamed back from where ParkUserDir put it.
+func (p *unixPlatform) RestoreUserDir() error {
+	dirs := userDirs()
+	var result error
+	for i := len(dirs) - 1; i >= 0; i-- {
+		//paperboat:allow-source-policy atomic-replacement owner=paperboatd reason=set-user-puts-the-old-user-tree-back
+		if err := os.Rename(filepath.Join(dirs[i].parking, "user"), dirs[i].path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			result = errors.Join(result, fmt.Errorf("putting %s back failed: %w", dirs[i].path, err))
+		}
+	}
+	return result
+}
+
+// parkedRemovalLimit bounds the time set-user spends removing earlier parked trees (it holds the admin lock).
+const parkedRemovalLimit = 10 * time.Second
+
+// park moves dir.path to dir.parking/user with one rename(2). A tree parked there before is first renamed to
+// old-<time> and then removed best effort within parkedRemovalLimit, never crossing into a mount: a tree the old
+// account keeps growing (a process with its cwd inside) is left for the next park and never blocks set-user.
 func (p *unixPlatform) park(dir userDir) error {
 	owner, group := 0, 0
 	if !p.root {
@@ -521,9 +539,11 @@ func (p *unixPlatform) park(dir userDir) error {
 		return err
 	}
 	target := filepath.Join(dir.parking, "user")
-	if err := statedir.RemoveTreeOnDevice(target); err != nil {
-		return fmt.Errorf("removing the previously parked %s failed: %w", target, err)
+	//paperboat:allow-source-policy atomic-replacement owner=paperboatd reason=set-user-retires-the-previous-parked-tree
+	if err := os.Rename(target, filepath.Join(dir.parking, fmt.Sprintf("old-%d", time.Now().UnixNano()))); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("moving the previously parked %s aside failed: %w", target, err)
 	}
+	p.removeOldParked(dir.parking)
 	//paperboat:allow-source-policy atomic-replacement owner=paperboatd reason=set-user-moves-the-old-user-tree-aside
 	err := os.Rename(dir.path, target)
 	switch {
@@ -531,8 +551,23 @@ func (p *unixPlatform) park(dir userDir) error {
 		return nil
 	case errors.Is(err, unix.EBUSY):
 		return paperboatdRefusal(fmt.Sprintf("%s is a mount point: unmount %s first", dir.path, dir.path))
+	case errors.Is(err, unix.EXDEV):
+		return paperboatdRefusal(fmt.Sprintf("%s and %s are on different filesystems: keep Paperboat's state directory on one filesystem", dir.path, dir.parking))
 	}
 	return fmt.Errorf("moving %s aside failed: %w", dir.path, err)
+}
+
+// removeOldParked removes the old-* trees in parking within parkedRemovalLimit; what is left is logged and tried
+// again at the next park.
+func (p *unixPlatform) removeOldParked(parking string) {
+	ctx, cancel := context.WithTimeout(context.Background(), parkedRemovalLimit)
+	defer cancel()
+	old, _ := filepath.Glob(filepath.Join(parking, "old-*"))
+	for _, path := range old {
+		if err := statedir.RemoveTreeOnDevice(ctx, path); err != nil {
+			fmt.Fprintln(p.stderr, "paperboatd: an earlier login user's parked state stays for now:", err)
+		}
+	}
 }
 
 // KeepAwake keeps the computer awake (on) or lets it sleep with the absorbed host-service applier.

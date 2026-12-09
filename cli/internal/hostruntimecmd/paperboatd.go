@@ -94,6 +94,7 @@ type paperboatd struct {
 	trust func(context.Context) error
 	// applySupplied installs an administrator's release file (rootupdate.ApplySupplied; a test seam).
 	applySupplied func(ctx context.Context, path string, force bool) (json.RawMessage, error)
+	writeInstall  func(statedir.Install) error // statedir.WriteInstall; a variable for tests
 
 	// stopRun ends run (a rollback whose restart returned); exitCode is RunPaperboatd's status then.
 	stopRun  func()
@@ -106,6 +107,7 @@ func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout
 		backoffMin: time.Second, backoffMax: 30 * time.Second, now: time.Now,
 		stopping: map[supervisor.HostChild]bool{}, wake: make(chan struct{}, 1), serve: adminapi.Serve,
 		removeRecipe: recipeenv.Remove, trust: machineguard.Trust, applySupplied: rootupdate.ApplySupplied,
+		writeInstall: statedir.WriteInstall,
 	}
 }
 
@@ -414,6 +416,10 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 	if err != nil {
 		return err
 	}
+	if next.UID == d.current().UID {
+		// It would park this account's own state and sign the computer out for nothing.
+		return paperboatdRefusal(name + " is already this computer's login user")
+	}
 	return d.hold(ctx, func() error {
 		previous := d.current()
 		if err := d.platform.StopSessions(ctx, previous); err != nil {
@@ -423,10 +429,13 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 		// user/ (the next start makes a fresh one), never the new record over the old account's tree.
 		changed := d.platform.ParkUserDir()
 		if changed == nil {
-			if changed = statedir.WriteInstall(next); changed == nil {
+			if changed = d.writeInstall(next); changed == nil {
 				d.mu.Lock()
 				d.record = next
 				d.mu.Unlock()
+			} else {
+				// The record still names the old account: its trees go back, so a retry never parks over them.
+				changed = errors.Join(changed, d.platform.RestoreUserDir())
 			}
 		}
 		if changed != nil {
