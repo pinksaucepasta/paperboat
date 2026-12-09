@@ -32,3 +32,13 @@ func testRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// folderSecurity is what a login user's access to dir hangs on: its owner and access list.
+func folderSecurity(t *testing.T, dir string) string {
+	t.Helper()
+	descriptor, err := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return descriptor.String()
+}

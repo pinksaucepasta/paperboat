@@ -3,7 +3,10 @@
 package rootupdate
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -20,4 +23,14 @@ func testRoot(t *testing.T) {
 	}
 	base := tempDir(t)
 	t.Cleanup(statedir.SetBaseForTest(base, filepath.Join(base, "run")))
+}
+
+// folderSecurity is what a login user's access to dir hangs on: its mode and owner.
+func folderSecurity(t *testing.T, dir string) string {
+	t.Helper()
+	info, err := os.Lstat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%v uid %d", info.Mode(), info.Sys().(*syscall.Stat_t).Uid)
 }

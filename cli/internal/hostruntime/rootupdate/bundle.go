@@ -35,17 +35,22 @@ func (u *Updater) stageBundle(ctx context.Context, path string, force bool, dir 
 		return candidate{}, ErrNoSource
 	}
 	state := filepath.Join(updatePath(tufName), "index") // the online index's state: one set of floors
-	if err := ensureStateDir(state); err != nil {
-		return candidate{}, err
+	// The bundle is unpacked in a private folder of the update state, never beside the binary: the import secures its
+	// destination (0700 on Unix, a SYSTEM-only access list on Windows), which would lock users out of pb's folder.
+	unpacked := filepath.Join(updatePath(tufName), "bundle")
+	for _, dir := range []string{state, unpacked} {
+		if err := ensureStateDir(dir); err != nil {
+			return candidate{}, err
+		}
 	}
-	verified, err := importBundle(ctx, repository, state, filepath.Clean(path), dir, u.now())
+	defer os.RemoveAll(unpacked)
+	verified, err := importBundle(ctx, repository, state, filepath.Clean(path), unpacked, u.now())
 	if err != nil {
 		if made, other := bundleMadeForOtherOS(path, runtime.GOOS); other {
 			return candidate{}, fmt.Errorf("%w: this .pb-update bundle was made on %s and this machine is %s; run `pb update bundle` on a %s machine", ErrInvalidSupplied, made, runtime.GOOS, runtime.GOOS)
 		}
 		return candidate{}, fmt.Errorf("%w: its signed proof does not verify: %w", ErrInvalidSupplied, withoutPath(err))
 	}
-	defer os.Remove(verified.ArtifactPath)
 	release, ok := releaseFromIndex(verified.Index)
 	if !ok || validRelease(release) != nil || !activeVersionPermitted(verified.Index, release.Version) {
 		return candidate{}, ErrInvalidRelease

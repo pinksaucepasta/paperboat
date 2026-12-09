@@ -52,7 +52,8 @@ func (f *bundleFake) install(t *testing.T) {
 func bundlePath(t *testing.T) string { return filepath.Join(tempDir(t), "release.pb-update") }
 
 // An offline bundle installs the official release it carries through the one install path: its proof is checked in
-// the update state's TUF index directory, the artifact is staged beside the binary and verified like a download, and
+// the update state's TUF index directory, it is unpacked in a private folder of the update state (removed after), the
+// artifact is staged beside the binary and verified like a download, and
 // the update is recorded as a release (a rollback marks it bad).
 func TestApplySuppliedBundleInstallsTheSignedRelease(t *testing.T) {
 	h := setup(t, oldVersion)
@@ -64,8 +65,11 @@ func TestApplySuppliedBundleInstallsTheSignedRelease(t *testing.T) {
 	if got := h.read(h.binary); got != "bundled binary" {
 		t.Fatalf("installed binary = %q", got)
 	}
-	if fake.state != filepath.Join(updatePath(tufName), "index") || fake.dest != filepath.Dir(h.binary) {
-		t.Fatalf("proof state %q, staged in %q", fake.state, fake.dest)
+	if fake.state != filepath.Join(updatePath(tufName), "index") || fake.dest != filepath.Join(updatePath(tufName), "bundle") {
+		t.Fatalf("proof state %q, unpacked in %q", fake.state, fake.dest)
+	}
+	if _, err := os.Lstat(fake.dest); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the unpacked bundle was left in the update state: %v", err)
 	}
 	sum := sha256.Sum256([]byte("bundled binary"))
 	pending, err := readPending()
