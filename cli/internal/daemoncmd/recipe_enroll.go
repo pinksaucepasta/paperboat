@@ -10,16 +10,13 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipeenroll"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
-
-// recipeEnrollLimit bounds one recipe enrollment: the sign-in, then setup with its runtime download.
-const recipeEnrollLimit = 10 * time.Minute
 
 // recipeEnrollment runs one recipe enrollment at a time.
 var recipeEnrollment sync.Mutex
@@ -48,7 +45,7 @@ func hostChildRecipeEnroll(steps recipeEnrollSteps) func(context.Context, locala
 		defer recipeEnrollment.Unlock()
 		recipeEnrolling.Store(true)
 		defer recipeEnrolling.Store(false)
-		ctx, cancel := context.WithTimeout(ctx, recipeEnrollLimit)
+		ctx, cancel := context.WithTimeout(ctx, adminapi.RecipeEnrollLimit)
 		defer cancel()
 		cfg, err := steps.loadConfig()
 		if err != nil {

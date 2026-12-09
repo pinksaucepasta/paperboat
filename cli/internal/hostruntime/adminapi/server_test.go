@@ -121,6 +121,13 @@ func TestRoleMatrixPerOperation(t *testing.T) {
 	}
 }
 
+// A slow recipe enroll is not cut off: recipe-bind outlasts the host child's enroll limit, the client outlasts both.
+func TestRecipeBindOutlastsTheHostChildEnroll(t *testing.T) {
+	if opTimeout(OpRecipeBind) <= RecipeEnrollLimit || callTimeout(OpRecipeBind) <= opTimeout(OpRecipeBind) {
+		t.Fatalf("recipe-bind %s, client %s, enroll limit %s", opTimeout(OpRecipeBind), callTimeout(OpRecipeBind), RecipeEnrollLimit)
+	}
+}
+
 // update-from installs a file as the new pb: only an administrator (root, or an elevated Administrator) may ask.
 func TestUpdateFromRefusesTheLoginUser(t *testing.T) {
 	if Required[OpUpdateFrom] != RoleAdmin {

@@ -42,6 +42,10 @@ const (
 // at most maxConns goroutines, each held for readTimeout unless its caller passed the role check.
 const maxConns = 32
 
+// RecipeEnrollLimit bounds the host child's recipe enrollment (sign-in, then setup with its runtime download);
+// recipe-bind and pb pair pbr_ wait longer than it.
+const RecipeEnrollLimit = 10 * time.Minute
+
 // opTimeout is the handler deadline per operation. update-now waits for the host child to go idle (P7 bounds the
 // work at 15 minutes); uninstall, reset and set-user stop and start children.
 func opTimeout(op Op) time.Duration {
@@ -50,7 +54,9 @@ func opTimeout(op Op) time.Duration {
 		return 10 * time.Second
 	case OpUpdateNow, OpUpdateFrom:
 		return 17 * time.Minute
-	case OpUninstall, OpReset, OpSetUser, OpRecipeBind, OpRepair:
+	case OpRecipeBind:
+		return RecipeEnrollLimit + 2*time.Minute // the recipe session and binding around the host child's enroll
+	case OpUninstall, OpReset, OpSetUser, OpRepair:
 		return 5 * time.Minute
 	default:
 		return 2 * time.Minute

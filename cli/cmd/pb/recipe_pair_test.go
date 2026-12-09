@@ -19,8 +19,11 @@ func TestRecipePairBindsThroughTheService(t *testing.T) {
 	original := adminDo
 	t.Cleanup(func() { adminDo = original })
 	var got adminapi.Request
-	adminDo = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
+	adminDo = func(ctx context.Context, request adminapi.Request) (adminapi.Response, error) {
 		got = request
+		if _, ok := ctx.Deadline(); ok {
+			t.Error("pb pair set its own deadline, shorter than recipe-bind's")
+		}
 		return adminapi.Response{OK: true}, nil
 	}
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
