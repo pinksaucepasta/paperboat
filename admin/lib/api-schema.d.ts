@@ -1646,6 +1646,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/machine-recipe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read this machine's recipe
+         * @description Host-only, for the root host service of a machine paired from a recipe. Authenticated exactly like POST /v1/machine-events/wait: the renewable machine identity and a detached proof over the exact method, path and body; Idempotency-Key binds the proof operation. No bearer or recipe session is accepted. The body is {}. The answer is the recipe of the proving machine only (as GET /v1/recipe-machine: id, name, revision, recipe, vaults, machine_key after a rotate) plus token_id (the recipe's token id) and machine_id, which the host compares with what the elevated recipe install pinned. 404 not_recipe_machine when the machine was not paired from a recipe, 404 recipe_revoked when its recipe was revoked, 401 machine_not_active when the machine was removed. Request body at most 256 KiB.
+         */
+        post: operations["post_v1_machine_recipe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/machines/{machine_id}/events/wait": {
         parameters: {
             query?: never;
@@ -19775,6 +19795,42 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             415: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_machine_recipe: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Durable host identity credential used with the signed machine proof. */
+                "X-Paperboat-Machine-Identity": components["parameters"]["MachineIdentity"];
+                /** @description Strict unpadded base64url proof over the exact request body and idempotency key. */
+                "X-Paperboat-Machine-Proof": components["parameters"]["MachineProof"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The machine's recipe; JSON body as documented in shared/recipe/README.md for GET /v1/recipe-machine, plus token_id and machine_id. */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            500: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };
