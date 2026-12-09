@@ -4,7 +4,6 @@ package hostinstall
 
 import (
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,18 +14,8 @@ import (
 )
 
 func workerEnvironment(request Request) map[string]string {
-	controlHost := ""
-	if parsed, err := url.Parse(request.ControlURL); err == nil {
-		controlHost = parsed.Hostname()
-	}
-	releaseHost := ""
-	if parsed, err := url.Parse(request.Artifact.RepositoryURL); err == nil {
-		releaseHost = parsed.Hostname()
-	}
-	directHosts := controlHost
-	if releaseHost != "" && releaseHost != controlHost {
-		directHosts += "," + releaseHost
-	}
+	// No proxy keys: the daemon uses the machine's proxy for the control plane, and the guard's own PAC is ignored
+	// there (httptransport.IsOwnPAC), so private previews cannot stop hostd or the updater.
 	return map[string]string{
 		"HOME": request.Home, "PATH": request.Path,
 		"PAPERBOAT_RUNTIME_STATE_ROOT": request.StateRoot, "PAPERBOAT_WORKSPACE_ROOT": request.WorkspaceRoot,
@@ -34,10 +23,6 @@ func workerEnvironment(request Request) map[string]string {
 		"PAPERBOAT_CONTROL_URL":           request.ControlURL, "PAPERBOAT_MACHINE_ID": request.UserMachineID,
 		"PAPERBOAT_SHELL": request.Shell, "PAPERBOAT_RUNTIME_LISTEN_ADDRESS": request.HelperListenAddress,
 		"PAPERBOAT_RUNTIME_SERVICE_SCOPE": "system",
-		// Paperboat's own narrow private-preview PAC applies to browsers. The
-		// managed control plane must remain direct so enabling that PAC cannot
-		// prevent hostd/updater from starting.
-		"PAPERBOAT_NO_PROXY": directHosts,
 	}
 }
 
