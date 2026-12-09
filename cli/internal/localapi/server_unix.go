@@ -134,6 +134,8 @@ type ServerConfig struct {
 	// worker that cannot answer adds zero. Optional.
 	WorkerOpenSSH func(context.Context) (int, error)
 	MachineEvents func(context.Context, MachineEventPush) error
+	// Identity answers GET /v1/local/identity (the enrolled machine ID and sign-in state) for paperboatd. Optional.
+	Identity func(context.Context) (LocalIdentity, error)
 }
 
 type Server struct {
@@ -312,6 +314,10 @@ func (s *Server) handler() http.Handler {
 		}
 		if request.URL.Path == "/v1/observations/transport" {
 			s.observeTransport(writer, request, requestID, peer)
+			return
+		}
+		if request.URL.Path == "/v1/local/identity" {
+			s.identity(writer, request, requestID)
 			return
 		}
 		if request.URL.Path == "/v1/completions" {

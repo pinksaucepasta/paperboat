@@ -21,7 +21,6 @@ import (
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtimeport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/shared/boundedread"
@@ -35,14 +34,13 @@ type doctorCheck struct {
 }
 
 type doctorReport struct {
-	Schema           string                `json:"schema"`
-	OK               bool                  `json:"ok"`
-	ServiceScope     string                `json:"service_scope"`
-	WorkerGeneration uint64                `json:"worker_generation,omitempty"`
-	OSBootID         string                `json:"os_boot_id,omitempty"`
-	Availability     *hostservice.Response `json:"availability,omitempty"`
-	Connector        *health.Capability    `json:"connector,omitempty"`
-	Checks           []doctorCheck         `json:"checks"`
+	Schema           string             `json:"schema"`
+	OK               bool               `json:"ok"`
+	ServiceScope     string             `json:"service_scope"`
+	WorkerGeneration uint64             `json:"worker_generation,omitempty"`
+	OSBootID         string             `json:"os_boot_id,omitempty"`
+	Connector        *health.Capability `json:"connector,omitempty"`
+	Checks           []doctorCheck      `json:"checks"`
 	causes           []error
 }
 
@@ -164,18 +162,6 @@ func collectDoctor(ctx context.Context, stateRoot string) doctorReport {
 		}
 	}
 
-	host, err := hostDiagnostics(ctx)
-	if err != nil {
-		report.causes = append(report.causes, err)
-		add("availability", "error", "The privileged host service is unavailable.", "Inspect and recover the Paperboat host service; then set machine availability to allow-sleep if needed.")
-	} else {
-		report.Availability = &host
-		state := "ready"
-		if host.Status == "error" || host.ErrorCode != "" {
-			state = "error"
-		}
-		add("availability", state, fmt.Sprintf("Desired %s version %d; observed %s version %d (%s).", host.DesiredMode, host.DesiredVersion, host.ObservedMode, host.ObservedVersion, host.Status), "Run `pb machine availability <machine> --mode allow-sleep` and wait for it to apply.")
-	}
 	return report
 }
 
@@ -223,12 +209,6 @@ func systemServiceScopeWithRunner(ctx context.Context, platform string, uid int,
 
 func runSystemServiceCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return exec.CommandContext(ctx, name, args...).Output()
-}
-
-// hostDiagnostics: the root host service and its socket are gone; keep-awake runs inside paperboatd, which only
-// its host child reaches. TODO(l9-p4): report keep-awake from the admin status instead.
-func hostDiagnostics(context.Context) (hostservice.Response, error) {
-	return hostservice.Response{}, errors.New("keep-awake is part of the Paperboat service; see pb service status")
 }
 
 func workerListenAddress(stateRoot string) string {

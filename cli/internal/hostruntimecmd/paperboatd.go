@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -21,7 +22,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -74,6 +77,10 @@ type paperboatd struct {
 	retired    bool // uninstall: stop both children and never start them again
 	enrollment []byte
 	wake       chan struct{}
+
+	// stopRun ends run (a rollback whose restart returned); exitCode is RunPaperboatd's status then.
+	stopRun  func()
+	exitCode atomic.Int32
 }
 
 func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout, stderr io.Writer) *paperboatd {
@@ -523,8 +530,13 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 	}
 	root := platform.Root()
 	if root {
-		// A pending update that already failed to start once is rolled back (and paperboatd restarted) here.
-		if err := rootupdate.EarlyStart(ctx, platform.Restart); err != nil {
+		// A pending update that already failed to start once is rolled back (and paperboatd restarted) here. Only a
+		// rollback whose restart returned ends this process (the service manager starts the restored binary);
+		// anything else is logged and this version keeps serving: exiting would only loop under Restart=always.
+		if err := rootupdate.EarlyStart(ctx, platform.Restart, guardFailClosed); errors.Is(err, rootupdate.ErrRolledBack) {
+			fmt.Fprintln(stderr, "paperboatd:", err)
+			return 1
+		} else if err != nil {
 			fmt.Fprintln(stderr, "paperboatd: checking the pending update failed; continuing with this version:", err)
 		}
 		// Awake by default until the host child hands over the machine's availability policy.
@@ -542,8 +554,86 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 		fmt.Fprintln(stderr, "paperboatd: the admin socket is unavailable:", err)
 		admin = nil
 	}
-	d.run(ctx, admin)
-	return 0
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	d.stopRun = stop
+	d.run(runCtx, admin)
+	return int(d.exitCode.Load())
+}
+
+// guardFailClosed loads the machine guard's block-only rules right before paperboatd replaces itself (Fable D1).
+func guardFailClosed() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = machineguard.FailClosed(ctx)
+}
+
+// errHostNotReady: no host child has said ready, so nothing answers on the work socket yet.
+var errHostNotReady = errors.New("the host child is not ready")
+
+// hostIdentity asks the ready host child's work socket for the enrolled machine and the sign-in state (paperboatd
+// never reads user/ itself, AMENDMENT 1 B8).
+func (d *paperboatd) hostIdentity(ctx context.Context) (localapi.LocalIdentity, error) {
+	if !d.hostReady(ctx) {
+		return localapi.LocalIdentity{}, errHostNotReady
+	}
+	client, err := workClient(d.current())
+	if err != nil {
+		return localapi.LocalIdentity{}, err
+	}
+	return client.Identity(ctx)
+}
+
+// updateMachineID is rootupdate's MachineID: "" while signed out or unknown.
+func (d *paperboatd) updateMachineID(ctx context.Context) (string, error) {
+	identity, err := d.hostIdentity(ctx)
+	if err != nil || !identity.SignedIn {
+		return "", nil
+	}
+	return identity.MachineID, nil
+}
+
+// updateEligible is rootupdate's Eligible: the host child is ready and the computer is signed in.
+func (d *paperboatd) updateEligible(ctx context.Context) bool {
+	identity, err := d.hostIdentity(ctx)
+	return err == nil && identity.SignedIn
+}
+
+// runMachineGuard runs the in-process machine guard, started again with a doubling wait (1 s to 30 s) when it
+// stops by itself.
+func (d *paperboatd) runMachineGuard(ctx context.Context) error {
+	wait := d.backoffMin
+	for ctx.Err() == nil {
+		started := d.now()
+		err := machineguard.RunInProcess(ctx, machineguard.Config{Container: d.container, TCPListeners: machineservices.GuardLister()})
+		if ctx.Err() != nil {
+			return nil
+		}
+		fmt.Fprintf(d.stderr, "paperboatd: the machine guard stopped (%v); starting it again in %s\n", err, wait)
+		if d.now().Sub(started) >= hostStableAfter {
+			wait = d.backoffMin
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(wait):
+		}
+		wait = min(wait*2, d.backoffMax)
+	}
+	return nil
+}
+
+// rolledBack ends paperboatd after a rollback whose restart returned: the service manager starts the restored
+// binary. Any other update error is only logged.
+func (d *paperboatd) rolledBack(err error) error {
+	if errors.Is(err, rootupdate.ErrRolledBack) {
+		fmt.Fprintln(d.stderr, "paperboatd:", err)
+		d.exitCode.Store(1)
+		if d.stopRun != nil {
+			d.stopRun()
+		}
+	}
+	return err
 }
 
 // run is paperboatd after its record is read and its directories exist: the admin socket, the sessions child, the
@@ -566,9 +656,7 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 	record := d.current()
 	root := d.platform.Root()
 	if root {
-		start("machine guard", func(ctx context.Context) error {
-			return machineguard.RunInProcess(ctx, machineguard.InProcessConfig{ControlURL: record.ControlURL, Container: d.container})
-		})
+		start("machine guard", d.runMachineGuard)
 	}
 	if _, err := d.platform.RunUserDir(ctx, record, "ensure", nil); err != nil {
 		fmt.Fprintln(d.stderr, "paperboatd: preparing the login user's state failed:", err)
@@ -583,18 +671,19 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 	}()
 	if root {
 		start("updater", func(ctx context.Context) error {
-			return rootupdate.Run(ctx, rootupdate.Deps{
-				Restart: d.platform.Restart,
-				// TODO(l9-p3): the machine ID and "signed in" come from the host child (paperboatd never reads
-				// user/); until then cohorts use P7's random root-owned ID and eligibility is "host child ready".
-				MachineID:    func(context.Context) (string, error) { return "", nil },
-				Eligible:     d.hostReady,
-				LoginUserSID: record.SID,
-			})
+			return d.rolledBack(rootupdate.Run(ctx, rootupdate.Deps{
+				Restart:       d.platform.Restart,
+				BeforeRestart: guardFailClosed,
+				MachineID:     d.updateMachineID,
+				Eligible:      d.updateEligible,
+				LoginUserSID:  record.SID,
+			}))
 		})
-		// After the admin socket serves and the host child was started; ready is the host child's "ready" line.
-		// A failed confirmation or restore is logged by start and paperboatd keeps serving (never a crash loop).
-		start("update confirmation", func(ctx context.Context) error { return rootupdate.ConfirmOrRollback(ctx, d.updateReady) })
+		// After the admin socket serves and the host child was started; ready is the host child's "ready" line. A
+		// failed confirmation is logged by start and paperboatd keeps serving, except after a rollback.
+		start("update confirmation", func(ctx context.Context) error {
+			return d.rolledBack(rootupdate.ConfirmOrRollback(ctx, d.updateReady))
+		})
 		start("recipe ENV", func(ctx context.Context) error {
 			return recipeenv.Run(ctx, recipeenv.Deps{ControlURL: record.ControlURL})
 		})

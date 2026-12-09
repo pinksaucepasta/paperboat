@@ -189,6 +189,7 @@ func Run(ctx context.Context, config DaemonConfig) (runErr error) {
 		OwnerGID:             config.OwnerGID,
 		Source:               source,
 		Completions:          inventory,
+		Identity:             localIdentity(inventory),
 		Diagnostics:          diagnosticAPI,
 		AuthorizeDiagnostics: func(peer localapi.Peer) bool { return peer.UID == config.OwnerUID },
 		Observations:         observations,
