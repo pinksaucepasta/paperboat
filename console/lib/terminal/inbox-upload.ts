@@ -78,7 +78,8 @@ async function ticketConnectConfig(
       terminal_session_id: session.id,
       role: ticket.role,
       from_sequence: fromSequence,
-      at_live_boundary: true,
+      // A first attach joins at the live boundary; a reattach from the page's sequence asks the host to resume.
+      at_live_boundary: fromSequence === "0",
     },
   }
 }

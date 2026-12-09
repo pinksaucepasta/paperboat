@@ -36,6 +36,7 @@ import {
   type MobileModifiers,
 } from "@/lib/terminal/mobile-keys"
 import { HeldInput, holdsInput } from "@/lib/terminal/held-input"
+import { applyAttachedScreen, attachOutcome, terminalText } from "@/lib/terminal/reattach"
 import { createLivenessProbe } from "@/lib/terminal/liveness-probe"
 import { endedMessage, nextReconnectDelay, reconnectWait, terminalCloseCodes, ticketCloseCode, workerCloseCode } from "@/lib/terminal/close-codes"
 import { paletteSequence, type TerminalTheme } from "@/lib/terminal/themes"
@@ -176,11 +177,13 @@ export function useTerminalConnection({
   const [ready, setReady] = useState(false)
   // Transports opened after the first one; checks read it to prove a tab switch cost none.
   const [reconnects, setReconnects] = useState(0)
-  // Output frames the host sent again that were already on screen.
+  // Reattaches that resumed from the page's sequence (kept the screen, replayed what they missed).
   const [replays, setReplays] = useState(0)
   // Checkpoints the machine sent again on one connection after the edge dropped output the page could
   // not keep up with: a repaint, not a reconnect.
   const [resyncs, setResyncs] = useState(0)
+  // Reattaches that fell back to a fresh screen with the replay gap marker (output compacted past the page's cursor).
+  const [gaps, setGaps] = useState(0)
   const attachedConnectionRef = useRef("")
   // The last typed close ("<code> <close number> <transport cause>"), for checks and bug reports.
   const [lastClose, setLastClose] = useState("")
@@ -681,6 +684,8 @@ export function useTerminalConnection({
           if (roleRef.current !== "viewer" && phaseRef.current === "attached") fit()
         })
         observer.observe(host)
+        // E2E hook (a function, never serialized or sent): scrollback + screen as plain text.
+        Object.assign(host, { paperboatTerminalText: () => (coreRef.current ? terminalText(coreRef.current) : "") })
         window.addEventListener("focus", onActive)
         window.addEventListener("offline", onOffline)
         window.addEventListener("online", onOnline)
@@ -710,6 +715,7 @@ export function useTerminalConnection({
       // Held keys belong to this session only.
       heldInput.take()
       observer?.disconnect()
+      delete (host as { paperboatTerminalText?: unknown }).paperboatTerminalText
       probe.clear()
       probeRef.current = null
       window.removeEventListener("focus", onActive)
@@ -821,11 +827,11 @@ export function useTerminalConnection({
       }
       if (event.type === "attached") {
         const core = coreRef.current
+        const outcome = attachOutcome(event)
         if (
           !terminal ||
           !core ||
-          !(event.screen instanceof Uint8Array) ||
-          !event.screen_sequence ||
+          !(outcome.keepScreen || (event.screen instanceof Uint8Array && event.screen_sequence)) ||
           !event.columns ||
           !event.rows
         ) {
@@ -837,6 +843,8 @@ export function useTerminalConnection({
         setRecording(validRecording(event.recording))
         const resync = attachedConnectionRef.current === connectionID
         if (resync) setResyncs((count) => count + 1)
+        if (outcome.replay) setReplays((count) => count + 1)
+        if (outcome.gap) setGaps((count) => count + 1)
         attachedConnectionRef.current = connectionID
         setPhaseValue("attached")
         setConnectedEdge(ticketEdgeRef.current)
@@ -853,23 +861,27 @@ export function useTerminalConnection({
           mobileModifiersRef.current = noMobileModifiers
           setMobileModifiers(noMobileModifiers)
         }
-        const screenSequence = normalizeSequence(event.screen_sequence)
+        const { columns, rows } = event
         try {
-          // The host's screen is authoritative on every attach: it replaces the whole terminal, so partial
-          // escape sequences, scrollback and the cells of the old screen cannot leak across attachments.
-          const fresh = newCoreRef.current?.()
-          if (!fresh) throw new Error("terminal renderer is not ready")
-          fresh.init(event.columns, event.rows)
-          terminal.bridge = fresh
-          core.dispose()
-          coreRef.current = fresh
-          // The renderer still holds the rows it drew for the old screen and reuses them by position: a resize
-          // makes it rebuild every row (the terminal is empty here).
-          terminal.resize(event.columns, event.rows)
-          writeTerminal(paletteSequence(themeRef.current))
-          writeTerminal(event.screen)
-          displaySequenceRef.current = screenSequence
-          ackSequenceRef.current = screenSequence
+          // A resumed reattach keeps the screen: the output it missed follows as output events from its sequence.
+          applyAttachedScreen(event, (screen, sequence) => {
+            const screenSequence = normalizeSequence(sequence)
+            // The host's screen is authoritative on every attach: it replaces the whole terminal, so partial
+            // escape sequences, scrollback and the cells of the old screen cannot leak across attachments.
+            const fresh = newCoreRef.current?.()
+            if (!fresh) throw new Error("terminal renderer is not ready")
+            fresh.init(columns, rows)
+            terminal.bridge = fresh
+            core.dispose()
+            coreRef.current = fresh
+            // The renderer still holds the rows it drew for the old screen and reuses them by position: a resize
+            // makes it rebuild every row (the terminal is empty here).
+            terminal.resize(columns, rows)
+            writeTerminal(paletteSequence(themeRef.current))
+            writeTerminal(screen)
+            displaySequenceRef.current = screenSequence
+            ackSequenceRef.current = screenSequence
+          })
         } catch {
           setPhaseValue("transport-error")
           setError("The terminal screen could not be restored. Reconnect and try again.")
@@ -901,7 +913,6 @@ export function useTerminalConnection({
         const next = normalizeSequence(event.next_sequence)
         const current = displaySequenceRef.current
         if (current !== null && compareSequence(next, current) <= 0) {
-          setReplays((count) => count + 1)
           acknowledge(connectionID, current)
           return
         }
@@ -962,7 +973,8 @@ export function useTerminalConnection({
         const ticketPath = `terminal-sessions/${encodeURIComponent(current.id)}/${accessMethod === "code" ? "guest-browser-ticket" : "browser-ticket"}`
         const opened = await openBrowserConnection(browser, {
           session: { id: current.id, machineId: current.target.machine_id },
-          fromSequence: ackSequenceRef.current,
+          // Resume from what is painted: an ACK still in flight must not make the host replay bytes already shown.
+          fromSequence: displaySequenceRef.current ?? ackSequenceRef.current,
           canceled: () => disposedRef.current,
           fetchTicket: (key) =>
             (accessMethod === "code" ? guestApi<Ticket> : api<Ticket>)(ticketPath, {
@@ -1115,6 +1127,7 @@ export function useTerminalConnection({
     reconnects,
     replays,
     resyncs,
+    gaps,
     lastClose,
     error,
     notice,

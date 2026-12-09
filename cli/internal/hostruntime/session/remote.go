@@ -129,6 +129,21 @@ func (m *RemoteManager) BrowserScreenAttachment(sessionID, attachmentID, account
 	}{sessionID, attachmentID, accountID, clientID, expectedGeneration}, &out)
 	return out.V0, out.V1, err
 }
+func (m *RemoteManager) BrowserReplayAttachment(sessionID, attachmentID, accountID, clientID string, expectedGeneration, fromSequence uint64) ([]history.Event, uint64, error) {
+	var out struct {
+		V0 []history.Event
+		V1 uint64
+	}
+	err := m.invoke(context.Background(), "BrowserReplayAttachment", struct {
+		Sessionid          string
+		Attachmentid       string
+		Accountid          string
+		Clientid           string
+		Expectedgeneration uint64
+		Fromsequence       uint64
+	}{sessionID, attachmentID, accountID, clientID, expectedGeneration, fromSequence}, &out)
+	return out.V0, out.V1, err
+}
 func (m *RemoteManager) Detach(sessionID, attachmentID string) error {
 	var out struct{}
 	err := m.invoke(context.Background(), "Detach", struct {

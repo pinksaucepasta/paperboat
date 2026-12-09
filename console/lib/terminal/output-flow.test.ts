@@ -80,6 +80,27 @@ describe("worker output flow", () => {
     expect(types.at(-1)).toBe("attached")
   })
 
+  test("a resumed reattach's 64 KiB replay on a small terminal is delivered, not dropped for a resync", () => {
+    let resyncs = 0
+    const sent: { events: Event[] }[] = []
+    const flow = new TerminalOutputFlow({
+      send: (batch: { events: Event[] }) => sent.push(batch), // not consumed yet: the replay arrives in one burst
+      overflow: () => undefined,
+      resync: () => resyncs++,
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+      cancel: () => undefined,
+    })
+    const attached = { type: "attached", connection_id: "c", screen: new Uint8Array(), columns: 80, rows: 24, resumed: true }
+    expect(flow.push(attached as Event)).toBe(true)
+    const chunk = 4 << 10
+    for (let n = 0; n < 16; n++) {
+      const replay = { ...output(0), start_sequence: String(n * chunk), next_sequence: String((n + 1) * chunk), data: new Uint8Array(chunk) }
+      expect(flow.push(replay)).toBe(true)
+    }
+    flow.flush()
+    expect(resyncs).toBe(0)
+  })
+
   test("a consumer that cannot keep up lags: output is dropped until the next screen, which is delivered", () => {
     const sent: { events: Event[] }[] = []
     let overflowed = 0

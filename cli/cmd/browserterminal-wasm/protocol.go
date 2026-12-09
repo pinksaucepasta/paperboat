@@ -285,11 +285,12 @@ type screenCheckpoint struct {
 	data     []byte
 	sequence uint64
 	started  bool
+	flags    byte // protocol.CheckpointReplay or CheckpointGap, from the first byte of its frames
 }
 
 // add takes the next checkpoint frame and reports whether the checkpoint is complete.
 func (c *screenCheckpoint) add(frame protocol.TerminalOutputFrame, streamID uint32) (bool, error) {
-	if frame.Channel != protocol.TerminalScreenCheckpoint || frame.StreamID != streamID || len(frame.Data) == 0 || frame.Data[0] > 1 {
+	if frame.Channel != protocol.TerminalScreenCheckpoint || frame.StreamID != streamID || len(frame.Data) == 0 || frame.Data[0]&^(protocol.CheckpointFinal|protocol.CheckpointReplay|protocol.CheckpointGap) != 0 {
 		return false, errors.New("invalid terminal screen checkpoint")
 	}
 	if !c.started {
@@ -301,7 +302,8 @@ func (c *screenCheckpoint) add(frame protocol.TerminalOutputFrame, streamID uint
 		return false, errors.New("terminal screen checkpoint is too large")
 	}
 	c.data = append(c.data, frame.Data[1:]...)
-	return frame.Data[0] == 1, nil
+	c.flags |= frame.Data[0] &^ protocol.CheckpointFinal
+	return frame.Data[0]&protocol.CheckpointFinal != 0, nil
 }
 
 // The terminal's geometry bounds an attach response may name.
@@ -333,6 +335,7 @@ type terminalAttachState struct {
 	EarliestSequence uint64
 	LatestSequence   uint64
 	Recording        *wire.State // the session's recording at attach (REC before the first output)
+	Resumed, Gap     bool        // set only on the attach's own event: kept screen + replay, or a gap fallback
 }
 
 func parseAttachResponse(payload []byte) (terminalAttachState, error) {
@@ -394,21 +397,51 @@ func (s terminalAttachState) recordingJSON() any {
 	return json.RawMessage(encoded)
 }
 
-func readScreenCheckpoint(stream io.Reader, streamID uint32) ([]byte, uint64, error) {
+// attachCheckpoint is what an attachment's stream sends before live output: a screen at a boundary, or for a browser
+// resuming from its sequence (resumed) the output it missed up to the boundary, with no screen. gap: the resume's
+// output was gone and a screen came instead.
+type attachCheckpoint struct {
+	screen       []byte
+	sequence     uint64
+	replay       []protocol.TerminalOutputFrame
+	resumed, gap bool
+}
+
+// readScreenCheckpoint reads an attachment's checkpoint; from is the sequence the attach asked to resume from.
+func readScreenCheckpoint(stream io.Reader, streamID uint32, from uint64) (attachCheckpoint, error) {
 	checkpoint := screenCheckpoint{data: make([]byte, 0, 64<<10)}
+	var result attachCheckpoint
+	next, replayed := from, 0
 	for {
 		kind, payload, err := readApplicationFrame(stream)
 		if err != nil || kind != appKindBinary {
-			return nil, 0, errors.New("missing terminal screen checkpoint")
+			return attachCheckpoint{}, errors.New("missing terminal screen checkpoint")
 		}
 		frame, err := protocol.DecodeTerminalOutput(payload)
 		if err != nil {
-			return nil, 0, errors.New("invalid terminal screen checkpoint")
+			return attachCheckpoint{}, errors.New("invalid terminal screen checkpoint")
 		}
-		if done, err := checkpoint.add(frame, streamID); err != nil {
-			return nil, 0, err
-		} else if done {
-			return checkpoint.data, checkpoint.sequence, nil
+		if frame.Channel == protocol.TerminalStdout || frame.Channel == protocol.TerminalStderr {
+			// Replayed output, contiguous from the resume point and bounded like a screen.
+			if frame.StreamID != streamID || frame.StartSequence != next || len(frame.Data) > protocol.MaxTerminalScreenCheckpointBytes-replayed {
+				return attachCheckpoint{}, errors.New("invalid terminal replay")
+			}
+			next, replayed = next+uint64(len(frame.Data)), replayed+len(frame.Data)
+			result.replay = append(result.replay, frame)
+			continue
 		}
+		done, err := checkpoint.add(frame, streamID)
+		if err != nil {
+			return attachCheckpoint{}, err
+		}
+		if !done {
+			continue
+		}
+		result.screen, result.sequence = checkpoint.data, checkpoint.sequence
+		result.resumed, result.gap = checkpoint.flags&protocol.CheckpointReplay != 0, checkpoint.flags&protocol.CheckpointGap != 0
+		if result.resumed && (len(result.screen) > 0 || next != result.sequence) || !result.resumed && len(result.replay) > 0 {
+			return attachCheckpoint{}, errors.New("terminal replay does not end at its boundary")
+		}
+		return result, nil
 	}
 }
