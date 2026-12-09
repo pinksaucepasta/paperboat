@@ -40,7 +40,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/diagnosticuploads"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/favorites"
-	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
 	"github.com/pinksaucepasta/paperboat/server/internal/hosthealth"
 	"github.com/pinksaucepasta/paperboat/server/internal/lazyaccess"
