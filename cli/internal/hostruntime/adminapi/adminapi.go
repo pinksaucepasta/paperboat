@@ -191,5 +191,6 @@ type RoleError struct {
 func (e *RoleError) Error() string { return e.Message }
 func (e *RoleError) Unwrap() error { return ErrRoleRequired }
 
-// MaxMessage bounds a request or response body.
-const MaxMessage = 64 << 10
+// MaxMessage bounds a request or response body. The largest is the managed-SSH set: its revoked key IDs have no
+// count cap (e011978225); about 10,000 IDs of ~100 bytes fit.
+const MaxMessage = 1 << 20

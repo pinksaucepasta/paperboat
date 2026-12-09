@@ -485,7 +485,8 @@ func (d *paperboatd) SSHAuthorizedKeys(ctx context.Context, args adminapi.SSHAut
 	if !ok {
 		return errNoSSHKeys
 	}
-	if machineID, err := d.updateMachineID(ctx); err == nil {
+	if args.Principal != "" {
+		machineID, _ := d.updateMachineID(ctx) // "" while the host child is not ready or signed out
 		if err := checkSSHPrincipal(args.Principal, machineID); err != nil {
 			return err
 		}
@@ -507,11 +508,11 @@ func (d *paperboatd) Trust(ctx context.Context) error {
 	return err
 }
 
-// checkSSHPrincipal refuses a principal that is not this machine's once the host child knows the machine ID. While
-// it is unknown any valid principal passes: the caller is the login user on its own machine (RoleUser).
+// checkSSHPrincipal refuses a principal that is not this machine's, and any principal while the machine ID is
+// unknown (fail closed: the host child sends the set again once it is ready). An empty set needs no principal.
 func checkSSHPrincipal(principal, machineID string) error {
-	if machineID != "" && principal != "" && principal != "pb:"+machineID {
-		return paperboatdRefusal("the SSH principal is not this machine's")
+	if principal != "" && (machineID == "" || principal != "pb:"+machineID) {
+		return paperboatdRefusal("the SSH principal is not this machine's, or this machine's ID is not known yet")
 	}
 	return nil
 }

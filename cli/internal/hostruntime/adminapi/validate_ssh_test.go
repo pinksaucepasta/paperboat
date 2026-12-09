@@ -1,8 +1,14 @@
 package adminapi
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"fmt"
 	"strings"
 	"testing"
+
+	"golang.org/x/crypto/ssh"
 )
 
 const testCAKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICnkiJ/UtZwiQ/0tyocQJvewUNn9R0LuiKNQOxRYt+jK"
@@ -16,16 +22,30 @@ func TestSSHAuthorizedKeysArgsValidate(t *testing.T) {
 	if err := (SSHAuthorizedKeysArgs{}).Validate(); err != nil {
 		t.Fatalf("the empty set (revoke everything) refused: %v", err)
 	}
-	tooMany := make([]string, 65)
-	for i := range tooMany {
-		tooMany[i] = testCAKey
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
 	}
-	revoked := make([]string, 4097)
+	ecPublic, err := ssh.NewPublicKey(&ecKey.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notEd25519 := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(ecPublic)))
+	// No count cap on revoked IDs (e011978225): 5000 pass, the message size bounds them.
+	revoked := make([]string, 5000)
 	for i := range revoked {
-		revoked[i] = "paperboat:x"
+		revoked[i] = fmt.Sprintf("paperboat:user_a:session_%05d:machine_1", i)
+	}
+	if err := (SSHAuthorizedKeysArgs{Keys: []string{testCAKey}, Principal: "pb:machine_1", RevokedKeyIDs: revoked}).Validate(); err != nil {
+		t.Fatalf("5000 revoked key IDs refused: %v", err)
 	}
 	for name, args := range map[string]SSHAuthorizedKeysArgs{
-		"65 keys":             {Keys: tooMany, Principal: "pb:machine_1"},
+		"4 keys":              {Keys: []string{testCAKey, testCAKey, testCAKey, testCAKey}, Principal: "pb:machine_1"},
+		"key with options":    {Keys: []string{`command="x" ` + testCAKey}, Principal: "pb:machine_1"},
+		"not ed25519":         {Keys: []string{notEd25519}, Principal: "pb:machine_1"},
+		"wildcard principal":  {Keys: []string{testCAKey}, Principal: "pb:*"},
+		"comma principal":     {Keys: []string{testCAKey}, Principal: "pb:a,pb:b"},
+		"space principal":     {Keys: []string{testCAKey}, Principal: "pb:a b"},
 		"key over 8 KiB":      {Keys: []string{testCAKey + " " + strings.Repeat("c", 8<<10)}, Principal: "pb:machine_1"},
 		"not a key":           {Keys: []string{"ssh-ed25519 not-base64"}, Principal: "pb:machine_1"},
 		"two lines":           {Keys: []string{testCAKey + "\n" + testCAKey}, Principal: "pb:machine_1"},
@@ -40,7 +60,9 @@ func TestSSHAuthorizedKeysArgsValidate(t *testing.T) {
 		"principal injection": {Keys: []string{testCAKey}, Principal: `pb:m",command="x`},
 		"foreign revoked id":  {Keys: []string{testCAKey}, Principal: "pb:machine_1", RevokedKeyIDs: []string{"not-a-key-id"}},
 		"revoked id newline":  {Keys: []string{testCAKey}, Principal: "pb:machine_1", RevokedKeyIDs: []string{"paperboat:a\nb"}},
-		"4097 revoked ids":    {Keys: []string{testCAKey}, Principal: "pb:machine_1", RevokedKeyIDs: revoked},
+		"revoked id CR":       {Keys: []string{testCAKey}, Principal: "pb:machine_1", RevokedKeyIDs: []string{"paperboat:a\rb"}},
+		"revoked id NUL":      {Keys: []string{testCAKey}, Principal: "pb:machine_1", RevokedKeyIDs: []string{"paperboat:a\x00b"}},
+		"revoked id 513 B":    {Keys: []string{testCAKey}, Principal: "pb:machine_1", RevokedKeyIDs: []string{"paperboat:" + strings.Repeat("a", 503)}},
 	} {
 		if err := args.Validate(); err == nil {
 			t.Fatalf("%s accepted", name)

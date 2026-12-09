@@ -4,6 +4,7 @@ package windowsopenssh
 
 import (
 	"crypto/rand"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -30,6 +32,10 @@ func TestReconciledRevocationListRefusesTheRevokedCertificate(t *testing.T) {
 	caLine := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(ca.PublicKey())))
 	revoked, other := "paperboat:user_a:session_a:machine_1", "paperboat:user_b:session_b:machine_1"
 	if _, err := ReconcileAuthorizedKeys(root, []string{caLine}, "pb:machine_1", []string{revoked}); err != nil {
+		var failure *atomicfile.Error
+		if errors.As(err, &failure) {
+			t.Fatalf("%v at %s of %s: %v", err, failure.Stage, failure.Path, failure.Err)
+		}
 		t.Fatal(err)
 	}
 	check := func(keyID string) (string, error) {

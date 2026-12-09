@@ -336,11 +336,16 @@ func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
 	d := testPaperboatd(t, platform.fakePlatform)
 	d.platform = platform
 	args := adminapi.SSHAuthorizedKeysArgs{Keys: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICnkiJ/UtZwiQ/0tyocQJvewUNn9R0LuiKNQOxRYt+jK"}, Principal: "pb:machine_1"}
-	if err := d.SSHAuthorizedKeys(context.Background(), args); err != nil || platform.got.Principal != "pb:machine_1" {
-		t.Fatalf("reconcile: %v (%+v)", err, platform.got)
+	// No host child runs, so the machine ID is unknown: a principal is refused, emptying the set is not.
+	if err := d.SSHAuthorizedKeys(context.Background(), args); err == nil || platform.got.Principal != "" {
+		t.Fatalf("a principal passed while the machine ID is unknown: %v (%+v)", err, platform.got)
 	}
-	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{Keys: make([]string, 65), Principal: "pb:machine_1"}); err == nil {
-		t.Fatal("65 keys were accepted")
+	revokeAll := adminapi.SSHAuthorizedKeysArgs{RevokedKeyIDs: []string{"paperboat:user_a:session_a:machine_1"}}
+	if err := d.SSHAuthorizedKeys(context.Background(), revokeAll); err != nil || len(platform.got.RevokedKeyIDs) != 1 {
+		t.Fatalf("emptying the set: %v (%+v)", err, platform.got)
+	}
+	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{Keys: make([]string, 4), Principal: "pb:machine_1"}); err == nil {
+		t.Fatal("4 keys were accepted")
 	}
 	plain := testPaperboatd(t, &fakePlatform{root: true})
 	if err := plain.SSHAuthorizedKeys(context.Background(), args); !errors.Is(err, errNoSSHKeys) {
@@ -495,7 +500,8 @@ func TestCheckSSHPrincipal(t *testing.T) {
 	}{
 		{"pb:machine_1", "machine_1", true},
 		{"pb:machine_2", "machine_1", false},
-		{"pb:machine_2", "", true},
+		{"pb:machine_2", "", false}, // the machine ID is not known yet: fail closed
+		{"", "", true},
 		{"", "machine_1", true}, // no keys: the set is being emptied
 	} {
 		if err := checkSSHPrincipal(c.principal, c.machineID); (err == nil) != c.ok {

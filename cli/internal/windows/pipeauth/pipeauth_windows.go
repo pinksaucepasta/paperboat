@@ -128,14 +128,15 @@ func DialServedBy(ctx context.Context, path, ownerSID string) (net.Conn, error) 
 	return conn, nil
 }
 
-// serverProcessUser is the token user of the process serving the pipe conn is connected to.
+// serverProcessUser is the token user of the process serving the pipe conn is connected to. A server below medium
+// integrity (a sandboxed, low or AppContainer process of the same user squatting the name) is refused.
 var serverProcessUser = func(conn net.Conn) (string, error) {
 	handle, ok := conn.(interface{ Fd() uintptr })
 	if !ok {
 		return "", errors.New("named pipe connection has no Windows handle")
 	}
 	var pid uint32
-	if err := windows.GetNamedPipeServerProcessId(windows.Handle(handle.Fd()), &pid); err != nil {
+	if err := windows.GetNamedPipeServerProcessId(windows.Handle(handle.Fd()), &pid); err != nil || pid == 0 {
 		return "", fmt.Errorf("find the named pipe's server process: %w", err)
 	}
 	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
@@ -149,10 +150,32 @@ var serverProcessUser = func(conn net.Conn) (string, error) {
 	}
 	defer token.Close()
 	user, err := token.GetTokenUser()
-	if err != nil {
+	if err != nil || user == nil || user.User.Sid == nil {
 		return "", fmt.Errorf("read the named pipe server's account: %w", err)
 	}
+	var size uint32
+	_ = windows.GetTokenInformation(token, windows.TokenIntegrityLevel, nil, 0, &size)
+	if size < uint32(unsafe.Sizeof(windows.Tokenmandatorylabel{})) {
+		return "", errors.New("read the named pipe server's integrity level")
+	}
+	label := make([]byte, size)
+	if err := windows.GetTokenInformation(token, windows.TokenIntegrityLevel, &label[0], size, &size); err != nil {
+		return "", fmt.Errorf("read the named pipe server's integrity level: %w", err)
+	}
+	if !mediumOrAbove((*windows.Tokenmandatorylabel)(unsafe.Pointer(&label[0]))) {
+		return "", errors.New("the named pipe server runs below medium integrity")
+	}
 	return user.User.Sid.String(), nil
+}
+
+// mediumOrAbove: the integrity label's RID (its last subauthority) is at least SECURITY_MANDATORY_MEDIUM_RID.
+func mediumOrAbove(label *windows.Tokenmandatorylabel) bool {
+	const mediumRID = 0x2000
+	sid := label.Label.Sid
+	if sid == nil || !sid.IsValid() || sid.SubAuthorityCount() == 0 {
+		return false
+	}
+	return sid.SubAuthority(uint32(sid.SubAuthorityCount()-1)) >= mediumRID
 }
 
 func dialChecked(ctx context.Context, path string, check func(*windows.SECURITY_DESCRIPTOR) error) (net.Conn, error) {

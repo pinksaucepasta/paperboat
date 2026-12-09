@@ -34,8 +34,8 @@ func ListenPipe() (net.Listener, error) { return listenPipe(statedir.AdminPipe) 
 func listenPipe(name string) (net.Listener, error) {
 	listener, err := winio.ListenPipe(name, &winio.PipeConfig{
 		SecurityDescriptor: pipeSDDL,
-		InputBufferSize:    MaxMessage + 4096,
-		OutputBufferSize:   MaxMessage + 4096,
+		InputBufferSize:    64 << 10, // a byte-mode pipe streams longer messages; the buffers are nonpaged pool
+		OutputBufferSize:   64 << 10,
 	})
 	if err != nil {
 		// Someone else holding the name is a squat or a second service: never serve beside it.

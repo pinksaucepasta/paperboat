@@ -254,3 +254,22 @@ func TestServerProcessUserNamesTheServingAccount(t *testing.T) {
 		t.Fatalf("server process user = %q, %v; want %q", user, err, self)
 	}
 }
+
+// A pipe served below medium integrity (a low or AppContainer process of the same user) is refused.
+func TestMediumOrAboveRefusesLowIntegrity(t *testing.T) {
+	for label, want := range map[windows.WELL_KNOWN_SID_TYPE]bool{
+		windows.WinUntrustedLabelSid: false, windows.WinLowLabelSid: false,
+		windows.WinMediumLabelSid: true, windows.WinHighLabelSid: true, windows.WinSystemLabelSid: true,
+	} {
+		sid, err := windows.CreateWellKnownSid(label)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := mediumOrAbove(&windows.Tokenmandatorylabel{Label: windows.SIDAndAttributes{Sid: sid}}); got != want {
+			t.Fatalf("label %s: mediumOrAbove=%t, want %t", sid, got, want)
+		}
+	}
+	if mediumOrAbove(&windows.Tokenmandatorylabel{}) {
+		t.Fatal("a missing label passed")
+	}
+}
