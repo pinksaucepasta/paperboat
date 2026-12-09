@@ -11,8 +11,18 @@ func TestBusinessDefaultsMatchTheUserDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if b.StripeTax ||
-		b.AuditRetentionFree != 30*day || b.AuditRetentionPro != 90*day || b.AuditRetentionTeam != 365*day {
+		b.AuditRetentionFree != 30*day || b.AuditRetentionPro != 90*day || b.AuditRetentionTeam != 365*day ||
+		b.FlowRetentionFree != 0 || b.FlowRetentionPro != 30*day || b.FlowRetentionTeam != 90*day || b.FlowRowsPerMachineHour != 1000 {
 		t.Fatalf("business defaults = %+v", b)
+	}
+}
+
+// 0 is the switch that turns flow logs off for a plan.
+func TestBusinessFlowRetentionZeroIsOff(t *testing.T) {
+	b := defaultBusiness()
+	b.FlowRetentionFree, b.FlowRetentionPro, b.FlowRetentionTeam = 0, 0, 0
+	if err := b.validate(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -42,6 +52,9 @@ func TestBusinessValidationRejectsUnsafeValues(t *testing.T) {
 		"pro shorter than free":              func(b *Business) { b.AuditRetentionPro = b.AuditRetentionFree - time.Hour },
 		"free add-on":                        func(b *Business) { b.SSOAddonCents = 0 },
 		"session default above max":          func(b *Business) { b.SSOSessionDefault = b.SSOSessionMax + time.Hour },
+		"flows kept longer than audit":       func(b *Business) { b.FlowRetentionPro = b.AuditRetentionPro + time.Hour },
+		"negative flow retention":            func(b *Business) { b.FlowRetentionFree = -time.Hour },
+		"no flow row budget":                 func(b *Business) { b.FlowRowsPerMachineHour = 0 },
 	} {
 		b := defaultBusiness()
 		edit(&b)
