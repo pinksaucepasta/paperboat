@@ -43,20 +43,13 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, stdo
 		return err
 	}
 	if len(args) == 1 && args[0] == "trust" {
-		// pb trust: only the browser HTTPS trust step. The guard installer re-runs it (repairing the guard if
-		// needed, as InstallBrowserDomain does); a certificate that was not approved stays pending.
+		// pb trust: only the browser HTTPS trust step, run by the guard inside paperboatd. This separate process has
+		// no guard, so it answers machineguard.ErrNotInProcess until pb trust is paperboatd's admin operation.
+		// TODO(l9-p4): route pb trust to an admin op that calls machineguard.Trust.
 		if os.Geteuid() != 0 {
 			return hostinstall.ErrNotPrivileged
 		}
-		executable, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		undo, err := machineguard.Install(ctx, executable, "", nil)
-		if undo != nil {
-			undo.Discard()
-		}
-		return err
+		return machineguard.Trust(ctx)
 	}
 	if len(args) >= 1 && args[0] == "inventory" {
 		if os.Geteuid() != 0 {

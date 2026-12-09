@@ -4,15 +4,11 @@
 package recipekey
 
 import (
-	"bytes"
 	"crypto/ecdh"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
@@ -49,21 +45,11 @@ func (f File) MachinePublic() ([]byte, error) {
 
 // Save writes the file atomically, owner-only.
 func Save(configPath string, f File) error {
-	data, err := json.Marshal(f)
-	if err != nil {
-		return err
-	}
 	path, err := filepath.Abs(Path(configPath))
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	if err := atomicfile.Write(path, data, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}); err != nil {
-		return fmt.Errorf("save the recipe key: %w", err)
-	}
-	return nil
+	return SaveFile(path, f)
 }
 
 // Load reads the file; ok is false on a machine not paired from a recipe.
@@ -75,9 +61,9 @@ func Load(configPath string) (File, bool, error) {
 	if err != nil {
 		return File{}, false, err
 	}
-	var f File
-	if err := json.Unmarshal(data, &f); err != nil || !recipe.ValidID(f.TokenID) || len(f.PrivateKey) != 32 || len(f.Machine) != 32 {
-		return File{}, false, errors.New("the recipe key file is damaged; run the recipe install again")
+	f, err := Parse(data)
+	if err != nil {
+		return File{}, false, err
 	}
 	return f, true, nil
 }
@@ -85,13 +71,9 @@ func Load(configPath string) (File, bool, error) {
 // Rotated opens the recipe's new key sealed to this machine after a rotate and saves it; changed is
 // false when the file already holds it.
 func Rotated(configPath string, f File, sealed []byte) (File, bool, error) {
-	key, err := recipe.OpenRecipeKey(f.Machine, f.TokenID, sealed)
-	if err != nil {
-		return f, false, fmt.Errorf("open the recipe's new key sent after rotate: %w", err)
+	f, changed, err := RotatedKey(f, sealed)
+	if err != nil || !changed {
+		return f, false, err
 	}
-	if bytes.Equal(key, f.PrivateKey) {
-		return f, false, nil
-	}
-	f.PrivateKey = key
 	return f, true, Save(configPath, f)
 }

@@ -8,17 +8,13 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
-// probeDoctorGuardVersion reports a machine guard older than pb: the guard ships with pb and every installation,
-// update and rollback brings it along. It judges by the installer's own rule (development builds of the same guard
-// revision keep their guard), so a dev update that rightly kept the guard is not reported degraded.
+// probeDoctorGuardVersion reports whether the machine guard answers and whether browser HTTPS trust is pending. The
+// guard runs inside the Paperboat service (machineguard.RunInProcess), so it always has the service's version.
 func probeDoctorGuardVersion(ctx context.Context) doctorpkg.Check {
-	check := doctorpkg.Check{Category: "local", Code: "machine_guard_version", Status: doctorpkg.StatusPass, Summary: "The machine guard runs this pb's version."}
+	check := doctorpkg.Check{Category: "local", Code: "machine_guard_version", Status: doctorpkg.StatusPass, Summary: "The machine guard in the Paperboat service answers."}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	status, err := doctorDependenciesOf(ctx).guardStatus(ctx)
@@ -34,14 +30,10 @@ func probeDoctorGuardVersion(ctx context.Context) doctorpkg.Check {
 		if reason := doctorDependenciesOf(ctx).guardStartFailure(); reason != "" {
 			check.Summary = "The machine guard did not start: " + reason
 		}
-		check.Recovery, check.Fix = "Run `pb install` to reinstall the machine guard.", "pb install"
+		check.Recovery, check.Fix = "Run `pb service restart`; the machine guard runs inside the Paperboat service.", "pb service restart"
 		return check
 	}
-	if !hostinstall.MachineGuardNotOlder(status, buildinfo.Version, machineguard.Revision) {
-		check.Status = doctorpkg.StatusWarning
-		check.Summary = "The machine guard runs " + status.Version + ", pb is " + buildinfo.Version + "."
-		check.Recovery, check.Fix = "Run `pb install` to install the matching machine guard.", "pb install"
-	} else if status.Ready && status.DefaultBrowserDomain != "" && !status.TrustReady {
+	if status.Ready && status.DefaultBrowserDomain != "" && !status.TrustReady {
 		check.Status = doctorpkg.StatusWarning
 		check.Summary = browserTrustPendingMessage(runtime.GOOS, status.DefaultBrowserDomain)
 		check.Recovery, check.Fix = "Run `pb trust` and approve the certificate prompt (on a Mac, at its screen).", "pb trust"

@@ -27,6 +27,21 @@ type machineEnvironment struct {
 	path string
 }
 
+// Foreign reports a name already in this environment key that an earlier install did not set
+// (Install consults the record first).
+func (m machineEnvironment) Foreign(name string) bool {
+	if m.root != registry.LOCAL_MACHINE { // a user's own environment is theirs to override, as rc files are on Unix
+		return false
+	}
+	key, err := registry.OpenKey(m.root, m.path, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer key.Close()
+	_, _, err = key.GetValue(name, nil)
+	return err == nil
+}
+
 func admin() bool { return windows.GetCurrentProcessToken().IsElevated() }
 
 func (m machineEnvironment) Set(values map[string]string) error {
@@ -44,6 +59,22 @@ func (m machineEnvironment) Set(values map[string]string) error {
 	}
 	broadcastEnvironmentChange()
 	return errors.Join(failures...)
+}
+
+// UnsetMatching deletes each name only while it still holds the value we set.
+func (m machineEnvironment) UnsetMatching(values map[string]string) error {
+	key, err := registry.OpenKey(m.root, m.path, registry.QUERY_VALUE)
+	if err != nil {
+		return err
+	}
+	var names []string
+	for _, name := range sortedNames(values) {
+		if current, _, err := key.GetStringValue(name); err == nil && current == values[name] {
+			names = append(names, name)
+		}
+	}
+	key.Close()
+	return m.Unset(names)
 }
 
 func (m machineEnvironment) Unset(names []string) error {

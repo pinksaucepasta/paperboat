@@ -103,3 +103,81 @@ func TestUserScopeReadsLaterMachineInstall(t *testing.T) {
 		t.Fatalf("user remove touched the machine record: %v", got)
 	}
 }
+
+// Only a machine-wide (root) install touches a service manager (P-06): a plain user on macOS gets no
+// launchd manager (launchctl setenv from the user's daemon fails, which failed the recipe's env
+// section), and pb names which processes each scope reaches.
+func TestScopeManagersAndReach(t *testing.T) {
+	mac := testEnv(t, "darwin", nil, "etc")
+	if HostManager(mac) == nil || !mac.MachineWide() || !strings.Contains(mac.Reach(), "launchd daemons") {
+		t.Fatalf("root on macOS: %#v %q", HostManager(mac), mac.Reach())
+	}
+	mac.Home = filepath.Join(mac.Root, "home")
+	if HostManager(mac) != nil || mac.MachineWide() || !strings.Contains(mac.Reach(), "not services") {
+		t.Fatalf("user on macOS: %#v %q", HostManager(mac), mac.Reach())
+	}
+	host := testEnv(t, "linux", nil, "etc", "run/systemd/system")
+	if _, ok := HostManager(host).(systemdManager); !ok || !strings.Contains(host.Reach(), "systemd services") {
+		t.Fatalf("root with systemd: %#v %q", HostManager(host), host.Reach())
+	}
+	host.Home = filepath.Join(host.Root, "home")
+	if HostManager(host) != nil {
+		t.Fatalf("user with systemd: %#v", HostManager(host))
+	}
+}
+
+// The block markers count only as whole lines: a value that contains the end marker text must not
+// end the block early, or the rest of the block stays in /etc/environment after the uninstall.
+func TestRemoveBlockMatchesWholeLines(t *testing.T) {
+	content := "KEEP=1\n" + BlockBegin + "\nA=\"x " + BlockEnd + " y\"\nB=\"2\"\n" + BlockEnd + "\nAFTER=1\n"
+	got, removed := RemoveBlock(content)
+	if !removed || got != "KEEP=1\nAFTER=1\n" {
+		t.Fatalf("RemoveBlock = %q %v", got, removed)
+	}
+	if got, removed := RemoveBlock("X=\"" + BlockBegin + "\"\n"); removed || got != "X=\""+BlockBegin+"\"\n" {
+		t.Fatalf("a begin marker inside a value started a block: %q", got)
+	}
+}
+
+type foreignManager struct {
+	foreign map[string]bool
+	set     map[string]string
+}
+
+func (m *foreignManager) Set(values map[string]string) error { m.set = values; return nil }
+func (m *foreignManager) Unset([]string) error               { return nil }
+func (m *foreignManager) Foreign(name string) bool           { return m.foreign[name] }
+
+// A name someone else already set in the machine environment (Windows' own, an administrator's) is
+// never taken over, so a later removal cannot delete it; a name an earlier install set stays ours.
+func TestInstallLeavesForeignManagerNames(t *testing.T) {
+	e := testEnv(t, "linux", nil, "etc")
+	m := &foreignManager{foreign: map[string]bool{"JAVA_HOME": true}}
+	if _, err := e.Install(map[string]string{"JAVA_HOME": "/x", "API_KEY": "1"}, m); err == nil || !strings.Contains(err.Error(), "left JAVA_HOME alone") {
+		t.Fatalf("a skipped name must be reported: %v", err)
+	}
+	if _, taken := m.set["JAVA_HOME"]; taken || m.set["API_KEY"] != "1" {
+		t.Fatalf("set = %v", m.set)
+	}
+	if record, _ := e.ReadRecord(); record.Values["JAVA_HOME"] != "" {
+		t.Fatalf("record claims a foreign name: %v", record.Values)
+	}
+	m.foreign["API_KEY"], m.foreign["api_key"] = true, true // now in the manager because we set it
+	if _, err := e.Install(map[string]string{"api_key": "1"}, m); err != nil || m.set["api_key"] != "1" {
+		t.Fatalf("a recased name of ours was dropped (the Windows environment ignores case): %v %v", m.set, err)
+	}
+	if _, err := e.Install(map[string]string{"API_KEY": "2"}, m); err != nil || m.set["API_KEY"] != "2" {
+		t.Fatalf("our own name was dropped: %v %v", m.set, err)
+	}
+}
+
+// Windows' own machine names are reserved on Windows only; elsewhere OS or USERNAME is an app's value.
+func TestWindowsReservedNamesOnlyOnWindows(t *testing.T) {
+	values := map[string]string{"OS": "linux-app", "API_KEY": "1"}
+	if got := (Env{GOOS: "linux"}).Filter(values); got["OS"] != "linux-app" || got["API_KEY"] != "1" {
+		t.Fatalf("linux filter = %v", got)
+	}
+	if got := (Env{GOOS: "windows"}).Filter(values); got["OS"] != "" || got["API_KEY"] != "1" {
+		t.Fatalf("windows filter = %v", got)
+	}
+}

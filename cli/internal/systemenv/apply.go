@@ -23,12 +23,52 @@ type Manager interface {
 	Unset(names []string) error
 }
 
+// foreignChecker is a Manager that can tell a name someone else set (the Windows machine environment:
+// Windows' own or an administrator's value). Install never takes such a name over, so a later removal
+// never deletes it.
+type foreignChecker interface {
+	Foreign(name string) bool
+}
+
+// matchingUnsetter is a Manager that can compare before it deletes (the Windows machine environment): a value an
+// administrator changed after we set it is theirs and stays. systemd and launchd cannot compare.
+type matchingUnsetter interface {
+	UnsetMatching(values map[string]string) error
+}
+
+// unset takes names out of the manager; values holds what we set for each.
+func unset(manager Manager, values map[string]string, names []string) error {
+	if m, ok := manager.(matchingUnsetter); ok {
+		ours := make(map[string]string, len(names))
+		for _, name := range names {
+			ours[name] = values[name]
+		}
+		return m.UnsetMatching(ours)
+	}
+	return manager.Unset(names)
+}
+
 // Install writes every file with values and hands them to the service manager; names the last install
 // set that values no longer has are unset everywhere. Safe to run again: unchanged files are not
 // rewritten.
 func (e Env) Install(values map[string]string, manager Manager) ([]string, error) {
-	values = Filter(values)
+	values = e.Filter(values)
 	previous, _ := e.ownRecord()
+	var foreign []string
+	if checker, ok := manager.(foreignChecker); ok {
+		// The Windows environment ignores case: a name an earlier install set in other case is still ours.
+		ours := map[string]bool{}
+		for name := range previous.Values {
+			ours[strings.ToUpper(name)] = true
+		}
+		for name := range values {
+			if !ours[strings.ToUpper(name)] && checker.Foreign(name) {
+				delete(values, name)
+				foreign = append(foreign, name)
+			}
+		}
+		sort.Strings(foreign)
+	}
 	files := e.Files()
 	written := make([]string, 0, len(files))
 	var failures []error
@@ -66,13 +106,16 @@ func (e Env) Install(values map[string]string, manager Manager) ([]string, error
 		}
 		sort.Strings(removed)
 		if len(removed) > 0 {
-			if err := manager.Unset(removed); err != nil {
+			if err := unset(manager, previous.Values, removed); err != nil {
 				failures = append(failures, fmt.Errorf("unset removed names in the service manager: %w", err))
 			}
 		}
 		if err := manager.Set(values); err != nil {
 			failures = append(failures, fmt.Errorf("set the values in the service manager: %w", err))
 		}
+	}
+	if len(foreign) > 0 {
+		failures = append(failures, fmt.Errorf("left %s alone: already set in the machine environment by Windows or an administrator; rename it in the vault", strings.Join(foreign, ", ")))
 	}
 	return written, errors.Join(failures...)
 }
@@ -104,7 +147,7 @@ func (e Env) Remove(manager Manager) ([]string, error) {
 		}
 	}
 	if manager != nil && len(previous.Values) > 0 {
-		if err := manager.Unset(sortedNames(previous.Values)); err != nil {
+		if err := unset(manager, previous.Values, sortedNames(previous.Values)); err != nil {
 			failures = append(failures, fmt.Errorf("unset the values in the service manager: %w", err))
 		}
 	}
