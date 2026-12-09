@@ -1591,6 +1591,41 @@ type FleetVersionDaily struct {
 	RolledBack int32
 }
 
+type FlowEvent struct {
+	ID              int64
+	FlowKey         string
+	WorkspaceID     string
+	DstMachineID    string
+	DstMachineName  string
+	SrcAccountID    sql.NullString
+	SrcEmail        sql.NullString
+	SrcMachineID    sql.NullString
+	SrcMachineName  sql.NullString
+	AccessSessionID sql.NullString
+	Consumer        string
+	Target          sql.NullString
+	PathMode        string
+	NodeID          sql.NullString
+	StartedAt       time.Time
+	LastSeen        time.Time
+	EndedAt         sql.NullTime
+	CloseReason     sql.NullString
+	BytesUp         int64
+	BytesDown       int64
+	Outcome         string
+	Reason          sql.NullString
+	Count           int32
+	FinalSequence   sql.NullInt64
+	FinalizedAt     sql.NullTime
+}
+
+type FlowIngestHour struct {
+	MachineID string
+	Hour      time.Time
+	Rows      int32
+	Dropped   int64
+}
+
 type GithubNativeLink struct {
 	ID              string
 	UserID          string
