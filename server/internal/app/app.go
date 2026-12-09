@@ -959,16 +959,17 @@ func New(opts Options) (*App, error) {
 		// Audit events past their plan's window, batch after batch until caught up (one batch a minute could not
 		// keep up with the write rate); then every other table bounded by config.Retention.
 		var err error
-		for deadline := time.Now().Add(opts.Config.Retention.Budget); time.Now().Before(deadline); {
+		deadline := time.Now().Add(opts.Config.Retention.Budget)
+		for time.Now().Before(deadline) {
 			deleted, pruneErr := activityLog.Prune(pruneContext)
 			if pruneErr != nil || deleted < activity.PruneBatch {
 				err = pruneErr
 				break
 			}
 		}
-		// Network flows past their plan's window, the same way.
+		// Network flows past their plan's window, the same way, in what is left of the same budget.
 		var flowErr error
-		for deadline := time.Now().Add(opts.Config.Retention.Budget); time.Now().Before(deadline); {
+		for time.Now().Before(deadline) {
 			deleted, pruneErr := flowLog.Prune(pruneContext)
 			if pruneErr != nil || deleted < flowlog.PruneBatch {
 				flowErr = pruneErr

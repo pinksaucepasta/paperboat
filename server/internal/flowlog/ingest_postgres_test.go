@@ -228,6 +228,24 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("host-rules flow is decided like its usage", func(t *testing.T) {
+		s := f.service(nil)
+		own := openFlow(now)
+		own.AccessSessionID, own.PeerAccountID, own.PeerEndpointID = f.machine, f.owner, f.ownerEndpoint
+		stranger := own
+		stranger.ID, stranger.PeerAccountID = newID(), f.stranger
+		edge := own
+		edge.ID, edge.Mode, edge.NodeID = newID(), "edge", "node"
+		receipt := ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{own, stranger, edge}})
+		if fmt.Sprint(receipt.Rejected) != "[1 2]" {
+			t.Fatalf("rejected = %v, want [1 2]", receipt.Rejected)
+		}
+		got, _ := f.row(f.machine, own.ID)
+		if got.workspace != "personal:"+f.owner || got.srcAccount.String != f.owner || got.session.Valid {
+			t.Fatalf("host-rules row = %+v", got)
+		}
+	})
+
 	t.Run("denied flow source only when the endpoint is the account's", func(t *testing.T) {
 		s := f.service(nil)
 		deny := func(peer, endpoint string) nativeflow.Flow {
