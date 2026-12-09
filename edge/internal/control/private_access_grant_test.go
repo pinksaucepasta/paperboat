@@ -146,4 +146,15 @@ func TestAccessorAdmissionRejectsMalformedWireFields(t *testing.T) {
 			}
 		})
 	}
+	// The optional third entry is the edge's HTTPS carrier tunnel (accessors behind TLS-inspecting firewalls). The
+	// carrier chain is checked for the h2 carrier host only: the tunnel host names the outer leg, not the carrier.
+	tunneled := valid()
+	tunneled.EdgeEndpoints = append(tunneled.EdgeEndpoints, "wss://edge-t.other.example.test/_paperboat/carrier-tunnel?to=edge")
+	if err := ValidatePrivateAccessCarrierAdmission(tunneled, "edge_1", "epoch_1", now); err != nil {
+		t.Fatalf("admission with the carrier tunnel refused: %v", err)
+	}
+	tunneled.EdgeEndpoints[2] = "wss://edge-t.other.example.test/_paperboat/carrier-tunnel?to=relay"
+	if ValidatePrivateAccessCarrierAdmission(tunneled, "edge_1", "epoch_1", now) == nil {
+		t.Fatal("admission with a relay tunnel accepted")
+	}
 }
