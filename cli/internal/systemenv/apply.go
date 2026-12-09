@@ -1,6 +1,7 @@
 package systemenv
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,9 +11,41 @@ import (
 	goruntime "runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/filelock"
 )
+
+// lockWait bounds how long a change waits for another Paperboat process changing the same ENV (the
+// daemon's refresh, `pb env run`'s decline, an uninstall); a variable so tests can wait less.
+var lockWait = 30 * time.Second
+
+var errBusy = errors.New("another Paperboat process is changing the machine ENV; try again")
+
+// locked runs change holding the cross-process lock of this scope's record, so the files, the record
+// and the service manager change as one step. The kernel drops the lock if the holder dies.
+func (e Env) locked(change func() ([]string, error)) (changed []string, err error) {
+	path := e.RecordPath() + ".lock"
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, fmt.Errorf("lock the machine ENV: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), lockWait)
+	defer cancel()
+	release, lockErr := filelock.Lock(ctx, path)
+	if errors.Is(lockErr, context.DeadlineExceeded) {
+		return nil, errBusy
+	}
+	if lockErr != nil {
+		return nil, fmt.Errorf("lock the machine ENV: %w", lockErr)
+	}
+	defer func() {
+		if releaseErr := release(); releaseErr != nil {
+			err = errors.Join(err, fmt.Errorf("unlock the machine ENV: %w", releaseErr))
+		}
+	}()
+	return change()
+}
 
 // Manager hands values to the OS service manager for services started from now on: systemd
 // set-environment (with the drop-in for boots), launchctl setenv (re-applied at boot by the daemon),
@@ -34,6 +67,10 @@ type foreignChecker interface {
 // set that values no longer has are unset everywhere. Safe to run again: unchanged files are not
 // rewritten.
 func (e Env) Install(values map[string]string, manager Manager) ([]string, error) {
+	return e.locked(func() ([]string, error) { return e.install(values, manager) })
+}
+
+func (e Env) install(values map[string]string, manager Manager) ([]string, error) {
 	values = e.filter(values)
 	previous, _ := e.ownRecord()
 	var foreign []string
@@ -105,6 +142,23 @@ func (e Env) Install(values map[string]string, manager Manager) ([]string, error
 // Remove takes the ENV out of every file, the service manager and the record; it reports the files it
 // changed.
 func (e Env) Remove(manager Manager) ([]string, error) {
+	return e.locked(func() ([]string, error) { return e.remove(manager, nil) })
+}
+
+// Decline removes everything like Remove and records that the recipe has no machine-wide ENV, so
+// `pb env run` does not wait for values that will never come. The record is replaced, never missing
+// in between. Uninstall removes the record.
+func (e Env) Decline(manager Manager) ([]string, error) {
+	body, err := json.Marshal(Record{Schema: RecordSchema, Files: []string{}, Values: map[string]string{}})
+	if err != nil {
+		return nil, err
+	}
+	return e.locked(func() ([]string, error) { return e.remove(manager, body) })
+}
+
+// remove takes the ENV out of every file and the service manager, then deletes the record or, with
+// record set, replaces it.
+func (e Env) remove(manager Manager, record []byte) ([]string, error) {
 	previous, _ := e.ownRecord()
 	paths := []string{}
 	owned := map[string]bool{}
@@ -133,23 +187,16 @@ func (e Env) Remove(manager Manager) ([]string, error) {
 			failures = append(failures, fmt.Errorf("unset the values in the service manager: %w", err))
 		}
 	}
-	if err := os.Remove(e.RecordPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if record != nil {
+		if err := writeIfChanged(e.RecordPath(), record, e.fileMode()); err != nil {
+			failures = append(failures, fmt.Errorf("record the machine ENV: %w", err))
+		}
+	} else if err := os.Remove(e.RecordPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		failures = append(failures, fmt.Errorf("remove %s: %w", e.RecordPath(), err))
 	} else if err == nil {
 		removed = append(removed, e.RecordPath())
 	}
 	return removed, errors.Join(failures...)
-}
-
-// Decline removes everything like Remove, then records that the recipe has no machine-wide ENV, so
-// `pb env run` does not wait for values that will never come. Uninstall removes the record.
-func (e Env) Decline(manager Manager) ([]string, error) {
-	removed, err := e.Remove(manager)
-	body, marshalErr := json.Marshal(Record{Schema: RecordSchema, Files: []string{}, Values: map[string]string{}})
-	if marshalErr == nil {
-		marshalErr = writeIfChanged(e.RecordPath(), body, e.fileMode())
-	}
-	return removed, errors.Join(err, marshalErr)
 }
 
 // Leftovers are the files that still carry the hook, and the record; empty after a clean uninstall.

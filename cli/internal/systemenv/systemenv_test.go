@@ -230,10 +230,7 @@ func TestInstallMacAndWindows(t *testing.T) {
 // the record lists, so a value launchd or systemd took without a record would outlive the uninstall.
 func TestInstallWithoutRecordLeavesServiceManagerAlone(t *testing.T) {
 	e := testEnv(t, "linux", nil)
-	if err := os.MkdirAll(filepath.Dir(e.dataDir()), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(e.dataDir(), []byte("a file where the record directory belongs"), 0o644); err != nil {
+	if err := os.MkdirAll(e.RecordPath(), 0o755); err != nil { // a directory where the record belongs
 		t.Fatal(err)
 	}
 	m := &fakeManager{}
