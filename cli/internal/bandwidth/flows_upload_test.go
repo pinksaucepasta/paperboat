@@ -1,0 +1,171 @@
+package bandwidth
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
+)
+
+// flowSink records flow batches; reject names indices refused in every batch, fail refuses the POST.
+type flowSink struct {
+	mu      sync.Mutex
+	fail    bool
+	reject  []int
+	batches []nativeflow.Batch
+	usage   int
+}
+
+func (s *flowSink) ReportNativeFlows(_ context.Context, batch nativeflow.Batch) (nativeflow.Receipt, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail {
+		return nativeflow.Receipt{}, errors.New("503")
+	}
+	s.batches = append(s.batches, batch)
+	return nativeflow.Receipt{Rejected: s.reject}, nil
+}
+
+func (s *flowSink) ReportNativeUsage(context.Context, []api.NativeUsageReport, int64, int64, bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.usage++
+	return nil
+}
+
+func openFlowRecorder(t *testing.T, dir string, sink Sink) *Recorder {
+	t.Helper()
+	r, err := Open(filepath.Join(dir, "usage.json"), sink, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// The flow log lives in its own 0600 file next to the usage state, never inside it, and comes back on the next open.
+func TestFlowStatePersistsInItsOwnFile(t *testing.T) {
+	advance := setFlowClock(t, minuteStart)
+	dir := t.TempDir()
+	r := openFlowRecorder(t, dir, &flowSink{})
+	r.Denied("acct", "ep", "terminal", "", "scope")
+	if err := r.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(dir, flowStateName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("flow state mode %v", info.Mode())
+	}
+	usage, _ := os.ReadFile(filepath.Join(dir, "usage.json"))
+	if bytes.Contains(usage, []byte("terminal")) {
+		t.Fatal("the usage state holds flows")
+	}
+	reopened := openFlowRecorder(t, dir, &flowSink{})
+	defer reopened.Close(context.Background())
+	advance(2 * time.Minute)
+	if flows, _, _ := pending(t, reopened); len(flows) != 1 || flows[0].Reason != "scope" {
+		t.Fatalf("reopened flows %+v", flows)
+	}
+}
+
+// A corrupt or oversized flow file never stops the recorder: it starts with an empty log counted as dropped, and the
+// usage state is untouched.
+func TestFlowStateUnreadableStartsEmpty(t *testing.T) {
+	for name, body := range map[string][]byte{"corrupt": []byte("{"), "oversized": bytes.Repeat([]byte(" "), maxFlowStateBytes+1)} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, flowStateName), body, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			r := openFlowRecorder(t, dir, &flowSink{})
+			defer r.Close(context.Background())
+			if flows, dropped, _ := pending(t, r); len(flows) != 0 || dropped != 1 {
+				t.Fatalf("flows %+v dropped %d", flows, dropped)
+			}
+			if r.Snapshot().Incomplete {
+				t.Fatal("a bad flow file marked usage incomplete")
+			}
+		})
+	}
+}
+
+// An over-cap log is not written; the last good file stays.
+func TestFlowStateOverCapIsNotWritten(t *testing.T) {
+	setFlowClock(t, minuteStart)
+	dir := t.TempDir()
+	r := openFlowRecorder(t, dir, &flowSink{})
+	defer r.Close(context.Background())
+	if err := r.persistFlows(); err != nil {
+		t.Fatal(err)
+	}
+	long := string(bytes.Repeat([]byte("x"), 6000))
+	for i := range maxDeniedBuckets {
+		r.Denied("acct", fmt.Sprintf("ep_%d_%s", i, long), "exec", "", "scope")
+	}
+	if err := r.persistFlows(); err == nil {
+		t.Fatal("an over-cap flow log was written")
+	}
+	if body, _ := os.ReadFile(filepath.Join(dir, flowStateName)); len(body) > maxFlowStateBytes {
+		t.Fatalf("flow file is %d bytes", len(body))
+	}
+}
+
+// Uploads go out in batches of MaxFlows; the receipt drops accepted and refused flows; a failed POST keeps them.
+func TestFlowUploadBatchesReceiptAndRetry(t *testing.T) {
+	advance := setFlowClock(t, minuteStart)
+	sink := &flowSink{fail: true, reject: []int{0}}
+	r := openFlowRecorder(t, t.TempDir(), sink)
+	defer r.Close(context.Background())
+	for i := range nativeflow.MaxFlows + 44 {
+		r.Denied("acct", fmt.Sprintf("ep_%d", i), "exec", "", "scope")
+	}
+	advance(2 * time.Minute)
+	now := time.Now()
+	if !r.flowsDue(now) {
+		t.Fatal("a first upload is not due")
+	}
+	if err := r.flushFlows(context.Background(), now); err == nil || !r.flowsDirty() || !r.flowsSent.IsZero() {
+		t.Fatalf("failed upload: err %v dirty %v", err, r.flowsDirty())
+	}
+	sink.mu.Lock()
+	sink.fail = false
+	sink.mu.Unlock()
+	if err := r.flushFlows(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+	if len(sink.batches) != 2 || len(sink.batches[0].Flows) != nativeflow.MaxFlows || len(sink.batches[1].Flows) != 44 {
+		t.Fatalf("batches %d", len(sink.batches))
+	}
+	if r.flowsDirty() || r.flowsDue(now.Add(batchInterval)) {
+		t.Fatal("delivered flows still pending")
+	}
+	r.Denied("acct", "ep_late", "exec", "", "scope")
+	advance(2 * time.Minute)
+	if r.flowsDue(now.Add(time.Minute)) || !r.flowsDue(now.Add(batchInterval)) {
+		t.Fatal("the next upload is not spaced by batchInterval")
+	}
+}
+
+// The usage report never waits on, or fails with, the flow log.
+func TestUsageReportUnaffectedByFlowFailure(t *testing.T) {
+	setFlowClock(t, minuteStart)
+	sink := &flowSink{fail: true}
+	r := openFlowRecorder(t, t.TempDir(), sink)
+	defer r.Close(context.Background())
+	r.Denied("acct", "ep", "exec", "", "scope")
+	r.uploadFlows(context.Background(), time.Now())
+	if err := r.Flush(context.Background()); err != nil || sink.usage != 1 {
+		t.Fatalf("usage flush: %v, reports %d", err, sink.usage)
+	}
+}

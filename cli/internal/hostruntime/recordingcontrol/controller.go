@@ -239,7 +239,7 @@ func (c *Controller) reconcileExecs(policy Policy) {
 		return
 	}
 	for _, meta := range metas {
-		if meta.Kind != wire.SessionExec || meta.EndedAt != nil {
+		if meta.Kind != wire.KindExec || meta.EndedAt != nil {
 			continue
 		}
 		recorded := slices.ContainsFunc(meta.Accounts, policy.Records)

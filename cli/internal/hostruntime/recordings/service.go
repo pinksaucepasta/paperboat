@@ -86,7 +86,7 @@ type Meta struct {
 	EndReason     string     `json:"end_reason,omitempty"`
 	Bytes         int64      `json:"bytes"`
 	Segments      uint32     `json:"segments"`
-	// Kind is wire.SessionExec for a pb exec run, whose SessionID is its operation id; empty for a terminal session.
+	// Kind is wire.KindExec for a pb exec run, whose SessionID is its operation id; empty for a terminal session.
 	Kind          string `json:"kind,omitempty"`
 	CommandSealed []byte `json:"command_sealed,omitempty"` // exec: recording.SealCommand of its command line
 	RunAs         string `json:"run_as,omitempty"`         // exec: the OS user it runs as
@@ -99,7 +99,7 @@ const execPrefix = "exec:"
 
 // Key is the recording's key among the active ones.
 func (m Meta) Key() string {
-	if m.Kind == wire.SessionExec {
+	if m.Kind == wire.KindExec {
 		return execPrefix + m.SessionID
 	}
 	return m.SessionID

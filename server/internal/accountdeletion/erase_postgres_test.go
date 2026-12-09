@@ -110,7 +110,7 @@ func (f *fixture) seedPersonal(u auth.User) (machine string) {
 		VALUES($1,$2,$3,'cli',1,1,decode(repeat('00',200),'hex'),$4,$5,now(),now()+interval '1 day',$6)`, digest("quic_"+u.ID), u.ID, "peer_"+u.ID, digest("qpk_"+u.ID), digest("signer_"+u.ID), e2eeKeyID(u))
 	f.exec(`INSERT INTO peer_network_identities(user_id,endpoint_id,role,endpoint_generation,machine_generation,key_generation,wireguard_public_key,quic_certificate_fingerprint,virtual_address,created_at,updated_at)
 		VALUES($1,$2,'cli',1,0,1,$3,$4,$5::inet,now(),now())`, u.ID, "peer_"+u.ID, digest("wg_"+u.ID), digest("quic_"+u.ID), f.virtualAddress())
-	if err := f.writer.Write(f.t.Context(), audit.Event{ActorUserID: u.ID, ActorType: audit.ActorUser, EventType: "test.personal", ResourceType: "user_machine", ResourceID: machine, Metadata: map[string]any{}}); err != nil {
+	if err := f.writer.Write(f.t.Context(), audit.Event{ActorUserID: u.ID, ActorType: audit.ActorUser, EventType: "user_machine.renamed", ResourceType: "user_machine", ResourceID: machine, Metadata: map[string]any{}}); err != nil {
 		f.t.Fatal(err)
 	}
 	return machine

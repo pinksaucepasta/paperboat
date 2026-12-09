@@ -1,0 +1,289 @@
+// Package flowlog is the network flow log (L11 part B): one row per native stream a host admitted
+// or refused, plus the server's own policy refusals. read.go is the read API (DESIGN B5).
+package flowlog
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/activity"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+)
+
+// ErrInvalid and ErrExportNeedsTeam are the activity log's: both views share one Logs place and its errors.
+var (
+	ErrInvalid         = activity.ErrInvalid
+	ErrExportNeedsTeam = activity.ErrExportNeedsTeam
+	// ErrPlanRequired means the workspace's plan keeps no flow logs (its Business.FlowRetention* is 0).
+	ErrPlanRequired = errors.New("network flow logs are not part of this workspace's plan")
+)
+
+const MaxLimit = 200
+
+// Consumers is the closed set of flow_events.consumer.
+var Consumers = []string{"terminal", "exec", "ssh", "file_transfer", "private_tcp", "private_http", "inspector", "recording", "config_compare", "unknown"}
+
+// Query filters the flow log. Every filter is optional; Since/Until bound started_at.
+type Query struct {
+	Cursor, MachineID, SrcAccountID, Consumer, Outcome string
+	Since, Until                                       time.Time
+	Limit                                              int
+}
+
+func (q Query) Validate() error {
+	if q.Limit < 0 || q.Limit > MaxLimit || len(q.Cursor) > 512 || len(q.MachineID) > 128 || len(q.SrcAccountID) > 128 {
+		return ErrInvalid
+	}
+	if q.Consumer != "" && !contains(Consumers, q.Consumer) {
+		return ErrInvalid
+	}
+	if q.Outcome != "" && q.Outcome != "allowed" && q.Outcome != "denied" {
+		return ErrInvalid
+	}
+	if !q.Since.IsZero() && !q.Until.IsZero() && q.Until.Before(q.Since) {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func contains(set []string, v string) bool {
+	for _, s := range set {
+		if s == v {
+			return true
+		}
+	}
+	return false
+}
+
+type Source struct {
+	AccountID   string `json:"account_id"`
+	Email       string `json:"email"`
+	MachineID   string `json:"machine_id"`
+	MachineName string `json:"machine_name"`
+}
+type Destination struct {
+	MachineID   string `json:"machine_id"`
+	MachineName string `json:"machine_name"`
+	Target      string `json:"target"`
+}
+type Path struct {
+	Mode   string `json:"mode"`
+	NodeID string `json:"node_id"`
+}
+
+// Flow is one flow row in the documented shape (DESIGN B5), the same in the API, the export and the stream.
+type Flow struct {
+	ID              string      `json:"id"`
+	StartedAt       time.Time   `json:"started_at"`
+	LastSeen        time.Time   `json:"last_seen"`
+	EndedAt         *time.Time  `json:"ended_at"`
+	DurationMS      int64       `json:"duration_ms"`
+	Open            bool        `json:"open"`
+	Source          Source      `json:"source"`
+	Destination     Destination `json:"destination"`
+	Protocol        string      `json:"protocol"`
+	Path            Path        `json:"path"`
+	BytesUp         int64       `json:"bytes_up"`
+	BytesDown       int64       `json:"bytes_down"`
+	Outcome         string      `json:"outcome"`
+	Reason          string      `json:"reason"`
+	Count           int         `json:"count"`
+	AccessSessionID string      `json:"access_session_id"`
+}
+
+// RowJSON encodes one flow as the B5 row object; the audit stream wraps it in its own envelope.
+func RowJSON(f Flow) ([]byte, error) { return json.Marshal(f) }
+
+// Columns is the flow_events select list ScanFlow reads, in its order.
+const Columns = `id,started_at,last_seen,ended_at,coalesce(src_account_id,''),coalesce(src_email,''),coalesce(src_machine_id,''),coalesce(src_machine_name,''),
+ dst_machine_id,dst_machine_name,coalesce(target,''),consumer,path_mode,coalesce(node_id,''),bytes_up,bytes_down,outcome,coalesce(reason,''),count,
+ coalesce(access_session_id,''),final_sequence IS NULL`
+
+// ScanFlow reads one row selected with Columns.
+func ScanFlow(row interface{ Scan(...any) error }) (Flow, error) {
+	var f Flow
+	var id int64
+	err := row.Scan(&id, &f.StartedAt, &f.LastSeen, &f.EndedAt, &f.Source.AccountID, &f.Source.Email, &f.Source.MachineID, &f.Source.MachineName,
+		&f.Destination.MachineID, &f.Destination.MachineName, &f.Destination.Target, &f.Protocol, &f.Path.Mode, &f.Path.NodeID, &f.BytesUp, &f.BytesDown,
+		&f.Outcome, &f.Reason, &f.Count, &f.AccessSessionID, &f.Open)
+	f.ID = strconv.FormatInt(id, 10)
+	end := f.LastSeen
+	if f.EndedAt != nil {
+		end = *f.EndedAt
+	}
+	f.DurationMS = end.Sub(f.StartedAt).Milliseconds()
+	return f, err
+}
+
+// Page is one page of the flow log, newest first.
+type Page struct {
+	Flows         []Flow `json:"flows"`
+	NextCursor    string `json:"next_cursor,omitempty"`
+	RetentionDays int    `json:"retention_days"`
+	// Dropped counts flows not logged (host caps, the per-machine hourly cap) on the workspace's machines in the window.
+	Dropped int64 `json:"dropped"`
+}
+
+// Reader serves the flow log to its readers (list and export).
+type Reader struct {
+	db  *db.DB
+	cfg config.Business
+}
+
+func NewReader(store *db.DB, cfg config.Business) *Reader { return &Reader{db: store, cfg: cfg} }
+
+func (s *Reader) retention(class string) time.Duration {
+	switch class {
+	case "team":
+		return s.cfg.FlowRetentionTeam
+	case "pro":
+		return s.cfg.FlowRetentionPro
+	}
+	return s.cfg.FlowRetentionFree
+}
+
+// authorizeTx is the activity log's reader check (personal owner or team audit.read) with the flow retention.
+// A plan whose flow retention is 0 has no flow logs: ErrPlanRequired.
+func (s *Reader) authorizeTx(ctx context.Context, tx *db.Tx, account string, scope workspace.Scope) (time.Duration, error) {
+	class, err := activity.AuthorizeReadTx(ctx, tx, account, scope)
+	if err != nil {
+		return 0, err
+	}
+	retention := s.retention(class)
+	if retention <= 0 {
+		return 0, ErrPlanRequired
+	}
+	return retention, nil
+}
+
+// position is a cursor: the last row's (started_at, id). Rows sort by started_at DESC, id ASC (the index order).
+type position struct {
+	at time.Time
+	id int64
+}
+
+func (p position) String() string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(p.at.UnixMicro(), 10) + ":" + strconv.FormatInt(p.id, 10)))
+}
+
+func parseCursor(value string) (position, error) {
+	if value == "" {
+		return position{}, nil
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(value)
+	at, id, ok := strings.Cut(string(raw), ":")
+	if err != nil || !ok {
+		return position{}, ErrInvalid
+	}
+	micros, err1 := strconv.ParseInt(at, 10, 64)
+	n, err2 := strconv.ParseInt(id, 10, 64)
+	p := position{time.UnixMicro(micros), n}
+	if err1 != nil || err2 != nil || n <= 0 || p.String() != value {
+		return position{}, ErrInvalid
+	}
+	return p, nil
+}
+
+func optionalTime(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t
+}
+
+// flowsSQL selects one workspace's flows newest first. $1 workspace, $2 retention seconds, $3 cursor
+// started_at (NULL = first page), $4 cursor id, $5 machine, $6 source account, $7 consumer, $8 outcome,
+// $9 since, $10 until, $11 row limit. The retention cutoff is the prune rule's (coalesce(ended_at,last_seen)).
+const flowsSQL = `SELECT ` + Columns + ` FROM flow_events
+ WHERE workspace_id=$1 AND coalesce(ended_at,last_seen)>=now()-make_interval(secs=>$2)
+  AND ($3::timestamptz IS NULL OR started_at<$3 OR (started_at=$3 AND id>$4))
+  AND ($5='' OR dst_machine_id=$5)
+  AND ($6='' OR src_account_id=$6)
+  AND ($7='' OR consumer=$7)
+  AND ($8='' OR outcome=$8)
+  AND ($9::timestamptz IS NULL OR started_at>=$9)
+  AND ($10::timestamptz IS NULL OR started_at<$10)
+ ORDER BY started_at DESC, id ASC LIMIT $11`
+
+// scan reads flows after p, newest first, calling emit for each until it returns false. It returns the
+// position of the last row emitted.
+func scan(ctx context.Context, tx *db.Tx, ws string, retention time.Duration, p position, q Query, rowLimit int, emit func(Flow) bool) (position, error) {
+	var at any
+	if p.id != 0 {
+		at = p.at
+	}
+	rows, err := tx.Query(ctx, flowsSQL, ws, retention.Seconds(), at, p.id, q.MachineID, q.SrcAccountID, q.Consumer, q.Outcome, optionalTime(q.Since), optionalTime(q.Until), rowLimit)
+	if err != nil {
+		return p, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		f, err := ScanFlow(rows)
+		if err != nil {
+			return p, err
+		}
+		if !emit(f) {
+			break
+		}
+		p = f.position()
+	}
+	return p, rows.Err()
+}
+
+// droppedSQL sums the hourly counters' dropped of the workspace's machines (or the one filtered machine)
+// in the window. $1 workspace, $2 retention seconds, $3 machine, $4 since, $5 until.
+const droppedSQL = `SELECT coalesce(sum(h.dropped),0)::bigint FROM flow_ingest_hours h JOIN user_machines m ON m.id=h.machine_id
+ WHERE coalesce('team:'||m.owner_team_id,'personal:'||m.user_id)=$1 AND ($3='' OR h.machine_id=$3)
+  AND h.hour>=date_trunc('hour',now()-make_interval(secs=>$2))
+  AND ($4::timestamptz IS NULL OR h.hour>=date_trunc('hour',$4::timestamptz))
+  AND ($5::timestamptz IS NULL OR h.hour<$5)`
+
+// List returns one page of the workspace's flows, newest first.
+func (s *Reader) List(ctx context.Context, account string, scope workspace.Scope, q Query) (Page, error) {
+	out := Page{Flows: []Flow{}}
+	if err := q.Validate(); err != nil {
+		return out, err
+	}
+	after, err := parseCursor(q.Cursor)
+	if err != nil {
+		return out, err
+	}
+	limit := q.Limit
+	if limit == 0 {
+		limit = 50
+	}
+	ws := activity.WorkspaceID(account, scope)
+	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A replayed transaction (40001) starts from the state before the first attempt.
+		out = Page{Flows: []Flow{}}
+		retention, err := s.authorizeTx(ctx, tx, account, scope)
+		if err != nil {
+			return err
+		}
+		out.RetentionDays = int(retention / (24 * time.Hour))
+		if _, err = scan(ctx, tx, ws, retention, after, q, limit+1, func(f Flow) bool {
+			if len(out.Flows) == limit {
+				out.NextCursor = out.Flows[limit-1].position().String()
+				return false
+			}
+			out.Flows = append(out.Flows, f)
+			return true
+		}); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, droppedSQL, ws, retention.Seconds(), q.MachineID, optionalTime(q.Since), optionalTime(q.Until)).Scan(&out.Dropped)
+	})
+	return out, err
+}
+
+func (f Flow) position() position {
+	id, _ := strconv.ParseInt(f.ID, 10, 64)
+	return position{f.StartedAt, id}
+}

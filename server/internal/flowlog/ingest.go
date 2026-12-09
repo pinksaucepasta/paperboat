@@ -20,9 +20,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 )
 
-// ErrInvalid is a batch the server refuses as a whole (too many flows, a negative dropped count).
-var ErrInvalid = errors.New("invalid flow batch")
-
 const (
 	// DeliveryWindow is how long after its last activity a flow may still be reported, as for native usage.
 	DeliveryWindow = 7 * 24 * time.Hour

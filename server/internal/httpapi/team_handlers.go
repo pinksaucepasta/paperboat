@@ -11,7 +11,6 @@ import (
 )
 
 type teamAPI interface {
-	Activity(context.Context, string, string, string, int) (teams.ActivityPage, error)
 	Machine(context.Context, string, string, teams.MachineRequest) (teams.Team, error)
 	GrantMachine(context.Context, string, string, teams.MachineGrantRequest) (teams.Team, error)
 	List(context.Context, string) ([]teams.Team, error)
@@ -44,11 +43,6 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 				out, err = service.List(r.Context(), account)
 			case "roles":
 				out = teams.Matrix()
-			case "activity":
-				var limit int
-				if limit, err = pageLimitParam(r, teams.MaximumActivityLimit); err == nil {
-					out, err = service.Activity(r.Context(), account, team, r.URL.Query().Get("cursor"), limit)
-				}
 			case "members", "grants", "machines":
 				var limit int
 				if limit, err = pageLimitParam(r, teams.MaximumPageLimit); err != nil {
@@ -180,7 +174,6 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 	handle("POST /v1/teams/{team_id}/machine-grants", "machine_grant", true)
 	handle("GET /v1/teams", "list", false)
 	handle("GET /v1/team-roles", "roles", false)
-	handle("GET /v1/teams/{team_id}/activity", "activity", false)
 	handle("GET /v1/teams/{team_id}", "get", false)
 	handle("GET /v1/teams/{team_id}/members", "members", false)
 	handle("GET /v1/teams/{team_id}/grants", "grants", false)

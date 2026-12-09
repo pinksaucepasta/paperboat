@@ -1,0 +1,309 @@
+package flowlog
+
+import (
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+)
+
+type readFixture struct {
+	t                                                  *testing.T
+	store                                              *db.DB
+	suffix                                             string
+	owner, admin, auditor, member, billing, outsider   string
+	pro, team, teamMachine, ownerMachine, otherMachine string
+}
+
+// newReadFixture makes a team (owner + one account per role), a paid personal account and three machines: one in the
+// team, one personal to owner, one personal to outsider.
+func newReadFixture(t *testing.T) *readFixture {
+	t.Helper()
+	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("isolated PostgreSQL DSN required")
+	}
+	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
+		t.Fatal(err)
+	}
+	store, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	if err = db.Migrate(ctx, store); err != nil {
+		t.Fatal(err)
+	}
+	s := fmt.Sprint(time.Now().UnixNano())
+	f := &readFixture{t: t, store: store, suffix: s, owner: "fl_owner_" + s, admin: "fl_admin_" + s, auditor: "fl_auditor_" + s, member: "fl_member_" + s,
+		billing: "fl_billing_" + s, outsider: "fl_outsider_" + s, pro: "fl_pro_" + s, team: "fl-team-" + s,
+		teamMachine: "fl_tm_" + s, ownerMachine: "fl_om_" + s, otherMachine: "fl_xm_" + s}
+	for _, u := range []string{f.owner, f.admin, f.auditor, f.member, f.billing, f.outsider, f.pro} {
+		f.exec(`INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, u)
+	}
+	f.exec(`INSERT INTO billing_workspaces(id,user_id,state,quantity,period_start,period_end) VALUES('personal:'||$1,$1,'active',1,now()-interval '1 day',now()+interval '29 days')`, f.pro)
+	f.exec(`INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Flow team')`, f.team, f.owner)
+	f.exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true),($1,$3,1,'admin',true),($1,$4,1,'auditor',true),($1,$5,1,'member',true),($1,$6,1,'billing',true)`,
+		f.team, f.owner, f.admin, f.auditor, f.member, f.billing)
+	machine := `INSERT INTO user_machines(id,user_id,owner_team_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$3,$1,'linux','amd64','/workspace','online','occupied',true,1)`
+	f.exec(machine, f.teamMachine, f.owner, f.team)
+	f.exec(machine, f.ownerMachine, f.owner, nil)
+	f.exec(machine, f.otherMachine, f.outsider, nil)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		for _, q := range []string{`DELETE FROM flow_events WHERE flow_key LIKE '%'||$1`, `DELETE FROM flow_ingest_hours WHERE machine_id LIKE '%'||$1`} {
+			if _, err := store.SQL().ExecContext(ctx, q, s); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	return f
+}
+
+func (f *readFixture) exec(q string, args ...any) {
+	f.t.Helper()
+	if _, err := f.store.SQL().ExecContext(f.t.Context(), q, args...); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// flow is one row to seed; started and seen are ages before now.
+type flow struct {
+	key, ws, machine, src, consumer, target, outcome string
+	started, seen                                    time.Duration
+	ended                                            bool
+}
+
+func (f *readFixture) add(rows ...flow) {
+	f.t.Helper()
+	for _, r := range rows {
+		reason, final := any(nil), r.ended || r.outcome == "denied"
+		if r.outcome == "denied" {
+			reason = "policy"
+		}
+		consumer := r.consumer
+		if consumer == "" {
+			consumer = "ssh"
+		}
+		f.exec(`INSERT INTO flow_events(flow_key,workspace_id,dst_machine_id,dst_machine_name,src_account_id,src_email,consumer,target,path_mode,started_at,last_seen,ended_at,close_reason,
+ outcome,reason,bytes_up,bytes_down,final_sequence,finalized_at)
+ VALUES($1,$2,$3,$3,nullif($4,''),nullif($4,'')||'@example.test',$5,nullif($6,''),'relay',now()-make_interval(secs=>$7),now()-make_interval(secs=>$8),CASE WHEN $9 THEN now()-make_interval(secs=>$8) END,CASE WHEN $9 THEN 'closed' END,
+ $10,$11,5,7,CASE WHEN $12 THEN nextval('flow_events_final_sequence') END,CASE WHEN $12 THEN now() END)`,
+			r.key+"_"+f.suffix, r.ws, r.machine, r.src, consumer, r.target, r.started.Seconds(), r.seen.Seconds(), r.ended, r.outcome, reason, final)
+	}
+}
+
+func (f *readFixture) reader(edit ...func(*config.Business)) *Reader {
+	cfg := config.Default().Business
+	cfg.FlowRetentionFree = 7 * 24 * time.Hour // the default is off (user decision); most tests need a Free window
+	for _, e := range edit {
+		e(&cfg)
+	}
+	return NewReader(f.store, cfg)
+}
+
+func (f *readFixture) teamScope() workspace.Scope { return workspace.Scope{ID: f.team, TeamID: f.team} }
+
+func keys(p Page) []string {
+	var out []string
+	for _, fl := range p.Flows {
+		out = append(out, fl.Destination.MachineID+"/"+fl.Protocol+"/"+fl.Outcome)
+	}
+	return out
+}
+
+// Readers are the activity log's: personal owner, team owner/admin/auditor; member and billing are refused,
+// and a non-member is refused the team.
+func TestPostgresFlowsReadAuthorization(t *testing.T) {
+	f := newReadFixture(t)
+	f.add(flow{key: "team", ws: "team:" + f.team, machine: f.teamMachine, src: f.member, outcome: "allowed", started: time.Hour, seen: time.Minute},
+		flow{key: "own", ws: "personal:" + f.owner, machine: f.ownerMachine, src: f.owner, outcome: "allowed", started: time.Hour, seen: time.Minute})
+	r := f.reader()
+	ctx := t.Context()
+	for _, u := range []string{f.owner, f.admin, f.auditor} {
+		p, err := r.List(ctx, u, f.teamScope(), Query{})
+		if err != nil || len(p.Flows) != 1 || p.Flows[0].Destination.MachineID != f.teamMachine || p.Flows[0].Source.Email != f.member+"@example.test" {
+			t.Fatalf("%s: team flows = %v, %v", u, keys(p), err)
+		}
+	}
+	for _, u := range []string{f.member, f.billing, f.outsider} {
+		if _, err := r.List(ctx, u, f.teamScope(), Query{}); !errors.Is(err, workspace.ErrForbidden) {
+			t.Fatalf("%s read the team's flows: %v", u, err)
+		}
+	}
+	if p, err := r.List(ctx, f.owner, workspace.Scope{ID: "personal"}, Query{}); err != nil || len(p.Flows) != 1 || p.Flows[0].Destination.MachineID != f.ownerMachine {
+		t.Fatalf("personal owner flows = %v, %v", keys(p), err)
+	}
+	if p, err := r.List(ctx, f.outsider, workspace.Scope{ID: "personal"}, Query{}); err != nil || len(p.Flows) != 0 {
+		t.Fatalf("another account's personal flows leaked: %v, %v", keys(p), err)
+	}
+}
+
+// Each plan sees its own flow window (Pro 30, Team 90 days by default, Free 7 here); Free is off by default and a plan with 0 has no flow logs.
+func TestPostgresFlowsRetentionPerPlan(t *testing.T) {
+	f := newReadFixture(t)
+	day := 24 * time.Hour
+	for _, c := range []struct{ ws, machine string }{{"personal:" + f.outsider, f.otherMachine}, {"personal:" + f.pro, f.otherMachine}, {"team:" + f.team, f.teamMachine}} {
+		for _, age := range []time.Duration{3 * day, 20 * day, 60 * day, 120 * day} {
+			// Long-lived flows: started long ago, still seen recently, so the cutoff is on last_seen, not started_at.
+			f.add(flow{key: fmt.Sprintf("ret_%s_%d", c.ws, age/day), ws: c.ws, machine: c.machine, outcome: "allowed", started: age + day, seen: age})
+		}
+	}
+	f.add(flow{key: "ret_longlived", ws: "team:" + f.team, machine: f.teamMachine, outcome: "allowed", started: 200 * day, seen: time.Minute})
+	r := f.reader()
+	ctx := t.Context()
+	for _, c := range []struct {
+		account string
+		scope   workspace.Scope
+		days    int
+		want    int
+	}{
+		{f.outsider, workspace.Scope{ID: "personal"}, 7, 1},
+		{f.pro, workspace.Scope{ID: "personal"}, 30, 2},
+		{f.owner, f.teamScope(), 90, 4},
+	} {
+		p, err := r.List(ctx, c.account, c.scope, Query{})
+		if err != nil || p.RetentionDays != c.days || len(p.Flows) != c.want {
+			t.Fatalf("%s: retention_days=%d flows=%d err=%v, want %d and %d", c.account, p.RetentionDays, len(p.Flows), err, c.days, c.want)
+		}
+	}
+	off := NewReader(f.store, config.Default().Business) // the shipped default: Free keeps no flow logs
+	if _, err := off.List(ctx, f.outsider, workspace.Scope{ID: "personal"}, Query{}); !errors.Is(err, ErrPlanRequired) {
+		t.Fatalf("free with flow retention 0 = %v, want ErrPlanRequired", err)
+	}
+	if p, err := off.List(ctx, f.pro, workspace.Scope{ID: "personal"}, Query{}); err != nil || len(p.Flows) != 2 {
+		t.Fatalf("pro with free off = %d, %v", len(p.Flows), err)
+	}
+}
+
+// Every filter narrows; a cursor walks rows with equal started_at exactly once; dropped sums the window's counters.
+func TestPostgresFlowsFiltersCursorAndDropped(t *testing.T) {
+	f := newReadFixture(t)
+	ws := "team:" + f.team
+	other := "fl_tm2_" + f.suffix
+	f.exec(`INSERT INTO user_machines(id,user_id,owner_team_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$3,$1,'linux','amd64','/workspace','online','occupied',true,1)`, other, f.owner, f.team)
+	f.add(flow{key: "a", ws: ws, machine: f.teamMachine, src: f.member, consumer: "ssh", outcome: "allowed", started: 2 * time.Hour, seen: time.Hour, ended: true},
+		flow{key: "b", ws: ws, machine: f.teamMachine, src: f.admin, consumer: "terminal", outcome: "denied", started: 3 * time.Hour, seen: 3 * time.Hour},
+		flow{key: "c", ws: ws, machine: other, src: f.member, consumer: "exec", outcome: "allowed", started: 5 * time.Hour, seen: time.Minute})
+	r := f.reader()
+	ctx := t.Context()
+	scope := f.teamScope()
+	for name, c := range map[string]struct {
+		q    Query
+		want int
+	}{
+		"machine":  {Query{MachineID: other}, 1},
+		"source":   {Query{SrcAccountID: f.member}, 2},
+		"consumer": {Query{Consumer: "terminal"}, 1},
+		"outcome":  {Query{Outcome: "denied"}, 1},
+		"since":    {Query{Since: time.Now().Add(-4 * time.Hour)}, 2},
+		"until":    {Query{Until: time.Now().Add(-4 * time.Hour)}, 1},
+		"all":      {Query{}, 3},
+	} {
+		if p, err := r.List(ctx, f.owner, scope, c.q); err != nil || len(p.Flows) != c.want {
+			t.Errorf("%s: %v, %v; want %d", name, keys(p), err, c.want)
+		}
+	}
+	for _, q := range []Query{{Consumer: "health_probe"}, {Outcome: "maybe"}, {Limit: 201}, {Cursor: "not-a-cursor"}, {Since: time.Now(), Until: time.Now().Add(-time.Hour)}} {
+		if _, err := r.List(ctx, f.owner, scope, q); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%+v accepted: %v", q, err)
+		}
+	}
+	p, _ := r.List(ctx, f.owner, scope, Query{})
+	if fl := p.Flows[0]; fl.Protocol != "ssh" || fl.Open || fl.EndedAt == nil || fl.DurationMS != time.Hour.Milliseconds() || fl.Path.Mode != "relay" || fl.BytesUp != 5 || fl.BytesDown != 7 || fl.Count != 1 {
+		t.Fatalf("row = %+v", fl)
+	}
+	if fl := p.Flows[2]; !fl.Open || fl.EndedAt != nil {
+		t.Fatalf("open row = %+v", fl)
+	}
+	if fl := p.Flows[1]; fl.Open || fl.Reason != "policy" {
+		t.Fatalf("denied row = %+v", fl)
+	}
+	// Seven flows started at the same instant: pages of 3 return each once, newest-first order kept.
+	f.exec(`INSERT INTO flow_events(flow_key,workspace_id,dst_machine_id,consumer,path_mode,started_at,last_seen,outcome)
+ SELECT 'eq'||g||'_'||$1,$2,$3,'private_tcp','direct',date_trunc('second',now())-interval '10 minutes',now(),'allowed' FROM generate_series(1,7) g`, f.suffix, ws, f.teamMachine)
+	seen := map[string]bool{}
+	cursor := ""
+	for page := 0; ; page++ {
+		p, err := r.List(ctx, f.owner, scope, Query{Consumer: "private_tcp", Limit: 3, Cursor: cursor})
+		if err != nil || page > 3 {
+			t.Fatalf("page %d: %v", page, err)
+		}
+		for _, fl := range p.Flows {
+			if seen[fl.ID] {
+				t.Fatalf("flow %s repeated", fl.ID)
+			}
+			seen[fl.ID] = true
+		}
+		if cursor = p.NextCursor; cursor == "" {
+			break
+		}
+	}
+	if len(seen) != 7 {
+		t.Fatalf("cursor walk saw %d of 7 flows", len(seen))
+	}
+	// Dropped: the window's counters of the workspace's machines only.
+	f.exec(`INSERT INTO flow_ingest_hours(machine_id,hour,rows,dropped) VALUES($1,date_trunc('hour',now()),10,4),($1,date_trunc('hour',now())-interval '2 hours',10,6),
+ ($2,date_trunc('hour',now()),1,3),($1,date_trunc('hour',now())-interval '200 days',1,100),($3,date_trunc('hour',now()),1,1000)`, f.teamMachine, other, f.otherMachine)
+	for _, c := range []struct {
+		q    Query
+		want int64
+	}{{Query{}, 13}, {Query{MachineID: other}, 3}, {Query{Since: time.Now().Add(-time.Hour)}, 7}} {
+		if p, err := r.List(ctx, f.owner, scope, c.q); err != nil || p.Dropped != c.want {
+			t.Errorf("dropped %+v = %d, %v; want %d", c.q, p.Dropped, err, c.want)
+		}
+	}
+}
+
+// Export is Team only, capped by AuditExportMaxRows, quotes formula cells and is audited.
+func TestPostgresFlowsExport(t *testing.T) {
+	f := newReadFixture(t)
+	ws := "team:" + f.team
+	f.add(flow{key: "x1", ws: ws, machine: f.teamMachine, src: f.member, consumer: "private_tcp", target: "=HYPERLINK(1)", outcome: "allowed", started: time.Hour, seen: time.Minute},
+		flow{key: "x2", ws: ws, machine: f.teamMachine, src: f.member, outcome: "denied", started: 2 * time.Hour, seen: 2 * time.Hour},
+		flow{key: "x3", ws: ws, machine: f.teamMachine, src: f.member, outcome: "allowed", started: 3 * time.Hour, seen: 3 * time.Hour, ended: true})
+	ctx := t.Context()
+	r := f.reader()
+	var out strings.Builder
+	if err := r.Export(ctx, f.owner, workspace.Scope{ID: "personal"}, Query{}, "csv", &out); !errors.Is(err, ErrExportNeedsTeam) || out.Len() != 0 {
+		t.Fatalf("personal export = %v (%d bytes)", err, out.Len())
+	}
+	if err := r.Export(ctx, f.member, f.teamScope(), Query{}, "csv", &out); !errors.Is(err, workspace.ErrForbidden) || out.Len() != 0 {
+		t.Fatalf("member export = %v", err)
+	}
+	if err := r.Export(ctx, f.auditor, f.teamScope(), Query{}, "csv", &out); err != nil {
+		t.Fatal(err)
+	}
+	records, err := csv.NewReader(strings.NewReader(out.String())).ReadAll()
+	if err != nil || len(records) != 4 || strings.Join(records[0], ",") != strings.Join(CSVHeader, ",") {
+		t.Fatalf("csv = %q, %v", out.String(), err)
+	}
+	if got := records[1][12]; got != "'=HYPERLINK(1)" {
+		t.Fatalf("formula cell = %q", got)
+	}
+	var events int
+	if err := f.store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM audit_events WHERE event_type='team.flows_exported' AND actor_user_id=$1 AND resource_id=$2 AND metadata->>'rows'='3' AND metadata->>'format'='csv'`, f.auditor, f.team).Scan(&events); err != nil || events != 1 {
+		t.Fatalf("team.flows_exported events = %d, %v", events, err)
+	}
+	capped := f.reader(func(b *config.Business) { b.AuditExportMaxRows = 2 })
+	out.Reset()
+	if err := capped.Export(ctx, f.owner, f.teamScope(), Query{}, "json", &out); err != nil {
+		t.Fatal(err)
+	}
+	var rows []Flow
+	if err := json.Unmarshal([]byte(out.String()), &rows); err != nil || len(rows) != 2 || rows[0].Destination.Target != "=HYPERLINK(1)" || rows[1].Reason != "policy" {
+		t.Fatalf("json export = %s, %v", out.String(), err)
+	}
+}

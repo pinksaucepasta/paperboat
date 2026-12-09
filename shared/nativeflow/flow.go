@@ -1,3 +1,6 @@
+// Package nativeflow is the machine's network flow log: one row per native stream the host admitted or refused,
+// posted to the control plane under the machine proof (the proof covers the body bytes, so field order is part of
+// the contract). The server owns workspace and source attribution; nativeusage.Batch is separate and untouched.
 package nativeflow
 
 import "time"

@@ -45,10 +45,21 @@ test("the command is opened by the vault worker with the recording's id, generat
   }
   ;(globalThis as { Worker: unknown }).Worker = FakeWorker
   ;(globalThis as { addEventListener?: unknown }).addEventListener ??= () => {}
-  const command = await openRecordingCommand({ id: "rec_1", key_generation: 3, command_sealed: "ab+/cd==" })
+  const keys = { team_id: "team_1", viewer_key: { generation: 4, sealed: "vk+/" }, chain: [{ generation: 4, sealed_previous: "sp+/" }] }
+  const command = await openRecordingCommand({ id: "rec_1", key_generation: 3, command_sealed: "ab+/cd==" }, keys)
   expect(command).toBe("uptime")
   // Byte fields travel to the worker as base64url, like every other recording call.
-  expect(requests).toEqual([{ action: "recording-command-open", recording_id: "rec_1", key_generation: 3, command_sealed: "ab-_cd" }])
+  expect(requests).toEqual([
+    {
+      action: "recording-command-open",
+      team_id: "team_1",
+      recording_id: "rec_1",
+      key_generation: 3,
+      viewer_key: { generation: 4, sealed: "vk-_" },
+      chain: [{ generation: 4, sealed_previous: "sp-_" }],
+      command_sealed: "ab-_cd",
+    },
+  ])
 })
 
 test("an exec recording's decrypted header gives the player its command and user", () => {

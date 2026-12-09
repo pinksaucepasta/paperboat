@@ -1,4 +1,5 @@
 -- +goose Up
+-- small-table: the table is created in this migration, so it is empty while its indexes are built.
 -- Per-machine hourly flow counter (L11 B4): bounds flow_events at Business.FlowRowsPerMachineHour rows per machine
 -- and hour and keeps the rows not logged (host caps and the server cap) for the Network view's notice. One row per
 -- machine-hour; pruned with the longest flow retention.

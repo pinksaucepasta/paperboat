@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
@@ -30,6 +31,7 @@ const batchInterval = 5 * time.Minute
 
 type Sink interface {
 	ReportNativeUsage(context.Context, []api.NativeUsageReport, int64, int64, bool) error
+	ReportNativeFlows(context.Context, nativeflow.Batch) (nativeflow.Receipt, error)
 }
 type counter struct {
 	Report api.NativeUsageReport `json:"report"`
@@ -60,6 +62,12 @@ type Recorder struct {
 	// encodes and hashes the counter's identity. Cleared when the minute changes, so it stays small.
 	ids       map[counterIdentity]string
 	idsMinute time.Time
+	flows     flowTable
+	// The flow log's own state file; flowsSent is when an upload last got through, flowsFailing whether the last
+	// one failed (logged once). Only the flush loop uses the last two.
+	flowsPath    string
+	flowsSent    time.Time
+	flowsFailing bool
 }
 
 type counterIdentity struct {
@@ -72,7 +80,7 @@ func Open(path string, sink Sink, observeError func(error)) (*Recorder, error) {
 	if sink == nil || path == "" {
 		return nil, errors.New("invalid bandwidth recorder")
 	}
-	r := &Recorder{path: path, sink: sink, observeError: observeError, state: State{Counters: map[string]counter{}}, done: make(chan struct{}), flushPermit: make(chan struct{}, 1)}
+	r := &Recorder{path: path, flowsPath: flowStatePath(path), sink: sink, observeError: observeError, state: State{Counters: map[string]counter{}}, done: make(chan struct{}), flushPermit: make(chan struct{}, 1)}
 	info, err := os.Lstat(path)
 	if err == nil {
 		if !info.Mode().IsRegular() || info.Size() > maxStateBytes {
@@ -110,6 +118,7 @@ func Open(path string, sink Sink, observeError func(error)) (*Recorder, error) {
 		return nil, recorderFailure{"diagnostic_storage", err}
 	}
 	r.state.CleanShutdown = false
+	r.loadFlows()
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
 	go func() {
@@ -122,14 +131,17 @@ func Open(path string, sink Sink, observeError func(error)) (*Recorder, error) {
 			case <-ctx.Done():
 				return
 			case now := <-ticker.C:
-				if r.idle(now) {
-					continue
+				if !r.idle(now) {
+					request, stop := context.WithTimeout(ctx, 5*time.Second)
+					err := r.Flush(request)
+					stop()
+					if ctx.Err() == nil && r.observeError != nil {
+						r.observeError(err)
+					}
 				}
-				request, stop := context.WithTimeout(ctx, 5*time.Second)
-				err := r.Flush(request)
-				stop()
-				if ctx.Err() == nil && r.observeError != nil {
-					r.observeError(err)
+				// After the usage report, on its own request: the flow log never delays billing.
+				if r.flowsDue(now) {
+					r.uploadFlows(ctx, now)
 				}
 			}
 		}
@@ -153,10 +165,11 @@ func key(report api.NativeUsageReport) string {
 	return fmt.Sprintf("%x", sha256.Sum256(value))
 }
 
-func (r *Recorder) add(binding Binding, path Path, n int64, upload bool, now time.Time) {
+func (r *Recorder) add(binding Binding, path Path, n int64, upload bool, now time.Time, flow *flowEntry) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.revision++
+	observeFlowLocked(flow, path, now)
 	start := now.Truncate(time.Minute)
 	report := api.NativeUsageReport{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, Mode: path.Mode, NodeID: path.NodeID, IntervalStart: start, IntervalEnd: now, PeerAccountID: binding.PeerAccountID}
 	if !r.idsMinute.Equal(start) {
@@ -325,6 +338,7 @@ func (r *Recorder) CheckpointAndClose(ctx context.Context) error {
 	r.state.CleanShutdown = true
 	snapshot := r.persistenceSnapshotLocked()
 	r.mu.Unlock()
+	r.closeFlows()
 	if err := r.persist(snapshot); err != nil {
 		return recorderFailure{"diagnostic_storage", err}
 	}
@@ -338,6 +352,7 @@ func (r *Recorder) Close(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	r.closeFlows()
 	return r.flush(ctx, true)
 }
 

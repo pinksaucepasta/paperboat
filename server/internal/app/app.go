@@ -876,6 +876,7 @@ func New(opts Options) (*App, error) {
 		ResourceUsage:            resourceUsageService,
 		FlowLog:                  flowLog,
 		Activity:                 activityLog,
+		Flows:                    flowlog.NewReader(store, opts.Config.Business),
 		TeamIdentity:             teamIdentity,
 		AuditStreams:             auditStreams,
 		Recordings:               recordingService,

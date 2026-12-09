@@ -1,4 +1,5 @@
 -- +goose Up
+-- small-table: the table is created in this migration, so it is empty while its indexes are built.
 -- Network flow log (L11 B4): one row per native stream a host admitted or refused, plus one row per policy refusal
 -- the server decided. Insert-heavy like audit_events (475), so it gets the same autovacuum tuning from the start.
 SET LOCAL lock_timeout = '5s';

@@ -142,7 +142,7 @@ func TestRecordedExecHoldsOutputAndExitNeverInput(t *testing.T) {
 		t.Fatalf("replayed start: replay=%v %v", replay, err)
 	}
 	meta := onlyRecording(t, service)
-	if meta.ID != state.ID || meta.Kind != wire.SessionExec || meta.EndedAt == nil || meta.EndReason != recordings.ReasonSessionEnded || meta.ExitCode == nil || *meta.ExitCode != 4 {
+	if meta.ID != state.ID || meta.Kind != wire.KindExec || meta.EndedAt == nil || meta.EndReason != recordings.ReasonSessionEnded || meta.ExitCode == nil || *meta.ExitCode != 4 {
 		t.Fatalf("index entry %+v", meta)
 	}
 	text := replayExec(t, service, team, meta)

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"testing"
 	"time"
 	"unicode/utf8"
 
@@ -91,6 +92,10 @@ func (w *Writer) WriteTx(ctx context.Context, tx *db.Tx, event Event) error {
 }
 
 func write(ctx context.Context, q *dbsqlc.Queries, event Event) error {
+	// Every test that writes an event checks it against the catalog, so a new type cannot ship without its area.
+	if testing.Testing() && !Known(event.EventType) {
+		return fmt.Errorf("audit event type %q is not in the catalog (server/internal/audit/catalog.go)", event.EventType)
+	}
 	if event.ID == "" {
 		event.ID = newID("event")
 	}

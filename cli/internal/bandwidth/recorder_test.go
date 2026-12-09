@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -20,6 +21,10 @@ type testSink struct {
 	mu      sync.Mutex
 	fail    bool
 	reports map[string]api.NativeUsageReport
+}
+
+func (*testSink) ReportNativeFlows(context.Context, nativeflow.Batch) (nativeflow.Receipt, error) {
+	return nativeflow.Receipt{}, nil
 }
 
 func (s *testSink) ReportNativeUsage(_ context.Context, reports []api.NativeUsageReport, _, _ int64, _ bool) error {
@@ -109,8 +114,8 @@ func TestOfflineRestartAbsoluteCountersAndBuckets(t *testing.T) {
 	}
 	b := Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}
 	now := time.Now().UTC().Truncate(time.Minute)
-	r.add(b, Path{Mode: "direct"}, 100, true, now)
-	r.add(b, Path{Mode: "direct"}, 50, false, now.Add(time.Minute))
+	r.add(b, Path{Mode: "direct"}, 100, true, now, nil)
+	r.add(b, Path{Mode: "direct"}, 50, false, now.Add(time.Minute), nil)
 	if err = r.Close(context.Background()); err == nil {
 		t.Fatal("offline persistence failure hidden")
 	}
@@ -123,7 +128,7 @@ func TestOfflineRestartAbsoluteCountersAndBuckets(t *testing.T) {
 	if err = r.Flush(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	r.add(b, Path{Mode: "direct"}, 25, true, now)
+	r.add(b, Path{Mode: "direct"}, 25, true, now, nil)
 	if err = r.Flush(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +155,7 @@ func TestConcurrentBoundedCountersAndExplicitLoss(t *testing.T) {
 		go func() {
 			defer workers.Done()
 			for range 100 {
-				r.add(b, Path{Mode: "direct"}, 10, true, now)
+				r.add(b, Path{Mode: "direct"}, 10, true, now, nil)
 			}
 		}()
 	}
@@ -165,7 +170,7 @@ func TestConcurrentBoundedCountersAndExplicitLoss(t *testing.T) {
 		r.state.Counters[string(rune(len(r.state.Counters)))] = counter{Dirty: true}
 	}
 	r.mu.Unlock()
-	r.add(Binding{AccessSessionID: "another", StreamID: "other", Consumer: "terminal"}, Path{Mode: "direct"}, 17, true, now)
+	r.add(Binding{AccessSessionID: "another", StreamID: "other", Consumer: "terminal"}, Path{Mode: "direct"}, 17, true, now, nil)
 	if r.Snapshot().UnrecordedBytes != 17 || len(r.state.Counters) != maxCounters {
 		t.Fatal("overflow not bounded/visible")
 	}
@@ -182,7 +187,7 @@ func TestUncleanRestartAndCorruptStateMarkIncomplete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.add(Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}, Path{Mode: "direct"}, 10, true, time.Now().UTC())
+	r.add(Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}, Path{Mode: "direct"}, 10, true, time.Now().UTC(), nil)
 	if err = r.Flush(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -218,6 +223,10 @@ func TestUncleanRestartAndCorruptStateMarkIncomplete(t *testing.T) {
 type blockingSink struct {
 	entered chan struct{}
 	release chan struct{}
+}
+
+func (*blockingSink) ReportNativeFlows(context.Context, nativeflow.Batch) (nativeflow.Receipt, error) {
+	return nativeflow.Receipt{}, nil
 }
 
 func (s *blockingSink) ReportNativeUsage(ctx context.Context, _ []api.NativeUsageReport, _, _ int64, _ bool) error {
@@ -303,7 +312,7 @@ func TestIdleRecorderReportsOnceThenOnlyChangesBatched(t *testing.T) {
 		t.Fatal("an idle recorder with unchanged counters reported again")
 	}
 	b := Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}
-	r.add(b, Path{Mode: "direct"}, 100, true, now)
+	r.add(b, Path{Mode: "direct"}, 100, true, now, nil)
 	if !r.idle(now.Add(flushInterval)) {
 		t.Fatal("recorded bytes were reported before the batch interval")
 	}

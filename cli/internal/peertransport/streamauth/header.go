@@ -130,6 +130,8 @@ func (h Header) MarshalBinary() ([]byte, error) {
 	return encoded, nil
 }
 
+// Parse reads one header and checks it against now. On error the header is zero, except with ErrExpired: then it is
+// the well-formed late header, returned only so a refusal can be logged with its consumer; never admit on it.
 func Parse(encoded []byte, now time.Time) (Header, error) {
 	if len(encoded) == 0 || len(encoded) > MaximumHeaderSize {
 		return Header{}, ErrInvalid
@@ -145,12 +147,15 @@ func Parse(encoded []byte, now time.Time) (Header, error) {
 	if err := decoder.Decode(&value); err != nil {
 		return Header{}, ErrInvalid
 	}
-	if err := value.Validate(now); err != nil {
-		return Header{}, err
-	}
 	var extra any
 	if decoder.Decode(&extra) == nil {
 		return Header{}, ErrInvalid
+	}
+	if err := value.Validate(now); err != nil {
+		if err == ErrExpired {
+			return value, err // well formed but late: the host's flow log still says what it was for
+		}
+		return Header{}, err
 	}
 	return value, nil
 }
