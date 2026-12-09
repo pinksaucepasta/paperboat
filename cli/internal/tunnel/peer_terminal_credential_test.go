@@ -177,3 +177,33 @@ func TestOfflineDialSharesOneRefreshAndRefusesASignedOutSession(t *testing.T) {
 	}
 	close(signedOut.release)
 }
+
+// The runtime build's peer-network requests (RegisterOrRestore, RefreshForAdmission) ask for the account credential
+// too: with a blocked refresh they must give up when their ctx does (RegisterOrRestore's 2 s, then the verified
+// configuration on disk), and a still-valid saved token needs no refresh at all.
+func TestNativeNetworkClientNeverOutlivesItsRequest(t *testing.T) {
+	valid := config.Credential{AccessToken: "access-saved", RefreshToken: "refresh-saved", ExpiresAt: time.Now().Add(30 * time.Second)}
+	a := &blockingAuth{release: make(chan struct{}), stored: &valid}
+	if client, err := (cliNativeNetworkAPI{issuer: "https://example.test", auth: blockingStoredAuth{a}}).client(context.Background()); err != nil || client == nil || a.asked.Load() != 0 {
+		t.Fatalf("valid saved token: client=%v err=%v refreshes=%d", client, err, a.asked.Load())
+	}
+	close(a.release)
+
+	b := &blockingAuth{release: make(chan struct{})}
+	defer close(b.release)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := (cliNativeNetworkAPI{issuer: "https://example.test", auth: blockingStoredAuth{b}}).client(ctx)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("expired saved token, blocked refresh: err=%v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the peer-network client waited on the blocked refresh past its request's end")
+	}
+}

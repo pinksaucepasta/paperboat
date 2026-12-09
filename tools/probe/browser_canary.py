@@ -232,12 +232,15 @@ API_RETRY_PAUSE = 0.5  # seconds before the one retry of a path that got no HTTP
 
 
 def api_once(cfg, paths):
+    """({path: (status, data)}, the paths the browser printed a line for)."""
     out = {path: (0, "the console API did not answer") for path in paths}
+    seen = set()
     for line in browser(cfg, {"action": "api", "paths": paths}, timeout=120):
         if line.get("path") in out:
+            seen.add(line["path"])
             body = line.get("body")
             out[line["path"]] = (line.get("status", 0), body.get("data", body) if isinstance(body, dict) else line.get("error"))
-    return out
+    return out, seen
 
 
 def api(cfg, paths):
@@ -245,12 +248,14 @@ def api(cfg, paths):
     A path that got no HTTP answer at all (status 0: a reset or refused connection on the way to the console) is asked
     once more in a fresh browser, as the console's own pages retry a failed read (console/components/providers.tsx):
     a single TCP reset between this host and Cloudflare (eu-1 2026-12-09 03:20Z, the request never reached the console)
-    is not the console misreporting a link. Any HTTP answer, 5xx included, is the console's and is never retried."""
-    out = api_once(cfg, paths)
-    lost = [path for path, (status, _) in out.items() if status == 0]
+    is not the console misreporting a link. Any HTTP answer, 5xx included, is the console's and is never retried, and
+    neither is a browser that printed nothing for a path (it failed or ran out of time as a whole: a second 120 s
+    container would only double a broken run)."""
+    out, seen = api_once(cfg, paths)
+    lost = [path for path, (status, _) in out.items() if status == 0 and path in seen]
     if lost:
         time.sleep(API_RETRY_PAUSE)
-        again = api_once(cfg, lost)
+        again, _ = api_once(cfg, lost)
         for path in lost:
             if again[path][0] != 0:
                 out[path] = again[path]

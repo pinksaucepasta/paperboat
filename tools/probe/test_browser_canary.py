@@ -202,10 +202,15 @@ class ConsoleStatus(unittest.TestCase):
 
     def test_a_path_lost_twice_fails_with_both_errors(self):
         reset = {"status": 0, "error": "read ECONNRESET"}
-        out, jobs = self.api_with([{"/v1/a": reset, "/v1/b": reset}, {"/v1/a": reset}])  # /v1/b: no line at all
+        out, jobs = self.api_with([{"/v1/a": reset, "/v1/b": reset}, {"/v1/a": reset, "/v1/b": reset}])
         self.assertEqual(len(jobs), 2)
         self.assertEqual(out["/v1/a"][0], 0)
         self.assertIn("read ECONNRESET (and again on a retry: read ECONNRESET)", out["/v1/a"][1])
+
+    def test_a_browser_that_printed_nothing_is_not_run_again(self):
+        out, jobs = self.api_with([{}])  # the container failed or timed out as a whole
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual([out[p][0] for p in ("/v1/a", "/v1/b")], [0, 0])
         self.assertIn("did not answer", out["/v1/b"][1])
         with self.assertRaises(RuntimeError):
             bc.items(out["/v1/a"])

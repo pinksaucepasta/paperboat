@@ -76,6 +76,15 @@ func TestStoredCredentialRefusesAnExpiringTokenALatchedSignOutAndAnEndedLifetime
 		t.Fatalf("signed-out latch skipped while a refresh held the lock: %q err=%v", credential.AccessToken, err)
 	}
 
+	// Signing in again (a new saved credential) lifts the latch at once, before any Credential call resets it.
+	expires := time.Now().Add(time.Hour)
+	if err := signedOut.Store.Replace(config.Profile{Issuer: server.URL, CLIClientSessionID: "cls_2", AccessExpiresAt: expires}, config.Credential{AccessToken: "access-new", RefreshToken: "refresh-new", ExpiresAt: expires}); err != nil {
+		t.Fatal(err)
+	}
+	if credential, err := signedOut.StoredCredential(); err != nil || credential.AccessToken != "access-new" {
+		t.Fatalf("after signing in again: %q err=%v", credential.AccessToken, err)
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	ended := (&Source{Store: storedCredentialFixture(t, server.URL, time.Now().Add(time.Hour)), Issuer: server.URL}).WithContext(ctx)

@@ -42,6 +42,8 @@ type BrowserAccess struct {
 	// NavigationGated reports a Free plan public link (set from Config.NavigationGated): its sign-in refusals say the
 	// free-plan rule, since the link is no secret.
 	NavigationGated func(host string) bool
+	// SignInTimeout bounds each sign-in call to control (the deployment's control_timeout); zero is browserSignInTimeout.
+	SignInTimeout time.Duration
 }
 type browserDecisionKey struct{}
 
@@ -131,11 +133,18 @@ func clearBrowserHandoff(w http.ResponseWriter) {
 
 // browserSignInTimeout bounds one sign-in call to control (begin, redeem, the switch-account link): a navigation the
 // person is waiting on, not a per-request check (authorize keeps its 2 s lookup). It matches the control client's own
-// timeout (control_timeout, 5 s in every deployment). With 2 s a ~4 s stall on the way to the server (us-west-1
+// timeout (control_timeout, 5 s in every deployment; BrowserAccess.SignInTimeout carries the configured value). With 2 s a ~4 s stall on the way to the server (us-west-1
 // 2026-12-08 16:11Z and 16:12Z: the server redeemed in 26-134 ms, two seconds after the edge had shown the owner
 // "could not check your access") failed a sign-in that the server completed. Redeem is single-use, so the edge
 // waits instead of resending: a resend after a lost answer could only be refused.
 const browserSignInTimeout = 5 * time.Second
+
+func (b *BrowserAccess) signInTimeout() time.Duration {
+	if b.SignInTimeout > 0 {
+		return b.SignInTimeout
+	}
+	return browserSignInTimeout
+}
 
 // callback runs before route readiness or acquisition and never reaches an app.
 // live: the name is served here (a refusal shows the no-access page); otherwise a refusal stays "not found".
@@ -169,12 +178,12 @@ func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request, live bo
 		writeErrorPage(w, 400, "This sign-in link is not valid. Open the address again to start a new sign-in.")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), browserSignInTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), b.signInTimeout())
 	defer cancel()
 	session, err := b.Authority.Redeem(ctx, transaction, nonce, r.PostForm.Get("handoff"), host, r.Header.Get("Origin"))
 	clearBrowserHandoff(w)
 	// The refusal pages begin a fresh sign-in for their switch-account link within what is left of the same budget, so
-	// the callback asks control for at most browserSignInTimeout in all: a name with no route here is served on a
+	// the callback asks control for at most signInTimeout in all: a name with no route here is served on a
 	// connection with a 10 s deadline (serveBrandedPage).
 	if errors.Is(err, control.ErrBrowserDenied) && live {
 		b.noAccessPage(ctx, w, host, b.NavigationGated != nil && b.NavigationGated(host))
@@ -219,7 +228,7 @@ func (b *BrowserAccess) noAccessPage(ctx context.Context, w http.ResponseWriter,
 
 // switchAccountPage is an error page with status and message whose link starts a fresh sign-in (switch=1).
 func (b *BrowserAccess) switchAccountPage(ctx context.Context, w http.ResponseWriter, host string, status int, message string) {
-	ctx, cancel := context.WithTimeout(ctx, browserSignInTimeout)
+	ctx, cancel := context.WithTimeout(ctx, b.signInTimeout())
 	defer cancel()
 	tx, err := b.Authority.Begin(ctx, host, "/")
 	if err != nil || tx.TransactionID == "" || tx.State == "" || strings.Contains(tx.TransactionID, ".") || !tx.ExpiresAt.After(time.Now()) || !validLoginOrigin(tx.LoginOrigin) {
@@ -381,7 +390,7 @@ func (b *BrowserAccess) begin(w http.ResponseWriter, r *http.Request, host strin
 		writeErrorPage(w, 400, "This address cannot be opened after sign-in. Open the app address directly.")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), browserSignInTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), b.signInTimeout())
 	defer cancel()
 	tx, err := b.Authority.Begin(ctx, host, path)
 	if err != nil {

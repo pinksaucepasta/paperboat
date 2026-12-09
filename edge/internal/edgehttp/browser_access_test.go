@@ -493,13 +493,16 @@ func TestBrowserSignInCallsGetTheControlTimeout(t *testing.T) {
 	a := &slowControlAuthority{}
 
 	// begin: the navigation that starts a sign-in
-	r := httptest.NewRequest("GET", "https://app.example.test/app?q=1", nil)
-	r.Header.Set("Sec-Fetch-Mode", "navigate")
-	r.Header.Set("Sec-Fetch-Dest", "document")
-	(&BrowserAccess{Authority: a}).begin(httptest.NewRecorder(), r, "app.example.test")
+	navigation := func() *http.Request {
+		r := httptest.NewRequest("GET", "https://app.example.test/app?q=1", nil)
+		r.Header.Set("Sec-Fetch-Mode", "navigate")
+		r.Header.Set("Sec-Fetch-Dest", "document")
+		return r
+	}
+	(&BrowserAccess{Authority: a}).begin(httptest.NewRecorder(), navigation(), "app.example.test")
 
 	// redeem, then the switch-account link a denied account is offered (a second begin)
-	r = httptest.NewRequest("POST", "https://app.example.test"+browserCallbackPath, strings.NewReader("transaction_id=bat_test&handoff=bah_denied"))
+	r := httptest.NewRequest("POST", "https://app.example.test"+browserCallbackPath, strings.NewReader("transaction_id=bat_test&handoff=bah_denied"))
 	r.Header.Set("Origin", testLoginOrigin)
 	r.Header.Set("Cookie", "__Host-pb-handoff=bat_test.nonce")
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -527,6 +530,12 @@ func TestBrowserSignInCallsGetTheControlTimeout(t *testing.T) {
 	(&BrowserAccess{Authority: slow}).callback(httptest.NewRecorder(), r, false)
 	if len(slow.allowed) != 2 || slow.allowed[1] > browserSignInTimeout-250*time.Millisecond {
 		t.Fatalf("refusal page begin may take %v after a 300 ms redeem, want the rest of one %v budget", slow.allowed, browserSignInTimeout)
+	}
+	// The deployment's control_timeout replaces the default.
+	configured := &slowControlAuthority{}
+	(&BrowserAccess{Authority: configured, SignInTimeout: 8 * time.Second}).begin(httptest.NewRecorder(), navigation(), "app.example.test")
+	if len(configured.allowed) != 1 || configured.allowed[0] < 7500*time.Millisecond || configured.allowed[0] > 8*time.Second {
+		t.Fatalf("configured sign-in timeout: allowed %v, want about 8s", configured.allowed)
 	}
 	if browserSignInTimeout < 5*time.Second {
 		t.Fatalf("browserSignInTimeout=%v: a ~4 s stall on the way to the server fails a sign-in it completes", browserSignInTimeout)
