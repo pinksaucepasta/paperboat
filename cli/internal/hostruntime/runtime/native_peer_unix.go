@@ -304,14 +304,7 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 	usage := s.config.usage
 	s.inbound.Reset()
 	generationErrors := make(chan error, 3)
-	owner, err := native.NewOwner(native.Config{Authority: authority, Inbound: &s.inbound, TLS: tlsConfig, AdmitOffline: offlineAdmission(s.config.offlineAudit, s.paperboatAnswering), MeterIncoming: func(conn net.Conn, binding native.MeterBinding) net.Conn {
-		return usage.Wrap(conn, bandwidth.Binding{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, PeerAccountID: binding.PeerAccountID, PeerEndpointID: binding.PeerEndpointID, Target: binding.Target, Reverse: binding.Reverse, Session: binding.Session}, func(direction string) bandwidth.Path {
-			mode, node := binding.Path(direction)
-			return bandwidth.Path{Mode: mode, NodeID: node}
-		})
-	}, DenyIncoming: func(denied native.DeniedStream) {
-		usage.Denied(denied.PeerAccountID, denied.PeerEndpointID, denied.Consumer, denied.Target, denied.Reason)
-	}, Observe: func(event native.Event) {
+	owner, err := native.NewOwner(withUsage(usage, native.Config{Authority: authority, Inbound: &s.inbound, TLS: tlsConfig, AdmitOffline: offlineAdmission(s.config.offlineAudit, s.paperboatAnswering), Observe: func(event native.Event) {
 		if trip, next := s.inbound.Observe(event); trip {
 			diagnosticlog.TryInfo("native inbound watchdog", "stage", "rebuild", "next_window", next.String())
 			select {
@@ -344,7 +337,7 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 		request, cancel := context.WithTimeout(refreshCtx, 15*time.Second)
 		defer cancel()
 		return authority.RefreshForAdmission(request, control)
-	}, RequestRefresh: authority.RequestUrgentRefresh})
+	}, RequestRefresh: authority.RequestUrgentRefresh}))
 	if err != nil {
 		_ = authority.Close()
 		return nil, err
@@ -756,6 +749,20 @@ func (s *productionNativePeerService) serveStream(ctx context.Context, header st
 	default:
 		return ErrProductionInvalid
 	}
+}
+
+// withUsage points the owner's stream metering and refusal log at the host's usage recorder.
+func withUsage(usage *bandwidth.Recorder, config native.Config) native.Config {
+	config.MeterIncoming = func(conn net.Conn, binding native.MeterBinding) net.Conn {
+		return usage.Wrap(conn, bandwidth.Binding{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, PeerAccountID: binding.PeerAccountID, PeerEndpointID: binding.PeerEndpointID, Target: binding.Target, Reverse: binding.Reverse, Session: binding.Session}, func(direction string) bandwidth.Path {
+			mode, node := binding.Path(direction)
+			return bandwidth.Path{Mode: mode, NodeID: node}
+		})
+	}
+	config.DenyIncoming = func(denied native.DeniedStream) {
+		usage.Denied(denied.PeerAccountID, denied.PeerEndpointID, denied.Consumer, denied.Target, denied.Reason)
+	}
+	return config
 }
 
 // serveSSH serves one managed SSH stream; a refusal also returns its flow-log reason (unavailable when this host

@@ -36,7 +36,7 @@ func (s *Session) Deny(header streamauth.Header, reason string) {
 	if peerconsumer.NetworkCapability(consumer) == "" {
 		consumer = "unknown"
 	}
-	s.owner.denyIncoming(DeniedStream{PeerAccountID: s.binding.AccountID, PeerEndpointID: s.binding.EndpointID, Consumer: consumer, Target: deniedTarget(header), Reason: reason})
+	s.owner.denyIncoming(DeniedStream{PeerAccountID: s.binding.AccountID, PeerEndpointID: s.binding.EndpointID, Consumer: consumer, Target: flowTarget(header), Reason: reason})
 }
 
 // headerDenial is the reason for a header that could not be read or parsed.
@@ -47,10 +47,10 @@ func headerDenial(err error) string {
 	return DenyHeaderInvalid
 }
 
-// deniedTarget is the private_tcp port, the private_http route id or the ssh login user, and only when it decoded as a
+// flowTarget is the private_tcp port, the private_http route id or the ssh login user, and only when it decoded as a
 // valid binding for that consumer (Validate already checked the login user): a refused peer's free-form target never
 // reaches the log.
-func deniedTarget(header streamauth.Header) string {
+func flowTarget(header streamauth.Header) string {
 	switch header.Consumer {
 	case peerconsumer.SSH:
 		return header.LoginUser

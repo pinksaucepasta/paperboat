@@ -3,10 +3,16 @@
 package runtime
 
 import (
+	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 )
 
 // Managed SSH refusals of an admitted stream are typed flow denials; other failures are not access refusals.
@@ -22,5 +28,26 @@ func TestSSHDenialNamesLoginAndRevokedRefusals(t *testing.T) {
 		if got := sshDenial(err); got != want {
 			t.Errorf("sshDenial(%v) = %q, want %q", err, got, want)
 		}
+	}
+}
+
+// The production owner's refusal hook reaches the usage recorder's flow log: without it every host refusal is lost.
+func TestNativeOwnerRefusalsReachTheFlowLog(t *testing.T) {
+	dir := t.TempDir()
+	recorder, err := bandwidth.Open(filepath.Join(dir, "usage.json"), &hostUsageSink{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := withUsage(recorder, native.Config{})
+	if config.MeterIncoming == nil || config.DenyIncoming == nil {
+		t.Fatal("the owner config lacks the usage hooks")
+	}
+	config.DenyIncoming(native.DeniedStream{PeerAccountID: "account", PeerEndpointID: "endpoint", Consumer: "ssh", Target: "deploy", Reason: native.DenyLoginNotAllowed})
+	if err := recorder.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(filepath.Join(dir, "native-flows.json"))
+	if err != nil || !strings.Contains(string(saved), `"login_not_allowed"`) || !strings.Contains(string(saved), `"endpoint"`) {
+		t.Fatalf("flow log %s, %v", saved, err)
 	}
 }
