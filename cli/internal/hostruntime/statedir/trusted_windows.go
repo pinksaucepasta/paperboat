@@ -131,3 +131,19 @@ const rootFileDACL = "D:P(A;;FA;;;SY)(A;;FA;;;BA)"
 func rootFileOptions() atomicfile.Options {
 	return atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, SecurityDescriptor: rootFileDACL}
 }
+
+// TrustedWindowsOwner is SYSTEM, BUILTIN\Administrators (an elevated administrator's default owner) or the account
+// this process runs as (SYSTEM for paperboatd; tests run unelevated).
+func TrustedWindowsOwner(owner *windows.SID) bool {
+	if owner == nil {
+		return false
+	}
+	if owner.IsWellKnown(windows.WinLocalSystemSid) || owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
+		return true
+	}
+	// An elevated process (the installer) trusts only SYSTEM and Administrators: its own account could have planted
+	// the object unelevated.
+	token := windows.GetCurrentProcessToken()
+	user, err := token.GetTokenUser()
+	return err == nil && !token.IsElevated() && windows.EqualSid(owner, user.User.Sid)
+}
