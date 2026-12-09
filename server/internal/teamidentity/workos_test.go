@@ -3,9 +3,11 @@ package teamidentity
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -52,5 +54,39 @@ func TestOrganizationReadsGroupMembershipPerGroup(t *testing.T) {
 	}
 	if len(state.Users) != 2 || !slices.Equal(got["alice@example.test"], []string{"g_eng", "g_fin"}) || !slices.Equal(got["bob@example.test"], []string{"g_fin"}) {
 		t.Fatalf("users = %+v", state.Users)
+	}
+}
+
+// P-27: a WorkOS refusal (400) keeps the provider's code and a bounded, printable message and counts as rejected;
+// a 5xx, 401 or 429 stays provider unavailability and keeps nothing of the body.
+func TestWorkOSRefusalKeepsAPrintableReason(t *testing.T) {
+	answer := func(status int, body string) error {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
+		}))
+		defer srv.Close()
+		_, err := HTTPWorkOS{BaseURL: srv.URL, APIKey: "sk_test", Client: srv.Client()}.CreateOrganization(context.Background(), "Team", "team_1", "key")
+		return err
+	}
+	var refusal ErrWorkOS
+	err := answer(http.StatusBadRequest, `{"code":"invalid_request_parameters","message":"Domain example.test is already\u001b[31m used by\u202e another organization.\n","secret":"sk_live_x"}`)
+	if !errors.As(err, &refusal) || !refusal.Rejected() || refusal.Code != "invalid_request_parameters" ||
+		refusal.Reason != "Domain example.test is already[31m used by another organization." || strings.Contains(err.Error(), "sk_live_x") {
+		t.Fatalf("refusal = %#v (%v)", refusal, err)
+	}
+	err = answer(http.StatusUnprocessableEntity, `{"errors":[{"code":"domain_invalid","message":"`+strings.Repeat("x", 300)+`"}]}`)
+	if !errors.As(err, &refusal) || refusal.Code != "domain_invalid" || len([]rune(refusal.Reason)) != maxRefusalReason+1 || !strings.HasSuffix(refusal.Reason, "…") {
+		t.Fatalf("long refusal = %#v", refusal)
+	}
+	err = answer(http.StatusBadRequest, `{"code":"bad code with spaces","message":""}`)
+	if !errors.As(err, &refusal) || refusal.Code != "" || refusal.Reason != "" || !refusal.Rejected() {
+		t.Fatalf("malformed refusal = %#v", refusal)
+	}
+	for _, status := range []int{http.StatusInternalServerError, http.StatusUnauthorized, http.StatusNotFound, http.StatusTooManyRequests} {
+		err = answer(status, `{"code":"x","message":"should not be kept"}`)
+		if !errors.As(err, &refusal) || refusal.Rejected() || refusal.Code != "" || refusal.Reason != "" {
+			t.Fatalf("HTTP %d = %#v", status, refusal)
+		}
 	}
 }

@@ -336,9 +336,10 @@ func TestOperatorGateInstallOnExistingInstall(t *testing.T) {
 	}
 }
 
-// After `pb reset` the install root keeps the CLI but the state directory (marker, token) is gone: a normal
-// account's `pb install` is a first install; other commands stay refused, and a present state directory still gates.
-func TestOperatorGateInstallAfterResetResidue(t *testing.T) {
+// After `pb reset` the install root keeps the CLI but the state directory (marker, token) is gone: there is no
+// operator, so every command is open (P-05: the account that reset was locked out of status, login, pair, service
+// start and reset until it reinstalled); a present state directory without a marker or token still gates.
+func TestOperatorGateAfterResetResidue(t *testing.T) {
 	dir := t.TempDir()
 	root := filepath.Join(dir, "libexec")
 	if err := os.MkdirAll(filepath.Join(root, "bin"), 0o755); err != nil {
@@ -349,16 +350,26 @@ func TestOperatorGateInstallAfterResetResidue(t *testing.T) {
 	defer restore()
 	operatorMarkerPath = func() string { return filepath.Join(state, "operator.json") }
 	operatorInstallRoot = func() string { return root }
-	if err := enforceOperatorGateFor(t, "install"); err != nil {
-		t.Fatalf("install over reset residue refused: %v", err)
-	}
-	if err := enforceOperatorGateFor(t, "status"); err == nil {
-		t.Fatal("status over reset residue admitted")
+	for _, args := range [][]string{{"install"}, {"status"}, {"auth", "status"}, {"login"}, {"pair"}, {"service", "start"}, {"reset"}} {
+		if err := enforceOperatorGateFor(t, args...); err != nil {
+			t.Fatalf("%v over reset residue refused: %v", args, err)
+		}
 	}
 	if err := os.Mkdir(state, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := enforceOperatorGateFor(t, "install"); err == nil {
-		t.Fatal("install with a state directory but no marker or token admitted")
+	for _, args := range [][]string{{"install"}, {"status"}, {"login"}, {"reset"}} {
+		if err := enforceOperatorGateFor(t, args...); err == nil {
+			t.Fatalf("%v with a state directory but no marker or token admitted", args)
+		}
+	}
+	// A state directory with a valid token still names its operator for any other account.
+	token := filepath.Join(state, "hostd.token")
+	if err := os.WriteFile(token, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var usage usageError
+	if err := enforceOperatorGateFor(t, "status"); !errors.As(err, &usage) || usage.publicMessage != operatorGateMessage("alice") {
+		t.Fatalf("status with a token for another account: %v", err)
 	}
 }

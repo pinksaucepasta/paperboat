@@ -25,7 +25,7 @@ func TestFreshEnrollmentStopsTheOldSupervisor(t *testing.T) {
 	if err := stopFreshEnrollmentDaemons(step("service"), step("supervisor"), step("foreground")); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(calls, ","); got != "service,supervisor,foreground" {
+	if got := strings.Join(calls, ","); got != "foreground,service,supervisor" { // P-10: the terminal daemon holds the socket
 		t.Fatalf("stopped %q", got)
 	}
 	calls = nil

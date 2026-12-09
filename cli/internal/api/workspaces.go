@@ -64,6 +64,7 @@ func (c *Client) workspaceRequestError(path string, err error) error {
 	}
 	var apiErr *APIError
 	if errors.As(err, &apiErr) && (apiErr.Code == "workspace_unavailable" || apiErr.Code == "invalid_workspace") {
+		apiErr.Workspace = c.workspace
 		return &WorkspaceAccessError{Workspace: c.workspace, Err: err}
 	}
 	return err

@@ -115,8 +115,10 @@ func findInstalledOperator() (operator installedOperator, installed bool, err er
 }
 
 // operatorStateGone reports that the root-owned state directory holding the marker and the hostd token is absent:
-// what `pb reset` leaves (it keeps only the CLI under the install root). A fresh `pb install` over that residue is a
-// first install, as over Tailscale leftovers; any other command stays fail-closed.
+// what `pb reset` leaves (it keeps only the CLI under the install root). With no state there is no operator, no
+// daemon and no enrollment to protect, so that residue is no install for the gate: the account that reset may sign in,
+// pair, check status or reset again, and any account's `pb install` is a first install, as over Tailscale leftovers.
+// Only root can remove that directory, so no account can open the gate by itself.
 func operatorStateGone() bool {
 	for _, path := range []string{operatorMarkerPath(), operatorTokenPath()} {
 		if _, err := os.Lstat(filepath.Dir(path)); !errors.Is(err, fs.ErrNotExist) {
@@ -134,7 +136,7 @@ func enforceOperatorGate(command *cobra.Command) error {
 		return nil
 	}
 	operator, installed, err := findInstalledOperator()
-	if !installed || operatorGateIsInstall(command) && operatorStateGone() {
+	if !installed || err != nil && operatorStateGone() {
 		return nil
 	}
 	euid := operatorEUID()

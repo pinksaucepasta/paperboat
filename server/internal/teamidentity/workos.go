@@ -2,6 +2,7 @@ package teamidentity
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,7 +10,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
+	"unicode"
 
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 )
@@ -89,13 +92,101 @@ type HTTPWorkOS struct {
 	Client          *http.Client
 }
 
-// ErrWorkOS carries only the endpoint and status; provider bodies are never echoed.
+// ErrWorkOS carries the endpoint and status and, for a refusal (4xx), the provider's error code and a bounded,
+// printable copy of its message. Nothing else of the provider body is kept: WorkOS names what it rejected (a domain,
+// a name, a field), never a credential of ours.
 type ErrWorkOS struct {
 	Step   string
 	Status int
+	Code   string // provider error code, [A-Za-z0-9_.-]{1,64}; "" when absent or malformed
+	Reason string // provider message, printable, at most maxRefusalReason runes; "" when absent
 }
 
-func (e ErrWorkOS) Error() string { return fmt.Sprintf("workos %s failed (HTTP %d)", e.Step, e.Status) }
+func (e ErrWorkOS) Error() string {
+	text := fmt.Sprintf("workos %s failed (HTTP %d)", e.Step, e.Status)
+	if e.Code != "" {
+		text += " " + e.Code
+	}
+	if e.Reason != "" {
+		text += ": " + e.Reason
+	}
+	return text
+}
+
+// Rejected reports a refusal of the request itself (400, 409, 422): retrying it unchanged cannot succeed, so it is
+// not provider unavailability (P-27). 401 and 403 mean this server's key, 404 a wrong endpoint or an organization
+// gone on the provider's side, and 408/429 load: those stay server-side failures, like 5xx and transport errors,
+// which support sees.
+func (e ErrWorkOS) Rejected() bool {
+	switch e.Status {
+	case http.StatusBadRequest, http.StatusConflict, http.StatusUnprocessableEntity:
+		return true
+	}
+	return false
+}
+
+const maxRefusalReason = 200
+
+var providerErrorCode = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+
+// workOSRefusal reads the code and message of a WorkOS error body ({"code","message"}, {"error",
+// "error_description"} or {"errors":[{"code","message"}]}); anything else yields nothing.
+func workOSRefusal(raw []byte) (code, reason string) {
+	var body struct {
+		Code             string `json:"code"`
+		Message          string `json:"message"`
+		Error            string `json:"error"`
+		ErrorDescription string `json:"error_description"`
+		Errors           []struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if len(raw) > maxResponse || json.Unmarshal(raw, &body) != nil {
+		return "", ""
+	}
+	code, reason = cmp.Or(body.Code, body.Error), cmp.Or(body.Message, body.ErrorDescription)
+	if len(body.Errors) > 0 {
+		code, reason = cmp.Or(code, body.Errors[0].Code), cmp.Or(reason, body.Errors[0].Message)
+	}
+	if !providerErrorCode.MatchString(code) {
+		code = ""
+	}
+	return code, printableReason(reason)
+}
+
+// printableReason keeps letters, marks, numbers, punctuation, symbols and single spaces, cut at maxRefusalReason
+// runes: no control, format or bidirectional characters reach a log line, a terminal or the console.
+func printableReason(text string) string {
+	var out strings.Builder
+	runes, space := 0, false
+	for _, r := range text {
+		if unicode.IsSpace(r) {
+			space = out.Len() > 0
+			continue
+		}
+		if !unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S) {
+			continue
+		}
+		if runes+1+boolInt(space) > maxRefusalReason {
+			return strings.TrimSpace(out.String()) + "…"
+		}
+		if space {
+			out.WriteByte(' ')
+			runes, space = runes+1, false
+		}
+		out.WriteRune(r)
+		runes++
+	}
+	return out.String()
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
 
 const maxResponse = 4 << 20
 
@@ -136,7 +227,11 @@ func (c HTTPWorkOS) do(ctx context.Context, step, method, path, key string, body
 		return fmt.Errorf("workos %s: %w", step, err)
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
-		return ErrWorkOS{Step: step, Status: res.StatusCode}
+		failure := ErrWorkOS{Step: step, Status: res.StatusCode}
+		if failure.Rejected() {
+			failure.Code, failure.Reason = workOSRefusal(raw)
+		}
+		return failure
 	}
 	if len(raw) > maxResponse {
 		return ErrWorkOS{Step: step + " (response too large)", Status: res.StatusCode}

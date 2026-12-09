@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/teamidentity"
 )
@@ -63,30 +64,51 @@ func teamIdentity(s *teamidentity.Service, action string) http.HandlerFunc {
 			}
 			out, err = s.UpdateDirectory(r.Context(), account, team, in)
 		}
-		var review *teamidentity.ReviewRequired
-		switch {
-		case err == nil:
+		if err == nil {
 			writeJSON(w, 200, SuccessResponse{Data: out})
-		case errors.As(err, &review):
-			writeErrorDetails(w, r, http.StatusConflict, "sso_review_required", review.Error(), map[string]any{"members": review.Members, "digest": review.Digest})
-		case errors.Is(err, teamidentity.ErrNotFound):
-			writeError(w, r, 404, "not_found", "Team is unavailable.")
-		case errors.Is(err, teamidentity.ErrForbidden):
-			writeError(w, r, 403, "forbidden", teamidentity.ErrForbidden.Error())
-		case errors.Is(err, teamidentity.ErrInvalid):
-			writeError(w, r, 400, "invalid_request", "Check the SSO or directory setting: session length within the allowed range, a known role and group.")
-		case errors.Is(err, teamidentity.ErrNeedsSSOAddon):
-			writeError(w, r, 409, "sso_needs_addon", "Single sign-on needs the SSO add-on. Add it in Billing first.")
-		case errors.Is(err, teamidentity.ErrNeedsSCIMAddon):
-			writeError(w, r, 409, "scim_needs_addon", "Directory sync needs the SCIM add-on. Add it in Billing first.")
-		case errors.Is(err, teamidentity.ErrNotReady):
-			writeError(w, r, 409, "sso_not_ready", teamidentity.ErrNotReady.Error())
-		case errors.Is(err, teamidentity.ErrExemptLimit):
-			writeError(w, r, 409, "sso_exempt_limit", "This team already has the most SSO-exempt members allowed.")
-		case errors.Is(err, teamidentity.ErrNotConfigured):
-			writeError(w, r, 503, "sso_unavailable", "SSO is not available on this server.")
-		default:
-			writeError(w, r, 503, "sso_provider_unavailable", "The SSO provider did not answer. Try again in a minute.", err)
+			return
 		}
+		writeTeamIdentityError(w, r, err)
+	}
+}
+
+// writeTeamIdentityError answers a failed team identity request: refusals with what to fix, a provider outage as
+// retryable.
+func writeTeamIdentityError(w http.ResponseWriter, r *http.Request, err error) {
+	var review *teamidentity.ReviewRequired
+	var provider teamidentity.ErrWorkOS
+	switch {
+	case errors.As(err, &review):
+		writeErrorDetails(w, r, http.StatusConflict, "sso_review_required", review.Error(), map[string]any{"members": review.Members, "digest": review.Digest})
+	case errors.Is(err, teamidentity.ErrNotFound):
+		writeError(w, r, 404, "not_found", "Team is unavailable.")
+	case errors.Is(err, teamidentity.ErrForbidden):
+		writeError(w, r, 403, "forbidden", teamidentity.ErrForbidden.Error())
+	case errors.Is(err, teamidentity.ErrInvalid):
+		writeError(w, r, 400, "invalid_request", "Check the SSO or directory setting: session length within the allowed range, a known role and group.")
+	case errors.Is(err, teamidentity.ErrNeedsSSOAddon):
+		writeError(w, r, 409, "sso_needs_addon", "Single sign-on needs the SSO add-on. Add it in Billing first.")
+	case errors.Is(err, teamidentity.ErrNeedsSCIMAddon):
+		writeError(w, r, 409, "scim_needs_addon", "Directory sync needs the SCIM add-on. Add it in Billing first.")
+	case errors.Is(err, teamidentity.ErrNotReady):
+		writeError(w, r, 409, "sso_not_ready", teamidentity.ErrNotReady.Error())
+	case errors.Is(err, teamidentity.ErrExemptLimit):
+		writeError(w, r, 409, "sso_exempt_limit", "This team already has the most SSO-exempt members allowed.")
+	case errors.Is(err, teamidentity.ErrNotConfigured):
+		writeError(w, r, 503, "sso_unavailable", "SSO is not available on this server.")
+	case errors.As(err, &provider) && provider.Rejected():
+		// A refusal of the request itself is permanent: say what the provider rejected, never "try again" (P-27).
+		message := "The SSO provider refused this request."
+		if provider.Reason != "" {
+			message = "The SSO provider refused this request: " + strings.TrimRight(provider.Reason, ".") + "."
+		}
+		message += " Check the team's SSO settings and domain; retrying unchanged will not help."
+		details := map[string]any{}
+		if provider.Code != "" {
+			details["provider_code"] = provider.Code
+		}
+		writeErrorDetails(w, r, http.StatusUnprocessableEntity, "sso_provider_rejected", message, details, err)
+	default:
+		writeError(w, r, 503, "sso_provider_unavailable", "The SSO provider did not answer. Try again in a minute.", err)
 	}
 }
