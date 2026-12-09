@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { displayRequestFiles, pickHost, shareNewFile, type InboxFile, type InboxRequest } from "@/lib/files"
+import { displayRequestFiles, pickHost, shareNewFile, storedNames, type InboxFile, type InboxRequest } from "@/lib/files"
 import { inboxBasename } from "@/lib/terminal/inbox-upload"
 
 const item = (id: string, name: string): InboxFile => ({ id, name, size: 1, received_at: "2026-11-11T00:00:00Z" })
@@ -95,4 +95,35 @@ test("a stored request has no names: one file reads 'Encrypted file', several sa
     totalBytes: 9000,
     encrypted: true,
   })
+})
+
+test("an unlocked vault names a stored request only through this account's grant and the server's count and size", async () => {
+  const named = [{ basename: "plan.pdf", size: 2048, sha256: "aa" }]
+  const rows = [
+    request({ request_id: "stored_granted", file_count: 1, total_bytes: 2048, sealed_manifest: "c2VhbGVk", manifest_digest: "d1" }),
+    request({ request_id: "stored_no_grant", file_count: 1, total_bytes: 10, sealed_manifest: "c2VhbGVk", manifest_digest: "d2" }),
+    request({ request_id: "stored_wrong_size", file_count: 1, total_bytes: 99, sealed_manifest: "c2VhbGVk", manifest_digest: "d3" }),
+    request({ request_id: "live", files: [{ basename: "a.txt", size: 1, sha256: "x" }] }),
+  ]
+  const asked: string[][] = []
+  const opened: unknown[] = []
+  const names = await storedNames(rows, {
+    grants: async (ids) => {
+      asked.push(ids)
+      return ["stored_granted", "stored_wrong_size", "foreign"].map((id) => ({ request_id: id, sealed: "Z3JhbnQ=", writer_public: "d3JpdGVy" }))
+    },
+    open: async (manifests) => {
+      opened.push(...manifests)
+      return { stored_granted: named, stored_wrong_size: named }
+    },
+  })
+  expect(asked).toEqual([["stored_granted", "stored_no_grant", "stored_wrong_size"]])
+  expect(opened).toEqual([
+    { request_id: "stored_granted", manifest_digest: "d1", sealed_manifest: "c2VhbGVk", grant: "Z3JhbnQ=", writer_public: "d3JpdGVy" },
+    { request_id: "stored_wrong_size", manifest_digest: "d3", sealed_manifest: "c2VhbGVk", grant: "Z3JhbnQ=", writer_public: "d3JpdGVy" },
+  ])
+  expect(names).toEqual({ stored_granted: named })
+  expect(displayRequestFiles(rows[0], names.stored_granted)).toEqual({ title: "plan.pdf", more: 0, totalBytes: 2048, encrypted: false })
+  expect(displayRequestFiles(rows[1], names.stored_no_grant).encrypted).toBe(true)
+  expect(await storedNames([rows[3]], { grants: async () => { throw new Error("asked for a live row") }, open: async () => ({}) })).toEqual({})
 })

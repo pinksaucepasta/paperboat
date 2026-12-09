@@ -3,6 +3,7 @@
 import { queryOptions } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { api, apiAction, idempotencyKey, type Data, type Schemas } from "@/lib/api"
+import { vaultCrypto } from "@/lib/envvault/crypto"
 import { inboxBasename, uploadToInbox } from "@/lib/terminal/inbox-upload"
 import { resourceId, type OperationOrResource } from "@/lib/tunnels"
 
@@ -35,12 +36,49 @@ export type RequestFiles = { title: string; more: number; totalBytes: number; en
  * The single place a request's files become words. Stored requests carry no plaintext names, so they read
  * "Encrypted file(s)"; the unlock phase returns the decrypted names here instead.
  */
-export function displayRequestFiles(request: InboxRequest): RequestFiles {
-  const [first, ...rest] = request.files ?? []
-  if (first) return { title: first.basename, more: rest.length, totalBytes: request.files.reduce((sum, f) => sum + f.size, 0), encrypted: false }
+export function displayRequestFiles(request: InboxRequest, opened?: InboxRequest["files"]): RequestFiles {
+  const files = request.files?.length ? request.files : (opened ?? [])
+  const [first, ...rest] = files
+  if (first) return { title: first.basename, more: rest.length, totalBytes: files.reduce((sum, f) => sum + f.size, 0), encrypted: false }
   const count = request.file_count ?? 1
   const title = count > 1 ? `${count} encrypted files` : "Encrypted file"
   return { title, more: 0, totalBytes: request.total_bytes ?? 0, encrypted: true }
+}
+
+/** `GET /v1/team-inbox/manifest-grants`: this account's grant per stored request (Km sealed to its ENV vault), with the
+ * source machine identity key it is signed with. Byte fields are standard base64, as the Go worker reads them. */
+type ManifestGrant = { request_id: string; sealed: string; writer_public: string }
+type StoredManifest = { request_id: string; manifest_digest: string; sealed_manifest: string; grant: string; writer_public: string }
+
+const storedNameSteps = {
+  grants: async (ids: string[]) =>
+    (await api<{ grants: ManifestGrant[] }>(`team-inbox/manifest-grants?${ids.map((id) => `request_id=${encodeURIComponent(id)}`).join("&")}`)).grants,
+  open: async (manifests: StoredManifest[]) =>
+    (await vaultCrypto<{ names: Record<string, InboxRequest["files"]> }>({ action: "stored-names", stored_manifests: manifests })).names,
+}
+
+/**
+ * The file names of stored requests, read in the unlocked ENV vault worker: it opens this account's grant (the
+ * manifest key, never the content key), checks the source machine's signature and the digest, and decrypts the list.
+ * A request without a grant, or whose list does not match the server's count and size, is left out and stays encrypted.
+ */
+export async function storedNames(requests: InboxRequest[], steps = storedNameSteps): Promise<Record<string, InboxRequest["files"]>> {
+  const sealed = new Map(requests.filter((r) => r.sealed_manifest && !r.files?.length).map((r) => [r.request_id, r]))
+  if (sealed.size === 0) return {}
+  const manifests = (await steps.grants([...sealed.keys()])).flatMap((grant) => {
+    const request = sealed.get(grant.request_id)
+    return request?.sealed_manifest
+      ? [{ request_id: request.request_id, manifest_digest: request.manifest_digest, sealed_manifest: request.sealed_manifest, grant: grant.sealed, writer_public: grant.writer_public }]
+      : []
+  })
+  if (manifests.length === 0) return {}
+  const names = await steps.open(manifests)
+  return Object.fromEntries(
+    Object.entries(names).filter(([id, files]) => {
+      const request = sealed.get(id)
+      return request && files.length === request.file_count && files.reduce((sum, f) => sum + f.size, 0) === request.total_bytes
+    }),
+  )
 }
 
 const inboxPath = (machineId: string) => `machines/${encodeURIComponent(machineId)}/inbox`
