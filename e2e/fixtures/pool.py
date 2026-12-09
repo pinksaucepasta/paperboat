@@ -12,6 +12,11 @@ nothing changes. When no free host will do for a macOS or Windows claim, fixture
 
 Only pool runners and az-* machines are ever claimed (platforms/guard.py): any other entry in the list, or an az-
 entry that leads to a lane host, is refused by name and never locked.
+
+A fourth field `reboot` marks a static host that comes back after a reboot (an Azure VM; a pool runner's job ends when
+it reboots). A cell whose row reboots its hosts (plan.Row.reboot, E2E_REBOOT_HOSTS=1) is offered only those of the pool
+it claims from, nothing else (no pool runner, warm host or paid VM); every other cell leaves them alone. A pool with
+no reboot host (macOS today) is claimed as usual, and the row's reboot step reports what happened.
 """
 import os
 from pathlib import Path
@@ -68,26 +73,63 @@ class StaticHost(NamedTuple):
     platform: str
 
 
-def static_hosts():
-    """{name: StaticHost} from STATIC_HOSTS; {} without the file. A line that cannot be read is a SetupError, so a
-    typo never silently drops a machine; the error names the line number, not what the file says."""
+REBOOT_TAG = 'reboot'
+
+
+def read_static():
+    """({name: StaticHost}, {names tagged reboot}) from STATIC_HOSTS; ({}, set()) without the file. A line that cannot
+    be read is a SetupError, so a typo never silently drops a machine; the error names the line number, not what the
+    file says."""
     try:
         text = STATIC_HOSTS.read_text(encoding='utf-8')
     except FileNotFoundError:
-        return {}
+        return {}, set()
     except (OSError, UnicodeDecodeError) as problem:
         raise V.SetupError(f'cannot read the static host list: {type(problem).__name__}') from None
-    hosts = {}
+    hosts, reboot = {}, set()
     for number, line in enumerate(text.splitlines(), 1):
         fields = line.split()
         if not fields or fields[0].startswith('#'):
             continue
-        if (len(fields) != 3 or not STATIC_NAME.fullmatch(fields[0]) or not STATIC_ALIAS.fullmatch(fields[1])
-                or fields[2] not in STATIC_PLATFORMS.values() or fields[0] in hosts):
-            raise V.SetupError(f'static host list line {number}: want `name ssh-alias linux|macos|windows` with a '
-                               'name used once that is not a pool runner\'s')
-        hosts[fields[0]] = StaticHost(*fields)
-    return hosts
+        if (len(fields) not in (3, 4) or not STATIC_NAME.fullmatch(fields[0]) or not STATIC_ALIAS.fullmatch(fields[1])
+                or fields[2] not in STATIC_PLATFORMS.values() or fields[0] in hosts
+                or (len(fields) == 4 and fields[3] != REBOOT_TAG)):
+            raise V.SetupError(f'static host list line {number}: want `name ssh-alias linux|macos|windows [reboot]` '
+                               'with a name used once that is not a pool runner\'s')
+        hosts[fields[0]] = StaticHost(*fields[:3])
+        if len(fields) == 4:
+            reboot.add(fields[0])
+    return hosts, reboot
+
+
+def static_hosts():
+    """{name: StaticHost} from STATIC_HOSTS (read_static)."""
+    return read_static()[0]
+
+
+def reboot_tagged():
+    """The names of static_hosts() tagged `reboot`."""
+    hosts = static_hosts()
+    return {name for name in read_static()[1] if name in hosts}
+
+
+def reboot_hosts(pool=None):
+    """The static hosts tagged `reboot` (of `pool`'s platform when given), in file order."""
+    tagged = reboot_tagged()
+    return [name for name, host in static_hosts().items() if name in tagged
+            and (pool is None or host.platform == STATIC_PLATFORMS.get(pool))]
+
+
+def reboot_cell():
+    """True in a cell whose row reboots its hosts (plan.Row.reboot)."""
+    return os.environ.get('E2E_REBOOT_HOSTS') == '1'
+
+
+def reboot_only(pool):
+    """The reboot hosts this cell must claim from `pool`, or None when it may claim as usual."""
+    if not reboot_cell():
+        return None
+    return reboot_hosts(pool) or None
 
 
 def ssh_alias(name):
@@ -351,11 +393,14 @@ UNLISTED = 'the runner tool does not list this static host, so it cannot be lock
 
 def static_candidates(pool, text, rejected, log=lambda text: None):
     """(free, unlisted): the golden static hosts serving `pool` that the board shows up and FREE, and those it does
-    not list at all (the runner tool cannot lock them)."""
+    not list at all (the runner tool cannot lock them). A reboot cell gets only its reboot hosts; any other cell none."""
     real = os.environ.get('E2E_REAL_HOSTS') == '1'  # a cell with a row that needs a real machine (plan.ROWS `real`)
-    names = offered([host.name for host in static_hosts().values() if host.platform == STATIC_PLATFORMS.get(pool)
+    hosts, reboot = static_hosts(), reboot_tagged()
+    only = reboot_only(pool)
+    names = offered([host.name for host in hosts.values() if host.platform == STATIC_PLATFORMS.get(pool)
                      and not host.name.startswith(CELL_BOX_PREFIX)
-                     and not (real and host.name.startswith(BOX_PREFIX))], rejected, log)
+                     and not (real and host.name.startswith(BOX_PREFIX))
+                     and ((host.name in only) if only else host.name not in reboot)], rejected, log)
     lines = {parts[0]: parts[1:3] for parts in (line.split() for line in text.splitlines()) if len(parts) >= 3}
     return ([name for name in names if lines.get(name) == ['up', 'FREE']],
             [name for name in names if name not in lines])
@@ -364,6 +409,8 @@ def static_candidates(pool, text, rejected, log=lambda text: None):
 def candidates(pool, need, rejected, log=lambda text: None):
     """Machines to try now: the run's warm hosts first (fixtures/warm.py: already claimed for it), then the rest."""
     from e2e.fixtures import warm
+    if reboot_only(pool):  # its reboot hosts only: no warm host, no pool runner
+        return free_candidates(pool, need, rejected, log)
     kept = offered(warm.available(pool, rejected), rejected, log)
     return kept + [name for name in free_candidates(pool, need, rejected, log) if name not in kept]
 
@@ -379,6 +426,8 @@ def free_candidates(pool, need, rejected, log=lambda text: None):
         rejected[name] = f'{name}: {UNLISTED}'
         log(f'not usable: {rejected[name]}')
     random.shuffle(own)
+    if reboot_only(pool):
+        return [name for name in own if name not in rejected]
     return ([name for name in own if name not in rejected]
             + order(offered(free_machines(pool, text), rejected, log), need))
 
@@ -418,7 +467,7 @@ def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: Non
             accepted, value = prepared(claim)
             if accepted:
                 return claim, value
-        claim = on_demand.take() if on_demand else None
+        claim = on_demand.take() if on_demand and not reboot_only(pool) else None  # a paid VM does not survive a reboot
         if claim:
             accepted, value = prepared(claim)
             if accepted:

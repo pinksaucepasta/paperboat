@@ -31,7 +31,7 @@ class Kinds(unittest.TestCase):
         with mock.patch.dict(os.environ, {'E2E_PACK': ''}):
             self.assertEqual(plan.cell_env(['G-10']), {'E2E_MACHINES': 'plain'})
             self.assertEqual(plan.cell_env(['G-04']), {'E2E_MACHINES': 'systemd'})
-            self.assertEqual(plan.cell_env(['G-47']), {'E2E_REAL_HOSTS': '1', 'E2E_MACHINES': ''})
+            self.assertEqual(plan.cell_env(['G-47']), {'E2E_REAL_HOSTS': '1', 'E2E_MACHINES': '', 'E2E_REBOOT_HOSTS': '1'})
         with mock.patch.dict(os.environ, {'E2E_PACK': '0'}):
             self.assertEqual(plan.cell_env(['G-10']), {'E2E_MACHINES': ''})
 

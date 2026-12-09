@@ -34,6 +34,13 @@ def build_platforms(cells):
     return sorted(platforms)
 
 
+def azure_names(cells, named):
+    """The Azure VMs a run holds: the named ones, plus the reboot hosts when a planned row reboots its hosts."""
+    from e2e.fixtures import pool
+    rebooting = any(plans.ROWS.get(test.id) and plans.ROWS[test.id].reboot for test, _, _ in flat(cells))
+    return list(dict.fromkeys([*named, *(pool.reboot_hosts() if rebooting else [])]))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog='e2e', description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     commands = parser.add_subparsers(dest='command', required=True)
@@ -53,6 +60,13 @@ def main(argv=None):
     running.add_argument('--break', dest='broken', default='', help='G-12:switch[,G-13:switch]: prove it can fail')
     running.add_argument('--container-install', choices=('build', 'published'), default='build',
                          help='build: copy the build under test into the stock image; published: the curl one-liner')
+    running.add_argument('--azure', default='',
+                         help='Azure VMs to start for the run and deallocate after it (comma separated); the reboot hosts '
+                              'are added when a planned row reboots its hosts (G-47)')
+    azuring = commands.add_parser('azure', help='status, start or deallocate our Azure VMs (fixtures/azure.py)')
+    azuring.add_argument('action', choices=('status', 'start', 'stop'))
+    azuring.add_argument('names', nargs='*')
+    azuring.add_argument('--run-dir', default='', help='stop: the VMs a run started and did not deallocate (azure.json)')
     reporting = commands.add_parser('report')
     reporting.add_argument('run_dir')
     reporting.add_argument('more', nargs='*', help='later shards of the same golden run (same build): one report of all')
@@ -98,6 +112,9 @@ def main(argv=None):
         from e2e.core import group
         return group.run_group(args.name, args.platform, args.copy, args.run_id, args.run_dir, args.directory, split(args.rows),
                                dict(pair.split(':', 1) for pair in split(args.broken)))
+    if args.command == 'azure':
+        from e2e.fixtures import azure
+        return azure.main(args.action, args.names, args.run_dir)
     if args.command == 'report':
         if not args.more:
             print((Path(args.run_dir) / 'report.md').read_text(), end='')
@@ -163,12 +180,14 @@ def main(argv=None):
     if any('broken-candidate' in test.needs for test, _, _ in flat(cells)):
         build.start_broken(manifest)  # in the background: cells that do not need them start at once
     print(f'run {run_id}: {len(cells)} cells ({len(flat(cells))} rows), {args.jobs} at a time, evidence under {run_dir}', flush=True)
-    from e2e.fixtures import warm
+    from e2e.fixtures import azure, warm
     wanted = plans.wave(cells, args.jobs) if args.preclaim else {}
     if wanted:
         print(f'warm pool: claiming {wanted}', flush=True)
-    with (warm.held(run_dir / 'warm.json', wanted, plans.LIMIT + 900, f'{warm.OWNER}{run_id}') if wanted
-          else contextlib.nullcontext()) as claims:
+    vms = azure_names(cells, split(args.azure))
+    with azure.held(vms, lambda text: print(text, flush=True), run_dir / 'azure.json'), \
+            (warm.held(run_dir / 'warm.json', wanted, plans.LIMIT + 900, f'{warm.OWNER}{run_id}') if wanted
+             else contextlib.nullcontext()) as claims:
         if claims and plans.wants_browser(cells, args.jobs):
             warm.prewarm(claims, lambda text: print(text, flush=True))  # before the first cell: none pays a cold Playwright install
         records = runner.run(run_dir, run_id, cells, args.jobs, broken, broken_env=build.broken_env)
