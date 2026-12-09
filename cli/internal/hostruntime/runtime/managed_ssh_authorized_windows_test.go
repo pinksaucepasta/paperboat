@@ -36,7 +36,7 @@ func TestWindowsManagedSSHDelegatesAuthorizedKeysToPrivilegedHostService(t *test
 	}
 	// The host service gets the signed token as it came, never the claims: it verifies the token itself.
 	set := &managedSSHCASet{signed: "header.claims.signature"}
-	root := filepath.Join(hostinstall.WindowsProgramDataRoot(), "ssh")
+	root := filepath.Join(statedir.Base(), "ssh")
 	changed, err := reconcilePlatformAuthorizedKeys(root, 0, set)
 	if err != nil || !changed || !recorder.deadline || recorder.signed != set.signed {
 		t.Fatalf("changed=%t deadline=%t signed=%q err=%v", changed, recorder.deadline, recorder.signed, err)

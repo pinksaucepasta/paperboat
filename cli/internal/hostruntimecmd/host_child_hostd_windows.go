@@ -25,9 +25,6 @@ import (
 // child that gets the in-memory capability token on its control pipe. It returns when ctx ends or a part fails; the
 // host child then exits and paperboatd starts it again.
 func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHostd) (resultErr error) {
-	if faulted, err := e2eHostdFault(ctx); faulted {
-		return err
-	}
 	socket, stateDir, executable, token := config.Socket, config.StateDir, config.Executable, config.Token
 	if !validWindowsPipe(socket) || !filepath.IsAbs(stateDir) || filepath.Clean(stateDir) != stateDir || !filepath.IsAbs(executable) || filepath.Clean(executable) != executable || len(token) != 32 {
 		return errors.New("hostd requires its pipe, state and executable paths and a capability token")

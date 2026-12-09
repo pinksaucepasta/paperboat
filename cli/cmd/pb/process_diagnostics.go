@@ -308,15 +308,6 @@ func diagnosticsStayInMemory(command *cobra.Command, args []string, goos string)
 	return false
 }
 
-// notInstalled: a system layout (Linux, macOS; not user mode) with no root/ yet.
-func notInstalled() bool {
-	if runtime.GOOS == "windows" || usermode.Enabled() {
-		return false
-	}
-	info, err := os.Lstat(statedir.RootDir())
-	return err != nil || !info.IsDir()
-}
-
 // rootDiagnosticsDirectory is where a root process on Linux or macOS (paperboatd, `sudo pb ...`) keeps its
 // diagnostics: root/diagnostics of an installed machine, never anything under user/ (AMENDMENT 1 B8). A directory
 // root created there (user/runtime/daemon/diagnostics) left the login user unable to create its own state. root
