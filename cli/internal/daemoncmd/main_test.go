@@ -9,7 +9,7 @@ import (
 
 func TestDaemonOwnsRuntimeEntries(t *testing.T) {
 	root := NewCommand()
-	for _, name := range []string{"__runtime-host", "__host", "__sessions", "__userdir", "__windows-sshd-service", "__runtime-ssh"} {
+	for _, name := range []string{"__runtime-host", "__host", "__sessions", "__userdir", "__windows-sshd-service"} {
 		command, _, err := root.Find([]string{name})
 		if err != nil || command == root || command.Name() != name {
 			t.Fatalf("missing daemon entry %s: %v", name, err)
@@ -26,7 +26,7 @@ func TestDaemonOwnsRuntimeEntries(t *testing.T) {
 // The per-service runtime entries are gone: the host child and the sessions child replace them.
 func TestDaemonHasNoPerServiceRuntimeEntries(t *testing.T) {
 	root := NewCommand()
-	for _, name := range []string{"__runtime-hostd", "__runtime-worker", "__runtime-local-daemon", "__runtime-config", "__runtime-carrier", "__runtime-session-owner", "__runtime-updated", "__runtime-activate", "__runtime-host-service"} {
+	for _, name := range []string{"__runtime-hostd", "__runtime-worker", "__runtime-local-daemon", "__runtime-config", "__runtime-carrier", "__runtime-session-owner", "__runtime-updated", "__runtime-activate", "__runtime-host-service", "__runtime-ssh"} {
 		if command, _, err := root.Find([]string{name}); err == nil && command != root && command.Name() == name {
 			t.Fatalf("%s is still a daemon entry", name)
 		}
@@ -34,7 +34,7 @@ func TestDaemonHasNoPerServiceRuntimeEntries(t *testing.T) {
 }
 
 func TestDaemonRejectsInvalidInvocationBeforeStartup(t *testing.T) {
-	for _, args := range [][]string{{"__local-daemon"}, {"__runtime-host", "extra"}, {"run", "extra"}, {"__runtime-ssh", "--generation", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "--config", "untrusted"}, {"--unknown"}} {
+	for _, args := range [][]string{{"__local-daemon"}, {"__runtime-host", "extra"}, {"run", "extra"}, {"--unknown"}} {
 		root := NewCommand()
 		root.SetArgs(args)
 		if err := root.ExecuteContext(context.Background()); err == nil {

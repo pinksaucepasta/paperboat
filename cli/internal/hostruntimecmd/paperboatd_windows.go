@@ -35,7 +35,6 @@ import (
 // RunPaperboatdWindowsService is `pb.exe daemon` started by the service manager as the Paperboat service: P2's
 // shared RunPaperboatd with the Windows platform. The service reports running once the admin pipe listens
 // (listenAdmin), so a paperboatd that fails before that is a failed start, not a started-then-stopped service.
-// TODO(l9-p6): daemoncmd's `pb daemon` must call this when svc.IsWindowsService() (main.go is P3's; L9 wires it).
 func RunPaperboatdWindowsService() error {
 	return service.RunWindowsSystemServiceWithReady(hostinstall.WindowsServiceName, func(ctx context.Context, ready func() error) error {
 		platform, err := newWindowsPlatform()

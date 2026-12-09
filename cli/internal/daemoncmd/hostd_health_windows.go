@@ -2,9 +2,34 @@
 
 package daemoncmd
 
-// installedHostdTarget: only a paired installation has a host service. Its installation record is readable by the
-// operator account.
+import (
+	"context"
+	"errors"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+)
+
+// installedHostdTarget: hostd runs inside the host child (pb daemon __host), so its health is paperboatd's admin
+// status: running is the host child alive, answering is its work pipe serving. Only an installed computer has one.
 func installedHostdTarget() (hostdTarget, error) {
-	// TODO(l9-p3): PaperboatHostd is gone; the host child's health is paperboatd's admin status.
-	return hostdTarget{installed: func() bool { return false }}, nil
+	return hostdTarget{
+		installed: func() bool {
+			_, err := statedir.ReadInstall()
+			return err == nil
+		},
+		dial: func(ctx context.Context) error {
+			status, err := AdminStatus(ctx)
+			if err == nil && !status.HostRunning {
+				err = errors.New("the Paperboat host process is not running")
+			}
+			return err
+		},
+		ask: func(ctx context.Context) (string, error) {
+			status, err := AdminStatus(ctx)
+			if err == nil && !status.HostReady {
+				err = errors.New("the Paperboat host process is not ready")
+			}
+			return status.Version, err
+		},
+	}, nil
 }

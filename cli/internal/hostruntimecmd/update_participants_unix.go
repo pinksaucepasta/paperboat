@@ -71,13 +71,10 @@ func (p *unixUpdateParticipants) Restart(ctx context.Context) error {
 	return err
 }
 
-// OpenConnections counts both ends an update would cut: the SSH streams and forwards the enrolled
-// user's daemon carries as a client, and the SSH connections into this machine that the carrier
-// bridges. It fails only when neither side can answer.
+// OpenConnections counts both ends an update would cut, as the host child reports them: the SSH streams and forwards
+// its daemon carries as a client and the SSH connections into this machine its worker bridges.
 func (p *unixUpdateParticipants) OpenConnections(ctx context.Context) (liveconnections.Counts, error) {
-	daemon, daemonErr := p.daemonConnections(ctx)
-	incoming, carrierErr := hostinstall.CarrierOpenSSH(ctx)
-	return liveconnections.Combine(daemon, daemonErr, incoming, carrierErr)
+	return p.daemonConnections(ctx)
 }
 
 func (p *unixUpdateParticipants) daemonConnections(ctx context.Context) (liveconnections.Counts, error) {

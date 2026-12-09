@@ -8,6 +8,7 @@ import (
 
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -39,10 +40,10 @@ func TestMain(m *testing.M) {
 	// ~/Library/Application Support, and a Mac with Paperboat installed failed sign-in tests on its own identity store.
 	xdg.Reload()
 	testPrivateRoot = private
-	// The work socket and its state come from statedir (localapi.WorkPaths): keep both inside the private root.
+	// The work socket and its state come from statedir (localapi.CurrentPaths): keep both inside the private root.
 	restoreStatedir := statedir.SetBaseForTest(filepath.Join(private, "base"), filepath.Join(private, "run"))
-	for _, directory := range []string{localapi.WorkPaths().StateRoot, localapi.WorkPaths().RuntimeRoot} {
-		if err := os.MkdirAll(directory, 0o700); err != nil {
+	if runtime.GOOS != "windows" { // Windows uses a pipe: no directories to make
+		if _, err := localapi.CurrentPaths(os.Getuid()); err != nil {
 			panic(err)
 		}
 	}
