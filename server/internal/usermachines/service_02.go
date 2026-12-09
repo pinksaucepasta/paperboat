@@ -448,11 +448,7 @@ func enrollmentFailureCode(err error) sql.NullString {
 type UserMachine struct {
 	Ownership    string `json:"ownership"`
 	OwnerAccount string `json:"owner_account,omitempty"`
-	// CAOwnerAccountID and CAOwnerEmail are the account the machine's managed SSH CA set belongs to (its
-	// owner_account_id), set on GET /v1/machines/{machine_id} only; the email only for callers who manage the machine.
-	CAOwnerAccountID string `json:"ca_owner_account_id,omitempty"`
-	CAOwnerEmail     string `json:"ca_owner_email,omitempty"`
-	OwnerTeamID      string `json:"owner_team_id,omitempty"`
+	OwnerTeamID  string `json:"owner_team_id,omitempty"`
 	// RecordingTeamID is set only for the viewer's own personal machine shared into a team: the team whose recording
 	// policy and key it records with (paperboat.recording_team), so the console makes or uses that team's key, not a
 	// personal one. Never shown to other viewers: it would name a team they may not belong to.
