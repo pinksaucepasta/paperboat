@@ -24,6 +24,30 @@ type RecipeFullError struct {
 
 func (e *RecipeFullError) Error() string { return "recipe " + e.Name + " has reached max_machines" }
 
+// ErrRecipeMachineExists means a recipe session tried to set up a machine that already exists and is not
+// that recipe's: a recipe pairs new machines only.
+var ErrRecipeMachineExists = errors.New("machine exists outside the recipe")
+
+// refuseRecipeAdoptionTx refuses a recipe session that sets up an existing machine (found by its public
+// identity key) unless the machine is already that recipe's (a retried or resumed recipe setup). The public key
+// is not a secret and the root check of a recipe install runs only on the client, so without this a signed-in
+// user or their unprivileged daemon could make any machine of the account the machine of a recipe they made.
+func refuseRecipeAdoptionTx(ctx context.Context, tx *db.Tx, machineID string) error {
+	recipeID, ok := auth.RecipeFromContext(ctx)
+	if !ok {
+		return nil
+	}
+	var own bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM recipe_machines WHERE machine_id=$1 AND recipe_id=$2)`, machineID, recipeID).Scan(&own); err != nil {
+		return err
+	}
+	// A session already bound to one machine of the recipe never takes over another.
+	if bound := auth.RecipeSessionMachine(ctx); !own || (bound != "" && bound != machineID) {
+		return ErrRecipeMachineExists
+	}
+	return nil
+}
+
 // attachRecipeMachineTx makes a machine set up by a recipe session the recipe's (PLAN F26 section
 // 6), in the setup transaction: counted against max_machines, shared into a team recipe's team,
 // tagged with the recipe's tags, given its machine_lifetime deadline, and bound to the session so

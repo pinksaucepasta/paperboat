@@ -104,6 +104,8 @@ func machineSetup(service *usermachines.Service) http.HandlerFunc {
 		case writePlanLimitReached(w, r, err):
 		case errors.As(err, &full):
 			writeErrorDetails(w, r, http.StatusConflict, "recipe_full", "Recipe "+full.Name+" has reached its max_machines. A machine leaves the recipe when it is removed; to allow more, raise max_machines and run pb recipe update.", map[string]any{"recipe": full.Name, "max_machines": full.Max})
+		case errors.Is(err, usermachines.ErrRecipeMachineExists):
+			writeError(w, r, http.StatusConflict, "recipe_machine_exists", "This machine is already set up in Paperboat, and a recipe pairs only new machines. Run `pb uninstall`, then the recipe install again.")
 		case errors.Is(err, usermachines.ErrRecipeUnavailable):
 			writeError(w, r, http.StatusUnauthorized, "recipe_invalid", "This recipe token is not valid: the recipe was revoked or the token was mistyped.")
 		case errors.Is(err, usermachines.ErrInvalidSetup):

@@ -176,6 +176,9 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			if row.Platform != strings.ToLower(strings.TrimSpace(in.Platform)) || row.Architecture != strings.ToLower(strings.TrimSpace(in.Architecture)) || row.WorkspaceRoot != in.WorkspaceRoot {
 				return ErrInvalidSetup
 			}
+			if err := refuseRecipeAdoptionTx(ctx, tx, row.ID); err != nil {
+				return err
+			}
 			if !in.AliasExplicit {
 				// A hostname-derived name never renames a machine that is already set up: it may hold a numbered
 				// name (homelab-1) because another machine has the plain one.
