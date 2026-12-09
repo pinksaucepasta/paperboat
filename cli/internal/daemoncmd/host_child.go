@@ -210,6 +210,11 @@ func runHostChild(command *cobra.Command) error {
 	if err != nil {
 		return err
 	}
+	pipe := supervisorPipe()
+	// Test-only (pbe2efault builds): a candidate whose host child exits, or never says ready, so the update rolls back.
+	if err := hostruntimecmd.E2EHostChildFault(ctx, pipe); err != nil {
+		return err
+	}
 	token := make([]byte, 32)
 	if _, err := rand.Read(token); err != nil {
 		return fmt.Errorf("creating the hostd capability failed: %w", err)
@@ -280,7 +285,7 @@ func runHostChild(command *cobra.Command) error {
 	}
 	// The supervisor pipe (contract A1): "ready" once the work socket listens, and the whole child ends when
 	// paperboatd is gone (EOF). Run by hand (no pipe) the child just runs.
-	if pipe := supervisorPipe(); pipe != nil {
+	if pipe != nil {
 		components = append(components, hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
 			return runSupervisorPipe(ctx, pipe, func(ctx context.Context) error { return waitWorkSocketListening(ctx, layout.work.SocketPath) })
 		}})

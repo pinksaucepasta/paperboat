@@ -5,25 +5,37 @@ package hostruntimecmd
 import (
 	"context"
 	"errors"
-	"os"
+	"io"
 	"time"
 )
 
 // e2eHostdFaultMode is stamped with -ldflags "-X .../hostruntimecmd.e2eHostdFaultMode=exit|degraded|late" in builds
-// tagged pbe2efault, which only the end-to-end update rollback check (TestE2ECore) makes: a candidate whose hostd
-// exits at once, one whose hostd keeps running but never serves,
-// or one that serves and then dies a few seconds later (the old generation still answers /healthz then).
+// tagged pbe2efault, which only the end-to-end update rollback checks make. It acts at the start of `pb daemon __host`,
+// before the work socket listens, so the host child never writes "ready" to paperboatd: "exit" dies at once,
+// "degraded" stays alive without ever being ready (it ends when paperboatd closes the supervisor pipe), "late" dies
+// after a few seconds. The updater then rolls back (ConfirmOrRollback after its ready limit, or EarlyStart at the
+// second start).
 var e2eHostdFaultMode string
 
-func e2eHostdFault(ctx context.Context) (bool, error) {
+const e2eLateAfter = 6 * time.Second
+
+func E2EHostChildFault(ctx context.Context, supervisor io.Reader) error {
 	switch e2eHostdFaultMode {
 	case "exit":
-		return true, errors.New("e2e fault: hostd exits at once")
+		return errors.New("e2e fault: the host child exits at once")
 	case "degraded":
-		<-ctx.Done()
-		return true, errors.New("e2e fault: degraded hostd stopped")
+		if supervisor != nil {
+			_, _ = io.Copy(io.Discard, supervisor)
+		} else {
+			<-ctx.Done()
+		}
+		return errors.New("e2e fault: the degraded host child stopped")
 	case "late":
-		time.AfterFunc(6*time.Second, func() { os.Exit(1) })
+		select {
+		case <-ctx.Done():
+		case <-time.After(e2eLateAfter):
+		}
+		return errors.New("e2e fault: the host child exited late")
 	}
-	return false, nil
+	return nil
 }

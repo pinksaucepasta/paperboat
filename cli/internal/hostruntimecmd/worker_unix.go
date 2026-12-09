@@ -41,9 +41,6 @@ type hostdWorkerFactory func(context.Context, workerStartRequest) (workerProcess
 // (pb daemon __host worker). It returns when ctx ends or a part fails; the host child then exits and paperboatd
 // restarts it.
 func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHostd) error {
-	if faulted, err := e2eHostdFault(ctx); faulted {
-		return err
-	}
 	return runHostdWith(ctx, output, config,
 		func(ctx context.Context, version string, environ func(string) string) (hostdHost, error) {
 			owner, err := hostruntime.NewProductionOwner(ctx, version, environ)
