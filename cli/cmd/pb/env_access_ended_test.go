@@ -1,0 +1,219 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile/atomicfiletest"
+	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
+	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
+	"github.com/spf13/cobra"
+)
+
+// envTestRuntime answers the shell environment as the runtime does: values, or failure through the runtime's own
+// writer. The errors are the ones the runtime's layer service holds for each control-plane answer
+// (TestShellEnvironmentPassesTheServersFinalRefusalThrough proves that hop).
+type envTestRuntime struct {
+	failure error
+	values  []string
+}
+
+// controlRefusal is the layer service's error for a control-plane refusal with this status and code.
+func controlRefusal(status int, code string) error {
+	return &envinject.DeliveryError{Cause: errors.Join(envinject.ErrNotReady, &api.APIError{Status: status, Code: code})}
+}
+
+// loggedInForEnvRun signs the test in (account usr_1, Personal workspace) and, unless rt is nil, starts a runtime
+// the real client finds through its owner-only descriptor and control token.
+func loggedInForEnvRun(t *testing.T, rt *envTestRuntime) {
+	t.Helper()
+	path, store := browserLoginFixture(t, "https://api.example.test")
+	if err := store.Save(config.Profile{Issuer: "https://api.example.test", Account: config.Account{ID: "usr_1"}, CLIClientSessionID: "cls_1"}, config.Credential{AccessToken: "access", RefreshToken: "refresh"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PAPERBOAT_CONFIG", path)
+	t.Setenv("PAPERBOAT_WORKSPACE", "personal")
+	stateRoot := t.TempDir()
+	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", stateRoot)
+	if rt == nil {
+		return // the runtime is not running
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer local-token" {
+			t.Errorf("runtime asked without its control token")
+		}
+		if rt.failure != nil {
+			runtime.WriteShellEnvironmentFailure(w, rt.failure)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"values": rt.values}})
+	}))
+	t.Cleanup(server.Close)
+	if err := os.Mkdir(filepath.Join(stateRoot, "runtime"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]string{"schema": "paperboat.worker-local/v1", "listen_address": strings.TrimPrefix(server.URL, "http://")})
+	atomicfiletest.WriteOwnerOnly(t, filepath.Join(stateRoot, "runtime", "worker-local.json"), body)
+	atomicfiletest.WriteOwnerOnly(t, filepath.Join(stateRoot, "runtime", "local-control-token"), []byte("local-token"))
+}
+
+type failingManager struct{}
+
+func (failingManager) Set(map[string]string) error { return errors.New("service manager refused") }
+func (failingManager) Unset([]string) error        { return errors.New("service manager refused") }
+
+// `pb env run` on a recipe machine through the real client and runtime answer (P-21): Paperboat's final refusal
+// (403, 410, invalid_grant, a 401 the renewal could not fix; or the recipe's own final answer while the account
+// layer is pending) fails, the command does not start, and the local copy goes where the daemon would remove it.
+// An outage, a 5xx, a bare 401, a pending delivery, a stopped runtime or no login of its own (a container's root)
+// still runs on the copy the daemon keeps, and the copy stays.
+func TestEnvRunFallsBackToTheRecipeCopyOnlyUntilPaperboatsFinalAnswer(t *testing.T) {
+	grant := &sessionauth.CredentialFailure{Cause: fmt.Errorf("refresh Paperboat session: %w", &api.APIError{Status: http.StatusBadRequest, Code: "invalid_grant"})}
+	bare401 := &api.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated"}
+	pending := &envTestRuntime{failure: &envinject.DeliveryError{Cause: envinject.ErrNotReady}}
+	offline := &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
+	const (
+		user      = iota // the record is this user's own scope
+		readOnly         // a plain user reading root's machine-wide copy: it cannot remove it
+		userScope        // the daemon ran as this user (P-06): the copy is in its home
+		managerFails
+	)
+	for _, tc := range []struct {
+		name     string
+		runtime  *envTestRuntime
+		noLogin  bool
+		vaultErr error // the recipe's vault fetch (recipeMachineEnvironment's answer)
+		scope    int
+		kind     string // "" = falls back to the copy
+	}{
+		{name: "403", runtime: &envTestRuntime{failure: controlRefusal(http.StatusForbidden, "forbidden")}, kind: envinject.AccessNoAccess},
+		{name: "410", runtime: &envTestRuntime{failure: controlRefusal(http.StatusGone, "user_machine_removed")}, kind: envinject.AccessRemoved},
+		{name: "invalid_grant", runtime: &envTestRuntime{failure: controlRefusal(http.StatusBadRequest, "invalid_grant")}, kind: envinject.AccessRevoked},
+		{name: "final 401", runtime: &envTestRuntime{failure: &envinject.DeliveryError{Cause: fmt.Errorf("renew: %w", enrollment.ErrRenewalRefused)}}, kind: envinject.AccessUnauthorized},
+		{name: "410, plain user", runtime: &envTestRuntime{failure: controlRefusal(http.StatusGone, "user_machine_removed")}, scope: readOnly, kind: envinject.AccessRemoved},
+		{name: "410, user scope", runtime: &envTestRuntime{failure: controlRefusal(http.StatusGone, "user_machine_removed")}, scope: userScope, kind: envinject.AccessRemoved},
+		{name: "410, removal fails", runtime: &envTestRuntime{failure: controlRefusal(http.StatusGone, "user_machine_removed")}, scope: managerFails, kind: envinject.AccessRemoved},
+		{name: "pending, recipe revoked", runtime: pending, vaultErr: fmt.Errorf("read the recipe's vaults: %w", &api.APIError{Status: http.StatusNotFound, Code: "not_found"}), kind: "recipe"},
+		{name: "pending, bare 401 then invalid_grant", runtime: pending, vaultErr: errors.Join(bare401, grant), kind: "recipe"},
+		{name: "values, final answer behind a permission error", runtime: &envTestRuntime{values: []string{"OWN=1"}}, vaultErr: errors.Join(&fs.PathError{Op: "open", Path: "recipe-key.json", Err: fs.ErrPermission}, grant), kind: "recipe"},
+		{name: "outage", runtime: &envTestRuntime{failure: &envinject.DeliveryError{Cause: offline}}},
+		{name: "503", runtime: &envTestRuntime{failure: controlRefusal(http.StatusServiceUnavailable, "authorization_unavailable")}},
+		{name: "bare 401", runtime: &envTestRuntime{failure: controlRefusal(http.StatusUnauthorized, "machine_identity_invalid")}},
+		{name: "pending", runtime: pending},
+		{name: "pending, recipe server unreachable", runtime: pending, vaultErr: fmt.Errorf("read the recipe's vaults: %w", offline)},
+		{name: "pending, bare 401 and its refresh 401", runtime: pending, vaultErr: errors.Join(bare401, &sessionauth.CredentialFailure{Cause: fmt.Errorf("refresh: %w", bare401)})},
+		{name: "runtime down"},
+		{name: "container root without a login", noLogin: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.noLogin {
+				home := t.TempDir()
+				t.Setenv("PAPERBOAT_CONFIG", filepath.Join(home, "config.json"))
+			} else {
+				loggedInForEnvRun(t, tc.runtime)
+			}
+			env := machineEnvTestEnv(t)
+			noServiceManager(t)
+			switch tc.scope {
+			case readOnly:
+				reader := env
+				reader.UserHome = t.TempDir()
+				envHookSystemEnv = func() systemenv.Env { return reader }
+			case userScope:
+				env.Home = t.TempDir()
+				own := env
+				envHookSystemEnv = func() systemenv.Env { return own }
+			case managerFails:
+				envHookSystemManager = func(systemenv.Env) systemenv.Manager { return failingManager{} }
+			}
+			if _, err := env.Install(map[string]string{"API_KEY": "recipe"}, nil); err != nil {
+				t.Fatal(err)
+			}
+			oldVault := recipeVaultEnvironment
+			t.Cleanup(func() { recipeVaultEnvironment = oldVault })
+			recipeVaultEnvironment = func(context.Context, *cobra.Command) ([]string, error) { return nil, tc.vaultErr }
+
+			root := newRootCommand()
+			root.SetOut(&bytes.Buffer{})
+			root.SetErr(&bytes.Buffer{})
+			// Not on PATH: reaching it means the ENV loaded (or fell back) and pb went on to start the command.
+			root.SetArgs([]string{"env", "run", "--", "pb-env-run-test-command-not-on-path"})
+			err := root.Execute()
+			started := err != nil && strings.Contains(err.Error(), "not found on PATH")
+			if tc.kind == "" {
+				if !started {
+					t.Fatalf("err = %v; want the command started on the machine copy", err)
+				}
+				if got := strings.Join(env.Values(), ","); got != "API_KEY=recipe" {
+					t.Fatalf("the copy changed after a non-final answer: %q", got)
+				}
+				return
+			}
+			if started || err == nil || !strings.Contains(err.Error(), "Paperboat ENV not loaded: access ended (") || !strings.Contains(err.Error(), "did not run") || !envAccessEnded(err) {
+				t.Fatalf("err = %v", err)
+			}
+			if tc.kind != "recipe" && !strings.Contains(err.Error(), "access ended ("+tc.kind+")") {
+				t.Fatalf("err = %v, want kind %s", err, tc.kind)
+			}
+			kept := len(env.Values()) > 0
+			if want := tc.scope == readOnly; kept != want {
+				t.Fatalf("copy kept = %v after the final answer (scope %d): %v", kept, tc.scope, env.Values())
+			}
+			if tc.scope == managerFails && !strings.Contains(err.Error(), "service manager refused") {
+				t.Fatalf("the failed removal is not reported: %v", err)
+			}
+		})
+	}
+}
+
+// The runtime's final-refusal code survives the trip to pb's client: each kind decodes to a typed AccessEndedError
+// that the hook shows as one reason with no values; an unknown kind is still final; pending stays non-final.
+func TestShellEnvironmentAccessEndedRoundTrip(t *testing.T) {
+	record := envHookRecord{Schema: envHookSchema, AccountID: "usr_1", WorkspaceID: "personal"}
+	for _, tc := range []struct {
+		failure error
+		kind    string
+	}{
+		{controlRefusal(http.StatusForbidden, "team_entitlement_required"), envinject.AccessNoAccess},
+		{controlRefusal(http.StatusGone, "user_machine_removed"), envinject.AccessRemoved},
+		{controlRefusal(http.StatusBadRequest, "invalid_grant"), envinject.AccessRevoked},
+		{&envinject.DeliveryError{Cause: enrollment.ErrRenewalRefused}, envinject.AccessUnauthorized},
+		{&envinject.DeliveryError{Cause: envinject.ErrNotReady}, ""},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			runtime.WriteShellEnvironmentFailure(w, tc.failure)
+		}))
+		result := requestShellEnvironment(context.Background(), server.URL, "token", runtime.ShellEnvironmentPath, record)
+		server.Close()
+		var ended *envinject.AccessEndedError
+		if final := errors.As(result.err, &ended); final != (tc.kind != "") || final && (ended.Kind != tc.kind || result.reason != "access ended ("+tc.kind+")") || len(result.values) != 0 || result.reason == "" {
+			t.Fatalf("%v: result %+v", tc.failure, result)
+		}
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":{"code":"environment_access_ended","kind":"$(evil)"}}`))
+	}))
+	defer server.Close()
+	result := requestShellEnvironment(context.Background(), server.URL, "token", runtime.ShellEnvironmentPath, record)
+	var ended *envinject.AccessEndedError
+	if !errors.As(result.err, &ended) || ended.Kind != "refused" || strings.Contains(result.reason, "evil") {
+		t.Fatalf("unknown kind: %+v", result)
+	}
+}

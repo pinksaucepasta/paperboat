@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
@@ -103,7 +104,8 @@ func withRecipeVaultValues(ctx context.Context, command *cobra.Command, values [
 	extra, err := recipeVaultEnvironment(ctx, command)
 	// A user who cannot read the recipe key (the pairing user's, 0600) or has none of their own gets
 	// the recipe part from the machine-wide record the daemon keeps; their own values load either way.
-	if denied := errors.Is(err, fs.ErrPermission); denied || err == nil && extra == nil {
+	// A final refusal joined with a permission error still wins.
+	if denied := errors.Is(err, fs.ErrPermission) && !sessionauth.RecipeAccessEnded(err); denied || err == nil && extra == nil {
 		extra, err = envHookSystemEnv().Values(), nil
 	}
 	if err != nil || len(extra) == 0 {

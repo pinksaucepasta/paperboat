@@ -28,7 +28,7 @@ func anyAPIError(err error, match func(*api.APIError) bool) bool {
 	if err == nil {
 		return false
 	}
-	if e, ok := err.(*api.APIError); ok && match(e) {
+	if e, ok := err.(*api.APIError); ok && e != nil && match(e) {
 		return true
 	}
 	switch wrapped := err.(type) {

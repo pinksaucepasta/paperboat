@@ -27,6 +27,22 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
+// layerControlRefusal is the control plane refusing an ENV request: a pending delivery for launches
+// (ErrNotReady, as before), typed by status and code so the shell environment tells a final refusal (403,
+// 410, invalid_grant) from one that may pass.
+func layerControlRefusal(status int, raw []byte) error {
+	var envelope struct {
+		Error *struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	refusal := &api.APIError{Status: status}
+	if json.Unmarshal(raw, &envelope) == nil && envelope.Error != nil {
+		refusal.Code = envelope.Error.Code
+	}
+	return errors.Join(envinject.ErrNotReady, refusal)
+}
+
 type layerControlResponseFailure struct{ cause error }
 
 func (layerControlResponseFailure) Error() string {
@@ -211,8 +227,9 @@ func (s *layerEnvironmentService) runLayerLookup(ctx context.Context, budget tim
 	s.lookupMu.Lock()
 	defer s.lookupMu.Unlock()
 	delete(s.lookups, binding)
-	// a refusal (pending) is an answer; a failure to read or verify one is not, and must not replace a good answer
-	if lookup.err == nil || envinject.LaunchNoticeFor(lookup.err) == envinject.LaunchNoticePending {
+	// a refusal (pending, or final) is an answer; a failure to read or verify one is not, and must not replace a good answer
+	_, ended := environmentAccessEnded(lookup.err)
+	if lookup.err == nil || ended || envinject.LaunchNoticeFor(lookup.err) == envinject.LaunchNoticePending {
 		if s.lastLayers == nil {
 			s.lastLayers = map[envinject.LaunchContext]layerAnswer{}
 		}
@@ -266,7 +283,7 @@ func (s *layerEnvironmentService) fetchLayerContext(ctx context.Context, binding
 		if bodyErr != nil {
 			return api.VaultLayerContext{}, layerControlResponseFailure{cause: errors.Join(envinject.ErrNotReady, bodyErr)}
 		}
-		return api.VaultLayerContext{}, envinject.ErrNotReady
+		return api.VaultLayerContext{}, layerControlRefusal(response.StatusCode, raw)
 	}
 	if bodyErr != nil {
 		return api.VaultLayerContext{}, bodyErr
@@ -477,10 +494,10 @@ func (s *layerEnvironmentService) registerLayerRecipient(ctx context.Context) er
 		return err
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return envinject.ErrNotReady
-	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, 4097))
+	if response.StatusCode != http.StatusOK {
+		return layerControlRefusal(response.StatusCode, raw)
+	}
 	if err != nil || len(raw) > 4096 {
 		return envinject.ErrInvalidSnapshot
 	}

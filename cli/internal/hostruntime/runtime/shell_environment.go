@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 )
 
@@ -102,14 +104,49 @@ func (h *shellEnvironmentHandler) ServeHTTP(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	values, err := h.environment(r.Context(), in)
-	switch {
-	case errors.Is(err, errShellEnvironmentAccount):
-		writeShellEnvironmentError(w, http.StatusForbidden, "account_mismatch")
-	case err != nil:
-		writeShellEnvironmentError(w, http.StatusServiceUnavailable, envinject.LaunchNoticeFor(err))
-	default:
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"values": values}})
+	if err != nil {
+		WriteShellEnvironmentFailure(w, err)
+		return
 	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"values": values}})
+}
+
+// WriteShellEnvironmentFailure answers a shell-environment request that failed with err: another account, a
+// final refusal (typed by kind, so pb never falls back to a local copy), or a delivery that may still come.
+func WriteShellEnvironmentFailure(w http.ResponseWriter, err error) {
+	if errors.Is(err, errShellEnvironmentAccount) {
+		writeShellEnvironmentError(w, http.StatusForbidden, "account_mismatch")
+		return
+	}
+	if kind, ok := environmentAccessEnded(err); ok {
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": envinject.ShellEnvironmentAccessEnded, "kind": kind}})
+		return
+	}
+	writeShellEnvironmentError(w, http.StatusServiceUnavailable, envinject.LaunchNoticeFor(err))
+}
+
+// environmentAccessEnded types Paperboat's final refusal to deliver this machine's ENV from the answer the
+// runtime holds: a 403, a 410, a 400 invalid_grant, or the terminal refusal of the machine credential's renewal
+// (a 401 the renewal could not fix). A bare 401 (the next renewal may fix it), a 5xx, an outage or a pending
+// delivery is not.
+func environmentAccessEnded(err error) (string, bool) {
+	if errors.Is(err, enrollment.ErrRenewalRefused) {
+		return envinject.AccessUnauthorized, true
+	}
+	var refusal *api.APIError
+	if !errors.As(err, &refusal) {
+		return "", false
+	}
+	switch {
+	case refusal.Status == http.StatusForbidden:
+		return envinject.AccessNoAccess, true
+	case refusal.Status == http.StatusGone:
+		return envinject.AccessRemoved, true
+	case refusal.Status == http.StatusBadRequest && refusal.Code == "invalid_grant":
+		return envinject.AccessRevoked, true
+	}
+	return "", false
 }
 
 // serveNames answers with names only. It is not cached, so turning the setting off applies at the next call.
@@ -118,12 +155,10 @@ func (h *shellEnvironmentHandler) serveNames(w http.ResponseWriter, r *http.Requ
 	defer cancel()
 	names, err := h.source.OwnerEnvironmentNames(ctx, in.WorkspaceID, in.AccountID)
 	switch {
-	case errors.Is(err, errShellEnvironmentAccount):
-		writeShellEnvironmentError(w, http.StatusForbidden, "account_mismatch")
 	case errors.Is(err, errEnvironmentNamesDisabled):
 		writeShellEnvironmentError(w, http.StatusForbidden, "names_listing_disabled")
 	case err != nil:
-		writeShellEnvironmentError(w, http.StatusServiceUnavailable, envinject.LaunchNoticeFor(err))
+		WriteShellEnvironmentFailure(w, err)
 	default:
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"names": names}})
 	}

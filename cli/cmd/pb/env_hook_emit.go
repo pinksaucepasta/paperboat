@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/shared/envname"
 	"github.com/spf13/cobra"
@@ -178,6 +179,7 @@ func requestShellEnvironment(ctx context.Context, endpoint, token, path string, 
 		} `json:"data"`
 		Error *struct {
 			Code string `json:"code"`
+			Kind string `json:"kind"`
 		} `json:"error"`
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, 2<<20)).Decode(&envelope); err != nil {
@@ -186,11 +188,17 @@ func requestShellEnvironment(ctx context.Context, endpoint, token, path string, 
 	if response.StatusCode == http.StatusOK && envelope.Data != nil {
 		return envHookResult{values: envelope.Data.Values, names: envelope.Data.Names}
 	}
-	code := ""
+	code, kind := "", ""
 	if envelope.Error != nil {
-		code = envelope.Error.Code
+		code, kind = envelope.Error.Code, envelope.Error.Kind
 	}
 	switch code {
+	case envinject.ShellEnvironmentAccessEnded: // final: no fallback to a local copy
+		if !envinject.KnownAccessEndedKind(kind) {
+			kind = "refused"
+		}
+		ended := &envinject.AccessEndedError{Kind: kind}
+		return envHookResult{reason: ended.Error(), err: ended}
 	case "account_mismatch":
 		return envHookResult{quiet: true}
 	case "names_listing_disabled":

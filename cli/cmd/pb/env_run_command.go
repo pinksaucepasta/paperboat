@@ -14,6 +14,7 @@ import (
 
 	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
@@ -106,12 +107,19 @@ const envRunRecipeWait = 30 * time.Second
 
 // loadEnvironmentForRun is the account's ENV plus, on a recipe machine, the recipe's values.
 func loadEnvironmentForRun(command *cobra.Command) ([]string, error) {
-	values, err := loadAccountEnvironment(command)
+	values, err := loadAccountEnvironmentForRun(command)
 	if !recipeMachineHere(command) {
 		return values, err
 	}
-	if sessionauth.RecipeAccessEnded(err) {
-		return nil, recipeAccessEndedForRun(envHookSystemEnv(), err)
+	if err != nil && !envAccessEnded(err) {
+		// The account path failing (pending, offline, no login) must not skip the recipe's own check: a final
+		// answer about the recipe from a reachable server ends the local copy too. Any other answer keeps it.
+		if vaultErr := recheckRecipeAccess(command); envAccessEnded(vaultErr) {
+			err = errors.Join(err, vaultErr)
+		}
+	}
+	if envAccessEnded(err) {
+		return nil, accessEndedForRun(envHookSystemEnv(), err)
 	}
 	machine := waitMachineRecipeValues(command.Context(), envHookSystemEnv(), envRunRecipeWait, 500*time.Millisecond, command.ErrOrStderr())
 	if err != nil {
@@ -125,20 +133,36 @@ func loadEnvironmentForRun(command *cobra.Command) ([]string, error) {
 	return systemenv.AddMissing(values, machine), nil
 }
 
-// loadAccountEnvironment is loadAccountEnvironmentForRun; tests swap it.
-var loadAccountEnvironment = loadAccountEnvironmentForRun
+// recheckRecipeAccess asks the server for the recipe's vaults, bounded like the account load, for its answer only.
+func recheckRecipeAccess(command *cobra.Command) error {
+	ctx, cancel := context.WithTimeout(command.Context(), envRunBudget)
+	defer cancel()
+	_, err := recipeVaultEnvironment(ctx, command)
+	return err
+}
 
-// recipeAccessEndedForRun: the server said, finally, that this machine may no longer read its recipe
-// (P-21), so the command does not run on the local copy. Where the daemon would remove that copy (its
-// own scope, not root's machine-wide copy read by a plain user) it goes now, as the daemon's
-// `pb env hook --install --system` does on the same answer.
-func recipeAccessEndedForRun(env systemenv.Env, err error) error {
-	message := "Paperboat ENV not loaded: this machine's recipe access ended (the recipe was revoked or this machine was removed)"
+// envAccessEnded: Paperboat said, finally, that this machine may no longer read its ENV: the recipe's (the
+// recipe session or the recipe itself, P-21) or the account's, as the runtime reports it.
+func envAccessEnded(err error) bool {
+	var ended *envinject.AccessEndedError
+	return errors.As(err, &ended) || sessionauth.RecipeAccessEnded(err)
+}
+
+// accessEndedForRun: the command does not run on the local copy after Paperboat's final answer. Where the
+// daemon would remove that copy (its own scope, not root's machine-wide copy read by a plain user) it goes
+// now, as the daemon's `pb env hook --install --system` does on the same answer.
+func accessEndedForRun(env systemenv.Env, err error) error {
+	kind := "the recipe was revoked or this machine was removed"
+	var ended *envinject.AccessEndedError
+	if errors.As(err, &ended) {
+		kind = ended.Kind
+	}
+	message := "Paperboat ENV not loaded: access ended (" + kind + ")"
 	if env.UserHome == "" {
 		if removeErr := declineRecipeEnv(env); removeErr != nil {
 			return envCommandError(errors.Join(err, removeErr), message+"; "+removeErr.Error()+"; the command did not run.")
 		}
-		message += "; its recipe ENV was removed from this machine"
+		message += "; the recipe ENV was removed from this machine"
 	}
 	return envCommandError(err, message+"; the command did not run.")
 }
