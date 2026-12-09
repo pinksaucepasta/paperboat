@@ -161,6 +161,7 @@ func TestRecipeRefreshRemovesTheEnvOfARejectedMachine(t *testing.T) {
 		removed bool
 	}{
 		{"rejected", &api.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated"}, true},
+		{"revoked", &api.APIError{Status: http.StatusNotFound, Code: "not_found"}, true},
 		{"outage", &api.APIError{Status: http.StatusServiceUnavailable, Code: "unavailable"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

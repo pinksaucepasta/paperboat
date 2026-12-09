@@ -448,10 +448,12 @@ func refreshRecipe(ctx context.Context, steps *health.Registry, applier *recipeA
 		// Only a recipe machine runs this loop (main.go), so a refusal here is a failure to show and
 		// retry, never a reason to stop silently.
 		state, err := fetch(stepCtx)
+		ended := recipeAccessEnded(err)
 		if err == nil {
 			err = applyRecipeState(stepCtx, applier, configPath, state, report)
+			ended = errors.Is(err, api.ErrUnauthenticated)
 		}
-		if errors.Is(err, api.ErrUnauthenticated) {
+		if ended {
 			if forgetErr := applier.forgetRecipeEnv(); forgetErr != nil {
 				err = errors.Join(err, forgetErr)
 			}
@@ -498,6 +500,14 @@ func applyRecipeState(ctx context.Context, applier *recipeApplier, configPath st
 	}
 	sections, err := applier.apply(ctx, state.Revision, r)
 	return errors.Join(err, report(ctx, state.Revision, sections, public))
+}
+
+// recipeAccessEnded reports that the server says this machine may no longer read its recipe: the
+// session is rejected (401: the machine was removed, or the recipe rotated without it) or GET
+// /v1/recipe-machine answers 404 (the recipe was revoked). An outage or any other answer is not.
+func recipeAccessEnded(err error) bool {
+	var apiErr *api.APIError
+	return errors.Is(err, api.ErrUnauthenticated) || errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound
 }
 
 // recipeStepError names a rejected recipe session in the recipe's terms: its credential comes from the

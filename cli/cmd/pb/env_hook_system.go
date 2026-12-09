@@ -66,7 +66,7 @@ func runSystemEnvironmentHook(command *cobra.Command, install bool) error {
 			if err != nil {
 				return fmt.Errorf("install the recipe ENV: %w; %s", err, installFix(env))
 			}
-			_, err = fmt.Fprintf(out, "Machine-wide recipe ENV (%d values) in %s.\n", len(values), strings.Join(written, ", "))
+			_, err = fmt.Fprintf(out, "%s (%d values) in %s. It reaches %s.%s\n", recipeEnvScopeName(env), len(values), strings.Join(written, ", "), env.Reach(), machineWideHint(env))
 			return err
 		}
 	}
@@ -86,13 +86,30 @@ func runSystemEnvironmentHook(command *cobra.Command, install bool) error {
 	return err
 }
 
-// systemEnvironmentHookStatus is the machine-wide line of `pb env hook --status`.
+// recipeEnvScopeName names the scope of the recipe ENV in pb's messages: machine-wide (root or an
+// administrator installed it) or this user's only (the daemon runs as the signed-in user, P-06).
+func recipeEnvScopeName(env systemenv.Env) string {
+	if env.MachineWide() {
+		return "Machine-wide recipe ENV"
+	}
+	return "Recipe ENV for this user only"
+}
+
+// machineWideHint says how to reach what a user-scope install does not.
+func machineWideHint(env systemenv.Env) string {
+	if env.MachineWide() {
+		return ""
+	}
+	return " Machine-wide (system services, other users, launchd jobs) needs `sudo pb env hook --install --system` (Windows: from an elevated prompt)."
+}
+
+// systemEnvironmentHookStatus is the recipe ENV line of `pb env hook --status`: its scope and what it reaches.
 func systemEnvironmentHookStatus(env systemenv.Env) string {
 	record, err := env.ReadRecord()
 	if err != nil {
-		return "Machine-wide recipe ENV: not installed."
+		return recipeEnvScopeName(env) + ": not installed."
 	}
-	return fmt.Sprintf("Machine-wide recipe ENV: %d values in %s, the service manager and pb exec/ssh. Running services see changes after they restart.", len(record.Values), strings.Join(record.Files, ", "))
+	return fmt.Sprintf("%s: %d values in %s; it reaches %s. Running services see changes after they restart.%s", recipeEnvScopeName(env), len(record.Values), strings.Join(record.Files, ", "), env.Reach(), machineWideHint(env))
 }
 
 // installFix says what to do when the install fails: the machine-wide copy needs root or an

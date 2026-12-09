@@ -214,7 +214,41 @@ func (e Env) userFiles() []File {
 	if dir := home(".config", "fish"); e.Exists(dir) {
 		files = append(files, File{Path: filepath.Join(dir, "conf.d", "paperboat-env.fish"), Kind: KindFishExports})
 	}
+	// The user's own systemd manager (`systemctl --user` units) reads its DefaultEnvironment from
+	// ~/.config/systemd/user.conf.d when it starts; HostManager sets the running one (P-06).
+	if e.Systemd() {
+		files = append(files, File{Path: home(".config", "systemd", "user.conf.d", "paperboat-env.conf"), Kind: KindSystemd})
+	}
 	return files
+}
+
+// MachineWide reports whether this scope reaches every user and the system services (root or an
+// administrator installed it); otherwise it reaches only this user's shells, pb exec/ssh and this
+// user's own service-manager jobs.
+func (e Env) MachineWide() bool { return e.Home == "" }
+
+// Reach says in words which processes get the values of this scope, for pb's messages.
+func (e Env) Reach() string {
+	if e.MachineWide() {
+		switch {
+		case e.GOOS == "windows":
+			return "every new process on this machine (machine environment)"
+		case e.GOOS == "darwin":
+			return "every user's shells, pb exec/ssh and launchd jobs"
+		case e.Systemd():
+			return "every user's shells and sessions, pb exec/ssh and systemd services"
+		}
+		return "every user's shells and sessions and pb exec/ssh"
+	}
+	switch {
+	case e.GOOS == "windows":
+		return "this user's new processes and scheduled tasks (user environment), not other users or services running as SYSTEM"
+	case e.GOOS == "darwin":
+		return "this user's shells and pb exec/ssh, not launchd jobs or other users"
+	case e.Systemd():
+		return "this user's shells, pb exec/ssh and `systemctl --user` units, not system services or other users"
+	}
+	return "this user's shells and pb exec/ssh, not other users"
 }
 
 // reserved names are never set machine-wide: they would break every process, not add a value.

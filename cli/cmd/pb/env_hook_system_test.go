@@ -222,3 +222,25 @@ func noServiceManager(t *testing.T) {
 	envHookSystemManager = func(systemenv.Env) systemenv.Manager { return nil }
 	t.Cleanup(func() { envHookSystemManager = old })
 }
+
+// pb says which scope the recipe ENV has and what it reaches (P-06): a user-scope install names what
+// it does not reach and how to get machine-wide; a machine-wide one does not.
+func TestRecipeEnvStatusNamesItsScope(t *testing.T) {
+	env := machineEnvTestEnv(t)
+	noServiceManager(t)
+	if _, err := env.Install(map[string]string{"A": "1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := systemEnvironmentHookStatus(env); !strings.HasPrefix(got, "Machine-wide recipe ENV: 1 values") || strings.Contains(got, "sudo") {
+		t.Fatalf("machine scope: %q", got)
+	}
+	user := machineEnvTestEnv(t)
+	user.Home = filepath.Join(user.Root, "home")
+	if _, err := user.Install(map[string]string{"A": "1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := systemEnvironmentHookStatus(user)
+	if !strings.HasPrefix(got, "Recipe ENV for this user only: 1 values") || !strings.Contains(got, "not other users") || !strings.Contains(got, "sudo pb env hook --install --system") {
+		t.Fatalf("user scope: %q", got)
+	}
+}
