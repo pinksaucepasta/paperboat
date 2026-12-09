@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 
@@ -15,8 +16,8 @@ import (
 )
 
 // openTrusted opens path without following a reparse point (FILE_FLAG_OPEN_REPARSE_POINT; a link in its place is
-// refused) and checks the opened handle: a regular file whose owner is SYSTEM or Administrators. root\ itself has
-// a protected SYSTEM + Administrators DACL (Ensure), so no other account can create or replace a file there.
+// refused) and checks the opened handle: a regular file, owned by SYSTEM or Administrators and writable by nobody
+// else (adminOnly). Its directory must pass CheckAdminOnly too, as the Unix side checks the parent.
 func openTrusted(path string) (*os.File, error) {
 	path = filepath.Clean(path)
 	name, err := windows.UTF16PtrFromString(windowssecurity.LongPath(path))
@@ -32,30 +33,95 @@ func openTrusted(path string) (*os.File, error) {
 		}
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
 	}
-	var info windows.ByHandleFileInformation
-	if err := windows.GetFileInformationByHandle(handle, &info); err != nil {
+	if err := checkTrustedHandle(handle, path); err != nil {
 		windows.CloseHandle(handle)
-		return nil, &os.PathError{Op: "stat", Path: path, Err: err}
+		return nil, err
 	}
-	if info.FileAttributes&(windows.FILE_ATTRIBUTE_REPARSE_POINT|windows.FILE_ATTRIBUTE_DIRECTORY) != 0 {
+	if err := CheckAdminOnly(filepath.Dir(path)); err != nil {
 		windows.CloseHandle(handle)
-		return nil, fmt.Errorf("%s is not a regular file", path)
-	}
-	if !trustedHandleOwner(handle) {
-		windows.CloseHandle(handle)
-		return nil, fmt.Errorf("%s is not owned by SYSTEM or Administrators", path)
+		return nil, err
 	}
 	return os.NewFile(uintptr(handle), path), nil
 }
 
-func trustedHandleOwner(handle windows.Handle) bool {
-	for _, known := range []windows.WELL_KNOWN_SID_TYPE{windows.WinLocalSystemSid, windows.WinBuiltinAdministratorsSid} {
-		sid, err := windows.CreateWellKnownSid(known)
-		if err == nil && windowssecurity.HandleOwnerMatchesSID(handle, sid) {
-			return true
+func checkTrustedHandle(handle windows.Handle, path string) error {
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(handle, &info); err != nil {
+		return &os.PathError{Op: "stat", Path: path, Err: err}
+	}
+	if info.FileAttributes&(windows.FILE_ATTRIBUTE_REPARSE_POINT|windows.FILE_ATTRIBUTE_DIRECTORY) != 0 {
+		return fmt.Errorf("%s is not a regular file", path)
+	}
+	descriptor, err := windows.GetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return fmt.Errorf("%s: the security descriptor could not be read: %w", path, err)
+	}
+	return adminOnly(descriptor, path)
+}
+
+// CheckAdminOnly requires path (a file or directory) to be no reparse point, owned by SYSTEM, Administrators or
+// TrustedInstaller, and writable by nobody else: the Windows half of the Unix "root-owned, not writable by others"
+// rule. paperboatd's packages (rootupdate) use it for what they trust outside root\.
+func CheckAdminOnly(path string) error {
+	name, err := windows.UTF16PtrFromString(windowssecurity.LongPath(path))
+	if err != nil {
+		return err
+	}
+	attributes, err := windows.GetFileAttributes(name)
+	if err != nil {
+		return &os.PathError{Op: "stat", Path: path, Err: err}
+	}
+	if attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return fmt.Errorf("%s is a link", path)
+	}
+	descriptor, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return fmt.Errorf("%s: the security descriptor could not be read: %w", path, err)
+	}
+	return adminOnly(descriptor, path)
+}
+
+// writeAccess is any right that lets a holder change a file or a directory's entries.
+const writeAccess = windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA | windows.FILE_WRITE_EA | windows.FILE_WRITE_ATTRIBUTES |
+	0x40 /* FILE_DELETE_CHILD */ | windows.DELETE | windows.WRITE_DAC | windows.WRITE_OWNER | windows.GENERIC_WRITE | windows.GENERIC_ALL
+
+// trustedInstaller is NT SERVICE\TrustedInstaller, which owns and may write Program Files.
+const trustedInstaller = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+
+// adminOnly: an admin owner, a DACL (a NULL DACL grants everyone everything), and no allow entry with a write right
+// for any other SID (inherit-only entries apply to children, not to this object).
+func adminOnly(descriptor *windows.SECURITY_DESCRIPTOR, path string) error {
+	if descriptor == nil || !descriptor.IsValid() {
+		return fmt.Errorf("%s has no valid security descriptor", path)
+	}
+	owner, _, err := descriptor.Owner()
+	if err != nil || owner == nil || !adminSID(owner) {
+		return fmt.Errorf("%s is not owned by SYSTEM or Administrators", path)
+	}
+	dacl, _, err := descriptor.DACL()
+	if err != nil {
+		return fmt.Errorf("%s: its access list could not be read: %w", path, err)
+	}
+	if dacl == nil {
+		return fmt.Errorf("%s grants everyone full control", path)
+	}
+	for index := uint32(0); index < uint32(dacl.AceCount); index++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if windows.GetAce(dacl, index, &ace) != nil || ace == nil {
+			return fmt.Errorf("%s: its access list could not be read", path)
+		}
+		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || ace.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0 || ace.Mask&writeAccess == 0 {
+			continue
+		}
+		if sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart)); !adminSID(sid) {
+			return fmt.Errorf("%s is writable by %s", path, sid.String())
 		}
 	}
-	return false
+	return nil
+}
+
+func adminSID(sid *windows.SID) bool {
+	return sid.IsWellKnown(windows.WinLocalSystemSid) || sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) || sid.String() == trustedInstaller
 }
 
 // rootFileDACL is root\'s access for one file: SYSTEM and Administrators only, protected. The owner is the
