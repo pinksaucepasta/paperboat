@@ -12,10 +12,9 @@ import (
 	"syscall"
 )
 
-// SupervisorFDEnv names the descriptor (always 3) on which paperboatd gives the host child its private channel.
-// The host child asks paperboatd for root work (keep-awake) by creating a fresh socket pair per request and sending
-// one end over this channel (SCM_RIGHTS); paperboatd serves the request on that end. Only the host child holds the
-// channel, so there is no socket on disk and no peer check (ARCH-SIMPLIFY 2.2).
+// SupervisorFDEnv names the descriptor (always 3) on which paperboatd gives the host child its pipe (AMENDMENT 1
+// A1): the child writes "ready\n" once its work socket listens and exits when the pipe reads EOF. Root work the
+// host child needs (keep-awake) goes over the admin socket (adminapi.OpKeepAwake).
 const SupervisorFDEnv = "PAPERBOAT_SUPERVISOR_FD"
 
 // SupervisorFD is the descriptor number the channel has in the host child (the first of exec.Cmd.ExtraFiles).
@@ -48,37 +47,6 @@ func socketpair() ([2]int, error) {
 	syscall.CloseOnExec(fds[0])
 	syscall.CloseOnExec(fds[1])
 	return fds, nil
-}
-
-// ReceivedConns turns the descriptors of one received message into connections: the first socket only, every
-// other descriptor closed unread.
-func ReceivedConns(oob []byte) []net.Conn {
-	messages, err := syscall.ParseSocketControlMessage(oob)
-	if err != nil {
-		return nil
-	}
-	var result []net.Conn
-	for _, message := range messages {
-		fds, err := syscall.ParseUnixRights(&message)
-		if err != nil {
-			continue
-		}
-		for _, fd := range fds {
-			syscall.CloseOnExec(fd)
-			file := os.NewFile(uintptr(fd), "paperboatd-request")
-			connection, err := net.FileConn(file)
-			file.Close()
-			if err != nil {
-				continue
-			}
-			if len(result) > 0 {
-				connection.Close() // one connection per message
-				continue
-			}
-			result = append(result, connection)
-		}
-	}
-	return result
 }
 
 var (
@@ -116,16 +84,6 @@ func supervisorChannel() (*net.UnixConn, error) {
 	return childChannel, childChannelErr
 }
 
-// DialSupervisor opens one connection to paperboatd over the channel it gave this host child (a keep-awake
-// request in the host-service protocol).
-func DialSupervisor() (*net.UnixConn, error) {
-	channel, err := supervisorChannel()
-	if err != nil {
-		return nil, err
-	}
-	return HandOver(channel)
-}
-
 // NotifySupervisorReady tells paperboatd the host child's work socket listens (AMENDMENT 1 A1). P3 calls it.
 func NotifySupervisorReady() error {
 	channel, err := supervisorChannel()
@@ -156,26 +114,4 @@ func SupervisorGone() <-chan struct{} {
 		}
 	}()
 	return gone
-}
-
-// HandOver sends one end of a fresh socket pair over channel and returns the other end.
-func HandOver(channel *net.UnixConn) (*net.UnixConn, error) {
-	fds, err := socketpair()
-	if err != nil {
-		return nil, err
-	}
-	mine := os.NewFile(uintptr(fds[0]), "paperboatd-request")
-	defer mine.Close()
-	childChannelMu.Lock()
-	_, _, err = channel.WriteMsgUnix([]byte{0}, syscall.UnixRights(fds[1]), nil)
-	childChannelMu.Unlock()
-	syscall.Close(fds[1])
-	if err != nil {
-		return nil, err
-	}
-	connection, err := net.FileConn(mine)
-	if err != nil {
-		return nil, err
-	}
-	return connection.(*net.UnixConn), nil
 }

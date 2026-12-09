@@ -306,3 +306,40 @@ func TestPaperboatdRunStartsSessionsAndReportsReady(t *testing.T) {
 		t.Fatal("stopping paperboatd did not stop the host child")
 	}
 }
+
+type sshPlatform struct {
+	*fakePlatform
+	got adminapi.SSHAuthorizedKeysArgs
+}
+
+func (p *sshPlatform) ReconcileSSHAuthorizedKeys(_ context.Context, args adminapi.SSHAuthorizedKeysArgs) (bool, error) {
+	p.got = args
+	return true, nil
+}
+
+// OpSSHAuthorizedKeys goes to a platform that keeps sshd's keys (Windows) after the bounds check; others answer
+// unavailable. OpUpdateSettings is root-only.
+func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
+	platform := &sshPlatform{fakePlatform: &fakePlatform{root: true}}
+	d := testPaperboatd(t, platform.fakePlatform)
+	d.platform = platform
+	args := adminapi.SSHAuthorizedKeysArgs{Keys: []string{"ssh-ed25519 AAAA"}, Principal: "alice"}
+	if err := d.SSHAuthorizedKeys(context.Background(), args); err != nil || platform.got.Principal != "alice" {
+		t.Fatalf("reconcile: %v (%+v)", err, platform.got)
+	}
+	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{Keys: make([]string, 65), Principal: "alice"}); err == nil {
+		t.Fatal("65 keys were accepted")
+	}
+	plain := testPaperboatd(t, &fakePlatform{root: true})
+	if err := plain.SSHAuthorizedKeys(context.Background(), args); !errors.Is(err, errNoSSHKeys) {
+		t.Fatalf("a platform without sshd keys: %v", err)
+	}
+	enabled := false
+	user := testPaperboatd(t, &fakePlatform{root: false})
+	if err := user.UpdateSettings(context.Background(), adminapi.UpdateSettingsArgs{Enabled: &enabled}); !errors.Is(err, errUnavailableUserMode) {
+		t.Fatalf("update settings in user mode: %v", err)
+	}
+	if err := plain.UpdateSettings(context.Background(), adminapi.UpdateSettingsArgs{Enabled: &enabled}); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -25,10 +25,8 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
-	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
@@ -41,10 +39,9 @@ import (
 // the Unix supervisor.Platform and the start sequence; the shared logic is paperboatd.go.
 
 const (
-	paperboatdExitConfig = 78 // sysexits EX_CONFIG: the environment or state is wrong, not the machine
-	userDirLimit         = 5 * time.Minute
-	userDirOutputLimit   = 64 << 10
-	sessionsStopLimit    = 30 * time.Second
+	userDirLimit       = 5 * time.Minute
+	userDirOutputLimit = 64 << 10
+	sessionsStopLimit  = 30 * time.Second
 )
 
 // PaperboatdOptions are `pb daemon`'s flags.
@@ -156,9 +153,11 @@ type unixPlatform struct {
 	lang       string
 	stdout     io.Writer
 	stderr     io.Writer
+	container  bool
 	// hostEnv is added to the host child's environment (the container sshd's host key directory).
-	hostEnv   map[string]string
-	keepAwake *hostservice.Server
+	hostEnv map[string]string
+	// keepAwake is the absorbed host-service applier (systemd-inhibit, the macOS power assertion); nil in user mode.
+	keepAwake hostservice.Applier
 	// account resolves the login user; user mode uses the running account.
 	account func(statedir.Install) (childAccount, error)
 }
@@ -247,8 +246,7 @@ func ensureDirByFD(path string, mode os.FileMode, uid, gid int, adopt bool) erro
 }
 
 // unixHost is a running host child and paperboatd's end of its pipe (fd 3 in the child, AMENDMENT 1 A1). The
-// child writes "ready\n" once its work socket listens; it hands over keep-awake requests as a 0 byte carrying one
-// socket (SCM_RIGHTS), served with the absorbed host-service protocol. Closing the pipe tells the child to exit.
+// child writes "ready\n" once its work socket listens; closing the pipe tells it to exit.
 type unixHost struct {
 	command  *exec.Cmd
 	channel  *net.UnixConn
@@ -319,7 +317,7 @@ func (p *unixPlatform) StartHost(ctx context.Context, record statedir.Install, e
 	host := &unixHost{command: command, channel: parent, ready: make(chan struct{}), done: make(chan struct{})}
 	go func() {
 		defer safego.Report()
-		p.readChannel(context.WithoutCancel(ctx), host)
+		p.readChannel(host)
 	}()
 	go func() {
 		err := command.Wait()
@@ -342,21 +340,14 @@ func exitStatus(err error) int {
 	}
 }
 
-// readChannel reads the host child's pipe until it closes: "ready\n" closes host.ready; a 0 byte with a socket is
-// one keep-awake request, served before the next read.
-func (p *unixPlatform) readChannel(ctx context.Context, host *unixHost) {
+// readChannel reads the host child's pipe until it closes: the line "ready" closes host.ready.
+func (p *unixPlatform) readChannel(host *unixHost) {
 	buffer := make([]byte, 64)
-	oob := make([]byte, syscall.CmsgSpace(4*4))
 	var line []byte
 	for {
-		n, oobn, _, _, err := host.channel.ReadMsgUnix(buffer, oob)
-		if err != nil || n == 0 && oobn == 0 {
-			return
-		}
-		conns := hostservice.ReceivedConns(oob[:oobn])
+		n, err := host.channel.Read(buffer)
 		for _, b := range buffer[:n] {
 			switch {
-			case b == 0: // a handoff marker; its socket arrived with this message
 			case b == '\n':
 				if string(line) == "ready" {
 					select {
@@ -370,12 +361,8 @@ func (p *unixPlatform) readChannel(ctx context.Context, host *unixHost) {
 				line = append(line, b)
 			}
 		}
-		for _, connection := range conns {
-			if p.keepAwake == nil {
-				connection.Close()
-				continue
-			}
-			p.keepAwake.ServeConn(ctx, connection)
+		if err != nil {
+			return
 		}
 	}
 }
@@ -501,15 +488,16 @@ func chownTreeFD(dirfd, uid, gid, depth int) error {
 	return result
 }
 
-// KeepAwake applies the remembered keep-awake policy (on) or releases it (off) with the absorbed applier.
+// KeepAwake keeps the computer awake (on) or lets it sleep with the absorbed host-service applier.
 func (p *unixPlatform) KeepAwake(ctx context.Context, on bool) error {
 	if p.keepAwake == nil {
 		return errUnavailableUserMode
 	}
-	if !on {
-		return p.keepAwake.Close(ctx)
+	mode := hostservice.AllowSleep
+	if on {
+		mode = hostservice.KeepAwake
 	}
-	return p.keepAwake.Start(ctx)
+	return p.keepAwake.Apply(ctx, mode)
 }
 
 // Restart replaces this paperboatd in place (same PID: a container's PID 1 survives, AMENDMENT 1 A3). The host
@@ -627,20 +615,6 @@ func foregroundRunning() bool { return paperboatdSeen() }
 // without creating anything: `docker exec pb login` has no supervisor environment of its own.
 func foregroundSupervisorSeen() bool { return noServiceManager() && paperboatdSeen() }
 
-// reportPaperboatdFailure prints and reports a failed start; refusals and stops are observed, anything else is
-// sent with a support reference.
-func reportPaperboatdFailure(ctx context.Context, stderr io.Writer, err error) {
-	message := "paperboatd: " + err.Error()
-	var refusal paperboatdRefusal
-	if ctx.Err() != nil || errors.As(err, &refusal) || runtimeCausesOnly(err, context.Canceled, context.DeadlineExceeded, syscall.EROFS, syscall.ENOSPC, syscall.EDQUOT, os.ErrPermission) {
-		fmt.Fprintln(stderr, message)
-		observeRuntimeFailure(ctx, "daemon", err)
-		return
-	}
-	fault := errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "daemon", "command", "unexpected_cli_failure", err)
-	fmt.Fprintln(stderr, message+"\npaperboatd: Support reference: "+fault.SupportReference+". Run `pb bugreport --upload` to send the details.")
-}
-
 // enrollmentFromEnvironment is the host child's stdin on a first container start: the one-shot credential the
 // deployment set, never placed in the child's environment or a file.
 func enrollmentFromEnvironment(environ func(string) string) []byte {
@@ -652,9 +626,10 @@ func enrollmentFromEnvironment(environ func(string) string) []byte {
 	return data
 }
 
-// RunPaperboatd is `pb daemon` and `pb daemon --foreground`. The return value is the process exit status.
-// TODO(l9-p2): wire in main.go (P3 owns daemoncmd/main.go): the daemon RunE calls RunPaperboatd.
-func RunPaperboatd(ctx context.Context, options PaperboatdOptions, stdout, stderr io.Writer) int {
+// RunDaemon is `pb daemon` and `pb daemon --foreground` on Linux and macOS: the one-per-machine lock, then the
+// shared RunPaperboatd with the Unix platform.
+// TODO(l9-p2): wire in main.go (P3 owns daemoncmd/main.go): the daemon RunE calls paperboatdRunE.
+func RunDaemon(ctx context.Context, options PaperboatdOptions, stdout, stderr io.Writer) int {
 	ctx, stopSignals := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer stopSignals()
 	fail := func(err error) int {
@@ -665,7 +640,6 @@ func RunPaperboatd(ctx context.Context, options PaperboatdOptions, stdout, stder
 		return paperboatdExitConfig
 	}
 	root := os.Geteuid() == 0
-	container := options.Foreground || noServiceManager() || !root
 	if !root {
 		// User mode: this process is the login user; statedir resolves under its own state home.
 		if err := os.Setenv(usermode.Env, "1"); err != nil {
@@ -679,8 +653,6 @@ func RunPaperboatd(ctx context.Context, options PaperboatdOptions, stdout, stder
 	if err != nil {
 		return fail(fmt.Errorf("resolving the pb executable failed: %w", err))
 	}
-	// Order (P7 review): lock, root's directories (refusing ones another account made), install record, user
-	// directories, then the pending-update check, so nothing root restores comes from a directory it does not own.
 	lock, held, err := lockPaperboatd()
 	if err != nil {
 		return fail(fmt.Errorf("taking the service lock failed: %w", err))
@@ -689,59 +661,50 @@ func RunPaperboatd(ctx context.Context, options PaperboatdOptions, stdout, stder
 		return fail(paperboatdRefusal("the Paperboat service is already running on this computer"))
 	}
 	defer lock.Close()
-	platform := &unixPlatform{executable: executable, root: root, lang: os.Getenv("LANG"), stdout: stdout, stderr: stderr, account: lookupChildAccount}
-	if err := platform.prepareRootSide(); err != nil {
-		return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err))
-	}
-	record, err := readOrCreateInstall(container, os.Getenv)
-	if err != nil {
-		return fail(err)
-	}
-	if !root && record.UID != os.Geteuid() {
-		return fail(paperboatdRefusal(fmt.Sprintf("Paperboat on this computer is used by %s; start the service as that account or as root", record.LoginUser)))
-	}
-	if !root {
+	return RunPaperboatd(ctx, newUnixPlatform(executable, root, options.Foreground || noServiceManager() || !root, stdout, stderr))
+}
+
+func newUnixPlatform(executable string, root, container bool, stdout, stderr io.Writer) *unixPlatform {
+	platform := &unixPlatform{executable: executable, root: root, container: container, lang: os.Getenv("LANG"), stdout: stdout, stderr: stderr, account: lookupChildAccount}
+	if root {
+		platform.keepAwake = hostservice.NewPlatformApplier(filepath.Join(statedir.RootDir(), "power-baseline.json"))
+	} else {
 		platform.account = func(record statedir.Install) (childAccount, error) {
 			// User mode: the children are this account; a --user container may have no passwd entry for it.
 			return childAccount{Name: record.LoginUser, UID: uint32(os.Geteuid()), GID: uint32(os.Getegid()), Home: record.Home, Shell: loginShell(record.LoginUser)}, nil
 		}
 	}
-	if _, err := platform.account(record); err != nil {
-		return fail(err)
-	}
-	if err := platform.PrepareDirs(record); err != nil {
-		return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err))
-	}
-	if root {
-		// A pending update that already failed to start once is rolled back (and paperboatd restarted) here.
-		// Whatever goes wrong, keep serving the current binary: exiting would only loop under Restart=always.
-		if err := rootupdate.EarlyStart(ctx, platform.Restart); err != nil {
-			fmt.Fprintln(stderr, "paperboatd: checking the pending update failed; continuing with this version:", err)
-		}
-	}
-	if root {
-		applier := hostservice.NewPlatformApplier(filepath.Join(statedir.RootDir(), "power-baseline.json"))
-		keepAwake, err := hostservice.New(hostservice.Config{StatePath: filepath.Join(statedir.RootDir(), "availability-policy.json"), Applier: applier, Version: buildinfo.Version})
-		if err != nil {
-			return fail(fmt.Errorf("reading the keep-awake policy failed: %w", err))
-		}
-		platform.keepAwake = keepAwake
-		if err := platform.KeepAwake(ctx, true); err != nil {
-			fmt.Fprintln(stderr, "paperboatd: keeping the computer awake failed:", err)
-		}
-		defer func() { _ = keepAwake.Close(context.Background()) }()
-	}
-	platform.hostEnv = startContainerSSHD(ctx, container, stderr)
-	d := newPaperboatd(platform, record, stdout, stderr)
-	d.container = container
-	if container {
-		d.enrollment = enrollmentFromEnvironment(os.Getenv)
-	}
-	admin, err := adminapi.ListenUnix()
-	if err != nil {
-		fmt.Fprintln(stderr, "paperboatd: the admin socket is unavailable:", err)
-		admin = nil
-	}
-	d.run(ctx, admin)
-	return 0
+	return platform
 }
+
+// --- platformHooks: lock, root dirs, install record, user dirs, then the pending update (P7 review order) ---
+
+func (p *unixPlatform) output() (io.Writer, io.Writer) { return p.stdout, p.stderr }
+
+// readInstall reads the record, or creates it without a service manager, and checks the login user resolves.
+func (p *unixPlatform) readInstall() (statedir.Install, error) {
+	record, err := readOrCreateInstall(p.container, os.Getenv)
+	if err != nil {
+		return statedir.Install{}, err
+	}
+	if !p.root && record.UID != os.Geteuid() {
+		return statedir.Install{}, paperboatdRefusal(fmt.Sprintf("Paperboat on this computer is used by %s; start the service as that account or as root", record.LoginUser))
+	}
+	if _, err := p.account(record); err != nil {
+		return statedir.Install{}, err
+	}
+	return record, nil
+}
+
+// started runs the container's sshd and hands over the container's enrollment credential.
+func (p *unixPlatform) started(ctx context.Context, record statedir.Install) ([]byte, bool) {
+	p.hostEnv = startContainerSSHD(ctx, p.container, p.stderr)
+	if !p.container {
+		return nil, false
+	}
+	return enrollmentFromEnvironment(os.Getenv), true
+}
+
+func listenAdmin() (net.Listener, error) { return adminapi.ListenUnix() }
+
+var _ platformHooks = (*unixPlatform)(nil)

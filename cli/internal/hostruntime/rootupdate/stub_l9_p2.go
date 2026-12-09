@@ -5,6 +5,8 @@ package rootupdate
 import (
 	"context"
 	"encoding/json"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 )
 
 // Deps is the subset of P7's Deps that paperboatd sets.
@@ -21,3 +23,8 @@ func State() (json.RawMessage, error)                                           
 func ConfirmOrRollback(ctx context.Context, ready func(context.Context) bool) error { return nil }
 func EarlyStart(ctx context.Context, restart func(context.Context) error) error     { return nil }
 func SetChannel(channel string) error                                               { return nil }
+
+func LoadSettings(automaticDefault bool) (autoupdate.Preferences, error) {
+	return autoupdate.DefaultPreferences(automaticDefault), nil
+}
+func SaveSettings(settings autoupdate.Preferences) error { return nil }

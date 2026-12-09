@@ -10,10 +10,12 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
@@ -29,6 +31,7 @@ import (
 // user's files goes through supervisor.Platform: paperboatd_unix.go on Linux and macOS, P6's on Windows.
 
 const (
+	paperboatdExitConfig = 78 // sysexits EX_CONFIG: the environment or state is wrong, not the machine
 	// hostStopLimit bounds a host child's drain before it is killed.
 	hostStopLimit = 60 * time.Second
 	// hostStableAfter: a host child that ran this long before ending starts again after the shortest wait.
@@ -411,7 +414,137 @@ func writeRootFile(path string, data []byte) error {
 	return atomicfile.Write(path, data, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
 }
 
+// KeepAwake is OpKeepAwake: the host child hands over the availability policy it resolved (AMENDMENT: the old
+// host-service sockets are gone).
+func (d *paperboatd) KeepAwake(ctx context.Context, args adminapi.KeepAwakeArgs) error {
+	if !d.platform.Root() {
+		return errUnavailableUserMode
+	}
+	return d.platform.KeepAwake(ctx, args.On)
+}
+
+// errNoSSHKeys answers OpSSHAuthorizedKeys where the system's sshd reads the user's own files (Unix).
+var errNoSSHKeys = errors.New("unavailable: this system's SSH server reads the login user's own authorized keys")
+
+// SSHAuthorizedKeys is OpSSHAuthorizedKeys: on Windows PaperboatSshd's authorized keys, which only SYSTEM and
+// Administrators may write (supervisor.SSHKeys).
+func (d *paperboatd) SSHAuthorizedKeys(ctx context.Context, args adminapi.SSHAuthorizedKeysArgs) error {
+	if err := args.Validate(); err != nil {
+		return paperboatdRefusal(err.Error())
+	}
+	keys, ok := d.platform.(supervisor.SSHKeys)
+	if !ok {
+		return errNoSSHKeys
+	}
+	_, err := keys.ReconcileSSHAuthorizedKeys(ctx, args)
+	return err
+}
+
+// UpdateSettings is OpUpdateSettings: automatic updates on or off and the maintenance time, in root/update.
+func (d *paperboatd) UpdateSettings(ctx context.Context, args adminapi.UpdateSettingsArgs) error {
+	if !d.platform.Root() {
+		return errUnavailableUserMode
+	}
+	settings, err := rootupdate.LoadSettings(false)
+	if err != nil {
+		return err
+	}
+	if args.Enabled != nil {
+		settings.Enabled = *args.Enabled
+	}
+	if args.LocalTime != "" {
+		settings.LocalTime = args.LocalTime
+	}
+	if err := settings.Validate(); err != nil {
+		return paperboatdRefusal(err.Error())
+	}
+	return rootupdate.SaveSettings(settings)
+}
+
 var _ adminapi.Supervisor = (*paperboatd)(nil)
+
+// reportPaperboatdFailure prints and reports a failed start; refusals and stops are observed, anything else is
+// sent with a support reference.
+func reportPaperboatdFailure(ctx context.Context, stderr io.Writer, err error) {
+	message := "paperboatd: " + err.Error()
+	var refusal paperboatdRefusal
+	if ctx.Err() != nil || errors.As(err, &refusal) || runtimeCausesOnly(err, context.Canceled, context.DeadlineExceeded, syscall.EROFS, syscall.ENOSPC, syscall.EDQUOT, os.ErrPermission) {
+		fmt.Fprintln(stderr, message)
+		observeRuntimeFailure(ctx, "daemon", err)
+		return
+	}
+	fault := errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "daemon", "command", "unexpected_cli_failure", err)
+	fmt.Fprintln(stderr, message+"\npaperboatd: Support reference: "+fault.SupportReference+". Run `pb bugreport --upload` to send the details.")
+}
+
+// platformHooks are the start steps only some platforms need (Unix: root-side directory checks before anything in
+// root/ is read, the install record created without a service manager, the container's sshd and enrollment
+// credential). Windows (P6) needs none of them: its installer writes the record and the state ACLs.
+type platformHooks interface {
+	prepareRootSide() error
+	readInstall() (statedir.Install, error)
+	started(ctx context.Context, record statedir.Install) (enrollment []byte, container bool)
+	output() (stdout, stderr io.Writer)
+}
+
+// RunPaperboatd is paperboatd on every system (P6 calls it from the Windows service): verify root's directories,
+// read the install record, prepare the directories, check a pending update, then serve the admin socket and run
+// both children until ctx ends. The return value is the process exit status. It never exits over an update
+// problem: that would only loop under the service manager's restart.
+func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
+	stdout, stderr := io.Writer(os.Stdout), io.Writer(os.Stderr)
+	hooks, _ := platform.(platformHooks)
+	if hooks != nil {
+		stdout, stderr = hooks.output()
+	}
+	fail := func(err error) int {
+		reportPaperboatdFailure(ctx, stderr, err)
+		if ctx.Err() != nil {
+			return 0
+		}
+		return paperboatdExitConfig
+	}
+	readInstall := statedir.ReadInstall
+	if hooks != nil {
+		if err := hooks.prepareRootSide(); err != nil {
+			return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err))
+		}
+		readInstall = hooks.readInstall
+	}
+	record, err := readInstall()
+	if errors.Is(err, statedir.ErrNotInstalled) {
+		return fail(paperboatdRefusal("Paperboat is not installed on this computer: run the installer"))
+	}
+	if err != nil {
+		return fail(err)
+	}
+	if err := platform.PrepareDirs(record); err != nil {
+		return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err))
+	}
+	root := platform.Root()
+	if root {
+		// A pending update that already failed to start once is rolled back (and paperboatd restarted) here.
+		if err := rootupdate.EarlyStart(ctx, platform.Restart); err != nil {
+			fmt.Fprintln(stderr, "paperboatd: checking the pending update failed; continuing with this version:", err)
+		}
+		// Awake by default until the host child hands over the machine's availability policy.
+		if err := platform.KeepAwake(ctx, true); err != nil {
+			fmt.Fprintln(stderr, "paperboatd: keeping the computer awake failed:", err)
+		}
+		defer func() { _ = platform.KeepAwake(context.Background(), false) }()
+	}
+	d := newPaperboatd(platform, record, stdout, stderr)
+	if hooks != nil {
+		d.enrollment, d.container = hooks.started(ctx, record)
+	}
+	admin, err := listenAdmin()
+	if err != nil {
+		fmt.Fprintln(stderr, "paperboatd: the admin socket is unavailable:", err)
+		admin = nil
+	}
+	d.run(ctx, admin)
+	return 0
+}
 
 // run is paperboatd after its record is read and its directories exist: the admin socket, the sessions child, the
 // host child and the root goroutines, until ctx ends. admin may be nil (the socket could not open).

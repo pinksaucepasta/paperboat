@@ -106,9 +106,8 @@ func (a *recordingApplier) Apply(_ context.Context, mode string) error {
 }
 func (a *recordingApplier) Close(context.Context) error { return nil }
 
-// The host child's pipe carries "ready" and keep-awake requests handed over as sockets; the request is served with
-// the host-service protocol and reaches the applier. No socket on disk is involved.
-func TestHostPipeCarriesReadyAndKeepAwake(t *testing.T) {
+// The host child's pipe carries the "ready" line (split across writes too); closing the child's end ends the read.
+func TestHostPipeCarriesReady(t *testing.T) {
 	parent, child, err := hostservice.NewChannel()
 	if err != nil {
 		t.Fatal(err)
@@ -119,48 +118,56 @@ func TestHostPipeCarriesReadyAndKeepAwake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer childConn.Close()
-	applier := &recordingApplier{}
-	server, err := hostservice.New(hostservice.Config{StatePath: t.TempDir() + "/policy.json", Applier: applier, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	platform := &unixPlatform{keepAwake: server, stderr: io.Discard}
+	platform := &unixPlatform{stderr: io.Discard}
 	host := &unixHost{channel: parent, ready: make(chan struct{}), done: make(chan struct{})}
-	go platform.readChannel(context.Background(), host)
-
-	if _, err := childConn.Write([]byte("rea")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := childConn.Write([]byte("dy\n")); err != nil {
-		t.Fatal(err)
+	finished := make(chan struct{})
+	go func() { platform.readChannel(host); close(finished) }()
+	for _, part := range []string{"not ready\n", "rea", "dy\n"} {
+		if _, err := childConn.Write([]byte(part)); err != nil {
+			t.Fatal(err)
+		}
+		if part == "not ready\n" {
+			time.Sleep(50 * time.Millisecond)
+			select {
+			case <-host.Ready():
+				t.Fatal("another line counted as ready")
+			default:
+			}
+		}
 	}
 	select {
 	case <-host.Ready():
 	case <-time.After(5 * time.Second):
 		t.Fatal("the ready line was not seen")
 	}
-	request, err := hostservice.HandOver(childConn.(*net.UnixConn))
-	if err != nil {
+	childConn.Close()
+	select {
+	case <-finished:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pipe read did not end at EOF")
+	}
+}
+
+// OpKeepAwake reaches the absorbed applier: keep_awake on, allow_sleep off; user mode answers unavailable.
+func TestKeepAwakeOpDrivesTheApplier(t *testing.T) {
+	applier := &recordingApplier{}
+	platform := &unixPlatform{root: true, keepAwake: applier}
+	d := newPaperboatd(platform, statedir.Install{LoginUser: "alice"}, io.Discard, io.Discard)
+	if err := d.KeepAwake(context.Background(), adminapi.KeepAwakeArgs{On: true}); err != nil {
 		t.Fatal(err)
 	}
-	defer request.Close()
-	if err := json.NewEncoder(request).Encode(hostservice.Request{Schema: hostservice.ProtocolV1, Operation: "apply_availability", Mode: hostservice.AllowSleep, Version: 3}); err != nil {
+	if err := d.KeepAwake(context.Background(), adminapi.KeepAwakeArgs{On: false}); err != nil {
 		t.Fatal(err)
 	}
-	_ = request.CloseWrite()
-	_ = request.SetDeadline(time.Now().Add(5 * time.Second))
-	var response hostservice.Response
-	if err := json.NewDecoder(request).Decode(&response); err != nil {
-		t.Fatal(err)
-	}
-	if response.DesiredMode != hostservice.AllowSleep || response.DesiredVersion != 3 || response.Status != "applied" {
-		t.Fatalf("response = %+v", response)
-	}
-	applier.mu.Lock()
-	defer applier.mu.Unlock()
-	if len(applier.modes) != 1 || applier.modes[0] != hostservice.AllowSleep {
+	if strings.Join(applier.modes, ",") != hostservice.KeepAwake+","+hostservice.AllowSleep {
 		t.Fatalf("applier saw %q", applier.modes)
+	}
+	user := newPaperboatd(&unixPlatform{root: false}, statedir.Install{LoginUser: "alice"}, io.Discard, io.Discard)
+	if err := user.KeepAwake(context.Background(), adminapi.KeepAwakeArgs{On: true}); err == nil {
+		t.Fatal("keep-awake in user mode was accepted")
+	}
+	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{Principal: "alice"}); err != errNoSSHKeys {
+		t.Fatalf("authorized keys on Unix: %v", err)
 	}
 }
 

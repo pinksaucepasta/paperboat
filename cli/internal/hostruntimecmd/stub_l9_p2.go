@@ -6,25 +6,28 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// Stubs so P2 compiles on Windows; P6 provides the Windows paperboatd. L9 removes this file at integration.
+// Windows pieces of the shared paperboatd that P6 owns or replaces. L9 removes this file at integration where P6
+// provides them.
 
-// PaperboatdOptions are `pb daemon`'s flags (paperboatd_unix.go on Linux and macOS).
-type PaperboatdOptions struct{ Foreground bool }
-
-// RunPaperboatd on Windows is the Paperboat service. TODO(l9-p6).
-func RunPaperboatd(_ context.Context, _ PaperboatdOptions, _, stderr io.Writer) int {
-	fmt.Fprintln(stderr, "paperboatd: the Windows service is not built yet (TODO(l9-p6))")
+// RunForeground: `pb daemon --foreground` is a Linux container command. TODO(l9-p3): main.go stops calling it.
+func RunForeground(_ context.Context, _, stderr io.Writer) int {
+	fmt.Fprintln(stderr, "pb daemon --foreground is only available on Linux")
 	return 2
 }
 
-func foregroundRunning() bool { return false }
+func foregroundRunning() bool        { return false }
+func foregroundSupervisorSeen() bool { return false }
+
+// listenAdmin is paperboatd's admin pipe (P4's ListenPipe).
+func listenAdmin() (net.Listener, error) { return adminapi.ListenPipe() }
 
 // accountRecord is the install record for another login user (set-user): the account's SID. TODO(l9-p6).
 func accountRecord(name string, current statedir.Install) (statedir.Install, error) {
 	return statedir.Install{}, fmt.Errorf("set-user on Windows: TODO(l9-p6)")
 }
-func foregroundSupervisorSeen() bool { return false }
