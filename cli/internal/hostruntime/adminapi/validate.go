@@ -1,0 +1,66 @@
+package adminapi
+
+import (
+	"errors"
+	"strings"
+
+	"golang.org/x/crypto/ssh"
+)
+
+const (
+	maxKeepAwakeReason = 200
+	maxAuthorizedKeys  = 64
+	maxAuthorizedKey   = 8 << 10
+	maxRevokedKeys     = 4096
+	maxPrincipal       = 256
+)
+
+// Validate bounds a keep-awake request.
+func (a KeepAwakeArgs) Validate() error {
+	if len(a.Reason) > maxKeepAwakeReason || strings.ContainsAny(a.Reason, "\x00\r\n") {
+		return errors.New("the keep-awake reason must be one line of at most 200 bytes")
+	}
+	return nil
+}
+
+// Validate bounds an authorized-keys request: every key must parse as one SSH public key.
+func (a SSHAuthorizedKeysArgs) Validate() error {
+	if len(a.Keys) > maxAuthorizedKeys || len(a.Revoked) > maxRevokedKeys || a.Principal == "" || len(a.Principal) > maxPrincipal ||
+		strings.ContainsAny(a.Principal, "\x00\r\n") {
+		return errors.New("invalid authorized keys request")
+	}
+	for _, key := range a.Keys {
+		if len(key) > maxAuthorizedKey || strings.ContainsAny(key, "\x00\r\n") {
+			return errors.New("an authorized key is too long or spans lines")
+		}
+		if _, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(key)); err != nil || len(rest) != 0 {
+			return errors.New("an authorized key is not an SSH public key")
+		}
+	}
+	for _, key := range a.Revoked {
+		if len(key) > maxAuthorizedKey || strings.ContainsAny(key, "\x00\r\n") {
+			return errors.New("a revoked key is too long or spans lines")
+		}
+	}
+	return nil
+}
+
+// Validate bounds an update-settings request (shape only; rootupdate checks the time's meaning).
+func (a UpdateSettingsArgs) Validate() error {
+	if a.Enabled == nil && a.LocalTime == "" {
+		return errors.New("update settings change nothing")
+	}
+	if a.LocalTime != "" && (len(a.LocalTime) != 5 || a.LocalTime[2] != ':' || !digits(a.LocalTime[:2]) || !digits(a.LocalTime[3:])) {
+		return errors.New("the maintenance time must be HH:MM")
+	}
+	return nil
+}
+
+func digits(value string) bool {
+	for _, r := range value {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return value != ""
+}

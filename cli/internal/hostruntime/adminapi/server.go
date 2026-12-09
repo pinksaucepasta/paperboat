@@ -250,33 +250,35 @@ func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMes
 		return nil, sup.SetChannel(ctx, args)
 	case OpKeepAwake:
 		var args KeepAwakeArgs
-		if err := decodeArgs(request.Args, &args); err != nil {
+		if err := decodeValidated(request.Args, &args); err != nil {
 			return nil, err
-		}
-		if len(args.Reason) > maxKeepAwakeReason {
-			return nil, badRequest("the keep-awake reason is too long")
 		}
 		return nil, sup.KeepAwake(ctx, args)
 	case OpSSHAuthorizedKeys:
 		var args SSHAuthorizedKeysArgs
-		if err := decodeArgs(request.Args, &args); err != nil {
+		if err := decodeValidated(request.Args, &args); err != nil {
 			return nil, err
-		}
-		if err := args.Validate(); err != nil {
-			return nil, badRequest(err.Error())
 		}
 		return nil, sup.SSHAuthorizedKeys(ctx, args)
 	case OpUpdateSettings:
 		var args UpdateSettingsArgs
-		if err := decodeArgs(request.Args, &args); err != nil {
+		if err := decodeValidated(request.Args, &args); err != nil {
 			return nil, err
-		}
-		if len(args.LocalTime) > 16 {
-			return nil, badRequest("the maintenance time is not valid")
 		}
 		return nil, sup.UpdateSettings(ctx, args)
 	}
 	return nil, badRequest("unknown admin operation")
+}
+
+// decodeValidated decodes args and runs their Validate before any supervisor call.
+func decodeValidated(raw json.RawMessage, target interface{ Validate() error }) error {
+	if err := decodeArgs(raw, target); err != nil {
+		return err
+	}
+	if err := target.Validate(); err != nil {
+		return badRequest(err.Error())
+	}
+	return nil
 }
 
 type badRequestError struct{ message string }
