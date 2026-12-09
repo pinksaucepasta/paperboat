@@ -2,7 +2,7 @@
 
 import { DownloadSimpleIcon, XIcon } from "@phosphor-icons/react"
 import { useInfiniteQuery } from "@tanstack/react-query"
-import { useEffect, useMemo, useRef } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { billingQuery } from "@/lib/billing"
 import { teamQuery } from "@/lib/teams"
@@ -63,7 +63,11 @@ export type LogPlace = {
 export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
   const workspace = useWorkspace()
   const time = useTimeFormat(60_000)
-  const { scope: machineId } = useListScope(tabMachine)
+  const { scope: picked } = useListScope(tabMachine)
+  // A cross-link ("Show connections") narrows to a machine through the address only, which the picked-machine
+  // context does not see until the next navigation: this holds it meanwhile, until the header's pick changes.
+  const [crossed, setCrossed] = useState<{ from: string | null | undefined; id: string | null } | null>(null)
+  const machineId = tabMachine ? picked : crossed && crossed.from === picked ? (crossed.id ?? undefined) : picked
   const [filters, setFilters] = useUrlState(readLogFilters, writeLogFilters)
   const team = workspace?.kind === "team"
   const { data: teamData } = useApiQuery({ ...teamQuery(workspace?.id ?? ""), enabled: team })
@@ -80,8 +84,17 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
   const shown = useRef(workspace?.id)
   useEffect(() => {
     if (shown.current === workspace?.id) return
+    const first = shown.current === undefined // the workspace query resolving is not a switch
     shown.current = workspace?.id
+    if (first) return
     setFilters(defaultLogFilters)
+    if (!tabMachine) {
+      // Its machine belongs to the old workspace too.
+      const url = new URL(location.href)
+      url.searchParams.delete("machine")
+      history.replaceState(null, "", url)
+      setCrossed({ from: picked, id: null })
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspace?.id])
 
@@ -102,6 +115,7 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
         const url = new URL(location.href)
         url.searchParams.set("machine", machine)
         history.replaceState(null, "", url)
+        setCrossed({ from: picked, id: machine })
       }
       setFilters(next)
     },

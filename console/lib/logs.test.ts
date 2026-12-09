@@ -5,6 +5,7 @@ import {
   defaultLogFilters,
   exportHref,
   flowParams,
+  pathText,
   rangeWindow,
   readLogFilters,
   reasonText,
@@ -86,4 +87,10 @@ test("refusal codes read as words", () => {
   expect(reasonText("team_sso_required")).toBe("Needs an SSO sign-in")
   expect(reasonText("some_new_code")).toBe("Some new code")
   expect(reasonText(undefined)).toBe("")
+})
+
+test("a relayed or edge path names its node; a direct one does not", () => {
+  expect(pathText({ mode: "relay", node_id: "eu-1" })).toBe("Relay via eu-1")
+  expect(pathText({ mode: "direct" })).toBe("Direct")
+  expect(pathText({ mode: "weird" })).toBe("")
 })

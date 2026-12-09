@@ -308,7 +308,8 @@ export const protocolText = (protocol: string) => protocols[oneOf<Protocol>(prot
 /** How a connection travelled; "" when not known. */
 export function pathText(path: Flow["path"]) {
   const mode = { direct: "Direct", relay: "Relay", edge: "Edge", server: "Refused by the server" }[path.mode]
-  return mode ?? ""
+  if (!mode) return ""
+  return path.node_id && (path.mode === "relay" || path.mode === "edge") ? `${mode} via ${path.node_id}` : mode
 }
 
 /** An event's details as label–value lines; nested values as JSON. */
