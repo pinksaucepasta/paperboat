@@ -47,8 +47,7 @@ func (systemServiceMissingError) Error() string {
 
 // InstallSystemService checks the local daemon unit the privileged install step wrote. It writes no unit file. A
 // container runs the same `pb daemon` with no unit (no container-only branch here any more: one-service design).
-// TODO(l9-p4): the remaining CLI-side unit control (start/stop/inspect, used by wait_command, local_access_apply,
-// config_service_other and doctor_dependencies) goes once those callers ask paperboatd (adminapi) at integration.
+// The CLI only reads the unit here; paperboatd starts and stops it (admin socket).
 func InstallSystemService(ctx context.Context, executable, configPath, serverURL string) error {
 	state, err := inspectSystemService(ctx, executable)
 	if err != nil {

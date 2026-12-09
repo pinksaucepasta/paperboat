@@ -35,6 +35,8 @@ const (
 	OpKeepAwake         Op = "keep-awake"          // the host child hands over the availability policy it resolved
 	OpSSHAuthorizedKeys Op = "ssh-authorized-keys" // PaperboatSshd's authorized keys (Windows; Unix: unavailable)
 	OpUpdateSettings    Op = "update-settings"     // automatic updates on/off, maintenance time (never a source)
+	OpUpdateFrom        Op = "update-from"         // install a release file an administrator names (rootupdate verifies it)
+	OpTrust             Op = "trust"               // re-run the machine guard's browser certificate trust (its own domain; no args)
 	// Administrator (root; SYSTEM or an elevated Administrators member on Windows) only.
 	OpUninstall    Op = "uninstall"     // stop both children and stop restarting them, then answer; the root CLI then runs hostinstall.Uninstall
 	OpSetUser      Op = "set-user"      // change the login user: stop children, chown user/, record, start
@@ -56,7 +58,7 @@ const (
 var Required = map[Op]Role{
 	OpStatus: RoleOther, OpUpdateState: RoleOther,
 	OpOnline: RoleUser, OpOffline: RoleUser, OpRestartHost: RoleUser, OpReset: RoleUser, OpRepair: RoleUser, OpUpdateNow: RoleUser,
-	OpKeepAwake: RoleUser, OpSSHAuthorizedKeys: RoleUser, OpUpdateSettings: RoleUser,
+	OpKeepAwake: RoleUser, OpSSHAuthorizedKeys: RoleUser, OpUpdateSettings: RoleUser, OpUpdateFrom: RoleAdmin, OpTrust: RoleAdmin,
 	OpUninstall: RoleAdmin, OpSetUser: RoleAdmin, OpRecipeBind: RoleAdmin, OpRecipeRemove: RoleAdmin, OpSetChannel: RoleAdmin,
 }
 
@@ -101,17 +103,22 @@ type KeepAwakeArgs struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+// UpdateFromArgs names a local release file by absolute path. Only an administrator may send it; rootupdate opens it
+// without following links, checks the opened file and verifies it exactly as a downloaded release.
+type UpdateFromArgs struct {
+	Path string `json:"path"`
+}
+
 // UpdateSettingsArgs changes only what is set. LocalTime is HH:MM; rootupdate validates it.
 type UpdateSettingsArgs struct {
 	Enabled   *bool  `json:"enabled,omitempty"`
 	LocalTime string `json:"local_time,omitempty"`
 }
 
-// SSHAuthorizedKeysArgs: at most 64 keys of at most 8 KiB, each an SSH public key; Principal names the account.
+// SSHAuthorizedKeysArgs: at most 64 keys of at most 8 KiB, each an SSH public key (the whole set; it replaces the
+// previous one).
 type SSHAuthorizedKeysArgs struct {
-	Keys      []string `json:"keys"`
-	Principal string   `json:"principal"`
-	Revoked   []string `json:"revoked,omitempty"`
+	Keys []string `json:"keys"`
 }
 
 type ResetArgs struct {
@@ -159,6 +166,8 @@ type Supervisor interface {
 	KeepAwake(ctx context.Context, args KeepAwakeArgs) error
 	SSHAuthorizedKeys(ctx context.Context, args SSHAuthorizedKeysArgs) error
 	UpdateSettings(ctx context.Context, args UpdateSettingsArgs) error
+	UpdateFrom(ctx context.Context, args UpdateFromArgs) (json.RawMessage, error)
+	Trust(ctx context.Context) error
 	LoginUser() string
 }
 

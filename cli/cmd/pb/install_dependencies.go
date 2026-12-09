@@ -6,16 +6,16 @@ import (
 	"io"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
-	"github.com/spf13/cobra"
 )
 
 // installDependencies are the edges of install, setup, fresh enrollment, local access and the commands that start
@@ -70,14 +70,14 @@ func installDependenciesOf(ctx context.Context) installDependencies {
 	return dependenciesIn(ctx, defaultInstallDependencies)
 }
 
-// installCurrentUserService registers the local daemon with the platform. A Go test executable must never be
-// registered as a detached daemon service (it can start recursive test processes that keep files and named pipes
-// after the test exits), so a test binary refuses; command tests inject their own installer where they need one.
-func installCurrentUserService(ctx context.Context, executable, configPath, server string) error {
+// installCurrentUserService checks that paperboatd is installed: the privileged install step owns the unit and
+// paperboatd starts the host. A command test injects its own installer, so a test binary never reads this
+// computer's real installation.
+func installCurrentUserService(context.Context, string, string, string) error {
 	if testing.Testing() {
 		return errors.New("local daemon installation is disabled during command tests")
 	}
-	return localdaemon.InstallSystemService(ctx, executable, configPath, server)
+	return requireInstalled()
 }
 
 // inheritedInstallServer reads this computer's saved or installed server; a command test never reads the

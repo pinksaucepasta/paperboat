@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
@@ -65,7 +69,11 @@ func (f *fakeSupervisor) SSHAuthorizedKeys(context.Context, SSHAuthorizedKeysArg
 func (f *fakeSupervisor) UpdateSettings(context.Context, UpdateSettingsArgs) error {
 	return f.record(OpUpdateSettings)
 }
-func (f *fakeSupervisor) LoginUser() string { return "alice" }
+func (f *fakeSupervisor) UpdateFrom(context.Context, UpdateFromArgs) (json.RawMessage, error) {
+	return nil, f.record(OpUpdateFrom)
+}
+func (f *fakeSupervisor) Trust(context.Context) error { return f.record(OpTrust) }
+func (f *fakeSupervisor) LoginUser() string           { return "alice" }
 
 const testSSHKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHFE5lg/pEUmq1vtKZyeC0wZMfuxEabYY6HlEj0Df1A1 alice@example"
 
@@ -80,9 +88,12 @@ func validArgs(op Op) json.RawMessage {
 	case OpKeepAwake:
 		return json.RawMessage(`{"on":true,"reason":"ssh session"}`)
 	case OpSSHAuthorizedKeys:
-		return json.RawMessage(`{"keys":["` + testSSHKey + `"],"principal":"alice"}`)
+		return json.RawMessage(`{"keys":["` + testSSHKey + `"]}`)
 	case OpUpdateSettings:
 		return json.RawMessage(`{"enabled":false,"local_time":"03:30"}`)
+	case OpUpdateFrom:
+		raw, _ := json.Marshal(UpdateFromArgs{Path: filepath.Join(os.TempDir(), "pb-release.tar.gz")})
+		return raw
 	}
 	return nil
 }
@@ -92,7 +103,7 @@ func TestRoleMatrixPerOperation(t *testing.T) {
 	for op, need := range Required {
 		for _, role := range []Role{RoleOther, RoleUser, RoleAdmin} {
 			sup := &fakeSupervisor{}
-			response := handle(context.Background(), role, Request{Op: op, Args: validArgs(op)}, sup)
+			response := handle(context.Background(), role, Request{Op: op, Args: validArgs(op)}, sup, make(chan struct{}, 1))
 			want := need == RoleOther || need == RoleUser && role != RoleOther || need == RoleAdmin && role == RoleAdmin
 			if want {
 				if !response.OK || len(sup.called()) != 1 || sup.called()[0] != op {
@@ -112,7 +123,7 @@ func TestRoleMatrixPerOperation(t *testing.T) {
 
 func TestUnknownOpIsRefusedWithoutCallingTheSupervisor(t *testing.T) {
 	sup := &fakeSupervisor{}
-	response := handle(context.Background(), RoleAdmin, Request{Op: "install"}, sup)
+	response := handle(context.Background(), RoleAdmin, Request{Op: "install"}, sup, make(chan struct{}, 1))
 	if response.OK || response.Code != CodeUnknownOp || len(sup.called()) != 0 {
 		t.Fatalf("unknown op: got %+v calls %v", response, sup.called())
 	}
@@ -128,16 +139,22 @@ func TestArgumentsAreBoundedBeforeTheSupervisor(t *testing.T) {
 		"channel url":     {Op: OpSetChannel, Args: json.RawMessage(`{"channel":"https://evil"}`)},
 		"args not object": {Op: OpReset, Args: json.RawMessage(`[1]`)},
 		"long reason":     {Op: OpKeepAwake, Args: json.RawMessage(`{"on":true,"reason":"` + strings.Repeat("r", 201) + `"}`)},
-		"not a key":       {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["ssh-ed25519 notbase64"],"principal":"alice"}`)},
-		"two keys in one": {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["` + testSSHKey + `\n` + testSSHKey + `"],"principal":"alice"}`)},
-		"too many keys":   {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":[` + strings.TrimSuffix(strings.Repeat(`"`+testSSHKey+`",`, 65), ",") + `],"principal":"alice"}`)},
-		"no principal":    {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["` + testSSHKey + `"]}`)},
+		"not a key":       {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["ssh-ed25519 notbase64"]}`)},
+		"two keys in one": {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["` + testSSHKey + `\n` + testSSHKey + `"]}`)},
+		"too many keys":   {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":[` + strings.TrimSuffix(strings.Repeat(`"`+testSSHKey+`",`, 65), ",") + `]}`)},
+		"old principal":   {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["` + testSSHKey + `"],"principal":"alice"}`)},
+		"key too long":    {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["ssh-ed25519 ` + strings.Repeat("A", 8<<10) + `"]}`)},
+		"update url":      {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"https://example.test/pb"}`)},
+		"relative bundle": {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"pb.tar.gz"}`)},
+		"dotted bundle":   {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"/tmp/../etc/pb"}`)},
+		"no bundle":       {Op: OpUpdateFrom},
+		"trust with args": {Op: OpTrust, Args: json.RawMessage(`{"domain":"evil.test"}`)},
 		"bad time":        {Op: OpUpdateSettings, Args: json.RawMessage(`{"local_time":"3am"}`)},
 		"empty settings":  {Op: OpUpdateSettings, Args: json.RawMessage(`{}`)},
 	}
 	for name, request := range cases {
 		sup := &fakeSupervisor{}
-		response := handle(context.Background(), RoleAdmin, request, sup)
+		response := handle(context.Background(), RoleAdmin, request, sup, make(chan struct{}, 1))
 		if response.OK || response.Code != CodeBadRequest || len(sup.called()) != 0 {
 			t.Errorf("%s: want bad_request without a call, got %+v calls %v", name, response, sup.called())
 		}
@@ -150,9 +167,10 @@ func TestSupervisorErrorsMapToStableCodes(t *testing.T) {
 		ErrNotRoot:                               CodeUnavailable,
 		errors.New("disk full"):                  CodeFailed,
 		errors.Join(ErrNotRoot, errors.New("x")): CodeUnavailable,
+		fmt.Errorf("guard: %w", ErrTrustPending): CodeTrustPending,
 	}
 	for err, code := range cases {
-		response := handle(context.Background(), RoleAdmin, Request{Op: OpRepair}, &fakeSupervisor{err: err})
+		response := handle(context.Background(), RoleAdmin, Request{Op: OpRepair}, &fakeSupervisor{err: err}, make(chan struct{}, 1))
 		if response.OK || response.Code != code {
 			t.Errorf("%v: want %s, got %+v", err, code, response)
 		}
@@ -190,5 +208,27 @@ func TestResponseErrorMapping(t *testing.T) {
 	}
 	if err := responseError(Response{OK: true}); err != nil {
 		t.Fatalf("ok: got %v", err)
+	}
+}
+
+// A change waits for the one already running (and gives up as "busy" at its deadline); reads never wait.
+func TestChangesRunOneAtATimeButReadsDoNotWait(t *testing.T) {
+	ops := make(chan struct{}, 1)
+	ops <- struct{}{} // another change is running
+	sup := &fakeSupervisor{}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if response := handle(ctx, RoleAdmin, Request{Op: OpReset}, sup, ops); response.OK || !strings.Contains(response.Error, "busy") {
+		t.Fatalf("reset beside a running change: %+v", response)
+	}
+	if response := handle(context.Background(), RoleAdmin, Request{Op: OpStatus}, sup, ops); !response.OK {
+		t.Fatalf("status waited for the change: %+v", response)
+	}
+	<-ops
+	if response := handle(context.Background(), RoleAdmin, Request{Op: OpReset}, sup, ops); !response.OK || len(ops) != 0 {
+		t.Fatalf("reset after the change: %+v (lock held: %d)", response, len(ops))
+	}
+	if calls := sup.called(); len(calls) != 2 || calls[0] != OpStatus || calls[1] != OpReset {
+		t.Fatalf("calls %v", calls)
 	}
 }

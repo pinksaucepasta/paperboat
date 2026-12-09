@@ -5,14 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"runtime"
 	"strings"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
-	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
@@ -52,29 +49,4 @@ func recipePair(c *command.Context, tokenText string, _ []string) error {
 	}
 	_, err = fmt.Fprintln(c.Writer, "This machine is paired from the recipe.")
 	return err
-}
-
-func recipeHasConfig(spec json.RawMessage) bool {
-	var r struct {
-		Config struct {
-			Repository string `json:"repository"`
-		} `json:"config"`
-	}
-	return json.Unmarshal(spec, &r) == nil && r.Config.Repository != ""
-}
-
-const recipeMachineRemovedMessage = "This machine was removed from Paperboat (its recipe was revoked, or machine_lifetime or remove_after_offline removed it). Run `pb uninstall`, then the recipe install again."
-
-func recipeSessionStart(c *command.Context, issuer string, token recipe.Token, label string) (clientapi.RecipeSession, error) {
-	return api.StartRecipeSession(c.Context, issuer, token, label, recipeDeviceType(), runtime.GOOS, authDependenciesOf(c.Context).httpClient())
-}
-
-func recipeDeviceType() string {
-	if _, err := os.Stat("/.dockerenv"); err == nil {
-		return "container"
-	}
-	if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
-		return "server"
-	}
-	return "desktop"
 }

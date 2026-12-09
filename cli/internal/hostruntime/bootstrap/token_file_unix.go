@@ -15,8 +15,13 @@ func insecureEnrollmentTokenFile(_ string, info os.FileInfo) string {
 		return tokenFileShape
 	}
 	// Who may read it is the user's choice; only another account owning it, or being able to change it, is a
-	// reason to refuse: either could plant a token that enrolls this machine into their account.
-	if int(stat.Uid) != os.Geteuid() && stat.Uid != 0 && !sudoUser(stat.Uid) {
+	// reason to refuse: either could plant a token that enrolls this machine into their account. Under sudo the
+	// file must be the caller's own: root reading a file the caller cannot (a root-only secret) would send it on.
+	if invoker, ok := sudoInvoker(); ok {
+		if stat.Uid != invoker {
+			return "under sudo it must be your own file"
+		}
+	} else if int(stat.Uid) != tokenEUID() && stat.Uid != 0 {
 		return "it belongs to another account"
 	}
 	if info.Mode().Perm()&0o022 != 0 {
@@ -25,12 +30,17 @@ func insecureEnrollmentTokenFile(_ string, info os.FileInfo) string {
 	return ""
 }
 
-// sudoUser reports whether uid is the account that ran this root pb through sudo: its own token file is not another
-// account's.
-func sudoUser(uid uint32) bool {
-	if os.Geteuid() != 0 {
-		return false
+var tokenEUID = os.Geteuid // tests act as root
+
+// sudoInvoker is the account that ran this root pb through sudo.
+func sudoInvoker() (uint32, bool) {
+	if tokenEUID() != 0 {
+		return 0, false
 	}
 	sudo, err := strconv.ParseUint(os.Getenv("SUDO_UID"), 10, 32)
-	return err == nil && sudo != 0 && uint32(sudo) == uid
+	return uint32(sudo), err == nil && sudo != 0
+}
+
+func openTokenFile(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 }

@@ -2,6 +2,7 @@ package adminapi
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/crypto/ssh"
@@ -11,8 +12,6 @@ const (
 	maxKeepAwakeReason = 200
 	maxAuthorizedKeys  = 64
 	maxAuthorizedKey   = 8 << 10
-	maxRevokedKeys     = 4096
-	maxPrincipal       = 256
 )
 
 // Validate bounds a keep-awake request.
@@ -25,9 +24,8 @@ func (a KeepAwakeArgs) Validate() error {
 
 // Validate bounds an authorized-keys request: every key must parse as one SSH public key.
 func (a SSHAuthorizedKeysArgs) Validate() error {
-	if len(a.Keys) > maxAuthorizedKeys || len(a.Revoked) > maxRevokedKeys || a.Principal == "" || len(a.Principal) > maxPrincipal ||
-		strings.ContainsAny(a.Principal, "\x00\r\n") {
-		return errors.New("invalid authorized keys request")
+	if len(a.Keys) > maxAuthorizedKeys {
+		return errors.New("at most 64 authorized keys")
 	}
 	for _, key := range a.Keys {
 		if len(key) > maxAuthorizedKey || strings.ContainsAny(key, "\x00\r\n") {
@@ -37,10 +35,14 @@ func (a SSHAuthorizedKeysArgs) Validate() error {
 			return errors.New("an authorized key is not an SSH public key")
 		}
 	}
-	for _, key := range a.Revoked {
-		if len(key) > maxAuthorizedKey || strings.ContainsAny(key, "\x00\r\n") {
-			return errors.New("a revoked key is too long or spans lines")
-		}
+	return nil
+}
+
+// Validate takes only a clean absolute local path: never a URL, never anything left to resolve.
+func (a UpdateFromArgs) Validate() error {
+	if len(a.Path) == 0 || len(a.Path) > 4096 || strings.ContainsAny(a.Path, "\x00\r\n") || strings.Contains(a.Path, "://") ||
+		!filepath.IsAbs(a.Path) || filepath.Clean(a.Path) != a.Path {
+		return errors.New("the release file must be a clean absolute local path")
 	}
 	return nil
 }

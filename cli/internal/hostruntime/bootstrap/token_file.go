@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,7 +22,20 @@ func ReadEnrollmentTokenFile(path string) (string, error) {
 	if reason := insecureEnrollmentTokenFile(path, info); reason != "" {
 		return "", TokenFileError(reason)
 	}
-	body, err := os.ReadFile(path)
+	// Open without following a link and check the file actually opened, so a swap after Lstat reads nothing else.
+	file, err := openTokenFile(path)
+	if err != nil {
+		return "", TokenFileError("it cannot be read")
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return "", TokenFileError(tokenFileShape)
+	}
+	if reason := insecureEnrollmentTokenFile(path, opened); reason != "" {
+		return "", TokenFileError(reason)
+	}
+	body, err := io.ReadAll(io.LimitReader(file, 513))
 	if err != nil {
 		return "", TokenFileError("it cannot be read")
 	}
