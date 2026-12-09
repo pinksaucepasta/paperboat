@@ -25,6 +25,7 @@ func Purge(ctx context.Context) error {
 		StateDir:   DefaultStateDir,
 		RuntimeDir: filepath.Dir(DefaultSocket),
 		TrustDir:   "/usr/local/share/ca-certificates",
+		SweepDirs:  []string{"/usr/local/share/ca-certificates", "/etc/ssl/certs"},
 		Run:        runGuardPurgeCommand,
 	})
 }
@@ -34,7 +35,9 @@ type linuxPurge struct {
 	StateDir   string
 	RuntimeDir string
 	TrustDir   string
-	Run        func(context.Context, string, ...string) ([]byte, error)
+	// SweepDirs are searched for owned trust files whose records are gone.
+	SweepDirs []string
+	Run       func(context.Context, string, ...string) ([]byte, error)
 }
 
 func purgeLinux(ctx context.Context, p linuxPurge) error {
@@ -61,7 +64,7 @@ func purgeLinux(ctx context.Context, p linuxPurge) error {
 	}
 	// Owned trust files whose records are gone (damaged or removed state) are still the guard's by name.
 	swept := false
-	for _, directory := range []string{p.TrustDir, "/etc/ssl/certs"} {
+	for _, directory := range p.SweepDirs {
 		matches, _ := filepath.Glob(filepath.Join(directory, "paperboat-machineguard-*"))
 		for _, path := range matches {
 			swept = true
