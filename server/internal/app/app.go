@@ -46,6 +46,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/favorites"
+	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
 	"github.com/pinksaucepasta/paperboat/server/internal/hosthealth"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
@@ -870,6 +871,7 @@ func New(opts Options) (*App, error) {
 		MachineServices:          machineServices,
 		ResourceUsage:            resourceUsageService,
 		Activity:                 activityLog,
+		Flows:                    flowlog.NewReader(store, opts.Config.Business),
 		TeamIdentity:             teamIdentity,
 		AuditStreams:             auditStreams,
 		Recordings:               recordingService,

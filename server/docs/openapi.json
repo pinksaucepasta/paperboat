@@ -22715,6 +22715,186 @@
             }
           }
         }
+      },
+      "Flow": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "duration_ms": {
+            "type": "integer"
+          },
+          "open": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "account_id": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "machine_id": {
+                "type": "string"
+              },
+              "machine_name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "account_id",
+              "email",
+              "machine_id",
+              "machine_name"
+            ]
+          },
+          "destination": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "machine_id": {
+                "type": "string"
+              },
+              "machine_name": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "machine_id",
+              "machine_name",
+              "target"
+            ]
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "terminal",
+              "exec",
+              "ssh",
+              "file_transfer",
+              "private_tcp",
+              "private_http",
+              "inspector",
+              "recording",
+              "config_compare",
+              "unknown"
+            ]
+          },
+          "path": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "direct",
+                  "relay",
+                  "edge",
+                  "unknown",
+                  "server"
+                ]
+              },
+              "node_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "mode",
+              "node_id"
+            ]
+          },
+          "bytes_up": {
+            "type": "integer"
+          },
+          "bytes_down": {
+            "type": "integer"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "allowed",
+              "denied"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Denied flows: header_invalid, deadline_passed, credential, scope, unavailable, login_not_allowed, revoked, policy, machine_not_in_workspace, team_sso_required; empty when allowed."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "access_session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "started_at",
+          "last_seen",
+          "ended_at",
+          "duration_ms",
+          "open",
+          "source",
+          "destination",
+          "protocol",
+          "path",
+          "bytes_up",
+          "bytes_down",
+          "outcome",
+          "reason",
+          "count",
+          "access_session_id"
+        ]
+      },
+      "FlowPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "flows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Flow"
+            }
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "retention_days": {
+            "type": "integer"
+          },
+          "dropped": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "flows",
+          "retention_days",
+          "dropped"
+        ]
       }
     },
     "responses": {
@@ -57264,6 +57444,309 @@
             "$ref": "#/components/responses/Error"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/flows": {
+      "get": {
+        "operationId": "get_v1_flows",
+        "summary": "Search the workspace network flow log",
+        "description": "Cookie session or account:read bearer scope. Readers are the audit log's: the owner of a personal workspace, or a team member whose role holds audit.read (owner, admin, auditor). One row per native stream a destination host admitted or refused, plus the server's policy refusals. Flows are kept per workspace plan (server config business.flow_retention_*: Free 7, Pro 30, Team 90 days); a plan whose flow retention is 0 has no flow logs (409 plan_required). Newest first by started_at with an opaque cursor; authorization is rechecked for each page. dropped counts flows not logged (host and per-machine hourly caps) on the workspace's machines in the window.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "account:read"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "machine_id",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "Destination machine ID."
+            }
+          },
+          {
+            "in": "query",
+            "name": "src_account_id",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "Source account ID."
+            }
+          },
+          {
+            "in": "query",
+            "name": "consumer",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "terminal",
+                "exec",
+                "ssh",
+                "file_transfer",
+                "private_tcp",
+                "private_http",
+                "inspector",
+                "recording",
+                "config_compare",
+                "unknown"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "allowed",
+                "denied"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Flows started at or after this time."
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Flows started before this time."
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Flow page; empty flows means no matching flows in the retention window.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/FlowPage"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/flows/export": {
+      "get": {
+        "operationId": "get_v1_flows_export",
+        "summary": "Export the team network flow log",
+        "description": "Team workspaces only; role with audit.read. Streams every matching flow (newest first, at most business.audit_export_max_rows) as a CSV file (columns: id, started_at, last_seen, ended_at, duration_ms, open, source_account_id, source_email, source_machine_id, source_machine_name, destination_machine_id, destination_machine_name, destination_target, protocol, path_mode, path_node_id, bytes_up, bytes_down, outcome, reason, count, access_session_id; cells starting with = + - @ are prefixed with an apostrophe) or one JSON array of Flow. The export is recorded as team.flows_exported.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "account:read"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "machine_id",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "Destination machine ID."
+            }
+          },
+          {
+            "in": "query",
+            "name": "src_account_id",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "Source account ID."
+            }
+          },
+          {
+            "in": "query",
+            "name": "consumer",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "terminal",
+                "exec",
+                "ssh",
+                "file_transfer",
+                "private_tcp",
+                "private_http",
+                "inspector",
+                "recording",
+                "config_compare",
+                "unknown"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "allowed",
+                "denied"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Flows started at or after this time."
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Flows started before this time."
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "csv",
+                "json"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The export file (Content-Disposition attachment).",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Flow"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
             "$ref": "#/components/responses/Error"
           },
           "500": {

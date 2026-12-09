@@ -10,8 +10,12 @@ func TestBusinessDefaultsMatchTheUserDecisions(t *testing.T) {
 	if err := b.validate(); err != nil {
 		t.Fatal(err)
 	}
+	if off := b; func() error { off.FlowRetentionFree = 0; return off.validate() }() != nil {
+		t.Fatal("flow retention 0 (off for a plan) rejected")
+	}
 	if b.StripeTax ||
-		b.AuditRetentionFree != 30*day || b.AuditRetentionPro != 90*day || b.AuditRetentionTeam != 365*day {
+		b.AuditRetentionFree != 30*day || b.AuditRetentionPro != 90*day || b.AuditRetentionTeam != 365*day ||
+		b.FlowRetentionFree != 7*day || b.FlowRetentionPro != 30*day || b.FlowRetentionTeam != 90*day {
 		t.Fatalf("business defaults = %+v", b)
 	}
 }
@@ -40,6 +44,8 @@ func TestBusinessValidationRejectsUnsafeValues(t *testing.T) {
 	for name, edit := range map[string]func(*Business){
 		"retention below the database guard": func(b *Business) { b.AuditRetentionFree = 7 * day },
 		"pro shorter than free":              func(b *Business) { b.AuditRetentionPro = b.AuditRetentionFree - time.Hour },
+		"flow retention under a day":         func(b *Business) { b.FlowRetentionFree = time.Hour },
+		"flow longer than audit":             func(b *Business) { b.FlowRetentionTeam = b.AuditRetentionTeam + day },
 		"free add-on":                        func(b *Business) { b.SSOAddonCents = 0 },
 		"session default above max":          func(b *Business) { b.SSOSessionDefault = b.SSOSessionMax + time.Hour },
 	} {

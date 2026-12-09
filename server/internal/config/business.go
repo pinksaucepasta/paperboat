@@ -31,6 +31,12 @@ type Business struct {
 	AuditStreamBatchWindow time.Duration `json:"audit_stream_batch_window"`
 	AuditStreamMaxBackoff  time.Duration `json:"audit_stream_max_backoff"`
 	AuditStreamAlertAfter  time.Duration `json:"audit_stream_alert_after"`
+	// FlowRetention* is how long each plan keeps network flow logs (L11 B4): 0 turns them off for that plan, else
+	// from one day to the same plan's audit retention. Worst case at FlowRowsPerMachineHour's cap: 1000 rows/h x
+	// 720 h = 720k rows, about 300 MB per machine-month; typical use is orders of magnitude smaller.
+	FlowRetentionFree time.Duration `json:"flow_retention_free"`
+	FlowRetentionPro  time.Duration `json:"flow_retention_pro"`
+	FlowRetentionTeam time.Duration `json:"flow_retention_team"`
 
 	// StripeTax turns on Stripe Tax calculation; the user flips it once tax registrations exist.
 	StripeTax bool `json:"stripe_tax"`
@@ -62,6 +68,7 @@ func defaultBusiness() Business {
 		AuditExportMaxRows:    1_000_000,
 		AuditStreamBatchBytes: 1 << 20, AuditStreamBatchWindow: 5 * time.Second,
 		AuditStreamMaxBackoff: time.Hour, AuditStreamAlertAfter: time.Hour,
+		FlowRetentionFree: 7 * day, FlowRetentionPro: 30 * day, FlowRetentionTeam: 90 * day,
 	}
 }
 
@@ -88,6 +95,12 @@ func (b Business) validate() error {
 	}
 	if b.AuditExportMaxRows < 1 || b.AuditStreamBatchBytes < 1<<10 || b.AuditStreamBatchWindow < time.Second || b.AuditStreamMaxBackoff < time.Minute || b.AuditStreamAlertAfter < time.Minute {
 		errs = append(errs, errors.New("business audit export and stream bounds are too small"))
+	}
+	for _, f := range [][2]time.Duration{{b.FlowRetentionFree, b.AuditRetentionFree}, {b.FlowRetentionPro, b.AuditRetentionPro}, {b.FlowRetentionTeam, b.AuditRetentionTeam}} {
+		if f[0] != 0 && (f[0] < day || f[0] > f[1]) {
+			errs = append(errs, errors.New("business flow retention must be 0 (off for that plan) or from one day to the same plan's audit retention"))
+			break
+		}
 	}
 	return errors.Join(errs...)
 }

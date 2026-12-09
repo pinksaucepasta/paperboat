@@ -38,6 +38,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/diagnosticuploads"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/favorites"
+	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
 	"github.com/pinksaucepasta/paperboat/server/internal/hosthealth"
 	"github.com/pinksaucepasta/paperboat/server/internal/lazyaccess"
@@ -84,6 +85,7 @@ var ErrNotReady = errors.New("server is not ready")
 
 type Options struct {
 	Activity           *activity.Service
+	Flows              *flowlog.Reader
 	TeamIdentity       *teamidentity.Service
 	AuditStreams       *auditstream.Service
 	Recordings         *recordings.Service
@@ -396,6 +398,10 @@ func NewRouter(opts Options) http.Handler {
 		if opts.Activity != nil {
 			mux.Handle("GET /v1/activity", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("account:read", activityGet(opts.Activity))))
 			mux.Handle("GET /v1/activity/export", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("account:read", activityExport(opts.Activity))))
+		}
+		if opts.Flows != nil {
+			mux.Handle("GET /v1/flows", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("account:read", flowsGet(opts.Flows))))
+			mux.Handle("GET /v1/flows/export", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("account:read", flowsExport(opts.Flows))))
 		}
 
 		if opts.TeamInbox != nil && opts.RuntimeIdentity != nil {
