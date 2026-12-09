@@ -379,10 +379,11 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 		if err := d.platform.ChownUserTree(previous, next); err != nil {
 			return err
 		}
-		if err := statedir.WriteInstall(next); err != nil {
+		// The pin goes first: a crash after it leaves the new user with no trusted machine, never the old user's.
+		if err := clearCASetPin(); err != nil {
 			return err
 		}
-		if err := clearCASetPin(); err != nil {
+		if err := statedir.WriteInstall(next); err != nil {
 			return err
 		}
 		d.mu.Lock()

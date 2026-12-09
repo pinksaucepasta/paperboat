@@ -1,6 +1,7 @@
 package hostruntimecmd
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
@@ -32,6 +33,7 @@ func sshKeysTestPaperboatd(t *testing.T) (*paperboatd, *sshPlatform) {
 	t.Helper()
 	platform := &sshPlatform{fakePlatform: &fakePlatform{root: true}}
 	d := testPaperboatd(t, platform.fakePlatform)
+	d.stderr = &bytes.Buffer{}
 	trustedRootForTest(t)
 	d.platform = platform
 	d.sshKeys.keys = authtest.NewKeys()
@@ -106,6 +108,9 @@ func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
 	if pin := caSetPin(t); pin != (auth.CASetRecord{MachineID: "m1", Generation: 2, Version: 6}) {
 		t.Fatalf("pin %+v", pin)
 	}
+	if log := d.stderr.(*bytes.Buffer).String(); !strings.Contains(log, `refused a managed SSH CA set (bound machine "m1" generation 2 version 6)`) {
+		t.Fatalf("refusals not logged: %q", log)
+	}
 	// A reinstall over the machine moves its generation up; the pin follows, the version floor stays.
 	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(authtest.CASet("m1", 3, 6, []string{ca}, revoked))}); err != nil {
 		t.Fatalf("reinstalled machine: %v", err)
@@ -125,11 +130,12 @@ func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
 	}
 	// Re-binding the same machine keeps its version floor; binding another machine starts that machine's floor.
 	bindTestMachine(t, d, "m1", 3)
-	if pin := caSetPin(t); pin.Version != 6 {
-		t.Fatalf("pin after re-binding the same machine %+v", pin)
+	bindTestMachine(t, d, "m1", 1)
+	if pin := caSetPin(t); pin != (auth.CASetRecord{MachineID: "m1", Generation: 3, Version: 6}) {
+		t.Fatalf("re-binding the same machine lowered its floors: %+v", pin)
 	}
 	bindTestMachine(t, d, "m2", 1)
-	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(authtest.CASet("m2", 1, 1, []string{ca}, revoked))}); err != nil {
+	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(authtest.CASet("m2", 1, 1, []string{ca}, nil))}); err != nil {
 		t.Fatalf("the newly bound machine's set: %v", err)
 	}
 	// set-user and uninstall (an administrator's ops) clear the pin: sets wait for the next elevated pair.

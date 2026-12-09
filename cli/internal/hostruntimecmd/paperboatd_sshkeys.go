@@ -74,11 +74,14 @@ func (d *paperboatd) acceptCASet(ctx context.Context, token string) (wire.CASetC
 	if err != nil {
 		return wire.CASetClaims{}, err
 	}
-	if pin.MachineID == "" {
-		return wire.CASetClaims{}, errCASetUnbound
-	}
 	claims, err := auth.VerifiedCASet(ctx, d.sshKeys.keys, token, pin, d.now())
+	if pin.MachineID == "" {
+		err = errCASetUnbound
+	}
 	if err != nil {
+		// The sender is the login user's host child: a refusal may be an attack, so the service keeps a record.
+		fmt.Fprintf(d.stderr, "paperboatd: refused a managed SSH CA set (bound machine %q generation %d version %d): %v\n",
+			pin.MachineID, pin.Generation, pin.Version, err)
 		return wire.CASetClaims{}, err
 	}
 	if next, changed := pin.Next(claims); changed {
@@ -111,7 +114,8 @@ func (d *paperboatd) BindMachine(ctx context.Context, args adminapi.BindMachineA
 	}
 	next := auth.CASetRecord{MachineID: args.MachineID, Generation: args.Generation}
 	if pin.MachineID == args.MachineID {
-		next.Version = pin.Version
+		// Re-binding the same machine never lowers its floors.
+		next.Generation, next.Version = max(pin.Generation, args.Generation), pin.Version
 	}
 	return writeCASetPin(next)
 }

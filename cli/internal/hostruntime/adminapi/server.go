@@ -101,11 +101,11 @@ func serveConn(ctx context.Context, conn net.Conn, sup Supervisor) {
 	}
 	// Only the login user and administrators may send a large request (the signed CA set), a few at a time; any
 	// other peer, which may open many pipe instances, is held to the small limit before its role is even checked.
+	// The slot bounds reading only: it is free again before the operation runs.
 	limit := maxSmallMessage
 	if role == RoleUser || role == RoleAdmin {
 		select {
 		case largeRequests <- struct{}{}:
-			defer func() { <-largeRequests }()
 			limit = MaxMessage
 		case <-ctx.Done():
 			return
@@ -113,6 +113,9 @@ func serveConn(ctx context.Context, conn net.Conn, sup Supervisor) {
 		}
 	}
 	request, err := readRequest(conn, limit)
+	if limit == MaxMessage {
+		<-largeRequests
+	}
 	var response Response
 	if err != nil {
 		response = Response{Code: CodeBadRequest, Error: err.Error()}

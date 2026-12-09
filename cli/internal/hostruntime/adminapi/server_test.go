@@ -16,6 +16,7 @@ type fakeSupervisor struct {
 	mu    sync.Mutex
 	calls []Op
 	err   error
+	hold  chan struct{} // SSHAuthorizedKeys waits for it when set
 }
 
 func (f *fakeSupervisor) record(op Op) error {
@@ -61,7 +62,11 @@ func (f *fakeSupervisor) KeepAwake(context.Context, KeepAwakeArgs) error {
 	return f.record(OpKeepAwake)
 }
 func (f *fakeSupervisor) SSHAuthorizedKeys(context.Context, SSHAuthorizedKeysArgs) error {
-	return f.record(OpSSHAuthorizedKeys)
+	err := f.record(OpSSHAuthorizedKeys)
+	if f.hold != nil {
+		<-f.hold
+	}
+	return err
 }
 func (f *fakeSupervisor) BindMachine(context.Context, BindMachineArgs) error {
 	return f.record(OpBindMachine)

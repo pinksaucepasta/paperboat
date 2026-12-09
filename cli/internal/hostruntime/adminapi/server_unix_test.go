@@ -141,6 +141,47 @@ func TestOnlyTheLoginUserMaySendALargeRequest(t *testing.T) {
 	}
 }
 
+// A slow operation does not keep its large-request slot: more large requests than there are slots all reach the
+// supervisor while the first ones still run.
+func TestALargeRequestFreesItsSlotOnceRead(t *testing.T) {
+	body := `{"op":"ssh-authorized-keys","args":{"signed":"` + strings.Repeat("a", 100<<10) + `"}}`
+	sup := &fakeSupervisor{hold: make(chan struct{})}
+	path := serveForTest(t, func(net.Conn) (Role, error) { return RoleUser, nil }, sup)
+	want := cap(largeRequests) + 1
+	responses := make(chan error, want)
+	for range want {
+		conn, err := net.Dial("unix", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		go func() {
+			_, _ = conn.Write([]byte(body))
+			_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+			var response Response
+			err := readMessage(conn, &response, MaxMessage)
+			if err == nil && !response.OK {
+				err = errors.New(response.Error)
+			}
+			responses <- err
+		}()
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for len(sup.called()) < want && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	calls := len(sup.called())
+	close(sup.hold)
+	for range want {
+		if err := <-responses; err != nil {
+			t.Errorf("large request: %v", err)
+		}
+	}
+	if calls != want {
+		t.Fatalf("%d of %d large requests reached the supervisor while the others ran", calls, want)
+	}
+}
+
 func TestCallWithNoServiceIsUnavailable(t *testing.T) {
 	previous := dialAdmin
 	t.Cleanup(func() { dialAdmin = previous })

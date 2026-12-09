@@ -9,7 +9,6 @@ package hostruntimecmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,7 +20,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
@@ -46,7 +44,6 @@ var (
 	windowsRequireAdmin    = adminclient.RequireAdmin
 	windowsInstallService  = hostinstall.InstallService
 	windowsLoadIdentity    = enrollment.LoadRuntimeIdentity
-	windowsAdminCall       = adminapi.Call
 )
 
 // windowsInstallRequestFor builds the elevated install request for the account that ran pb. The login user is
@@ -107,9 +104,6 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 	if err != nil {
 		return err
 	}
-	if err := bindWindowsMachine(ctx, identity); err != nil {
-		return err
-	}
 	environment := newPairStep(stderr, "Setting up encrypted environment...")
 	environment.spin()
 	environmentErr := hostruntime.PreparePairEnvironment(ctx, statedir.RuntimeDir(), install.ControlURL, httptransport.Default())
@@ -119,26 +113,6 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 		ready = pairedReadyMessage
 	}
 	return reportPairEnvironment(stdout, environmentErr, ready)
-}
-
-// bindWindowsMachine tells the service which machine this computer enrolled as (an administrator's op, sent from
-// this elevated pb): PaperboatSshd then trusts only CA sets the server signed for that machine.
-func bindWindowsMachine(ctx context.Context, identity enrollment.RuntimeIdentity) error {
-	if identity.InstallationGeneration <= 0 {
-		return errors.New("this machine enrolled without an installation generation; run pb pair again")
-	}
-	args := adminapi.BindMachineArgs{MachineID: identity.MachineID, Generation: uint64(identity.InstallationGeneration)}
-	if err := args.Validate(); err != nil {
-		return fmt.Errorf("this machine's enrollment is damaged (%v); run pb pair again", err)
-	}
-	encoded, err := json.Marshal(args)
-	if err == nil {
-		_, err = windowsAdminCall(ctx, adminapi.Request{Op: adminapi.OpBindMachine, Args: encoded})
-	}
-	if err != nil {
-		return fmt.Errorf("Paperboat enrolled this machine, but the service did not accept it for managed SSH; run pb pair again: %w", err)
-	}
-	return nil
 }
 
 // waitWindowsEnrolled polls the host child's runtime identity until it exists (the host child enrolled) or the wait
