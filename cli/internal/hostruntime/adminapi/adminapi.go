@@ -45,6 +45,7 @@ const (
 	OpRecipeBind   Op = "recipe-bind"   // write root/recipe-binding.json from a pbr_ token and enroll
 	OpRecipeRemove Op = "recipe-remove" // remove the binding and the machine-wide ENV it applied
 	OpSetChannel   Op = "set-channel"   // update channel (stable/beta); never a URL or path
+	OpBindOwner    Op = "bind-owner"    // an administrator names the account whose signed managed-SSH CA sets are accepted (Windows)
 )
 
 // Role is the caller's class as the server sees it.
@@ -126,6 +127,12 @@ type SSHAuthorizedKeysArgs struct {
 	Signed string `json:"signed,omitempty"`
 }
 
+// BindOwnerArgs names the account that owns this computer's machine, learnt by an administrator's process from the
+// server (pb pair, recipe-bind, pb ssh trust); PaperboatSshd then trusts only CA sets signed for that account.
+type BindOwnerArgs struct {
+	AccountID string `json:"account_id"`
+}
+
 type ResetArgs struct {
 	KeepSignIn bool `json:"keep_sign_in,omitempty"`
 }
@@ -170,6 +177,7 @@ type Supervisor interface {
 	SetChannel(ctx context.Context, args SetChannelArgs) error
 	KeepAwake(ctx context.Context, args KeepAwakeArgs) error
 	SSHAuthorizedKeys(ctx context.Context, args SSHAuthorizedKeysArgs) error
+	BindOwner(ctx context.Context, args BindOwnerArgs) error
 	UpdateSettings(ctx context.Context, args UpdateSettingsArgs) error
 	UpdateFrom(ctx context.Context, args UpdateFromArgs) (json.RawMessage, error)
 	Trust(ctx context.Context) error

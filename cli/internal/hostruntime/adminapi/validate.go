@@ -35,6 +35,14 @@ func (a UpdateFromArgs) Validate() error {
 	return nil
 }
 
+// Validate takes an account id the server could have signed (wire.ValidAccountID).
+func (a BindOwnerArgs) Validate() error {
+	if !wire.ValidAccountID(a.AccountID) {
+		return errors.New("name the Paperboat account that owns this machine")
+	}
+	return nil
+}
+
 // Validate bounds an update-settings request (shape only; rootupdate checks the time's meaning).
 func (a UpdateSettingsArgs) Validate() error {
 	if a.Enabled == nil && a.LocalTime == "" {

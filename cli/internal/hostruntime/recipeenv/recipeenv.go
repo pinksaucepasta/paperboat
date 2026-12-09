@@ -132,6 +132,9 @@ type Deps struct {
 	// MachineProof runs `pb daemon __userdir machine-proof` as the login user with digest on stdin and returns its
 	// stdout (P2 wires it to supervisor.Platform.RunUserDir; the helper calls UserSideMachineProof).
 	MachineProof func(ctx context.Context, digest []byte) ([]byte, error)
+	// BindOwner records the recipe's account as the machine's owner before the host child enrolls (paperboatd's
+	// bind-owner on Windows; nil where managed SSH needs no owner). The account comes from root's own recipe session.
+	BindOwner func(ctx context.Context, accountID string) error
 	// Interval, EventGap and ProofTimeout override DefaultInterval, DefaultEventGap and DefaultProofTimeout (tests).
 	Interval     time.Duration
 	EventGap     time.Duration
@@ -290,7 +293,12 @@ func (s *Service) Bind(ctx context.Context, token string) error {
 	if err != nil {
 		return fmt.Errorf("start pairing from the recipe: %w", err)
 	}
-	enrolled, err := s.deps.Enroll(ctx, EnrollRequest{Session: session, RecipeKey: key})
+	if s.deps.BindOwner != nil {
+		if err := s.deps.BindOwner(ctx, session.AccountID); err != nil {
+			return fmt.Errorf("trust the recipe's account for managed SSH: %w", err)
+		}
+	}
+	enrolled, err := s.deps.Enroll(ctx, EnrollRequest{Session: session.TokenSet, RecipeKey: key})
 	if err != nil {
 		return fmt.Errorf("pair this machine from the recipe: %w", err)
 	}
@@ -319,10 +327,10 @@ func (s *Service) Bind(ctx context.Context, token string) error {
 
 // startSession exchanges the token for a recipe session over root's own TLS client (the token's secret never leaves
 // this process; only its id and derived auth go to the control plane).
-func (s *Service) startSession(ctx context.Context, token recipe.Token) (clientapi.TokenSet, error) {
+func (s *Service) startSession(ctx context.Context, token recipe.Token) (clientapi.RecipeSession, error) {
 	endpoint, err := endpointURL(s.deps.ControlURL)
 	if err != nil {
-		return clientapi.TokenSet{}, err
+		return clientapi.RecipeSession{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
@@ -330,13 +338,13 @@ func (s *Service) startSession(ctx context.Context, token recipe.Token) (clienta
 	client := &http.Client{Transport: s.deps.Transport, Timeout: requestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	started, err := api.StartRecipeSession(ctx, strings.TrimSuffix(endpoint, Path), token, "Recipe on "+firstNonEmpty(host, runtime.GOOS), deviceType(), runtime.GOOS, client)
 	if err != nil {
-		return clientapi.TokenSet{}, err
+		return clientapi.RecipeSession{}, err
 	}
 	t := started.TokenSet
 	if t.TokenType != "Bearer" || t.AccessToken == "" || t.RefreshToken == "" || t.CLIClientSessionID == "" || t.ExpiresIn <= 0 || t.ExpiresIn > 86400 || t.Enrollment != nil {
-		return clientapi.TokenSet{}, errors.New("the server returned an invalid session for the recipe")
+		return clientapi.RecipeSession{}, errors.New("the server returned an invalid session for the recipe")
 	}
-	return t, nil
+	return started, nil
 }
 
 // deviceType is how the control plane lists this machine (cmd/pb recipeDeviceType; root has no display).

@@ -113,25 +113,31 @@ func TestVerifiedCASetFetchesARotatedKeyOnce(t *testing.T) {
 	}
 }
 
-// The first set pins an unpinned host; the pin then moves only with the machine's own newer sets.
-func TestCASetRecordPinsTheFirstMachine(t *testing.T) {
+// Without a pinned machine no set is accepted; the pin then moves only with the machine's own newer sets.
+func TestCASetRecordAcceptsOnlyThePinnedMachine(t *testing.T) {
 	ca := testCAKey(t)
-	first, err := VerifiedCASet(t.Context(), authtest.NewKeys(), authtest.SignCASet(authtest.CASet("m1", 2, 7, []string{ca}, nil)), CASetRecord{}, time.Now())
-	if err != nil {
-		t.Fatalf("first set on an unpinned host: %v", err)
+	token := authtest.SignCASet(authtest.CASet("m1", 2, 7, []string{ca}, nil))
+	if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), token, CASetRecord{}, time.Now()); !errors.Is(err, ErrCASetWrongMachine) {
+		t.Fatalf("a set with no pinned machine: %v", err)
 	}
-	pin, changed := CASetRecord{}.Next(first)
-	if !changed || pin != (CASetRecord{MachineID: "m1", Generation: 2, Version: 7}) {
+	bound := CASetRecord{MachineID: "m1", Generation: 2}
+	claims, err := VerifiedCASet(t.Context(), authtest.NewKeys(), token, bound, time.Now())
+	if err != nil {
+		t.Fatalf("the bound machine's first set: %v", err)
+	}
+	pin, changed := bound.Next(claims)
+	if !changed || pin != (CASetRecord{MachineID: "m1", Generation: 2, Version: 7, IssuedAt: claims.IssuedAt}) {
 		t.Fatalf("pin %+v", pin)
 	}
-	if next, changed := pin.Next(first); changed || next != pin {
+	if next, changed := pin.Next(claims); changed || next != pin {
 		t.Fatal("the same set moved the pin")
 	}
-	data := mustJSON(t, pin)
-	if parsed, err := ParseCASetRecord(data); err != nil || parsed != pin {
-		t.Fatalf("parsed %+v %v", parsed, err)
+	for _, record := range []CASetRecord{bound, pin} {
+		if parsed, err := ParseCASetRecord(mustJSON(t, record)); err != nil || parsed != record {
+			t.Fatalf("parsed %+v %v", parsed, err)
+		}
 	}
-	for _, damaged := range []string{"seven", `{"machine_id":"m1","version":7}`} {
+	for _, damaged := range []string{"seven", `{"machine_id":"m1","version":7}`, `{"generation":2}`} {
 		if _, err := ParseCASetRecord([]byte(damaged)); err == nil {
 			t.Fatalf("a damaged record was read: %s", damaged)
 		}
@@ -148,4 +154,40 @@ func mustJSON(t *testing.T, value any) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+// The Windows service pins the owner account: only its sets pass, for whichever machine the verified set names, and a
+// change of machine needs a set issued after the last one applied.
+func TestVerifiedCASetWithAnOwnerPin(t *testing.T) {
+	ca := testCAKey(t)
+	owned := func(owner, machine string, version uint64, issuedAt int64) string {
+		claims := authtest.CASet(machine, 1, version, []string{ca}, nil)
+		claims.OwnerAccountID, claims.IssuedAt = owner, issuedAt
+		return authtest.SignCASet(claims)
+	}
+	now := time.Now().Unix()
+	pin := CASetRecord{OwnerAccountID: "owner"}
+	if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), owned("attacker", "m1", 1, now), pin, time.Now()); !errors.Is(err, ErrCASetWrongOwner) {
+		t.Fatalf("another account's set: %v", err)
+	}
+	if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), owned("", "m1", 1, now), pin, time.Now()); !errors.Is(err, wire.ErrInvalidClaims) {
+		t.Fatalf("a set naming no owner: %v", err)
+	}
+	claims, err := VerifiedCASet(t.Context(), authtest.NewKeys(), owned("owner", "m1", 3, now), pin, time.Now())
+	if err != nil {
+		t.Fatalf("the owner's set: %v", err)
+	}
+	pin, _ = pin.Next(claims)
+	if pin != (CASetRecord{OwnerAccountID: "owner", MachineID: "m1", Generation: 1, Version: 3, IssuedAt: now}) {
+		t.Fatalf("pin %+v", pin)
+	}
+	if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), owned("owner", "m2", 1, now), pin, time.Now()); !errors.Is(err, ErrCASetStale) {
+		t.Fatalf("another machine's set issued with the applied one: %v", err)
+	}
+	if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), owned("owner", "m2", 1, now+1), pin, time.Now()); err != nil {
+		t.Fatalf("the owner's re-paired machine: %v", err)
+	}
+	if parsed, err := ParseCASetRecord([]byte(`{"owner_account_id":"owner"}`)); err != nil || parsed.OwnerAccountID != "owner" {
+		t.Fatalf("an owner-only record: %+v %v", parsed, err)
+	}
 }

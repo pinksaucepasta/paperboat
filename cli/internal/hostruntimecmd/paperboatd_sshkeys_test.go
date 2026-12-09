@@ -1,10 +1,14 @@
 package hostruntimecmd
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"os"
+	"os/user"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +36,7 @@ func sshKeysTestPaperboatd(t *testing.T) (*paperboatd, *sshPlatform) {
 	t.Helper()
 	platform := &sshPlatform{fakePlatform: &fakePlatform{root: true}}
 	d := testPaperboatd(t, platform.fakePlatform)
+	d.stderr = &bytes.Buffer{}
 	trustedRootForTest(t)
 	d.platform = platform
 	d.sshKeys.keys = authtest.NewKeys()
@@ -48,42 +53,64 @@ func caSetPin(t *testing.T) auth.CASetRecord {
 	return pin
 }
 
-// SYSTEM writes PaperboatSshd's files (Windows) only from sets the server signed for the machine the first set pinned,
-// at no lower installation generation and no older version. The login user sends the sets and controls the host
-// child, so nothing it says moves the pin: not another machine of its own account (exploit A: its CA with
-// principals=pb:B), and not a detour through another machine to reset the version floor (exploit B).
+func bindTestOwner(t *testing.T, d *paperboatd, account string) {
+	t.Helper()
+	if err := d.BindOwner(t.Context(), adminapi.BindOwnerArgs{AccountID: account}); err != nil {
+		t.Fatalf("bind %s: %v", account, err)
+	}
+}
+
+// ownedSet signs a set for machine of account owner.
+func ownedSet(owner, machine string, generation, version uint64, keys, revoked []string) adminapi.SSHAuthorizedKeysArgs {
+	claims := authtest.CASet(machine, generation, version, keys, revoked)
+	claims.OwnerAccountID = owner
+	return adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(claims)}
+}
+
+// SYSTEM writes PaperboatSshd's files (Windows) only from sets the server signed for the account an administrator
+// bound (bind-owner), never older than the last one applied. The login user sends the sets and controls the host child,
+// so nothing it says changes whose CAs are trusted: not a machine of its own account (exploit A: its CA with
+// principals=pb:B), and not a detour through another machine to bring back an older set (exploit B).
 func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
 	ca, attackerCA := testSSHCA(t), testSSHCA(t)
 	revoked := []string{"paperboat:user_a:session_a:m1"}
 	_, attacker, _ := ed25519.GenerateKey(nil)
 	good := authtest.CASet("m1", 2, 6, []string{ca}, revoked)
+	good.OwnerAccountID = "owner"
 	parts := strings.Split(authtest.SignCASet(good), ".")
 	stripped := good
 	stripped.RevokedKeyIDs = nil
 	strippedPayload, _ := json.Marshal(stripped)
-	expired := authtest.CASet("m1", 2, 7, []string{ca}, revoked)
-	expired.IssuedAt, expired.ExpiresAt = time.Now().Add(-3*time.Hour).Unix(), time.Now().Add(-2*time.Hour).Unix()
+	expired := good
+	expired.Version, expired.IssuedAt, expired.ExpiresAt = 7, time.Now().Add(-3*time.Hour).Unix(), time.Now().Add(-2*time.Hour).Unix()
+	older := good
+	older.Version, older.RevokedKeyIDs, older.IssuedAt = 5, nil, good.IssuedAt-60
+	forged := good
+	forged.Keys = []string{attackerCA}
 
 	d, platform := sshKeysTestPaperboatd(t)
+	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(good)}); !errors.Is(err, adminapi.ErrOwnerUntrusted) || platform.writes != 0 {
+		t.Fatalf("a set before any administrator trusted an account: %v writes %d", err, platform.writes)
+	}
+	bindTestOwner(t, d, "owner")
 	steps := []struct {
 		name   string
-		token  string
+		args   adminapi.SSHAuthorizedKeysArgs
 		writes bool
 	}{
-		{"the first set pins the machine", authtest.SignCASet(good), true},
-		{"a CA signed by another key", authtest.Sign(attacker, authtest.KeyID, wire.CASetType, authtest.CASet("m1", 2, 7, []string{attackerCA}, nil)), false},
-		{"the revocation list stripped", parts[0] + "." + base64.RawURLEncoding.EncodeToString(strippedPayload) + "." + parts[2], false},
-		{"a replayed older version", authtest.SignCASet(authtest.CASet("m1", 2, 5, []string{ca}, nil)), false},
-		{"an expired set", authtest.SignCASet(expired), false},
-		{"exploit A: another machine of the account", authtest.SignCASet(authtest.CASet("m2", 1, 1, []string{attackerCA}, nil)), false},
-		{"exploit B: then the pinned machine's older set", authtest.SignCASet(authtest.CASet("m1", 2, 5, []string{ca}, nil)), false},
-		{"an older installation's set", authtest.SignCASet(authtest.CASet("m1", 1, 7, []string{ca}, nil)), false},
-		{"unsigned JSON", `{"keys":["` + attackerCA + `"],"principal":"pb:m2"}`, false},
-		{"the same set again", authtest.SignCASet(good), true},
+		{"the owner's set", adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(good)}, true},
+		{"a CA signed by another key", adminapi.SSHAuthorizedKeysArgs{Signed: authtest.Sign(attacker, authtest.KeyID, wire.CASetType, forged)}, false},
+		{"the revocation list stripped", adminapi.SSHAuthorizedKeysArgs{Signed: parts[0] + "." + base64.RawURLEncoding.EncodeToString(strippedPayload) + "." + parts[2]}, false},
+		{"a replayed older version", adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(older)}, false},
+		{"an expired set", adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(expired)}, false},
+		{"exploit A: a machine of another account", ownedSet("attacker", "m2", 1, 1, []string{attackerCA}, nil), false},
+		{"an older installation's set", ownedSet("owner", "m1", 1, 7, []string{ca}, nil), false},
+		{"unsigned JSON", adminapi.SSHAuthorizedKeysArgs{Signed: `{"keys":["` + attackerCA + `"],"principal":"pb:m2"}`}, false},
+		{"the same set again", adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(good)}, true},
 	}
 	for _, step := range steps {
 		writes := platform.writes
-		err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: step.token})
+		err := d.SSHAuthorizedKeys(t.Context(), step.args)
 		if wrote := platform.writes > writes; wrote != step.writes || (err == nil) != step.writes {
 			t.Fatalf("%s: wrote=%t err=%v", step.name, wrote, err)
 		}
@@ -91,22 +118,96 @@ func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
 			t.Fatalf("%s: wrote keys %v revoked %v", step.name, platform.keys, platform.revoked)
 		}
 	}
-	if pin := caSetPin(t); pin != (auth.CASetRecord{MachineID: "m1", Generation: 2, Version: 6}) {
+	pin := caSetPin(t)
+	if pin.OwnerAccountID != "owner" || pin.MachineID != "m1" || pin.Generation != 2 || pin.Version != 6 || pin.IssuedAt != good.IssuedAt {
 		t.Fatalf("pin %+v", pin)
 	}
-	// A reinstall over the machine moves its generation up; the pin follows, the version floor stays.
-	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(authtest.CASet("m1", 3, 6, []string{ca}, revoked))}); err != nil {
-		t.Fatalf("reinstalled machine: %v", err)
+	if log := d.stderr.(*bytes.Buffer).String(); !strings.Contains(log, `refused a managed SSH CA set (trusted account "owner", last machine "m1" generation 2 version 6)`) {
+		t.Fatalf("refusals not logged: %q", log)
 	}
-	if pin := caSetPin(t); pin != (auth.CASetRecord{MachineID: "m1", Generation: 3, Version: 6}) {
-		t.Fatalf("pin after reinstall %+v", pin)
+	// Exploit B: the owner's newer set for another machine (this computer paired again) is accepted; the first
+	// machine's older set, missing a revocation, is not brought back by the detour.
+	repaired := authtest.CASet("m2", 1, 1, []string{ca}, []string{"paperboat:user_a:session_a:m2"})
+	repaired.OwnerAccountID, repaired.IssuedAt = "owner", good.IssuedAt+1
+	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(repaired)}); err != nil {
+		t.Fatalf("the owner's re-paired machine: %v", err)
 	}
-	// Only an administrator's set-user clears the pin.
-	if err := clearCASetPin(); err != nil {
+	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(good)}); !errors.Is(err, auth.ErrCASetStale) {
+		t.Fatalf("exploit B: the first machine's set issued before the detour: %v", err)
+	}
+	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(older)}); !errors.Is(err, auth.ErrCASetStale) {
+		t.Fatalf("exploit B: the first machine's older set after the detour: %v", err)
+	}
+	// pb reset is the login user's op: the trusted account stays, and another account's set is still refused.
+	if err := d.Reset(t.Context(), adminapi.ResetArgs{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(authtest.CASet("m2", 1, 1, []string{ca}, nil))}); err != nil {
-		t.Fatalf("first set after set-user: %v", err)
+	if after := caSetPin(t); after.OwnerAccountID != "owner" {
+		t.Fatalf("pin after reset %+v", after)
+	}
+	if err := d.SSHAuthorizedKeys(t.Context(), ownedSet("attacker", "m2", 1, 2, []string{attackerCA}, nil)); !errors.Is(err, auth.ErrCASetWrongOwner) {
+		t.Fatalf("another account's set after reset: %v", err)
+	}
+	// Binding the same account again keeps its floors; binding another account removes the previous one's CAs first.
+	before := caSetPin(t)
+	bindTestOwner(t, d, "owner")
+	if after := caSetPin(t); after != before {
+		t.Fatalf("re-binding the same account moved the floors: %+v -> %+v", before, after)
+	}
+	writes := platform.writes
+	bindTestOwner(t, d, "other")
+	if platform.writes != writes+1 || platform.keys != nil {
+		t.Fatalf("binding another account kept the previous CAs: %d writes keys %v", platform.writes-writes, platform.keys)
+	}
+	if err := d.SSHAuthorizedKeys(t.Context(), ownedSet("owner", "m2", 1, 2, []string{ca}, nil)); !errors.Is(err, auth.ErrCASetWrongOwner) {
+		t.Fatalf("the previous account's set: %v", err)
+	}
+}
+
+// set-user and uninstall (administrators' ops) remove the trusted account and its CAs, files first; sets then wait
+// for an administrator again.
+func TestPaperboatdSetUserAndUninstallForgetTheOwner(t *testing.T) {
+	ca := testSSHCA(t)
+	for _, op := range []string{"set-user", "uninstall"} {
+		t.Run(op, func(t *testing.T) {
+			d, platform := sshKeysTestPaperboatd(t)
+			bindTestOwner(t, d, "owner")
+			if err := d.SSHAuthorizedKeys(t.Context(), ownedSet("owner", "m1", 1, 1, []string{ca}, nil)); err != nil {
+				t.Fatal(err)
+			}
+			account, err := user.Current()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if op == "set-user" {
+				// Without root the install record cannot be written: the owner must be gone before that step anyway.
+				name := account.Username[strings.LastIndex(account.Username, `\`)+1:] // Windows: DOMAIN\name
+				_ = d.SetUser(t.Context(), adminapi.SetUserArgs{User: name})
+			} else if err := d.Uninstall(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if platform.keys != nil {
+				t.Fatalf("%s kept the CAs %v", op, platform.keys)
+			}
+			if _, err := statedir.ReadRootFile(caSetAppliedFile(), 4<<10); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("%s kept the trusted account: %v", op, err)
+			}
+			if err := d.SSHAuthorizedKeys(t.Context(), ownedSet("owner", "m1", 1, 2, []string{ca}, nil)); !errors.Is(err, adminapi.ErrOwnerUntrusted) {
+				t.Fatalf("a set after %s: %v", op, err)
+			}
+		})
+	}
+}
+
+func TestPaperboatdBindOwnerChecksItsArguments(t *testing.T) {
+	d, _ := sshKeysTestPaperboatd(t)
+	for _, account := range []string{"", "user 1", strings.Repeat("a", 129), `a"b`, "a\nb"} {
+		if err := d.BindOwner(t.Context(), adminapi.BindOwnerArgs{AccountID: account}); err == nil {
+			t.Errorf("bound %q", account)
+		}
+	}
+	if _, err := statedir.ReadRootFile(caSetAppliedFile(), 4<<10); err == nil {
+		t.Fatal("a refused bind wrote the pin")
 	}
 }
 
@@ -115,19 +216,53 @@ func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
 func TestPaperboatdPinsTheSetBeforeWritingIt(t *testing.T) {
 	ca := testSSHCA(t)
 	d, platform := sshKeysTestPaperboatd(t)
-	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(authtest.CASet("m1", 2, 6, []string{ca}, nil))}); err != nil {
+	bindTestOwner(t, d, "owner")
+	if err := d.SSHAuthorizedKeys(t.Context(), ownedSet("owner", "m1", 2, 6, []string{ca}, nil)); err != nil {
 		t.Fatal(err)
 	}
 	platform.fail = errors.New("disk full")
-	newer := authtest.SignCASet(authtest.CASet("m1", 2, 7, []string{ca}, []string{"paperboat:user_a:session_a:m1"}))
-	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: newer}); !errors.Is(err, platform.fail) {
+	newer := ownedSet("owner", "m1", 2, 7, []string{ca}, []string{"paperboat:user_a:session_a:m1"})
+	if err := d.SSHAuthorizedKeys(t.Context(), newer); !errors.Is(err, platform.fail) {
 		t.Fatalf("failed write: %v", err)
 	}
 	platform.fail = nil
-	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(authtest.CASet("m1", 2, 6, []string{ca}, nil))}); !errors.Is(err, auth.ErrCASetStale) {
+	if err := d.SSHAuthorizedKeys(t.Context(), ownedSet("owner", "m1", 2, 6, []string{ca}, nil)); !errors.Is(err, auth.ErrCASetStale) {
 		t.Fatalf("the replaced set after a failed write: %v", err)
 	}
-	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: newer}); err != nil || len(platform.revoked) != 1 {
+	if err := d.SSHAuthorizedKeys(t.Context(), newer); err != nil || len(platform.revoked) != 1 {
 		t.Fatalf("retried write: %v revoked %v", err, platform.revoked)
+	}
+}
+
+// The login user writes its own runtime identity and registration; nothing it writes there changes what SYSTEM
+// trusts: a forged identity for machine m2 neither trusts an account nor moves the pin.
+func TestPaperboatdIgnoresTheLoginUsersIdentityFiles(t *testing.T) {
+	ca := testSSHCA(t)
+	d, platform := sshKeysTestPaperboatd(t)
+	forged := []byte(`{"version":1,"machine_id":"m2","installation_generation":9,"account_id":"attacker"}`)
+	for _, dir := range []string{statedir.UserDir(), statedir.RuntimeDir()} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"runtime-identity.json", "machine-registration.json"} {
+			if err := os.WriteFile(filepath.Join(dir, name), forged, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	m2 := ownedSet("attacker", "m2", 9, 1, []string{ca}, nil)
+	if err := d.SSHAuthorizedKeys(t.Context(), m2); !errors.Is(err, adminapi.ErrOwnerUntrusted) {
+		t.Fatalf("the forged machine's set before any bind: %v", err)
+	}
+	bindTestOwner(t, d, "owner")
+	writes := platform.writes
+	if err := d.SSHAuthorizedKeys(t.Context(), m2); !errors.Is(err, auth.ErrCASetWrongOwner) || platform.writes != writes {
+		t.Fatalf("the forged machine's set after the bind: %v writes %d", err, platform.writes-writes)
+	}
+	if err := d.SSHAuthorizedKeys(t.Context(), ownedSet("owner", "m1", 2, 1, []string{ca}, nil)); err != nil {
+		t.Fatalf("the owner's set: %v", err)
+	}
+	if pin := caSetPin(t); pin.OwnerAccountID != "owner" || pin.MachineID != "m1" {
+		t.Fatalf("pin %+v", pin)
 	}
 }

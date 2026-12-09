@@ -141,6 +141,99 @@ func TestOnlyTheLoginUserMaySendALargeRequest(t *testing.T) {
 	}
 }
 
+// A slow operation does not keep its large-request slot: more large requests than there are slots all reach the
+// supervisor while the first ones still run.
+func TestALargeRequestFreesItsSlotOnceRead(t *testing.T) {
+	body := `{"op":"ssh-authorized-keys","args":{"signed":"` + strings.Repeat("a", 100<<10) + `"}}`
+	sup := &fakeSupervisor{hold: make(chan struct{})}
+	path := serveForTest(t, func(net.Conn) (Role, error) { return RoleUser, nil }, sup)
+	want := cap(requestSlots[RoleUser]) + 1
+	responses := make(chan error, want)
+	for range want {
+		conn, err := net.Dial("unix", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		go func() {
+			_, _ = conn.Write([]byte(body))
+			_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+			var response Response
+			err := readMessage(conn, &response, MaxMessage)
+			if err == nil && !response.OK {
+				err = errors.New(response.Error)
+			}
+			responses <- err
+		}()
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for len(sup.called()) < want && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	calls := len(sup.called())
+	close(sup.hold)
+	for range want {
+		if err := <-responses; err != nil {
+			t.Errorf("large request: %v", err)
+		}
+	}
+	if calls != want {
+		t.Fatalf("%d of %d large requests reached the supervisor while the others ran", calls, want)
+	}
+}
+
+// A role with every slot taken is told the service is busy (never read at a smaller limit), and the other roles keep
+// their own slots: a stalled login user cannot keep an administrator out, nor the reverse.
+func TestEachRoleWaitsForItsOwnSlots(t *testing.T) {
+	previous := slotWait
+	slotWait = 200 * time.Millisecond
+	t.Cleanup(func() { slotWait = previous })
+	path := serveForTest(t, func(conn net.Conn) (Role, error) {
+		buffer := make([]byte, 1)
+		_, _ = conn.Read(buffer) // the test's first byte names the role
+		return map[byte]Role{'u': RoleUser, 'a': RoleAdmin, 'o': RoleOther}[buffer[0]], nil
+	}, &fakeSupervisor{})
+	dial := func(role byte) net.Conn {
+		conn, err := net.Dial("unix", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		_, _ = conn.Write([]byte{role})
+		return conn
+	}
+	call := func(role byte) Response {
+		conn := dial(role)
+		_, _ = conn.Write([]byte(`{"op":"status"}`))
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		var response Response
+		if err := readMessage(conn, &response, MaxMessage); err != nil {
+			t.Fatalf("%c: %v", role, err)
+		}
+		return response
+	}
+	for range cap(requestSlots[RoleUser]) {
+		dial('u') // holds a user slot: sends no request
+	}
+	time.Sleep(50 * time.Millisecond)
+	if response := call('a'); !response.OK {
+		t.Fatalf("an administrator behind stalled user requests: %+v", response)
+	}
+	if response := call('u'); response.Code != CodeUnavailable {
+		t.Fatalf("a user request with every user slot taken: %+v", response)
+	}
+	for range cap(otherRequests) {
+		dial('o')
+	}
+	time.Sleep(50 * time.Millisecond)
+	if response := call('o'); response.Code != CodeUnavailable {
+		t.Fatalf("another account's connection over the bound: %+v", response)
+	}
+	if response := call('a'); !response.OK {
+		t.Fatalf("an administrator behind other accounts' connections: %+v", response)
+	}
+}
+
 func TestCallWithNoServiceIsUnavailable(t *testing.T) {
 	previous := dialAdmin
 	t.Cleanup(func() { dialAdmin = previous })

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -115,6 +116,16 @@ func StartAPITokenSession(ctx context.Context, baseURL, apiToken, label, deviceT
 }
 
 // StartRecipeSession exchanges a recipe token for a CLI session limited to the recipe's machine (F26).
+// PairingOwner asks, without a session, which account a pairing token enrols its machine into. The answer is the
+// server's signed statement (auth.VerifiedPairingOwner checks it).
+func PairingOwner(ctx context.Context, baseURL, token string, hc *http.Client) (string, error) {
+	var out struct {
+		Signed string `json:"signed"`
+	}
+	err := clientapi.Call(ctx, baseURL, http.MethodPost, "/v1/machines/pairings/owner", map[string]string{"token": strings.TrimSpace(token)}, "", &out, publicCallOptions(hc))
+	return out.Signed, err
+}
+
 func StartRecipeSession(ctx context.Context, baseURL string, token recipe.Token, label, deviceType, osName string, hc *http.Client) (clientapi.RecipeSession, error) {
 	return (&clientapi.Client{BaseURL: baseURL, Options: publicCallOptions(hc)}).StartRecipeSession(ctx, token, label, deviceType, osName)
 }

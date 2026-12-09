@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
@@ -22,7 +23,22 @@ import (
 type sshKeysState struct {
 	mu   sync.Mutex
 	keys auth.KeySource
+	// lastLog and loggedAt hold the last refusal logged: the host child repeats its set, the log does not.
+	lastLog  string
+	loggedAt time.Time
 }
+
+// logRefusal writes a managed-SSH refusal to the service log once per change, and again after sshKeysLogRepeat.
+func (d *paperboatd) logRefusal(line string) {
+	now := d.now()
+	if line == d.sshKeys.lastLog && now.Sub(d.sshKeys.loggedAt) < sshKeysLogRepeat {
+		return
+	}
+	d.sshKeys.lastLog, d.sshKeys.loggedAt = line, now
+	fmt.Fprintln(d.stderr, "paperboatd:", line)
+}
+
+const sshKeysLogRepeat = time.Hour
 
 // errNoSSHKeys answers OpSSHAuthorizedKeys where the system's sshd reads the user's own files (Unix).
 var errNoSSHKeys = errors.New("unavailable: this system's SSH server reads the login user's own authorized keys")
@@ -35,9 +51,9 @@ func caSetAppliedFile() string {
 
 // SSHAuthorizedKeys is OpSSHAuthorizedKeys: on Windows PaperboatSshd's authorized keys, which only SYSTEM and
 // Administrators may write (supervisor.SSHKeys). The login user sends the set and also controls the host child, so
-// nothing it says names the machine: the first set the server signed pins its machine and installation generation in
-// root\ (auth.CASetRecord), and after that only that machine's sets, at no lower generation and no older version, reach
-// the files. An empty set removes every managed CA (trusting nothing needs no proof).
+// nothing it says names whose CAs are trusted: only sets the server signed for the owner account an administrator
+// bound in root\ (BindOwner), no older than the last one applied, reach the files. An empty set removes every managed
+// CA (trusting nothing needs no proof).
 func (d *paperboatd) SSHAuthorizedKeys(ctx context.Context, args adminapi.SSHAuthorizedKeysArgs) error {
 	if err := args.Validate(); err != nil {
 		return paperboatdRefusal(err.Error())
@@ -63,6 +79,15 @@ func (d *paperboatd) SSHAuthorizedKeys(ctx context.Context, args adminapi.SSHAut
 // acceptCASet verifies token against the root\ pin and moves the pin to it before the files are written: a failed
 // write then leaves the floor at this set, which the same version passes again.
 func (d *paperboatd) acceptCASet(ctx context.Context, token string) (wire.CASetClaims, error) {
+	pin, err := readCASetPin()
+	if err != nil {
+		d.logRefusal(err.Error())
+		return wire.CASetClaims{}, err
+	}
+	if pin.OwnerAccountID == "" {
+		d.logRefusal("refused a managed SSH CA set: no administrator has trusted an account on this computer")
+		return wire.CASetClaims{}, adminapi.ErrOwnerUntrusted
+	}
 	if d.sshKeys.keys == nil {
 		keys, err := hostruntime.ServerKeys(d.current().ControlURL, caSetJWKSFile())
 		if err != nil {
@@ -70,37 +95,102 @@ func (d *paperboatd) acceptCASet(ctx context.Context, token string) (wire.CASetC
 		}
 		d.sshKeys.keys = keys
 	}
-	data, err := statedir.ReadRootFile(caSetAppliedFile(), 4<<10)
-	if errors.Is(err, os.ErrNotExist) {
-		data, err = nil, nil
-	}
-	if err != nil {
-		return wire.CASetClaims{}, fmt.Errorf("read the managed SSH CA set pin: %w", err)
-	}
-	pin, err := auth.ParseCASetRecord(data)
-	if err != nil {
-		return wire.CASetClaims{}, fmt.Errorf("%w: an administrator can remove %s", err, caSetAppliedFile())
-	}
 	claims, err := auth.VerifiedCASet(ctx, d.sshKeys.keys, token, pin, d.now())
 	if err != nil {
+		// The sender is the login user's host child: a refusal may be an attack, so the service keeps a record.
+		d.logRefusal(fmt.Sprintf("refused a managed SSH CA set (trusted account %q, last machine %q generation %d version %d): %v",
+			pin.OwnerAccountID, pin.MachineID, pin.Generation, pin.Version, err))
 		return wire.CASetClaims{}, err
 	}
 	if next, changed := pin.Next(claims); changed {
-		data, err := json.Marshal(next)
-		if err == nil {
-			err = statedir.WriteRootFile(caSetAppliedFile(), data)
-		}
-		if err != nil {
-			return wire.CASetClaims{}, fmt.Errorf("record the managed SSH CA set pin: %w", err)
+		if err := writeCASetPin(next); err != nil {
+			return wire.CASetClaims{}, err
 		}
 	}
 	return claims, nil
 }
 
-// clearCASetPin lets the next login user's first signed set pin the machine again (set-user, an administrator's op).
-func clearCASetPin() error {
+// BindOwner is OpBindOwner (administrators only): pb pair, recipe-bind or pb ssh trust names the account that owns
+// this computer's machine, learnt from the server, so PaperboatSshd trusts only that account's signed CA sets. The
+// floors stay when the account does; the issue-time floor stays in any case.
+func (d *paperboatd) BindOwner(ctx context.Context, args adminapi.BindOwnerArgs) error {
+	if err := args.Validate(); err != nil {
+		return paperboatdRefusal(err.Error())
+	}
+	writer, ok := d.platform.(supervisor.SSHKeys)
+	if !ok {
+		return errNoSSHKeys
+	}
+	d.sshKeys.mu.Lock()
+	defer d.sshKeys.mu.Unlock()
+	pin, err := readCASetPin()
+	if err != nil {
+		// A damaged pin is replaced: an administrator is naming the owner now.
+		pin = auth.CASetRecord{}
+	}
+	next := auth.CASetRecord{OwnerAccountID: args.AccountID, IssuedAt: pin.IssuedAt}
+	if pin.OwnerAccountID == args.AccountID {
+		next = pin
+	} else if _, err := writer.ReconcileSSHAuthorizedKeys(ctx, nil, "", nil); err != nil {
+		// Another account: the previous one's CAs go before the new pin, so none outlives a crash between them.
+		return fmt.Errorf("remove the previous account's managed SSH CAs: %w", err)
+	}
+	if err := writeCASetPin(next); err != nil {
+		return err
+	}
+	fmt.Fprintf(d.stderr, "paperboatd: managed SSH now trusts account %q on this computer\n", args.AccountID)
+	return nil
+}
+
+// recipeOwner is recipe-bind's owner step: the recipe session root started names the account. Where sshd reads the
+// login user's own files (Unix) there is nothing to pin.
+func (d *paperboatd) recipeOwner(ctx context.Context, accountID string) error {
+	if _, ok := d.platform.(supervisor.SSHKeys); !ok {
+		return nil
+	}
+	return d.BindOwner(ctx, adminapi.BindOwnerArgs{AccountID: accountID})
+}
+
+func readCASetPin() (auth.CASetRecord, error) {
+	data, err := statedir.ReadRootFile(caSetAppliedFile(), 4<<10)
+	if errors.Is(err, os.ErrNotExist) {
+		data, err = nil, nil
+	}
+	if err != nil {
+		return auth.CASetRecord{}, fmt.Errorf("read the managed SSH CA set pin: %w", err)
+	}
+	pin, err := auth.ParseCASetRecord(data)
+	if err != nil {
+		return auth.CASetRecord{}, fmt.Errorf("%w: run `pb ssh trust` in an elevated terminal", err)
+	}
+	return pin, nil
+}
+
+func writeCASetPin(pin auth.CASetRecord) error {
+	data, err := json.Marshal(pin)
+	if err == nil {
+		err = statedir.WriteRootFile(caSetAppliedFile(), data)
+	}
+	if err != nil {
+		return fmt.Errorf("record the managed SSH CA set pin: %w", err)
+	}
+	return nil
+}
+
+// forgetOwner removes the trusted account (set-user, uninstall: administrators' ops): its CAs leave PaperboatSshd's
+// files first, then the pin, under the lock a concurrent OpSSHAuthorizedKeys takes, so no set can re-write the old
+// account's CAs in between. Sets are refused until an administrator binds an account again; pb reset (the login
+// user's op) never comes here.
+func (d *paperboatd) forgetOwner(ctx context.Context) error {
+	d.sshKeys.mu.Lock()
+	defer d.sshKeys.mu.Unlock()
+	if writer, ok := d.platform.(supervisor.SSHKeys); ok {
+		if _, err := writer.ReconcileSSHAuthorizedKeys(ctx, nil, "", nil); err != nil {
+			return fmt.Errorf("remove the managed SSH CAs: %w", err)
+		}
+	}
 	if err := os.Remove(caSetAppliedFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("clear the managed SSH CA set pin: %w", err)
+		return fmt.Errorf("clear the managed SSH trusted account: %w", err)
 	}
 	return nil
 }

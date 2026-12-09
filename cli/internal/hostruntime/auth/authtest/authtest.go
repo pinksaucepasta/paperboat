@@ -38,9 +38,12 @@ func Sign(key ed25519.PrivateKey, kid, typ string, claims any) string {
 // requires an owner account).
 func CASet(machineID string, generation, version uint64, keys, revoked []string) wire.CASetClaims {
 	now := time.Now()
-	return wire.CASetClaims{Type: wire.CASetClaimType, MachineID: machineID, MachineGeneration: generation, OwnerAccountID: "user_1", Principal: "pb:" + machineID,
+	return wire.CASetClaims{Type: wire.CASetClaimType, MachineID: machineID, MachineGeneration: generation, OwnerAccountID: Owner, Principal: "pb:" + machineID,
 		Keys: keys, RevokedKeyIDs: revoked, Version: version, IssuedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix()}
 }
+
+// Owner is the account CASet's sets belong to.
+const Owner = "owner"
 
 // SignCASet signs claims with Signer.
 func SignCASet(claims wire.CASetClaims) string { return Sign(Signer, KeyID, wire.CASetType, claims) }

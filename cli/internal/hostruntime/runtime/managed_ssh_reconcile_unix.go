@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -55,6 +56,7 @@ type managedSSHKeyReconciler struct {
 	events       *machineevents.Subscription
 	sequence     atomic.Uint64
 	ready        atomic.Bool
+	untrustedSet *managedSSHCASet // the set paperboatd refused for want of a trusted owner (run goroutine only)
 	hostKeyInUse atomic.Bool
 
 	mu     sync.Mutex
@@ -84,6 +86,8 @@ func (s *managedSSHKeyReconciler) Start(ctx context.Context) error {
 		case errors.As(err, &inUse):
 			// Everything except managed SSH keeps working; the owner regenerates this machine's keys.
 			slog.Warn("managed SSH disabled: this machine's SSH host keys are already another machine's; regenerate them, then run pb repair")
+		case errors.Is(err, adminapi.ErrOwnerUntrusted):
+			// Logged by noteOwnerTrust; the worker offers the set again until an administrator trusts an account.
 		case !errors.As(err, &unavailable):
 			return errors.Join(ErrManagedSSHUnavailable, err)
 		default:
@@ -135,6 +139,7 @@ func (s *managedSSHKeyReconciler) run(ctx context.Context, done chan<- struct{},
 		case <-timer.C:
 			// Keys changed while no watch was open are caught by the read this opens it with.
 			keysSignalled = s.keyWatch == nil && s.openKeyWatch(ctx)
+			published = s.untrustedSet != nil && s.ownerTrusted()
 		}
 		now := time.Now()
 		if !s.reconcileDue(now, last, failed, published, keysSignalled) {
@@ -147,7 +152,8 @@ func (s *managedSSHKeyReconciler) run(ctx context.Context, done chan<- struct{},
 		// An unreachable authority keeps the last verified keys (reconcile); an explicit refusal
 		// removed them.
 		accepted = accepted || err == nil
-		if failed = err != nil; failed {
+		// Waiting for an administrator is not a failure: no server request repeats until the owner is trusted.
+		if failed = err != nil && !errors.Is(err, adminapi.ErrOwnerUntrusted); failed {
 			slog.Warn("managed SSH authority refresh failed", "error", err)
 		}
 	}
@@ -176,7 +182,7 @@ func (s *managedSSHKeyReconciler) reconcile(ctx context.Context) error {
 		if !s.hostKeyInUse.Load() && retryableManagedSSHAuthorityError(err) {
 			return &managedSSHAuthorityUnavailable{cause: err}
 		}
-		_, cleanupErr := reconcilePlatformAuthorizedKeys(s.home, s.ownerUID, nil)
+		_, cleanupErr := reconcileAuthorizedKeys(s.home, s.ownerUID, nil)
 		if cleanupErr == nil && s.hostKeyInUse.Load() {
 			return &managedSSHHostKeyInUse{cause: err}
 		}
@@ -188,9 +194,48 @@ func (s *managedSSHKeyReconciler) reconcile(ctx context.Context) error {
 		revoked = set.RevokedKeyIDs
 	}
 	s.host.SetRevoked(revoked)
-	_, err = reconcilePlatformAuthorizedKeys(s.home, s.ownerUID, set)
+	_, err = reconcileAuthorizedKeys(s.home, s.ownerUID, set)
+	s.noteOwnerTrust(err, set)
+	if managedSSHServiceBusy(err) {
+		// Paperboat's service is restarting or busy: the files it wrote stay; asking again is enough.
+		err = &managedSSHAuthorityUnavailable{cause: err}
+	}
 	s.ready.Store(err == nil && active)
 	return err
+}
+
+// reconcileAuthorizedKeys is reconcilePlatformAuthorizedKeys; tests answer for paperboatd.
+var reconcileAuthorizedKeys = reconcilePlatformAuthorizedKeys
+
+// noteOwnerTrust records whether paperboatd refused the set because no administrator trusted an account on this
+// computer (Windows). That refusal changes no file: the set is kept and offered again locally (ownerTrusted) until an
+// administrator runs pb ssh trust, and the bridge refuses pb ssh with that command meanwhile.
+func (s *managedSSHKeyReconciler) noteOwnerTrust(err error, set *managedSSHCASet) {
+	if managedSSHServiceBusy(err) {
+		return // says nothing about the owner
+	}
+	untrusted := errors.Is(err, adminapi.ErrOwnerUntrusted)
+	if untrusted && s.untrustedSet == nil {
+		slog.Warn("managed SSH waits for an administrator of this computer to run pb ssh trust in an elevated terminal")
+	}
+	s.untrustedSet = nil
+	if untrusted {
+		s.untrustedSet = set
+	}
+	s.host.SetOwnerUntrusted(untrusted)
+}
+
+// ownerTrusted offers the kept set to paperboatd again (a local call, no server request) and reports whether the
+// owner is trusted now, so the next pass asks the server for the current set.
+func (s *managedSSHKeyReconciler) ownerTrusted() bool {
+	_, err := reconcileAuthorizedKeys(s.home, s.ownerUID, s.untrustedSet)
+	return !errors.Is(err, adminapi.ErrOwnerUntrusted) && !managedSSHServiceBusy(err)
+}
+
+// managedSSHServiceBusy is paperboatd not answering or answering that it is busy (CodeUnavailable).
+func managedSSHServiceBusy(err error) bool {
+	var answer *adminapi.Error
+	return errors.Is(err, adminapi.ErrUnavailable) || errors.As(err, &answer) && answer.Code == adminapi.CodeUnavailable
 }
 
 func (s *managedSSHKeyReconciler) Shutdown(ctx context.Context) error {

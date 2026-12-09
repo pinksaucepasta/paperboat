@@ -30,7 +30,13 @@ const (
 	CodeUnavailable  = "unavailable"
 	CodeTrustPending = "trust_pending"
 	CodeBadRequest   = "bad_request"
+	// CodeOwnerUntrusted: no administrator named the account whose managed-SSH CA sets this computer trusts.
+	CodeOwnerUntrusted = "ssh_owner_untrusted"
 )
+
+// ErrOwnerUntrusted is CodeOwnerUntrusted on both sides of the connection.
+var ErrOwnerUntrusted = errors.New("SSH to this Windows machine needs an administrator to trust your account once: " +
+	"run `pb ssh trust` in an elevated terminal")
 
 const (
 	// readTimeout bounds reading the request: a client that connects and sends nothing holds no goroutine longer.
@@ -123,20 +129,25 @@ func serveConn(ctx context.Context, conn net.Conn, sup Supervisor, ops chan stru
 	if err != nil {
 		return
 	}
-	// Only the login user and administrators may send a large request (the signed CA set), a few at a time; any
-	// other peer, which may open many pipe instances, is held to the small limit before its role is even checked.
-	limit := maxSmallMessage
-	if role == RoleUser || role == RoleAdmin {
-		select {
-		case largeRequests <- struct{}{}:
-			defer func() { <-largeRequests }()
-			limit = MaxMessage
-		case <-ctx.Done():
-			return
-		case <-time.After(readTimeout):
-		}
+	// Each role waits for its own slots: only the login user and administrators may send a large request (the signed
+	// CA set), a few at a time and never in each other's way; any other peer, which may open many pipe instances, is
+	// held to the small limit and to a bounded number of connections. A peer that gets no slot in time is told the
+	// service is busy (it retries) rather than read at a smaller limit. A slot bounds reading only.
+	slots, limit := requestSlots[role], MaxMessage
+	if role != RoleUser && role != RoleAdmin {
+		slots, limit = otherRequests, maxSmallMessage
+	}
+	select {
+	case slots <- struct{}{}:
+	case <-ctx.Done():
+		return
+	case <-time.After(slotWait):
+		_ = conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+		_ = writeMessage(conn, Response{Code: CodeUnavailable, Error: "the Paperboat service is busy; try again"})
+		return
 	}
 	request, err := readRequest(conn, limit)
+	<-slots
 	var response Response
 	if err != nil {
 		response = Response{Code: CodeBadRequest, Error: err.Error()}
@@ -149,11 +160,15 @@ func serveConn(ctx context.Context, conn net.Conn, sup Supervisor, ops chan stru
 
 var errTooLarge = errors.New("the request is larger than the admin socket accepts")
 
-// maxSmallMessage bounds a request from a peer that is neither the login user nor an administrator. largeRequests
-// bounds how many MaxMessage requests are read at once.
+// maxSmallMessage bounds a request from a peer that is neither the login user nor an administrator.
 const maxSmallMessage = 64 << 10
 
-var largeRequests = make(chan struct{}, 4)
+// requestSlots bounds how many MaxMessage requests each role has read at once; otherRequests bounds the other peers.
+var (
+	slotWait      = readTimeout
+	requestSlots  = map[Role]chan struct{}{RoleUser: make(chan struct{}, 2), RoleAdmin: make(chan struct{}, 2)}
+	otherRequests = make(chan struct{}, 8)
+)
 
 func readRequest(conn net.Conn, limit int) (Request, error) {
 	_ = conn.SetReadDeadline(time.Now().Add(readTimeout))
@@ -303,6 +318,12 @@ func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMes
 		return nil, sup.RecipeBind(ctx, args)
 	case OpRecipeRemove:
 		return nil, sup.RecipeRemove(ctx)
+	case OpBindOwner:
+		var args BindOwnerArgs
+		if err := decodeValidated(request.Args, &args); err != nil {
+			return nil, err
+		}
+		return nil, sup.BindOwner(ctx, args)
 	case OpSetChannel:
 		var args SetChannelArgs
 		if err := decodeArgs(request.Args, &args); err != nil {
@@ -404,6 +425,8 @@ func errorResponse(err error) Response {
 		return Response{Code: CodeUnavailable, Error: ErrNotRoot.Error()}
 	case errors.Is(err, ErrTrustPending):
 		return Response{Code: CodeTrustPending, Error: ErrTrustPending.Error()}
+	case errors.Is(err, ErrOwnerUntrusted):
+		return Response{Code: CodeOwnerUntrusted, Error: ErrOwnerUntrusted.Error()}
 	default:
 		return Response{Code: CodeFailed, Error: err.Error()}
 	}

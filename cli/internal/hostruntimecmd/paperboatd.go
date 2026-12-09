@@ -396,7 +396,7 @@ func (d *paperboatd) Uninstall(ctx context.Context) error {
 	d.mu.Lock()
 	d.retired = true
 	d.mu.Unlock()
-	err := errors.Join(d.stopHost(ctx), d.platform.StopSessions(ctx, d.current()))
+	err := errors.Join(d.stopHost(ctx), d.platform.StopSessions(ctx, d.current()), d.forgetOwner(ctx))
 	if d.platform.Root() {
 		err = errors.Join(err, d.removeRecipe(ctx)) // no machine-wide recipe ENV outlives the install
 	}
@@ -423,16 +423,17 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 		if err := d.platform.StopSessions(ctx, previous); err != nil {
 			fmt.Fprintln(d.stderr, "paperboatd: stopping the sessions child:", err)
 		}
-		// Record first, then park the old tree; if parking fails the old record goes back, so the record and user/
+		// The trusted account goes first: a crash after it leaves the new user with none, never the old user's.
+		if err := d.forgetOwner(ctx); err != nil {
+			return err
+		}
+		// Record, then park the old tree; if parking fails the old record goes back, so the record and user/
 		// always name the same account.
 		if err := statedir.WriteInstall(next); err != nil {
 			return err
 		}
 		if err := d.platform.ParkUserDir(previous); err != nil {
 			return errors.Join(fmt.Errorf("moving %s's Paperboat state aside failed: %w", previous.LoginUser, err), statedir.WriteInstall(previous))
-		}
-		if err := clearCASetPin(); err != nil {
-			return err
 		}
 		d.mu.Lock()
 		d.record = next
@@ -810,6 +811,7 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 					return client.RecipeEnroll(ctx, request)
 				},
 				MachineProof: d.machineProof,
+				BindOwner:    d.recipeOwner,
 			})
 		})
 	}

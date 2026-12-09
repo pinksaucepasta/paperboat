@@ -50,7 +50,7 @@ type CASetClaims struct {
 // checks at iat; a host also checks the machine, generation and version it expects.
 func (c CASetClaims) Check(now time.Time) error {
 	if c.Type != CASetClaimType || c.MachineID == "" || c.MachineGeneration == 0 || c.Version == 0 ||
-		!validAccountID(c.OwnerAccountID) ||
+		!ValidAccountID(c.OwnerAccountID) ||
 		c.Principal != "pb:"+c.MachineID || !ValidCAPrincipal(c.Principal) ||
 		len(c.Keys) == 0 || len(c.Keys) > MaxUserCAs ||
 		c.IssuedAt <= 0 || c.ExpiresAt <= c.IssuedAt || c.ExpiresAt-c.IssuedAt > int64(MaxCASetLifetime/time.Second) {
@@ -89,7 +89,7 @@ type PairingOwnerClaims struct {
 
 // Check validates the claims on their own and the iat/exp window at now (clockleeway).
 func (c PairingOwnerClaims) Check(now time.Time) error {
-	if len(c.TokenSHA256) != 64 || strings.Trim(c.TokenSHA256, "0123456789abcdef") != "" || !validAccountID(c.AccountID) ||
+	if len(c.TokenSHA256) != 64 || strings.Trim(c.TokenSHA256, "0123456789abcdef") != "" || !ValidAccountID(c.AccountID) ||
 		c.Email == "" || len(c.Email) > 320 || strings.ContainsAny(c.Email, "\r\n\t\x00 ") ||
 		c.IssuedAt <= 0 || c.ExpiresAt <= c.IssuedAt || c.ExpiresAt-c.IssuedAt > int64(MaxPairingOwnerLifetime/time.Second) {
 		return ErrInvalidClaims
@@ -100,6 +100,7 @@ func (c PairingOwnerClaims) Check(now time.Time) error {
 	return nil
 }
 
-func validAccountID(value string) bool {
+// ValidAccountID is an account id a host may pin: 1-128 bytes, nothing that could break a quoted value or a line.
+func ValidAccountID(value string) bool {
 	return value != "" && len(value) <= 128 && !strings.ContainsAny(value, "\"\r\n\t\x00 ")
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 
 	"golang.org/x/crypto/ssh"
@@ -112,5 +113,41 @@ func TestReconcileAuthorizedKeysRejectsInvalidReplacementWithoutChangingFile(t *
 	after, err := os.ReadFile(path)
 	if err != nil || string(after) != string(before) {
 		t.Fatalf("authorized keys changed after invalid replacement: before=%q after=%q err=%v", before, after, err)
+	}
+}
+
+// Removing every CA writes the CA file before the emptied KRL: a failure between the two never leaves a CA trusted
+// without its revocations. Adding CAs writes the KRL first for the same reason.
+func TestReconcileAuthorizedKeysNeverTrustsACAWithoutItsRevocations(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "ssh")
+	key := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(testQualificationSigner(t).PublicKey())))
+	failed, failing := errors.New("disk full"), false
+	previous := writeManagedFile
+	t.Cleanup(func() { writeManagedFile = previous })
+	writeManagedFile = func(path string, data []byte, options atomicfile.Options) error {
+		if failing && path == revokedKeysFile(root) {
+			return failed
+		}
+		return previous(path, data, withoutServiceSecurity(options))
+	}
+	if _, err := ReconcileAuthorizedKeys(root, []string{key}, "pb:machine_1", []string{"paperboat:user_a:session_a:machine_1"}); err != nil {
+		t.Fatal(err)
+	}
+	krl, _ := os.ReadFile(revokedKeysFile(root))
+	failing = true
+	if _, err := ReconcileAuthorizedKeys(root, nil, "", nil); !errors.Is(err, failed) {
+		t.Fatalf("emptying with a failing KRL write: %v", err)
+	}
+	if body, _ := os.ReadFile(filepath.Join(root, "authorized_keys", "paperboat")); len(body) != 0 {
+		t.Fatalf("the CA stayed trusted: %q", body)
+	}
+	if now, _ := os.ReadFile(revokedKeysFile(root)); !bytes.Equal(now, krl) {
+		t.Fatal("the KRL changed")
+	}
+	if _, err := ReconcileAuthorizedKeys(root, []string{key}, "pb:machine_1", nil); !errors.Is(err, failed) {
+		t.Fatalf("adding a CA with a failing KRL write: %v", err)
+	}
+	if body, _ := os.ReadFile(filepath.Join(root, "authorized_keys", "paperboat")); len(body) != 0 {
+		t.Fatalf("a CA was trusted before its KRL: %q", body)
 	}
 }

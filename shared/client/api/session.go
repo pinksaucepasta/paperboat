@@ -76,7 +76,9 @@ func (c *Client) StartAPITokenSession(ctx context.Context, token, label, deviceT
 // RecipeSession is a CLI session started from a recipe token, with the recipe it pairs the machine to.
 type RecipeSession struct {
 	TokenSet
-	Recipe struct {
+	// AccountID is the recipe's account: the machine's owner, whose managed-SSH CA sets a Windows host trusts.
+	AccountID string `json:"account_id"`
+	Recipe    struct {
 		ID        string          `json:"id"`
 		Name      string          `json:"name"`
 		Revision  int64           `json:"revision"`

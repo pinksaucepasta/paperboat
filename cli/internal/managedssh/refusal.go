@@ -26,6 +26,8 @@ func (e *RefusedError) Error() string {
 		return "you do not have SSH access to this machine; ask a team admin to grant it"
 	case RefusedNotSetUp:
 		return "SSH is not set up on this machine yet; run `pb ssh doctor <machine>` for the next step"
+	case RefusedOwnerUntrusted:
+		return "SSH to this Windows machine needs an administrator to trust your account once: run `pb ssh trust` in an elevated terminal"
 	case RefusedUnavailable:
 		return "the machine's Paperboat service could not serve SSH right now; retry, and if it repeats run `pb doctor` on that machine"
 	case RefusedServerUnreachable:

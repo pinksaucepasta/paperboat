@@ -56,7 +56,7 @@ func TestManagedSSHCASetsRecordTheSetBeforeItIsWritten(t *testing.T) {
 		t.Fatalf("good set: %+v %v", set, err)
 	}
 	restarted := newManagedSSHCASets(authtest.NewKeys(), root)
-	if record, err := restarted.record(); err != nil || record != (auth.CASetRecord{MachineID: "machine_1", Generation: 4, Version: 9}) {
+	if record, err := restarted.record(); err != nil || record != (auth.CASetRecord{MachineID: "machine_1", Generation: 4, Version: 9, IssuedAt: set.IssuedAt}) {
 		t.Fatalf("record before any file was written: %+v %v", record, err)
 	}
 	if _, err := restarted.accept(t.Context(), signTestCASet([]string{ca}, nil, 8), testCASetRegistration); !errors.Is(err, auth.ErrCASetStale) {

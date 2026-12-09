@@ -69,6 +69,7 @@ type harness struct {
 	proofs    atomic.Int64
 	identity  []byte
 	enrollTo  func(Enrollment) Enrollment
+	owners    []string // BindOwner calls, each before the enrollment it precedes
 }
 
 const testMachineID = "mach_recipe_test_1"
@@ -102,7 +103,7 @@ func newHarness(t *testing.T) *harness {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"data":{"access_token":"at_1","refresh_token":"rt_1","token_type":"Bearer","expires_in":3600,"cli_client_session_id":"cs_1","recipe":{"id":"rcp_1","name":"r"}}}`))
+			_, _ = w.Write([]byte(`{"data":{"access_token":"at_1","refresh_token":"rt_1","token_type":"Bearer","expires_in":3600,"cli_client_session_id":"cs_1","account_id":"user_recipe","recipe":{"id":"rcp_1","name":"r"}}}`))
 			return
 		}
 		h.requests++
@@ -141,6 +142,10 @@ func newHarness(t *testing.T) *harness {
 		Env: &h.env, ManagerFor: func(systemenv.Env) systemenv.Manager { return h.manager },
 		Privileged: func() bool { return true },
 		Log:        func(string, ...any) {},
+		BindOwner: func(_ context.Context, account string) error {
+			h.owners = append(h.owners, fmt.Sprintf("%s before enrollment %d", account, len(h.enrolled)))
+			return nil
+		},
 		Enroll: func(_ context.Context, request EnrollRequest) (Enrollment, error) {
 			key := request.RecipeKey
 			h.requested = append(h.requested, request)
@@ -246,12 +251,25 @@ func TestBindWritesRootOnlyBindingAndEnrolls(t *testing.T) {
 	if binding.MachineID != testMachineID || string(binding.IdentityPublicKey) != string(h.identity) {
 		t.Fatalf("binding machine = %q key %x", binding.MachineID, binding.IdentityPublicKey)
 	}
+	// The recipe session root started names the owner, trusted before the host child enrolls (Windows managed SSH).
+	if len(h.owners) != 1 || h.owners[0] != "user_recipe before enrollment 0" {
+		t.Fatalf("owner binds: %q", h.owners)
+	}
 	// A binding another account could write is refused (and so applies nothing).
 	if err := os.Chmod(statedir.RecipeBindingFile(), 0o666); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := loadBinding(); err == nil {
 		t.Fatal("a group/other-writable binding was accepted")
+	}
+}
+
+// A recipe whose owner cannot be trusted enrolls nothing.
+func TestBindEnrollsNothingWhenTheOwnerIsRefused(t *testing.T) {
+	h := newHarness(t)
+	h.service.deps.BindOwner = func(context.Context, string) error { return errors.New("refused") }
+	if err := h.service.Bind(context.Background(), h.token.String()); err == nil || len(h.enrolled) != 0 {
+		t.Fatalf("bind: %v enrolled %d", err, len(h.enrolled))
 	}
 }
 

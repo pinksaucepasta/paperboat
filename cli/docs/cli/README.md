@@ -218,6 +218,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb sftp](pb_sftp.md) | Run sftp with Paperboat machine resolution |
 | [pb ssh](pb_ssh.md) | Connect to a machine with OpenSSH |
 | [pb ssh doctor](pb_ssh_doctor.md) | Check SSH integration for a machine |
+| [pb ssh trust](pb_ssh_trust.md) | Let managed SSH on this Windows computer trust your Paperboat account (administrator) |
 | [pb ssh trust-host](pb_ssh_trust-host.md) | Approve a changed SSH host identity |
 | [pb status](pb_status.md) | Show local Paperboat machine status |
 | [pb switch](pb_switch.md) | Switch the active Personal or team workspace |

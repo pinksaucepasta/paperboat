@@ -14,13 +14,15 @@ import (
 var (
 	ErrCASetWrongMachine = errors.New("managed SSH CA set is for another machine or installation")
 	ErrCASetStale        = errors.New("managed SSH CA set is older than the one applied")
+	ErrCASetWrongOwner   = errors.New("managed SSH CA set is for another account than the one an administrator trusted here")
 )
 
 // VerifiedCASet returns the claims of a managed-SSH CA set the server signed (header typ wire.CASetType, kid in the
 // JWKS) when they hold at now (wire.CASetClaims.Check: principal pb:<machine>, key cap, revoked key IDs for this
-// machine, iat/exp) and fit pin: its machine, an installation generation no lower than the pinned one and a version
-// no older than the newest applied. An empty pin (MachineID "") accepts the first set, which then pins the host. The
-// host child (every platform) and the Windows service (before SYSTEM writes PaperboatSshd's files) both decide with it.
+// machine, iat/exp) and fit pin. The host child pins its own registration's machine (no owner): the set must be that
+// machine's, at no lower installation generation and no older version. The Windows service pins the owner account an
+// administrator bound: the machine comes from the set itself, held to the same floors while it stays the same machine
+// and, when it changes (this computer paired again), issued after the last set applied.
 func VerifiedCASet(ctx context.Context, keys KeySource, token string, pin CASetRecord, now time.Time) (wire.CASetClaims, error) {
 	var claims wire.CASetClaims
 	if len(token) > wire.MaxCASetTokenBytes {
@@ -32,7 +34,19 @@ func VerifiedCASet(ctx context.Context, keys KeySource, token string, pin CASetR
 	if err := claims.Check(now); err != nil {
 		return wire.CASetClaims{}, err
 	}
-	if pin.MachineID != "" && (claims.MachineID != pin.MachineID || claims.MachineGeneration < pin.Generation) {
+	if pin.OwnerAccountID != "" && claims.OwnerAccountID != pin.OwnerAccountID {
+		return wire.CASetClaims{}, ErrCASetWrongOwner
+	}
+	if pin.OwnerAccountID == "" && (pin.MachineID == "" || claims.MachineID != pin.MachineID) {
+		return wire.CASetClaims{}, ErrCASetWrongMachine
+	}
+	if claims.MachineID != pin.MachineID {
+		if claims.IssuedAt <= pin.IssuedAt {
+			return wire.CASetClaims{}, ErrCASetStale
+		}
+		return claims, nil
+	}
+	if claims.MachineGeneration < pin.Generation {
 		return wire.CASetClaims{}, ErrCASetWrongMachine
 	}
 	if claims.Version < pin.Version {
@@ -41,36 +55,44 @@ func VerifiedCASet(ctx context.Context, keys KeySource, token string, pin CASetR
 	return claims, nil
 }
 
-// CASetRecord pins a host's managed CA set: the machine and installation generation it belongs to and the newest
-// version applied. It is written before the files (a failed write then leaves the floor at the new set, which a retry
-// of the same version still passes) by whoever writes them: the host child in the login user's state dir, the Windows
-// service under root\, where only an administrator's uninstall or set-user clears it.
+// CASetRecord pins a host's managed CA set: the owner account (Windows service only), the machine and installation
+// generation of the newest set applied, its version and its issue time. It moves with each set before the files are
+// written (a failed write then leaves the floor at the new set, which a retry of the same version still passes), by
+// whoever writes them: the host child in the login user's state dir, or the Windows service under root\, where only
+// administrator operations (bind-owner from pb pair, recipe-bind or pb ssh trust; set-user and uninstall clear it) name
+// the owner; pb reset keeps it.
 //
 // A host child that stops sending sets freezes the CA set it last wrote on that machine (the attacker must already run
 // code as the login user); a revoked certificate still ends at its own short expiry.
 type CASetRecord struct {
-	MachineID  string `json:"machine_id"`
-	Generation uint64 `json:"generation"`
-	Version    uint64 `json:"version"`
+	OwnerAccountID string `json:"owner_account_id,omitempty"`
+	MachineID      string `json:"machine_id,omitempty"`
+	Generation     uint64 `json:"generation,omitempty"`
+	Version        uint64 `json:"version,omitempty"`
+	IssuedAt       int64  `json:"issued_at,omitempty"`
 }
 
 // maxCASetRecord bounds the record file.
 const maxCASetRecord = 4 << 10
 
-// ParseCASetRecord reads a record; none (nil data) is the zero record, which pins nothing yet.
+// ParseCASetRecord reads a record; none (nil data) is the zero record, which accepts no set. A record names an owner
+// (bound, maybe before any set) or a machine at a real generation.
 func ParseCASetRecord(data []byte) (CASetRecord, error) {
 	var record CASetRecord
 	if data == nil {
 		return record, nil
 	}
-	if len(data) > maxCASetRecord || json.Unmarshal(data, &record) != nil || record.MachineID == "" || record.Generation == 0 || record.Version == 0 {
+	if len(data) > maxCASetRecord || json.Unmarshal(data, &record) != nil ||
+		record.OwnerAccountID == "" && (record.MachineID == "" || record.Generation == 0) {
 		return CASetRecord{}, errors.New("the managed SSH CA set record is damaged")
 	}
 	return record, nil
 }
 
-// Next is the record once claims (which passed VerifiedCASet with r) are applied, and whether it changed.
+// Next is the record once claims (which passed VerifiedCASet with r) are applied, and whether it changed. The issue time
+// never goes back.
 func (r CASetRecord) Next(claims wire.CASetClaims) (CASetRecord, bool) {
-	next := CASetRecord{MachineID: claims.MachineID, Generation: claims.MachineGeneration, Version: claims.Version}
+	next := CASetRecord{OwnerAccountID: r.OwnerAccountID, MachineID: claims.MachineID, Generation: claims.MachineGeneration,
+		Version: claims.Version, IssuedAt: max(r.IssuedAt, claims.IssuedAt)}
 	return next, next != r
 }

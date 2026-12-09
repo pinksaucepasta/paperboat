@@ -494,6 +494,7 @@ recovery instructions before retrying an operation that may have created resourc
 	sshDoctor := &cobra.Command{Use: "doctor <machine>", Short: "Check SSH integration for a machine", Args: commandArgs(cobra.ExactArgs(1)), RunE: actionSSHDoctor}
 	sshDoctor.Flags().Bool("json", false, "print JSON")
 	sshCommand.AddCommand(sshDoctor)
+	sshCommand.AddCommand(sshTrustCommand())
 	root.AddCommand(sshCommand)
 	root.AddCommand(newManagedSSHToolCommand("scp"))
 	root.AddCommand(newManagedSSHToolCommand("sftp"))
