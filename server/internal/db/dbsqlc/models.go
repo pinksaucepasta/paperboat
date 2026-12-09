@@ -201,6 +201,8 @@ type AuditStreamDestination struct {
 	FailingSince    sql.NullTime
 	AlertedAt       sql.NullTime
 	CreatedAt       time.Time
+	IncludeFlows    bool
+	FlowCursor      int64
 }
 
 type AuthRateLimit struct {
@@ -1620,10 +1622,11 @@ type FlowEvent struct {
 }
 
 type FlowIngestHour struct {
-	MachineID string
-	Hour      time.Time
-	Rows      int32
-	Dropped   int64
+	MachineID   string
+	WorkspaceID string
+	Hour        time.Time
+	Rows        int32
+	Dropped     int64
 }
 
 type GithubNativeLink struct {
@@ -2789,6 +2792,10 @@ type SessionRecording struct {
 	State            string
 	DeletedAt        sql.NullTime
 	ArchivedSegments int64
+	Kind             string
+	CommandSealed    []byte
+	RunAs            sql.NullString
+	ExitCode         sql.NullInt32
 }
 
 type Shared443NamesV1 struct {
