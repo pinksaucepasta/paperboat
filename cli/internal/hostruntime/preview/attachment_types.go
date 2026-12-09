@@ -163,6 +163,9 @@ func (a CarrierAdmission) Validate(now time.Time) error {
 		return fmt.Errorf("%w: invalid admission edge endpoints", ErrAttachmentBinding)
 	}
 	for _, endpoint := range a.EdgeEndpoints {
+		if tunnel, _ := edgeTunnelEndpoint(endpoint); tunnel {
+			continue
+		}
 		if err := validateAttachmentEndpoint(endpoint, true); err != nil {
 			return err
 		}

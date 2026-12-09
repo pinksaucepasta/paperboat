@@ -11,6 +11,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"net"
 	"net/url"
@@ -521,7 +523,17 @@ func (s *MachineAttachmentSessionSource) endpointConfigsValues(edgeEndpoints []s
 	var result connector.NetworkDialerConfig
 	var hasHTTP2, hasHTTP3 bool
 	seen := make(map[connector.Transport]struct{}, 2)
+	tunnelURL := ""
 	for _, raw := range edgeEndpoints {
+		if tunnel, usable := edgeTunnelEndpoint(raw); tunnel {
+			if usable != "" && tunnelURL != "" {
+				return connector.NetworkDialerConfig{}, false, false, fmt.Errorf("%w: duplicate tunnel endpoint", ErrMachineAttachmentSessionInvalid)
+			}
+			if usable != "" {
+				tunnelURL = usable
+			}
+			continue
+		}
 		scheme, address, serverName, err := normalizeCarrierEndpoint(raw)
 		if err != nil {
 			return connector.NetworkDialerConfig{}, false, false, fmt.Errorf("%w: edge endpoint: %w", ErrMachineAttachmentSessionInvalid, err)
@@ -555,6 +567,9 @@ func (s *MachineAttachmentSessionSource) endpointConfigsValues(edgeEndpoints []s
 		} else {
 			result.TCPMux, hasHTTP2 = endpoint, true
 		}
+	}
+	if tunnelURL != "" && hasHTTP2 { // the tunnel carries the HTTP/2 carrier: same pinned TLS config as result.TCPMux
+		result.Tunnel = carriertunnel.DialConfig{URL: tunnelURL, Proxy: httptransport.ProxyFunc(httptransport.DefaultProxySource())}
 	}
 	return result, hasHTTP2, hasHTTP3, nil
 }
