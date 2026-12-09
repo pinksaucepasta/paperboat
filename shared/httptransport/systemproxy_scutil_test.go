@@ -47,10 +47,15 @@ func TestParseScutilProxyDisabledAndPAC(t *testing.T) {
 	}
 }
 
-func TestParseScutilProxyLoopbackPACIsIgnored(t *testing.T) {
+func TestParseScutilProxyOnlyOurOwnPACIsIgnored(t *testing.T) {
 	own := dict("  ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : http://127.0.0.1:17391/proxy.pac\n")
 	if got := parseScutilProxy(own); got.PACOnly {
 		t.Fatalf("own loopback PAC treated as unsupported PAC: %+v", got)
+	}
+	// A company's local proxy agent can serve its PAC from this computer; only Paperboat's own PAC is ignored.
+	agent := dict("  ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : http://127.0.0.1:8899/proxy.pac\n")
+	if got := parseScutilProxy(agent); !got.PACOnly || got.PACURL != "http://127.0.0.1:8899/proxy.pac" {
+		t.Fatalf("another loopback PAC dropped: %+v", got)
 	}
 	remote := dict("  ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : http://wpad.example.test/proxy.pac\n")
 	if got := parseScutilProxy(remote); !got.PACOnly {
