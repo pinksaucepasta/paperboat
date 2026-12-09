@@ -1,11 +1,8 @@
 package main
 
 import (
-	"context"
-	"errors"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 )
 
