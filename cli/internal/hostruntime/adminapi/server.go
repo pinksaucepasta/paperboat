@@ -99,7 +99,20 @@ func serveConn(ctx context.Context, conn net.Conn, sup Supervisor) {
 	if err != nil {
 		return
 	}
-	request, err := readRequest(conn)
+	// Only the login user and administrators may send a large request (the signed CA set), a few at a time; any
+	// other peer, which may open many pipe instances, is held to the small limit before its role is even checked.
+	limit := maxSmallMessage
+	if role == RoleUser || role == RoleAdmin {
+		select {
+		case largeRequests <- struct{}{}:
+			defer func() { <-largeRequests }()
+			limit = MaxMessage
+		case <-ctx.Done():
+			return
+		case <-time.After(readTimeout):
+		}
+	}
+	request, err := readRequest(conn, limit)
 	var response Response
 	if err != nil {
 		response = Response{Code: CodeBadRequest, Error: err.Error()}
@@ -112,19 +125,25 @@ func serveConn(ctx context.Context, conn net.Conn, sup Supervisor) {
 
 var errTooLarge = errors.New("the request is larger than the admin socket accepts")
 
-func readRequest(conn net.Conn) (Request, error) {
+// maxSmallMessage bounds a request from a peer that is neither the login user nor an administrator. largeRequests
+// bounds how many MaxMessage requests are read at once.
+const maxSmallMessage = 64 << 10
+
+var largeRequests = make(chan struct{}, 4)
+
+func readRequest(conn net.Conn, limit int) (Request, error) {
 	_ = conn.SetReadDeadline(time.Now().Add(readTimeout))
 	var request Request
-	if err := readMessage(conn, &request); err != nil {
+	if err := readMessage(conn, &request, limit); err != nil {
 		return Request{}, err
 	}
 	return request, nil
 }
 
-// readMessage decodes exactly one JSON value of at most MaxMessage bytes. A longer message is refused whole, not
+// readMessage decodes exactly one JSON value of at most limit bytes. A longer message is refused whole, not
 // truncated.
-func readMessage(reader io.Reader, target any) error {
-	decoder := json.NewDecoder(&limitedReader{reader: reader, remaining: MaxMessage})
+func readMessage(reader io.Reader, target any, limit int) error {
+	decoder := json.NewDecoder(&limitedReader{reader: reader, remaining: limit})
 	if err := decoder.Decode(target); err != nil {
 		if errors.Is(err, errTooLarge) {
 			return errTooLarge

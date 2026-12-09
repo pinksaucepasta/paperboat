@@ -159,13 +159,13 @@ func TestSupervisorErrorsMapToStableCodes(t *testing.T) {
 func TestReadMessageRefusesABodyOverTheLimit(t *testing.T) {
 	big := `{"op":"status","args":{"pad":"` + strings.Repeat("a", MaxMessage) + `"}}`
 	var request Request
-	if err := readMessage(strings.NewReader(big), &request); !errors.Is(err, errTooLarge) {
+	if err := readMessage(strings.NewReader(big), &request, MaxMessage); !errors.Is(err, errTooLarge) {
 		t.Fatalf("over-limit body: want errTooLarge, got %v", err)
 	}
-	if err := readMessage(strings.NewReader(`{"op":"status"}`), &request); err != nil || request.Op != OpStatus {
+	if err := readMessage(strings.NewReader(`{"op":"status"}`), &request, MaxMessage); err != nil || request.Op != OpStatus {
 		t.Fatalf("small body: got %v %+v", err, request)
 	}
-	if err := readMessage(strings.NewReader(`not json`), &request); err == nil {
+	if err := readMessage(strings.NewReader(`not json`), &request, MaxMessage); err == nil {
 		t.Fatal("garbage body accepted")
 	}
 }
