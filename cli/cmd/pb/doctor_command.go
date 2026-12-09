@@ -30,6 +30,7 @@ import (
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	service "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -1024,13 +1025,13 @@ type localDoctorReport struct {
 func collectLocalDoctor(ctx context.Context) (report localDoctorReport) {
 	defer func() { observeLocalDoctorFailure(ctx, report.failure) }()
 	report = localDoctorReport{SetupState: "not_set_up", IdentityState: "missing", CredentialState: "missing", InboxState: "unconfigured", ConfigService: "not_installed", HostRuntime: "not_paired", WorkloadCounts: "unavailable"}
-	stateRoot := strings.TrimSpace(os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT"))
+	stateRoot := statedir.UserOverride("PAPERBOAT_RUNTIME_STATE_ROOT")
 	if stateRoot == "" {
 		root, err := helperconfig.DefaultStateRoot(os.Getenv)
 		if err != nil {
 			report.failure = err
 			report.SetupState = "error"
-			report.RecoveryActions = append(report.RecoveryActions, "set PAPERBOAT_RUNTIME_STATE_ROOT to an absolute private directory")
+			report.RecoveryActions = append(report.RecoveryActions, "run pb doctor --repair")
 			return report
 		}
 		stateRoot = root

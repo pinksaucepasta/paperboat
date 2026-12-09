@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 	"time"
 
@@ -50,9 +49,6 @@ func freshEnrollmentResetCommand() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(command *cobra.Command, _ []string) error {
-			if err := macRootRunsAsSudoUser(runtime.GOOS, os.Geteuid()); err != nil {
-				return err
-			}
 			hostname, err := os.Hostname()
 			if err != nil || strings.TrimSpace(hostname) == "" {
 				return errors.New("could not resolve this machine hostname")

@@ -69,9 +69,13 @@ func suppliedInstallFixture(t *testing.T) (string, installsource.Source, string)
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
 	t.Setenv("XDG_RUNTIME_DIR", home)
-	// The supplied-operation lock lives in the work socket's state under statedir (user/runtime/local).
+	// The supplied-operation lock lives in the work socket's state under statedir (user/runtime/daemon).
 	t.Cleanup(statedir.SetBaseForTest(filepath.Join(home, "base"), filepath.Join(home, "run")))
-	if err := os.MkdirAll(localapi.WorkPaths().StateRoot, 0o700); err != nil {
+	work, err := localapi.CurrentPaths(os.Geteuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(work.StateRoot, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	current, _, err := installsource.Current()

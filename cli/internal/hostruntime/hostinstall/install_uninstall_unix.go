@@ -24,9 +24,7 @@ func Uninstall(ctx context.Context, request Request) error {
 		return err
 	}
 	paths := platformPaths()
-	if err := removeOperatorServices(ctx, request, paths, "/"); err != nil {
-		return err
-	}
+	// TODO(l9-p5): remove the paperboatd unit (the operator units are gone).
 	return uninstallValidated(ctx, request, paths)
 }
 
@@ -40,9 +38,7 @@ func UninstallPersisted(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := removeOperatorServices(ctx, request, paths, "/"); err != nil {
-		return err
-	}
+	// TODO(l9-p5): remove the paperboatd unit (the operator units are gone).
 	return uninstallValidated(ctx, request, paths)
 }
 

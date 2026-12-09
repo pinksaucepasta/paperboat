@@ -77,9 +77,7 @@ func commitPreparedInstallationLocked(ctx context.Context, request Request, path
 	if err := writeInstallMetadata(paths.metadata, request); err != nil {
 		return err
 	}
-	if err := writeOperatorMarker(paths.runtimeState, request); err != nil {
-		return err
-	}
+	// TODO(l9-p5): the login user is recorded with statedir.WriteInstall (the operator marker is gone).
 	if err := removeJournal(paths.journal); err != nil {
 		return errors.Join(err, writeJournal(paths.journal, journal))
 	}

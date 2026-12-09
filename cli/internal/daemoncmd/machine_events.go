@@ -8,6 +8,7 @@ import (
 
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
@@ -21,7 +22,7 @@ type daemonMachineEvents struct {
 // A worker descriptor is written before serving. While an installed worker is
 // stopped, subscriptions keep their normal timers rather than adding a wait.
 func daemonHasWorker() bool {
-	root := os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT")
+	root := statedir.UserOverride("PAPERBOAT_RUNTIME_STATE_ROOT")
 	if root == "" {
 		var err error
 		root, err = helperconfig.DefaultStateRoot(os.Getenv)

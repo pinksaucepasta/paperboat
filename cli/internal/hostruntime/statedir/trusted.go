@@ -9,20 +9,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 )
 
-// readTrusted reads a root-owned file without following a final symlink and with a size limit. The owner and mode
-// checks are in checkTrusted (per platform). P1 (statedir owner) hardens this further; the signature is the contract.
+// readTrusted reads a root-owned file under root/ with a size limit. openTrusted (per platform) opens it without
+// following a symlink and checks the opened file itself (regular, owner root/SYSTEM/Administrators, not writable
+// by others), so the file checked is the file read.
 func readTrusted(path string, limit int64) ([]byte, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", path)
-	}
-	if err := checkTrusted(path, info); err != nil {
-		return nil, err
-	}
-	file, err := os.Open(path)
+	file, err := openTrusted(path)
 	if err != nil {
 		return nil, err
 	}
@@ -42,5 +33,5 @@ func writeTrusted(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return atomicfile.Write(path, data, atomicfile.Options{Mode: 0o600})
+	return atomicfile.Write(path, data, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
 }
