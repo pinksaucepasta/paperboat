@@ -15,7 +15,7 @@ import (
 // install, remove or replace Paperboat itself, and never touch user/. `daemon` holds the service entry points the
 // service manager starts as root; `service` starts and stops the unit itself.
 var adminCommands = map[string]bool{
-	"install": true, "uninstall": true, "update": true, "daemon": true, "machine-guard": true, "service": true,
+	"install": true, "uninstall": true, "update": true, "daemon": true, "service": true,
 }
 
 // becomeLoginUserUnlessAdmin makes a root CLI continue as the recorded login user (statedir.BecomeLoginUser) for
@@ -42,6 +42,9 @@ func staysRoot(args []string) bool {
 func adminCommand(command *cobra.Command, args []string) bool {
 	top := command
 	for current := command; current.HasParent(); current = current.Parent() {
+		if current.Name() == "__userdir" {
+			return false // the login user's own helper: it must never touch user/ as root
+		}
 		if current.Hidden || strings.HasPrefix(current.Name(), "__") {
 			return true
 		}

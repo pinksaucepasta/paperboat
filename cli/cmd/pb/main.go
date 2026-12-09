@@ -46,6 +46,11 @@ import (
 )
 
 func main() {
+	// A root CLI continues as the login user before anything reads or writes state (profiles, DNS file, diagnostics,
+	// config), so `sudo pb X` is `pb X`. Admin commands stay root.
+	if err := becomeLoginUserUnlessAdmin(os.Args[1:]); err != nil {
+		os.Exit(reportLoginUserFailure(os.Args[1:], err, os.Stdout, os.Stderr))
+	}
 	httptransport.UseForDefaultTransport() // plain clients (sign-in among them) use the OS proxy and PAC too
 	startCPUProfile()
 	startProfileDumps()
@@ -76,11 +81,6 @@ func mainExit() (exitCode int) {
 		cancel()
 		<-signalDone
 	}()
-	// A root CLI continues as the login user before anything reads or writes state (DNS file, diagnostics, config),
-	// so `sudo pb X` is `pb X`. Admin commands stay root.
-	if err := becomeLoginUserUnlessAdmin(os.Args[1:]); err != nil {
-		return reportLoginUserFailure(os.Args[1:], err, os.Stdout, os.Stderr)
-	}
 	dnsfile.Open(localapi.DNSFile())
 	reporter := errorreport.FromEnvironment()
 	restoreReporter := errorreport.Install(reporter)

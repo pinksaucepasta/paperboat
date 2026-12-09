@@ -265,6 +265,39 @@ func TestUserDirWipeKeepsOnlyWhatIsAsked(t *testing.T) {
 	}
 }
 
+// A kept path behind a link is reported, and nothing behind the link is touched.
+func TestUserDirWipeRefusesAKeptPathBehindALink(t *testing.T) {
+	userModeLayout(t)
+	if err := Ensure(selfRecord()); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "config.json"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, ConfigDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := UserDirWipe(SignInPaths()...); err == nil {
+		t.Fatal("UserDirWipe kept a path behind a link without an error")
+	}
+	if _, err := os.Stat(filepath.Join(outside, "config.json")); err != nil {
+		t.Fatalf("the wipe went through the link: %v", err)
+	}
+}
+
+// A record that gives a named account uid 0 is refused: sudo pb X would otherwise stay root.
+func TestReadInstallRefusesRootIDForAnotherUser(t *testing.T) {
+	userModeLayout(t)
+	if err := Ensure(selfRecord()); err != nil {
+		t.Fatal(err)
+	}
+	writeRecord(t, Install{LoginUser: "alice", UID: 0, GID: 0})
+	if _, err := ReadInstall(); err == nil {
+		t.Fatal("ReadInstall accepted uid 0 for alice")
+	}
+}
+
 func TestBecomeLoginUserWithoutRootDoesNothing(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("checks the non-root path")
@@ -355,5 +388,37 @@ func TestReadTrustedRefusesUntrustedFiles(t *testing.T) {
 				t.Fatal("ReadInstall blocked")
 			}
 		})
+	}
+}
+
+// Root files: only under root/, written as the process's own account in user mode (a container with --user N),
+// read back through the trusted checks.
+func TestRootFilesInUserMode(t *testing.T) {
+	userModeLayout(t)
+	if err := Ensure(selfRecord()); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(UpdateDir(), "pending.json")
+	if err := WriteRootFile(path, []byte(`{"v":1}`)); err != nil {
+		t.Fatalf("WriteRootFile in user mode: %v", err)
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stat := info.Sys().(*syscall.Stat_t); int(stat.Uid) != os.Geteuid() || info.Mode().Perm() != 0o600 {
+		t.Fatalf("root file owner %d mode %o", stat.Uid, info.Mode().Perm())
+	}
+	data, err := ReadRootFile(path, 1<<10)
+	if err != nil || string(data) != `{"v":1}` {
+		t.Fatalf("ReadRootFile = %q, %v", data, err)
+	}
+	for _, outside := range []string{filepath.Join(UserDir(), "x.json"), RootDir(), filepath.Join(RootDir(), "..", "user", "x"), "relative.json"} {
+		if err := WriteRootFile(outside, nil); err == nil {
+			t.Errorf("WriteRootFile accepted %q", outside)
+		}
+		if _, err := ReadRootFile(outside, 1); err == nil {
+			t.Errorf("ReadRootFile accepted %q", outside)
+		}
 	}
 }

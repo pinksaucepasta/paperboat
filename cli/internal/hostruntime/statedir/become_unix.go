@@ -41,8 +41,7 @@ func BecomeLoginUser() error {
 	if record.UID < 0 || record.GID < 0 {
 		return fmt.Errorf("the install record has no account id for %s", record.LoginUser)
 	}
-	groups := supplementaryGroups(record)
-	if err := syscall.Setgroups(groups); err != nil {
+	if err := setLoginGroups(supplementaryGroups(record), record.UID); err != nil {
 		return fmt.Errorf("pb could not take the groups of %s: %w", record.LoginUser, err)
 	}
 	if err := syscall.Setgid(record.GID); err != nil {
@@ -55,8 +54,7 @@ func BecomeLoginUser() error {
 		return fmt.Errorf("pb could not leave root to continue as %s", record.LoginUser)
 	}
 	for _, entry := range os.Environ() {
-		name, _, _ := strings.Cut(entry, "=")
-		if strings.HasPrefix(name, "SUDO_") || strings.HasPrefix(name, "XDG_") {
+		if name, _, _ := strings.Cut(entry, "="); rootVariable(name) {
 			_ = os.Unsetenv(name)
 		}
 	}
@@ -75,9 +73,24 @@ func BecomeLoginUser() error {
 	return nil
 }
 
+// rootVariable names what the root caller's environment must not hand the login user: sudo's own variables, root's
+// session (XDG_*, agents, D-Bus, Kerberos) and every Paperboat override (PAPERBOAT_*, PB_*), which UserOverride
+// honours again once the process is no longer privileged.
+func rootVariable(name string) bool {
+	for _, prefix := range []string{"SUDO_", "XDG_", "PAPERBOAT_", "PB_", "SYSTEMD_"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	switch name {
+	case "SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO", "KRB5CCNAME", "DBUS_SESSION_BUS_ADDRESS", "MAIL":
+		return true
+	}
+	return false
+}
+
 // supplementaryGroups is the login user's group list (initgroups): the primary group plus every group naming the
-// account. A CGO-less macOS build cannot read Directory Services, so it asks id(1). macOS setgroups takes at most
-// 16 groups.
+// account. A CGO-less macOS build cannot read Directory Services, so it asks id(1).
 func supplementaryGroups(record Install) []int {
 	seen := map[int]bool{record.GID: true}
 	groups := []int{record.GID}
@@ -100,9 +113,6 @@ func supplementaryGroups(record Install) []int {
 				add(id)
 			}
 		}
-	}
-	if maxGroups := 16; isDarwin && len(groups) > maxGroups {
-		groups = groups[:maxGroups]
 	}
 	return groups
 }
