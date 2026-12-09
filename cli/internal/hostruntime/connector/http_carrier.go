@@ -174,6 +174,15 @@ func http3PeerError(err error) (remote, ok bool) {
 	return failure.Remote, true
 }
 
+// withDialDeadline gives a dial the attempt's deadline. The request context outlives the attempt (WithoutCancel)
+// and so carries no deadline, which the kept-address dials read to leave a lookup half of what is left.
+func withDialDeadline(dialCtx, attempt context.Context) (context.Context, context.CancelFunc) {
+	if deadline, ok := attempt.Deadline(); ok {
+		return context.WithDeadline(dialCtx, deadline)
+	}
+	return dialCtx, func() {}
+}
+
 // dialHTTPCarrier opens the carrier CONNECT; dial, when set, replaces the HTTP/2 transport's TCP dial (the tunnel).
 func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3 bool, dial func(context.Context, string, string) (net.Conn, error)) (io.ReadWriteCloser, DataCarrierIdentity, error) {
 	if ctx == nil {
@@ -194,8 +203,10 @@ func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3
 		tlsConfig.NextProtos = []string{"h3"}
 		quicConfig := defaultQUICConfig()
 		quicConfig.MaxIncomingUniStreams = 3
-		rt := &http3.Transport{TLSClientConfig: tlsConfig, QUICConfig: quicConfig, Dial: func(ctx context.Context, addr string, tlsCfg *tls.Config, cfg *quic.Config) (*quic.Conn, error) {
-			connection, err := quicdial.Dial(ctx, addr, tlsCfg, cfg, true)
+		rt := &http3.Transport{TLSClientConfig: tlsConfig, QUICConfig: quicConfig, Dial: func(dialCtx context.Context, addr string, tlsCfg *tls.Config, cfg *quic.Config) (*quic.Conn, error) {
+			dialCtx, cancelDial := withDialDeadline(dialCtx, ctx)
+			defer cancelDial()
+			connection, err := quicdial.Dial(dialCtx, addr, tlsCfg, cfg, true)
 			if err == nil {
 				address := connection.RemoteAddr()
 				remote.Store(&address)
@@ -212,7 +223,12 @@ func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3
 		if dial == nil {
 			// The address the edge last verified at, so the fallback for a network without UDP also works while DNS is
 			// down. Through the tunnel, the tunnel's own dial does that and net/http runs the pinned TLS over it.
-			rt.DialTLSContext = httptransport.CachedDialTLS(carrierDial, tlsConfig)
+			cachedDial := httptransport.CachedDialTLS(carrierDial, tlsConfig)
+			rt.DialTLSContext = func(dialCtx context.Context, network, address string) (net.Conn, error) {
+				dialCtx, cancelDial := withDialDeadline(dialCtx, ctx)
+				defer cancelDial()
+				return cachedDial(dialCtx, network, address)
+			}
 		}
 		transport = carrierRoundTripper{RoundTripper: rt, close: func() error { rt.CloseIdleConnections(); return nil }}
 	}
