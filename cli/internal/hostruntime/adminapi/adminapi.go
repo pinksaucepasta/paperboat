@@ -106,7 +106,8 @@ type KeepAwakeArgs struct {
 // UpdateFromArgs names a local release file by absolute path. Only an administrator may send it; rootupdate opens it
 // without following links, checks the opened file and verifies it exactly as a downloaded release.
 type UpdateFromArgs struct {
-	Path string `json:"path"`
+	Path  string `json:"path"`
+	Force bool   `json:"force,omitempty"` // install a build that is not newer, or without its OS signature (pb update --force)
 }
 
 // UpdateSettingsArgs changes only what is set. LocalTime is HH:MM; rootupdate validates it.

@@ -115,8 +115,13 @@ func TestUpdateFromSendsAnAbsolutePathAndRefusesURLs(t *testing.T) {
 		t.Fatalf("code=%d stderr=%q requests=%v", code, stderr, fake.requests)
 	}
 	var args adminapi.UpdateFromArgs
-	if json.Unmarshal(fake.requests[0].Args, &args) != nil || !filepath.IsAbs(args.Path) || filepath.Base(args.Path) != "pb-release.tar.gz" {
+	if json.Unmarshal(fake.requests[0].Args, &args) != nil || !filepath.IsAbs(args.Path) || filepath.Base(args.Path) != "pb-release.tar.gz" || args.Force {
 		t.Fatalf("args %s", fake.requests[0].Args)
+	}
+	fake = &fakeUpdateAdmin{}
+	fake.install(t)
+	if code, _, stderr := runUpdateCLI(t, "--from", "pb-release.tar.gz", "--force"); code != 0 || len(fake.requests) != 1 || json.Unmarshal(fake.requests[0].Args, &args) != nil || !args.Force {
+		t.Fatalf("--force: code=%d stderr=%q requests=%v", code, stderr, fake.requests)
 	}
 	fake = &fakeUpdateAdmin{}
 	fake.install(t)

@@ -18,7 +18,7 @@ pb update [flags]
 
 ```
       --approve string   install the exact downloaded candidate ID after reviewing it
-      --force            install now, allowing interruption of work that cannot be preserved
+      --force            install now, allowing interruption of work that cannot be preserved; with --from, also a build that is not newer or not signed
       --from string      install a release file from a local path (the Paperboat service verifies it; needs an administrator)
   -h, --help             help for update
       --json             print JSON

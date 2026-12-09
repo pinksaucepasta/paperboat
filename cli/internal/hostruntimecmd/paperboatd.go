@@ -476,7 +476,7 @@ func (d *paperboatd) UpdateFrom(ctx context.Context, args adminapi.UpdateFromArg
 	if !d.platform.Root() {
 		return nil, errUnavailableUserMode
 	}
-	return rootupdate.ApplySupplied(ctx, args.Path)
+	return rootupdate.ApplySupplied(ctx, args.Path, args.Force)
 }
 
 // Trust is OpTrust (`pb trust`): the machine guard running in this process prepares its local CA again and may ask
