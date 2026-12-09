@@ -112,6 +112,17 @@ func (p *Provider) SignManagedSSHCASet(c managedssh.CASetClaims) (string, error)
 	return p.signClaims(managedssh.CASetType, c)
 }
 
+// SignPairingOwner signs which account a pairing token enrols into, under its own typ.
+func (p *Provider) SignPairingOwner(c managedssh.PairingOwnerClaims) (string, error) {
+	if p == nil {
+		return "", errors.New("pairing owner signer is not configured")
+	}
+	if err := c.Check(time.Unix(c.IssuedAt, 0)); err != nil {
+		return "", fmt.Errorf("pairing owner claims are invalid: %w", err)
+	}
+	return p.signClaims(managedssh.PairingOwnerType, c)
+}
+
 func validBrowserKeyDigest(value string) bool {
 	decoded, err := base64.RawURLEncoding.Strict().DecodeString(value)
 	return err == nil && len(decoded) == sha256.Size && base64.RawURLEncoding.EncodeToString(decoded) == value
