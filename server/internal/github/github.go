@@ -21,11 +21,13 @@ import (
 	"time"
 
 	gh "github.com/google/go-github/v88/github"
+	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
@@ -638,11 +640,22 @@ func (s *Service) storeRepo(ctx context.Context, userID, idempotencyKey string, 
 // userID connected. A machine told repository_unreachable waits for that topic (parked supervisor, held engine) and
 // "Reconnect GitHub" is what it was told to do: without this it found out only at its next fallback, up to 30 min.
 func publishOwnerConfigMachines(ctx context.Context, tx *db.Tx, userID string) error {
-	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machine_topic(coalesce((
-  SELECT array_agg(DISTINCT a.machine_id) FROM paperboat.control_config_assignments a
+	rows, err := tx.Query(ctx, `SELECT DISTINCT a.machine_id FROM paperboat.control_config_assignments a
   JOIN paperboat.control_config_repositories r ON r.id = a.repository_id OR r.id = a.push_repository_id
-  WHERE r.owner_user_id = $1 AND a.revoked_at IS NULL), '{}'::text[]), 'config')`, userID)
-	return err
+  WHERE r.owner_user_id = $1 AND a.revoked_at IS NULL`, userID)
+	if err != nil {
+		return err
+	}
+	machineIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for chunk := range slices.Chunk(machineIDs, 1024) { // machineevents.Publish takes at most 1024 machines per call
+		if err := machineevents.Publish(ctx, tx, chunk, machineevents.TopicConfig); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type HTTPClient struct {

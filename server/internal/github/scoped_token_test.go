@@ -326,13 +326,31 @@ func TestOwnerReconnectWakesItsConfigMachines(t *testing.T) {
 		}
 		return value
 	}
-	ownerBefore, otherBefore := generation(machines["owner"]), generation(machines["other"])
-	if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		return publishOwnerConfigMachines(ctx, tx, "usr_wake_owner"+suffix)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if generation(machines["owner"]) != ownerBefore+1 || generation(machines["other"]) != otherBefore {
-		t.Fatalf("config generations owner %d->%d other %d->%d", ownerBefore, generation(machines["owner"]), otherBefore, generation(machines["other"]))
+	owner := "usr_wake_owner" + suffix
+	cfg := config.Config{}
+	cfg.Secrets.EncryptionKey = "wake-test-encryption-key"
+	cfg.GitHub.OAuthScopes = []string{"repo"}
+	cfg.GitHub.AppID = "1" // requireApp only checks the installation when an App is configured
+	// NotInstalled stops CompleteOAuth's own provisioning before storeRepo, so each step below covers one call site.
+	service := NewService(store, audit.NewWriter(store), &FakeClient{NotInstalled: true, User: GitHubUser{Login: "wake-" + suffix}}, cfg)
+	for _, step := range []struct {
+		name string
+		run  func() error
+	}{
+		{"CompleteOAuth", func() error {
+			_, err := service.CompleteOAuth(ctx, owner, "code", "https://example.test/callback")
+			return err
+		}},
+		{"storeRepo", func() error {
+			return service.storeRepo(ctx, owner, "wake-"+suffix, Repo{ID: "wake-repo-" + suffix, Owner: "wake-" + suffix, Name: "config", DefaultBranch: "main", Private: true})
+		}},
+	} {
+		ownerBefore, otherBefore := generation(machines["owner"]), generation(machines["other"])
+		if err := step.run(); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if generation(machines["owner"]) != ownerBefore+1 || generation(machines["other"]) != otherBefore {
+			t.Fatalf("%s: config generations owner %d->%d other %d->%d", step.name, ownerBefore, generation(machines["owner"]), otherBefore, generation(machines["other"]))
+		}
 	}
 }
