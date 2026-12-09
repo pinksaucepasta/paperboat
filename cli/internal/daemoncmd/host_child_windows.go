@@ -4,7 +4,6 @@ package daemoncmd
 
 import (
 	"context"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"net"
 	"os"
 	"os/exec"
@@ -15,6 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/Microsoft/go-winio"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 )
 
 // supervisorPipe is the inherited handle named by PAPERBOAT_SUPERVISOR_HANDLE; nil when paperboatd passed none.
