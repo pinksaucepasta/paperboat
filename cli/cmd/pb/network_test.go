@@ -50,7 +50,6 @@ func TestMain(m *testing.M) {
 		}
 	}
 	code := m.Run()
-	restoreStatedir()
 	cleanup()
 	_ = os.RemoveAll(private)
 	os.Exit(code)

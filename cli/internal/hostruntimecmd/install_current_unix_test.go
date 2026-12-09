@@ -48,7 +48,7 @@ func TestInstallOfTheRunningBuildStartsNoPrivilegedStep(t *testing.T) {
 		t.Skip("as root a not-current install would run the real installer")
 	}
 	ctx := WithCurrentCheck(context.Background(), func(context.Context, installsource.Source) bool { return true })
-	if _, err := installUpdateSource(ctx, executable, source, "", false, false, server); err != nil || started {
+	if _, err := installUpdateSource(ctx, executable, source, "", false, false, ""); err != nil || started {
 		t.Fatalf("an install of the running build started the privileged step (started %v, err %v)", started, err)
 	}
 	ctx = WithCurrentCheck(context.Background(), func(context.Context, installsource.Source) bool { return false })
