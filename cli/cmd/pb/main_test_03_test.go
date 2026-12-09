@@ -180,9 +180,15 @@ func TestCLIExposesDaemonWithNestedRuntimeEntryPoints(t *testing.T) {
 	if err != nil || daemon == root || daemon.Hidden {
 		t.Fatalf("explicit daemon command missing: %v", err)
 	}
-	worker, _, err := root.Find([]string{"daemon", "__runtime-worker"})
-	if err != nil || worker.Parent() != daemon {
-		t.Fatalf("worker is not owned by daemon: %v", err)
+	for _, entry := range []string{"__host", "__sessions", "__userdir"} {
+		found, _, err := root.Find([]string{"daemon", entry})
+		if err != nil || found.Parent() != daemon || found.Name() != entry {
+			t.Fatalf("%s is not owned by daemon: %v", entry, err)
+		}
+	}
+	worker, _, err := root.Find([]string{"daemon", "__host", "worker"})
+	if err != nil || worker.Name() != "worker" || worker.Parent().Name() != "__host" {
+		t.Fatalf("worker is not owned by daemon __host: %v", err)
 	}
 	for _, command := range root.Commands() {
 		if command.Name() == "__local-daemon" || command.Name() == "__windows-sshd-service" || strings.HasPrefix(command.Name(), "__runtime-") && command.Name() != "__runtime-service" {

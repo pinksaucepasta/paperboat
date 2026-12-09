@@ -14,7 +14,7 @@ import (
 )
 
 func sessionsEndpoint(generation string) string {
-	return `\\.\pipe\PaperboatSessions-` + generation
+	return `\\.\pipe\PaperboatSessionOwner-` + sessionowner.SessionsInstance + "-" + generation
 }
 
 func prepareSessionsEndpoint(d sessionowner.Descriptor) error {

@@ -62,6 +62,9 @@ func TestTerminalsSurviveAHostChildRestart(t *testing.T) {
 		t.Fatalf("the sessions process ended at start: %v", err)
 	}
 	cfg := runtimeconfig.Config{StateRoot: statedir.RuntimeDir()}
+	previousStarter := hostruntime.StartSessionsOwner
+	hostruntime.StartSessionsOwner = func(context.Context) error { return nil } // the sessions process already runs
+	t.Cleanup(func() { hostruntime.StartSessionsOwner = previousStarter })
 	hostChild := func() (*sessionowner.Connections, *session.RemoteManager) {
 		t.Helper()
 		connections, err := hostruntime.ProductionSessionOwners(ctx, cfg, os.Getenv)

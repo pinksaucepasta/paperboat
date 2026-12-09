@@ -237,7 +237,7 @@ func TestEarlyOperatorGateCoversEveryVisibleCommand(t *testing.T) {
 			t.Fatalf("%v not gated", args)
 		}
 	}
-	if err := earlyOperatorGate([]string{"daemon", "__runtime-hostd"}); err != nil {
+	if err := earlyOperatorGate([]string{"daemon", "__host"}); err != nil {
 		t.Fatalf("service entry point gated: %v", err)
 	}
 }
