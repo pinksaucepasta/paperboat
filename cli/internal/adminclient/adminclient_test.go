@@ -3,6 +3,8 @@ package adminclient
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -42,7 +44,8 @@ func TestInteractiveAdminRefusalRerunsTheSameCommand(t *testing.T) {
 	if !errors.As(err, &exit) || exit.Code != 3 {
 		t.Fatalf("want RerunExit 3, got %v", err)
 	}
-	if strings.Join(reran, " ") != "/usr/local/bin/pb uninstall --yes" {
+	want, _ := filepath.Abs("/usr/local/bin/pb")
+	if strings.Join(reran, " ") != want+" uninstall --yes" {
 		t.Fatalf("rerun argv: %q", reran)
 	}
 }
@@ -63,6 +66,9 @@ func TestOtherAccountGetsTheOneSentence(t *testing.T) {
 	var reran []string
 	_, err := escalatorFor(&adminapi.RoleError{Need: adminapi.RoleUser, LoginUser: "alice"}, true, &reran).Do(context.Background(), adminapi.Request{Op: adminapi.OpReset})
 	want := "Paperboat on this computer is used by alice. An administrator can change that with sudo pb set --user."
+	if runtime.GOOS == "windows" { // no sudo there: the sentence names the elevated terminal
+		want = "Paperboat on this computer is used by alice. An administrator can change that with pb set --user from an elevated terminal."
+	}
 	if err == nil || err.Error() != want || len(reran) != 0 {
 		t.Fatalf("got %v (reran %v)", err, reran)
 	}

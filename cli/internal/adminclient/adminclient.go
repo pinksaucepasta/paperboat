@@ -40,7 +40,11 @@ func OtherAccountMessage(loginUser string) string {
 	if loginUser == "" {
 		loginUser = "another account"
 	}
-	return "Paperboat on this computer is used by " + loginUser + ". An administrator can change that with sudo pb set --user."
+	change := "sudo pb set --user"
+	if runtime.GOOS == "windows" {
+		change = "pb set --user from an elevated terminal"
+	}
+	return "Paperboat on this computer is used by " + loginUser + ". An administrator can change that with " + change + "."
 }
 
 // Escalator re-runs or explains; every field has a production default (Default) and tests replace them.
