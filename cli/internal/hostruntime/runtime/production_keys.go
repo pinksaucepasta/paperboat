@@ -62,6 +62,7 @@ func controlClient(controlURL string) (*url.URL, *http.Client, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	// In the elevated pb the login user sets PAPERBOAT_CONTROL_CA_FILE: at worst a forged display (paperboatd re-checks).
 	transport, err := productionTransport(os.Getenv("PAPERBOAT_CONTROL_CA_FILE"), os.Getenv)
 	if err != nil {
 		return nil, nil, err

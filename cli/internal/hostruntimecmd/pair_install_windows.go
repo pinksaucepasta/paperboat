@@ -47,7 +47,25 @@ var (
 	windowsInstallService  = hostinstall.InstallService
 	windowsLoadIdentity    = enrollment.LoadRuntimeIdentity
 	windowsPairingOwner    = hostruntime.PairingOwner
+	windowsParentElevated  = elevation.IsParentProcessElevated
+	windowsReadInstall     = statedir.ReadInstall
 )
+
+// windowsServerAllowed refuses a control URL other than this build's server or the one root's install record already
+// names: the URL decides who answers paperboatd's owner checks and signs the CA sets it trusts, and the arguments of
+// an elevated pb come from whoever started it.
+func windowsServerAllowed(controlURL string) error {
+	allowed := []string{buildinfo.DefaultServerURL}
+	if record, err := windowsReadInstall(); err == nil {
+		allowed = append(allowed, record.ControlURL)
+	}
+	for _, server := range allowed {
+		if server != "" && strings.TrimRight(server, "/") == controlURL {
+			return nil
+		}
+	}
+	return fmt.Errorf("pairing refuses the server %s: this Paperboat pairs only with %s or the server it is installed for", controlURL, strings.TrimRight(buildinfo.DefaultServerURL, "/"))
+}
 
 // windowsInstallRequestFor builds the elevated install request for the account that ran pb. The login user is
 // the elevating user itself: UAC keeps the account (an administrator approving for a standard user is refused by
@@ -68,6 +86,10 @@ func windowsInstallRequestFor(request windowsPairRequest, account, sid, home str
 
 func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdout, stderr io.Writer) error {
 	if !windowsProcessElevated() {
+		if request.Confirm.Yes {
+			// The re-run's parent is this standard process, so its --yes would be ignored: say so before the prompt.
+			return errors.New("pb pair --yes works only in an elevated terminal (Run as administrator); without --yes, confirm the account in the administrator window")
+		}
 		// The same command again through a UAC prompt; its exit code becomes ours (adminclient.RerunExit).
 		fmt.Fprintln(stderr, "Requesting administrator approval to install Paperboat")
 		return windowsRequireAdmin(ctx)
@@ -88,6 +110,9 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 	if err != nil {
 		return err
 	}
+	if err := windowsServerAllowed(install.ControlURL); err != nil {
+		return err
+	}
 	// The account the token enrols into (the server's signed statement about these exact bytes, read once) is shown
 	// here, in the elevated console, for an administrator to confirm. paperboatd fetches the statement again itself and
 	// uses the token only when it names this id and email: nothing this process was told decides whom SYSTEM trusts.
@@ -95,6 +120,7 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 	if err != nil {
 		return fmt.Errorf("ask the server which account the install command adds this machine to: %w", err)
 	}
+	request.Confirm.Server, request.Confirm.YesAllowed = install.ControlURL, windowsParentElevated()
 	if err := request.Confirm.Confirm(owner.AccountID, owner.Email); err != nil {
 		return err
 	}

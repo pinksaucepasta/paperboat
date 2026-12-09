@@ -11,6 +11,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -387,5 +388,32 @@ func TestPaperboatdChecksThePairingOwnerBeforeTheHostChildGetsTheToken(t *testin
 	unix.acceptEnrollment(t.Context())
 	if string(unix.enrollment) != `{"enrollment_credential":"pbe_token"}` {
 		t.Fatalf("unix enrollment = %s", unix.enrollment)
+	}
+}
+
+// bind-owner's refusal and a CA set's refusal both log through sshKeysState; run under -race, they take one lock.
+func TestRefusalLogsShareTheSSHKeysLock(t *testing.T) {
+	d, _ := sshKeysTestPaperboatd(t)
+	previous := paperboatdAccountOf
+	t.Cleanup(func() { paperboatdAccountOf = previous })
+	paperboatdAccountOf = func(context.Context, string, string) (clientapi.Me, error) {
+		return clientapi.Me{ID: "attacker", Email: "attacker@example.test", Status: "active"}, nil
+	}
+	set := ownedSet("owner", "m1", 1, 1, []string{testSSHCA(t)}, nil)
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_ = d.BindOwner(t.Context(), adminapi.BindOwnerArgs{AccountID: "owner", Email: "owner@example.test", AccessToken: "at"})
+		}()
+		go func() {
+			defer wg.Done()
+			_ = d.SSHAuthorizedKeys(t.Context(), set)
+		}()
+	}
+	wg.Wait()
+	if log := d.stderr.(*bytes.Buffer).String(); strings.Contains(log, "@example.test") {
+		t.Fatalf("the service log holds an email: %q", log)
 	}
 }

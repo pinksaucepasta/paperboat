@@ -36,7 +36,7 @@ func sshTrustCommand() *cobra.Command {
 		Args: commandArgs(cobra.NoArgs),
 		RunE: actionSSHTrust,
 	}
-	command.Flags().Bool("yes", false, "trust without asking (needs --account)")
+	command.Flags().Bool("yes", false, "trust without asking (needs --account; counts only when started from an elevated terminal)")
 	command.Flags().String("account", "", "the account id --yes must match")
 	return command
 }
@@ -47,6 +47,8 @@ var (
 	sshTrustElevated = elevation.IsCurrentProcessElevated
 	sshTrustInstall  = statedir.ReadInstall
 	sshTrustSignIn   = trustSignIn
+	sshTrustParent   = elevation.IsParentProcessElevated
+	sshTrustConsole  = hostruntimecmd.ConsoleConfirms
 )
 
 // trustSession is pb ssh trust's own sign-in: the account and its access token, and end, which revokes it.
@@ -79,7 +81,8 @@ func actionSSHTrust(command *cobra.Command, _ []string) error {
 	account, _ := command.Flags().GetString("account")
 	in, out := command.InOrStdin(), command.ErrOrStderr()
 	fmt.Fprintf(out, "This computer: %s\n", host)
-	confirm := hostruntimecmd.OwnerConfirmation{Command: "pb ssh trust", Yes: yes, Account: account, In: in, Terminal: hostruntimecmd.ConsoleConfirms(in, out), Out: out}
+	confirm := hostruntimecmd.OwnerConfirmation{Command: "pb ssh trust", Server: install.ControlURL, Yes: yes, Account: account,
+		YesAllowed: sshTrustParent(), In: in, Terminal: sshTrustConsole(in, out), Out: out}
 	if err := confirm.Confirm(session.ID, session.Email); err != nil {
 		return err
 	}

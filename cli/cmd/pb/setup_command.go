@@ -253,7 +253,7 @@ func pairCommand() *cobra.Command {
 	command.Flags().String("name", "", "machine name")
 	command.Flags().String("shell", "", "absolute login shell")
 	command.Flags().String("state-root", "", "runtime state directory")
-	command.Flags().Bool("yes", false, "Windows: trust the token's account for managed SSH without asking (needs --account)")
+	command.Flags().Bool("yes", false, "Windows, in an elevated terminal: trust the token's account for managed SSH without asking (needs --account)")
 	command.Flags().String("account", "", "Windows: the account id --yes must match")
 	command.Flags().Bool("json", false, "print JSON")
 	return command
