@@ -277,3 +277,35 @@ func TestPaperboatdSetUserOrder(t *testing.T) {
 		t.Fatal("set-user accepted a path")
 	}
 }
+
+// root/ is never adopted: a link in its place, or (as root) a directory another account created, is refused before
+// anything in it (a pending update, pb.previous, the install record) is read.
+func TestPrepareRootSideRefusesAForeignStateDir(t *testing.T) {
+	base, run := t.TempDir(), t.TempDir()
+	t.Cleanup(statedir.SetBaseForTest(base, run))
+	platform := &unixPlatform{root: os.Geteuid() == 0}
+	if !platform.root {
+		t.Setenv(usermode.Env, "1")
+	}
+	if err := os.Symlink(t.TempDir(), statedir.RootDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := platform.prepareRootSide(); err == nil || !strings.Contains(err.Error(), "unsafe path") {
+		t.Fatalf("a link in place of root/: %v", err)
+	}
+	if err := os.Remove(statedir.RootDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := platform.prepareRootSide(); err != nil {
+		t.Fatal(err)
+	}
+	if !platform.root {
+		t.Skip("a directory of another uid needs root to create")
+	}
+	if err := os.Chown(statedir.RootDir(), 4242, 4242); err != nil {
+		t.Fatal(err)
+	}
+	if err := platform.prepareRootSide(); err == nil || !strings.Contains(err.Error(), "belongs to uid 4242") {
+		t.Fatalf("a root/ owned by uid 4242: %v", err)
+	}
+}

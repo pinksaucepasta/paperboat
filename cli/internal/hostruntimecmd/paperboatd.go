@@ -460,6 +460,7 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 			})
 		})
 		// After the admin socket serves and the host child was started; ready is the host child's "ready" line.
+		// A failed confirmation or restore is logged by start and paperboatd keeps serving (never a crash loop).
 		start("update confirmation", func(ctx context.Context) error { return rootupdate.ConfirmOrRollback(ctx, d.updateReady) })
 		start("recipe ENV", func(ctx context.Context) error {
 			return recipeenv.Run(ctx, recipeenv.Deps{ControlURL: record.ControlURL})

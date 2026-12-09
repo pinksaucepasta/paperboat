@@ -180,36 +180,48 @@ func (p *unixPlatform) command(ctx context.Context, record statedir.Install, ext
 	return command, nil
 }
 
-// PrepareDirs creates Base, root/ and RunDir() (root) and creates or fchowns user/ and RunDir()/user to the login
-// user through an fd opened without following links. Nothing inside user/ is touched (AMENDMENT 1 A6, B8).
+// PrepareDirs creates Base, root/ and RunDir() (root's: an existing one owned by another account or a link is
+// refused, never adopted) and creates or fchowns user/ and RunDir()/user to the login user through an fd opened
+// without following links. Nothing inside user/ is touched (AMENDMENT 1 A6, B8).
 func (p *unixPlatform) PrepareDirs(record statedir.Install) error {
-	ownerUID, ownerGID := 0, 0
+	if err := p.prepareRootSide(); err != nil {
+		return err
+	}
 	userUID, userGID := record.UID, record.GID
 	if !p.root {
-		ownerUID, ownerGID = os.Geteuid(), os.Getegid()
-		userUID, userGID = ownerUID, ownerGID
+		userUID, userGID = os.Geteuid(), os.Getegid()
 	}
-	for _, dir := range []struct {
-		path     string
-		mode     os.FileMode
-		uid, gid int
-	}{
-		{statedir.Base(), 0o755, ownerUID, ownerGID},
-		{statedir.RootDir(), 0o700, ownerUID, ownerGID},
-		{statedir.UserDir(), 0o700, userUID, userGID},
-		{statedir.RunDir(), 0o755, ownerUID, ownerGID},
-		{filepath.Dir(statedir.WorkSocket()), 0o700, userUID, userGID},
-	} {
-		if err := ensureDirByFD(dir.path, dir.mode, dir.uid, dir.gid); err != nil {
+	for _, path := range []string{statedir.UserDir(), filepath.Dir(statedir.WorkSocket())} {
+		if err := ensureDirByFD(path, 0o700, userUID, userGID, true); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// ensureDirByFD makes path a plain directory (creating the last element; its parent is root's) and sets its owner
-// and mode through an fd opened O_DIRECTORY|O_NOFOLLOW, so a link planted there is refused, never followed.
-func ensureDirByFD(path string, mode os.FileMode, uid, gid int) error {
+// prepareRootSide is PrepareDirs for the directories only paperboatd owns. It runs before anything is read from
+// root/ (the pending update, the install record): a state directory another account created is refused, so it
+// can never plant pending.json or pb.previous for root to restore.
+func (p *unixPlatform) prepareRootSide() error {
+	ownerUID, ownerGID := 0, 0
+	if !p.root {
+		ownerUID, ownerGID = os.Geteuid(), os.Getegid()
+	}
+	for _, dir := range []struct {
+		path string
+		mode os.FileMode
+	}{{statedir.Base(), 0o755}, {statedir.RootDir(), 0o700}, {statedir.RunDir(), 0o755}} {
+		if err := ensureDirByFD(dir.path, dir.mode, ownerUID, ownerGID, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ensureDirByFD makes path a plain directory (creating the last element; its parent is root's) and sets its mode,
+// and with adopt its owner, through an fd opened O_DIRECTORY|O_NOFOLLOW, so a link planted there is refused, never
+// followed. Without adopt an existing directory owned by another uid is refused.
+func ensureDirByFD(path string, mode os.FileMode, uid, gid int, adopt bool) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("creating %s failed: %w", filepath.Dir(path), err)
 	}
@@ -221,6 +233,13 @@ func ensureDirByFD(path string, mode os.FileMode, uid, gid int) error {
 		return paperboatdRefusal(fmt.Sprintf("unsafe path %s: it must be a plain directory (%v)", path, err))
 	}
 	defer unix.Close(fd)
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		return err
+	}
+	if !adopt && int(stat.Uid) != uid {
+		return paperboatdRefusal(fmt.Sprintf("unsafe path %s: it belongs to uid %d, not %d; remove it and start again", path, stat.Uid, uid))
+	}
 	if err := errors.Join(unix.Fchown(fd, uid, gid), unix.Fchmod(fd, uint32(mode.Perm()))); err != nil {
 		return fmt.Errorf("securing %s failed: %w", path, err)
 	}
@@ -660,13 +679,8 @@ func RunPaperboatd(ctx context.Context, options PaperboatdOptions, stdout, stder
 	if err != nil {
 		return fail(fmt.Errorf("resolving the pb executable failed: %w", err))
 	}
-	restart := func(context.Context) error { return syscall.Exec(executable, os.Args, os.Environ()) }
-	// First thing: a pending update that already failed to start once is rolled back before anything else runs.
-	if root {
-		if err := rootupdate.EarlyStart(ctx, restart); err != nil {
-			return fail(fmt.Errorf("checking the pending update failed: %w", err))
-		}
-	}
+	// Order (P7 review): lock, root's directories (refusing ones another account made), install record, user
+	// directories, then the pending-update check, so nothing root restores comes from a directory it does not own.
 	lock, held, err := lockPaperboatd()
 	if err != nil {
 		return fail(fmt.Errorf("taking the service lock failed: %w", err))
@@ -675,6 +689,10 @@ func RunPaperboatd(ctx context.Context, options PaperboatdOptions, stdout, stder
 		return fail(paperboatdRefusal("the Paperboat service is already running on this computer"))
 	}
 	defer lock.Close()
+	platform := &unixPlatform{executable: executable, root: root, lang: os.Getenv("LANG"), stdout: stdout, stderr: stderr, account: lookupChildAccount}
+	if err := platform.prepareRootSide(); err != nil {
+		return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err))
+	}
 	record, err := readOrCreateInstall(container, os.Getenv)
 	if err != nil {
 		return fail(err)
@@ -682,7 +700,6 @@ func RunPaperboatd(ctx context.Context, options PaperboatdOptions, stdout, stder
 	if !root && record.UID != os.Geteuid() {
 		return fail(paperboatdRefusal(fmt.Sprintf("Paperboat on this computer is used by %s; start the service as that account or as root", record.LoginUser)))
 	}
-	platform := &unixPlatform{executable: executable, root: root, lang: os.Getenv("LANG"), stdout: stdout, stderr: stderr, account: lookupChildAccount}
 	if !root {
 		platform.account = func(record statedir.Install) (childAccount, error) {
 			// User mode: the children are this account; a --user container may have no passwd entry for it.
@@ -694,6 +711,13 @@ func RunPaperboatd(ctx context.Context, options PaperboatdOptions, stdout, stder
 	}
 	if err := platform.PrepareDirs(record); err != nil {
 		return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err))
+	}
+	if root {
+		// A pending update that already failed to start once is rolled back (and paperboatd restarted) here.
+		// Whatever goes wrong, keep serving the current binary: exiting would only loop under Restart=always.
+		if err := rootupdate.EarlyStart(ctx, platform.Restart); err != nil {
+			fmt.Fprintln(stderr, "paperboatd: checking the pending update failed; continuing with this version:", err)
+		}
 	}
 	if root {
 		applier := hostservice.NewPlatformApplier(filepath.Join(statedir.RootDir(), "power-baseline.json"))
