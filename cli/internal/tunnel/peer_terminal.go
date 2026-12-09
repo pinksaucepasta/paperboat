@@ -201,7 +201,7 @@ func (t *PeerTerminalTunnel) dial(ctx context.Context, info resolver.ConnectInfo
 	if t == nil || ctx == nil || info.TargetKind != "machine" || info.MachineID == "" || info.MachineGeneration == 0 || info.Terminal == nil || info.Terminal.EnvironmentID == "" || info.Terminal.Auth.ResourceID == "" && !info.Terminal.Auth.Offline || consumer == "" || (application.helper == nil) == (application.raw == nil) || application.raw != nil && application.stream == "" || application.helper != nil && application.stream != "" {
 		return nil, ErrPeerTerminalInvalid
 	}
-	credential, err := dialCredential(t.config.Auth, info.Terminal.Auth.Offline)
+	credential, err := dialCredential(ctx, t.config.Auth, info.Terminal.Auth.Offline)
 	if err != nil {
 		return nil, err
 	}
@@ -247,12 +247,54 @@ func (t *PeerTerminalTunnel) dial(ctx context.Context, info resolver.ConnectInfo
 // host admits it from its own signed rules) and the cached local identity answers while Paperboat is unreachable
 // (clientauthority.Cache.ResolveLocal, F21-11), so an access token that expired during the outage, whose refresh
 // cannot reach Paperboat, does not stop it. Any other credential failure (signed out, refused) still does.
-func dialCredential(auth config.AuthSource, offline bool) (config.Credential, error) {
-	credential, err := auth.Credential()
-	if err != nil && offline && api.Unreachable(err) {
-		return config.Credential{}, nil
+//
+// An offline dial never waits out a refresh it does not need: the saved token is used while it is still valid
+// (StoredCredential), and an expired one gets offlineCredentialWait to refresh before the dial goes on as if Paperboat
+// were unreachable. P-23 (G-46 r24, support_b718d84a): late in an API outage a Mac's token entered its 60 s refresh
+// window; the next pb exec waited 28.6 s in Credential's blocked refresh, its 10 s open had long ended, and the user got
+// "service is not ready yet" though the peer, the relay and the token were all still good.
+func dialCredential(ctx context.Context, auth config.AuthSource, offline bool) (config.Credential, error) {
+	if !offline {
+		return auth.Credential()
 	}
-	return credential, err
+	if stored, ok := auth.(storedCredentialSource); ok {
+		if credential, err := stored.StoredCredential(); err == nil {
+			return credential, nil
+		}
+	}
+	type answer struct {
+		credential config.Credential
+		err        error
+	}
+	done := make(chan answer, 1)
+	go func() {
+		credential, err := auth.Credential()
+		done <- answer{credential, err}
+	}()
+	wait := time.NewTimer(offlineCredentialWait)
+	defer wait.Stop()
+	select {
+	case got := <-done:
+		if got.err != nil && api.Unreachable(got.err) {
+			return config.Credential{}, nil
+		}
+		return got.credential, got.err
+	case <-wait.C:
+		// The refresh is still waiting on Paperboat (or on another caller's refresh): it finishes in the background and
+		// saves what it gets; this dial goes on offline.
+		return config.Credential{}, nil
+	case <-ctx.Done():
+		return config.Credential{}, contextOperationError(ctx)
+	}
+}
+
+// offlineCredentialWait bounds the refresh of an expired token in an offline dial, well inside the 10 s stream open
+// (localdaemon peerStreamOpenTimeout) and the 15 s pb ssh setup. A refresh that reaches Paperboat takes well under 1 s.
+var offlineCredentialWait = 3 * time.Second
+
+// storedCredentialSource reads the saved credential without refreshing it (auth.Source.StoredCredential).
+type storedCredentialSource interface {
+	StoredCredential() (config.Credential, error)
 }
 
 // Reuse signed, live peer authority like Tailscale's cached netmap. The new

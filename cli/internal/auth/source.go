@@ -97,6 +97,37 @@ func (s *Source) Credential() (config.Credential, error) {
 	return s.credential(refreshBefore)
 }
 
+// storedCredentialMargin is how much life a saved access token must have left for StoredCredential to hand it out:
+// enough for the control requests of one stream open.
+const storedCredentialMargin = 10 * time.Second
+
+// StoredCredential is the saved credential while its access token still has storedCredentialMargin left, read without
+// refreshing it and without waiting for a refresh in flight (that refresh holds retry.mu and the profile lock for up to
+// 30 s while Paperboat is unreachable). A session this source already knows is signed out is refused as Credential
+// refuses it. An expired or unreadable token is an error: the caller then asks Credential.
+func (s *Source) StoredCredential() (config.Credential, error) {
+	if s.lifetime != nil && s.lifetime.Err() != nil {
+		return config.Credential{}, accountCredentialFailure(s.lifetime.Err())
+	}
+	credential, err := s.Store.CredentialFor(s.Issuer)
+	if err != nil {
+		return config.Credential{}, accountCredentialFailure(err)
+	}
+	if s.retry != nil && s.retry.mu.TryLock() {
+		fingerprint := sha256.Sum256([]byte(credential.AccessToken + "\x00" + credential.RefreshToken + "\x00" + credential.ExpiresAt.UTC().Format(time.RFC3339Nano)))
+		signedOut := s.retry.signedOut && s.retry.fingerprint == fingerprint
+		failure := s.retry.failure
+		s.retry.mu.Unlock()
+		if signedOut {
+			return config.Credential{}, failure
+		}
+	}
+	if !serverclock.Now().Add(storedCredentialMargin).Before(credential.ExpiresAt) {
+		return config.Credential{}, accountCredentialFailure(config.ErrNoCredentials)
+	}
+	return credential, nil
+}
+
 func (s *Source) Refresh() (config.Credential, error) {
 	return s.credential(100 * 365 * 24 * time.Hour)
 }
