@@ -33,8 +33,8 @@ var ErrRecipeMachineExists = errors.New("a recipe session sets up only a new mac
 // key is not a secret (GET /v1/machines/{id} shows it) and the root check of a recipe install runs only on the
 // client, so without this a signed-in user, their unprivileged daemon or any holder of a recipe token could
 // make another machine of the account (even one of the same recipe) the machine of their session or recipe.
-// This is not machine consent: a removed machine can still be set up again as a new one, and the root-held
-// recipe binding (K2) is what root components trust.
+// The server only limits recipe sessions to new machines (and a bound session to its own); it is not machine
+// consent: a removed machine can still be set up again as a new one.
 func refuseRecipeAdoptionTx(ctx context.Context, tx *db.Tx, machineID string) error {
 	recipeID, ok := auth.RecipeFromContext(ctx)
 	if !ok {

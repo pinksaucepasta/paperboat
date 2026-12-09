@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -117,8 +120,16 @@ func recipePair(c *command.Context, tokenText string, setupArgs []string) error 
 	} else if !errors.Is(e, config.ErrNoCredentials) {
 		return e
 	}
-	undo.keyPath = recipekey.Path(cfg.Path())
-	undo.key, undo.keyErr = os.ReadFile(undo.keyPath)
+	// The recipe key this attempt may replace: put back if setup is refused. One that cannot be read stops here,
+	// before anything changes, so the undo never deletes a file it could not read.
+	if undo.keyPath, err = filepath.Abs(recipekey.Path(cfg.Path())); err != nil {
+		return err
+	}
+	if undo.key, err = os.ReadFile(undo.keyPath); err == nil {
+		undo.hadKey = true
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read the recipe key: %w", err)
+	}
 	if _, err = auth.CompleteLogin(c.Context, auth.LoginCompletion{Store: store, Client: client, Issuer: issuer, Credential: credential, SessionID: t.CLIClientSessionID, ExpectedAccountID: me.ID, PreviousSessionID: &previous, AllowAccountChange: true, ServerAuthorized: true}); err != nil {
 		return fmt.Errorf("save the recipe session; run the same pb pair again: %w", err)
 	}
@@ -142,10 +153,10 @@ func recipePair(c *command.Context, tokenText string, setupArgs []string) error 
 	setupContext := *c
 	setupContext.Context = context.WithValue(c.Context, recipeSetupOutcomeKey{}, outcome)
 	if code := deps.runRecipeSetup(&setupContext, append(args, setupArgs...)); code != 0 {
-		if outcome.machineExists {
-			// Refused before anything changed on the server: put the previous sign-in and recipe key back, so
-			// the next run is not "already paired" and gets the same refusal.
-			if err := undo.restore(store, issuer, t.CLIClientSessionID); err != nil {
+		if outcome.refused {
+			// Refused before anything changed on the server: put the previous sign-in and recipe key back and end
+			// the recipe session, so the next run is not "already paired" and gets the same refusal.
+			if err := undo.restore(c.Context, store, issuer, t.CLIClientSessionID, me.ID, credential, deps.httpClient()); err != nil {
 				_, _ = fmt.Fprintf(c.ErrWriter, "pb: could not undo the recipe sign-in: %v\n", err)
 			}
 		}
@@ -165,17 +176,21 @@ func recipePair(c *command.Context, tokenText string, setupArgs []string) error 
 	return nil
 }
 
-// recipeSetupOutcome is how the setup pb pair runs reports a recipe_machine_exists refusal back to it.
-type recipeSetupOutcome struct{ machineExists bool }
+// recipeSetupOutcome is how the setup pb pair runs reports back that the server refused it.
+type recipeSetupOutcome struct{ refused bool }
 
 type recipeSetupOutcomeKey struct{}
 
-// markRecipeMachineExists records, for the pb pair that runs this setup, that the server refused to add
-// this already registered machine to the recipe.
-func markRecipeMachineExists(ctx context.Context) {
-	if outcome, ok := ctx.Value(recipeSetupOutcomeKey{}).(*recipeSetupOutcome); ok {
-		outcome.machineExists = true
+// recipeSetupRefused reports whether err is a final refusal of POST /v1/machines/setup (a 4xx other than
+// timeout and rate limit: the server committed nothing) in a setup pb pair runs, and tells pb pair so.
+func recipeSetupRefused(ctx context.Context, err error) bool {
+	outcome, ok := ctx.Value(recipeSetupOutcomeKey{}).(*recipeSetupOutcome)
+	var apiErr *api.APIError
+	if !ok || !errors.As(err, &apiErr) || apiErr.Status < 400 || apiErr.Status > 499 || apiErr.Status == http.StatusRequestTimeout || apiErr.Status == http.StatusTooManyRequests {
+		return false
 	}
+	outcome.refused = true
+	return true
 }
 
 // recipePairingUndo is the sign-in and recipe key pb pair replaced, to put back when setup is refused.
@@ -185,10 +200,13 @@ type recipePairingUndo struct {
 	hadProfile bool
 	keyPath    string
 	key        []byte
-	keyErr     error
+	hadKey     bool
 }
 
-func (u recipePairingUndo) restore(store config.ProfileStore, issuer, recipeSession string) error {
+// restore puts back the previous sign-in (or removes the recipe one) and recipe key, and revokes the refused
+// recipe session on the server, best effort; one it cannot revoke now is queued for the next sign-in.
+// Known gap: with no previous sign-in, removing the recipe sign-in also removes this account's peer root.
+func (u recipePairingUndo) restore(ctx context.Context, store config.ProfileStore, issuer, recipeSession, accountID string, recipeCredential config.Credential, hc *http.Client) error {
 	var err error
 	if u.hadProfile {
 		// Switch queues the recipe session for revocation; the restored session must not be revoked.
@@ -198,8 +216,11 @@ func (u recipePairingUndo) restore(store config.ProfileStore, issuer, recipeSess
 	} else {
 		err = store.Delete(issuer)
 	}
-	if u.keyErr == nil {
-		err = errors.Join(err, os.WriteFile(u.keyPath, u.key, 0o600))
+	if revokeErr := api.RevokeToken(ctx, issuer, recipeCredential.RefreshToken, hc); revokeErr != nil && !u.hadProfile {
+		err = errors.Join(err, store.QueueRevocation(issuer, recipeSession, recipeCredential.RefreshToken, accountID))
+	}
+	if u.hadKey {
+		err = errors.Join(err, atomicfile.Write(u.keyPath, u.key, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}))
 	} else if e := os.Remove(u.keyPath); e != nil && !errors.Is(e, os.ErrNotExist) {
 		err = errors.Join(err, e)
 	}

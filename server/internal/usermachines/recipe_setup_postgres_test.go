@@ -42,6 +42,7 @@ func TestRecipeSessionCannotAdoptAnExistingMachine(t *testing.T) {
 			`DELETE FROM paperboat.recipe_machines WHERE recipe_id IN (SELECT id FROM paperboat.recipes WHERE account_id=$1)`,
 			`UPDATE paperboat.cli_client_sessions SET recipe_id=NULL WHERE user_id=$1`,
 			`DELETE FROM paperboat.recipes WHERE account_id=$1`,
+			`DELETE FROM paperboat.user_machines WHERE user_id=$1`,
 		} {
 			_, _ = store.SQL().ExecContext(c, q, userID)
 		}
@@ -150,5 +151,27 @@ func TestRecipeSessionCannotAdoptAnExistingMachine(t *testing.T) {
 	c, err := setup(&second, "machine-c", newIntegrationPublicIdentityKey(t))
 	if err != nil || recipeOf(c.ID) != recipeID || boundTo(second) != c.ID {
 		t.Fatalf("second session's new machine: recipe %q bound %q, %v", recipeOf(c.ID), boundTo(second), err)
+	}
+	// A normal (non-recipe) session setting up a recipe machine keeps it in its recipe and rebinds nothing.
+	if again, err := setup(nil, "machine-b", bKey); err != nil || again.ID != b.ID || recipeOf(b.ID) != recipeID || boundTo(first) != b.ID {
+		t.Fatalf("normal setup of a recipe machine: recipe %q bound %q, %v", recipeOf(b.ID), boundTo(first), err)
+	}
+	// A stale request: the session was unbound when authenticated, then got bound to another machine before Setup.
+	// The bind then changes no row and the whole setup is refused, with nothing written.
+	stale := start(tok)
+	p, err := device.Authenticate(ctx, stale.access)
+	if err != nil || p.MachineID != "" {
+		t.Fatalf("stale session: %+v %v", p, err)
+	}
+	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.cli_client_sessions SET user_machine_id=$2 WHERE id=$1`, p.SessionID, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	staleKey := newIntegrationPublicIdentityKey(t)
+	if _, err := service.Setup(auth.WithRecipe(ctx, p.RecipeID, p.MachineID), userID, SetupInput{Alias: "machine-stale", Platform: "linux", Architecture: "amd64", WorkspaceRoot: "/home/paperboat", PublicIdentityKey: staleKey, RuntimeVersions: json.RawMessage(`{"pb":"dev-aaaaaaaa"}`), CLIClientSessionID: p.SessionID}); !errors.Is(err, ErrRecipeMachineExists) {
+		t.Fatalf("stale unbound context setup: %v, want ErrRecipeMachineExists", err)
+	}
+	var created int
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.user_machines WHERE public_identity_key=$1`, staleKey).Scan(&created); err != nil || created != 0 || boundTo(stale) != c.ID {
+		t.Fatalf("refused stale setup wrote a machine (%d, %v) or rebound the session to %q", created, err, boundTo(stale))
 	}
 }

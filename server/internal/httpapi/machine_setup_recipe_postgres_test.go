@@ -61,6 +61,8 @@ func TestMachineSetupRecipeSessionRefusesExistingMachinePostgres(t *testing.T) {
 		defer done()
 		_, _ = store.SQL().ExecContext(c, `DELETE FROM recipe_machines WHERE recipe_id=$1`, recipeID)
 		_, _ = store.SQL().ExecContext(c, `DELETE FROM recipes WHERE id=$1`, recipeID)
+		_, _ = store.SQL().ExecContext(c, `DELETE FROM user_machines WHERE id=$1`, machineID)
+		_, _ = store.SQL().ExecContext(c, `DELETE FROM control_environments WHERE id=$1`, machineID)
 	})
 	service := usermachines.New(store, audit.NewWriter(store), usermachines.Policy{PairingLifetime: time.Minute, AllowedPlatforms: []string{"linux"}}, nil)
 	service.ConfigureMachineControl(nil, "https://api.paperboat.test")

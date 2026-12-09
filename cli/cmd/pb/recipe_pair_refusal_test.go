@@ -56,31 +56,44 @@ func TestSetupShowsRecipeMachineExistsRefusal(t *testing.T) {
 	if err == nil || !strings.Contains(message, "a recipe install only adds new machines") || strings.Contains(message, "retry `pb setup`") {
 		t.Fatalf("setup failure shown as %q (%v)", message, err)
 	}
-	if !outcome.machineExists {
+	if !outcome.refused {
 		t.Fatal("pb pair was not told about the recipe_machine_exists refusal")
 	}
 }
 
-// After that refusal pb pair puts back the sign-in and recipe key it replaced: the next run must not say
-// "already paired; nothing to do" (exit 0) for a machine that is not in the recipe.
+// After a final refusal of setup (recipe_machine_exists, recipe_full, machine_identity_conflict, …) pb pair puts
+// back the sign-in and recipe key it replaced and revokes the refused recipe session: the next run must not say
+// "already paired; nothing to do" (exit 0) for a machine that is not in the recipe. A failure that is not such a
+// refusal (setup may have committed) keeps the recipe sign-in.
 func TestRecipePairUndoesItsSignInWhenSetupIsRefused(t *testing.T) {
 	for _, test := range []struct {
 		name        string
 		signedIn    bool
 		existingKey bool
-	}{{"signed out", false, false}, {"signed in elsewhere", true, true}} {
+		refusal     *api.APIError
+	}{
+		{"signed out, machine exists", false, false, &api.APIError{Status: 409, Code: "recipe_machine_exists"}},
+		{"signed in elsewhere, recipe full", true, true, &api.APIError{Status: 409, Code: "recipe_full"}},
+		{"signed out, identity conflict", false, true, &api.APIError{Status: 409, Code: "machine_identity_conflict"}},
+		{"failure after setup", false, false, nil},
+	} {
 		t.Run(test.name, func(t *testing.T) {
 			token, err := recipe.NewToken("")
 			if err != nil {
 				t.Fatal(err)
 			}
-			sessions := 0
+			sessions, revoked := 0, 0
 			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/v1/auth/recipe-sessions":
 					sessions++
 					writeAPIData(t, w, map[string]any{"access_token": "rcp-access", "refresh_token": "rcp-refresh", "token_type": "Bearer", "expires_in": 3600, "cli_client_session_id": "cls_recipe",
 						"recipe": map[string]any{"id": "rcp_1", "name": "ci", "revision": 1, "workspace": "personal", "recipe": map[string]any{}}})
+				case "/v1/auth/token/revoke":
+					if r.Header.Get("Authorization") == "Bearer rcp-refresh" {
+						revoked++
+					}
+					w.WriteHeader(http.StatusNoContent)
 				case "/v1/me":
 					writeAPIData(t, w, map[string]string{"id": "usr_recipe", "email": "ana@example.test", "status": "active"})
 				case "/v1/e2ee/bootstrap":
@@ -108,7 +121,9 @@ func TestRecipePairUndoesItsSignInWhenSetupIsRefused(t *testing.T) {
 				}
 				d.runRecipeSetup = func(c *command.Context, _ []string) int {
 					setups++
-					markRecipeMachineExists(c.Context)
+					if test.refusal != nil && !recipeSetupRefused(c.Context, test.refusal) {
+						t.Error("a final 4xx refusal was not reported as refused")
+					}
 					return 1
 				}
 				d.recipeInstallPreflight = func(context.Context) error { return nil }
@@ -129,7 +144,11 @@ func TestRecipePairUndoesItsSignInWhenSetupIsRefused(t *testing.T) {
 				}
 			}
 			t.Setenv("PB_RECIPE", "")
-			for run := 1; run <= 2; run++ {
+			runs := 2
+			if test.refusal == nil {
+				runs = 1
+			}
+			for run := 1; run <= runs; run++ {
 				out, err := runBrowserLogin(t, ctx, path, "pair", token.String())
 				var exit exitCodeError
 				if !errors.As(err, &exit) || exit.code != 1 || strings.Contains(out, "already paired") || setups != run || sessions != run {
@@ -137,6 +156,16 @@ func TestRecipePairUndoesItsSignInWhenSetupIsRefused(t *testing.T) {
 				}
 				store, _ := config.ProfileStoreFor(cfg)
 				profile, loadErr := store.Load(srv.URL)
+				key, keyErr := os.ReadFile(keyPath)
+				if test.refusal == nil {
+					if loadErr != nil || profile.CLIClientSessionID != "cls_recipe" || keyErr != nil || revoked != 0 {
+						t.Fatalf("a failure that is not a refusal undid the pairing: %+v %v key %v revoked %d", profile, loadErr, keyErr, revoked)
+					}
+					continue
+				}
+				if revoked != run {
+					t.Fatalf("run %d: refused recipe session revoked %d times", run, revoked)
+				}
 				if test.signedIn {
 					credential, credErr := store.CredentialFor(srv.URL)
 					if loadErr != nil || profile.CLIClientSessionID != "cls_old" || credErr != nil || credential.AccessToken != previous.AccessToken || credential.RefreshToken != previous.RefreshToken {
@@ -154,7 +183,6 @@ func TestRecipePairUndoesItsSignInWhenSetupIsRefused(t *testing.T) {
 				} else if !errors.Is(loadErr, config.ErrNoCredentials) {
 					t.Fatalf("run %d: recipe sign-in kept after the refusal: %+v %v", run, profile, loadErr)
 				}
-				key, keyErr := os.ReadFile(keyPath)
 				if test.existingKey && (keyErr != nil || string(key) != `{"previous":"key"}`) {
 					t.Fatalf("run %d: previous recipe key not restored: %q %v", run, key, keyErr)
 				}
@@ -163,5 +191,42 @@ func TestRecipePairUndoesItsSignInWhenSetupIsRefused(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A recipe key that exists but cannot be read stops pb pair before it signs in, so an undo never deletes it.
+func TestRecipePairStopsOnAnUnreadableRecipeKey(t *testing.T) {
+	token, _ := recipe.NewToken("")
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/auth/recipe-sessions":
+			writeAPIData(t, w, map[string]any{"access_token": "rcp-access", "refresh_token": "rcp-refresh", "token_type": "Bearer", "expires_in": 3600, "cli_client_session_id": "cls_recipe",
+				"recipe": map[string]any{"id": "rcp_1", "name": "ci", "revision": 1, "workspace": "personal", "recipe": map[string]any{}}})
+		case "/v1/me":
+			writeAPIData(t, w, map[string]string{"id": "usr_recipe", "email": "ana@example.test", "status": "active"})
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	ctx := withAuthDependencies(t.Context(), func(d *authDependencies) {
+		d.httpClient = srv.Client
+		d.credentialStoreAvailable = func() bool { return false }
+		d.localMachineID = func(*config.Config) (string, error) { return "machine_registered", nil }
+		d.runRecipeSetup = func(*command.Context, []string) int { t.Error("setup ran"); return 1 }
+		d.recipeInstallPreflight = func(context.Context) error { return nil }
+	})
+	path, store := browserLoginFixture(t, srv.URL)
+	cfg, _ := config.Load(path)
+	// A directory where the key file belongs: reading it fails with something other than not-exist.
+	if err := os.MkdirAll(recipekey.Path(cfg.Path()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PB_RECIPE", "")
+	if _, err := runBrowserLogin(t, ctx, path, "pair", token.String()); err == nil || !strings.Contains(err.Error(), "read the recipe key") {
+		t.Fatalf("err=%v", err)
+	}
+	if _, err := store.Load(srv.URL); !errors.Is(err, config.ErrNoCredentials) {
+		t.Fatalf("pb pair signed in before failing: %v", err)
 	}
 }
