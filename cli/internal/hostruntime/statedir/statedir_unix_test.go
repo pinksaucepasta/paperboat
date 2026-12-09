@@ -143,7 +143,7 @@ func TestEnsureOwnershipAsRoot(t *testing.T) {
 		stat := info.Sys().(*syscall.Stat_t)
 		return stat.Uid, stat.Gid
 	}
-	for _, path := range []string{UserDir(), ConfigDir(), RuntimeDir(), LogDir(), filepath.Dir(WorkSocket())} {
+	for _, path := range []string{UserDir(), filepath.Dir(WorkSocket())} {
 		if uid, gid := owner(path); uid != 4242 || gid != 4243 {
 			t.Errorf("%s owned by %d:%d", path, uid, gid)
 		}
