@@ -9,23 +9,42 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
+	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 // endpointPagesMaximumBytes bounds the summed size of all pages of one endpoint answer; a var so tests can shrink it.
 var endpointPagesMaximumBytes = connectorprotocol.MaximumSnapshotBytes
 
+// ExpectedRuntimeAdmission is ExpectedRuntimeAdmissionOnNode for a node that serves no carrier tunnel.
 func ExpectedRuntimeAdmission(a runtimewire.Admission, nodeID, epoch string, now time.Time) (datacarrier.ExpectedAdmission, error) {
+	return ExpectedRuntimeAdmissionOnNode(a, nodeID, epoch, "", now)
+}
+
+// ExpectedRuntimeAdmissionOnNode checks a runtime or endpoint admission for this node. Its edge endpoints are h2 and
+// h3 (each host verified against the pinned carrier chain), optionally followed by this node's HTTPS carrier tunnel
+// (carriertunnel.URL(tunnelHost, TargetEdge)) as the last entry. tunnelHost is "" when this node serves no tunnel;
+// a tunnel entry is then refused, as is one naming any other host or the relay.
+func ExpectedRuntimeAdmissionOnNode(a runtimewire.Admission, nodeID, epoch, tunnelHost string, now time.Time) (datacarrier.ExpectedAdmission, error) {
 	b := a.Binding
 	endpoint := a.RouteKind == runtimewire.EndpointPublicRouteKind || a.RouteKind == runtimewire.EndpointRestrictedRouteKind
 	if endpoint != (a.EndpointID != "") || endpoint != (a.AccessMode != "") {
 		return datacarrier.ExpectedAdmission{}, ErrControlInvalid
 	}
-	if a.Schema != runtimewire.Schema || (a.RouteKind != runtimewire.RouteKind && !endpoint) || b.EdgeProcessEpoch != epoch || a.RouteRevision != b.RouteGeneration || len(a.EdgeEndpoints) != 2 {
+	if a.Schema != runtimewire.Schema || (a.RouteKind != runtimewire.RouteKind && !endpoint) || b.EdgeProcessEpoch != epoch || a.RouteRevision != b.RouteGeneration || len(a.EdgeEndpoints) < 2 || len(a.EdgeEndpoints) > 3 {
 		return datacarrier.ExpectedAdmission{}, ErrControlInvalid
 	}
 	seen := map[string]bool{}
-	for _, endpoint := range a.EdgeEndpoints {
+	for i, endpoint := range a.EdgeEndpoints {
+		// The HTTPS carrier tunnel (shared/carriertunnel), last so EdgeEndpoints[0] stays a carrier endpoint. Its outer
+		// leg uses public roots and carries the same pinned h2 carrier, so the carrier chain is not checked against it.
+		if i == 2 {
+			host, target, err := carriertunnel.ParseURL(endpoint)
+			if err != nil || tunnelHost == "" || host != tunnelHost || target != carriertunnel.TargetEdge {
+				return datacarrier.ExpectedAdmission{}, ErrControlInvalid
+			}
+			continue
+		}
 		u, err := url.Parse(endpoint)
 		if err != nil || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "h2" && u.Scheme != "h3") || seen[u.Scheme] {
 			return datacarrier.ExpectedAdmission{}, ErrControlInvalid
@@ -38,6 +57,9 @@ func ExpectedRuntimeAdmission(a runtimewire.Admission, nodeID, epoch string, now
 			return datacarrier.ExpectedAdmission{}, ErrControlInvalid
 		}
 		seen[u.Scheme] = true
+	}
+	if !seen["h2"] || !seen["h3"] {
+		return datacarrier.ExpectedAdmission{}, ErrControlInvalid
 	}
 	value := datacarrier.ExpectedAdmission{
 		Schema: a.Schema, EdgeNodeID: b.EdgeNodeID, EdgeProcessEpoch: b.EdgeProcessEpoch,
@@ -78,7 +100,7 @@ func (c *HTTPClient) RuntimeCarrierAdmissions(ctx context.Context, nodeID, epoch
 	}
 	now := time.Now().UTC()
 	for _, a := range *result.Admissions {
-		if _, err := ExpectedRuntimeAdmission(a, nodeID, epoch, now); err != nil {
+		if _, err := ExpectedRuntimeAdmissionOnNode(a, nodeID, epoch, c.tunnelHost, now); err != nil {
 			return nil, documentFailure{sentinel: ErrControlUnavailable, cause: err}
 		}
 	}
@@ -153,7 +175,7 @@ func (c *HTTPClient) EndpointAdmissions(ctx context.Context, nodeID, epoch, sinc
 				if a.EndpointID == "" {
 					return EndpointUpdate{}, documentFailure{sentinel: ErrControlUnavailable, cause: ErrControlInvalid}
 				}
-				if _, err := ExpectedRuntimeAdmission(a, nodeID, epoch, now); err != nil {
+				if _, err := ExpectedRuntimeAdmissionOnNode(a, nodeID, epoch, c.tunnelHost, now); err != nil {
 					return EndpointUpdate{}, documentFailure{sentinel: ErrControlUnavailable, cause: err}
 				}
 				update.Admissions = append(update.Admissions, a)

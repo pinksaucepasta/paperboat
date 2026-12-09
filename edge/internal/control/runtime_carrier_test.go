@@ -27,10 +27,29 @@ func TestRuntimeCarrierControlRequiresCompleteBoundSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := runtimewire.Admission{Schema: runtimewire.Schema, Binding: runtimewire.Binding{AccountID: "account_1", HostID: "host_1", TunnelID: "tunnel_1", ConnectorID: "connector_1", SessionID: "session_1", ProcessGeneration: 1, ConfigGeneration: 1, InstallationGeneration: 1, RouteID: "runtime_route", RouteGeneration: 1, EdgeNodeID: "edge_1", EdgeProcessEpoch: "edge_epoch_1", EdgeCarrierServerSPKISHA256: trust.SPKISHA256, EdgeCarrierServerCertificateChainPEM: trust.CertificateChainPEM, MachineIdentityPublicKey: base64.RawURLEncoding.EncodeToString(publicKey), MachineIdentityThumbprint: "sha256:" + base64.RawURLEncoding.EncodeToString(digest[:])}, AttachmentGeneration: 1, ConfigContentHash: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", EdgeEndpoints: []string{"h2://edge.example.test:7272", "h3://edge.example.test:7273"}, Hostname: "machine.runtime.example.test", RouteKind: runtimewire.RouteKind, RouteRevision: 1, ExpiresAt: time.Now().Add(time.Hour)}
-	for _, scenario := range []string{"valid", "incomplete", "missing_admissions", "wrong_epoch", "wrong_kind", "wrong_key", "stale_revision", "wrong_installation", "past_the_old_4096_limit"} {
+	for _, scenario := range []string{"valid", "valid_with_tunnel", "two_tunnels", "relay_tunnel", "tunnel_without_h3", "four_endpoints", "wrong_tunnel_host", "non_wss_third", "tunnel_first", "tunnel_on_a_node_without_one", "incomplete", "missing_admissions", "wrong_epoch", "wrong_kind", "wrong_key", "stale_revision", "wrong_installation", "past_the_old_4096_limit"} {
 		t.Run(scenario, func(t *testing.T) {
 			value := a
+			const tunnel = "wss://eu-alpha.runtime.example.test/_paperboat/carrier-tunnel?to=edge"
 			switch scenario {
+			case "valid_with_tunnel":
+				value.EdgeEndpoints = []string{a.EdgeEndpoints[0], a.EdgeEndpoints[1], tunnel}
+			case "two_tunnels":
+				value.EdgeEndpoints = []string{a.EdgeEndpoints[0], tunnel, tunnel}
+			case "relay_tunnel":
+				value.EdgeEndpoints = []string{a.EdgeEndpoints[0], a.EdgeEndpoints[1], "wss://eu-alpha.runtime.example.test/_paperboat/carrier-tunnel?to=relay"}
+			case "tunnel_without_h3":
+				value.EdgeEndpoints = []string{a.EdgeEndpoints[0], tunnel}
+			case "wrong_tunnel_host":
+				value.EdgeEndpoints = []string{a.EdgeEndpoints[0], a.EdgeEndpoints[1], "wss://us-beta.runtime.example.test/_paperboat/carrier-tunnel?to=edge"}
+			case "non_wss_third":
+				value.EdgeEndpoints = []string{a.EdgeEndpoints[0], a.EdgeEndpoints[1], "h2://eu-alpha.runtime.example.test:443"}
+			case "tunnel_first":
+				value.EdgeEndpoints = []string{tunnel, a.EdgeEndpoints[0], a.EdgeEndpoints[1]}
+			case "tunnel_on_a_node_without_one":
+				value.EdgeEndpoints = []string{a.EdgeEndpoints[0], a.EdgeEndpoints[1], tunnel}
+			case "four_endpoints":
+				value.EdgeEndpoints = []string{a.EdgeEndpoints[0], a.EdgeEndpoints[1], tunnel, "h2://edge.example.test:7274"}
 			case "wrong_epoch":
 				value.Binding.EdgeProcessEpoch = "other_epoch"
 			case "wrong_kind":
@@ -64,8 +83,11 @@ func TestRuntimeCarrierControlRequiresCompleteBoundSnapshot(t *testing.T) {
 				}
 				return response(http.StatusOK, string(encoded)), nil
 			})
+			if scenario != "tunnel_on_a_node_without_one" {
+				client.tunnelHost = "eu-alpha.runtime.example.test" // this node's carrier tunnel name
+			}
 			values, err := client.RuntimeCarrierAdmissions(context.Background(), "edge_1", "edge_epoch_1")
-			if scenario == "valid" {
+			if scenario == "valid" || scenario == "valid_with_tunnel" {
 				if err != nil || len(values) != 1 {
 					t.Fatalf("valid snapshot: %v", err)
 				}
