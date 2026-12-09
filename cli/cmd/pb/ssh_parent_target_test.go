@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
@@ -94,6 +95,28 @@ func TestSSHAsksForTargetHealthOnlyAfterAFailedConnection(t *testing.T) {
 	} {
 		if got := sshConnectionFailed(c.err); got != c.want {
 			t.Errorf("sshConnectionFailed(%#v) = %v, want %v", c.err, got, c.want)
+		}
+	}
+}
+
+// P-15 finding 5: the proxy's 15 s budget started only when OpenSSH ran it, on top of what pb ssh had already spent, and
+// its 7 s attempts and 30 s dial bound sat inside it. The proxy now spends what is left of pb ssh's one deadline, never
+// more than a whole budget; a plain ssh's proxy (no parent) gets a whole budget.
+func TestSSHProxySharesPbSSHsConnectionDeadline(t *testing.T) {
+	now := time.Now()
+	for _, c := range []struct {
+		name, parent string
+		want         time.Time
+	}{
+		{"plain ssh", "", now.Add(sshConnectBudget)},
+		{"pb ssh", now.Add(4 * time.Second).Format(time.RFC3339Nano), now.Add(4 * time.Second)},
+		{"spent", now.Add(-time.Second).Format(time.RFC3339Nano), now.Add(-time.Second)},
+		{"later than a budget", now.Add(time.Hour).Format(time.RFC3339Nano), now.Add(sshConnectBudget)},
+		{"malformed", "soon", now.Add(sshConnectBudget)},
+	} {
+		t.Setenv(sshConnectDeadlineEnv, c.parent)
+		if got := sshConnectDeadline(now); !got.Equal(c.want) {
+			t.Errorf("%s: deadline %s, want %s", c.name, got, c.want)
 		}
 	}
 }

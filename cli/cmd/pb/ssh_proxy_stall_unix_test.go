@@ -67,10 +67,10 @@ func stallingLocalAPI(t *testing.T, answerFrom int64) (*localapi.Client, *atomic
 	return client, &requests
 }
 
-func stallTestBudget(t *testing.T, attempt, budget time.Duration) {
-	previousAttempt, previousBudget := sshDialAttemptTimeout, sshProxySetupBudget
-	sshDialAttemptTimeout, sshProxySetupBudget = attempt, budget
-	t.Cleanup(func() { sshDialAttemptTimeout, sshProxySetupBudget = previousAttempt, previousBudget })
+func stallTestBudget(t *testing.T, budget time.Duration) {
+	previous := sshConnectBudget
+	sshConnectBudget = budget
+	t.Cleanup(func() { sshConnectBudget = previous })
 }
 
 func sshStallTestDial(client *localapi.Client) func(context.Context) (tunnel.Conn, error) {
@@ -84,12 +84,12 @@ func sshStallTestDial(client *localapi.Client) func(context.Context) (tunnel.Con
 	}
 }
 
-// A first stream open that the local service accepts and never answers is abandoned and redialed: the SSH connection
-// is made well inside OpenSSH's banner timer instead of failing.
+// A first stream open that the local service accepts and never answers is abandoned at half the connection deadline
+// and redialed: the SSH connection is made inside the one deadline instead of failing.
 func TestSSHProxyRedialsAStalledStreamOpenAndConnects(t *testing.T) {
-	stallTestBudget(t, 300*time.Millisecond, 5*time.Second)
+	stallTestBudget(t, 1200*time.Millisecond)
 	client, requests := stallingLocalAPI(t, 2)
-	setupCtx, cancel := context.WithTimeout(t.Context(), sshProxySetupBudget)
+	setupCtx, cancel := context.WithTimeout(t.Context(), sshConnectBudget)
 	defer cancel()
 	started := time.Now()
 	connection, err := openSSHStream(setupCtx, sshStallTestDial(client))
@@ -100,17 +100,17 @@ func TestSSHProxyRedialsAStalledStreamOpenAndConnects(t *testing.T) {
 	if got := requests.Load(); got != 2 {
 		t.Fatalf("stream requests = %d, want the stalled one and one redial", got)
 	}
-	if took := time.Since(started); took > 2*time.Second {
-		t.Fatalf("connected after %s, want about one attempt bound", took)
+	if took := time.Since(started); took >= sshConnectBudget {
+		t.Fatalf("connected after %s, want inside the %s connection deadline", took, sshConnectBudget)
 	}
 }
 
 // A local service that never answers any open ends with pb's named step inside the setup budget, not OpenSSH's
 // "timed out during banner exchange".
 func TestSSHProxyNamesOpenStreamWhenTheLocalServiceNeverAnswers(t *testing.T) {
-	stallTestBudget(t, 300*time.Millisecond, 1500*time.Millisecond)
+	stallTestBudget(t, 1500*time.Millisecond)
 	client, requests := stallingLocalAPI(t, 0)
-	setupCtx, cancel := context.WithTimeout(t.Context(), sshProxySetupBudget)
+	setupCtx, cancel := context.WithTimeout(t.Context(), sshConnectBudget)
 	defer cancel()
 	started := time.Now()
 	_, err := openSSHStream(setupCtx, sshStallTestDial(client))
@@ -123,8 +123,8 @@ func TestSSHProxyNamesOpenStreamWhenTheLocalServiceNeverAnswers(t *testing.T) {
 	if !errors.As(err, &dial) {
 		t.Fatalf("err = %T, want *sshDialError", err)
 	}
-	if took > sshProxySetupBudget+time.Second {
-		t.Fatalf("failed after %s, want within the %s setup budget", took, sshProxySetupBudget)
+	if took > sshConnectBudget+time.Second {
+		t.Fatalf("failed after %s, want within the %s connection deadline", took, sshConnectBudget)
 	}
 	if got := requests.Load(); got < 2 {
 		t.Fatalf("stream requests = %d, want stalled attempts to be redialed", got)

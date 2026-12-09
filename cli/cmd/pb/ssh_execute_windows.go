@@ -64,7 +64,7 @@ func executeManagedSSH(cobraCommand *cobra.Command, ctx *command.Context, client
 		if err != nil {
 			return invocationError(err)
 		}
-		active, err := client.ManagedSSHHostKeys(cobraCommand.Context(), machine.ID, uint64(machine.InstallationGeneration))
+		active, err := client.ManagedSSHHostKeys(ctx.Context, machine.ID, uint64(machine.InstallationGeneration))
 		if err != nil {
 			return friendlyCommandError(err)
 		}
@@ -90,7 +90,7 @@ func executeManagedSSH(cobraCommand *cobra.Command, ctx *command.Context, client
 				return friendlyCommandError(err)
 			}
 		}
-		if knownHosts, err = writeWindowsSSHKnownHosts(cobraCommand.Context(), client, machine, destination); err != nil {
+		if knownHosts, err = writeWindowsSSHKnownHosts(ctx.Context, client, machine, destination); err != nil {
 			return err
 		}
 		defer os.Remove(knownHosts)
@@ -99,7 +99,8 @@ func executeManagedSSH(cobraCommand *cobra.Command, ctx *command.Context, client
 	defer releaseOperationCredentials(cobraCommand.Context(), d, machine.ID, operationID, "managed_ssh")
 	descriptor := pendingSSHDescriptor(machine, operationID)
 	connectInfo := sshConnectInfo(machine, descriptor, client.Workspace(), destination.User)
-	connection, err := d.peerApplications.DialSSH(cobraCommand.Context(), connectInfo, operationID)
+	// The connection deadline bounds only the open: the stream outlives the dial's context, as the proxy's does.
+	connection, err := d.peerApplications.DialSSH(ctx.Context, connectInfo, operationID)
 	if err != nil {
 		return err
 	}

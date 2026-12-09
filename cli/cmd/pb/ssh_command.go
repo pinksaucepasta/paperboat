@@ -43,8 +43,14 @@ func actionSSH(command *cobra.Command, args []string) error {
 		return invocationError(errors.New("SSH requires [user@]<machine> [-- <OpenSSH arguments...>]"))
 	}
 	ctx := actionContext(command, args)
+	// Every stage up to the opened stream shares one deadline, the proxy OpenSSH starts included (sshConnectBudget).
+	deadline := sshConnectDeadline(time.Now())
+	connectCtx, cancelConnect := context.WithDeadline(command.Context(), deadline)
+	defer cancelConnect()
+	connect := *ctx
+	connect.Context = connectCtx
 	targetName, targetUser, err := parseSSHMachineOperand(args[0], func() string {
-		domain, _ := configuredManagedSSHDomain(ctx)
+		domain, _ := configuredManagedSSHDomain(&connect)
 		return domain
 	})
 	if err != nil {
@@ -55,11 +61,11 @@ func actionSSH(command *cobra.Command, args []string) error {
 	if err != nil {
 		return invocationError(err)
 	}
-	client, machine, target, err := resolveSSHCommandTargetWarm(ctx, targetName)
+	client, machine, target, err := resolveSSHCommandTargetWarm(&connect, targetName)
 	if err != nil {
 		return friendlyCommandError(err)
 	}
-	domain, err := configuredManagedSSHDomain(ctx)
+	domain, err := configuredManagedSSHDomain(&connect)
 	if err != nil {
 		return err
 	}
@@ -71,11 +77,11 @@ func actionSSH(command *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	environment = pbSSHEnvironment(environment)
+	environment = append(pbSSHEnvironment(environment), sshConnectDeadlineEnv+"="+deadline.Format(time.RFC3339Nano))
 	if notice := agentForwardingNotice(machine.Platform, args[1:]); notice != "" {
 		fmt.Fprintln(command.ErrOrStderr(), notice)
 	}
-	err = executeManagedSSH(command, ctx, client, machine, target, destination, args[1:], dash == 1, environment)
+	err = executeManagedSSH(command, &connect, client, machine, target, destination, args[1:], dash == 1, environment)
 	// The daemon's view of the target's SSH explains a failed connection; a working one never waits for it.
 	if sshConnectionFailed(err) {
 		if notReady := sshTargetHealth(command.Context(), machine.ID, machine.Alias); notReady != nil {
@@ -276,9 +282,9 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 	if err := managedssh.ValidateUsername(proxyUser); err != nil {
 		return err
 	}
-	// One deadline from resolving the target to the opened stream, shorter than OpenSSH's banner timer, so a stalled
-	// step fails with pb's name for it instead of OpenSSH's "timed out during banner exchange".
-	setupCtx, cancelSetup := context.WithTimeout(command.Context(), sshProxySetupBudget)
+	// The connection's one deadline (its parent pb ssh's, else a whole budget), shorter than OpenSSH's banner timer, so a
+	// stalled step fails with pb's name for it instead of OpenSSH's "timed out during banner exchange".
+	setupCtx, cancelSetup := context.WithDeadline(command.Context(), sshConnectDeadline(time.Now()))
 	defer cancelSetup()
 	step := "resolve target"
 	named := func(err error) error { return sshSetupStepError(setupCtx, command.Context(), host, step, err) }
@@ -469,44 +475,49 @@ func sshHandoverBlip(err error) bool {
 	return errors.Is(err, tunnel.ErrTransportLost) || errors.As(err, &remote) && remote.Code == "peer_transport_unavailable"
 }
 
-// retrySSHDial repeats a dial that failed before any byte reached the target (nothing to replay) for the whole dial
-// bound while the failure is a blip: the peer transport lost or not there yet (a handover of the target's network, or
+// retrySSHDial repeats a dial that failed before any byte reached the target (nothing to replay) until the connection
+// deadline while the failure is a blip: the peer transport lost or not there yet (a handover of the target's network, or
 // a machine paired seconds ago that the host and the relay have not learned yet: its first stream open times out at
 // 10 s), the target not yet accepting this machine, or the local service dropping the setup connection. The server
 // already called the target online; like Tailscale's wait for a peer in the netmap, wait for its state up to the bound
 // instead of failing the user's first command.
 func retrySSHDial(ctx context.Context, dial func() (tunnel.Conn, error)) (tunnel.Conn, error) {
-	return retryWhile(ctx, sshDialTimeout, func(err error) bool { return sshHandoverBlip(err) || sshFirstDialBlip(err) }, dial)
+	return retryWhile(ctx, timeLeft(ctx), func(err error) bool { return sshHandoverBlip(err) || sshFirstDialBlip(err) }, dial)
 }
 
-// errSSHDialAttemptStalled marks a stream open that returned nothing within sshDialAttemptTimeout while the overall
-// budget still had time: the request is abandoned (the daemon drops its setup when the client hangs up) and redialed
-// on a new local API connection, instead of waiting on one stuck request until OpenSSH's banner timer fires.
+// errSSHDialAttemptStalled marks a stream open that returned nothing within its share of the connection deadline while
+// the deadline still had time: the request is abandoned (the daemon drops its setup when the client hangs up) and
+// redialed on a new local API connection, instead of waiting on one stuck request until OpenSSH's banner timer fires.
 var errSSHDialAttemptStalled = errors.New("SSH stream open stalled")
 
-// sshDialAttemptTimeout bounds one stream-open attempt. A warm open takes well under a second and a cold one (new
-// native runtime, relay fallback) a few seconds, so two attempts fit in sshProxySetupBudget.
-var sshDialAttemptTimeout = 7 * time.Second
-
-// openSSHStream opens the SSH stream within setupCtx. The target's carrier restarts for a pb update: a dial that finds
-// its transport closed is repeated for a few seconds, and an attempt that stalls is abandoned and redialed.
+// openSSHStream opens the SSH stream within setupCtx, the connection deadline. The target's carrier restarts for a pb
+// update: a dial that finds its transport closed is repeated, and an attempt that stalls is abandoned and redialed.
 func openSSHStream(setupCtx context.Context, dial func(context.Context) (tunnel.Conn, error)) (tunnel.Conn, error) {
-	dialCtx, cancelDial := context.WithTimeout(setupCtx, sshDialTimeout)
-	defer cancelDial()
-	return retrySSHDial(dialCtx, func() (tunnel.Conn, error) { return dialSSHAttempt(dialCtx, dial) })
+	return retrySSHDial(setupCtx, func() (tunnel.Conn, error) { return dialSSHAttempt(setupCtx, dial) })
 }
 
-// sshSetupStepError names the step that was running when the proxy's setup budget ran out; any other error is
-// returned unchanged.
+// timeLeft is what remains of ctx's deadline (a whole budget without one).
+func timeLeft(ctx context.Context) time.Duration {
+	if deadline, ok := ctx.Deadline(); ok {
+		return time.Until(deadline)
+	}
+	return sshConnectBudget
+}
+
+// sshSetupStepError names the step that was running when the connection deadline ran out, or left too little for
+// another stream open after a stalled one; any other error is returned unchanged.
 func sshSetupStepError(setupCtx, parent context.Context, host, step string, err error) error {
-	if err == nil || !errors.Is(setupCtx.Err(), context.DeadlineExceeded) || parent.Err() != nil {
+	outOfTime := errors.Is(setupCtx.Err(), context.DeadlineExceeded) || errors.Is(err, errSSHDialAttemptStalled)
+	if err == nil || !outOfTime || parent.Err() != nil {
 		return err
 	}
-	return &sshDialError{fmt.Sprintf("Paperboat could not open the SSH connection to %s within %s (step: %s); retry, and run `pb doctor` if this continues", host, sshProxySetupBudget, step), err}
+	return &sshDialError{fmt.Sprintf("Paperboat could not open the SSH connection to %s within %s (step: %s); retry, and run `pb doctor` if this continues", host, sshConnectBudget, step), err}
 }
 
+// dialSSHAttempt gives one stream open half of what is left of the connection deadline, so a stalled open leaves time
+// for a redial and no attempt outlasts the deadline (a warm open takes well under a second, a cold one a few).
 func dialSSHAttempt(ctx context.Context, dial func(context.Context) (tunnel.Conn, error)) (tunnel.Conn, error) {
-	attemptCtx, cancel := context.WithTimeout(ctx, sshDialAttemptTimeout)
+	attemptCtx, cancel := context.WithTimeout(ctx, timeLeft(ctx)/2)
 	defer cancel()
 	connection, err := dial(attemptCtx)
 	if err != nil && attemptCtx.Err() != nil && ctx.Err() == nil {
@@ -526,12 +537,26 @@ func sshFirstDialBlip(err error) bool {
 	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)
 }
 
-// sshDialTimeout bounds opening the SSH stream to the target (a warm connection takes well under a second).
-const sshDialTimeout = 30 * time.Second
+// sshConnectBudget is the one deadline of a managed SSH connection, shared by every stage inside pb: pb ssh resolving
+// the target and making its certificate fresh, then the proxy OpenSSH starts (it gets pb ssh's deadline in
+// sshConnectDeadlineEnv) resolving, refreshing host keys and opening the stream, where each attempt takes a share of
+// what is left. It stays under OpenSSH's 20 s banner timer and the local API's 20 s request bound, so pb, not OpenSSH,
+// names the step that ran out. One timeout, as NetBird's SSH dial has (~/ref/netbird/client/ssh/client/client.go:301),
+// instead of stacked 7 s attempt, 15 s proxy and 30 s dial budgets that outlasted the limits they sat under.
+var sshConnectBudget = 15 * time.Second
 
-// sshProxySetupBudget bounds `pb __ssh-proxy` from resolving the target to the opened stream. It stays under OpenSSH's
-// 20 s banner timer (and the local API's 20 s request bound) so pb, not OpenSSH, names the step that stalled.
-var sshProxySetupBudget = 15 * time.Second
+// sshConnectDeadlineEnv carries pb ssh's connection deadline to the proxy its OpenSSH starts.
+const sshConnectDeadlineEnv = "PAPERBOAT_SSH_CONNECT_DEADLINE"
+
+// sshConnectDeadline is the deadline of the connection this process works for: its parent pb ssh's when that passed
+// one, and never later than a whole budget from now (a plain ssh has no parent).
+func sshConnectDeadline(now time.Time) time.Time {
+	deadline := now.Add(sshConnectBudget)
+	if parent, err := time.Parse(time.RFC3339Nano, os.Getenv(sshConnectDeadlineEnv)); err == nil && parent.Before(deadline) {
+		return parent
+	}
+	return deadline
+}
 
 // sshDialTimedOut is a dial to the target that got no answer in time: the target, not Paperboat, is unreachable.
 func sshDialTimedOut(err error) bool {
