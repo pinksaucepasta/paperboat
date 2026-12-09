@@ -44,6 +44,7 @@ class Row:
     box: str = ''     # why the row's checks are the same on a fresh Docker container as on a Linux host ('' = not eligible)
     real: str = ''    # why the row keeps real Linux hosts when E2E_MODAL=1 makes every other Linux machine a Modal sandbox
     reboot: str = ''  # why the row needs hosts that come back after a reboot (fixtures/pool.py reboot hosts)
+    once: str = ''    # why the row runs in one cell per run, whatever --copies (it disturbs shared infrastructure)
 
 
 def shared(group, why, box='', real=''):
@@ -54,8 +55,8 @@ def last(group, order, why, box='', real=''):
     return Row(LAST, why, order, group, box, real)
 
 
-def own(why, box='', real='', reboot=''):
-    return Row(OWN, why, 0, '', box, real, reboot)
+def own(why, box='', real='', reboot='', once=''):
+    return Row(OWN, why, 0, '', box, real, reboot, once)
 
 
 ROWS = {
@@ -108,8 +109,15 @@ ROWS = {
     'G-51': own('buys, cancels and removes seats on throwaway accounts of its own with fixture containers on the Linux host', real="its fixture machines are docker containers on its host, which does not work inside a packed machine (overlayfs: invalid argument)"),
     'G-52': last('pair', 25, 'logout, pb switch, an interrupted pb setup and pb reset then pb pair: signs the shared machine out and re-pairs it (proven enrolled in cleanup), so G-13 stays the last of the cell'),
     'G-54': shared('pair', 'reads the CLI against the reference pages and runs refusals; the offline machine step restores the target in cleanup', box="reads the CLI against the reference pages and runs refusals"),
+    'G-58': own('restarts the edge container the browser terminal goes through on the real stack; needs account, a paired machine and a browser like G-10',
+                once='restarts a production edge: the coordinator authorized one restart per E2E run, not one per copy'),
     'G-57': own('buys its own paid team (Stripe sandbox) for the team bucket, then cancels the plan at once: the plan loss ends the account fixture, split from G-31 so G-31 stays under 30 minutes', box="the owner machine does plain pb operations; the bucket is on its own fixture host"),
 }
+
+
+def copies_of(test_id, copies):
+    """How many copies of a row a plan of `copies` runs: one for a row that may run once per run (Row.once)."""
+    return 1 if ROWS.get(test_id, Row('', '')).once else copies
 
 
 def machine_kind(ids):
@@ -273,7 +281,7 @@ def group_cells(tests, ids=None, platforms=None, copies=3, containers=False, lim
             for name, rows, box in parts:
                 cells.append(Group(name, platform, copy, tuple(by_id[i] for i in order_rows(t.id for t in rows)), box))
             grouped = {test.id for rows in list(named.values()) + list(boxed.values()) for test in rows}
-            own += [(test, platform, copy) for test in here if test.id not in grouped]
+            own += [(test, platform, copy) for test in here if test.id not in grouped and copy <= copies_of(test.id, copies)]
     if not cells and not own:
         raise ValueError('the selection has no cells')
     return cells, own
