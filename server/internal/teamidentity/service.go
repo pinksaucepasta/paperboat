@@ -452,9 +452,6 @@ func (s *Service) UpdateDirectory(ctx context.Context, account, team string, in 
 				}
 				continue
 			}
-			if !teams.AssignableRole(role) {
-				return ErrInvalid
-			}
 			if _, err = tx.Exec(ctx, `INSERT INTO team_directory_group_roles(team_id,group_id,role) VALUES($1,$2,$3) ON CONFLICT(team_id,group_id) DO UPDATE SET role=EXCLUDED.role`, team, group, role); err != nil {
 				return err
 			}
