@@ -54,11 +54,25 @@ func TestCommandSlotIsUsersReadExecute(t *testing.T) {
 	if err := os.WriteFile(path, []byte("pb"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	pin := filepath.Join(root, "pin.exe")
+	if err := os.WriteFile(pin, []byte("pb"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	previous := windowsCommandSlot
+	windowsCommandSlot = func(candidate string) bool { return filepath.Clean(candidate) == filepath.Clean(path) }
+	t.Cleanup(func() { windowsCommandSlot = previous })
 	if err := applyWindowsExecutableACL(path, ownerSID); err != nil {
 		t.Fatal(err)
 	}
 	if !windowsRuntimeSecurityMatches(path, system, "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)") {
 		t.Fatal("pb.exe does not admit local users read/execute")
+	}
+	// A pin keeps the enrolled-user policy session-owner and pin custody check exactly.
+	if err := applyWindowsExecutableACL(pin, ownerSID); err != nil {
+		t.Fatal(err)
+	}
+	if !windowsRuntimeSecurityMatches(pin, system, "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;"+ownerSID+")") {
+		t.Fatal("a pin was opened to local users")
 	}
 	for name, tc := range map[string]struct {
 		dacl string
