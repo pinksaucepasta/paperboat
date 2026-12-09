@@ -2,7 +2,7 @@
  * What the pricing page compares (user pricing decisions 2026-10-22). Free and Pro have everything
  * for personal use and differ only in bandwidth, which comes from `plans` in site.ts; Team adds people.
  */
-import { auditRetention, plans, publicTcp, speeds, addonPrices, addons, topUp } from "./site"
+import { auditRetention, flowLogRetention, plans, publicTcp, speeds, addonPrices, addons, topUp } from "./site"
 
 const limitCells = (key: "machines" | "publications" | "browserTerminals"): [PlanCell, PlanCell, PlanCell] => [
   plans[0][key],
@@ -37,7 +37,7 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
       { feature: "File sending and the Inbox", cells: [true, true, true] },
       { feature: "Private access to ports", cells: [true, true, true] },
       { feature: "ENV: end-to-end encrypted environment variables", cells: [true, true, true] },
-      { feature: "Terminal session recordings, kept on the machine and replayed in the console or CLI", cells: [true, true, true] },
+      { feature: "Terminal and pb exec recordings, kept on the machine and replayed in the console or CLI", cells: [true, true, true] },
       { feature: "Config sync from a Git repository", cells: [true, true, true] },
     ],
   },
@@ -57,6 +57,7 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
       { feature: "Tags, policy file and API tokens", cells: [true, true, true] },
       // Free has no audit log, only the activity page in the console.
       { feature: "Audit log kept for", cells: [false, auditRetention[1], auditRetention[2]] },
+      { feature: "Network flow logs kept for", cells: [false, flowLogRetention[1], flowLogRetention[2]] },
       { feature: "Team members with lasting access to shared machines", cells: [false, false, true] },
       { feature: "Roles: owner, admin, billing, auditor, member", cells: [false, false, true] },
       { feature: "Single sign-on (SAML, OIDC) and directory sync (SCIM), as add-ons", cells: [false, false, "From $" + addons.sso + "/mo"] },

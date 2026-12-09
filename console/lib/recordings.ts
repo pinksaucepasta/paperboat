@@ -46,14 +46,18 @@ export const recordingMessage = (error: unknown) =>
   (error instanceof ApiError && recordingSentences[error.code]) ||
   (error instanceof Error ? error.message : "Session recordings are unavailable. Try again.")
 
-export const recordingsQuery = (teamId: string, machine: string | undefined, page: number) =>
+/** What a recording holds, as the list names it: a terminal session or a `pb exec` run. */
+export const recordingKinds: Record<Recording["kind"], string> = { terminal: "Terminal", exec: "Command" }
+
+export const recordingsQuery = (teamId: string, machine: string | undefined, page: number, kind?: Recording["kind"]) =>
   queryOptions({
-    queryKey: ["recordings", teamId, machine ?? "", page],
+    queryKey: ["recordings", teamId, machine ?? "", page, kind ?? ""],
     queryFn: ({ signal }) => {
       const params = new URLSearchParams({
         limit: String(recordingPageSize),
         offset: String((page - 1) * recordingPageSize),
         ...(machine && { machine }),
+        ...(kind && { kind }),
       })
       return api<Schemas["RecordingList"]>(`${team(teamId)}/recordings?${params}`, { signal })
     },
@@ -116,6 +120,29 @@ export const recordingVaultRequest = (request: VaultRequest) => convertBytes(req
 /** One recording call to the vault worker, with byte fields converted both ways. */
 export async function recordingVault<T>(request: VaultRequest): Promise<T> {
   return convertBytes(await vaultCrypto<T>(recordingVaultRequest(request)), "std")
+}
+
+/** The list's key fields that open its rows' sealed commands (absent when the viewer holds no key copy). */
+export type RecordingCommandKeys = Pick<Schemas["RecordingList"], "team_id" | "viewer_key" | "chain">
+
+/**
+ * An exec recording's command line, opened in the vault worker (it is end-to-end encrypted to the recording key) with
+ * the list's key copy and chain, as recording-open does for a replay.
+ */
+export async function openRecordingCommand(
+  recording: Pick<Recording, "id" | "key_generation" | "command_sealed">,
+  keys: RecordingCommandKeys,
+) {
+  const opened = await recordingVault<{ command: string }>({
+    action: "recording-command-open",
+    team_id: keys.team_id,
+    recording_id: recording.id,
+    key_generation: recording.key_generation,
+    viewer_key: keys.viewer_key,
+    chain: keys.chain ?? [],
+    command_sealed: recording.command_sealed,
+  })
+  return opened.command
 }
 
 /** Viewers a copy can be sealed for: they have a vault, and no copy of the current generation yet. */
@@ -305,12 +332,26 @@ export function subjectLabel(entry: string) {
 // ---- Asciicast v2 (what a recording decrypts to) ----
 
 export type CastEvent = { time: number; code: "o" | "r" | "m"; data: string }
-export type Cast = { width: number; height: number; started: number; events: CastEvent[]; duration: number }
+/** exec: the header's run details for a `pb exec` recording (kind "exec"); argv is joined with spaces for display. */
+export type Cast = {
+  width: number
+  height: number
+  started: number
+  events: CastEvent[]
+  duration: number
+  exec?: { command: string; runAs?: string }
+}
 
 /** Parses asciicast v2 lines; unknown event codes and blank lines are skipped, a bad line throws. */
 export function parseCast(text: string): Cast {
   const lines = text.split("\n").filter((line) => line.trim())
-  const header = JSON.parse(lines[0] ?? "null") as { version?: number; width?: number; height?: number; timestamp?: number } | null
+  const header = JSON.parse(lines[0] ?? "null") as {
+    version?: number
+    width?: number
+    height?: number
+    timestamp?: number
+    paperboat?: { kind?: unknown; argv?: unknown; run_as?: unknown }
+  } | null
   if (!header || header.version !== 2 || !(Number(header.width) > 0) || !(Number(header.height) > 0))
     throw new Error("The recording's header is invalid.")
   const events: CastEvent[] = []
@@ -325,7 +366,13 @@ export function parseCast(text: string): Cast {
     started: Number(header.timestamp ?? 0) * 1000,
     events,
     duration: events.at(-1)?.time ?? 0,
+    ...(execInfo(header.paperboat) && { exec: execInfo(header.paperboat) }),
   }
+}
+
+function execInfo(info?: { kind?: unknown; argv?: unknown; run_as?: unknown }) {
+  if (info?.kind !== "exec" || !Array.isArray(info.argv) || !info.argv.every((arg) => typeof arg === "string")) return undefined
+  return { command: info.argv.join(" "), ...(typeof info.run_as === "string" && info.run_as && { runAs: info.run_as }) }
 }
 
 /** "1h 02m", "4m 05s", "12s". */
