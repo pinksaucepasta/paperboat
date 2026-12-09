@@ -78,7 +78,7 @@ func openFixture(t *testing.T) *fixture {
 	f.exec(`INSERT INTO paperboat.billing_workspaces(id,user_id,state,quantity,period_start,period_end) VALUES('personal:'||$1,$1,'active',1,now()-interval '1 day',now()+interval '29 days')`, f.owner)
 	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, f.team, f.owner)
 	for _, m := range [][2]string{{f.machine, f.owner}, {f.freeMachine, f.free}, {f.srcMachine, f.member}} {
-		f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation,alias) VALUES($1,$2,$1,'linux','amd64','/workspace','online','occupied',true,1,$1||'-name')`, m[0], m[1])
+		f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation,alias) VALUES($1,$2,$1,'linux','amd64','/workspace','online','occupied',true,1,translate($1,'_','-'))`, m[0], m[1])
 	}
 	// member's source machine endpoint and owner's CLI endpoint.
 	for _, e := range []struct{ user, endpoint, role string }{{f.member, f.srcMachine, "machine"}, {f.owner, f.ownerEndpoint, "cli"}} {
