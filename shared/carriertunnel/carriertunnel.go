@@ -168,7 +168,6 @@ func Dial(ctx context.Context, c DialConfig) (net.Conn, error) {
 	config.NextProtos = []string{"http/1.1"}                    // the upgrade needs HTTP/1.1; never h2
 	config.Certificates, config.GetClientCertificate = nil, nil // the outer leg never presents an identity
 	transport := &http.Transport{
-		Proxy:                  c.Proxy,
 		TLSClientConfig:        config,
 		ForceAttemptHTTP2:      false,
 		TLSNextProto:           map[string]func(string, *tls.Conn) http.RoundTripper{},
@@ -177,9 +176,13 @@ func Dial(ctx context.Context, c DialConfig) (net.Conn, error) {
 		MaxResponseHeaderBytes: 16 << 10,
 		DisableCompression:     true,
 	}
-	if direct, err := directDial(c.Proxy, host); err != nil {
+	// One proxy answer decides both the route and the dialer, so a PAC that varies per call cannot split them.
+	via, err := proxyFor(c.Proxy, host)
+	if err != nil {
 		return nil, fmt.Errorf("carrier tunnel proxy: %w", err)
-	} else if direct {
+	}
+	transport.Proxy = func(*http.Request) (*url.URL, error) { return via, nil }
+	if via == nil {
 		// No proxy: dial the address the tunnel host last verified at, so the tunnel works while DNS is down. Through a
 		// proxy the proxy resolves the name, and net/http would hand this dialer an https proxy's address.
 		transport.DialTLSContext = httptransport.CachedDialTLS(tunnelDial, config)
@@ -210,13 +213,12 @@ var tunnelDial = func(ctx context.Context, network, address string) (net.Conn, e
 	return (&net.Dialer{Resolver: dnscap.New()}).DialContext(ctx, network, address)
 }
 
-// directDial reports whether the proxy choice sends the tunnel to host straight, without a proxy.
-func directDial(proxy func(*http.Request) (*url.URL, error), host string) (bool, error) {
+// proxyFor is the proxy choice for the tunnel to host (nil: direct), asked once with the request net/http will make.
+func proxyFor(proxy func(*http.Request) (*url.URL, error), host string) (*url.URL, error) {
 	if proxy == nil {
-		return true, nil
+		return nil, nil
 	}
-	via, err := proxy(&http.Request{Method: http.MethodGet, URL: &url.URL{Scheme: "https", Host: host, Path: Path}, Host: host, Header: http.Header{}})
-	return via == nil && err == nil, err
+	return proxy(&http.Request{Method: http.MethodGet, URL: &url.URL{Scheme: "https", Host: host, Path: Path}, Host: host, Header: http.Header{}})
 }
 
 // conn is a tunnel's byte stream: the WebSocket's binary messages as a net.Conn, its lifetime its own (not the
