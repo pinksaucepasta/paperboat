@@ -10,8 +10,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// retryBrowserTrust re-runs the browser HTTPS trust step; tests replace it.
-var retryBrowserTrust = hostruntimecmd.RetryBrowserTrust
+// retryBrowserTrust asks paperboatd to re-run the machine guard's browser HTTPS trust step (administrator op: it
+// changes the computer's certificate trust); tests replace it.
+var retryBrowserTrust = func(ctx context.Context) error {
+	_, err := adminDo(ctx, adminapi.Request{Op: adminapi.OpTrust})
+	return err
+}
 
 func trustCommand() *cobra.Command {
 	return &cobra.Command{
@@ -30,8 +34,9 @@ func trustCommand() *cobra.Command {
 				_, err = fmt.Fprintln(command.OutOrStdout(), "Browser HTTPS is already set up.")
 				return err
 			}
-			err = retryBrowserTrust(command.Context(), command.ErrOrStderr())
-			if errors.Is(err, machineguard.ErrTrustPending) {
+			err = retryBrowserTrust(command.Context())
+			var apiErr *adminapi.Error
+			if errors.As(err, &apiErr) && apiErr.Code == adminapi.CodeTrustPending {
 				_, err = fmt.Fprintln(command.ErrOrStderr(), browserTrustPendingMessage(runtime.GOOS, status.DefaultBrowserDomain))
 				return err
 			}

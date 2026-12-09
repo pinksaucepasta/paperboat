@@ -36,6 +36,7 @@ const (
 	OpSSHAuthorizedKeys Op = "ssh-authorized-keys" // PaperboatSshd's authorized keys (Windows; Unix: unavailable)
 	OpUpdateSettings    Op = "update-settings"     // automatic updates on/off, maintenance time (never a source)
 	OpUpdateFrom        Op = "update-from"         // install a release file an administrator names (rootupdate verifies it)
+	OpTrust             Op = "trust"               // re-run the machine guard's browser certificate trust (its own domain; no args)
 	// Administrator (root; SYSTEM or an elevated Administrators member on Windows) only.
 	OpUninstall    Op = "uninstall"     // stop both children and stop restarting them, then answer; the root CLI then runs hostinstall.Uninstall
 	OpSetUser      Op = "set-user"      // change the login user: stop children, chown user/, record, start
@@ -57,7 +58,7 @@ const (
 var Required = map[Op]Role{
 	OpStatus: RoleOther, OpUpdateState: RoleOther,
 	OpOnline: RoleUser, OpOffline: RoleUser, OpRestartHost: RoleUser, OpReset: RoleUser, OpRepair: RoleUser, OpUpdateNow: RoleUser,
-	OpKeepAwake: RoleUser, OpSSHAuthorizedKeys: RoleUser, OpUpdateSettings: RoleUser, OpUpdateFrom: RoleAdmin,
+	OpKeepAwake: RoleUser, OpSSHAuthorizedKeys: RoleUser, OpUpdateSettings: RoleUser, OpUpdateFrom: RoleAdmin, OpTrust: RoleAdmin,
 	OpUninstall: RoleAdmin, OpSetUser: RoleAdmin, OpRecipeBind: RoleAdmin, OpRecipeRemove: RoleAdmin, OpSetChannel: RoleAdmin,
 }
 
@@ -166,6 +167,7 @@ type Supervisor interface {
 	SSHAuthorizedKeys(ctx context.Context, args SSHAuthorizedKeysArgs) error
 	UpdateSettings(ctx context.Context, args UpdateSettingsArgs) error
 	UpdateFrom(ctx context.Context, args UpdateFromArgs) (json.RawMessage, error)
+	Trust(ctx context.Context) error
 	LoginUser() string
 }
 

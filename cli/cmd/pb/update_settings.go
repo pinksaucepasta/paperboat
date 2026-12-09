@@ -7,6 +7,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/spf13/cobra"
@@ -88,7 +89,7 @@ func actionUpdateSettings(command *cobra.Command, _ []string) error {
 		return err
 	}
 	if timeChanged && state.LocalTime != "" && state.LocalTime != localTime || autoChanged && state.Automatic != auto {
-		return fmt.Errorf("the Paperboat service did not confirm the requested automatic update settings")
+		return &adminclient.Refusal{Message: "The Paperboat service did not confirm the requested automatic update settings; run `pb update settings` to see them."}
 	}
 	settings := autoupdate.Preferences{Schema: autoupdate.PreferencesSchema, Enabled: state.Automatic, LocalTime: state.LocalTime}
 	var next time.Time

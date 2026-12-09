@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -100,6 +101,10 @@ func TestUpdateStatusMapsRootUpdateState(t *testing.T) {
 }
 
 func TestUpdateFromSendsAnAbsolutePathAndRefusesURLs(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("pb-release.tar.gz", []byte("release"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	fake := &fakeUpdateAdmin{}
 	fake.install(t)
 	if code, _, stderr := runUpdateCLI(t, "--from", "pb-release.tar.gz"); code != 0 || len(fake.requests) != 1 || fake.requests[0].Op != adminapi.OpUpdateFrom {

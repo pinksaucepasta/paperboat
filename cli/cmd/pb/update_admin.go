@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -192,6 +193,10 @@ func adminUpdateFrom(command *cobra.Command, input string) error {
 	path, err := filepath.Abs(input)
 	if err != nil {
 		return localArgumentError("pb update --from: " + err.Error())
+	}
+	// A missing file is answered here; the service still opens and checks the file itself.
+	if _, err := os.Stat(path); err != nil {
+		return commandRejection{reason: commandRejectUpdateSource}
 	}
 	args, _ := json.Marshal(adminapi.UpdateFromArgs{Path: path})
 	ctx, cancel := context.WithTimeout(command.Context(), 17*time.Minute+30*time.Second)

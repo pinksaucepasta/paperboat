@@ -71,7 +71,8 @@ func (f *fakeSupervisor) UpdateSettings(context.Context, UpdateSettingsArgs) err
 func (f *fakeSupervisor) UpdateFrom(context.Context, UpdateFromArgs) (json.RawMessage, error) {
 	return nil, f.record(OpUpdateFrom)
 }
-func (f *fakeSupervisor) LoginUser() string { return "alice" }
+func (f *fakeSupervisor) Trust(context.Context) error { return f.record(OpTrust) }
+func (f *fakeSupervisor) LoginUser() string           { return "alice" }
 
 const testSSHKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHFE5lg/pEUmq1vtKZyeC0wZMfuxEabYY6HlEj0Df1A1 alice@example"
 
@@ -146,6 +147,7 @@ func TestArgumentsAreBoundedBeforeTheSupervisor(t *testing.T) {
 		"relative bundle": {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"pb.tar.gz"}`)},
 		"dotted bundle":   {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"/tmp/../etc/pb"}`)},
 		"no bundle":       {Op: OpUpdateFrom},
+		"trust with args": {Op: OpTrust, Args: json.RawMessage(`{"domain":"evil.test"}`)},
 		"bad time":        {Op: OpUpdateSettings, Args: json.RawMessage(`{"local_time":"3am"}`)},
 		"empty settings":  {Op: OpUpdateSettings, Args: json.RawMessage(`{}`)},
 	}
@@ -164,6 +166,7 @@ func TestSupervisorErrorsMapToStableCodes(t *testing.T) {
 		ErrNotRoot:                               CodeUnavailable,
 		errors.New("disk full"):                  CodeFailed,
 		errors.Join(ErrNotRoot, errors.New("x")): CodeUnavailable,
+		fmt.Errorf("guard: %w", ErrTrustPending): CodeTrustPending,
 	}
 	for err, code := range cases {
 		response := handle(context.Background(), RoleAdmin, Request{Op: OpRepair}, &fakeSupervisor{err: err}, make(chan struct{}, 1))

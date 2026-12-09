@@ -17,6 +17,10 @@ import (
 // reports it with Code "unavailable".
 var ErrNotRoot = errors.New("unavailable: the service does not run as root")
 
+// ErrTrustPending: the browser certificate trust waits for the person at the computer (macOS dialog). The supervisor
+// wraps machineguard.ErrTrustPending in it; the CLI reads CodeTrustPending.
+var ErrTrustPending = errors.New("browser certificate trust is waiting for approval at this computer")
+
 // Codes carried in Response.Code.
 const (
 	CodeRoleRequired = "role_required"
@@ -24,6 +28,7 @@ const (
 	CodeUnknownOp    = "unknown_op"
 	CodeFailed       = "failed"
 	CodeUnavailable  = "unavailable"
+	CodeTrustPending = "trust_pending"
 	CodeBadRequest   = "bad_request"
 )
 
@@ -294,6 +299,11 @@ func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMes
 			return nil, err
 		}
 		return nil, sup.SSHAuthorizedKeys(ctx, args)
+	case OpTrust:
+		if err := decodeArgs(request.Args, &struct{}{}); err != nil {
+			return nil, err
+		}
+		return nil, sup.Trust(ctx)
 	case OpUpdateFrom:
 		var args UpdateFromArgs
 		if err := decodeValidated(request.Args, &args); err != nil {
@@ -367,6 +377,8 @@ func errorResponse(err error) Response {
 		return Response{Code: CodeNotInstalled, Error: statedir.ErrNotInstalled.Error()}
 	case errors.Is(err, ErrNotRoot):
 		return Response{Code: CodeUnavailable, Error: ErrNotRoot.Error()}
+	case errors.Is(err, ErrTrustPending):
+		return Response{Code: CodeTrustPending, Error: ErrTrustPending.Error()}
 	default:
 		return Response{Code: CodeFailed, Error: err.Error()}
 	}
