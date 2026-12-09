@@ -9,17 +9,16 @@ On the Windows device (PB_SMOKE_WINDOWS_PB, see winhost.py) the CLI tokens are D
 decrypted on the device as its user (winhost.cli_secrets) and held in memory here like the Unix secret files.
 """
 import argparse
-import base64
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import urllib.request
 import zipfile
 
+import cli_credential
 import windows_target
 import winhost
 
@@ -55,29 +54,6 @@ def leaves(value, path=''):
         yield path, value
 
 
-def keychain_tokens():
-    """macOS keeps the CLI tokens in the login keychain (go-keyring, service paperboat), not in files."""
-    tokens = {}
-    for path in (CONFIG / 'credentials/profiles').glob('*.json'):
-        profile = json.loads(path.read_text())
-        for kind in ('access', 'refresh'):
-            ref = profile[kind + '_secret_ref']
-            if (CONFIG / 'credentials/secrets' / (ref + '.secret')).exists():
-                continue  # the file fallback holds it; secrets() reads it
-            out = subprocess.run(['/usr/bin/security', 'find-generic-password', '-s', 'paperboat', '-wa', ref],
-                                 capture_output=True, text=True, timeout=30)
-            if out.returncode:
-                raise RuntimeError('cannot read the CLI %s token from the keychain (exit %d); unlock the login keychain'
-                                   % (kind, out.returncode))
-            value = out.stdout.strip()
-            if value.startswith('go-keyring-base64:'):
-                value = base64.b64decode(value[len('go-keyring-base64:'):]).decode(errors='replace')
-            elif value.startswith('go-keyring-encoded:'):
-                value = bytes.fromhex(value[len('go-keyring-encoded:'):]).decode(errors='replace')
-            tokens['keychain-%s-%s' % (kind, path.stem[:8])] = value
-    return tokens
-
-
 def secret_files():
     """(file name, text) of every file-stored CLI secret."""
     directory = CONFIG / 'credentials/secrets'
@@ -89,8 +65,6 @@ def secret_files():
 def secrets():
     """Credential material that must never appear: tokens, private keys, ENV marker."""
     found = {MARKER: 'env-value'}
-    if DARWIN and not DEVICE:
-        found.update({value: label for label, value in keychain_tokens().items()})
     if DEVICE:
         stored = DEVICE.cli_secrets()
         if not stored:
@@ -127,12 +101,7 @@ def access_token():
             if hashlib.sha256(ref.encode()).hexdigest() in stored:
                 return stored[hashlib.sha256(ref.encode()).hexdigest()]
         raise RuntimeError('no CLI access credential to resolve the support reference')
-    for path in (CONFIG / 'credentials/secrets').glob('profile-*-access.secret'):
-        return path.read_text().strip()
-    for label, value in keychain_tokens().items() if DARWIN else ():
-        if label.startswith('keychain-access'):
-            return value
-    raise RuntimeError('no CLI access credential to resolve the support reference')
+    return cli_credential.access_token()
 
 
 def lookup_reference(reference):
