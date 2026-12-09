@@ -36,6 +36,9 @@ func (c *scopeConn) leaseEnd() error {
 	return fmt.Errorf("the client's connection ended: %w", net.ErrClosed)
 }
 
+// Revoked reports whether the stream's signed scope was withdrawn under it (the flow log's close reason).
+func (c *scopeConn) Revoked() bool { return errors.Is(c.lease.Check(), admission.ErrRevoked) }
+
 func (c *scopeConn) Read(p []byte) (int, error) {
 	if err := c.leaseEnd(); err != nil {
 		return 0, err

@@ -60,6 +60,7 @@ type Recorder struct {
 	// encodes and hashes the counter's identity. Cleared when the minute changes, so it stays small.
 	ids       map[counterIdentity]string
 	idsMinute time.Time
+	flows     flowTable
 }
 
 type counterIdentity struct {
@@ -153,10 +154,11 @@ func key(report api.NativeUsageReport) string {
 	return fmt.Sprintf("%x", sha256.Sum256(value))
 }
 
-func (r *Recorder) add(binding Binding, path Path, n int64, upload bool, now time.Time) {
+func (r *Recorder) add(binding Binding, path Path, n int64, upload bool, now time.Time, flow *flowEntry) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.revision++
+	observeFlowLocked(flow, path, now)
 	start := now.Truncate(time.Minute)
 	report := api.NativeUsageReport{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, Mode: path.Mode, NodeID: path.NodeID, IntervalStart: start, IntervalEnd: now, PeerAccountID: binding.PeerAccountID}
 	if !r.idsMinute.Equal(start) {

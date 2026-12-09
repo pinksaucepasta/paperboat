@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/reattach"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -61,8 +62,12 @@ type MeterBinding struct {
 	// PeerAccountID is set for a stream admitted from the host's own rules (an offline header): the server
 	// attributes its usage from the peer's access to the host, as there is no access session.
 	PeerAccountID string
-	Reverse       bool
-	Path          func(string) (string, string)
+	// PeerEndpointID is the endpoint the session proved; Target is the flow log's target (flowTarget). Session ends
+	// when the native session does.
+	PeerEndpointID, Target string
+	Session                context.Context
+	Reverse                bool
+	Path                   func(string) (string, string)
 }
 
 // MeterIncoming measures authorized host application I/O. Reverse is used for
@@ -78,13 +83,42 @@ func (s *Session) MeterIncoming(conn net.Conn, header streamauth.Header, accessS
 	if header.Offline {
 		peerAccountID = s.binding.AccountID
 	}
-	return s.owner.meterIncoming(conn, MeterBinding{AccessSessionID: accessSessionID, StreamID: header.StreamID, Consumer: header.Consumer, PeerAccountID: peerAccountID, Reverse: reverse, Path: func(direction string) (string, string) {
+	return s.owner.meterIncoming(conn, MeterBinding{AccessSessionID: accessSessionID, StreamID: header.StreamID, Consumer: header.Consumer, PeerAccountID: peerAccountID, PeerEndpointID: s.binding.EndpointID, Target: flowTarget(header), Session: s.sessionContext(), Reverse: reverse, Path: func(direction string) (string, string) {
 		path, err := s.owner.authority.PeerUsagePathDirection(s.peerID, direction)
 		if err != nil {
 			return "unknown", ""
 		}
 		return path.Mode, path.NodeID
 	}})
+}
+
+// sessionContext ends when the native session's QUIC connection does.
+func (s *Session) sessionContext() context.Context {
+	if s.quic == nil || s.quic.Connection == nil {
+		return nil
+	}
+	return s.quic.Connection.Context()
+}
+
+// flowTarget names what an admitted stream reaches, for the flow log: the port of a private TCP binding, the route of a
+// private HTTP binding, the login user of an SSH stream (validated with the header); empty for anything else or a
+// binding that does not decode.
+func flowTarget(header streamauth.Header) string {
+	switch header.Consumer {
+	case "ssh":
+		return header.LoginUser
+	case "private_tcp", "private_http":
+		binding, err := nativeprivate.Decode([]byte(header.Target), serverclock.Now().UTC())
+		if err != nil {
+			return ""
+		}
+		if header.Consumer == "private_http" {
+			return binding.RouteID
+		}
+		_, port, _ := net.SplitHostPort(binding.TargetAddress)
+		return port
+	}
+	return ""
 }
 
 // OpenAuthorizedHTTP3 validates native network admission and exposes the
