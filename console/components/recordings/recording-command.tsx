@@ -12,7 +12,7 @@ import { openRecordingCommand, type Recording, type RecordingCommandKeys } from 
 export function RecordingCommand({ recording, keys, className }: { recording: Recording; keys?: RecordingCommandKeys; className?: string }) {
   const unlocked = useSyncExternalStore(subscribeVaultLock, vaultUnlocked, () => false)
   const command = useQuery({
-    queryKey: ["recording-command", recording.id, recording.key_generation, recording.command_sealed, unlocked],
+    queryKey: ["recording-command", recording.id, recording.key_generation, recording.command_sealed, keys?.viewer_key, unlocked],
     queryFn: () => openRecordingCommand(recording, keys ?? {}),
     // Without the list's key copy (no copy of the key held) the command cannot be opened: it stays "failed".
     enabled: unlocked && Boolean(recording.command_sealed && keys?.viewer_key),

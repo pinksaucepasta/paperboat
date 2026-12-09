@@ -105,12 +105,15 @@ export function LogTable<Page>({
 export function LogDrawer({
   open,
   onOpenChange,
+  rowId,
   title,
   fields,
   children,
 }: {
   open: boolean
+  /** The row the drawer belongs to (its data-log-row): focus goes back to its button on close. */
   onOpenChange: (open: boolean) => void
+  rowId: string
   title: string
   fields: [label: string, value: React.ReactNode][]
   /** Actions, under the fields. */
@@ -118,7 +121,11 @@ export function LogDrawer({
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="gap-0 overflow-y-auto text-sm sm:max-w-md" data-log-drawer>
+      <SheetContent
+        className="gap-0 overflow-y-auto text-sm sm:max-w-md"
+        data-log-drawer
+        finalFocus={() => document.querySelector<HTMLElement>(`[data-log-row="${CSS.escape(rowId)}"] button`) ?? undefined}
+      >
         <SheetHeader>
           <SheetTitle className="pr-6 text-base">{title}</SheetTitle>
         </SheetHeader>

@@ -3,7 +3,7 @@
 import { DownloadSimpleIcon, XIcon } from "@phosphor-icons/react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
+import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { billingQuery } from "@/lib/billing"
 import { teamQuery } from "@/lib/teams"
 import {
@@ -65,9 +65,15 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
   const time = useTimeFormat(60_000)
   const { scope: picked } = useListScope(tabMachine)
   // A cross-link ("Show connections") narrows to a machine through the address only, which the picked-machine
-  // context does not see until the next navigation: this holds it meanwhile, until the header's pick changes.
-  const [crossed, setCrossed] = useState<{ from: string | null | undefined; id: string | null } | null>(null)
-  const machineId = tabMachine ? picked : crossed && crossed.from === picked ? (crossed.id ?? undefined) : picked
+  // context does not see until the next navigation: this holds it meanwhile, until the header's pick changes
+  // (any change, including back to "all machines", which is why the pick is compared during render, not stored).
+  const [crossed, setCrossed] = useState<{ id: string | null } | null>(null)
+  const [lastPicked, setLastPicked] = useState(picked)
+  if (lastPicked !== picked) {
+    setLastPicked(picked)
+    setCrossed(null)
+  }
+  const machineId = tabMachine ? picked : crossed ? (crossed.id ?? undefined) : picked
   const [filters, setFilters] = useUrlState(readLogFilters, writeLogFilters)
   const team = workspace?.kind === "team"
   const { data: teamData } = useApiQuery({ ...teamQuery(workspace?.id ?? ""), enabled: team })
@@ -95,7 +101,7 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
       history.replaceState(null, "", url)
       // A workspace switch is an external event: there is no render-time value to derive this from.
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setCrossed({ from: picked, id: null })
+      setCrossed({ id: null })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspace?.id])
@@ -117,13 +123,15 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
         const url = new URL(location.href)
         url.searchParams.set("machine", machine)
         history.replaceState(null, "", url)
-        setCrossed({ from: picked, id: machine })
+        setCrossed({ id: machine })
       }
       setFilters(next)
     },
   }
   const activity = useInfiniteQuery({ ...activityQuery(place.scope), enabled: Boolean(workspace) && view === "activity" })
   const flows = useInfiniteQuery({ ...flowsQuery(place.scope), enabled: Boolean(workspace) && view === "network" })
+  // A plan without flow logs has nothing to export (the Network view shows the upgrade instead).
+  const noFlowPlan = view === "network" && flows.error instanceof ApiError && flows.error.code === "plan_required"
   const retention = (view === "network" ? flows : activity).data?.pages[0]?.retention_days
   const set = (patch: Partial<LogFilters>) => setFilters({ ...filters, view, ...patch })
 
@@ -147,7 +155,7 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
             retention={retention}
           />
         )}
-        {auditor && view !== "streaming" && (
+        {auditor && view !== "streaming" && !noFlowPlan && (
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="outline" className="ml-auto" />}>
               <DownloadSimpleIcon data-icon="inline-start" />

@@ -45,6 +45,13 @@
     pass("/activity redirects to /logs", false, String(error))
   }
 
+  try {
+    const tab = await fetch("/machines/x/activity", { credentials: "same-origin" })
+    pass("a machine's /activity redirects to its logs", tab.redirected && new URL(tab.url).pathname.startsWith("/machines/x/logs"), tab.url)
+  } catch (error) {
+    pass("a machine's /activity redirects to its logs", false, String(error))
+  }
+
   const opened = await until(() => (view() ? true : null))
   pass("the Logs place renders", Boolean(opened))
   if (!opened) return steps
