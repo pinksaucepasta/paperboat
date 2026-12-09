@@ -6,13 +6,14 @@
 	encode @compressible zstd gzip
 	# Edge control requests are logged at the proxy, so a refusal that never reached the server (no server log line,
 	# e.g. the usage-report 400s of 2026-11-16) still shows who answered. Only /v1/edge/*; JSON; headers and TLS
-	# fields dropped (credentials); bounded: 20 MiB per file, 5 files, 7 days.
+	# fields dropped (credentials); bounded: 20 MiB per file (a rolled file gzips to ~1 MiB), 100 files, 7 days. With 5 files
+# it kept ~9 h, so the 2026-12-08 16:12Z redeem (P-02) could not be split into edge->proxy and proxy->server time.
 	@not_edge not path /v1/edge/*
 	log_skip @not_edge
 	log edge_control {
 		output file /data/access/edge-control.log {
 			roll_size 20MiB
-			roll_keep 5
+			roll_keep 100
 			roll_keep_for 168h
 		}
 		format filter {
@@ -24,16 +25,25 @@
 	}
 	# Long-lived edge control and event streams outlive a rollout's Caddy reload; without this Caddy
 	# closes them the moment the old config unloads (edges saw end_of_stream at every server rollout).
+	# keepalive: Caddy drops an idle upstream connection before the server does (IdleTimeout 60 s,
+	# server/internal/config/config.go); with Caddy's 2 min default a request could be written onto a connection the
+	# server had just closed. Every upstream below keeps the same rule (deploy/test_proxy_keepalive.py).
 	reverse_proxy server:8080 {
 		# The release canary's share of new API clients, written by rollout-server.py --canary-weight (deploy/README.md).
 		import canary-route.caddy
 		stream_close_delay 10m
+		transport http {
+			keepalive 50s
+		}
 	}
 }
 # The release canary alone, for the status probes during a release (deploy/release.py).
 {$PAPERBOAT_CANARY_API_HOST} {
 	reverse_proxy paperboat-server-canary:8080 {
 		stream_close_delay 10m
+		transport http {
+			keepalive 50s
+		}
 	}
 }
 {$PAPERBOAT_DOWNLOAD_HOST} {
@@ -46,6 +56,9 @@
 	handle {
 		reverse_proxy server:8080 {
 			stream_close_delay 10m
+			transport http {
+				keepalive 50s
+			}
 		}
 	}
 }

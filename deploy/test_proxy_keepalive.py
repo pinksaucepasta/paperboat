@@ -1,0 +1,78 @@
+"""Every proxy hop drops an idle keep-alive connection before the hop behind it closes it.
+
+When the front of a hop keeps an idle connection longer than the back does, the front can write a request onto a
+connection the back has just closed: Cloudflare answers 520, Caddy 502, and a console POST fails for the user
+(measured 2026-12-09: console app closes after 5 s, Caddy kept 120 s; Cloudflare reuses 900 s, Caddy kept 300 s;
+the server closes after 60 s, the API Caddy kept 120 s).
+"""
+import pathlib
+import re
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent
+
+CLOUDFLARE_ORIGIN_IDLE = 900  # seconds: Cloudflare's Proxy Idle Timeout toward an origin
+CONSOLE_APP_IDLE = 5  # seconds: the console/admin Next.js servers' Keep-Alive: timeout=5
+
+
+def seconds(value):
+    total, rest = 0, value
+    for amount, unit in re.findall(r"(\d+)([hms])", value):
+        total += int(amount) * {"h": 3600, "m": 60, "s": 1}[unit]
+        rest = rest.replace(amount + unit, "", 1)
+    if rest or not value:
+        raise ValueError(value)
+    return total
+
+
+def proxies(caddyfile):
+    """[(upstream, keepalive seconds or None)] for every reverse_proxy block."""
+    out = []
+    for match in re.finditer(r"reverse_proxy (\S+)( \{)?", caddyfile):
+        if not match.group(2):
+            out.append((match.group(1), None))
+            continue
+        depth, end = 1, match.end()
+        while depth:
+            depth += {"{": 1, "}": -1}.get(caddyfile[end], 0)
+            end += 1
+        keepalive = re.search(r"\bkeepalive (\S+)", caddyfile[match.end():end])
+        out.append((match.group(1), seconds(keepalive.group(1)) if keepalive else None))
+    return out
+
+
+def server_idle_timeout():
+    config = (ROOT / "server/internal/config/config.go").read_text()
+    return seconds(re.search(r"IdleTimeout:\s+(\d+) \* time\.Second", config).group(1) + "s")
+
+
+class ProxyKeepAlive(unittest.TestCase):
+    def test_api_caddy_drops_idle_server_connections_before_the_server(self):
+        idle = server_idle_timeout()
+        servers = [(u, k) for u, k in proxies((HERE / "Caddyfile").read_text()) if u.endswith(":8080")]
+        self.assertEqual(len(servers), 3, servers)  # API, canary API, installer
+        for upstream, keepalive in servers:
+            self.assertIsNotNone(keepalive, f"{upstream}: Caddy's 2 min default outlives the server's {idle} s")
+            self.assertLess(keepalive, idle, upstream)
+
+    def test_console_host_hops(self):
+        caddy = (HERE / "console-host/Caddyfile").read_text()
+        apps = proxies(caddy)
+        self.assertEqual([u for u, _ in apps], ["172.18.0.1:3100", "172.18.0.1:3101"])
+        for upstream, keepalive in apps:
+            self.assertIsNotNone(keepalive, upstream)
+            self.assertLess(keepalive, CONSOLE_APP_IDLE, upstream)
+        idle = re.search(r"servers\s*\{\s*timeouts\s*\{\s*idle (\S+)", caddy)
+        self.assertIsNotNone(idle, "Caddy's 5 min server idle is shorter than Cloudflare's reuse")
+        self.assertGreater(seconds(idle.group(1)), CLOUDFLARE_ORIGIN_IDLE)
+
+    def test_parser(self):
+        self.assertEqual(seconds("16m"), 960)
+        self.assertEqual(seconds("1m30s"), 90)
+        self.assertEqual(proxies("a { reverse_proxy x:1 }\nb { reverse_proxy y:2 {\n transport http {\n keepalive 4s\n }\n }\n}"),
+                         [("x:1", None), ("y:2", 4)])
+
+
+if __name__ == "__main__":
+    unittest.main()
