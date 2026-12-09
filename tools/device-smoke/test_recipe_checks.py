@@ -277,6 +277,34 @@ class RemovedMachine(unittest.TestCase):
                 rc.Check.refuse_system_hook(check_of(bad), bad)
 
 
+class SourceList(unittest.TestCase):
+    """GET /v1/machines?source=recipe|direct (L7): the recipe machines only in the first list, with the recipe's name."""
+    creator = {'alias': 'test-creator'}
+    mine = {'alias': 'test-box', 'recipe': 'rec1'}
+    peer = {'alias': 'test-peer-2', 'recipe': 'rec1'}  # the name was taken: name-<digits>
+
+    def judge(self, recipe_rows, direct_rows):
+        return rc.source_problems(recipe_rows, direct_rows, ['test-box', 'test-peer'], 'rec1', 'test-creator')
+
+    def test_each_machine_in_its_own_list_passes(self):
+        self.assertEqual(self.judge([self.mine, self.peer], [self.creator]), [])
+
+    def test_every_wrong_answer_is_named(self):
+        self.assertIn('lists 0 machines called test-peer', self.judge([self.mine], [self.creator])[0])
+        self.assertIn("recipe 'other'", self.judge([dict(self.mine, recipe='other'), self.peer], [self.creator])[0])
+        self.assertIn('source=direct lists the recipe machine test-box', self.judge([self.mine, self.peer], [self.creator, self.mine])[0])
+        self.assertIn('with recipe', self.judge([self.mine, self.peer], [self.creator, {'alias': 'x', 'recipe': 'r'}])[0])
+        self.assertIn('does not list the creator', self.judge([self.mine, self.peer], [])[0])
+
+    def test_the_list_is_read_from_the_console_session_and_a_bad_status_fails(self):
+        class Session(FakeSession):
+            def api(self, path):
+                return 500, {}
+        check = rc.Check(Session(Fake()), rc.Steps('recipe-install:container'), contextlib.ExitStack())
+        with self.assertRaisesRegex(AssertionError, 'HTTP 500'):
+            check.sourced('recipe')
+
+
 class AttachRefused(unittest.TestCase):
     def test_the_texts_are_the_servers(self):
         self.assertIn('already registered in Paperboat; a recipe install only adds new machines.', rc.EXISTS)
