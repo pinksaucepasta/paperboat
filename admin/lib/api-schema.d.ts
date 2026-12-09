@@ -14029,6 +14029,8 @@ export interface components {
             update?: components["schemas"]["UpdateObservation"] | null;
             /** @description The machine's tags (tag:<name>) in the selected workspace's policy file; empty when it has none. */
             tags?: string[];
+            /** @description The name of the recipe the machine was paired from. Present only in GET /v1/machines items, and only for a recipe machine. */
+            recipe?: string;
         };
         MeResponse: {
             data: components["schemas"]["Me"];
@@ -21538,6 +21540,8 @@ export interface operations {
                 platform?: "linux" | "macos" | "windows";
                 /** @description A workspace policy tag (tag:prod or prod): machines the selected workspace's policy tags with it. */
                 tag?: string;
+                /** @description recipe lists only machines paired from a recipe, direct only the others; omitted lists both. */
+                source?: "recipe" | "direct";
             };
             header?: never;
             path?: never;

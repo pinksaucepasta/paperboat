@@ -48,7 +48,9 @@
     const q = (url.searchParams.get("q") ?? "").toLowerCase()
     const offset = Number(url.searchParams.get("cursor") ?? 0)
     const limit = Number(url.searchParams.get("limit") ?? 50)
-    const chosen = (state ? machines.filter((m) => m.state === state) : live).filter((m) => !q || m.alias.includes(q))
+    // None of the stubbed machines came from a recipe: source=recipe lists nothing, source=direct and no source list them all.
+    const bySource = () => url.searchParams.get("source") !== "recipe"
+    const chosen = (state ? machines.filter((m) => m.state === state) : live).filter((m) => !q || m.alias.includes(q)).filter(bySource)
     const items = chosen.slice(offset, offset + limit)
     const next = offset + limit < chosen.length ? String(offset + limit) : undefined
     const pagination = { limit, offset, total: chosen.length, next_offset: next ? Number(next) : null }

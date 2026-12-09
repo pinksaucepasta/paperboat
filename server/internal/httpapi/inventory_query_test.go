@@ -40,3 +40,19 @@ func TestCursorInventoryQueryPreservesCursorAndRejectsOffset(t *testing.T) {
 		t.Fatal("cursor/filter lost")
 	}
 }
+
+// The machine list's source filter takes recipe or direct (or nothing); anything else, or twice, is a 400.
+func TestMachineListQuerySource(t *testing.T) {
+	for _, query := range []string{"source=bogus", "source=Recipe", "source=recipe&source=direct"} {
+		w := httptest.NewRecorder()
+		if _, ok := readMachineListQuery(w, httptest.NewRequest("GET", "/v1/machines?"+query, nil)); ok || w.Code != 400 {
+			t.Fatalf("%s accepted: status %d", query, w.Code)
+		}
+	}
+	for source, want := range map[string]string{"": "", "recipe": "recipe", "direct": "direct"} {
+		opts, ok := readMachineListQuery(httptest.NewRecorder(), httptest.NewRequest("GET", "/v1/machines?source="+source, nil))
+		if !ok || opts.Source != want {
+			t.Fatalf("source=%q: %+v, %v", source, opts, ok)
+		}
+	}
+}

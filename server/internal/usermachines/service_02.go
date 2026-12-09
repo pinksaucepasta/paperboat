@@ -456,6 +456,8 @@ type UserMachine struct {
 	Permissions     []string `json:"permissions"`
 	// Tags are the machine's tags in the selected workspace's policy file (tag:<name>).
 	Tags []string `json:"tags"`
+	// Recipe is the name of the recipe the machine was paired from; set only by the machine list.
+	Recipe string `json:"recipe,omitempty"`
 	// Update is the machine's latest update observation, null before its first report.
 	Update        *UpdateObservation `json:"update"`
 	CanManage     bool               `json:"can_manage"`

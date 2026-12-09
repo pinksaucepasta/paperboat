@@ -151,8 +151,8 @@ export async function prefetchMachinesPage(): Promise<{ state: DehydratedState; 
   // Not usage: it takes ~1.7 s and would hold the whole page back; the bandwidth card loads it.
   const [data, machines, overview, summary] = await Promise.all([
     session(),
-    // The Machines table's first page (lib/machine-list.ts), not every machine.
-    get<{ items: unknown[]; total: number }>(`machines?${new URLSearchParams({ workspace, limit: "50" })}`),
+    // The Machines tab's first page (lib/machine-list.ts), not every machine.
+    get<{ items: unknown[]; total: number }>(`machines?${new URLSearchParams({ workspace, source: "direct", limit: "50" })}`),
     get("machines/overview"),
     get(`machines/summary?${new URLSearchParams({ workspace })}`),
   ])
@@ -162,7 +162,7 @@ export async function prefetchMachinesPage(): Promise<{ state: DehydratedState; 
   if (overview) queryClient.setQueryData(queryKeys.machineOverview, overview)
   if (summary) queryClient.setQueryData(queryKeys.machineSummary(workspace), summary)
   if (machines)
-    queryClient.setQueryData(queryKeys.machineList(workspace, "", {}, 1), {
+    queryClient.setQueryData(queryKeys.machineList(workspace, "", {}, 1, "direct"), {
       items: machines.items,
       total: machines.total,
       page: 1,
