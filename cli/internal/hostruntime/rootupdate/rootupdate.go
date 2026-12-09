@@ -847,11 +847,15 @@ func (u *Updater) waitStable(ctx context.Context, ready func(context.Context) bo
 	}
 }
 
-// rollback restores pb.previous. The version is marked bad first, so a crash at any later step never retries it.
+// rollback restores pb.previous. A release is marked bad first, so a crash at any later step never retries it. A
+// supplied build is not: bad.json only gates the automatic updater, which never installs supplied bytes, and an
+// unreleased label marked bad would block the real release of that version.
 func (u *Updater) rollback(ctx context.Context, binary string, pending Pending, reason string) error {
 	u.deps.Log.Warn("update failed; restoring the previous version", "from", pending.From, "to", pending.To, "reason", reason)
-	if err := markBad(pending.To); err != nil {
-		u.deps.Log.Warn("failed version not recorded", "version", pending.To, "error", err)
+	if pending.Source != sourceSupplied {
+		if err := markBad(pending.To); err != nil {
+			u.deps.Log.Warn("failed version not recorded", "version", pending.To, "error", err)
+		}
 	}
 	if err := installBinary(PreviousBinary(), binary, pending.PreviousLength, pending.PreviousSHA256, pending.To); err != nil {
 		// Keep pending: the next start tries again (Starts keeps growing, so it rolls back at once).

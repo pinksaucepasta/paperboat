@@ -128,7 +128,8 @@ func readPending() (*Pending, error) {
 	if err != nil || !found {
 		return nil, err
 	}
-	if !validLabel(pending.To) || !validLabel(pending.From) || pending.PreviousLength <= 0 || !releasepolicy.IsDigest(strings.ToLower(pending.PreviousSHA256)) {
+	if !validLabel(pending.To) || !validLabel(pending.From) || pending.PreviousLength <= 0 || !releasepolicy.IsDigest(strings.ToLower(pending.PreviousSHA256)) ||
+		pending.Source != "" && pending.Source != sourceSupplied || pending.SHA256 != "" && !releasepolicy.IsDigest(strings.ToLower(pending.SHA256)) {
 		return nil, fmt.Errorf("the pending update record is incomplete")
 	}
 	return &pending, nil

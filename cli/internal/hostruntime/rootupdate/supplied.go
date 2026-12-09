@@ -23,6 +23,12 @@ var (
 
 // ApplySupplied is `pb update --from <file>` (root or administrator only): install the pb build at path through the
 // same install path, rollback and stability window as every update. path must be absolute.
+//
+// Known limits. On Linux and macOS the native signature check is weak (Linux has none, macOS accepts an ad-hoc
+// signature), so root custody of the file (owner, mode, root-held directories above it, no access list, one name)
+// is the only protection there; no TUF-signed digest vouches for a supplied build. Force therefore matters only on
+// Windows, where it skips Authenticode. A supplied build that crashes before the early-start counter runs is not
+// rolled back automatically.
 func ApplySupplied(ctx context.Context, path string, force bool) (json.RawMessage, error) {
 	updater := current.Load()
 	if updater == nil {

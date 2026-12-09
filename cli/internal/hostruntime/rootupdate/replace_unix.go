@@ -13,12 +13,15 @@ import (
 const stagePattern = ".pb.new-*"
 
 // swapIn renames the verified staged file (in the binary's directory) over binary: the path always names a
-// complete executable.
+// complete executable, readable and runnable by everyone (writeTemp left it 0700 while it was unverified).
 func swapIn(staged, binary, _ string) error {
 	if os.Geteuid() == 0 {
 		if err := os.Chown(staged, 0, 0); err != nil {
 			return err
 		}
+	}
+	if err := os.Chmod(staged, 0o755); err != nil {
+		return err
 	}
 	//paperboat:allow-source-policy atomic-replacement owner=rootupdate reason=atomic-installed-binary-replace
 	if err := os.Rename(staged, binary); err != nil {

@@ -13,6 +13,13 @@ import (
 const writeAccess = windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA | windows.FILE_WRITE_EA | windows.FILE_WRITE_ATTRIBUTES |
 	0x40 /* FILE_DELETE_CHILD */ | windows.DELETE | windows.WRITE_DAC | windows.WRITE_OWNER | windows.GENERIC_WRITE | windows.GENERIC_ALL
 
+// Allow-type ACEs other than ACCESS_ALLOWED_ACE_TYPE (winnt.h; x/sys/windows does not name them).
+const (
+	accessAllowedObjectACE         = 5
+	accessAllowedCallbackACE       = 9
+	accessAllowedCallbackObjectACE = 11
+)
+
 // trustedInstaller is NT SERVICE\TrustedInstaller, which owns and may write Program Files.
 const trustedInstaller = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
 
@@ -56,11 +63,17 @@ func checkAdminDescriptor(path string, descriptor *windows.SECURITY_DESCRIPTOR) 
 		if windows.GetAce(dacl, index, &ace) != nil || ace == nil {
 			return fmt.Errorf("%s: its access list could not be read", path)
 		}
-		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || ace.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0 || ace.Mask&writeAccess == 0 {
+		if ace.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0 || ace.Mask&writeAccess == 0 {
 			continue
 		}
-		if sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart)); !adminSID(sid) {
-			return fmt.Errorf("%s is writable by %s", path, sid.String())
+		// Mask sits at the same offset in every allow type; only the basic one has its SID at SidStart.
+		switch ace.Header.AceType {
+		case windows.ACCESS_ALLOWED_ACE_TYPE:
+			if sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart)); !adminSID(sid) {
+				return fmt.Errorf("%s is writable by %s", path, sid.String())
+			}
+		case accessAllowedObjectACE, accessAllowedCallbackACE, accessAllowedCallbackObjectACE:
+			return fmt.Errorf("%s has an access list entry of a kind this check cannot read that grants write", path)
 		}
 	}
 	return nil

@@ -12,6 +12,19 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// tempDir is t.TempDir() in its long form: a CI TEMP can be an 8.3 short path, which openSupplied refuses (the
+// handle's final path is the long one).
+func tempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	buf := make([]uint16, 4*windows.MAX_PATH)
+	n, err := windows.GetLongPathName(windows.StringToUTF16Ptr(dir), &buf[0], uint32(len(buf)))
+	if err != nil || n == 0 || n >= uint32(len(buf)) {
+		t.Fatalf("long form of %s: %d, %v", dir, n, err)
+	}
+	return windows.UTF16ToString(buf[:n])
+}
+
 func setOwner(t *testing.T, path string, owner *windows.SID) error {
 	t.Helper()
 	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, owner, nil, nil, nil)
@@ -47,7 +60,7 @@ func trustOwner(t *testing.T, path string) {
 // The owner is read from the opened handle: a file owned by the plain user is refused, the same file owned by
 // Administrators is opened.
 func TestOpenSuppliedChecksTheOwnerOfTheHandle(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pb-supplied")
+	path := filepath.Join(tempDir(t), "pb-supplied")
 	if err := os.WriteFile(path, []byte("supplied binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +112,7 @@ func TestOpenSuppliedRefusesAJunctionAbovePath(t *testing.T) {
 
 // A file owned by Administrators that Users can write is refused: its bytes could be swapped before they are copied.
 func TestOpenSuppliedRefusesAFileOthersCanWrite(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "pb-supplied")
+	path := filepath.Join(tempDir(t), "pb-supplied")
 	if err := os.WriteFile(path, []byte("supplied binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -130,5 +143,20 @@ func TestOpenSuppliedRefusesAFileOthersCanWrite(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "writable by") {
 		t.Fatalf("err = %v, want the writable-by refusal", err)
+	}
+}
+
+// Only a clean X:\... path is opened: device and UNC forms, a share, a stream, a relative or an unclean path are
+// refused by the path rule itself, before anything is opened. Needs no elevation.
+func TestOpenSuppliedRefusesNonPlainPaths(t *testing.T) {
+	for _, path := range []string{`\??\C:\x`, `\\?\C:\x`, `\\server\share\x`, `C:\dir\file:stream`, `relative\pb.exe`, `C:\a\..\b`} {
+		file, err := openSupplied(path)
+		if err == nil {
+			file.Close()
+			t.Fatalf("%s was opened", path)
+		}
+		if !strings.Contains(err.Error(), "plain drive path") {
+			t.Fatalf("%s: err = %v, want the path-rule refusal", path, err)
+		}
 	}
 }

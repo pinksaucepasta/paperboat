@@ -48,7 +48,7 @@ func parseVersionAnswer(output []byte) (string, error) {
 	if err := json.Unmarshal(bytes.TrimSpace(output), &answer); err != nil {
 		return "", fmt.Errorf("the staged binary did not report its version: %w", err)
 	}
-	if answer.SchemaVersion != "1.0" || !answer.OK || answer.Data.Command != "pb" || answer.Data.Version == "" {
+	if answer.SchemaVersion != "1.0" || !answer.OK || answer.Data.Command != "pb" || !validLabel(answer.Data.Version) {
 		return "", errors.New("the staged binary did not report its version as pb does")
 	}
 	return answer.Data.Version, nil
