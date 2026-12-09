@@ -58,6 +58,3 @@ func ReadWindowsOperatorMarker() (string, error) {
 	}
 	return install.SID, nil
 }
-
-// CarrierOpenSSH: the carrier service is gone (one carrier in the host child). TODO(l9-p3).
-func CarrierOpenSSH(context.Context) (int, error) { return 0, nil }
