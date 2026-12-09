@@ -101,7 +101,7 @@ type InstallRequest struct {
 	UserSID    string
 	Home       string
 	ControlURL string
-	// Source is the pb.exe to install (the running binary when empty), SourceLength and SourceSHA256 its verified
+	// Source is the pb.exe to install (the running binary, pinned, when empty), SourceLength and SourceSHA256 its verified
 	// digest (installsource.Source): the staged copy must match it, so a file swapped in after the caller verified
 	// it is never installed. A Source needs its digest.
 	Source       string
@@ -162,13 +162,14 @@ func InstallService(ctx context.Context, request InstallRequest) error {
 	if err := validateInstallRequest(request); err != nil {
 		return err
 	}
-	source := request.Source
+	source, length, sum := request.Source, request.SourceLength, request.SourceSHA256
 	if source == "" {
-		executable, err := os.Executable()
+		image, err := pinRunningImage()
 		if err != nil {
 			return err
 		}
-		source = executable
+		defer image.close()
+		source, length, sum = image.path, image.length, image.sha256
 	}
 	manager, err := mgr.Connect()
 	if err != nil {
@@ -182,7 +183,7 @@ func InstallService(ctx context.Context, request InstallRequest) error {
 	if err := prepareWindowsBinaryDir(); err != nil {
 		return err
 	}
-	if err := installWindowsBinary(source, WindowsBinaryPath(), request.SourceLength, request.SourceSHA256); err != nil {
+	if err := installWindowsBinary(source, WindowsBinaryPath(), length, sum); err != nil {
 		return fmt.Errorf("installing pb.exe: %w", err)
 	}
 	// The directories are protected (and their owners checked) before the record is written into them.
