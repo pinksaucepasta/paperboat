@@ -1,0 +1,101 @@
+package rootupdate
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
+)
+
+// bundleExtension marks an official offline update bundle (`pb update bundle`).
+const bundleExtension = ".pb-update"
+
+// importBundle authenticates a bundle from its own signed proof (bootstrap.ImportUpdateBundle); tests replace it.
+var importBundle = bootstrap.ImportUpdateBundle
+
+// stageBundle is `pb update --from <file.pb-update>`: the official release an offline bundle carries. Its signed proof
+// is checked against this machine's own TUF state and floors, under the apply lock, with no network
+// (bootstrap.ImportUpdateBundle binds the artifact to the signed length and digest); the artifact is then staged and
+// verified exactly like a download (stage: length, digest, format, native signature; requireVersion). force installs
+// a release that is not newer; it never skips a check. Recorded as a release (source ""): a rollback marks it bad.
+func (u *Updater) stageBundle(ctx context.Context, path string, force bool, dir string) (candidate, error) {
+	if !filepath.IsAbs(path) {
+		return candidate{}, fmt.Errorf("%w: the path is not absolute", ErrInvalidSupplied)
+	}
+	repository, err := buildinfo.ReleaseRepository()
+	if err != nil {
+		return candidate{}, ErrNoSource
+	}
+	state := filepath.Join(updatePath(tufName), "index") // the online index's state: one set of floors
+	if err := ensureStateDir(state); err != nil {
+		return candidate{}, err
+	}
+	verified, err := importBundle(ctx, repository, state, filepath.Clean(path), dir, u.now())
+	if err != nil {
+		if made, other := bundleMadeForOtherOS(path, runtime.GOOS); other {
+			return candidate{}, fmt.Errorf("%w: this .pb-update bundle was made on %s and this machine is %s; run `pb update bundle` on a %s machine", ErrInvalidSupplied, made, runtime.GOOS, runtime.GOOS)
+		}
+		return candidate{}, fmt.Errorf("%w: its signed proof does not verify: %w", ErrInvalidSupplied, withoutPath(err))
+	}
+	defer os.Remove(verified.ArtifactPath)
+	release, ok := releaseFromIndex(verified.Index)
+	if !ok || validRelease(release) != nil || !activeVersionPermitted(verified.Index, release.Version) {
+		return candidate{}, ErrInvalidRelease
+	}
+	if !force && (release.Version == u.deps.Version || validVersion(u.deps.Version) && compareVersion(release.Version, u.deps.Version) <= 0) {
+		return candidate{}, fmt.Errorf("%w: it is %s and %s runs", ErrNotNewer, release.Version, u.deps.Version)
+	}
+	staged, err := u.stage(ctx, func() (io.ReadCloser, error) { return os.Open(verified.ArtifactPath) }, release, dir)
+	if err != nil {
+		return candidate{}, err
+	}
+	if err := u.requireVersion(ctx, staged, release.Version); err != nil {
+		os.Remove(staged)
+		return candidate{}, err
+	}
+	return candidate{staged: staged, version: release.Version, sha256: release.SHA256}, nil
+}
+
+// bundleMadeForOtherOS tells from the file magic of the executable inside a bundle (which records no platform) that it
+// was made on another OS than current, so the refusal can say so. A bundle it cannot read, or an executable of an
+// unknown kind, is left to the signature checks.
+func bundleMadeForOtherOS(path, current string) (made string, other bool) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer file.Close()
+	archive := tar.NewReader(io.LimitReader(file, maxBinaryBytes+(8<<20)))
+	for {
+		header, err := archive.Next()
+		if err != nil {
+			return "", false
+		}
+		if strings.HasPrefix(header.Name, "metadata/") {
+			continue
+		}
+		magic := make([]byte, 4)
+		if _, err := io.ReadFull(archive, magic); err != nil {
+			return "", false
+		}
+		switch {
+		case bytes.Equal(magic, []byte("\x7fELF")):
+			made = "linux"
+		case bytes.Equal(magic, []byte{0xcf, 0xfa, 0xed, 0xfe}), bytes.Equal(magic, []byte{0xca, 0xfe, 0xba, 0xbe}):
+			made = "darwin"
+		case bytes.Equal(magic[:2], []byte("MZ")):
+			made = "windows"
+		default:
+			return "", false
+		}
+		return made, made != current
+	}
+}

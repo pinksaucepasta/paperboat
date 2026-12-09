@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
@@ -21,8 +22,9 @@ var (
 	ErrNotNewer = errors.New("the supplied build is not newer than the running version")
 )
 
-// ApplySupplied is `pb update --from <file>` (root or administrator only): install the pb build at path through the
-// same install path, rollback and stability window as every update. path must be absolute.
+// ApplySupplied is `pb update --from <file>` (root or administrator only): install the pb build at path, or the
+// official release in the .pb-update bundle at path (stageBundle), through the same install path, rollback and
+// stability window as every update. path must be absolute.
 //
 // Known limits. On Linux and macOS the native signature check is weak (Linux has none, macOS accepts an ad-hoc
 // signature), so root custody of the file (owner, mode, root-held directories above it, no access list, one name)
@@ -54,6 +56,9 @@ func (u *Updater) ApplySupplied(ctx context.Context, path string, force bool) (j
 		return nil, err
 	}
 	outcome, err := u.install("", func(binary string) (candidate, error) {
+		if strings.EqualFold(filepath.Ext(path), bundleExtension) {
+			return u.stageBundle(ctx, path, force, filepath.Dir(binary))
+		}
 		return u.stageSupplied(ctx, path, force, filepath.Dir(binary))
 	})
 	if err != nil {

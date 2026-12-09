@@ -517,7 +517,7 @@ func (u *Updater) apply(ctx context.Context, source Source, release Release) (Ou
 		if err := validRelease(release); err != nil {
 			return candidate{}, err
 		}
-		staged, err := u.stage(ctx, source, release, filepath.Dir(binary))
+		staged, err := u.stage(ctx, func() (io.ReadCloser, error) { return source.Fetch(ctx, release) }, release, filepath.Dir(binary))
 		if err != nil {
 			return candidate{}, err
 		}
@@ -626,8 +626,8 @@ func (u *Updater) restartSoon() {
 
 // stage downloads the release beside the installed binary (dir: same filesystem, so the swap is one rename) and
 // verifies length, digest, executable format and native signature. It returns the verified file's path.
-func (u *Updater) stage(ctx context.Context, source Source, release Release, dir string) (string, error) {
-	stream, err := source.Fetch(ctx, release)
+func (u *Updater) stage(ctx context.Context, fetch func() (io.ReadCloser, error), release Release, dir string) (string, error) {
+	stream, err := fetch()
 	if err != nil {
 		return "", err
 	}
