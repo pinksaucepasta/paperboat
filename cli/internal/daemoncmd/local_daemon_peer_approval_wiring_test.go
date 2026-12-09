@@ -23,13 +23,13 @@ func TestLocalDaemonCommandWiresAutomaticPeerEnrollmentApproval(t *testing.T) {
 	var commandBody *ast.BlockStmt
 	for _, declaration := range parsed.Decls {
 		function, ok := declaration.(*ast.FuncDecl)
-		if ok && function.Name.Name == "localDaemonCommand" {
+		if ok && function.Name.Name == "runLocalDaemonService" {
 			commandBody = function.Body
 			break
 		}
 	}
 	if commandBody == nil {
-		t.Fatal("localDaemonCommand production entry point was not found")
+		t.Fatal("runLocalDaemonService production entry point was not found")
 	}
 
 	wiringAssignments := 0

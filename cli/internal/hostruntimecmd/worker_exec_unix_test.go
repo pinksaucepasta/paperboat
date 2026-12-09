@@ -19,12 +19,12 @@ import (
 // child consumes the production capability FD and worker-control protocol;
 // feature behavior is exercised by its separate runtime owner tests.
 func init() {
-	if os.Getenv("PAPERBOAT_NATIVE_STARTUP_TEST_CHILD") != "1" || len(os.Args) < 3 || os.Args[1] != "daemon" || os.Args[2] != "__runtime-worker" {
+	if os.Getenv("PAPERBOAT_NATIVE_STARTUP_TEST_CHILD") != "1" || len(os.Args) < 3 || os.Args[1] != "daemon" || os.Args[2] != "__host" || len(os.Args) < 4 || os.Args[3] != "worker" {
 		return
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	err := runWorkerWith(ctx, os.Args[3:], os.Stdin, os.Stdout, io.Discard, func(context.Context, string, []byte, string, uint64, string) (workerFeature, error) {
+	err := runWorkerWith(ctx, os.Args[4:], os.Stdin, os.Stdout, io.Discard, func(context.Context, string, []byte, string, uint64, string) (workerFeature, error) {
 		return testWorkerFeature{}, nil
 	})
 	if err != nil {

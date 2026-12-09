@@ -34,7 +34,7 @@ func TestCatalogProcessHookReplacesTheServiceManagerController(t *testing.T) {
 func TestOwnerCommandIsTheOneStartDeclaration(t *testing.T) {
 	d := Descriptor{Generation: strings.Repeat("b", 32), RuntimeRoot: "/state", Workspace: "/ws", Shell: "/bin/sh"}
 	args, environment := Catalog{Root: "/catalog"}.OwnerCommand(d)
-	if strings.Join(args, " ") != "daemon __runtime-session-owner --generation "+d.Generation {
+	if strings.Join(args, " ") != "daemon __sessions" {
 		t.Fatalf("args = %v", args)
 	}
 	want := map[string]string{"PAPERBOAT_SESSION_OWNER_CATALOG": "/catalog", "PAPERBOAT_RUNTIME_STATE_ROOT": "/state", "PAPERBOAT_WORKSPACE_ROOT": "/ws", "PAPERBOAT_SHELL": "/bin/sh"}
