@@ -89,13 +89,36 @@ type HTTPWorkOS struct {
 	Client          *http.Client
 }
 
-// ErrWorkOS carries only the endpoint and status; provider bodies are never echoed.
+// ErrWorkOS carries the endpoint, the status and WorkOS's machine error code (for example
+// external_id_already_used); provider messages are never echoed.
 type ErrWorkOS struct {
 	Step   string
 	Status int
+	Code   string
 }
 
-func (e ErrWorkOS) Error() string { return fmt.Sprintf("workos %s failed (HTTP %d)", e.Step, e.Status) }
+func (e ErrWorkOS) Error() string {
+	if e.Code != "" {
+		return fmt.Sprintf("workos %s failed (HTTP %d %s)", e.Step, e.Status, e.Code)
+	}
+	return fmt.Sprintf("workos %s failed (HTTP %d)", e.Step, e.Status)
+}
+
+// errorCode returns the "code" of a WorkOS error body when it is a plain identifier, else "".
+func errorCode(raw []byte) string {
+	var body struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(raw, &body) != nil || len(body.Code) == 0 || len(body.Code) > 64 {
+		return ""
+	}
+	for _, r := range body.Code {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' {
+			return ""
+		}
+	}
+	return body.Code
+}
 
 const maxResponse = 4 << 20
 
@@ -136,7 +159,7 @@ func (c HTTPWorkOS) do(ctx context.Context, step, method, path, key string, body
 		return fmt.Errorf("workos %s: %w", step, err)
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
-		return ErrWorkOS{Step: step, Status: res.StatusCode}
+		return ErrWorkOS{Step: step, Status: res.StatusCode, Code: errorCode(raw)}
 	}
 	if len(raw) > maxResponse {
 		return ErrWorkOS{Step: step + " (response too large)", Status: res.StatusCode}
@@ -150,9 +173,28 @@ func (c HTTPWorkOS) do(ctx context.Context, step, method, path, key string, body
 	return nil
 }
 
+// CreateOrganization creates the team's organization with external_id = the team id. When WorkOS
+// already has an organization with exactly that external_id (an earlier creation whose id was never
+// stored, for example after a lost write or a restored database), that organization is returned
+// instead: only this server sets external ids, and team ids are never reused.
 func (c HTTPWorkOS) CreateOrganization(ctx context.Context, name, externalID, key string) (string, error) {
 	var out struct{ ID string }
-	if err := c.do(ctx, "create organization", http.MethodPost, "/organizations", key, map[string]any{"name": name, "external_id": externalID}, &out); err != nil {
+	err := c.do(ctx, "create organization", http.MethodPost, "/organizations", key, map[string]any{"name": name, "external_id": externalID}, &out)
+	var werr ErrWorkOS
+	if errors.As(err, &werr) && werr.Status == http.StatusBadRequest && werr.Code == "external_id_already_used" && externalID != "" {
+		var existing struct {
+			ID         string `json:"id"`
+			ExternalID string `json:"external_id"`
+		}
+		if lerr := c.do(ctx, "read organization by external id", http.MethodGet, "/organizations/external_id/"+url.PathEscape(externalID), "", nil, &existing); lerr != nil {
+			return "", lerr
+		}
+		if existing.ExternalID != externalID || !strings.HasPrefix(existing.ID, "org_") {
+			return "", err
+		}
+		return existing.ID, nil
+	}
+	if err != nil {
 		return "", err
 	}
 	if !strings.HasPrefix(out.ID, "org_") {

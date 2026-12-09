@@ -6,6 +6,7 @@ package teamidentity
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -31,6 +32,8 @@ var (
 	ErrNeedsSCIMAddon    = errors.New("directory sync needs the SCIM add-on")
 	ErrNotReady          = errors.New("connect an identity provider and verify a domain before requiring SSO")
 	ErrExemptLimit       = errors.New("too many SSO-exempt members")
+	// ErrOrganizationTaken: the provider returned an organization another team is linked to.
+	ErrOrganizationTaken = errors.New("the SSO organization for this team is linked to another team")
 )
 
 // ReviewRequired is returned when turning on Require SSO would lock members out; the caller
@@ -255,6 +258,16 @@ func (s *Service) PortalLink(ctx context.Context, account, team, intent string) 
 		// The idempotency key makes a retried creation return the same organization.
 		org, err := s.workos.CreateOrganization(ctx, name, team, "paperboat-team-org-"+team)
 		if err != nil {
+			return "", err
+		}
+		// CreateOrganization may return an existing organization (same external id). Never link an
+		// organization that another team holds, deleted teams included.
+		var holder string
+		err = s.db.SQL().QueryRowContext(ctx, `SELECT team_id FROM paperboat.teams WHERE workos_organization_id=$1 AND team_id<>$2 LIMIT 1`, org, team).Scan(&holder)
+		if err == nil {
+			return "", ErrOrganizationTaken
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
 			return "", err
 		}
 		if _, err = s.db.SQL().ExecContext(ctx, `UPDATE paperboat.teams SET workos_organization_id=coalesce(workos_organization_id,$2) WHERE team_id=$1`, team, org); err != nil {

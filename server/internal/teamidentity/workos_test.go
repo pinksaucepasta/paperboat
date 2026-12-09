@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -52,5 +53,92 @@ func TestOrganizationReadsGroupMembershipPerGroup(t *testing.T) {
 	}
 	if len(state.Users) != 2 || !slices.Equal(got["alice@example.test"], []string{"g_eng", "g_fin"}) || !slices.Equal(got["bob@example.test"], []string{"g_fin"}) {
 		t.Fatalf("users = %+v", state.Users)
+	}
+}
+
+// A team whose organization exists in WorkOS but whose id was never stored (lost write, restored
+// database) got "create organization failed (HTTP 400)" forever (E2E 2026-12-08 G-39: WorkOS answered
+// external_id_already_used). Creation adopts the organization whose external_id is exactly the team id.
+func TestCreateOrganizationAdoptsExactExternalID(t *testing.T) {
+	cases := []struct {
+		name       string
+		createCode string // WorkOS error code of the POST; "" = success
+		byExternal map[string]any
+		lookupCode int
+		wantID     string
+		wantErr    string
+		wantLookup bool
+	}{
+		{name: "created", wantID: "org_new"},
+		{name: "adopts exact match", createCode: "external_id_already_used", byExternal: map[string]any{"id": "org_old", "external_id": "team-a"}, wantID: "org_old", wantLookup: true},
+		{name: "refuses a different external_id", createCode: "external_id_already_used", byExternal: map[string]any{"id": "org_other", "external_id": "TEAM-A"}, wantErr: "workos create organization failed (HTTP 400 external_id_already_used)", wantLookup: true},
+		{name: "refuses an invalid id", createCode: "external_id_already_used", byExternal: map[string]any{"id": "x", "external_id": "team-a"}, wantErr: "HTTP 400 external_id_already_used", wantLookup: true},
+		{name: "lookup failure is reported", createCode: "external_id_already_used", lookupCode: http.StatusNotFound, wantErr: "workos read organization by external id failed (HTTP 404 entity_not_found)", wantLookup: true},
+		{name: "other 400 is not adopted", createCode: "invalid_request_parameters", wantErr: "workos create organization failed (HTTP 400 invalid_request_parameters)"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			looked := false
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodPost && r.URL.Path == "/organizations":
+					var in map[string]string
+					_ = json.NewDecoder(r.Body).Decode(&in)
+					if in["external_id"] != "team-a" || r.Header.Get("Idempotency-Key") != "key-a" {
+						t.Errorf("create body=%v key=%q", in, r.Header.Get("Idempotency-Key"))
+					}
+					if tc.createCode != "" {
+						w.WriteHeader(http.StatusBadRequest)
+						_ = json.NewEncoder(w).Encode(map[string]any{"code": tc.createCode, "message": "secret-ish provider text"})
+						return
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{"id": "org_new"})
+				case r.Method == http.MethodGet && r.URL.Path == "/organizations/external_id/team-a":
+					looked = true
+					if tc.lookupCode != 0 {
+						w.WriteHeader(tc.lookupCode)
+						_ = json.NewEncoder(w).Encode(map[string]any{"code": "entity_not_found"})
+						return
+					}
+					_ = json.NewEncoder(w).Encode(tc.byExternal)
+				default:
+					t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer srv.Close()
+			id, err := HTTPWorkOS{BaseURL: srv.URL, APIKey: "sk_test", Client: srv.Client()}.CreateOrganization(context.Background(), "Team A", "team-a", "key-a")
+			if looked != tc.wantLookup {
+				t.Fatalf("lookup=%v want %v", looked, tc.wantLookup)
+			}
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) || id != "" {
+					t.Fatalf("id=%q err=%v, want error containing %q", id, err, tc.wantErr)
+				}
+				if strings.Contains(err.Error(), "provider text") {
+					t.Fatalf("provider message echoed: %v", err)
+				}
+				return
+			}
+			if err != nil || id != tc.wantID {
+				t.Fatalf("id=%q err=%v, want %q", id, err, tc.wantID)
+			}
+		})
+	}
+}
+
+// Only a plain identifier is kept from a WorkOS error body.
+func TestErrorCodeKeepsOnlyIdentifiers(t *testing.T) {
+	for raw, want := range map[string]string{
+		`{"code":"external_id_already_used"}`:        "external_id_already_used",
+		`{"code":"Bad Code"}`:                        "",
+		`{"code":"a\nb"}`:                            "",
+		`{"message":"x"}`:                            "",
+		`not json`:                                   "",
+		`{"code":"` + strings.Repeat("a", 65) + `"}`: "",
+	} {
+		if got := errorCode([]byte(raw)); got != want {
+			t.Errorf("errorCode(%s)=%q want %q", raw, got, want)
+		}
 	}
 }
