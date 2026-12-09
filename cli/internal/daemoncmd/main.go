@@ -548,7 +548,7 @@ func localDaemonCommand() *cobra.Command {
 					fetchRecipe, reportRecipe := recipeClients(cfg.ServerURL, authSource, controlTransport)
 					machineID := source.SourceMachineID
 					machineSource, _ := configsync.DefaultMachineSourcePath()
-					applier := &recipeApplier{statePath: recipeStatePath(cfg.Path()), machine: func() string { return recipeMachineName(paths.StateRoot, machineID) }, machineSource: machineSource, run: pbRunner(cfg.Path())}
+					applier := &recipeApplier{statePath: recipeStatePath(cfg.Path()), machine: func() string { return recipeMachineName(paths.StateRoot, machineID) }, machineSource: machineSource, run: pbRunner(cfg.Path()), removeEnv: removeMachineRecipeEnv}
 					go refreshRecipe(ctx, steps, applier, cfg.Path(), fetchRecipe, reportRecipe, recipeEvents.Changed())
 					go func() {
 						defer safego.Report()

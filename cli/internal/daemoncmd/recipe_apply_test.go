@@ -11,13 +11,14 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
 // A recipe's sections are applied with pb's own commands, once: re-applying the same revision runs
-// nothing, a removed preview is stopped, and a confirmation is answered with its code (F26-05).
+// nothing, a removed preview is stopped, and a confirmation is answered with --yes (F26-05, P-20).
 func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	var ran []string
 	run := func(_ context.Context, args ...string) ([]byte, error) {
@@ -30,8 +31,9 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 		case args[0] == "tunnel" && args[1] == "create":
 			// pb tunnel create --json prints the resource under "tunnel" (F26-05 device check, a test Mac).
 			return []byte(`{"schema":"paperboat.preview-tunnel/v1","kind":"tunnel_create","tunnel":{"kind":"tunnel","id":"tunnel_1","name":"` + args[2] + `"}}`), nil
-		case args[0] == "config" && !strings.Contains(line, "--confirm"):
-			return []byte(`{"ok":false,"data":{"outcome":"confirmation_required","confirmation_token":"K3M9QX"}}`), errors.New("exit status 2")
+		case args[0] == "config" && !strings.Contains(line, "--yes"):
+			// pb's own answer without --yes (cli/cmd/pb/confirmation.go confirmationRequired; P-20).
+			return []byte(`{"schema_version":"1.0","ok":false,"error":{"code":"confirmation_required","category":"user_action","message":"This changes resources and needs confirmation; run it again with --yes.","retryable":true,"state_changed":false,"recovery":"add --yes"}}`), errors.New("exit status 2")
 		}
 		return []byte(`{"ok":true,"data":{}}`), nil
 	}
@@ -44,7 +46,7 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"preview 3000 --background --ttl 2h0m0s --json", "tunnel create runner-7 --json --port 8123 --private",
-		"config sync apply --repository dotfiles --json", "config sync apply --repository dotfiles --json --confirm K3M9QX", "env hook --install --system"}
+		"config sync apply --repository dotfiles --json", "config sync apply --repository dotfiles --json --yes", "env hook --install --system"}
 	if strings.Join(ran, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("ran:\n%s", strings.Join(ran, "\n"))
 	}
@@ -146,5 +148,38 @@ func TestRecipeMachineNameComesFromTheInventory(t *testing.T) {
 	host, _ := os.Hostname()
 	if got := recipeMachineName(t.TempDir(), "machine_1"); got != strings.ToLower(strings.Split(host, ".")[0]) {
 		t.Fatalf("fallback = %q", got)
+	}
+}
+
+// A machine the server no longer accepts (removed, recipe revoked or rotated without it) loses the
+// recipe's vault ENV at once: `pb env run` reads the local copy without asking the server (P-21).
+// A transient failure keeps the values, so an outage never wipes them.
+func TestRecipeRefreshRemovesTheEnvOfARejectedMachine(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		fetched error
+		removed bool
+	}{
+		{"rejected", &api.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated"}, true},
+		{"outage", &api.APIError{Status: http.StatusServiceUnavailable, Code: "unavailable"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			removed := 0
+			a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "s.json"), run: func(context.Context, ...string) ([]byte, error) { return nil, nil },
+				removeEnv: func() error { removed++; return nil }}
+			if err := a.save(recipeApplyState{SystemHook: true}); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			fetch := func(context.Context) (api.RecipeMachineState, error) {
+				cancel()
+				return api.RecipeMachineState{}, tc.fetched
+			}
+			report := func(context.Context, int64, map[string]any, []byte) error { return nil }
+			refreshRecipe(ctx, health.New("test", nil, nil), a, filepath.Join(t.TempDir(), "config.json"), fetch, report, nil)
+			if got := removed == 1; got != tc.removed || a.load().SystemHook == tc.removed {
+				t.Fatalf("removeEnv ran %d times, SystemHook %v", removed, a.load().SystemHook)
+			}
+		})
 	}
 }
