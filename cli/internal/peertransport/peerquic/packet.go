@@ -44,6 +44,7 @@ func DialPacket(ctx context.Context, socket PacketSocket, tlsConfig *tls.Config,
 	if err != nil {
 		return nil, err
 	}
+	q.HandshakeIdleTimeout = dialHandshake(config)
 	if err = validateClientTLS(tlsConfig); err != nil {
 		return nil, err
 	}

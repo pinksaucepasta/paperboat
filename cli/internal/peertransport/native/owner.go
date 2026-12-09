@@ -274,7 +274,7 @@ func (o *Owner) dialFailure(ctx context.Context, peerID, stage, code string, err
 	return failure
 }
 
-func (o *Owner) dialOnce(ctx context.Context, descriptor mesh.Addr, peerID string, class peerquic.Class) (*Session, error) {
+func (o *Owner) dialOnce(ctx context.Context, descriptor mesh.Addr, peerID string, class peerquic.Class, retry int) (*Session, error) {
 	peerEnd := diagnostics.ReconnectStep(ctx, "peer_authority_lookup")
 	peer, err := o.authority.Peer(peerID)
 	peerEnd(err)
@@ -335,7 +335,8 @@ func (o *Owner) dialOnce(ctx context.Context, descriptor mesh.Addr, peerID strin
 	diagnosticlog.TryInfo("native handshake path", "stage", "start", "path_category", pathBefore)
 	handshakeEnd := diagnostics.ReconnectStep(ctx, "quic_handshake")
 	sessionConfig := peerquic.DevelopmentSessionConfig(class)
-	sessionConfig.HandshakeTimeout = o.handshakeWait(peerID, carrierTook)
+	wait := o.handshakeWait(peerID, carrierTook)
+	sessionConfig.HandshakeTimeout = retryHandshake(ctx, wait, retry)
 	quicSession, err := peerquic.DialPacket(ctx, socket, tlsConfig, sessionConfig)
 	handshakeEnd(err)
 	pathAfter, _ := o.authority.PeerPath(peerID)
@@ -344,7 +345,7 @@ func (o *Owner) dialOnce(ctx context.Context, descriptor mesh.Addr, peerID strin
 	if err == nil {
 		o.restart.succeeded(peerID, time.Since(started), time.Now())
 	} else {
-		o.restart.failed(peerID, sessionConfig.HandshakeTimeout, time.Now())
+		o.restart.failed(peerID, wait, time.Now())
 	}
 	o.mu.Unlock()
 	if err != nil {

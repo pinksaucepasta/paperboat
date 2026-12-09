@@ -26,7 +26,7 @@ type peerHandshake struct {
 // dial has got through (the lease is then up and later setups are independent); admitted sessions and other peers stay
 // free. A failed dial makes the peer cold again. Taking turns after the first success cost one round trip per exec:
 // 32 concurrent execs over a 260 ms relay finished up to 8 s late (F21-166).
-func (o *Owner) dialAttempt(ctx context.Context, descriptor mesh.Addr, peerID string, class peerquic.Class) (*Session, error) {
+func (o *Owner) dialAttempt(ctx context.Context, descriptor mesh.Addr, peerID string, class peerquic.Class, retry int) (*Session, error) {
 	end := diagnostics.ReconnectStep(ctx, "handshake_lease")
 	release, err := o.acquireHandshake(ctx, peerID)
 	end(err)
@@ -34,7 +34,7 @@ func (o *Owner) dialAttempt(ctx context.Context, descriptor mesh.Addr, peerID st
 		return nil, err
 	}
 	defer release()
-	session, err := o.dialOnce(ctx, descriptor, peerID, class)
+	session, err := o.dialOnce(ctx, descriptor, peerID, class, retry)
 	o.markHandshakeWarm(peerID, err == nil)
 	return session, err
 }

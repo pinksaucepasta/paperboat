@@ -38,6 +38,23 @@ func (o *Owner) failedPeerDial(ctx context.Context, peerID string, client *tailn
 	return failure
 }
 
+// retryHandshake is the handshake timeout of a dial's retry-th attempt. The first attempt keeps its short wait (one
+// second, or the restart wait), so a first flight lost with a restarted peer's session or a flow the listener missed is
+// retried on a fresh flow at once. A retry on a path with the normal wait (0) waits for the handshake until the dial's
+// own deadline: it reuses the session and path (failedPeerDial), so only the peer's answer is slow. A loaded Mac's host
+// answered a first flight 1.35 s late and every 1 s attempt lost (P-15); meanwhile WireGuard repeats an unanswered
+// initiation every RekeyTimeout (5 s) and magicsock sends over DERP while no direct path is trusted
+// (~/ref/tailscale/wgengine/magicsock/endpoint.go:636 addrForSendLocked), so waiting lets the handshake complete on either
+// path. NetBird likewise gives an SSH dial one 30 s bound (~/ref/netbird/client/ssh/client/client.go:301). A restart
+// wait (non-zero) stays short: that peer answers in milliseconds once it is up.
+func retryHandshake(ctx context.Context, wait time.Duration, retry int) time.Duration {
+	deadline, bounded := ctx.Deadline()
+	if wait != 0 || retry == 0 || !bounded {
+		return wait
+	}
+	return max(time.Until(deadline), time.Millisecond)
+}
+
 // Dial obtains a new QUIC association before any application request is sent.
 // Recovering a lost handshake cannot replay exec, terminal input or transfer bytes.
 func (o *Owner) Dial(ctx context.Context, descriptor mesh.Addr, peerID string, class peerquic.Class) (*Session, error) {
@@ -52,8 +69,8 @@ func (o *Owner) Dial(ctx context.Context, descriptor mesh.Addr, peerID string, c
 	// after one second. Do not return an intermediate 503 while recovery runs.
 	dialCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	for {
-		session, err := o.dialAttempt(dialCtx, descriptor, peerID, class)
+	for retry := 0; ; retry++ {
+		session, err := o.dialAttempt(dialCtx, descriptor, peerID, class, retry)
 		if err == nil {
 			return session, nil
 		}

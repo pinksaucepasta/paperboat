@@ -102,6 +102,13 @@ func testUnconfirmedAssociation(t *testing.T, ctx context.Context, owner *native
 	}
 }
 
+// P-15: a loaded host answered every first flight 1.35 s late, longer than a dial attempt's 1 s handshake silence, so
+// every retry lost and the dial never connected. A retry waits for the handshake until the dial's deadline: the first
+// flow is cut at 1 s, the second completes.
+func TestNativeHandshakeSlowerThanOneSecondConnectsWithinTheDeadline(t *testing.T) {
+	testNativeLostHandshake(t, false, false, false, false, true)
+}
+
 // A healthy association on a slow path (800 ms round trip) is not cut by the confirmation watch.
 func TestNativeSlowAssociationOutlivesTheConfirmationWatch(t *testing.T) {
 	testNativeLostHandshake(t, false, false, false, true)
@@ -190,6 +197,7 @@ func initialOnly(packet []byte) bool {
 
 func testNativeLostHandshake(t *testing.T, live, restart bool, unconfirmed ...bool) {
 	slow := len(unconfirmed) > 1 && unconfirmed[1]
+	everySlow := len(unconfirmed) > 2 && unconfirmed[2] // every flow's server reads 1.3 s late
 	t.Setenv("IN_TS_TEST", "true")
 	regions := integration.RunDERPAndSTUN(t, func(string, ...any) {}, "127.0.0.1")
 	public, signer, err := ed25519.GenerateKey(rand.Reader)
@@ -231,6 +239,10 @@ func testNativeLostHandshake(t *testing.T, live, restart bool, unconfirmed ...bo
 	var halfLost, slowFlow int32
 	if slow {
 		lost, slowFlow = 0, 1
+	}
+	wantFlows := lost + 1
+	if everySlow {
+		lost, slowFlow, wantFlows = 0, -1, 2
 	}
 	if unfinished {
 		lost, halfLost = 0, 1
@@ -320,8 +332,8 @@ func testNativeLostHandshake(t *testing.T, live, restart bool, unconfirmed ...bo
 	if err != nil || again != cached {
 		t.Fatal("a lost handshake replaced the warm client", err)
 	}
-	if flows.Load() != lost+1 {
-		t.Fatalf("wanted %d flows including one lost and one replacement; got %d", lost+1, flows.Load())
+	if flows.Load() != wantFlows {
+		t.Fatalf("wanted %d flows including one lost and one replacement; got %d", wantFlows, flows.Load())
 	}
 	select {
 	case err := <-failures:
@@ -335,7 +347,8 @@ func listenWithLostHandshake(t *testing.T, parent context.Context, receiver *tai
 	return listenWithHalfLostHandshake(t, parent, receiver, region, serverTLS, 0, 0, lost...)
 }
 
-// listenWithHalfLostHandshake also lets the halfLost flow deliver only its first flight, and delays the slow one.
+// listenWithHalfLostHandshake also lets the halfLost flow deliver only its first flight, and delays the slow one (every
+// flow when slowFlow is negative).
 func listenWithHalfLostHandshake(t *testing.T, parent context.Context, receiver *tailnet.Authority, region *tailcfg.DERPRegion, serverTLS *tls.Config, halfLost, slowFlow int32, lost ...int32) (mesh.Addr, *atomic.Int32, <-chan error, func()) {
 	t.Helper()
 	server, err := receiver.Listen(region)
@@ -386,6 +399,8 @@ func listenWithHalfLostHandshake(t *testing.T, parent context.Context, receiver 
 				}
 				if ordinal == slowFlow {
 					packets = delayPackets(socket, 800*time.Millisecond)
+				} else if slowFlow < 0 {
+					packets = delayPackets(socket, 1300*time.Millisecond)
 				}
 				listener, err := peerquic.ListenPacket(packets, serverTLS, peerquic.DevelopmentSessionConfig(peerquic.ClassInteractive))
 				if err != nil {
