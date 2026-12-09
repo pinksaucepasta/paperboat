@@ -270,7 +270,11 @@ func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMes
 		if args.Token == "" || len(args.Token) > 4<<10 {
 			return nil, badRequest("the recipe token is missing or too long")
 		}
-		return nil, sup.RecipeBind(ctx, args)
+		bound, err := sup.RecipeBind(ctx, args)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(bound)
 	case OpRecipeRemove:
 		return nil, sup.RecipeRemove(ctx)
 	case OpBindOwner:

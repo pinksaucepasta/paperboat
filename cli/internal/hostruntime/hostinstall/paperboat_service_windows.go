@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
+	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
@@ -108,6 +109,10 @@ type InstallRequest struct {
 	EnrollmentCredential string
 	// MachineID, when set, makes the host child refuse a state enrolled as another machine.
 	MachineID string
+	// OwnerAccountID is the account the administrator confirmed the token enrols into. paperboatd hands the token
+	// to the host child only after the server's signed statement for it, fetched by paperboatd, names this account.
+	OwnerAccountID string
+	OwnerEmail     string
 }
 
 func validateInstallRequest(request InstallRequest) error {
@@ -123,7 +128,9 @@ func validateInstallRequest(request InstallRequest) error {
 	if request.User == "" || len(request.User) > 256 || strings.ContainsAny(request.User, "\x00\r\n") {
 		return fmt.Errorf("%w: the login user's name is invalid", ErrInvalidRequest)
 	}
-	if len(request.EnrollmentCredential) > maxWindowsEnrollment || strings.ContainsAny(request.EnrollmentCredential, "\x00\r\n\t ") || len(request.MachineID) > 256 || strings.ContainsAny(request.MachineID, "\x00\r\n") {
+	if len(request.EnrollmentCredential) > maxWindowsEnrollment || strings.ContainsAny(request.EnrollmentCredential, "\x00\r\n\t ") || len(request.MachineID) > 256 || strings.ContainsAny(request.MachineID, "\x00\r\n") ||
+		request.EnrollmentCredential != "" && (!wire.ValidAccountID(request.OwnerAccountID) || request.OwnerEmail == "" ||
+			len(request.OwnerEmail) > 320 || strings.ContainsAny(request.OwnerEmail, "\x00\r\n")) {
 		return fmt.Errorf("%w: the enrollment token is invalid", ErrInvalidRequest)
 	}
 	if request.Home != "" && (!filepath.IsAbs(request.Home) || strings.ContainsAny(request.Home, "\x00\r\n")) {
@@ -186,7 +193,7 @@ func InstallService(ctx context.Context, request InstallRequest) error {
 		return fmt.Errorf("writing the install record: %w", err)
 	}
 	if request.EnrollmentCredential != "" {
-		if err := writeWindowsEnrollment(request.EnrollmentCredential, request.MachineID); err != nil {
+		if err := writeWindowsEnrollment(request.EnrollmentCredential, request.MachineID, request.OwnerAccountID, request.OwnerEmail); err != nil {
 			return fmt.Errorf("handing the enrollment to the Paperboat service: %w", err)
 		}
 	}

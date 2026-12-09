@@ -235,7 +235,7 @@ func TestWindowsEnrollmentRoundTrip(t *testing.T) {
 	if data, err := TakeWindowsEnrollment(); err != nil || data != nil {
 		t.Fatalf("no enrollment: %q %v", data, err)
 	}
-	if err := writeWindowsEnrollment("pbe_token", "m-1"); err != nil {
+	if err := writeWindowsEnrollment("pbe_token", "m-1", "user_1", "ana@example.test"); err != nil {
 		t.Fatal(err)
 	}
 	data, err := TakeWindowsEnrollment()
@@ -255,6 +255,11 @@ func TestInstallRequestRefusesBadEnrollment(t *testing.T) {
 	request.EnrollmentCredential = strings.Repeat("x", maxWindowsEnrollment+1)
 	if err := validateInstallRequest(request); !errors.Is(err, ErrInvalidRequest) {
 		t.Fatalf("err = %v", err)
+	}
+	// A pairing names the account the administrator confirmed; paperboatd checks it before the token is used.
+	request.EnrollmentCredential = "pbe_token"
+	if err := validateInstallRequest(request); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("pairing without a confirmed account: err = %v", err)
 	}
 }
 

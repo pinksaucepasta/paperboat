@@ -117,10 +117,19 @@ type SSHAuthorizedKeysArgs struct {
 	Signed string `json:"signed,omitempty"`
 }
 
-// BindOwnerArgs names the account that owns this computer's machine, learnt by an administrator's process from the
-// server (pb pair, recipe-bind, pb ssh trust); PaperboatSshd then trusts only CA sets signed for that account.
+// BindOwnerArgs is pb ssh trust's: the account (id and email) an administrator confirmed and the access token of the
+// sign-in made in the elevated window. paperboatd asks the server itself (GET /v1/me with the token, over its own
+// transport) and binds the account only when that answer is this id and email; PaperboatSshd then trusts only CA sets
+// signed for it. Nothing the elevated pb was told decides the pin.
 type BindOwnerArgs struct {
-	AccountID string `json:"account_id"`
+	AccountID   string `json:"account_id"`
+	Email       string `json:"email"`
+	AccessToken string `json:"access_token"`
+}
+
+// RecipeBound is OpRecipeBind's result: the account the recipe's session named, which managed SSH now trusts (Windows).
+type RecipeBound struct {
+	OwnerAccountID string `json:"owner_account_id,omitempty"`
 }
 
 type ResetArgs struct {
@@ -162,7 +171,7 @@ type Supervisor interface {
 	UpdateState(ctx context.Context) (json.RawMessage, error)
 	Uninstall(ctx context.Context) error
 	SetUser(ctx context.Context, args SetUserArgs) error
-	RecipeBind(ctx context.Context, args RecipeBindArgs) error
+	RecipeBind(ctx context.Context, args RecipeBindArgs) (RecipeBound, error)
 	RecipeRemove(ctx context.Context) error
 	SetChannel(ctx context.Context, args SetChannelArgs) error
 	KeepAwake(ctx context.Context, args KeepAwakeArgs) error

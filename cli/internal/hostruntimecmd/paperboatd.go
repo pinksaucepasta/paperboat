@@ -399,14 +399,23 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 	})
 }
 
-func (d *paperboatd) RecipeBind(ctx context.Context, args adminapi.RecipeBindArgs) error {
+// RecipeBind pairs this machine from a recipe; on Windows the answer names the account managed SSH now trusts (the
+// recipe session's, pinned by recipeOwner), read back from the root\ pin.
+func (d *paperboatd) RecipeBind(ctx context.Context, args adminapi.RecipeBindArgs) (adminapi.RecipeBound, error) {
 	if !d.platform.Root() {
-		return errUnavailableUserMode
+		return adminapi.RecipeBound{}, errUnavailableUserMode
 	}
 	if len(args.Token) == 0 || len(args.Token) > 4<<10 {
-		return paperboatdRefusal("the recipe token is missing or too long")
+		return adminapi.RecipeBound{}, paperboatdRefusal("the recipe token is missing or too long")
 	}
-	return recipeenv.Bind(ctx, args.Token)
+	if err := recipeenv.Bind(ctx, args.Token); err != nil {
+		return adminapi.RecipeBound{}, err
+	}
+	if _, ok := d.platform.(supervisor.SSHKeys); !ok {
+		return adminapi.RecipeBound{}, nil
+	}
+	pin, err := readCASetPin()
+	return adminapi.RecipeBound{OwnerAccountID: pin.OwnerAccountID}, err
 }
 
 func (d *paperboatd) RecipeRemove(ctx context.Context) error {
@@ -657,6 +666,7 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 	hostDone := make(chan struct{})
 	go func() {
 		defer close(hostDone)
+		d.acceptEnrollment(ctx)
 		d.superviseHost(ctx)
 	}()
 	if root {

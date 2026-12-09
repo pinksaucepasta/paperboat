@@ -110,13 +110,42 @@ func (d *paperboatd) acceptCASet(ctx context.Context, token string) (wire.CASetC
 	return claims, nil
 }
 
-// BindOwner is OpBindOwner (administrators only): pb pair, recipe-bind or pb ssh trust names the account that owns
-// this computer's machine, learnt from the server, so PaperboatSshd trusts only that account's signed CA sets. The
-// floors stay when the account does; the issue-time floor stays in any case.
+// Test seams: paperboatd's own questions to the server, over its transport (the machine's network settings).
+var (
+	paperboatdPairingOwner = hostruntime.PairingOwner
+	paperboatdAccountOf    = hostruntime.AccountOf
+	// paperboatdOwnerRetry is the first wait between pairing-statement fetches (doubling, ownerFetchAttempts in all).
+	paperboatdOwnerRetry = 2 * time.Second
+)
+
+const ownerFetchAttempts = 5
+
+// BindOwner is OpBindOwner (administrators only, pb ssh trust): paperboatd asks the server itself which account the
+// administrator's fresh sign-in is and binds it only when that is the id and email the administrator confirmed.
 func (d *paperboatd) BindOwner(ctx context.Context, args adminapi.BindOwnerArgs) error {
 	if err := args.Validate(); err != nil {
 		return paperboatdRefusal(err.Error())
 	}
+	if _, ok := d.platform.(supervisor.SSHKeys); !ok {
+		return errNoSSHKeys
+	}
+	me, err := paperboatdAccountOf(ctx, d.current().ControlURL, args.AccessToken)
+	if err != nil {
+		return fmt.Errorf("ask the Paperboat server which account signed in: %w", err)
+	}
+	if me.ID != args.AccountID || me.Email != args.Email || me.Status != "active" {
+		line := fmt.Sprintf("the sign-in is account %s (%s, %s), not the %s (%s) that was confirmed; nothing was trusted",
+			me.ID, me.Email, me.Status, args.AccountID, args.Email)
+		d.logRefusal("refused bind-owner: " + line)
+		return paperboatdRefusal(line)
+	}
+	return d.pinOwner(ctx, me.ID)
+}
+
+// pinOwner names the account that owns this computer's machine, learnt from the server by paperboatd itself
+// (BindOwner, a pairing's enrollment, recipe-bind), so PaperboatSshd trusts only that account's signed CA sets. The
+// floors stay when the account does; the issue-time floor stays in any case.
+func (d *paperboatd) pinOwner(ctx context.Context, accountID string) error {
 	writer, ok := d.platform.(supervisor.SSHKeys)
 	if !ok {
 		return errNoSSHKeys
@@ -125,11 +154,11 @@ func (d *paperboatd) BindOwner(ctx context.Context, args adminapi.BindOwnerArgs)
 	defer d.sshKeys.mu.Unlock()
 	pin, err := readCASetPin()
 	if err != nil {
-		// A damaged pin is replaced: an administrator is naming the owner now.
+		// A damaged pin is replaced: the owner is being named now.
 		pin = auth.CASetRecord{}
 	}
-	next := auth.CASetRecord{OwnerAccountID: args.AccountID, IssuedAt: pin.IssuedAt}
-	if pin.OwnerAccountID == args.AccountID {
+	next := auth.CASetRecord{OwnerAccountID: accountID, IssuedAt: pin.IssuedAt}
+	if pin.OwnerAccountID == accountID {
 		next = pin
 	} else if _, err := writer.ReconcileSSHAuthorizedKeys(ctx, nil, "", nil); err != nil {
 		// Another account: the previous one's CAs go before the new pin, so none outlives a crash between them.
@@ -138,17 +167,83 @@ func (d *paperboatd) BindOwner(ctx context.Context, args adminapi.BindOwnerArgs)
 	if err := writeCASetPin(next); err != nil {
 		return err
 	}
-	fmt.Fprintf(d.stderr, "paperboatd: managed SSH now trusts account %q on this computer\n", args.AccountID)
+	fmt.Fprintf(d.stderr, "paperboatd: managed SSH now trusts account %q on this computer\n", accountID)
 	return nil
 }
 
-// recipeOwner is recipe-bind's owner step: the recipe session root started names the account. Where sshd reads the
-// login user's own files (Unix) there is nothing to pin.
+// recipeOwner is recipe-bind's owner step: the recipe session paperboatd itself started names the account. Where sshd
+// reads the login user's own files (Unix) there is nothing to pin.
 func (d *paperboatd) recipeOwner(ctx context.Context, accountID string) error {
 	if _, ok := d.platform.(supervisor.SSHKeys); !ok {
 		return nil
 	}
-	return d.BindOwner(ctx, adminapi.BindOwnerArgs{AccountID: accountID})
+	if !wire.ValidAccountID(accountID) {
+		return errors.New("the recipe session named no valid account")
+	}
+	return d.pinOwner(ctx, accountID)
+}
+
+// pairingEnrollment is a pairing's root\enrollment.json (hostinstall): the host child's enrollment and the account
+// (id and email) the administrator confirmed in the elevated pb pair.
+type pairingEnrollment struct {
+	HostEnrollment
+	OwnerAccountID string `json:"owner_account_id"`
+	OwnerEmail     string `json:"owner_email"`
+}
+
+// acceptEnrollment runs before the first host child starts. Where SYSTEM trusts managed-SSH CAs (Windows), a pairing's
+// token reaches the host child only after the server's signed statement about it, fetched and verified here, names
+// the account the administrator confirmed; that account becomes the owner. Otherwise the enrollment is dropped and
+// the machine is not enrolled. Unix deployments hand theirs on unchanged.
+func (d *paperboatd) acceptEnrollment(ctx context.Context) {
+	if _, ok := d.platform.(supervisor.SSHKeys); !ok {
+		return
+	}
+	d.mu.Lock()
+	offered := d.enrollment
+	d.mu.Unlock()
+	if offered == nil {
+		return
+	}
+	handed, err := d.checkedEnrollment(ctx, offered)
+	if err != nil {
+		fmt.Fprintln(d.stderr, "paperboatd: the pairing was not used:", err)
+	}
+	d.mu.Lock()
+	d.enrollment = handed
+	d.mu.Unlock()
+}
+
+func (d *paperboatd) checkedEnrollment(ctx context.Context, offered []byte) ([]byte, error) {
+	var pairing pairingEnrollment
+	if err := json.Unmarshal(offered, &pairing); err != nil {
+		return nil, fmt.Errorf("read the enrollment: %w", err)
+	}
+	var claims wire.PairingOwnerClaims
+	var err error
+	wait := paperboatdOwnerRetry
+	for attempt := 1; ; attempt++ {
+		if claims, err = paperboatdPairingOwner(ctx, d.current().ControlURL, pairing.Credential); err == nil || attempt == ownerFetchAttempts {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(wait):
+		}
+		wait *= 2
+	}
+	if err != nil {
+		return nil, fmt.Errorf("ask the Paperboat server which account the pairing token enrols into: %w", err)
+	}
+	if claims.AccountID != pairing.OwnerAccountID || claims.Email != pairing.OwnerEmail {
+		return nil, fmt.Errorf("the pairing token enrols into account %s (%s), not the %s (%s) the administrator confirmed",
+			claims.AccountID, claims.Email, pairing.OwnerAccountID, pairing.OwnerEmail)
+	}
+	if err := d.pinOwner(ctx, claims.AccountID); err != nil {
+		return nil, err
+	}
+	return json.Marshal(pairing.HostEnrollment)
 }
 
 func readCASetPin() (auth.CASetRecord, error) {

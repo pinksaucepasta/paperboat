@@ -30,6 +30,12 @@ func (a BindOwnerArgs) Validate() error {
 	if !wire.ValidAccountID(a.AccountID) {
 		return errors.New("name the Paperboat account that owns this machine")
 	}
+	if a.Email == "" || len(a.Email) > 320 || strings.ContainsAny(a.Email, "\r\n\x00") {
+		return errors.New("name the email of the account the administrator confirmed")
+	}
+	if a.AccessToken == "" || len(a.AccessToken) > 4<<10 || strings.ContainsAny(a.AccessToken, " \t\r\n\x00") {
+		return errors.New("bind-owner needs the access token of the administrator's sign-in")
+	}
 	return nil
 }
 

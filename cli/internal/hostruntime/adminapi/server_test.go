@@ -52,8 +52,8 @@ func (f *fakeSupervisor) UpdateState(context.Context) (json.RawMessage, error) {
 }
 func (f *fakeSupervisor) Uninstall(context.Context) error            { return f.record(OpUninstall) }
 func (f *fakeSupervisor) SetUser(context.Context, SetUserArgs) error { return f.record(OpSetUser) }
-func (f *fakeSupervisor) RecipeBind(context.Context, RecipeBindArgs) error {
-	return f.record(OpRecipeBind)
+func (f *fakeSupervisor) RecipeBind(context.Context, RecipeBindArgs) (RecipeBound, error) {
+	return RecipeBound{}, f.record(OpRecipeBind)
 }
 func (f *fakeSupervisor) RecipeRemove(context.Context) error { return f.record(OpRecipeRemove) }
 func (f *fakeSupervisor) SetChannel(context.Context, SetChannelArgs) error {
@@ -92,7 +92,7 @@ func validArgs(op Op) json.RawMessage {
 	case OpUpdateSettings:
 		return json.RawMessage(`{"enabled":false,"local_time":"03:30"}`)
 	case OpBindOwner:
-		return json.RawMessage(`{"account_id":"user_1"}`)
+		return json.RawMessage(`{"account_id":"user_1","email":"ana@example.test","access_token":"at_1"}`)
 	}
 	return nil
 }
@@ -155,7 +155,10 @@ func TestArgumentsAreBoundedBeforeTheSupervisor(t *testing.T) {
 		"long reason":       {Op: OpKeepAwake, Args: json.RawMessage(`{"on":true,"reason":"` + strings.Repeat("r", 201) + `"}`)},
 		"oversized CA set":  {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"signed":"` + strings.Repeat("a", wire.MaxCASetTokenBytes+1) + `"}`)},
 		"unsigned keys":     {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["ssh-ed25519 AAAA"],"principal":"pb:machine_1"}`)},
-		"bind no account":   {Op: OpBindOwner, Args: json.RawMessage(`{}`)},
+		"bind no account":   {Op: OpBindOwner, Args: json.RawMessage(`{"email":"ana@example.test","access_token":"at_1"}`)},
+		"bind no email":     {Op: OpBindOwner, Args: json.RawMessage(`{"account_id":"user_1","access_token":"at_1"}`)},
+		"bind no token":     {Op: OpBindOwner, Args: json.RawMessage(`{"account_id":"user_1","email":"ana@example.test"}`)},
+		"bind long token":   {Op: OpBindOwner, Args: json.RawMessage(`{"account_id":"user_1","email":"ana@example.test","access_token":"` + strings.Repeat("a", 4<<10+1) + `"}`)},
 		"bind bad account":  {Op: OpBindOwner, Args: json.RawMessage(`{"account_id":"user 1,*"}`)},
 		"bind long account": {Op: OpBindOwner, Args: json.RawMessage(`{"account_id":"` + strings.Repeat("a", 129) + `"}`)},
 		"bad time":          {Op: OpUpdateSettings, Args: json.RawMessage(`{"local_time":"3am"}`)},

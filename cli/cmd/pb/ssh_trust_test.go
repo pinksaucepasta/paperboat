@@ -4,55 +4,85 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
-	"github.com/spf13/cobra"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// pb ssh trust binds only the owner the server names for this machine's CA set, only from an elevated terminal on Windows, and only after a person
-// confirmed its email (or named its exact id with --yes).
-func TestSSHTrustBindsOnlyTheConfirmedAccountFromAnElevatedTerminal(t *testing.T) {
-	windows, elevated, account, do := sshTrustWindows, sshTrustElevated, sshTrustAccount, adminDo
-	t.Cleanup(func() { sshTrustWindows, sshTrustElevated, sshTrustAccount, adminDo = windows, elevated, account, do })
+// pb ssh trust runs only elevated on Windows, signs in afresh against root's control URL (the user's config, saved
+// session and environment choose nothing), and sends bind-owner only after a person confirmed that sign-in's email and
+// id (or --yes named its exact id). bind-owner carries the sign-in's own token for paperboatd to check.
+func TestSSHTrustBindsOnlyTheConfirmedFreshSignInFromAnElevatedTerminal(t *testing.T) {
+	windows, elevated, install, signIn, do := sshTrustWindows, sshTrustElevated, sshTrustInstall, sshTrustSignIn, adminDo
+	t.Cleanup(func() {
+		sshTrustWindows, sshTrustElevated, sshTrustInstall, sshTrustSignIn, adminDo = windows, elevated, install, signIn, do
+	})
+	// What the login user controls points elsewhere: none of it is read.
+	t.Setenv(config.EnvConfigPath, t.TempDir()+"/attacker-config.json")
+	t.Setenv("PAPERBOAT_CONTROL_CA_FILE", t.TempDir()+"/attacker-ca.pem")
 	var sent []adminapi.Request
 	adminDo = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
 		sent = append(sent, request)
 		return adminapi.Response{OK: true}, nil
 	}
-	sshTrustAccount = func(context.Context, *cobra.Command) (caOwner, error) {
-		return caOwner{ID: "user_1", Email: "ada@example.test"}, nil
+	sshTrustInstall = func() (statedir.Install, error) {
+		return statedir.Install{ControlURL: "https://root.example.test"}, nil
 	}
-	run := func(args ...string) error {
+	var signIns, ended []string
+	sshTrustSignIn = func(_ context.Context, controlURL string, _ io.Writer) (trustSession, error) {
+		signIns = append(signIns, controlURL)
+		return trustSession{Me: api.Me{ID: "user_1", Email: "ada@example.test"}, AccessToken: "at_fresh", end: func() { ended = append(ended, "at_fresh") }}, nil
+	}
+	run := func(args ...string) (string, error) {
 		command := sshTrustCommand()
 		command.SetArgs(args)
-		command.SetOut(&bytes.Buffer{})
+		var out bytes.Buffer
+		command.SetOut(&out)
 		command.SetErr(&bytes.Buffer{})
-		return command.ExecuteContext(t.Context())
+		command.SetIn(strings.NewReader("y\n")) // not a console: a typed answer never counts
+		err := command.ExecuteContext(t.Context())
+		return out.String(), err
 	}
 	sshTrustWindows, sshTrustElevated = false, func() bool { return true }
-	if err := run("--yes", "--account", "user_1"); err == nil || !strings.Contains(err.Error(), "for Windows") {
+	if _, err := run("--yes", "--account", "user_1"); err == nil || !strings.Contains(err.Error(), "for Windows") {
 		t.Fatalf("on another system: %v", err)
 	}
 	sshTrustWindows, sshTrustElevated = true, func() bool { return false }
-	if err := run("--yes", "--account", "user_1"); err == nil || !strings.Contains(err.Error(), "elevated terminal") {
+	if _, err := run("--yes", "--account", "user_1"); err == nil || !strings.Contains(err.Error(), "elevated terminal") {
 		t.Fatalf("not elevated: %v", err)
+	}
+	if len(signIns) != 0 {
+		t.Fatalf("signed in before the checks: %q", signIns)
 	}
 	sshTrustElevated = func() bool { return true }
 	for _, args := range [][]string{{"--yes"}, {"--yes", "--account", "user_2"}, {}} {
-		if err := run(args...); err == nil {
+		if _, err := run(args...); err == nil {
 			t.Fatalf("%v was accepted", args)
 		}
 	}
 	if len(sent) != 0 {
 		t.Fatalf("refused runs sent %+v", sent)
 	}
-	if err := run("--yes", "--account", "user_1"); err != nil {
-		t.Fatal(err)
+	out, err := run("--yes", "--account", "user_1")
+	if err != nil || !strings.Contains(out, "ada@example.test (account user_1)") {
+		t.Fatalf("%q %v", out, err)
 	}
 	var args adminapi.BindOwnerArgs
-	if len(sent) != 1 || sent[0].Op != adminapi.OpBindOwner || json.Unmarshal(sent[0].Args, &args) != nil || args.AccountID != "user_1" {
+	if len(sent) != 1 || sent[0].Op != adminapi.OpBindOwner || json.Unmarshal(sent[0].Args, &args) != nil ||
+		args != (adminapi.BindOwnerArgs{AccountID: "user_1", Email: "ada@example.test", AccessToken: "at_fresh"}) {
 		t.Fatalf("sent %+v", sent)
+	}
+	for _, url := range signIns {
+		if url != "https://root.example.test" {
+			t.Fatalf("signed in at %q", url)
+		}
+	}
+	if len(ended) != len(signIns) {
+		t.Fatalf("%d sign-ins, %d revoked", len(signIns), len(ended))
 	}
 }

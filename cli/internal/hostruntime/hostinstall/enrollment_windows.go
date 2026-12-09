@@ -17,19 +17,21 @@ import (
 // maxWindowsEnrollment bounds the enrollment token (the host child reads at most 4 KiB from stdin).
 const maxWindowsEnrollment = 2 << 10
 
-// windowsEnrollment is root\enrollment.json, in paperboatd's HostEnrollment form (hostruntimecmd/paperboatd.go):
-// the JSON paperboatd writes to the host child's stdin unchanged.
+// windowsEnrollment is root\enrollment.json: paperboatd's HostEnrollment (hostruntimecmd/paperboatd.go) and the
+// account the administrator confirmed, which paperboatd checks and strips before the host child gets the rest.
 type windowsEnrollment struct {
-	Credential string `json:"enrollment_credential"`
-	MachineID  string `json:"machine_id,omitempty"`
+	Credential     string `json:"enrollment_credential"`
+	MachineID      string `json:"machine_id,omitempty"`
+	OwnerAccountID string `json:"owner_account_id"`
+	OwnerEmail     string `json:"owner_email"`
 }
 
 // WindowsEnrollmentFile is root\enrollment.json. root\ is SYSTEM and Administrators only (PrepareWindowsStateDirs),
 // so only the elevated installer writes it and only paperboatd reads it.
 func WindowsEnrollmentFile() string { return filepath.Join(statedir.RootDir(), "enrollment.json") }
 
-func writeWindowsEnrollment(credential, machineID string) error {
-	data, err := json.Marshal(windowsEnrollment{Credential: credential, MachineID: machineID})
+func writeWindowsEnrollment(credential, machineID, owner, email string) error {
+	data, err := json.Marshal(windowsEnrollment{Credential: credential, MachineID: machineID, OwnerAccountID: owner, OwnerEmail: email})
 	if err != nil {
 		return err
 	}

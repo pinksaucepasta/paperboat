@@ -181,13 +181,33 @@ func TestVerifiedCASetWithAnOwnerPin(t *testing.T) {
 	if pin != (CASetRecord{OwnerAccountID: "owner", MachineID: "m1", Generation: 1, Version: 3, IssuedAt: now}) {
 		t.Fatalf("pin %+v", pin)
 	}
-	if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), owned("owner", "m2", 1, now), pin, time.Now()); !errors.Is(err, ErrCASetStale) {
-		t.Fatalf("another machine's set issued with the applied one: %v", err)
-	}
-	if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), owned("owner", "m2", 1, now+1), pin, time.Now()); err != nil {
-		t.Fatalf("the owner's re-paired machine: %v", err)
-	}
 	if parsed, err := ParseCASetRecord([]byte(`{"owner_account_id":"owner"}`)); err != nil || parsed.OwnerAccountID != "owner" {
 		t.Fatalf("an owner-only record: %+v %v", parsed, err)
+	}
+}
+
+// L3: under an owner pin, a set for another machine of the same owner (re-pair, re-enrol) replaces the applied one
+// only when the server issued it strictly later: an older or same-second set of another machine is a replay.
+func TestVerifiedCASetSameOwnerOtherMachineOnlyWhenIssuedStrictlyLater(t *testing.T) {
+	ca := testCAKey(t)
+	now := time.Now().Unix()
+	pin := CASetRecord{OwnerAccountID: "owner", MachineID: "m1", Generation: 4, Version: 9, IssuedAt: now}
+	set := func(issuedAt int64) string {
+		claims := authtest.CASet("m2", 1, 1, []string{ca}, nil)
+		claims.OwnerAccountID, claims.IssuedAt = "owner", issuedAt
+		return authtest.SignCASet(claims)
+	}
+	for name, issuedAt := range map[string]int64{"older": now - 60, "same second": now} {
+		if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), set(issuedAt), pin, time.Now()); !errors.Is(err, ErrCASetStale) {
+			t.Fatalf("%s set of another machine: %v", name, err)
+		}
+	}
+	claims, err := VerifiedCASet(t.Context(), authtest.NewKeys(), set(now+1), pin, time.Now())
+	if err != nil {
+		t.Fatalf("the owner's re-paired machine: %v", err)
+	}
+	// Its lower generation and version become the floors: they belong to the new machine.
+	if next, _ := pin.Next(claims); next != (CASetRecord{OwnerAccountID: "owner", MachineID: "m2", Generation: 1, Version: 1, IssuedAt: now + 1}) {
+		t.Fatalf("pin %+v", next)
 	}
 }
