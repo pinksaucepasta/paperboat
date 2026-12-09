@@ -30,6 +30,7 @@ TARGETS = Path('~/.config/paperboat-dev/targets.json').expanduser()
 MACHINE_ID = re.compile(r'machine_[0-9a-f-]{36}')
 URL = re.compile(r'https://[A-Za-z0-9.-]+(?::\d+)?')
 WEB_PORT = 18080
+CLIXML = re.compile(r'#< CLIXML\r?\n?(?:<Objs.*?</Objs>\r?\n?)?', re.S)  # PowerShell's progress records on stderr
 BINARY = {'linux': 'pb-linux-amd64', 'macos': 'pb-darwin-arm64', 'windows': 'pb-windows-amd64.exe'}
 
 
@@ -59,6 +60,8 @@ class Host:
         if self.win:
             if self.rigged:
                 script = "if (Test-Path C:\\pbrig\\env.ps1) { . C:\\pbrig\\env.ps1 }\n" + script
+            # the exit code is the last native command's (a trailing cleanup must not turn a failure into 0)
+            script = "$ProgressPreference = 'SilentlyContinue'\n$code = 0\n" + script + "\nexit $code"
             encoded = base64.b64encode(script.encode('utf-16-le')).decode()
             remote = f'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}'
         else:
@@ -68,14 +71,15 @@ class Host:
         try:
             done = subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=15', self.alias, remote],
                                   input=input, capture_output=True, text=True, timeout=timeout)
-            return done.returncode, done.stdout + done.stderr
+            return done.returncode, CLIXML.sub('', done.stdout + done.stderr)
         except subprocess.TimeoutExpired as expired:
             out = (expired.stdout or b'') + (expired.stderr or b'')
-            return 124, (out.decode(errors='replace') if isinstance(out, bytes) else out) + f'\n(timed out after {timeout} s)'
+            text = out.decode(errors='replace') if isinstance(out, bytes) else out
+            return 124, CLIXML.sub('', text) + f'\n(timed out after {timeout} s)'
 
     def pb_cmd(self, *args):
         if self.win:
-            return f'& {ps_quote(self.pb)} ' + ' '.join(ps_quote(a) for a in args)
+            return f'& {ps_quote(self.pb)} ' + ' '.join(ps_quote(a) for a in args) + '; $code = $LASTEXITCODE'
         return f'{self.pb} ' + ' '.join(shlex.quote(a) for a in args)
 
     def pb_run(self, *args, timeout=180, input=None):
@@ -83,7 +87,7 @@ class Host:
 
     def rig(self, verb, timeout=600):
         if self.win:
-            return self.run(f'& {self.tools}/rig.ps1 {verb}', timeout=timeout)
+            return self.run(f'& {self.tools}/rig.ps1 {verb}; $code = $LASTEXITCODE', timeout=timeout)
         return self.run(f'sudo bash {self.tools}/rig.sh {verb}', timeout=timeout)
 
     def stage(self, build):
@@ -95,7 +99,7 @@ class Host:
     def install(self):
         staged = f'{self.tools}/{BINARY[self.os]}'
         if self.win:
-            code, out = self.run(f'& {ps_quote(staged)} install --json', timeout=900)
+            code, out = self.run(f'& {ps_quote(staged)} install --json; $code = $LASTEXITCODE', timeout=900)
         else:
             code, out = self.run(f'chmod +x {staged} && {staged} install --json', timeout=900)
         found = re.search(r'"executable"\s*:\s*"((?:[^"\\]|\\.)*)"', out)
@@ -110,7 +114,14 @@ class Host:
                 local.write(token)
                 local.flush()
                 subprocess.run(['scp', '-q', '-o', 'BatchMode=yes', local.name, f'{self.alias}:{path}'], check=True, timeout=120)
-            script = (f'try {{ {self.pb_cmd("pair", "--name", self.name, "--enrollment-token-file", path, "--json")} }} '
+            acl = (f'$id = [Security.Principal.WindowsIdentity]::GetCurrent(); '
+                   f'$acl = New-Object Security.AccessControl.FileSecurity; '
+                   f'$acl.SetOwner($id.User); '
+                   f'$acl.SetAccessRuleProtection($true, $false); '
+                   f'$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($id.User, "FullControl", "Allow"))); '
+                   f'$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier "S-1-5-18"), "FullControl", "Allow"))); '
+                   f'Set-Acl -Path {ps_quote(path)} -AclObject $acl')
+            script = (f'{acl}\ntry {{ {self.pb_cmd("pair", "--name", self.name, "--enrollment-token-file", path, "--json")} }} '
                       f'finally {{ Remove-Item -Force {ps_quote(path)} }}')
             code, out = self.run(script, timeout=600)
         else:
