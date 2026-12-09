@@ -62,20 +62,30 @@ func TestRefusalLineIsWrittenBeforeTheCloseOnASlowStream(t *testing.T) {
 	}
 }
 
-// A client that never reads still cannot hold the close (and so a revocation) past the refusal's write bound.
+// A client that never reads cannot hold an explicit refusal past its write bound, nor a close (a revocation) past
+// closeRefusalWait.
 func TestRefusalWaitIsBounded(t *testing.T) {
-	stream := &slowStream{release: make(chan struct{})}
-	defer close(stream.release)
-	answer := &answerStream{ReadWriteCloser: stream, reason: func() string { return RefusedServerClosed }}
-	started := time.Now()
-	done := make(chan struct{})
-	go func() { defer close(done); _ = answer.Close() }()
-	select {
-	case <-done:
-	case <-time.After(refusalWait + refusalGrace + 5*time.Second):
-		t.Fatal("closing a refused stream blocked on a write that never finished")
-	}
-	if elapsed := time.Since(started); elapsed < refusalWait-50*time.Millisecond {
-		t.Fatalf("closed after %v, before the refusal's write bound %v", elapsed, refusalWait)
+	for _, test := range []struct {
+		name  string
+		end   func(*answerStream)
+		bound time.Duration
+	}{
+		{"explicit refusal", func(a *answerStream) { a.refuse(RefusedServerUnreachable) }, refusalWait + refusalGrace},
+		{"close", func(a *answerStream) { _ = a.Close() }, closeRefusalWait},
+	} {
+		stream := &slowStream{release: make(chan struct{})}
+		answer := &answerStream{ReadWriteCloser: stream, reason: func() string { return RefusedNoAccess }}
+		started := time.Now()
+		done := make(chan struct{})
+		go func() { defer close(done); test.end(answer) }()
+		select {
+		case <-done:
+		case <-time.After(test.bound + 5*time.Second):
+			t.Fatalf("%s: blocked on a write that never finished", test.name)
+		}
+		if elapsed := time.Since(started); elapsed < test.bound-50*time.Millisecond || elapsed > test.bound+2*time.Second {
+			t.Fatalf("%s: returned after %v, want about %v", test.name, elapsed, test.bound)
+		}
+		close(stream.release)
 	}
 }

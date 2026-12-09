@@ -23,12 +23,17 @@ func refuseUnservedBy(stream io.Writer, reason string, cause error, by time.Time
 	}
 }
 
-// refusalWait bounds how long closing a refused stream waits for its refusal line: the line's write deadline, fixed
-// before the write starts, plus refusalGrace. A client that does not read still cannot hold up a revocation for
-// longer, and a stream without deadlines is still closed.
+// refusalWait bounds how long an explicit refusal (Host.Serve: sshd unreachable, the session could not begin) waits
+// for its line before the stream is closed: the line's write deadline, fixed before the write starts, plus
+// refusalGrace. A stream without deadlines is still closed.
 var refusalWait = streamauth.SSHRefusalWriteBound
 
 const refusalGrace = 250 * time.Millisecond
+
+// closeRefusalWait bounds the wait of a refusal made by closing the stream (a revocation, an interrupted session):
+// a client that does not read must not hold up a revocation, so the close follows within it whether or not the line
+// went out.
+const closeRefusalWait = 250 * time.Millisecond
 
 // answerStream is the client's stream until sshd's first byte: closing it before then first says why, so a client
 // never sees a connection that ends without a word. Prior art: tailscale ssh/tailssh errBanner.
@@ -41,7 +46,9 @@ type answerStream struct {
 	refused  bool
 }
 
-func (s *answerStream) refuse(reason string) {
+func (s *answerStream) refuse(reason string) { s.refuseWithin(reason, refusalWait+refusalGrace) }
+
+func (s *answerStream) refuseWithin(reason string, wait time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.answered {
@@ -49,14 +56,14 @@ func (s *answerStream) refuse(reason string) {
 	}
 	s.answered, s.refused = true, true
 	// The close that follows must come after the line, or the client reads a bare end and can only say the stream
-	// closed before sshd answered (P-13: a stopped sshd on a loaded host lost the line behind a 250 ms cap). The wait
-	// is bounded: the close ends a write still blocked by a client that does not read.
-	// The write deadline is fixed before the write starts, so a goroutine scheduled late cannot leave its write running
-	// past the wait.
-	by := time.Now().Add(refusalWait)
+	// closed before sshd answered (P-13: a stopped sshd on a loaded host lost the line behind a 250 ms cap). The write
+	// deadline is fixed before the write starts, so a goroutine scheduled late cannot leave its write running past an
+	// explicit refusal's wait; the close ends a write still blocked by a client that does not read.
+	started := time.Now()
+	by := started.Add(refusalWait)
 	told := make(chan struct{})
 	go func() { defer close(told); refuseUnservedBy(s.ReadWriteCloser, reason, nil, by) }()
-	timer := time.NewTimer(time.Until(by) + refusalGrace)
+	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
 	case <-told:
@@ -77,12 +84,12 @@ func (s *answerStream) Write(p []byte) (int, error) {
 }
 
 func (s *answerStream) Close() error {
-	s.refuse(s.reason())
+	s.refuseWithin(s.reason(), closeRefusalWait)
 	return s.ReadWriteCloser.Close()
 }
 
 func (s *answerStream) CloseWrite() error {
-	s.refuse(s.reason())
+	s.refuseWithin(s.reason(), closeRefusalWait)
 	if half, ok := s.ReadWriteCloser.(interface{ CloseWrite() error }); ok {
 		return half.CloseWrite()
 	}
