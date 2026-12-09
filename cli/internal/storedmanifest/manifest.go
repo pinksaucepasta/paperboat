@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
@@ -112,15 +113,18 @@ func OpenManifestWithKey(id, manifestDigest string, sealed, manifestKey []byte) 
 	return files, nil
 }
 
-// validFiles checks count, sizes and hashes. Names are checked once, by the
-// receiver's Create, for the OS that stores them.
+// validFiles checks count, sizes, hashes and the names the server refuses on live sends
+// (server/internal/teaminbox/service.go canonicalFiles): the browser worker never reaches
+// a receiver's Create, which adds the per-OS checks on a machine.
 func validFiles(files []wire.File) error {
 	if len(files) < 1 || len(files) > wire.MaxFiles {
 		return ErrInvalid
 	}
 	for _, file := range files {
+		name := file.Basename
 		hash, err := hex.DecodeString(file.SHA256)
-		if file.Size < 0 || err != nil || len(hash) != 32 || hex.EncodeToString(hash) != file.SHA256 {
+		if name == "" || name != strings.TrimSpace(name) || strings.ContainsAny(name, "/\\\x00\r\n") || len(name) > 255 ||
+			file.Size < 0 || err != nil || len(hash) != 32 || hex.EncodeToString(hash) != file.SHA256 {
 			return ErrInvalid
 		}
 	}

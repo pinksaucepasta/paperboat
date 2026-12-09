@@ -24,11 +24,14 @@ type URLFetcher func(context.Context, int, int) ([]teambucket.Authority, error)
 type PullConfig struct {
 	RequestID, ManifestDigest, MachineID, SourceMachineID, SenderAccount string
 	SealedManifest                                                       []byte
-	Metadata                                                             wire.Metadata
-	Key                                                                  []byte
-	Receiver                                                             *receiver.Service
-	Client                                                               *http.Client
-	URLs                                                                 URLFetcher
+	// FileCount and TotalBytes are the server row's; the opened manifest must match both.
+	FileCount  int
+	TotalBytes int64
+	Metadata   wire.Metadata
+	Key        []byte
+	Receiver   *receiver.Service
+	Client     *http.Client
+	URLs       URLFetcher
 }
 
 // Pull resumes the request's durable batch, verifies every part before committing
@@ -41,6 +44,13 @@ func Pull(ctx context.Context, c PullConfig) error {
 	files, err := storedmanifest.OpenManifest(c.RequestID, c.ManifestDigest, c.SealedManifest, c.Key)
 	if err != nil {
 		return err
+	}
+	var total int64
+	for _, file := range files {
+		total += file.Size
+	}
+	if len(files) != c.FileCount || total != c.TotalBytes {
+		return ErrInvalid
 	}
 	aead, err := newCipher(c.Key)
 	if err != nil {

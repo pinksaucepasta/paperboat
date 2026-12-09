@@ -2,6 +2,7 @@ package storedmanifest
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -26,8 +27,12 @@ func TestStoredManifestRoundTripAndRefusals(t *testing.T) {
 	if err != nil || manifest != digest(sealed) || bytes.Contains(sealed, []byte("file-0")) || (len(sealed)-28)%1024 != 0 {
 		t.Fatalf("seal: %d bytes, %v", len(sealed), err)
 	}
-	if large, _, err := SealManifest("request_1", []wire.File{{Basename: strings.Repeat("n", 16000), SHA256: strings.Repeat("0a", 32)}}, key); err != nil || len(large) > wire.MaxSealedManifestBytes {
-		t.Fatalf("padding passed the bound: %d bytes, %v", len(large), err)
+	largest := manifestFiles(wire.MaxFiles)
+	for i := range largest {
+		largest[i].Basename = strings.Repeat("n", 255)
+	}
+	if large, _, err := SealManifest("request_1", largest, key); err != nil || len(large) > wire.MaxSealedManifestBytes || (len(large)-28)%1024 != 0 {
+		t.Fatalf("largest manifest: %d bytes, %v", len(large), err)
 	}
 	opened, err := OpenManifest("request_1", manifest, sealed, key)
 	if err != nil || !reflect.DeepEqual(opened, files) {
@@ -82,6 +87,42 @@ func TestStoredManifestRoundTripAndRefusals(t *testing.T) {
 	} {
 		if _, _, err := SealManifest("request_1", bad, key); !errors.Is(err, ErrInvalid) {
 			t.Errorf("seal %s: %v", name, err)
+		}
+	}
+}
+
+// sealRaw seals any JSON, so the test reaches OpenManifest with lists SealManifest refuses.
+func sealRaw(t *testing.T, id string, plain, key []byte) ([]byte, string) {
+	t.Helper()
+	aead, err := manifestCipher(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonce := make([]byte, aead.NonceSize())
+	sealed := aead.Seal(nonce, nonce, plain, manifestAD(id))
+	return sealed, digest(sealed)
+}
+
+// The browser worker opens names with no receiver behind it: OpenManifest refuses what the server refuses on live sends.
+func TestStoredManifestRefusesServerRefusedNames(t *testing.T) {
+	key := bytes.Repeat([]byte{4}, 32)
+	for _, name := range []string{"ok.txt", "", " lead", "trail ", "a/b", `a\b`, "a\x00b", "a\rb", "a\nb", "../x", strings.Repeat("n", 256)} {
+		files := []wire.File{{Basename: name, Size: 1, SHA256: strings.Repeat("0a", 32)}}
+		plain, err := json.Marshal(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sealed, manifest := sealRaw(t, "request_1", plain, key)
+		_, openErr := OpenManifest("request_1", manifest, sealed, key)
+		_, _, sealErr := SealManifest("request_1", files, key)
+		if name == "ok.txt" {
+			if openErr != nil || sealErr != nil {
+				t.Fatalf("valid name refused: %v, %v", openErr, sealErr)
+			}
+			continue
+		}
+		if !errors.Is(openErr, ErrInvalid) || !errors.Is(sealErr, ErrInvalid) {
+			t.Errorf("name %q: open %v, seal %v", name, openErr, sealErr)
 		}
 	}
 }

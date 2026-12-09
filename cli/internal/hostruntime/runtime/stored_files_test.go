@@ -214,7 +214,7 @@ func storedControlTestDelivery(t *testing.T, plaintext []byte) (wire.Delivery, *
 	if err != nil {
 		t.Fatal(err)
 	}
-	return wire.Delivery{RequestID: "request_1", ManifestDigest: manifest, SourceMachineID: "machine_sender", SenderAccount: "account_sender", SealedManifest: sealedManifest, Metadata: wire.Metadata{Parts: prepared.Parts, WriterPublic: signer.Public(), SealedKeys: map[string][]byte{"machine_recipient": sealed}}}, prepared, material
+	return wire.Delivery{RequestID: "request_1", ManifestDigest: manifest, SourceMachineID: "machine_sender", SenderAccount: "account_sender", SealedManifest: sealedManifest, FileCount: 1, TotalBytes: int64(len(plaintext)), Metadata: wire.Metadata{Parts: prepared.Parts, WriterPublic: signer.Public(), SealedKeys: map[string][]byte{"machine_recipient": sealed}}}, prepared, material
 }
 
 func storedControlTestProof(t *testing.T, r *http.Request, body []byte, public ed25519.PublicKey, seen *sync.Map) bool {

@@ -59,7 +59,11 @@ func openReceiver(t *testing.T, root string) (*receiver.Service, *store.Store) {
 }
 
 func pullConfig(prepared *Prepared, sealed []byte, key []byte, manifest string, service *receiver.Service, base string) PullConfig {
-	return PullConfig{RequestID: "request_1", ManifestDigest: manifest, MachineID: "machine_recipient", SourceMachineID: "machine_sender", SenderAccount: "account_sender", SealedManifest: sealed, Metadata: wire.Metadata{Parts: prepared.Parts}, Key: key, Receiver: service, URLs: func(_ context.Context, first, count int) ([]teambucket.Authority, error) {
+	var total int64
+	for _, part := range prepared.Parts {
+		total += part.Bytes - 28
+	}
+	return PullConfig{RequestID: "request_1", ManifestDigest: manifest, MachineID: "machine_recipient", SourceMachineID: "machine_sender", SenderAccount: "account_sender", SealedManifest: sealed, FileCount: 1, TotalBytes: total, Metadata: wire.Metadata{Parts: prepared.Parts}, Key: key, Receiver: service, URLs: func(_ context.Context, first, count int) ([]teambucket.Authority, error) {
 		urls := make([]teambucket.Authority, count)
 		for i := range urls {
 			urls[i] = teambucket.Authority{URL: fmt.Sprintf("%s/%d", base, first+i)}
