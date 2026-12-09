@@ -56,6 +56,7 @@ func executeManagedSSH(cobraCommand *cobra.Command, ctx *command.Context, client
 		hostKeys      []string
 		identity      config.ManagedSSHIdentity
 		remoteCommand string
+		knownHosts    string
 	)
 	inProcess := includePassthrough && !opensshOptionsFirst(passthrough)
 	if inProcess {
@@ -83,10 +84,16 @@ func executeManagedSSH(cobraCommand *cobra.Command, ctx *command.Context, client
 		if identity.Signer, err = sshCertificateSigner(ctx, client, machine, liveTarget, identity.Signer); err != nil {
 			return friendlyCommandError(err)
 		}
-	} else if destination.Managed {
-		if _, err := ensureSSHCertificate(ctx, client, machine, liveTarget); err != nil {
-			return friendlyCommandError(err)
+	} else {
+		if destination.Managed {
+			if _, err := ensureSSHCertificate(ctx, client, machine, liveTarget); err != nil {
+				return friendlyCommandError(err)
+			}
 		}
+		if knownHosts, err = writeWindowsSSHKnownHosts(cobraCommand.Context(), client, machine, destination); err != nil {
+			return err
+		}
+		defer os.Remove(knownHosts)
 	}
 	operationID := newSSHOperationID()
 	defer releaseOperationCredentials(cobraCommand.Context(), d, machine.ID, operationID, "managed_ssh")
@@ -123,11 +130,6 @@ func executeManagedSSH(cobraCommand *cobra.Command, ctx *command.Context, client
 		_ = connection.Close()
 		return tunnel.ErrInputEOFUnsupported
 	}
-	executable, err := os.Executable()
-	if err != nil {
-		_ = connection.Close()
-		return err
-	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		_ = connection.Close()
@@ -140,8 +142,43 @@ func executeManagedSSH(cobraCommand *cobra.Command, ctx *command.Context, client
 	}
 	identityArguments := managedssh.ManagedIdentityArguments(agentSocket, managedssh.ManagedIdentityPublicKeyPath(home), managedssh.ManagedCertificatePath(home, machine.Alias))
 	return (managedssh.LoopbackOpenSSHExecutor{}).Execute(cobraCommand.Context(), "ssh", func(port uint16) []string {
-		return windowsLoopbackOpenSSHArguments(destination, port, executable, identityArguments, passthrough, includePassthrough)
+		return windowsLoopbackOpenSSHArguments(destination, port, knownHosts, identityArguments, passthrough, includePassthrough)
 	}, environment, stream)
+}
+
+// writeWindowsSSHKnownHosts writes the machine's host keys, named by its alias (the connection sets HostKeyAlias), to a
+// file for ssh.exe, as Tailscale writes known_hosts from its CLI (~/ref/tailscale/cmd/tailscale/cli/ssh.go:99-102),
+// so OpenSSH starts no pb KnownHostsCommand. The keys come from the daemon's machine list, else from the server.
+func writeWindowsSSHKnownHosts(ctx context.Context, client *api.Client, machine api.UserMachine, destination managedssh.Destination) (string, error) {
+	hostKeys := machine.SSHHostKeys
+	if len(hostKeys) == 0 {
+		set, err := client.ManagedSSHHostKeys(ctx, machine.ID, uint64(machine.InstallationGeneration))
+		if err != nil {
+			return "", friendlyCommandError(err)
+		}
+		hostKeys = set.Keys
+	}
+	keys, err := managedssh.ParseHostPublicKeys(hostKeys)
+	if err != nil {
+		return "", err
+	}
+	lines, err := managedssh.FormatKnownHostsForAlias(destination.Host, destination.Port, keys)
+	if err != nil {
+		return "", err
+	}
+	file, err := os.CreateTemp("", "paperboat-known-hosts-*")
+	if err != nil {
+		return "", commandPreparationFailure{step: prepareSSHConfiguration, cause: err}
+	}
+	_, err = file.Write(lines)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(file.Name())
+		return "", commandPreparationFailure{step: prepareSSHConfiguration, cause: err}
+	}
+	return file.Name(), nil
 }
 
 func windowsSSHRemoteCommand(values []string) (string, error) {

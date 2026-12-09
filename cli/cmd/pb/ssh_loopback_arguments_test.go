@@ -14,7 +14,7 @@ import (
 func TestWindowsLoopbackOpenSSHArgumentsOfferTheManagedIdentity(t *testing.T) {
 	identity := managedssh.ManagedIdentityArguments(`\\.\pipe\Paperboat-SSH-Agent`, `C:\Users\Tester\.ssh\paperboat_managed_identity.pub`, `C:\Users\Tester\.ssh\paperboat-managed-ssh-certs\hn-cert.pub`)
 	destination := managedssh.Destination{User: "root", Host: "hn.local.example.test", Port: 2222, Managed: true}
-	got := windowsLoopbackOpenSSHArguments(destination, 49152, `C:\Program Files\Paperboat\pb.exe`, identity, []string{"/usr/bin/printf", "VICTUS_PB_SSH_OK"}, true)
+	got := windowsLoopbackOpenSSHArguments(destination, 49152, `C:\Users\Tester\AppData\Local\Temp\paperboat-known-hosts-1`, identity, []string{"/usr/bin/printf", "VICTUS_PB_SSH_OK"}, true)
 	want := []string{
 		"-o", "BatchMode=yes",
 		"-o", "IdentitiesOnly=yes",
@@ -27,7 +27,8 @@ func TestWindowsLoopbackOpenSSHArgumentsOfferTheManagedIdentity(t *testing.T) {
 		"-o", "ProxyCommand=none",
 		"-o", "Hostname=127.0.0.1",
 		"-o", "HostKeyAlias=hn.local.example.test",
-		"-o", `KnownHostsCommand="C:\Program Files\Paperboat\pb.exe" __ssh-known-hosts --host hn.local.example.test --port 2222 --alias-lines`,
+		"-o", "KnownHostsCommand=none",
+		"-o", `UserKnownHostsFile="C:\\Users\\Tester\\AppData\\Local\\Temp\\paperboat-known-hosts-1"`,
 		"-p", "49152",
 		"root@hn.local.example.test",
 		"/usr/bin/printf", "VICTUS_PB_SSH_OK",
@@ -37,17 +38,23 @@ func TestWindowsLoopbackOpenSSHArgumentsOfferTheManagedIdentity(t *testing.T) {
 	}
 	// Any other OS user authenticates with their own credentials: the managed key is never offered to them.
 	destination.Managed = false
-	if other := strings.Join(windowsLoopbackOpenSSHArguments(destination, 49152, `C:\pb.exe`, identity, nil, false), "\n"); strings.Contains(other, "Identity") || strings.Contains(other, "BatchMode") {
+	if other := strings.Join(windowsLoopbackOpenSSHArguments(destination, 49152, `C:\known_hosts`, identity, nil, false), "\n"); strings.Contains(other, "Identity") || strings.Contains(other, "BatchMode") {
 		t.Fatalf("another user is offered the managed identity: %q", other)
 	}
 }
 
+// P-15: the loopback connection ran `pb __ssh-known-hosts` as its KnownHostsCommand, one more cold pb process per
+// connection. pb ssh writes the host keys to a file and OpenSSH reads that instead.
 func TestWindowsLoopbackOpenSSHArgumentsKeepDefaultRegisteredPortSeparateFromLoopback(t *testing.T) {
 	destination := managedssh.Destination{User: "root", Host: "hn.local.example.test", Port: 22}
-	got := windowsLoopbackOpenSSHArguments(destination, 50443, `C:\Program Files\Paperboat\pb.exe`, nil, []string{"must-not-appear"}, false)
+	got := windowsLoopbackOpenSSHArguments(destination, 50443, `C:\Temp\known_hosts`, nil, []string{"must-not-appear"}, false)
 	joined := strings.Join(got, "\n")
+	if strings.Contains(joined, "__ssh-known-hosts") {
+		t.Fatalf("the loopback connection still starts a pb known-hosts helper: %q", got)
+	}
 	for _, required := range []string{
-		`KnownHostsCommand="C:\Program Files\Paperboat\pb.exe" __ssh-known-hosts --host hn.local.example.test --port 22 --alias-lines`,
+		"KnownHostsCommand=none",
+		`UserKnownHostsFile="C:\\Temp\\known_hosts"`,
 		"HostKeyAlias=hn.local.example.test",
 		"ProxyCommand=none",
 		"Hostname=127.0.0.1",

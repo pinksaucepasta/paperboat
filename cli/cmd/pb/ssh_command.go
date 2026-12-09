@@ -72,9 +72,6 @@ func actionSSH(command *cobra.Command, args []string) error {
 		return err
 	}
 	environment = pbSSHEnvironment(environment)
-	if client == nil { // resolved from the daemon's snapshot: its helpers need not read it again
-		environment = append(environment, sshParentTargetEntry(destination.Host, domain, machine))
-	}
 	if notice := agentForwardingNotice(machine.Platform, args[1:]); notice != "" {
 		fmt.Fprintln(command.ErrOrStderr(), notice)
 	}
@@ -246,9 +243,9 @@ func openSSHSecurityArguments(destination managedssh.Destination) []string {
 
 // windowsLoopbackOpenSSHArguments are ssh.exe's arguments for the Windows loopback connection (pb ssh without a
 // command). It overrides Hostname with 127.0.0.1, so the managed fragment's `Match host` group does not apply and
-// the managed identity is passed here instead (identity: managedssh.ManagedIdentityArguments).
-func windowsLoopbackOpenSSHArguments(destination managedssh.Destination, port uint16, executable string, identity, passthrough []string, includePassthrough bool) []string {
-	knownHostsCommand := quoteWindowsOpenSSHCommand(executable) + " __ssh-known-hosts --host " + destination.Host + " --port " + strconv.Itoa(int(destination.Port)) + " --alias-lines"
+// the managed identity is passed here instead (identity: managedssh.ManagedIdentityArguments). The host keys come from
+// knownHosts, a file pb ssh wrote, so OpenSSH starts no pb KnownHostsCommand.
+func windowsLoopbackOpenSSHArguments(destination managedssh.Destination, port uint16, knownHosts string, identity, passthrough []string, includePassthrough bool) []string {
 	arguments := openSSHSecurityArguments(destination)
 	if destination.Managed {
 		arguments = append(arguments, identity...)
@@ -257,7 +254,9 @@ func windowsLoopbackOpenSSHArguments(destination managedssh.Destination, port ui
 		"-o", "ProxyCommand=none",
 		"-o", "Hostname=127.0.0.1",
 		"-o", "HostKeyAlias="+destination.Host,
-		"-o", "KnownHostsCommand="+knownHostsCommand,
+	)
+	arguments = append(arguments, managedssh.KnownHostsFileArguments(knownHosts)...)
+	arguments = append(arguments,
 		"-p", strconv.Itoa(int(port)),
 		destination.User+"@"+destination.Host,
 	)
@@ -265,10 +264,6 @@ func windowsLoopbackOpenSSHArguments(destination managedssh.Destination, port ui
 		arguments = append(arguments, passthrough...)
 	}
 	return arguments
-}
-
-func quoteWindowsOpenSSHCommand(value string) string {
-	return `"` + strings.ReplaceAll(value, `"`, `\"`) + `"`
 }
 
 func actionSSHProxy(command *cobra.Command, _ []string) error {
@@ -593,23 +588,17 @@ func actionSSHKnownHosts(command *cobra.Command, _ []string) error {
 	host, _ := command.Flags().GetString("host")
 	portText, _ := command.Flags().GetString("port")
 	ctx := actionContext(command, nil)
-	domain, machine, fromParent := parentSSHTarget(host)
-	if !fromParent {
-		var err error
-		if domain, err = configuredManagedSSHDomain(ctx); err != nil {
-			return err
-		}
+	domain, err := configuredManagedSSHDomain(ctx)
+	if err != nil {
+		return err
 	}
 	alias, err := managedssh.ParseAliasHost(host, domain)
 	if err != nil {
 		return err
 	}
-	var client *api.Client
-	target := warmSSHTarget(machine)
-	if !fromParent {
-		if client, machine, target, err = resolveSSHCommandTargetWarm(ctx, alias); err != nil {
-			return friendlyCommandError(err)
-		}
+	client, machine, target, err := resolveSSHCommandTargetWarm(ctx, alias)
+	if err != nil {
+		return friendlyCommandError(err)
 	}
 	if _, err := managedssh.ValidateDestinationPort(portText, target.Port); err != nil {
 		return err
@@ -629,11 +618,7 @@ func actionSSHKnownHosts(command *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	format := managedssh.FormatKnownHosts
-	if aliasLines, _ := command.Flags().GetBool("alias-lines"); aliasLines { // the caller sets HostKeyAlias: ssh looks the alias up without its port
-		format = managedssh.FormatKnownHostsForAlias
-	}
-	knownHosts, err := format(host, target.Port, keys)
+	knownHosts, err := managedssh.FormatKnownHosts(host, target.Port, keys)
 	if err != nil {
 		return err
 	}

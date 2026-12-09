@@ -22,5 +22,8 @@ func executeManagedSSH(cobraCommand *cobra.Command, ctx *command.Context, client
 		}
 		environment = append(environment, managedssh.CertificateReadyEnvironment(destination.Alias)+"=1")
 	}
+	if client == nil { // resolved from the daemon's snapshot: the proxy need not read it again
+		environment = append(environment, sshParentTargetEntry(destination.Host, destination.AliasDomain, machine))
+	}
 	return (managedssh.OpenSSHExecutor{}).Execute(cobraCommand.Context(), "ssh", openSSHArguments(destination, passthrough, includePassthrough), environment)
 }

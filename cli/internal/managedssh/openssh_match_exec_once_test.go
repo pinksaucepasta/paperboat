@@ -109,3 +109,40 @@ func TestOpenSSHSkipsTheCertificateHelperOnlyForPbSSH(t *testing.T) {
 		t.Fatalf("pb ssh: helper ran %d times (want 0), managed options applied=%v\n%s\n%s", runs, managed(out), rendered, out)
 	}
 }
+
+// P-15: Windows pb ssh replaces the fragment's KnownHostsCommand (a pb process per connection) with a file it wrote.
+// The real ssh takes the file, quoted path and all, and runs no KnownHostsCommand.
+func TestOpenSSHReadsPbSSHsKnownHostsFileInsteadOfTheCommand(t *testing.T) {
+	ssh, err := exec.LookPath("ssh")
+	if err != nil {
+		t.Skip("no OpenSSH client")
+	}
+	dir := filepath.Join(t.TempDir(), "with space")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	owned := ownedOpenSSH{
+		Agent: filepath.Join(dir, "agent.sock"), Identity: filepath.Join(dir, "pb.pub"), ProxyCommand: "true", KnownHostsCommand: "/bin/false known-hosts-helper",
+		CertificateCommand: "true", Targets: []OpenSSHAliasTarget{{Alias: "box", User: "deploy", Port: 2222}},
+	}
+	rendered, err := formatOwnedOpenSSH("machines.example.test", owned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(dir, "config")
+	if err := os.WriteFile(config, rendered, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	knownHosts := filepath.Join(dir, "known_hosts")
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	arguments := append([]string{"-F", config, "-G", "-o", "Hostname=127.0.0.1", "-o", "HostKeyAlias=box.machines.example.test"}, KnownHostsFileArguments(knownHosts)...)
+	out, err := exec.CommandContext(ctx, ssh, append(arguments, "deploy@box.machines.example.test")...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("ssh -G: %v\n%s", err, out)
+	}
+	text := string(out)
+	if !strings.Contains(text, "userknownhostsfile "+knownHosts+"\n") || strings.Contains(text, "known-hosts-helper") {
+		t.Fatalf("ssh does not read only pb ssh's known hosts file %q:\n%s", knownHosts, text)
+	}
+}

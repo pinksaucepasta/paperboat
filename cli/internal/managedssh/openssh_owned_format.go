@@ -76,6 +76,12 @@ func ManagedIdentityArguments(agent, identity, certificate string) []string {
 	return []string{"-o", "IdentityAgent=" + quoteOpenSSHPath(agent), "-o", "IdentityFile=" + quoteOpenSSHPath(identity), "-o", "CertificateFile=" + quoteOpenSSHPath(certificate)}
 }
 
+// KnownHostsFileArguments make OpenSSH read a connection's host keys from path instead of running the fragment's
+// KnownHostsCommand (one more pb process per connection).
+func KnownHostsFileArguments(path string) []string {
+	return []string{"-o", "KnownHostsCommand=none", "-o", "UserKnownHostsFile=" + quoteOpenSSHPath(path)}
+}
+
 // ManagedCertificatePath is where this computer keeps its managed SSH certificate for one machine alias.
 func ManagedCertificatePath(home, alias string) string {
 	return managedCertificatePathIn(filepath.Join(home, ".ssh"), alias)
