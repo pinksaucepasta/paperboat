@@ -23,12 +23,26 @@ type Manager interface {
 	Unset(names []string) error
 }
 
+// foreignChecker is a Manager that can tell a name someone else set (the Windows machine environment:
+// Windows' own or an administrator's value). Install never takes such a name over, so a later removal
+// never deletes it.
+type foreignChecker interface {
+	Foreign(name string) bool
+}
+
 // Install writes every file with values and hands them to the service manager; names the last install
 // set that values no longer has are unset everywhere. Safe to run again: unchanged files are not
 // rewritten.
 func (e Env) Install(values map[string]string, manager Manager) ([]string, error) {
 	values = Filter(values)
 	previous, _ := e.ownRecord()
+	if checker, ok := manager.(foreignChecker); ok {
+		for name := range values {
+			if _, ours := previous.Values[name]; !ours && checker.Foreign(name) {
+				delete(values, name)
+			}
+		}
+	}
 	files := e.Files()
 	written := make([]string, 0, len(files))
 	var failures []error

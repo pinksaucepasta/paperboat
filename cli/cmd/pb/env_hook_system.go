@@ -109,7 +109,11 @@ func systemEnvironmentHookStatus(env systemenv.Env) string {
 	if err != nil {
 		return recipeEnvScopeName(env) + ": not installed."
 	}
-	return fmt.Sprintf("%s: %d values in %s; it reaches %s. Running services see changes after they restart.%s", recipeEnvScopeName(env), len(record.Values), strings.Join(record.Files, ", "), env.Reach(), machineWideHint(env))
+	restart := ""
+	if env.MachineWide() {
+		restart = " Running services see changes after they restart."
+	}
+	return fmt.Sprintf("%s: %d values in %s; it reaches %s.%s%s", recipeEnvScopeName(env), len(record.Values), strings.Join(record.Files, ", "), env.Reach(), restart, machineWideHint(env))
 }
 
 // installFix says what to do when the install fails: the machine-wide copy needs root or an

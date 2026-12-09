@@ -248,6 +248,11 @@ var reserved = map[string]bool{
 	"SYSTEMROOT": true, "WINDIR": true, "COMSPEC": true, "PATHEXT": true, "TEMP": true, "TMP": true,
 	"USERPROFILE": true, "APPDATA": true, "LOCALAPPDATA": true, "PROGRAMDATA": true, "PROGRAMFILES": true,
 	"NOTIFY_SOCKET": true, "LISTEN_FDS": true, "LISTEN_PID": true, "XDG_RUNTIME_DIR": true,
+	// Windows' own machine environment: overwriting or later deleting these breaks the machine.
+	"PSMODULEPATH": true, "OS": true, "NUMBER_OF_PROCESSORS": true, "PROCESSOR_ARCHITECTURE": true,
+	"PROCESSOR_IDENTIFIER": true, "PROCESSOR_LEVEL": true, "PROCESSOR_REVISION": true, "USERNAME": true,
+	"DRIVERDATA": true, "ALLUSERSPROFILE": true, "COMMONPROGRAMFILES": true, "PUBLIC": true, "SYSTEMDRIVE": true,
+	"PROGRAMW6432": true, "COMMONPROGRAMW6432": true, "USERDOMAIN": true, "COMPUTERNAME": true,
 }
 
 // Settable reports whether a recipe value may be set machine-wide.
@@ -400,19 +405,41 @@ func AddMissing(values, extra []string) []string {
 
 // RemoveBlock takes the managed block out of content.
 func RemoveBlock(content string) (string, bool) {
-	begin := strings.Index(content, BlockBegin)
+	begin := lineIndex(content, BlockBegin, 0)
 	if begin < 0 {
 		return content, false
 	}
-	end := strings.Index(content[begin:], BlockEnd)
+	// Markers count only as whole lines: a value that contains the end marker text sits inside a
+	// NAME="..." line and must not end the block early (the rest would stay in /etc/environment).
+	end := lineIndex(content, BlockEnd, begin+len(BlockBegin))
 	if end < 0 {
 		return content[:begin], true
 	}
-	end += begin + len(BlockEnd)
+	end += len(BlockEnd)
 	if end < len(content) && content[end] == '\n' {
 		end++
 	}
 	return content[:begin] + content[end:], true
+}
+
+// lineIndex is the offset of the first line at or after from that is exactly line (a trailing \r
+// allowed), or -1.
+func lineIndex(content, line string, from int) int {
+	for i := from; i <= len(content); {
+		j := strings.Index(content[i:], line)
+		if j < 0 {
+			return -1
+		}
+		at := i + j
+		after := at + len(line)
+		startsLine := at == 0 || content[at-1] == '\n'
+		endsLine := after == len(content) || content[after] == '\n' || content[after] == '\r'
+		if startsLine && endsLine {
+			return at
+		}
+		i = at + 1
+	}
+	return -1
 }
 
 // RemoveMarkedLines takes the recipe source lines (ending with Marker) out of content.

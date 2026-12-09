@@ -240,7 +240,7 @@ func TestRecipeEnvStatusNamesItsScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := systemEnvironmentHookStatus(user)
-	if !strings.HasPrefix(got, "Recipe ENV for this user only: 1 values") || !strings.Contains(got, "not other users") || !strings.Contains(got, "sudo pb env hook --install --system") {
+	if !strings.HasPrefix(got, "Recipe ENV for this user only: 1 values") || !strings.Contains(got, "not services or other users") || strings.Contains(got, "Running services") || !strings.Contains(got, "sudo pb env hook --install --system") {
 		t.Fatalf("user scope: %q", got)
 	}
 }
