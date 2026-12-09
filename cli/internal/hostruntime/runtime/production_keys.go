@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"crypto/tls"
 	"net/http"
 	"net/url"
 	"os"
@@ -28,17 +29,13 @@ func productionJWKSCache(control *url.URL, transport http.RoundTripper, path str
 }
 
 // PairingOwner asks the server which account the pairing token enrols its machine into and verifies the signed answer
-// for the elevated installer (auth.VerifiedPairingOwner). It trusts the system roots only: the login user sets the
-// elevated process's environment, so PAPERBOAT_CONTROL_CA_FILE is not honoured here; the JWKS is not persisted.
+// for the elevated installer (auth.VerifiedPairingOwner), over ElevatedTransport; the JWKS is not persisted.
 func PairingOwner(ctx context.Context, controlURL, token string) (wire.PairingOwnerClaims, error) {
 	control, err := validatedControlURL(controlURL)
 	if err != nil {
 		return wire.PairingOwnerClaims{}, err
 	}
-	transport, err := productionTransport("", os.Getenv)
-	if err != nil {
-		return wire.PairingOwnerClaims{}, err
-	}
+	transport := ElevatedTransport()
 	keys, err := productionJWKSCache(control, transport, "")
 	if err != nil {
 		return wire.PairingOwnerClaims{}, err
@@ -48,6 +45,21 @@ func PairingOwner(ctx context.Context, controlURL, token string) (wire.PairingOw
 		return wire.PairingOwnerClaims{}, err
 	}
 	return auth.VerifiedPairingOwner(ctx, keys, signed, token, time.Now())
+}
+
+// ElevatedTransport is the control-plane transport of an elevated pb deciding whose managed-SSH CAs SYSTEM trusts
+// (pb pair, pb ssh trust). The login user sets that process's environment and config, so it trusts the system roots
+// only and takes no proxy or CA override (PAPERBOAT_CONTROL_CA_FILE, *_PROXY): a forged answer cannot pass TLS.
+func ElevatedTransport() http.RoundTripper {
+	return &http.Transport{
+		Proxy:                 nil,
+		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS13},
+		ForceAttemptHTTP2:     true,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+		MaxIdleConns:          4,
+		IdleConnTimeout:       30 * time.Second,
+	}
 }
 
 // ServerKeys is the server's JWKS exactly as the host child builds it (productionJWKSCache over productionTransport),

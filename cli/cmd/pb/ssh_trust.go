@@ -7,12 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"runtime"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
@@ -109,7 +112,17 @@ func caSetOwner(ctx context.Context, command *cobra.Command) (caOwner, error) {
 	if err != nil {
 		return caOwner{}, err
 	}
-	client, err := backendForCommand(command)
+	// The session's own token, sent to root's control URL over the elevated transport (system roots, no proxy or CA
+	// override from the user's environment): a forged answer would forge the email the administrator confirms.
+	credential, err := d.auth.Credential()
+	if err != nil {
+		return caOwner{}, friendlyCommandError(err)
+	}
+	client := api.New(install.ControlURL, credential, &http.Client{Transport: hostruntime.ElevatedTransport(), Timeout: 30 * time.Second})
+	workspace, err := workspaceForCommandContext(actionContext(command, nil))
+	if err == nil {
+		err = client.SetWorkspace(workspace)
+	}
 	if err != nil {
 		return caOwner{}, err
 	}
