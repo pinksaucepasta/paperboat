@@ -364,7 +364,12 @@
           "bytes",
           "segments",
           "state",
-          "archived_segments"
+          "archived_segments",
+          "kind",
+          "key_generation",
+          "command_sealed",
+          "run_as",
+          "exit_code"
         ],
         "properties": {
           "id": {
@@ -439,6 +444,44 @@
             "format": "int64",
             "minimum": 0,
             "description": "How many of the recording's leading segments are in the team bucket (0 without one)."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "terminal",
+              "exec"
+            ],
+            "description": "What was recorded: a terminal session, or a pb exec run (session_id is then its operation id)."
+          },
+          "key_generation": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "The recording key generation its segments and command_sealed are sealed to."
+          },
+          "command_sealed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "contentEncoding": "base64",
+            "maxLength": 4096,
+            "description": "Exec recordings: the command line, HPKE-sealed to the recording key (shared/recording SealCommand), standard base64; opened only in the viewer's vault. Null for terminals."
+          },
+          "run_as": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 256,
+            "description": "Exec recordings: the OS user the command ran as. Null for terminals."
+          },
+          "exit_code": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Exec recordings: the command's exit code; null while running, when killed or timed out, and for terminals."
           }
         },
         "description": "One recording index row. Content stays encrypted on its machine."
@@ -16469,6 +16512,26 @@
             "type": "object",
             "additionalProperties": true,
             "description": "Documented detail keys only."
+          },
+          "area": {
+            "type": "string",
+            "enum": [
+              "account",
+              "machines",
+              "sessions",
+              "network",
+              "files",
+              "environment",
+              "team",
+              "billing",
+              "support",
+              "other"
+            ],
+            "description": "The event's area, from the server's event catalog."
+          },
+          "phrase": {
+            "type": "string",
+            "description": "What happened, in plain words, from the server's event catalog."
           }
         },
         "required": [
@@ -16479,7 +16542,9 @@
           "actor",
           "target",
           "result",
-          "details"
+          "details",
+          "area",
+          "phrase"
         ]
       },
       "ActivityPage": {
@@ -16494,10 +16559,15 @@
           },
           "next_cursor": {
             "type": "string"
+          },
+          "retention_days": {
+            "type": "integer",
+            "description": "How many days of events this workspace's plan keeps."
           }
         },
         "required": [
-          "items"
+          "items",
+          "retention_days"
         ]
       },
       "ResourceBandwidthPathTotal": {
@@ -17163,7 +17233,8 @@
         "required": [
           "kind",
           "url",
-          "pending"
+          "pending",
+          "include_flows"
         ],
         "description": "A SIEM destination of the team audit log (PLAN F19-10). Credentials are never returned.",
         "properties": {
@@ -17212,6 +17283,10 @@
           "signing_secret": {
             "type": "string",
             "description": "HTTPS only, returned once when created."
+          },
+          "include_flows": {
+            "type": "boolean",
+            "description": "Network flow logs are streamed with the audit events."
           }
         }
       },
@@ -17248,6 +17323,10 @@
           },
           "secret_access_key": {
             "type": "string"
+          },
+          "include_flows": {
+            "type": "boolean",
+            "description": "Also stream network flow logs; turning it on starts from the newest flow (no replay)."
           }
         }
       },
@@ -22945,6 +23024,19 @@
             "schema": {
               "type": "string",
               "maxLength": 128
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "Only recordings of this kind.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "terminal",
+                "exec"
+              ]
             }
           },
           {

@@ -97,6 +97,11 @@ each once). --timeout bounds the whole run, including its start (at most 24h). -
 a remote terminal sized like this one (80x24 when unknown). --json prints
 paperboat.exec-event/v1 events, one JSON object per line.
 
+On a team machine that records, a team rule records the runs of the people it names. --record asks
+the machine to record this run, when the team lets you start recordings (pb recordings start's
+rule); a refusal stops the command before it runs. A recording holds the output, never the input,
+and plays with pb recordings play. With --json the started event names it ("recording").
+
 Ctrl-C cancels the remote command; a second Ctrl-C stops waiting and exits at once. A short
 network break is reattached automatically.
 

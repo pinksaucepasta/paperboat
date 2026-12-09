@@ -472,16 +472,11 @@ that detail), the combined series as a chart with hover, and a table by resource
 path mix. It notes when `coverage.native` is false. Same server gaps as the bandwidth card: one
 combined series (no per-path lines), and these are measurements, not billing.
 
-**Activity** (`components/activity/activity-page.tsx`, `lib/activity.ts`) is UI-only for now. The
-server writes audit events but has no read API; the console calls
-`GET /v1/activity?workspace=&machine_id=&area=&q=&cursor=&limit=50` →
-`{ items: [{ id, occurred_at, action: "area.verb", actor: { kind: user|machine|system, id, name?,
-email? }, target?: { kind, id, name? }, machine?: { id, name }, source?: console|cli|machine|api }],
-next_cursor? }`. `area` is a comma list of action prefixes (machine, terminal, preview, tunnel,
-file, environment, config, team, share, account). Events render as sentences from a table of known
-actions (`describe`); unknown ones show their action name. Needed on the server: the read API with
-team visibility rules (members see team events, not each other's personal ones), names as they
-were at the time, and the same action vocabulary.
+**Logs** (`components/logs/`, `lib/logs.ts`) reads `GET /v1/activity` (events carry the server's `area` and
+`phrase` from its event catalog; the page carries `retention_days`) and `GET /v1/flows` (network connections;
+409 `plan_required` shows the upgrade state). `/v1/flows` is not in openapi.json yet, so its row type is written by
+hand in `lib/logs.ts`. The activity API has no `access_session_id` filter: a connection's "Show activity" narrows to
+its member, machine, time and the access events instead.
 
 ## Machine details worth reporting in the heartbeat
 

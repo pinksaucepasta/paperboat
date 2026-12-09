@@ -12,7 +12,7 @@ type BrowserReplay = Replay & Required<Pick<Replay, "stream_url" | "subprotocols
 
 export type ReplayLoad =
   | { phase: "loading"; received: number; total: number }
-  | { phase: "ready"; cast: Cast }
+  | { phase: "ready"; cast: Cast; machineId: string }
   | { phase: "failed"; error: unknown }
 
 /** The largest segment file any recording holds (cli/internal/recording MaxSegmentFile: 4 MiB plus its header). */
@@ -89,7 +89,7 @@ async function loadArchive(
     const text = await recordingVault<{ text: string }>({ action: "recording-segment", handle: opened.handle, file: toBase64(new Uint8Array(file)) })
     texts.push(text.text)
   }
-  if (!stopped()) update({ phase: "ready", cast: parseCast(texts.join("")) })
+  if (!stopped()) update({ phase: "ready", cast: parseCast(texts.join("")), machineId: replay.machine_id })
 }
 
 /**
@@ -177,7 +177,7 @@ export function useRecordingReplay(id: string, attempt: number, enabled: boolean
             .then(() => {
               if (framer.pending) throw new Error("The recording stream ended inside a segment.")
               leave()
-              update({ phase: "ready", cast: parseCast(texts.join("")) })
+              update({ phase: "ready", cast: parseCast(texts.join("")), machineId: replay.machine_id })
             })
             .catch(fail)
         else if (event.type === "state" && ["denied", "closed", "transport-error", "reconnecting"].includes(event.state ?? ""))

@@ -30,7 +30,7 @@ func TestAppendHeavyTablesCarryAutovacuumScaleFactorsOnPostgres(t *testing.T) {
 	if err := Migrate(ctx, store); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"audit_events", "resource_bandwidth_events"} {
+	for _, table := range []string{"audit_events", "resource_bandwidth_events", "flow_events"} {
 		var options string
 		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(array_to_string(reloptions, ','), '') FROM pg_class WHERE oid = ('paperboat.'||$1)::regclass`, table).Scan(&options); err != nil {
 			t.Fatal(err)

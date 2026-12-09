@@ -1,0 +1,151 @@
+package recordingcontrol
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/execprocess"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
+	wire "github.com/pinksaucepasta/paperboat/shared/recording"
+)
+
+// fakeExecutions is the exec service as the controller sees it: running and finished runs, and stopped recordings.
+type fakeExecutions struct {
+	execprocess.ExecutionService
+	running  map[string]bool
+	finished map[string]bool
+	stopped  []string
+}
+
+func (f *fakeExecutions) Get(id string) (execprocess.ExecutionService, error) {
+	switch {
+	case f.running[id]:
+		return fakeExecution{}, nil
+	case f.finished[id]:
+		return fakeExecution{result: &execprocess.Result{Code: 1}}, nil
+	}
+	return nil, execprocess.ErrNotFound
+}
+func (f *fakeExecutions) StopRecording(id string) error {
+	f.stopped = append(f.stopped, id)
+	return nil
+}
+
+type fakeExecution struct {
+	execprocess.ExecutionService
+	result *execprocess.Result
+}
+
+func (f fakeExecution) Snapshot() execprocess.Snapshot { return execprocess.Snapshot{Result: f.result} }
+
+func TestExecRecordingDecision(t *testing.T) {
+	first := newKey(t, "team_1", 1, nil)
+	policy := policyWith(1, first.key)
+	controller, _ := testController(t, policy, &fakeSessions{snapshots: map[string]session.Snapshot{}})
+	if request, err := controller.ExecRecording("watched", false); err != nil || request == nil || request.Trigger != recordings.TriggerRule || request.ActorAccountID != "" || request.Accounts[0] != "watched" || request.Key.Generation != 1 || request.QuotaBytes != 64<<20 {
+		t.Fatalf("a rule's account: %+v, %v", request, err)
+	}
+	if request, err := controller.ExecRecording("watched", true); err != nil || request.Trigger != recordings.TriggerRule {
+		t.Fatalf("--record by a rule's account: %+v, %v", request, err)
+	}
+	if request, err := controller.ExecRecording("dev", false); err != nil || request != nil {
+		t.Fatalf("an unrecorded run: %+v, %v", request, err)
+	}
+	if request, err := controller.ExecRecording("dev", true); err != nil || request.Trigger != recordings.TriggerManual || request.ActorAccountID != "dev" {
+		t.Fatalf("--record with anyone allowed: %+v, %v", request, err)
+	}
+	policy.Version, policy.ManualStart = 2, wire.ManualStartAdmins
+	if _, err := controller.config.Policies.Replace(policy); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := controller.ExecRecording("dev", true); !errors.Is(err, ErrForbidden) || Code(err) != wire.ErrorForbidden {
+		t.Fatalf("--record by a member with admins only: %v", err)
+	}
+	if request, err := controller.ExecRecording("admin", true); err != nil || request.Trigger != recordings.TriggerManual {
+		t.Fatalf("--record by an admin: %+v, %v", request, err)
+	}
+	policy.Version, policy.Enabled = 3, false
+	if _, err := controller.config.Policies.Replace(policy); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := controller.ExecRecording("admin", true); !errors.Is(err, ErrUnavailable) || Code(err) != wire.ErrorUnavailable {
+		t.Fatalf("--record without the plan: %v", err)
+	}
+	if request, err := controller.ExecRecording("watched", false); err != nil || request != nil {
+		t.Fatalf("a rule run without the plan: %+v, %v", request, err)
+	}
+}
+
+func TestPolicyOffStopsRunningExecRecordings(t *testing.T) {
+	first := newKey(t, "team_1", 1, nil)
+	now := time.Now().UTC()
+	sessions := &fakeSessions{snapshots: map[string]session.Snapshot{}, metas: []recordings.Meta{
+		{ID: "rec_00000000-0000-4000-8000-000000000011", SessionID: "op_rule", Kind: wire.SessionExec, Trigger: recordings.TriggerRule, Accounts: []string{"watched"}, KeyGeneration: 1, StartedAt: now},
+		{ID: "rec_00000000-0000-4000-8000-000000000012", SessionID: "op_manual", Kind: wire.SessionExec, Trigger: recordings.TriggerManual, StartedBy: "dev", Accounts: []string{"dev"}, KeyGeneration: 1, StartedAt: now},
+	}}
+	policy := policyWith(1, first.key)
+	controller, _ := testController(t, policy, sessions)
+	executions := &fakeExecutions{running: map[string]bool{"op_rule": true, "op_manual": true}}
+	controller.config.Executions = executions
+	controller.reconcile(controller.config.Policies.Current())
+	if len(executions.stopped) != 0 {
+		t.Fatalf("an unchanged policy stopped %v", executions.stopped)
+	}
+	// The rule no longer records the account that ran it: its rule recording stops, the manual one goes on.
+	policy.Version, policy.RecordAccounts = 2, []string{"other"}
+	got, _ := controller.config.Policies.Replace(policy)
+	controller.reconcile(got)
+	if len(executions.stopped) != 1 || executions.stopped[0] != "op_rule" {
+		t.Fatalf("rule removal stopped %v", executions.stopped)
+	}
+	policy.Version, policy.Enabled = 3, false
+	got, _ = controller.config.Policies.Replace(policy)
+	controller.reconcile(got)
+	if len(executions.stopped) != 3 || executions.stopped[2] != "op_manual" {
+		t.Fatalf("policy off stopped %v", executions.stopped)
+	}
+}
+
+func TestExecRecordingReportsCarryKindCommandRunAsAndExit(t *testing.T) {
+	first := newKey(t, "team_1", 1, nil)
+	now := time.Now().UTC()
+	exit := 4
+	sessions := &fakeSessions{snapshots: map[string]session.Snapshot{}, metas: []recordings.Meta{
+		{ID: "rec_00000000-0000-4000-8000-000000000021", SessionID: "op_done", Kind: wire.SessionExec, CommandSealed: []byte{1, 2}, RunAs: "deploy", Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now, EndedAt: &now, EndReason: recordings.ReasonSessionEnded, ExitCode: &exit},
+		{ID: "rec_00000000-0000-4000-8000-000000000022", SessionID: "op_live", Kind: wire.SessionExec, CommandSealed: []byte{3}, Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
+		{ID: "rec_00000000-0000-4000-8000-000000000023", SessionID: "op_gone", Kind: wire.SessionExec, CommandSealed: []byte{4}, Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
+		{ID: "rec_00000000-0000-4000-8000-000000000024", SessionID: "sess", Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
+	}}
+	controller, queue := testController(t, policyWith(1, first.key), sessions)
+	controller.config.Executions = &fakeExecutions{running: map[string]bool{"op_live": true}}
+	sessions.snapshots["sess"] = running("dev")
+	controller.report()
+	byRecording := map[string]map[string]wire.Report{}
+	for _, event := range queue.Oldest(100) {
+		if err := event.Recording.Validate(event.Kind, time.Now()); err != nil {
+			t.Fatalf("invalid %s %+v: %v", event.Kind, event.Recording, err)
+		}
+		if byRecording[event.Recording.RecordingID] == nil {
+			byRecording[event.Recording.RecordingID] = map[string]wire.Report{}
+		}
+		byRecording[event.Recording.RecordingID][event.Kind] = *event.Recording
+	}
+	done := byRecording[sessions.metas[0].ID]
+	if s := done[wire.KindStarted]; s.Kind != wire.SessionExec || string(s.CommandSealed) != "\x01\x02" || s.RunAs != "deploy" || s.SessionID != "op_done" {
+		t.Fatalf("started %+v", s)
+	}
+	if s := done[wire.KindStopped]; s.ExitCode == nil || *s.ExitCode != 4 {
+		t.Fatalf("stopped %+v", s)
+	}
+	if _, stopped := byRecording[sessions.metas[1].ID][wire.KindStopped]; stopped {
+		t.Fatal("a running exec's recording was closed")
+	}
+	if _, stopped := byRecording[sessions.metas[2].ID][wire.KindStopped]; !stopped {
+		t.Fatal("a recording whose run is gone was not closed")
+	}
+	if s := byRecording[sessions.metas[3].ID][wire.KindStarted]; s.Kind != wire.SessionTerminal || s.RunAs != "" || s.CommandSealed != nil {
+		t.Fatalf("terminal started %+v", s)
+	}
+}

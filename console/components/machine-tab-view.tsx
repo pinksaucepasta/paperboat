@@ -2,7 +2,7 @@
 
 import { useSelectedLayoutSegment } from "next/navigation"
 import { MachineOverview } from "@/components/machine-overview"
-import { MachineActivity } from "@/components/activity/activity-page"
+import { MachineLogs } from "@/components/logs/logs-page"
 import { MachineConfigSync } from "@/components/config/config-sync"
 import { MachineUsage } from "@/components/usage/usage-page"
 import { MachineEnvironment } from "@/components/environment/env-list"
@@ -21,7 +21,7 @@ const views: Record<string, () => React.ReactNode> = {
   environment: MachineEnvironment,
   config: MachineConfigSync,
   usage: MachineUsage,
-  activity: MachineActivity,
+  logs: MachineLogs,
   recordings: MachineRecordings,
 }
 

@@ -215,6 +215,11 @@ Events are kept by the workspace's plan: Free 30 days, Pro 90 days, Team 365 day
 `business.audit_retention_*`). Nothing can change an event, and nothing but the retention job can
 delete one; no event younger than 30 days can be deleted at all.
 
+Network flow logs (one row per connection a machine admitted or refused) are kept by plan too: Free
+off, Pro 30 days, Team 90 days (server config `business.flow_retention_*`; `0` turns flow logs off
+for that plan, and no plan keeps flows longer than its audit events). Each machine adds at most
+`business.flow_rows_per_machine_hour` rows an hour (default 1000); rows past it are counted as not logged.
+
 ### Search and filter
 
 Query parameters (all optional, each at most once): `actor` (account ID, email or API token ID),

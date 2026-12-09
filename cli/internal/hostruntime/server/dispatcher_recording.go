@@ -22,6 +22,8 @@ type RecordingControl interface {
 	// Attached starts a rule recording when the attached person is recorded; it reports whether
 	// one started.
 	Attached(sessionID, accountID string) bool
+	// ExecRecording decides whether a pb exec run by accountID is recorded (manual: --record).
+	ExecRecording(accountID string, manual bool) (*recordings.StartRequest, error)
 }
 
 // recordingAction starts or stops the session's recording for anyone attached to it with terminal

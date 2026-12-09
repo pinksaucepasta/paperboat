@@ -66,11 +66,16 @@ func eventID(recordingID, kind string) string {
 }
 
 func started(meta recordings.Meta) wire.Report {
-	return wire.Report{RecordingID: meta.ID, SessionID: meta.SessionID, Trigger: meta.Trigger, ActorAccountID: meta.StartedBy, KeyGeneration: meta.KeyGeneration, Accounts: meta.Accounts, StartedAt: meta.StartedAt}
+	kind := meta.Kind
+	if kind == "" {
+		kind = wire.SessionTerminal
+	}
+	return wire.Report{RecordingID: meta.ID, SessionID: meta.SessionID, Trigger: meta.Trigger, ActorAccountID: meta.StartedBy, KeyGeneration: meta.KeyGeneration, Accounts: meta.Accounts, StartedAt: meta.StartedAt,
+		Kind: kind, CommandSealed: meta.CommandSealed, RunAs: meta.RunAs}
 }
 
 func stopped(meta recordings.Meta) wire.Report {
-	report := wire.Report{RecordingID: meta.ID, Reason: meta.EndReason, Accounts: meta.Accounts, Bytes: meta.Bytes, Segments: int64(meta.Segments)}
+	report := wire.Report{RecordingID: meta.ID, Reason: meta.EndReason, Accounts: meta.Accounts, Bytes: meta.Bytes, Segments: int64(meta.Segments), ExitCode: meta.ExitCode}
 	if meta.EndReason == recordings.ReasonStopped {
 		report.ActorAccountID = meta.StoppedBy
 	}
@@ -103,7 +108,13 @@ func (c *Controller) report() {
 	present := make(map[string]bool, len(metas))
 	for _, meta := range metas {
 		present[meta.ID] = true
-		if meta.EndedAt == nil {
+		if meta.EndedAt == nil && meta.Kind == wire.SessionExec {
+			if c.execEnded(meta.SessionID) {
+				if closed, err := c.config.Sessions.CloseInterruptedRecording(meta.ID); err == nil {
+					meta = closed
+				}
+			}
+		} else if meta.EndedAt == nil {
 			snapshot, err := c.config.Sessions.Snapshot(meta.SessionID)
 			if errors.Is(err, session.ErrSessionUnknown) || err == nil && snapshot.State != session.Running && snapshot.State != session.Closing {
 				if closed, err := c.config.Sessions.CloseInterruptedRecording(meta.ID); err == nil {

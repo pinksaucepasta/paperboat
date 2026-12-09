@@ -174,6 +174,10 @@ func actionRemoteExec(c *command.Context, requested string, request tunnel.ExecR
 		if remote, ok := err.(*localapi.RemoteError); ok && localapi.Refusal(remote.Code) {
 			return fail(255, remote.Code, false, false, err)
 		}
+		if remote, ok := err.(*localapi.RemoteError); ok && execRecordingRefusal(remote.Code) {
+			// --record was refused: the command did not run (pb recordings start's refusal and wording).
+			return fail(125, remote.Code, false, false, localArgumentError(recordingRefusals[remote.Code]))
+		}
 		// The connection never opened, so nothing was started on the machine.
 		return fail(255, "transport_unavailable", false, false, withTargetUserMachine(&execNotStartedError{err}, machine))
 	}

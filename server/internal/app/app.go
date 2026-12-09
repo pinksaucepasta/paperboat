@@ -46,6 +46,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/favorites"
+	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
 	"github.com/pinksaucepasta/paperboat/server/internal/hosthealth"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
@@ -288,7 +289,8 @@ func New(opts Options) (*App, error) {
 	draining := new(atomic.Bool)
 	warmed := new(atomic.Bool)
 	checker := readinessChecker{cfg: opts.Config, db: store, draining: draining, warmed: warmed}
-	userMachineService := usermachines.New(store, auditWriter, usermachines.Policy{ExpiredAccessSessionRetention: opts.Config.UserMachines.ExpiredAccessSessionRetention, PairingLifetime: opts.Config.UserMachines.PairingLifetime, OfflineAfter: opts.Config.UserMachines.OfflineAfter, AllowedPlatforms: opts.Config.UserMachines.AllowedPlatforms, TerminalCreateMaxAttempts: opts.Config.TerminalSessions.MaxAttemptsBeforeAlert, TerminalOperationMaxAge: opts.Config.TerminalSessions.OperationMaxAge}, workspaceBilling)
+	flowLog := flowlog.New(store, opts.Config.Business)
+	userMachineService := usermachines.New(store, auditWriter, usermachines.Policy{Flows: flowLog, ExpiredAccessSessionRetention: opts.Config.UserMachines.ExpiredAccessSessionRetention, PairingLifetime: opts.Config.UserMachines.PairingLifetime, OfflineAfter: opts.Config.UserMachines.OfflineAfter, AllowedPlatforms: opts.Config.UserMachines.AllowedPlatforms, TerminalCreateMaxAttempts: opts.Config.TerminalSessions.MaxAttemptsBeforeAlert, TerminalOperationMaxAge: opts.Config.TerminalSessions.OperationMaxAge}, workspaceBilling)
 	teamInboxService, err := teaminbox.New(store, opts.Config.Access.FileTransfer)
 	deviceAuthService.SetEnroller(usermachines.DeviceEnroller{Service: userMachineService})
 	if err != nil {
@@ -872,6 +874,7 @@ func New(opts Options) (*App, error) {
 		PeerNetwork:              peerNetworkService,
 		MachineServices:          machineServices,
 		ResourceUsage:            resourceUsageService,
+		FlowLog:                  flowLog,
 		Activity:                 activityLog,
 		TeamIdentity:             teamIdentity,
 		AuditStreams:             auditStreams,
@@ -959,16 +962,26 @@ func New(opts Options) (*App, error) {
 		// Audit events past their plan's window, batch after batch until caught up (one batch a minute could not
 		// keep up with the write rate); then every other table bounded by config.Retention.
 		var err error
-		for deadline := time.Now().Add(opts.Config.Retention.Budget); time.Now().Before(deadline); {
+		deadline := time.Now().Add(opts.Config.Retention.Budget)
+		for time.Now().Before(deadline) {
 			deleted, pruneErr := activityLog.Prune(pruneContext)
 			if pruneErr != nil || deleted < activity.PruneBatch {
 				err = pruneErr
 				break
 			}
 		}
+		// Network flows past their plan's window, the same way, in what is left of the same budget.
+		var flowErr error
+		for time.Now().Before(deadline) {
+			deleted, pruneErr := flowLog.Prune(pruneContext)
+			if pruneErr != nil || deleted < flowlog.PruneBatch {
+				flowErr = pruneErr
+				break
+			}
+		}
 		_, retentionErr := retention.Run(pruneContext, store, opts.Config.Retention)
 		// Secrets held for API token create retries never outlive their window (F21-12).
-		err = errors.Join(err, retentionErr, recordingService.PruneArchive(pruneContext), apiTokens.PruneCreateRequests(pruneContext), teamInboxService.PruneStored(pruneContext), enrollmentService.PruneProofNonces(pruneContext), privateaccess.PurgeIdempotency(pruneContext, store))
+		err = errors.Join(err, flowErr, retentionErr, recordingService.PruneArchive(pruneContext), apiTokens.PruneCreateRequests(pruneContext), teamInboxService.PruneStored(pruneContext), enrollmentService.PruneProofNonces(pruneContext), privateaccess.PurgeIdempotency(pruneContext, store))
 		workers.IterationFailure(ctx, "team_retention_cleanup", "team_retention_failed", err)
 		outcome := "success"
 		if err != nil {

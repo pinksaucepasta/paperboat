@@ -6,6 +6,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/health"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
+	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"log/slog"
 	"net"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
@@ -157,6 +159,7 @@ type Options struct {
 	PeerIdentity             *peeridentity.Service
 	PeerNetwork              *peersessions.NetworkService
 	ResourceUsage            *resourceusage.Service
+	FlowLog                  *flowlog.Service
 	NativePrivateAccess      *nativeprivateaccess.Service
 	MachineServices          *machineservices.Service
 	MachineLatency           machineLatencyService
@@ -403,6 +406,9 @@ func NewRouter(opts Options) http.Handler {
 		}
 		if opts.ResourceUsage != nil {
 			mux.HandleFunc("POST /v1/usage/native", resourceUsageNative(opts.RuntimeIdentity, opts.ResourceUsage))
+			if opts.FlowLog != nil {
+				mux.HandleFunc("POST "+nativeflow.Path, resourceUsageNativeFlows(opts.RuntimeIdentity, opts.FlowLog))
+			}
 			mux.HandleFunc("POST /v1/machines/{id}/audit-backlog", machineAuditBacklog(opts.RuntimeIdentity, opts.Machines))
 			mux.HandleFunc("POST /v1/machines/{id}/offline-terminal-sessions", machineOfflineTerminalSession(opts.RuntimeIdentity, opts.Machines))
 			if opts.Recordings != nil {

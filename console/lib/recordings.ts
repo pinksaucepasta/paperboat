@@ -46,14 +46,18 @@ export const recordingMessage = (error: unknown) =>
   (error instanceof ApiError && recordingSentences[error.code]) ||
   (error instanceof Error ? error.message : "Session recordings are unavailable. Try again.")
 
-export const recordingsQuery = (teamId: string, machine: string | undefined, page: number) =>
+/** What a recording holds, as the list names it: a terminal session or a `pb exec` run. */
+export const recordingKinds: Record<Recording["kind"], string> = { terminal: "Terminal", exec: "Command" }
+
+export const recordingsQuery = (teamId: string, machine: string | undefined, page: number, kind?: Recording["kind"]) =>
   queryOptions({
-    queryKey: ["recordings", teamId, machine ?? "", page],
+    queryKey: ["recordings", teamId, machine ?? "", page, kind ?? ""],
     queryFn: ({ signal }) => {
       const params = new URLSearchParams({
         limit: String(recordingPageSize),
         offset: String((page - 1) * recordingPageSize),
         ...(machine && { machine }),
+        ...(kind && { kind }),
       })
       return api<Schemas["RecordingList"]>(`${team(teamId)}/recordings?${params}`, { signal })
     },
@@ -89,7 +93,7 @@ export function putManualStart(teamId: string, manual_start: ManualStart) {
 }
 
 // The server's JSON carries bytes as standard base64 (Go encoding/json); the vault worker speaks base64url.
-const byteFields = new Set(["sharing_public_key", "sealed", "sealed_previous", "public_key", "signing_public_key", "rotation_signature", "reset_public_key", "reset_signature", "file"])
+const byteFields = new Set(["sharing_public_key", "sealed", "sealed_previous", "public_key", "signing_public_key", "rotation_signature", "reset_public_key", "reset_signature", "file", "command_sealed"])
 
 /** Rewrites every byte field (by name, at any depth) between standard base64 and unpadded base64url. */
 export function convertBytes<T>(value: T, to: "url" | "std"): T {
@@ -116,6 +120,17 @@ export const recordingVaultRequest = (request: VaultRequest) => convertBytes(req
 /** One recording call to the vault worker, with byte fields converted both ways. */
 export async function recordingVault<T>(request: VaultRequest): Promise<T> {
   return convertBytes(await vaultCrypto<T>(recordingVaultRequest(request)), "std")
+}
+
+/** An exec recording's command line, opened in the vault worker (it is end-to-end encrypted to the recording key). */
+export async function openRecordingCommand(recording: Pick<Recording, "id" | "key_generation" | "command_sealed">) {
+  const opened = await recordingVault<{ command: string }>({
+    action: "recording-command-open",
+    recording_id: recording.id,
+    key_generation: recording.key_generation,
+    command_sealed: recording.command_sealed,
+  })
+  return opened.command
 }
 
 /** Viewers a copy can be sealed for: they have a vault, and no copy of the current generation yet. */
@@ -305,12 +320,26 @@ export function subjectLabel(entry: string) {
 // ---- Asciicast v2 (what a recording decrypts to) ----
 
 export type CastEvent = { time: number; code: "o" | "r" | "m"; data: string }
-export type Cast = { width: number; height: number; started: number; events: CastEvent[]; duration: number }
+/** exec: the header's run details for a `pb exec` recording (kind "exec"); argv is joined with spaces for display. */
+export type Cast = {
+  width: number
+  height: number
+  started: number
+  events: CastEvent[]
+  duration: number
+  exec?: { command: string; runAs?: string }
+}
 
 /** Parses asciicast v2 lines; unknown event codes and blank lines are skipped, a bad line throws. */
 export function parseCast(text: string): Cast {
   const lines = text.split("\n").filter((line) => line.trim())
-  const header = JSON.parse(lines[0] ?? "null") as { version?: number; width?: number; height?: number; timestamp?: number } | null
+  const header = JSON.parse(lines[0] ?? "null") as {
+    version?: number
+    width?: number
+    height?: number
+    timestamp?: number
+    paperboat?: { kind?: unknown; argv?: unknown; run_as?: unknown }
+  } | null
   if (!header || header.version !== 2 || !(Number(header.width) > 0) || !(Number(header.height) > 0))
     throw new Error("The recording's header is invalid.")
   const events: CastEvent[] = []
@@ -325,7 +354,13 @@ export function parseCast(text: string): Cast {
     started: Number(header.timestamp ?? 0) * 1000,
     events,
     duration: events.at(-1)?.time ?? 0,
+    ...(execInfo(header.paperboat) && { exec: execInfo(header.paperboat) }),
   }
+}
+
+function execInfo(info?: { kind?: unknown; argv?: unknown; run_as?: unknown }) {
+  if (info?.kind !== "exec" || !Array.isArray(info.argv) || !info.argv.every((arg) => typeof arg === "string")) return undefined
+  return { command: info.argv.join(" "), ...(typeof info.run_as === "string" && info.run_as && { runAs: info.run_as }) }
 }
 
 /** "1h 02m", "4m 05s", "12s". */
