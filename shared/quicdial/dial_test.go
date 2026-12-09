@@ -228,3 +228,21 @@ func TestShortBudgetReachesTheLookup(t *testing.T) {
 	}
 	_ = connection.CloseWithError(0, "")
 }
+
+// UDP blocked and DNS down: the failed QUIC dial leaves the kept address for the HTTP/2 leg (P-18 real run: the
+// kept edge address was dropped within seconds of the block and the HTTP/2 fallback had nothing to dial).
+func TestFailedKeptDialKeepsTheAddress(t *testing.T) {
+	defer func(previous func(context.Context, string) ([]net.IPAddr, error)) { lookup = previous }(lookup)
+	lookup = func(context.Context, string) ([]net.IPAddr, error) {
+		return nil, &net.DNSError{Err: "server misbehaving", Name: "udpblocked.example.test", IsTemporary: true}
+	}
+	dnscap.Verified("udpblocked.example.test", &net.UDPAddr{IP: net.IPv4(203, 0, 113, 5), Port: 443})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := Dial(ctx, "udpblocked.example.test:443", &tls.Config{}, &quic.Config{HandshakeIdleTimeout: 300 * time.Millisecond}, false); err == nil || ctx.Err() != nil {
+		t.Fatalf("dial must fail before the caller's deadline: %v", err)
+	}
+	if kept := dnscap.Cached("udpblocked.example.test"); kept.String() != "203.0.113.5" {
+		t.Fatalf("kept %s after a failed dial, want 203.0.113.5", kept)
+	}
+}
