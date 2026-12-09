@@ -37,7 +37,7 @@ func TestHostStopEndsTheProcessGroup(t *testing.T) {
 	host := &unixHost{command: command, channel: parent, ready: make(chan struct{}), done: make(chan struct{})}
 	go func() { _ = command.Wait(); close(host.done) }()
 	var worker int
-	for deadline := time.Now().Add(5 * time.Second); worker == 0 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(5 * time.Second); worker == 0 && time.Now().Before(deadline); <-time.After(10 * time.Millisecond) {
 		body, _ := os.ReadFile(pidFile)
 		worker, _ = strconv.Atoi(strings.TrimSpace(string(body)))
 	}

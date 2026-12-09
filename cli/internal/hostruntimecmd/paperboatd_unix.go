@@ -311,7 +311,7 @@ func waitGroupGone(group int, limit time.Duration) error {
 			return fmt.Errorf("processes of the host child's group %d did not end", -group)
 		}
 		_ = syscall.Kill(group, syscall.SIGKILL)
-		time.Sleep(20 * time.Millisecond)
+		<-time.After(20 * time.Millisecond)
 	}
 }
 
