@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
@@ -183,9 +185,19 @@ func helperRequestSyncOperation(ctx context.Context, message helperMessageConnec
 	requestID := helperID("request")
 	frame := helperFrame{Type: "request", RequestID: requestID, Version: helperProtocolVersion, OperationID: operationID, Capability: capability, DeadlineMS: uint32(helperRequestTimeout / time.Millisecond), Payload: payload}
 	if err := writeHelperFrame(ctx, message, frame); err != nil {
+		// A stream refused before this write (its admission resolved first) never carried the request either.
+		if err = native.TypedAdmissionRefusal(err); errors.Is(err, tailnet.ErrAdmission) {
+			return helperFrame{}, &errNotAdmitted{cause: err}
+		}
 		return helperFrame{}, err
 	}
 	response, err := awaitHelperResponse(ctx, message, requestID, initial)
+	var refused *errNotAdmitted
+	if errors.As(err, &refused) {
+		// The host refused the stream before reading the request (P-25): definitely not started. Wrapped as uncertain,
+		// the code lookups (errors.As LocalAPICode, execStartUncertain) found the inner marker and retried for 40 s.
+		return helperFrame{}, err
+	}
 	if err != nil {
 		return helperFrame{}, &ExecStartUncertainError{Cause: err}
 	}

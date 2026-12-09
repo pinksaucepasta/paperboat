@@ -1,11 +1,15 @@
 package tunnel
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"testing"
 
+	"github.com/quic-go/quic-go"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 )
@@ -61,6 +65,13 @@ func TestPipelinedExecRefusalIsNotStarted(t *testing.T) {
 		"admission": func(string) execMessage {
 			return execMessage{err: errors.Join(tailnet.ErrAdmission, errors.New("denied"))}
 		},
+		// P-25: a policy-denied exec read the host's refusal as the bare stream reset and was reported as uncertain.
+		"bare refusal reset": func(string) execMessage {
+			return execMessage{err: &quic.StreamError{StreamID: 156, ErrorCode: native.AdmissionDenied, Remote: true}}
+		},
+		"bare temporary refusal reset": func(string) execMessage {
+			return execMessage{err: &quic.StreamError{StreamID: 156, ErrorCode: native.AdmissionUnavailable, Remote: true}}
+		},
 		"hello": func(id string) execMessage {
 			data, _ := json.Marshal(helperFrame{Type: "error", RequestID: id, Version: helperProtocolVersion, Payload: json.RawMessage(`{"code":"protocol_incompatible"}`)})
 			return execMessage{kind: helperStructuredMessage, data: data}
@@ -72,14 +83,45 @@ func TestPipelinedExecRefusalIsNotStarted(t *testing.T) {
 		if !errors.As(err, &refused) {
 			t.Fatalf("%s refusal: %v, want errNotAdmitted (DialExec reports not started)", name, err)
 		}
+		// No uncertain marker anywhere in the chain: the local API and pb exec look for it with errors.As (P-25).
+		var uncertain *ExecStartUncertainError
+		var coded interface{ LocalAPICode() string }
+		if errors.As(err, &uncertain) || errors.As(err, &coded) && coded.LocalAPICode() == "exec_start_uncertain" {
+			t.Fatalf("%s refusal: %v carries the uncertain-start marker", name, err)
+		}
 	}
 }
+
+// A refusal the request's own write meets (the stream's admission already failed) is not started either.
+func TestExecStartWriteRefusalIsNotStarted(t *testing.T) {
+	message := &refusingWrites{execMessageConnection: newExecMessageConnection(), err: &native.AdmissionRefusal{Code: native.AdmissionDenied}}
+	_, err := helperRequestSyncOperation(t.Context(), message, "exec.v1", "operation_exec_1", json.RawMessage(`{}`), nil)
+	var refused *errNotAdmitted
+	var uncertain *ExecStartUncertainError
+	if !errors.As(err, &refused) || errors.As(err, &uncertain) {
+		t.Fatalf("start request write refused: %v, want errNotAdmitted and no uncertain marker", err)
+	}
+}
+
+type refusingWrites struct {
+	*execMessageConnection
+	err error
+}
+
+func (r *refusingWrites) WriteMessage(context.Context, helperMessageType, []byte) error { return r.err }
 
 // Anything else in place of the welcome fails closed, and since the start request may have reached the host it is
 // uncertain, never "not started": a lost transport, or the start response arriving before the welcome.
 func TestPipelinedExecOutOfOrderOrLostWelcomeIsUncertain(t *testing.T) {
 	cases := map[string]func(string) execMessage{
 		"lost": func(string) execMessage { return execMessage{err: io.ErrUnexpectedEOF} },
+		// Only the host's refusal codes mean "never ran": an orderly or other reset, or one this side sent, may follow a start.
+		"other reset": func(string) execMessage {
+			return execMessage{err: &quic.StreamError{StreamID: 156, ErrorCode: native.StreamAborted, Remote: true}}
+		},
+		"local refusal code": func(string) execMessage {
+			return execMessage{err: &quic.StreamError{StreamID: 156, ErrorCode: native.AdmissionDenied, Remote: false}}
+		},
 		"response first": func(id string) execMessage {
 			data, _ := json.Marshal(helperFrame{Type: "response", RequestID: id, Version: helperProtocolVersion})
 			return execMessage{kind: helperStructuredMessage, data: data}

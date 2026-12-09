@@ -15,8 +15,8 @@ import (
 )
 
 // The announced-service list is fetched when the server's machine_services topic says a snapshot
-// changed (a port opened or closed), on a local nudge, and otherwise rarely. The server's 30 s
-// snapshot lease is not renewed from here: a host renews it by announcing, a content-identical
+// changed (a port opened or closed), on a local nudge, and otherwise rarely. The server's snapshot
+// lease (machineservices.LeaseFor: longer than a host's gap between reports) is not renewed from here: a host renews it by announcing, a content-identical
 // renewal moves no topic, and a host that goes away leaves the inventory, which withdraws its
 // ports. Renewing before the earliest lease of every machine in the account cost one GET every
 // ~7 s per idle daemon (F21-19).

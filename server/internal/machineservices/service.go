@@ -42,7 +42,7 @@ var ErrTeamPrivateAccessOff = errors.New("team private access is off")
 var ErrConflict = errors.New("machine service generation conflict")
 
 // ErrLimit refuses a machine announcing services when its owner already has MaxMachines() machines with
-// live services (limits.Limits.MachinesPerService).
+// live services while online (limits.Limits.MachinesPerService).
 var ErrLimit = errors.New("machine service limit reached")
 
 type Authority struct {
@@ -53,10 +53,18 @@ type Service struct {
 	LocalAccessBaseDomain string
 	DB                    *sql.DB
 	Now                   func() time.Time
-	// Lease is how long a stored snapshot stays valid without a new report (the server sets the machine
-	// offline cutoff, so a snapshot ends with the machine's presence). An unchanged report renews it only once
-	// less than half is left. Zero means SnapshotLifetime.
+	// Lease is how long a stored snapshot stays valid without a new report (the server sets LeaseFor). An unchanged
+	// report renews it only once less than half is left. Zero means SnapshotLifetime.
 	Lease time.Duration
+}
+
+// LeaseFor is the snapshot lease for a server that marks a silent machine offline after offlineAfter. Listing and
+// grants also require the machine online, so presence still ends a snapshot at once; the lease only has to outlive
+// the host's longest gap between reports (wire.MaximumReportGap) with room for one missed report. It was the 90 s
+// offline cutoff while hosts report every 2-6 minutes: a host serving a port was listed for 90 s after each change and
+// then missing, and `pb access machine` waited 20 s for a port the target was serving (P-26).
+func LeaseFor(offlineAfter time.Duration) time.Duration {
+	return max(offlineAfter, 4*wire.MaximumReportGap)
 }
 
 func (s *Service) lease() time.Duration {
@@ -438,6 +446,17 @@ func (s *Service) RecordMachineServices(ctx context.Context, environment, machin
 	defer captureServiceRollback(tx, &resultErr)
 	if len(in.Services) > 0 {
 		if e = machineServiceLimitTx(ctx, tx, machine); e != nil {
+			if errors.Is(e, ErrLimit) {
+				// A refused machine's earlier snapshot ends with the refusal. The limit counts online machines only and
+				// a snapshot outlives its machine's presence (LeaseFor): one that went offline, was replaced and came
+				// back would otherwise stay listed beside its replacement, past the limit, until its lease ran out.
+				if _, x := tx.ExecContext(ctx, `UPDATE paperboat.machine_service_snapshots SET expires_at=$2 WHERE machine_id=$1 AND expires_at>$2`, machine, now); x != nil {
+					return policy, x
+				}
+				if x := tx.Commit(); x != nil {
+					return policy, x
+				}
+			}
 			return policy, e
 		}
 	}
@@ -590,7 +609,7 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 }
 
 // machineServiceLimitTx refuses a machine that would become its owner's MaxMachines()+1-th machine with
-// live services. The machine's own live snapshot never counts, so a machine already within the limit
+// live services while online (an offline machine's snapshot outlives its presence, LeaseFor). The machine's own live snapshot never counts, so a machine already within the limit
 // keeps refreshing. A per-owner transaction lock serializes concurrent first announcements.
 func machineServiceLimitTx(ctx context.Context, tx *sql.Tx, machine string) error {
 	var owner string
@@ -605,7 +624,7 @@ func machineServiceLimitTx(ctx context.Context, tx *sql.Tx, machine string) erro
 	}
 	var others int
 	if e := tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.user_machines m JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id AND s.installation_generation=m.installation_generation
- WHERE m.user_id=$1 AND m.id<>$2 AND s.expires_at>now() AND s.services<>'[]'::jsonb AND m.deleted_at IS NULL AND m.revoked_at IS NULL`, owner, machine).Scan(&others); e != nil {
+ WHERE m.user_id=$1 AND m.id<>$2 AND s.expires_at>now() AND s.services<>'[]'::jsonb AND m.online AND m.state='online' AND m.deleted_at IS NULL AND m.revoked_at IS NULL`, owner, machine).Scan(&others); e != nil {
 		return e
 	}
 	if others >= MaxMachines() {

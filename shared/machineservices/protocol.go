@@ -13,6 +13,11 @@ import (
 
 const MaxServices = 64
 
+// MaximumReportGap is the longest an unchanged online host goes between two reports of its services: they ride on its
+// runtime observation, sent on a change and otherwise on a 4-minute heartbeat jittered to 2-6 minutes
+// (cli/internal/hostruntime/runtime/runtime_observation.go). The server's snapshot lease must outlive it.
+const MaximumReportGap = 6 * time.Minute
+
 var ErrInvalid = errors.New("invalid machine service request")
 
 type Port struct {
