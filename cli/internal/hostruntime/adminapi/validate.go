@@ -12,6 +12,8 @@ const (
 	maxKeepAwakeReason = 200
 	maxAuthorizedKeys  = 64
 	maxAuthorizedKey   = 8 << 10
+	maxRevokedKeys     = 4096
+	maxPrincipal       = 256
 )
 
 // Validate bounds a keep-awake request.
@@ -24,8 +26,9 @@ func (a KeepAwakeArgs) Validate() error {
 
 // Validate bounds an authorized-keys request: every key must parse as one SSH public key.
 func (a SSHAuthorizedKeysArgs) Validate() error {
-	if len(a.Keys) > maxAuthorizedKeys {
-		return errors.New("at most 64 authorized keys")
+	if len(a.Keys) > maxAuthorizedKeys || len(a.Revoked) > maxRevokedKeys || a.Principal == "" || len(a.Principal) > maxPrincipal ||
+		strings.ContainsAny(a.Principal, "\x00\r\n") {
+		return errors.New("invalid authorized keys request")
 	}
 	for _, key := range a.Keys {
 		if len(key) > maxAuthorizedKey || strings.ContainsAny(key, "\x00\r\n") {
@@ -33,6 +36,11 @@ func (a SSHAuthorizedKeysArgs) Validate() error {
 		}
 		if _, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(key)); err != nil || len(rest) != 0 {
 			return errors.New("an authorized key is not an SSH public key")
+		}
+	}
+	for _, key := range a.Revoked {
+		if len(key) > maxAuthorizedKey || strings.ContainsAny(key, "\x00\r\n") {
+			return errors.New("a revoked key is too long or spans lines")
 		}
 	}
 	return nil

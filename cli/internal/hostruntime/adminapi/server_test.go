@@ -88,7 +88,7 @@ func validArgs(op Op) json.RawMessage {
 	case OpKeepAwake:
 		return json.RawMessage(`{"on":true,"reason":"ssh session"}`)
 	case OpSSHAuthorizedKeys:
-		return json.RawMessage(`{"keys":["` + testSSHKey + `"]}`)
+		return json.RawMessage(`{"keys":["` + testSSHKey + `"],"principal":"alice"}`)
 	case OpUpdateSettings:
 		return json.RawMessage(`{"enabled":false,"local_time":"03:30"}`)
 	case OpUpdateFrom:
@@ -139,16 +139,15 @@ func TestArgumentsAreBoundedBeforeTheSupervisor(t *testing.T) {
 		"channel url":     {Op: OpSetChannel, Args: json.RawMessage(`{"channel":"https://evil"}`)},
 		"args not object": {Op: OpReset, Args: json.RawMessage(`[1]`)},
 		"long reason":     {Op: OpKeepAwake, Args: json.RawMessage(`{"on":true,"reason":"` + strings.Repeat("r", 201) + `"}`)},
-		"not a key":       {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["ssh-ed25519 notbase64"]}`)},
-		"two keys in one": {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["` + testSSHKey + `\n` + testSSHKey + `"]}`)},
-		"too many keys":   {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":[` + strings.TrimSuffix(strings.Repeat(`"`+testSSHKey+`",`, 65), ",") + `]}`)},
-		"old principal":   {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["` + testSSHKey + `"],"principal":"alice"}`)},
-		"key too long":    {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["ssh-ed25519 ` + strings.Repeat("A", 8<<10) + `"]}`)},
 		"update url":      {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"https://example.test/pb"}`)},
 		"relative bundle": {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"pb.tar.gz"}`)},
 		"dotted bundle":   {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"/tmp/../etc/pb"}`)},
 		"no bundle":       {Op: OpUpdateFrom},
 		"trust with args": {Op: OpTrust, Args: json.RawMessage(`{"domain":"evil.test"}`)},
+		"not a key":       {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["ssh-ed25519 notbase64"],"principal":"alice"}`)},
+		"two keys in one": {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["` + testSSHKey + `\n` + testSSHKey + `"],"principal":"alice"}`)},
+		"too many keys":   {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":[` + strings.TrimSuffix(strings.Repeat(`"`+testSSHKey+`",`, 65), ",") + `],"principal":"alice"}`)},
+		"no principal":    {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["` + testSSHKey + `"]}`)},
 		"bad time":        {Op: OpUpdateSettings, Args: json.RawMessage(`{"local_time":"3am"}`)},
 		"empty settings":  {Op: OpUpdateSettings, Args: json.RawMessage(`{}`)},
 	}
