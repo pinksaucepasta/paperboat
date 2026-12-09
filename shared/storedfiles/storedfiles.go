@@ -42,12 +42,15 @@ type Metadata struct {
 	WriterPublic []byte            `json:"writer_public"`
 }
 type Delivery struct {
-	SourceMachineID string   `json:"source_machine_id"`
-	SenderAccount   string   `json:"sender_account"`
-	RequestID       string   `json:"request_id"`
-	ManifestDigest  string   `json:"manifest_digest"`
-	SealedManifest  []byte   `json:"sealed_manifest"`
-	Metadata        Metadata `json:"metadata"`
+	SourceMachineID string `json:"source_machine_id"`
+	SenderAccount   string `json:"sender_account"`
+	RequestID       string `json:"request_id"`
+	ManifestDigest  string `json:"manifest_digest"`
+	SealedManifest  []byte `json:"sealed_manifest"`
+	// FileCount and TotalBytes are the request row's: the opened manifest must match both.
+	FileCount  int      `json:"file_count"`
+	TotalBytes int64    `json:"total_bytes"`
+	Metadata   Metadata `json:"metadata"`
 }
 type Page struct {
 	Transfers []Delivery `json:"transfers"`

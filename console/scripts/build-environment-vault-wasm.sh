@@ -15,7 +15,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 command -v go >/dev/null || { echo "build-environment-vault-wasm: Go is required (see go.work)" >&2; exit 1; }
 if [ -f "$assets_dir/environment-vault.wasm" ] &&
-  [ -z "$(find "$cli_dir/cmd/environmentvault-wasm" "$cli_dir/internal/environmente2ee" "$cli_dir/internal/recording" -name '*.go' -newer "$assets_dir/environment-vault.wasm" -print -quit)" ] &&
+  [ -z "$(find "$cli_dir/cmd/environmentvault-wasm" "$cli_dir/internal/environmente2ee" "$cli_dir/internal/recording" "$cli_dir/internal/storedmanifest" -name '*.go' -newer "$assets_dir/environment-vault.wasm" -print -quit)" ] &&
   [ "${BASH_SOURCE[0]}" -ot "$assets_dir/environment-vault.wasm" ]; then
   exit 0
 fi

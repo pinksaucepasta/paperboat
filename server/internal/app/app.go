@@ -298,6 +298,7 @@ func New(opts Options) (*App, error) {
 		return nil, fmt.Errorf("configure Team Inbox: %w", err)
 	}
 	teamInboxService.ConfigureEncryptionKey(opts.Config.Secrets.EncryptionKey)
+	teamInboxService.ConfigureVaultIssuer(config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL))
 	userMachineService.ConfigureTeamInbox(teamInboxService)
 	teamInboxReceiptWorker, err := teaminbox.NewReceiptWorker(teamInboxService, opts.ReceiptEmailSender, time.Second)
 	if err != nil {

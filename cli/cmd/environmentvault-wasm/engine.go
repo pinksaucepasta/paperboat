@@ -79,6 +79,9 @@ type request struct {
 	ValuesEnvelope []byte `json:"values_envelope"`
 	Variable       string `json:"variable"`
 	Delete         bool   `json:"delete"`
+
+	// stored-names: stored team-inbox requests whose file names this account may read.
+	StoredManifests []storedManifest `json:"stored_manifests"`
 }
 type engine struct {
 	mu          sync.Mutex
@@ -359,7 +362,8 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 		return e.teamOperation(ctx, r)
 	case "recording-key-create", "recording-key-grant", "recording-key-rotate", "recording-key-reset", "recording-open", "recording-segment", "recording-close", "recording-command-open":
 		return e.recordingOperation(r)
-
+	case "stored-names":
+		return e.storedNames(ctx, r)
 	}
 	return nil, env.ErrInvalid
 }

@@ -146,3 +146,43 @@ func TestPrepareSendValidatesWithoutCallingTheServer(t *testing.T) {
 		t.Fatalf("err=%v calls=%d", err, calls)
 	}
 }
+
+// A stored send carries only the sealed manifest and its totals: no file list, so no name or hash reaches the server.
+func TestPrepareSendStoredSendsSealedManifestOnly(t *testing.T) {
+	server := prepareTestServer(t, http.StatusAccepted, map[string]any{
+		"request": map[string]any{"request_id": "request_4", "status": "pending", "stored": true, "files": []any{}, "sealed_manifest": "c2VhbGVk", "file_count": 2, "total_bytes": 30, "manifest_digest": "digest_4"},
+	}, func(r *http.Request, body map[string]any) {
+		if _, ok := body["files"]; ok {
+			t.Errorf("stored prepare sent files: %v", body["files"])
+		}
+		if body["sealed_manifest"] != "c2VhbGVk" || body["file_count"] != float64(2) || body["total_bytes"] != float64(30) {
+			t.Errorf("stored prepare body=%v", body)
+		}
+	})
+	defer server.Close()
+	out, err := New(server.URL, config.Credential{AccessToken: "token"}, nil).PrepareSend(context.Background(), SendPrepareRequest{
+		DestinationMachineID: "machine_dst", SourceMachineID: "machine_src", RequestID: "request_4", OperationID: "operation_4", BatchID: "batch_4",
+		SealedManifest: []byte("sealed"), FileCount: 2, TotalBytes: 30, ExpiresAt: time.Now().Add(10 * time.Minute), DeclaredBytes: 30,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Request.Stored || len(out.Request.Files) != 0 || string(out.Request.SealedManifest) != "sealed" || out.Request.FileCount != 2 || out.Request.TotalBytes != 30 {
+		t.Fatalf("stored request=%+v", out.Request)
+	}
+}
+
+func TestTeamInboxSendModeAsksForTheMachinePair(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/team-inbox/send-mode" || r.URL.Query().Get("source_machine_id") != "machine_src" || r.URL.Query().Get("destination_machine_id") != "machine_dst" {
+			http.NotFound(w, r)
+			return
+		}
+		writeData(w, http.StatusOK, map[string]any{"stored": true})
+	}))
+	defer server.Close()
+	stored, err := New(server.URL, config.Credential{AccessToken: "token"}, nil).TeamInboxSendMode(context.Background(), "machine_src", "machine_dst")
+	if err != nil || !stored {
+		t.Fatalf("stored=%v err=%v", stored, err)
+	}
+}

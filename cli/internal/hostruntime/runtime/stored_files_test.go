@@ -33,6 +33,7 @@ import (
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedfiles"
+	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -195,7 +196,10 @@ func storedControlTestDelivery(t *testing.T, plaintext []byte) (wire.Delivery, *
 	defer clear(key)
 	sum := sha256.Sum256(plaintext)
 	files := []wire.File{{Basename: "proof.bin", Size: int64(len(plaintext)), SHA256: hex.EncodeToString(sum[:])}}
-	manifest := storedfiles.ManifestDigest(files)
+	sealedManifest, manifest, err := storedmanifest.SealManifest("request_1", files, key)
+	if err != nil {
+		t.Fatal(err)
+	}
 	prepared, err := storedfiles.Prepare(t.Context(), "request_1", manifest, []sender.Source{{Basename: "proof.bin", Size: int64(len(plaintext)), SHA256: sum, Reader: bytes.NewReader(plaintext)}}, key, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +214,7 @@ func storedControlTestDelivery(t *testing.T, plaintext []byte) (wire.Delivery, *
 	if err != nil {
 		t.Fatal(err)
 	}
-	return wire.Delivery{RequestID: "request_1", ManifestDigest: manifest, SourceMachineID: "machine_sender", SenderAccount: "account_sender", Files: files, Metadata: wire.Metadata{Parts: prepared.Parts, WriterPublic: signer.Public(), SealedKeys: map[string][]byte{"machine_recipient": sealed}}}, prepared, material
+	return wire.Delivery{RequestID: "request_1", ManifestDigest: manifest, SourceMachineID: "machine_sender", SenderAccount: "account_sender", SealedManifest: sealedManifest, FileCount: 1, TotalBytes: int64(len(plaintext)), Metadata: wire.Metadata{Parts: prepared.Parts, WriterPublic: signer.Public(), SealedKeys: map[string][]byte{"machine_recipient": sealed}}}, prepared, material
 }
 
 func storedControlTestProof(t *testing.T, r *http.Request, body []byte, public ed25519.PublicKey, seen *sync.Map) bool {

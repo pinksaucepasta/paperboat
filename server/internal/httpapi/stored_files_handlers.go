@@ -11,11 +11,24 @@ import (
 )
 
 func registerStoredSenderRoutes(mux *http.ServeMux, s *teaminbox.Service, read, write func(http.Handler) http.Handler) {
-	for _, action := range []string{"recipients", "metadata", "upload-urls", "uploaded"} {
+	mux.Handle("GET /v1/team-inbox/manifest-grants", read(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		noStore(w)
+		account, ok := vaultScopePrincipal(w, r)
+		if !ok {
+			return
+		}
+		grants, err := s.ManifestGrants(r.Context(), account, r.URL.Query()["request_id"])
+		if err != nil {
+			teamInboxError(w, r, err)
+			return
+		}
+		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"grants": grants}})
+	})))
+	for _, action := range []string{"recipients", "viewers", "metadata", "manifest-grants", "upload-urls", "uploaded"} {
 		action := action
 		method := http.MethodPost
 		guard := write
-		if action == "recipients" {
+		if action == "recipients" || action == "viewers" {
 			method = http.MethodGet
 			guard = read
 		}
@@ -34,6 +47,20 @@ func registerStoredSenderRoutes(mux *http.ServeMux, s *teaminbox.Service, read, 
 				var recipients []wire.Recipient
 				recipients, err = s.StoredRecipients(r.Context(), account, id)
 				out = map[string]any{"recipients": recipients}
+			case "viewers":
+				var viewers []teaminbox.ManifestViewer
+				viewers, err = s.StoredViewers(r.Context(), account, id)
+				out = map[string]any{"viewers": viewers}
+			case "manifest-grants":
+				var in struct {
+					Grants []teaminbox.ManifestGrantInput `json:"grants"`
+				}
+				if !decodeStrictJSON(w, r, &in) {
+					return
+				}
+				var granted int
+				granted, err = s.PutManifestGrants(r.Context(), account, id, in.Grants)
+				out = map[string]int{"granted": granted}
 			case "metadata":
 				var in wire.Metadata
 				if !decodeStrictJSON(w, r, &in) {

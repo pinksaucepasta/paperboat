@@ -8,6 +8,7 @@ import { ApiError, meQuery, useApiQuery, useMachine, useMachines, useWorkspace, 
 import {
   decideRequest,
   deleteInboxFile,
+  displayRequestFiles,
   downloadUrl,
   fileKeys,
   inboxLive,
@@ -18,6 +19,7 @@ import {
 } from "@/lib/files"
 import { formatBytes } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
+import { RequestFileName } from "@/components/files/request-files"
 import { SendFilesButton, SendFilesDialog, SendToMachineDialog } from "@/components/files/file-dialogs"
 import { DropOverlay, usePageFileDrop } from "@/components/file-drop"
 import { ShareDialog, ShareFileButton } from "@/components/files/share-dialog"
@@ -410,17 +412,13 @@ function RequestRow({ request, destination }: { request: InboxRequest; destinati
     },
     onError: (error) => errorToast("Couldn’t answer the request", error),
   })
-  const [first, ...rest] = request.files
-  const total = request.files.reduce((sum, file) => sum + file.size, 0)
+  const { totalBytes } = displayRequestFiles(request)
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 text-sm">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate">
-          <span className="font-medium">{first?.basename}</span>
-          {rest.length > 0 && ` and ${rest.length} more`}
-        </span>
+        <RequestFileName request={request} />
         <span className="text-xs text-muted-foreground">
-          A teammate wants to send {formatBytes(total)} to {destination} · expires{" "}
+          A teammate wants to send {formatBytes(totalBytes)} to {destination} · expires{" "}
           <Time iso={request.expires_at} relative />
         </span>
       </div>

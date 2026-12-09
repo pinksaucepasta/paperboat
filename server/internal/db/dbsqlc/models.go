@@ -201,6 +201,8 @@ type AuditStreamDestination struct {
 	FailingSince    sql.NullTime
 	AlertedAt       sql.NullTime
 	CreatedAt       time.Time
+	IncludeFlows    bool
+	FlowCursor      int64
 }
 
 type AuthRateLimit struct {
@@ -2789,6 +2791,10 @@ type SessionRecording struct {
 	State            string
 	DeletedAt        sql.NullTime
 	ArchivedSegments int64
+	Kind             string
+	CommandSealed    []byte
+	RunAs            sql.NullString
+	ExitCode         sql.NullInt32
 }
 
 type Shared443NamesV1 struct {
@@ -2940,6 +2946,14 @@ type TeamIdentityState struct {
 	RetryAfter      sql.NullTime
 }
 
+type TeamInboxManifestGrant struct {
+	RequestID     string
+	AccountID     string
+	SharingPublic []byte
+	Sealed        []byte
+	CreatedAt     time.Time
+}
+
 type TeamInboxPolicy struct {
 	AccountID    string
 	Acceptance   string
@@ -2994,6 +3008,9 @@ type TeamInboxRequest struct {
 	StoredMachineID        sql.NullString
 	StoredDeletedAt        sql.NullTime
 	StoredUploadUntil      sql.NullTime
+	SealedManifest         []byte
+	FileCount              sql.NullInt32
+	TotalBytes             sql.NullInt64
 }
 
 type TeamInboxSenderPolicy struct {

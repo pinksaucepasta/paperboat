@@ -130,6 +130,10 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		// The destination is known: its peer session dial overlaps hashing and the prepare call.
 		warmPeerSessionBeforeDescriptor(ctx.Context, dependencies.peerLocal, destination)
 	}
+	var sendMode <-chan sendModeAnswer
+	if destination.ID != sourceMachineID {
+		sendMode = askSendMode(ctx.Context, client, sourceMachineID, destination.ID)
+	}
 	preparedPaths := make([]string, len(paths))
 	for i, path := range paths {
 		preparedPaths[i], err = sendSourcePath(path)
@@ -165,6 +169,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 	operationID := newIdempotencyKey()
 	var acceptance api.TeamInboxRequest
 	var prepared_ *api.SendPrepareResponse
+	var storedKey []byte
 	if destination.ID == sourceMachineID {
 		// This computer is the destination: no descriptor, only the inbox request.
 		acceptance, err = retryWhileMachineOffline(ctx.Context, func() (api.TeamInboxRequest, error) {
@@ -174,9 +179,8 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		// One round trip replaces creating the inbox request, reading the transfer-mode preference and issuing the
 		// descriptor: each was a full trip to a control plane that can be 150 ms away.
 		var response api.SendPrepareResponse
-		response, err = retryWhileMachineOffline(ctx.Context, func() (api.SendPrepareResponse, error) {
-			return client.PrepareSend(ctx.Context, api.SendPrepareRequest{DestinationMachineID: destination.ID, SourceMachineID: sourceMachineID, SessionID: sessionID, RequestID: requestID, OperationID: operationID, BatchID: batchID, Files: requestFiles, ExpiresAt: serverclock.Now().UTC().Add(10 * time.Minute), TransferMode: unlimitedFlagMode(cobraCommand), DeclaredBytes: batchTotal(prepared.Sources)})
-		})
+		response, storedKey, err = prepareSend(ctx.Context, client, api.SendPrepareRequest{DestinationMachineID: destination.ID, SourceMachineID: sourceMachineID, SessionID: sessionID, RequestID: requestID, OperationID: operationID, BatchID: batchID, ExpiresAt: serverclock.Now().UTC().Add(10 * time.Minute), TransferMode: unlimitedFlagMode(cobraCommand), DeclaredBytes: batchTotal(prepared.Sources)}, requestFiles, sendMode)
+		defer clear(storedKey)
 		acceptance, prepared_ = response.Request, &response
 		if acceptance.Status == "consumed" {
 			// A retried call after a lost answer: the approval was consumed by the first one and the descriptor is minted again.
@@ -190,7 +194,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		return friendlyCommandError(forTransferMachine(ctx.Context, client, sessionID, destination.Alias, err))
 	}
 	if acceptance.Stored {
-		return sendStoredFiles(ctx.Context, cobraCommand, client, acceptance, prepared.Sources, destination.Alias, jsonOutput)
+		return sendStoredFiles(ctx.Context, cobraCommand, client, acceptance, prepared.Sources, storedKey, destination.Alias, jsonOutput)
 	}
 	if noWait, _ := cobraCommand.Flags().GetBool("no-wait"); noWait && acceptance.Status == "pending" {
 		fmt.Fprintf(cobraCommand.ErrOrStderr(), "Asked %s to approve (%s). Nothing was sent yet: run the same pb send again once it is approved.\n", destination.Alias, acceptance.RequestID)

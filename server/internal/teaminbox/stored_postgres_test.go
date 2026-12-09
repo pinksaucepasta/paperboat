@@ -157,13 +157,16 @@ func (f *storedFixture) exec(query string, args ...any) {
 		f.t.Fatal(err)
 	}
 }
-func (f *storedFixture) create() (Request, error) {
+
+// input is a stored send of one 5-byte file: the sealed list stands in for the sender's ciphertext.
+func (f *storedFixture) input() RequestInput {
 	id := uuid.NewString()
-	return f.s.Create(f.ctx, RequestInput{RequestID: "request_" + id, OperationID: "op_" + id,
+	return RequestInput{RequestID: "request_" + id, OperationID: "op_" + id,
 		SenderAccount: f.sender, SourceMachineID: f.source, DestinationMachineID: f.destination,
-		BatchID: "fb_" + id, Files: []File{{Basename: "proof.txt", Size: 5, SHA256: strings.Repeat("ab", 32)}},
-		ExpiresAt: f.now.Add(time.Hour)})
+		BatchID: "fb_" + id, SealedManifest: bytes.Repeat([]byte{7}, 1052), FileCount: 1, TotalBytes: 5,
+		ExpiresAt: f.now.Add(time.Hour)}
 }
+func (f *storedFixture) create() (Request, error) { return f.s.Create(f.ctx, f.input()) }
 func (f *storedFixture) metadata() wire.Metadata {
 	return wire.Metadata{WriterPublic: bytes.Clone(f.writer),
 		Parts:      []wire.Part{{Index: 0, File: 0, Offset: 0, Bytes: 33, SHA256: strings.Repeat("cd", 32)}},
@@ -191,13 +194,16 @@ func (f *storedFixture) uploaded() Request {
 
 func TestPostgresStoredCreateOfflineAndFrozenManifest(t *testing.T) {
 	f := newStoredFixture(t)
+	live := f.input()
+	live.SealedManifest, live.FileCount, live.TotalBytes = nil, 0, 0
+	live.Files = []File{{Basename: "proof.txt", Size: 5, SHA256: strings.Repeat("ab", 32)}}
 	f.s.SetBuckets(nil)
-	if _, err := f.create(); !errors.Is(err, ErrOffline) {
+	if _, err := f.s.Create(f.ctx, live); !errors.Is(err, ErrOffline) {
 		t.Fatalf("offline without a bucket: %v", err)
 	}
 	f.s.SetBuckets(f.b)
 	f.b.enabled = false
-	if _, err := f.create(); !errors.Is(err, ErrOffline) {
+	if _, err := f.s.Create(f.ctx, live); !errors.Is(err, ErrOffline) {
 		t.Fatalf("offline with files disabled: %v", err)
 	}
 	f.b.enabled = true

@@ -230,6 +230,7 @@ var publicAPIMessages = map[string]string{
 	"public_tcp_limit_reached":        "This workspace's plan limit for public TCP tunnels is reached. Stop one you no longer need, upgrade under Billing in the Paperboat console, or run your own tunnel edge (self-hosted tunnels are not limited).",
 	"preview_limit_reached":           "This workspace's plan limit for running previews and tunnels is reached. Stop one you no longer need, or upgrade under Billing in the Paperboat console.",
 	"conflict":                        "The resource state changed. Refresh it and try again.",
+	"send_mode_changed":               "The recipient's team changed how it receives files during this send. Retry the transfer.",
 	"route_conflict":                  "The route conflicts with an existing route on this hostname (one hostname serves either HTTP or TLS passthrough, and its TCP route once). Remove that route, or create a separate tunnel with `pb tunnel create <name> --from tcp://<host:port>`.",
 	"config_compare_stale":            "The conflict changed before it could be compared. Run `pb config conflict list` and compare the current conflict.",
 	"config_compare_host_unavailable": "The machine with the conflict is offline or not connected. Start Paperboat on it, then compare again.",
