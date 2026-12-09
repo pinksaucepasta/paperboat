@@ -50,7 +50,9 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 		if directory == "" {
 			directory, storageErr = processDiagnosticsDirectory(ctx, command)
 		}
-		if storageErr == nil {
+		if storageErr == nil && notInstalled() && strings.HasPrefix(directory, filepath.Clean(statedir.Base())+string(filepath.Separator)) {
+			recorder = diagnostics.NewMemoryRecorder() // before install: nothing may create the state directory
+		} else if storageErr == nil {
 			reporter.PersistFloodState(filepath.Join(directory, "sentry-flood.json"))
 			recorder, storageErr = diagnostics.NewRecorder(diagnostics.DiskConfig{Directory: directory, OwnerUID: os.Geteuid()})
 		}
@@ -312,6 +314,16 @@ func diagnosticsStayInMemory(command *cobra.Command, args []string, goos string)
 // root created there (user/runtime/daemon/diagnostics) left the login user unable to create its own state. root
 // reports whether the process is such a root process; before an install there is no root/ and the diagnostics stay
 // in memory.
+// notInstalled: a system layout (Linux, macOS; not user mode) with no root/ yet. Before `pb install` no account may
+// create anything in the state directory, so diagnostics stay in memory, without a warning on every command.
+func notInstalled() bool {
+	if runtime.GOOS == "windows" || usermode.Enabled() {
+		return false
+	}
+	info, err := os.Lstat(statedir.RootDir())
+	return err != nil || !info.IsDir()
+}
+
 func rootDiagnosticsDirectory(ctx context.Context) (directory string, root bool, err error) {
 	if runtime.GOOS == "windows" || hostDependenciesOf(ctx).euid() != 0 || usermode.Enabled() {
 		return "", false, nil

@@ -41,9 +41,11 @@ type Platform interface {
 	// RunUserDir runs `pb daemon __userdir <op>` (ensure | wipe | machine-proof) as the login user and returns its
 	// stdout (bounded). machine-proof prints the signed proof for paperboatd's own control-plane calls (P8).
 	RunUserDir(ctx context.Context, install statedir.Install, op string, stdin []byte) ([]byte, error)
-	// ChownUserTree changes user/ to a new login user for set-user only: fd walk, AT_SYMLINK_NOFOLLOW, skips files
-	// with more than one link.
-	ChownUserTree(install statedir.Install, to statedir.Install) error
+	// ParkUserDir (set-user only) moves the old login user's user/ out of every login user's reach in one atomic
+	// step, without opening anything inside it (Unix: rename into root/previous-users/, root-only 0700). PrepareDirs
+	// and `__userdir ensure` then make a fresh user/ for the new login user; nothing of the old account's inodes is
+	// ever handed over.
+	ParkUserDir(install statedir.Install) error
 	// KeepAwake applies or clears the keep-awake policy (absorbed host-service appliers).
 	KeepAwake(ctx context.Context, on bool) error
 	// Restart replaces the running paperboatd after an update or rollback: Unix syscall.Exec in place (PID 1 in a

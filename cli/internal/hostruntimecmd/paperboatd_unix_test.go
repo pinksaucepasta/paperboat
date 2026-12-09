@@ -5,6 +5,7 @@ package hostruntimecmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -260,11 +261,14 @@ func TestPaperboatdSetUserOrder(t *testing.T) {
 	if err != nil {
 		t.Skip("no account name:", err)
 	}
+	if os.Geteuid() == 0 {
+		current = "nobody" // root is never the login user
+	}
 	if err := d.SetUser(context.Background(), adminapi.SetUserArgs{User: current}); err != nil {
 		t.Fatal(err)
 	}
 	calls, _, _ := platform.snapshot()
-	want := []string{"stop-sessions", "chown alice->" + current, "prepare", "userdir ensure", "start-sessions"}
+	want := []string{"stop-sessions", "park alice", "prepare", "userdir ensure", "start-sessions"}
 	if strings.Join(calls, ",") != strings.Join(want, ",") {
 		t.Fatalf("set-user ran %q; want %q", calls, want)
 	}
@@ -276,6 +280,18 @@ func TestPaperboatdSetUserOrder(t *testing.T) {
 	}
 	if err := d.SetUser(context.Background(), adminapi.SetUserArgs{User: "../etc"}); err == nil {
 		t.Fatal("set-user accepted a path")
+	}
+	// Parking fails: the record goes back to the current account, which keeps its tree and runs again.
+	platform.parkErr = errors.New("rename failed")
+	platform.clearCalls()
+	if err := d.SetUser(context.Background(), adminapi.SetUserArgs{User: current}); err == nil {
+		t.Fatal("set-user succeeded although its state could not be moved aside")
+	}
+	if read, err := statedir.ReadInstall(); err != nil || read.LoginUser != current || d.LoginUser() != current {
+		t.Fatalf("after a failed park: recorded %+v (%v), running as %s", read, err, d.LoginUser())
+	}
+	if calls, _, _ := platform.snapshot(); strings.Contains(strings.Join(calls, ","), "prepare") {
+		t.Fatalf("a failed park still prepared a new tree: %q", calls)
 	}
 }
 

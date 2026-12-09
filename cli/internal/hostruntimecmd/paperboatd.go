@@ -8,10 +8,12 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
@@ -90,6 +92,8 @@ type paperboatd struct {
 	removeRecipe func(context.Context) error
 	// trust re-runs the in-process guard's browser trust (machineguard.Trust; a test seam).
 	trust func(context.Context) error
+	// applySupplied installs an administrator's release file (rootupdate.ApplySupplied; a test seam).
+	applySupplied func(ctx context.Context, path string, force bool) (json.RawMessage, error)
 
 	// stopRun ends run (a rollback whose restart returned); exitCode is RunPaperboatd's status then.
 	stopRun  func()
@@ -101,7 +105,7 @@ func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout
 		platform: platform, record: record, stdout: stdout, stderr: stderr,
 		backoffMin: time.Second, backoffMax: 30 * time.Second, now: time.Now,
 		stopping: map[supervisor.HostChild]bool{}, wake: make(chan struct{}, 1), serve: adminapi.Serve,
-		removeRecipe: recipeenv.Remove, trust: machineguard.Trust,
+		removeRecipe: recipeenv.Remove, trust: machineguard.Trust, applySupplied: rootupdate.ApplySupplied,
 	}
 }
 
@@ -397,8 +401,9 @@ func (d *paperboatd) Uninstall(ctx context.Context) error {
 	return err
 }
 
-// SetUser changes the login user: stop both children, hand user/ to the new account (fd walk, no links), record
-// it, prepare its directories, start again. Terminals of the old account end.
+// SetUser changes the login user: stop both children, record the new account, move the old account's user/ out of
+// reach (Platform.ParkUserDir) and give the new account a fresh one, start again. Terminals of the old account end
+// and this computer is signed out: the new account signs in or pairs again.
 func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) error {
 	if !d.platform.Root() {
 		return errUnavailableUserMode
@@ -416,11 +421,13 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 		if err := d.platform.StopSessions(ctx, previous); err != nil {
 			fmt.Fprintln(d.stderr, "paperboatd: stopping the sessions child:", err)
 		}
-		if err := d.platform.ChownUserTree(previous, next); err != nil {
-			return err
-		}
+		// Record first, then park the old tree; if parking fails the old record goes back, so the record and user/
+		// always name the same account.
 		if err := statedir.WriteInstall(next); err != nil {
 			return err
+		}
+		if err := d.platform.ParkUserDir(previous); err != nil {
+			return errors.Join(fmt.Errorf("moving %s's Paperboat state aside failed: %w", previous.LoginUser, err), statedir.WriteInstall(previous))
 		}
 		d.mu.Lock()
 		d.record = next
@@ -519,6 +526,18 @@ func checkSSHPrincipal(principal, machineID string) error {
 	return nil
 }
 
+// UpdateFrom is OpUpdateFrom (administrator): rootupdate opens the named release file without following links and
+// verifies it exactly as a downloaded release before installing it.
+func (d *paperboatd) UpdateFrom(ctx context.Context, args adminapi.UpdateFromArgs) (json.RawMessage, error) {
+	if !d.platform.Root() {
+		return nil, errUnavailableUserMode
+	}
+	if !filepath.IsAbs(args.Path) || filepath.Clean(args.Path) != args.Path || len(args.Path) > 4096 {
+		return nil, paperboatdRefusal("name the release file by its absolute path")
+	}
+	return d.applySupplied(ctx, args.Path, args.Force)
+}
+
 // UpdateSettings is OpUpdateSettings: automatic updates on or off and the maintenance time, in root/update.
 func (d *paperboatd) UpdateSettings(ctx context.Context, args adminapi.UpdateSettingsArgs) error {
 	if !d.platform.Root() {
@@ -597,8 +616,18 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 	if err != nil {
 		return fail(err)
 	}
-	if err := platform.PrepareDirs(record); err != nil {
-		return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err))
+	prepare := func() int {
+		if err := platform.PrepareDirs(record); err != nil {
+			return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err))
+		}
+		return 0
+	}
+	// Without hooks PrepareDirs also makes root's side, which the update check needs; with them (Unix) root's side
+	// is already verified, so nothing touches user/ (a login user's FUSE mount could hang root) before EarlyStart.
+	if hooks == nil {
+		if code := prepare(); code != 0 {
+			return code
+		}
 	}
 	root := platform.Root()
 	if root {
@@ -616,6 +645,16 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 			fmt.Fprintln(stderr, "paperboatd: keeping the computer awake failed:", err)
 		}
 		defer func() { _ = platform.KeepAwake(context.Background(), false) }()
+	}
+	if hooks != nil {
+		if code := prepare(); code != 0 {
+			return code
+		}
+	}
+	if hooks != nil && testing.Testing() {
+		// The children are this executable: in a test binary they would run the whole test suite again, each
+		// starting more (a fork bomb). Tests drive paperboatd through fake platforms instead.
+		return fail(paperboatdRefusal("paperboatd does not start its children from a test binary"))
 	}
 	d := newPaperboatd(platform, record, stdout, stderr)
 	if hooks != nil {
