@@ -902,7 +902,10 @@ func verifyWindowsStableBinary(ctx context.Context, path string, target workerup
 	if err := verifyWindowsActivationComponent(ctx, path, target); err != nil {
 		return err
 	}
-	if !windowsMachineFileSecurityMatches(path, windowsStableBinaryDACL(ownerSID)) {
+	// The command slot is Users read/execute (P-17); a slot written before that
+	// keeps the enrolled-user policy until it is next replaced.
+	if !windowsMachineFileSecurityMatches(path, windowsStableBinaryDACL("BU")) &&
+		!windowsMachineFileSecurityMatches(path, windowsStableBinaryDACL(ownerSID)) {
 		return fmt.Errorf("protected Windows binary ACL: %w", errInvalidWindowsActivation)
 	}
 	return nil
@@ -910,8 +913,8 @@ func verifyWindowsStableBinary(ctx context.Context, path string, target workerup
 
 // Immutable native pins are produced by release staging (Users read/execute)
 // or installation staging (enrolled user read/execute). Both require SYSTEM
-// ownership and the exact protected read-only policy; canonical binaries keep
-// their separate enrolled-user policy.
+// ownership and the exact protected read-only policy. The command slot
+// (verifyWindowsStableBinary) accepts the same two policies.
 func verifyWindowsPinnedBinary(ctx context.Context, path string, target workerupdate.ComponentTarget, ownerSID string) error {
 	if err := verifyWindowsActivationComponent(ctx, path, target); err != nil {
 		return err
