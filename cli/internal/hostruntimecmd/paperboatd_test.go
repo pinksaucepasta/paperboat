@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +17,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
 type fakeHost struct {
@@ -217,7 +220,7 @@ func TestPaperboatdResetOrder(t *testing.T) {
 
 // Uninstall stops both children and never starts the host child again (the root CLI then removes everything).
 func TestPaperboatdUninstallStopsBothChildrenForGood(t *testing.T) {
-	platform := &fakePlatform{}
+	platform := &fakePlatform{root: true}
 	d := testPaperboatd(t, platform)
 	d.backoffMin = 10 * time.Millisecond
 	stop := supervise(t, d)
@@ -228,7 +231,7 @@ func TestPaperboatdUninstallStopsBothChildrenForGood(t *testing.T) {
 	}
 	time.Sleep(100 * time.Millisecond)
 	calls, hosts, _ := platform.snapshot()
-	if len(hosts) != 1 || hosts[0].stops != 1 || calls[len(calls)-1] != "stop-sessions" {
+	if len(hosts) != 1 || hosts[0].stops != 1 || len(calls) < 2 || calls[len(calls)-2] != "stop-sessions" || calls[len(calls)-1] != "recipe-remove" {
 		t.Fatalf("after uninstall: %d hosts, %d stops, calls %q", len(hosts), hosts[0].stops, calls)
 	}
 }
@@ -242,6 +245,7 @@ func TestPaperboatdRootOnlyOperations(t *testing.T) {
 		"recipe-bind":   d.RecipeBind(ctx, adminapi.RecipeBindArgs{Token: "pbr_x"}),
 		"recipe-remove": d.RecipeRemove(ctx),
 		"set-channel":   d.SetChannel(ctx, adminapi.SetChannelArgs{Channel: "beta"}),
+		"trust":         d.Trust(ctx),
 	} {
 		if !errors.Is(err, errUnavailableUserMode) {
 			t.Fatalf("%s in user mode: %v", name, err)
@@ -331,11 +335,11 @@ func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
 	platform := &sshPlatform{fakePlatform: &fakePlatform{root: true}}
 	d := testPaperboatd(t, platform.fakePlatform)
 	d.platform = platform
-	args := adminapi.SSHAuthorizedKeysArgs{Keys: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICnkiJ/UtZwiQ/0tyocQJvewUNn9R0LuiKNQOxRYt+jK"}, Principal: "alice"}
-	if err := d.SSHAuthorizedKeys(context.Background(), args); err != nil || platform.got.Principal != "alice" {
+	args := adminapi.SSHAuthorizedKeysArgs{Keys: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICnkiJ/UtZwiQ/0tyocQJvewUNn9R0LuiKNQOxRYt+jK"}, Principal: "pb:m-test"}
+	if err := d.SSHAuthorizedKeys(context.Background(), args); err != nil || platform.got.Principal != "pb:m-test" {
 		t.Fatalf("reconcile: %v (%+v)", err, platform.got)
 	}
-	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{Keys: make([]string, 65), Principal: "alice"}); err == nil {
+	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{Keys: make([]string, 65), Principal: "pb:m-test"}); err == nil {
 		t.Fatal("65 keys were accepted")
 	}
 	plain := testPaperboatd(t, &fakePlatform{root: true})
@@ -346,6 +350,11 @@ func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
 	user := testPaperboatd(t, &fakePlatform{root: false})
 	if err := user.UpdateSettings(context.Background(), adminapi.UpdateSettingsArgs{Enabled: &enabled}); !errors.Is(err, errUnavailableUserMode) {
 		t.Fatalf("update settings in user mode: %v", err)
+	}
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		// The update state directory must be the service's own (rootupdate): here the test's account owns root/, which
+		// the trusted-owner rule accepts only in user mode.
+		t.Setenv(usermode.Env, "1")
 	}
 	if err := plain.UpdateSettings(context.Background(), adminapi.UpdateSettingsArgs{Enabled: &enabled}); err != nil {
 		t.Fatal(err)
@@ -456,4 +465,23 @@ func TestPaperboatdPausedSpansTheDeliberateGap(t *testing.T) {
 	}
 	third.exit() // a crash before its ready line
 	waitFor(t, "a crash to end the pause", func() bool { return !d.updatePaused() })
+}
+
+// Trust re-runs the in-process guard's browser trust; a trust still waiting at the screen is the admin API's
+// ErrTrustPending (the CLI prints the approve-at-the-computer message), anything else passes through.
+func TestPaperboatdTrust(t *testing.T) {
+	d := testPaperboatd(t, &fakePlatform{root: true})
+	var result error
+	d.trust = func(context.Context) error { return result }
+	if err := d.Trust(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	result = fmt.Errorf("guard: %w", machineguard.ErrTrustPending)
+	if err := d.Trust(context.Background()); !errors.Is(err, adminapi.ErrTrustPending) {
+		t.Fatalf("pending trust = %v", err)
+	}
+	result = errors.New("keychain failed")
+	if err := d.Trust(context.Background()); err == nil || errors.Is(err, adminapi.ErrTrustPending) {
+		t.Fatalf("failed trust = %v", err)
+	}
 }

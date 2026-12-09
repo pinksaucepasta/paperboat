@@ -88,6 +88,8 @@ type paperboatd struct {
 	serve func(context.Context, net.Listener, adminapi.Supervisor) error
 	// removeRecipe removes the machine-wide recipe ENV and binding on reset (recipeenv.Remove; a test seam).
 	removeRecipe func(context.Context) error
+	// trust re-runs the in-process guard's browser trust (machineguard.Trust; a test seam).
+	trust func(context.Context) error
 
 	// stopRun ends run (a rollback whose restart returned); exitCode is RunPaperboatd's status then.
 	stopRun  func()
@@ -99,7 +101,7 @@ func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout
 		platform: platform, record: record, stdout: stdout, stderr: stderr,
 		backoffMin: time.Second, backoffMax: 30 * time.Second, now: time.Now,
 		stopping: map[supervisor.HostChild]bool{}, wake: make(chan struct{}, 1), serve: adminapi.Serve,
-		removeRecipe: recipeenv.Remove,
+		removeRecipe: recipeenv.Remove, trust: machineguard.Trust,
 	}
 }
 
@@ -386,7 +388,11 @@ func (d *paperboatd) Uninstall(ctx context.Context) error {
 	d.mu.Lock()
 	d.retired = true
 	d.mu.Unlock()
-	return errors.Join(d.stopHost(ctx), d.platform.StopSessions(ctx, d.current()))
+	err := errors.Join(d.stopHost(ctx), d.platform.StopSessions(ctx, d.current()))
+	if d.platform.Root() {
+		err = errors.Join(err, d.removeRecipe(ctx)) // no machine-wide recipe ENV outlives the install
+	}
+	return err
 }
 
 // SetUser changes the login user: stop both children, hand user/ to the new account (fd walk, no links), record
@@ -480,6 +486,19 @@ func (d *paperboatd) SSHAuthorizedKeys(ctx context.Context, args adminapi.SSHAut
 		return errNoSSHKeys
 	}
 	_, err := keys.ReconcileSSHAuthorizedKeys(ctx, args)
+	return err
+}
+
+// Trust is OpTrust (`pb trust`): the in-process machine guard prepares its local CA again and may ask at the
+// screen (macOS keychain prompt). A trust still waiting for that answer is adminapi.ErrTrustPending.
+func (d *paperboatd) Trust(ctx context.Context) error {
+	if !d.platform.Root() {
+		return errUnavailableUserMode
+	}
+	err := d.trust(ctx)
+	if errors.Is(err, machineguard.ErrTrustPending) {
+		return fmt.Errorf("%w: %w", adminapi.ErrTrustPending, err)
+	}
 	return err
 }
 
