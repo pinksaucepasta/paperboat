@@ -3,12 +3,13 @@
 package hostinstall
 
 import (
-	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
-	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
-	"golang.org/x/sys/windows"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
+	"golang.org/x/sys/windows"
 )
 
 func TestNativeCarrierLockPublication(t *testing.T) {

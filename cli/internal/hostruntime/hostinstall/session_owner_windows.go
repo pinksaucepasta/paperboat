@@ -4,14 +4,15 @@ package hostinstall
 
 import (
 	"context"
+	"path/filepath"
+	"runtime"
+	"strings"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"golang.org/x/sys/windows"
-	"path/filepath"
-	"runtime"
-	"strings"
 )
 
 // WindowsSessionOwnerInstance names the one session-owner family of the system install.

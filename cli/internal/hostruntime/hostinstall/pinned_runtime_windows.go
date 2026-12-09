@@ -5,13 +5,14 @@ package hostinstall
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsfirewall"
 	"golang.org/x/sys/windows"
-	"os"
-	"path/filepath"
-	"strings"
 )
 
 // WindowsPinnedRuntimePath is the sole immutable runtime image shape used by

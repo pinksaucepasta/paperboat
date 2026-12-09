@@ -1,11 +1,14 @@
+//go:build windows
+
 package hostinstall
 
 import (
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"os"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 )

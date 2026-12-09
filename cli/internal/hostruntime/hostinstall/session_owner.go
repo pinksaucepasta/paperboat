@@ -1,14 +1,15 @@
-//go:build linux || darwin || windows
+//go:build windows
 
 package hostinstall
 
 import (
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"os"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 )
 
 func startPreparedSessionOwner(ctx context.Context, c sessionowner.Catalog, d sessionowner.Descriptor) error {

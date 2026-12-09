@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"time"
 
@@ -252,7 +251,7 @@ func runUpdated(ctx context.Context, args []string, _ io.Writer, stderr io.Write
 		return hostinstall.PreparedUpdateRecoveryStarted(ctx, uid, previousSource, candidateSource)
 	}, RecoverPrepared: func(ctx context.Context) (installsource.Source, error) {
 		return hostinstall.RecoverPreparedUpdate(ctx, uid)
-	}, LoadInstalledSource: loadInstalledSource, ApplyPrepared: applyPrepared, RecoveryExecutable: recoveryExecutable, AutomaticUpdates: installedSource.AutomaticUpdates, StateRoot: stateRoot, Binary: binary, BinaryRollback: binaryRollback, BinaryStaged: binaryStaged, Active: active, WorkerUID: uid, WorkerGID: gid, SocketPath: socket, Token: token, OwnerStoppedFile: filepath.Join(filepath.Dir(tokenPath), "hostd", hostdproto.OwnerStoppedFile), RepositoryURL: repository, MachineID: machineID, Health: updated.HTTPHealth{Endpoint: healthURL}, ControlSocket: controlSocket, Participants: participants, ActivationController: service.UnixUpdateActivator{Platform: runtime.GOOS, UID: uid, Runner: service.ExecRunner{}}, Environment: environment, RefreshManuals: refreshManuals, ReconcileCarrier: func(ownerCtx context.Context) error {
+	}, LoadInstalledSource: loadInstalledSource, ApplyPrepared: applyPrepared, RecoveryExecutable: recoveryExecutable, AutomaticUpdates: installedSource.AutomaticUpdates, StateRoot: stateRoot, Binary: binary, BinaryRollback: binaryRollback, BinaryStaged: binaryStaged, Active: active, WorkerUID: uid, WorkerGID: gid, SocketPath: socket, Token: token, OwnerStoppedFile: filepath.Join(filepath.Dir(tokenPath), "hostd", hostdproto.OwnerStoppedFile), RepositoryURL: repository, MachineID: machineID, Health: updated.HTTPHealth{Endpoint: healthURL}, ControlSocket: controlSocket, Participants: participants /* TODO(l9-p7): the update activator unit was deleted by P5 */, Environment: environment, RefreshManuals: refreshManuals, ReconcileCarrier: func(ownerCtx context.Context) error {
 		return hostinstall.ReconcileInstalledCarrier(ownerCtx)
 	}, SessionOwners: func(ownerCtx context.Context) (sessionowner.Coordinator, error) {
 		return hostinstall.InstalledSessionOwnerCoordinator(ownerCtx, uid)

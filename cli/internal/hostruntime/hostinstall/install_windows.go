@@ -14,7 +14,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"io"
 	"net"
 	"os"
@@ -26,6 +25,8 @@ import (
 	"strings"
 	"time"
 	"unsafe"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"

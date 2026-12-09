@@ -1,4 +1,4 @@
-//go:build linux || darwin || windows
+//go:build windows
 
 package hostinstall
 
@@ -6,8 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"os"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 )

@@ -1,12 +1,13 @@
-//go:build darwin || linux || windows
+//go:build windows
 
 package hostinstall
 
 import (
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
 type recordingUndo struct{ restored, discarded bool }

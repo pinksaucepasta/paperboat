@@ -2,11 +2,12 @@ package hostinstall
 
 import (
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 )
 
 type suppliedSourcePrivateError struct{}
