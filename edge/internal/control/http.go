@@ -77,6 +77,9 @@ type HTTPConfig struct {
 	// Requests the server refuses from an unready node (browser access, private access grants,
 	// on-demand certificates) wait for it within their own context.
 	NodeReady <-chan struct{}
+	// CarrierTunnelHost is this node's HTTPS carrier tunnel name ("" when it serves none): runtime and endpoint
+	// admissions may list that tunnel after h2 and h3 (ExpectedRuntimeAdmissionOnNode).
+	CarrierTunnelHost string
 }
 
 type HTTPClient struct {
@@ -94,6 +97,7 @@ type HTTPClient struct {
 	controlFailure func(context.Context, string, error)
 	controlTrace   func(context.Context, string) (string, string, func(string, string))
 	nodeReady      <-chan struct{}
+	tunnelHost     string
 	signerMu       sync.RWMutex
 	signer         DistributionRequestSigner
 	// routesVersion and routesHeld are the last canonical route answer; the server answers
@@ -167,7 +171,7 @@ func NewHTTPClient(config HTTPConfig) (*HTTPClient, error) {
 	ingress.Timeout = max(config.Timeout, connectorprotocol.IngressFetchTimeout)
 	longPoll := *client
 	longPoll.Timeout = 0
-	return &HTTPClient{base: base, credential: config.Credential, client: client, onDemand: &onDemand, ingress: &ingress, longPoll: &longPoll, controlTrace: config.ControlTrace, controlFailure: config.ControlFailure, nodeReady: config.NodeReady}, nil
+	return &HTTPClient{base: base, credential: config.Credential, client: client, onDemand: &onDemand, ingress: &ingress, longPoll: &longPoll, controlTrace: config.ControlTrace, controlFailure: config.ControlFailure, nodeReady: config.NodeReady, tunnelHost: config.CarrierTunnelHost}, nil
 }
 
 // ErrNodeNotReady means the request was not sent because the edge process is not ready yet.

@@ -330,7 +330,9 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	// nodeReady is closed by nodeWorker once the server has recorded this process as ready.
 	// Everything the server refuses from an unready node waits on it.
 	nodeReady := make(chan struct{})
-	client, err := control.NewHTTPClient(control.HTTPConfig{NodeReady: nodeReady, BaseURL: deployment.ControlURL, Credential: credential, Timeout: deployment.ControlTimeout, TLS: tlsConfig, ControlTrace: controlTrace, ControlFailure: func(ctx context.Context, reference string, err error) {
+	// Empty when this node has no tunnel name (an address as its host, or no runtime domain): no tunnel then.
+	tunnelHost, _ := carrierTunnelHost(deployment.ConnectorAdvertiseHost, deployment.RuntimeBaseDomain)
+	client, err := control.NewHTTPClient(control.HTTPConfig{CarrierTunnelHost: tunnelHost, NodeReady: nodeReady, BaseURL: deployment.ControlURL, Credential: credential, Timeout: deployment.ControlTimeout, TLS: tlsConfig, ControlTrace: controlTrace, ControlFailure: func(ctx context.Context, reference string, err error) {
 		reporter.ObserveFailure(reporting.WithSupportReference(ctx, reference), "control_request", err)
 	}})
 	if err != nil {
@@ -508,7 +510,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		case tunnelWake <- struct{}{}:
 		default: // a wake is already pending
 		}
-	}, Reporter: reporter, Source: client, Expected: runtimeExpected, Routes: runtimeRoutes, Endpoints: previewRoutes, BrowserTerminalHub: browserTerminalHub, Interval: deployment.ControlInterval, EndpointInterval: deployment.PreviewCarrierPollInterval(), Timeout: deployment.ControlTimeout,
+	}, Reporter: reporter, Source: client, Expected: runtimeExpected, CarrierTunnelHost: tunnelHost, Routes: runtimeRoutes, Endpoints: previewRoutes, BrowserTerminalHub: browserTerminalHub, Interval: deployment.ControlInterval, EndpointInterval: deployment.PreviewCarrierPollInterval(), Timeout: deployment.ControlTimeout,
 		OnPull: func(pull uint64, admissions, previous int) {
 			edgetelemetry.Log(context.Background(), sharedtelemetry.SeverityInfo, "runtime_admission_pull", sharedtelemetry.OutcomeSuccess, "pull", pull, "admissions", admissions, "previous", previous)
 		}}
@@ -561,8 +563,6 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		}
 		return false
 	}
-	// Empty when this node has no tunnel name (an address as its host, or no runtime domain): no tunnel then.
-	tunnelHost, _ := carrierTunnelHost(deployment.ConnectorAdvertiseHost, deployment.RuntimeBaseDomain)
 	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{RouteGrace: routeGrace, HoldableName: holdableName, OnFailure: func(ctx context.Context, phase string, cause error) {
 		switch phase {
 		case "public_tcp_reconcile", "public_tcp_listener", "public_tcp_stream", "tls_dispatch":
