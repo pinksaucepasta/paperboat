@@ -11,8 +11,8 @@ import (
 	"strings"
 )
 
-// writeTemp copies src into a new temporary file in dir (mode 0755), fsyncs it and returns its path. The caller
-// renames it into place or removes it.
+// writeTemp copies src into a new temporary file in dir (mode 0700: only root runs it until it is verified and
+// swapIn makes it 0755), fsyncs it and returns its path. The caller renames it into place or removes it.
 func writeTemp(dir, prefix string, src io.Reader, limit int64) (string, int64, string, error) {
 	//paperboat:allow-source-policy atomic-replacement owner=rootupdate reason=same-directory-temp-for-atomic-binary-replace
 	file, err := os.CreateTemp(dir, prefix)
@@ -25,7 +25,7 @@ func writeTemp(dir, prefix string, src io.Reader, limit int64) (string, int64, s
 		os.Remove(path)
 		return "", 0, "", err
 	}
-	if err := file.Chmod(0o755); err != nil {
+	if err := file.Chmod(0o700); err != nil {
 		return fail(err)
 	}
 	hash := sha256.New()

@@ -9,6 +9,9 @@ import (
 	"testing"
 )
 
+// tempDir is t.TempDir(): only Windows needs the long form.
+func tempDir(t *testing.T) string { return t.TempDir() }
+
 // trustOwner: a file the test user creates is already owned by the daemon's owner (user mode).
 func trustOwner(*testing.T, string) {}
 
@@ -51,4 +54,27 @@ func TestApplySuppliedRefusesALinkAndAPipe(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.refuse(pipe, true, ErrInvalidSupplied)
+}
+
+// A link above the file that an untrusted account owns is refused before the path is resolved; a path without one,
+// or whose links are all trusted, passes.
+func TestCheckLinkOwnersRefusesAnUntrustedLink(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("runs as root: root-owned system links (macOS /var) would count as untrusted")
+	}
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	notMe := func(uid uint32) bool { return uid != uint32(os.Getuid()) }
+	if err := checkLinkOwners(link, notMe); err == nil {
+		t.Fatal("a link owned by an untrusted account was accepted")
+	}
+	if err := checkLinkOwners(real, notMe); err != nil {
+		t.Fatalf("a path without an untrusted link: %v", err)
+	}
+	if err := checkLinkOwners(link, func(uint32) bool { return true }); err != nil {
+		t.Fatalf("a trusted link: %v", err)
+	}
 }

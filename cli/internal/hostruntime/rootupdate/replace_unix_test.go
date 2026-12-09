@@ -3,6 +3,7 @@
 package rootupdate
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -36,5 +37,27 @@ func TestCleanupRemovesStagedLeftovers(t *testing.T) {
 	}
 	if _, err := os.Lstat(binary); err != nil {
 		t.Fatal("removed the binary")
+	}
+}
+
+// A staged build stays 0700 (root only) until swapIn renames it into place; the installed binary is 0755.
+func TestStagedBinaryIsPrivateUntilSwappedIn(t *testing.T) {
+	h := setup(t, oldVersion)
+	original := swapStaged
+	t.Cleanup(func() { swapStaged = original })
+	var staged os.FileMode
+	swapStaged = func(path, binary, version string) error {
+		if info, err := os.Stat(path); err == nil {
+			staged = info.Mode().Perm()
+		}
+		return original(path, binary, version)
+	}
+	if _, err := New(h.deps).Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	info, err := os.Stat(h.binary)
+	if err != nil || staged != 0o700 || info.Mode().Perm() != 0o755 {
+		t.Fatalf("staged mode %v, installed %v, %v", staged, info, err)
 	}
 }
