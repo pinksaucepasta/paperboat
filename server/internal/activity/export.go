@@ -145,11 +145,13 @@ func (e *encoder) close() error {
 	return err
 }
 
-// CSVSafe stops spreadsheet formula injection: a cell starting with = + - @ or a tab is prefixed
-// with an apostrophe (OWASP CSV injection guidance).
+// CSVSafe stops spreadsheet formula injection: a cell that starts with = + - @ or a tab or carriage return, or has
+// one of = + - @ after leading spaces, tabs or line breaks (spreadsheets skip them), is prefixed with an apostrophe
+// (OWASP CSV injection guidance).
 func CSVSafe(cells []string) []string {
 	for i, c := range cells {
-		if c != "" && strings.ContainsRune("=+-@\t\r", rune(c[0])) {
+		t := strings.TrimLeft(c, " \t\r\n")
+		if c != "" && (strings.ContainsRune("\t\r", rune(c[0])) || t != "" && strings.ContainsRune("=+-@", rune(t[0]))) {
 			cells[i] = "'" + c
 		}
 	}
