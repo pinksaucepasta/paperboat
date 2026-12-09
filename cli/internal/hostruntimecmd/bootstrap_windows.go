@@ -51,7 +51,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	name := flags.String("name", "", "User machine name")
 	stateRoot := flags.String("state-root", "", "Paperboat runtime state directory")
 	yes := flags.Bool("yes", false, "trust the account without asking (needs --account)")
-	account := flags.String("account", "", "the account id --yes must match")
+	confirmAccount := flags.String("account", "", "the account id --yes must match")
 	// The host child enrolls with the credential paperboatd gave it on stdin (AMENDMENT 1 A4) and installs nothing.
 	enrollOnly := flags.Bool("enroll-only", false, "enroll this machine and stop (pb daemon __host)")
 	if flags.Parse(args) != nil || flags.NArg() != 0 {
@@ -87,7 +87,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		if tokenFileErr != nil {
 			return runtimeFailure(tokenFileErr.Error(), tokenFileErr)
 		}
-		confirm := OwnerConfirmation{Command: "pb pair", Yes: *yes, Account: *account, In: stdin, Terminal: ConsoleConfirms(stdin, stderr), Out: stderr}
+		confirm := OwnerConfirmation{Command: "pb pair", Yes: *yes, Account: *confirmAccount, In: stdin, Terminal: ConsoleConfirms(stdin, stderr), Out: stderr}
 		return runWindowsPairInstall(ctx, windowsPairRequest{ServerURL: *serverURL, Token: token, TokenFile: *tokenFile, Confirm: confirm}, stdout, stderr)
 	}
 	defaultStateRoot, err := helperconfig.DefaultStateRoot(os.Getenv)
