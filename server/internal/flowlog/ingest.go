@@ -18,6 +18,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 )
@@ -36,11 +37,8 @@ const (
 )
 
 var (
-	flowID     = regexp.MustCompile(`^[0-9a-f]{32}$`)
-	identifier = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
-	consumers  = map[string]bool{peerconsumer.Terminal: true, peerconsumer.Exec: true, peerconsumer.SSH: true,
-		peerconsumer.FileTransfer: true, peerconsumer.PrivateTCP: true, peerconsumer.PrivateHTTP: true,
-		peerconsumer.Inspector: true, peerconsumer.Recording: true, peerconsumer.ConfigCompare: true, "unknown": true}
+	flowID      = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	identifier  = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 	hostReasons = map[string]bool{"header_invalid": true, "deadline_passed": true, "credential": true, "scope": true,
 		"unavailable": true, "login_not_allowed": true, "revoked": true}
 	closeReasons = map[string]bool{"closed": true, "revoked": true, "host_restarted": true}
@@ -62,14 +60,6 @@ func (s *Service) now() time.Time {
 	return time.Now().UTC()
 }
 
-// capability is the access-policy capability a consumer is decided under (resourceusage.consumerCapability).
-func capability(consumer string) string {
-	if consumer == peerconsumer.FileTransfer {
-		return "files"
-	}
-	return peerconsumer.NetworkCapability(consumer)
-}
-
 func printable(s string) bool {
 	for _, r := range s {
 		if r == unicode.ReplacementChar || !unicode.IsPrint(r) {
@@ -81,7 +71,7 @@ func printable(s string) bool {
 
 // validFlow checks every field a host sends; a flow that fails is rejected by index, never stored.
 func validFlow(f nativeflow.Flow, now time.Time) bool {
-	if !flowID.MatchString(f.ID) || !consumers[f.Consumer] || f.UploadBytes < 0 || f.DownloadBytes < 0 || f.Count < 1 || f.Count > math.MaxInt32 {
+	if !flowID.MatchString(f.ID) || !contains(Consumers, f.Consumer) || f.UploadBytes < 0 || f.DownloadBytes < 0 || f.Count < 1 || f.Count > math.MaxInt32 {
 		return false
 	}
 	switch f.Outcome {
@@ -272,7 +262,7 @@ func resolve(ctx context.Context, tx *db.Tx, machine string, generation int64, o
 			r.nodeID = ""
 		}
 	}
-	cap := capability(f.Consumer)
+	cap := resourceusage.ConsumerCapability(f.Consumer)
 	peerWorkspace := "" // a denied row's deciding workspace, used once the peer's endpoint proves the account
 	if f.Outcome == "allowed" {
 		var allowed bool
@@ -372,10 +362,21 @@ WHERE f.final_sequence IS NULL`,
 	return nil
 }
 
-// serverConsumers names the consumer of a capability the server refuses (the inverse of capability); private
-// access serves both private consumers, so it is unknown.
-var serverConsumers = map[string]string{"terminal": peerconsumer.Terminal, "exec": peerconsumer.Exec, "managed_ssh": peerconsumer.SSH,
-	"files": peerconsumer.FileTransfer, "inspector": peerconsumer.Inspector, "recording": peerconsumer.Recording, "config_compare": peerconsumer.ConfigCompare}
+// serverConsumer names the consumer of a capability the server refuses: the one consumer decided under it
+// (resourceusage.ConsumerCapability), else "unknown". private_access has two (private_tcp, private_http), but no
+// server refusal passes it: usermachines records refusals only for terminal, files, exec and managed_ssh.
+func serverConsumer(capability string) string {
+	consumer := "unknown"
+	for _, c := range Consumers {
+		if resourceusage.ConsumerCapability(c) == capability {
+			if consumer != "unknown" {
+				return "unknown"
+			}
+			consumer = c
+		}
+	}
+	return consumer
+}
 
 // RecordServerDenied writes the flow row of a policy refusal the server decided, where machine.access_denied is
 // written: final at insert, one per machine and refusal key (the audit event's one-per-minute key). decided is the
@@ -385,10 +386,7 @@ func (s *Service) RecordServerDenied(ctx context.Context, machine, actor, capabi
 	if reason != "policy" && reason != "machine_not_in_workspace" && reason != "team_sso_required" {
 		return nil
 	}
-	consumer := serverConsumers[capability]
-	if consumer == "" {
-		consumer = "unknown"
-	}
+	consumer := serverConsumer(capability)
 	digest := sha256.Sum256([]byte(machine + "\x00" + key))
 	// Past the hourly cap the refusal is not logged but counted, like the host's rows over its caps.
 	_, err := s.db.SQL().ExecContext(ctx, `WITH c AS (SELECT w.ws,m.id,m.alias,(SELECT count(*) FROM flow_events e WHERE e.workspace_id=w.ws AND e.dst_machine_id=m.id AND e.path_mode='server' AND e.started_at>now()-interval '1 hour')<$10 room

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -333,5 +335,23 @@ func TestPostgresFlowsExport(t *testing.T) {
 	var rows []Flow
 	if err := json.Unmarshal([]byte(out.String()), &rows); err != nil || len(rows) != 2 || rows[0].Destination.Target != "=HYPERLINK(1)" || rows[1].Outcome != "allowed" {
 		t.Fatalf("json export = %s, %v", out.String(), err)
+	}
+}
+
+// Consumers is the Go side of migration 556's CHECK on flow_events.consumer: the two sets never drift.
+func TestPostgresFlowsConsumersMatchCheck(t *testing.T) {
+	f := openFixture(t)
+	var definition string
+	if err := f.store.SQL().QueryRowContext(context.Background(), `SELECT pg_get_constraintdef(oid) FROM pg_constraint
+WHERE conrelid='paperboat.flow_events'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%consumer%'`).Scan(&definition); err != nil {
+		t.Fatal(err)
+	}
+	var check []string
+	for _, m := range regexp.MustCompile(`'([^']*)'::text`).FindAllStringSubmatch(definition, -1) {
+		check = append(check, m[1])
+	}
+	want := slices.Sorted(slices.Values(Consumers))
+	if slices.Sort(check); !slices.Equal(check, want) {
+		t.Fatalf("flow_events consumer CHECK %v, Go Consumers %v (constraint %s)", check, want, definition)
 	}
 }
