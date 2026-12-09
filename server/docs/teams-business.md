@@ -273,6 +273,15 @@ error and how many events wait. After `business.audit_stream_alert_after` (1 hou
 the owners and admins get one email, and `team.activity_stream_failing` is recorded. **Send test
 event** (`POST .../test`) delivers one `team.activity_stream_test` event right away.
 
+**Network flows** (`"include_flows": true` on the PUT): the same destination also gets the team's
+network flow rows once they are final (ended, or refused), after the audit batch of each delivery.
+Turning it on starts with flows finalized after that moment (no replay). Every NDJSON line names
+its log: `"log":"audit"` for events, `"log":"flow"` for flows; a flow line is the `GET /v1/flows`
+row plus `workspace_id`. Flows go in their own HTTPS requests (same signature) and their own S3
+objects at `<prefix>/team-<team>/flows/YYYY/MM/DD/<first>-<last>.ndjson.gz`. Events and flows keep
+separate cursors; a failure of either counts as a failed delivery (same backoff and alert). The
+status shows `include_flows` and `flows_pending`.
+
 ## Billing
 
 The owner and billing admins (`billing.manage`) of a team, and the owner of a personal workspace,

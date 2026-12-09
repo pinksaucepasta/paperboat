@@ -14316,10 +14316,12 @@ export interface components {
             failing_since?: string;
             /** @description Events not delivered yet. */
             pending: number;
+            /** @description Also streams the team's final network flow rows (lines with "log":"flow"). */
+            include_flows: boolean;
+            /** @description Final flow rows not delivered yet; 0 while include_flows is off. */
+            flows_pending: number;
             /** @description HTTPS only, returned once when created. */
             signing_secret?: string;
-            /** @description Network flow logs are streamed with the audit events. */
-            include_flows: boolean;
         };
         AuditStreamInput: {
             /** Format: uri */
@@ -14331,7 +14333,7 @@ export interface components {
             prefix?: string;
             access_key_id?: string;
             secret_access_key?: string;
-            /** @description Also stream network flow logs; turning it on starts from the newest flow (no replay). */
+            /** @description Also stream network flows. Turning it on starts at the current end of the flow log (no replay); omitted turns it off. */
             include_flows?: boolean;
         };
         AccountDeletionRequest: {

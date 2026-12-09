@@ -118,10 +118,15 @@ func sendHTTPS(ctx context.Context, client httpDoer, d Destination, secrets Secr
 	return nil
 }
 
-// objectKey names a batch: <prefix>/<workspace>/YYYY/MM/DD/<first>-<last>.ndjson.gz. The same
-// batch always gets the same name, so a retried upload overwrites rather than duplicates.
-func objectKey(prefix, workspace string, at time.Time, first, last int64) string {
-	key := fmt.Sprintf("%s/%s/%d-%d.ndjson.gz", strings.ReplaceAll(workspace, ":", "-"), at.UTC().Format("2006/01/02"), first, last)
+// objectKey names a batch: <prefix>/<workspace>/YYYY/MM/DD/<first>-<last>.ndjson.gz, flows under
+// <prefix>/<workspace>/flows/. The same batch always gets the same name, so a retried upload
+// overwrites rather than duplicates.
+func objectKey(prefix, workspace, log string, at time.Time, first, last int64) string {
+	dir := strings.ReplaceAll(workspace, ":", "-")
+	if log == logFlow {
+		dir += "/flows"
+	}
+	key := fmt.Sprintf("%s/%s/%d-%d.ndjson.gz", dir, at.UTC().Format("2006/01/02"), first, last)
 	if p := strings.Trim(prefix, "/"); p != "" {
 		key = p + "/" + key
 	}
