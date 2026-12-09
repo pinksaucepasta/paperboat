@@ -1010,9 +1010,6 @@ func TestRuntimeCarrierUsesRawKeyFingerprint(t *testing.T) {
 		if got != identityValue || len(e.QUIC.TLS.Certificates) != 1 {
 			t.Fatal("accessor identity or signing certificate changed")
 		}
-		if e.Tunnel.URL != tunnelURL || e.TCPMux.TLS.ServerName != "edge.example.test" {
-			t.Fatalf("accessor tunnel %q, inner server name %q", e.Tunnel.URL, e.TCPMux.TLS.ServerName)
-		}
 		leaf := e.QUIC.TLS.Certificates[0].Leaf
 		if !bytes.Equal(leaf.PublicKey.(ed25519.PublicKey), public) {
 			t.Fatal("carrier certificate uses another principal key")

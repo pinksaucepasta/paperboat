@@ -98,8 +98,7 @@ func newTunnelFixture(t *testing.T, direct string, carrierTLS *tls.Config, clien
 	t.Helper()
 	f := &tunnelFixture{identity: testDataCarrierIdentity()}
 	tunneled := make(chan net.Conn)
-	done := make(chan struct{})
-	t.Cleanup(func() { close(done) })
+	done := make(chan struct{}) // closed by the carrier server's Close (chanListener.Close), which releases its Accept
 	carrierTLS = carrierTLS.Clone()
 	carrierTLS.NextProtos = []string{"h2"}
 	carrier := &http.Server{Handler: tunnelEchoHandler(0), TLSConfig: carrierTLS}
@@ -111,6 +110,8 @@ func newTunnelFixture(t *testing.T, direct string, carrierTLS *tls.Config, clien
 			select {
 			case tunneled <- closed:
 			case <-ctx.Done():
+				return
+			case <-done:
 				return
 			}
 			select {
@@ -341,6 +342,7 @@ func TestHTTP2FallsBackToTheCarrierTunnelOnlyWhenTheDirectPathFails(t *testing.T
 type chanListener struct {
 	conns chan net.Conn
 	done  chan struct{}
+	once  sync.Once
 }
 
 func (l *chanListener) Accept() (net.Conn, error) {
@@ -351,7 +353,7 @@ func (l *chanListener) Accept() (net.Conn, error) {
 		return nil, net.ErrClosed
 	}
 }
-func (*chanListener) Close() error   { return nil }
+func (l *chanListener) Close() error { l.once.Do(func() { close(l.done) }); return nil }
 func (*chanListener) Addr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
 
 type tunnelClosedConn struct {
