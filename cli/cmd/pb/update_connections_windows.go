@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/liveconnections"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
@@ -20,11 +19,6 @@ func daemonConnectionsForUpdate(ctx context.Context) (liveconnections.Counts, er
 		return liveconnections.Counts{}, err
 	}
 	return openConnectionsOver(ctx, paths.SocketPath)
-}
-
-// carrierSSHForUpdate counts the SSH connections into this machine that the carrier bridges.
-func carrierSSHForUpdate(ctx context.Context) (int, error) {
-	return hostinstall.CarrierOpenSSH(ctx)
 }
 
 // openConnectionsOver asks the daemon listening on the pipe. A daemon that is not running (no pipe to dial) carries none.

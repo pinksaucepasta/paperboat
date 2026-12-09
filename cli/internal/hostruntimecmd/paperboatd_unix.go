@@ -633,7 +633,6 @@ func enrollmentFromEnvironment(environ func(string) string) []byte {
 
 // RunDaemon is `pb daemon` and `pb daemon --foreground` on Linux and macOS: the one-per-machine lock, then the
 // shared RunPaperboatd with the Unix platform.
-// TODO(l9-p2): wire in main.go (P3 owns daemoncmd/main.go): the daemon RunE calls paperboatdRunE.
 func RunDaemon(ctx context.Context, options PaperboatdOptions, stdout, stderr io.Writer) int {
 	ctx, stopSignals := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer stopSignals()
