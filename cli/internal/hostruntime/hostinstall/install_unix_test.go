@@ -51,10 +51,14 @@ func TestUninstallPendingInstallationDoesNotRequireEnrollment(t *testing.T) {
 	}
 }
 
-func TestWorkerEnvironmentKeepsControlAndReleasePlanesOutsideSystemPAC(t *testing.T) {
+// The runtime uses the machine's proxy for the control plane and release host: an exemption we set would send them
+// direct, which a TLS-inspecting company firewall drops. Proxy policy stays the administrator's.
+func TestWorkerEnvironmentSetsNoProxyPolicy(t *testing.T) {
 	environment := workerEnvironment(Request{ControlURL: "https://api.example.test", Artifact: bootstrap.ArtifactTarget{RepositoryURL: "https://get.example.test/tuf"}})
-	if environment["PAPERBOAT_NO_PROXY"] != "api.example.test,get.example.test" {
-		t.Fatalf("PAPERBOAT_NO_PROXY=%q", environment["PAPERBOAT_NO_PROXY"])
+	for key := range environment {
+		if strings.HasPrefix(key, "PAPERBOAT_") && strings.HasSuffix(key, "PROXY") {
+			t.Fatalf("worker environment sets %s", key)
+		}
 	}
 }
 

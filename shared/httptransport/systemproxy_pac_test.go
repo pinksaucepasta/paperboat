@@ -348,3 +348,38 @@ func TestColdWPADRetryNeedsResolvableHostAndIsBounded(t *testing.T) {
 		t.Fatalf("%d attempts, want a bounded retry", n)
 	}
 }
+
+// The daemon's control-plane requests follow the machine's company proxy (a TLS-inspecting firewall drops them when
+// sent direct); only the guard's own private-preview PAC is ignored, so it cannot cut hostd off from the control plane.
+func TestControlPlaneFollowsCompanyProxyButNotOwnPAC(t *testing.T) {
+	var calls atomic.Int32
+	withPACEvaluator(t, func(context.Context, ProxySnapshot, *url.URL) (string, error) {
+		calls.Add(1)
+		return "PROXY p.corp:8080", nil
+	})
+	scutil := func(pac string) ProxySnapshot {
+		return parseScutilProxy("<dictionary> {\n  ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : " + pac + "\n}\n")
+	}
+	const control = "https://api.example.test/v1/machines"
+	for name, test := range map[string]struct {
+		system ProxySnapshot
+		want   string
+	}{
+		"company PAC":   {scutil("http://127.0.0.1:8899/proxy.pac"), "http://p.corp:8080"},
+		"HTTPS proxy":   {ProxySnapshot{HTTPSProxy: "http://p.corp:3128"}, "http://p.corp:3128"},
+		"guard own PAC": {scutil("http://127.0.0.1:17391/proxy.pac"), ""},
+	} {
+		calls.Store(0)
+		source := PriorityProxySource{Administrator: StaticProxySource{}, Environment: StaticProxySource{}, System: StaticProxySource{Value: test.system}}
+		snapshot, err := source.Snapshot(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := proxyFor(t, snapshot, control); got != test.want {
+			t.Fatalf("%s: proxy %q, want %q", name, got, test.want)
+		}
+		if name == "guard own PAC" && calls.Load() != 0 {
+			t.Fatalf("own PAC was evaluated")
+		}
+	}
+}
