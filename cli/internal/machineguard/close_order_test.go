@@ -9,6 +9,8 @@ import (
 	"testing"
 )
 
+type orderConn struct{ controlConn }
+
 type orderListener struct {
 	net.Listener
 	name  string
@@ -27,7 +29,7 @@ func TestRetireOrderFollowsThePlatform(t *testing.T) {
 			return nil
 		}
 		shutdownLease = func(l net.Listener) error { order = append(order, "close:"+l.(*orderListener).name); return nil }
-		conn := &namesTestConn{id: 1}
+		conn := &orderConn{}
 		g := &guardServer{cfg: Config{}, failures: make(chan error, 1), names: map[controlConn]map[string]string{},
 			connections: map[controlConn]string{}, leases: map[string]*guardedLease{
 				"a": {uid: "501", owner: conn, listener: &orderListener{name: "a", order: &order}},
