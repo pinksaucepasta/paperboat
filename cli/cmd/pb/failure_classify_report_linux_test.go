@@ -27,9 +27,11 @@ func TestAForegroundStartFailureIsReportedOnce(t *testing.T) {
 		errno    syscall.Errno
 		refusal  string
 		noSystem bool
+		token    string
 	}{
 		{name: "state cannot be prepared", local: strings.Repeat("x", 300), code: "unexpected_cli_failure", errno: syscall.ENAMETOOLONG},
-		{name: "children never start from a test binary", local: "state", code: "command_failed", refusal: "test binary", noSystem: true},
+		{name: "not enrolled, no token", local: "state", code: "command_failed", refusal: "PAPERBOAT_ENROLLMENT_CREDENTIAL", noSystem: true},
+		{name: "children never start from a test binary", local: "state", code: "command_failed", refusal: "test binary", noSystem: true, token: "pbe_test"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			home := t.TempDir()
@@ -39,6 +41,7 @@ func TestAForegroundStartFailureIsReportedOnce(t *testing.T) {
 			for _, key := range []string{"PAPERBOAT_RUNTIME_STATE_ROOT", "PAPERBOAT_WORKSPACE", "PAPERBOAT_ENROLLMENT_CREDENTIAL", "PAPERBOAT_MACHINE_ID", "PB_RECIPE", usermode.Env} {
 				t.Setenv(key, "")
 			}
+			t.Setenv("PAPERBOAT_ENROLLMENT_CREDENTIAL", test.token)
 			restoreNoSystemd := hostruntimecmd.NoSystemd
 			t.Cleanup(func() { hostruntimecmd.NoSystemd = restoreNoSystemd })
 			hostruntimecmd.NoSystemd = func() bool { return test.noSystem }
