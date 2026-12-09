@@ -2,6 +2,8 @@ package main
 
 import (
 	"github.com/adrg/xdg"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 
 	"os"
@@ -37,12 +39,20 @@ func TestMain(m *testing.M) {
 	// ~/Library/Application Support, and a Mac with Paperboat installed failed sign-in tests on its own identity store.
 	xdg.Reload()
 	testPrivateRoot = private
+	// The work socket and its state come from statedir (localapi.WorkPaths): keep both inside the private root.
+	restoreStatedir := statedir.SetBaseForTest(filepath.Join(private, "base"), filepath.Join(private, "run"))
+	for _, directory := range []string{localapi.WorkPaths().StateRoot, localapi.WorkPaths().RuntimeRoot} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			panic(err)
+		}
+	}
 	// Windows has no XDG seam: the test-only local root replaces LocalAppData and salts both per-user pipe names.
 	cleanup, err := localtestroot.Isolate()
 	if err != nil {
 		panic(err)
 	}
 	code := m.Run()
+	restoreStatedir()
 	cleanup()
 	_ = os.RemoveAll(private)
 	os.Exit(code)
