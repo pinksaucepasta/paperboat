@@ -45,7 +45,8 @@ func (h *fakeHost) Stop(context.Context) error {
 type fakePlatform struct {
 	mu          sync.Mutex
 	root        bool
-	crash       bool // every host child exits at once
+	crash       bool  // every host child exits at once
+	parkErr     error // ParkUserDir's answer
 	calls       []string
 	hosts       []*fakeHost
 	starts      []time.Time
@@ -74,9 +75,9 @@ func (p *fakePlatform) RunUserDir(_ context.Context, _ statedir.Install, op stri
 	p.record("userdir " + op)
 	return nil, nil
 }
-func (p *fakePlatform) ChownUserTree(from, to statedir.Install) error {
-	p.record("chown " + from.LoginUser + "->" + to.LoginUser)
-	return nil
+func (p *fakePlatform) ParkUserDir(from statedir.Install) error {
+	p.record("park " + from.LoginUser)
+	return p.parkErr
 }
 func (p *fakePlatform) StartHost(_ context.Context, _ statedir.Install, enrollment []byte) (supervisor.HostChild, error) {
 	host := newFakeHost()

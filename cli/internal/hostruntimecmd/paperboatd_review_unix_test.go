@@ -53,51 +53,6 @@ func TestHostStopEndsTheProcessGroup(t *testing.T) {
 	}
 }
 
-// chownFileAt decides on the fd it opened: a hard-linked file and a FIFO are left alone (and never block),
-// a plain file is changed.
-func TestChownFileAtActsOnTheOpenedFile(t *testing.T) {
-	directory := t.TempDir()
-	plain, linked := filepath.Join(directory, "plain"), filepath.Join(directory, "linked")
-	for _, path := range []string{plain, linked} {
-		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Link(linked, filepath.Join(directory, "second-name")); err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Mkfifo(filepath.Join(directory, "fifo"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	dirfd, err := syscall.Open(directory, syscall.O_RDONLY|syscall.O_DIRECTORY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer syscall.Close(dirfd)
-	uid, gid := os.Getuid(), os.Getgid()
-	if os.Geteuid() == 0 {
-		uid, gid = 4242, 4242
-	}
-	for _, name := range []string{"plain", "linked", "fifo"} {
-		if err := chownFileAt(dirfd, name, uid, gid, -1); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-	}
-	owner := func(path string) int {
-		var stat syscall.Stat_t
-		if err := syscall.Lstat(path, &stat); err != nil {
-			t.Fatal(err)
-		}
-		return int(stat.Uid)
-	}
-	if owner(plain) != uid {
-		t.Fatalf("plain owner %d, want %d", owner(plain), uid)
-	}
-	if os.Geteuid() == 0 && owner(linked) == uid {
-		t.Fatal("a hard-linked file was handed over")
-	}
-}
-
 // R2: without its admin socket paperboatd exits 78 before it starts any child (the service manager retries).
 func TestRunPaperboatdExitsWithoutTheAdminSocket(t *testing.T) {
 	if os.Geteuid() != 0 {
@@ -127,52 +82,47 @@ func TestRunPaperboatdExitsWithoutTheAdminSocket(t *testing.T) {
 	}
 }
 
-// Self-heal: what root left inside user/ before paperboatd starts (an older build's user/runtime/daemon/diagnostics)
-// is handed to the login user, so its host child can create its state. Links and hard-linked files stay as they are.
-func TestPrepareDirsAdoptsRootOwnedUserState(t *testing.T) {
+// Set-user parks the old account's user/ under root/ (root-only 0700, unreachable for every login user, contents
+// untouched) and the new account gets a fresh, empty 0700 user/ of its own; no inode of the old tree is handed over.
+func TestParkUserDirLeavesTheOldTreeUnreachable(t *testing.T) {
 	if os.Geteuid() != 0 {
-		t.Skip("needs root: the entries must be root-owned")
+		t.Skip("needs root: parked trees live in root's root/")
 	}
 	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
 	platform := &unixPlatform{root: true, stderr: io.Discard}
-	record := statedir.Install{LoginUser: "pbt", UID: 4242, GID: 4242, Home: "/home/pbt"}
-	if err := platform.PrepareDirs(record); err != nil {
+	alice := statedir.Install{LoginUser: "alice", UID: 4242, GID: 4242, Home: "/home/alice"}
+	bob := statedir.Install{LoginUser: "bob", UID: 4343, GID: 4343, Home: "/home/bob"}
+	if err := platform.PrepareDirs(alice); err != nil {
 		t.Fatal(err)
 	}
-	diagnostics := filepath.Join(statedir.RuntimeDir(), "daemon", "diagnostics")
-	if err := os.MkdirAll(diagnostics, 0o700); err != nil { // as root, like the old diagnostics recorder
+	secret := filepath.Join(statedir.UserDir(), "identity")
+	if err := os.WriteFile(secret, []byte("alice's key"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	segment := filepath.Join(diagnostics, "segment.json")
-	rootFile := filepath.Join(t.TempDir(), "root-file")
-	for _, path := range []string{segment, rootFile} {
-		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	linked := filepath.Join(statedir.RuntimeDir(), "linked")
-	if err := os.Link(rootFile, linked); err != nil {
+	if err := os.Lchown(secret, alice.UID, alice.GID); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(rootFile, filepath.Join(statedir.RuntimeDir(), "symlink")); err != nil {
+	if err := platform.ParkUserDir(alice); err != nil {
 		t.Fatal(err)
 	}
-	if err := platform.PrepareDirs(record); err != nil {
+	if err := platform.PrepareDirs(bob); err != nil {
 		t.Fatal(err)
 	}
-	owner := func(path string) int {
-		var stat syscall.Stat_t
-		if err := syscall.Lstat(path, &stat); err != nil {
-			t.Fatal(err)
-		}
-		return int(stat.Uid)
+	var stat syscall.Stat_t
+	if err := syscall.Lstat(statedir.UserDir(), &stat); err != nil || int(stat.Uid) != bob.UID || stat.Mode&0o777 != 0o700 {
+		t.Fatalf("fresh user/: uid %d mode %o, %v", stat.Uid, stat.Mode&0o777, err)
 	}
-	for _, path := range []string{statedir.RuntimeDir(), filepath.Dir(diagnostics), diagnostics, segment} {
-		if owner(path) != 4242 {
-			t.Fatalf("%s still belongs to uid %d", path, owner(path))
-		}
+	if entries, _ := os.ReadDir(statedir.UserDir()); len(entries) != 0 {
+		t.Fatalf("the new account's user/ is not empty: %v", entries)
 	}
-	if owner(rootFile) != 0 || owner(filepath.Join(statedir.RuntimeDir(), "symlink")) != 0 {
-		t.Fatal("a hard-linked or linked root file was handed over")
+	parked, _ := filepath.Glob(filepath.Join(statedir.RootDir(), "previous-users", "*-uid4242", "identity"))
+	if len(parked) != 1 {
+		t.Fatalf("the old tree was not parked: %v", parked)
+	}
+	if err := syscall.Lstat(parked[0], &stat); err != nil || int(stat.Uid) != alice.UID {
+		t.Fatalf("a parked file changed owner: uid %d, %v", stat.Uid, err)
+	}
+	if err := syscall.Lstat(filepath.Join(statedir.RootDir(), "previous-users"), &stat); err != nil || stat.Uid != 0 || stat.Mode&0o777 != 0o700 {
+		t.Fatalf("previous-users: uid %d mode %o, %v", stat.Uid, stat.Mode&0o777, err)
 	}
 }

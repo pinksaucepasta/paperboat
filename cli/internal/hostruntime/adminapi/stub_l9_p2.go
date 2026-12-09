@@ -23,13 +23,13 @@ func Serve(ctx context.Context, l net.Listener, sup Supervisor) error {
 const (
 	OpKeepAwake         Op = "keep-awake"          // login user: the host child applies the availability policy
 	OpSSHAuthorizedKeys Op = "ssh-authorized-keys" // login user: PaperboatSshd's authorized keys (Windows)
-	OpUpdateSettings    Op = "update-settings"     // administrator: automatic updates on/off, maintenance time
+	OpUpdateSettings    Op = "update-settings"     // login user: automatic updates on/off, maintenance time
 )
 
 func init() {
 	Required[OpKeepAwake] = RoleUser
 	Required[OpSSHAuthorizedKeys] = RoleUser
-	Required[OpUpdateSettings] = RoleAdmin
+	Required[OpUpdateSettings] = RoleUser
 }
 
 type KeepAwakeArgs struct {

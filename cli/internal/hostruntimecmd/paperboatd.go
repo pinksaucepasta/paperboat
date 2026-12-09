@@ -396,8 +396,9 @@ func (d *paperboatd) Uninstall(ctx context.Context) error {
 	return err
 }
 
-// SetUser changes the login user: stop both children, hand user/ to the new account (fd walk, no links), record
-// it, prepare its directories, start again. Terminals of the old account end.
+// SetUser changes the login user: stop both children, record the new account, move the old account's user/ out of
+// reach (Platform.ParkUserDir) and give the new account a fresh one, start again. Terminals of the old account end
+// and this computer is signed out: the new account signs in or pairs again.
 func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) error {
 	if !d.platform.Root() {
 		return errUnavailableUserMode
@@ -415,11 +416,13 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 		if err := d.platform.StopSessions(ctx, previous); err != nil {
 			fmt.Fprintln(d.stderr, "paperboatd: stopping the sessions child:", err)
 		}
-		if err := d.platform.ChownUserTree(previous, next); err != nil {
-			return err
-		}
+		// Record first, then park the old tree; if parking fails the old record goes back, so the record and user/
+		// always name the same account.
 		if err := statedir.WriteInstall(next); err != nil {
 			return err
+		}
+		if err := d.platform.ParkUserDir(previous); err != nil {
+			return errors.Join(fmt.Errorf("moving %s's Paperboat state aside failed: %w", previous.LoginUser, err), statedir.WriteInstall(previous))
 		}
 		d.mu.Lock()
 		d.record = next
@@ -581,8 +584,18 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 	if err != nil {
 		return fail(err)
 	}
-	if err := platform.PrepareDirs(record); err != nil {
-		return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err))
+	prepare := func() int {
+		if err := platform.PrepareDirs(record); err != nil {
+			return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err))
+		}
+		return 0
+	}
+	// Without hooks PrepareDirs also makes root's side, which the update check needs; with them (Unix) root's side
+	// is already verified, so nothing touches user/ (a login user's FUSE mount could hang root) before EarlyStart.
+	if hooks == nil {
+		if code := prepare(); code != 0 {
+			return code
+		}
 	}
 	root := platform.Root()
 	if root {
@@ -600,6 +613,11 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 			fmt.Fprintln(stderr, "paperboatd: keeping the computer awake failed:", err)
 		}
 		defer func() { _ = platform.KeepAwake(context.Background(), false) }()
+	}
+	if hooks != nil {
+		if code := prepare(); code != 0 {
+			return code
+		}
 	}
 	if hooks != nil && testing.Testing() {
 		// The children are this executable: in a test binary they would run the whole test suite again, each

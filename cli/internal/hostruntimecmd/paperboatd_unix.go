@@ -103,6 +103,9 @@ func accountRecord(name string, current statedir.Install) (statedir.Install, err
 	if err := errors.Join(uidErr, gidErr); err != nil {
 		return statedir.Install{}, err
 	}
+	if uid == 0 {
+		return statedir.Install{}, paperboatdRefusal("the login user cannot be root: name the account that uses this computer")
+	}
 	home := filepath.Clean(account.HomeDir)
 	if !filepath.IsAbs(home) {
 		return statedir.Install{}, paperboatdRefusal("the account " + name + " has no usable home folder")
@@ -199,19 +202,6 @@ func (p *unixPlatform) PrepareDirs(record statedir.Install) error {
 		if err := ensureDirByFD(path, 0o700, userUID, userGID, true); err != nil {
 			return err
 		}
-	}
-	if !p.root {
-		return nil
-	}
-	// Self-heal: anything root left inside user/ (an older build's root-run pb wrote its diagnostics into
-	// user/runtime) goes back to the login user, or it cannot create its own state there. Same fd walk as set-user.
-	fd, err := unix.Open(statedir.UserDir(), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return fmt.Errorf("opening %s failed: %w", statedir.UserDir(), err)
-	}
-	if err := chownUserTree(fd, userUID, userGID, 0); err != nil {
-		// Logged, not fatal: what is left is reported again at the next start, and refusing to start helps nobody.
-		fmt.Fprintf(p.stderr, "paperboatd: handing root-owned entries in %s to %s failed: %v\n", statedir.UserDir(), record.LoginUser, err)
 	}
 	return nil
 }
@@ -476,120 +466,22 @@ func (b *limitedBuffer) Write(data []byte) (int, error) {
 	return b.Buffer.Write(data)
 }
 
-// ChownUserTree hands user/ to another login user (set-user only): an fd walk with AT_SYMLINK_NOFOLLOW that changes
-// directories and regular files with one link and skips everything else (links, devices, hard-linked files).
-func (p *unixPlatform) ChownUserTree(from, to statedir.Install) error {
+// ParkUserDir moves user/ into root/previous-users/<time>-uid<uid> with one rename(2): from then on no login user
+// can reach the old tree (root/ is root's 0700), and nothing inside it is opened, changed or handed over.
+// shortcut: parked trees stay until uninstall removes the state directory; set-user is a rare administrator step.
+func (p *unixPlatform) ParkUserDir(from statedir.Install) error {
 	if !p.root {
 		return errUnavailableUserMode
 	}
-	fd, err := unix.Open(statedir.UserDir(), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return fmt.Errorf("opening %s failed: %w", statedir.UserDir(), err)
-	}
-	return chownUserTree(fd, to.UID, to.GID, -1)
-}
-
-// chownTree bounds the walks over user/ (set-user hand-over, start-up self-heal): depth, entries, one device.
-const (
-	chownTreeDepth   = 64
-	chownTreeEntries = 200_000
-)
-
-// chownTree is one walk: change to uid:gid; with from >= 0 only entries uid from owns; never leave device dev.
-type chownTree struct {
-	uid, gid, from int
-	dev            uint64
-	left           int
-}
-
-// chownUserTree walks dirfd (user/, closed when done) by descriptor: AT_SYMLINK_NOFOLLOW / O_NOFOLLOW at every
-// step, directories and single-link regular files only, the same device only, bounded depth and entry count.
-func chownUserTree(dirfd, uid, gid, from int) error {
-	var top unix.Stat_t
-	if err := unix.Fstat(dirfd, &top); err != nil {
-		unix.Close(dirfd)
+	parked := filepath.Join(statedir.RootDir(), "previous-users")
+	if err := ensureDirByFD(parked, 0o700, 0, 0, false); err != nil {
 		return err
 	}
-	walk := &chownTree{uid: uid, gid: gid, from: from, dev: uint64(top.Dev), left: chownTreeEntries}
-	return walk.dir(dirfd, 0)
-}
-
-// dir changes dirfd (and closes it) and everything below it.
-func (w *chownTree) dir(dirfd, depth int) error {
-	directory := os.NewFile(uintptr(dirfd), "user")
-	defer directory.Close()
-	var own unix.Stat_t
-	if err := unix.Fstat(dirfd, &own); err != nil {
+	target := filepath.Join(parked, fmt.Sprintf("%d-uid%d", time.Now().UnixNano(), from.UID))
+	if err := os.Rename(statedir.UserDir(), target); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if uint64(own.Dev) != w.dev {
-		return nil // a mount inside user/ is not ours to change
-	}
-	if w.from < 0 || int(own.Uid) == w.from {
-		if err := unix.Fchown(dirfd, w.uid, w.gid); err != nil {
-			return err
-		}
-	}
-	if depth >= chownTreeDepth {
-		return fmt.Errorf("the state directory is nested deeper than %d levels", chownTreeDepth)
-	}
-	var result error
-	for {
-		names, err := directory.Readdirnames(256)
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return result
-			}
-			return errors.Join(result, err)
-		}
-		for _, name := range names {
-			if w.left--; w.left < 0 {
-				return errors.Join(result, fmt.Errorf("the state directory holds more than %d entries", chownTreeEntries))
-			}
-			var stat unix.Stat_t
-			if err := unix.Fstatat(dirfd, name, &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-				if !errors.Is(err, unix.ENOENT) { // removed while walking (a running sessions child)
-					result = errors.Join(result, err)
-				}
-				continue
-			}
-			switch stat.Mode & unix.S_IFMT {
-			case unix.S_IFDIR:
-				child, err := unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-				if err != nil {
-					if !errors.Is(err, unix.ENOENT) {
-						result = errors.Join(result, err)
-					}
-					continue
-				}
-				result = errors.Join(result, w.dir(child, depth+1))
-			case unix.S_IFREG:
-				result = errors.Join(result, chownFileAt(dirfd, name, w.uid, w.gid, w.from))
-			}
-		}
-	}
-}
-
-// chownFileAt changes one regular file through the fd it opened, checking the link count on that same fd: the
-// name is looked up once, so swapping in a hard link to a root file between check and chown changes nothing.
-// O_NONBLOCK: opening a FIFO swapped in for the name never blocks.
-func chownFileAt(dirfd int, name string, uid, gid, from int) error {
-	fd, err := unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
-	if errors.Is(err, unix.ENOENT) {
-		return nil // removed while walking
-	}
-	if err != nil {
-		return err
-	}
-	defer unix.Close(fd)
-	var stat unix.Stat_t
-	if err := unix.Fstat(fd, &stat); err != nil {
-		return err
-	}
-	if stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Nlink != 1 || from >= 0 && int(stat.Uid) != from {
-		return nil // a hard-linked file (or something else, or another owner's) is skipped
-	}
-	return unix.Fchown(fd, uid, gid)
+	return nil
 }
 
 // KeepAwake keeps the computer awake (on) or lets it sleep with the absorbed host-service applier.
