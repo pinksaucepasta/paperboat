@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -93,12 +94,17 @@ func (h HTTPScopedTokens) ScopeRepositoryToken(ctx context.Context, userToken, o
 	// the installation, not as narrowed to the token's repositories, so "exactly one repository" there would refuse
 	// every installation that covers more than one (and GET /user/installations/repositories, checked before, is not
 	// an endpoint: 404 on every issuance, G-34 since 2026-12-02). What is checked is that the narrowed token itself
-	// reaches the asked repository: GET /repos/{owner}/{repo} with it answers that repository's id. A refusal here is
-	// retryable: the owner's own token reached the repository just before (IssueUserRepositoryAccess).
+	// reaches the asked repository: GET /repos/{owner}/{repo} with it answers that repository's id. A 404 there is
+	// final: GitHub answers 404 for a private repository the token cannot see, and this token was just scoped to it,
+	// so the App's access does not cover it (reconnect or pick another repository). Other refusals stay retryable.
 	var reached struct {
 		ID int64 `json:"id"`
 	}
-	if err := h.call(ctx, http.MethodGet, "/repos/"+url.PathEscape(ownerLogin)+"/"+url.PathEscape(repositoryName), false, scoped.Token, nil, &reached); err != nil {
+	path := "/repos/" + url.PathEscape(ownerLogin) + "/" + url.PathEscape(repositoryName)
+	if err := h.call(ctx, http.MethodGet, path, false, scoped.Token, nil, &reached); err != nil {
+		if status := githubStatus(0); errors.As(err, &status) && status == http.StatusNotFound {
+			return "", time.Time{}, errors.Join(ErrRepositoryUnreachable, fmt.Errorf("the scoped token does not reach the repository: %w", err))
+		}
 		return "", time.Time{}, fmt.Errorf("%w: checking the scoped token: %w", ErrRepositoryAccessUnavailable, err)
 	}
 	if reached.ID != repositoryID {
@@ -173,11 +179,16 @@ func (h HTTPScopedTokens) call(ctx context.Context, method, path string, basic b
 		}
 		return nil
 	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusUnprocessableEntity:
-		return fmt.Errorf("%w: github status %d: %s", ErrRepoNotFound, response.StatusCode, githubMessage(limited))
+		return fmt.Errorf("%w: %w: %s", ErrRepoNotFound, githubStatus(response.StatusCode), githubMessage(limited))
 	default:
 		return fmt.Errorf("%w: github status %d: %s", ErrRepositoryAccessUnavailable, response.StatusCode, githubMessage(limited))
 	}
 }
+
+// githubStatus is the HTTP status GitHub refused a call with.
+type githubStatus int
+
+func (s githubStatus) Error() string { return fmt.Sprintf("github status %d", int(s)) }
 
 func unavailable(reason string) error {
 	return fmt.Errorf("%w: %s", ErrRepositoryAccessUnavailable, reason)

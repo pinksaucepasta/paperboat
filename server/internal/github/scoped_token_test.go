@@ -106,7 +106,7 @@ func TestScopedTokenBroaderThanAskedIsRefused(t *testing.T) {
 		"all repositories":      {scopeBody: `{"token":"t","installation":{"repository_selection":"all","permissions":{"contents":"read"}}}`},
 		"another account":       {scopeBody: `{"token":"t","installation":{"repository_selection":"selected","permissions":{"contents":"read"},"account":{"login":"someone-else"}}}`},
 		"reaches other repo":    {scopeBody: scopedBody("read"), reachedBody: `{"id":9}`},
-		"does not reach it":     {scopeBody: scopedBody("read"), reachedStatus: http.StatusNotFound},
+		"reach check refused":   {scopeBody: scopedBody("read"), reachedStatus: http.StatusForbidden},
 		"echoes the user token": {scopeBody: `{"token":"ghu_user","installation":{"repository_selection":"selected","permissions":{"contents":"read"}}}`},
 	}
 	for name, api := range cases {
@@ -125,6 +125,19 @@ func TestScopedTokenOnAMultiRepositoryInstallation(t *testing.T) {
 	token, _, err := newTestScoper(t, api).ScopeRepositoryToken(context.Background(), "ghu_user", "octo", "config", 4242, "read")
 	if err != nil || token != "ghu_scoped" || api.reachedBearer != "Bearer ghu_scoped" || api.userTokenLeaked {
 		t.Fatalf("token=%q err=%v bearer=%q leaked=%t", token, err, api.reachedBearer, api.userTokenLeaked)
+	}
+}
+
+// The narrowed token cannot see the repository it was just scoped to (GitHub answers 404 for a private repository a
+// token cannot reach): final, the owner reconnects or picks another repository. A 403 there stays retryable.
+func TestScopedTokenThatDoesNotReachTheRepositoryIsFinal(t *testing.T) {
+	_, _, err := newTestScoper(t, &fakeScopeAPI{scopeBody: scopedBody("read"), reachedStatus: http.StatusNotFound}).ScopeRepositoryToken(context.Background(), "ghu_user", "octo", "config", 4242, "read")
+	if !errors.Is(err, ErrRepositoryUnreachable) || errors.Is(err, ErrRepositoryAccessUnavailable) {
+		t.Fatalf("scoped 404 = %v, want final ErrRepositoryUnreachable", err)
+	}
+	_, _, err = newTestScoper(t, &fakeScopeAPI{scopeBody: scopedBody("read"), reachedStatus: http.StatusForbidden}).ScopeRepositoryToken(context.Background(), "ghu_user", "octo", "config", 4242, "read")
+	if errors.Is(err, ErrRepositoryUnreachable) || !errors.Is(err, ErrRepositoryAccessUnavailable) {
+		t.Fatalf("scoped 403 = %v, want retryable", err)
 	}
 }
 
@@ -156,7 +169,7 @@ func TestScopedTokenErrorsNameGitHubsStatusAndMessage(t *testing.T) {
 	}{
 		{&fakeScopeAPI{scopeStatus: http.StatusBadGateway, scopeError: `{"message":"Server Error"}`}, "github status 502: Server Error"},
 		{&fakeScopeAPI{scopeStatus: http.StatusForbidden, scopeError: `{"message":"Resource not accessible by integration"}`}, "github status 403: Resource not accessible by integration"},
-		{&fakeScopeAPI{scopeBody: scopedBody("read"), reachedStatus: http.StatusNotFound}, "checking the scoped token"},
+		{&fakeScopeAPI{scopeBody: scopedBody("read"), reachedStatus: http.StatusForbidden}, "checking the scoped token: github repository not found: github status 403"},
 	} {
 		_, _, err := newTestScoper(t, test.api).ScopeRepositoryToken(context.Background(), "ghu_user", "octo", "config", 4242, "read")
 		if err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), "ghu_user") {
