@@ -9,8 +9,16 @@ import (
 	"testing"
 )
 
-// tempDir is t.TempDir(): only Windows needs the long form.
-func tempDir(t *testing.T) string { return t.TempDir() }
+// tempDir is t.TempDir() closed to group and others: Go makes it 0777 minus the umask, and a runner umask of 002
+// leaves it group-writable, which checkAncestors rightly refuses.
+func tempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
 
 // trustOwner: a file the test user creates is already owned by the daemon's owner (user mode).
 func trustOwner(*testing.T, string) {}

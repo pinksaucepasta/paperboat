@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"io"
 	"io/fs"
 	"os"
