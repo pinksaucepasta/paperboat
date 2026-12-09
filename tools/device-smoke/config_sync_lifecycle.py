@@ -544,17 +544,27 @@ def main():
               lambda: conflict_flow('machine', 'machine B\n', 'repository B\n', 'machine B\n'))
 
         # ---- F11-04: force, unassign, team default ----
+        # Both sides change while the worker is stopped, as make_conflict does: with it running, a publish can land inside
+        # the edit (on Windows the repository is copied file by file for a minute or more), the repository edit then
+        # follows the published one and sync rightly pulls it over the machine, so force push had nothing to push
+        # (P-11, G-22 windows). The checks are about force winning over a change on the other side.
+        def both_sides(machine_text, repository_text):
+            systemctl('stop', UNIT)
+            try:
+                managed.write_text(machine_text)
+                edit_repository(local_bare, repository_text)
+            finally:
+                systemctl('start', UNIT)
+
         def force_pull():
-            edit_repository(local_bare, 'force pull source\n')
-            managed.write_text('machine side before force pull\n')
+            both_sides('machine side before force pull\n', 'force pull source\n')
             confirmed('config', 'force', 'pull', alias)
             wait('force pull applied', lambda: read(managed) == 'force pull source\n')
             return 'repository won'
         check('F11-04 force pull', force_pull)
 
         def force_push():
-            managed.write_text('force push source\n')
-            edit_repository(local_bare, 'repository side before force push\n')
+            both_sides('force push source\n', 'repository side before force push\n')
             confirmed('config', 'force', 'push', alias)
             wait('force push published', lambda: repository_value(local_bare) == 'force push source\n')
             return 'machine won'
