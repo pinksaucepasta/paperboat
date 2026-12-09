@@ -89,7 +89,7 @@ export function putManualStart(teamId: string, manual_start: ManualStart) {
 }
 
 // The server's JSON carries bytes as standard base64 (Go encoding/json); the vault worker speaks base64url.
-const byteFields = new Set(["sharing_public_key", "sealed", "sealed_previous", "public_key", "signing_public_key", "rotation_signature", "reset_public_key", "reset_signature", "file"])
+const byteFields = new Set(["sharing_public_key", "sealed", "command_sealed", "sealed_previous", "public_key", "signing_public_key", "rotation_signature", "reset_public_key", "reset_signature", "file"])
 
 /** Rewrites every byte field (by name, at any depth) between standard base64 and unpadded base64url. */
 export function convertBytes<T>(value: T, to: "url" | "std"): T {

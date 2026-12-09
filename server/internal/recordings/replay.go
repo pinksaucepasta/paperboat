@@ -99,7 +99,7 @@ func (s *Service) commandKeysTx(ctx context.Context, tx *db.Tx, account, team st
 	if err != nil {
 		return err
 	}
-	out.ViewerKey = &key
+	out.TeamID, out.ViewerKey = team, &key
 	if oldest < key.Generation {
 		out.Chain, err = chainLinksTx(ctx, tx, team, oldest, key.Generation)
 	}

@@ -9890,6 +9890,8 @@ export interface components {
              * @description Matching recordings across all pages.
              */
             total: number;
+            /** @description With viewer_key: the scope the key copy and chain are bound to (as RecordingReplay.team_id). */
+            team_id?: string;
             /** @description The caller's copy of the team's current recording key, present when a listed recording has a sealed command and the caller holds a copy sealed to their current vault. */
             viewer_key?: components["schemas"]["RecordingSealedKey"];
             /** @description With viewer_key: the links from viewer_key.generation down to the oldest key generation of the page's sealed commands, stopping at a reset. */

@@ -254,7 +254,9 @@ type List struct {
 	Total      int64       `json:"total"`
 	// ViewerKey is the caller's copy of the team's current key and Chain the links down to the oldest key generation
 	// of the page's sealed commands (as Replay; partial when a reset broke it), so a holder opens CommandSealed without
-	// a replay. Both absent when no listed recording has a sealed command or the caller holds no copy.
+	// a replay; TeamID is their scope (the AAD, as Replay.TeamID). All absent when no listed recording has a sealed
+	// command or the caller holds no copy.
+	TeamID    string      `json:"team_id,omitempty"`
 	ViewerKey *SealedKey  `json:"viewer_key,omitempty"`
 	Chain     []ChainLink `json:"chain,omitempty"`
 }

@@ -508,6 +508,12 @@
             "minimum": 0,
             "description": "Matching recordings across all pages."
           },
+          "team_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "With viewer_key: the scope the key copy and chain are bound to (as RecordingReplay.team_id)."
+          },
           "viewer_key": {
             "$ref": "#/components/schemas/RecordingSealedKey",
             "description": "The caller's copy of the team's current recording key, present when a listed recording has a sealed command and the caller holds a copy sealed to their current vault."

@@ -69,7 +69,7 @@ func TestPostgresRecordingKinds(t *testing.T) {
 		t.Fatalf("exec = %+v", e)
 	}
 	// The member holds a copy of generation 1: no chain is needed.
-	if list.ViewerKey == nil || list.ViewerKey.Generation != 1 || !bytes.Equal(list.ViewerKey.Sealed, sealed(f.member)) || len(list.Chain) != 0 {
+	if list.TeamID != f.team || list.ViewerKey == nil || list.ViewerKey.Generation != 1 || !bytes.Equal(list.ViewerKey.Sealed, sealed(f.member)) || len(list.Chain) != 0 {
 		t.Fatalf("list key = %+v chain %+v", list.ViewerKey, list.Chain)
 	}
 	if l, err := f.s.List(f.ctx, f.admin, f.team, Filter{}); err != nil || l.Total != 3 || l.ViewerKey != nil {

@@ -67,6 +67,8 @@ func (e *engine) recordingOperation(r request) (any, error) {
 			return nil, errors.New("A recording segment failed verification.")
 		}
 		return map[string]any{"text": string(text), "final": reader.Final()}, nil
+	case "recording-command-open":
+		return e.recordingCommandOpen(r)
 	case "recording-close":
 		if reader := e.recordings[r.Handle]; reader != nil {
 			reader.Close()
@@ -226,8 +228,8 @@ func sealRecordingGrants(teamID string, generation int64, bundle recording.Bundl
 	return grants, nil
 }
 
-// recordingOpen opens the key generation that sealed one recording and keeps a reader for its segments.
-func (e *engine) recordingOpen(r request) (any, error) {
+// recordingKey opens the team recording key generation that sealed one recording, from the viewer's copy and chain.
+func (e *engine) recordingKey(r request) ([]byte, error) {
 	if len(e.raw) == 0 {
 		return nil, errRecordingLocked
 	}
@@ -248,6 +250,33 @@ func (e *engine) recordingOpen(r request) (any, error) {
 	teamKey, err := recording.OpenRecordingKey(e.keys.SharingPrivate, r.TeamID, r.ViewerKey.Generation, sealed, chain, r.KeyGeneration)
 	if err != nil {
 		return nil, errors.New("This browser's ENV keys cannot open this recording.")
+	}
+	return teamKey, nil
+}
+
+// recordingCommandOpen opens an exec recording's sealed command line; the team key is dropped at once.
+func (e *engine) recordingCommandOpen(r request) (any, error) {
+	sealed, err := decode(r.CommandSealed)
+	if err != nil || len(sealed) == 0 || len(sealed) > recording.MaxSealedCommand {
+		return nil, env.ErrInvalid
+	}
+	teamKey, err := e.recordingKey(r)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(teamKey)
+	command, err := recording.OpenCommand(teamKey, r.RecordingID, r.KeyGeneration, sealed)
+	if err != nil {
+		return nil, errors.New("This recording's command line failed verification.")
+	}
+	return map[string]string{"command": command}, nil
+}
+
+// recordingOpen opens the key generation that sealed one recording and keeps a reader for its segments.
+func (e *engine) recordingOpen(r request) (any, error) {
+	teamKey, err := e.recordingKey(r)
+	if err != nil {
+		return nil, err
 	}
 	if len(e.recordings) >= maxRecordingHandles {
 		clear(teamKey)
