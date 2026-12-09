@@ -61,7 +61,8 @@ func TestVerifiedCASetAcceptsOnlyTheServersCurrentSetForThisMachine(t *testing.T
 		"a replayed older version":         {authtest.SignCASet(authtest.CASet("m1", 2, 3, []string{ca}, nil)), ErrCASetStale},
 		"an expired set":                   {authtest.SignCASet(expired), wire.ErrExpired},
 		"another machine's set":            {authtest.SignCASet(authtest.CASet("m2", 2, 6, []string{ca}, nil)), ErrCASetWrongMachine},
-		"another installation's set":       {authtest.SignCASet(authtest.CASet("m1", 1, 6, []string{ca}, nil)), ErrCASetWrongMachine},
+		"an older installation's set":      {authtest.SignCASet(authtest.CASet("m1", 1, 6, []string{ca}, nil)), ErrCASetWrongMachine},
+		"a newer installation (reinstall)": {authtest.SignCASet(authtest.CASet("m1", 3, 5, []string{ca}, nil)), nil},
 		"another token type":               {authtest.Sign(authtest.Signer, authtest.KeyID, "paperboat-credential+jwt", good), &Error{Code: AlgorithmInvalid}},
 		"an unknown claim":                 {authtest.Sign(authtest.Signer, authtest.KeyID, wire.CASetType, json.RawMessage(withExtra)), &Error{Code: Malformed}},
 		"unsigned JSON":                    {string(mustJSON(t, good)), &Error{Code: Malformed}},
@@ -70,7 +71,7 @@ func TestVerifiedCASetAcceptsOnlyTheServersCurrentSetForThisMachine(t *testing.T
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			claims, err := VerifiedCASet(t.Context(), authtest.NewKeys(), tc.token, "m1", 2, 4, time.Now())
+			claims, err := VerifiedCASet(t.Context(), authtest.NewKeys(), tc.token, CASetRecord{MachineID: "m1", Generation: 2, Version: 4}, time.Now())
 			if tc.want == nil {
 				if err != nil || claims.MachineID != "m1" || claims.Keys[0] != ca || claims.Version < 5 {
 					t.Fatalf("refused: %+v %v", claims, err)
@@ -90,7 +91,7 @@ func TestVerifiedCASetAcceptsOnlyTheServersCurrentSetForThisMachine(t *testing.T
 		})
 	}
 	// Equal to the applied version is the set in force, not a replay.
-	if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), authtest.SignCASet(good), "m1", 2, 5, time.Now()); err != nil {
+	if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), authtest.SignCASet(good), CASetRecord{MachineID: "m1", Generation: 2, Version: 5}, time.Now()); err != nil {
 		t.Fatalf("the applied set again: %v", err)
 	}
 }
@@ -103,27 +104,39 @@ func TestVerifiedCASetFetchesARotatedKeyOnce(t *testing.T) {
 	keys.Pending = map[string]ed25519.PublicKey{"rotated": rotated.Public().(ed25519.PublicKey)}
 	keys.RefreshFn = func() error { return &net.OpError{Op: "dial", Err: errors.New("unreachable")} }
 	var network net.Error
-	if _, err := VerifiedCASet(t.Context(), keys, token, "m1", 2, 0, time.Now()); !errors.As(err, &network) {
+	if _, err := VerifiedCASet(t.Context(), keys, token, CASetRecord{MachineID: "m1", Generation: 2}, time.Now()); !errors.As(err, &network) {
 		t.Fatalf("unreachable JWKS: %v", err)
 	}
 	keys.RefreshFn = nil
-	if _, err := VerifiedCASet(t.Context(), keys, token, "m1", 2, 0, time.Now()); err != nil || keys.Refreshes != 2 {
+	if _, err := VerifiedCASet(t.Context(), keys, token, CASetRecord{MachineID: "m1", Generation: 2}, time.Now()); err != nil || keys.Refreshes != 2 {
 		t.Fatalf("after the fetch: %v refreshes=%d", err, keys.Refreshes)
 	}
 }
 
-func TestCASetRecordStartsOverForAnotherMachine(t *testing.T) {
-	record, err := ParseCASetRecord([]byte(`{"machine_id":"m1","version":7}`))
-	if err != nil || record.LastVersion("m1") != 7 || record.LastVersion("m2") != 0 {
-		t.Fatalf("record %+v %v", record, err)
+// The first set pins an unpinned host; the pin then moves only with the machine's own newer sets.
+func TestCASetRecordPinsTheFirstMachine(t *testing.T) {
+	ca := testCAKey(t)
+	first, err := VerifiedCASet(t.Context(), authtest.NewKeys(), authtest.SignCASet(authtest.CASet("m1", 2, 7, []string{ca}, nil)), CASetRecord{}, time.Now())
+	if err != nil {
+		t.Fatalf("first set on an unpinned host: %v", err)
 	}
-	if next, changed := record.Next(authtest.CASet("m1", 2, 7, nil, nil)); changed || next != record {
-		t.Fatal("the same version rewrote the record")
+	pin, changed := CASetRecord{}.Next(first)
+	if !changed || pin != (CASetRecord{MachineID: "m1", Generation: 2, Version: 7}) {
+		t.Fatalf("pin %+v", pin)
 	}
-	if _, err := ParseCASetRecord([]byte("seven")); err == nil {
-		t.Fatal("a damaged record was read")
+	if next, changed := pin.Next(first); changed || next != pin {
+		t.Fatal("the same set moved the pin")
 	}
-	if record, err := ParseCASetRecord(nil); err != nil || record.LastVersion("m1") != 0 {
+	data := mustJSON(t, pin)
+	if parsed, err := ParseCASetRecord(data); err != nil || parsed != pin {
+		t.Fatalf("parsed %+v %v", parsed, err)
+	}
+	for _, damaged := range []string{"seven", `{"machine_id":"m1","version":7}`} {
+		if _, err := ParseCASetRecord([]byte(damaged)); err == nil {
+			t.Fatalf("a damaged record was read: %s", damaged)
+		}
+	}
+	if record, err := ParseCASetRecord(nil); err != nil || record != (CASetRecord{}) {
 		t.Fatalf("no record: %+v %v", record, err)
 	}
 }

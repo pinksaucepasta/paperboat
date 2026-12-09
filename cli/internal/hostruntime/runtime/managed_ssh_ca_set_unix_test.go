@@ -49,7 +49,7 @@ func TestManagedSSHReconcilerWritesOnlyVerifiedCASets(t *testing.T) {
 	if err := service.reconcile(t.Context()); err != nil || !trusts(ca) {
 		t.Fatalf("good set: %v trusts=%t", err, trusts(ca))
 	}
-	if record, err := service.caSets.record(); err != nil || record.LastVersion("machine_1") != 2 {
+	if record, err := service.caSets.record(); err != nil || record.Version != 2 {
 		t.Fatalf("record=%+v err=%v", record, err)
 	}
 	var refused *auth.Error

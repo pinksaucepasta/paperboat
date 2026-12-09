@@ -321,9 +321,13 @@ type sshPlatform struct {
 	writes  int
 	keys    []string
 	revoked []string
+	fail    error // the write fails, writing nothing
 }
 
 func (p *sshPlatform) ReconcileSSHAuthorizedKeys(_ context.Context, keys []string, _ string, revoked []string) (bool, error) {
+	if p.fail != nil {
+		return false, p.fail
+	}
 	p.writes++
 	p.keys, p.revoked = keys, revoked
 	return true, nil

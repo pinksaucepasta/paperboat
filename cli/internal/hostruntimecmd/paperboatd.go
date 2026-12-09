@@ -382,6 +382,9 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 		if err := statedir.WriteInstall(next); err != nil {
 			return err
 		}
+		if err := clearCASetPin(); err != nil {
+			return err
+		}
 		d.mu.Lock()
 		d.record = next
 		d.mu.Unlock()

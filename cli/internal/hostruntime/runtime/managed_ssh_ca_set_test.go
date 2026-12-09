@@ -44,27 +44,31 @@ func managedSSHTestPublicKey(t *testing.T) string {
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPublic)))
 }
 
-// The applied set persists in the login user's state dir: a restarted host child still refuses the replay, and a
-// damaged record is reported, never read as "nothing applied".
-func TestManagedSSHCASetsKeepTheAppliedVersionAcrossRestart(t *testing.T) {
+// The applied set is recorded in the login user's state dir before the files are written: a restarted host child
+// still refuses the replay, the same version passes again (a failed write is retried), and a damaged record is
+// reported, never read as "nothing applied".
+func TestManagedSSHCASetsRecordTheSetBeforeItIsWritten(t *testing.T) {
 	root := t.TempDir()
 	ca := managedSSHTestPublicKey(t)
 	sets := newManagedSSHCASets(authtest.NewKeys(), root)
-	set, err := sets.verify(t.Context(), signTestCASet([]string{ca}, nil, 9), testCASetRegistration)
+	set, err := sets.accept(t.Context(), signTestCASet([]string{ca}, nil, 9), testCASetRegistration)
 	if err != nil || set.signed == "" || set.Version != 9 {
 		t.Fatalf("good set: %+v %v", set, err)
 	}
-	if err := sets.applied(set); err != nil {
-		t.Fatal(err)
-	}
 	restarted := newManagedSSHCASets(authtest.NewKeys(), root)
-	if _, err := restarted.verify(t.Context(), signTestCASet([]string{ca}, nil, 8), testCASetRegistration); !errors.Is(err, auth.ErrCASetStale) {
+	if record, err := restarted.record(); err != nil || record != (auth.CASetRecord{MachineID: "machine_1", Generation: 4, Version: 9}) {
+		t.Fatalf("record before any file was written: %+v %v", record, err)
+	}
+	if _, err := restarted.accept(t.Context(), signTestCASet([]string{ca}, nil, 8), testCASetRegistration); !errors.Is(err, auth.ErrCASetStale) {
 		t.Fatalf("replay after restart: %v", err)
+	}
+	if _, err := restarted.accept(t.Context(), signTestCASet([]string{ca}, nil, 9), testCASetRegistration); err != nil {
+		t.Fatalf("the same set again (a retried write): %v", err)
 	}
 	if err := os.WriteFile(restarted.recordPath, []byte("nine"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := restarted.verify(t.Context(), signTestCASet([]string{ca}, nil, 10), testCASetRegistration); err == nil {
+	if _, err := restarted.accept(t.Context(), signTestCASet([]string{ca}, nil, 10), testCASetRegistration); err == nil {
 		t.Fatal("a damaged record was ignored")
 	}
 }

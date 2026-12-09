@@ -148,6 +148,13 @@ strict host-key source for native `ssh`, `scp`, `sftp`, `rsync`, Git-over-SSH, a
 forwarding. Native ecosystem commands should spell the registered user explicitly, for
 example `scp file root@hn.<local access domain>:/tmp/file`.
 
+A machine trusts only the managed-SSH CA set the server signed for it (keys, principal and revoked certificate key
+IDs in one token, verified against the server's JWKS) and refuses an older one than it applied. On Windows the
+service pins the machine and installation generation the first set named, under its administrator-only state, and
+only an administrator's `pb set --user` or uninstall clears that pin. A host child that stops sending sets
+freezes the CA set it last wrote on that machine (an attacker must already run code as the login user); a revoked
+certificate still ends at its own short expiry.
+
 ### Native editor remoting
 
 Native editors use the installed managed OpenSSH configuration. They must invoke the
