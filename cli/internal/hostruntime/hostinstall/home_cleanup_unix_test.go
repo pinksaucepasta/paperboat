@@ -15,10 +15,11 @@ import (
 	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 func TestCleanUserHomeRemovesTheHookAndAnEmptyInbox(t *testing.T) {
-	home := t.TempDir()
+	home := shorttemp.Dir(t) // managedssh refuses a home below a group-writable folder (umask 0002 on CI)
 	t.Setenv("HOME", home)
 	rc := filepath.Join(home, ".bashrc")
 	if err := os.WriteFile(rc, []byte("export KEEP=1\neval \"$(pb env hook bash)\" "+envhook.Marker+"\n"), 0o644); err != nil {
@@ -39,7 +40,7 @@ func TestCleanUserHomeRemovesTheHookAndAnEmptyInbox(t *testing.T) {
 }
 
 func TestCleanUserHomeKeepsAnInboxWithFiles(t *testing.T) {
-	home := t.TempDir()
+	home := shorttemp.Dir(t) // managedssh refuses a home below a group-writable folder (umask 0002 on CI)
 	t.Setenv("HOME", home)
 	file := filepath.Join(home, "Paperboat", "Inbox", "report.pdf")
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {

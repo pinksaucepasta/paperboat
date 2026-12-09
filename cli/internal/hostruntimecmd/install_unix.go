@@ -60,6 +60,9 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 	if ctx == nil {
 		return "", hostinstall.ErrInvalidRequest
 	}
+	if ctx.Err() != nil {
+		return "", runtimeFailure("installing the supplied Paperboat executable failed; if administrator access was declined, approve it and rerun `pb install`", runtimeContextFailure(ctx))
+	}
 	if bundlePath != "" {
 		return "", runtimeFailure("offline update bundles are applied by the Paperboat service; run `sudo pb update`", hostinstall.ErrInvalidRequest)
 	}

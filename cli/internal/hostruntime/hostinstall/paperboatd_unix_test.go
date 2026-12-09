@@ -29,6 +29,10 @@ func testHost(t *testing.T, platform string) (unixHost, *[]string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	// The root install step runs with umask 022; CI runs tests with 002, which makes new folders group-writable and
+	// trips checkBinaryLocation.
+	oldUmask := syscall.Umask(0o022)
+	t.Cleanup(func() { syscall.Umask(oldUmask) })
 	restore := statedir.SetBaseForTest(filepath.Join(root, "base"), filepath.Join(root, "run"))
 	t.Cleanup(restore)
 	oldOwner, oldTrusted := fileOwner, trustedUID
