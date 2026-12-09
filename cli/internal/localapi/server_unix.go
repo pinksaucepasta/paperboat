@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -133,12 +134,16 @@ type ServerConfig struct {
 	// /v1/connections also reports them (an update ends those too); the Unix updater service asks the worker itself. A
 	// worker that cannot answer adds zero. Optional.
 	WorkerOpenSSH func(context.Context) (int, error)
-	MachineEvents func(context.Context, MachineEventPush) error
+	// HostFileTransfers counts the incoming file transfers the host side serves now (GET /v1/local/busy). Optional.
+	HostFileTransfers func(context.Context) (int, error)
+	MachineEvents     func(context.Context, MachineEventPush) error
 }
 
 type Server struct {
 	config  ServerConfig
 	cleanup func() error
+	// activeTransfers counts the file-transfer streams this server bridges now (GET /v1/local/busy).
+	activeTransfers atomic.Int64
 }
 
 type peerContextKey struct{}
@@ -338,6 +343,10 @@ func (s *Server) handler() http.Handler {
 			s.openConnections(writer, request, requestID)
 			return
 		}
+		if request.URL.Path == "/v1/local/busy" {
+			s.busy(writer, request, requestID)
+			return
+		}
 		if request.URL.Path == "/v1/relay-inventory" {
 			s.relayInventory(writer, request, requestID)
 			return
@@ -518,8 +527,10 @@ func (s *Server) fileTransferStream(writer http.ResponseWriter, request *http.Re
 		defer close(watchDone)
 		watchPeerHangup(streamCtx, local, peer, cancel)
 	}()
+	s.activeTransfers.Add(1)
 	go func() {
 		defer safego.Report()
+		defer s.activeTransfers.Add(-1)
 		bridgePeerStream(streamCtx, local, stream)
 		cancel()
 		<-watchDone
@@ -862,6 +873,50 @@ func (s *Server) openConnections(writer http.ResponseWriter, request *http.Reque
 	writer.Header().Set("Content-Type", "application/json")
 	writer.Header().Set("X-Paperboat-Protocol", ProtocolV1)
 	_ = json.NewEncoder(writer).Encode(OpenConnections{Schema: OpenConnectionsSchemaV1, SSH: current.SSH, Forwards: current.Forwards})
+}
+
+// busy answers GET /v1/local/busy for paperboatd's updater: true while a managed SSH stream (this host's own outgoing
+// ones or the incoming ones the worker bridges) or a file transfer is in progress. An update restarts the host
+// child and would end them.
+func (s *Server) busy(writer http.ResponseWriter, request *http.Request, requestID string) {
+	if request.Method != http.MethodGet {
+		writer.Header().Set("Allow", http.MethodGet)
+		writeError(writer, http.StatusMethodNotAllowed, requestID, "method_not_allowed", "busy method not allowed")
+		return
+	}
+	if request.URL.RawQuery != "" || request.ContentLength != 0 || request.Header.Get("Content-Type") != "" {
+		writeError(writer, http.StatusBadRequest, requestID, "invalid_request", "busy request is invalid")
+		return
+	}
+	writer.Header().Set("Content-Type", "application/json")
+	writer.Header().Set("X-Paperboat-Protocol", ProtocolV1)
+	_ = json.NewEncoder(writer).Encode(s.Busy(request.Context()))
+}
+
+// Busy is what GET /v1/local/busy answers.
+func (s *Server) Busy(ctx context.Context) LocalBusy {
+	ssh := liveconnections.Current().SSH
+	if ssh == 0 && s.config.WorkerOpenSSH != nil {
+		workerCtx, cancel := context.WithTimeout(ctx, WorkerOpenSSHTimeout)
+		worker, err := s.config.WorkerOpenSSH(workerCtx)
+		cancel()
+		if err == nil && worker > 0 {
+			ssh += worker
+		}
+	}
+	if ssh > 0 {
+		return LocalBusy{Busy: true, Reason: BusySSHStream}
+	}
+	transfers := s.activeTransfers.Load()
+	if transfers == 0 && s.config.HostFileTransfers != nil {
+		if count, err := s.config.HostFileTransfers(ctx); err == nil && count > 0 {
+			transfers = int64(count)
+		}
+	}
+	if transfers > 0 {
+		return LocalBusy{Busy: true, Reason: BusyFileTransfer}
+	}
+	return LocalBusy{}
 }
 
 func (s *Server) relayInventory(writer http.ResponseWriter, request *http.Request, requestID string) {

@@ -41,10 +41,7 @@ func (c Catalog) controller(d Descriptor) (service.Controller, error) {
 
 // OwnerCommand is the one declaration of how an owner generation starts: its arguments and environment.
 func (c Catalog) OwnerCommand(d Descriptor) (args []string, environment map[string]string) {
-	args = []string{"daemon", "__runtime-session-owner", "--generation", d.Generation}
-	if runtime.GOOS == "windows" {
-		args = append(args, "--instance", d.Instance)
-	}
+	args = []string{"daemon", "__sessions"}
 	return args, map[string]string{"PAPERBOAT_SESSION_OWNER_CATALOG": c.Root, "PAPERBOAT_RUNTIME_STATE_ROOT": d.RuntimeRoot, "PAPERBOAT_WORKSPACE_ROOT": d.Workspace, "PAPERBOAT_SHELL": d.Shell}
 }
 

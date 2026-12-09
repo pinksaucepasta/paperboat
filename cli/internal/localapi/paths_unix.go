@@ -29,15 +29,13 @@ func DNSFile() string {
 	return filepath.Join(root, "dns.json")
 }
 
+// CurrentPaths is the work socket every local client and the host child agree on (WorkPaths). uid is kept for the
+// callers' signature only: the address no longer depends on the caller.
 func CurrentPaths(uid int) (Paths, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return Paths{}, err
+	if uid < 0 {
+		return Paths{}, ErrInvalidConfig
 	}
-	environ := func(name string) string {
-		return os.Getenv(name)
-	}
-	return ResolvePaths(environ, home, uid)
+	return WorkPaths(), nil
 }
 
 func ResolvePaths(environ func(string) string, home string, uid int) (Paths, error) {

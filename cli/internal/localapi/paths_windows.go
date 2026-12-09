@@ -40,30 +40,12 @@ func DNSFile() string {
 	return filepath.Join(base, "Paperboat", "state", "dns.json")
 }
 
+// CurrentPaths is the host child's work pipe (WorkPaths), the same for every local client.
 func CurrentPaths(uid int) (Paths, error) {
 	if uid < 0 {
 		return Paths{}, ErrInvalidConfig
 	}
-	base, err := localAppData()
-	if err != nil {
-		return Paths{}, errors.Join(ErrInvalidConfig, err)
-	}
-	if !filepath.IsAbs(base) || filepath.Clean(base) != base {
-		return Paths{}, ErrInvalidConfig
-	}
-	tokenUser, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
-	if err != nil {
-		return Paths{}, errors.Join(ErrInvalidConfig, err)
-	}
-	if tokenUser == nil || tokenUser.User.Sid == nil || !tokenUser.User.Sid.IsValid() {
-		return Paths{}, ErrInvalidConfig
-	}
-	ownerSID := tokenUser.User.Sid.String()
-	if ownerSID == "" {
-		return Paths{}, ErrInvalidConfig
-	}
-	stateRoot := filepath.Join(filepath.Clean(base), "Paperboat", "state")
-	return WindowsPaths(stateRoot, ownerSID)
+	return WorkPaths(), nil
 }
 
 // WindowsPaths resolves the local endpoint for an already authenticated OS
