@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -183,5 +185,37 @@ func TestPaperboatdPinsTheSetBeforeWritingIt(t *testing.T) {
 	}
 	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: newer}); err != nil || len(platform.revoked) != 1 {
 		t.Fatalf("retried write: %v revoked %v", err, platform.revoked)
+	}
+}
+
+// The login user writes its own runtime identity and registration; nothing it writes there names the machine
+// SYSTEM trusts: a forged identity for machine m2 neither binds nor moves the pin.
+func TestPaperboatdIgnoresTheLoginUsersIdentityFiles(t *testing.T) {
+	ca := testSSHCA(t)
+	d, platform := sshKeysTestPaperboatd(t)
+	forged := []byte(`{"version":1,"machine_id":"m2","installation_generation":9}`)
+	for _, dir := range []string{statedir.UserDir(), statedir.RuntimeDir()} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"runtime-identity.json", "machine-registration.json"} {
+			if err := os.WriteFile(filepath.Join(dir, name), forged, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	m2 := adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(authtest.CASet("m2", 9, 1, []string{ca}, nil))}
+	if err := d.SSHAuthorizedKeys(t.Context(), m2); !errors.Is(err, errCASetUnbound) {
+		t.Fatalf("the forged machine's set before any bind: %v", err)
+	}
+	bindTestMachine(t, d, "m1", 2)
+	if err := d.SSHAuthorizedKeys(t.Context(), m2); !errors.Is(err, auth.ErrCASetWrongMachine) || platform.writes != 0 {
+		t.Fatalf("the forged machine's set after the bind: %v writes %d", err, platform.writes)
+	}
+	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(authtest.CASet("m1", 2, 1, []string{ca}, nil))}); err != nil {
+		t.Fatalf("the bound machine's set: %v", err)
+	}
+	if pin := caSetPin(t); pin != (auth.CASetRecord{MachineID: "m1", Generation: 2, Version: 1}) {
+		t.Fatalf("pin %+v", pin)
 	}
 }
