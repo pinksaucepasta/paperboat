@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
@@ -35,6 +36,9 @@ func TestSignedOutJSONRefusalIsAuthenticationRequired(t *testing.T) {
 		{"access", "tunnel", "pbx"},
 	} {
 		t.Run(strings.Join(command, " "), func(t *testing.T) {
+			if command[0] == "config" && command[1] == "sync" {
+				t.Setenv(localtestroot.EnvName, shorttemp.Dir(t)) // each init needs its own statedir.ConfigDir()
+			}
 			_, configPath := localDaemonReadinessTestConfig(t, false)
 			isolateCommandCredentialLocation(t, shorttemp.Dir(t)) // xdg caches its config home at start; config sync refuses a symlinked path (macOS /var)
 			var stdout, stderr bytes.Buffer
@@ -99,6 +103,9 @@ func TestSignedInUnaddedComputerNamesSetup(t *testing.T) {
 	}
 	for _, command := range [][]string{{"approve", "pbx"}, {"resolve", "pbx"}, {"status"}, {"access", "tunnel", "pbx"}} {
 		t.Run(strings.Join(command, " "), func(t *testing.T) {
+			if command[0] == "config" && command[1] == "sync" {
+				t.Setenv(localtestroot.EnvName, shorttemp.Dir(t)) // each init needs its own statedir.ConfigDir()
+			}
 			_, configPath := localDaemonReadinessTestConfig(t, false)
 			writeTestProfile(t, shorttemp.Dir(t), configPath, "https://api.paperboat.test")
 			var stdout, stderr bytes.Buffer
