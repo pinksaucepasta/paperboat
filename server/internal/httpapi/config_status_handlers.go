@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 const maxConfigStatusBytes = 256 << 10
@@ -29,7 +29,7 @@ func configStatusRecord(service *controlplane.ConfigStatusService, logger *slog.
 			writeError(w, r, http.StatusBadRequest, "status_invalid", "Configuration status is invalid.")
 			return
 		}
-		proof, proofErr := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, proofErr := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		identity, ok := bearerToken(r)
 		if proofErr != nil || !ok {
 			writeError(w, r, http.StatusUnauthorized, "status_invalid", "Configuration status authorization is invalid.")

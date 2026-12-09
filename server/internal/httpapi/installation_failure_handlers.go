@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 func helperInstallationFailure(enrollments *controlplane.EnrollmentService, machines *usermachines.Service) http.HandlerFunc {
@@ -38,7 +38,7 @@ func helperInstallationFailure(enrollments *controlplane.EnrollmentService, mach
 			return
 		}
 		var environmentID string
-		proof, proofErr := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, proofErr := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		if proofErr == nil && len(proof) > 0 {
 			claims, verifyErr := enrollments.VerifyHelperRequest(r.Context(), parts[1], proof, r.Method, r.URL.Path, body)
 			if verifyErr != nil {

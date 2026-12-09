@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 func userMachineAvailabilityPolicy(service *usermachines.Service) http.HandlerFunc {
@@ -68,7 +68,7 @@ func helperRuntimePolicyResolve(enrollments *controlplane.EnrollmentService, mac
 			return
 		}
 		parts := strings.Fields(r.Header.Get("Authorization"))
-		proof, proofErr := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, proofErr := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || proofErr != nil || len(proof) == 0 {
 			writeError(w, r, http.StatusUnauthorized, "credential_invalid", "Helper identity is invalid.")
 			return

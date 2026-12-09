@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 const maxConfigLeaseRequestBytes = 16 << 10
@@ -120,7 +120,7 @@ func configLeaseRelease(service *controlplane.ConfigLeaseService) http.HandlerFu
 }
 
 func authenticateConfigLease(w http.ResponseWriter, r *http.Request, service *controlplane.ConfigLeaseService, body []byte) (controlplane.ConfigLeaseHolder, bool) {
-	proof, err := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+	proof, err := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 	identityToken := strings.TrimSpace(r.Header.Get("X-Paperboat-Machine-Identity"))
 	credential, bearerOK := bearerToken(r)
 	if err != nil || identityToken == "" || !bearerOK {

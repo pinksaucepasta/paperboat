@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +20,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 // ReconcileUserMachineEntitlement is safe to call after every billing
@@ -234,7 +235,7 @@ func (s *Service) validatePairing(in PairingInput) error {
 		return err
 	}
 	_, validWorkspace := canonicalWorkspaceRoot(in.Platform, in.WorkspaceRoot)
-	publicKey, keyErr := base64.RawURLEncoding.DecodeString(strings.TrimSpace(in.PublicIdentityKey))
+	publicKey, keyErr := base64url.Decode(strings.TrimSpace(in.PublicIdentityKey))
 	checks := []struct {
 		invalid bool
 		reason  string

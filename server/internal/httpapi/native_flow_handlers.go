@@ -3,7 +3,6 @@ package httpapi
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 )
 
@@ -38,7 +38,7 @@ func resourceUsageNativeFlows(identities machineRequestVerifier, flows *flowlog.
 			writeError(w, r, 400, "invalid_flow_report", "Flow report is invalid.")
 			return
 		}
-		proof, err := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, err := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		if err != nil || len(proof) == 0 || identities == nil {
 			writeError(w, r, 401, "unauthenticated", "Current signed runtime identity is required.")
 			return

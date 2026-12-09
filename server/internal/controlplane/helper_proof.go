@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/canonicaljson"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 var ErrHelperProof = errors.New("helper proof is invalid")
@@ -118,11 +119,11 @@ func verifyHelperProof(publicKey ed25519.PublicKey, encoded []byte, helperID, en
 	if strictProofJSON(encoded, &envelope) != nil || envelope.Algorithm != "EdDSA" {
 		return HelperProofClaims{}, ErrHelperProof
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(envelope.Payload)
+	payload, err := base64url.Decode(envelope.Payload)
 	if err != nil || len(payload) > 16*1024 {
 		return HelperProofClaims{}, ErrHelperProof
 	}
-	signature, err := base64.RawURLEncoding.DecodeString(envelope.Signature)
+	signature, err := base64url.Decode(envelope.Signature)
 	if err != nil || !ed25519.Verify(publicKey, payload, signature) {
 		return HelperProofClaims{}, ErrHelperProof
 	}
@@ -148,7 +149,7 @@ func unverifiedHelperProofClaims(encoded []byte) (HelperProofClaims, error) {
 	if strictProofJSON(encoded, &envelope) != nil || envelope.Algorithm != "EdDSA" {
 		return HelperProofClaims{}, ErrHelperProof
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(envelope.Payload)
+	payload, err := base64url.Decode(envelope.Payload)
 	if err != nil || len(payload) > 16*1024 {
 		return HelperProofClaims{}, ErrHelperProof
 	}

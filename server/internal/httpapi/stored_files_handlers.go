@@ -1,12 +1,12 @@
 package httpapi
 
 import (
-	"encoding/base64"
 	"io"
 	"net/http"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
@@ -69,7 +69,7 @@ func storedMachineHandler(identities machineRequestVerifier, s *teaminbox.Servic
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
 		body, err := io.ReadAll(io.LimitReader(r.Body, 4097))
-		proof, perr := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, perr := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		if err != nil || len(body) > 4096 || perr != nil || len(proof) == 0 || identities == nil {
 			writeError(w, r, 401, "unauthenticated", "Current signed runtime identity is required.")
 			return

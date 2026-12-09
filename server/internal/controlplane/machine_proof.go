@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 type MachineRequestClaims struct {
@@ -177,11 +178,11 @@ func verifyCanonicalMachineProof(machine dbsqlc.UserMachine, encoded []byte, met
 	if strictProofJSON(encoded, &envelope) != nil || envelope.Algorithm != "EdDSA" {
 		return canonicalMachineProofClaims{}, proofRejected("proof_malformed")
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(envelope.Payload)
+	payload, err := base64url.Decode(envelope.Payload)
 	if err != nil || len(payload) > 16<<10 {
 		return canonicalMachineProofClaims{}, proofRejected("proof_malformed")
 	}
-	signature, err := base64.RawURLEncoding.DecodeString(envelope.Signature)
+	signature, err := base64url.Decode(envelope.Signature)
 	if err != nil || !ed25519.Verify(ed25519.PublicKey(publicKey), payload, signature) {
 		return canonicalMachineProofClaims{}, proofRejected("proof_signature_invalid")
 	}

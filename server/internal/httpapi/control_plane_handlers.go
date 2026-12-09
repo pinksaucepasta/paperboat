@@ -1,13 +1,13 @@
 package httpapi
 
 import (
-	"encoding/base64"
 	"errors"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 func adminProvisionUsageKey(service *controlplane.EdgeService) http.Handler {
@@ -31,7 +31,7 @@ func adminProvisionUsageKey(service *controlplane.EdgeService) http.Handler {
 			}
 			return
 		}
-		publicKey, err := base64.RawURLEncoding.DecodeString(input.PublicKey)
+		publicKey, err := base64url.Decode(input.PublicKey)
 		if err != nil {
 			writeError(w, r, http.StatusBadRequest, "validation_failed", "Usage verification key is invalid.")
 			return

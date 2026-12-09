@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 var ErrUsageSignature = errors.New("usage report signature is invalid")
@@ -73,11 +73,11 @@ func verificationKeyLookupError(publicKey []byte, err error) error {
 }
 
 func verifySignedUsageEnvelope(publicKey ed25519.PublicKey, envelope signedUsageEnvelope, request edgeUsageRequest) error {
-	payload, err := base64.RawURLEncoding.DecodeString(envelope.Payload)
+	payload, err := base64url.Decode(envelope.Payload)
 	if err != nil || len(payload) > maxEdgeDocument {
 		return usageSignatureError("payload encoding invalid")
 	}
-	signature, err := base64.RawURLEncoding.DecodeString(envelope.Signature)
+	signature, err := base64url.Decode(envelope.Signature)
 	if err != nil || !ed25519.Verify(publicKey, payload, signature) {
 		return usageSignatureError("signature does not verify")
 	}

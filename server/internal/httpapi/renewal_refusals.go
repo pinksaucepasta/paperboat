@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"log/slog"
@@ -15,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 // Refused helper-identity renewals (rehearsal 2026-11-30: stale pb copies on one home network sent about one refused
@@ -88,7 +88,7 @@ func quietRefusal(r *http.Request) bool {
 // serve handles a renewal whose proof names a helper and reports true; false leaves the request to the network
 // failure bucket.
 func (t *renewalRefusals) serve(w http.ResponseWriter, r *http.Request, next http.Handler) bool {
-	proof, err := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+	proof, err := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 	if err != nil {
 		return false
 	}

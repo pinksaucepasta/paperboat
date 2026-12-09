@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 func configConflictRequest(service *controlplane.ConfigConflictService) http.HandlerFunc {
@@ -147,7 +147,7 @@ func writeConfigConflictRequestError(w http.ResponseWriter, r *http.Request, err
 func configConflictHelperRequest(w http.ResponseWriter, r *http.Request) ([]byte, string, string, []byte, bool) {
 	defer r.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
-	proof, proofErr := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+	proof, proofErr := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 	identity := strings.TrimSpace(r.Header.Get("X-Paperboat-Machine-Identity"))
 	credential, credentialOK := bearerToken(r)
 	if err != nil || len(body) >= 64<<10 || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") ||

@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 func helperIdentityRenew(service *controlplane.EnrollmentService) http.HandlerFunc {
@@ -29,7 +29,7 @@ func helperIdentityRenew(service *controlplane.EnrollmentService) http.HandlerFu
 			writeError(w, r, http.StatusBadRequest, "validation_failed", "Request body must match the documented schema.")
 			return
 		}
-		proof, proofErr := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, proofErr := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		if proofErr != nil || len(proof) == 0 || len(proof) > 16<<10 || r.Header.Get("Authorization") != "" {
 			noStore(w)
 			writeError(w, r, http.StatusUnauthorized, "credential_invalid", "Helper identity renewal is unavailable.")
@@ -140,7 +140,7 @@ func helperEnrollmentExchange(service *controlplane.EnrollmentService) http.Hand
 			return
 		}
 		noteBodyCredential(r.Context(), input.Credential)
-		publicKey, decodeErr := base64.RawURLEncoding.DecodeString(input.PublicKey)
+		publicKey, decodeErr := base64url.Decode(input.PublicKey)
 		if decodeErr != nil {
 			noStore(w)
 			writeError(w, r, http.StatusUnauthorized, "credential_invalid", "Helper enrollment is unavailable.")
