@@ -1497,6 +1497,24 @@ func PrepareWindowsSSHGeneration(ctx context.Context, request Request) (windowso
 	return windowsopenssh.PrepareGeneration(ctx, windowsopenssh.GenerationRequest{OwnerSID: request.OwnerSID, Source: request.Source, Executable: pinned})
 }
 
+// WindowsSSHGenerationActive reports an enrolled machine whose managed SSH is
+// the generation service install and pairing prepared (a carrier is present
+// and the owner has an SSH generation). There the original named PaperboatSshd
+// wrapper must not be installed: a second endpoint whose health check refused
+// it made every rerun of pb setup fail openssh_service_ownership_conflict
+// (P-08).
+func WindowsSSHGenerationActive(ctx context.Context, ownerSID string) (bool, error) {
+	carrier, err := windowsCarrierPresentForSSH(ctx, systemInstance)
+	if err != nil || !carrier {
+		return false, err
+	}
+	generations, err := windowsopenssh.ListGenerations(ctx, ownerSID)
+	if err != nil {
+		return false, err
+	}
+	return len(generations) != 0, nil
+}
+
 func windowsCarrierPresentForSSH(ctx context.Context, instance string) (bool, error) {
 	_, err := ReadCarrierConfig(ctx)
 	if err == nil {
