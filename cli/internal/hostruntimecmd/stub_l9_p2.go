@@ -3,9 +3,7 @@
 package hostruntimecmd
 
 import (
-	"context"
 	"fmt"
-	"io"
 	"net"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
