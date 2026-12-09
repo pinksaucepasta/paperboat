@@ -10,7 +10,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -226,44 +225,10 @@ func runSystemServiceCommand(ctx context.Context, name string, args ...string) (
 	return exec.CommandContext(ctx, name, args...).Output()
 }
 
-func hostDiagnostics(ctx context.Context) (response hostservice.Response, resultErr error) {
-	dialer := net.Dialer{Timeout: 3 * time.Second}
-	connection, err := dialer.DialContext(ctx, "unix", hostservice.DefaultSocketPath())
-	if err != nil {
-		return hostservice.Response{}, err
-	}
-	defer func() {
-		if closeErr := connection.Close(); closeErr != nil {
-			response = hostservice.Response{}
-			resultErr = withCleanup("closing host diagnostics connection failed", resultErr, closeErr)
-		}
-	}()
-	if err := connection.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
-		return hostservice.Response{}, runtimeFailure("setting host diagnostics deadline failed", err)
-	}
-	if err := json.NewEncoder(connection).Encode(hostservice.Request{Schema: hostservice.ProtocolV1, Operation: "diagnostics"}); err != nil {
-		return hostservice.Response{}, err
-	}
-	closer, ok := connection.(interface{ CloseWrite() error })
-	if !ok {
-		return hostservice.Response{}, errors.New("invalid host diagnostics connection")
-	}
-	if err := closer.CloseWrite(); err != nil {
-		return hostservice.Response{}, runtimeFailure("closing host diagnostics request failed", err)
-	}
-	decoder := json.NewDecoder(io.LimitReader(connection, 16<<10))
-	decoder.DisallowUnknownFields()
-	var extra any
-	if err := decoder.Decode(&response); err != nil {
-		return hostservice.Response{}, runtimeFailure("invalid host diagnostics", err)
-	}
-	if err := decoder.Decode(&extra); err != io.EOF {
-		return hostservice.Response{}, runtimeFailure("invalid host diagnostics", err)
-	}
-	if response.Schema != hostservice.ProtocolV1 || response.HostServiceVersion == "" || response.Scope != "system" {
-		return hostservice.Response{}, errors.New("invalid host diagnostics")
-	}
-	return response, nil
+// hostDiagnostics: the root host service and its socket are gone; keep-awake runs inside paperboatd, which only
+// its host child reaches. TODO(l9-p4): report keep-awake from the admin status instead.
+func hostDiagnostics(context.Context) (hostservice.Response, error) {
+	return hostservice.Response{}, errors.New("keep-awake is part of the Paperboat service; see pb service status")
 }
 
 func workerListenAddress(stateRoot string) string {

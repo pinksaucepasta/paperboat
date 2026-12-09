@@ -7,14 +7,13 @@ import (
 	"net"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 )
 
-// hostServiceServing: the machine's host service (system LaunchDaemon/unit) answers its socket, which is
-// what keeps the machine reachable before the user daemon runs.
+// hostServiceServing: paperboatd (the one service) answers its admin socket.
 var hostServiceServing = func(ctx context.Context) bool {
-	connection, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", hostservice.DefaultSocketPath())
+	connection, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", statedir.AdminSocket())
 	if err != nil {
 		return false
 	}

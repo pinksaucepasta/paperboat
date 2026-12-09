@@ -6,20 +6,29 @@ import (
 	"context"
 	"errors"
 	"net"
-	"strings"
 	"syscall"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
 )
 
-func NewHostClient(socketPath string, timeout time.Duration) (*HostClient, error) {
-	if !strings.HasPrefix(socketPath, "/") || timeout <= 0 {
+// NewHostClient on Unix asks paperboatd over the channel it gave the host child (hostservice.DialSupervisor); there
+// is no host-service socket. The path argument is unused on Unix (Windows names its pipe).
+func NewHostClient(_ string, timeout time.Duration) (*HostClient, error) {
+	if timeout <= 0 {
 		return nil, ErrInvalid
 	}
-	return &HostClient{socketPath: socketPath, timeout: timeout}, nil
+	return &HostClient{timeout: timeout}, nil
 }
 
-func dialAvailabilityHostService(ctx context.Context, path string, timeout time.Duration) (net.Conn, error) {
-	return (&net.Dialer{Timeout: timeout}).DialContext(ctx, "unix", path)
+// dialSupervisor is a variable so tests hand over their own connection.
+var dialSupervisor = func() (net.Conn, error) { return hostservice.DialSupervisor() }
+
+func dialAvailabilityHostService(ctx context.Context, _ string, _ time.Duration) (net.Conn, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return dialSupervisor()
 }
 
 // closeAvailabilityHostServiceWrite tells the service the request is complete. A service that answered and closed

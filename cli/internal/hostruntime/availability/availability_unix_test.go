@@ -291,6 +291,7 @@ func TestHostClientAppliesVersionZeroAndRejectsMismatchedResponse(t *testing.T) 
 				_ = json.NewDecoder(connection).Decode(&request)
 				_ = json.NewEncoder(connection).Encode(response)
 			}()
+			useHostSocket(t, socket)
 			client, err := NewHostClient(socket, time.Second)
 			if err != nil {
 				t.Fatal(err)
@@ -496,6 +497,7 @@ func TestServiceObservesLocalGatewayOutageOnceAndRecovers(t *testing.T) {
 	defer restoreObserver()
 
 	socket := filepath.Join(shorttemp.Dir(t), "host.sock")
+	useHostSocket(t, socket)
 	host, err := NewHostClient(socket, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -715,4 +717,12 @@ func TestServiceAsksForPolicyOnlyOnChangeWhileEventsAreHealthy(t *testing.T) {
 	if err := service.Shutdown(shutdownCtx); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// useHostSocket points the paperboatd channel dial at a test listener.
+func useHostSocket(t *testing.T, socket string) {
+	t.Helper()
+	saved := dialSupervisor
+	t.Cleanup(func() { dialSupervisor = saved })
+	dialSupervisor = func() (net.Conn, error) { return net.Dial("unix", socket) }
 }

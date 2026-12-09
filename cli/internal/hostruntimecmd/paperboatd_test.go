@@ -1,0 +1,308 @@
+package hostruntimecmd
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
+)
+
+type fakeHost struct {
+	ready, done chan struct{}
+	once        sync.Once
+	stops       int
+	mu          sync.Mutex
+}
+
+func newFakeHost() *fakeHost { return &fakeHost{ready: make(chan struct{}), done: make(chan struct{})} }
+
+func (h *fakeHost) Ready() <-chan struct{} { return h.ready }
+func (h *fakeHost) Done() <-chan struct{}  { return h.done }
+func (h *fakeHost) ExitCode() int          { return 1 }
+func (h *fakeHost) exit()                  { h.once.Do(func() { close(h.done) }) }
+func (h *fakeHost) Stop(context.Context) error {
+	h.mu.Lock()
+	h.stops++
+	h.mu.Unlock()
+	h.exit()
+	return nil
+}
+
+type fakePlatform struct {
+	mu          sync.Mutex
+	root        bool
+	crash       bool // every host child exits at once
+	calls       []string
+	hosts       []*fakeHost
+	starts      []time.Time
+	enrollments [][]byte
+}
+
+func (p *fakePlatform) record(call string) {
+	p.mu.Lock()
+	p.calls = append(p.calls, call)
+	p.mu.Unlock()
+}
+
+func (p *fakePlatform) Root() bool                            { return p.root }
+func (p *fakePlatform) PrepareDirs(statedir.Install) error    { p.record("prepare"); return nil }
+func (p *fakePlatform) Restart(context.Context) error         { p.record("restart"); return nil }
+func (p *fakePlatform) KeepAwake(context.Context, bool) error { return nil }
+func (p *fakePlatform) StartSessions(context.Context, statedir.Install) error {
+	p.record("start-sessions")
+	return nil
+}
+func (p *fakePlatform) StopSessions(context.Context, statedir.Install) error {
+	p.record("stop-sessions")
+	return nil
+}
+func (p *fakePlatform) RunUserDir(_ context.Context, _ statedir.Install, op string, _ []byte) ([]byte, error) {
+	p.record("userdir " + op)
+	return nil, nil
+}
+func (p *fakePlatform) ChownUserTree(from, to statedir.Install) error {
+	p.record("chown " + from.LoginUser + "->" + to.LoginUser)
+	return nil
+}
+func (p *fakePlatform) StartHost(_ context.Context, _ statedir.Install, enrollment []byte) (supervisor.HostChild, error) {
+	host := newFakeHost()
+	p.mu.Lock()
+	p.calls = append(p.calls, "start-host")
+	p.hosts = append(p.hosts, host)
+	p.starts = append(p.starts, time.Now())
+	p.enrollments = append(p.enrollments, enrollment)
+	crash := p.crash
+	p.mu.Unlock()
+	if crash {
+		host.exit()
+	}
+	return host, nil
+}
+
+func (p *fakePlatform) snapshot() (calls []string, hosts []*fakeHost, starts []time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.calls...), append([]*fakeHost(nil), p.hosts...), append([]time.Time(nil), p.starts...)
+}
+
+func (p *fakePlatform) clearCalls() {
+	p.mu.Lock()
+	p.calls = nil
+	p.mu.Unlock()
+}
+
+func testPaperboatd(t *testing.T, platform *fakePlatform) *paperboatd {
+	t.Helper()
+	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d := newPaperboatd(platform, statedir.Install{LoginUser: "alice", UID: 1000, GID: 1000, Home: "/home/alice"}, io.Discard, io.Discard)
+	d.backoffMin, d.backoffMax = 20*time.Millisecond, 80*time.Millisecond
+	return d
+}
+
+func supervise(t *testing.T, d *paperboatd) (stop func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); d.superviseHost(ctx) }()
+	return func() { cancel(); <-done }
+}
+
+func waitFor(t *testing.T, what string, condition func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if condition() {
+			return
+		}
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+// A host child that keeps crashing is started again after 20, 40, 80, 80 ms (doubling, capped), not in a loop.
+func TestPaperboatdRestartsACrashingHostWithBackoff(t *testing.T) {
+	platform := &fakePlatform{crash: true}
+	d := testPaperboatd(t, platform)
+	stop := supervise(t, d)
+	waitFor(t, "five starts", func() bool { _, _, starts := platform.snapshot(); return len(starts) >= 5 })
+	stop()
+	_, _, starts := platform.snapshot()
+	want := []time.Duration{20 * time.Millisecond, 40 * time.Millisecond, 80 * time.Millisecond, 80 * time.Millisecond}
+	for i, minimum := range want {
+		if gap := starts[i+1].Sub(starts[i]); gap < minimum {
+			t.Fatalf("restart %d came after %s; want at least %s (gaps %v)", i+1, gap, minimum, starts)
+		}
+	}
+	if gap := starts[4].Sub(starts[3]); gap > time.Second {
+		t.Fatalf("the backoff is not capped: %s", gap)
+	}
+}
+
+// root/offline present: no host child starts; going online starts it; going offline stops it and writes the flag.
+func TestPaperboatdHonoursTheOfflineFlag(t *testing.T) {
+	platform := &fakePlatform{}
+	d := testPaperboatd(t, platform)
+	if err := os.WriteFile(statedir.OfflineFile(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stop := supervise(t, d)
+	defer stop()
+	time.Sleep(100 * time.Millisecond)
+	if _, hosts, _ := platform.snapshot(); len(hosts) != 0 {
+		t.Fatalf("a host child started while offline")
+	}
+	if status := d.Status(context.Background()); status.Online {
+		t.Fatalf("status online while root/offline exists: %+v", status)
+	}
+	if err := d.SetOnline(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
+	if err := d.SetOnline(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	_, hosts, _ := platform.snapshot()
+	if hosts[0].stops != 1 {
+		t.Fatalf("going offline did not stop the host child")
+	}
+	if _, err := os.Lstat(statedir.OfflineFile()); err != nil {
+		t.Fatalf("going offline wrote no flag: %v", err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if _, hosts, _ := platform.snapshot(); len(hosts) != 1 {
+		t.Fatalf("the host child started again while offline (%d starts)", len(hosts))
+	}
+}
+
+// Reset stops the host and sessions children, has the login user wipe and re-create user/, then starts both again;
+// a host child stopped on purpose starts again without the crash wait.
+func TestPaperboatdResetOrder(t *testing.T) {
+	platform := &fakePlatform{}
+	d := testPaperboatd(t, platform)
+	d.backoffMin = time.Hour // a crash wait would hang the test
+	stop := supervise(t, d)
+	defer stop()
+	waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
+	platform.clearCalls()
+	if err := d.Reset(context.Background(), adminapi.ResetArgs{}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the host child again", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 2 })
+	calls, hosts, _ := platform.snapshot()
+	want := []string{"stop-sessions", "prepare", "userdir wipe", "userdir ensure", "start-sessions", "start-host"}
+	if strings.Join(calls, ",") != strings.Join(want, ",") || hosts[0].stops != 1 {
+		t.Fatalf("reset ran %q (host stops %d); want %q after stopping the host", calls, hosts[0].stops, want)
+	}
+	platform.clearCalls()
+	if err := d.Reset(context.Background(), adminapi.ResetArgs{KeepSignIn: true}); err != nil {
+		t.Fatal(err)
+	}
+	if calls, _, _ := platform.snapshot(); len(calls) < 3 || calls[2] != "userdir wipe --keep-sign-in" {
+		t.Fatalf("reset keeping the sign-in ran %q", calls)
+	}
+}
+
+// Uninstall stops both children and never starts the host child again (the root CLI then removes everything).
+func TestPaperboatdUninstallStopsBothChildrenForGood(t *testing.T) {
+	platform := &fakePlatform{}
+	d := testPaperboatd(t, platform)
+	d.backoffMin = 10 * time.Millisecond
+	stop := supervise(t, d)
+	defer stop()
+	waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
+	if err := d.Uninstall(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	calls, hosts, _ := platform.snapshot()
+	if len(hosts) != 1 || hosts[0].stops != 1 || calls[len(calls)-1] != "stop-sessions" {
+		t.Fatalf("after uninstall: %d hosts, %d stops, calls %q", len(hosts), hosts[0].stops, calls)
+	}
+}
+
+// Root-only operations answer unavailable in user mode; the channel is never a URL.
+func TestPaperboatdRootOnlyOperations(t *testing.T) {
+	d := testPaperboatd(t, &fakePlatform{root: false})
+	ctx := context.Background()
+	for name, err := range map[string]error{
+		"set-user":      d.SetUser(ctx, adminapi.SetUserArgs{User: "bob"}),
+		"recipe-bind":   d.RecipeBind(ctx, adminapi.RecipeBindArgs{Token: "pbr_x"}),
+		"recipe-remove": d.RecipeRemove(ctx),
+		"set-channel":   d.SetChannel(ctx, adminapi.SetChannelArgs{Channel: "beta"}),
+	} {
+		if !errors.Is(err, errUnavailableUserMode) {
+			t.Fatalf("%s in user mode: %v", name, err)
+		}
+	}
+	if _, err := d.UpdateNow(ctx); !errors.Is(err, errUnavailableUserMode) {
+		t.Fatalf("update-now in user mode: %v", err)
+	}
+	root := testPaperboatd(t, &fakePlatform{root: true})
+	if err := root.SetChannel(ctx, adminapi.SetChannelArgs{Channel: "https://evil.example/pb"}); err == nil {
+		t.Fatal("set-channel took a URL")
+	}
+	if err := root.SetChannel(ctx, adminapi.SetChannelArgs{Channel: "beta"}); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(statedir.UpdateDir() + "/channel"); err != nil || string(data) != "beta\n" {
+		t.Fatalf("channel file = %q, %v", data, err)
+	}
+	if err := root.RecipeBind(ctx, adminapi.RecipeBindArgs{Token: strings.Repeat("x", 5<<10)}); err == nil {
+		t.Fatal("recipe-bind took a 5 KiB token")
+	}
+}
+
+// The enrollment credential goes to the first host child only, on its stdin (the platform's enrollment argument).
+func TestPaperboatdEnrollmentGoesToTheFirstHostOnly(t *testing.T) {
+	platform := &fakePlatform{}
+	d := testPaperboatd(t, platform)
+	d.enrollment = []byte(`{"enrollment_credential":"pbe_x"}`)
+	stop := supervise(t, d)
+	defer stop()
+	waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
+	if err := d.RestartHost(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the second host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 2 })
+	platform.mu.Lock()
+	defer platform.mu.Unlock()
+	if string(platform.enrollments[0]) != `{"enrollment_credential":"pbe_x"}` || platform.enrollments[1] != nil {
+		t.Fatalf("enrollments = %q", platform.enrollments)
+	}
+}
+
+// Every start runs the sessions child (it adopts itself: a second copy exits on its lock) and prepares user/ as
+// the login user; status reports ready from the host child's ready line only.
+func TestPaperboatdRunStartsSessionsAndReportsReady(t *testing.T) {
+	platform := &fakePlatform{}
+	d := testPaperboatd(t, platform)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); d.run(ctx, nil) }()
+	waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
+	calls, hosts, _ := platform.snapshot()
+	if strings.Join(calls[:2], ",") != "userdir ensure,start-sessions" {
+		t.Fatalf("start ran %q", calls)
+	}
+	if d.Status(ctx).HostReady {
+		t.Fatal("ready before the host child said so")
+	}
+	close(hosts[0].ready)
+	if status := d.Status(ctx); !status.HostReady || !status.HostRunning || !d.waitHostReady(ctx) {
+		t.Fatalf("status after ready = %+v", status)
+	}
+	cancel()
+	<-done
+	if hosts[0].stops != 1 {
+		t.Fatal("stopping paperboatd did not stop the host child")
+	}
+}

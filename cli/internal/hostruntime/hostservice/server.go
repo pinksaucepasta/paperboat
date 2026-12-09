@@ -18,7 +18,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
@@ -30,7 +29,7 @@ const (
 var (
 	ErrInvalidConfig  = errors.New("invalid host-service configuration")
 	ErrInvalidRequest = errors.New("invalid host-service request")
-	ErrPeerDenied     = errors.New("host-service peer is not the enrolled user")
+	ErrPeerDenied     = errors.New("host-service request did not come from the host child")
 	ErrStalePolicy    = errors.New("availability policy version is stale")
 )
 
@@ -73,156 +72,62 @@ type Applier interface {
 	Close(context.Context) error
 }
 
+// Config is paperboatd's keep-awake state: where the policy is remembered and the platform applier.
 type Config struct {
-	SocketPath        string
-	StatePath         string
-	UID               int
-	GID               int
-	Applier           Applier
-	Now               func() time.Time
-	Version           string
-	Ready             func() error
-	Heartbeat         func() error
-	HeartbeatInterval time.Duration
+	StatePath string
+	Applier   Applier
+	Now       func() time.Time
+	Version   string
 }
 
+// Server is paperboatd's keep-awake request handler. Requests reach it only on connections the host child hands
+// over the channel paperboatd gave it at start (ServeHandoff): no socket on disk, no peer check, nothing another
+// account can reach.
 type Server struct {
-	config             Config
-	mu                 sync.Mutex
-	state              State
-	newHeartbeatTicker func(time.Duration) (<-chan time.Time, func())
+	config Config
+	mu     sync.Mutex
+	state  State
 }
 
 func New(config Config) (*Server, error) {
-	if !filepath.IsAbs(config.SocketPath) || !filepath.IsAbs(config.StatePath) || config.UID < 0 || config.GID < 0 || config.Applier == nil || config.Version == "" ||
-		config.HeartbeatInterval < 0 || config.HeartbeatInterval > 0 && config.Heartbeat == nil {
+	if !filepath.IsAbs(config.StatePath) || config.Applier == nil || config.Version == "" {
 		return nil, ErrInvalidConfig
 	}
 	if config.Now == nil {
 		config.Now = time.Now
 	}
-	server := &Server{
-		config: config,
-		state:  State{Schema: ProtocolV1, DesiredMode: KeepAwake, Status: "pending"},
-		newHeartbeatTicker: func(interval time.Duration) (<-chan time.Time, func()) {
-			ticker := time.NewTicker(interval)
-			return ticker.C, ticker.Stop
-		},
-	}
+	server := &Server{config: config, state: State{Schema: ProtocolV1, DesiredMode: KeepAwake, Status: "pending"}}
 	if err := server.load(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	return server, nil
 }
 
-func (s *Server) Run(ctx context.Context) error {
-	if os.Geteuid() != 0 {
-		return ErrInvalidConfig
-	}
+// Start applies the remembered policy (keep_awake until the server says otherwise) when paperboatd starts.
+func (s *Server) Start(ctx context.Context) error {
 	s.mu.Lock()
-	mode := s.state.DesiredMode
+	mode, version := s.state.DesiredMode, s.state.DesiredVersion
 	s.mu.Unlock()
-	if mode == KeepAwake {
-		if err := s.apply(ctx, mode, s.state.DesiredVersion); err != nil {
-			return err
-		}
+	if mode != KeepAwake {
+		return nil
 	}
-	listener, err := s.listen()
-	if err != nil {
-		return err
-	}
-	defer func() {
-		listener.Close()
-		_ = os.Remove(s.config.SocketPath)
-	}()
-	return s.serveListener(ctx, listener)
+	return s.apply(ctx, mode, version)
 }
 
-func (s *Server) serveListener(ctx context.Context, listener *net.UnixListener) error {
-	if s.config.Ready != nil {
-		if err := s.config.Ready(); err != nil {
-			return err
-		}
-	}
-	// A busy control socket must not starve the systemd watchdog. Drive its
-	// heartbeat from an independent periodic source instead of accept deadlines.
-	heartbeats := (<-chan time.Time)(nil)
-	stopHeartbeatTicker := func() {}
-	if s.config.HeartbeatInterval > 0 {
-		heartbeats, stopHeartbeatTicker = s.newHeartbeatTicker(s.config.HeartbeatInterval)
-		if heartbeats == nil || stopHeartbeatTicker == nil {
-			return ErrInvalidConfig
-		}
-	}
-	controlCtx, stopControl := context.WithCancel(ctx)
-	controlErr := make(chan error, 1)
-	controlDone := make(chan struct{})
-	go func() {
-		defer safego.Report()
-		defer close(controlDone)
-		for {
-			select {
-			case <-controlCtx.Done():
-				_ = listener.Close()
-				return
-			case _, open := <-heartbeats:
-				if !open {
-					controlErr <- ErrInvalidConfig
-					_ = listener.Close()
-					return
-				}
-				if err := s.config.Heartbeat(); err != nil {
-					controlErr <- err
-					_ = listener.Close()
-					return
-				}
-			}
-		}
-	}()
-	defer func() {
-		stopControl()
-		stopHeartbeatTicker()
-		_ = listener.Close()
-		<-controlDone
-	}()
-	for {
-		connection, err := listener.AcceptUnix()
-		if err != nil {
-			select {
-			case err := <-controlErr:
-				return err
-			default:
-			}
-			if ctx.Err() != nil {
-				return errors.Join(ctx.Err(), s.config.Applier.Close(context.WithoutCancel(ctx)))
-			}
-			return err
-		}
-		s.serveConnection(ctx, connection)
-	}
-}
+// Close releases whatever the applier holds (the inhibitor, the power assertion).
+func (s *Server) Close(ctx context.Context) error { return s.config.Applier.Close(ctx) }
 
-func (s *Server) serveConnection(ctx context.Context, connection *net.UnixConn) {
+// ServeConn answers one request on a connection the host child handed over, then closes it.
+func (s *Server) ServeConn(ctx context.Context, connection net.Conn) {
 	serveErr := s.serveContext(ctx, connection)
 	closeErr := connection.Close()
+	if isPeerClosedError(closeErr) {
+		closeErr = nil
+	}
 	observeUnexpected(ctx, "service", "lifecycle", "service_failed", errors.Join(serveErr, closeErr))
 }
 
-func (s *Server) serve(connection *net.UnixConn) error {
-	return s.serveContext(context.Background(), connection)
-}
-
-func (s *Server) serveContext(ctx context.Context, connection *net.UnixConn) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	uid, err := peerUID(connection)
-	if err != nil {
-		return failAt("peer_authority", "peer_authority_failed", err)
-	}
-	if uid != s.config.UID {
-		return ErrPeerDenied
-	}
+func (s *Server) serveContext(ctx context.Context, connection net.Conn) error {
 	requestCtx, cancelRequest := context.WithTimeout(ctx, 5*time.Second)
 	defer cancelRequest()
 	deadline, _ := requestCtx.Deadline()
@@ -304,36 +209,6 @@ func (s *Server) State() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.state
-}
-
-func (s *Server) listen() (*net.UnixListener, error) {
-	directory := filepath.Dir(s.config.SocketPath)
-	if err := secureDirectory(directory, 0o755); err != nil {
-		return nil, err
-	}
-	if info, err := os.Lstat(s.config.SocketPath); err == nil {
-		if info.Mode()&os.ModeSocket == 0 || info.Mode()&os.ModeSymlink != 0 {
-			return nil, ErrInvalidConfig
-		}
-		if err := os.Remove(s.config.SocketPath); err != nil {
-			return nil, err
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: s.config.SocketPath, Net: "unix"})
-	if err != nil {
-		return nil, err
-	}
-	if err := os.Chown(s.config.SocketPath, s.config.UID, s.config.GID); err != nil {
-		listener.Close()
-		return nil, err
-	}
-	if err := os.Chmod(s.config.SocketPath, 0o660); err != nil {
-		listener.Close()
-		return nil, err
-	}
-	return listener, nil
 }
 
 func (s *Server) load() error {

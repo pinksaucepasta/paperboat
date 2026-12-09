@@ -12,7 +12,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 )
 
 // installedHostdOwnerClient reaches this account's hostd with the installation token, which only the
@@ -39,11 +38,8 @@ func installedHostdOwnerClient(timeout time.Duration) (hostdproto.WorkerControlC
 // pb daemon --foreground supervises: the system paths never exist there, so pb service stop and start never reached
 // it and the machine stayed online after a stop.
 func installedHostdEndpoint() (socket, tokenPath string, err error) {
-	if hostruntimecmd.NoSystemd() {
-		if socket, tokenPath, ok := hostruntimecmd.ForegroundHostdEndpoint(os.Getenv); ok {
-			return socket, tokenPath, nil
-		}
-	}
+	// TODO(l9-p4): pb service stop/start go to the admin socket (online/offline); the container hostd endpoint is
+	// gone with pb daemon --foreground's old layout.
 	layout, err := service.DefaultLayout(runtime.GOOS)
 	if err != nil {
 		return "", "", err
