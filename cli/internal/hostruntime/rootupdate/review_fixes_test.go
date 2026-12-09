@@ -4,12 +4,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
@@ -161,9 +164,10 @@ func TestApplyRefusedWhileConfirmRuns(t *testing.T) {
 	next.Version = newVersion
 	updater := New(next)
 	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
 	done := make(chan error, 1)
 	go func() {
-		done <- updater.ConfirmOrRollback(context.Background(), func(context.Context) bool { close(entered); <-release; return true })
+		done <- updater.ConfirmOrRollback(context.Background(), func(context.Context) bool { once.Do(func() { close(entered); <-release }); return true })
 	}()
 	<-entered
 	h.source.release.Version = "2026.12.11.1" // newer than the running version, so Now reaches apply
@@ -199,5 +203,196 @@ func TestPendingWithoutPreviousDigestIsNeverRestored(t *testing.T) {
 	}
 	if err := installBinary(PreviousBinary(), h.binary, 0, "", oldVersion); err == nil {
 		t.Fatal("installBinary accepted no length and digest")
+	}
+}
+
+// A candidate whose host child says ready and fails a moment later must roll back like one that never got ready.
+// Before the stability window it was confirmed at its ready line and pending.json cleared.
+func TestHostThatFailsAfterReadyRollsBack(t *testing.T) {
+	h := setup(t, oldVersion)
+	if _, err := New(h.deps).Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	next := h.deps
+	next.Version = newVersion
+	next.StabilityWindow = time.Minute // never elapses: only the failing poll ends the window
+	calls := 0
+	ready := func(context.Context) bool { calls++; return calls <= 3 } // ready, then gone inside the window
+	err := New(next).ConfirmOrRollback(context.Background(), ready)
+	if !errors.Is(err, ErrRolledBack) {
+		t.Fatalf("err = %v", err)
+	}
+	if last, _ := readLast(); last == nil || !strings.Contains(last.Error, "stopped within") {
+		t.Fatalf("rolled back for another reason than the stability window: %+v", last)
+	}
+	if got := h.read(h.binary); got != "old binary" {
+		t.Fatalf("binary = %q", got)
+	}
+	if bad, _ := isBad(newVersion); !bad || exists(updatePath(pendingName)) {
+		t.Fatalf("bad %v, pending left %v", bad, exists(updatePath(pendingName)))
+	}
+	if last, _ := readLast(); last == nil || last.Result != "rolled_back" {
+		t.Fatalf("last = %+v", last)
+	}
+}
+
+// An admin stop or hold inside the stability window is not a failure: the window stands still until the host child is
+// ready again. A not-ready host child with no pause is (TestHostThatFailsAfterReadyRollsBack).
+func TestPausedHostDoesNotFailTheStabilityWindow(t *testing.T) {
+	h := setup(t, oldVersion)
+	if _, err := New(h.deps).Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	next := h.deps
+	next.Version = newVersion
+	next.Paused = func() bool { return true }
+	calls := 0
+	// Ready, then down on purpose for several polls (longer than the whole window), then ready again.
+	ready := func(context.Context) bool { calls++; return calls == 1 || calls > 8 }
+	if err := New(next).ConfirmOrRollback(context.Background(), ready); err != nil {
+		t.Fatalf("a paused host child rolled the update back: %v", err)
+	}
+	if calls <= 8 {
+		t.Fatalf("the stability window ended while the host child was paused (%d polls)", calls)
+	}
+	if got := h.read(h.binary); got != "new binary bytes" {
+		t.Fatalf("binary = %q", got)
+	}
+	if bad, _ := isBad(newVersion); bad {
+		t.Fatal("version marked bad")
+	}
+}
+
+// pb update status shows the automatic updater's last and next check; SaveSettings wakes it.
+func TestStateShowsTheSchedulersChecks(t *testing.T) {
+	h := setup(t, oldVersion)
+	updater := New(h.deps)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- updater.Run(ctx) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		raw, err := updater.State()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var status Status
+		if err := json.Unmarshal(raw, &status); err != nil {
+			t.Fatal(err)
+		}
+		if !status.LastCheck.IsZero() && !status.NextCheck.IsZero() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no check recorded in the status: %s", raw)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+}
+
+// An orderly stop inside the stability window (not only before ready) resets the start count and rolls nothing back.
+func TestOrderlyStopInsideTheStabilityWindowKeepsTheUpdate(t *testing.T) {
+	h := setup(t, oldVersion)
+	if _, err := New(h.deps).Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	next := h.deps
+	next.Version = newVersion
+	if err := New(next).EarlyStart(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	next.StabilityWindow = time.Minute // never elapses: the stop comes at the third poll
+	ctx, cancel := context.WithCancel(context.Background())
+	calls := 0
+	err := New(next).ConfirmOrRollback(ctx, func(context.Context) bool {
+		if calls++; calls == 3 {
+			cancel()
+		}
+		return true
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+	if pending, _ := readPending(); pending == nil || pending.Starts != 0 {
+		t.Fatalf("pending after the stop = %+v", pending)
+	}
+	if got := h.read(h.binary); got != "new binary bytes" {
+		t.Fatalf("binary = %q", got)
+	}
+}
+
+// Confirmation started before Run installed the updater waits for it: a rollback needs Run's Restart.
+func TestConfirmUsesTheUpdaterRunInstalls(t *testing.T) {
+	h := setup(t, oldVersion)
+	if _, err := New(h.deps).Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	next := h.deps
+	next.Version = newVersion
+	t.Cleanup(func() { current.Store(nil) })
+	current.Store(nil)
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		current.Store(New(next))
+	}()
+	err := ConfirmOrRollback(context.Background(), func(context.Context) bool { return false })
+	if !errors.Is(err, ErrRolledBack) || errors.Is(err, ErrNoRestart) {
+		t.Fatalf("err = %v (a default updater has no Restart)", err)
+	}
+	h.waitExit()
+}
+
+// A pending record (an unconfirmed update) refuses a new apply: it would replace pending.json and pb.previous under the
+// confirmation, which then deletes the new record and leaves the new version with no rollback. The scheduler defers.
+func TestApplyRefusedWhilePendingAndAutomaticDefers(t *testing.T) {
+	h := setup(t, oldVersion)
+	automaticReady(t, oldVersion)
+	if err := writeJSON(pendingName, validPending(oldVersion, newVersion)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(h.deps).Now(context.Background()); !errors.Is(err, ErrInProgress) {
+		t.Fatalf("Now with a pending update: err = %v", err)
+	}
+	result, err := New(h.deps).automaticCheck(context.Background())
+	if err != nil || !result.Deferred || h.source.fetches() != 0 {
+		t.Fatalf("automatic check with a pending update: %+v, %v, fetches %d", result, err, h.source.fetches())
+	}
+}
+
+// pb update settings prints the configured local time and the next maintenance window from the status.
+func TestStateShowsMaintenanceTimeAndNextWindow(t *testing.T) {
+	h := setup(t, oldVersion)
+	settings := autoupdate.DefaultPreferences(true)
+	settings.LocalTime = "03:30"
+	if err := SaveSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	read := func() Status {
+		raw, err := New(h.deps).State()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var status Status
+		if err := json.Unmarshal(raw, &status); err != nil {
+			t.Fatal(err)
+		}
+		return status
+	}
+	on := read()
+	if on.LocalTime != "03:30" || !on.NextMaintenance.After(time.Now()) {
+		t.Fatalf("automatic on: local_time %q, next %v", on.LocalTime, on.NextMaintenance)
+	}
+	settings.Enabled = false
+	if err := SaveSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	if off := read(); off.LocalTime != "03:30" || !off.NextMaintenance.IsZero() {
+		t.Fatalf("automatic off: local_time %q, next %v", off.LocalTime, off.NextMaintenance)
 	}
 }

@@ -10,12 +10,15 @@
 //     so a container's PID 1 survives; Windows: exit for SCM recovery);
 //   - EarlyStart, first thing in `pb daemon`, counts starts of a pending update: a second start restores
 //     pb.previous before anything else (a binary that dies early is not restarted forever);
-//   - ConfirmOrRollback waits for the host child's ready line; if it does not come, it restores pb.previous, marks
-//     the version bad (never installed again automatically) and restarts.
+//   - ConfirmOrRollback waits for the host child's ready line and for it to stay ready for the stability window; if
+//     either fails, it restores pb.previous, marks the version bad (never installed again automatically) and restarts.
+//     Every update (automatic, `pb update`, a supplied build) confirms through this one function.
 //
-// No caller can supply a path, URL or version: the release source is the binary's own build
-// (buildinfo.ReleaseRepository) and the installed binary is the running executable. The sessions child is never
-// stopped by an update, so terminals survive; the connection drops for a few seconds.
+// No caller can supply a URL or a version: the release source is the binary's own build
+// (buildinfo.ReleaseRepository) and the installed binary is the running executable. The one caller-supplied input is
+// ApplySupplied's file path (`pb update --from`, root or administrator only): the file is copied from one opened
+// handle, and every later check and the install use that copy. The sessions child is never stopped by an update, so
+// terminals survive; the connection drops for a few seconds.
 package rootupdate
 
 import (
@@ -50,9 +53,15 @@ const (
 	defaultBusyPoll   = 30 * time.Second
 	defaultReadyLimit = 90 * time.Second
 	defaultReadyPoll  = 2 * time.Second
-	manualTimeout     = 15 * time.Minute
-	restartDelay      = time.Second // lets the admin answer to OpUpdateNow reach the CLI before the restart
-	readyCallTimeout  = 10 * time.Second
+	// defaultStabilityWindow: after the host child says ready it must stay ready this long before the update is
+	// confirmed, so a candidate that fails seconds after ready rolls back too (the automatic path and a supplied
+	// build go through the same ConfirmOrRollback).
+	defaultStabilityWindow = time.Minute
+	defaultStabilityPoll   = 250 * time.Millisecond
+	installWait            = 5 * time.Second // how long ConfirmOrRollback waits for Run to install the updater
+	manualTimeout          = 15 * time.Minute
+	restartDelay           = time.Second // lets the admin answer to OpUpdateNow reach the CLI before the restart
+	readyCallTimeout       = 10 * time.Second
 	// rollbackStarts: the start of a pending update at which EarlyStart restores the previous binary (the first
 	// start is the new binary's own; a second one means it stopped before ConfirmOrRollback finished).
 	rollbackStarts = 2
@@ -105,9 +114,12 @@ type Deps struct {
 
 	// Test seams.
 	NewSource func(machineID string) (Source, error)
-	Verify    func(ctx context.Context, path string, release Release) error
-	// VersionCheck runs the staged binary and checks it reports want (default: `<staged> --version --json`).
-	VersionCheck func(ctx context.Context, path, want string) error
+	// Validate checks the staged file's executable format for platform and architecture (default binarytarget.Validate).
+	Validate func(path, platform, architecture string) error
+	// Verify checks the staged file's native OS code signature (default nativesignature); the format is Validate's.
+	Verify func(ctx context.Context, path string, release Release) error
+	// VersionOf runs the staged binary and returns the version it reports (default: `<staged> --version --json`).
+	VersionOf func(ctx context.Context, path string) (string, error)
 	// CheckBinary refuses an installed binary that is not root-owned in a root-owned directory (Unix).
 	CheckBinary func(path string) error
 	Now         func() time.Time
@@ -115,6 +127,13 @@ type Deps struct {
 	BusyPoll    time.Duration
 	ReadyLimit  time.Duration
 	ReadyPoll   time.Duration
+	// StabilityWindow and StabilityPoll: how long, and how often checked, the host child must stay ready after its
+	// ready line before ConfirmOrRollback confirms the update.
+	StabilityWindow time.Duration
+	StabilityPoll   time.Duration
+	// Paused reports that the host child is down on purpose (an admin stop, hold or reset; P2 wires its hold marker).
+	// While it is, the stability window stands still instead of counting a not-ready host child as a failure.
+	Paused func() bool
 	// Supported overrides the root / release-source check (tests).
 	Supported func() error
 }
@@ -124,6 +143,7 @@ type Updater struct {
 	deps      Deps
 	mu        sync.Mutex
 	available atomic.Value // string: newest signed version seen by the last check
+	scheduler atomic.Pointer[autoupdate.Scheduler]
 }
 
 var current atomic.Pointer[Updater]
@@ -142,11 +162,14 @@ func New(deps Deps) *Updater {
 	if deps.NewSource == nil {
 		deps.NewSource = newTUFSource
 	}
+	if deps.Validate == nil {
+		deps.Validate = binarytarget.Validate
+	}
 	if deps.Verify == nil {
 		deps.Verify = verifyNative
 	}
-	if deps.VersionCheck == nil {
-		deps.VersionCheck = checkStagedVersion
+	if deps.VersionOf == nil {
+		deps.VersionOf = readStagedVersion
 	}
 	if deps.CheckBinary == nil {
 		deps.CheckBinary = checkBinaryLocation
@@ -165,6 +188,12 @@ func New(deps Deps) *Updater {
 	}
 	if deps.ReadyPoll <= 0 {
 		deps.ReadyPoll = defaultReadyPoll
+	}
+	if deps.StabilityWindow <= 0 {
+		deps.StabilityWindow = defaultStabilityWindow
+	}
+	if deps.StabilityPoll <= 0 {
+		deps.StabilityPoll = defaultStabilityPoll
 	}
 	if deps.Supported == nil {
 		deps.Supported = supported
@@ -204,7 +233,26 @@ func State() (json.RawMessage, error) { return currentOrDefault().State() }
 // started. ready reports the host child's "ready" line on the supervisor pipe (work socket listening). Call it after
 // Run has installed the updater (or pass the same Deps to New) so it can restart.
 func ConfirmOrRollback(ctx context.Context, ready func(context.Context) bool) error {
-	return currentOrDefault().ConfirmOrRollback(ctx, ready)
+	return waitCurrent(ctx).ConfirmOrRollback(ctx, ready)
+}
+
+// waitCurrent is the updater Run installs: paperboatd starts Run and the confirmation side by side, and the confirmation
+// must use Run's updater (its Restart, and the one lock apply shares with it), not a default made a moment too early.
+func waitCurrent(ctx context.Context) *Updater {
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	timeout := time.NewTimer(installWait)
+	defer timeout.Stop()
+	for current.Load() == nil {
+		select {
+		case <-ctx.Done():
+			return currentOrDefault()
+		case <-timeout.C:
+			return currentOrDefault()
+		case <-ticker.C:
+		}
+	}
+	return currentOrDefault()
 }
 
 // EarlyStart is called first thing in `pb daemon` (before the install record, sockets or children). It counts the
@@ -245,9 +293,6 @@ func newTUFSource(machineID string) (Source, error) {
 }
 
 func verifyNative(ctx context.Context, path string, release Release) error {
-	if err := binarytarget.Validate(path, release.Platform, release.Architecture); err != nil {
-		return ErrInvalidRelease
-	}
 	if err := nativesignature.New(nil).VerifyRelease(ctx, path, release.Platform, release.Architecture, release.AuthenticodeSigned); err != nil {
 		return ErrInvalidRelease
 	}
@@ -287,6 +332,7 @@ func (u *Updater) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	u.scheduler.Store(scheduler)
 	err = scheduler.Run(ctx)
 	if ctx.Err() != nil {
 		return nil
@@ -375,6 +421,9 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 		return autoupdate.Result{Version: version, Deferred: true}, nil
 	}
 	outcome, err := u.apply(ctx, source, release)
+	if errors.Is(err, ErrInProgress) {
+		return autoupdate.Result{Version: version, Deferred: true}, nil
+	}
 	if err != nil {
 		return autoupdate.Result{}, err
 	}
@@ -455,23 +504,68 @@ func validRelease(release Release) error {
 	return nil
 }
 
-// apply downloads, verifies, keeps the previous binary, records pending, replaces the installed binary and
-// schedules the restart. Nothing installed is touched before the download is fully verified.
+// candidate is a staged, fully verified binary: version is what it reports (a release version, or the label of a
+// supplied build) and sha256 is the digest of the staged bytes.
+type candidate struct{ staged, version, sha256, source string }
+
+// sourceSupplied marks an update installed from a file the administrator supplied.
+const sourceSupplied = "supplied"
+
+// apply installs a signed release: stage and verify the download, then install.
 func (u *Updater) apply(ctx context.Context, source Source, release Release) (Outcome, error) {
+	return u.install(release.Version, func(binary string) (candidate, error) {
+		if err := validRelease(release); err != nil {
+			return candidate{}, err
+		}
+		staged, err := u.stage(ctx, source, release, filepath.Dir(binary))
+		if err != nil {
+			return candidate{}, err
+		}
+		if err := u.requireVersion(ctx, staged, release.Version); err != nil {
+			os.Remove(staged)
+			return candidate{}, err
+		}
+		return candidate{staged: staged, version: release.Version, sha256: release.SHA256}, nil
+	})
+}
+
+// requireVersion runs the staged binary and requires it to report want: a binary that cannot even start, or reports
+// another version, is never swapped in.
+func (u *Updater) requireVersion(ctx context.Context, staged, want string) error {
+	got, err := u.deps.VersionOf(ctx, staged)
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return fmt.Errorf("the downloaded binary reports version %q, not %s", got, want)
+	}
+	return nil
+}
+
+// install is the one install path of every update (automatic, `pb update`, a supplied build): stage via prepare
+// (nothing installed is touched before the candidate is fully verified), keep the previous binary, record pending,
+// replace the installed binary and schedule the restart. to is the version the outcome names until prepare knows it.
+func (u *Updater) install(to string, prepare func(binary string) (candidate, error)) (Outcome, error) {
 	if !u.mu.TryLock() {
 		return Outcome{}, ErrInProgress
 	}
 	defer u.mu.Unlock()
+	// A pending record means this start's confirmation has not finished (or is about to clear a stale one): replacing
+	// pending.json and pb.previous now would be undone by it, leaving the new version with no rollback (P7 review).
+	if _, err := os.Lstat(updatePath(pendingName)); err == nil {
+		return Outcome{}, ErrInProgress
+	}
 	from := u.deps.Version
+	var source, digest string // known once the candidate is staged
 	fail := func(err error) (Outcome, error) {
-		u.record(Outcome{Result: "failed", From: from, To: release.Version, Error: err.Error()})
+		u.record(Outcome{Result: "failed", From: from, To: to, Error: err.Error(), Source: source, SHA256: digest})
 		return Outcome{}, err
 	}
 	if u.deps.Restart == nil {
 		return fail(ErrNoRestart)
 	}
-	if err := validRelease(release); err != nil {
-		return fail(err)
+	if !validLabel(from) {
+		return fail(fmt.Errorf("the running version %q cannot be recorded for a rollback", from))
 	}
 	binary, err := u.binary()
 	if err != nil {
@@ -480,38 +574,36 @@ func (u *Updater) apply(ctx context.Context, source Source, release Release) (Ou
 	if err := u.deps.CheckBinary(binary); err != nil {
 		return fail(fmt.Errorf("%w; run the Paperboat installer again as an administrator to make it updatable", err))
 	}
-	staged, err := u.stage(ctx, source, release, filepath.Dir(binary))
+	next, err := prepare(binary)
 	if err != nil {
 		return fail(err)
 	}
-	defer os.Remove(staged) // a no-op after the swap renamed it
-	if err := u.deps.VersionCheck(ctx, staged, release.Version); err != nil {
-		return fail(err)
-	}
+	to, source, digest = next.version, next.source, next.sha256
+	defer os.Remove(next.staged) // a no-op after the swap renamed it
 	previousDigest, previousLength, err := savePrevious(binary)
 	if err != nil {
 		return fail(fmt.Errorf("keeping the previous version: %w", err))
 	}
-	pending := Pending{From: from, To: release.Version, At: u.now(), SHA256: release.SHA256, PreviousSHA256: previousDigest, PreviousLength: previousLength}
+	pending := Pending{From: from, To: to, At: u.now(), SHA256: next.sha256, Source: next.source, PreviousSHA256: previousDigest, PreviousLength: previousLength}
 	if err := writeJSON(pendingName, pending); err != nil {
 		return fail(err)
 	}
-	if err := swapStaged(staged, binary, from); err != nil {
+	if err := swapStaged(next.staged, binary, from); err != nil {
 		err = fmt.Errorf("replacing %s: %w", binary, err)
 		if !binaryIntact(binary) {
 			// Windows: both moves failed and the path is empty. Put the kept previous version back; if even that
 			// fails, keep pending.json so the record of what happened survives (P7 review).
-			if restoreErr := installBinary(PreviousBinary(), binary, previousLength, previousDigest, release.Version); restoreErr != nil {
+			if restoreErr := installBinary(PreviousBinary(), binary, previousLength, previousDigest, to); restoreErr != nil {
 				return fail(errors.Join(err, ErrRestoreFailed, restoreErr))
 			}
 		}
 		_ = removeState(pendingName)
 		return fail(err)
 	}
-	outcome := Outcome{Result: "restarting", From: from, To: release.Version}
+	outcome := Outcome{Result: "restarting", From: from, To: to, Source: source, SHA256: digest}
 	u.record(outcome)
 	outcome.At = u.now()
-	u.deps.Log.Info("update installed; restarting", "from", from, "to", release.Version)
+	u.deps.Log.Info("update installed; restarting", "from", from, "to", to)
 	u.restartSoon()
 	return outcome, nil
 }
@@ -554,6 +646,10 @@ func (u *Updater) stage(ctx context.Context, source Source, release Release, dir
 		os.Remove(path)
 		return "", ErrInvalidRelease
 	}
+	if err := u.deps.Validate(path, release.Platform, release.Architecture); err != nil {
+		os.Remove(path)
+		return "", ErrInvalidRelease
+	}
 	if err := u.deps.Verify(ctx, path, release); err != nil {
 		os.Remove(path)
 		return "", ErrInvalidRelease
@@ -574,7 +670,8 @@ func (r contextReader) Read(p []byte) (int, error) {
 }
 
 // ConfirmOrRollback finishes an update recorded in pending.json: success once the host child answers within
-// ReadyLimit, otherwise restore pb.previous, mark the version bad and restart.
+// ReadyLimit and stays ready for StabilityWindow (one poll that finds it not ready is a failure: a deliberate host
+// stop within that minute of an update is rolled back too), otherwise restore pb.previous, mark the version bad and restart.
 func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Context) bool) error {
 	if u.deps.Supported() != nil {
 		return nil // user mode or no release source: no update can be pending
@@ -605,7 +702,7 @@ func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Cont
 		// The new binary is not what runs: the replace did not happen, or a rollback finished before the record
 		// was cleared.
 		_ = removeState(pendingName)
-		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Error: "version " + pending.To + " did not start; " + u.deps.Version + " is running"})
+		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: "version " + pending.To + " did not start; " + u.deps.Version + " is running"})
 		return nil
 	}
 	if pending.Starts >= rollbackStarts {
@@ -616,8 +713,12 @@ func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Cont
 	if _, err := os.Lstat(statedir.OfflineFile()); err == nil {
 		return u.confirm(*pending, "confirmed while offline")
 	}
+	reason := "the host process did not become ready within " + u.deps.ReadyLimit.String()
 	if u.waitReady(ctx, ready) {
-		return u.confirm(*pending, "update confirmed")
+		if u.waitStable(ctx, ready) {
+			return u.confirm(*pending, "update confirmed")
+		}
+		reason = "the host process stopped within " + u.deps.StabilityWindow.String() + " of becoming ready"
 	}
 	if ctx.Err() != nil {
 		// An orderly stop (reboot, service stop) is not an early death: clear this start's count so the next start
@@ -628,14 +729,14 @@ func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Cont
 		}
 		return ctx.Err()
 	}
-	return u.rollback(ctx, binary, *pending, "the host process did not become ready within "+u.deps.ReadyLimit.String())
+	return u.rollback(ctx, binary, *pending, reason)
 }
 
 func (u *Updater) confirm(pending Pending, message string) error {
 	if err := removeState(pendingName); err != nil {
 		return err
 	}
-	u.record(Outcome{Result: "updated", From: pending.From, To: pending.To})
+	u.record(Outcome{Result: "updated", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256})
 	u.deps.Log.Info(message, "from", pending.From, "to", pending.To)
 	return nil
 }
@@ -687,14 +788,20 @@ func (u *Updater) waitReady(ctx context.Context, ready func(context.Context) boo
 		u.deps.Log.Error("no host readiness check was given; the pending update rolls back")
 		return false
 	}
-	deadline := u.deps.Now().Add(u.deps.ReadyLimit)
+	deadline, last := u.deps.Now().Add(u.deps.ReadyLimit), u.deps.Now()
 	for {
+		paused := u.paused()
 		callCtx, cancel := context.WithTimeout(ctx, readyCallTimeout)
 		ok := ready(callCtx)
 		cancel()
 		if ok {
 			return true
 		}
+		now := u.deps.Now()
+		if paused || u.paused() {
+			deadline = deadline.Add(now.Sub(last)) // down on purpose: the limit does not run
+		}
+		last = now
 		if ctx.Err() != nil || !u.deps.Now().Before(deadline) {
 			return false
 		}
@@ -708,6 +815,38 @@ func (u *Updater) waitReady(ctx context.Context, ready func(context.Context) boo
 	}
 }
 
+func (u *Updater) paused() bool { return u.deps.Paused != nil && u.deps.Paused() }
+
+// waitStable reports whether ready keeps answering true for the whole StabilityWindow after the ready line. ready is
+// the host child's current state, so a child that died and was restarted answers false until it is ready again.
+func (u *Updater) waitStable(ctx context.Context, ready func(context.Context) bool) bool {
+	deadline, last := u.deps.Now().Add(u.deps.StabilityWindow), u.deps.Now()
+	for {
+		timer := time.NewTimer(u.deps.StabilityPoll)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return false
+		case <-timer.C:
+		}
+		paused := u.paused() // sampled before and after ready: a pause that ends between the two still counts
+		callCtx, cancel := context.WithTimeout(ctx, readyCallTimeout)
+		ok := ready(callCtx)
+		cancel()
+		now := u.deps.Now()
+		if !ok {
+			if !paused && !u.paused() {
+				return false
+			}
+			deadline = deadline.Add(now.Sub(last)) // down on purpose: the window does not run
+		}
+		last = now
+		if ok && !now.Before(deadline) {
+			return true
+		}
+	}
+}
+
 // rollback restores pb.previous. The version is marked bad first, so a crash at any later step never retries it.
 func (u *Updater) rollback(ctx context.Context, binary string, pending Pending, reason string) error {
 	u.deps.Log.Warn("update failed; restoring the previous version", "from", pending.From, "to", pending.To, "reason", reason)
@@ -716,13 +855,13 @@ func (u *Updater) rollback(ctx context.Context, binary string, pending Pending, 
 	}
 	if err := installBinary(PreviousBinary(), binary, pending.PreviousLength, pending.PreviousSHA256, pending.To); err != nil {
 		// Keep pending: the next start tries again (Starts keeps growing, so it rolls back at once).
-		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Error: reason + "; " + ErrRestoreFailed.Error() + ": " + err.Error()})
+		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: reason + "; " + ErrRestoreFailed.Error() + ": " + err.Error()})
 		return errors.Join(ErrRestoreFailed, err)
 	}
 	if err := removeState(pendingName); err != nil {
 		u.deps.Log.Warn("pending update record not removed", "error", err)
 	}
-	u.record(Outcome{Result: "rolled_back", From: pending.From, To: pending.To, Error: reason})
+	u.record(Outcome{Result: "rolled_back", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: reason})
 	if u.deps.Restart == nil {
 		return errors.Join(ErrRolledBack, ErrNoRestart)
 	}
@@ -755,8 +894,18 @@ func (u *Updater) State() (json.RawMessage, error) {
 	settings, err := LoadSettings(u.deps.AutomaticDefault)
 	errs = append(errs, err)
 	state.Automatic = err == nil && settings.Enabled
+	if err == nil {
+		state.LocalTime = settings.LocalTime
+		if settings.Enabled {
+			state.NextMaintenance = settings.NextMaintenance(u.deps.Now().In(time.Local))
+		}
+	}
 	if available, ok := u.available.Load().(string); ok {
 		state.Available = available
+	}
+	if scheduler := u.scheduler.Load(); scheduler != nil {
+		observed := scheduler.Snapshot()
+		state.LastCheck, state.NextCheck, state.LastFailure = observed.CheckedAt, observed.NextCheckAt, observed.Failure
 	}
 	data, err := json.Marshal(state)
 	if err != nil {
@@ -776,7 +925,15 @@ func SaveSettings(settings autoupdate.Preferences) error {
 	if err := ensureStateDir(statedir.UpdateDir()); err != nil {
 		return err
 	}
-	return autoupdate.SavePreferences(updatePath(settingsName), settings)
+	if err := autoupdate.SavePreferences(updatePath(settingsName), settings); err != nil {
+		return err
+	}
+	if updater := current.Load(); updater != nil {
+		if scheduler := updater.scheduler.Load(); scheduler != nil {
+			scheduler.Wake() // a new window or switch applies now, not at the next jittered check
+		}
+	}
+	return nil
 }
 
 // SetChannel is OpSetChannel. The signed index has one fixed target (stable); any other name is refused.
