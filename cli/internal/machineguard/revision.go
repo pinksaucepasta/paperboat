@@ -6,8 +6,8 @@ package machineguard
 // one per machine and shared by every OS user's install, so an install replaces it only with a higher
 // revision (FIX-MULTIINST 2a602424f fixed the guard without adding a feature and never reached machines).
 // Bump it with any change to this package's code; TestGuardRevisionMatchesItsSource fails until you do.
-const Revision = 51
+const Revision = 52
 
 // RevisionSourceSHA256 is the hash of this package's code (non-test .go files except this one) that
 // Revision describes. Update it together with Revision.
-const RevisionSourceSHA256 = "39503b8a80ebcb0df4c49cac75a1b3729edcc19e4150d40f19f92637760e72a4"
+const RevisionSourceSHA256 = "c59e3c3cd9050f82f671e15755703bf5c7039a44970c5bc5237a0241fc5a803e"

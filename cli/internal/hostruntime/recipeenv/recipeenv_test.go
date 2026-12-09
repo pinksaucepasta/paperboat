@@ -123,7 +123,8 @@ func newHarness(t *testing.T) *harness {
 		Log:        func(string, ...any) {},
 		Enroll: func(_ context.Context, _ string, key recipekey.File) (Enrollment, error) {
 			h.enrolled = append(h.enrolled, key)
-			answer := Enrollment{MachineID: h.machineID, IdentityPublicKey: base64.RawURLEncoding.EncodeToString(h.identity), TokenID: key.TokenID}
+			public, _ := key.MachinePublic()
+			answer := Enrollment{MachineID: h.machineID, IdentityPublicKey: base64.RawURLEncoding.EncodeToString(h.identity), TokenID: key.TokenID, MachinePublicKey: base64.StdEncoding.EncodeToString(public)}
 			if h.enrollTo != nil {
 				answer = h.enrollTo(answer)
 			}
@@ -452,6 +453,12 @@ func TestBindWritesNothingWhenEnrollmentDisagrees(t *testing.T) {
 		"other token":  func(e Enrollment) Enrollment { e.TokenID = "zzzzzzzzzz"; return e },
 		"no machine":   func(e Enrollment) Enrollment { e.MachineID = ""; return e },
 		"bad identity": func(e Enrollment) Enrollment { e.IdentityPublicKey = "short"; return e },
+		// L9 D2: the host child saved another machine key than the one root sent.
+		"other machine key": func(e Enrollment) Enrollment {
+			e.MachinePublicKey = base64.StdEncoding.EncodeToString(make([]byte, 32))
+			return e
+		},
+		"no machine key": func(e Enrollment) Enrollment { e.MachinePublicKey = ""; return e },
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)

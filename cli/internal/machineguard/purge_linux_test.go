@@ -15,6 +15,7 @@ import (
 func TestPurgeLinuxRemovesRuntimeStateWithoutUnits(t *testing.T) {
 	root := t.TempDir()
 	p := linuxPurge{StateDir: filepath.Join(root, "state"), RuntimeDir: filepath.Join(root, "run"), TrustDir: filepath.Join(root, "trust")}
+	p.SweepDirs = []string{p.TrustDir}
 	// No state directory: its lifecycle lock needs root-owned ancestors (covered on root runners).
 	for _, dir := range []string{p.RuntimeDir, p.TrustDir} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
