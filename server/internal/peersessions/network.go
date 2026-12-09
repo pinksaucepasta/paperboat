@@ -998,7 +998,7 @@ func (s *NetworkService) regionalCandidates(rows []relayNodeRow, accountID, endp
 		if selfHosted {
 			n.Hosting = peernetwork.HostingSelfHosted
 		}
-		if r.tunnelHost != "" {
+		if r.tunnelHost != "" && n.TLSSPKISHA256 != "" { // the tunnel carries only the pinned TLS, never system-root trust
 			tunnel, err := carriertunnel.URL(r.tunnelHost, carriertunnel.TargetRelay)
 			n.TunnelURL = tunnel
 			if err != nil { // the relay stays usable without its tunnel
