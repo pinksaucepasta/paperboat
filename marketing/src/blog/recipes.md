@@ -31,7 +31,7 @@ A recipe is a small `.jsonc` file. Most people will write it in the console's re
 
 `pb recipe create -f ci.jsonc` checks the file on your computer, names the recipe `ci` after the file, and prints the token once, along with the install one-liners for Linux, macOS and Windows. Saving a new recipe in the console does the same. The token starts with `pbr_`, and it goes into a secret called `PB_RECIPE`.
 
-Every machine from this recipe pulls the `dotfiles` config repo when it joins, so your shell, editor and git settings are there from the first login. The values in `ci-env` are set in every shell on the machine, so `npm test`, a terminal you open from the console and an agent's commands all see them without any extra step.
+Every machine from this recipe pulls the `dotfiles` config repo when it joins, so your shell, editor and git settings are there from the first login. The values in `ci-env` are set in every shell and system service on the machine, so `npm test`, a terminal you open from the console and an agent's commands all see them without any extra step.
 
 In GitHub Actions the token is a repository secret. One step runs the install one-liner with `PB_RECIPE` in its environment, and the next step is whatever the job does. While the job runs, port 3000 has a preview link for two hours.
 

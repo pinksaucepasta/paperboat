@@ -109,7 +109,7 @@ export const tailscale: Product = {
     },
     {
       title: "Recordings on every plan",
-      body: "Record any terminal session, kept encrypted on the machine. On Team, recordings are archived to your own S3 bucket by rule.",
+      body: "Record any terminal or pb exec session, kept encrypted on the machine. On Team, recordings are archived to your own S3 bucket by rule.",
     },
     {
       title: "Files that land in an Inbox",
