@@ -137,6 +137,11 @@ func TestRemoveRecipeEnvRemovesBothScopes(t *testing.T) {
 	if left := append(env.Leftovers(), user.Leftovers()...); len(left) != 0 {
 		t.Fatalf("left behind: %v", left)
 	}
+	for _, scope := range []systemenv.Env{env, user} { // uninstall alone removes the lock file too
+		if _, err := os.Lstat(scope.RecordPath() + ".lock"); !os.IsNotExist(err) {
+			t.Fatalf("lock file left behind: %v", err)
+		}
+	}
 }
 
 // A failed machine-wide install says administrator rights are missing; a user's says what to fix.

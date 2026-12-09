@@ -78,29 +78,70 @@ func TestAChangeWaitsOnlyBoundedForAnotherProcessesLock(t *testing.T) {
 	}
 }
 
-// Every failing change still releases the lock: a refusing service manager, a record that cannot be
-// written.
-func TestTheLockIsFreeAfterEveryFailedChange(t *testing.T) {
+// Every failing change holds the lock while it works and still releases it: a refusing service manager,
+// a record that cannot be written. Exists, which Files calls inside every change, probes the lock.
+func TestTheLockIsHeldAndThenFreeOnEveryFailedChange(t *testing.T) {
 	e := rootEnv(t.TempDir())
-	if _, err := e.Install(map[string]string{"A": "1"}, refusingManager{}); err == nil {
-		t.Fatal("install with a refusing manager succeeded")
+	var held, free bool
+	var probeErr error
+	stat := e.Exists
+	e.Exists = func(path string) bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+		defer cancel()
+		release, err := filelock.Lock(ctx, e.lockPath())
+		switch {
+		case err == nil:
+			free = true
+			probeErr = errors.Join(probeErr, release())
+		case errors.Is(err, context.DeadlineExceeded):
+			held = true
+		default:
+			probeErr = errors.Join(probeErr, err)
+		}
+		return stat(path)
 	}
-	assertLockFree(t, e, "install refused by the manager")
-	if _, err := e.Remove(refusingManager{}); err == nil {
-		t.Fatal("remove with a refusing manager succeeded")
+	step := func(name string, change func() ([]string, error)) {
+		t.Helper()
+		held, free = false, false
+		if _, err := change(); err == nil {
+			t.Fatalf("%s succeeded", name)
+		}
+		if !held || free || probeErr != nil {
+			t.Fatalf("%s did not hold the lock while it worked: held=%v free=%v %v", name, held, free, probeErr)
+		}
+		assertLockFree(t, e, name)
 	}
-	assertLockFree(t, e, "remove refused by the manager")
+	step("install refused by the manager", func() ([]string, error) {
+		return e.Install(map[string]string{"A": "1"}, refusingManager{})
+	})
+	step("remove refused by the manager", func() ([]string, error) { return e.Remove(refusingManager{}) })
 	if err := os.MkdirAll(e.RecordPath(), 0o755); err != nil { // the record cannot be written
 		t.Fatal(err)
 	}
-	if _, err := e.Install(map[string]string{"A": "1"}, nil); err == nil {
-		t.Fatal("install without a record succeeded")
+	step("install that could not record", func() ([]string, error) { return e.Install(map[string]string{"A": "1"}, nil) })
+	step("decline that could not record", func() ([]string, error) { return e.Decline(nil) })
+}
+
+// Decline reports the record when it replaced it (its values were unset), and nothing when the record
+// already said declined, so the hook does not claim "nothing changed" after unsetting values.
+func TestDeclineReportsTheRecordOnlyWhenItChangedIt(t *testing.T) {
+	e := rootEnv(t.TempDir())
+	if err := os.MkdirAll(filepath.Dir(e.RecordPath()), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	assertLockFree(t, e, "install that could not record")
-	if _, err := e.Decline(nil); err == nil {
-		t.Fatal("decline without a record succeeded")
+	// The files are gone; the record still lists a value.
+	stale := `{"schema":"` + RecordSchema + `","files":[],"values":{"A":"1"}}`
+	if err := os.WriteFile(e.RecordPath(), []byte(stale), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	assertLockFree(t, e, "decline that could not record")
+	m := &fakeManager{}
+	removed, err := e.Decline(m)
+	if err != nil || len(removed) != 1 || removed[0] != e.RecordPath() || len(m.unset) != 1 || m.unset[0] != "A" {
+		t.Fatalf("decline of a stale record: removed %v unset %v %v", removed, m.unset, err)
+	}
+	if removed, err := e.Decline(m); err != nil || len(removed) != 0 {
+		t.Fatalf("repeat decline: removed %v %v", removed, err)
+	}
 }
 
 // Decline replaces the record: a reader never sees it missing, which would read as "not a recipe

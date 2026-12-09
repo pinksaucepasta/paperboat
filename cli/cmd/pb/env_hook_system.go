@@ -156,7 +156,7 @@ var lookupUser = user.Lookup
 // scope, out of home too: an install made by this user before root installed machine-wide.
 func removeRecipeEnv(home string) error {
 	env := envHookSystemEnv()
-	_, err := env.Remove(envHookSystemManager(env))
+	_, err := env.Uninstall(envHookSystemManager(env))
 	if name := os.Getenv("SUDO_USER"); env.Home == "" && name != "" { // `sudo pb uninstall`: HOME is root's
 		if account, lookupErr := lookupUser(name); lookupErr == nil {
 			home = account.HomeDir
@@ -165,7 +165,7 @@ func removeRecipeEnv(home string) error {
 	if env.Home == "" && home != "" {
 		own := env
 		own.Home = home
-		_, userErr := own.Remove(envHookSystemManager(own))
+		_, userErr := own.Uninstall(envHookSystemManager(own))
 		err = errors.Join(err, userErr)
 	}
 	return err

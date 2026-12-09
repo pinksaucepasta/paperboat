@@ -26,7 +26,7 @@ var errBusy = errors.New("another Paperboat process is changing the machine ENV;
 // locked runs change holding the cross-process lock of this scope's record, so the files, the record
 // and the service manager change as one step. The kernel drops the lock if the holder dies.
 func (e Env) locked(change func() ([]string, error)) (changed []string, err error) {
-	path := e.RecordPath() + ".lock"
+	path := e.lockPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("lock the machine ENV: %w", err)
 	}
@@ -62,6 +62,8 @@ type Manager interface {
 type foreignChecker interface {
 	Foreign(name string) bool
 }
+
+func (e Env) lockPath() string { return e.RecordPath() + ".lock" }
 
 // Install writes every file with values and hands them to the service manager; names the last install
 // set that values no longer has are unset everywhere. Safe to run again: unchanged files are not
@@ -110,7 +112,7 @@ func (e Env) install(values map[string]string, manager Manager) ([]string, error
 	// value the manager got without a record would outlive the uninstall (launchd keeps it until reboot).
 	body, err := json.Marshal(Record{Schema: RecordSchema, Files: written, Values: values})
 	if err == nil {
-		err = writeIfChanged(e.RecordPath(), body, e.fileMode())
+		_, err = writeIfChanged(e.RecordPath(), body, e.fileMode())
 	}
 	if err != nil {
 		failures = append(failures, fmt.Errorf("record the machine ENV: %w", err))
@@ -143,6 +145,20 @@ func (e Env) install(values map[string]string, manager Manager) ([]string, error
 // changed.
 func (e Env) Remove(manager Manager) ([]string, error) {
 	return e.locked(func() ([]string, error) { return e.remove(manager, nil) })
+}
+
+// Uninstall removes everything like Remove and then the lock file itself (after releasing it: Windows
+// cannot delete an open file), for `pb uninstall` alone: a process already waiting on the deleted file
+// and one creating a new one would not exclude each other, so every other change keeps the lock file.
+func (e Env) Uninstall(manager Manager) ([]string, error) {
+	removed, err := e.Remove(manager)
+	if errors.Is(err, errBusy) {
+		return removed, err
+	}
+	if lockErr := os.Remove(e.lockPath()); lockErr != nil && !errors.Is(lockErr, fs.ErrNotExist) {
+		err = errors.Join(err, fmt.Errorf("remove %s: %w", e.lockPath(), lockErr))
+	}
+	return removed, err
 }
 
 // Decline removes everything like Remove and records that the recipe has no machine-wide ENV, so
@@ -188,8 +204,10 @@ func (e Env) remove(manager Manager, record []byte) ([]string, error) {
 		}
 	}
 	if record != nil {
-		if err := writeIfChanged(e.RecordPath(), record, e.fileMode()); err != nil {
+		if wrote, err := writeIfChanged(e.RecordPath(), record, e.fileMode()); err != nil {
 			failures = append(failures, fmt.Errorf("record the machine ENV: %w", err))
+		} else if wrote {
+			removed = append(removed, e.RecordPath())
 		}
 	} else if err := os.Remove(e.RecordPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		failures = append(failures, fmt.Errorf("remove %s: %w", e.RecordPath(), err))
@@ -253,9 +271,11 @@ func (e Env) writeFile(file File, values map[string]string) error {
 		if kept != "" && !strings.HasSuffix(kept, "\n") {
 			kept += "\n"
 		}
-		return writeIfChanged(file.Path, []byte(kept+e.Render(file, values)), modeOr(file.Path, 0o644))
+		_, err = writeIfChanged(file.Path, []byte(kept+e.Render(file, values)), modeOr(file.Path, 0o644))
+		return err
 	}
-	return writeIfChanged(file.Path, []byte(e.Render(file, values)), e.fileMode())
+	_, err := writeIfChanged(file.Path, []byte(e.Render(file, values)), e.fileMode())
+	return err
 }
 
 // fileMode: machine files are readable by every local user (they all get the values); a plain user's
@@ -283,7 +303,8 @@ func writeSharedLine(path, line string, first bool) error {
 	default:
 		next = kept + "\n" + line + "\n"
 	}
-	return writeIfChanged(path, []byte(next), modeOr(path, 0o644))
+	_, err = writeIfChanged(path, []byte(next), modeOr(path, 0o644))
+	return err
 }
 
 func (e Env) removeFile(path string, owned bool) (bool, error) {
@@ -334,14 +355,15 @@ func modeOr(path string, fallback fs.FileMode) fs.FileMode {
 	return fallback
 }
 
-func writeIfChanged(path string, data []byte, mode fs.FileMode) error {
+// writeIfChanged reports whether it wrote: false when path already held data with mode.
+func writeIfChanged(path string, data []byte, mode fs.FileMode) (bool, error) {
 	if old, err := os.ReadFile(path); err == nil && string(old) == string(data) {
 		if info, err := os.Stat(path); err == nil && (goruntime.GOOS == "windows" || info.Mode().Perm() == mode) {
-			return nil
+			return false, nil
 		}
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+		return false, err
 	}
-	return atomicfile.Write(path, data, atomicfile.Options{Mode: mode, OwnerUID: -1, OwnerGID: -1})
+	return true, atomicfile.Write(path, data, atomicfile.Options{Mode: mode, OwnerUID: -1, OwnerGID: -1})
 }
