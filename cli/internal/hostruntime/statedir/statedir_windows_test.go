@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowstest"
 )
 
 // windowsLayout points statedir at a fresh directory and runs Ensure for the current account (needs elevation:
@@ -16,6 +18,7 @@ func windowsLayout(t *testing.T) {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		t.Skip("needs an elevated process")
 	}
+	windowstest.OwnNewObjectsAsAdministrators(t)
 	dir := t.TempDir()
 	t.Cleanup(SetBaseForTest(filepath.Join(dir, "state"), filepath.Join(dir, "run")))
 	account, err := user.Current()
