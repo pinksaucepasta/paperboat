@@ -4,14 +4,9 @@ package daemoncmd
 
 import (
 	"context"
-	"io"
-	"os"
-	"path/filepath"
 	"runtime"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 )
@@ -23,32 +18,17 @@ func runLocalDaemon(ctx context.Context, config localdaemon.DaemonConfig) error 
 	return localdaemon.Run(ctx, config)
 }
 
-// hostdDiagnostics asks this account's installed hostd, which runs as the same user, over its own socket with the
-// installation's token. A machine without a hostd answers an error.
-func hostdDiagnostics(goos string, uid int) procdiag.Peer {
+// hostdDiagnostics asks hostd inside this host child over its private socket with the in-memory token.
+func hostdDiagnostics(string, int) procdiag.Peer {
 	return func(ctx context.Context, process, item string) (procdiag.Answer, error) {
-		layout, err := service.DefaultLayout(goos)
+		socket, token, err := currentHostChildHostd()
 		if err != nil {
 			return procdiag.Answer{}, err
 		}
-		return socketDiagnostics(ctx, layout.HostdSocket, filepath.Join(hostinstall.RuntimeStateDir(uid), "hostd.token"), process, item)
+		client, err := hostdproto.NewClient(socket, token, peerDiagnosticsTimeout, "")
+		if err != nil {
+			return procdiag.Answer{}, err
+		}
+		return hostdproto.Diagnostics(ctx, client, process, item)
 	}
-}
-
-func socketDiagnostics(ctx context.Context, socket, tokenPath, process, item string) (procdiag.Answer, error) {
-	file, err := os.Open(tokenPath)
-	if err != nil {
-		return procdiag.Answer{}, err
-	}
-	defer file.Close()
-	token, err := io.ReadAll(io.LimitReader(file, 4<<10))
-	if err != nil {
-		return procdiag.Answer{}, err
-	}
-	defer clear(token)
-	client, err := hostdproto.NewClient(socket, token, peerDiagnosticsTimeout, "")
-	if err != nil {
-		return procdiag.Answer{}, err
-	}
-	return hostdproto.Diagnostics(ctx, client, process, item)
 }

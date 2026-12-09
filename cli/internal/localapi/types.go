@@ -576,3 +576,15 @@ func safeValue(value string) bool {
 func safeText(value string) bool {
 	return value != "" && len(value) <= 512 && !strings.ContainsAny(value, "\x00\r\n")
 }
+
+// LocalBusy is the answer to GET /v1/local/busy on the work socket: paperboatd's updater waits while it is busy.
+type LocalBusy struct {
+	Busy   bool   `json:"busy"`
+	Reason string `json:"reason"`
+}
+
+// The reasons LocalBusy names.
+const (
+	BusySSHStream    = "ssh stream"
+	BusyFileTransfer = "file transfer"
+)
