@@ -27,8 +27,13 @@ func sshTrustCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "trust",
 		Short: "Let managed SSH on this Windows computer trust your Paperboat account (administrator)",
-		Args:  commandArgs(cobra.NoArgs),
-		RunE:  actionSSHTrust,
+		Long: "Let managed SSH on this Windows computer trust the account that owns this machine.\n\n" +
+			"On Windows, Paperboat's SSH server trusts only certificate authorities the server signed for one owner account, " +
+			"named by an administrator: pb pair and recipe pairing name it. When pb ssh to this machine says to run pb ssh " +
+			"trust, run it in an elevated terminal (Run as administrator). It asks the server whose managed SSH this machine " +
+			"gets, shows that account's email and asks you to confirm. Outside a terminal pass --yes with that --account id.",
+		Args: commandArgs(cobra.NoArgs),
+		RunE: actionSSHTrust,
 	}
 	command.Flags().Bool("yes", false, "trust without asking (needs --account)")
 	command.Flags().String("account", "", "the account id --yes must match")
