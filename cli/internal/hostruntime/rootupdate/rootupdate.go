@@ -560,6 +560,9 @@ func (u *Updater) install(to string, prepare func(binary string) (candidate, err
 	if u.deps.Restart == nil {
 		return fail(ErrNoRestart)
 	}
+	if !validLabel(from) {
+		return fail(fmt.Errorf("the running version %q cannot be recorded for a rollback", from))
+	}
 	binary, err := u.binary()
 	if err != nil {
 		return fail(err)

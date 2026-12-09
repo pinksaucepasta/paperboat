@@ -143,9 +143,10 @@ func TestApplySuppliedForceSkipsOnlyTheNativeSignatureAndLogsIt(t *testing.T) {
 
 func TestApplySuppliedRefusesTheRunningOrAnOlderReleaseUnlessForced(t *testing.T) {
 	for name, tc := range map[string]struct{ running, reported string }{
-		"same release":  {oldVersion, oldVersion},
-		"older release": {oldVersion, "2026.12.8.1"},
-		"same label":    {"dev-aaa1111", "dev-aaa1111"},
+		"same release":                     {oldVersion, oldVersion},
+		"older release":                    {oldVersion, "2026.12.8.1"},
+		"same label":                       {"dev-aaa1111", "dev-aaa1111"},
+		"same release written another way": {oldVersion, "2026.12.09.1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := setup(t, tc.running)

@@ -113,10 +113,10 @@ func (u *Updater) verifySupplied(ctx context.Context, staged, path string, force
 		return "", err
 	}
 	if !validLabel(version) {
-		return "", fmt.Errorf("%w: it reports the version %q", ErrInvalidSupplied, version)
+		return "", fmt.Errorf("%w: it does not report a valid version", ErrInvalidSupplied)
 	}
 	// Only two release versions have an order; a build label (dev-ab12cd3) is only compared for equality.
-	if !force && (version == u.deps.Version || validVersion(version) && validVersion(u.deps.Version) && compareVersion(version, u.deps.Version) < 0) {
+	if !force && (version == u.deps.Version || validVersion(version) && validVersion(u.deps.Version) && compareVersion(version, u.deps.Version) <= 0) {
 		return "", fmt.Errorf("%w: it is %s and %s runs", ErrNotNewer, version, u.deps.Version)
 	}
 	return version, nil

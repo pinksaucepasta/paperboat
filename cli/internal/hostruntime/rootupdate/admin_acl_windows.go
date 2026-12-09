@@ -35,6 +35,11 @@ func checkAdminOnly(path string) error {
 	if err != nil || descriptor == nil || !descriptor.IsValid() {
 		return fmt.Errorf("%s: the security descriptor could not be read: %v", path, err)
 	}
+	return checkAdminDescriptor(path, descriptor)
+}
+
+// checkAdminDescriptor is the owner and access-list half of checkAdminOnly, also used on an open handle.
+func checkAdminDescriptor(path string, descriptor *windows.SECURITY_DESCRIPTOR) error {
 	owner, _, err := descriptor.Owner()
 	if err != nil || owner == nil || !adminSID(owner) {
 		return fmt.Errorf("%s is not owned by SYSTEM or Administrators", path)
