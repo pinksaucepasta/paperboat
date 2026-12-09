@@ -37,6 +37,10 @@ CREATE INDEX flow_events_workspace ON paperboat.flow_events (workspace_id, start
 CREATE INDEX flow_events_machine ON paperboat.flow_events (workspace_id, dst_machine_id, started_at DESC, id);
 CREATE INDEX flow_events_final ON paperboat.flow_events (workspace_id, final_sequence) WHERE final_sequence IS NOT NULL;
 CREATE INDEX flow_events_expiry ON paperboat.flow_events ((coalesce(ended_at, last_seen)));
+-- Prune's personal steps (as audit_events_personal_created), the per-machine open-row cap, account erasure.
+CREATE INDEX flow_events_personal_expiry ON paperboat.flow_events ((coalesce(ended_at, last_seen))) WHERE workspace_id LIKE 'personal:%';
+CREATE INDEX flow_events_open ON paperboat.flow_events (dst_machine_id) WHERE final_sequence IS NULL;
+CREATE INDEX flow_events_source ON paperboat.flow_events (src_account_id) WHERE src_account_id IS NOT NULL;
 -- +goose Down
 DROP TABLE paperboat.flow_events;
 DROP SEQUENCE paperboat.flow_events_final_sequence;

@@ -64,6 +64,7 @@ func openFixture(t *testing.T) *fixture {
 			`DELETE FROM paperboat.peer_endpoint_certificates WHERE user_id LIKE 'fl\_%'||$1`,
 			`DELETE FROM paperboat.user_machines WHERE id LIKE 'fl\_%'||$1`,
 			`DELETE FROM paperboat.billing_workspaces WHERE user_id LIKE 'fl\_%'||$1`,
+			`DELETE FROM paperboat.team_resource_bindings WHERE team_id LIKE 'fl-team-'||$1`,
 			`DELETE FROM paperboat.teams WHERE team_id LIKE 'fl-team-'||$1`,
 		} {
 			if _, err := store.SQL().ExecContext(context.Background(), q, s); err != nil {
@@ -80,6 +81,8 @@ func openFixture(t *testing.T) *fixture {
 	for _, m := range [][2]string{{f.machine, f.owner}, {f.freeMachine, f.free}, {f.srcMachine, f.member}} {
 		f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation,alias) VALUES($1,$2,$1,'linux','amd64','/workspace','online','occupied',true,1,translate($1,'_','-'))`, m[0], m[1])
 	}
+	// owner's machine is shared into the team.
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, f.team, f.machine, f.owner)
 	// member's source machine endpoint and owner's CLI endpoint.
 	for _, e := range []struct{ user, endpoint, role string }{{f.member, f.srcMachine, "machine"}, {f.owner, f.ownerEndpoint, "cli"}} {
 		f.exec(`INSERT INTO paperboat.peer_endpoint_certificates(fingerprint,user_id,endpoint_id,role,generation,serial,certificate,quic_public_key,issued_at,expires_at,key_id,signer_public_key)
@@ -186,8 +189,10 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		if _, err := s.Ingest(context.Background(), f.machine, 1, nativeflow.Batch{Flows: make([]nativeflow.Flow, nativeflow.MaxFlows+1)}); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("oversized batch: %v", err)
 		}
-		if _, err := s.Ingest(context.Background(), f.machine, 1, nativeflow.Batch{Dropped: -1}); !errors.Is(err, ErrInvalid) {
-			t.Fatalf("negative dropped: %v", err)
+		for _, dropped := range []int64{-1, maxDropped + 1} {
+			if _, err := s.Ingest(context.Background(), f.machine, 1, nativeflow.Batch{Dropped: dropped}); !errors.Is(err, ErrInvalid) {
+				t.Fatalf("dropped %d: %v", dropped, err)
+			}
 		}
 		// A machine of another generation (replaced) owns no flows.
 		if r := ingest(t, s, f.machine+"x", nativeflow.Batch{Flows: []nativeflow.Flow{openFlow(now)}}); len(r.Rejected) != 1 {
@@ -336,6 +341,10 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		// A decided workspace the machine is not in is not trusted: the machine's own workspace instead.
+		if err := s.RecordServerDenied(context.Background(), f.machine, f.member, "exec", "team_sso_required", "team:fl-team-other-"+f.s, "elsewhere"); err != nil {
+			t.Fatal(err)
+		}
 		// Not an access-policy refusal: no flow.
 		if err := s.RecordServerDenied(context.Background(), f.machine, f.member, "terminal", "outside_token_scope", "team:"+f.team, "other"); err != nil {
 			t.Fatal(err)
@@ -358,9 +367,30 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 			}
 			got = append(got, fmt.Sprintf("%v %v %v %s %s %v", ws == "team:"+f.team, ws == "personal:"+f.owner, src == f.member, consumer, reason, final))
 		}
-		want := []string{"true false true ssh policy true", "false true false file_transfer machine_not_in_workspace true"}
+		want := []string{"true false true ssh policy true", "false true true exec team_sso_required true", "false true false file_transfer machine_not_in_workspace true"}
 		if fmt.Sprint(got) != fmt.Sprint(want) {
 			t.Fatalf("server rows = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("open rows and server refusals are bounded per machine", func(t *testing.T) {
+		s := f.service(nil)
+		f.exec(`INSERT INTO paperboat.flow_events(flow_key,workspace_id,dst_machine_id,consumer,path_mode,started_at,last_seen,outcome) SELECT 'h:'||$1||':open'||g,'personal:'||$2,$1,'terminal','direct',now(),now(),'allowed' FROM generate_series(1,$3::int) g`, f.machine, f.owner, maxOpenFlows)
+		open := openFlow(now)
+		open.AccessSessionID = f.session
+		ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{open}})
+		if _, ok := f.row(f.machine, open.ID); ok {
+			t.Fatal("an open row past the open-row cap was stored")
+		}
+		f.exec(`DELETE FROM paperboat.flow_events WHERE flow_key LIKE 'h:'||$1||':open%'`, f.machine)
+		for i := range maxServerDenialsPerHour + 5 {
+			if err := s.RecordServerDenied(context.Background(), f.machine, f.stranger, "terminal", "machine_not_in_workspace", "personal:"+f.stranger, fmt.Sprint("probe", i)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var n int
+		if err := f.store.SQL().QueryRow(`SELECT count(*) FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server' AND workspace_id='personal:'||$2`, f.machine, f.owner).Scan(&n); err != nil || n != maxServerDenialsPerHour {
+			t.Fatalf("server refusal rows = %d, want %d (%v)", n, maxServerDenialsPerHour, err)
 		}
 	})
 

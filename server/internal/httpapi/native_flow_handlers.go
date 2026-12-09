@@ -36,12 +36,6 @@ func resourceUsageNativeFlows(identities machineRequestVerifier, flows *flowlog.
 			writeError(w, r, 400, "invalid_flow_report", "Flow report is invalid.")
 			return
 		}
-		var batch nativeflow.Batch
-		decoder := json.NewDecoder(bytes.NewReader(body))
-		if decoder.Decode(&batch) != nil || decoder.Decode(&struct{}{}) != io.EOF {
-			writeError(w, r, 400, "invalid_flow_report", "Flow report is invalid.")
-			return
-		}
 		proof, err := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
 		if err != nil || len(proof) == 0 || identities == nil {
 			writeError(w, r, 401, "unauthenticated", "Current signed runtime identity is required.")
@@ -50,6 +44,13 @@ func resourceUsageNativeFlows(identities machineRequestVerifier, flows *flowlog.
 		identity, err := identities.VerifyMachineRequest(r.Context(), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), proof, r.Method, r.URL.Path, body)
 		if err != nil {
 			writeMachineProofFailure(w, r, err, "unauthenticated", "Current signed runtime identity is required.")
+			return
+		}
+		// Decoded only after the proof: an unauthenticated body of empty flows would otherwise allocate per element.
+		var batch nativeflow.Batch
+		decoder := json.NewDecoder(bytes.NewReader(body))
+		if decoder.Decode(&batch) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+			writeError(w, r, 400, "invalid_flow_report", "Flow report is invalid.")
 			return
 		}
 		receipt, err := flows.Ingest(r.Context(), identity.MachineID, identity.InstallationGeneration, batch)

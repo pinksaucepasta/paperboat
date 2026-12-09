@@ -28,6 +28,14 @@ const (
 	DeliveryWindow = 7 * 24 * time.Hour
 	// clockSkew is how far ahead of the server a host clock may be.
 	clockSkew = 2 * time.Minute
+	// maxOpenFlows bounds a machine's open (non-final) rows, as the host bounds its open flows: an open row's
+	// last_seen moves with every update, so without this a host could keep rows past retention forever.
+	maxOpenFlows = 2048
+	// maxDropped bounds one batch's dropped count (the host counts at most a few thousand per batch).
+	maxDropped = 1 << 20
+	// maxServerDenialsPerHour bounds the server's own refusal rows per machine and workspace: any account that knows a
+	// machine id can be refused once per capability and minute.
+	maxServerDenialsPerHour = 120
 )
 
 var (
@@ -129,7 +137,7 @@ type row struct {
 func (s *Service) Ingest(ctx context.Context, machine string, generation int64, batch nativeflow.Batch) (nativeflow.Receipt, error) {
 	receipt := nativeflow.Receipt{Rejected: []int{}}
 	now := s.now()
-	if machine == "" || generation < 1 || len(batch.Flows) > nativeflow.MaxFlows || batch.Dropped < 0 {
+	if machine == "" || generation < 1 || len(batch.Flows) > nativeflow.MaxFlows || batch.Dropped < 0 || batch.Dropped > maxDropped {
 		return receipt, ErrInvalid
 	}
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -150,8 +158,8 @@ func (s *Service) Ingest(ctx context.Context, machine string, generation int64, 
 			return fmt.Errorf("read flow machine: %w", err)
 		}
 		hour := now.Truncate(time.Hour)
-		var used int
-		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT rows FROM flow_ingest_hours WHERE machine_id=$1 AND hour=$2),0)`, machine, hour).Scan(&used); err != nil {
+		var used, open int
+		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT rows FROM flow_ingest_hours WHERE machine_id=$1 AND hour=$2),0),(SELECT count(*) FROM flow_events WHERE dst_machine_id=$1 AND final_sequence IS NULL)`, machine, hour).Scan(&used, &open); err != nil {
 			return fmt.Errorf("read flow hour: %w", err)
 		}
 		inserted, dropped := 0, batch.Dropped
@@ -184,11 +192,15 @@ func (s *Service) Ingest(ctx context.Context, machine string, generation int64, 
 			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM flow_events WHERE flow_key=$1)`, key).Scan(&exists); err != nil {
 				return fmt.Errorf("read flow: %w", err)
 			}
-			if !exists && used+inserted >= s.cfg.FlowRowsPerMachineHour {
+			final := f.EndedAt != nil || f.Outcome == "denied" || f.Count > 1
+			if !exists && (used+inserted >= s.cfg.FlowRowsPerMachineHour || (!final && open >= maxOpenFlows)) {
 				dropped++
 				continue
 			}
-			if err := upsert(ctx, tx, key, machine, machineName, r, f); err != nil {
+			if !exists && !final {
+				open++
+			}
+			if err := upsert(ctx, tx, key, machine, machineName, r, f, final); err != nil {
 				return err
 			}
 			if !exists {
@@ -231,7 +243,7 @@ func resolve(ctx context.Context, tx *db.Tx, machine string, generation int64, o
 		if f.AccessSessionID != "" && f.AccessSessionID != machine {
 			var edgeNode string
 			err = tx.QueryRow(ctx, `SELECT workspace_id,actor_account_id,$4<>'' AND $4=ANY(capabilities) AND ($7<>'edge' OR (edge_node_id<>'' AND ($8='' OR edge_node_id=$8))),edge_node_id FROM native_usage_authorities WHERE access_session_id=$1 AND machine_id=$2 AND installation_generation=$3 AND retain_until>$5 AND admitted_at<=$6 AND expires_at>=$9 FOR SHARE`,
-				f.AccessSessionID, machine, generation, cap, now, f.LastSeen.Add(clockSkew), f.Mode, f.NodeID, f.StartedAt.Add(-clockSkew)).Scan(&r.workspace, &actor, &allowed, &edgeNode)
+				f.AccessSessionID, machine, generation, cap, now, f.StartedAt.Add(clockSkew), f.Mode, f.NodeID, f.StartedAt.Add(-clockSkew)).Scan(&r.workspace, &actor, &allowed, &edgeNode)
 			if f.Mode == "edge" {
 				r.nodeID = edgeNode
 			}
@@ -290,14 +302,13 @@ func null(s string) any {
 
 // upsert stores or grows a flow. A row is final once it has ended, or at once for denied and coalesced rows (the
 // host sends those only when their minute has passed); final rows never change.
-func upsert(ctx context.Context, tx *db.Tx, key, machine, machineName string, r row, f nativeflow.Flow) error {
-	final := f.EndedAt != nil || f.Outcome == "denied" || f.Count > 1
+func upsert(ctx context.Context, tx *db.Tx, key, machine, machineName string, r row, f nativeflow.Flow, final bool) error {
 	session := f.AccessSessionID
 	if f.Outcome == "denied" || session == machine {
 		session = "" // a host-rules stream's session is the host itself; a refusal has none
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO flow_events AS f (flow_key,workspace_id,dst_machine_id,dst_machine_name,src_account_id,src_email,src_machine_id,src_machine_name,access_session_id,consumer,target,path_mode,node_id,started_at,last_seen,ended_at,close_reason,bytes_up,bytes_down,outcome,reason,count,final_sequence,finalized_at)
-VALUES($1,$2,$3,left($4,256),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,CASE WHEN $23::boolean THEN nextval('flow_events_final_sequence') END,CASE WHEN $23::boolean THEN now() END)
+VALUES($1,$2,$3,left($4,256),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,CASE WHEN $23::boolean THEN nextval('flow_events_final_sequence') END,CASE WHEN $23::boolean THEN clock_timestamp() END)
 ON CONFLICT(flow_key) DO UPDATE SET
  last_seen=greatest(f.last_seen,EXCLUDED.last_seen),
  bytes_up=greatest(f.bytes_up,EXCLUDED.bytes_up),bytes_down=greatest(f.bytes_down,EXCLUDED.bytes_down),count=greatest(f.count,EXCLUDED.count),
@@ -305,7 +316,7 @@ ON CONFLICT(flow_key) DO UPDATE SET
  node_id=CASE WHEN EXCLUDED.last_seen>=f.last_seen THEN EXCLUDED.node_id ELSE f.node_id END,
  ended_at=CASE WHEN EXCLUDED.ended_at IS NOT NULL THEN greatest(EXCLUDED.ended_at,f.started_at) END,close_reason=EXCLUDED.close_reason,
  final_sequence=CASE WHEN $23::boolean THEN nextval('flow_events_final_sequence') END,
- finalized_at=CASE WHEN $23::boolean THEN now() END
+ finalized_at=CASE WHEN $23::boolean THEN clock_timestamp() END
 WHERE f.final_sequence IS NULL AND f.outcome=EXCLUDED.outcome`,
 		key, r.workspace, machine, machineName, null(r.srcAccount), null(r.srcEmail), null(r.srcMachine), null(r.srcMachineName),
 		null(session), f.Consumer, null(f.Target), f.Mode, null(r.nodeID), f.StartedAt, f.LastSeen, f.EndedAt, null(f.CloseReason),
@@ -336,10 +347,12 @@ func (s *Service) RecordServerDenied(ctx context.Context, machine, actor, capabi
 	digest := sha256.Sum256([]byte(machine + "\x00" + key))
 	_, err := s.db.SQL().ExecContext(ctx, `INSERT INTO flow_events(flow_key,workspace_id,dst_machine_id,dst_machine_name,src_account_id,src_email,consumer,path_mode,started_at,last_seen,ended_at,outcome,reason,final_sequence,finalized_at)
 SELECT $1,w.ws,m.id,left(m.alias,256),$3,(SELECT left(primary_email,320) FROM users WHERE id=$3),$4,'server',now(),now(),now(),'denied',$5,nextval('flow_events_final_sequence'),now()
-FROM user_machines m CROSS JOIN LATERAL (SELECT CASE WHEN $5='machine_not_in_workspace' THEN coalesce('team:'||m.owner_team_id,'personal:'||m.user_id) ELSE $6 END ws) w
+FROM user_machines m CROSS JOIN LATERAL (SELECT coalesce('team:'||m.owner_team_id,'personal:'||m.user_id) own) o
+CROSS JOIN LATERAL (SELECT CASE WHEN $5<>'machine_not_in_workspace' AND ($6=o.own OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND 'team:'||b.team_id=$6)) THEN $6 ELSE o.own END ws) w
 WHERE m.id=$2 AND m.deleted_at IS NULL AND CASE audit_retention_class(w.ws) WHEN 'team' THEN $7::float8 WHEN 'pro' THEN $8::float8 ELSE $9::float8 END>0
+ AND (SELECT count(*) FROM flow_events e WHERE e.workspace_id=w.ws AND e.dst_machine_id=m.id AND e.path_mode='server' AND e.started_at>now()-interval '1 hour')<$10
 ON CONFLICT(flow_key) DO NOTHING`, "s:"+hex.EncodeToString(digest[:]), machine, actor, consumer, reason, decided,
-		s.cfg.FlowRetentionTeam.Seconds(), s.cfg.FlowRetentionPro.Seconds(), s.cfg.FlowRetentionFree.Seconds())
+		s.cfg.FlowRetentionTeam.Seconds(), s.cfg.FlowRetentionPro.Seconds(), s.cfg.FlowRetentionFree.Seconds(), maxServerDenialsPerHour)
 	if err != nil {
 		return fmt.Errorf("persist server flow refusal: %w", err)
 	}
