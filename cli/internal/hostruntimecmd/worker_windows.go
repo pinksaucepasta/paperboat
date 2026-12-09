@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,42 +13,20 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	gort "runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
-	"github.com/pinksaucepasta/paperboat/cli/internal/causetext"
-	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/freeze"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/cli/internal/processlaunch"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"golang.org/x/sys/windows"
 )
-
-func recordWindowsServiceLaunchFailure(name string, err error) {
-	recordWindowsLaunchFailure(filepath.Join(hostinstall.WindowsProgramDataRoot(), name+"-startup-error.log"), err)
-}
-
-func recordWindowsLaunchFailure(path string, cause error) {
-	fault := errorreport.Current().ObserveFailure(context.Background(), "paperboat-daemon", "daemon", "command", "command_failed", cause)
-	body, err := json.Marshal(fault)
-	if err == nil {
-		// The fault carries only the error's types; the service log is the one place its cause can be read.
-		// Protected at creation (LocalSystem, Administrators and the writing account): a mode means nothing on Windows.
-		err = atomicfile.Write(path, append(body, []byte("\ncause: "+causetext.Text(cause)+"\n")...), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
-	}
-	if err != nil {
-		observeRuntimeFailure(context.Background(), "diagnostic", runtimeFailure("runtime startup diagnostics could not be saved", err))
-	}
-}
 
 func ensureWindowsHostdStateDirectory(path, sidValue string) error {
 	sid, err := windows.StringToSid(sidValue)
@@ -73,20 +50,6 @@ func ensureWindowsHostdStateDirectory(path, sidValue string) error {
 	}
 	if err := setWindowsHostdStateSecurity(path, sid, dacl); err != nil {
 		return err
-	}
-	// Older SYSTEM-owned hostd releases created the persisted fence with an
-	// Administrators owner. Repair that exact owned state during upgrade before
-	// the owner-scoped worker validates it.
-	fencePath := filepath.Join(path, "fence.json")
-	if info, statErr := os.Lstat(fencePath); statErr == nil {
-		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-			return errors.New("hostd fence state is unsafe")
-		}
-		if err := setWindowsHostdStateSecurity(fencePath, sid, dacl); err != nil {
-			return err
-		}
-	} else if !runtimeCausesOnly(statErr, os.ErrNotExist) {
-		return statErr
 	}
 	return nil
 }
@@ -134,7 +97,9 @@ func runWorkerWith(ctx context.Context, args []string, input io.Reader, output, 
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(output, "ready %d %d\n", ready.Epoch, ready.APIVersion)
+	if _, err := fmt.Fprintf(output, "ready %d %d\n", ready.Epoch, ready.APIVersion); err != nil {
+		return err
+	}
 	if *waitActivation {
 		unbound, err := awaitWindowsWorkerActivation(ctx, input)
 		if err != nil {
@@ -208,12 +173,12 @@ func runWorkerWith(ctx context.Context, args []string, input io.Reader, output, 
 // newline, read exactly so the control lines after it stay unread.
 func readWorkerControlToken(input io.Reader) ([]byte, error) {
 	line := make([]byte, 65)
+	defer clear(line)
 	if _, err := io.ReadFull(input, line); err != nil || line[64] != '\n' {
 		return nil, runtimeFailure("the runtime worker did not get its capability", err)
 	}
-	token, err := hex.DecodeString(string(line[:64]))
-	clear(line)
-	if err != nil {
+	token := make([]byte, 32)
+	if _, err := hex.Decode(token, line[:64]); err != nil {
 		return nil, runtimeFailure("the runtime worker capability is invalid", err)
 	}
 	return token, nil
@@ -334,8 +299,13 @@ func startWindowsRuntimeWorkerForRelease(ctx context.Context, executable, socket
 	if err := command.Start(); err != nil {
 		return nil, runtimeFailure("starting the runtime worker failed", err, control.Close(), stdout.Close())
 	}
-	if _, err := io.WriteString(control, hex.EncodeToString(token)+"\n"); err != nil {
-		return nil, runtimeFailure("handing the runtime worker its capability failed", err, closeControl(), stdout.Close(), command.Wait())
+	line := make([]byte, hex.EncodedLen(len(token))+1)
+	hex.Encode(line, token)
+	line[len(line)-1] = '\n'
+	_, err = control.Write(line)
+	clear(line)
+	if err != nil {
+		return nil, runtimeFailure("handing the runtime worker its capability failed", err, closeControl(), stdout.Close(), command.Process.Kill(), command.Wait())
 	}
 	return &windowsRuntimeWorker{command: command, control: control, closeControl: closeControl, lines: bufio.NewReader(io.LimitReader(stdout, 4096)), workerID: workerID, stdout: stdout, stderr: stderr}, nil
 }
@@ -578,5 +548,3 @@ func parseWindowsWorkerStatus(line, state, workerID string) (hostdproto.Status, 
 	}
 	return hostdproto.Status{State: hostState, WorkerID: workerID, Epoch: epoch, APIVersion: api}, nil
 }
-
-var _ = gort.GOARCH
