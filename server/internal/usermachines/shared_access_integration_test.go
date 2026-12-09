@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
@@ -48,7 +50,12 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := New(store, audit.NewWriter(store), Policy{}, nil)
+	service := New(store, audit.NewWriter(store), Policy{Flows: flowlog.New(store, config.Default().Business)}, nil)
+	t.Cleanup(func() {
+		if _, err := store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.flow_events WHERE dst_machine_id=$1`, machine); err != nil {
+			t.Error(err)
+		}
+	})
 	if _, err = service.CreateTerminalSession(ctx, member, machine, "same-name", "before-share"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unshared session creation: %v", err)
 	}
@@ -187,6 +194,24 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	}
 	if !slices.Equal(events, want) {
 		t.Fatalf("machine access audit:\n got %v\nwant %v", events, want)
+	}
+	// L11: each policy refusal is also one final flow row (same once-a-minute key). The refusal before the share is
+	// logged in the owner's personal workspace, which is on Free: Free keeps no flow logs by default.
+	var flows []string
+	flowRows, err := store.SQL().QueryContext(ctx, `SELECT workspace_id||' '||reason||' '||consumer||' '||src_account_id||' '||path_mode||' '||(final_sequence IS NOT NULL)::text FROM paperboat.flow_events WHERE dst_machine_id=$1 ORDER BY id`, machine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for flowRows.Next() {
+		var flow string
+		if err = flowRows.Scan(&flow); err != nil {
+			t.Fatal(err)
+		}
+		flows = append(flows, flow)
+	}
+	flowRows.Close()
+	if want := []string{"team:" + team + " policy exec " + member + " server true"}; !slices.Equal(flows, want) {
+		t.Fatalf("server refusal flows:\n got %v\nwant %v", flows, want)
 	}
 	decide := func(actor, capability string) string {
 		t.Helper()
