@@ -21,7 +21,7 @@ var serviceInstalled = func() (bool, error) {
 func requireInstalled() error {
 	installed, err := serviceInstalled()
 	if err == nil && !installed {
-		return localdaemon.ErrSystemServiceMissing
+		return localdaemon.ErrServiceNotInstalled
 	}
 	return err
 }
