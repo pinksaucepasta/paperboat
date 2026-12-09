@@ -125,6 +125,9 @@ type Deps struct {
 	// ready line before ConfirmOrRollback confirms the update.
 	StabilityWindow time.Duration
 	StabilityPoll   time.Duration
+	// Paused reports that the host child is down on purpose (an admin stop, hold or reset; P2 wires its hold marker).
+	// While it is, the stability window stands still instead of counting a not-ready host child as a failure.
+	Paused func() bool
 	// Supported overrides the root / release-source check (tests).
 	Supported func() error
 }
@@ -134,6 +137,7 @@ type Updater struct {
 	deps      Deps
 	mu        sync.Mutex
 	available atomic.Value // string: newest signed version seen by the last check
+	scheduler atomic.Pointer[autoupdate.Scheduler]
 }
 
 var current atomic.Pointer[Updater]
@@ -303,6 +307,7 @@ func (u *Updater) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	u.scheduler.Store(scheduler)
 	err = scheduler.Run(ctx)
 	if ctx.Err() != nil {
 		return nil
@@ -732,7 +737,7 @@ func (u *Updater) waitReady(ctx context.Context, ready func(context.Context) boo
 // waitStable reports whether ready keeps answering true for the whole StabilityWindow after the ready line. ready is
 // the host child's current state, so a child that died and was restarted answers false until it is ready again.
 func (u *Updater) waitStable(ctx context.Context, ready func(context.Context) bool) bool {
-	deadline := u.deps.Now().Add(u.deps.StabilityWindow)
+	deadline, last := u.deps.Now().Add(u.deps.StabilityWindow), u.deps.Now()
 	for {
 		timer := time.NewTimer(u.deps.StabilityPoll)
 		select {
@@ -744,10 +749,15 @@ func (u *Updater) waitStable(ctx context.Context, ready func(context.Context) bo
 		callCtx, cancel := context.WithTimeout(ctx, readyCallTimeout)
 		ok := ready(callCtx)
 		cancel()
+		now := u.deps.Now()
 		if !ok {
-			return false
+			if u.deps.Paused == nil || !u.deps.Paused() {
+				return false
+			}
+			deadline = deadline.Add(now.Sub(last)) // down on purpose: the window does not run
 		}
-		if !u.deps.Now().Before(deadline) {
+		last = now
+		if ok && !now.Before(deadline) {
 			return true
 		}
 	}
@@ -803,6 +813,10 @@ func (u *Updater) State() (json.RawMessage, error) {
 	if available, ok := u.available.Load().(string); ok {
 		state.Available = available
 	}
+	if scheduler := u.scheduler.Load(); scheduler != nil {
+		observed := scheduler.Snapshot()
+		state.LastCheck, state.NextCheck, state.LastFailure = observed.CheckedAt, observed.NextCheckAt, observed.Failure
+	}
 	data, err := json.Marshal(state)
 	if err != nil {
 		return nil, err
@@ -821,7 +835,15 @@ func SaveSettings(settings autoupdate.Preferences) error {
 	if err := ensureStateDir(statedir.UpdateDir()); err != nil {
 		return err
 	}
-	return autoupdate.SavePreferences(updatePath(settingsName), settings)
+	if err := autoupdate.SavePreferences(updatePath(settingsName), settings); err != nil {
+		return err
+	}
+	if updater := current.Load(); updater != nil {
+		if scheduler := updater.scheduler.Load(); scheduler != nil {
+			scheduler.Wake() // a new window or switch applies now, not at the next jittered check
+		}
+	}
+	return nil
 }
 
 // SetChannel is OpSetChannel. The signed index has one fixed target (stable); any other name is refused.

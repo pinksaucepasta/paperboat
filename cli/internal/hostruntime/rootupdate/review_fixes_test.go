@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
 	"sync"
@@ -228,4 +229,63 @@ func TestHostThatFailsAfterReadyRollsBack(t *testing.T) {
 	if last, _ := readLast(); last == nil || last.Result != "rolled_back" {
 		t.Fatalf("last = %+v", last)
 	}
+}
+
+// An admin stop or hold inside the stability window is not a failure: the window stands still until the host child is
+// ready again. A not-ready host child with no pause is (TestHostThatFailsAfterReadyRollsBack).
+func TestPausedHostDoesNotFailTheStabilityWindow(t *testing.T) {
+	h := setup(t, oldVersion)
+	if _, err := New(h.deps).Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	next := h.deps
+	next.Version = newVersion
+	next.Paused = func() bool { return true }
+	started := time.Now()
+	ready := func(context.Context) bool {
+		d := time.Since(started)
+		return d < 5*time.Millisecond || d > 60*time.Millisecond
+	}
+	if err := New(next).ConfirmOrRollback(context.Background(), ready); err != nil {
+		t.Fatalf("a paused host child rolled the update back: %v", err)
+	}
+	if time.Since(started) < 80*time.Millisecond {
+		t.Fatal("the stability window ran while the host child was paused")
+	}
+	if got := h.read(h.binary); got != "new binary bytes" {
+		t.Fatalf("binary = %q", got)
+	}
+	if bad, _ := isBad(newVersion); bad {
+		t.Fatal("version marked bad")
+	}
+}
+
+// pb update status shows the automatic updater's last and next check; SaveSettings wakes it.
+func TestStateShowsTheSchedulersChecks(t *testing.T) {
+	h := setup(t, oldVersion)
+	updater := New(h.deps)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- updater.Run(ctx) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		raw, err := updater.State()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var status Status
+		if err := json.Unmarshal(raw, &status); err != nil {
+			t.Fatal(err)
+		}
+		if !status.LastCheck.IsZero() && !status.NextCheck.IsZero() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no check recorded in the status: %s", raw)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
 }
