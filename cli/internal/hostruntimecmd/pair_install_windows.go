@@ -69,19 +69,11 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 		fmt.Fprintln(stderr, "Requesting administrator approval to install Paperboat")
 		return windowsRequireAdmin(ctx)
 	}
-	account, err := user.Current()
-	if err != nil || account.Username == "" {
-		return errors.New("could not resolve the Windows account")
-	}
-	sid, err := currentBootstrapSID()
+	account, sid, home, err := windowsLoginAccount()
 	if err != nil {
 		return err
 	}
-	home, err := os.UserHomeDir()
-	if err != nil || !filepath.IsAbs(home) {
-		return runtimeFailure("could not resolve the Windows home directory", err)
-	}
-	install, err := windowsInstallRequestFor(request, account.Username, sid, home)
+	install, err := windowsInstallRequestFor(request, account, sid, home)
 	if err != nil {
 		return err
 	}
@@ -113,6 +105,22 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 		ready = pairedReadyMessage
 	}
 	return reportPairEnvironment(stdout, environmentErr, ready)
+}
+
+// windowsLoginAccount is the account that ran pb (UAC keeps it): the login user an install records.
+func windowsLoginAccount() (account, sid, home string, err error) {
+	current, err := user.Current()
+	if err != nil || current.Username == "" {
+		return "", "", "", errors.New("could not resolve the Windows account")
+	}
+	if sid, err = currentBootstrapSID(); err != nil {
+		return "", "", "", err
+	}
+	home, err = os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return "", "", "", runtimeFailure("could not resolve the Windows home directory", err)
+	}
+	return current.Username, sid, home, nil
 }
 
 // waitWindowsEnrolled polls the host child's runtime identity until it exists (the host child enrolled) or the wait

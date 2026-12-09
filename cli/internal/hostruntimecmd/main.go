@@ -4,15 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"runtime"
+	"strings"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/causetext"
 	"github.com/pinksaucepasta/paperboat/cli/internal/commandhint"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
-	"io"
-	"os"
-	"runtime"
-	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -279,7 +280,7 @@ func serviceFailureExitCode(err error) int {
 	if runtimeCausesOnly(err, hostinstall.ErrLegacyCarrierRunning) {
 		return LegacyCarrierRunningExitCode
 	}
-	if _, busyTimeout := err.(*hostinstall.MaintenanceBusyTimeoutError); err == hostdproto.ErrMaintenanceBusy || busyTimeout {
+	if err == hostdproto.ErrMaintenanceBusy {
 		return MaintenanceBusyExitCode
 	}
 	if err == hostinstall.ErrUpdateVerificationFailed {

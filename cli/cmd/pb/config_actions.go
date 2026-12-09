@@ -279,16 +279,11 @@ func changeConfigService(ctx context.Context, machineID string, install bool) er
 	if registration.MachineID != machineID {
 		return nil
 	}
-	if handled, windowsErr := manageWindowsConfigService(ctx, stateRoot, install); handled {
-		return windowsErr
-	}
-	// Linux and macOS: the privileged install step writes the config sync system unit (run as the operator)
-	// beside hostd and removes it with them; this command writes no unit file. Turning sync on only succeeds when
-	// that install is there.
+	// Config sync runs inside the host child that paperboatd supervises: turning it on needs only that service.
 	if !install {
 		return nil
 	}
-	return requireSystemService(ctx)
+	return requireInstalled()
 }
 
 func configStatus(c *command.Context) error {

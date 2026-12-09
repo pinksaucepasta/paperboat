@@ -60,7 +60,6 @@ func uninstallCommand() *cobra.Command {
 				command.SetOut(io.Discard)
 				command.SetErr(io.Discard)
 			}
-			// TODO(l9-p4): uninstall becomes OpUninstall on the admin socket, then hostinstall.Uninstall (P5/P6).
 			endRecord := hostruntimecmd.StartWaitStep(command.ErrOrStderr(), "Removing this computer from your account...")
 			serverRecordNotice := removeOwnServerRecord(actionContext(command, nil))
 			endRecord(serverRecordNotice == "")

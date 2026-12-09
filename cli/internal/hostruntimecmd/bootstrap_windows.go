@@ -281,7 +281,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	if !shouldInstallBootstrapRuntime(material) {
 		return errors.New("enrollment does not contain a managed runtime identity")
 	}
-	if err := prepareInstalledBootstrapListener(ctx, *stateRoot, &material, &resume, sid); err != nil {
+	if err := prepareBootstrapListener(*stateRoot, &material, &resume, sid); err != nil {
 		return err
 	}
 	_, err = prepareWindowsBootstrapRuntime(ctx, material.ReuseIdentity, resume.RuntimeEnrolled, func(ctx context.Context) error {
@@ -312,14 +312,6 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		return fmt.Errorf("clear completed machine enrollment resume state: %w", err)
 	}
 	return nil
-}
-
-// prepareInstalledBootstrapListener: on Windows no carrier keeps an address across installs (one host child).
-func prepareInstalledBootstrapListener(_ context.Context, stateRoot string, material *bootstrap.Material, resume *bootstrap.ResumeRecord, seed string) error {
-	if material == nil || resume == nil {
-		return bootstrap.ErrResumeBinding
-	}
-	return prepareBootstrapListener(stateRoot, material, resume, seed)
 }
 
 func ensureWindowsRuntimeEnrollment(ctx context.Context, material bootstrap.Material, stateRoot string) error {

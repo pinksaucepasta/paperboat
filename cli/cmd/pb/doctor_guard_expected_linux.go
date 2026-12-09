@@ -8,6 +8,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 )
 
+const doctorSystemdRuntime = "/run/systemd/system"
+
 // guardUnitPath is the system machine guard's unit; pb install writes it.
 var guardUnitPath = "/etc/systemd/system/paperboat-machineguard.service"
 

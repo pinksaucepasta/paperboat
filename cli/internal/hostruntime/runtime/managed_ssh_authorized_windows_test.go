@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
 type recordingWindowsAuthorizedKeysClient struct {
@@ -37,7 +37,7 @@ func TestWindowsManagedSSHDelegatesAuthorizedKeysToPrivilegedHostService(t *test
 		return recorder, nil
 	}
 	keys := []string{"ssh-ed25519 test"}
-	root := filepath.Join(hostinstall.WindowsProgramDataRoot(), "ssh")
+	root := filepath.Join(statedir.Base(), "ssh")
 	changed, err := reconcilePlatformAuthorizedKeys(root, 0, keys, "pb:machine_1", nil)
 	if err != nil || !changed || !recorder.deadline || !reflect.DeepEqual(recorder.keys, keys) {
 		t.Fatalf("changed=%t deadline=%t keys=%v err=%v", changed, recorder.deadline, recorder.keys, err)

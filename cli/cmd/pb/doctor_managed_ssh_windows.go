@@ -42,3 +42,29 @@ func windowsManagedSSHCheck(ctx context.Context) doctorpkg.Check {
 	state := windowsServiceState(manager, windowsopenssh.ServiceName)
 	return doctorManagedSSHCheck(true, nil, state)
 }
+
+// windowsServiceState is not_installed, installed_inactive, active, invalid or unavailable for serviceName,
+// queried with read-only rights.
+func windowsServiceState(manager *mgr.Mgr, serviceName string) string {
+	name, err := windows.UTF16PtrFromString(serviceName)
+	if err != nil {
+		return "invalid"
+	}
+	serviceHandle, err := windows.OpenService(manager.Handle, name, windows.SERVICE_QUERY_STATUS)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return "not_installed"
+	}
+	if err != nil {
+		return "unavailable"
+	}
+	configService := &mgr.Service{Name: serviceName, Handle: serviceHandle}
+	defer configService.Close()
+	status, err := configService.Query()
+	if err != nil {
+		return "unavailable"
+	}
+	if status.State == svc.Running {
+		return "active"
+	}
+	return "installed_inactive"
+}

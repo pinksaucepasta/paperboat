@@ -15,8 +15,6 @@ import (
 	"os"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
 var errRemovedWindowsRuntime = errors.New("this part of the old Windows runtime was removed; Paperboat runs as one service (paperboatd)")
@@ -86,31 +84,4 @@ func stageWindowsElevationExecutable(sourcePath string) (string, func() error, e
 		return "", func() error { return nil }, errors.Join(err, cleanup())
 	}
 	return path, cleanup, nil
-}
-
-// Bridges for cmd/pb (P4's area) until it calls the admin pipe and hostinstall.InstallService. TODO(l9-p4).
-
-// EnrolledInstallation reports whether Paperboat is installed (the install record exists).
-func EnrolledInstallation() (bool, error) {
-	_, err := statedir.ReadInstall()
-	if errors.Is(err, statedir.ErrNotInstalled) {
-		return false, nil
-	}
-	return err == nil, err
-}
-
-func InstallRunningBinary(context.Context, string, installsource.Source, string) (string, error) {
-	return "", errRemovedWindowsRuntime
-}
-
-func InstallUpdateSource(context.Context, string, installsource.Source, string, bool, string) (string, error) {
-	return "", errRemovedWindowsRuntime
-}
-
-func InheritedInstallServer() (string, bool) {
-	install, err := statedir.ReadInstall()
-	if err != nil || install.ControlURL == "" {
-		return "", false
-	}
-	return install.ControlURL, true
 }
