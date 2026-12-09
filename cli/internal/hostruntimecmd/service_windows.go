@@ -219,6 +219,14 @@ func dispatchElevatedOperation(ctx context.Context, request elevation.Request) (
 		}
 		switch request.Action {
 		case elevation.ActionOpenSSHSetup:
+			// An enrolled machine's managed SSH is its generation service; the install or pairing
+			// that follows setup keeps it current. Installing the original named wrapper beside it
+			// failed every rerun of pb setup (P-08).
+			if active, err := windowsSSHGenerationActive(ctx, request.OwnerSID); err != nil {
+				return err
+			} else if active {
+				return nil
+			}
 			_, err := windowsopenssh.Setup(ctx, config)
 			return err
 		case elevation.ActionOpenSSHRepair:
@@ -230,6 +238,8 @@ func dispatchElevatedOperation(ctx context.Context, request elevation.Request) (
 	}
 	return errors.New("unsupported elevated Windows operation")
 }
+
+var windowsSSHGenerationActive = hostinstall.WindowsSSHGenerationActive
 
 func elevatedOpenSSHConfig(ownerSID string) (windowsopenssh.Config, error) {
 	config := windowsopenssh.DefaultConfig(nil)
