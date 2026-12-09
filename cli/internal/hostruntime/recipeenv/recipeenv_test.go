@@ -355,8 +355,8 @@ func TestFailuresChangeNothing(t *testing.T) {
 	}
 	// A proof signed by a key other than the bound identity's is never sent: nothing changes.
 	binding, _, _ := loadBinding()
-	other, _, _ := ed25519.GenerateKey(nil)
-	binding.IdentityPublicKey = other
+	otherKey, _, _ := ed25519.GenerateKey(nil)
+	binding.IdentityPublicKey = otherKey
 	if err := saveBinding(binding); err != nil {
 		t.Fatal(err)
 	}
