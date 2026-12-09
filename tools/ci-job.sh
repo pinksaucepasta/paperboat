@@ -272,7 +272,10 @@ e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is
   install_go
   start_postgres pg 5432 e2e_test || failed=1
   export PAPERBOAT_TEST_DATABASE_DSN='postgres://postgres:postgres@localhost:5432/e2e_test?sslmode=disable'
-  if [ "$job" = e2e-multi ]; then E2E_STAGES='pair exec multi' check tools/e2e/run.sh; return; fi
+  if [ "$job" = e2e-multi ]; then
+    apt_install postgresql-client # tools/e2e/run.sh's revoke check and failure diagnostics run psql on this machine; the image has none (psql: command not found failed the stage)
+    E2E_STAGES='pair exec multi' check tools/e2e/run.sh; return
+  fi
   echo "127.0.0.1 e2e-server.example.test" | sudo tee -a /etc/hosts >/dev/null # the edge's control client dials the server by name
   sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80 >/dev/null # the edge serves HTTP and HTTPS on 80 and 443
   cd server || exit 2
