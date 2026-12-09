@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
+	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/quicdial"
 	"github.com/pinksaucepasta/paperboat/shared/quicend"
@@ -229,6 +230,9 @@ func dialQUIC(ctx context.Context, endpoint DataCarrierEndpointConfig) (DataCarr
 type NetworkDialerConfig struct {
 	TCPMux DataCarrierEndpointConfig
 	QUIC   DataCarrierEndpointConfig
+	// Tunnel, when its URL is set, carries the HTTP/2 carrier (TCPMux's exact pinned mTLS) through the edge's HTTPS
+	// tunnel after the direct HTTP/2 dial fails: networks that allow only proxied or inspected 443.
+	Tunnel carriertunnel.DialConfig
 }
 
 func NewNetworkDialer(config NetworkDialerConfig) DataCarrierDialer {
