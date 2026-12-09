@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"strings"
 	"sync"
@@ -289,7 +290,11 @@ func TestPaperboatdRunStartsSessionsAndReportsReady(t *testing.T) {
 	d := testPaperboatd(t, platform)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); d.run(ctx, nil) }()
+	admin, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { defer close(done); d.run(ctx, admin) }()
 	waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
 	calls, hosts, _ := platform.snapshot()
 	if strings.Join(calls[:2], ",") != "userdir ensure,start-sessions" {

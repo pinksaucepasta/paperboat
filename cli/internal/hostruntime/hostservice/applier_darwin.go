@@ -9,7 +9,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -18,6 +17,9 @@ type pmsetBaseline struct {
 	Schema string         `json:"schema"`
 	Values map[string]int `json:"values"`
 }
+
+// baselineSchema tags the saved pmset values; the file lives in paperboatd's root-owned 0700 root/ directory.
+const baselineSchema = "paperboat.power-baseline/v1"
 
 type platformApplier struct{ baselinePath string }
 
@@ -86,12 +88,7 @@ func (a *platformApplier) captureBaseline(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	body, _ := json.Marshal(pmsetBaseline{Schema: ProtocolV1, Values: values})
-	directory := filepath.Dir(a.baselinePath)
-	// Shared with hostd's token like the policy file (server.go); the baseline itself is 0600.
-	if err := secureDirectory(directory, 0o755); err != nil {
-		return err
-	}
+	body, _ := json.Marshal(pmsetBaseline{Schema: baselineSchema, Values: values})
 	file, err := os.OpenFile(a.baselinePath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -117,7 +114,7 @@ func (a *platformApplier) loadBaseline() (pmsetBaseline, error) {
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	var baseline pmsetBaseline
-	if decoder.Decode(&baseline) != nil || baseline.Schema != ProtocolV1 || len(baseline.Values) == 0 {
+	if decoder.Decode(&baseline) != nil || baseline.Schema != baselineSchema || len(baseline.Values) == 0 {
 		return pmsetBaseline{}, ErrInvalidConfig
 	}
 	return baseline, nil

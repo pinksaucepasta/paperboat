@@ -103,8 +103,12 @@ func accountRecord(name string, current statedir.Install) (statedir.Install, err
 	if err := errors.Join(uidErr, gidErr); err != nil {
 		return statedir.Install{}, err
 	}
+	home := filepath.Clean(account.HomeDir)
+	if !filepath.IsAbs(home) {
+		return statedir.Install{}, paperboatdRefusal("the account " + name + " has no usable home folder")
+	}
 	next := current
-	next.LoginUser, next.UID, next.GID, next.Home = account.Username, uid, gid, filepath.Clean(account.HomeDir)
+	next.LoginUser, next.UID, next.GID, next.Home = account.Username, uid, gid, home
 	return next, nil
 }
 

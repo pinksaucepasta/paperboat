@@ -551,8 +551,9 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 	}
 	admin, err := listenAdmin()
 	if err != nil {
-		fmt.Fprintln(stderr, "paperboatd: the admin socket is unavailable:", err)
-		admin = nil
+		// Never run without the control plane (offline, reset, stop); the service manager starts paperboatd again.
+		fmt.Fprintln(stderr, "paperboatd: opening the admin socket failed; exiting so the service manager retries:", err)
+		return 1
 	}
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -650,9 +651,7 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 			}
 		}()
 	}
-	if admin != nil {
-		start("admin socket", func(ctx context.Context) error { return adminapi.Serve(ctx, admin, d) })
-	}
+	start("admin socket", func(ctx context.Context) error { return adminapi.Serve(ctx, admin, d) })
 	record := d.current()
 	root := d.platform.Root()
 	if root {
