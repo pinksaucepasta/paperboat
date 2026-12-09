@@ -38,8 +38,13 @@ func (e Env) Install(values map[string]string, manager Manager) ([]string, error
 	previous, _ := e.ownRecord()
 	var foreign []string
 	if checker, ok := manager.(foreignChecker); ok {
+		// The Windows environment ignores case: a name an earlier install set in other case is still ours.
+		ours := map[string]bool{}
+		for name := range previous.Values {
+			ours[strings.ToUpper(name)] = true
+		}
 		for name := range values {
-			if _, ours := previous.Values[name]; !ours && checker.Foreign(name) {
+			if !ours[strings.ToUpper(name)] && checker.Foreign(name) {
 				delete(values, name)
 				foreign = append(foreign, name)
 			}

@@ -162,7 +162,10 @@ func TestInstallLeavesForeignManagerNames(t *testing.T) {
 	if record, _ := e.ReadRecord(); record.Values["JAVA_HOME"] != "" {
 		t.Fatalf("record claims a foreign name: %v", record.Values)
 	}
-	m.foreign["API_KEY"] = true // now in the manager because we set it
+	m.foreign["API_KEY"], m.foreign["api_key"] = true, true // now in the manager because we set it
+	if _, err := e.Install(map[string]string{"api_key": "1"}, m); err != nil || m.set["api_key"] != "1" {
+		t.Fatalf("a recased name of ours was dropped (the Windows environment ignores case): %v %v", m.set, err)
+	}
 	if _, err := e.Install(map[string]string{"API_KEY": "2"}, m); err != nil || m.set["API_KEY"] != "2" {
 		t.Fatalf("our own name was dropped: %v %v", m.set, err)
 	}

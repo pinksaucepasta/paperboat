@@ -508,19 +508,8 @@ func applyRecipeState(ctx context.Context, applier *recipeApplier, configPath st
 	return errors.Join(err, report(ctx, state.Revision, sections, public))
 }
 
-// recipeAccessEnded reports that the server says, finally, that this machine may no longer read its
-// recipe: the session is signed out (the refresh answered invalid_grant, as for a revoked recipe session
-// or a removed machine, or kept answering 401 past the client's confirmation) or the recipe API answers
-// 404 not_found (the recipe was revoked). A bare 401, an outage or a 404 without the server's code (a
-// proxy) is not: the values stay until the server is sure.
-func recipeAccessEnded(err error) bool {
-	var signedOut *sessionauth.SignedOutError
-	if errors.As(err, &signedOut) {
-		return true
-	}
-	var apiErr *api.APIError
-	return errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound && apiErr.Code == "not_found"
-}
+// recipeAccessEnded: the server's final answer that this machine may no longer read its recipe (P-21).
+func recipeAccessEnded(err error) bool { return sessionauth.RecipeAccessEnded(err) }
 
 // recipeStepError names a rejected recipe session in the recipe's terms: its credential comes from the
 // recipe install, not pb login.

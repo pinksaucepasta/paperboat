@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 
+	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
@@ -19,6 +20,9 @@ import (
 
 // envHookSystemEnv is where the machine-wide ENV lives; tests swap it for a temp root.
 var envHookSystemEnv = func() systemenv.Env { return systemenv.Host(runtime.GOOS) }
+
+// readRecipeMachineEnvironment reads the recipe's values from the server; tests swap it.
+var readRecipeMachineEnvironment = recipeMachineEnvironment
 
 // envHookSystemManager is the OS service manager; tests swap it.
 var envHookSystemManager = func(env systemenv.Env) systemenv.Manager { return systemenv.HostManager(env) }
@@ -55,7 +59,15 @@ func runSystemEnvironmentHook(command *cobra.Command, install bool) error {
 		return err
 	}
 	if install {
-		values, spec, isRecipe, err := recipeMachineEnvironment(command.Context(), command)
+		values, spec, isRecipe, err := readRecipeMachineEnvironment(command.Context(), command)
+		if err != nil && sessionauth.RecipeAccessEnded(err) {
+			// The server said, finally, that this machine may no longer read the recipe (revoked, machine
+			// removed): its values go too (P-21). `pb daemon --foreground` containers have only this refresh.
+			if _, removeErr := env.Decline(manager); removeErr != nil {
+				return errors.Join(err, fmt.Errorf("remove the recipe ENV this machine may no longer read: %w", removeErr))
+			}
+			return fmt.Errorf("%w; the recipe ENV was removed from this machine", err)
+		}
 		if err != nil {
 			return err // keep what is installed: a server outage never wipes the values
 		}
@@ -100,7 +112,7 @@ func machineWideHint(env systemenv.Env) string {
 	if env.MachineWide() {
 		return ""
 	}
-	return " Machine-wide (services, other users) needs `sudo pb env hook --install --system` (Windows: from an elevated prompt)."
+	return " Services and other users get it only from a machine-wide install (the recipe install run as root or an administrator)."
 }
 
 // systemEnvironmentHookStatus is the recipe ENV line of `pb env hook --status`: its scope and what it reaches.
@@ -108,6 +120,9 @@ func systemEnvironmentHookStatus(env systemenv.Env) string {
 	record, err := env.ReadRecord()
 	if err != nil {
 		return recipeEnvScopeName(env) + ": not installed."
+	}
+	if len(record.Values) == 0 && len(record.Files) == 0 {
+		return recipeEnvScopeName(env) + ": off (the recipe declines it, has no vault values, or this machine may no longer read it)."
 	}
 	restart := ""
 	if env.MachineWide() {
