@@ -54,7 +54,7 @@ func (a *WindowsAdapter) Snapshot(ctx context.Context) (resultValue json.RawMess
 	}
 	return json.Marshal(v)
 }
-func (a *WindowsAdapter) Install(ctx context.Context, pac string) (resultErr error) {
+func (a *WindowsAdapter) Install(ctx context.Context, _ json.RawMessage, pac string) (resultErr error) {
 	defer protectProxyResult(&resultErr)
 	if err := a.check(ctx); err != nil {
 		return err

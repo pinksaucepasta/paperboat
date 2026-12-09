@@ -17,7 +17,7 @@ func snapshotFromWinINET(enabled bool, server, override, autoConfigURL string) P
 	if enabled {
 		result.HTTPProxy, result.HTTPSProxy = winProxyServers(server)
 	}
-	result.PACOnly = result.HTTPProxy == "" && result.HTTPSProxy == "" && autoConfigURL != "" && !ownPAC(autoConfigURL)
+	result.PACOnly = result.HTTPProxy == "" && result.HTTPSProxy == "" && autoConfigURL != "" && !IsOwnPAC(autoConfigURL)
 	if result.PACOnly {
 		result.PACURL = autoConfigURL
 	}
