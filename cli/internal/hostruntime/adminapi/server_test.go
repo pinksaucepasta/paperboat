@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -66,6 +68,9 @@ func (f *fakeSupervisor) SSHAuthorizedKeys(context.Context, SSHAuthorizedKeysArg
 func (f *fakeSupervisor) UpdateSettings(context.Context, UpdateSettingsArgs) error {
 	return f.record(OpUpdateSettings)
 }
+func (f *fakeSupervisor) UpdateFrom(context.Context, UpdateFromArgs) (json.RawMessage, error) {
+	return nil, f.record(OpUpdateFrom)
+}
 func (f *fakeSupervisor) LoginUser() string { return "alice" }
 
 const testSSHKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHFE5lg/pEUmq1vtKZyeC0wZMfuxEabYY6HlEj0Df1A1 alice@example"
@@ -84,6 +89,9 @@ func validArgs(op Op) json.RawMessage {
 		return json.RawMessage(`{"keys":["` + testSSHKey + `"]}`)
 	case OpUpdateSettings:
 		return json.RawMessage(`{"enabled":false,"local_time":"03:30"}`)
+	case OpUpdateFrom:
+		raw, _ := json.Marshal(UpdateFromArgs{Path: filepath.Join(os.TempDir(), "pb-release.tar.gz")})
+		return raw
 	}
 	return nil
 }
@@ -134,6 +142,10 @@ func TestArgumentsAreBoundedBeforeTheSupervisor(t *testing.T) {
 		"too many keys":   {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":[` + strings.TrimSuffix(strings.Repeat(`"`+testSSHKey+`",`, 65), ",") + `]}`)},
 		"old principal":   {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["` + testSSHKey + `"],"principal":"alice"}`)},
 		"key too long":    {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["ssh-ed25519 ` + strings.Repeat("A", 8<<10) + `"]}`)},
+		"update url":      {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"https://example.test/pb"}`)},
+		"relative bundle": {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"pb.tar.gz"}`)},
+		"dotted bundle":   {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"/tmp/../etc/pb"}`)},
+		"no bundle":       {Op: OpUpdateFrom},
 		"bad time":        {Op: OpUpdateSettings, Args: json.RawMessage(`{"local_time":"3am"}`)},
 		"empty settings":  {Op: OpUpdateSettings, Args: json.RawMessage(`{}`)},
 	}

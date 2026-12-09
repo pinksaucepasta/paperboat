@@ -2,6 +2,7 @@ package adminapi
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/crypto/ssh"
@@ -33,6 +34,15 @@ func (a SSHAuthorizedKeysArgs) Validate() error {
 		if _, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(key)); err != nil || len(rest) != 0 {
 			return errors.New("an authorized key is not an SSH public key")
 		}
+	}
+	return nil
+}
+
+// Validate takes only a clean absolute local path: never a URL, never anything left to resolve.
+func (a UpdateFromArgs) Validate() error {
+	if len(a.Path) == 0 || len(a.Path) > 4096 || strings.ContainsAny(a.Path, "\x00\r\n") || strings.Contains(a.Path, "://") ||
+		!filepath.IsAbs(a.Path) || filepath.Clean(a.Path) != a.Path {
+		return errors.New("the release file must be a clean absolute local path")
 	}
 	return nil
 }

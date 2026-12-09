@@ -43,7 +43,7 @@ func opTimeout(op Op) time.Duration {
 	switch op {
 	case OpStatus, OpUpdateState:
 		return 10 * time.Second
-	case OpUpdateNow:
+	case OpUpdateNow, OpUpdateFrom:
 		return 17 * time.Minute
 	case OpUninstall, OpReset, OpSetUser, OpRecipeBind, OpRepair:
 		return 5 * time.Minute
@@ -294,6 +294,12 @@ func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMes
 			return nil, err
 		}
 		return nil, sup.SSHAuthorizedKeys(ctx, args)
+	case OpUpdateFrom:
+		var args UpdateFromArgs
+		if err := decodeValidated(request.Args, &args); err != nil {
+			return nil, err
+		}
+		return sup.UpdateFrom(ctx, args)
 	case OpUpdateSettings:
 		var args UpdateSettingsArgs
 		if err := decodeValidated(request.Args, &args); err != nil {

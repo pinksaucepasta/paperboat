@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/spf13/cobra"
 )
 
@@ -42,11 +46,153 @@ func updateResultSentence(op adminapi.Op, raw json.RawMessage) string {
 	switch {
 	case result.Message != "":
 		return result.Message
-	case op == adminapi.OpUpdateNow:
-		return "Paperboat checked for the signed release; run `pb update status` to see the result."
+	case op == adminapi.OpUpdateNow || op == adminapi.OpUpdateFrom:
+		return "Paperboat took the update; run `pb update status` to see the result."
 	case result.Version != "":
 		return "Paperboat " + result.Version
 	default:
 		return "Paperboat has no update result yet."
 	}
+}
+
+// rootUpdateState mirrors rootupdate.Status (OpUpdateState's result); LocalTime and NextMaintenanceAt are read when
+// the service sends them.
+type rootUpdateState struct {
+	Version  string `json:"version"`
+	Previous string `json:"previous"`
+	Pending  *struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+	} `json:"pending"`
+	Last *struct {
+		Result string    `json:"result"`
+		From   string    `json:"from"`
+		To     string    `json:"to"`
+		At     time.Time `json:"at"`
+		Error  string    `json:"error"`
+	} `json:"last"`
+	Bad               []string   `json:"bad"`
+	Automatic         bool       `json:"automatic"`
+	LocalTime         string     `json:"local_time"`
+	NextMaintenanceAt *time.Time `json:"next_maintenance_at"`
+	Available         string     `json:"available"`
+	Supported         bool       `json:"supported"`
+	Reason            string     `json:"reason"`
+}
+
+// adminUpdateStatus is `pb update status --json`: the field names the update checks read (cli_version,
+// runtime_version, update_available, activation_pending, activation_failure, settings.enabled) stay.
+type adminUpdateStatus struct {
+	CLIVersion        string                 `json:"cli_version"`
+	RuntimeVersion    string                 `json:"runtime_version"`
+	PreviousVersion   string                 `json:"previous_version,omitempty"`
+	LatestVersion     string                 `json:"latest_version,omitempty"`
+	UpdateAvailable   bool                   `json:"update_available"`
+	Settings          autoupdate.Preferences `json:"settings"`
+	NextMaintenance   *time.Time             `json:"next_maintenance_at,omitempty"`
+	ActivationPending bool                   `json:"activation_pending"`
+	ActivationFailure string                 `json:"activation_failure,omitempty"`
+	LastResult        string                 `json:"last_result,omitempty"`
+	BadVersions       []string               `json:"bad_versions,omitempty"`
+	BlockedReason     string                 `json:"blocked_reason,omitempty"`
+}
+
+// readRootUpdateState asks paperboatd for rootupdate's state (any account may).
+func readRootUpdateState(ctx context.Context) (rootUpdateState, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	response, err := adminDo(ctx, adminapi.Request{Op: adminapi.OpUpdateState})
+	if err != nil {
+		return rootUpdateState{}, err
+	}
+	var state rootUpdateState
+	if err := json.Unmarshal(response.Result, &state); err != nil {
+		return rootUpdateState{}, fmt.Errorf("the Paperboat service sent an update state this pb cannot read: %w", err)
+	}
+	return state, nil
+}
+
+func adminUpdateStatusOf(state rootUpdateState) adminUpdateStatus {
+	result := adminUpdateStatus{
+		CLIVersion: buildinfo.Version, RuntimeVersion: state.Version, PreviousVersion: state.Previous,
+		LatestVersion: state.Available, UpdateAvailable: state.Available != "" && state.Available != state.Version,
+		Settings:          autoupdate.Preferences{Schema: autoupdate.PreferencesSchema, Enabled: state.Automatic, LocalTime: state.LocalTime},
+		NextMaintenance:   state.NextMaintenanceAt,
+		ActivationPending: state.Pending != nil, BadVersions: state.Bad,
+	}
+	if !state.Supported {
+		result.BlockedReason = state.Reason
+	}
+	if state.Last != nil {
+		result.LastResult = state.Last.Result
+		if state.Last.Result == "failed" || state.Last.Result == "rolled_back" {
+			result.ActivationFailure = state.Last.Result
+			if state.Last.Error != "" {
+				result.ActivationFailure += ": " + state.Last.Error
+			}
+		}
+	}
+	return result
+}
+
+func actionUpdateStatus(command *cobra.Command, _ []string) error {
+	state, err := readRootUpdateState(command.Context())
+	if err != nil {
+		return err
+	}
+	result := adminUpdateStatusOf(state)
+	if updateJSON(command) {
+		return writeCLIJSON(command.OutOrStdout(), result)
+	}
+	out := command.OutOrStdout()
+	fmt.Fprintf(out, "pb %s; Paperboat service %s\n", result.CLIVersion, result.RuntimeVersion)
+	switch {
+	case result.BlockedReason != "":
+		fmt.Fprintf(out, "Updates: not available here (%s)\n", result.BlockedReason)
+	case result.ActivationPending:
+		fmt.Fprintln(out, "Update: installed, confirming it is healthy")
+	case result.UpdateAvailable:
+		fmt.Fprintf(out, "Update available: %s (run pb update)\n", result.LatestVersion)
+	default:
+		fmt.Fprintln(out, "Up to date")
+	}
+	if result.ActivationFailure != "" {
+		fmt.Fprintf(out, "Last update: %s\n", result.ActivationFailure)
+	}
+	automatic := "Off"
+	if result.Settings.Enabled {
+		automatic = "On"
+	}
+	_, err = fmt.Fprintf(out, "Automatic updates: %s\n", automatic)
+	return err
+}
+
+// adminUpdateFrom installs a release file an administrator names: paperboatd opens and verifies it (rootupdate), so
+// only its absolute path crosses; a URL is refused here.
+func adminUpdateFrom(command *cobra.Command, input string) error {
+	if strings.Contains(input, "://") {
+		return localArgumentError("pb update --from takes a local release file; download it first")
+	}
+	path, err := filepath.Abs(input)
+	if err != nil {
+		return localArgumentError("pb update --from: " + err.Error())
+	}
+	args, _ := json.Marshal(adminapi.UpdateFromArgs{Path: path})
+	ctx, cancel := context.WithTimeout(command.Context(), 17*time.Minute+30*time.Second)
+	defer cancel()
+	response, err := adminDo(ctx, adminapi.Request{Op: adminapi.OpUpdateFrom, Args: args})
+	if err != nil {
+		return err
+	}
+	if updateJSON(command) {
+		var result any = map[string]any{}
+		if len(response.Result) > 0 {
+			if err := json.Unmarshal(response.Result, &result); err != nil {
+				return fmt.Errorf("the Paperboat service sent an update result this pb cannot read: %w", err)
+			}
+		}
+		return writeCLIJSON(command.OutOrStdout(), result)
+	}
+	_, err = fmt.Fprintln(command.OutOrStdout(), updateResultSentence(adminapi.OpUpdateFrom, response.Result))
+	return err
 }

@@ -6,13 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"io"
 	"os"
 	"regexp"
 	"runtime"
 	"strings"
 	"time"
+
+	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
@@ -45,7 +46,7 @@ func updateCommand() *cobra.Command {
 	command.Flags().Bool("json", false, "print JSON")
 	command.Flags().BoolP("yes", "y", false, "install without asking")
 	command.Flags().Bool("force", false, "install now, allowing interruption of work that cannot be preserved")
-	command.Flags().String("from", "", "install an executable, package, or verified offline bundle from a local path or HTTPS URL")
+	command.Flags().String("from", "", "install a release file from a local path (the Paperboat service verifies it; needs an administrator)")
 	check := &cobra.Command{Use: "check", Short: "Check the signed Paperboat release without installing it", Args: commandArgs(cobra.NoArgs), RunE: actionUpdateCheck}
 	check.Flags().Bool("json", false, "print JSON")
 	status := &cobra.Command{Use: "status", Short: "Show installed Paperboat update state", Args: commandArgs(cobra.NoArgs), RunE: actionUpdateStatus}
@@ -197,10 +198,6 @@ type updateStatusResult struct {
 	Candidate           *workerupdate.PreparedCandidate `json:"candidate,omitempty"`
 	// CandidateRejected: a downloaded update failed verification (unsafe file, another target, signature).
 	CandidateRejected *updated.CandidateRejection `json:"candidate_rejected,omitempty"`
-}
-
-func actionUpdateStatus(command *cobra.Command, _ []string) error {
-	return adminUpdate(command, adminapi.OpUpdateState, 15*time.Second)
 }
 
 // updateStatus reads the updater's status; while the activator still runs and the updater does not answer, it waits
@@ -484,15 +481,20 @@ func updateInputIsTerminal(command *cobra.Command) bool {
 var updateApprovalIDPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 func actionUpdate(command *cobra.Command, _ []string) error {
-	// The signed release is paperboatd's job (rootupdate): plain `pb update` only asks for it now. --from and
-	// --approve keep their own paths until P7 settles them. TODO(l9-p7): fold --from/--approve into rootupdate.
+	// The signed release is paperboatd's job (rootupdate): plain `pb update` asks for it now and --from names a local
+	// release file for it to verify and install. --approve keeps its own path. TODO(l9-p7): fold --approve in.
 	if err := refuseInvalidGivenServer(command); err != nil {
 		return err
 	}
-	if from, _ := command.Flags().GetString("from"); from == "" {
-		if approval, _ := command.Flags().GetString("approve"); approval == "" {
-			return adminUpdate(command, adminapi.OpUpdateNow, 35*time.Minute+30*time.Second)
-		}
+	from, _ := command.Flags().GetString("from")
+	approval, _ := command.Flags().GetString("approve")
+	switch {
+	case from != "" && approval != "":
+		return commandRejection{reason: commandRejectUpdateFlags}
+	case from != "":
+		return adminUpdateFrom(command, from)
+	case approval == "":
+		return adminUpdate(command, adminapi.OpUpdateNow, 17*time.Minute+30*time.Second)
 	}
 	if err := macRootRunsAsSudoUser(runtime.GOOS, os.Geteuid()); err != nil {
 		return err
@@ -748,4 +750,50 @@ var updateHostServiceState = func(ctx context.Context) string {
 		}
 	}
 	return ""
+}
+
+func updateControlFailure(operation string, err error) error {
+	if rejection := (commandRejection{}); errors.As(err, &rejection) {
+		return err
+	}
+	var remote *updated.ControlError
+	if errors.As(err, &remote) {
+		switch remote.Code {
+		case "installation_pending":
+			return commandRejection{reason: commandRejectUpdateUnpaired}
+		case "custom_installation":
+			return commandRejection{reason: commandRejectCustomUpdate}
+		case "release_quarantined":
+			return commandRejection{reason: commandRejectReleaseQuarantined, cause: err}
+		case "activation_pending":
+			return commandRejection{reason: commandRejectUpdateBusy, cause: err}
+		}
+	}
+	if errors.As(err, &remote) && openConnectionsRefusal(remote) {
+		return updateOpenConnectionsRefusal{message: remote.Message}
+	}
+	return fmt.Errorf("%s: %w", operation, err)
+}
+
+// updateOpenConnectionsRefusal is an update refused because SSH connections or access forwards are
+// open. Nothing was changed; the message says how many are open and that --force ends them.
+type updateOpenConnectionsRefusal struct{ message string }
+
+func (e updateOpenConnectionsRefusal) Error() string { return e.message }
+
+// openConnectionsRefusal reports an update the updater refused because SSH connections or access
+// forwards are open; its message already says how many and what to do.
+func openConnectionsRefusal(failure *updated.ControlError) bool {
+	return failure != nil && failure.Code == "active_terminal_sessions" && strings.HasPrefix(failure.Message, "Paperboat is busy:")
+}
+
+// withQuarantinedVersion names the refused version in a release_quarantined refusal: the CLI knows which candidate it
+// asked to install, so the message needs no updater protocol field.
+func withQuarantinedVersion(err error, version string) error {
+	var rejection commandRejection
+	if version == "" || !errors.As(err, &rejection) || rejection.reason != commandRejectReleaseQuarantined {
+		return err
+	}
+	rejection.detail = version
+	return rejection
 }
