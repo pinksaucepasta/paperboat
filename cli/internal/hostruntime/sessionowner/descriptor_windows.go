@@ -4,26 +4,15 @@ package sessionowner
 
 import (
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
-	"golang.org/x/sys/windows"
 	"os"
 )
 
+// validateDescriptorCustody accepts a descriptor SYSTEM published (the login user may only read it) or one the login
+// user's own sessions process published (only that user, SYSTEM and Administrators may touch it).
 func validateDescriptorCustody(path string, _ os.FileInfo, d Descriptor) error {
-	system, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
-	if err != nil {
+	err := custody(path, d.OwnerSID, "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;"+d.OwnerSID+")", ownerDescriptorDACL(d.OwnerSID))
+	if err != nil && !errors.Is(err, ErrInvalid) {
 		return errors.Join(ErrInvalid, err)
 	}
-	owner, err := windowssecurity.CheckOwnerMatchesSID(path, system)
-	if err != nil {
-		return errors.Join(ErrInvalid, err)
-	}
-	acl, err := windowssecurity.CheckProtectedDACLMatches(path, "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;"+d.OwnerSID+")")
-	if err != nil {
-		return errors.Join(ErrInvalid, err)
-	}
-	if !owner || !acl {
-		return ErrInvalid
-	}
-	return nil
+	return err
 }

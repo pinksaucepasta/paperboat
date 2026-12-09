@@ -110,10 +110,11 @@ func PublishSessions(d Descriptor) error {
 	if d.Validate() != nil {
 		return ErrInvalid
 	}
-	for _, dir := range []string{SessionsCatalogRoot(), SessionsRunDir()} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return err
-		}
+	if err := os.MkdirAll(SessionsRunDir(), 0o700); err != nil {
+		return err
+	}
+	if err := prepareSessionsCatalog(d); err != nil {
+		return err
 	}
 	// The owner's private store and the capability the host child presents to it (as a catalog publish makes them).
 	if err := prepareCatalogCapability(d); err != nil {
@@ -126,7 +127,7 @@ func PublishSessions(d Descriptor) error {
 	if err := atomicfile.Write(sessionsPath(d.Generation, ".pid"), []byte(strconv.Itoa(os.Getpid())), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}); err != nil {
 		return err
 	}
-	return atomicfile.Write(SessionsDescriptorPath(d.Generation), data, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
+	return writeSessionsDescriptor(SessionsDescriptorPath(d.Generation), data, d)
 }
 
 // UnpublishSessions removes an owner's descriptor and pid when it exits.

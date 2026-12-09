@@ -55,12 +55,18 @@ func (d Descriptor) PrivateRoot() string {
 	return filepath.Join(d.RuntimeRoot, "session-owners", d.Generation)
 }
 func (d Descriptor) TokenPath() string { return filepath.Join(d.PrivateRoot(), "capability") }
+
+// pipeEndpoint is an owner's named pipe: the only Windows endpoint a descriptor may name.
+func pipeEndpoint(instance, generation string) string {
+	return `\\.\pipe\PaperboatSessionOwner-` + instance + "-" + generation
+}
+
 func (d Descriptor) Validate() error {
 	if d.Schema != Schema || !ValidGeneration(d.Generation) || d.Instance == "" || len(d.Instance) > 64 || !validInstance(d.Instance) || d.Source.Validate() != nil || !absolute(d.Executable) || !absolute(d.RuntimeRoot) || !absolute(d.Workspace) || !absolute(d.Shell) || d.UID < 0 || d.GID < 0 {
 		return ErrInvalid
 	}
 	if d.Source.Platform == "windows" {
-		if d.OwnerSID == "" || d.Endpoint != `\\.\pipe\PaperboatSessionOwner-`+d.Instance+"-"+d.Generation {
+		if d.OwnerSID == "" || d.Endpoint != pipeEndpoint(d.Instance, d.Generation) {
 			return ErrInvalid
 		}
 	} else if !absolute(d.Endpoint) || len(d.Endpoint) > 100 {
