@@ -176,6 +176,25 @@ func RunningSessionsPIDs() ([]int, error) {
 	return pids, nil
 }
 
+// SessionsServing reports whether a sessions owner of any version serves: its descriptor is published and its endpoint
+// answers. It takes no lock, so it never makes a starting owner think it is a duplicate.
+func SessionsServing() bool {
+	entries, err := os.ReadDir(SessionsCatalogRoot())
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		generation, ok := strings.CutSuffix(entry.Name(), ".json")
+		if !ok || !ValidGeneration(generation) {
+			continue
+		}
+		if d, err := Read(SessionsDescriptorPath(generation)); err == nil && endpointServing(d.Endpoint) {
+			return true
+		}
+	}
+	return false
+}
+
 // WaitSessions waits until the owner for generation has published its descriptor and its endpoint exists.
 func WaitSessions(ctx context.Context, generation string) error {
 	if !ValidGeneration(generation) {

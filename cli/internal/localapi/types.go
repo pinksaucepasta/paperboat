@@ -1,9 +1,11 @@
 package localapi
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"strings"
@@ -591,25 +593,26 @@ const (
 	BusyFileTransfer = "file transfer"
 )
 
-// RecipeEnrollRequest is POST /v1/local/recipe/enroll (contract A7): paperboatd, as root, hands the host child a
-// recipe token and the recipe machine key root generated and keeps (32 bytes, X25519); the host child stores it as
-// is, enrolls this machine as the login user and answers who it is now. The body carries secrets: never log it.
-type RecipeEnrollRequest struct {
-	Token      string `json:"token"`
-	MachineKey []byte `json:"machine_key"`
+// RecipeEnrollRequest is POST /v1/local/recipe/enroll (contract A7 as amended for P8): paperboatd, as root, hands
+// the host child the recipe session it started from the token and root's recipe key, which the host child stores as
+// is. One JSON, recipeenv's: {session:{access_token, refresh_token, token_type, expires_in, cli_client_session_id,
+// scope}, recipe_key:{token_id, private_key, machine_key}}. It carries a session and private keys: never log it.
+type RecipeEnrollRequest = recipeenv.EnrollRequest
+
+// RecipeEnrollResult is the host child's answer {machine_id, identity_public_key, token_id, machine_public_key};
+// machine_public_key is the base64 public half of the machine key it stored, which root compares with its own.
+type RecipeEnrollResult = recipeenv.Enrollment
+
+// validRecipeEnrollRequest bounds what the host child accepts: a whole session and a whole key (32-byte X25519
+// machine key).
+func validRecipeEnrollRequest(r RecipeEnrollRequest) bool {
+	s, k := r.Session, r.RecipeKey
+	return s.AccessToken != "" && s.RefreshToken != "" && s.CLIClientSessionID != "" && s.TokenType != "" && s.ExpiresIn > 0 &&
+		safeValue(k.TokenID) && len(k.PrivateKey) > 0 && len(k.PrivateKey) <= 1024 && len(k.Machine) == 32
 }
 
-// RecipeEnrollResult is what recipeenv.Bind writes into root/recipe-binding.json with the recipe key.
-// MachinePublicKey is the public half of the machine key the host child stored; root refuses the binding when it is
-// not its own key's.
-type RecipeEnrollResult struct {
-	MachineID         string `json:"machine_id"`
-	IdentityPublicKey string `json:"identity_public_key"`
-	TokenID           string `json:"token_id"`
-	MachinePublicKey  []byte `json:"machine_public_key"`
-}
-
-// Valid reports a complete answer.
-func (r RecipeEnrollResult) Valid() bool {
-	return safeValue(r.MachineID) && r.IdentityPublicKey != "" && len(r.IdentityPublicKey) <= 4096 && safeValue(r.TokenID) && len(r.MachinePublicKey) == 32
+// validRecipeEnrollResult reports a complete answer.
+func validRecipeEnrollResult(r RecipeEnrollResult) bool {
+	public, err := base64.StdEncoding.DecodeString(r.MachinePublicKey)
+	return safeValue(r.MachineID) && r.IdentityPublicKey != "" && len(r.IdentityPublicKey) <= 4096 && safeValue(r.TokenID) && err == nil && len(public) == 32
 }
