@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -20,7 +22,8 @@ func checkStagedVersion(ctx context.Context, path, want string) error {
 	defer cancel()
 	command := exec.CommandContext(ctx, path, "--version", "--json")
 	command.Env = versionCheckEnv()
-	command.Dir = os.TempDir()
+	// The binary's own directory (root-owned, checked by checkBinaryLocation), not the world-writable temp dir.
+	command.Dir = filepath.Dir(path)
 	var stdout limitedBuffer
 	command.Stdout = &stdout
 	if err := command.Run(); err != nil {
@@ -35,14 +38,22 @@ func checkStagedVersion(ctx context.Context, path, want string) error {
 	return nil
 }
 
-// versionCheckEnv passes only what a process needs to start; nothing of paperboatd's own environment.
+// versionCheckEnv passes only what a process needs to start; nothing of paperboatd's own environment. On Unix PATH
+// is a fixed system one, not inherited.
 func versionCheckEnv() []string {
 	var env []string
+	if runtime.GOOS != "windows" {
+		env = append(env, "PATH=/usr/sbin:/usr/bin:/sbin:/bin")
+	}
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
 		switch strings.ToUpper(name) {
-		case "PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR":
+		case "SYSTEMROOT", "WINDIR", "TEMP", "TMP":
 			env = append(env, entry)
+		case "PATH":
+			if runtime.GOOS == "windows" {
+				env = append(env, entry)
+			}
 		}
 	}
 	return env
