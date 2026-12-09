@@ -87,10 +87,10 @@ func PublishSessions(d Descriptor) error {
 	if err != nil {
 		return err
 	}
-	if err := atomicfile.Write(sessionsPath(d.Generation, ".pid"), []byte(strconv.Itoa(os.Getpid())), atomicfile.Options{Mode: 0o600}); err != nil {
+	if err := atomicfile.Write(sessionsPath(d.Generation, ".pid"), []byte(strconv.Itoa(os.Getpid())), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}); err != nil {
 		return err
 	}
-	return atomicfile.Write(SessionsDescriptorPath(d.Generation), data, atomicfile.Options{Mode: 0o600})
+	return atomicfile.Write(SessionsDescriptorPath(d.Generation), data, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
 }
 
 // UnpublishSessions removes an owner's descriptor and pid when it exits.
