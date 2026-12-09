@@ -18,7 +18,8 @@ export function RequestFileName({ request }: { request: InboxRequest }) {
   const queryClient = useQueryClient()
   const sealed = Boolean(request.sealed_manifest) && !request.files?.length
   const names = useQuery({
-    queryKey: [...storedNamesKey, request.request_id, request.manifest_digest],
+    // The sender posts the grants before it marks the upload done: a lookup made earlier finds none and must not stick.
+    queryKey: [...storedNamesKey, request.request_id, request.manifest_digest, request.stored_uploaded],
     queryFn: () => storedNames([request]),
     enabled: unlocked && sealed,
     staleTime: Infinity,
