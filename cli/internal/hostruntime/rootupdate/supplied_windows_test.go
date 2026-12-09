@@ -96,3 +96,39 @@ func TestOpenSuppliedRefusesAJunctionAbovePath(t *testing.T) {
 		t.Fatalf("err = %v, want the junction refusal", err)
 	}
 }
+
+// A file owned by Administrators that Users can write is refused: its bytes could be swapped before they are copied.
+func TestOpenSuppliedRefusesAFileOthersCanWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pb-supplied")
+	if err := os.WriteFile(path, []byte("supplied binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	trustOwner(t, path)
+	administrators, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users, err := windows.CreateWellKnownSid(windows.WinBuiltinUsersSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := func(sid *windows.SID, rights windows.ACCESS_MASK) windows.EXPLICIT_ACCESS {
+		return windows.EXPLICIT_ACCESS{AccessPermissions: rights, AccessMode: windows.GRANT_ACCESS, Inheritance: windows.NO_INHERITANCE,
+			Trustee: windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: windows.TRUSTEE_IS_WELL_KNOWN_GROUP, TrusteeValue: windows.TrusteeValueFromSID(sid)}}
+	}
+	acl, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{grant(administrators, windows.GENERIC_ALL), grant(users, windows.GENERIC_READ|windows.GENERIC_WRITE)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
+		t.Fatal(err)
+	}
+	file, err := openSupplied(path)
+	if err == nil {
+		file.Close()
+		t.Fatal("opened a file Users can write")
+	}
+	if !strings.Contains(err.Error(), "writable by") {
+		t.Fatalf("err = %v, want the writable-by refusal", err)
+	}
+}
