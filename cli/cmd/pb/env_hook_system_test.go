@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"os/user"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/spf13/cobra"
 )
@@ -23,7 +25,38 @@ func machineEnvTestEnv(t *testing.T) systemenv.Env {
 	old := envHookSystemEnv
 	envHookSystemEnv = func() systemenv.Env { return env }
 	t.Cleanup(func() { envHookSystemEnv = old })
+	t.Cleanup(statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run")))
 	return env
+}
+
+// P8 #6: uninstall takes the root recipe binding and paperboatd's applied record with the machine-wide ENV, so
+// nothing re-applies the vault values after a later uninstall step fails.
+func TestRemoveRecipeEnvDropsTheRootBinding(t *testing.T) {
+	env := machineEnvTestEnv(t)
+	noServiceManager(t)
+	t.Setenv("SUDO_USER", "")
+	for _, path := range []string{statedir.RecipeBindingFile(), statedir.SystemEnvAppliedFile()} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := env.Install(map[string]string{"A": "1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeRecipeEnv(""); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{statedir.RecipeBindingFile(), statedir.SystemEnvAppliedFile()} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s left after uninstall: %v", path, err)
+		}
+	}
+	if left := env.Leftovers(); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
+	}
 }
 
 // Question 1: a user with their own hook who cannot read the recipe key keeps their own values and

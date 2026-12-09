@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,10 +30,11 @@ import (
 )
 
 type fakeManager struct {
-	mu    sync.Mutex
-	sets  int
-	set   map[string]string
-	unset []string
+	mu        sync.Mutex
+	sets      int
+	set       map[string]string
+	unset     []string
+	failUnset bool
 }
 
 func (m *fakeManager) Set(values map[string]string) error {
@@ -46,6 +48,9 @@ func (m *fakeManager) Set(values map[string]string) error {
 func (m *fakeManager) Unset(names []string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.failUnset {
+		return errors.New("unset failed")
+	}
 	m.unset = append(m.unset, names...)
 	return nil
 }
@@ -60,6 +65,8 @@ type harness struct {
 	requests  int
 	answer    func(w http.ResponseWriter, r *http.Request)
 	enrolled  []recipekey.File
+	requested []EnrollRequest
+	proofs    atomic.Int64
 	identity  []byte
 	enrollTo  func(Enrollment) Enrollment
 }
@@ -85,6 +92,19 @@ func newHarness(t *testing.T) *harness {
 	root := t.TempDir()
 	h.env = systemenv.Env{GOOS: "linux", Root: root, Getenv: func(string) string { return "" }, Exists: func(p string) bool { _, err := os.Stat(p); return err == nil }}
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/auth/recipe-sessions" {
+			var body struct {
+				TokenID string `json:"token_id"`
+				Auth    string `json:"auth"`
+			}
+			if json.NewDecoder(r.Body).Decode(&body) != nil || body.TokenID != h.token.ID || body.Auth == "" || strings.Contains(body.Auth, h.token.String()) {
+				http.Error(w, "bad session request", http.StatusTeapot)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"access_token":"at_1","refresh_token":"rt_1","token_type":"Bearer","expires_in":3600,"cli_client_session_id":"cs_1","recipe":{"id":"rcp_1","name":"r"}}}`))
+			return
+		}
 		h.requests++
 		if r.Method != http.MethodPost || r.URL.Path != Path || r.Header.Get("Content-Type") != "application/json" {
 			http.Error(w, "bad request shape", http.StatusTeapot)
@@ -121,7 +141,9 @@ func newHarness(t *testing.T) *harness {
 		Env: &h.env, ManagerFor: func(systemenv.Env) systemenv.Manager { return h.manager },
 		Privileged: func() bool { return true },
 		Log:        func(string, ...any) {},
-		Enroll: func(_ context.Context, _ string, key recipekey.File) (Enrollment, error) {
+		Enroll: func(_ context.Context, request EnrollRequest) (Enrollment, error) {
+			key := request.RecipeKey
+			h.requested = append(h.requested, request)
 			h.enrolled = append(h.enrolled, key)
 			public, _ := key.MachinePublic()
 			answer := Enrollment{MachineID: h.machineID, IdentityPublicKey: base64.RawURLEncoding.EncodeToString(h.identity), TokenID: key.TokenID, MachinePublicKey: base64.StdEncoding.EncodeToString(public)}
@@ -131,6 +153,7 @@ func newHarness(t *testing.T) *harness {
 			return answer, nil
 		},
 		MachineProof: func(ctx context.Context, digest []byte) ([]byte, error) {
+			h.proofs.Add(1)
 			return userSideMachineProof(ctx, digest, statedir.RuntimeDir(), time.Now())
 		},
 	})
@@ -426,14 +449,25 @@ func TestLimits(t *testing.T) {
 	for i := 0; i <= maxNames; i++ {
 		many[fmt.Sprintf("N%d", i)] = "v"
 	}
-	if withinLimits(many) == nil {
+	if withinLimits("linux", many) == nil {
 		t.Fatal("too many names accepted")
 	}
-	if withinLimits(map[string]string{"A": strings.Repeat("x", maxValue+1)}) == nil {
+	if withinLimits("linux", map[string]string{"A": strings.Repeat("x", maxValue+1)}) == nil {
 		t.Fatal("oversized value accepted")
 	}
-	if withinLimits(map[string]string{"A": "1"}) != nil {
+	if withinLimits("linux", map[string]string{"A": "1"}) != nil {
 		t.Fatal("small set refused")
+	}
+	// Windows builds every process environment from HKLM: far smaller limits, counted in UTF-16 units (P8 #3).
+	big := map[string]string{"A": strings.Repeat("x", 6000), "B": strings.Repeat("x", 6000), "C": strings.Repeat("x", 6000)}
+	if withinLimits("linux", big) != nil || withinLimits("windows", big) == nil {
+		t.Fatal("18 KB in all must pass on Linux and fail on Windows")
+	}
+	if withinLimits("windows", map[string]string{"A": strings.Repeat("x", windowsMaxValue)}) == nil {
+		t.Fatal("a Windows value at the limit plus its terminator was accepted")
+	}
+	if withinLimits("windows", map[string]string{"A": strings.Repeat("😀", windowsMaxValue/4)}) != nil || withinLimits("windows", map[string]string{"A": strings.Repeat("😀", windowsMaxValue/2)}) == nil {
+		t.Fatal("Windows sizes must count UTF-16 units")
 	}
 }
 
@@ -490,5 +524,159 @@ func TestUserSideMachineProofSignsOnlyTheRecipeRequest(t *testing.T) {
 	digest, _ := json.Marshal(proofRequest{OperationID: "op_12345678", Method: http.MethodPost, Path: Path, BodySHA256: bodyHash(requestBody)})
 	if _, err := userSideMachineProof(context.Background(), digest, statedir.RuntimeDir(), time.Now()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// L9 #8: the pbr_ token never crosses the work socket; the host child gets a session and root's key only.
+func TestBindSendsTheHostChildASessionNotTheToken(t *testing.T) {
+	h := newHarness(t)
+	h.bind()
+	if len(h.requested) != 1 {
+		t.Fatalf("enroll requests = %d", len(h.requested))
+	}
+	body, _ := json.Marshal(h.requested[0])
+	if strings.Contains(string(body), h.token.String()) || strings.Contains(string(body), "pbr_") {
+		t.Fatalf("the enroll body carries the recipe token: %s", body)
+	}
+	if got := h.requested[0].Session; got.AccessToken != "at_1" || got.RefreshToken != "rt_1" || got.CLIClientSessionID != "cs_1" {
+		t.Fatalf("session = %+v", got)
+	}
+	for _, field := range []string{`"session":`, `"recipe_key":`, `"token_id":`, `"private_key":`, `"machine_key":`} {
+		if !strings.Contains(string(body), field) {
+			t.Fatalf("enroll body lacks %s (contract A7): %s", field, body)
+		}
+	}
+}
+
+// P8 #5: a removal that failed must not leave the old hash, or the next answer with the same values applies nothing.
+func TestFailedRemovalReappliesOnTheNextAnswer(t *testing.T) {
+	h := newHarness(t)
+	h.bind()
+	values := map[string]string{"API_KEY": "1"}
+	h.answer = h.recipeAnswer(h.token.ID, h.machineID, envSpec, values)
+	h.service.Refresh(context.Background())
+	h.manager.failUnset = true
+	h.answer = errorAnswer(404, "not_recipe_machine")
+	h.service.Refresh(context.Background())
+	h.manager.failUnset = false
+	before := h.manager.sets
+	h.answer = h.recipeAnswer(h.token.ID, h.machineID, envSpec, values)
+	h.service.Refresh(context.Background())
+	if h.manager.sets != before+1 || h.installed()["API_KEY"] != "1" {
+		t.Fatalf("not re-applied after a failed removal: sets %d->%d, %v", before, h.manager.sets, h.installed())
+	}
+}
+
+// P8 #10: a hung login-user helper is cut off; Refresh returns and Bind/Remove are not blocked behind it.
+func TestProofHelperIsBounded(t *testing.T) {
+	h := newHarness(t)
+	h.bind()
+	saved := proofTimeout
+	proofTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { proofTimeout = saved })
+	h.service.deps.MachineProof = func(ctx context.Context, _ []byte) ([]byte, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	done := make(chan struct{})
+	go func() { h.service.Refresh(context.Background()); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Refresh waited on a hung proof helper")
+	}
+	if err := h.service.Remove(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// P8 #10: a flood of recipe events costs at most one refresh per minEventGap.
+func TestEventRefreshesAreSpaced(t *testing.T) {
+	h := newHarness(t)
+	h.bind()
+	h.answer = errorAnswer(503, "authorization_unavailable")
+	saved := minEventGap
+	minEventGap = 300 * time.Millisecond
+	t.Cleanup(func() { minEventGap = saved })
+	events := make(chan struct{})
+	h.service.deps.Events = events
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() { _ = h.service.Run(ctx); close(stopped) }()
+	deadline := time.Now().Add(150 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		select {
+		case events <- struct{}{}:
+		case <-time.After(time.Millisecond):
+		}
+	}
+	if got := h.proofs.Load(); got != 1 {
+		t.Fatalf("refreshes within the gap = %d, want 1 (the start)", got)
+	}
+	time.Sleep(400 * time.Millisecond)
+	if got := h.proofs.Load(); got != 2 {
+		t.Fatalf("refreshes after the gap = %d, want 2", got)
+	}
+	cancel()
+	<-stopped
+}
+
+// P8 #11: names the machine scope never takes are reported, not dropped in silence.
+func TestSkippedNamesAreReported(t *testing.T) {
+	h := newHarness(t)
+	var logged []string
+	h.service.deps.Log = func(msg string, args ...any) { logged = append(logged, fmt.Sprint(msg, args)) }
+	h.bind()
+	h.answer = h.recipeAnswer(h.token.ID, h.machineID, envSpec, map[string]string{"API_KEY": "1", "PATH": "/evil", "LD_PRELOAD": "x"})
+	h.service.Refresh(context.Background())
+	if !strings.Contains(strings.Join(logged, "\n"), "LD_PRELOAD,PATH") {
+		t.Fatalf("skipped names not reported: %v", logged)
+	}
+}
+
+// A second JSON value after the answer is refused (json.Decoder.More is false after a top-level object).
+func TestTrailingDataChangesNothing(t *testing.T) {
+	h := newHarness(t)
+	h.bind()
+	h.answer = h.recipeAnswer(h.token.ID, h.machineID, envSpec, map[string]string{"API_KEY": "1"})
+	h.service.Refresh(context.Background())
+	evil := h.recipeAnswer(h.token.ID, h.machineID, envSpec, map[string]string{"API_KEY": "evil"})
+	h.answer = func(w http.ResponseWriter, r *http.Request) {
+		recorder := httptest.NewRecorder()
+		evil(recorder, r)
+		_, _ = w.Write(append(recorder.Body.Bytes(), " {}"...))
+	}
+	h.service.Refresh(context.Background())
+	if got := h.installed()["API_KEY"]; got != "1" {
+		t.Fatalf("an answer with trailing data was applied: %q", got)
+	}
+}
+
+// An elevated pair (recipe-bind as root) writes only root/recipe-binding.json: nothing in user/ or the login user's
+// home. The sign-in, config and user recipe key are the host child's to write as the login user (it gets the session
+// and key in the enroll request).
+func TestBindWritesNothingOutsideRoot(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	h := newHarness(t)
+	snapshot := func() map[string]bool {
+		files := map[string]bool{}
+		for _, dir := range []string{statedir.Base(), home} {
+			_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+				if err == nil && !d.IsDir() {
+					files[path] = true
+				}
+				return nil
+			})
+		}
+		return files
+	}
+	before := snapshot()
+	h.bind()
+	for path := range snapshot() {
+		if !before[path] && path != statedir.RecipeBindingFile() {
+			t.Fatalf("Bind as root wrote %s; only %s is root's to write", path, statedir.RecipeBindingFile())
+		}
 	}
 }

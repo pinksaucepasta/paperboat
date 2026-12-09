@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/spf13/cobra"
@@ -119,7 +120,17 @@ var lookupUser = user.Lookup
 // scope, out of home too: an install made by this user before root installed machine-wide.
 func removeRecipeEnv(home string) error {
 	env := envHookSystemEnv()
-	_, err := env.Remove(envHookSystemManager(env))
+	var err error
+	if env.Home == "" {
+		// The root binding goes first: whatever fails later, a paperboatd still running finds no binding and
+		// removes what it applied, and the next boot applies nothing (P8 #6).
+		err = removeIfExists(statedir.RecipeBindingFile())
+	}
+	_, removeErr := env.Remove(envHookSystemManager(env))
+	err = errors.Join(err, removeErr)
+	if env.Home == "" && removeErr == nil {
+		err = errors.Join(err, removeIfExists(statedir.SystemEnvAppliedFile()))
+	}
 	if name := os.Getenv("SUDO_USER"); env.Home == "" && name != "" { // `sudo pb uninstall`: HOME is root's
 		if account, lookupErr := lookupUser(name); lookupErr == nil {
 			home = account.HomeDir
@@ -132,6 +143,13 @@ func removeRecipeEnv(home string) error {
 		err = errors.Join(err, userErr)
 	}
 	return err
+}
+
+func removeIfExists(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // isRecipeMachine reports whether this machine was paired from a recipe.

@@ -1,8 +1,9 @@
 // Package recipeenv is paperboatd's machine-wide recipe ENV (ARCH-SIMPLIFY 1.6; L9 contract P8, amendment A7/B8).
 //
 // An administrator binds the machine to a recipe (`sudo pb pair pbr_…` -> admin op recipe-bind -> Bind): paperboatd
-// asks the host child to enroll the machine from the token (work socket POST /v1/local/recipe/enroll, answering
-// machine id, identity public key and token id) and writes those plus the recipe key into root/recipe-binding.json.
+// starts the recipe session from the token itself, hands the host child only that session and root's recipe key
+// (work socket POST /v1/local/recipe/enroll, answering machine id, identity public key, token id and machine public
+// key) and writes them plus the recipe key into root/recipe-binding.json. The pbr_ token never leaves root.
 // root/ is the only source of the recipe key; root never reads the user/ copy or any file inside user/.
 //
 // paperboatd then fetches this machine's recipe itself over its own TLS client (POST /v1/machine-recipe) at start, on
@@ -40,11 +41,14 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf16"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/envname"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
@@ -71,8 +75,19 @@ const (
 	maxNames        = 256
 	maxValue        = 32 << 10
 	maxTotal        = 256 << 10
+	// Windows builds every process environment from HKLM: keep well under its 32,767-character variable limit and
+	// leave the block room for Windows' own values (counted in UTF-16 units with "=" and the terminator).
+	windowsMaxValue = 8 << 10
+	windowsMaxTotal = 16 << 10
 	requestTimeout  = 15 * time.Second
 )
+
+// minEventGap spaces refreshes woken by recipe events: each costs a helper process and a TLS request, and the login
+// user's host child can emit events at will. The timer and Bind's poke are not spaced.
+var minEventGap = 30 * time.Second
+
+// proofTimeout bounds the login user's proof helper: a hung helper must not hold mu (Bind/Remove wait on it).
+var proofTimeout = 10 * time.Second
 
 var (
 	// ErrUnavailable answers Bind/Remove when paperboatd does not run as root/SYSTEM (user mode).
@@ -82,6 +97,14 @@ var (
 	// ErrInvalidToken is a token that is not a pbr_ recipe token.
 	ErrInvalidToken = errors.New("that is not a recipe token (pbr_…)")
 )
+
+// EnrollRequest is the body of the host child's POST /v1/local/recipe/enroll (contract A7 as amended for P8 #8/#9):
+// the recipe session root started from the token (limited to pairing this machine) and root's recipe key, which the
+// host child saves as is. It carries a session and a private key: never log it.
+type EnrollRequest struct {
+	Session   clientapi.TokenSet `json:"session"`
+	RecipeKey recipekey.File     `json:"recipe_key"`
+}
 
 // Enrollment is the host child's answer to POST /v1/local/recipe/enroll (P3).
 type Enrollment struct {
@@ -100,11 +123,11 @@ type Deps struct {
 	Transport http.RoundTripper
 	// Events wakes a refresh (the recipe machine-events topic). Optional.
 	Events <-chan struct{}
-	// Enroll calls the host child's work socket POST /v1/local/recipe/enroll with {token, machine_key} (P2 wires, P3
-	// serves; L9 D2). key is root's key file from recipekey.New: the host child saves key.Machine as is and reports
-	// its public half; it never generates its own. The body carries a token and a private key: never log it, keep
-	// the work socket's body limit, and on Windows verify the pipe server's owner is the install SID before sending.
-	Enroll func(ctx context.Context, token string, key recipekey.File) (Enrollment, error)
+	// Enroll sends request to the host child's work socket POST /v1/local/recipe/enroll (P2 wires, P3 serves; L9 D2):
+	// the host child completes the sign-in with request.Session, pairs this machine, saves request.RecipeKey as is and
+	// reports the machine key's public half; it never generates its own. Never log the body, keep the work socket's
+	// body limit, and on Windows verify the pipe server's owner is the install SID before sending.
+	Enroll func(ctx context.Context, request EnrollRequest) (Enrollment, error)
 	// MachineProof runs `pb daemon __userdir machine-proof` as the login user with digest on stdin and returns its
 	// stdout (P2 wires it to supervisor.Platform.RunUserDir; the helper calls UserSideMachineProof).
 	MachineProof func(ctx context.Context, digest []byte) ([]byte, error)
@@ -213,13 +236,21 @@ func (s *Service) Run(ctx context.Context) error {
 	ticker := time.NewTicker(s.deps.Interval)
 	defer ticker.Stop()
 	for {
+		last := time.Now()
 		s.Refresh(ctx)
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-		case <-s.deps.Events:
 		case <-s.poke:
+		case <-s.deps.Events:
+			// Events that arrive meanwhile wait in P2's channel; the refresh after the gap covers them.
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(time.Until(last.Add(minEventGap))):
+			case <-s.poke:
+			}
 		}
 	}
 }
@@ -246,7 +277,11 @@ func (s *Service) Bind(ctx context.Context, token string) error {
 	if err != nil {
 		return err
 	}
-	enrolled, err := s.deps.Enroll(ctx, token, key)
+	session, err := s.startSession(ctx, parsed)
+	if err != nil {
+		return fmt.Errorf("start pairing from the recipe: %w", err)
+	}
+	enrolled, err := s.deps.Enroll(ctx, EnrollRequest{Session: session, RecipeKey: key})
 	if err != nil {
 		return fmt.Errorf("pair this machine from the recipe: %w", err)
 	}
@@ -271,6 +306,48 @@ func (s *Service) Bind(ctx context.Context, token string) error {
 	}
 	s.Poke()
 	return nil
+}
+
+// startSession exchanges the token for a recipe session over root's own TLS client (the token's secret never leaves
+// this process; only its id and derived auth go to the control plane).
+func (s *Service) startSession(ctx context.Context, token recipe.Token) (clientapi.TokenSet, error) {
+	endpoint, err := endpointURL(s.deps.ControlURL)
+	if err != nil {
+		return clientapi.TokenSet{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	host, _ := os.Hostname()
+	client := &http.Client{Transport: s.deps.Transport, Timeout: requestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	started, err := api.StartRecipeSession(ctx, strings.TrimSuffix(endpoint, Path), token, "Recipe on "+firstNonEmpty(host, runtime.GOOS), deviceType(), runtime.GOOS, client)
+	if err != nil {
+		return clientapi.TokenSet{}, err
+	}
+	t := started.TokenSet
+	if t.TokenType != "Bearer" || t.AccessToken == "" || t.RefreshToken == "" || t.CLIClientSessionID == "" || t.ExpiresIn <= 0 || t.ExpiresIn > 86400 || t.Enrollment != nil {
+		return clientapi.TokenSet{}, errors.New("the server returned an invalid session for the recipe")
+	}
+	return t, nil
+}
+
+// deviceType is how the control plane lists this machine (cmd/pb recipeDeviceType; root has no display).
+func deviceType() string {
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		return "container"
+	}
+	if runtime.GOOS == "linux" {
+		return "server"
+	}
+	return "desktop"
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // Remove takes out the ENV recorded in root/systemenv-applied.json and the binding.
@@ -353,21 +430,36 @@ func (s *Service) Refresh(ctx context.Context) {
 		s.deps.Log("recipe ENV: the vaults do not open; nothing changed", "error", err)
 		return
 	}
-	values = systemenv.Filter(values)
-	if err := withinLimits(values); err != nil {
+	env := s.env()
+	settable := env.Filter(values)
+	if err := withinLimits(env.GOOS, settable); err != nil {
 		s.deps.Log("recipe ENV: the recipe's values exceed the limits; nothing changed", "error", err)
 		return
 	}
-	s.apply(answer, values)
+	s.apply(env, answer, settable, skipped(values, settable))
 }
 
-func (s *Service) apply(answer machineRecipe, values map[string]string) {
-	env := s.env()
+// skipped are the names the machine scope never takes (PATH, LD_*, Windows' own names, …).
+func skipped(all, settable map[string]string) []string {
+	var names []string
+	for name := range all {
+		if _, ok := settable[name]; !ok {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+func (s *Service) apply(env systemenv.Env, answer machineRecipe, values map[string]string, skippedNames []string) {
 	manager := s.manager(env)
 	want := wantsMachineEnv(answer.Recipe)
 	sum := hashValues(want, values)
 	if sum == s.lastHash {
 		return // unchanged since this service start: no file rewrite, no launchctl/systemctl/registry calls
+	}
+	if want && len(skippedNames) > 0 {
+		s.deps.Log("recipe ENV: these names are never set machine-wide; rename them in the vault", "names", strings.Join(skippedNames, ","))
 	}
 	record := Applied{TokenID: answer.TokenID, MachineID: answer.MachineID, SHA256: sum, AppliedAt: s.deps.Now().UTC()}
 	if want {
@@ -398,6 +490,7 @@ func (s *Service) apply(answer machineRecipe, values map[string]string) {
 // removeApplied removes the machine-wide ENV only when root/systemenv-applied.json says paperboatd applied
 // it, then the record. Without the record nothing is touched.
 func (s *Service) removeApplied(reason string) error {
+	s.lastHash = "" // whatever happens below, the next normal answer applies again
 	if _, ok, err := loadApplied(); err != nil || !ok {
 		return err
 	}
@@ -406,7 +499,6 @@ func (s *Service) removeApplied(reason string) error {
 	if err != nil {
 		return fmt.Errorf("remove the recipe ENV (%s): %w", reason, err)
 	}
-	s.lastHash = ""
 	if err := os.Remove(statedir.SystemEnvAppliedFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -466,7 +558,9 @@ func (s *Service) fetch(ctx context.Context, binding Binding) (machineRecipe, st
 	if err != nil {
 		return machineRecipe{}, "", err
 	}
-	output, err := s.deps.MachineProof(ctx, digest)
+	proofCtx, cancelProof := context.WithTimeout(ctx, proofTimeout)
+	output, err := s.deps.MachineProof(proofCtx, digest)
+	cancelProof()
 	if err != nil {
 		return machineRecipe{}, "", fmt.Errorf("the login user's machine proof: %w", err)
 	}
@@ -515,7 +609,7 @@ func (s *Service) fetch(ctx context.Context, binding Binding) (machineRecipe, st
 	if err := decoder.Decode(&answer); err != nil {
 		return machineRecipe{}, "", fmt.Errorf("the machine recipe answer is invalid: %w", err)
 	}
-	if decoder.More() {
+	if decoder.Decode(&struct{}{}) != io.EOF {
 		return machineRecipe{}, "", errors.New("the machine recipe answer is invalid: trailing data")
 	}
 	return answer, "", nil
@@ -581,19 +675,24 @@ func wantsMachineEnv(spec json.RawMessage) bool {
 	return r.Env.Shell == nil || *r.Env.Shell
 }
 
-func withinLimits(values map[string]string) error {
+func withinLimits(goos string, values map[string]string) error {
+	limitValue, limitTotal, size := maxValue, maxTotal, func(s string) int { return len(s) }
+	if goos == "windows" {
+		limitValue, limitTotal = windowsMaxValue, windowsMaxTotal
+		size = func(s string) int { return len(utf16.Encode([]rune(s))) + 1 } // "=" or the terminator
+	}
 	if len(values) > maxNames {
 		return fmt.Errorf("%d names (limit %d)", len(values), maxNames)
 	}
 	total := 0
 	for name, value := range values {
-		if len(value) > maxValue {
-			return fmt.Errorf("%s is %d bytes (limit %d)", name, len(value), maxValue)
+		if size(value) > limitValue {
+			return fmt.Errorf("%s is %d long (limit %d)", name, size(value), limitValue)
 		}
-		total += len(name) + len(value)
+		total += size(name) + size(value)
 	}
-	if total > maxTotal {
-		return fmt.Errorf("%d bytes in all (limit %d)", total, maxTotal)
+	if total > limitTotal {
+		return fmt.Errorf("%d in all (limit %d)", total, limitTotal)
 	}
 	return nil
 }

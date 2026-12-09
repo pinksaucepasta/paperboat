@@ -17,7 +17,7 @@ const guardPACRefresh = 60 * time.Second
 
 // ErrMachineGuardUnavailable is why private previews are degraded when the root machine guard cannot be reached.
 // It names the repair; the host reports it as the preview_recovery component's reason and pb doctor shows it.
-var ErrMachineGuardUnavailable = errors.New("private previews need the machine guard, which is not reachable; install it with: sudo pb daemon machine-guard install")
+var ErrMachineGuardUnavailable = errors.New("private previews need the machine guard, which is not reachable; it runs inside the Paperboat service; restart it with: pb service restart")
 
 // guardPAC hands this user's private-preview PAC to the root machine guard (macOS), which serves it from the one
 // system auto-proxy URL. hostd never changes a system proxy setting itself.

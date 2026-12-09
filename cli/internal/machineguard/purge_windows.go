@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,14 +33,34 @@ func Purge(ctx context.Context) error {
 	}
 	var result error
 	stateExists := false
+	var locks []io.Closer
+	release := func() { // Windows cannot remove the state directory while its lock files are open
+		for i := len(locks) - 1; i >= 0; i-- {
+			_ = locks[i].Close()
+		}
+		locks = nil
+	}
+	defer release()
 	if _, err := os.Stat(DefaultStateDir); err == nil {
 		stateExists = true
+		lifecycle, err := lockGuardLifecycle(DefaultStateDir)
+		if err != nil {
+			return cleanupFailure(CleanupUninstall, err)
+		}
+		locks = append(locks, lifecycle)
+		// A guard still serving (the service up) keeps its WFP filters and trust: removing them under it fails open.
+		running, err := lockStoppedGuard(ctx, DefaultStateDir)
+		if err != nil {
+			return cleanupFailure(CleanupUninstall, err)
+		}
+		locks = append(locks, running)
 		result = errors.Join(result, cleanupFailure(CleanupUninstall, cleanupGuardState(ctx)))
 	} else if !os.IsNotExist(err) {
 		result = errors.Join(result, cleanupFailure(CleanupStateInspect, err))
 	}
 	result = errors.Join(result, cleanupFailure(CleanupWFPRemove, wfp.Remove(ctx)))
 	result = errors.Join(result, cleanupFailure(CleanupCertificatesCleanup, removeGuardRoots(ctx, stateExists)))
+	release()
 	// The state holds the root records the steps above read: removed only after they all succeeded.
 	if result == nil {
 		result = errors.Join(result, cleanupFailure(CleanupStateRemove, removeOwnedPath(DefaultStateDir)))
@@ -50,18 +71,9 @@ func Purge(ctx context.Context) error {
 	return result
 }
 
-// cleanupGuardState removes the owned trust and the domain selection the stopped guard recorded.
+// cleanupGuardState removes the owned trust and the domain selection the stopped guard recorded (Purge holds
+// the guard's locks).
 func cleanupGuardState(ctx context.Context) error {
-	lifecycle, err := lockGuardLifecycle(DefaultStateDir)
-	if err != nil {
-		return err
-	}
-	defer lifecycle.Close()
-	lock, err := lockStoppedGuard(ctx, DefaultStateDir)
-	if err != nil {
-		return err
-	}
-	defer lock.Close()
 	roots, err := uninstallRoots(DefaultStateDir)
 	if err != nil {
 		return err

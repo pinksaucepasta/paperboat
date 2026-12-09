@@ -15,7 +15,7 @@ func TestDoctorWarnsWhenManagedSSHSourceAddressesAreMissing(t *testing.T) {
 		t.Fatalf("all addresses present: %+v", check)
 	}
 	check := doctorSSHSourcesCheck(func(source netip.Addr) bool { return source.As4()[2] >= 4 })
-	if check.Status != doctorpkg.StatusWarning || check.Code != "managed_ssh_sources" || !strings.HasPrefix(check.Summary, "4 of 64 ") || !strings.Contains(check.Recovery, "pb install") {
+	if check.Status != doctorpkg.StatusWarning || check.Code != "managed_ssh_sources" || !strings.HasPrefix(check.Summary, "4 of 64 ") || !strings.Contains(check.Recovery, "pb service restart") {
 		t.Fatalf("missing addresses: %+v", check)
 	}
 }

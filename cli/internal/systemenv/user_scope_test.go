@@ -174,10 +174,10 @@ func TestInstallLeavesForeignManagerNames(t *testing.T) {
 // Windows' own machine names are reserved on Windows only; elsewhere OS or USERNAME is an app's value.
 func TestWindowsReservedNamesOnlyOnWindows(t *testing.T) {
 	values := map[string]string{"OS": "linux-app", "API_KEY": "1"}
-	if got := (Env{GOOS: "linux"}).filter(values); got["OS"] != "linux-app" || got["API_KEY"] != "1" {
+	if got := (Env{GOOS: "linux"}).Filter(values); got["OS"] != "linux-app" || got["API_KEY"] != "1" {
 		t.Fatalf("linux filter = %v", got)
 	}
-	if got := (Env{GOOS: "windows"}).filter(values); got["OS"] != "" || got["API_KEY"] != "1" {
+	if got := (Env{GOOS: "windows"}).Filter(values); got["OS"] != "" || got["API_KEY"] != "1" {
 		t.Fatalf("windows filter = %v", got)
 	}
 }
