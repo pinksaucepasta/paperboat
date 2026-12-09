@@ -417,7 +417,15 @@ func recipeClients(serverURL string, auth *sessionauth.Source, transport http.Ro
 		if err != nil {
 			return api.RecipeMachineState{}, err
 		}
-		return c.RecipeMachine(ctx)
+		state, err := c.RecipeMachine(ctx)
+		if errors.Is(err, api.ErrUnauthenticated) {
+			// A bare 401 is also what a server swap answers for a while; the refresh's answer tells a revoked
+			// recipe session (invalid_grant: signed out) from that (P-21).
+			if _, refreshErr := auth.WithContext(ctx).Refresh(); refreshErr != nil {
+				err = errors.Join(err, refreshErr)
+			}
+		}
+		return state, err
 	}
 	report := func(ctx context.Context, revision int64, sections map[string]any, machinePublic []byte) error {
 		c, err := client(ctx)
@@ -448,12 +456,10 @@ func refreshRecipe(ctx context.Context, steps *health.Registry, applier *recipeA
 		// Only a recipe machine runs this loop (main.go), so a refusal here is a failure to show and
 		// retry, never a reason to stop silently.
 		state, err := fetch(stepCtx)
-		ended := recipeAccessEnded(err)
 		if err == nil {
 			err = applyRecipeState(stepCtx, applier, configPath, state, report)
-			ended = errors.Is(err, api.ErrUnauthenticated)
 		}
-		if ended {
+		if recipeAccessEnded(err) {
 			if forgetErr := applier.forgetRecipeEnv(); forgetErr != nil {
 				err = errors.Join(err, forgetErr)
 			}
@@ -502,12 +508,18 @@ func applyRecipeState(ctx context.Context, applier *recipeApplier, configPath st
 	return errors.Join(err, report(ctx, state.Revision, sections, public))
 }
 
-// recipeAccessEnded reports that the server says this machine may no longer read its recipe: the
-// session is rejected (401: the machine was removed, or the recipe rotated without it) or GET
-// /v1/recipe-machine answers 404 (the recipe was revoked). An outage or any other answer is not.
+// recipeAccessEnded reports that the server says, finally, that this machine may no longer read its
+// recipe: the session is signed out (the refresh answered invalid_grant, as for a revoked recipe session
+// or a removed machine, or kept answering 401 past the client's confirmation) or the recipe API answers
+// 404 not_found (the recipe was revoked). A bare 401, an outage or a 404 without the server's code (a
+// proxy) is not: the values stay until the server is sure.
 func recipeAccessEnded(err error) bool {
+	var signedOut *sessionauth.SignedOutError
+	if errors.As(err, &signedOut) {
+		return true
+	}
 	var apiErr *api.APIError
-	return errors.Is(err, api.ErrUnauthenticated) || errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound
+	return errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound && apiErr.Code == "not_found"
 }
 
 // recipeStepError names a rejected recipe session in the recipe's terms: its credential comes from the

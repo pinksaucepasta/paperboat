@@ -36,12 +36,15 @@ type foreignChecker interface {
 func (e Env) Install(values map[string]string, manager Manager) ([]string, error) {
 	values = Filter(values)
 	previous, _ := e.ownRecord()
+	var foreign []string
 	if checker, ok := manager.(foreignChecker); ok {
 		for name := range values {
 			if _, ours := previous.Values[name]; !ours && checker.Foreign(name) {
 				delete(values, name)
+				foreign = append(foreign, name)
 			}
 		}
+		sort.Strings(foreign)
 	}
 	files := e.Files()
 	written := make([]string, 0, len(files))
@@ -87,6 +90,9 @@ func (e Env) Install(values map[string]string, manager Manager) ([]string, error
 		if err := manager.Set(values); err != nil {
 			failures = append(failures, fmt.Errorf("set the values in the service manager: %w", err))
 		}
+	}
+	if len(foreign) > 0 {
+		failures = append(failures, fmt.Errorf("left %s alone: already set in the machine environment by Windows or an administrator; rename it in the vault", strings.Join(foreign, ", ")))
 	}
 	return written, errors.Join(failures...)
 }

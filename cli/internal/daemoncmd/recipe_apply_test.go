@@ -155,17 +155,20 @@ func TestRecipeMachineNameComesFromTheInventory(t *testing.T) {
 
 // A machine the server no longer accepts (removed, recipe revoked or rotated without it) loses the
 // recipe's vault ENV at once: `pb env run` reads the local copy without asking the server (P-21).
-// A transient failure keeps the values, so an outage never wipes them.
+// Only the server's final answers count; a transient failure keeps the values, so an outage or a server
+// swap never wipes them.
 func TestRecipeRefreshRemovesTheEnvOfARejectedMachine(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		fetched error
 		removed bool
 	}{
-		{"rejected", &api.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated"}, true},
+		{"signed-out", &sessionauth.SignedOutError{Cause: &sessionauth.CredentialFailure{Cause: &api.APIError{Status: http.StatusBadRequest, Code: "invalid_grant"}}}, true},
 		{"revoked", &api.APIError{Status: http.StatusNotFound, Code: "not_found"}, true},
-		// r19: after the revoke the daemon's token refresh is refused before GET /v1/recipe-machine is asked.
-		{"refresh-refused", &sessionauth.CredentialFailure{Cause: fmt.Errorf("refresh Paperboat session: %w", &api.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated"})}, true},
+		// A bare 401 or an unconfirmed refused refresh is also what a server swap answers: keep the values.
+		{"bare-401", &api.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated"}, false},
+		{"refresh-refused", &sessionauth.CredentialFailure{Cause: fmt.Errorf("refresh Paperboat session: %w", &api.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated"})}, false},
+		{"proxy-404", &api.APIError{Status: http.StatusNotFound}, false},
 		{"outage", &api.APIError{Status: http.StatusServiceUnavailable, Code: "unavailable"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

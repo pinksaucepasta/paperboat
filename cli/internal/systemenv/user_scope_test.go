@@ -153,8 +153,8 @@ func (m *foreignManager) Foreign(name string) bool           { return m.foreign[
 func TestInstallLeavesForeignManagerNames(t *testing.T) {
 	e := testEnv(t, "linux", nil, "etc")
 	m := &foreignManager{foreign: map[string]bool{"JAVA_HOME": true}}
-	if _, err := e.Install(map[string]string{"JAVA_HOME": "/x", "API_KEY": "1"}, m); err != nil {
-		t.Fatal(err)
+	if _, err := e.Install(map[string]string{"JAVA_HOME": "/x", "API_KEY": "1"}, m); err == nil || !strings.Contains(err.Error(), "left JAVA_HOME alone") {
+		t.Fatalf("a skipped name must be reported: %v", err)
 	}
 	if _, taken := m.set["JAVA_HOME"]; taken || m.set["API_KEY"] != "1" {
 		t.Fatalf("set = %v", m.set)

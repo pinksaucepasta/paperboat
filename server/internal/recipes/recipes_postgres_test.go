@@ -186,7 +186,8 @@ func TestRecipeLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	refusal(t, func() error { _, err := f.session(tok); return err }(), "recipe_replaced")
-	if _, err := f.session(next); err != nil {
+	paired, err := f.session(next)
+	if err != nil {
 		t.Fatalf("new token: %v", err)
 	}
 	if state, err := f.service.MachineRecipe(f.ctx, created.ID, f.web); err != nil || string(state.MachineKey) != "sealed" || state.Revision != 2 {
@@ -208,6 +209,12 @@ func TestRecipeLifecycle(t *testing.T) {
 	}
 	if len(f.removed) != 1 || f.removed[0] != f.account+"/"+f.web {
 		t.Fatalf("removed %v", f.removed)
+	}
+	// The revoked recipe session's refresh is told it is final (invalid_grant), so the machine drops the
+	// recipe's vault ENV at once instead of after the client's 2-minute 401 confirmation (P-21).
+	var device *auth.DeviceError
+	if _, err := f.device.Refresh(f.ctx, paired.Tokens.RefreshToken, strings.Repeat("ab", 32)); !errors.As(err, &device) || device.Code != "invalid_grant" {
+		t.Fatalf("refresh of a revoked recipe session: %v", err)
 	}
 	if _, err := f.service.List(f.ctx, f.account, f.personal); err != nil {
 		t.Fatal(err)

@@ -11,11 +11,15 @@ import (
 
 // removeMachineRecipeEnv takes the recipe's vault ENV out of every file, the service manager and the
 // record of this daemon's scope, and records that there is none, so `pb env run` neither reads the old
-// values nor waits for new ones (P-21). A plain user's daemon leaves root's machine-wide copy to root's.
+// values nor waits for new ones (P-21). A plain user's daemon cannot change root's machine-wide copy (the
+// root host service removes that one); it removes its own copy, if any.
 func removeMachineRecipeEnv() error {
 	env := systemenv.Host(runtime.GOOS)
 	if env.UserHome != "" {
-		return nil
+		own := env
+		own.Home, own.UserHome = env.UserHome, ""
+		_, err := own.Remove(nil)
+		return err
 	}
 	_, err := env.Decline(systemenv.HostManager(env))
 	return err
