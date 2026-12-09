@@ -2,6 +2,7 @@
 """Paperboat's user flows through the TLS-inspection rig (README.md): PASS/FAIL per flow plus the rig's evidence.
 
     python3 tools/tls-inspect/drive.py --rigged HOST --outside HOST --build DIR [--mode env|pac] [--out DIR]
+                                       [--server URL --token-cmd CMD]
 
 HOST is an ssh alias (Linux, macOS or Windows, passwordless sudo / elevated); DIR holds pb-linux-amd64,
 pb-darwin-arm64 and pb-windows-amd64.exe of one build. Sign-in is the one the smoke and E2E suites use without a person:
@@ -9,6 +10,10 @@ a one-shot enrollment token of a stored console session (tools/device-smoke/mint
 fixture account, `smoke.SMOKE_FREE_STATE` in ~/.config/paperboat-dev/targets.json) and `pb pair
 --enrollment-token-file`. The rigged host is paired behind the rig; the outside host directly. Everything the run made
 (both installs, both machine records, the rig) is removed at the end, whatever the result.
+
+Against another control plane (staging, which has no console session): --server URL goes to every `pb install` and
+`pb pair`; --token-cmd CMD gives the token of a machine named N as the stdout of `sh -c "CMD N"`. Either one skips the
+console: no minting, and the machine records are left to that server's own reset.
 """
 import argparse
 import base64
@@ -39,8 +44,9 @@ def ps_quote(text):
 
 
 class Host:
-    def __init__(self, alias, rigged):
+    def __init__(self, alias, rigged, server=None):
         self.alias, self.rigged = alias, rigged
+        self.server = ['--server', server] if server else []
         # `ver` answers in cmd; `uname -s` in a POSIX shell, Git Bash on Windows included
         probe = subprocess.run(['ssh', '-o', 'BatchMode=yes', alias, 'uname -s || ver'], capture_output=True, text=True,
                                timeout=90)
@@ -99,9 +105,10 @@ class Host:
     def install(self):
         staged = f'{self.tools}/{BINARY[self.os]}'
         if self.win:
-            code, out = self.run(f'& {ps_quote(staged)} install --json; $code = $LASTEXITCODE', timeout=900)
+            code, out = self.run(f'& {ps_quote(staged)} install {" ".join(ps_quote(a) for a in self.server)} --json; '
+                                 '$code = $LASTEXITCODE', timeout=900)
         else:
-            code, out = self.run(f'chmod +x {staged} && {staged} install --json', timeout=900)
+            code, out = self.run(f'chmod +x {staged} && {staged} install {shlex.join(self.server)} --json', timeout=900)
         found = re.search(r'"executable"\s*:\s*"((?:[^"\\]|\\.)*)"', out)
         self.pb = json.loads(f'"{found[1]}"') if found else ('pb.exe' if self.win else 'pb')
         return code == 0, out
@@ -121,12 +128,12 @@ class Host:
                    f'$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($id.User, "FullControl", "Allow"))); '
                    f'$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier "S-1-5-18"), "FullControl", "Allow"))); '
                    f'Set-Acl -Path {ps_quote(path)} -AclObject $acl')
-            script = (f'{acl}\ntry {{ {self.pb_cmd("pair", "--name", self.name, "--enrollment-token-file", path, "--json")} }} '
+            script = (f'{acl}\ntry {{ {self.pb_cmd("pair", *self.server, "--name", self.name, "--enrollment-token-file", path, "--json")} }} '
                       f'finally {{ Remove-Item -Force {ps_quote(path)} }}')
             code, out = self.run(script, timeout=600)
         else:
             script = (f'f={path}; umask 077; cat > "$f"; trap \'rm -f "$f"\' EXIT; '
-                      + self.pb_cmd('pair', '--name', self.name, '--enrollment-token-file', path, '--json'))
+                      + self.pb_cmd('pair', *self.server, '--name', self.name, '--enrollment-token-file', path, '--json'))
             code, out = self.run(script, timeout=600, input=token)
         ids = MACHINE_ID.findall(out)
         self.machine_id = ids[0] if ids else None
@@ -221,12 +228,20 @@ def mint(env):
     return done.stdout
 
 
-def flows(run, rigged, outside, env):
+def token_from(command, name):
+    """The token of machine NAME: stdout of `sh -c "COMMAND NAME"`; never printed, never logged."""
+    done = subprocess.run(['sh', '-c', f'{command} {shlex.quote(name)}'], capture_output=True, text=True, timeout=300)
+    if done.returncode or not done.stdout.strip():
+        raise RuntimeError(f'the token command failed (exit {done.returncode}): {done.stderr.strip()[:300]}')
+    return done.stdout.strip()
+
+
+def flows(run, rigged, outside, token):
     marker = 'pbrig-marker-' + secrets.token_hex(6)
     run.flow('rig-verify', lambda: passed(rigged.rig('verify')))
     if not run.flow('install', rigged.install):
         return
-    if not run.flow('signin', lambda: rigged.pair(mint(env))):
+    if not run.flow('signin', lambda: rigged.pair(token(rigged))):
         return
     run.flow('connect', lambda: passed(rigged.pb_run('ping', outside.name, timeout=240)))
     for name, client, target in (('exec', rigged, outside), ('exec-in', outside, rigged)):
@@ -275,11 +290,18 @@ def main():
     parser.add_argument('--out', type=Path)
     parser.add_argument('--origin', help='console origin (default smoke.SMOKE_CONSOLE_ORIGIN)')
     parser.add_argument('--state', help='Playwright storage state of the account (default smoke.SMOKE_FREE_STATE)')
+    parser.add_argument('--server', help='control plane URL for every pb install and pb pair (e.g. staging); skips the console')
+    parser.add_argument('--token-cmd', help='shell command; the token of a machine named N is the stdout of `sh -c "CMD N"`;'
+                                            ' skips the console')
     args = parser.parse_args()
+    console = not (args.server or args.token_cmd)
+    if args.server and not args.token_cmd:
+        sys.exit('drive: --server needs --token-cmd (only the default control plane has a console session to mint from)')
     out = args.out or Path(f'~/tls-inspect-runs/{time.strftime("%Y%m%d-%H%M%S")}-{args.rigged}').expanduser()
     out.mkdir(parents=True, exist_ok=True)
-    env = smoke_settings(args)
-    rigged, outside = Host(args.rigged, True), Host(args.outside, False)
+    env = smoke_settings(args) if console else None
+    token = (lambda host: mint(env)) if console else (lambda host: token_from(args.token_cmd, host.name))
+    rigged, outside = Host(args.rigged, True, args.server), Host(args.outside, False, args.server)
     print(f'drive: rigged {rigged.alias} ({rigged.os}, {args.mode}), outside {outside.alias} ({outside.os}), out {out}',
           flush=True)
     run = Run(out)
@@ -287,11 +309,11 @@ def main():
         rigged.stage(args.build)
         outside.stage(args.build)
         if not (run.flow('outside-install', outside.install) and
-                run.flow('outside-signin', lambda: outside.pair(mint(env)))):
+                run.flow('outside-signin', lambda: outside.pair(token(outside)))):
             return 1
         if not run.flow('rig-up', lambda: passed(rigged.rig('up ' + args.mode))):
             return 1
-        flows(run, rigged, outside, env)
+        flows(run, rigged, outside, token)
     finally:
         code, status = rigged.rig('status')
         (out / 'rig-status.txt').write_text(status)
@@ -305,7 +327,9 @@ def main():
         rigged.remove_tools()
         outside.remove_tools()
         ids = [h.machine_id for h in (rigged, outside) if h.machine_id]
-        if ids:
+        if not console:
+            print('drive: staging: machine records left in the staging database (staging.py reset clears them)', flush=True)
+        elif ids:
             removed = subprocess.run(['node', str(HERE / 'remove_machines.mjs'), *ids], env=env, capture_output=True,
                                      text=True, timeout=300)
             print('drive: machine records: ' + ' '.join((removed.stdout + removed.stderr).split()), flush=True)

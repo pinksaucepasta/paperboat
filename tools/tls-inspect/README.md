@@ -52,4 +52,16 @@ TCP/UDP counters: what tried to go around it; Windows: UDP sent per destination 
 may be ALLOW). Afterwards, always: the web server stops, `pb uninstall --yes` on both hosts (the rigged one behind the
 rig), `rig down`, and both machine records are removed by id (`remove_machines.mjs`). Free the hosts yourself.
 
+### Against staging
+
+Staging has no console session, so `--token-cmd` replaces the minting (the token of a machine named `N` is the stdout of
+`sh -c "CMD N"`, never printed) and `--server` goes to every `pb install` and `pb pair` (a paired machine stores it, so
+`ping`/`exec`/`ssh`/`preview`/`tunnel` need no flag). Either option skips the console: no minting, and no
+`remove_machines.mjs`; the machine records stay in the staging database (`staging.py reset` clears them). `--server`
+needs `--token-cmd`. `staging.py seed` must have run once; `deploy/staging.py` is the one of main.
+
+    python3 tools/tls-inspect/drive.py --rigged <host> --outside <host> --build <dir> \
+        --server https://anvit.stg.pprbt.dev:18443 \
+        --token-cmd 'STAGING_DOMAIN=stg.pprbt.dev STAGING_EDGE_HOST_WEB=0 PB_DEV_TARGETS_FILE=~/.config/paperboat-dev/targets-staging-anvit-root.json python3 deploy/staging.py enroll'
+
 Not covered: `pb connect` (an interactive terminal; `pb ping` stands in), the browser console, transfers.
