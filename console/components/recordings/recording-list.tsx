@@ -189,9 +189,9 @@ function Row({ recording, showMachine, emails }: { recording: Recording; showMac
         {deleted && <span className="ml-2 text-muted-foreground">Deleted from the machine</span>}
       </td>
       <td className="truncate text-muted-foreground" data-recording-kind={recording.kind}>
-        {recordingKinds[recording.kind]}
+        {recordingKinds[recording.kind] ?? recording.kind}
         {!showMachine && recording.run_as && ` as ${recording.run_as}`}
-        {recording.exit_code !== null && ` · exit ${recording.exit_code}`}
+        {recording.exit_code != null && ` · exit ${recording.exit_code}`}
         {/* relative: above the row's link, so the full command shows on hover */}
         <RecordingCommand recording={recording} className="relative text-xs" />
       </td>

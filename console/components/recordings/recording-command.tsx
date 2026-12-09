@@ -12,7 +12,7 @@ import { openRecordingCommand, type Recording } from "@/lib/recordings"
 export function RecordingCommand({ recording, className }: { recording: Recording; className?: string }) {
   const unlocked = useSyncExternalStore(subscribeVaultLock, vaultUnlocked, () => false)
   const command = useQuery({
-    queryKey: ["recording-command", recording.id, unlocked],
+    queryKey: ["recording-command", recording.id, recording.key_generation, recording.command_sealed, unlocked],
     queryFn: () => openRecordingCommand(recording),
     enabled: unlocked && Boolean(recording.command_sealed),
     staleTime: Infinity,

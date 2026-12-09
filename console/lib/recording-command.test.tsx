@@ -7,9 +7,11 @@ import { CommandText } from "@/components/recordings/recording-command"
 // L11 exec recording: the command line is end-to-end encrypted; the list shows it only after the vault is unlocked.
 
 const realWorker = (globalThis as { Worker?: unknown }).Worker
+const realListener = (globalThis as { addEventListener?: unknown }).addEventListener
 afterEach(() => {
   lockVault()
   ;(globalThis as { Worker?: unknown }).Worker = realWorker
+  ;(globalThis as { addEventListener?: unknown }).addEventListener = realListener
 })
 
 test("a locked viewer sees the unlock prompt, never the command", () => {
