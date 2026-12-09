@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile/atomicfiletest"
@@ -247,5 +248,48 @@ func TestEnvAccessEndedIgnoresATypedNilError(t *testing.T) {
 	var ended *envinject.AccessEndedError
 	if envAccessEnded(errors.Join(errors.New("offline"), ended)) {
 		t.Fatal("a typed nil read as a final answer")
+	}
+}
+
+// An offline `pb env run` on a recipe machine waits for at most one bounded recipe call: when this load's own recipe
+// fetch already failed it is not asked again, and the re-check after a failed account load has its own short budget.
+func TestEnvRunOfflineAsksTheRecipeOnce(t *testing.T) {
+	offline := fmt.Errorf("read the recipe's vaults: %w", &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")})
+	for _, tc := range []struct {
+		name    string
+		runtime *envTestRuntime
+		fetch   func(ctx context.Context) error
+		calls   int
+	}{
+		{name: "this load's fetch already failed", runtime: &envTestRuntime{values: []string{"OWN=1"}}, fetch: func(context.Context) error { return offline }, calls: 1},
+		{name: "re-check waits its own budget", runtime: &envTestRuntime{failure: &envinject.DeliveryError{Cause: envinject.ErrNotReady}}, fetch: func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }, calls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			loggedInForEnvRun(t, tc.runtime)
+			env := machineEnvTestEnv(t)
+			noServiceManager(t)
+			if _, err := env.Install(map[string]string{"API_KEY": "recipe"}, nil); err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			oldVault := recipeVaultEnvironment
+			t.Cleanup(func() { recipeVaultEnvironment = oldVault })
+			recipeVaultEnvironment = func(ctx context.Context, _ *cobra.Command) ([]string, error) {
+				calls++
+				return nil, tc.fetch(ctx)
+			}
+			root := newRootCommand()
+			root.SetOut(&bytes.Buffer{})
+			root.SetErr(&bytes.Buffer{})
+			root.SetArgs([]string{"env", "run", "--", "pb-env-run-test-command-not-on-path"})
+			start := time.Now()
+			err := root.Execute()
+			if err == nil || !strings.Contains(err.Error(), "not found on PATH") {
+				t.Fatalf("err = %v; want the command started on the machine copy", err)
+			}
+			if elapsed := time.Since(start); calls != tc.calls || elapsed > recipeRecheckBudget+2*time.Second {
+				t.Fatalf("recipe asked %d times, run took %v", calls, elapsed)
+			}
+		})
 	}
 }

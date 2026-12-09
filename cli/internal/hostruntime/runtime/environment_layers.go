@@ -44,8 +44,8 @@ func layerControlAnswer(response *http.Response, limit int64) ([]byte, error) {
 }
 
 // layerControlRefusal is the control plane refusing an ENV request: a pending delivery for launches
-// (ErrNotReady, as before), typed by status and code so the shell environment tells a final refusal (403,
-// 410, invalid_grant) from one that may pass.
+// (ErrNotReady, as before), typed by status and code so the shell environment tells a final refusal (see
+// environmentAccessEnded) from one that may pass.
 func layerControlRefusal(status int, raw []byte) error {
 	var envelope struct {
 		Error *struct {
@@ -164,9 +164,6 @@ func (s *layerEnvironmentService) layerEnvironment(ctx context.Context, names *l
 	return values, err
 }
 
-// renewalRefused is enrollment.RenewalRefused; tests swap it.
-var renewalRefused = enrollment.RenewalRefused
-
 // cachedLookupBudget is how long a launch waits for a fresh layer context when the host already holds the last one
 // Paperboat sent for that launch context; a healthy lookup takes well under a second.
 const cachedLookupBudget = time.Second
@@ -196,7 +193,7 @@ func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, bindi
 		return api.VaultLayerContext{}, false, err
 	}
 	// Paperboat refused this machine's credential for good (it must pair again): its last answer is not served (P-21).
-	if renewalRefused(s.stateRoot, time.Now().UTC()) {
+	if enrollment.RenewalRefused(s.stateRoot, time.Now().UTC()) {
 		return api.VaultLayerContext{}, false, fmt.Errorf("Paperboat refused this machine's credential: %w", enrollment.ErrRenewalRefused)
 	}
 	s.lookupMu.Lock()
@@ -596,7 +593,9 @@ func (s *layerEnvironmentService) VaultRecordPage(ctx context.Context, binding e
 		if rejected.Error.Code == "record_snapshot_required" {
 			return out, &api.APIError{Status: response.StatusCode, Code: "record_snapshot_required", Message: "Encrypted ENV history expired; a complete snapshot is required."}
 		}
-		return out, layerControlRefusal(response.StatusCode, raw)
+		// Not typed: the records path answers per layer source (404 not_found_or_forbidden for a deleted source, 403
+		// forbidden for one team scope), so no refusal here says this machine's access ended.
+		return out, envinject.ErrNotReady
 	}
 	var envelope struct {
 		Data *api.VaultRecordsPage `json:"data"`

@@ -44,7 +44,7 @@ func collectTunnelDoctorLocalReport(ctx context.Context) (localDoctorReport, err
 	if privateReferenceAvailable(filepath.Join(stateRoot, "machine-control.json")) {
 		report.CredentialState = "available"
 	}
-	localBody, err := readOwnerOnlyFile(filepath.Join(stateRoot, "runtime", "worker-local.json"), 4096)
+	localBody, err := readRuntimeStateFile(filepath.Join(stateRoot, "runtime", "worker-local.json"), 4096)
 	if err != nil {
 		return report, nil
 	}
