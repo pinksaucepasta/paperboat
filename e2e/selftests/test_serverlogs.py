@@ -11,6 +11,25 @@ from e2e.core.redact import Redactor
 from e2e.fixtures import serverlogs
 
 
+class ServerText(unittest.TestCase):
+    def read(self, answer):
+        def run(argv, **_):
+            self.asked = argv[1:]
+            return subprocess.CompletedProcess(argv, *answer)
+        with mock.patch.object(serverlogs, 'TOOL', Path(__file__)), mock.patch.object(serverlogs.subprocess, 'run', run):
+            return serverlogs.server_text(1000.0, 1060.0)
+
+    def test_it_returns_the_window_of_the_server_log(self):
+        self.assertEqual(self.read((0, b'line one\nline two\n', b'')), ('line one\nline two\n', None))
+        self.assertEqual(self.asked[0], 'server-logs')
+        self.assertEqual(len(self.asked), 3)
+
+    def test_a_log_it_could_not_read_is_a_problem_not_an_empty_log(self):
+        text, problem = self.read((3, b'', b'no route to the node'))
+        self.assertEqual(text, '')
+        self.assertIn('no route to the node', problem)
+
+
 class Collect(unittest.TestCase):
     def collect(self, answer=lambda arguments, relay: (0, b'a log line\n', b''), where=('o1.ingest.de.sentry.io', '42', 'paperboat:v')):
         directory = tempfile.TemporaryDirectory()
