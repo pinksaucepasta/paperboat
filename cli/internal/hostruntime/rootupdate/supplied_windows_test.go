@@ -55,6 +55,30 @@ func trustOwner(t *testing.T, path string) {
 		// A session whose token cannot own files as Administrators (not elevated) cannot make one.
 		t.Skipf("cannot make a file Administrators-owned in this session: %v", err)
 	}
+	// An elevated shell's file in a user's temp folder still inherits that user's write access, which openSupplied
+	// refuses: make it administrators-only, as a file copied into an admin-only folder is.
+	system, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setDACL(t, path, grant(administrators, windows.GENERIC_ALL), grant(system, windows.GENERIC_ALL))
+}
+
+func grant(sid *windows.SID, rights windows.ACCESS_MASK) windows.EXPLICIT_ACCESS {
+	return windows.EXPLICIT_ACCESS{AccessPermissions: rights, AccessMode: windows.GRANT_ACCESS, Inheritance: windows.NO_INHERITANCE,
+		Trustee: windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: windows.TRUSTEE_IS_WELL_KNOWN_GROUP, TrusteeValue: windows.TrusteeValueFromSID(sid)}}
+}
+
+// setDACL replaces path's access list (protected: nothing is inherited) with exactly entries.
+func setDACL(t *testing.T, path string, entries ...windows.EXPLICIT_ACCESS) {
+	t.Helper()
+	acl, err := windows.ACLFromEntries(entries, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // The owner is read from the opened handle: a file owned by the plain user is refused, the same file owned by
@@ -125,17 +149,7 @@ func TestOpenSuppliedRefusesAFileOthersCanWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	grant := func(sid *windows.SID, rights windows.ACCESS_MASK) windows.EXPLICIT_ACCESS {
-		return windows.EXPLICIT_ACCESS{AccessPermissions: rights, AccessMode: windows.GRANT_ACCESS, Inheritance: windows.NO_INHERITANCE,
-			Trustee: windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: windows.TRUSTEE_IS_WELL_KNOWN_GROUP, TrusteeValue: windows.TrusteeValueFromSID(sid)}}
-	}
-	acl, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{grant(administrators, windows.GENERIC_ALL), grant(users, windows.GENERIC_READ|windows.GENERIC_WRITE)}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
-		t.Fatal(err)
-	}
+	setDACL(t, path, grant(administrators, windows.GENERIC_ALL), grant(users, windows.GENERIC_READ|windows.GENERIC_WRITE))
 	file, err := openSupplied(path)
 	if err == nil {
 		file.Close()
