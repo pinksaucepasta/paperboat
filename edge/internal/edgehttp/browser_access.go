@@ -129,6 +129,14 @@ func clearBrowserHandoff(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: browserHandoffCookie, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteNoneMode, MaxAge: -1})
 }
 
+// browserSignInTimeout bounds one sign-in call to control (begin, redeem, the switch-account link): a navigation the
+// person is waiting on, not a per-request check (authorize keeps its 2 s lookup). It matches the control client's own
+// timeout (control_timeout, 5 s in every deployment). With 2 s a ~4 s stall on the way to the server (us-west-1
+// 2026-12-08 16:11Z and 16:12Z: the server redeemed in 26-134 ms, two seconds after the edge had shown the owner
+// "could not check your access") failed a sign-in that the server completed. Redeem is single-use, so the edge
+// waits instead of resending: a resend after a lost answer could only be refused.
+const browserSignInTimeout = 5 * time.Second
+
 // callback runs before route readiness or acquisition and never reaches an app.
 // live: the name is served here (a refusal shows the no-access page); otherwise a refusal stays "not found".
 func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request, live bool) {
@@ -161,7 +169,7 @@ func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request, live bo
 		writeErrorPage(w, 400, "This sign-in link is not valid. Open the address again to start a new sign-in.")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), browserSignInTimeout)
 	defer cancel()
 	session, err := b.Authority.Redeem(ctx, transaction, nonce, r.PostForm.Get("handoff"), host, r.Header.Get("Origin"))
 	clearBrowserHandoff(w)
@@ -208,7 +216,7 @@ func (b *BrowserAccess) noAccessPage(ctx context.Context, w http.ResponseWriter,
 
 // switchAccountPage is an error page with status and message whose link starts a fresh sign-in (switch=1).
 func (b *BrowserAccess) switchAccountPage(ctx context.Context, w http.ResponseWriter, host string, status int, message string) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, browserSignInTimeout)
 	defer cancel()
 	tx, err := b.Authority.Begin(ctx, host, "/")
 	if err != nil || tx.TransactionID == "" || tx.State == "" || strings.Contains(tx.TransactionID, ".") || !tx.ExpiresAt.After(time.Now()) || !validLoginOrigin(tx.LoginOrigin) {
@@ -370,7 +378,7 @@ func (b *BrowserAccess) begin(w http.ResponseWriter, r *http.Request, host strin
 		writeErrorPage(w, 400, "This address cannot be opened after sign-in. Open the app address directly.")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), browserSignInTimeout)
 	defer cancel()
 	tx, err := b.Authority.Begin(ctx, host, path)
 	if err != nil {
