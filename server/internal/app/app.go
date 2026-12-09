@@ -647,7 +647,7 @@ func New(opts Options) (*App, error) {
 		}
 	}
 	machineServices := machineservices.New(store, opts.Config.LocalAccessBaseDomain)
-	machineServices.Lease = opts.Config.UserMachines.OfflineAfter
+	machineServices.Lease = machineservices.LeaseFor(opts.Config.UserMachines.OfflineAfter)
 	supportStore, err := supportreport.NewSQLStore(store)
 	if err != nil {
 		_ = store.Close()
