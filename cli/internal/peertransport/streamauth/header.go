@@ -130,6 +130,8 @@ func (h Header) MarshalBinary() ([]byte, error) {
 	return encoded, nil
 }
 
+// Parse reads one header and checks it against now. On error the header is zero, except with ErrExpired: then it is
+// the well-formed late header, returned only so a refusal can be logged with its consumer; never admit on it.
 func Parse(encoded []byte, now time.Time) (Header, error) {
 	if len(encoded) == 0 || len(encoded) > MaximumHeaderSize {
 		return Header{}, ErrInvalid

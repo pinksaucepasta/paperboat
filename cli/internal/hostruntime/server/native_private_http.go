@@ -47,8 +47,26 @@ func ServeNativePrivateHTTP3WithBindingDial(ctx context.Context, session *native
 	if err != nil {
 		return classifyNativePrivateFailure("stream_open", "native_private_failed", err)
 	}
+	server := &http3.Server{Handler: nativePrivateHTTP3Handler(session, authorize, current, dial, captureStore)}
+	err = server.ServeQUICConn(connection)
+	if expectedNativePrivateTermination(err) {
+		return nil
+	}
+	return classifyNativePrivateFailure("lifecycle", "native_private_failed", err)
+}
+
+// nativePrivateHTTP3Session is what the CONNECT handler uses of its native session.
+type nativePrivateHTTP3Session interface {
+	AuthorizeHTTP3(context.Context, streamauth.Header, func(context.Context, streamauth.Header) (string, error)) error
+	MeterIncoming(net.Conn, streamauth.Header, string, bool) net.Conn
+	Deny(streamauth.Header, string)
+}
+
+// nativePrivateHTTP3Handler serves the one CONNECT request of a private HTTP/3 association; every access refusal is
+// one flow-log denial (AuthorizeHTTP3 records its own).
+func nativePrivateHTTP3Handler(session nativePrivateHTTP3Session, authorize func(context.Context, streamauth.Header) (string, error), current NativePrivateTCPCurrent, dial func(context.Context, nativeprivate.Binding) (net.Conn, error), captureStore *inspector.Store) http.Handler {
 	var handled atomic.Bool
-	server := &http3.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "native_private_h3", FailuresOnly: true}, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	return httpaccess.Wrap(httpaccess.Options{Server: "native_private_h3", FailuresOnly: true}, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if !handled.CompareAndSwap(false, true) || request.Method != http.MethodConnect || request.Proto != nativeprivate.HTTP3ConnectProtocol || request.Host != "private-http.paperboat" || request.URL.Path != "/" {
 			session.Deny(streamauth.Header{Consumer: "private_http"}, native.DenyHeaderInvalid)
 			http.Error(writer, "invalid private HTTP request", http.StatusBadRequest)
@@ -186,12 +204,7 @@ func ServeNativePrivateHTTP3WithBindingDial(ctx context.Context, session *native
 		if copyErr != nil {
 			reportNativePrivateFailure(request.Context(), "delivery", "native_private_failed", copyErr, true)
 		}
-	}))}
-	err = server.ServeQUICConn(connection)
-	if expectedNativePrivateTermination(err) {
-		return nil
-	}
-	return classifyNativePrivateFailure("lifecycle", "native_private_failed", err)
+	}))
 }
 
 type flushingNativePrivateWriter struct{ http.ResponseWriter }

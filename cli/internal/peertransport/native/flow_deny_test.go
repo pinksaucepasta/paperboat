@@ -67,6 +67,7 @@ func TestAdmitRecordsOneTypedDenialPerRefusedStream(t *testing.T) {
 		{"consumer this host does not serve", encodeHeader(t, unknown), nil, DeniedStream{Consumer: "unknown", Reason: DenyHeaderInvalid}},
 		{"credential refused", encodeHeader(t, terminal), nil, DeniedStream{Consumer: "terminal", Reason: DenyCredential}},
 		{"credential check unavailable", encodeHeader(t, terminal), unavailable, DeniedStream{Consumer: "terminal", Reason: DenyUnavailable}},
+		{"credential check timed out", encodeHeader(t, terminal), func(context.Context, streamauth.Header) (string, error) { return "", context.DeadlineExceeded }, DeniedStream{Consumer: "terminal", Reason: DenyUnavailable}},
 		{"signed state lacks the scope", encodeHeader(t, terminal), granted, DeniedStream{Consumer: "terminal", Reason: DenyScope}},
 		{"offline without host admission", encodeHeader(t, offline), nil, DeniedStream{Consumer: "terminal", Reason: DenyUnavailable}},
 		{"private tcp names its port", encodeHeader(t, private), nil, DeniedStream{Consumer: "private_tcp", Target: "5432", Reason: DenyCredential}},
@@ -86,7 +87,7 @@ func TestAdmitRecordsOneTypedDenialPerRefusedStream(t *testing.T) {
 }
 
 // A target is logged only when it decodes as a valid binding for its consumer; free-form text never reaches the log.
-func TestFlowTargetOnlyFromValidBindings(t *testing.T) {
+func TestFlowTargetDecodesShapeAndProtocol(t *testing.T) {
 	httpBinding := `{"schema":"paperboat.native-private-target/v1","resource_kind":"preview","resource_id":"preview_1","resource_generation":1,"route_id":"route_1","route_generation":1,"target_generation":1,"owner_endpoint_id":"machine_1","protocol":"http","target_scheme":"http","target_address":"127.0.0.1:3000","expires_at":"2000-01-01T00:00:00Z"}`
 	for _, tc := range []struct {
 		header streamauth.Header
