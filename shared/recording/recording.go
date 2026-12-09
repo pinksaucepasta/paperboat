@@ -180,6 +180,9 @@ var (
 // ValidRecordingID reports whether id has the host's rec_<uuid> form.
 func ValidRecordingID(id string) bool { return recordingIDPattern.MatchString(id) }
 
+// Unprintable reports a control or format character (Cc, Cf: escapes, bidi overrides) that must not reach a terminal.
+func Unprintable(c rune) bool { return unicode.IsControl(c) || unicode.Is(unicode.Cf, c) }
+
 // ErrInvalidReport is returned for a Report that does not fit its kind.
 var ErrInvalidReport = errors.New("recording report is invalid")
 
@@ -187,9 +190,10 @@ var ErrInvalidReport = errors.New("recording report is invalid")
 func (r Report) Validate(kind string, now time.Time) error {
 	if !ValidRecordingID(r.RecordingID) || len(r.Accounts) > MaxAccounts || r.Bytes < 0 || r.Segments < 0 ||
 		r.Kind != "" && r.Kind != KindTerminal && r.Kind != KindExec ||
-		r.Kind != KindExec && (r.CommandSealed != nil || r.RunAs != "" || r.ExitCode != nil) ||
+		(r.Kind != KindExec || kind != KindStarted) && (r.CommandSealed != nil || r.RunAs != "") ||
+		r.ExitCode != nil && kind != KindStopped || // the server keeps it for exec rows only, so a stop needs no kind
 		r.CommandSealed != nil && (len(r.CommandSealed) == 0 || len(r.CommandSealed) > MaxCommandSealedBytes) ||
-		len(r.RunAs) > MaxRunAsBytes || !utf8.ValidString(r.RunAs) || strings.ContainsFunc(r.RunAs, unicode.IsControl) {
+		len(r.RunAs) > MaxRunAsBytes || !utf8.ValidString(r.RunAs) || strings.ContainsFunc(r.RunAs, Unprintable) {
 		return ErrInvalidReport
 	}
 	for _, a := range r.Accounts {

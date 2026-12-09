@@ -35,10 +35,10 @@ func ApplyReportTx(ctx context.Context, tx *db.Tx, machineID, event string, r re
 			kind = recording.KindTerminal
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO session_recordings(id, team_id, machine_id, machine_name, session_id, trigger, started_by, key_generation, accounts, started_at,
- kind, command_sealed, run_as, exit_code)
- VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''), $14) ON CONFLICT (id) DO NOTHING`,
+ kind, command_sealed, run_as)
+ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, '')) ON CONFLICT (id) DO NOTHING`,
 			r.RecordingID, team, machineID, name, r.SessionID, r.Trigger, startedBy, r.KeyGeneration, nonNil(r.Accounts), r.StartedAt,
-			kind, r.CommandSealed, r.RunAs, r.ExitCode)
+			kind, r.CommandSealed, r.RunAs)
 		return err
 	case recording.KindStopped:
 		// Only an exec recording keeps an exit code.

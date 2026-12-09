@@ -159,7 +159,7 @@ func TestRecordingsListShowsKindsAndExecCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	ended := time.Now().UTC()
-	deploy, three := "deploy", int32(3)
+	deploy, three := "dep\u202eloy", int32(3) // a bidi override is shown as a space
 	page := recording.List{Total: 3, TeamID: "acme", ViewerKey: &recording.SealedKey{Generation: 1, Sealed: viewerCopy}, Recordings: []recording.Recording{
 		{ID: listedRecordingID(1), MachineID: "m_1", MachineName: "prod", Kind: recording.KindTerminal, Trigger: recording.TriggerRule, State: recording.StateRecording, KeyGeneration: 1, StartedAt: ended},
 		{ID: execID, MachineID: "m_1", MachineName: "prod", Kind: recording.KindExec, CommandSealed: command, RunAs: &deploy, ExitCode: &three, Trigger: recording.TriggerRule, State: recording.StateEnded, KeyGeneration: 1, StartedAt: ended, EndedAt: &ended},
@@ -187,7 +187,7 @@ func TestRecordingsListShowsKindsAndExecCommands(t *testing.T) {
 	out := listCLI(unlocked)
 	lines := strings.Split(out, "\n")
 	if !strings.Contains(lines[0], "  prod  ") || !strings.HasSuffix(lines[0], "  terminal  rule  recording") ||
-		!strings.HasSuffix(lines[1], "  exec  rule  ended  deploy  exit 3  ls -la '/tmp/a b'  [2J") ||
+		!strings.HasSuffix(lines[1], "  exec  rule  ended  dep loy  exit 3  ls -la '/tmp/a b'  [2J") ||
 		!strings.HasSuffix(lines[2], "  exec  rule  recording  -  running  (locked)") {
 		t.Fatalf("table:\n%s", out)
 	}
@@ -206,7 +206,7 @@ func TestRecordingsListShowsKindsAndExecCommands(t *testing.T) {
 	}
 	got := envelope.Data.Recordings
 	if len(got) != 3 || got[0].Kind != recording.KindTerminal || got[0].Command != nil || got[1].Kind != recording.KindExec || got[1].Command == nil ||
-		*got[1].Command != "ls -la '/tmp/a b'\n\x1b[2J" || got[1].RunAs == nil || *got[1].RunAs != "deploy" || got[2].Command != nil {
+		*got[1].Command != "ls -la '/tmp/a b'\n\x1b[2J" || got[1].RunAs == nil || *got[1].RunAs != deploy || got[2].Command != nil {
 		t.Fatalf("json = %+v", got)
 	}
 	locked := withEnvDependencies(t.Context(), func(d *envDependencies) {
@@ -214,7 +214,7 @@ func TestRecordingsListShowsKindsAndExecCommands(t *testing.T) {
 			return environmentmanager.PasswordVault{}, environmentmanager.ErrVaultLocked
 		}
 	})
-	if out := listCLI(locked); !strings.Contains(out, "deploy  exit 3  (locked)") || strings.Contains(out, "/tmp/a b") {
+	if out := listCLI(locked); !strings.Contains(out, "dep loy  exit 3  (locked)") || strings.Contains(out, "/tmp/a b") {
 		t.Fatalf("locked table:\n%s", out)
 	}
 }

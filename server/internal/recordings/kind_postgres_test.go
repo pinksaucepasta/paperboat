@@ -47,8 +47,8 @@ func TestPostgresRecordingKinds(t *testing.T) {
 		Trigger: recording.TriggerManual, ActorAccountID: f.member, KeyGeneration: 1, StartedAt: now.Add(-time.Second)}
 	apply(recording.KindStarted, execStarted)
 	apply(recording.KindStarted, execStarted) // a retried upload changes nothing
-	apply(recording.KindStopped, recording.Report{RecordingID: execID, Kind: recording.KindExec, ExitCode: new(int32(3)), Reason: recording.ReasonSessionEnded, Bytes: 10, Segments: 1, EndedAt: now})
-	apply(recording.KindStopped, recording.Report{RecordingID: terminalID, Reason: recording.ReasonSessionEnded, EndedAt: now})
+	apply(recording.KindStopped, recording.Report{RecordingID: execID, ExitCode: new(int32(3)), Reason: recording.ReasonSessionEnded, Bytes: 10, Segments: 1, EndedAt: now})
+	apply(recording.KindStopped, recording.Report{RecordingID: terminalID, ExitCode: new(int32(0)), Reason: recording.ReasonSessionEnded, EndedAt: now}) // not kept
 
 	list, err := f.s.List(f.ctx, f.member, f.team, Filter{})
 	if err != nil || list.Total != 3 {

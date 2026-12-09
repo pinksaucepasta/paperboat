@@ -16,7 +16,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/google/uuid"
@@ -298,7 +297,8 @@ func recordingsList(c *command.Context) error {
 		}
 		line := fmt.Sprintf("%s  %s  %s  %s  %s  %s  %s", r.ID, r.MachineName, r.StartedAt.Local().Format("2006-01-02 15:04 MST"), ended, r.Kind, r.Trigger, r.State)
 		if r.Kind == wire.KindExec {
-			line += "  " + execColumns(r, commands[r.ID])
+			command, opened := commands[r.ID]
+			line += "  " + execColumns(r, command, opened)
 		}
 		if _, err := fmt.Fprintln(c.Writer, line); err != nil {
 			return err
@@ -319,10 +319,18 @@ const commandColumn = 60
 
 // execColumns is an exec recording's OS user, exit code and command line (cut to one column, control characters
 // shown as spaces), or "(locked)" for a command this computer could not open.
-func execColumns(r wire.Recording, command string) string {
+func execColumns(r wire.Recording, command string, opened bool) string {
+	printable := func(s string) string {
+		return strings.Map(func(c rune) rune {
+			if wire.Unprintable(c) {
+				return ' '
+			}
+			return c
+		}, s)
+	}
 	runAs, exit := "-", "running"
 	if r.RunAs != nil {
-		runAs = *r.RunAs
+		runAs = printable(*r.RunAs)
 	}
 	if r.ExitCode != nil {
 		exit = "exit " + strconv.Itoa(int(*r.ExitCode))
@@ -330,13 +338,8 @@ func execColumns(r wire.Recording, command string) string {
 		exit = "-"
 	}
 	switch {
-	case command != "":
-		command = ansi.Truncate(strings.Map(func(c rune) rune {
-			if unicode.IsControl(c) {
-				return ' '
-			}
-			return c
-		}, command), commandColumn, "…")
+	case opened:
+		command = ansi.Truncate(printable(command), commandColumn, "…")
 	case r.CommandSealed != nil:
 		command = "(locked)"
 	default:
