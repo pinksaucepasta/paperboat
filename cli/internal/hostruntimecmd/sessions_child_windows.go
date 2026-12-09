@@ -3,6 +3,7 @@
 package hostruntimecmd
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -12,8 +13,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 )
 
-func sessionsEndpoint() string {
-	return `\\.\pipe\PaperboatSessions-` + sessionowner.SessionsGeneration
+func sessionsEndpoint(generation string) string {
+	return `\\.\pipe\PaperboatSessions-` + generation
 }
 
 func prepareSessionsEndpoint(d sessionowner.Descriptor) error {
@@ -34,4 +35,13 @@ func currentSessionsAccount() (sessionsAccount, error) {
 		return sessionsAccount{}, err
 	}
 	return sessionsAccount{uid: 0, gid: 0, sid: sid, home: filepath.Clean(home), shell: filepath.Join(system, "cmd.exe")}, nil
+}
+
+// stopSessionsProcess ends one owner of this account.
+func stopSessionsProcess(_ context.Context, pid int) error {
+	process, err := os.FindProcess(pid)
+	if err != nil {
+		return nil
+	}
+	return process.Kill()
 }

@@ -19,7 +19,13 @@ func unixDirectory(path string, uid int, mode os.FileMode) error {
 		return catalogFailure(err)
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || stat.Uid != uint32(uid) && !(uid == 0 && usermode.TrustedOwner(stat.Uid)) || info.Mode().Perm()&mode != 0 {
+	// The sessions catalog lives in the login user's own runtime state (statedir.RuntimeDir()): a directory of this
+	// account is as trusted as a root one; another account's is not.
+	if !ok {
+		return ErrInvalid
+	}
+	trusted := stat.Uid == uint32(uid) || uid == 0 && (usermode.TrustedOwner(stat.Uid) || stat.Uid == uint32(os.Geteuid()))
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !trusted || info.Mode().Perm()&mode != 0 {
 		return ErrInvalid
 	}
 	return nil

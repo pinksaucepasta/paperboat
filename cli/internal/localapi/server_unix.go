@@ -142,8 +142,9 @@ type ServerConfig struct {
 type Server struct {
 	config  ServerConfig
 	cleanup func() error
-	// activeTransfers counts the file-transfer streams this server bridges now (GET /v1/local/busy).
-	activeTransfers atomic.Int64
+	// activeTransfers counts the file-transfer streams this server bridges now (GET /v1/local/busy). A pointer so
+	// a copy of the server (tests) shares it.
+	activeTransfers *atomic.Int64
 }
 
 type peerContextKey struct{}
@@ -179,7 +180,7 @@ func NewServer(config ServerConfig) (*Server, error) {
 	if config.AuthorizeDiagnostics == nil {
 		config.AuthorizeDiagnostics = defaultReadAuthorizer(config)
 	}
-	return &Server{config: config, cleanup: func() error { return nil }}, nil
+	return &Server{config: config, cleanup: func() error { return nil }, activeTransfers: new(atomic.Int64)}, nil
 }
 
 func (s *Server) Run(ctx context.Context) (runErr error) {
@@ -527,10 +528,11 @@ func (s *Server) fileTransferStream(writer http.ResponseWriter, request *http.Re
 		defer close(watchDone)
 		watchPeerHangup(streamCtx, local, peer, cancel)
 	}()
-	s.activeTransfers.Add(1)
+	transfers := s.transfers()
+	transfers.Add(1)
 	go func() {
 		defer safego.Report()
-		defer s.activeTransfers.Add(-1)
+		defer transfers.Add(-1)
 		bridgePeerStream(streamCtx, local, stream)
 		cancel()
 		<-watchDone
@@ -893,6 +895,15 @@ func (s *Server) busy(writer http.ResponseWriter, request *http.Request, request
 	_ = json.NewEncoder(writer).Encode(s.Busy(request.Context()))
 }
 
+var detachedTransfers atomic.Int64
+
+func (s *Server) transfers() *atomic.Int64 {
+	if s.activeTransfers == nil {
+		return &detachedTransfers // a Server not made by NewServer (tests)
+	}
+	return s.activeTransfers
+}
+
 // Busy is what GET /v1/local/busy answers.
 func (s *Server) Busy(ctx context.Context) LocalBusy {
 	ssh := liveconnections.Current().SSH
@@ -907,7 +918,7 @@ func (s *Server) Busy(ctx context.Context) LocalBusy {
 	if ssh > 0 {
 		return LocalBusy{Busy: true, Reason: BusySSHStream}
 	}
-	transfers := s.activeTransfers.Load()
+	transfers := s.transfers().Load()
 	if transfers == 0 && s.config.HostFileTransfers != nil {
 		if count, err := s.config.HostFileTransfers(ctx); err == nil && count > 0 {
 			transfers = int64(count)

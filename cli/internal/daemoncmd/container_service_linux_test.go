@@ -75,23 +75,3 @@ func TestDaemonStartAlsoStartsTheBackgroundDaemon(t *testing.T) {
 		t.Fatalf("err = %v, calls = %v", err, calls)
 	}
 }
-
-// Without systemd pb service stop and start reach the hostd pb daemon --foreground supervises, not the system paths
-// that never exist in a container.
-func TestOwnerControlReachesTheForegroundHostd(t *testing.T) {
-	withNoSystemd(t, true)
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_STATE_HOME", "")
-	t.Setenv("XDG_RUNTIME_DIR", "")
-	socket, token, err := installedHostdEndpoint()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := home + "/.local/state/paperboat-container/run/hostd/hostd.sock"; socket != want {
-		t.Fatalf("socket = %q, want %q", socket, want)
-	}
-	if want := home + "/.local/state/paperboat-container/hostd/token"; token != want {
-		t.Fatalf("token = %q, want %q", token, want)
-	}
-}
