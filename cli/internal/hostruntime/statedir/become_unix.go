@@ -41,8 +41,7 @@ func BecomeLoginUser() error {
 	if record.UID < 0 || record.GID < 0 {
 		return fmt.Errorf("the install record has no account id for %s", record.LoginUser)
 	}
-	groups := supplementaryGroups(record)
-	if err := syscall.Setgroups(groups); err != nil {
+	if err := setLoginGroups(supplementaryGroups(record), record.UID); err != nil {
 		return fmt.Errorf("pb could not take the groups of %s: %w", record.LoginUser, err)
 	}
 	if err := syscall.Setgid(record.GID); err != nil {
@@ -76,8 +75,7 @@ func BecomeLoginUser() error {
 }
 
 // supplementaryGroups is the login user's group list (initgroups): the primary group plus every group naming the
-// account. A CGO-less macOS build cannot read Directory Services, so it asks id(1). macOS setgroups takes at most
-// 16 groups.
+// account. A CGO-less macOS build cannot read Directory Services, so it asks id(1).
 func supplementaryGroups(record Install) []int {
 	seen := map[int]bool{record.GID: true}
 	groups := []int{record.GID}
@@ -100,9 +98,6 @@ func supplementaryGroups(record Install) []int {
 				add(id)
 			}
 		}
-	}
-	if maxGroups := 16; isDarwin && len(groups) > maxGroups {
-		groups = groups[:maxGroups]
 	}
 	return groups
 }

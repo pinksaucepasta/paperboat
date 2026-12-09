@@ -41,7 +41,7 @@ func SetBaseForTest(base, run string) (restore func()) {
 }
 
 // Base is the machine state directory: /var/lib/paperboat, /Library/Application Support/Paperboat,
-// %ProgramData%\Paperboat; in user mode the user's own state home + /paperboat.
+// %ProgramData%\Paperboat; in user mode the user's own state home + /paperboat (userBase).
 func Base() string {
 	if baseOverride != "" {
 		return baseOverride
@@ -50,9 +50,23 @@ func Base() string {
 		return filepath.Join(root, "statedir")
 	}
 	if usermode.Enabled() {
-		return filepath.Join(usermode.RuntimeDir(), "paperboat")
+		return userBase(os.Getenv)
 	}
 	return platformBase()
+}
+
+// userBase is user mode's persistent state: $XDG_STATE_HOME/paperboat (absolute only), else
+// ~/.local/state/paperboat, as the container supervisor's foregroundDirs picks its state home (the container image
+// sets XDG_STATE_HOME to its state volume). pb daemon --foreground refuses a HOME that is not absolute before any
+// child runs, so the last case is a process outside that supervisor.
+func userBase(environ func(string) string) string {
+	if base := environ("XDG_STATE_HOME"); filepath.IsAbs(base) {
+		return filepath.Join(filepath.Clean(base), "paperboat")
+	}
+	if home := environ("HOME"); filepath.IsAbs(home) && filepath.Clean(home) != "/" {
+		return filepath.Join(filepath.Clean(home), ".local", "state", "paperboat")
+	}
+	return filepath.Join(usermode.RuntimeDir(), "paperboat")
 }
 
 // RunDir holds the sockets: /run/paperboat (Linux), /var/run/paperboat (macOS); unused on Windows (pipes).
@@ -74,6 +88,7 @@ func UserDir() string    { return filepath.Join(Base(), "user") }
 func ConfigDir() string  { return filepath.Join(UserDir(), "config") }
 func RuntimeDir() string { return filepath.Join(UserDir(), "runtime") }
 func LogDir() string     { return filepath.Join(UserDir(), "logs") }
+func CacheDir() string   { return filepath.Join(UserDir(), "cache") } // rebuildable; each writer creates its own subdirectory
 func UpdateDir() string  { return filepath.Join(RootDir(), "update") }
 
 // InstallFile is root/install.json.
