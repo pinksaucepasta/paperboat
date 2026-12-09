@@ -2,12 +2,12 @@ package daemoncmd
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -15,7 +15,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipeenroll"
-	"github.com/pinksaucepasta/paperboat/shared/recipe"
+	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 )
 
 // recipeEnrollLimit bounds one recipe enrollment: the sign-in, then setup with its runtime download.
@@ -27,22 +28,22 @@ var recipeEnrollment sync.Mutex
 // recipeEnrollSteps are the host child's recipe enrollment steps; tests replace them.
 type recipeEnrollSteps struct {
 	loadConfig func() (*config.Config, error)
-	signIn     func(context.Context, *config.Config, recipe.Token) error
-	saveKey    func(*config.Config, recipe.Token, []byte) ([]byte, error)
+	signIn     func(context.Context, *config.Config, clientapi.TokenSet) error
+	saveKey    func(*config.Config, recipekey.File) ([]byte, error)
 	setup      func(context.Context) error
 	identity   func() (machineID, publicKey string, err error)
 }
 
-// hostChildRecipeEnroll is POST /v1/local/recipe/enroll in the host child (contract A7, decision D2): paperboatd,
-// binding a recipe as root, hands over the token and the recipe machine key root generated; this login-user process
-// signs in with the recipe session, stores that key as is, adds the machine (pb setup --enroll-only, a same-user child
-// process) and answers who this machine is with the key's public half. A machine already added only stores the key
-// and answers, so binding again does not enroll again.
+// hostChildRecipeEnroll is POST /v1/local/recipe/enroll in the host child (contract A7 as amended for P8, decision
+// D2): paperboatd, binding a recipe as root, hands over the recipe session it started from the token and root's recipe
+// key; this login-user process signs in with that session, stores the key as is, adds the machine (pb setup
+// --enroll-only, a same-user child process) and answers who this machine is with the key's public half (base64). A
+// machine already added only stores the key and answers, so binding again does not enroll again. The pbr_ token never
+// reaches this process.
 func hostChildRecipeEnroll(steps recipeEnrollSteps) func(context.Context, localapi.RecipeEnrollRequest) (localapi.RecipeEnrollResult, error) {
 	return func(ctx context.Context, request localapi.RecipeEnrollRequest) (localapi.RecipeEnrollResult, error) {
-		token, err := recipe.ParseToken(request.Token)
-		if err != nil {
-			return localapi.RecipeEnrollResult{}, fmt.Errorf("read the recipe token: %w", err)
+		if request.RecipeKey.TokenID == "" || len(request.RecipeKey.PrivateKey) == 0 {
+			return localapi.RecipeEnrollResult{}, errors.New("the recipe key is incomplete")
 		}
 		recipeEnrollment.Lock()
 		defer recipeEnrollment.Unlock()
@@ -60,12 +61,12 @@ func hostChildRecipeEnroll(steps recipeEnrollSteps) func(context.Context, locala
 			return localapi.RecipeEnrollResult{}, fmt.Errorf("read this machine's identity: %w", err)
 		}
 		if !enrolled {
-			if err = steps.signIn(ctx, cfg, token); err != nil {
+			if err = steps.signIn(ctx, cfg, request.Session); err != nil {
 				return localapi.RecipeEnrollResult{}, err
 			}
 		}
 		// Root's key is stored as is, on a machine already added too, so both copies always hold the same key.
-		machinePublic, err := steps.saveKey(cfg, token, request.MachineKey)
+		machinePublic, err := steps.saveKey(cfg, request.RecipeKey)
 		if err != nil {
 			return localapi.RecipeEnrollResult{}, err
 		}
@@ -77,7 +78,7 @@ func hostChildRecipeEnroll(steps recipeEnrollSteps) func(context.Context, locala
 				return localapi.RecipeEnrollResult{}, fmt.Errorf("read this machine's identity: %w", err)
 			}
 		}
-		return localapi.RecipeEnrollResult{MachineID: machineID, IdentityPublicKey: publicKey, TokenID: token.ID, MachinePublicKey: machinePublic}, nil
+		return localapi.RecipeEnrollResult{MachineID: machineID, IdentityPublicKey: publicKey, TokenID: request.RecipeKey.TokenID, MachinePublicKey: base64.StdEncoding.EncodeToString(machinePublic)}, nil
 	}
 }
 
@@ -96,7 +97,7 @@ func productionRecipeEnrollSteps(loadConfig func() (*config.Config, error), exec
 			}
 			return cfg, nil
 		},
-		signIn: func(ctx context.Context, cfg *config.Config, token recipe.Token) error {
+		signIn: func(ctx context.Context, cfg *config.Config, session clientapi.TokenSet) error {
 			// A service has no keyring session: the sign-in goes to the protected file store, as pb login does there.
 			if !cfg.Auth.AllowFileFallback && !config.CredentialStoreAvailable() {
 				cfg.Auth.AllowFileFallback = true
@@ -108,12 +109,7 @@ func productionRecipeEnrollSteps(loadConfig func() (*config.Config, error), exec
 			if err != nil {
 				return err
 			}
-			host, _ := os.Hostname()
-			if strings.TrimSpace(host) == "" {
-				host = runtime.GOOS
-			}
-			_, err = recipeenroll.SignIn(ctx, cfg, store, token, "Recipe on "+host, nil)
-			return err
+			return recipeenroll.CompleteSignIn(ctx, cfg, store, session, nil)
 		},
 		saveKey: recipeenroll.SaveKey,
 		setup: func(ctx context.Context) error {

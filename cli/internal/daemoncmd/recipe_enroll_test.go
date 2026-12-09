@@ -3,38 +3,38 @@ package daemoncmd
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"os"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
-	"github.com/pinksaucepasta/paperboat/shared/recipe"
+	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 )
 
-// The host child enrolls a recipe bind once: it signs in with the recipe session and root's machine key, adds the
-// machine, and answers its identity with the token id. While that runs, the parts waiting for an enrolled machine
-// keep waiting (the registration appears before setup finished). A second bind answers without enrolling again.
+// The host child enrolls a recipe bind once: it signs in with the session root started, stores root's recipe key as
+// is, adds the machine, and answers its identity with the key's token id and machine public key. While that runs, the
+// parts waiting for an enrolled machine keep waiting (the registration appears before setup finished). A second bind
+// answers without enrolling again.
 func TestHostChildRecipeEnrollSignsInSetsUpAndAnswersOnce(t *testing.T) {
-	token, err := recipe.NewToken("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	key := bytes.Repeat([]byte{9}, 32)
+	session := clientapi.TokenSet{AccessToken: "at", RefreshToken: "rt", TokenType: "Bearer", ExpiresIn: 600, CLIClientSessionID: "cs_1", Scope: "recipe"}
+	key := recipekey.File{TokenID: "tok_1", PrivateKey: []byte("private"), Machine: bytes.Repeat([]byte{9}, 32)}
 	enrolled, signIns, setups, saves := false, 0, 0, 0
 	public := bytes.Repeat([]byte{4}, 32)
 	steps := recipeEnrollSteps{
 		loadConfig: func() (*config.Config, error) { return &config.Config{ServerURL: "https://api.example.test"}, nil },
-		signIn: func(_ context.Context, cfg *config.Config, got recipe.Token) error {
+		signIn: func(_ context.Context, cfg *config.Config, got clientapi.TokenSet) error {
 			signIns++
-			if got.ID != token.ID || cfg.ServerURL != "https://api.example.test" {
-				t.Errorf("sign-in with %s %s", got.ID, cfg.ServerURL)
+			if got != session || cfg.ServerURL != "https://api.example.test" {
+				t.Errorf("sign-in with another session or server %s", cfg.ServerURL)
 			}
 			return nil
 		},
-		saveKey: func(_ *config.Config, got recipe.Token, machineKey []byte) ([]byte, error) {
+		saveKey: func(_ *config.Config, got recipekey.File) ([]byte, error) {
 			saves++
-			if got.ID != token.ID || !bytes.Equal(machineKey, key) {
-				t.Errorf("key saved for %s: %x", got.ID, machineKey)
+			if got.TokenID != key.TokenID || !bytes.Equal(got.Machine, key.Machine) || !bytes.Equal(got.PrivateKey, key.PrivateKey) {
+				t.Error("the key was not saved as root sent it")
 			}
 			return public, nil
 		},
@@ -55,8 +55,8 @@ func TestHostChildRecipeEnrollSignsInSetsUpAndAnswersOnce(t *testing.T) {
 	}
 	enroll := hostChildRecipeEnroll(steps)
 	for range 2 {
-		got, err := enroll(t.Context(), localapi.RecipeEnrollRequest{Token: token.String(), MachineKey: key})
-		if err != nil || got.MachineID != "mach_1" || got.IdentityPublicKey != "pk" || got.TokenID != token.ID || !bytes.Equal(got.MachinePublicKey, public) {
+		got, err := enroll(t.Context(), localapi.RecipeEnrollRequest{Session: session, RecipeKey: key})
+		if err != nil || got.MachineID != "mach_1" || got.IdentityPublicKey != "pk" || got.TokenID != "tok_1" || got.MachinePublicKey != base64.StdEncoding.EncodeToString(public) {
 			t.Fatalf("enroll = %+v, %v", got, err)
 		}
 	}
@@ -66,7 +66,7 @@ func TestHostChildRecipeEnrollSignsInSetsUpAndAnswersOnce(t *testing.T) {
 	if recipeEnrolling.Load() {
 		t.Fatal("enrollment still marked running")
 	}
-	if _, err := enroll(t.Context(), localapi.RecipeEnrollRequest{Token: "pbr_bad", MachineKey: key}); err == nil {
-		t.Fatal("an invalid token was accepted")
+	if _, err := enroll(t.Context(), localapi.RecipeEnrollRequest{Session: session}); err == nil {
+		t.Fatal("a request without a recipe key was accepted")
 	}
 }
