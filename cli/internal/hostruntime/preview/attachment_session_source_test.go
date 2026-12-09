@@ -932,7 +932,9 @@ func TestPrivateAccessorCarrierUsesCanonicalKeyThumbprint(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	identityValue := testPreviewCarrierIdentity(1)
 	identityValue.TunnelID, identityValue.ConnectorID = "machine_origin", "machine_origin"
-	owner := machineAttachmentAdmission(t, store, now, identityValue, []string{"h2://edge.example.test:8443", "h3://edge.example.test:9443"})
+	// h2, h3 and the edge's carrier tunnel: an accessor behind a TLS-inspecting firewall reaches the edge through it.
+	tunnelURL := "wss://edge-t.example.test/_paperboat/carrier-tunnel?to=edge"
+	owner := machineAttachmentAdmission(t, store, now, identityValue, []string{"h2://edge.example.test:8443", "h3://edge.example.test:9443", tunnelURL})
 	public := store.Current().Public()
 	thumb, err := connectorprotocol.IdentityThumbprint(public)
 	if err != nil {
@@ -947,6 +949,9 @@ func TestPrivateAccessorCarrierUsesCanonicalKeyThumbprint(t *testing.T) {
 		calls++
 		if got != identityValue || len(e.QUIC.TLS.Certificates) != 1 {
 			t.Fatal("accessor identity or signing certificate changed")
+		}
+		if e.Tunnel.URL != tunnelURL || e.TCPMux.TLS.ServerName != "edge.example.test" {
+			t.Fatalf("accessor tunnel %q, inner server name %q", e.Tunnel.URL, e.TCPMux.TLS.ServerName)
 		}
 		leaf := e.QUIC.TLS.Certificates[0].Leaf
 		if !bytes.Equal(leaf.PublicKey.(ed25519.PublicKey), public) {
@@ -1004,6 +1009,9 @@ func TestRuntimeCarrierUsesRawKeyFingerprint(t *testing.T) {
 		calls++
 		if got != identityValue || len(e.QUIC.TLS.Certificates) != 1 {
 			t.Fatal("accessor identity or signing certificate changed")
+		}
+		if e.Tunnel.URL != tunnelURL || e.TCPMux.TLS.ServerName != "edge.example.test" {
+			t.Fatalf("accessor tunnel %q, inner server name %q", e.Tunnel.URL, e.TCPMux.TLS.ServerName)
 		}
 		leaf := e.QUIC.TLS.Certificates[0].Leaf
 		if !bytes.Equal(leaf.PublicKey.(ed25519.PublicKey), public) {
