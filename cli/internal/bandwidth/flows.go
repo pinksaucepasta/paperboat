@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"crypto/rand"
 	"encoding/hex"
+	"net"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -181,11 +182,17 @@ func (r *Recorder) endFlowLocked(e *flowEntry, reason string, now time.Time) {
 	}
 	f := e.flow
 	key := flowBucket{outcome: "allowed", accessSessionID: f.AccessSessionID, account: f.PeerAccountID, endpoint: f.PeerEndpointID, consumer: f.Consumer, target: f.Target, reasonOrMode: f.Mode, minute: minuteOf(now)}
+	if f.Outcome == "denied" {
+		key = deniedKey(f.PeerAccountID, f.PeerEndpointID, f.Consumer, f.Reason, now)
+	}
 	b := r.flows.buckets[key]
 	if b == nil {
 		e.bucket = key
 		r.flows.buckets[key] = e
 		return
+	}
+	if b.flow.Target != f.Target {
+		b.flow.Target = "" // only reachable for denied keys, which leave the target out: the row claims none
 	}
 	b.flow.Count++
 	b.flow.UploadBytes += f.UploadBytes
@@ -212,7 +219,8 @@ func (r *Recorder) Denied(peerAccountID, peerEndpointID, consumer, target, reaso
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.revision++
-	key := flowBucket{outcome: "denied", account: peerAccountID, endpoint: peerEndpointID, consumer: consumer, reasonOrMode: reason, minute: minuteOf(now)}
+	reason = deniedReason(reason)
+	key := deniedKey(peerAccountID, peerEndpointID, consumer, reason, now)
 	if b := r.flows.buckets[key]; b != nil {
 		b.flow.Count++
 		b.flow.LastSeen, b.flow.EndedAt = now, &now
@@ -228,6 +236,73 @@ func (r *Recorder) Denied(peerAccountID, peerEndpointID, consumer, target, reaso
 	e := &flowEntry{bucket: key, flow: nativeflow.Flow{ID: newFlowID(), Outcome: "denied", Reason: reason, Consumer: consumer, Target: target, PeerAccountID: peerAccountID, PeerEndpointID: peerEndpointID, Mode: "unknown", StartedAt: now, LastSeen: now, EndedAt: &now, CloseReason: "closed", Count: 1}}
 	r.flows.add(e)
 	r.flows.buckets[key] = e
+}
+
+// deniedKey is the bucket of a refusal: one row per peer, consumer and reason in one UTC minute, target left out.
+func deniedKey(account, endpoint, consumer, reason string, now time.Time) flowBucket {
+	return flowBucket{outcome: "denied", account: account, endpoint: endpoint, consumer: consumer, reasonOrMode: reason, minute: minuteOf(now)}
+}
+
+// deniedReason keeps reason inside nativeflow's closed set (the server rejects any other); a caller bug logs the
+// refusal as unavailable rather than losing it.
+func deniedReason(reason string) string {
+	switch reason {
+	case "header_invalid", "deadline_passed", "credential", "scope", "unavailable", "login_not_allowed", "revoked":
+		return reason
+	}
+	return "unavailable"
+}
+
+// MarkDenied turns the flow of a stream that was wrapped and then refused (a managed-SSH login, a private TCP route
+// or binding) into a denied flow with reason: the same row, counted once. It returns false when conn is not metered.
+// A flow already handed to the server as allowed keeps that outcome (its row is not changed by later uploads), so the
+// refusal is logged as its own denied row instead; likewise when the flow already ended.
+func MarkDenied(conn net.Conn, reason string) bool {
+	c := unwrapMetered(conn)
+	if c == nil {
+		return false
+	}
+	if c.flow == nil {
+		return true // not logged (over the cap): nothing to change, and the stream is metered
+	}
+	r, e := c.recorder, c.flow
+	reason = deniedReason(reason)
+	r.mu.Lock()
+	if !e.gone && e.flow.EndedAt == nil && !e.offered && e.flow.Outcome == "allowed" {
+		r.revision++
+		e.flow.Outcome, e.flow.Reason = "denied", reason
+		r.flows.allowed--
+		r.flows.denied++
+		r.mu.Unlock()
+		return true
+	}
+	already := e.flow.Outcome == "denied"
+	f := e.flow
+	r.mu.Unlock()
+	if !already {
+		r.Denied(f.PeerAccountID, f.PeerEndpointID, f.Consumer, f.Target, reason)
+	}
+	return true
+}
+
+// unwrapMetered finds the meteredConn under conn's wrappers (NetConn, as crypto/tls has, or Unwrap).
+func unwrapMetered(conn net.Conn) *meteredConn {
+	for range 8 {
+		switch c := conn.(type) {
+		case *meteredConn:
+			return c
+		case interface{ NetConn() net.Conn }:
+			conn = c.NetConn()
+		case interface{ Unwrap() net.Conn }:
+			conn = c.Unwrap()
+		default:
+			return nil
+		}
+		if conn == nil {
+			return nil
+		}
+	}
+	return nil
 }
 
 // currentLocked is the flow as it stands, with the live byte counters of an open flow.

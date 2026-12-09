@@ -301,3 +301,71 @@ func TestFlowPersistenceRoundTripEndsOpenFlows(t *testing.T) {
 		}
 	}
 }
+
+type wrapperConn struct{ net.Conn }
+
+func (w wrapperConn) NetConn() net.Conn { return w.Conn }
+
+// A stream refused after it was wrapped keeps its one flow, now denied with the reason, and coalesces with other
+// refusals of the minute (target left out of the key); a conn that is not metered reports false.
+func TestFlowMarkDeniedTurnsTheSameFlow(t *testing.T) {
+	advance := setFlowClock(t, minuteStart.Add(5*time.Second))
+	r := newTestRecorder(t, &testSink{})
+	if MarkDenied(echoConn{}, "login_not_allowed") || MarkDenied(nil, "scope") {
+		t.Fatal("MarkDenied on a conn that is not metered reported true")
+	}
+	conn := r.Wrap(echoConn{}, Binding{AccessSessionID: "as_1", StreamID: "s", Consumer: "ssh", PeerAccountID: "acct", PeerEndpointID: "ep", Target: "root"}, relay)
+	if !MarkDenied(wrapperConn{conn}, "login_not_allowed") || !MarkDenied(conn, "login_not_allowed") {
+		t.Fatal("MarkDenied on a metered conn reported false")
+	}
+	_, _ = conn.Write(make([]byte, 9)) // the refusal message
+	_ = conn.Close()
+	r.Denied("acct", "ep", "ssh", "admin", "login_not_allowed")
+	if r.flows.allowed != 0 || r.flows.denied != 1 {
+		t.Fatalf("table counts allowed %d denied %d, want 0 and 1", r.flows.allowed, r.flows.denied)
+	}
+	advance(time.Minute)
+	flows, _, _ := pending(t, r)
+	if len(flows) != 1 {
+		t.Fatalf("flows %+v, want one denied row", flows)
+	}
+	f := flows[0]
+	if f.Outcome != "denied" || f.Reason != "login_not_allowed" || f.Count != 2 || f.Target != "" || f.DownloadBytes != 9 || f.PeerAccountID != "acct" || f.EndedAt == nil {
+		t.Fatalf("denied flow %+v", f)
+	}
+}
+
+// Once the flow went to the server as allowed its row keeps that outcome, so the refusal becomes its own denied row;
+// an unknown reason is logged as unavailable.
+func TestFlowMarkDeniedAfterOfferedLogsOwnRow(t *testing.T) {
+	advance := setFlowClock(t, minuteStart.Add(5*time.Second))
+	r := newTestRecorder(t, &testSink{})
+	conn := r.Wrap(echoConn{}, Binding{AccessSessionID: "as_1", StreamID: "s", Consumer: "private_tcp", PeerEndpointID: "ep", Target: "5432"}, relay)
+	_, _ = conn.Read(make([]byte, 3))
+	flows, _, token := pending(t, r)
+	if len(flows) != 1 || flows[0].EndedAt != nil {
+		t.Fatalf("open flows %+v", flows)
+	}
+	r.flowsAck(token, nil)
+	if !MarkDenied(conn, "not-a-reason") {
+		t.Fatal("MarkDenied reported false")
+	}
+	_ = conn.Close()
+	advance(time.Minute)
+	flows, _, _ = pending(t, r)
+	if len(flows) != 2 {
+		t.Fatalf("flows %+v, want the allowed final and one denied", flows)
+	}
+	var allowed, denied int
+	for _, f := range flows {
+		switch {
+		case f.Outcome == "allowed" && f.EndedAt != nil && f.UploadBytes == 3:
+			allowed++
+		case f.Outcome == "denied" && f.Reason == "unavailable" && f.Target == "5432" && f.Count == 1:
+			denied++
+		}
+	}
+	if allowed != 1 || denied != 1 {
+		t.Fatalf("flows %+v", flows)
+	}
+}
