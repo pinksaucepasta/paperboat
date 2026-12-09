@@ -40,7 +40,12 @@ func windowsOpenSSHBootstrapConfig(config windowsopenssh.Config, _ string) windo
 	config.ServiceName = windowsopenssh.ServiceName
 	config.ServiceSID = windowsopenssh.ServiceSID(config.ServiceName)
 	config.StateRoot = filepath.Join(hostinstall.WindowsProgramDataRoot(), "ssh")
-	if layout, err := service.DefaultLayout("windows"); err == nil {
+	// Keep the image pb's own service already runs (an installed pin after
+	// install); only a machine without that service starts from the command
+	// slot. A foreign service keeps the command slot, so setup still refuses it.
+	if executable, err := hostinstall.WindowsManagedSSHServiceExecutable(config); err == nil {
+		config.ServiceExecutable = executable
+	} else if layout, err := service.DefaultLayout("windows"); err == nil {
 		config.ServiceExecutable = layout.Binary
 	}
 	return config

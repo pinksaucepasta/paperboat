@@ -1047,19 +1047,63 @@ func windowsOpenSSHConfig(layout service.Layout, ownerSID string) (windowsopenss
 	config.ServiceExecutable = image
 	config.ServiceSID = windowsopenssh.ServiceSID(config.ServiceName)
 	config.StateRoot = filepath.Join(WindowsProgramDataRoot(), "ssh")
-	if existing, imageErr := windowsopenssh.OwnedServiceExecutable(config); imageErr == nil {
-		relative, relativeErr := filepath.Rel(filepath.Join(layout.ReleasesRoot, "versions"), existing)
-		parts := strings.Split(relative, string(filepath.Separator))
-		pinned := relativeErr == nil && len(parts) == 2 && parts[0] != ".." && parts[0] != "." && parts[1] == "pb.exe"
-		if strings.EqualFold(existing, layout.Binary) || pinned {
-			config.ServiceExecutable = existing
-		} else {
-			return windowsopenssh.Config{}, service.ErrInvalidDefinition
-		}
-	} else if !errors.Is(imageErr, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
-		return windowsopenssh.Config{}, imageErr
+	existing, found, err := existingWindowsOpenSSHServiceExecutable(layout, config)
+	if err != nil {
+		return windowsopenssh.Config{}, err
+	}
+	if found {
+		config.ServiceExecutable = existing
 	}
 	return config, nil
+}
+
+// existingWindowsOpenSSHServiceExecutable is the pb image an existing
+// Paperboat-owned managed SSH service already runs. Only the command slot or
+// an installed pin (releases\versions\<version>\pb.exe) is Paperboat's;
+// a service naming any other image is refused. found is false when no service
+// exists.
+func existingWindowsOpenSSHServiceExecutable(layout service.Layout, config windowsopenssh.Config) (string, bool, error) {
+	existing, err := windowsopenssh.OwnedServiceExecutable(config)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if !paperboatWindowsServiceImage(layout, existing) {
+		return "", false, service.ErrInvalidDefinition
+	}
+	return existing, true, nil
+}
+
+func paperboatWindowsServiceImage(layout service.Layout, image string) bool {
+	if strings.EqualFold(filepath.Clean(image), filepath.Clean(layout.Binary)) {
+		return true
+	}
+	relative, err := filepath.Rel(filepath.Join(layout.ReleasesRoot, "versions"), image)
+	parts := strings.Split(relative, string(filepath.Separator))
+	return err == nil && len(parts) == 2 && parts[0] != ".." && parts[0] != "." && strings.EqualFold(parts[1], "pb.exe")
+}
+
+// WindowsManagedSSHServiceExecutable is the pb image a rerun of setup, repair
+// or doctor binds the managed SSH service to: the image pb's own existing
+// service already runs (install registers an installed pin), else the command
+// slot. Binding the rerun to the command slot regardless made pb call its own
+// pinned service a conflict (P-08). A service naming another image is an
+// error, so a foreign registration stays refused.
+func WindowsManagedSSHServiceExecutable(config windowsopenssh.Config) (string, error) {
+	layout, err := service.DefaultLayout("windows")
+	if err != nil {
+		return "", err
+	}
+	existing, found, err := existingWindowsOpenSSHServiceExecutable(layout, config)
+	if err != nil {
+		return "", err
+	}
+	if found {
+		return existing, nil
+	}
+	return layout.Binary, nil
 }
 
 func windowsLocalDaemonLockPath(stateRoot string) (string, error) {
