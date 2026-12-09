@@ -1,9 +1,14 @@
 // Package adminapi is paperboatd's admin socket (ARCH-SIMPLIFY 1.5): one JSON request and one JSON response per
 // connection, over statedir.AdminSocket() (Unix, mode 0666 in a root-owned 0755 directory) or statedir.AdminPipe
-// (Windows, pipe ACL: Everyone connect; the server checks the client token).
+// (Windows, pipe ACL: SYSTEM and Administrators full, Authenticated Users connect only; the server checks the
+// client token). Clients verify the server before sending anything: Unix, the peer is root (or, in user mode, the
+// client's own account) and RunDir is root-owned; Windows, the pipe was created by SYSTEM/Administrators with an
+// exclusive DACL and, where the client may read it, the serving process runs as SYSTEM.
 //
 // The server decides who may run each operation from kernel peer credentials (ospeer on Unix, the pipe client's
-// token on Windows), never from anything the client says. The CLI never decides; it only escalates (sudo/UAC) or
+// token on Windows), never from anything the client says. Admin = uid 0 on Unix (user mode: the service's own
+// uid); on Windows SYSTEM, or CheckTokenMembership(Administrators) on the client token, which is false for a
+// token that is not elevated. User = the recorded login user (install.json uid / SID). The CLI never decides; it only escalates (sudo/UAC) or
 // prints the exact command when the server answers RoleRequired with RoleAdmin.
 package adminapi
 
@@ -27,8 +32,8 @@ const (
 	OpRepair      Op = "repair"       // re-create directories/ownership, restart host child
 	OpUpdateNow   Op = "update-now"   // check for the signed release now and apply it (no caller-supplied source)
 	OpUpdateState Op = "update-state" // last update result, current/previous version
-	// Administrator (root, or a member of Administrators on Windows / admin group on macOS) only.
-	OpUninstall    Op = "uninstall"     // stop children, remove unit, binary, state (ownedpaths), then exit
+	// Administrator (root; SYSTEM or an elevated Administrators member on Windows) only.
+	OpUninstall    Op = "uninstall"     // stop both children and stop restarting them, then answer; the root CLI then runs hostinstall.Uninstall
 	OpSetUser      Op = "set-user"      // change the login user: stop children, chown user/, record, start
 	OpRecipeBind   Op = "recipe-bind"   // write root/recipe-binding.json from a pbr_ token and enroll
 	OpRecipeRemove Op = "recipe-remove" // remove the binding and the machine-wide ENV it applied

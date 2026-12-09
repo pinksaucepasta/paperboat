@@ -206,12 +206,12 @@ func TestListenRefusesAWritableRunDir(t *testing.T) {
 }
 
 func TestRoleForUID(t *testing.T) {
-	previousUID, previousGroup := installUID, inAdminGroup
-	t.Cleanup(func() { installUID, inAdminGroup = previousUID, previousGroup })
+	previousUID := installUID
+	t.Cleanup(func() { installUID = previousUID })
 	installUID = func() (int, error) { return 501, nil }
-	inAdminGroup = func(uid int) bool { return uid == 502 }
 	t.Setenv(usermode.Env, "")
-	cases := map[int]Role{0: RoleAdmin, 501: RoleUser, 502: RoleAdmin, 503: RoleOther}
+	// 80 is the macOS admin group's typical member range: no group membership makes an account admin.
+	cases := map[int]Role{0: RoleAdmin, 501: RoleUser, 502: RoleOther, 80: RoleOther}
 	for uid, want := range cases {
 		if got := roleForUID(uid); got != want {
 			t.Errorf("uid %d: want %s, got %s", uid, want, got)
@@ -228,5 +228,45 @@ func TestRoleForUID(t *testing.T) {
 		if got := roleForUID(os.Geteuid()); got != RoleAdmin {
 			t.Errorf("user mode own uid: want admin, got %s", got)
 		}
+	}
+}
+
+// The client refuses a socket that root does not serve before sending anything.
+func TestClientVerifiesTheServerBeforeSending(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("as root every test socket is root's")
+	}
+	dir := shortTemp(t)
+	path := filepath.Join(dir, "admin.sock")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	received := make(chan int, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		buffer := make([]byte, 64)
+		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+		n, _ := conn.Read(buffer)
+		received <- n
+	}()
+	t.Setenv(usermode.Env, "")
+	if _, err := dialVerified(context.Background(), path); !errors.Is(err, ErrUntrustedServer) {
+		t.Fatalf("socket owned by an ordinary account: want ErrUntrustedServer, got %v", err)
+	}
+	// In user mode the service is this account: trusted.
+	t.Setenv(usermode.Env, "1")
+	conn, err := dialVerified(context.Background(), path)
+	if err != nil {
+		t.Fatalf("user mode: %v", err)
+	}
+	conn.Close()
+	if _, err := dialVerified(context.Background(), filepath.Join(dir, "missing.sock")); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("missing socket: want ErrUnavailable, got %v", err)
 	}
 }

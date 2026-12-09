@@ -103,9 +103,6 @@ var installUID = func() (int, error) {
 	return record.UID, nil
 }
 
-// inAdminGroup reports a macOS admin group member (admin_darwin.go); false elsewhere.
-var inAdminGroup = platformInAdminGroup
-
 var peerOf = ospeer.Get
 
 func platformConnRole(conn net.Conn) (Role, error) {
@@ -117,15 +114,13 @@ func platformConnRole(conn net.Conn) (Role, error) {
 }
 
 // roleForUID: root = admin; in user mode the service's own account is admin (and so also the user); the recorded
-// login user = user; on macOS an admin group member = admin; everyone else = other.
+// login user = user; everyone else = other. No group makes an account admin (Fable B9: a macOS admin-group process
+// needs no password, so it must still go through sudo).
 func roleForUID(uid int) Role {
 	if uid == 0 {
 		return RoleAdmin
 	}
 	if usermode.Enabled() && uid == os.Geteuid() {
-		return RoleAdmin
-	}
-	if inAdminGroup(uid) {
 		return RoleAdmin
 	}
 	if recorded, err := installUID(); err == nil && recorded >= 0 && uid == recorded {
