@@ -48,6 +48,9 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	name := flags.String("name", "", "User machine name")
 	shell := flags.String("shell", "", "Absolute login shell (default: auto-detect)")
 	stateRoot := flags.String("state-root", "", "Paperboat runtime state directory")
+	// The host child enrolls with the credential paperboatd gave it on stdin (contract A4) and installs nothing:
+	// paperboatd is the one service.
+	enrollOnly := flags.Bool("enroll-only", false, "enroll this machine and stop (pb daemon __host)")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return errors.New("bootstrap accepts flags only")
 	}
@@ -225,6 +228,9 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	}
 	settingUp.end(true)
 
+	if *enrollOnly {
+		return bootstrap.ClearResume(*stateRoot)
+	}
 	if NoSystemd() {
 		// A container pairs and stops here: hostd runs in the foreground, so no service is installed.
 		if err := bootstrap.ClearResume(*stateRoot); err != nil {

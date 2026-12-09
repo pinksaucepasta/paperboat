@@ -14,8 +14,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 )
 
-func sessionsEndpoint() string {
-	return filepath.Join(sessionowner.SessionsCatalogRoot(), "control.sock")
+func sessionsEndpoint(generation string) string {
+	return filepath.Join(sessionowner.SessionsRunDir(), generation+".sock")
 }
 
 func prepareSessionsEndpoint(d sessionowner.Descriptor) error {
