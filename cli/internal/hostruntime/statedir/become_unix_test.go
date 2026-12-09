@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,6 +30,13 @@ func TestBecomeLoginUserHelper(t *testing.T) {
 	groups, _ := exec.Command("id", "-G").Output() // the system's view, which on macOS resolves more than 16 groups
 	fmt.Printf("uid=%d euid=%d gid=%d home=%s user=%s sudo=%s regained=%v\n", os.Getuid(), os.Geteuid(), os.Getgid(), os.Getenv("HOME"), os.Getenv("USER"), os.Getenv("SUDO_USER"), regained)
 	fmt.Printf("groups=%s\n", sortedFields(string(groups)))
+	var unreadable []string // files only one group may read: the kernel's own membership check
+	for _, path := range strings.Fields(os.Getenv("PB_STATEDIR_GROUP_FILES")) {
+		if _, err := os.ReadFile(path); err != nil {
+			unreadable = append(unreadable, filepath.Base(path))
+		}
+	}
+	fmt.Printf("unreadable=%s\n", strings.Join(unreadable, " "))
 }
 
 func sortedFields(value string) string {
@@ -37,7 +45,7 @@ func sortedFields(value string) string {
 	return strings.Join(fields, " ")
 }
 
-func runBecomeHelper(t *testing.T, record Install) string {
+func runBecomeHelper(t *testing.T, record Install, env ...string) string {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o755); err != nil {
@@ -52,6 +60,7 @@ func runBecomeHelper(t *testing.T, record Install) string {
 	}
 	command := exec.Command(os.Args[0], "-test.run=^TestBecomeLoginUserHelper$", "-test.v")
 	command.Env = append(os.Environ(), "PB_STATEDIR_BECOME_HELPER=1", "SUDO_USER=someone", localtestroot.EnvName+"="+dir)
+	command.Env = append(command.Env, env...)
 	output, err := command.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, output)
@@ -75,9 +84,26 @@ func TestBecomeLoginUserTakesTheAccountGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	output := runBecomeHelper(t, Install{LoginUser: name, UID: uid, GID: gid, Home: account.HomeDir})
-	if line := "groups=" + sortedFields(string(want)) + "\n"; !strings.Contains(output, line) {
-		t.Fatalf("helper said %s, want %q", output, line)
+	files := t.TempDir()
+	for _, dir := range []string{filepath.Dir(files), files} { // t.TempDir's parent is 0700 too
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var paths []string
+	for _, group := range strings.Fields(string(want)) {
+		path := filepath.Join(files, group)
+		id, _ := strconv.Atoi(group)
+		if err := os.WriteFile(path, nil, 0o040); err != nil || os.Chown(path, 0, id) != nil || os.Chmod(path, 0o040) != nil {
+			t.Fatalf("group file %s: %v", path, err)
+		}
+		paths = append(paths, path)
+	}
+	output := runBecomeHelper(t, Install{LoginUser: name, UID: uid, GID: gid, Home: account.HomeDir}, "PB_STATEDIR_GROUP_FILES="+strings.Join(paths, " "))
+	for _, line := range []string{"groups=" + sortedFields(string(want)) + "\n", "unreadable=\n"} {
+		if !strings.Contains(output, line) {
+			t.Fatalf("helper said %s, want %q", output, line)
+		}
 	}
 }
 
