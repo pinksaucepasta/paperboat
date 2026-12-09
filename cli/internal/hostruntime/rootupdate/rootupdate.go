@@ -144,6 +144,8 @@ type Updater struct {
 	mu        sync.Mutex
 	available atomic.Value // string: newest signed version seen by the last check
 	scheduler atomic.Pointer[autoupdate.Scheduler]
+	// stuckReader: a supplied-file reader the update gave up on is still blocked in its file system (snapshotSupplied).
+	stuckReader atomic.Bool
 }
 
 var current atomic.Pointer[Updater]

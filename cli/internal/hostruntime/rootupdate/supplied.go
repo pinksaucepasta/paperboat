@@ -78,7 +78,7 @@ func withoutPath(err error) error {
 }
 
 func (u *Updater) stageSupplied(ctx context.Context, path string, force bool, dir string) (candidate, error) {
-	staged, digest, err := copySupplied(ctx, path, dir)
+	staged, digest, err := u.snapshotSupplied(ctx, path, dir, maxBinaryBytes)
 	if err != nil {
 		return candidate{}, err
 	}
@@ -88,35 +88,6 @@ func (u *Updater) stageSupplied(ctx context.Context, path string, force bool, di
 		return candidate{}, err
 	}
 	return candidate{staged: staged, version: version, sha256: digest, source: sourceSupplied}, nil
-}
-
-// copySupplied copies the file at path into a staging file in dir from the one handle it checked.
-func copySupplied(ctx context.Context, path, dir string) (string, string, error) {
-	if !filepath.IsAbs(path) {
-		return "", "", fmt.Errorf("%w: the path is not absolute", ErrInvalidSupplied)
-	}
-	file, err := openSupplied(path)
-	if err != nil {
-		return "", "", fmt.Errorf("%w: %w", ErrInvalidSupplied, withoutPath(err))
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return "", "", fmt.Errorf("%w: %w", ErrInvalidSupplied, withoutPath(err))
-	}
-	if !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > maxBinaryBytes {
-		return "", "", fmt.Errorf("%w: it is not a regular file of 1 byte to %d MiB", ErrInvalidSupplied, maxBinaryBytes>>20)
-	}
-	staged, _, digest, err := writeTemp(dir, stagePattern, contextReader{ctx: ctx, reader: file}, maxBinaryBytes)
-	switch {
-	case ctx.Err() != nil && err != nil:
-		return "", "", ctx.Err()
-	case errors.Is(err, errTooLarge):
-		return "", "", fmt.Errorf("%w: it grew while it was copied", ErrInvalidSupplied)
-	case err != nil:
-		return "", "", fmt.Errorf("staging the supplied file in %s: %w", dir, err)
-	}
-	return staged, digest, nil
 }
 
 // verifySupplied checks the staged copy only and returns the version it reports: executable format, then the native

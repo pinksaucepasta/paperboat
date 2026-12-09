@@ -1,0 +1,101 @@
+package rootupdate
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+)
+
+var (
+	// ErrFileSystemTimeout: the supplied file's file system did not answer before the update's deadline (a stalled
+	// FUSE or network mount). The update gave up and released its lock; nothing installed changed.
+	ErrFileSystemTimeout = errors.New("the file's file system did not answer in time; copy it to a local disk and run the command again")
+	// ErrSuppliedStuck: a reader of an earlier supplied file is still blocked in its file system, so no other is
+	// started (at most one at a time).
+	ErrSuppliedStuck = errors.New("an earlier pb update --from is still waiting for its file's file system; copy the file to a local disk and run the command again once that file system answers, or restart the Paperboat service")
+)
+
+// openSuppliedFile is openSupplied; tests replace it.
+var openSuppliedFile = openSupplied
+
+// snapshot is what copySupplied made: a private copy of the supplied file and its digest, or why it could not.
+type snapshot struct {
+	path, digest string
+	err          error
+}
+
+// copyStates of one snapshotSupplied call: the worker delivers its result, or the update gives up on it first.
+const (
+	copyRunning int32 = iota
+	copyDelivered
+	copyAbandoned
+)
+
+// snapshotSupplied copies the supplied file at path into a new file in dir (copySupplied: the custody-checked
+// handle, a regular file of 1 byte to limit) before ctx's deadline; everything after works on that local copy. The
+// open, the checks and every read run in one worker goroutine, because Go cannot cancel an open or read blocked in a
+// FUSE or network file system. On the deadline the update returns ErrFileSystemTimeout and its lock is released; the
+// worker holds only its own handle and copy, which it closes and removes when the file system finally answers. Until
+// then u.stuckReader refuses further supplied installs (ErrSuppliedStuck): at most one abandoned worker.
+func (u *Updater) snapshotSupplied(ctx context.Context, path, dir string, limit int64) (string, string, error) {
+	if !u.stuckReader.CompareAndSwap(false, true) {
+		return "", "", ErrSuppliedStuck
+	}
+	var state atomic.Int32
+	done := make(chan snapshot, 1)
+	go func() {
+		staged, digest, err := copySupplied(ctx, path, dir, limit)
+		if state.CompareAndSwap(copyRunning, copyDelivered) {
+			done <- snapshot{path: staged, digest: digest, err: err}
+			return
+		}
+		if err == nil {
+			os.Remove(staged)
+		}
+		u.stuckReader.Store(false)
+	}()
+	select {
+	case result := <-done:
+		u.stuckReader.Store(false)
+		return result.path, result.digest, result.err
+	case <-ctx.Done():
+		if state.CompareAndSwap(copyRunning, copyAbandoned) {
+			return "", "", ErrFileSystemTimeout
+		}
+		result := <-done // delivered just now: the file system did answer
+		u.stuckReader.Store(false)
+		return result.path, result.digest, result.err
+	}
+}
+
+// copySupplied copies the file at path into a staging file in dir from the one handle it checked.
+func copySupplied(ctx context.Context, path, dir string, limit int64) (string, string, error) {
+	if !filepath.IsAbs(path) {
+		return "", "", fmt.Errorf("%w: the path is not absolute", ErrInvalidSupplied)
+	}
+	file, err := openSuppliedFile(path)
+	if err != nil {
+		return "", "", fmt.Errorf("%w: %w", ErrInvalidSupplied, withoutPath(err))
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return "", "", fmt.Errorf("%w: %w", ErrInvalidSupplied, withoutPath(err))
+	}
+	if !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > limit {
+		return "", "", fmt.Errorf("%w: it is not a regular file of 1 byte to %d MiB", ErrInvalidSupplied, limit>>20)
+	}
+	staged, _, digest, err := writeTemp(dir, stagePattern, contextReader{ctx: ctx, reader: file}, limit)
+	switch {
+	case ctx.Err() != nil && err != nil:
+		return "", "", ctx.Err()
+	case errors.Is(err, errTooLarge):
+		return "", "", fmt.Errorf("%w: it grew while it was copied", ErrInvalidSupplied)
+	case err != nil:
+		return "", "", fmt.Errorf("staging the supplied file in %s: %w", dir, err)
+	}
+	return staged, digest, nil
+}

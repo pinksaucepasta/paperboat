@@ -28,3 +28,7 @@ func localFileSystem(kind string) error {
 	}
 	return nil
 }
+
+// checkMount: macOS has no mountinfo to read without asking the file system; the post-open fstatfs and the update's
+// deadline apply.
+func checkMount(string) error { return nil }

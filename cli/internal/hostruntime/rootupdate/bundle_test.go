@@ -2,7 +2,6 @@ package rootupdate
 
 import (
 	"archive/tar"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -109,9 +108,14 @@ func TestApplySuppliedBundleRefusesBeforeTouchingTheBinary(t *testing.T) {
 }
 
 func TestBundleMadeForOtherOSReadsTheExecutableMagic(t *testing.T) {
-	write := func(artifact []byte) *bytes.Reader {
-		var file bytes.Buffer
-		archive := tar.NewWriter(&file)
+	write := func(artifact []byte) string {
+		path := filepath.Join(t.TempDir(), "x.pb-update")
+		file, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		archive := tar.NewWriter(file)
 		for name, body := range map[string][]byte{"metadata/root.json": []byte("{}"), "artifact": artifact} {
 			if err := archive.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
 				t.Fatal(err)
@@ -123,22 +127,21 @@ func TestBundleMadeForOtherOSReadsTheExecutableMagic(t *testing.T) {
 		if err := archive.Close(); err != nil {
 			t.Fatal(err)
 		}
-		return bytes.NewReader(file.Bytes())
+		return path
 	}
 	elf, pe, macho := write([]byte("\x7fELF....")), write([]byte("MZ......")), write([]byte{0xcf, 0xfa, 0xed, 0xfe, 0, 0})
 	for _, tc := range []struct {
-		bundle        *bytes.Reader
-		current, made string
-		other         bool
+		path, current, made string
+		other               bool
 	}{
 		{elf, "windows", "linux", true}, {elf, "linux", "linux", false}, {pe, "darwin", "windows", true}, {pe, "windows", "windows", false},
 		{macho, "linux", "darwin", true}, {macho, "darwin", "darwin", false}, {write([]byte("????....")), "linux", "", false},
 	} {
-		if made, other := bundleMadeForOtherOS(tc.bundle, tc.current); made != tc.made || other != tc.other {
+		if made, other := bundleMadeForOtherOS(tc.path, tc.current); made != tc.made || other != tc.other {
 			t.Errorf("bundle made on %q, on %s: got (%q,%v)", tc.made, tc.current, made, other)
 		}
 	}
-	if made, other := bundleMadeForOtherOS(bytes.NewReader([]byte("not a tar")), "linux"); made != "" || other {
-		t.Errorf("an unreadable bundle must be left to the signature checks, got (%q,%v)", made, other)
+	if made, other := bundleMadeForOtherOS(filepath.Join(t.TempDir(), "missing"), "linux"); made != "" || other {
+		t.Errorf("a missing bundle must be left to the signature checks, got (%q,%v)", made, other)
 	}
 }

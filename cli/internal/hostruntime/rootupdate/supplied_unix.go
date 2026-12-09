@@ -14,12 +14,16 @@ import (
 // openSupplied opens path without following a final link (O_NOFOLLOW) and without blocking on a pipe (O_NONBLOCK).
 // The directories above it must be held by root (so nobody can swap one for a link after the check), and the opened
 // file, not the name, must be owned by root or the daemon's own owner, not writable by group or others, and have
-// no second name and no extended access list. It must be on a local file system (checkLocalFileSystem): a FUSE or
-// network file could stall every read, as root, with the update lock held. Errors never name the path: they reach
+// no second name and no extended access list. It must be on a local file system: Linux looks the path up in
+// mountinfo before touching it (checkMount), and the opened handle's file system is checked too
+// (checkLocalFileSystem). A FUSE or network file could stall every read, as root (snapshotSupplied bounds that). Errors never name the path: they reach
 // last.json, which every local account can read.
 func openSupplied(path string) (*os.File, error) {
 	if path != filepath.Clean(path) || !filepath.IsAbs(path) {
 		return nil, errors.New("the path is not clean and absolute")
+	}
+	if err := checkMount(path); err != nil {
+		return nil, err
 	}
 	// Links in the path itself (macOS /tmp, /var) are resolved once, and only when root owns them; the resolved
 	// directories are what is checked.
@@ -34,6 +38,9 @@ func openSupplied(path string) (*os.File, error) {
 		return nil, err
 	}
 	resolved := filepath.Join(dir, filepath.Base(path))
+	if err := checkMount(resolved); err != nil { // a root-owned link may lead onto another mount
+		return nil, err
+	}
 	file, err := os.OpenFile(resolved, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err

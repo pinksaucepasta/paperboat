@@ -293,3 +293,56 @@ func mustReadBad(t *testing.T) Bad {
 	}
 	return bad
 }
+
+// An open that never answers (a stalled FUSE or network file system) fails the request with ErrFileSystemTimeout by
+// its deadline, and the update lock is free again. While the abandoned reader is still blocked, a second supplied
+// install is refused at once instead of starting another; once the file system answers, the reader closes its handle,
+// removes its copy and clears the way, and the next install proceeds.
+func TestApplySuppliedGivesUpOnAFileSystemThatDoesNotAnswer(t *testing.T) {
+	h := setup(t, oldVersion)
+	path := suppliedFile(t, "supplied binary")
+	answer, opened := make(chan struct{}), make(chan *os.File, 1)
+	previous := openSuppliedFile
+	t.Cleanup(func() { openSuppliedFile = previous })
+	openSuppliedFile = func(path string) (*os.File, error) {
+		<-answer
+		file, err := previous(path)
+		opened <- file
+		return file, err
+	}
+	u := New(h.deps)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if _, err := u.ApplySupplied(ctx, path, true); !errors.Is(err, ErrFileSystemTimeout) {
+		t.Fatalf("err = %v, want %v", err, ErrFileSystemTimeout)
+	}
+	if waited := time.Since(started); waited > 5*time.Second {
+		t.Fatalf("the request took %v past its 200 ms deadline", waited)
+	}
+	if !u.mu.TryLock() {
+		t.Fatal("the update lock is still held after the deadline")
+	}
+	u.mu.Unlock()
+	if _, err := u.ApplySupplied(context.Background(), path, true); !errors.Is(err, ErrSuppliedStuck) {
+		t.Fatalf("second request while the reader is blocked: err = %v, want %v", err, ErrSuppliedStuck)
+	}
+	close(answer)
+	file := <-opened
+	for deadline := time.Now().Add(5 * time.Second); u.stuckReader.Load(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the abandoned reader did not finish after its file system answered")
+		}
+	}
+	if _, err := file.Stat(); err == nil { // os.ErrClosed on Unix, an invalid handle on Windows
+		t.Fatalf("the abandoned reader left its handle open: %v", err)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(h.binary)); len(entries) != 1 {
+		t.Fatalf("the abandoned reader left its copy beside the binary: %v", entries)
+	}
+	openSuppliedFile = previous
+	if _, err := u.ApplySupplied(context.Background(), path, true); err != nil {
+		t.Fatalf("the next request after the file system answered: %v", err)
+	}
+	h.waitExit()
+}

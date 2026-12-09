@@ -15,6 +15,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 )
 
+// maxBundleBytes bounds a .pb-update file: the largest pb (maxBinaryBytes) and its signed metadata (bootstrap's own
+// limit is 512 MiB + 6 MiB + 64 KiB).
+const maxBundleBytes = maxBinaryBytes + 8<<20
+
 // bundleExtension marks an official offline update bundle (`pb update bundle`).
 const bundleExtension = ".pb-update"
 
@@ -31,17 +35,6 @@ var importBundle = bootstrap.ImportUpdateBundle
 // signed index withdraws (Index.AvailableForNewInstall: paused, quarantined, revoked) is refused. force installs a
 // release that is not newer; it never skips a check. Recorded as a release (source ""): a rollback marks it bad.
 func (u *Updater) stageBundle(ctx context.Context, path string, force bool, dir string) (candidate, error) {
-	// A supplied build's custody first (openSupplied: clean absolute path, no link, root-held folders, owner, mode),
-	// on a handle opened without blocking: a pipe or device is refused here, and the import that opens the name again
-	// finds the same regular file, as only root can change those folders.
-	file, err := openSupplied(path)
-	if err != nil {
-		return candidate{}, fmt.Errorf("%w: %w", ErrInvalidSupplied, withoutPath(err))
-	}
-	defer file.Close()
-	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
-		return candidate{}, fmt.Errorf("%w: it is not a regular file", ErrInvalidSupplied)
-	}
 	repository, err := buildinfo.ReleaseRepository()
 	if err != nil {
 		return candidate{}, ErrNoSource
@@ -56,9 +49,15 @@ func (u *Updater) stageBundle(ctx context.Context, path string, force bool, dir 
 		}
 	}
 	defer os.RemoveAll(unpacked)
-	verified, err := importBundle(ctx, repository, state, path, unpacked, u.now())
+	// A supplied build's custody and deadline (snapshotSupplied): the import and the checks below read only this
+	// private local copy, never the supplied name, so no stalled or swapped file system can reach them.
+	copied, _, err := u.snapshotSupplied(ctx, path, unpacked, maxBundleBytes)
 	if err != nil {
-		if made, other := bundleMadeForOtherOS(file, runtime.GOOS); other {
+		return candidate{}, err
+	}
+	verified, err := importBundle(ctx, repository, state, copied, unpacked, u.now())
+	if err != nil {
+		if made, other := bundleMadeForOtherOS(copied, runtime.GOOS); other {
 			return candidate{}, fmt.Errorf("%w: this .pb-update bundle was made on %s and this machine is %s; run `pb update bundle` on a %s machine", ErrInvalidSupplied, made, runtime.GOOS, runtime.GOOS)
 		}
 		return candidate{}, fmt.Errorf("%w: its signed proof does not verify: %w", ErrInvalidSupplied, withoutPath(err))
@@ -89,11 +88,16 @@ func (u *Updater) stageBundle(ctx context.Context, path string, force bool, dir 
 }
 
 // bundleMadeForOtherOS tells from the file magic of the executable inside a bundle (which records no platform) that it
-// was made on another OS than current, so the refusal can say so. It reads the custody-checked handle, never the name
-// again. A bundle it cannot read, or an executable of an
+// was made on another OS than current, so the refusal can say so. It reads the private copy (snapshotSupplied). A
+// bundle it cannot read, or an executable of an
 // unknown kind, is left to the signature checks.
-func bundleMadeForOtherOS(bundle io.ReaderAt, current string) (made string, other bool) {
-	archive := tar.NewReader(io.NewSectionReader(bundle, 0, maxBinaryBytes+(8<<20)))
+func bundleMadeForOtherOS(path, current string) (made string, other bool) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer file.Close()
+	archive := tar.NewReader(io.LimitReader(file, maxBundleBytes))
 	for {
 		header, err := archive.Next()
 		if err != nil {
