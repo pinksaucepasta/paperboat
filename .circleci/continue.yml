@@ -99,6 +99,7 @@ jobs:
           keys:
             - go-<< parameters.job >>-{{ checksum ".go-version" }}-{{ checksum "go.work.sum" }}-
             - go-<< parameters.job >>-{{ checksum ".go-version" }}-
+      - run: touch /tmp/go-cache-restored # the cache's age is measured from here (the trim step below)
       - run:
           name: tools/ci-job.sh << parameters.job >>
           no_output_timeout: 60m
@@ -107,6 +108,14 @@ jobs:
             set -o pipefail
             mkdir -p /tmp/ci-output /tmp/ci-results
             tools/ci-job.sh << parameters.job >> 2>&1 | tee /tmp/ci-output/ci-job.log
+      # Only what this run (and the 2 h before it) used is saved: Go refreshes an entry's mtime on use when it is over 1 h old, so the
+      # entries nobody read in this run are older than the restore time. Without this every run only adds objects (12 -> 24 GiB filled the disk).
+      - run:
+          name: keep only the Go build cache entries this run used
+          command: |
+            keep=$(( ($(date +%s) - $(stat -c %Y /tmp/go-cache-restored)) / 60 + 120 ))
+            find ~/.cache/go-build -type f -mmin +"$keep" -delete
+            du -sh ~/.cache/go-build ~/go/pkg/mod
       - save_cache:
           key: go-<< parameters.job >>-{{ checksum ".go-version" }}-{{ checksum "go.work.sum" }}-{{ epoch }}
           paths:
