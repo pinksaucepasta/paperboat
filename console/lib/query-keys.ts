@@ -8,9 +8,9 @@ export const queryKeys = {
   announcements: ["announcements"],
   workspaces: ["workspaces"],
   machines: (workspace: string) => ["machines", workspace],
-  /** One page of the Machines table: search text, filters, page number. */
-  machineList: (workspace: string, text: string, filters: object, page: number) =>
-    ["machines", workspace, "list", text, filters, page] as const,
+  /** One page of the Machines table: search text, filters, page number; `source` is a Machines page tab. */
+  machineList: (workspace: string, text: string, filters: object, page: number, source?: string) =>
+    ["machines", workspace, "list", text, filters, page, ...(source ? [source] : [])] as const,
   usage: (workspace: string, period: string) => ["usage", period, workspace],
   billing: (workspace: string) => ["billing", workspace],
   billingProducts: (workspace: string) => ["billing-products", workspace],

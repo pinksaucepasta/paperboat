@@ -55,7 +55,7 @@ func (o InventoryOptions) key() string {
 	if o.After != nil {
 		after = fmt.Sprintf("%q|%q", o.After.Key, o.After.ID)
 	}
-	return fmt.Sprintf("%d|%d|%q|%q|%q|%s|%t|%q|%s|%q|%q", o.Limit, o.Offset, o.Q, o.State, o.Owner, closed, o.WithoutLiveMetadata, o.MachineID, after, o.Platform, o.Tag)
+	return fmt.Sprintf("%d|%d|%q|%q|%q|%s|%t|%q|%s|%q|%q|%q", o.Limit, o.Offset, o.Q, o.State, o.Owner, closed, o.WithoutLiveMetadata, o.MachineID, after, o.Platform, o.Tag, o.Source)
 }
 
 func (f *inventoryFlights) do(ctx context.Context, key inventoryKey, compute func(context.Context) ([]UserMachine, int, error)) ([]UserMachine, int, error) {

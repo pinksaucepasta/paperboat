@@ -16245,6 +16245,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "recipe": {
+            "type": "string",
+            "description": "The name of the recipe the machine was paired from. Present only in GET /v1/machines items, and only for a recipe machine."
           }
         }
       },
@@ -33197,6 +33201,19 @@
               "maxLength": 64
             },
             "description": "A workspace policy tag (tag:prod or prod): machines the selected workspace's policy tags with it."
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "recipe",
+                "direct"
+              ]
+            },
+            "description": "recipe lists only machines paired from a recipe, direct only the others; omitted lists both."
           }
         ]
       }

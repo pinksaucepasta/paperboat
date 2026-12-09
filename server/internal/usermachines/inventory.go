@@ -19,6 +19,8 @@ type InventoryOptions struct {
 	After *InventoryPosition
 	// Platform (linux, darwin, windows) and Tag (a workspace policy tag, without "tag:"; the policy stores it as tag:<name>) narrow the machine list.
 	Platform, Tag string
+	// Source narrows the list to machines paired from a recipe ("recipe") or not ("direct"); empty lists both.
+	Source string
 	// WithoutLiveMetadata skips the terminal catalog's live host enrichment (current directory,
 	// foreground process, participants) for callers that need only the stored rows.
 	WithoutLiveMetadata bool
@@ -71,6 +73,7 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 	page := fmt.Sprintf(`) AS x WHERE $%d::text IS NULL OR (x.k,x.id) > ($%d::text,$%d::text) ORDER BY x.k,x.id LIMIT $%d OFFSET $%d`, n+1, n+1, n+2, n+3, n+4)
 	ids := []string{}
 	var loaded []dbsqlc.UserMachine
+	recipes := map[string]string{}
 	// The page's ids and their rows come from one snapshot: read separately, a machine retired (disconnected,
 	// revoked, deleted) between the two reads failed the whole list with 500.
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -103,7 +106,23 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 		// One query for the rows and one for their access description, not a Get (two queries, ~15 function calls
 		// per machine) for each of up to 200 machines: an account with ~50 machines paid seconds per list.
 		loaded, err = tx.Queries().ListUserMachinesByIDs(ctx, ids)
-		return err
+		if err != nil {
+			return err
+		}
+		// The recipe each machine was paired from, for the console's Recipe machines tab.
+		rows, err = tx.Query(ctx, `SELECT rm.machine_id,r.name FROM recipe_machines rm JOIN recipes r ON r.id=rm.recipe_id WHERE rm.machine_id=ANY($1)`, ids)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id, name string
+			if err := rows.Scan(&id, &name); err != nil {
+				return err
+			}
+			recipes[id] = name
+		}
+		return rows.Err()
 	})
 	if err != nil {
 		return nil, 0, err
@@ -121,7 +140,9 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 		if !ok {
 			return nil, 0, fmt.Errorf("machine inventory changed: %w", ErrNotFound)
 		}
-		out = append(out, mapMachine(row))
+		machine := mapMachine(row)
+		machine.Recipe = recipes[id]
+		out = append(out, machine)
 	}
 	items := make([]*UserMachine, len(out))
 	for i := range out {
@@ -230,7 +251,7 @@ func (s *Service) ListTerminalSessionInventory(ctx context.Context, account, mac
 	return out, total, nil
 }
 
-// inventoryFilter is the machine list's authorization and filters ($1..$6) as a WITH clause and a FROM/WHERE
+// inventoryFilter is the machine list's authorization and filters ($1..$9) as a WITH clause and a FROM/WHERE
 // predicate over live_user_machines m.
 func inventoryFilter(ctx context.Context, account string, opts InventoryOptions) (with, predicate string, args []any) {
 	scoped, team := workspaceTeamArgument(ctx)
@@ -281,6 +302,7 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
  AND ($8='' OR EXISTS(SELECT 1 FROM workspace_policy_tags tg JOIN workspace_policies p ON p.id=tg.policy_id
   WHERE tg.machine_id=m.id AND tg.tag='tag:'||$8 AND (($3::text IS NOT NULL AND p.team_id=$3)
    OR ($3::text IS NULL AND p.team_id IS NULL AND p.owner_account=$1)
-   OR (NOT $2::boolean AND p.team_id IN (SELECT team_id FROM team_members WHERE account_id=$1 AND active)))))`
-	return with, predicate, []any{account, scoped, teamID, opts.Q, opts.State, opts.Owner, opts.Platform, opts.Tag}
+   OR (NOT $2::boolean AND p.team_id IN (SELECT team_id FROM team_members WHERE account_id=$1 AND active)))))
+ AND ($9='' OR ($9='recipe')=EXISTS(SELECT 1 FROM recipe_machines rm WHERE rm.machine_id=m.id))`
+	return with, predicate, []any{account, scoped, teamID, opts.Q, opts.State, opts.Owner, opts.Platform, opts.Tag, opts.Source}
 }
