@@ -32,3 +32,11 @@ func TestRecipeAccessEndedOnlyOnFinalAnswers(t *testing.T) {
 		}
 	}
 }
+
+// A typed nil *api.APIError in the tree is not a refusal and does not panic.
+func TestRecipeAccessEndedIgnoresATypedNilAPIError(t *testing.T) {
+	var refusal *api.APIError
+	if RecipeAccessEnded(errors.Join(refusal, errors.New("offline"))) {
+		t.Fatal("a typed nil API error read as a final answer")
+	}
+}

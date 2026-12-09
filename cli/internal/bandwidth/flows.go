@@ -31,6 +31,9 @@ type flowEntry struct {
 	sent     *flowVersion // the open version the server last accepted; nil until then
 	offered  bool         // handed out open at least once: the server may hold its row, so it never merges
 	gone     bool         // removed from the table (delivered, rejected, merged or expired)
+	// account is the peer account the native session proved; the flow names it only once the stream is refused
+	// (an allowed online row is attributed by its access session).
+	account string
 }
 
 // flowBucket coalesces short flows of one UTC minute. Denied buckets leave the target out of the key, so a refused
@@ -143,7 +146,7 @@ func (r *Recorder) openFlow(binding Binding) *flowEntry {
 		r.flows.dropped++
 		return nil
 	}
-	e := &flowEntry{flow: nativeflow.Flow{ID: newFlowID(), Outcome: "allowed", Consumer: consumer, Target: flowTarget(binding.Target), PeerAccountID: binding.PeerAccountID, PeerEndpointID: binding.PeerEndpointID, Mode: "unknown", StartedAt: now, LastSeen: now, Count: 1}}
+	e := &flowEntry{account: binding.SessionAccountID, flow: nativeflow.Flow{ID: newFlowID(), Outcome: "allowed", Consumer: consumer, Target: flowTarget(binding.Target), PeerAccountID: binding.PeerAccountID, PeerEndpointID: binding.PeerEndpointID, Mode: "unknown", StartedAt: now, LastSeen: now, Count: 1}}
 	// A stream the host admitted from its own rules names its peer account and has no access session (usage does the same).
 	if binding.PeerAccountID == "" {
 		e.flow.AccessSessionID = binding.AccessSessionID
@@ -270,8 +273,10 @@ func MarkDenied(conn net.Conn, reason string) bool {
 	reason = deniedReason(reason)
 	now := flowClock()
 	r.mu.Lock()
+	// A refusal names the peer the session proved, online too (the server names it only if the endpoint matches).
+	account := cmp.Or(e.flow.PeerAccountID, e.account)
 	if !e.gone && e.flow.EndedAt == nil && !e.offered && e.flow.Outcome == "allowed" {
-		e.flow.Outcome, e.flow.Reason = "denied", reason
+		e.flow.Outcome, e.flow.Reason, e.flow.PeerAccountID = "denied", reason, account
 		r.flows.allowed--
 		r.flows.denied++
 		r.endFlowLocked(e, "closed", now) // a denied row arrives final; it joins the minute's refusals of this peer
@@ -282,7 +287,7 @@ func MarkDenied(conn net.Conn, reason string) bool {
 	f := e.flow
 	r.mu.Unlock()
 	if !already {
-		r.Denied(f.PeerAccountID, f.PeerEndpointID, f.Consumer, f.Target, reason)
+		r.Denied(account, f.PeerEndpointID, f.Consumer, f.Target, reason)
 	}
 	return true
 }
@@ -354,6 +359,8 @@ func (r *Recorder) flowsPending(limit int) (flows []nativeflow.Flow, dropped int
 		return cmp.Or(a.flow.StartedAt.Compare(b.flow.StartedAt), cmp.Compare(a.flow.ID, b.flow.ID))
 	})
 	ready = ready[:min(len(ready), max(limit, 0))]
+	// The server refuses a batch with more than MaxDropped: send that much, the rest goes with a later batch.
+	dropped = min(r.flows.dropped, nativeflow.MaxDropped)
 	flows = make([]nativeflow.Flow, len(ready))
 	for i, s := range ready {
 		flows[i] = s.flow
@@ -363,8 +370,8 @@ func (r *Recorder) flowsPending(limit int) (flows []nativeflow.Flow, dropped int
 		}
 	}
 	r.flows.token++
-	r.flows.sent, r.flows.sentDropped = ready, r.flows.dropped
-	return flows, r.flows.dropped, r.flows.token
+	r.flows.sent, r.flows.sentDropped = ready, dropped
+	return flows, dropped, r.flows.token
 }
 
 // flowsAck records the server's receipt for the batch flowsPending handed out under token: delivered ended flows
@@ -424,7 +431,7 @@ func (r *Recorder) flowsImport(s flowState) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.revision++
-	r.flows.dropped += max(s.Dropped, 0)
+	r.flows.dropped += min(max(s.Dropped, 0), nativeflow.MaxDropped) // a file's count is bounded like a batch's
 	for _, f := range s.Flows {
 		if f.Outcome != "allowed" && f.Outcome != "denied" || f.ID == "" {
 			r.flows.dropped += int64(max(f.Count, 1)) // not a row this log wrote: the server would refuse it

@@ -54,7 +54,7 @@ func (a *WindowsAdapter) Snapshot(ctx context.Context) (resultValue json.RawMess
 	}
 	return json.Marshal(v)
 }
-func (a *WindowsAdapter) Install(ctx context.Context, pac string) (resultErr error) {
+func (a *WindowsAdapter) Install(ctx context.Context, _ json.RawMessage, pac string) (resultErr error) {
 	defer protectProxyResult(&resultErr)
 	if err := a.check(ctx); err != nil {
 		return err
@@ -65,7 +65,7 @@ func (a *WindowsAdapter) Install(ctx context.Context, pac string) (resultErr err
 	}
 	return a.registry.BroadcastInternetSettingsChanged(ctx)
 }
-func (a *WindowsAdapter) Owns(ctx context.Context, pac string) (resultValue bool, resultErr error) {
+func (a *WindowsAdapter) Owns(ctx context.Context, _ json.RawMessage, pac string) (resultValue bool, resultErr error) {
 	defer protectProxyResult(&resultErr)
 	if err := a.check(ctx); err != nil {
 		return false, err
@@ -107,13 +107,13 @@ func (a *WindowsAdapter) Restore(ctx context.Context, raw json.RawMessage) (resu
 	return a.registry.BroadcastInternetSettingsChanged(ctx)
 }
 
-func (a *WindowsAdapter) OwnsTransition(ctx context.Context, oldURL, newURL string) (resultValue bool, resultErr error) {
+func (a *WindowsAdapter) OwnsTransition(ctx context.Context, _ json.RawMessage, oldURL, newURL string) (resultValue bool, resultErr error) {
 	defer protectProxyResult(&resultErr)
-	owned, err := a.Owns(ctx, oldURL)
+	owned, err := a.Owns(ctx, nil, oldURL)
 	if err != nil || owned {
 		return owned, err
 	}
-	return a.Owns(ctx, newURL)
+	return a.Owns(ctx, nil, newURL)
 }
 
 func (a *WindowsAdapter) OwnsRestoration(ctx context.Context, prior json.RawMessage, pacURL, previousPACURL string) (resultValue bool, resultErr error) {
@@ -123,7 +123,7 @@ func (a *WindowsAdapter) OwnsRestoration(ctx context.Context, prior json.RawMess
 		return matches, err
 	}
 	if previousPACURL == "" {
-		return a.Owns(ctx, pacURL)
+		return a.Owns(ctx, nil, pacURL)
 	}
-	return a.OwnsTransition(ctx, pacURL, previousPACURL)
+	return a.OwnsTransition(ctx, nil, pacURL, previousPACURL)
 }

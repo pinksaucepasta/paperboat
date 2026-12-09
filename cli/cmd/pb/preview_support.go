@@ -186,7 +186,7 @@ func readLocalRuntimeEndpoint() (listenAddress, token string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	data, err := readOwnerOnlyFile(filepath.Join(stateRoot, "runtime", "worker-local.json"), 4096)
+	data, err := readRuntimeStateFile(filepath.Join(stateRoot, "runtime", "worker-local.json"), 4096)
 	if err != nil {
 		return "", "", err
 	}
@@ -209,7 +209,7 @@ func readLocalRuntimeEndpoint() (listenAddress, token string, err error) {
 	if port, err := strconv.ParseUint(portText, 10, 16); err != nil || port == 0 {
 		return "", "", errors.Join(errLocalRuntimeDescriptorInvalid, err)
 	}
-	raw, err := readOwnerOnlyFile(filepath.Join(stateRoot, "runtime", "local-control-token"), 1024)
+	raw, err := readRuntimeStateFile(filepath.Join(stateRoot, "runtime", "local-control-token"), 1024)
 	if err != nil {
 		return "", "", err
 	}

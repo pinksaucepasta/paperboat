@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -22,10 +23,41 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/environmentkey"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
+
+// layerControlAnswer reads a control-plane answer: the body of a 200 (or why it could not be read), or the
+// refusal typed by status and code. A refusal whose body cannot be read whole is a failure that may pass, never
+// a refusal built from part of it.
+func layerControlAnswer(response *http.Response, limit int64) ([]byte, error) {
+	raw, err := readLayerControlBody(response, limit)
+	if response.StatusCode == http.StatusOK {
+		return raw, err
+	}
+	if err != nil {
+		return nil, layerControlResponseFailure{cause: errors.Join(envinject.ErrNotReady, err)}
+	}
+	return nil, layerControlRefusal(response.StatusCode, raw)
+}
+
+// layerControlRefusal is the control plane refusing an ENV request: a pending delivery for launches
+// (ErrNotReady, as before), typed by status and code so the shell environment tells a final refusal (see
+// environmentAccessEnded) from one that may pass.
+func layerControlRefusal(status int, raw []byte) error {
+	var envelope struct {
+		Error *struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	refusal := &api.APIError{Status: status}
+	if json.Unmarshal(raw, &envelope) == nil && envelope.Error != nil {
+		refusal.Code = envelope.Error.Code
+	}
+	return errors.Join(envinject.ErrNotReady, refusal)
+}
 
 type layerControlResponseFailure struct{ cause error }
 
@@ -51,6 +83,8 @@ func readLayerControlBody(response *http.Response, limit int64) ([]byte, error) 
 type layerEnvironmentNames struct {
 	Listable bool
 	Scopes   map[string]string
+	// Fresh: the values come from Paperboat's answer to this lookup, not the last answer kept while it was unreachable.
+	Fresh bool
 }
 
 func (s *layerEnvironmentService) layerEnvironmentForLaunch(ctx context.Context) ([]string, error) {
@@ -70,6 +104,9 @@ func (s *layerEnvironmentService) layerEnvironment(ctx context.Context, names *l
 		return nil, envinject.ErrNotReady
 	}
 	bundle, fresh, err := s.currentLayerContext(ctx, binding)
+	if names != nil {
+		names.Fresh = fresh
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -155,6 +192,10 @@ func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, bindi
 	if err := ctx.Err(); err != nil {
 		return api.VaultLayerContext{}, false, err
 	}
+	// Paperboat refused this machine's credential for good (it must pair again): its last answer is not served (P-21).
+	if enrollment.RenewalRefused(s.stateRoot, time.Now().UTC()) {
+		return api.VaultLayerContext{}, false, fmt.Errorf("Paperboat refused this machine's credential: %w", enrollment.ErrRenewalRefused)
+	}
 	s.lookupMu.Lock()
 	last, cached := s.lastLayers[binding]
 	if controlKnownDown(s.transport) { // no ENV lookup waits out a control plane the host's own requests just failed to reach
@@ -211,8 +252,10 @@ func (s *layerEnvironmentService) runLayerLookup(ctx context.Context, budget tim
 	s.lookupMu.Lock()
 	defer s.lookupMu.Unlock()
 	delete(s.lookups, binding)
-	// a refusal (pending) is an answer; a failure to read or verify one is not, and must not replace a good answer
-	if lookup.err == nil || envinject.LaunchNoticeFor(lookup.err) == envinject.LaunchNoticePending {
+	// a refusal (pending, or final) is an answer; a failure to read or verify one is not, and must not replace a good answer.
+	// A later good answer replaces a kept refusal the same way, so a user added back to the workspace is seen at once.
+	_, ended := environmentAccessEnded(lookup.err)
+	if lookup.err == nil || ended || envinject.LaunchNoticeFor(lookup.err) == envinject.LaunchNoticePending {
 		if s.lastLayers == nil {
 			s.lastLayers = map[envinject.LaunchContext]layerAnswer{}
 		}
@@ -261,15 +304,9 @@ func (s *layerEnvironmentService) fetchLayerContext(ctx context.Context, binding
 	if err != nil {
 		return api.VaultLayerContext{}, err
 	}
-	raw, bodyErr := readLayerControlBody(response, 1<<20)
-	if response.StatusCode != http.StatusOK {
-		if bodyErr != nil {
-			return api.VaultLayerContext{}, layerControlResponseFailure{cause: errors.Join(envinject.ErrNotReady, bodyErr)}
-		}
-		return api.VaultLayerContext{}, envinject.ErrNotReady
-	}
-	if bodyErr != nil {
-		return api.VaultLayerContext{}, bodyErr
+	raw, err := layerControlAnswer(response, 1<<20)
+	if err != nil {
+		return api.VaultLayerContext{}, err
 	}
 	var envelope struct {
 		Data *api.VaultLayerContext `json:"data"`
@@ -476,13 +513,12 @@ func (s *layerEnvironmentService) registerLayerRecipient(ctx context.Context) er
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return envinject.ErrNotReady
-	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, 4097))
-	if err != nil || len(raw) > 4096 {
-		return envinject.ErrInvalidSnapshot
+	raw, err := layerControlAnswer(response, 4096)
+	if err != nil {
+		if response.StatusCode == http.StatusOK {
+			return envinject.ErrInvalidSnapshot
+		}
+		return err
 	}
 	var envelope struct {
 		Data *api.VaultLayerRecipient `json:"data"`
@@ -557,6 +593,8 @@ func (s *layerEnvironmentService) VaultRecordPage(ctx context.Context, binding e
 		if rejected.Error.Code == "record_snapshot_required" {
 			return out, &api.APIError{Status: response.StatusCode, Code: "record_snapshot_required", Message: "Encrypted ENV history expired; a complete snapshot is required."}
 		}
+		// Not typed: the records path answers per layer source (404 not_found_or_forbidden for a deleted source, 403
+		// forbidden for one team scope), so no refusal here says this machine's access ended.
 		return out, envinject.ErrNotReady
 	}
 	var envelope struct {

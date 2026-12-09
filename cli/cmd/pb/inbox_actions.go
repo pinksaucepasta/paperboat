@@ -18,12 +18,22 @@ import (
 
 var errOwnerOnlyFileInvalid = errors.New("invalid owner-only file")
 
-func readOwnerOnlyFile(path string, limit int64) (data []byte, resultErr error) {
+// readOwnerOnlyFile reads a file the user passed that only its owner can read or write.
+func readOwnerOnlyFile(path string, limit int64) ([]byte, error) {
+	return readCheckedFile(path, limit, validateOwnerOnlyRegularFile)
+}
+
+// readRuntimeStateFile reads what the runtime publishes in its state root: owner-only and this user's own.
+func readRuntimeStateFile(path string, limit int64) ([]byte, error) {
+	return readCheckedFile(path, limit, validateRuntimeStateFile)
+}
+
+func readCheckedFile(path string, limit int64, validate func(string, os.FileInfo) error) (data []byte, resultErr error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
 	}
-	if err := validateOwnerOnlyRegularFile(path, info); err != nil {
+	if err := validate(path, info); err != nil {
 		return nil, err
 	}
 	file, err := os.Open(path)
@@ -44,7 +54,7 @@ func readOwnerOnlyFile(path string, limit int64) (data []byte, resultErr error) 
 	if !os.SameFile(info, opened) {
 		return nil, errOwnerOnlyFileInvalid
 	}
-	if err := validateOwnerOnlyRegularFile(path, opened); err != nil {
+	if err := validate(path, opened); err != nil {
 		return nil, err
 	}
 	data, err = io.ReadAll(io.LimitReader(file, limit+1))

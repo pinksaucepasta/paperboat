@@ -14,3 +14,8 @@ func validateOwnerOnlyRegularFile(_ string, info os.FileInfo) error {
 	}
 	return nil
 }
+
+// validateRuntimeStateFile: the owner-only check already requires a trusted owner here.
+func validateRuntimeStateFile(path string, info os.FileInfo) error {
+	return validateOwnerOnlyRegularFile(path, info)
+}

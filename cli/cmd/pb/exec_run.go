@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/remotepath"
 	"github.com/spf13/cobra"
 )
@@ -311,7 +312,7 @@ func writeExecJSONFailure(writer io.Writer, operationID, errorCode, detail strin
 
 func publicExecErrorCode(code string) string {
 	switch code {
-	case "environment_unavailable", "", "exec_timeout", "exec_canceled", "exec_result_unavailable", "exec_failed", "exec_start_failed", "exec_start_uncertain", "exec_cancel_failed", "exec_wait_failed", "exec_already_running", "failed", "canceled":
+	case "environment_unavailable", wire.ErrorUnavailable, "", "exec_timeout", "exec_canceled", "exec_result_unavailable", "exec_failed", "exec_start_failed", "exec_start_uncertain", "exec_cancel_failed", "exec_wait_failed", "exec_already_running", "failed", "canceled":
 		return code
 	default:
 		return "exec_failed"

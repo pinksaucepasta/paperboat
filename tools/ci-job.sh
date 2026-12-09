@@ -33,7 +33,8 @@ export PB_FLAKY_DIR=${RUNNER_TEMP:-$root}/flaky; mkdir -p "$PB_FLAKY_DIR"
 export GOTEST_EVENTS=$events PATH=/usr/local/go/bin:$HOME/.bun/bin:$PATH
 wrapper=$root/tools/testwrapper.py
 failed=0
-step() { printf '\n=== %s ===\n' "$*"; }
+# step NAME: the heading of a step, with the free disk (the cli job filled its 100 GiB disk twice: no space left on device)
+step() { printf '\n=== %s ===\n' "$*"; df -h / "$HOME" 2>/dev/null | awk 'NR>1 && !seen[$1]++ {printf "disk: %s free of %s (%s used) on %s\n", $4, $2, $5, $6}'; }
 # check cmd...: a step that must not stop the others
 check() { "$@" || failed=1; }
 in_dir() { (cd "$1" && shift && "$@") || failed=1; } # in_dir DIR cmd...: check, in another directory
@@ -208,6 +209,11 @@ cli_extras() {
   step "cli tests that need root (under sudo)"
   PB_TESTWRAPPER_SAVE="$events/root.jsonl" check ../tools/cli-root-tests.sh "${run[@]}"
   [ -z "$RUN" ] || return 0
+  # Make room first: the container installs pull images and cross-compile cmd/pb twice, on a disk the -race builds, the root run's
+  # second build cache and the restored Go cache already filled.
+  docker system prune -af >/dev/null 2>&1 || true
+  go clean -testcache
+  rm -rf /tmp/go-build* /tmp/pb-root-gocache /tmp/pb-root-gopath 2>/dev/null || true
   step "cli container installs and Windows executable branding" # pulls images and installs OpenSSH in them; cross-compiles cmd/pb twice
   PB_CONTAINER_TESTS=1 PB_WINRES_BUILD_CHECK=1 check run_go container-install --verbose -count=1 -timeout 30m -run '^TestInstallerInstallsOpenSSHInMinimalContainers$' ./tools
   PB_CONTAINER_TESTS=1 PB_WINRES_BUILD_CHECK=1 check run_go winres --verbose -count=1 -timeout 30m -run '^TestBuiltWindowsExecutableNamesPaperboat$' ./tools/mkwinres

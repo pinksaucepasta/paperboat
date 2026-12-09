@@ -115,7 +115,7 @@ jobs:
           command: |
             keep=$(( ($(date +%s) - $(stat -c %Y /tmp/go-cache-restored)) / 60 + 120 ))
             find ~/.cache/go-build -type f -mmin +"$keep" -delete
-            du -sh ~/.cache/go-build ~/go/pkg/mod
+            du -sh ~/.cache/go-build ~/go/pkg/mod; df -h /
       - save_cache:
           key: go-<< parameters.job >>-{{ checksum ".go-version" }}-{{ checksum "go.work.sum" }}-{{ epoch }}
           paths:

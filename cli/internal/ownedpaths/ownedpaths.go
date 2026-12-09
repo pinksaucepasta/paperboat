@@ -45,7 +45,7 @@ var hostRuntime = Tree{
 	"machine-control.json": nil, ".machine-control-*": nil, "network-fingerprint-secret.json": nil,
 	".network-fingerprint-secret-*": nil, "peer-endpoint.json": nil, ".peer-endpoint-*": nil,
 	"renewal-refused.json": nil, "renewal-backoff.json": nil, "candidate-output.log": nil, ".runtime-identity-renewal.lock": nil,
-	"bandwidth-usage.json": nil, "*-bandwidth-usage.json": nil, "*-offline-audit.json": nil, "*-offline-audit.json.adopt": nil, "bootstrap-resume.json": nil, "enrollment-token": nil,
+	"bandwidth-usage.json": nil, "*-bandwidth-usage.json": nil, "bandwidth-usage-flows.json": nil, "*-bandwidth-usage-flows.json": nil, "*-offline-audit.json": nil, "*-offline-audit.json.adopt": nil, "bootstrap-resume.json": nil, "enrollment-token": nil,
 	"state.db": nil, "state.db-wal": nil, "state.db-shm": nil, "state.db-journal": nil, "state.db.reset-*": nil,
 	"hostd-startup-error.log": nil, "carrier-startup-error.log": nil, "availability-policy.json": nil,
 	"authorization": {"jwks.json": nil, "*-jwks.json": nil},

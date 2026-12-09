@@ -6,13 +6,15 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
 const (
-	// MaxCommand bounds a recorded command line; MaxSealedCommand its sealed form (encapsulated key, line, tag).
-	MaxCommand       = 1024
-	MaxSealedCommand = 2048
-	encapsulatedKey  = 32 // DHKEM(X25519)
+	// MaxCommand bounds a recorded command line; wire.MaxCommandSealedBytes its sealed form (encapsulated key, line,
+	// tag).
+	MaxCommand      = 1024
+	encapsulatedKey = 32 // DHKEM(X25519)
 )
 
 func commandContext(recordingID string, generation int64) (info, aad []byte) {
@@ -43,7 +45,7 @@ func SealCommand(teamPublicKey []byte, recordingID string, generation int64, com
 
 // OpenCommand opens SealCommand's output with the team recording private key of the same generation.
 func OpenCommand(teamPrivateKey []byte, recordingID string, generation int64, sealed []byte) (string, error) {
-	if len(sealed) <= encapsulatedKey || len(sealed) > MaxSealedCommand {
+	if len(sealed) <= encapsulatedKey || len(sealed) > wire.MaxCommandSealedBytes {
 		return "", ErrInvalid
 	}
 	private, err := hpke.DHKEM(ecdh.X25519()).NewPrivateKey(teamPrivateKey)

@@ -77,11 +77,12 @@ func TestChildEnvironmentIsFresh(t *testing.T) {
 	t.Setenv("SUDO_USER", "root")
 	t.Setenv("PAPERBOAT_ENROLLMENT_CREDENTIAL", "pbe_secret")
 	t.Setenv("LD_PRELOAD", "/tmp/evil.so")
+	t.Setenv("PAPERBOAT_NO_PROXY", "api.example.test") // proxy policy stays the administrator's (L10: no exemption of ours)
 	account := childAccount{Name: "alice", UID: 1000, GID: 1000, Home: "/home/alice", Shell: "/bin/zsh"}
 	record := statedir.Install{LoginUser: "alice", ControlURL: "https://control.example"}
 	environment := childEnvironment(account, record, false, "en_US.UTF-8", map[string]string{hostservice.SupervisorFDEnv: "3"})
 	joined := strings.Join(environment, "\n")
-	for _, forbidden := range []string{"SUDO_USER", "PAPERBOAT_ENROLLMENT_CREDENTIAL", "LD_PRELOAD", "pbe_secret", usermode.Env} {
+	for _, forbidden := range []string{"SUDO_USER", "PAPERBOAT_ENROLLMENT_CREDENTIAL", "LD_PRELOAD", "pbe_secret", "PROXY", usermode.Env} {
 		if strings.Contains(joined, forbidden) {
 			t.Fatalf("environment carries %s:\n%s", forbidden, joined)
 		}

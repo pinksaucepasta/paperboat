@@ -1622,10 +1622,11 @@ type FlowEvent struct {
 }
 
 type FlowIngestHour struct {
-	MachineID string
-	Hour      time.Time
-	Rows      int32
-	Dropped   int64
+	MachineID   string
+	WorkspaceID string
+	Hour        time.Time
+	Rows        int32
+	Dropped     int64
 }
 
 type GithubNativeLink struct {

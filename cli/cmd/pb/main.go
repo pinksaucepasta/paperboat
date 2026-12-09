@@ -872,7 +872,7 @@ func localFileTransferSenderFromEnvironment() (*filetransfer.LocalSender, error)
 	if err != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() || port == "" {
 		return nil, errors.New("Paperboat host-local file transfer endpoint is not loopback")
 	}
-	token, err := readOwnerOnlyFile(tokenPath, 1024)
+	token, err := readRuntimeStateFile(tokenPath, 1024)
 	if err != nil {
 		return nil, fmt.Errorf("read Paperboat host-local file transfer token: %w", err)
 	}

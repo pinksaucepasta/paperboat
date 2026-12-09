@@ -12,9 +12,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/shared/envname"
 	"github.com/spf13/cobra"
@@ -96,7 +98,7 @@ func readEnvHookRecord(command *cobra.Command) (envHookRecord, error) {
 	if err != nil {
 		return record, err
 	}
-	data, err := readOwnerOnlyFile(path, 4096)
+	data, err := readRuntimeStateFile(path, 4096)
 	if err != nil {
 		return record, err
 	}
@@ -125,11 +127,16 @@ func withRecipeVaults(ctx context.Context, command *cobra.Command, result envHoo
 	}
 	values, err := withRecipeVaultValues(ctx, command, result.values)
 	if err != nil {
-		return envHookResult{reason: err.Error(), err: err} // pb env run tells a final refusal from an outage (P-21)
+		return envHookResult{reason: err.Error(), err: recipeFetchError{err}} // pb env run tells a final refusal from an outage (P-21)
 	}
 	result.values = values
 	return result
 }
+
+// recipeFetchError marks a failure of this load's own recipe vault fetch, so pb env run does not ask again.
+type recipeFetchError struct{ error }
+
+func (e recipeFetchError) Unwrap() error { return e.error }
 
 // loadEnvironmentNames asks the same runtime for the names only (`pb env names`).
 func loadEnvironmentNames(ctx context.Context, command *cobra.Command, record envHookRecord) envHookResult {
@@ -179,6 +186,7 @@ func requestShellEnvironment(ctx context.Context, endpoint, token, path string, 
 		} `json:"data"`
 		Error *struct {
 			Code string `json:"code"`
+			Kind string `json:"kind"`
 		} `json:"error"`
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, 2<<20)).Decode(&envelope); err != nil {
@@ -187,17 +195,25 @@ func requestShellEnvironment(ctx context.Context, endpoint, token, path string, 
 	if response.StatusCode == http.StatusOK && envelope.Data != nil {
 		return envHookResult{values: envelope.Data.Values, names: envelope.Data.Names}
 	}
-	code := ""
+	code, kind := "", ""
 	if envelope.Error != nil {
-		code = envelope.Error.Code
+		code, kind = envelope.Error.Code, envelope.Error.Kind
 	}
 	switch code {
+	case envinject.ShellEnvironmentAccessEnded: // final: no fallback to a local copy
+		if !envinject.KnownAccessEndedKind(kind) {
+			kind = "refused"
+		}
+		ended := &envinject.AccessEndedError{Kind: kind}
+		return envHookResult{reason: ended.Error(), err: ended}
 	case "account_mismatch":
 		return envHookResult{quiet: true}
 	case "names_listing_disabled":
 		return envHookResult{disabled: true}
 	case "environment_pending":
 		return envHookResult{reason: "ENV needs Paperboat online, or run `pb env unlock` (delivery to this machine is pending)"}
+	case envinject.LaunchNoticeOffline:
+		return envHookResult{reason: "Paperboat is unreachable and ENV needs it online; try again when this machine is online"}
 	case "environment_undeliverable":
 		return envHookResult{reason: "ENV delivery to this machine failed; see `pb env host show`"}
 	}
@@ -211,7 +227,7 @@ func workerLocalEndpoint() (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	data, err := readOwnerOnlyFile(filepath.Join(stateRoot, "runtime", "worker-local.json"), 4096)
+	data, err := readRuntimeStateFile(filepath.Join(stateRoot, "runtime", "worker-local.json"), 4096)
 	if err != nil {
 		return "", "", err
 	}
@@ -222,11 +238,11 @@ func workerLocalEndpoint() (string, string, error) {
 	if err := json.Unmarshal(data, &local); err != nil || local.Schema != "paperboat.worker-local/v1" {
 		return "", "", errors.New("invalid worker-local descriptor")
 	}
-	host, _, err := net.SplitHostPort(local.ListenAddress)
-	if err != nil || host != "127.0.0.1" && host != "::1" {
-		return "", "", errors.New("worker-local address is not loopback")
+	host, port, err := net.SplitHostPort(local.ListenAddress)
+	if number, portErr := strconv.Atoi(port); err != nil || host != "127.0.0.1" && host != "::1" || portErr != nil || number < 1 || number > 65535 {
+		return "", "", errors.New("worker-local address is not a loopback address with a port")
 	}
-	token, err := readOwnerOnlyFile(filepath.Join(stateRoot, "runtime", "local-control-token"), 1024)
+	token, err := readRuntimeStateFile(filepath.Join(stateRoot, "runtime", "local-control-token"), 1024)
 	if err != nil || strings.TrimSpace(string(token)) == "" {
 		return "", "", errors.Join(errors.New("worker control token unavailable"), err)
 	}

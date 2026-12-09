@@ -49,6 +49,7 @@ cleanup() {
   set +e
   sudo chmod 1777 /tmp
   sudo chown -R "$caller" "$clidir" 2>/dev/null
+  sudo rm -rf /tmp/pb-root-gocache /tmp/pb-root-gopath # root's own build and module caches: a second copy of the cli build, never read again
   if [ "$(uname -s)" = Linux ]; then
     sudo systemctl disable --now paperboat-machineguard.service paperboat-machineguard-deny.service 2>/dev/null
     sudo rm -rf $guard_paths $install_created

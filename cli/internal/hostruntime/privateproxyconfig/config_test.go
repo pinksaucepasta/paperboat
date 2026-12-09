@@ -29,7 +29,7 @@ func (f *fakeAdapter) Snapshot(context.Context) (json.RawMessage, error) {
 	defer f.mu.Unlock()
 	return json.Marshal(f.state)
 }
-func (f *fakeAdapter) Install(_ context.Context, pac string) error {
+func (f *fakeAdapter) Install(_ context.Context, _ json.RawMessage, pac string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.state = pac
@@ -39,7 +39,7 @@ func (f *fakeAdapter) Install(_ context.Context, pac string) error {
 	f.installs++
 	return f.installErr
 }
-func (f *fakeAdapter) Owns(_ context.Context, pac string) (bool, error) {
+func (f *fakeAdapter) Owns(_ context.Context, _ json.RawMessage, pac string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.state == pac, nil
@@ -169,12 +169,12 @@ func TestManagerConcurrentInstallIsIdempotent(t *testing.T) {
 	}
 }
 
-func (f *fakeAdapter) OwnsTransition(ctx context.Context, oldURL, newURL string) (bool, error) {
-	owned, err := f.Owns(ctx, oldURL)
+func (f *fakeAdapter) OwnsTransition(ctx context.Context, _ json.RawMessage, oldURL, newURL string) (bool, error) {
+	owned, err := f.Owns(ctx, nil, oldURL)
 	if err != nil || owned {
 		return owned, err
 	}
-	return f.Owns(ctx, newURL)
+	return f.Owns(ctx, nil, newURL)
 }
 
 func TestManagerRefreshPreservesOriginalStateAndAvoidsChurn(t *testing.T) {
@@ -310,7 +310,7 @@ func (f *fakeAdapter) OwnsRestoration(ctx context.Context, prior json.RawMessage
 	if err != nil || matches {
 		return matches, err
 	}
-	return f.OwnsTransition(ctx, pacURL, previousPACURL)
+	return f.OwnsTransition(ctx, nil, pacURL, previousPACURL)
 }
 
 func TestManagerInitialInstallFailurePreservesExternalChanges(t *testing.T) {

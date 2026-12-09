@@ -18,8 +18,10 @@ import (
 )
 
 const (
-	// MaxBatch is the server's per-request bound.
+	// MaxBatch and MaxBody are the server's per-request bounds: events and body bytes (a batch of exec starts,
+	// each with its sealed command line, reaches MaxBody well before MaxBatch).
 	MaxBatch       = 500
+	MaxBody        = 1 << 20
 	uploadTimeout  = 15 * time.Second
 	firstRetry     = 5 * time.Second
 	maximumRetry   = 5 * time.Minute
@@ -123,15 +125,39 @@ func (u *Uploader) Flush(ctx context.Context) error {
 		if len(batch) == 0 {
 			return nil
 		}
-		if err := u.send(ctx, batch); err != nil {
+		body, n, err := batchBody(batch)
+		if err != nil {
 			return err
 		}
-		if err := u.Queue.Remove(len(batch)); err != nil {
+		if err := u.send(ctx, body, n); err != nil {
 			return err
 		}
-		pending -= len(batch)
+		if err := u.Queue.Remove(n); err != nil {
+			return err
+		}
+		pending -= n
 	}
 	return nil
+}
+
+// batchBody is the upload body of the oldest events of batch that fit in MaxBody (always at least one), and how many.
+func batchBody(batch []Event) ([]byte, int, error) {
+	body := []byte(`{"events":[`)
+	n := 0
+	for _, event := range batch {
+		line, err := json.Marshal(event)
+		if err != nil {
+			return nil, 0, err
+		}
+		if n > 0 && len(body)+1+len(line)+2 > MaxBody {
+			break
+		}
+		if n > 0 {
+			body = append(body, ',')
+		}
+		body, n = append(body, line...), n+1
+	}
+	return append(body, "]}"...), n, nil
 }
 
 // dropUnacceptable removes events the server can no longer accept (older than MaxAge), so one
@@ -152,13 +178,8 @@ func (u *Uploader) dropUnacceptable() {
 	}
 }
 
-func (u *Uploader) send(ctx context.Context, batch []Event) error {
-	body, err := json.Marshal(struct {
-		Events []Event `json:"events"`
-	}{batch})
-	if err != nil {
-		return err
-	}
+// send posts body, which holds count events.
+func (u *Uploader) send(ctx context.Context, body []byte, count int) error {
 	path := uploadPathBase + url.PathEscape(u.MachineID) + "/audit-backlog"
 	ctx, cancel := context.WithTimeout(ctx, uploadTimeout)
 	defer cancel()
@@ -201,8 +222,8 @@ func (u *Uploader) send(ctx context.Context, batch []Event) error {
 		} `json:"data"`
 	}
 	result := &envelope.Data
-	if err := json.Unmarshal(answer, &envelope); err != nil || result.Accepted < 0 || result.Duplicates < 0 || result.Accepted+result.Duplicates != len(batch) {
-		return fmt.Errorf("offline audit upload: the answer does not account for %d events", len(batch))
+	if err := json.Unmarshal(answer, &envelope); err != nil || result.Accepted < 0 || result.Duplicates < 0 || result.Accepted+result.Duplicates != count {
+		return fmt.Errorf("offline audit upload: the answer does not account for %d events", count)
 	}
 	return nil
 }

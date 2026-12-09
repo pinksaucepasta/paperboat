@@ -4,6 +4,8 @@ package runtime
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 )
 
@@ -21,6 +24,7 @@ type fakeOwnerShellEnvironment struct {
 	values []string
 	names  []EnvironmentName
 	err    error
+	stale  bool // the values are the last answer kept while Paperboat was unreachable
 }
 
 func (f *fakeOwnerShellEnvironment) OwnerEnvironmentNames(_ context.Context, workspace, account string) ([]EnvironmentName, error) {
@@ -33,7 +37,7 @@ func (f *fakeOwnerShellEnvironment) OwnerEnvironmentNames(_ context.Context, wor
 	return f.names, f.err
 }
 
-func (f *fakeOwnerShellEnvironment) OwnerShellEnvironment(_ context.Context, workspace, account string) ([]string, error) {
+func (f *fakeOwnerShellEnvironment) OwnerShellEnvironment(_ context.Context, workspace, account string) ([]string, bool, error) {
 	f.mu.Lock()
 	f.calls++
 	f.mu.Unlock()
@@ -41,9 +45,9 @@ func (f *fakeOwnerShellEnvironment) OwnerShellEnvironment(_ context.Context, wor
 		<-f.block
 	}
 	if account != "acct_owner" {
-		return nil, errShellEnvironmentAccount
+		return nil, false, errShellEnvironmentAccount
 	}
-	return f.values, f.err
+	return f.values, !f.stale, f.err
 }
 
 func serveShellEnvironment(handler http.Handler, token, body string) *httptest.ResponseRecorder {
@@ -159,5 +163,37 @@ func TestShellEnvironmentNamesNeverCarryValuesAndHonourTheSetting(t *testing.T) 
 	source.err = &envinject.DeliveryError{Cause: envinject.ErrNotReady}
 	if got := serveShellEnvironmentNames(handler, "secret", body); got.Code != http.StatusServiceUnavailable || !strings.Contains(got.Body.String(), envinject.LaunchNoticePending) {
 		t.Fatalf("pending: %d %s", got.Code, got.Body.String())
+	}
+}
+
+// A kept answer (Paperboat unreachable) is reused only as long as a failure would be, never for the success TTL.
+func TestShellEnvironmentKeepsAStaleAnswerOnlyAsLongAsAFailure(t *testing.T) {
+	source := &fakeOwnerShellEnvironment{values: []string{"A=1"}, stale: true}
+	handler := newShellEnvironmentHandler(source, "secret").(*shellEnvironmentHandler)
+	now := time.Unix(1000, 0)
+	handler.now = func() time.Time { return now }
+	for range 2 {
+		serveShellEnvironment(handler, "secret", `{"workspace_id":"personal","account_id":"acct_owner"}`)
+	}
+	now = now.Add(shellEnvironmentFailureTTL + time.Second)
+	serveShellEnvironment(handler, "secret", `{"workspace_id":"personal","account_id":"acct_owner"}`)
+	if source.calls != 2 {
+		t.Fatalf("a kept answer was reused past the failure TTL: calls=%d", source.calls)
+	}
+}
+
+// A typed nil *api.APIError in the tree is not a final refusal and does not panic.
+func TestEnvironmentAccessEndedIgnoresATypedNilAPIError(t *testing.T) {
+	var refusal *api.APIError
+	if kind, ok := environmentAccessEnded(errors.Join(envinject.ErrNotReady, refusal)); ok {
+		t.Fatalf("typed nil read as final: %s", kind)
+	}
+}
+
+// A final answer anywhere in a joined tree wins over a non-final one found first.
+func TestEnvironmentAccessEndedFindsAFinalAnswerAnywhereInTheTree(t *testing.T) {
+	err := errors.Join(&api.APIError{Status: http.StatusServiceUnavailable, Code: "authorization_unavailable"}, fmt.Errorf("layers: %w", &api.APIError{Status: http.StatusNotFound, Code: "not_found_or_forbidden"}))
+	if kind, ok := environmentAccessEnded(&envinject.DeliveryError{Cause: err}); !ok || kind != envinject.AccessRemoved {
+		t.Fatalf("kind %q %v", kind, ok)
 	}
 }

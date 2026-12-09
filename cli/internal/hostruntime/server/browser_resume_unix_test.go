@@ -195,11 +195,13 @@ func TestResumedBrowserStreamReplaysTheMissedOutputThenFollowsTheFeed(t *testing
 	cursor := f.latest(uint64(len("first")))
 	f.outage()
 	end := f.latest(cursor + uint64(len("2000\n"))*1000)
-	for now := f.latest(end); ; end = now { // settle once seq finishes
+	for { // settle once seq finishes
 		time.Sleep(100 * time.Millisecond)
-		if now = f.latest(end); now == end {
+		now := f.latest(end)
+		if now == end {
 			break
 		}
+		end = now
 	}
 
 	stream := f.open(f.owner, cursor)
