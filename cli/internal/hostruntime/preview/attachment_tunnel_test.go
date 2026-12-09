@@ -50,7 +50,13 @@ func TestEdgeTunnelEndpointIsUsedOnlyWhenParseURLAccepts(t *testing.T) {
 		a := machineAttachmentAdmission(t, store, now, identityValue, endpoints)
 		a.Schema, a.Kind, a.AttachmentGeneration, a.Endpoint = PreviewTunnelSchemaV1, PreviewCarrierAttachmentKind, 1, "https://api.example.test"
 		a.ConfigContentHash = "sha256:" + strings.Repeat("ab", 32)
+		b := &a.Binding
+		b.PreviewID, b.OperationID, b.OwnerMachineID, b.OwnerSessionID, b.RouteID = "preview_1", "operation_1", b.HostID, "owner_session_1", "route_1"
+		b.LeaseGeneration, b.RouteGeneration = 1, 1
 		return a.Validate(now)
+	}
+	if err := validate([]string{"h3://edge.example.test:7272", "h2://edge.example.test:7272"}); err != nil {
+		t.Fatalf("admission without a tunnel: %v", err) // so each refusal below is the tunnel entry's
 	}
 	for _, c := range []struct {
 		name, tunnel string
