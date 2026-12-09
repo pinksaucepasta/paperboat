@@ -77,7 +77,9 @@ class Row(unittest.TestCase):
         self.assertEqual(tuple(test.platforms), (P.LINUX,))
         self.assertEqual(test.needs, ('account:2', 'team', 'devices:5'))
         self.assertEqual(set(test.breaks), {'foreign-team', 'sso-not-enforced', 'store-down'})
-        self.assertTrue(test.operator, 'the billing checks run a browser on the controller, one cell at a time')
+        # copies run at the same time: only the SSO-team steps take turns (smoke_g39.team_lock), and the billing
+        # browsers run on the cell's browser runner
+        self.assertFalse(test.operator)
         self.assertLessEqual(test.timeout, 3600)
 
     def test_every_host_is_claimed_before_any_fixture_is_read(self):
@@ -160,6 +162,14 @@ class Business(unittest.TestCase):
         self.assertEqual(len(parts['s3']), 3)
         self.assertEqual(sum(len(found) for found in parts.values()), len(BUSINESS))
 
+    def test_the_identity_parts_run_on_the_sso_team_through_the_owners_profile(self):
+        arguments = g39.identity_arguments('sso-team', 'https://api.example.test', '/w/sso-admin/pb', 'ssh b', 'user_m')
+        self.assertEqual(arguments[arguments.index('--team') + 1], 'sso-team')
+        self.assertEqual(arguments[arguments.index('--parts') + 1], 'identity')
+        self.assertEqual(arguments[arguments.index('--pb') + 1], '/w/sso-admin/pb')
+        self.assertEqual(arguments[arguments.index('--member') + 1], 'user_m')
+        self.assertIn('--identity-commands', arguments)
+
     def test_the_command_line_wires_both_machines_the_store_and_the_identity_commands(self):
         arguments = g39.business_arguments('smoke-team', 'https://api.example.test', '/usr/local/bin/pb',
                                            SimpleNamespace(name='biz-1'), SimpleNamespace(name='peer-1'),
@@ -170,7 +180,8 @@ class Business(unittest.TestCase):
         self.assertEqual(arguments[arguments.index('--peer-cmd') + 1], 'ssh b env X=1')
         self.assertEqual(arguments[arguments.index('--s3-origin') + 1], '127.0.0.1:7070')
         self.assertEqual(arguments[arguments.index('--s3-list-cmd') + 1], 'ssh a sudo -n docker exec -i vgw')
-        self.assertIn('--identity-commands', arguments)
+        self.assertEqual(arguments[arguments.index('--parts') + 1], 'business')  # the identity parts run on the SSO team
+        self.assertNotIn('--identity-commands', arguments)
 
     def test_the_ssh_prefix_keeps_the_hosts_own_options_and_adds_the_environment(self):
         device = Shell()
@@ -237,8 +248,9 @@ class Wiring(unittest.TestCase):
             asked[env] = smoke
             return '~/x'
         with mock.patch.object(config, 'setting', side_effect=setting):
-            S.smoke_team(), S.operator_state(), S.member_state(), S.s3_image()
+            S.smoke_team(), S.operator_state(), S.member_state(), S.s3_image(), S.sso_team()
         self.assertEqual(asked, {'E2E_SMOKE_TEAM': 'PAPERBOAT_SMOKE_TEAM', 'E2E_SMOKE_OPERATOR_STATE': 'SMOKE_OPERATOR_STATE',
+                                 'E2E_SSO_TEAM': 'SMOKE_SSO_TEAM',
                                  'E2E_SMOKE_MEMBER_STATE': 'SMOKE_MEMBER_STATE',
                                  'E2E_S3_IMAGE': 'SMOKE_F19_S3_IMAGE'})
 
@@ -472,3 +484,97 @@ class TwoAccounts(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SharedTeam(unittest.TestCase):
+    """The SSO team is the one fixture copies share: its steps take turns under one controller lock."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        patcher = mock.patch.object(S, 'LOCKS', Path(directory.name))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_two_copies_take_turns_and_a_third_team_does_not_wait(self):
+        t = mock.MagicMock()
+        inside, overlap, entered = [], [], threading.Event()
+
+        def copy(team, hold):
+            with S.team_lock(t, team):
+                inside.append(team)
+                if len([name for name in inside if name == team]) > 1:
+                    overlap.append(team)
+                entered.set()
+                hold.wait(5)
+                inside.remove(team)
+        hold, other_hold = threading.Event(), threading.Event()
+        first = threading.Thread(target=copy, args=('sso-a', hold))
+        first.start()
+        entered.wait(5)
+        second = threading.Thread(target=copy, args=('sso-a', other_hold))
+        second.start()
+        third_done = threading.Event()
+        threading.Thread(target=lambda: (S.team_lock(t, 'sso-b').__enter__(), third_done.set())).start()
+        self.assertTrue(third_done.wait(5), 'another team waited for this one')
+        self.assertEqual(inside.count('sso-a'), 1)  # the second copy waits
+        hold.set()
+        other_hold.set()
+        first.join(5)
+        second.join(5)
+        self.assertEqual(overlap, [])
+
+    def test_jit_is_switched_on_through_the_api_with_the_owners_token(self):
+        seen = {}
+
+        class Response:
+            def __init__(self, body):
+                self.body = body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return self.body
+
+        def opener(request, timeout):
+            seen.update(url=request.full_url, method=request.get_method(), body=json.loads(request.data),
+                        auth=request.get_header('Authorization'))
+            return Response(json.dumps({'data': {'sso': {'jit': True}}}).encode())
+        with mock.patch.object(config, 'api_url', return_value='https://api.example.test'):
+            self.assertTrue(S.set_jit(mock.MagicMock(), 'tok', 'sso-team', opener=opener))
+        self.assertEqual(seen, {'url': 'https://api.example.test/v1/teams/sso-team/identity/sso', 'method': 'PUT',
+                                'body': {'jit': True}, 'auth': 'Bearer tok'})
+
+
+
+class JoinTeam(unittest.TestCase):
+    def test_the_second_account_joins_by_invitation_and_a_cleanup_takes_it_out_again(self):
+        t = Ticket()
+        admin = mock.MagicMock()
+        state = {'generation': 7, 'members': [{'account_id': 'user_m', 'active': True}]}
+        admin.json.side_effect = lambda *a, **k: {'invitation_id': 'inv_1'} if a[1] == 'invite' else state
+        member = SimpleNamespace(email='m@example.test', account_id='user_m', role='member')
+        device = mock.MagicMock(label='member-machine')
+        device.pb.return_value = SimpleNamespace(code=0, stderr='')
+        leave = identity.join_team(t, admin, 'sso-team', member, device)
+        device.pb.assert_called_once_with('team', 'accept', 'inv_1', timeout=90)
+        self.assertEqual(len(t.cleanups), 1)
+        leave()
+        admin.run.assert_called_with('team', 'remove', 'sso-team', 'user_m', '--generation', '7', '--json', timeout=90)
+        state['members'] = []  # never joined: the invitation is cancelled instead
+        leave()
+        admin.run.assert_called_with('team', 'cancel-invite', 'sso-team', 'inv_1', timeout=90)
+
+    def test_a_failed_accept_fails_the_step_after_the_cleanup_is_registered(self):
+        t = Ticket()
+        admin = mock.MagicMock()
+        admin.json.return_value = {'invitation_id': 'inv_1'}
+        device = mock.MagicMock(label='m')
+        device.pb.return_value = SimpleNamespace(code=1, stderr='seat limit')
+        with self.assertRaisesRegex(V.CheckFailed, 'seat limit'):
+            identity.join_team(t, admin, 'sso-team', SimpleNamespace(email='e', account_id='a', role='member'), device)
+        self.assertEqual(len(t.cleanups), 1)

@@ -309,10 +309,40 @@ async function main(argv) {
     if (!sandbox || !testPortalURL(page.url())) throw new Error("refusing to continue: not a Stripe test-mode customer portal")
   }
 
+  // A console button that opens the portal: the click, the console's portal request and its answer, then Stripe's page.
+  // When the page never gets there the error says which of them stopped (G-39 2026-12-08: the browser stayed on /billing
+  // for 90 s and nothing told a lost click, a failed request, a page that never navigated and a slow Stripe apart).
+  async function clickToPortal(button) {
+    const stripe = [], errors = []
+    const onRequest = (r) => { if (/^https:\/\/billing\.stripe\.com\//.test(r.url())) stripe.push(r.url()) }
+    const onConsole = (m) => { if (m.type() === "error") errors.push(m.text().replace(/\s+/g, " ").slice(0, 120)) }
+    page.on("request", onRequest)
+    page.on("console", onConsole)
+    try {
+      await button.waitFor({ state: "visible", timeout: 60000 })
+      const answer = page.waitForResponse((r) => r.request().method() === "POST" && /\/api\/v1\/billing\/.*\/portal$/.test(new URL(r.url()).pathname), { timeout: 60000 }).catch(() => null)
+      await button.click({ timeout: 60000 })
+      const response = await answer
+      if (!response) throw new Error("the console sent no portal request within 60 s of the click")
+      const body = await response.json().catch(() => null)
+      const url = body?.data?.url ?? body?.url
+      if (response.status() !== 200 || !url) throw new Error(`the console's portal request answered ${response.status()}${url ? "" : " without a portal URL"}`)
+      try {
+        await enteredPortal()
+      } catch (error) {
+        const where = stripe.length ? `Stripe's portal did not load (${stripe.length} requests to billing.stripe.com)` : "the page never navigated to the portal URL"
+        const logged = errors.length ? `; console errors: ${errors.slice(-3).join(" | ")}` : ""
+        throw new Error(`portal request 200 with a URL, but ${where}${logged}: ${String(error?.message ?? error).split("\n")[0]}`)
+      }
+    } finally {
+      page.off("request", onRequest)
+      page.off("console", onConsole)
+    }
+  }
+
   async function openPortal() {
     await openPlan()
-    await main_().getByRole("button", { name: "Manage billing" }).click({ timeout: 60000 })
-    await enteredPortal()
+    await clickToPortal(main_().getByRole("button", { name: "Manage billing" }))
   }
 
   async function teamCheckout(id, seats) {
@@ -409,8 +439,7 @@ async function main(argv) {
   async function portal(action) {
     await openPlan()
     const label = { month: /^Switch to monthly/, year: /^Switch to yearly/, cancel: "Cancel plan", keep: "Keep plan" }[action]
-    await main_().getByRole("button", { name: label }).click({ timeout: 60000 })
-    await enteredPortal()
+    await clickToPortal(main_().getByRole("button", { name: label }))
     add(`'${action}' opens Stripe's test-mode portal`, true)
     const click = (locator) => locator.first().click({ timeout: 60000 })
     if (action === "month" || action === "year") {
@@ -455,7 +484,9 @@ async function main(argv) {
     const where = page.url().split("?")[0].replace(origin, "").slice(0, 60)
     const why = String(error?.message ?? error).split("\n")[0].replace(/(https?:\/\/[^\s?"']+)\?[^\s"']*/g, "$1").slice(0, 160)
     add(`${command} ${argument ?? ""} completed`, false, `${why} (on ${where})`)
-    if (process.env.BILLING_SHOT) await page.screenshot({ path: process.env.BILLING_SHOT, fullPage: true }).catch(() => {})
+    // a failure always keeps what the page showed: BILLING_SHOT, else the smoke's results directory
+    const shot = process.env.BILLING_SHOT || (process.env.SMOKE_RESULTS_DIR ? `${process.env.SMOKE_RESULTS_DIR}/billing-${command}-${argument ?? ""}-${Date.now()}.png` : "")
+    if (shot) await page.screenshot({ path: shot, fullPage: true }).catch(() => {})
   } finally {
     await browser.close()
   }

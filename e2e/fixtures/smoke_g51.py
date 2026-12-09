@@ -187,12 +187,28 @@ def clear(tag):
     return f"sudo -n docker ps -aq --filter name=^fx-[a-z0-9-]*-{tag} | xargs -r sudo -n docker rm -f"
 
 
-def delete_accounts(results, directory=None):
-    """Deletes the throwaway accounts whose login a killed smoke left in this cell's TMPDIR (each by its own session: exact account)."""
+def browser_env(env):
+    """What fresh_account.mjs needs to run outside fixture_checks.py (which names them itself): the console origin and the
+    browser, from the smoke's environment `env` (and the controller's settings)."""
+    base = dict(os.environ, **(env or {}))
+    origin = base.get('SMOKE_CONSOLE_ORIGIN') or config.console_origin()
+    chromium = base.get('SMOKE_PW_CHROMIUM') or config.setting('SMOKE_PW_CHROMIUM', 'SMOKE_PW_CHROMIUM')
+    out = dict(base, ORIGIN=origin, PW_CHROMIUM=os.path.expanduser(chromium))
+    if base.get('SMOKE_PW_MODULE'):
+        out['PW_MODULE'] = os.path.expanduser(base['SMOKE_PW_MODULE'])
+    return out
+
+
+def delete_accounts(results, directory=None, env=None):
+    """Deletes the throwaway accounts whose login a killed smoke left in this cell's TMPDIR (each by its own session: exact
+    account). `env`: the smoke's environment (its browser settings; on 2026-12-08 this ran without ORIGIN and PW_CHROMIUM
+    and left an account behind)."""
     left = []
-    for state in sorted((Path(results) / 'tmp').glob('fx-*/state.json')):
+    states = sorted((Path(results) / 'tmp').glob('fx-*/state.json'))
+    run_env = browser_env(env) if states else None
+    for state in states:
         done = subprocess.run(['node', 'fresh_account.mjs', 'delete', str(state.parent)], cwd=directory or config.DEVICE_SMOKE,
-                              env=dict(os.environ, STATE=str(state)), capture_output=True, text=True, timeout=300)
+                              env=dict(run_env, STATE=str(state)), capture_output=True, text=True, timeout=300)
         left += [state.parent.name] if done.returncode else []
     if left:
         raise RuntimeError(f'throwaway accounts NOT deleted, logins kept in {Path(results) / "tmp"}: {left}')

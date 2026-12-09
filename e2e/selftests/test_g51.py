@@ -380,3 +380,27 @@ class ScopeTest(unittest.TestCase):
         result = runner.run('billing-topup', 3300)
         self.assertFalse(result.ok)
         self.assertIn('time ran out', result.detail)
+
+
+class LeftAccounts(unittest.TestCase):
+    def test_a_killed_checks_account_is_deleted_with_the_smokes_browser_settings(self):
+        """2026-12-08 r16: the delete ran without ORIGIN and PW_CHROMIUM and left fx-decl-... behind."""
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / 'tmp' / 'fx-decl-x-1' / 'state.json'
+            state.parent.mkdir(parents=True)
+            state.write_text('{}')
+            seen = []
+            done = SimpleNamespace(returncode=0)
+            with mock.patch.object(smoke.subprocess, 'run', side_effect=lambda argv, **k: seen.append((argv, k['env'])) or done), \
+                    mock.patch.object(config, 'setting', return_value='~/chrome'):
+                smoke.delete_accounts(directory, env={'SMOKE_CONSOLE_ORIGIN': 'https://console.example.test',
+                                                      'SMOKE_PW_CHROMIUM': '/x/remote_chrome.sh', 'SMOKE_BROWSER_HOST': 'h'})
+            (argv, env), = seen
+            self.assertEqual(argv[1:3], ['fresh_account.mjs', 'delete'])
+            self.assertEqual((env['ORIGIN'], env['PW_CHROMIUM'], env['SMOKE_BROWSER_HOST'], env['STATE']),
+                             ('https://console.example.test', '/x/remote_chrome.sh', 'h', str(state)))
+
+    def test_nothing_left_runs_nothing(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(smoke.subprocess, 'run') as run:
+            smoke.delete_accounts(directory)
+        run.assert_not_called()

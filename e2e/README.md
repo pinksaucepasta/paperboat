@@ -648,15 +648,24 @@ controller they run as subprocesses. A step passes on exit 0, no `FAIL` line or 
 | `pb reset` then `pb pair` (+ the old record checked from the other machine in between), revoke | `reset_lifecycle.py`, `machine_lifecycle.py revoke` | the peer, then the owner's machine |
 | team commands and the refusals of one account alone | `team_commands.py` | the owner's machine, on a team the cell buys (as G-23) |
 | invite/accept/decline/cancel, role, remove, leave, transfer ownership | `teammate_login.py`, `team_lifecycle.py --roles` | the owner's machine; the second account is a profile signed in with its 1-day token |
-| roles, SSO/SCIM status and commands, audit search and export, HTTPS and S3 streaming | `team_business.py --identity-commands` | the controller, against two machines of the smoke team's owner |
+| roles, machine access in the personal log, audit search and export, HTTPS and S3 streaming | `team_business.py --parts business` | the controller, against two machines of the cell's owner, on a second team the cell buys (never shared) |
+| SSO/SCIM status, setup links, Require SSO review/confirm, exempt, group-role map | `team_business.py --parts identity --identity-commands` | the controller, through a profile of the SSO team's owner (1-day token) on the biz peer, under the SSO team lock |
 | share/grant/approval/attach/transfer of a team machine with two accounts (not its suspension section: it writes the server database) | `team_two_account.py` | the controller, against the owner's machine and a fifth machine of the second account |
 | one pb per computer (F23-01): operator and root use it, a second OS user without administrator rights is refused | none (`fixtures/one_pb.py`; G-05 runs it on macOS and G-06 on Windows) | the owner's machine, with a throwaway user |
-| team billing: seats, invoices, cancel, yearly, top-up, refund, failed renewal | `billing_checks.py` through `fixture_checks.py <name>` | the controller (two chains, beside the rest of the row) |
+| team billing: seats, invoices, cancel, yearly, top-up, refund, failed renewal | `billing_checks.py` through `fixture_checks.py <name>` | the controller (two chains, beside the rest of the row); Chromium runs on the cell's browser runner (`remote_chrome.sh`) |
 
 SSO sign-in and Require SSO: `sso_windows.py` needs a Windows device and a controller browser, so the same sequence runs on a Linux device
 (`e2e/fixtures/identity.py`): `pb login` approved in the SSO user's console session, `pb team get` as that user, then a non-SSO member refused
 with `team_sso_required` while Require SSO is on, working when exempt and when it is off. The owner's side is an isolated profile with a 1-day token.
 The Windows run of `sso_windows.py` itself is not part of this row.
+
+The SSO team (`E2E_SSO_TEAM` / `SMOKE_SSO_TEAM`, default `paperboat-smoke-sso`: the operator's team whose WorkOS organization has the fixture
+IdP's SAML connection and the verified domain, with the SSO and SCIM add-ons) is the only fixture the copies share. Its steps run under one
+lock on the controller (`smoke_g39.team_lock`, an flock every cell process takes), so copies run at the same time and take turns only there:
+JIT provisioning on (the API; the SSO user becomes a member by signing in), the cell's second account invited and accepted with
+`pb team accept`, the identity parts, SSO sign-in, Require SSO, the as-found check; a cleanup takes the second account out again and turns
+Require SSO off. The SCIM group-role map needs a directory with a group on that organization (WorkOS: Custom SCIM v2.0, seeded with
+`tools/device-smoke/scim_idp.py`).
 
 The smoke's non-throwaway fixtures are read through settings (environment, else the operator-local `~/.config/paperboat-dev/targets.json` smoke
 values), copied once to the cell's own browser runner and never to a device: `E2E_SMOKE_TEAM` / `PAPERBOAT_SMOKE_TEAM` (the paid team),
@@ -665,9 +674,9 @@ values), copied once to the cell's own browser runner and never to a device: `E2
 `console_session.mjs sso <user> <fixture.json> <out>`; no default), `E2E_S3_IMAGE` / `SMOKE_F19_S3_IMAGE`. The audit stream's S3 store is a versitygw
 container on the host of the smoke owner's first machine (`--network host`, port 7070 on loopback); its keys are `~/.f19-s3ak` and `~/.f19-s3sk` on the
 controller, read by path, registered as secrets and written to 0600 files on that machine only. Cleanup removes the container and the key files,
-turns Require SSO off on the smoke team and removes the staged scripts. The billing checks need `SMOKE_STRIPE_SANDBOX_HOST` and
+turns Require SSO off on the SSO team and removes the staged scripts. The billing checks need `SMOKE_STRIPE_SANDBOX_HOST` and
 `SMOKE_STRIPE_SANDBOX_KEY_FILE` (the host that holds the key; the key is never read here): without them the row is SETUP-FAIL naming both.
-They make their own throwaway accounts and need `SMOKE_FIXTURE_HOST`, node and Chromium on the controller, so the row is an operator row (one cell at a time).
+They make their own throwaway accounts and need `SMOKE_FIXTURE_HOST` and node on the controller; their Chromium runs on the cell's browser runner.
 Sabotage: `foreign-team` (team_commands.py on a team the owner does not own), `sso-not-enforced`, `store-down`.
 Shared-setup rule: the accounts, the two owner machines, the team and the browser runner come from the harness fixtures in `needs`; the smoke
 owner's two machines are paired through `devices.provision`. The team-machine transfer and removal, `pb reset`, the re-pair and the revoke run last. The row needs five Linux machines (`devices:5`). Classification: LAST.

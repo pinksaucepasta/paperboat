@@ -515,9 +515,10 @@ def windows_main(c, a):
     owner = c.pbj('team', 'get', a.team).get('owner_account')
     start = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 5))
     member = roles(c, a.team)
-    identity(c, a.team)
-    if a.identity_commands:
-        identity_commands(c, a.team, member or a.member)
+    if a.parts == 'all':
+        identity(c, a.team)
+        if a.identity_commands:
+            identity_commands(c, a.team, member or a.member)
     if a.alias and a.peer_cmd:
         machine_access(c, start)
     search(c, start, owner)
@@ -535,6 +536,9 @@ def main():
     p.add_argument('--api', default=os.environ.get('PB_API'), required='PB_API' not in os.environ, help='the API origin, e.g. https://api.example.test (or PB_API)')
     p.add_argument('--member', default='', help='the member whose role changes (not directory-managed)')
     p.add_argument('--identity-commands', action='store_true', help='also run sso setup/enforce/exempt and scim setup/map (C255-C260); only on a team the check owns')
+    p.add_argument('--parts', choices=('all', 'business', 'identity'), default='all',
+                   help='business: roles, access, audit search/export/streams (any Team-plan team); identity: SSO and SCIM status '
+                        'and, with --identity-commands, the commands (a team with the SSO and SCIM add-ons); all: both')
     p.add_argument('--streaming', action='store_true', help='on Windows also run HTTPS/S3 streaming with controller-side receivers')
     p.add_argument('--alias', default='', help='this machine\'s name, for the F19-07 access steps')
     p.add_argument('--peer-alias', default='', help='a second throwaway machine of the account (F19-07)')
@@ -551,16 +555,36 @@ def main():
         c.close()
 
 
+def other_member(c, team):
+    """The first active member who is not the owner (the one --identity-commands exempts when --member is not given)."""
+    t = c.pbj('team', 'get', team)
+    owner = t.get('owner_account')
+    others = [m['account_id'] for m in t.get('members', []) if m.get('active') and m.get('account_id') != owner]
+    return others[0] if others else ''
+
+
+def run_identity(c, a):
+    """--parts identity: only the SSO and SCIM status and commands, on a team with the add-ons."""
+    identity(c, a.team)
+    if a.identity_commands:
+        identity_commands(c, a.team, a.member or other_member(c, a.team))
+    print('RESULT', 'PASS' if not c.fails else 'FAIL ' + ','.join(c.fails))
+    return 1 if c.fails else 0
+
+
 def run_business(c, a):
+    if a.parts == 'identity':
+        return run_identity(c, a)
     if c.windows and not a.streaming:
         return windows_main(c, a)
     c.run(['bash', '-c', 'umask 077; cat > .f19helper.py; printf %s ' + shlex.quote(a.api) + ' > .f19api'], stdin=HELPER)
     owner = c.pbj('team', 'get', a.team).get('owner_account')
     start = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 5))
     member = roles(c, a.team)
-    identity(c, a.team)
-    if a.identity_commands:
-        identity_commands(c, a.team, member or a.member)
+    if a.parts == 'all':
+        identity(c, a.team)
+        if a.identity_commands:
+            identity_commands(c, a.team, member or a.member)
     if a.alias and a.peer_cmd:
         machine_access(c, start)
     token = 'f19-check-%d' % time.time()
