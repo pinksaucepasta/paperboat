@@ -50,7 +50,9 @@ func LoopbackSources() []netip.Addr {
 
 // ValidCAPrincipal reports a machine principal as the server makes it ("pb:<machine>"), safe inside principals="".
 func ValidCAPrincipal(value string) bool {
-	return strings.HasPrefix(value, "pb:") && len(value) <= 200 && !strings.ContainsAny(value, "\",\r\n\t\x00 *?!")
+	return strings.HasPrefix(value, "pb:") && len(value) <= 200 && !strings.ContainsFunc(value, func(r rune) bool {
+		return r < 0x20 || r == 0x7f || strings.ContainsRune("\"\\, *?!", r) // a backslash would escape the closing quote
+	})
 }
 
 // MaxUserCAs is the most user CAs a host trusts: one pending, one active and one retiring during a rotation.

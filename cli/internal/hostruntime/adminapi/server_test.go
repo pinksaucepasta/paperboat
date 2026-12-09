@@ -88,7 +88,7 @@ func validArgs(op Op) json.RawMessage {
 	case OpKeepAwake:
 		return json.RawMessage(`{"on":true,"reason":"ssh session"}`)
 	case OpSSHAuthorizedKeys:
-		return json.RawMessage(`{"keys":["` + testSSHKey + `"]}`)
+		return json.RawMessage(`{"keys":["` + testSSHKey + `"],"principal":"pb:machine_1"}`)
 	case OpUpdateSettings:
 		return json.RawMessage(`{"enabled":false,"local_time":"03:30"}`)
 	case OpUpdateFrom:
