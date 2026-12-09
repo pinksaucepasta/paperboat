@@ -167,111 +167,84 @@ func ensureDir(parent int, parentPath string, spec dirSpec, rootUID int) (int, e
 	return fd, nil
 }
 
-// ChownToUser changes user/ and RunDir()/user to the account in to (set-user only; root). It walks user/ by
-// descriptor: every directory is opened with O_NOFOLLOW relative to its parent and checked to be the entry that
-// was listed, symbolic links are never followed or re-owned, and only directories and regular files with a single
-// link are changed (a hard link the login user made to another file is skipped). Run Ensure afterwards.
-func ChownToUser(to Install) error {
-	if usermode.Enabled() {
+// RemoveTreeOnDevice removes path and everything below it on path's own filesystem, by directory descriptor and
+// never through a link (a link or hard link is removed, not its target). A directory on another device, a mount
+// such as a login user's FUSE mount, is left in place and named in the error: unmount it first.
+func RemoveTreeOnDevice(path string) error {
+	path = filepath.Clean(path)
+	parent, err := unix.Open(filepath.Dir(path), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if errors.Is(err, unix.ENOENT) {
 		return nil
 	}
-	if to.UID < 0 || to.GID < 0 || to.LoginUser == "" {
-		return fmt.Errorf("the new install record has no account id")
+	if err != nil {
+		return &os.PathError{Op: "open", Path: filepath.Dir(path), Err: err}
 	}
-	for _, path := range []string{UserDir(), filepath.Join(RunDir(), "user")} {
-		fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	defer unix.Close(parent)
+	var top unix.Stat_t
+	if err := unix.Fstatat(parent, filepath.Base(path), &top, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		if errors.Is(err, unix.ENOENT) {
-			continue
+			return nil
 		}
-		if err != nil {
-			return &os.PathError{Op: "open", Path: path, Err: err}
-		}
-		err = chownTree(fd, path, to.UID, to.GID, 0)
-		unix.Close(fd)
-		if err != nil {
-			return err
-		}
+		return &os.PathError{Op: "lstat", Path: path, Err: err}
 	}
-	return nil
+	return removeAt(parent, filepath.Base(path), path, top, uint64(top.Dev), 0)
 }
 
-// chownTreeDepth bounds the walk; user/ is never this deep.
-const chownTreeDepth = 64
+// removeTreeDepth bounds the walk; Paperboat's state is never this deep.
+const removeTreeDepth = 64
 
-func chownTree(dir int, path string, uid, gid, depth int) error {
-	if depth > chownTreeDepth {
+func removeAt(dir int, name, path string, listed unix.Stat_t, device uint64, depth int) error {
+	if listed.Mode&unix.S_IFMT != unix.S_IFDIR {
+		return unlinkAt(dir, name, path, 0)
+	}
+	if uint64(listed.Dev) != device {
+		return fmt.Errorf("%s is another filesystem mounted inside Paperboat's state: unmount it first", path)
+	}
+	if depth > removeTreeDepth {
 		return fmt.Errorf("%s is nested too deeply", path)
 	}
-	if err := unix.Fchown(dir, uid, gid); err != nil {
-		return &os.PathError{Op: "chown", Path: path, Err: err}
-	}
-	listing, err := unix.Dup(dir)
+	fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return err
+		return &os.PathError{Op: "open", Path: path, Err: err}
 	}
-	file := os.NewFile(uintptr(listing), path)
-	entries, err := file.ReadDir(-1)
-	file.Close()
-	if err != nil {
-		return &os.PathError{Op: "readdir", Path: path, Err: err}
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		child := filepath.Join(path, name)
-		var listed unix.Stat_t
-		if err := unix.Fstatat(dir, name, &listed, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-			if errors.Is(err, unix.ENOENT) {
-				continue
-			}
-			return &os.PathError{Op: "lstat", Path: child, Err: err}
-		}
-		switch listed.Mode & unix.S_IFMT {
-		case unix.S_IFDIR:
-			fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-			if err != nil {
-				return &os.PathError{Op: "open", Path: child, Err: err}
-			}
-			if err := sameEntry(fd, listed, child); err != nil {
-				unix.Close(fd)
-				return err
-			}
-			err = chownTree(fd, child, uid, gid, depth+1)
-			unix.Close(fd)
-			if err != nil {
-				return err
-			}
-		case unix.S_IFREG:
-			if listed.Nlink != 1 {
-				continue
-			}
-			fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
-			if err != nil {
-				return &os.PathError{Op: "open", Path: child, Err: err}
-			}
-			var opened unix.Stat_t
-			err = unix.Fstat(fd, &opened)
-			if err == nil && (opened.Mode&unix.S_IFMT != unix.S_IFREG || opened.Nlink != 1 || opened.Ino != listed.Ino || opened.Dev != listed.Dev) {
-				err = fmt.Errorf("%s changed while it was re-owned", child)
-			}
-			if err == nil {
-				err = unix.Fchown(fd, uid, gid)
-			}
-			unix.Close(fd)
-			if err != nil {
-				return &os.PathError{Op: "chown", Path: child, Err: err}
-			}
-		}
-	}
-	return nil
-}
-
-func sameEntry(fd int, listed unix.Stat_t, path string) error {
+	defer unix.Close(fd)
 	var opened unix.Stat_t
 	if err := unix.Fstat(fd, &opened); err != nil {
 		return &os.PathError{Op: "stat", Path: path, Err: err}
 	}
 	if opened.Ino != listed.Ino || opened.Dev != listed.Dev {
-		return fmt.Errorf("%s changed while it was re-owned", path)
+		return fmt.Errorf("%s changed while it was being removed", path)
+	}
+	listing, err := unix.Dup(fd)
+	if err != nil {
+		return err
+	}
+	file := os.NewFile(uintptr(listing), path)
+	names, err := file.Readdirnames(-1)
+	file.Close()
+	if err != nil {
+		return &os.PathError{Op: "readdir", Path: path, Err: err}
+	}
+	var result error
+	for _, child := range names {
+		var entry unix.Stat_t
+		if err := unix.Fstatat(fd, child, &entry, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			if !errors.Is(err, unix.ENOENT) {
+				result = errors.Join(result, &os.PathError{Op: "lstat", Path: filepath.Join(path, child), Err: err})
+			}
+			continue
+		}
+		result = errors.Join(result, removeAt(fd, child, filepath.Join(path, child), entry, device, depth+1))
+	}
+	if result != nil {
+		return result
+	}
+	return unlinkAt(dir, name, path, unix.AT_REMOVEDIR)
+}
+
+func unlinkAt(dir int, name, path string, flags int) error {
+	if err := unix.Unlinkat(dir, name, flags); err != nil && !errors.Is(err, unix.ENOENT) {
+		return &os.PathError{Op: "remove", Path: path, Err: err}
 	}
 	return nil
 }

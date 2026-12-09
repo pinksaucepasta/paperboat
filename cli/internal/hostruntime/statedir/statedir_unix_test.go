@@ -169,10 +169,8 @@ func TestEnsureOwnershipAsRoot(t *testing.T) {
 	if uid, _ := owner(RootDir()); uid != 5555 {
 		t.Fatalf("foreign root/ was re-owned to %d", uid)
 	}
-	// set-user: ChownToUser re-owns the tree by descriptor, never through a link or a hard-linked file.
-	if err := os.Chown(RootDir(), 0, 0); err != nil {
-		t.Fatal(err)
-	}
+	// RemoveTreeOnDevice removes the tree by descriptor and never through a link or a hard link: the files they
+	// point at stay.
 	outside := filepath.Join(dir, "outside")
 	if err := os.WriteFile(outside, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -190,17 +188,14 @@ func TestEnsureOwnershipAsRoot(t *testing.T) {
 	if err := os.Link(outside, filepath.Join(UserDir(), "config", "hardlink")); err != nil {
 		t.Fatal(err)
 	}
-	next := Install{LoginUser: "other", UID: 4343, GID: 4344}
-	if err := ChownToUser(next); err != nil {
+	if err := RemoveTreeOnDevice(UserDir()); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{UserDir(), filepath.Dir(filepath.Dir(file)), filepath.Dir(file), file, filepath.Dir(WorkSocket())} {
-		if uid, gid := owner(path); uid != 4343 || gid != 4344 {
-			t.Errorf("%s owned by %d:%d after ChownToUser", path, uid, gid)
-		}
+	if _, err := os.Lstat(UserDir()); !os.IsNotExist(err) {
+		t.Fatalf("user/ is still there: %v", err)
 	}
-	if uid, _ := owner(outside); uid != 0 {
-		t.Fatalf("ChownToUser re-owned a file outside user/ through a link (uid %d)", uid)
+	if _, err := os.Stat(outside); err != nil {
+		t.Fatalf("the file a link pointed at was removed: %v", err)
 	}
 }
 

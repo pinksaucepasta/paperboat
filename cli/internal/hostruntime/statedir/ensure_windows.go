@@ -121,16 +121,3 @@ func setProtectedDACL(path, sddl string) error {
 	}
 	return nil
 }
-
-// ChownToUser gives user\ to the account in to (set-user only): the protected DACL names the new SID, and every
-// file below inherits it.
-func ChownToUser(to Install) error {
-	sid, err := windows.StringToSid(to.SID)
-	if err != nil || !sid.IsValid() {
-		return fmt.Errorf("the new install record has no valid account SID")
-	}
-	if err := setProtectedDACL(Base(), baseDACL(sid.String())); err != nil {
-		return err
-	}
-	return setProtectedDACL(UserDir(), windowssecurity.OwnerFullControlDirectoryDACL(sid.String()))
-}
