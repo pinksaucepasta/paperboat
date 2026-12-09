@@ -62,3 +62,39 @@ func TestUpdateRefusesALinkedStateDir(t *testing.T) {
 		t.Fatalf("wrote into the link target: %v", entries)
 	}
 }
+
+// P7 DeepSeek review: when the start count cannot be written (full or read-only root/update), the start rolls
+// back; before, the count never reached 2 and a crashing binary restarted forever.
+func TestEarlyStartRollsBackWhenTheCountCannotBeKept(t *testing.T) {
+	h := setup(t, oldVersion)
+	if _, err := New(h.deps).Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	if err := os.Chmod(statedir.UpdateDir(), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(statedir.UpdateDir(), 0o700) })
+	next := h.deps
+	next.Version = newVersion
+	if err := New(next).EarlyStart(context.Background()); !errors.Is(err, ErrRolledBack) {
+		t.Fatalf("err = %v", err)
+	}
+	if got := h.read(h.binary); got != "old binary" {
+		t.Fatalf("binary = %q", got)
+	}
+}
+
+// P7 DeepSeek review: an install directory the updater cannot write is a local fault, not an invalid release.
+func TestStagingFailureIsNotAnInvalidRelease(t *testing.T) {
+	h := setup(t, oldVersion)
+	dir := filepath.Dir(h.binary)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	_, err := New(h.deps).Now(context.Background())
+	if err == nil || errors.Is(err, ErrInvalidRelease) || !strings.Contains(err.Error(), "staging the download") {
+		t.Fatalf("err = %v", err)
+	}
+}

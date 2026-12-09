@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 )
 
 // Files under statedir.UpdateDir() (root/update, root or SYSTEM only). Every read goes through
@@ -107,8 +109,8 @@ func readPending() (*Pending, error) {
 	if err != nil || !found {
 		return nil, err
 	}
-	if !validVersion(pending.To) {
-		return nil, fmt.Errorf("the pending update record names no valid version")
+	if !validVersion(pending.To) || !validVersion(pending.From) || pending.PreviousLength <= 0 || !releasepolicy.IsDigest(strings.ToLower(pending.PreviousSHA256)) {
+		return nil, fmt.Errorf("the pending update record is incomplete")
 	}
 	return &pending, nil
 }

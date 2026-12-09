@@ -34,7 +34,7 @@ func writeTemp(dir, prefix string, src io.Reader, limit int64) (string, int64, s
 		return fail(err)
 	}
 	if written > limit {
-		return fail(fmt.Errorf("the file is larger than %d bytes", limit))
+		return fail(errTooLarge)
 	}
 	if err := file.Sync(); err != nil {
 		return fail(err)
@@ -44,6 +44,25 @@ func writeTemp(dir, prefix string, src io.Reader, limit int64) (string, int64, s
 		return "", 0, "", err
 	}
 	return path, written, hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+var errTooLarge = errors.New("the file is larger than expected")
+
+// installBinary copies the file at source beside binary, checks the copy's exact length and digest (both
+// required: a rollback never installs unverified bytes), and swaps it in.
+func installBinary(source, binary string, length int64, digest, replacedVersion string) error {
+	if length <= 0 || digest == "" {
+		return errors.New("the previous version has no recorded length and digest")
+	}
+	temp, _, _, err := copyVerified(source, filepath.Dir(binary), stagePattern, length, digest)
+	if err != nil {
+		return err
+	}
+	if err := swapIn(temp, binary, replacedVersion); err != nil {
+		os.Remove(temp)
+		return err
+	}
+	return nil
 }
 
 // copyVerified copies the regular file src into a temporary file in dir and checks the copy against the expected

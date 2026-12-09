@@ -87,7 +87,7 @@ type Deps struct {
 	// MachineID is the machine's ID from the host child's identity; "" when signed out. Used for rollout cohorts.
 	MachineID func(context.Context) (string, error)
 	// Eligible reports a running, signed-in machine (host child running and signed in). The automatic updater acts
-	// only then (user decision 2026-12-07); `pb update` (Now) works regardless.
+	// only then (user decision 2026-12-07); nil means never. `pb update` (Now) works regardless.
 	Eligible func(context.Context) bool
 	// Busy reports an open SSH stream or file transfer (default HostBusy(LoginUserSID): GET /v1/local/busy).
 	Busy BusyFunc
@@ -322,7 +322,7 @@ func (u *Updater) machineID(ctx context.Context) string {
 // been idle (no SSH stream / file transfer) or BusyLimit passed.
 func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error) {
 	version := u.deps.Version
-	if u.deps.Eligible != nil && !u.deps.Eligible(ctx) {
+	if u.deps.Eligible == nil || !u.deps.Eligible(ctx) { // unwired means not eligible (P7 review)
 		return autoupdate.Result{Version: version, Deferred: true}, nil
 	}
 	machineID := u.machineID(ctx)
@@ -478,7 +478,7 @@ func (u *Updater) apply(ctx context.Context, source Source, release Release) (Ou
 		return fail(err)
 	}
 	if err := u.deps.CheckBinary(binary); err != nil {
-		return fail(err)
+		return fail(fmt.Errorf("%w; run the Paperboat installer again as an administrator to make it updatable", err))
 	}
 	staged, err := u.stage(ctx, source, release, filepath.Dir(binary))
 	if err != nil {
@@ -545,7 +545,10 @@ func (u *Updater) stage(ctx context.Context, source Source, release Release, dir
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		return "", ErrInvalidRelease
+		if errors.Is(err, errTooLarge) {
+			return "", ErrInvalidRelease
+		}
+		return "", fmt.Errorf("staging the download in %s: %w", dir, err)
 	}
 	if written != release.Length || !strings.EqualFold(digest, release.SHA256) {
 		os.Remove(path)
@@ -580,6 +583,9 @@ func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Cont
 		u.deps.Log.Error("update state refused; updates stay off until it is fixed", "error", err)
 		return err
 	}
+	// apply must not replace pending.json or pb.previous while this start confirms or rolls back (P7 review).
+	u.mu.Lock()
+	defer u.mu.Unlock()
 	binary, err := u.binary()
 	if err != nil {
 		return err
@@ -614,7 +620,12 @@ func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Cont
 		return u.confirm(*pending, "update confirmed")
 	}
 	if ctx.Err() != nil {
-		// paperboatd is stopping; the next start rolls back (EarlyStart counts it).
+		// An orderly stop (reboot, service stop) is not an early death: clear this start's count so the next start
+		// confirms again instead of rolling back a healthy version (P7 review).
+		pending.Starts = 0
+		if err := writeJSON(pendingName, pending); err != nil {
+			u.deps.Log.Warn("pending update start count not reset", "error", err)
+		}
 		return ctx.Err()
 	}
 	return u.rollback(ctx, binary, *pending, "the host process did not become ready within "+u.deps.ReadyLimit.String())
@@ -644,9 +655,9 @@ func (u *Updater) EarlyStart(ctx context.Context) error {
 	}
 	pending.Starts++
 	if err := writeJSON(pendingName, pending); err != nil {
-		u.deps.Log.Warn("pending update start count not recorded", "error", err)
-	}
-	if pending.Starts < rollbackStarts {
+		// A count that cannot be kept never reaches rollbackStarts, so a crashing binary would restart forever.
+		u.deps.Log.Error("pending update start count not recorded; restoring the previous version", "error", err)
+	} else if pending.Starts < rollbackStarts {
 		return nil
 	}
 	binary, err := u.binary()
