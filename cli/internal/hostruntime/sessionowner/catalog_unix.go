@@ -58,6 +58,14 @@ func prepareCatalogRoot(path string, _ Descriptor) error {
 	}
 	return checkCatalogRoot(path, "")
 }
+
+// prepareSessionsCatalog makes the sessions catalog, the login user's own owner-only directory.
+func prepareSessionsCatalog(Descriptor) error { return os.MkdirAll(SessionsCatalogRoot(), 0o700) }
+
+func writeSessionsDescriptor(path string, body []byte, _ Descriptor) error {
+	return atomicfile.Write(path, body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
+}
+
 func writeCatalogDescriptor(path string, body []byte, _ Descriptor) error {
 	return atomicfile.Write(path, body, atomicfile.Options{Mode: 0644, OwnerUID: usermode.OwnerUID(), OwnerGID: usermode.OwnerGID()})
 }
