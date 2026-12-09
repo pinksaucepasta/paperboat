@@ -75,10 +75,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb config unset](pb_config_unset.md) | Remove a local configuration value |
 | [pb connect](pb_connect.md) | Create and attach to an environment terminal session |
 | [pb daemon](pb_daemon.md) | Paperboat endpoint daemon |
-| [pb daemon machine-guard](pb_daemon_machine-guard.md) | Manage protected local machine access |
-| [pb daemon machine-guard install](pb_daemon_machine-guard_install.md) | Install the root-owned machine guard service |
-| [pb daemon machine-guard run](pb_daemon_machine-guard_run.md) | Run the machine guard under service supervision |
-| [pb daemon machine-guard uninstall](pb_daemon_machine-guard_uninstall.md) | Remove machine access while retaining cached-address protection |
 | [pb daemon run](pb_daemon_run.md) | Run Paperboat daemon under service supervision |
 | [pb daemon start](pb_daemon_start.md) | Start Paperboat in the background and return once it runs with the recipe ENV |
 | [pb doctor](pb_doctor.md) | Check Paperboat connectivity and readiness |
