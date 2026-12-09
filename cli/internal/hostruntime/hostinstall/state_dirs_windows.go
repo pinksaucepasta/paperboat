@@ -65,7 +65,11 @@ func ensureWindowsDirectoryDACL(path, sddl string) error {
 		return err
 	}
 	created := err == nil
-	handle, err := openWindowsDirectoryNoFollow(path, windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER)
+	access := uint32(windows.READ_CONTROL | windows.WRITE_DAC)
+	if created {
+		access |= windows.WRITE_OWNER // only to give a folder just created to Administrators
+	}
+	handle, err := openWindowsDirectoryNoFollow(path, access)
 	if err != nil {
 		return err
 	}
