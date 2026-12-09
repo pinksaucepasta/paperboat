@@ -385,7 +385,7 @@ updater continues to use full TUF verification for future updates and rollback.
 
 ## Stack
 
-Go (Cobra, Go 1.27.4) - released as native static binaries for Linux, macOS and Windows.
+Go (Cobra, Go 1.27.5) - released as native static binaries for Linux, macOS and Windows.
 
 ## Layout
 

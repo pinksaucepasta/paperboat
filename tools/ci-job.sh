@@ -38,10 +38,9 @@ step() { printf '\n=== %s ===\n' "$*"; }
 check() { "$@" || failed=1; }
 in_dir() { (cd "$1" && shift && "$@") || failed=1; } # in_dir DIR cmd...: check, in another directory
 
-install_go() { # CircleCI's machine image has no Go of the repo's version; GitHub's runners get theirs from actions/setup-go
-  [ -n "${CIRCLECI:-}" ] || return 0
-  local v; v=$(awk '$1 == "go" {print $2; exit}' go.work)
-  curl -fsSL "https://go.dev/dl/go$v.linux-amd64.tar.gz" | sudo tar -xz -C /usr/local
+install_go() { # exactly .go-version's Go on every runner: CircleCI's image and Blacksmith's macOS images ship another one (tools/go-ensure.sh)
+  local gobin; gobin=$("$root/tools/go-ensure.sh") || exit 1
+  export PATH=$gobin:$PATH GOTOOLCHAIN=local
   go version
 }
 apt_install() { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends "$@" >/dev/null; }
@@ -250,6 +249,8 @@ smoke_job() {
 policy_job() {
   export PATH=/usr/bin:$PATH
   install_go; apt_install python3-yaml python3-cryptography ripgrep
+  check tools/verify-go-version.sh # .go-version, every go.mod and Dockerfile, and this runner's go agree
+  check tools/go-ensure.sh --check
   check python3 -m unittest discover -s tools -p test_pr_checks.py
   check python3 -m unittest discover -s tools -p test_push.py
   check python3 -m unittest discover -s tools -p test_ci_gate.py
@@ -309,8 +310,9 @@ skip_audit() { # No silent skips: a Go test that skipped in every step and ran i
   check python3 tools/skip-audit.py tools/skip-allowlist.txt tools/skip-baseline.txt gotest-events/*/*.jsonl
 }
 
-platform_job() { # macOS and Windows: build, vet and test shared or cli; Go comes from actions/setup-go
+platform_job() { # macOS and Windows: build, vet and test shared or cli; Go is .go-version's, from actions/setup-go or tools/go-ensure.sh
   local module=${MODULE:?} packages=${PACKAGES:-./...}
+  install_go
   cd "$root/$module" || exit 2
   if [ "${SHARED_STEPS:-true}" = true ]; then step "go build"; check go build ./...; step "go vet"; check go vet ./...; fi
   step "tests"

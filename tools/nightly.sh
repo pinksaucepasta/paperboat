@@ -38,7 +38,7 @@ if [ -n "$host" ]; then
   rsync -az --checksum --delete -e 'ssh -o BatchMode=yes' "$stage"/ "$host:pb-remote-test/$worktree/" || exit 1
   # One job per host: the same lock as tools/remote-test.sh. Not exec: the EXIT trap releases the board lock.
   ssh -o BatchMode=yes -o ServerAliveInterval=30 "$host" \
-    "umask 022; PATH=\$HOME/.local/go1.27.4/bin:\$HOME/go-sdk-1.27.4/bin:\$PATH GOTOOLCHAIN=local FUZZTIME=$FUZZTIME GOCACHE=\$HOME/.cache/go-build-$worktree NIGHTLY_OUT=\$HOME/pb-remote-test/$worktree.out flock -w 3600 \$HOME/pb-remote-test/host.lock bash pb-remote-test/$worktree/tools/nightly.sh $*"
+    "umask 022; gobin=\$(bash pb-remote-test/$worktree/tools/go-ensure.sh) || exit 1; PATH=\$gobin:\$PATH GOTOOLCHAIN=local FUZZTIME=$FUZZTIME GOCACHE=\$HOME/.cache/go-build-$worktree NIGHTLY_OUT=\$HOME/pb-remote-test/$worktree.out flock -w 3600 \$HOME/pb-remote-test/host.lock bash pb-remote-test/$worktree/tools/nightly.sh $*"
   exit
 fi
 

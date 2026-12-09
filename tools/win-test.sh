@@ -16,6 +16,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 PACKAGES=${PACKAGES:-./...} COUNT=${COUNT:-1} RACE=${RACE:-} RUN=${RUN:-}
 EVENTS=${EVENTS:-${RUNNER_TEMP:-${TEMP:-/tmp}}/gotest-events}
 mkdir -p "$EVENTS"
+gobin=$("$root/tools/go-ensure.sh") || exit 1 # exactly .go-version's Go (the hosted image's may be older)
+export PATH=$gobin:$PATH GOTOOLCHAIN=local
 rm -f "$EVENTS"/*.jsonl
 [ -z "$RACE" ] || export CGO_ENABLED=1 # -race needs cgo and gcc (the hosted images ship mingw)
 

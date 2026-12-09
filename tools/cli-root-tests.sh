@@ -8,7 +8,8 @@
 # success, failure and interruption, so a later `pb install` on the same host starts clean. A host with a
 # machine guard already installed is refused: the tests would share its trust path.
 set -eu
-cd "$(dirname "$0")/../cli"
+tools=$(cd "$(dirname "$0")" && pwd)
+cd "$tools/../cli"
 wrapper=$(cd ../tools && pwd)/testwrapper.py
 packages="./internal/hostruntime/service ./internal/hostruntime/hostinstall ./internal/hostruntimecmd ./internal/localdaemon
   ./internal/hostruntime/updated ./internal/hostruntime/releaseeligibility ./internal/hostruntime/sessionowner
@@ -17,8 +18,9 @@ packages="./internal/hostruntime/service ./internal/hostruntime/hostinstall ./in
 # Root gets its own home, build cache and module cache, so nothing of the caller's ever becomes root's (a root-owned file
 # there fails every later build with "permission denied"). Its module cache fills from the caller's downloads, read only,
 # before the usual proxy.
-# The Linux pool's user-scoped Go 1.27.4 (tools/remote-test.sh does the same; the image's Go is older).
-export PATH=$HOME/.local/go1.27.4/bin:$PATH
+# The repo's Go (tools/remote-test.sh does the same; the image's Go is older).
+gobin=$("$tools/go-ensure.sh") || exit 1
+export PATH=$gobin:$PATH GOTOOLCHAIN=local
 
 guard_paths="/etc/systemd/system/paperboat-machineguard.service /etc/systemd/system/paperboat-machineguard-deny.service
   /var/lib/paperboat-machineguard /run/paperboat-machineguard /usr/local/libexec/paperboat-machineguard"

@@ -23,6 +23,9 @@ for m in shared cli relay edge server helper; do
   (cd "$m" && go vet ./... && go test -exec "$PWD/../tools/pg-test-exec.sh" ./...) || { echo "FAIL: $m"; fail=1; }
 done
 
+step "one Go release everywhere (.go-version) and this host runs it"
+tools/verify-go-version.sh && tools/go-ensure.sh --check || { echo "FAIL: Go version"; fail=1; }
+
 step "source policy and static analysis (staticcheck, deadcode) for every module"
 command -v rg >/dev/null || { echo "FAIL: ripgrep (rg) is required"; fail=1; }
 for m in shared cli relay edge server helper; do

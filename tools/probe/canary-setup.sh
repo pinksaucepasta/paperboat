@@ -30,6 +30,7 @@ fi
 # a volume mounted below the home (CANARY_DOCKER_ARGS) makes docker create its parent directories as root, mode 755; pb needs them 700
 on "sudo -n docker exec $ct sh -c 'mkdir -p /home/pbt/.local && chown -R pbt:pbt /home/pbt/.local && chmod -R go-rwx /home/pbt/.local'"
 on "sudo -n docker exec -i $ct sh -c 'cat >/home/pbt/pb && chmod 755 /home/pbt/pb && chown pbt:pbt /home/pbt/pb'" <"$bin"
+on "sudo -n docker exec -i $ct sh" <"$here/canary-sentry-env.sh" # before pb install: the machine's reports are environment canary from the first start
 as_pbt "./pb install${CANARY_SERVER:+ --server $CANARY_SERVER}"
 on "sudo -n docker exec -i $ct python3 -" <"$here/sweep_daemons.py"
 [ -n "${TOKEN_CMD:-}" ] || exit 0
