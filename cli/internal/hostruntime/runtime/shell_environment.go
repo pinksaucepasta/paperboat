@@ -51,7 +51,8 @@ const shellEnvironmentTimeout = 5 * time.Second
 // actor is always the installation's recipient account: a local caller can
 // never read another account's values, even one that may launch here.
 type ownerShellEnvironment interface {
-	OwnerShellEnvironment(ctx context.Context, workspace, account string) ([]string, error)
+	// OwnerShellEnvironment's fresh is false for the last answer kept while Paperboat was unreachable.
+	OwnerShellEnvironment(ctx context.Context, workspace, account string) (values []string, fresh bool, err error)
 	OwnerEnvironmentNames(ctx context.Context, workspace, account string) ([]EnvironmentName, error)
 }
 
@@ -126,22 +127,23 @@ func WriteShellEnvironmentFailure(w http.ResponseWriter, err error) {
 	writeShellEnvironmentError(w, http.StatusServiceUnavailable, envinject.LaunchNoticeFor(err))
 }
 
-// environmentAccessEnded types Paperboat's final refusal to deliver this machine's ENV from the answer the
-// runtime holds: a 403, a 410, a 400 invalid_grant, or the terminal refusal of the machine credential's renewal
-// (a 401 the renewal could not fix). A bare 401 (the next renewal may fix it), a 5xx, an outage or a pending
-// delivery is not.
+// environmentAccessEnded types Paperboat's final refusal to deliver this machine's ENV from the typed answer the
+// runtime holds: 403 forbidden, 404 not_found_or_forbidden (what the ENV host paths answer for a removed machine),
+// 400 invalid_grant, or the terminal refusal of the machine credential's renewal (a 401 the renewal could not
+// fix). Any other 403 (team_entitlement_required, team_sso_required, a proxy's), another 404 (deploy skew), a bare
+// 401 (the next renewal may fix it), a 5xx, an outage or a pending delivery is not.
 func environmentAccessEnded(err error) (string, bool) {
 	if errors.Is(err, enrollment.ErrRenewalRefused) {
 		return envinject.AccessUnauthorized, true
 	}
 	var refusal *api.APIError
-	if !errors.As(err, &refusal) {
+	if !errors.As(err, &refusal) || refusal == nil {
 		return "", false
 	}
 	switch {
-	case refusal.Status == http.StatusForbidden:
+	case refusal.Status == http.StatusForbidden && refusal.Code == "forbidden":
 		return envinject.AccessNoAccess, true
-	case refusal.Status == http.StatusGone:
+	case refusal.Status == http.StatusNotFound && refusal.Code == "not_found_or_forbidden":
 		return envinject.AccessRemoved, true
 	case refusal.Status == http.StatusBadRequest && refusal.Code == "invalid_grant":
 		return envinject.AccessRevoked, true
@@ -197,11 +199,11 @@ func (h *shellEnvironmentHandler) entry(in shellEnvironmentRequest) *shellEnviro
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), shellEnvironmentTimeout)
 		defer cancel()
-		values, err := h.source.OwnerShellEnvironment(ctx, in.WorkspaceID, in.AccountID)
+		values, fresh, err := h.source.OwnerShellEnvironment(ctx, in.WorkspaceID, in.AccountID)
 		h.mu.Lock()
 		entry.values, entry.err = values, err
 		entry.expires = h.now().Add(shellEnvironmentTTL)
-		if err != nil {
+		if err != nil || !fresh { // a kept answer is asked for again as soon as a failure would be
 			entry.expires = h.now().Add(shellEnvironmentFailureTTL)
 		}
 		h.mu.Unlock()
@@ -251,12 +253,14 @@ func (s *layerEnvironmentService) ownerLaunchContext(ctx context.Context, worksp
 
 // OwnerShellEnvironment resolves the installation account's own ENV for one
 // workspace, exactly as a launch by that account would receive it.
-func (s *layerEnvironmentService) OwnerShellEnvironment(ctx context.Context, workspace, account string) ([]string, error) {
+func (s *layerEnvironmentService) OwnerShellEnvironment(ctx context.Context, workspace, account string) ([]string, bool, error) {
 	launch, err := s.ownerLaunchContext(ctx, workspace, account)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return s.layerEnvironmentForLaunch(launch)
+	var answer layerEnvironmentNames
+	values, err := s.layerEnvironment(launch, &answer)
+	return values, answer.Fresh, err
 }
 
 // OwnerEnvironmentNames lists the names (never values) that launch would receive and the layer each comes

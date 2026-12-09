@@ -7,8 +7,8 @@ const ShellEnvironmentAccessEnded = "environment_access_ended"
 
 // Kinds of a final refusal, as the runtime types them from Paperboat's answer.
 const (
-	AccessNoAccess     = "no_access"    // 403: not a member, or no access to this workspace's ENV
-	AccessRemoved      = "removed"      // 410: the machine was removed
+	AccessNoAccess     = "no_access"    // 403 forbidden: not a member, or no access to this workspace's ENV
+	AccessRemoved      = "removed"      // 404 not_found_or_forbidden: the machine was removed
 	AccessRevoked      = "revoked"      // 400 invalid_grant: the machine's session was revoked
 	AccessUnauthorized = "unauthorized" // the machine credential's renewal was refused after a 401
 )

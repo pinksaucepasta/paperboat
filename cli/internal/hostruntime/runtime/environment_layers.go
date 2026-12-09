@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -22,10 +23,25 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/environmentkey"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
+
+// layerControlAnswer reads a control-plane answer: the body of a 200 (or why it could not be read), or the
+// refusal typed by status and code. A refusal whose body cannot be read whole is a failure that may pass, never
+// a refusal built from part of it.
+func layerControlAnswer(response *http.Response, limit int64) ([]byte, error) {
+	raw, err := readLayerControlBody(response, limit)
+	if response.StatusCode == http.StatusOK {
+		return raw, err
+	}
+	if err != nil {
+		return nil, layerControlResponseFailure{cause: errors.Join(envinject.ErrNotReady, err)}
+	}
+	return nil, layerControlRefusal(response.StatusCode, raw)
+}
 
 // layerControlRefusal is the control plane refusing an ENV request: a pending delivery for launches
 // (ErrNotReady, as before), typed by status and code so the shell environment tells a final refusal (403,
@@ -67,6 +83,8 @@ func readLayerControlBody(response *http.Response, limit int64) ([]byte, error) 
 type layerEnvironmentNames struct {
 	Listable bool
 	Scopes   map[string]string
+	// Fresh: the values come from Paperboat's answer to this lookup, not the last answer kept while it was unreachable.
+	Fresh bool
 }
 
 func (s *layerEnvironmentService) layerEnvironmentForLaunch(ctx context.Context) ([]string, error) {
@@ -86,6 +104,9 @@ func (s *layerEnvironmentService) layerEnvironment(ctx context.Context, names *l
 		return nil, envinject.ErrNotReady
 	}
 	bundle, fresh, err := s.currentLayerContext(ctx, binding)
+	if names != nil {
+		names.Fresh = fresh
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -143,6 +164,9 @@ func (s *layerEnvironmentService) layerEnvironment(ctx context.Context, names *l
 	return values, err
 }
 
+// renewalRefused is enrollment.RenewalRefused; tests swap it.
+var renewalRefused = enrollment.RenewalRefused
+
 // cachedLookupBudget is how long a launch waits for a fresh layer context when the host already holds the last one
 // Paperboat sent for that launch context; a healthy lookup takes well under a second.
 const cachedLookupBudget = time.Second
@@ -170,6 +194,10 @@ func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, bindi
 	// The lookup outlives the launch that starts it, so a launch already cancelled must not start one.
 	if err := ctx.Err(); err != nil {
 		return api.VaultLayerContext{}, false, err
+	}
+	// Paperboat refused this machine's credential for good (it must pair again): its last answer is not served (P-21).
+	if renewalRefused(s.stateRoot, time.Now().UTC()) {
+		return api.VaultLayerContext{}, false, fmt.Errorf("Paperboat refused this machine's credential: %w", enrollment.ErrRenewalRefused)
 	}
 	s.lookupMu.Lock()
 	last, cached := s.lastLayers[binding]
@@ -227,7 +255,8 @@ func (s *layerEnvironmentService) runLayerLookup(ctx context.Context, budget tim
 	s.lookupMu.Lock()
 	defer s.lookupMu.Unlock()
 	delete(s.lookups, binding)
-	// a refusal (pending, or final) is an answer; a failure to read or verify one is not, and must not replace a good answer
+	// a refusal (pending, or final) is an answer; a failure to read or verify one is not, and must not replace a good answer.
+	// A later good answer replaces a kept refusal the same way, so a user added back to the workspace is seen at once.
 	_, ended := environmentAccessEnded(lookup.err)
 	if lookup.err == nil || ended || envinject.LaunchNoticeFor(lookup.err) == envinject.LaunchNoticePending {
 		if s.lastLayers == nil {
@@ -278,15 +307,9 @@ func (s *layerEnvironmentService) fetchLayerContext(ctx context.Context, binding
 	if err != nil {
 		return api.VaultLayerContext{}, err
 	}
-	raw, bodyErr := readLayerControlBody(response, 1<<20)
-	if response.StatusCode != http.StatusOK {
-		if bodyErr != nil {
-			return api.VaultLayerContext{}, layerControlResponseFailure{cause: errors.Join(envinject.ErrNotReady, bodyErr)}
-		}
-		return api.VaultLayerContext{}, layerControlRefusal(response.StatusCode, raw)
-	}
-	if bodyErr != nil {
-		return api.VaultLayerContext{}, bodyErr
+	raw, err := layerControlAnswer(response, 1<<20)
+	if err != nil {
+		return api.VaultLayerContext{}, err
 	}
 	var envelope struct {
 		Data *api.VaultLayerContext `json:"data"`
@@ -493,13 +516,12 @@ func (s *layerEnvironmentService) registerLayerRecipient(ctx context.Context) er
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(response.Body, 4097))
-	if response.StatusCode != http.StatusOK {
-		return layerControlRefusal(response.StatusCode, raw)
-	}
-	if err != nil || len(raw) > 4096 {
-		return envinject.ErrInvalidSnapshot
+	raw, err := layerControlAnswer(response, 4096)
+	if err != nil {
+		if response.StatusCode == http.StatusOK {
+			return envinject.ErrInvalidSnapshot
+		}
+		return err
 	}
 	var envelope struct {
 		Data *api.VaultLayerRecipient `json:"data"`
@@ -574,7 +596,7 @@ func (s *layerEnvironmentService) VaultRecordPage(ctx context.Context, binding e
 		if rejected.Error.Code == "record_snapshot_required" {
 			return out, &api.APIError{Status: response.StatusCode, Code: "record_snapshot_required", Message: "Encrypted ENV history expired; a complete snapshot is required."}
 		}
-		return out, envinject.ErrNotReady
+		return out, layerControlRefusal(response.StatusCode, raw)
 	}
 	var envelope struct {
 		Data *api.VaultRecordsPage `json:"data"`

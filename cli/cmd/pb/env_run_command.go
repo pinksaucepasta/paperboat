@@ -111,10 +111,11 @@ func loadEnvironmentForRun(command *cobra.Command) ([]string, error) {
 	if !recipeMachineHere(command) {
 		return values, err
 	}
-	if err != nil && !envAccessEnded(err) {
-		// The account path failing (pending, offline, no login) must not skip the recipe's own check: a final
-		// answer about the recipe from a reachable server ends the local copy too. Any other answer keeps it.
-		if vaultErr := recheckRecipeAccess(command); envAccessEnded(vaultErr) {
+	if err != nil && !sessionauth.RecipeAccessEnded(err) {
+		// Whatever the account path answered (pending, offline, no login, or the local runtime's final refusal),
+		// the recipe's own check still runs: only Paperboat's direct answer about the recipe removes the local
+		// copy. A refusal for one workspace, or a forged local answer, never does.
+		if vaultErr := recheckRecipeAccess(command); sessionauth.RecipeAccessEnded(vaultErr) {
 			err = errors.Join(err, vaultErr)
 		}
 	}
@@ -145,20 +146,21 @@ func recheckRecipeAccess(command *cobra.Command) error {
 // recipe session or the recipe itself, P-21) or the account's, as the runtime reports it.
 func envAccessEnded(err error) bool {
 	var ended *envinject.AccessEndedError
-	return errors.As(err, &ended) || sessionauth.RecipeAccessEnded(err)
+	return errors.As(err, &ended) && ended != nil || sessionauth.RecipeAccessEnded(err)
 }
 
-// accessEndedForRun: the command does not run on the local copy after Paperboat's final answer. Where the
-// daemon would remove that copy (its own scope, not root's machine-wide copy read by a plain user) it goes
-// now, as the daemon's `pb env hook --install --system` does on the same answer.
+// accessEndedForRun: the command does not run on the local copy after Paperboat's final answer. When that answer
+// is the server's own about the recipe, the copy goes where the daemon would remove it (its own scope, not root's
+// machine-wide copy read by a plain user), as the daemon's `pb env hook --install --system` does on the same answer.
 func accessEndedForRun(env systemenv.Env, err error) error {
 	kind := "the recipe was revoked or this machine was removed"
+	recipeEnded := sessionauth.RecipeAccessEnded(err)
 	var ended *envinject.AccessEndedError
-	if errors.As(err, &ended) {
+	if !recipeEnded && errors.As(err, &ended) && ended != nil {
 		kind = ended.Kind
 	}
 	message := "Paperboat ENV not loaded: access ended (" + kind + ")"
-	if env.UserHome == "" {
+	if recipeEnded && env.UserHome == "" {
 		if removeErr := declineRecipeEnv(env); removeErr != nil {
 			return envCommandError(errors.Join(err, removeErr), message+"; "+removeErr.Error()+"; the command did not run.")
 		}

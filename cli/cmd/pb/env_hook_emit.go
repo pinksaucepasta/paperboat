@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -205,6 +206,8 @@ func requestShellEnvironment(ctx context.Context, endpoint, token, path string, 
 		return envHookResult{disabled: true}
 	case "environment_pending":
 		return envHookResult{reason: "ENV needs Paperboat online, or run `pb env unlock` (delivery to this machine is pending)"}
+	case envinject.LaunchNoticeOffline:
+		return envHookResult{reason: "Paperboat is unreachable and ENV needs it online; try again when this machine is online"}
 	case "environment_undeliverable":
 		return envHookResult{reason: "ENV delivery to this machine failed; see `pb env host show`"}
 	}
@@ -229,9 +232,9 @@ func workerLocalEndpoint() (string, string, error) {
 	if err := json.Unmarshal(data, &local); err != nil || local.Schema != "paperboat.worker-local/v1" {
 		return "", "", errors.New("invalid worker-local descriptor")
 	}
-	host, _, err := net.SplitHostPort(local.ListenAddress)
-	if err != nil || host != "127.0.0.1" && host != "::1" {
-		return "", "", errors.New("worker-local address is not loopback")
+	host, port, err := net.SplitHostPort(local.ListenAddress)
+	if number, portErr := strconv.Atoi(port); err != nil || host != "127.0.0.1" && host != "::1" || portErr != nil || number < 1 || number > 65535 {
+		return "", "", errors.New("worker-local address is not a loopback address with a port")
 	}
 	token, err := readOwnerOnlyFile(filepath.Join(stateRoot, "runtime", "local-control-token"), 1024)
 	if err != nil || strings.TrimSpace(string(token)) == "" {

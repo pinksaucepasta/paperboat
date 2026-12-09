@@ -79,8 +79,9 @@ func (failingManager) Set(map[string]string) error { return errors.New("service 
 func (failingManager) Unset([]string) error        { return errors.New("service manager refused") }
 
 // `pb env run` on a recipe machine through the real client and runtime answer (P-21): Paperboat's final refusal
-// (403, 410, invalid_grant, a 401 the renewal could not fix; or the recipe's own final answer while the account
-// layer is pending) fails, the command does not start, and the local copy goes where the daemon would remove it.
+// (403 forbidden, 404 not_found_or_forbidden, invalid_grant, a 401 the renewal could not fix; or the recipe's own
+// final answer) fails and the command does not start. Only the server's own answer about the recipe removes the
+// local copy, where the daemon would remove it.
 // An outage, a 5xx, a bare 401, a pending delivery, a stopped runtime or no login of its own (a container's root)
 // still runs on the copy the daemon keeps, and the copy stays.
 func TestEnvRunFallsBackToTheRecipeCopyOnlyUntilPaperboatsFinalAnswer(t *testing.T) {
@@ -100,18 +101,29 @@ func TestEnvRunFallsBackToTheRecipeCopyOnlyUntilPaperboatsFinalAnswer(t *testing
 		noLogin  bool
 		vaultErr error // the recipe's vault fetch (recipeMachineEnvironment's answer)
 		scope    int
-		kind     string // "" = falls back to the copy
+		kind     string // "" = falls back to the copy; "recipe" = the recipe's own final answer
+		wiped    bool   // the copy is removed
 	}{
-		{name: "403", runtime: &envTestRuntime{failure: controlRefusal(http.StatusForbidden, "forbidden")}, kind: envinject.AccessNoAccess},
-		{name: "410", runtime: &envTestRuntime{failure: controlRefusal(http.StatusGone, "user_machine_removed")}, kind: envinject.AccessRemoved},
+		// The local runtime's final refusal stops the command; it never removes the copy on its own (A).
+		{name: "403 forbidden", runtime: &envTestRuntime{failure: controlRefusal(http.StatusForbidden, "forbidden")}, kind: envinject.AccessNoAccess},
+		{name: "404 removed", runtime: &envTestRuntime{failure: controlRefusal(http.StatusNotFound, "not_found_or_forbidden")}, kind: envinject.AccessRemoved},
 		{name: "invalid_grant", runtime: &envTestRuntime{failure: controlRefusal(http.StatusBadRequest, "invalid_grant")}, kind: envinject.AccessRevoked},
 		{name: "final 401", runtime: &envTestRuntime{failure: &envinject.DeliveryError{Cause: fmt.Errorf("renew: %w", enrollment.ErrRenewalRefused)}}, kind: envinject.AccessUnauthorized},
-		{name: "410, plain user", runtime: &envTestRuntime{failure: controlRefusal(http.StatusGone, "user_machine_removed")}, scope: readOnly, kind: envinject.AccessRemoved},
-		{name: "410, user scope", runtime: &envTestRuntime{failure: controlRefusal(http.StatusGone, "user_machine_removed")}, scope: userScope, kind: envinject.AccessRemoved},
-		{name: "410, removal fails", runtime: &envTestRuntime{failure: controlRefusal(http.StatusGone, "user_machine_removed")}, scope: managerFails, kind: envinject.AccessRemoved},
-		{name: "pending, recipe revoked", runtime: pending, vaultErr: fmt.Errorf("read the recipe's vaults: %w", &api.APIError{Status: http.StatusNotFound, Code: "not_found"}), kind: "recipe"},
-		{name: "pending, bare 401 then invalid_grant", runtime: pending, vaultErr: errors.Join(bare401, grant), kind: "recipe"},
-		{name: "values, final answer behind a permission error", runtime: &envTestRuntime{values: []string{"OWN=1"}}, vaultErr: errors.Join(&fs.PathError{Op: "open", Path: "recipe-key.json", Err: fs.ErrPermission}, grant), kind: "recipe"},
+		// The copy goes only on the server's own answer about the recipe: a removed machine's session is revoked.
+		{name: "404 removed, recipe session revoked", runtime: &envTestRuntime{failure: controlRefusal(http.StatusNotFound, "not_found_or_forbidden")}, vaultErr: errors.Join(bare401, grant), kind: "recipe", wiped: true},
+		{name: "removed, plain user", runtime: &envTestRuntime{failure: controlRefusal(http.StatusNotFound, "not_found_or_forbidden")}, vaultErr: grant, scope: readOnly, kind: "recipe"},
+		{name: "removed, user scope", runtime: &envTestRuntime{failure: controlRefusal(http.StatusNotFound, "not_found_or_forbidden")}, vaultErr: grant, scope: userScope, kind: "recipe", wiped: true},
+		{name: "removed, removal fails", runtime: &envTestRuntime{failure: controlRefusal(http.StatusNotFound, "not_found_or_forbidden")}, vaultErr: grant, scope: managerFails, kind: "recipe", wiped: true},
+		{name: "pending, recipe revoked", runtime: pending, vaultErr: fmt.Errorf("read the recipe's vaults: %w", &api.APIError{Status: http.StatusNotFound, Code: "not_found"}), kind: "recipe", wiped: true},
+		{name: "pending, bare 401 then invalid_grant", runtime: pending, vaultErr: errors.Join(bare401, grant), kind: "recipe", wiped: true},
+		{name: "values, final answer behind a permission error", runtime: &envTestRuntime{values: []string{"OWN=1"}}, vaultErr: errors.Join(&fs.PathError{Op: "open", Path: "recipe-key.json", Err: fs.ErrPermission}, grant), kind: "recipe", wiped: true},
+		// Not final (B, C): billing, SSO, a proxy's 403 and another 404 keep the copy.
+		{name: "403 team_entitlement_required", runtime: &envTestRuntime{failure: controlRefusal(http.StatusForbidden, "team_entitlement_required")}},
+		{name: "403 team_sso_required", runtime: &envTestRuntime{failure: controlRefusal(http.StatusForbidden, "team_sso_required")}},
+		{name: "403 without a code", runtime: &envTestRuntime{failure: controlRefusal(http.StatusForbidden, "")}},
+		{name: "404 other", runtime: &envTestRuntime{failure: controlRefusal(http.StatusNotFound, "not_found")}},
+		{name: "500", runtime: &envTestRuntime{failure: controlRefusal(http.StatusInternalServerError, "internal_error")}},
+		{name: "other 400", runtime: &envTestRuntime{failure: controlRefusal(http.StatusBadRequest, "validation_failed")}},
 		{name: "outage", runtime: &envTestRuntime{failure: &envinject.DeliveryError{Cause: offline}}},
 		{name: "503", runtime: &envTestRuntime{failure: controlRefusal(http.StatusServiceUnavailable, "authorization_unavailable")}},
 		{name: "bare 401", runtime: &envTestRuntime{failure: controlRefusal(http.StatusUnauthorized, "machine_identity_invalid")}},
@@ -171,9 +183,8 @@ func TestEnvRunFallsBackToTheRecipeCopyOnlyUntilPaperboatsFinalAnswer(t *testing
 			if tc.kind != "recipe" && !strings.Contains(err.Error(), "access ended ("+tc.kind+")") {
 				t.Fatalf("err = %v, want kind %s", err, tc.kind)
 			}
-			kept := len(env.Values()) > 0
-			if want := tc.scope == readOnly; kept != want {
-				t.Fatalf("copy kept = %v after the final answer (scope %d): %v", kept, tc.scope, env.Values())
+			if wiped := len(env.Values()) == 0; wiped != tc.wiped {
+				t.Fatalf("copy wiped = %v after the final answer (scope %d): %v", wiped, tc.scope, env.Values())
 			}
 			if tc.scope == managerFails && !strings.Contains(err.Error(), "service manager refused") {
 				t.Fatalf("the failed removal is not reported: %v", err)
@@ -190,8 +201,9 @@ func TestShellEnvironmentAccessEndedRoundTrip(t *testing.T) {
 		failure error
 		kind    string
 	}{
-		{controlRefusal(http.StatusForbidden, "team_entitlement_required"), envinject.AccessNoAccess},
-		{controlRefusal(http.StatusGone, "user_machine_removed"), envinject.AccessRemoved},
+		{controlRefusal(http.StatusForbidden, "forbidden"), envinject.AccessNoAccess},
+		{controlRefusal(http.StatusNotFound, "not_found_or_forbidden"), envinject.AccessRemoved},
+		{controlRefusal(http.StatusForbidden, "team_entitlement_required"), ""},
 		{controlRefusal(http.StatusBadRequest, "invalid_grant"), envinject.AccessRevoked},
 		{&envinject.DeliveryError{Cause: enrollment.ErrRenewalRefused}, envinject.AccessUnauthorized},
 		{&envinject.DeliveryError{Cause: envinject.ErrNotReady}, ""},
@@ -215,5 +227,25 @@ func TestShellEnvironmentAccessEndedRoundTrip(t *testing.T) {
 	var ended *envinject.AccessEndedError
 	if !errors.As(result.err, &ended) || ended.Kind != "refused" || strings.Contains(result.reason, "evil") {
 		t.Fatalf("unknown kind: %+v", result)
+	}
+}
+
+// The runtime's environment_offline notice reads as Paperboat being unreachable, not as an outdated pb.
+func TestShellEnvironmentOfflineNotice(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		runtime.WriteShellEnvironmentFailure(w, &envinject.DeliveryError{Cause: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("refused")}})
+	}))
+	defer server.Close()
+	result := requestShellEnvironment(context.Background(), server.URL, "token", runtime.ShellEnvironmentPath, envHookRecord{Schema: envHookSchema, AccountID: "usr_1", WorkspaceID: "personal"})
+	if result.err != nil || !strings.Contains(result.reason, "unreachable") || strings.Contains(result.reason, "update pb") {
+		t.Fatalf("offline: %+v", result)
+	}
+}
+
+// A typed nil *AccessEndedError in the tree is not a final answer and does not panic.
+func TestEnvAccessEndedIgnoresATypedNilError(t *testing.T) {
+	var ended *envinject.AccessEndedError
+	if envAccessEnded(errors.Join(errors.New("offline"), ended)) {
+		t.Fatal("a typed nil read as a final answer")
 	}
 }

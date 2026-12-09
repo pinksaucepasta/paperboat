@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
@@ -33,20 +35,31 @@ func TestShellEnvironmentPassesTheServersFinalRefusalThrough(t *testing.T) {
 		status       int // the control plane's answer to the layers request
 		code         string
 		renewRefused bool
-		unreachable  bool
-		wantCode     string
-		wantKind     string
+		refusedHere  bool   // the renewal refusal is already recorded in this machine's state
+		keyRefusal   string // the recipient key registration answers 403 with this body instead
+
+		unreachable bool
+		wantCode    string
+		wantKind    string
 	}{
-		{name: "403 no access", status: http.StatusForbidden, code: "forbidden", wantCode: envinject.ShellEnvironmentAccessEnded, wantKind: envinject.AccessNoAccess},
-		{name: "410 removed", status: http.StatusGone, code: "user_machine_removed", wantCode: envinject.ShellEnvironmentAccessEnded, wantKind: envinject.AccessRemoved},
+		{name: "403 forbidden", status: http.StatusForbidden, code: "forbidden", wantCode: envinject.ShellEnvironmentAccessEnded, wantKind: envinject.AccessNoAccess},
+		{name: "404 removed", status: http.StatusNotFound, code: "not_found_or_forbidden", wantCode: envinject.ShellEnvironmentAccessEnded, wantKind: envinject.AccessRemoved},
 		{name: "400 invalid_grant", status: http.StatusBadRequest, code: "invalid_grant", wantCode: envinject.ShellEnvironmentAccessEnded, wantKind: envinject.AccessRevoked},
 		{name: "final 401", renewRefused: true, wantCode: envinject.ShellEnvironmentAccessEnded, wantKind: envinject.AccessUnauthorized},
+		{name: "final 401 recorded, control down", status: http.StatusServiceUnavailable, refusedHere: true, wantCode: envinject.ShellEnvironmentAccessEnded, wantKind: envinject.AccessUnauthorized},
+		{name: "403 team_entitlement_required", status: http.StatusForbidden, code: "team_entitlement_required", wantCode: envinject.LaunchNoticePending},
+		{name: "403 team_sso_required", status: http.StatusForbidden, code: "team_sso_required", wantCode: envinject.LaunchNoticePending},
+		{name: "403 without a code", status: http.StatusForbidden, wantCode: envinject.LaunchNoticePending},
+		{name: "404 other", status: http.StatusNotFound, code: "not_found", wantCode: envinject.LaunchNoticePending},
+		{name: "410", status: http.StatusGone, code: "user_machine_removed", wantCode: envinject.LaunchNoticePending},
 		{name: "bare 401", status: http.StatusUnauthorized, code: "machine_identity_invalid", wantCode: envinject.LaunchNoticePending},
 		{name: "503 server down", status: http.StatusServiceUnavailable, code: "authorization_unavailable", wantCode: envinject.LaunchNoticePending},
 		{name: "500", status: http.StatusInternalServerError, code: "internal_error", wantCode: envinject.LaunchNoticePending},
 		{name: "other 400", status: http.StatusBadRequest, code: "validation_failed", wantCode: envinject.LaunchNoticePending},
 		{name: "pending", status: http.StatusConflict, code: "environment_unconfigured", wantCode: envinject.LaunchNoticePending},
 		{name: "unreachable", unreachable: true, wantCode: envinject.LaunchNoticeOffline},
+		{name: "key 403 forbidden", keyRefusal: `{"error":{"code":"forbidden"}}`, wantCode: envinject.ShellEnvironmentAccessEnded, wantKind: envinject.AccessNoAccess},
+		{name: "key 403 forbidden, oversized body", keyRefusal: `{"error":{"code":"forbidden"},"pad":"` + strings.Repeat("x", 5000) + `"}`, wantCode: envinject.LaunchNoticePending},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			registration := layerRegistration(t)
@@ -67,12 +80,19 @@ func TestShellEnvironmentPassesTheServersFinalRefusalThrough(t *testing.T) {
 			}
 			credentials := &layerTestCredentials{token: "test-token", proof: []byte("machine-proof")}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/environment/hosts/machine_1/key" && tc.keyRefusal != "" {
+					w.WriteHeader(http.StatusForbidden)
+					_, _ = w.Write([]byte(tc.keyRefusal))
+					return
+				}
 				if r.URL.Path == "/v1/environment/hosts/machine_1/key" {
 					writeLayerRecipientRegistrationResponse(t, w, r, credentials, registration, material.Generation, public[:])
 					return
 				}
 				w.WriteHeader(tc.status)
-				_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": tc.code, "message": "refused"}})
+				if tc.code != "" { // a proxy's refusal has no Paperboat error body
+					_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": tc.code, "message": "refused"}})
+				}
 			}))
 			defer server.Close()
 			var identity managedSSHIdentitySource = credentials
@@ -83,6 +103,9 @@ func TestShellEnvironmentPassesTheServersFinalRefusalThrough(t *testing.T) {
 			if tc.unreachable {
 				server.Close()
 			}
+			old := renewalRefused
+			renewalRefused = func(string, time.Time) bool { return tc.refusedHere }
+			defer func() { renewalRefused = old }()
 			handler := newShellEnvironmentHandler(service, "local-token")
 			response := serveShellEnvironment(handler, "local-token", `{"workspace_id":"personal","account_id":"account_1"}`)
 			var envelope struct {
