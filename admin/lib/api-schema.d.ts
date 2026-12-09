@@ -732,7 +732,7 @@ export interface paths {
         put?: never;
         /**
          * Issue helper-bound config-sync credential
-         * @description Private helper identity and proof endpoint. Returns a short-lived credential bound to the active assignment and warning revision.
+         * @description Private helper identity and proof endpoint. Returns a short-lived credential bound to the active assignment and warning revision. A machine without an eligible assignment gets 404 config_not_assigned (not retryable; wait for the machine's config topic).
          */
         post: operations["post_v1_config_credentials"];
         delete?: never;
@@ -17450,6 +17450,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             409: components["responses"]["Error"];
         };
     };
@@ -32165,6 +32166,8 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     get_v1_terminal_session_code_access: {

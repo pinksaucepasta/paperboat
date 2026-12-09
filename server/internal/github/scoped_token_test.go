@@ -23,6 +23,7 @@ type fakeScopeAPI struct {
 	scopeBody     string
 	scopeError    string
 	visibleBody   string
+	installations string
 	lastRequest   map[string]any
 	basicOK       bool
 	visibleBearer string
@@ -44,6 +45,16 @@ func (f *fakeScopeAPI) handler() http.Handler {
 			}
 			_, _ = w.Write([]byte(f.scopeBody))
 		case r.Method == http.MethodGet && r.URL.Path == "/user/installations/repositories":
+			// Not a GitHub endpoint: GitHub routes it to /user/installations/{installation_id} and answers 404.
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"message":"Not Found"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/user/installations":
+			body := f.installations
+			if body == "" {
+				body = `{"total_count":2,"installations":[{"id":5,"account":{"login":"someone-else"}},{"id":77,"account":{"login":"Octo"}}]}`
+			}
+			_, _ = w.Write([]byte(body))
+		case r.Method == http.MethodGet && r.URL.Path == "/user/installations/77/repositories":
 			f.visibleBearer = r.Header.Get("Authorization")
 			body := f.visibleBody
 			if body == "" {
@@ -96,6 +107,24 @@ func TestScopedTokenBroaderThanAskedIsRefused(t *testing.T) {
 	for name, api := range cases {
 		if token, _, err := newTestScoper(t, api).ScopeRepositoryToken(context.Background(), "ghu_user", "octo", 4242, "read"); !errors.Is(err, ErrRepositoryAccessUnavailable) || token != "" {
 			t.Fatalf("%s: token=%q err=%v, want refusal", name, token, err)
+		}
+	}
+}
+
+// G-34/P-09: the check called GET /user/installations/repositories, which GitHub answers 404, so every issuance failed
+// as "repository not found". The token is checked through the target account's installation instead.
+func TestScopedTokenCheckUsesTheTargetInstallation(t *testing.T) {
+	api := &fakeScopeAPI{scopeBody: scopedBody("read")}
+	if token, _, err := newTestScoper(t, api).ScopeRepositoryToken(context.Background(), "ghu_user", "octo", 4242, "read"); err != nil || token != "ghu_scoped" {
+		t.Fatalf("token=%q err=%v", token, err)
+	}
+	for name, installations := range map[string]string{
+		"no installation on the owner": `{"total_count":1,"installations":[{"id":5,"account":{"login":"someone-else"}}]}`,
+		"two installations on it":      `{"total_count":2,"installations":[{"id":77,"account":{"login":"octo"}},{"id":78,"account":{"login":"octo"}}]}`,
+	} {
+		token, _, err := newTestScoper(t, &fakeScopeAPI{scopeBody: scopedBody("read"), installations: installations}).ScopeRepositoryToken(context.Background(), "ghu_user", "octo", 4242, "read")
+		if !errors.Is(err, ErrRepositoryAccessUnavailable) || token != "" {
+			t.Fatalf("%s: token=%q err=%v", name, token, err)
 		}
 	}
 }
@@ -219,6 +248,14 @@ func TestIssueUserRepositoryAccessNeverReturnsUserToken(t *testing.T) {
 	service.SetRepositoryTokenScoper(scoper)
 	if _, err := service.IssueUserRepositoryAccess(ctx, userID, "999", "read"); !errors.Is(err, ErrRepoNotFound) || len(scoper.calls) != 2 {
 		t.Fatalf("hidden repo err = %v calls=%v", err, scoper.calls)
+	}
+	// P-09: that answer is final (reconnect or pick another repository); a failed narrowing is not.
+	if _, err := service.IssueUserRepositoryAccess(ctx, userID, "999", "read"); !errors.Is(err, ErrRepositoryUnreachable) {
+		t.Fatalf("hidden repo err = %v, want ErrRepositoryUnreachable", err)
+	}
+	service.SetRepositoryTokenScoper(&fixedScoper{err: fmt.Errorf("%w: github status 403: rate limited", ErrRepoNotFound)})
+	if _, err := service.IssueUserRepositoryAccess(ctx, userID, "4242", "read"); err == nil || errors.Is(err, ErrRepositoryUnreachable) {
+		t.Fatalf("narrowing failure err = %v, want a retryable error", err)
 	}
 }
 

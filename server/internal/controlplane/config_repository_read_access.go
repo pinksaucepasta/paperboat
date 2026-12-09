@@ -60,6 +60,9 @@ func (s *ConfigRepositoryAccessService) IssueReadAccess(ctx context.Context, use
 		}
 		issued, issueErr := s.issuer.IssueRepositoryAccess(ctx, userID, repository.ExternalRepositoryID.String, "read")
 		if issueErr != nil {
+			if errors.Is(issueErr, ErrConfigRepositoryUnreachable) {
+				return ConfigRepositoryReadAccess{}, issueErr
+			}
 			return ConfigRepositoryReadAccess{}, errors.Join(ErrConfigRepositoryAccessUncertain, issueErr)
 		}
 		if issued.Token == "" || len(issued.Token) > 4096 || !issued.ExpiresAt.After(now) || issued.ExpiresAt.After(now.Add(time.Hour+time.Minute)) {

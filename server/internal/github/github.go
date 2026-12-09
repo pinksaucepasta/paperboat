@@ -480,14 +480,27 @@ func (s *Service) IssueUserRepositoryAccess(ctx context.Context, userID, reposit
 	// Refreshes an expiring user token first.
 	token, _, providerExpiry, err := s.githubTokenWithExpiry(ctx, userID)
 	if err != nil {
+		// No stored connection, a refresh GitHub refused, or a token missing required scopes: only reconnecting helps.
+		if errors.Is(err, ErrNotConnected) || errors.Is(err, ErrMissingScopes) {
+			return RepositoryAccess{}, errors.Join(ErrRepositoryUnreachable, err)
+		}
 		return RepositoryAccess{}, err
 	}
 	repository, err := s.repositoryByID(ctx, token, repositoryID)
 	if err != nil {
+		// GET /repositories/{id} with the owner's current user token answered 404 (normalizeGitHubError maps only 404
+		// to ErrRepoNotFound): the repository was deleted, or neither the user nor the App installation reaches it any
+		// more; GitHub answers 404, not 403, for a private repository the caller cannot see. That is final until the
+		// owner reconnects or picks another repository. A 401/403/5xx here stays retryable: it can be a token that
+		// expired in flight, a rate limit or an outage.
+		if errors.Is(err, ErrRepoNotFound) {
+			return RepositoryAccess{}, errors.Join(ErrRepositoryUnreachable, err)
+		}
 		return RepositoryAccess{}, err
 	}
 	if !repository.Private || repository.CloneURL == "" || repository.DefaultBranch == "" || repository.Owner == "" || repository.Name == "" {
-		return RepositoryAccess{}, ErrRepoNotFound
+		// Made public (config repositories must stay private) or no longer a usable repository.
+		return RepositoryAccess{}, errors.Join(ErrRepositoryUnreachable, ErrRepoNotFound)
 	}
 	scoped, expiresAt, err := scoper.ScopeRepositoryToken(ctx, token, repository.Owner, numericID, contentsPermission)
 	if err != nil {
@@ -1048,6 +1061,9 @@ var (
 	ErrIdempotencyKeyRequired      = errors.New("idempotency key is required")
 	ErrRepositoryAccessUnavailable = errors.New("repository-scoped access is unavailable")
 	ErrAppNotInstalled             = errors.New("github app is not installed on the account")
+	// ErrRepositoryUnreachable marks a repository-access refusal no retry can fix: the owner must reconnect GitHub or
+	// pick another repository. See IssueUserRepositoryAccess for exactly which answers carry it.
+	ErrRepositoryUnreachable = errors.New("github repository is gone or the owner's GitHub authorization no longer reaches it")
 )
 
 // AppNotInstalledError is ErrAppNotInstalled with the console page where connecting installs the App.

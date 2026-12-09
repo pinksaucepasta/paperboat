@@ -42,6 +42,9 @@ func configRepositoryAccessIssue(service *controlplane.ConfigRepositoryAccessSer
 		case errors.Is(err, controlplane.ErrConfigRepositoryAccessReplay):
 			writeError(w, r, http.StatusConflict, "operation_conflict", "Repository access operation conflicts with an earlier request.")
 			return
+		case errors.Is(err, controlplane.ErrConfigRepositoryUnreachable):
+			writeError(w, r, http.StatusConflict, configRepositoryUnreachableCode, configRepositoryUnreachableMessage, err)
+			return
 		case errors.Is(err, controlplane.ErrConfigRepositoryAccessUncertain):
 			writeError(w, r, http.StatusServiceUnavailable, "access_uncertain", "Repository access issuance outcome is uncertain.", err)
 			return
@@ -98,7 +101,18 @@ func configRepositoryReadAccess(service *controlplane.ConfigRepositoryAccessServ
 	}
 }
 
+// A deleted repository, or one the owner's GitHub authorization no longer reaches, is final (409, not retryable):
+// before, it was a retryable 503 "retry after service recovery" forever (P-09).
+const (
+	configRepositoryUnreachableCode    = "repository_unreachable"
+	configRepositoryUnreachableMessage = "The config repository is gone, or GitHub no longer gives Paperboat access to it. Reconnect GitHub in the console, or choose another repository with pb config sync apply --repository."
+)
+
 func writeConfigRepositoryReadAccessError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, controlplane.ErrConfigRepositoryUnreachable) {
+		writeError(w, r, http.StatusConflict, configRepositoryUnreachableCode, configRepositoryUnreachableMessage, err)
+		return
+	}
 	if errors.Is(err, controlplane.ErrConfigRepositoryAccessInvalid) {
 		writeError(w, r, http.StatusBadRequest, "repository_read_access_unavailable", "Read access is unavailable; verify repository ownership and current authorization.")
 		return

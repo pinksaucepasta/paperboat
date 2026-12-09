@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -80,14 +81,21 @@ func (h HTTPScopedTokens) ScopeRepositoryToken(ctx context.Context, userToken, o
 	if !permissionsExactly(scoped.Installation.Permissions, contentsPermission) {
 		return "", time.Time{}, unavailable("github scoped token permissions are broader than asked")
 	}
-	// Confirm with the narrowed token itself that it reaches exactly that one repository.
+	// Confirm with the narrowed token itself that it reaches exactly that one repository. Both calls take a user access
+	// token, which the scoped token is: the App installation on the target account (GET /user/installations), then the
+	// repositories this token reaches through it (GET /user/installations/{installation_id}/repositories). There is no
+	// GET /user/installations/repositories: GitHub answered that path 404 on every issuance (G-34 since 2026-12-02).
+	installationID, err := h.scopedInstallation(ctx, scoped.Token, ownerLogin)
+	if err != nil {
+		return "", time.Time{}, err
+	}
 	var visible struct {
 		TotalCount   int `json:"total_count"`
 		Repositories []struct {
 			ID int64 `json:"id"`
 		} `json:"repositories"`
 	}
-	if err := h.call(ctx, http.MethodGet, "/user/installations/repositories?per_page=2", false, scoped.Token, nil, &visible); err != nil {
+	if err := h.call(ctx, http.MethodGet, "/user/installations/"+strconv.FormatInt(installationID, 10)+"/repositories?per_page=2", false, scoped.Token, nil, &visible); err != nil {
 		return "", time.Time{}, fmt.Errorf("%w: checking the scoped token: %w", ErrRepositoryAccessUnavailable, err)
 	}
 	if visible.TotalCount != 1 || len(visible.Repositories) != 1 || visible.Repositories[0].ID != repositoryID {
@@ -103,6 +111,35 @@ func (h HTTPScopedTokens) ScopeRepositoryToken(ctx context.Context, userToken, o
 		}
 	}
 	return scoped.Token, expiresAt, nil
+}
+
+// scopedInstallation is the ID of the one App installation on ownerLogin's account that the scoped token reaches.
+func (h HTTPScopedTokens) scopedInstallation(ctx context.Context, token, ownerLogin string) (int64, error) {
+	var listed struct {
+		Installations []struct {
+			ID      int64 `json:"id"`
+			Account struct {
+				Login string `json:"login"`
+			} `json:"account"`
+		} `json:"installations"`
+	}
+	if err := h.call(ctx, http.MethodGet, "/user/installations?per_page=100", false, token, nil, &listed); err != nil {
+		return 0, fmt.Errorf("%w: checking the scoped token: %w", ErrRepositoryAccessUnavailable, err)
+	}
+	found := int64(0)
+	for _, installation := range listed.Installations {
+		if installation.ID <= 0 || !strings.EqualFold(installation.Account.Login, ownerLogin) {
+			continue
+		}
+		if found != 0 {
+			return 0, unavailable("the scoped token sees more than one installation on the repository owner")
+		}
+		found = installation.ID
+	}
+	if found == 0 {
+		return 0, unavailable("the scoped token sees no installation on the repository owner")
+	}
+	return found, nil
 }
 
 // permissionsExactly allows contents at the asked level plus metadata:read,

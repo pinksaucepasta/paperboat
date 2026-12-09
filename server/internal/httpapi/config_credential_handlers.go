@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -44,11 +45,17 @@ func configCredentialIssue(service *controlplane.ConfigCredentialService) http.H
 // writeConfigCredentialIssueFailure maps a refused issuance (GO-6N). A rejected machine proof, including a reused
 // proof nonce (ErrHelperProof), is the caller's credential, not an outage: it gets the same answer as every other
 // machine-proof route (writeMachineProofFailure: 400 clock_skew, 401 for a rejected proof). Only store/signing
-// failures stay 503.
+// failures stay 503. A machine without an eligible assignment gets 404 config_not_assigned (not retryable, not logged
+// as a rejection): it is the normal state of most machines.
 func writeConfigCredentialIssueFailure(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, controlplane.ErrConfigCredentialReplay):
 		writeError(w, r, http.StatusConflict, "operation_conflict", "Credential operation conflicts with an existing request.")
+	case errors.Is(err, controlplane.ErrConfigNotAssigned):
+		// An answer, not a refusal: most machines have no config repository, and their workers ask again only when
+		// the config topic moves. No rejection log or support record for each of them.
+		r = r.WithContext(context.WithValue(r.Context(), quietRefusalKey{}, true))
+		writeError(w, r, http.StatusNotFound, "config_not_assigned", "This machine has no configuration sync assignment.")
 	case errors.Is(err, controlplane.ErrConfigCredentialInvalid):
 		logHTTPRejection(r, http.StatusUnauthorized, "credential_invalid", err)
 		writeError(w, r, http.StatusUnauthorized, "credential_invalid", "Credential is invalid.")
