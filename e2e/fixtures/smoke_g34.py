@@ -82,3 +82,19 @@ def credential_polls(t, machine_ids):
     """(401 count for the machines in the cell's window, None) or (None, why the server log could not be read)."""
     log, problem = serverlogs.server_text(t.started, time.time())
     return (None, problem) if problem else (credential_401s(log, machine_ids), None)
+
+
+# P-09: the machine's repository-access request for a repository GitHub no longer gives: a final 409, asked once
+UNREACHABLE_409 = re.compile(r'method=POST path=/v1/config/repository-access status=409\b.*?\bclaimed_machine_id=(\S+)'
+                             r'.*?\bcode=repository_unreachable\b')
+
+
+def unreachable_409s(log, machine_ids):
+    """How many `POST /v1/config/repository-access` the server answered 409 repository_unreachable for `machine_ids`."""
+    return sum(1 for found in UNREACHABLE_409.findall(log) if found in set(machine_ids))
+
+
+def unreachable_answers(t, machine_ids):
+    """(409 count in the cell's window so far, None) or (None, why the server log could not be read)."""
+    log, problem = serverlogs.server_text(t.started, time.time())
+    return (None, problem) if problem else (unreachable_409s(log, machine_ids), None)
