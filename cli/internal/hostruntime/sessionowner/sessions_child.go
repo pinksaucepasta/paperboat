@@ -83,6 +83,10 @@ func PublishSessions(d Descriptor) error {
 			return err
 		}
 	}
+	// The owner's private store and the capability the host child presents to it (as a catalog publish makes them).
+	if err := prepareCatalogCapability(d); err != nil {
+		return err
+	}
 	data, err := json.Marshal(d)
 	if err != nil {
 		return err
