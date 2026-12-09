@@ -189,6 +189,12 @@ class Session:
     def set_value(self, key, value, device=None):
         ok((device or self.creator).pb('env', 'set', key, '--vault', self.vault, '--value-stdin', stdin=value), 'pb env set --vault')
 
+    def api(self, path):
+        """(HTTP status, parsed body) of one GET with the run's console session."""
+        done = self.m.node('console_api.mjs', 'GET', path, state=self.state, timeout=120)
+        reply = json.loads(done.stdout.strip().splitlines()[-1])
+        return reply['status'], reply['body']
+
     def enrollment_token(self):
         token = self.m.node('mint_enrollment_token.mjs', state=self.state).stdout.strip()
         need(token, 'no enrollment token')
@@ -265,6 +271,13 @@ class Check:
         """The machines of this id or called name: the alias itself, or name-<digits> when the name was taken (never a bare prefix)."""
         alias = re.compile(r'^%s(-\d+)?$' % re.escape(name))
         return [m for m in self.machines() if m.get('id') == name or alias.match(m.get('alias') or '')]
+
+    def sourced(self, source):
+        """The account's machines of GET /v1/machines?source=...; the answer's status is part of the check."""
+        status, body = self.s.api('/v1/machines?source=' + source)
+        need(status == 200, 'GET /v1/machines?source=%s answered HTTP %s' % (source, status))
+        data = body['data']
+        return data if isinstance(data, list) else data['items']
 
     def one(self, name):
         """The one machine of that name: the online one when several match; anything else fails."""
@@ -650,6 +663,27 @@ def target_device(check, platform):
     return check.s.name(platform[:3]), device
 
 
+def source_problems(recipe_rows, direct_rows, names, recipe, creator):
+    """What is wrong with GET /v1/machines?source=recipe and ?source=direct for the machines `names` paired from `recipe`
+    (a name that was taken comes back as name-<digits>): each is in the recipe list once, carrying the recipe's name, and
+    in the direct list never; the creator, paired normally, is in the direct list."""
+    def listed(rows, name):
+        alias = re.compile(r'^%s(-\d+)?$' % re.escape(name))
+        return [m for m in rows if alias.match(m.get('alias') or '')]
+    problems = []
+    for name in names:
+        found = listed(recipe_rows, name)
+        if len(found) != 1:
+            problems.append('source=recipe lists %d machines called %s' % (len(found), name))
+        elif found[0].get('recipe') != recipe:
+            problems.append('source=recipe lists %s with recipe %r, not %r' % (name, found[0].get('recipe'), recipe))
+        problems += ['source=direct lists the recipe machine %s' % m.get('alias') for m in listed(direct_rows, name)]
+    problems += ['source=direct lists %s with recipe %r' % (m.get('alias'), m['recipe']) for m in direct_rows if m.get('recipe')]
+    if not listed(direct_rows, creator):
+        problems.append('source=direct does not list the creator %s' % creator)
+    return problems
+
+
 def check_install(check, platform):
     steps, s = check.steps, check.s
     creator, tag = s.creator, check.tag
@@ -720,6 +754,11 @@ def check_install(check, platform):
             need(all(m['applied_revision'] >= 1 for m in rows), 'not applied yet')
             need(not any((state or {}).get('error') for m in rows for state in (m.get('apply_state') or {}).values()), 'a section failed: %s' % [m.get('apply_state') for m in rows])
         wait_for('both machines applying the recipe', applied, 180, 10)
+    with steps.step('machine-list-source'):
+        problems = source_problems(check.sourced('recipe'), check.sourced('direct'), [name, peer.get('name', '')], tag, s.creator_name)
+        need(not problems, '; '.join(problems))
+        status = s.api('/v1/machines?source=bogus')[0]
+        need(status == 400, 'GET /v1/machines?source=bogus answered HTTP %s, not 400' % status)
     if platform == 'container':
         attach_refused(check, recipe, peer, ids)
     names = {}
