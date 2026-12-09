@@ -15,7 +15,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth/authtest"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
@@ -23,7 +22,6 @@ import (
 // SYSTEM writes PaperboatSshd's files (Windows) only from a set the server signed for the machine and installation
 // the host child is enrolled as, not older than the last one written; the login user can send anything.
 func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
-	t.Setenv(usermode.Env, "1") // statedir trusts files owned by the test user only in user mode (Unix)
 	public, _, _ := ed25519.GenerateKey(nil)
 	sshKey, _ := ssh.NewPublicKey(public)
 	ca := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshKey)))
@@ -39,6 +37,7 @@ func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
 
 	platform := &sshPlatform{fakePlatform: &fakePlatform{root: true}}
 	d := testPaperboatd(t, platform.fakePlatform)
+	trustedRootForTest(t)
 	d.platform = platform
 	d.sshKeys.keys = authtest.NewKeys()
 	d.sshKeys.identity = func(context.Context) (localapi.LocalIdentity, error) {
