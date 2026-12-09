@@ -39,10 +39,10 @@ the machine's own `sshd`.
 
 - Each machine creates its own identity keys. The private keys stay on that machine: in the operating
   system's credential store (Secret Service on a Linux desktop, DPAPI on Windows), or in
-  files only your user can read (mode `0600` in a `0700` folder). macOS always uses those files, not the
-  Keychain: the Paperboat service runs as a system job, which has no login Keychain. A headless Linux
-  server uses them too. The keys are never sent to Paperboat and never appear in logs, diagnostic bundles
-  or audit records.
+  files only your user can read (mode `0600` in a `0700` folder). A headless Linux server uses those
+  files, and so does macOS, for these keys and the sign-in: the Paperboat service runs as a system job,
+  which has no login Keychain. On macOS the Keychain holds only ENV keys (see ENV values below). The keys
+  are never sent to Paperboat and never appear in logs, diagnostic bundles or audit records.
 - Your sign-in and refresh credentials are kept the same way. Sessions are short-lived and each refresh
   replaces the last. No token is ever placed in a URL; the short code `pb login` shows you is only an
   approval handle.
@@ -55,8 +55,9 @@ the machine's own `sshd`.
 The master password and the optional recovery code unlock your keys on your own devices. Neither is sent
 to Paperboat, so Paperboat cannot decrypt your values and cannot reset your password. A machine that
 should receive a value has its own key and receives only the selected values, encrypted to that key,
-never your personal or team keys. Unlocked keys live in the operating system's credential store; on a
-headless Linux server they are held in memory for 15 minutes after `pb env unlock` and never written to
+never your personal or team keys. Unlocked keys live in the operating system's credential store (on
+macOS, the Keychain holds a small key that wraps an owner-only encrypted file, and a machine's own ENV
+key); on a headless Linux server they are held in memory for 15 minutes after `pb env unlock` and never written to
 disk.
 
 Removing a machine and rotating keys stops it from reading anything new. It cannot make that machine
