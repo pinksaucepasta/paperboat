@@ -161,7 +161,7 @@ function FlowDrawer({ flow, place, onClose }: { flow: Flow; place: LogPlace; onC
                 q: "",
                 area: "all",
                 action: "machine.access_started,machine.access_ended",
-                member: flow.source.account_id ?? place.filters.member,
+                member: flow.source.account_id || place.filters.member,
                 range: "custom",
                 since: new Date(Date.parse(flow.started_at) - minute).toISOString(),
                 until: new Date(end + minute).toISOString(),
