@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
 func saveForegroundLayout(t *testing.T) {
@@ -59,7 +61,7 @@ func TestForegroundUserLayout(t *testing.T) {
 
 // The account's shell keeps its own name: resolving /bin/sh to busybox breaks every command sshd runs with it.
 // pb login/pair (non-root, no systemd) start the user-mode supervisor from a unit the detached controller reads:
-// the same pb daemon --foreground, on the state root they enrolled into.
+// the same pb daemon --foreground, on the runtime state root (statedir.RuntimeDir, never a home directory).
 func TestUserSupervisorDefinitionRunsForegroundOnTheLoginState(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -74,7 +76,7 @@ func TestUserSupervisorDefinitionRunsForegroundOnTheLoginState(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "[Service]\nExecStart=\"/opt/pb/pb\" \"daemon\" \"--foreground\"\n" +
-		"Environment=\"PAPERBOAT_RUNTIME_STATE_ROOT=" + filepath.Join(home, ".local", "state", "paperboat", "runtime") + "\"\n" +
+		"Environment=\"PAPERBOAT_RUNTIME_STATE_ROOT=" + statedir.RuntimeDir() + "\"\n" +
 		"Environment=\"PAPERBOAT_CONTROL_URL=https://api.example.test\"\n"
 	if string(body) != want {
 		t.Fatalf("unit = %q\nwant %q", body, want)
@@ -104,7 +106,7 @@ func TestUserSupervisorDefinitionNamesThePairingStateRoot(t *testing.T) {
 	}
 }
 
-// User mode runs the machine pb login enrolled: the runtime root is the login state root, not a second one.
+// User mode runs the machine pb login enrolled: the runtime root is statedir.RuntimeDir, not a home directory.
 func TestForegroundUserLayoutUsesTheLoginStateRoot(t *testing.T) {
 	saveForegroundLayout(t)
 	runtime := foregroundRuntime
@@ -116,7 +118,7 @@ func TestForegroundUserLayoutUsesTheLoginStateRoot(t *testing.T) {
 	if err := applyUserForegroundLayout(func(key string) string { return environment[key] }); err != nil {
 		t.Fatal(err)
 	}
-	if foregroundRuntime != filepath.Join(home, ".local", "state", "paperboat", "runtime") {
+	if foregroundRuntime != statedir.RuntimeDir() {
 		t.Fatalf("user runtime root = %s", foregroundRuntime)
 	}
 }
