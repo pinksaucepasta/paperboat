@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 // ConfigurationDelta is a signed configuration sent as its changes from the one the endpoint holds, so a peer
@@ -110,7 +112,7 @@ func tokenClaims(token string) (Configuration, error) {
 	if len(parts) != 3 || len(token) > MaxConfigurationBytes {
 		return c, invalid("configuration token")
 	}
-	body, err := base64.RawURLEncoding.Strict().DecodeString(parts[1])
+	body, err := base64url.Decode(parts[1])
 	if err != nil {
 		return c, invalid("configuration token")
 	}

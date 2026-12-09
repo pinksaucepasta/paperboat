@@ -101,7 +101,7 @@ func (p *Provider) SignRelayGrant(g peernetwork.RelayGrant) (string, error) {
 }
 
 func validBrowserKeyDigest(value string) bool {
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(value)
+	decoded, err := base64url.Decode(value)
 	return err == nil && len(decoded) == sha256.Size && base64.RawURLEncoding.EncodeToString(decoded) == value
 }
 
@@ -1292,7 +1292,7 @@ func validPreviewLaunchETag(value, previewID string, expectedGeneration int64) b
 	if len(parts) != 4 || parts[0] != "ptv1" || parts[1] != "preview_lease" {
 		return false
 	}
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(parts[2])
+	decoded, err := base64url.Decode(parts[2])
 	if err != nil || string(decoded) != previewID || base64.RawURLEncoding.EncodeToString(decoded) != parts[2] {
 		return false
 	}

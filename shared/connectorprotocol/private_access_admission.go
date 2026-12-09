@@ -2,12 +2,13 @@ package connectorprotocol
 
 import (
 	"crypto/ed25519"
-	"encoding/base64"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 // The private-access documents the server issues and its three consumers (machine CLI, edge, server itself)
@@ -122,7 +123,7 @@ func (a PrivateAccessAdmission) Validate(now time.Time) error {
 	if !accessorConfigHashPattern.MatchString(a.ConfigContentHash) || !accessorConfigHashPattern.MatchString(a.EdgeCarrierServerSPKISHA256) || len(a.EdgeCarrierServerCertificateChainPEM) == 0 || len(a.EdgeCarrierServerCertificateChainPEM) > MaxPrivateAccessCertificateChain {
 		return ErrInvalidInput
 	}
-	key, err := base64.RawURLEncoding.Strict().DecodeString(a.AccessorPublicKey)
+	key, err := base64url.Decode(a.AccessorPublicKey)
 	if err != nil || len(key) != ed25519.PublicKeySize {
 		return ErrInvalidInput
 	}

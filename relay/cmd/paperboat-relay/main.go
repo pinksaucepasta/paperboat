@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -28,6 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/peerrelay"
 	_ "github.com/pinksaucepasta/paperboat/relay/reportcause"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/jwks"
@@ -214,7 +214,7 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 		if len(encoded) > 128 {
 			return errors.New("cannot read peer relay discovery key")
 		}
-		private, e := base64.RawURLEncoding.Strict().DecodeString(strings.TrimSpace(string(encoded)))
+		private, e := base64url.Decode(strings.TrimSpace(string(encoded)))
 		if e != nil || len(private) != 32 || private[0]&7 != 0 || private[31]&128 != 0 || private[31]&64 == 0 {
 			return errors.New("invalid peer relay discovery key")
 		}

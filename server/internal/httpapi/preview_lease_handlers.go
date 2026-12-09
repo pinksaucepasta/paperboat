@@ -3,7 +3,6 @@ package httpapi
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
@@ -20,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 // PreviewLeaseAPI is kept separate from the common operation/event service so
@@ -164,7 +164,7 @@ func previewLeaseRequestContext(w http.ResponseWriter, r *http.Request, body []b
 		writePreviewTunnelError(w, r, http.StatusUnauthorized, "unauthenticated", "A machine identity is required.", "unchanged", false, "run_on_authorized_host")
 		return previewtunnelapi.RequestContext{}, false
 	}
-	proof, err := base64.RawURLEncoding.Strict().DecodeString(proofHeader)
+	proof, err := base64url.Decode(proofHeader)
 	if err != nil || len(proof) == 0 {
 		writePreviewTunnelError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "The signed host identity could not be verified.", "unchanged", false, "run_on_authorized_host")
 		return previewtunnelapi.RequestContext{}, false
@@ -299,7 +299,7 @@ func previewLeaseReadiness(service PreviewReadinessAPI, identities machineReques
 			writePreviewLeaseError(w, r, err)
 			return
 		}
-		proof, err := base64.RawURLEncoding.Strict().DecodeString(strings.TrimSpace(r.Header.Get("X-Paperboat-Machine-Proof")))
+		proof, err := base64url.Decode(strings.TrimSpace(r.Header.Get("X-Paperboat-Machine-Proof")))
 		if err != nil || len(proof) == 0 {
 			writePreviewTunnelError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "The signed host identity could not be verified.", "unchanged", false, "run_on_authorized_host")
 			return

@@ -35,6 +35,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -132,7 +133,7 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 		if _, err := tx.Exec(ctx, `UPDATE control_routes SET target_port=$2 WHERE id=$1 AND target_port<>$2`, route, request.RuntimeListenPort); err != nil {
 			return err
 		}
-		key, err := base64.RawURLEncoding.Strict().DecodeString(publicKey)
+		key, err := base64url.Decode(publicKey)
 		if err != nil {
 			return staticFailure{message: ErrUnavailable.Error(), cause: errors.Join(ErrUnavailable, err)}
 		}

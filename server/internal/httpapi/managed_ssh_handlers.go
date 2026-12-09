@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
@@ -138,7 +139,7 @@ func managedSSHHostKeysObserve(service managedSSHService, identities machineRequ
 		if !ok {
 			return
 		}
-		proof, err := base64.RawURLEncoding.Strict().DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, err := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		if err != nil {
 			writeError(w, r, http.StatusUnauthorized, "authentication_required", "Machine authentication is required.")
 			return
@@ -180,7 +181,7 @@ func managedSSHUserCAs(service managedSSHService, identities machineRequestVerif
 			writeManagedSSHInvalid(w, r)
 			return
 		}
-		proof, err := base64.RawURLEncoding.Strict().DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, err := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		if err != nil {
 			writeError(w, r, http.StatusUnauthorized, "authentication_required", "Machine authentication is required.")
 			return

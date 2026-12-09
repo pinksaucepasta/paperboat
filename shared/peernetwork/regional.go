@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
 )
 
@@ -118,7 +119,7 @@ func (c RegionalCandidates) Check(now time.Time) error {
 			return invalid("regional candidate hosting")
 		}
 		if n.TLSSPKISHA256 != "" {
-			pin, err := base64.RawURLEncoding.Strict().DecodeString(n.TLSSPKISHA256)
+			pin, err := base64url.Decode(n.TLSSPKISHA256)
 			if err != nil || len(pin) != 32 || base64.RawURLEncoding.EncodeToString(pin) != n.TLSSPKISHA256 {
 				return invalid("regional candidate pin")
 			}

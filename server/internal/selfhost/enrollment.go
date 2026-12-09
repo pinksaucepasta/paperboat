@@ -9,13 +9,13 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"io"
 	"net"
@@ -98,7 +98,7 @@ func verifySigned(key, signature string, value any) error {
 	if err != nil {
 		return err
 	}
-	sig, err := base64.RawURLEncoding.Strict().DecodeString(signature)
+	sig, err := base64url.Decode(signature)
 	b, _ := json.Marshal(value)
 	if err != nil || !ed25519.Verify(pub, b, sig) {
 		return ErrUnauthorized
@@ -110,8 +110,8 @@ func parseCode(code string) ([]byte, string, error) {
 	if len(parts) != 3 || parts[0] != "pbh1" {
 		return nil, "", ErrInvalid
 	}
-	pin, e := base64.RawURLEncoding.Strict().DecodeString(parts[1])
-	secret, e2 := base64.RawURLEncoding.Strict().DecodeString(parts[2])
+	pin, e := base64url.Decode(parts[1])
+	secret, e2 := base64url.Decode(parts[2])
 	if e != nil || e2 != nil || len(pin) != 32 || len(secret) != 32 {
 		return nil, "", ErrInvalid
 	}

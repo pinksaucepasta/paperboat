@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 type API interface {
@@ -399,11 +400,11 @@ func (c *cursorCodec) Decode(raw, accountID, previewID string) (*ListPosition, e
 	if len(parts) != 2 || len(raw) > 2048 {
 		return nil, previewtunnelapi.ErrInvalidCursor
 	}
-	payload, err := base64.RawURLEncoding.Strict().DecodeString(parts[0])
+	payload, err := base64url.Decode(parts[0])
 	if err != nil || len(payload) == 0 || len(payload) > 768 {
 		return nil, previewtunnelapi.ErrInvalidCursor
 	}
-	signature, err := base64.RawURLEncoding.Strict().DecodeString(parts[1])
+	signature, err := base64url.Decode(parts[1])
 	if err != nil || len(signature) != sha256.Size || !hmac.Equal(signature, c.sign(payload)) {
 		return nil, previewtunnelapi.ErrInvalidCursor
 	}

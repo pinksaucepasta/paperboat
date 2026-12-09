@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/clockleeway"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
@@ -106,7 +107,7 @@ func boundedID(s string) bool { return s != "" && len(s) <= MaxGrantIDBytes }
 // ValidKey reports whether s is a canonical unpadded base64url 32-byte public key that is not all zero (a
 // WireGuard, disco or QUIC key as the server encodes it).
 func ValidKey(s string) bool {
-	b, err := base64.RawURLEncoding.Strict().DecodeString(s)
+	b, err := base64url.Decode(s)
 	return err == nil && len(b) == 32 && base64.RawURLEncoding.EncodeToString(b) == s && !bytes.Equal(b, make([]byte, 32))
 }
 

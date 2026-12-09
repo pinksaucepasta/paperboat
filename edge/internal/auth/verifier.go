@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/admission"
 	"github.com/pinksaucepasta/paperboat/edge/internal/edgeerrors"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/strictjson"
 )
 
@@ -159,7 +160,7 @@ func (v *Verifier) VerifyHelperAccess(ctx context.Context, token string) (admiss
 	// The inbox credentials are control-plane-to-host credentials too: a console request, no CLI session.
 	requiresClientSession := parsed.CredentialClass != "preview_launch" && parsed.CredentialClass != "browser_terminal_operation" && !strings.HasPrefix(parsed.CredentialClass, "inbox_")
 	if parsed.CredentialClass == "browser_terminal_operation" {
-		digest, e := base64.RawURLEncoding.Strict().DecodeString(parsed.BrowserPublicKeySHA256)
+		digest, e := base64url.Decode(parsed.BrowserPublicKeySHA256)
 		if e != nil || len(digest) != 32 || parsed.BrowserAttachmentID == "" || parsed.SessionID == "" || parsed.ExpectedGeneration < 1 || parsed.PolicyGeneration < 1 || parsed.CLIClientSessionID != "" || parsed.SourceMachineID != "" || parsed.AccountID != parsed.UserID || parsed.Subject != parsed.UserID {
 			return admission.Claims{}, invalid()
 		}
