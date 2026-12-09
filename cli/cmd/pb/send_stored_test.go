@@ -90,6 +90,7 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 			writeAPIData(t, w, map[string]bool{"stored": modeCalls > 1})
 		case r.URL.Path == "/v1/sends/prepare":
 			body, err := io.ReadAll(r.Body)
+			request = api.TeamInboxRequest{}
 			if err != nil || json.Unmarshal(body, &request) != nil {
 				t.Errorf("prepare body: %v", err)
 				w.WriteHeader(400)
