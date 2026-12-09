@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -137,6 +138,13 @@ func TestActualTLSClaimSingleUseRestartAndRuntimeFiles(t *testing.T) {
 	}
 	if deployment["self_hosted"] != true || deployment["preview_base_domain"] != "" || deployment["public_https_listen_address"] != "127.0.0.1:443" || deployment["carrier_tcp_listen_address"] != "127.0.0.1:7272" {
 		t.Fatal("unconfigured tunnel domains were synthesized")
+	}
+	var relayArgs []string
+	if b, err = os.ReadFile(filepath.Join(dir, "relay", "runtime.args")); err != nil || json.Unmarshal(b, &relayArgs) != nil {
+		t.Fatal("relay runtime arguments unreadable")
+	}
+	if !slices.Contains(relayArgs, "-tunnel-listen") || !slices.Contains(relayArgs, "127.0.0.1:7281") {
+		t.Fatalf("a relay beside an edge has no loopback carrier-tunnel listener: %v", relayArgs)
 	}
 	server.Config.Handler = Handler(dir, nil, nil) // Rebuild handler with no memory from the first claim.
 	status, again := post(t, client, server.URL+"/v1/selfhost/claim", secret, testClaim(true))

@@ -27,7 +27,7 @@ func (f *fixture) wss(server *Server, cert tls.Certificate, g Grant, proxy func(
 	h := httptest.NewUnstartedServer(httpaccess.Wrap(httpaccess.Options{Server: "relay_wss", Report: func(_ context.Context, failure httpaccess.Failure) {
 		f.t.Errorf("relay WSS 5xx reported: %+v", failure)
 	}}, server.WSSHandler()))
-	h.TLS = &tls.Config{Certificates: f.tls.Certificates, ClientAuth: tls.RequestClientCert, MinVersion: tls.VersionTLS12}
+	h.TLS = WSSServerTLS(f.tls.Certificates[0])
 	h.StartTLS()
 	f.t.Cleanup(h.Close)
 	c := NewWSSClient(WSSClientConfig{URL: "wss" + strings.TrimPrefix(h.URL, "https"), TLS: &tls.Config{RootCAs: f.roots, ServerName: "localhost", Certificates: []tls.Certificate{cert}}, Credential: func(context.Context) (string, error) { return f.token(g), nil }, Proxy: proxy})
