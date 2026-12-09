@@ -16130,6 +16130,14 @@
           "owner_team_id": {
             "type": "string"
           },
+          "ca_owner_account_id": {
+            "type": "string",
+            "description": "Account the machine's managed SSH CA set belongs to (its owner_account_id): the enrolling user, also on a team machine. GET /v1/machines/{machine_id} only."
+          },
+          "ca_owner_email": {
+            "type": "string",
+            "description": "Email of ca_owner_account_id. GET /v1/machines/{machine_id} only."
+          },
           "recording_team_id": {
             "type": "string",
             "description": "Present only to the owner of a personal machine shared into a team: the team its terminal recordings use (that team's policy and recording key), the lowest team id when it is shared into several. A team machine records under owner_team_id; an unshared personal machine under its owner's own key."
@@ -57352,6 +57360,72 @@
           },
           "503": {
             "description": "pairing_reset_unavailable: outcome uncertain; retain saved recovery state and retry identical request."
+          }
+        }
+      }
+    },
+    "/v1/machines/pairings/owner": {
+      "post": {
+        "operationId": "post_v1_machines_pairings_owner",
+        "summary": "Which account a pairing token enrols its machine into, signed",
+        "description": "For the elevated installer: data.signed is a compact EdDSA JWT (typ paperboat-pairing-owner+jwt, verifiable with /.well-known/jwks.json) with token_sha256 (lowercase hex sha256 of the trimmed token), account_id, email, iat and exp (at most 5 minutes). The installer pins account_id against the managed SSH CA set's owner_account_id. Cancelled, revoked or removed tokens are refused; a claimed token still answers.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "maxLength": 128
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed pairing owner.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "signed"
+                      ],
+                      "properties": {
+                        "signed": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }

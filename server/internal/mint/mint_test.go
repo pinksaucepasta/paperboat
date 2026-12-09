@@ -206,13 +206,17 @@ func TestSignCredentialUsesExactClassBindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := provider.SignCredential(CredentialInput{Issuer: "https://api.example.test", Audience: "paperboat-enrollment", Subject: "env_1", JTI: "jti_enroll_1", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "helper_enrollment", Scopes: []string{"helper:enroll"}, EnvironmentID: "env_1", EnrollmentID: "enr_1"})
+	token, err := provider.SignCredential(CredentialInput{Issuer: "https://api.example.test", Audience: "paperboat-enrollment", Subject: "env_1", JTI: "jti_enroll_1", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "helper_enrollment", Scopes: []string{"helper:enroll"}, EnvironmentID: "env_1", AccountID: "user_1", EnrollmentID: "enr_1"})
 	if err != nil || token == "" {
 		t.Fatalf("enrollment credential = %q, %v", token, err)
 	}
 	claims, err := provider.VerifyCredential(token, "https://api.example.test", "helper_enrollment", now)
-	if err != nil || claims.EnrollmentID != "enr_1" || claims.EnvironmentID != "env_1" {
+	if err != nil || claims.EnrollmentID != "enr_1" || claims.EnvironmentID != "env_1" || claims.AccountID != "user_1" {
 		t.Fatalf("verified claims = %#v, %v", claims, err)
+	}
+	// The elevated installer pins account_id against the managed SSH CA set's owner: it is never left out.
+	if _, err := provider.SignCredential(CredentialInput{Issuer: "https://api.example.test", Audience: "paperboat-enrollment", Subject: "env_1", JTI: "jti_enroll_3", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "helper_enrollment", Scopes: []string{"helper:enroll"}, EnvironmentID: "env_1", EnrollmentID: "enr_1"}); err == nil {
+		t.Fatal("enrollment credential without account_id signed")
 	}
 	tampered := token[:len(token)-1] + "A"
 	if _, err := provider.VerifyCredential(tampered, "https://api.example.test", "helper_enrollment", now); err == nil {
@@ -223,7 +227,7 @@ func TestSignCredentialUsesExactClassBindings(t *testing.T) {
 			t.Fatalf("verification failure did not expose its typed code: %v", err)
 		}
 	}
-	if _, err := provider.SignCredential(CredentialInput{Issuer: "https://api.example.test", Audience: "paperboat-enrollment", Subject: "env_1", JTI: "jti_enroll_2", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "helper_enrollment", Scopes: []string{"helper:connect"}, EnvironmentID: "env_1", EnrollmentID: "enr_1"}); err == nil {
+	if _, err := provider.SignCredential(CredentialInput{Issuer: "https://api.example.test", Audience: "paperboat-enrollment", Subject: "env_1", JTI: "jti_enroll_2", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "helper_enrollment", Scopes: []string{"helper:connect"}, EnvironmentID: "env_1", AccountID: "user_1", EnrollmentID: "enr_1"}); err == nil {
 		t.Fatal("broader or wrong scope accepted")
 	}
 }
@@ -952,7 +956,7 @@ func TestInboxCredentialsBindOneFileOneOperationAndAreNotInterchangeable(t *test
 func TestWithdrawnKeyIsRefusedAtOnceAndPublished(t *testing.T) {
 	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
 	const issuer = "https://api.example.test"
-	input := CredentialInput{Issuer: issuer, Audience: "paperboat-enrollment", Subject: "env_1", JTI: "jti_enroll_w", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "helper_enrollment", Scopes: []string{"helper:enroll"}, EnvironmentID: "env_1", EnrollmentID: "enr_1"}
+	input := CredentialInput{Issuer: issuer, Audience: "paperboat-enrollment", Subject: "env_1", JTI: "jti_enroll_w", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "helper_enrollment", Scopes: []string{"helper:enroll"}, EnvironmentID: "env_1", AccountID: "user_1", EnrollmentID: "enr_1"}
 	previous, err := New([]Key{{ID: "previous", PrivateKey: testKey(4)}}, "previous", time.Hour)
 	if err != nil {
 		t.Fatal(err)

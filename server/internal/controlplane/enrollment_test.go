@@ -63,6 +63,10 @@ func TestHelperEnrollmentExchangeIsSingleUseAndKeyBound(t *testing.T) {
 	if err != nil || replay != grant {
 		t.Fatalf("issuance replay = %#v, %v; want %#v", replay, err, grant)
 	}
+	// The elevated installer pins account_id (the machine owner) against the managed SSH CA set's owner_account_id.
+	if enrollment, err := signer.VerifyCredential(grant.Credential, "https://api.example.test", "helper_enrollment", now); err != nil || enrollment.AccountID != "usr_test" {
+		t.Fatalf("enrollment credential account = %q, %v", enrollment.AccountID, err)
+	}
 	if _, err := service.Issue(ctx, "usr_test", operationKey, environmentID, 6*time.Minute); !errors.Is(err, ErrUsageOperationConflict) {
 		t.Fatalf("conflicting issuance error = %v", err)
 	}

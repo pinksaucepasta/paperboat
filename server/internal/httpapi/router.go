@@ -667,6 +667,7 @@ func NewRouter(opts Options) http.Handler {
 			}
 			mux.HandleFunc("POST /v1/machines/pairings", userMachinePairings(opts.Machines))
 			mux.HandleFunc("POST /v1/machines/pairings/reset", userMachinePairingReset(opts.Machines))
+			mux.HandleFunc("POST /v1/machines/pairings/owner", userMachinePairingOwner(opts.Machines, opts.MintKeys))
 			if opts.DeviceAuth != nil {
 				if opts.NativePrivateAccess != nil {
 					mux.Handle("POST /v1/native-private-access/grants", requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, nativePrivateGrant(opts.NativePrivateAccess)))))

@@ -51,4 +51,8 @@ func TestMachineItemsCarryTheirPolicyTagsOnPostgres(t *testing.T) {
 	if err != nil || strings.Join(one.Tags, ",") != "tag:a,tag:ci" {
 		t.Fatalf("get: %+v %v", one.Tags, err)
 	}
+	// The managed SSH CA owner an elevated pb ssh trust pins: the machine's user, with its email.
+	if one.CAOwnerAccountID != owner || one.CAOwnerEmail != owner+"@example.test" {
+		t.Fatalf("CA owner = %q %q", one.CAOwnerAccountID, one.CAOwnerEmail)
+	}
 }

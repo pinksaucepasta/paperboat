@@ -44,6 +44,7 @@ type RecipeSessionRequest struct {
 // RecipeSession is a session started from a recipe, with the recipe to apply.
 type RecipeSession struct {
 	Tokens    TokenSet
+	AccountID string
 	RecipeID  string
 	Name      string
 	Revision  int
@@ -101,6 +102,7 @@ func (s *DeviceService) StartRecipeSession(ctx context.Context, in RecipeSession
 		case max > 0 && machines >= max:
 			return &RecipeRefusal{Code: "recipe_full", Name: out.Name, Max: max}
 		}
+		out.AccountID = account
 		out.Workspace = workspace.Scope{ID: "personal"}
 		if teamID != "" {
 			out.Workspace = workspace.Scope{ID: teamID, TeamID: teamID}
