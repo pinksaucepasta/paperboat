@@ -43,10 +43,13 @@ type PublicTCPListenerConfig struct {
 	UnknownNameTLS         *tls.Config
 	ListenHost             string
 	InfrastructureHostname string
-	Authority              PublicTCPAuthority
-	Routes                 *DataCarrierRouteRegistry
-	Interval               time.Duration
-	Listen                 func(string, string) (net.Listener, error)
+	// CarrierTunnelHostname is this node's HTTPS carrier tunnel name (shared/carriertunnel): always served here,
+	// never by a route's authority or a peer.
+	CarrierTunnelHostname string
+	Authority             PublicTCPAuthority
+	Routes                *DataCarrierRouteRegistry
+	Interval              time.Duration
+	Listen                func(string, string) (net.Listener, error)
 }
 
 // PublicTCPListeners owns only sockets authorized by the server's complete
@@ -573,6 +576,7 @@ func (p *PublicTCPListeners) WrapTLSListener(listener net.Listener, httpsHostnam
 	shared.browser = p.browser
 	shared.routeGrace = p.cfg.RouteGrace
 	shared.holdableName = p.cfg.HoldableName
+	shared.carrierTunnelHostname = p.cfg.CarrierTunnelHostname
 	if p.forwarding != nil {
 		shared.SetForwarding(*p.forwarding)
 	}

@@ -561,6 +561,8 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		}
 		return false
 	}
+	// Empty when this node has no tunnel name (an address as its host, or no runtime domain): no tunnel then.
+	tunnelHost, _ := carrierTunnelHost(deployment.ConnectorAdvertiseHost, deployment.RuntimeBaseDomain)
 	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{RouteGrace: routeGrace, HoldableName: holdableName, OnFailure: func(ctx context.Context, phase string, cause error) {
 		switch phase {
 		case "public_tcp_reconcile", "public_tcp_listener", "public_tcp_stream", "tls_dispatch":
@@ -573,7 +575,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 			return previewHTTPSMatcher.AuthorizeSignInHTTPS(host)
 		}
 		return previewHTTPSMatcher.AuthorizePublicHTTPS(ctx, host, publicPreviewAuthority)
-	}, UnknownNameTLS: certificateSelector.WildcardTLSConfig(), ListenHost: publicListenHost, InfrastructureHostname: deployment.ConnectorAdvertiseHost, Authority: ingressAuthority, Routes: durableRoutes, Interval: deployment.ControlInterval})
+	}, UnknownNameTLS: certificateSelector.WildcardTLSConfig(), ListenHost: publicListenHost, InfrastructureHostname: deployment.ConnectorAdvertiseHost, CarrierTunnelHostname: tunnelHost, Authority: ingressAuthority, Routes: durableRoutes, Interval: deployment.ControlInterval})
 	if err != nil {
 		return nil, fmt.Errorf("configure public TCP listeners: %w", err)
 	}
@@ -794,9 +796,9 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	}
 	gatewayHandler := gatewayRequestTelemetry.Handler(publicIngressHandler(deployment.PublicRoutes, deployment.ConnectorAdvertiseHost, cfg.HealthAddress, gateway, reporter))
 	carrierComponent := carrier
-	var carrierCleanup func() error
+	var carrierService *datacarrier.HTTPService // nil when a test injects the component; the tunnel then refuses to=edge
 	if carrierComponent == nil {
-		carrierComponent, carrierCleanup, err = newCarrierComponentWithTelemetry(deployment, carrierTrust.Certificate, durableAdmissions, accessorAdmissions, durableRoutes, privateAccessBridge, carrierTelemetry, reporter, routeWorker.Admitted(), runtimeWorker)
+		carrierComponent, carrierService, err = newCarrierComponentWithTelemetry(deployment, carrierTrust.Certificate, durableAdmissions, accessorAdmissions, durableRoutes, privateAccessBridge, carrierTelemetry, reporter, routeWorker.Admitted(), runtimeWorker)
 		if err != nil {
 			return nil, err
 		}
@@ -805,8 +807,17 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	carrierComponent = trackedCarrier
 	nodeWorker.Drain = trackedCarrier.Drain // an operator Drain reaches the edge in its heartbeat answer
 	redirectHandler := portEightyHandler()
-	publicTLS := infrastructureTLS(deployment.ConnectorAdvertiseHost, carrierTrust.Certificate, certificateSelector.TLSConfig())
 	gatewayHandler = installationChallenge(cfg.NodeID, deployment.ConnectorAdvertiseHost, credential, gatewayHandler)
+	publicHandler, publicTLS := gatewayHandler, infrastructureTLS(deployment.ConnectorAdvertiseHost, carrierTrust.Certificate, certificateSelector.TLSConfig())
+	if tunnelHost != "" {
+		publicTLS = carrierTunnelTLS(tunnelHost, certificateSelector.WildcardTLSConfig(), publicTLS)
+		if publicHandler, err = withCarrierTunnel(carrierTunnelSpec{host: tunnelHost, carrier: carrierService, metrics: typedMetrics}, gatewayHandler); err != nil {
+			if carrierService != nil {
+				_ = carrierService.Close()
+			}
+			return nil, fmt.Errorf("configure the HTTPS carrier tunnel: %w", err)
+		}
+	}
 	forwarding, err := newForwardComponent(forwardSpec{deployment: deployment, nodeID: cfg.NodeID, epoch: processEpoch, certificate: carrierTrust.Certificate, client: client, ready: nodeReady,
 		held: forwardHeld{matcher: routeMatcher, durable: durableRoutes, assignments: canonicalRoutes, authority: ingressAuthority}, public: publicTCP, metrics: typedMetrics, reporter: reporter, stats: forwardSink})
 	if err != nil {
@@ -818,7 +829,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		warnIfFileLimitLow(edgeports.PublicTCPMax - edgeports.PublicTCPMin + 1)
 		usageComponent = componentPair{first: usageWorker, second: forwarding} // starts last, stops right after the carriers
 	}
-	assembly, err := edgeruntime.NewAssembly(edgeruntime.AssemblySpec{Reporter: reporter, Persistence: persistence, Control: controlDependency, Carrier: carrierComponent, Certificates: certificateWorker, Runtime: runtimeWorker, Node: nodeWorker, Routes: componentPair{first: ingressAuthority, second: routeWorker}, PublicTCP: publicTCP, Usage: usageComponent, GatewayAddress: deployment.PublicHTTPSListenAddress, GatewayHandler: gatewayHandler, GatewayTLS: publicTLS, HTTP3Admit: publicTCP.AdmitHTTP3, GatewayWrapListener: func(listener net.Listener) (net.Listener, error) {
+	assembly, err := edgeruntime.NewAssembly(edgeruntime.AssemblySpec{Reporter: reporter, Persistence: persistence, Control: controlDependency, Carrier: carrierComponent, Certificates: certificateWorker, Runtime: runtimeWorker, Node: nodeWorker, Routes: componentPair{first: ingressAuthority, second: routeWorker}, PublicTCP: publicTCP, Usage: usageComponent, GatewayAddress: deployment.PublicHTTPSListenAddress, GatewayHandler: publicHandler, GatewayTLS: publicTLS, HTTP3Admit: publicTCP.AdmitHTTP3, GatewayWrapListener: func(listener net.Listener) (net.Listener, error) {
 		return publicTCP.WrapTLSListener(listener, func(host string) bool {
 			if host == deployment.ConnectorAdvertiseHost {
 				return true
@@ -836,8 +847,8 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		})
 	}, GatewayMaxHeaderBytes: int(deployment.MaxHeaderBytes), PrivateAddress: deployment.PrivateHTTPSListenAddress, PrivateHandler: gatewayHandler, PrivateTLS: certificateSelector.TLSConfig(), RedirectAddress: deployment.PublicHTTPListenAddress, RedirectHandler: ingressAuthority.HTTP01Handler(redirectHandler)})
 	if err != nil {
-		if carrierCleanup != nil {
-			_ = carrierCleanup()
+		if carrierService != nil {
+			_ = carrierService.Close()
 		}
 		return nil, err
 	}
@@ -862,8 +873,8 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		ReportingEnabled: reporter.Enabled(), ReportingRequired: reporting.Required(),
 	})
 	if err != nil {
-		if carrierCleanup != nil {
-			_ = carrierCleanup()
+		if carrierService != nil {
+			_ = carrierService.Close()
 		}
 		return nil, fmt.Errorf("create private diagnostics handler: %w", err)
 	}
@@ -880,8 +891,8 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		service.Handover.ReleaseMesh = forwarding.mesh.Release
 	}
 	if err := service.SetHealthHandler(healthHandler); err != nil {
-		if carrierCleanup != nil {
-			_ = carrierCleanup()
+		if carrierService != nil {
+			_ = carrierService.Close()
 		}
 		return nil, err
 	}

@@ -17,6 +17,32 @@
       "kind": "gauge"
     },
     {
+      "name": "paperboat_edge_carrier_tunnel_total",
+      "kind": "counter",
+      "labels": {
+        "outcome": [
+          "address",
+          "not_tunnel",
+          "not_upgrade",
+          "opened",
+          "origin",
+          "plaintext",
+          "refused",
+          "remote_address",
+          "subprotocol",
+          "target",
+          "total",
+          "unavailable",
+          "upgrade"
+        ],
+        "target": [
+          "edge",
+          "none",
+          "relay"
+        ]
+      }
+    },
+    {
       "name": "paperboat_edge_certificate_expiry_horizon_seconds",
       "kind": "gauge"
     },

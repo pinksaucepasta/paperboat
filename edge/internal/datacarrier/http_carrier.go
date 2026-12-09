@@ -36,6 +36,7 @@ type HTTPService struct {
 	cancel         context.CancelFunc
 	config         Config
 	tcp            net.Listener
+	tcpHandshake   *handshakeListener // the TCP carrier's TLS gate; tunnel conns enter through it too
 	udp            net.PacketConn
 	quic           *quic.Transport
 	h2             *http.Server
@@ -90,9 +91,10 @@ func NewHTTPService(ctx context.Context, config ServiceConfig) (*HTTPService, er
 			return context.WithValue(ctx, httpTLSConnectionKey{}, connection)
 		}}
 		s.h2.HTTP2 = &http.HTTP2Config{MaxConcurrentStreams: carrier.MaximumStreams}
+		s.tcpHandshake = newHandshakeListener(listener, tlsConfig, carrier.StreamOpenLimit, s.observeFailure)
 		go func() {
 			defer safego.Report()
-			if err := s.h2.Serve(newHandshakeListener(listener, tlsConfig, carrier.StreamOpenLimit, s.observeFailure)); err != nil && !errors.Is(err, http.ErrServerClosed) && serviceCtx.Err() == nil {
+			if err := s.h2.Serve(s.tcpHandshake); err != nil && !errors.Is(err, http.ErrServerClosed) && serviceCtx.Err() == nil {
 				s.shutdown(carrierFailure{sentinel: errCarrierListener, cause: err})
 			}
 		}()
@@ -294,6 +296,32 @@ func (s *HTTPService) QUICAddr() net.Addr {
 	}
 	return s.udp.LocalAddr()
 }
+
+// ErrCarrierTunnelRefused is a tunnelled carrier connection the TCP carrier did not take: this service has no TCP
+// carrier, it is closed, or the connection's address already has its cap of unfinished handshakes.
+var ErrCarrierTunnelRefused = errors.New("data carrier tunnel connection refused")
+
+// ServeTunnel runs a connection that reached the edge through its HTTPS carrier tunnel (shared/carriertunnel) down
+// the TCP carrier's own path: the same TLS 1.3 mTLS config and machine-identity check, handshake deadline and
+// per-address cap, and the same HTTP/2 server. conn.RemoteAddr() must be the outer socket's peer. It returns at
+// once; the carrier owns conn from here and closes it on every path, including a refusal.
+func (s *HTTPService) ServeTunnel(conn net.Conn) error {
+	if s == nil || s.tcpHandshake == nil {
+		_ = conn.Close()
+		return ErrCarrierTunnelRefused
+	}
+	select {
+	case <-s.done:
+		_ = conn.Close()
+		return ErrCarrierTunnelRefused
+	default:
+	}
+	if !s.tcpHandshake.admit(conn) {
+		return ErrCarrierTunnelRefused
+	}
+	return nil
+}
+
 func (s *HTTPService) Close() error {
 	if s == nil {
 		return nil
