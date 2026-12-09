@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -524,7 +525,14 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 	root := platform.Root()
 	if root {
 		// A pending update that already failed to start once is rolled back (and paperboatd restarted) here.
-		if err := rootupdate.EarlyStart(ctx, platform.Restart); err != nil {
+		// Before an update or rollback restarts paperboatd, the guard's fail-closed rules go in so the restart
+		// leaves no unprotected window.
+		failClosed := func() {
+			if err := machineguard.FailClosed(ctx); err != nil {
+				fmt.Fprintln(stderr, "paperboatd: loading the machine guard's fail-closed rules failed:", err)
+			}
+		}
+		if err := rootupdate.EarlyStart(ctx, platform.Restart, failClosed); err != nil {
 			fmt.Fprintln(stderr, "paperboatd: checking the pending update failed; continuing with this version:", err)
 		}
 		// Awake by default until the host child hands over the machine's availability policy.
@@ -567,7 +575,7 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 	root := d.platform.Root()
 	if root {
 		start("machine guard", func(ctx context.Context) error {
-			return machineguard.RunInProcess(ctx, machineguard.InProcessConfig{ControlURL: record.ControlURL, Container: d.container})
+			return machineguard.RunInProcess(ctx, machineguard.Config{Container: d.container, TCPListeners: machineservices.GuardLister()})
 		})
 	}
 	if _, err := d.platform.RunUserDir(ctx, record, "ensure", nil); err != nil {

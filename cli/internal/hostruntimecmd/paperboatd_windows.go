@@ -52,8 +52,8 @@ type windowsPlatform struct {
 }
 
 var (
-	_ supervisor.Platform        = (*windowsPlatform)(nil)
-	_ adminapi.SSHKeysReconciler = (*windowsPlatform)(nil)
+	_ supervisor.Platform = (*windowsPlatform)(nil)
+	_ supervisor.SSHKeys  = (*windowsPlatform)(nil)
 )
 
 func newWindowsPlatform() (*windowsPlatform, error) {

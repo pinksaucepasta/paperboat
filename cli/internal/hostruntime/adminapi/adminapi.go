@@ -54,6 +54,7 @@ var Required = map[Op]Role{
 	OpStatus: RoleOther, OpUpdateState: RoleOther,
 	OpOnline: RoleUser, OpOffline: RoleUser, OpRestartHost: RoleUser, OpReset: RoleUser, OpRepair: RoleUser, OpUpdateNow: RoleUser,
 	OpUninstall: RoleAdmin, OpSetUser: RoleAdmin, OpRecipeBind: RoleAdmin, OpRecipeRemove: RoleAdmin, OpSetChannel: RoleAdmin,
+	OpKeepAwake: RoleUser, OpSSHAuthorizedKeys: RoleUser, OpUpdateSettings: RoleUser,
 }
 
 // Allowed reports whether role may run op.
@@ -133,6 +134,9 @@ type Supervisor interface {
 	RecipeBind(ctx context.Context, args RecipeBindArgs) error
 	RecipeRemove(ctx context.Context) error
 	SetChannel(ctx context.Context, args SetChannelArgs) error
+	KeepAwake(ctx context.Context, args KeepAwakeArgs) error
+	SSHAuthorizedKeys(ctx context.Context, args SSHAuthorizedKeysArgs) error
+	UpdateSettings(ctx context.Context, args UpdateSettingsArgs) error
 	LoginUser() string
 }
 

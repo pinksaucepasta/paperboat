@@ -82,24 +82,19 @@ func NewCommand() *cobra.Command {
 		}
 		return cobra.NoArgs(command, args)
 	})
-	localDaemon := root.RunE
 	root.RunE = func(command *cobra.Command, args []string) error {
-		if foreground, _ := command.Flags().GetBool("foreground"); foreground && len(args) > 0 {
+		foreground, _ := command.Flags().GetBool("foreground")
+		var code int
+		if foreground && len(args) > 0 {
 			// pb daemon --foreground -- <command…>: the container's app runs as a child with the recipe ENV.
-			code := foregroundWithChild(command, args)
-			if code != 0 {
-				return exitCodeError{code: code}
-			}
-			return nil
+			code = foregroundWithChild(command, args)
+		} else {
+			code = runPaperboatd(command.Context(), command, foreground)
 		}
-		if foreground, _ := command.Flags().GetBool("foreground"); foreground {
-			go recipeEnvForForeground(command) // a recipe container gets its ENV machine-wide
-			if code := hostruntimecmd.RunForeground(command.Context(), command.OutOrStdout(), command.ErrOrStderr()); code != 0 {
-				return exitCodeError{code: code}
-			}
-			return nil
+		if code != 0 {
+			return exitCodeError{code: code}
 		}
-		return localDaemon(command, args)
+		return nil
 	}
 	root.AddCommand(hostRuntimeCommand())
 	root.AddCommand(hostChildCommand())
@@ -109,7 +104,6 @@ func NewCommand() *cobra.Command {
 	root.AddCommand(windowsSSHDServiceCommand())
 	root.AddCommand(windowsSSHGenerationCommand())
 	root.AddCommand(consoleModeQueryCommand())
-	root.AddCommand(privilegedHostServiceCommand())
 	root.AddCommand(runDaemonCommand())
 	root.AddCommand(daemonStartCommand())
 	if platformUpdateProbeCommand != nil {
@@ -118,20 +112,11 @@ func NewCommand() *cobra.Command {
 	return root
 }
 
-// recipeEnvForForeground loads the recipe's ENV machine-wide once paired and keeps it current; the
-// foreground service in a container may run no recipe loop of its own.
-func recipeEnvForForeground(command *cobra.Command) {
-	defer safego.Report()
-	f := foregroundRecipeEnv(command)
-	f.values(command.Context())
-	f.refresh(command.Context())
-}
-
 func foregroundWithChild(command *cobra.Command, argv []string) int {
 	f := foregroundRecipeEnv(command)
 	f.argv = argv
 	f.service = func(ctx context.Context) int {
-		return hostruntimecmd.RunForeground(ctx, command.OutOrStdout(), command.ErrOrStderr())
+		return runPaperboatd(ctx, command, true)
 	}
 	return f.run(command.Context())
 }
@@ -565,23 +550,6 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command) (resultE
 			},
 		})
 	})
-}
-
-func privilegedHostServiceCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:                "__runtime-host-service",
-		Hidden:             true,
-		DisableFlagParsing: true,
-		RunE: func(command *cobra.Command, args []string) error {
-			code := hostruntimecmd.ExecuteHostService(command.Context(), args, command.ErrOrStderr())
-			if code != 0 {
-				return exitCodeError{code: code}
-			}
-			return nil
-		},
-		SilenceUsage:  true,
-		SilenceErrors: true,
-	}
 }
 
 func runtimeIdentityStore() (*identity.Store, error) {

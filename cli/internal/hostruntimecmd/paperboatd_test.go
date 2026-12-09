@@ -323,7 +323,7 @@ func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
 	platform := &sshPlatform{fakePlatform: &fakePlatform{root: true}}
 	d := testPaperboatd(t, platform.fakePlatform)
 	d.platform = platform
-	args := adminapi.SSHAuthorizedKeysArgs{Keys: []string{"ssh-ed25519 AAAA"}, Principal: "alice"}
+	args := adminapi.SSHAuthorizedKeysArgs{Keys: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICnkiJ/UtZwiQ/0tyocQJvewUNn9R0LuiKNQOxRYt+jK"}, Principal: "alice"}
 	if err := d.SSHAuthorizedKeys(context.Background(), args); err != nil || platform.got.Principal != "alice" {
 		t.Fatalf("reconcile: %v (%+v)", err, platform.got)
 	}
