@@ -19,6 +19,7 @@ func localIdentity(inventory *Inventory) func(context.Context) (localapi.LocalId
 		if err != nil {
 			return localapi.LocalIdentity{Sessions: sessionowner.SessionsServing()}, nil // not enrolled, not signed in
 		}
-		return localapi.LocalIdentity{MachineID: identity.MachineID, SignedIn: !inventory.SignedOut(ctx), Sessions: sessionowner.SessionsServing()}, nil
+		generation := uint64(max(identity.InstallationGeneration, 0))
+		return localapi.LocalIdentity{MachineID: identity.MachineID, Generation: generation, SignedIn: !inventory.SignedOut(ctx), Sessions: sessionowner.SessionsServing()}, nil
 	}
 }

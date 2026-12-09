@@ -45,7 +45,7 @@ func windowsWorkspace(environ func(string) string) (string, error) {
 	return workspace, nil
 }
 
-func initializeProductionManagedSSH(ctx context.Context, host *managedssh.Host, controlURL string, transport http.RoundTripper, registration runtimeidentity.Registration, identity managedSSHIdentitySource, generation, workerEpoch uint64, keyEvents *machineevents.Subscription) (Service, error) {
+func initializeProductionManagedSSH(ctx context.Context, host *managedssh.Host, controlURL string, transport http.RoundTripper, registration runtimeidentity.Registration, identity managedSSHIdentitySource, caSets *managedSSHCASets, generation, workerEpoch uint64, keyEvents *machineevents.Subscription) (Service, error) {
 	if registration.MachineID == "" || registration.InstallationGeneration < 1 || identity == nil {
 		return nil, errors.Join(ErrManagedSSHUnavailable, errors.New("Windows managed SSH registration is incomplete"))
 	}
@@ -106,7 +106,7 @@ func initializeProductionManagedSSH(ctx context.Context, host *managedssh.Host, 
 		return watchHostKeyFiles(ctx, hostKeyDir, sshHostKeyQuiet)
 	}
 	client := api.New(controlURL, config.Credential{}, &http.Client{Transport: transport, Timeout: 15 * time.Second})
-	return &managedSSHKeyReconciler{host: host, client: client, identity: identity, registration: registration, workerGeneration: generation, publicKeys: publicKeys, readPublicKeys: readPublicKeys, watchHostKeys: watchHostKeys, home: sshStateRoot, interval: 30 * time.Second, timeout: 10 * time.Second, events: keyEvents}, nil
+	return &managedSSHKeyReconciler{host: host, client: client, caSets: caSets, identity: identity, registration: registration, workerGeneration: generation, publicKeys: publicKeys, readPublicKeys: readPublicKeys, watchHostKeys: watchHostKeys, home: sshStateRoot, interval: 30 * time.Second, timeout: 10 * time.Second, events: keyEvents}, nil
 }
 
 // windowsHostPublicKeys reads the managed sshd's host public key from dir, at every call.
@@ -157,6 +157,6 @@ func cleanupProductionManagedSSH(ctx context.Context, _ runtimeidentity.Registra
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	_, err := reconcilePlatformAuthorizedKeys(filepath.Join(statedir.Base(), "ssh"), 0, nil, "", nil)
+	_, err := reconcilePlatformAuthorizedKeys(filepath.Join(statedir.Base(), "ssh"), 0, nil)
 	return err
 }

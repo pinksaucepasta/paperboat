@@ -5,7 +5,6 @@ package runtime
 import (
 	"context"
 	"path/filepath"
-	"reflect"
 	"testing"
 	"time"
 
@@ -13,16 +12,15 @@ import (
 )
 
 type recordingWindowsAuthorizedKeysClient struct {
-	keys     []string
+	signed   string
 	deadline bool
 	changed  bool
 	err      error
 }
 
-func (c *recordingWindowsAuthorizedKeysClient) ReconcileAuthorizedKeys(ctx context.Context, keys []string, _ string, _ []string) (bool, error) {
+func (c *recordingWindowsAuthorizedKeysClient) ReconcileAuthorizedKeys(ctx context.Context, signed string) (bool, error) {
 	_, c.deadline = ctx.Deadline()
-	c.keys = make([]string, len(keys))
-	copy(c.keys, keys)
+	c.signed = signed
 	return c.changed, c.err
 }
 
@@ -36,13 +34,17 @@ func TestWindowsManagedSSHDelegatesAuthorizedKeysToPrivilegedHostService(t *test
 		}
 		return recorder, nil
 	}
-	keys := []string{"ssh-ed25519 test"}
-	root := filepath.Join(statedir.Base(), "ssh")
-	changed, err := reconcilePlatformAuthorizedKeys(root, 0, keys, "pb:machine_1", nil)
-	if err != nil || !changed || !recorder.deadline || !reflect.DeepEqual(recorder.keys, keys) {
-		t.Fatalf("changed=%t deadline=%t keys=%v err=%v", changed, recorder.deadline, recorder.keys, err)
+	// The host service gets the signed token as it came, never the claims: it verifies the token itself.
+	set := &managedSSHCASet{signed: "header.claims.signature"}
+	root := filepath.Join(hostinstall.WindowsProgramDataRoot(), "ssh")
+	changed, err := reconcilePlatformAuthorizedKeys(root, 0, set)
+	if err != nil || !changed || !recorder.deadline || recorder.signed != set.signed {
+		t.Fatalf("changed=%t deadline=%t signed=%q err=%v", changed, recorder.deadline, recorder.signed, err)
 	}
-	if _, err := reconcilePlatformAuthorizedKeys(`C:\Users\Tester\.ssh`, 0, keys, "pb:machine_1", nil); err == nil {
+	if _, err := reconcilePlatformAuthorizedKeys(root, 0, nil); err != nil || recorder.signed != "" {
+		t.Fatalf("removing every CA sent %q: %v", recorder.signed, err)
+	}
+	if _, err := reconcilePlatformAuthorizedKeys(`C:\Users\Tester\.ssh`, 0, set); err == nil {
 		t.Fatal("owner-selected authorized-keys root was accepted")
 	}
 }

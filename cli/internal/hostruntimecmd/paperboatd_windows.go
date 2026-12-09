@@ -330,16 +330,7 @@ func (p *windowsPlatform) Restart(ctx context.Context) error {
 }
 
 // ReconcileSSHAuthorizedKeys replaces PaperboatSshd's authorized keys and revocation list (SYSTEM/Administrators-only
-// files, as sshd requires) with the host child's whole set (admin op "ssh-authorized-keys", supervisor.SSHKeys). The
-// login user sends it, so it is checked here too before SYSTEM writes anything.
-func (p *windowsPlatform) ReconcileSSHAuthorizedKeys(ctx context.Context, args adminapi.SSHAuthorizedKeysArgs) (bool, error) {
-	if err := args.Validate(); err != nil {
-		return false, err
-	}
-	return p.authorizedKeys.ReconcileAuthorizedKeys(ctx, args.Keys, args.Principal, args.RevokedKeyIDs)
-}
-
-// runProduction is `pb daemon __runtime-host`, the Linux and macOS runtime entry. Windows runs the Paperboat service.
-func runProduction(context.Context, io.Writer) error {
-	return runtimeFailure("pb daemon __runtime-host is not used on Windows; Paperboat runs as the Paperboat service")
+// files, as sshd requires) with a CA set paperboatd verified (paperboatd_sshkeys.go; supervisor.SSHKeys).
+func (p *windowsPlatform) ReconcileSSHAuthorizedKeys(ctx context.Context, keys []string, principal string, revoked []string) (bool, error) {
+	return p.authorizedKeys.ReconcileAuthorizedKeys(ctx, keys, principal, revoked)
 }

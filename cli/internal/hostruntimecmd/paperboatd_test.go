@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
+	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
 
 type fakeHost struct {
@@ -322,13 +323,17 @@ func TestPaperboatdRunStartsSessionsAndReportsReady(t *testing.T) {
 	}
 }
 
+// sshPlatform records what paperboatd hands PaperboatSshd's writer (supervisor.SSHKeys).
 type sshPlatform struct {
 	*fakePlatform
-	got adminapi.SSHAuthorizedKeysArgs
+	writes  int
+	keys    []string
+	revoked []string
 }
 
-func (p *sshPlatform) ReconcileSSHAuthorizedKeys(_ context.Context, args adminapi.SSHAuthorizedKeysArgs) (bool, error) {
-	p.got = args
+func (p *sshPlatform) ReconcileSSHAuthorizedKeys(_ context.Context, keys []string, _ string, revoked []string) (bool, error) {
+	p.writes++
+	p.keys, p.revoked = keys, revoked
 	return true, nil
 }
 
@@ -338,17 +343,12 @@ func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
 	platform := &sshPlatform{fakePlatform: &fakePlatform{root: true}}
 	d := testPaperboatd(t, platform.fakePlatform)
 	d.platform = platform
-	args := adminapi.SSHAuthorizedKeysArgs{Keys: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICnkiJ/UtZwiQ/0tyocQJvewUNn9R0LuiKNQOxRYt+jK"}, Principal: "pb:machine_1"}
-	// No host child runs, so the machine ID is unknown: a principal is refused, emptying the set is not.
-	if err := d.SSHAuthorizedKeys(context.Background(), args); err == nil || platform.got.Principal != "" {
-		t.Fatalf("a principal passed while the machine ID is unknown: %v (%+v)", err, platform.got)
+	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{}); err != nil || platform.writes != 1 || platform.keys != nil {
+		t.Fatalf("removing every CA: %v (%d writes, keys %v)", err, platform.writes, platform.keys)
 	}
-	revokeAll := adminapi.SSHAuthorizedKeysArgs{RevokedKeyIDs: []string{"paperboat:user_a:session_a:machine_1"}}
-	if err := d.SSHAuthorizedKeys(context.Background(), revokeAll); err != nil || len(platform.got.RevokedKeyIDs) != 1 {
-		t.Fatalf("emptying the set: %v (%+v)", err, platform.got)
-	}
-	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{Keys: make([]string, 4), Principal: "pb:machine_1"}); err == nil {
-		t.Fatal("4 keys were accepted")
+	args := adminapi.SSHAuthorizedKeysArgs{Signed: "header.claims.signature"}
+	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{Signed: strings.Repeat("a", wire.MaxCASetTokenBytes+1)}); err == nil || platform.writes != 1 {
+		t.Fatal("an oversized CA set was accepted")
 	}
 	plain := testPaperboatd(t, &fakePlatform{root: true})
 	if err := plain.SSHAuthorizedKeys(context.Background(), args); !errors.Is(err, errNoSSHKeys) {
@@ -491,25 +491,6 @@ func TestPaperboatdTrust(t *testing.T) {
 	result = errors.New("keychain failed")
 	if err := d.Trust(context.Background()); err == nil || errors.Is(err, adminapi.ErrTrustPending) {
 		t.Fatalf("failed trust = %v", err)
-	}
-}
-
-// Once the host child knows the machine ID, only that machine's principal is accepted; while it is unknown, any
-// valid principal is (the login user on its own machine).
-func TestCheckSSHPrincipal(t *testing.T) {
-	for _, c := range []struct {
-		principal, machineID string
-		ok                   bool
-	}{
-		{"pb:machine_1", "machine_1", true},
-		{"pb:machine_2", "machine_1", false},
-		{"pb:machine_2", "", false}, // the machine ID is not known yet: fail closed
-		{"", "", true},
-		{"", "machine_1", true}, // no keys: the set is being emptied
-	} {
-		if err := checkSSHPrincipal(c.principal, c.machineID); (err == nil) != c.ok {
-			t.Fatalf("principal %q on %q: err=%v", c.principal, c.machineID, err)
-		}
 	}
 }
 

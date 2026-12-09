@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
 
 type fakeSupervisor struct {
@@ -75,8 +76,6 @@ func (f *fakeSupervisor) UpdateFrom(context.Context, UpdateFromArgs) (json.RawMe
 func (f *fakeSupervisor) Trust(context.Context) error { return f.record(OpTrust) }
 func (f *fakeSupervisor) LoginUser() string           { return "alice" }
 
-const testSSHKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHFE5lg/pEUmq1vtKZyeC0wZMfuxEabYY6HlEj0Df1A1 alice@example"
-
 func validArgs(op Op) json.RawMessage {
 	switch op {
 	case OpSetUser:
@@ -88,7 +87,7 @@ func validArgs(op Op) json.RawMessage {
 	case OpKeepAwake:
 		return json.RawMessage(`{"on":true,"reason":"ssh session"}`)
 	case OpSSHAuthorizedKeys:
-		return json.RawMessage(`{"keys":["` + testSSHKey + `"],"principal":"pb:machine_1"}`)
+		return json.RawMessage(`{"signed":"header.claims.signature"}`)
 	case OpUpdateSettings:
 		return json.RawMessage(`{"enabled":false,"local_time":"03:30"}`)
 	case OpUpdateFrom:
@@ -131,26 +130,23 @@ func TestUnknownOpIsRefusedWithoutCallingTheSupervisor(t *testing.T) {
 
 func TestArgumentsAreBoundedBeforeTheSupervisor(t *testing.T) {
 	cases := map[string]Request{
-		"unknown field":   {Op: OpSetUser, Args: json.RawMessage(`{"user":"bob","uid":0}`)},
-		"bad user":        {Op: OpSetUser, Args: json.RawMessage(`{"user":"../root"}`)},
-		"option user":     {Op: OpSetUser, Args: json.RawMessage(`{"user":"-x"}`)},
-		"empty token":     {Op: OpRecipeBind, Args: json.RawMessage(`{"token":""}`)},
-		"long token":      {Op: OpRecipeBind, Args: json.RawMessage(`{"token":"` + strings.Repeat("a", 4<<10+1) + `"}`)},
-		"channel url":     {Op: OpSetChannel, Args: json.RawMessage(`{"channel":"https://evil"}`)},
-		"args not object": {Op: OpReset, Args: json.RawMessage(`[1]`)},
-		"long reason":     {Op: OpKeepAwake, Args: json.RawMessage(`{"on":true,"reason":"` + strings.Repeat("r", 201) + `"}`)},
-		"not a key":       {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["ssh-ed25519 notbase64"]}`)},
-		"two keys in one": {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["` + testSSHKey + `\n` + testSSHKey + `"]}`)},
-		"too many keys":   {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":[` + strings.TrimSuffix(strings.Repeat(`"`+testSSHKey+`",`, 65), ",") + `]}`)},
-		"old principal":   {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["` + testSSHKey + `"],"principal":"alice"}`)},
-		"key too long":    {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["ssh-ed25519 ` + strings.Repeat("A", 8<<10) + `"]}`)},
-		"update url":      {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"https://example.test/pb"}`)},
-		"relative bundle": {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"pb.tar.gz"}`)},
-		"dotted bundle":   {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"/tmp/../etc/pb"}`)},
-		"no bundle":       {Op: OpUpdateFrom},
-		"trust with args": {Op: OpTrust, Args: json.RawMessage(`{"domain":"evil.test"}`)},
-		"bad time":        {Op: OpUpdateSettings, Args: json.RawMessage(`{"local_time":"3am"}`)},
-		"empty settings":  {Op: OpUpdateSettings, Args: json.RawMessage(`{}`)},
+		"unknown field":    {Op: OpSetUser, Args: json.RawMessage(`{"user":"bob","uid":0}`)},
+		"bad user":         {Op: OpSetUser, Args: json.RawMessage(`{"user":"../root"}`)},
+		"option user":      {Op: OpSetUser, Args: json.RawMessage(`{"user":"-x"}`)},
+		"empty token":      {Op: OpRecipeBind, Args: json.RawMessage(`{"token":""}`)},
+		"long token":       {Op: OpRecipeBind, Args: json.RawMessage(`{"token":"` + strings.Repeat("a", 4<<10+1) + `"}`)},
+		"channel url":      {Op: OpSetChannel, Args: json.RawMessage(`{"channel":"https://evil"}`)},
+		"args not object":  {Op: OpReset, Args: json.RawMessage(`[1]`)},
+		"long reason":      {Op: OpKeepAwake, Args: json.RawMessage(`{"on":true,"reason":"` + strings.Repeat("r", 201) + `"}`)},
+		"oversized CA set": {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"signed":"` + strings.Repeat("a", wire.MaxCASetTokenBytes+1) + `"}`)},
+		"unsigned keys":    {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["ssh-ed25519 AAAA"],"principal":"pb:machine_1"}`)},
+		"bad time":         {Op: OpUpdateSettings, Args: json.RawMessage(`{"local_time":"3am"}`)},
+		"empty settings":   {Op: OpUpdateSettings, Args: json.RawMessage(`{}`)},
+		"update url":       {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"https://example.test/pb"}`)},
+		"relative bundle":  {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"pb.tar.gz"}`)},
+		"dotted bundle":    {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"/tmp/../etc/pb"}`)},
+		"no bundle":        {Op: OpUpdateFrom},
+		"trust with args":  {Op: OpTrust, Args: json.RawMessage(`{"domain":"evil.test"}`)},
 	}
 	for name, request := range cases {
 		sup := &fakeSupervisor{}

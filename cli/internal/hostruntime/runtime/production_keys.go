@@ -4,6 +4,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"net/http"
 	"net/url"
+	"os"
 	"time"
 )
 
@@ -19,4 +20,18 @@ func productionJWKSCache(control *url.URL, transport http.RoundTripper, path str
 	// Loading persisted keys is local. jwksRefreshService renews asynchronously;
 	// the verifier refreshes a missing key before deciding authorization.
 	return cache, nil
+}
+
+// ServerKeys is the server's JWKS exactly as the host child builds it (productionJWKSCache over productionTransport),
+// for paperboatd's own checks of server-signed documents; path is where the cache persists.
+func ServerKeys(controlURL, path string) (*auth.JWKSCache, error) {
+	control, err := validatedControlURL(controlURL)
+	if err != nil {
+		return nil, err
+	}
+	transport, err := productionTransport(os.Getenv("PAPERBOAT_CONTROL_CA_FILE"), os.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	return productionJWKSCache(control, transport, path)
 }

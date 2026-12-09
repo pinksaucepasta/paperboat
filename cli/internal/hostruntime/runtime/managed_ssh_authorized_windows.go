@@ -16,7 +16,7 @@ import (
 )
 
 type windowsAuthorizedKeysClient interface {
-	ReconcileAuthorizedKeys(context.Context, []string, string, []string) (bool, error)
+	ReconcileAuthorizedKeys(ctx context.Context, signed string) (bool, error)
 }
 
 // The host child asks paperboatd (admin pipe) to write PaperboatSshd's authorized keys: the file must be writable by
@@ -27,8 +27,10 @@ var newWindowsAuthorizedKeysClient = func(time.Duration) (windowsAuthorizedKeysC
 
 type adminSSHKeysClient struct{}
 
-func (adminSSHKeysClient) ReconcileAuthorizedKeys(ctx context.Context, keys []string, principal string, revoked []string) (bool, error) {
-	args, err := json.Marshal(adminapi.SSHAuthorizedKeysArgs{Keys: keys, Principal: principal, RevokedKeyIDs: revoked})
+// ReconcileAuthorizedKeys hands paperboatd the server-signed CA set ("" removes every managed CA); paperboatd verifies
+// it again before SYSTEM writes anything.
+func (adminSSHKeysClient) ReconcileAuthorizedKeys(ctx context.Context, signed string) (bool, error) {
+	args, err := json.Marshal(adminapi.SSHAuthorizedKeysArgs{Signed: signed})
 	if err != nil {
 		return false, err
 	}
@@ -43,7 +45,7 @@ func (adminSSHKeysClient) ReconcileAuthorizedKeys(ctx context.Context, keys []st
 	return true, nil
 }
 
-func reconcilePlatformAuthorizedKeys(stateRoot string, _ uint32, keys []string, principal string, revoked []string) (bool, error) {
+func reconcilePlatformAuthorizedKeys(stateRoot string, _ uint32, set *managedSSHCASet) (bool, error) {
 	expectedRoot := filepath.Join(statedir.Base(), "ssh")
 	if !filepath.IsAbs(stateRoot) || filepath.Clean(stateRoot) != stateRoot || !strings.EqualFold(stateRoot, expectedRoot) {
 		return false, ErrProductionInvalid
@@ -55,5 +57,9 @@ func reconcilePlatformAuthorizedKeys(stateRoot string, _ uint32, keys []string, 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	return client.ReconcileAuthorizedKeys(ctx, keys, principal, revoked)
+	var signed string
+	if set != nil {
+		signed = set.signed
+	}
+	return client.ReconcileAuthorizedKeys(ctx, signed)
 }

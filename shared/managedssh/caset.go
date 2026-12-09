@@ -1,0 +1,68 @@
+package managedssh
+
+import (
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/clockleeway"
+)
+
+const (
+	// CASetType is the JWT typ of a signed CA set; CASetClaimType is its claims' typ.
+	CASetType      = "paperboat-ssh-ca-set+jwt"
+	CASetClaimType = "ssh_ca_set"
+	// MaxCASetLifetime bounds exp-iat. exp only gates accepting a new set: a host keeps its last written one offline.
+	MaxCASetLifetime = 7 * 24 * time.Hour
+)
+
+// Check's errors; callers branch on them with errors.Is.
+var (
+	ErrInvalidClaims = errors.New("managed SSH CA set is malformed")
+	ErrExpired       = errors.New("managed SSH CA set is expired or not yet valid")
+)
+
+// CASetClaims is what the server signs for one machine: the user CA keys it trusts, the principal every certificate
+// must carry and the key IDs it refuses. Version grows with every change of keys or revocations and never goes down,
+// so a host refuses a replayed older set (TUF: a client never accepts older metadata). Revocations have no count cap
+// (6475298dd3): the server keeps a key ID only while its certificate is valid.
+type CASetClaims struct {
+	Type              string   `json:"typ"`
+	MachineID         string   `json:"machine_id"`
+	MachineGeneration uint64   `json:"machine_generation"`
+	Principal         string   `json:"principal"`
+	Keys              []string `json:"keys"`
+	RevokedKeyIDs     []string `json:"revoked_key_ids"`
+	Version           uint64   `json:"version"`
+	IssuedAt          int64    `json:"iat"`
+	ExpiresAt         int64    `json:"exp"`
+}
+
+// Check validates the claims on their own: shape, bounds and the iat/exp window at now (clockleeway). The signer
+// checks at iat; a host also checks the machine, generation and version it expects.
+func (c CASetClaims) Check(now time.Time) error {
+	if c.Type != CASetClaimType || c.MachineID == "" || c.MachineGeneration == 0 || c.Version == 0 ||
+		c.Principal != "pb:"+c.MachineID || !ValidCAPrincipal(c.Principal) ||
+		len(c.Keys) == 0 || len(c.Keys) > MaxUserCAs ||
+		c.IssuedAt <= 0 || c.ExpiresAt <= c.IssuedAt || c.ExpiresAt-c.IssuedAt > int64(MaxCASetLifetime/time.Second) {
+		return ErrInvalidClaims
+	}
+	seen := make(map[[32]byte]bool, len(c.Keys))
+	for _, raw := range c.Keys {
+		// Canonical lines only (as the server stores them): no comment or line break reaches authorized_keys.
+		key, err := ParsePublicKey(raw, true)
+		if err != nil || key.PublicKey != raw || seen[key.Fingerprint] {
+			return ErrInvalidClaims
+		}
+		seen[key.Fingerprint] = true
+	}
+	for _, id := range c.RevokedKeyIDs {
+		if !ValidRevokedKeyID(id) || !strings.HasSuffix(id, ":"+c.MachineID) {
+			return ErrInvalidClaims
+		}
+	}
+	if !clockleeway.Valid(now, time.Unix(c.IssuedAt, 0), time.Unix(c.ExpiresAt, 0)) {
+		return ErrExpired
+	}
+	return nil
+}

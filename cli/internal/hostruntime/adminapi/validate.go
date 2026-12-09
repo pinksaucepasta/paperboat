@@ -6,13 +6,9 @@ import (
 	"strings"
 
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
-	"golang.org/x/crypto/ssh"
 )
 
-const (
-	maxKeepAwakeReason = 200
-	maxAuthorizedKey   = 8 << 10
-)
+const maxKeepAwakeReason = 200
 
 // Validate bounds a keep-awake request.
 func (a KeepAwakeArgs) Validate() error {
@@ -22,29 +18,10 @@ func (a KeepAwakeArgs) Validate() error {
 	return nil
 }
 
-// Validate bounds an authorized-keys request: at most wire.MaxUserCAs user CA keys, each one ed25519 public key with
-// no options; the principal is the server's machine principal (required when there are keys); every revoked key ID
-// is one the server issues. The revoked IDs have no count cap (MaxMessage bounds them).
+// Validate bounds an authorized-keys request; paperboatd verifies the token itself (auth.VerifiedCASet) before using it.
 func (a SSHAuthorizedKeysArgs) Validate() error {
-	if len(a.Keys) > wire.MaxUserCAs {
-		return errors.New("too many user CA keys")
-	}
-	for _, key := range a.Keys {
-		if len(key) > maxAuthorizedKey || strings.ContainsAny(key, "\x00\r\n") {
-			return errors.New("an authorized key is too long or spans lines")
-		}
-		parsed, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(key))
-		if err != nil || len(rest) != 0 || len(options) != 0 || parsed.Type() != ssh.KeyAlgoED25519 {
-			return errors.New("an authorized key is not one ed25519 public key without options")
-		}
-	}
-	if (len(a.Keys) > 0 || a.Principal != "") && !wire.ValidCAPrincipal(a.Principal) {
-		return errors.New("the SSH principal is not a machine principal")
-	}
-	for _, id := range a.RevokedKeyIDs {
-		if !wire.ValidRevokedKeyID(id) {
-			return errors.New("a revoked key ID is not one the server issues")
-		}
+	if len(a.Signed) > wire.MaxCASetTokenBytes {
+		return errors.New("the managed SSH CA set is too large")
 	}
 	return nil
 }

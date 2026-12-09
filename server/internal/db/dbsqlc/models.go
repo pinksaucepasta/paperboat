@@ -1989,8 +1989,10 @@ type ManagedNodeAuthority struct {
 }
 
 type ManagedSshCaFetch struct {
-	MachineID string
-	FetchedAt time.Time
+	MachineID  string
+	FetchedAt  time.Time
+	SetVersion int64
+	SetDigest  []byte
 }
 
 type ManagedSshCertificateHolder struct {

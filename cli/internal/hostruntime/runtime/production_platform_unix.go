@@ -15,8 +15,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 )
 
-func initializeProductionManagedSSH(ctx context.Context, host *managedssh.Host, controlURL string, transport http.RoundTripper, registration runtimeidentity.Registration, identity managedSSHIdentitySource, generation uint64, workerEpoch uint64, keyEvents *machineevents.Subscription) (Service, error) {
-	return initializeProductionManagedSSHUnix(ctx, host, controlURL, transport, registration, identity, generation, workerEpoch, keyEvents)
+func initializeProductionManagedSSH(ctx context.Context, host *managedssh.Host, controlURL string, transport http.RoundTripper, registration runtimeidentity.Registration, identity managedSSHIdentitySource, caSets *managedSSHCASets, generation uint64, workerEpoch uint64, keyEvents *machineevents.Subscription) (Service, error) {
+	return initializeProductionManagedSSHUnix(ctx, host, controlURL, transport, registration, identity, caSets, generation, workerEpoch, keyEvents)
 }
 
 func validatedMachineShell(path string) (string, error) { return validatedMachineShellUnix(path) }
@@ -38,6 +38,6 @@ func cleanupProductionManagedSSH(ctx context.Context, registration runtimeidenti
 	if err != nil {
 		return ErrManagedSSHUnavailable
 	}
-	_, err = reconcilePlatformAuthorizedKeys(account.HomeDir, uint32(uid), nil, "", nil)
+	_, err = reconcilePlatformAuthorizedKeys(account.HomeDir, uint32(uid), nil)
 	return err
 }

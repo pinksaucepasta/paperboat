@@ -94,6 +94,8 @@ type paperboatd struct {
 	trust func(context.Context) error
 	// applySupplied installs an administrator's release file (rootupdate.ApplySupplied; a test seam).
 	applySupplied func(ctx context.Context, path string, force bool) (json.RawMessage, error)
+	// sshKeys serializes OpSSHAuthorizedKeys and owns the server JWKS it verifies CA sets with (paperboatd_sshkeys.go).
+	sshKeys sshKeysState
 
 	// stopRun ends run (a rollback whose restart returned); exitCode is RunPaperboatd's status then.
 	stopRun  func()
@@ -481,29 +483,6 @@ func (d *paperboatd) KeepAwake(ctx context.Context, args adminapi.KeepAwakeArgs)
 	return d.platform.KeepAwake(ctx, args.On)
 }
 
-// errNoSSHKeys answers OpSSHAuthorizedKeys where the system's sshd reads the user's own files (Unix).
-var errNoSSHKeys = errors.New("unavailable: this system's SSH server reads the login user's own authorized keys")
-
-// SSHAuthorizedKeys is OpSSHAuthorizedKeys: on Windows PaperboatSshd's authorized keys, which only SYSTEM and
-// Administrators may write (supervisor.SSHKeys).
-func (d *paperboatd) SSHAuthorizedKeys(ctx context.Context, args adminapi.SSHAuthorizedKeysArgs) error {
-	if err := args.Validate(); err != nil {
-		return paperboatdRefusal(err.Error())
-	}
-	keys, ok := d.platform.(supervisor.SSHKeys)
-	if !ok {
-		return errNoSSHKeys
-	}
-	if args.Principal != "" {
-		machineID, _ := d.updateMachineID(ctx) // "" while the host child is not ready or signed out
-		if err := checkSSHPrincipal(args.Principal, machineID); err != nil {
-			return err
-		}
-	}
-	_, err := keys.ReconcileSSHAuthorizedKeys(ctx, args)
-	return err
-}
-
 // Trust is OpTrust (`pb trust`): the in-process machine guard prepares its local CA again and may ask at the
 // screen (macOS keychain prompt). A trust still waiting for that answer is adminapi.ErrTrustPending.
 func (d *paperboatd) Trust(ctx context.Context) error {
@@ -515,15 +494,6 @@ func (d *paperboatd) Trust(ctx context.Context) error {
 		return fmt.Errorf("%w: %w", adminapi.ErrTrustPending, err)
 	}
 	return err
-}
-
-// checkSSHPrincipal refuses a principal that is not this machine's, and any principal while the machine ID is
-// unknown (fail closed: the host child sends the set again once it is ready). An empty set needs no principal.
-func checkSSHPrincipal(principal, machineID string) error {
-	if principal != "" && (machineID == "" || principal != "pb:"+machineID) {
-		return paperboatdRefusal("the SSH principal is not this machine's, or this machine's ID is not known yet")
-	}
-	return nil
 }
 
 // UpdateFrom is OpUpdateFrom (administrator): rootupdate opens the named release file without following links and

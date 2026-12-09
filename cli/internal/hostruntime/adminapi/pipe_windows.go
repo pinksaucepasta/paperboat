@@ -23,6 +23,10 @@ import (
 const clientAccess = windows.FILE_READ_DATA | windows.FILE_WRITE_DATA | windows.FILE_READ_ATTRIBUTES | windows.READ_CONTROL | windows.SYNCHRONIZE
 
 // pipeSDDL: owned by SYSTEM; SYSTEM and Administrators full; Authenticated Users connect (clientAccess) only.
+// pipeBuffer is each instance's kernel buffer. A byte-mode pipe streams larger messages (up to MaxMessage) through it,
+// so a rare multi-MiB CA set never reserves that much nonpaged pool per pipe instance.
+const pipeBuffer = 64<<10 + 4096
+
 var pipeSDDL = fmt.Sprintf("O:SYG:SYD:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x%x;;;AU)", clientAccess)
 
 // ListenPipe creates statedir.AdminPipe for paperboatd (LocalSystem). winio creates the first instance with
@@ -34,8 +38,8 @@ func ListenPipe() (net.Listener, error) { return listenPipe(statedir.AdminPipe) 
 func listenPipe(name string) (net.Listener, error) {
 	listener, err := winio.ListenPipe(name, &winio.PipeConfig{
 		SecurityDescriptor: pipeSDDL,
-		InputBufferSize:    64 << 10, // a byte-mode pipe streams longer messages; the buffers are nonpaged pool
-		OutputBufferSize:   64 << 10,
+		InputBufferSize:    pipeBuffer,
+		OutputBufferSize:   pipeBuffer,
 	})
 	if err != nil {
 		// Someone else holding the name is a squat or a second service: never serve beside it.
