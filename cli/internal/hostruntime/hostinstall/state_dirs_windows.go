@@ -13,6 +13,7 @@ import (
 	"unsafe"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"golang.org/x/sys/windows"
 )
 
@@ -52,11 +53,54 @@ func PrepareWindowsStateDirs(install statedir.Install) error {
 		{statedir.RunDir(), windowsRootDACL()},
 		{statedir.UserDir(), windowsUserDACL(install.SID)},
 	} {
+		if item.path == statedir.UserDir() {
+			if err := parkForeignWindowsUserDir(install.SID); err != nil {
+				return fmt.Errorf("preparing %s: %w", item.path, err)
+			}
+		}
 		if err := ensureWindowsDirectoryDACL(item.path, item.dacl); err != nil {
 			return fmt.Errorf("preparing %s: %w", item.path, err)
 		}
 	}
 	return nil
+}
+
+// parkForeignWindowsUserDir parks a user\ that was not made for the account sid: an owner other than SYSTEM,
+// Administrators or that account, or an access list that is not exactly that account's (a tree another login user
+// left, or one planted before paperboatd started). Such a tree is never adopted; set-user parks first, so this is
+// only a stale or planted tree. A reparse point at user\ is refused by the park and left in place.
+func parkForeignWindowsUserDir(sid string) error {
+	handle, err := windows.CreateFile(windows.StringToUTF16Ptr(statedir.UserDir()), windows.READ_CONTROL,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	ours, err := windowsUserDirIsFor(handle, sid)
+	windows.CloseHandle(handle)
+	if err != nil || ours {
+		return err
+	}
+	return ParkWindowsUserDir()
+}
+
+// windowsUserDirIsFor reports whether the opened user\ has a trusted owner (or sid) and exactly sid's access list.
+func windowsUserDirIsFor(handle windows.Handle, sid string) (bool, error) {
+	descriptor, err := windows.GetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return false, err
+	}
+	owner, _, err := descriptor.Owner()
+	if err != nil {
+		return false, err
+	}
+	if !statedir.TrustedWindowsOwner(owner) && (owner == nil || owner.String() != sid) {
+		return false, nil
+	}
+	return windowssecurity.CheckProtectedHandleDACLMatches(handle, windowsUserDACL(sid))
 }
 
 func ensureWindowsDirectoryDACL(path, sddl string) error {

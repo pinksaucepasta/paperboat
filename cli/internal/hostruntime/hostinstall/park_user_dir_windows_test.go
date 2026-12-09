@@ -126,3 +126,53 @@ func TestParkWindowsUserDirMovesTheOldTreeOutOfTheNewOne(t *testing.T) {
 		t.Fatalf("no user\\ to park: %v", err)
 	}
 }
+
+// A user\ found at start that was not made for the recorded account (another account's access list, left by a
+// set-user cut short or planted) is parked, never adopted; the recorded account's own user\ is kept.
+func TestPrepareDirsParksAUserDirOfAnotherAccount(t *testing.T) {
+	if allowed, err := checkAdministrator(); err != nil {
+		t.Fatal(err)
+	} else if !allowed {
+		t.Skip("elevated Windows runner required")
+	}
+	scratch := t.TempDir() // folders PrepareDirs creates itself, so Administrators own them
+	t.Cleanup(statedir.SetBaseForTest(filepath.Join(scratch, "base"), filepath.Join(scratch, "run")))
+	const other = "S-1-5-21-1111111111-2222222222-3333333333-1002"
+	record := statedir.Install{SID: testSID}
+	if err := PrepareWindowsStateDirs(statedir.Install{SID: other}); err != nil { // the other account's layout
+		t.Fatal(err)
+	}
+	note := filepath.Join(statedir.UserDir(), "note.txt")
+	if err := os.WriteFile(note, []byte("other"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := PrepareWindowsStateDirs(record); err != nil {
+		t.Fatal(err)
+	}
+	if body, err := os.ReadFile(filepath.Join(statedir.RootDir(), "parked", "user", "note.txt")); err != nil || string(body) != "other" {
+		t.Fatalf("the other account's tree was not parked: %q %v", body, err)
+	}
+	if _, err := os.Stat(note); !os.IsNotExist(err) {
+		t.Fatalf("the other account's file is in the recorded account's user\\: %v", err)
+	}
+	handle, err := openWindowsDirectoryNoFollow(statedir.UserDir(), windows.READ_CONTROL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ours, err := windowsUserDirIsFor(handle, record.SID)
+	windows.CloseHandle(handle)
+	if err != nil || !ours {
+		t.Fatalf("the fresh user\\ is not the recorded account's: %v %v", ours, err)
+	}
+
+	// The recorded account's own user\ stays where it is, with its files.
+	if err := os.WriteFile(note, []byte("ours"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := PrepareWindowsStateDirs(record); err != nil {
+		t.Fatal(err)
+	}
+	if body, err := os.ReadFile(note); err != nil || string(body) != "ours" {
+		t.Fatalf("the recorded account's user\\ was not kept: %q %v", body, err)
+	}
+}
