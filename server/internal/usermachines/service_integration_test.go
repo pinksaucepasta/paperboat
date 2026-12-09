@@ -1738,6 +1738,16 @@ func TestDashboardEnrollmentIsIdempotentSingleClaimAndIssuesMaterial(t *testing.
 	if _, _, err := service.PairingOwner(ctx, "UNKNOWN0000000000000000000"); !errors.Is(err, ErrEnrollmentTokenInvalid) {
 		t.Fatalf("unknown token owner: %v", err)
 	}
+	expired, err := service.StartEnrollment(ctx, userID, "idem-expired-"+suffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_pairings SET expires_at=now()-interval '1 second' WHERE id=$1`, expired.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := service.PairingOwner(ctx, expired.BootstrapToken); !errors.Is(err, ErrEnrollmentTokenExpired) {
+		t.Fatalf("expired token owner: %v", err)
+	}
 	pairingUUID, err := uuid.Parse(strings.TrimPrefix(first.ID, "pairing_"))
 	if err != nil || pairingUUID.Version() != 4 || first.ID != "pairing_"+pairingUUID.String() {
 		t.Fatalf("invalid pairing identity %q: %v", first.ID, err)
@@ -1756,9 +1766,9 @@ func TestDashboardEnrollmentIsIdempotentSingleClaimAndIssuesMaterial(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A claimed token keeps its owner.
-	if account, _, err := service.PairingOwner(ctx, first.BootstrapToken); err != nil || account != userID {
-		t.Fatalf("claimed token owner = %q %v", account, err)
+	// Only a pending token answers: a claimed one (an old, possibly leaked install command) reveals nothing.
+	if account, email, err := service.PairingOwner(ctx, first.BootstrapToken); !errors.Is(err, ErrEnrollmentTokenUsed) || account != "" || email != "" {
+		t.Fatalf("claimed token owner = %q %q %v", account, email, err)
 	}
 	if pairing.ID != first.ID {
 		t.Fatalf("bootstrap claim changed pairing identity: %q != %q", pairing.ID, first.ID)

@@ -68,6 +68,13 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	if err != nil || total != 1 || len(visible) != 1 || visible[0].CanManage || len(visible[0].Permissions) != 1 || visible[0].Permissions[0] != "terminal" {
 		t.Fatalf("shared machine visibility/permissions: total=%d count=%d err=%v", total, len(visible), err)
 	}
+	// The CA owner's account id is for every viewer (pb ssh trust pins it); its email only for those who manage it.
+	if seen, err := service.Get(ctx, member, machine); err != nil || seen.CAOwnerAccountID != owner || seen.CAOwnerEmail != "" {
+		t.Fatalf("grant-only viewer CA owner = %q %q %v", seen.CAOwnerAccountID, seen.CAOwnerEmail, err)
+	}
+	if seen, err := service.Get(ctx, owner, machine); err != nil || seen.CAOwnerAccountID != owner || seen.CAOwnerEmail != owner+"@invalid.test" {
+		t.Fatalf("owner CA owner = %q %q %v", seen.CAOwnerAccountID, seen.CAOwnerEmail, err)
+	}
 	renamed, err := service.Rename(ctx, owner, machine, "shared-host")
 	ownerPermissions := []string{"terminal", "exec", "managed_ssh", "files", "preview_manage", "tunnel_manage", "private_access"}
 	if err != nil || !renamed.CanManage || !slices.Equal(renamed.Permissions, ownerPermissions) {
