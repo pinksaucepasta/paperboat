@@ -80,14 +80,22 @@ trust_ca() {
 # pool VM). Stand in for that person: approve every root pb puts in its trusted-ca directory, as `sudo security
 # add-trusted-cert` does in the dialog's name.
 trust_watch() {
-  (while :; do
-    for pem in "/Library/Application Support/Paperboat/machineguard/trusted-ca/"*.pem; do
-      [ -e "$pem" ] && ! security verify-cert -p ssl -c "$pem" -k /Library/Keychains/System.keychain >/dev/null 2>&1 &&
-        perl -e 'alarm 60; exec @ARGV' security add-trusted-cert -d -r trustRoot -p ssl -k /Library/Keychains/System.keychain "$pem" \
-          >>$D/trust-watch.log 2>&1
-    done
-    sleep 2
-  done) </dev/null >/dev/null 2>&1 &
+  cat >$D/watch.sh <<'WATCH'
+while :; do
+  for pem in "/Library/Application Support/Paperboat/machineguard/trusted-ca/"*.pem; do
+    [ -e "$pem" ] || continue
+    if ! security verify-cert -p ssl -c "$pem" -k /Library/Keychains/System.keychain >/dev/null 2>&1; then
+      echo "$(date -u +%T) trusting $(basename "$pem")"
+      perl -e 'alarm 60; exec @ARGV' security add-trusted-cert -d -r trustRoot -p ssl -k /Library/Keychains/System.keychain "$pem" 2>&1
+    fi
+    if security verify-cert -p ssl -c "$pem" -k /Library/Keychains/System.keychain >/dev/null 2>&1; then
+      pkill -f "/usr/bin/security add-trusted-cert.*$pem" 2>/dev/null || true
+    fi
+  done
+  sleep 1
+done
+WATCH
+  nohup bash $D/watch.sh </dev/null >>$D/trust-watch.log 2>&1 &
   echo $! >$D/trust-watch.pid
 }
 
@@ -196,8 +204,12 @@ fw_up_mac() {
   {
     echo "table <pbrig_keep> persist file \"$D/keep.txt\""
     echo "table <pbrig_dns> persist { $(resolvers | paste -sd, -) }"
-    echo "set skip on lo0"
+    # machineguard refuses PF if lo0 is skipped (`set skip on lo0`) or if quick/anchor rules precede `com.apple/*`
+    echo "nat-anchor \"com.apple/*\""
+    echo "rdr-anchor \"com.apple/*\""
+    echo "anchor \"com.apple/*\" all"
     echo "block drop all"
+    echo "pass quick on lo0 all no state"
     echo "pass in quick from <pbrig_keep> flags any no state"
     echo "pass out quick to <pbrig_keep> flags any no state"
     echo "pass out quick proto { udp tcp } to <pbrig_dns> port 53 keep state label \"pbrig-dns\""
@@ -321,6 +333,10 @@ status() {
   fi
   echo "== proxy log tail"
   tail -n "${PBRIG_TAIL:-40}" $LOG
+  if [ "$OS" = Darwin ] && [ -s $D/trust-watch.log ]; then
+    echo "== trust-watch log"
+    cat $D/trust-watch.log
+  fi
 }
 
 case ${1:-} in
