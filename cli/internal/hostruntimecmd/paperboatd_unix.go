@@ -478,6 +478,7 @@ func (p *unixPlatform) ParkUserDir(from statedir.Install) error {
 		return err
 	}
 	target := filepath.Join(parked, fmt.Sprintf("%d-uid%d", time.Now().UnixNano(), from.UID))
+	//paperboat:allow-source-policy atomic-replacement owner=paperboatd reason=set-user-moves-the-old-user-tree-aside
 	if err := os.Rename(statedir.UserDir(), target); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
