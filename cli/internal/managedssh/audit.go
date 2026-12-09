@@ -83,7 +83,7 @@ func (h *Host) Refused(ctx context.Context, stream io.Writer, generation uint64,
 
 // refuse sends the client wire (which may carry detail, such as the user) and audits the bare reason.
 func (h *Host) refuse(ctx context.Context, stream io.Writer, generation uint64, wire, reason string) {
-	streamauth.WriteSSHRefusal(stream, wire)
+	_ = streamauth.WriteSSHRefusal(stream, wire)
 	if h == nil || h.config.Audit == nil {
 		return
 	}

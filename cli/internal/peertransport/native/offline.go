@@ -68,7 +68,7 @@ func (s *Session) acceptOffline(ctx context.Context, connection net.Conn, header
 		}
 	}
 	if !allowed && header.Consumer == "ssh" {
-		streamauth.WriteSSHRefusal(connection, "no_access") // managedssh.RefusedNoAccess: pb says so, not OpenSSH
+		_ = streamauth.WriteSSHRefusal(connection, "no_access") // managedssh.RefusedNoAccess: pb says so, not OpenSSH
 	}
 	if err := s.owner.admitOffline(ctx, OfflineAdmission{Peer: s.binding, Header: header, Capability: capability, Allowed: allowed}); err != nil {
 		return nil, errors.Join(ErrOfflineRefused, err)
