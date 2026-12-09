@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	receiver "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -28,7 +29,7 @@ func storedFixture(t *testing.T, data []byte) (*Prepared, []byte, []byte, string
 	key := bytes.Repeat([]byte{7}, 32)
 	hash := sha256.Sum256(data)
 	files := []wire.File{{Basename: "proof.bin", Size: int64(len(data)), SHA256: hex.EncodeToString(hash[:])}}
-	sealed, manifest, err := SealManifest("request_1", files, key)
+	sealed, manifest, err := storedmanifest.SealManifest("request_1", files, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +165,7 @@ func TestStoredPullRejectsTamperedCiphertextBeforeCommit(t *testing.T) {
 	}
 	// The digest every key seal binds also protects names from a server-side substitution.
 	hash := sha256.Sum256([]byte("only authenticated bytes reach the Inbox"))
-	c.SealedManifest, _, err = SealManifest("request_1", []wire.File{{Basename: "changed.bin", Size: 40, SHA256: hex.EncodeToString(hash[:])}}, key)
+	c.SealedManifest, _, err = storedmanifest.SealManifest("request_1", []wire.File{{Basename: "changed.bin", Size: 40, SHA256: hex.EncodeToString(hash[:])}}, key)
 	if err != nil {
 		t.Fatal(err)
 	}
