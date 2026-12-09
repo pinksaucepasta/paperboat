@@ -1,10 +1,12 @@
 package main
 
 import (
-	"runtime"
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -102,23 +104,30 @@ func TestActiveAndHealthy(t *testing.T) {
 	}
 }
 
-// An installed, never-paired machine (only the daemon runs) is current when the installed file is the same build.
-func TestNeverPaired(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows checks its committed runtime record instead")
+// B4 (L6 e2e plan): on Linux and macOS "already current" is paperboatd's own status plus the installed bytes.
+func TestServiceRunsBuild(t *testing.T) {
+	source := installsource.Source{Version: "2026.12.9", SHA256: "ab"}
+	status := func(s adminapi.Status, err error) func(context.Context) (adminapi.Status, error) {
+		return func(context.Context) (adminapi.Status, error) { return s, err }
 	}
-	source := installsource.Source{Version: "dev-1", SHA256: strings.Repeat("a", 64)}
-	waiting := localapi.Snapshot{DaemonVersion: source.Version, DaemonState: "awaiting_enrollment"}
-	same := func(installsource.Source) bool { return true }
-	if !neverPaired(source, waiting, same) {
-		t.Fatal("the unpaired install of this build is not current")
+	yes := func(installsource.Source) bool { return true }
+	no := func(installsource.Source) bool { return false }
+	ctx := context.Background()
+	if !serviceRunsBuild(ctx, source, status(adminapi.Status{Version: "2026.12.9", Online: true, HostReady: true}, nil), yes) {
+		t.Fatal("the running, ready build is not current")
 	}
-	if neverPaired(source, waiting, func(installsource.Source) bool { return false }) {
-		t.Fatal("other installed bytes counted as current")
+	if !serviceRunsBuild(ctx, source, status(adminapi.Status{Version: "2026.12.9"}, nil), yes) {
+		t.Fatal("the same build on a switched-off machine is not current")
 	}
-	for _, snapshot := range []localapi.Snapshot{{DaemonVersion: "dev-0", DaemonState: "awaiting_enrollment"}, {DaemonVersion: source.Version, DaemonState: "ready"}} {
-		if neverPaired(source, snapshot, same) {
-			t.Errorf("%+v counted as never paired and current", snapshot)
+	for name, current := range map[string]bool{
+		"other version":   serviceRunsBuild(ctx, source, status(adminapi.Status{Version: "1", Online: true, HostReady: true}, nil), yes),
+		"host not ready":  serviceRunsBuild(ctx, source, status(adminapi.Status{Version: "2026.12.9", Online: true}, nil), yes),
+		"other bytes":     serviceRunsBuild(ctx, source, status(adminapi.Status{Version: "2026.12.9", Online: true, HostReady: true}, nil), no),
+		"service down":    serviceRunsBuild(ctx, source, status(adminapi.Status{}, errors.New("no socket")), yes),
+		"no source bytes": serviceRunsBuild(ctx, installsource.Source{Version: "2026.12.9"}, status(adminapi.Status{Version: "2026.12.9"}, nil), yes),
+	} {
+		if current {
+			t.Errorf("%s counted as current", name)
 		}
 	}
 }

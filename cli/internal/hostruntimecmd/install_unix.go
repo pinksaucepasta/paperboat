@@ -56,7 +56,7 @@ func InstallUpdateSource(ctx context.Context, executable string, source installs
 	return installUpdateSource(ctx, executable, source, bundlePath, force, true, controlURL)
 }
 
-func installUpdateSource(ctx context.Context, executable string, source installsource.Source, bundlePath string, _ bool, explicitUpdate bool, controlURL string) (string, error) {
+func installUpdateSource(ctx context.Context, executable string, source installsource.Source, bundlePath string, force bool, explicitUpdate bool, controlURL string) (string, error) {
 	if ctx == nil {
 		return "", hostinstall.ErrInvalidRequest
 	}
@@ -76,6 +76,10 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 	server, err := installServer(controlURL)
 	if err != nil {
 		return "", err
+	}
+	installed, _ := InheritedInstallServer()
+	if alreadyCurrent(ctx, source, force, bundlePath, controlURL, installed) {
+		return service.PaperboatdBinary, nil // the same build runs and is healthy: nothing changes, nothing restarts
 	}
 	request := hostinstall.ServiceRequest{Executable: executable, ControlURL: server, Source: source}
 	if err := hostinstall.ValidControlURL(server); err != nil {

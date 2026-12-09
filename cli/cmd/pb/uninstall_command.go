@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"io"
 	"io/fs"
 	"os"
@@ -67,7 +68,14 @@ func uninstallCommand() *cobra.Command {
 			if serverRecordNotice != "" && !jsonOutput {
 				fmt.Fprintln(command.ErrOrStderr(), serverRecordNotice)
 			}
+			// Root on Linux and macOS removes fixed paths only (the install record's root-owned layout, via
+			// hostinstall.Uninstall); what pb made in the login user's home is removed by that user's own process
+			// (hostinstall.CleanUserHome, run as the login user). Root never deletes by path in a home directory.
+			rootFixedPathsOnly := runtime.GOOS != "windows" && os.Geteuid() == 0
 			rootInboxes, inboxErr := uninstallInboxPaths(command)
+			if rootFixedPathsOnly {
+				rootInboxes, inboxErr = nil, nil
+			}
 			preservedInboxes := append([]string(nil), rootInboxes...)
 			foreign := foreignPathsOf(command, preservedInboxes)
 			home, homeErr := os.UserHomeDir()
@@ -87,6 +95,9 @@ func uninstallCommand() *cobra.Command {
 			command.SetErr(route.writer(progress))
 			cleanupErr := performUninstallCleanupShowing(command.Context(), progress, route, []uninstallCleanupStep{
 				{name: "remove the ENV shell hook", run: func() error {
+					if rootFixedPathsOnly {
+						return nil
+					}
 					if homeErr != nil {
 						return homeErr
 					}
@@ -95,7 +106,7 @@ func uninstallCommand() *cobra.Command {
 				}},
 				{name: "remove the machine-wide ENV hook", run: func() error {
 					userHome := home
-					if homeErr != nil {
+					if homeErr != nil || rootFixedPathsOnly {
 						userHome = ""
 					}
 					return removeRecipeEnv(userHome)
@@ -107,6 +118,9 @@ func uninstallCommand() *cobra.Command {
 					return nil
 				}},
 				{name: "remove managed OpenSSH configuration", run: func() error {
+					if rootFixedPathsOnly {
+						return nil
+					}
 					if homeErr != nil {
 						return homeErr
 					}
@@ -114,6 +128,9 @@ func uninstallCommand() *cobra.Command {
 					return err
 				}},
 				{name: "remove managed SSH public identity", run: func() error {
+					if rootFixedPathsOnly {
+						return nil
+					}
 					if homeErr != nil {
 						return homeErr
 					}
@@ -157,6 +174,9 @@ func uninstallCommand() *cobra.Command {
 						return nil
 					}
 					return removeUserStateAfterSystemPurge(daemonStopConfirmed, runtimePurged, func() error {
+						if rootFixedPathsOnly {
+							return nil // statedir.Base() went with the system runtime
+						}
 						return purgeUserPaperboatState(command, preservedInboxes)
 					})
 				}},
@@ -367,13 +387,12 @@ func userPaperboatRemovalPaths(command *cobra.Command) ([]string, error) {
 	}
 	configPath, _ := command.Flags().GetString("config")
 	if configPath != "" {
-		if cfg, err := config.Load(configPath); err == nil && filepath.IsAbs(cfg.Auth.ProfileDir) {
+		// Root (an elevated administrator) never deletes a directory named in a config file the login user writes.
+		if cfg, err := config.Load(configPath); err == nil && filepath.IsAbs(cfg.Auth.ProfileDir) && !statedir.Privileged() {
 			paths = append(paths, cfg.Auth.ProfileDir)
 		}
 		paths = append(paths, configPath)
 	} else if path, err := config.DefaultPath(); err == nil {
-		// root never deletes a directory named in user/config (the login user writes it); TODO(l9-p5): root uninstall
-		// removes fixed paths only.
 		if cfg, loadErr := config.Load(path); loadErr == nil && filepath.IsAbs(cfg.Auth.ProfileDir) && !statedir.Privileged() {
 			paths = append(paths, cfg.Auth.ProfileDir)
 		}

@@ -5,7 +5,8 @@ package hostinstall
 // One-service installer for Linux and macOS (L9 contract, part P5). The installer runs as root (directly, or as the
 // sudo'd `pb __runtime-service install` step) and does one simple transaction:
 //
-//	copy pb to /usr/local/bin/pb -> write root/install.json -> statedir.Ensure -> write the one unit -> start it ->
+//	copy pb (/usr/local/bin/pb on Linux; /Library/Application Support/Paperboat/bin/pb root:wheel, linked from
+//	/usr/local/bin/pb on macOS) -> write root/install.json -> statedir.Ensure -> write the one unit -> start it ->
 //	wait until paperboatd reports the host child ready
 //
 // On any failure it removes or restores exactly what this install changed. Nothing it writes comes from the
@@ -236,7 +237,13 @@ func hostReady(ctx context.Context) error {
 	if err := json.Unmarshal(response.Result, &status); err != nil {
 		return fmt.Errorf("paperboatd status: %w", err)
 	}
-	if !status.HostReady {
+	return readyFrom(status)
+}
+
+// readyFrom: the host child answers, or the machine is switched off (`pb service stop`, signed out): paperboatd
+// answering is then all an install can wait for, and installing over an offline machine must succeed.
+func readyFrom(status adminapi.Status) error {
+	if !status.HostReady && status.Online {
 		return errors.New("the Paperboat service is running but its host process is not ready yet")
 	}
 	return nil
@@ -282,7 +289,12 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	baseExisted, runExisted := exists(statedir.Base()), exists(statedir.RunDir())
 	if exists(h.unitPath) && exists(h.binary) {
 		// Undone last, after every file is back: the previous installation runs again on its own binary and record.
-		changes = append(changes, installChange{"the previous service", h.startUnit})
+		changes = append(changes, installChange{"the previous service", func(ctx context.Context) error {
+			if err := h.startUnit(ctx); err != nil {
+				return err
+			}
+			return h.waitReady(ctx)
+		}})
 	}
 	if !runExisted {
 		changes = append(changes, installChange{statedir.RunDir(), func(context.Context) error { return removeTree(statedir.RunDir()) }})

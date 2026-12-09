@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
@@ -51,7 +52,15 @@ func testHost(t *testing.T, platform string) (unixHost, *[]string) {
 		unitPath:  filepath.Join(root, "units", "paperboatd.service"),
 		readyWait: time.Second,
 		now:       func() time.Time { return time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC) },
-		ensure:    statedir.Ensure,
+		// statedir.Ensure (P1) needs root; its own tests cover it. The installer only needs the layout to exist.
+		ensure: func(statedir.Install) error {
+			for _, dir := range []string{statedir.RootDir(), statedir.ConfigDir(), statedir.RuntimeDir(), filepath.Dir(statedir.WorkSocket())} {
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
 		// The fake source is a script: readSuppliedExecutable has its own tests.
 		readExecutable: func(path string, _ int, _ installsource.Source) ([]byte, error) { return os.ReadFile(path) },
 		readInstall: func() (statedir.Install, error) {
@@ -462,10 +471,15 @@ func TestFailedReinstallStartsThePreviousServiceOnItsOwnFiles(t *testing.T) {
 		}
 		return run(ctx, name, args...)
 	}
+	readyAfterRestart := false
 	h.ready = func(context.Context) error {
+		if failing && len(startedOn) > 0 {
+			readyAfterRestart = true // B5: the restored service is waited for
+		}
 		failing = true
 		return errors.New("not ready")
 	}
+	h.readyWait = 300 * time.Millisecond
 	*commands = nil
 	if err := h.install(context.Background(), ServiceRequest{Executable: newer, ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "2"}}, loginAccount, nil); err == nil {
 		t.Fatal("reinstall did not fail")
@@ -473,8 +487,8 @@ func TestFailedReinstallStartsThePreviousServiceOnItsOwnFiles(t *testing.T) {
 	if len(startedOn) != 1 || strings.Contains(startedOn[0], "newer") || !strings.Contains(startedOn[0], `"version": "1"`) {
 		t.Fatalf("the previous service was started on %q", startedOn)
 	}
-	if last := (*commands)[len(*commands)-1]; last != "systemctl restart paperboatd.service" {
-		t.Fatalf("rollback did not end by starting the previous service: %q", *commands)
+	if last := (*commands)[len(*commands)-1]; last != "systemctl restart paperboatd.service" || !readyAfterRestart {
+		t.Fatalf("rollback did not end by starting the previous service and waiting for it (waited %v): %q", readyAfterRestart, *commands)
 	}
 }
 
@@ -605,5 +619,19 @@ func TestFailedDarwinFirstInstallRemovesTheLinkAndTheFoldersItCreated(t *testing
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s left after a failed first install: %v", path, err)
 		}
+	}
+}
+
+// B3 (L6 e2e plan): an offline machine (the owner's `pb service stop`, signed out) has no host child to wait for;
+// paperboatd answering is ready enough, or pb install over it could never succeed.
+func TestReadyAcceptsAnOfflineMachine(t *testing.T) {
+	if err := readyFrom(adminapi.Status{Online: false}); err != nil {
+		t.Fatalf("an offline machine is never ready: %v", err)
+	}
+	if err := readyFrom(adminapi.Status{Online: true}); err == nil {
+		t.Fatal("an online machine without a ready host child counted as ready")
+	}
+	if err := readyFrom(adminapi.Status{Online: true, HostReady: true}); err != nil {
+		t.Fatal(err)
 	}
 }
