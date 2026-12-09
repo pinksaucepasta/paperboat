@@ -1,0 +1,170 @@
+package adminapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+)
+
+type fakeSupervisor struct {
+	mu    sync.Mutex
+	calls []Op
+	err   error
+}
+
+func (f *fakeSupervisor) record(op Op) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, op)
+	return f.err
+}
+func (f *fakeSupervisor) called() []Op {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]Op(nil), f.calls...)
+}
+func (f *fakeSupervisor) Status(context.Context) Status {
+	f.record(OpStatus)
+	return Status{LoginUser: "alice"}
+}
+func (f *fakeSupervisor) SetOnline(_ context.Context, online bool) error {
+	if online {
+		return f.record(OpOnline)
+	}
+	return f.record(OpOffline)
+}
+func (f *fakeSupervisor) RestartHost(context.Context) error      { return f.record(OpRestartHost) }
+func (f *fakeSupervisor) Reset(context.Context, ResetArgs) error { return f.record(OpReset) }
+func (f *fakeSupervisor) Repair(context.Context) error           { return f.record(OpRepair) }
+func (f *fakeSupervisor) UpdateNow(context.Context) (json.RawMessage, error) {
+	return json.RawMessage(`{"started":true}`), f.record(OpUpdateNow)
+}
+func (f *fakeSupervisor) UpdateState(context.Context) (json.RawMessage, error) {
+	return json.RawMessage(`{}`), f.record(OpUpdateState)
+}
+func (f *fakeSupervisor) Uninstall(context.Context) error            { return f.record(OpUninstall) }
+func (f *fakeSupervisor) SetUser(context.Context, SetUserArgs) error { return f.record(OpSetUser) }
+func (f *fakeSupervisor) RecipeBind(context.Context, RecipeBindArgs) error {
+	return f.record(OpRecipeBind)
+}
+func (f *fakeSupervisor) RecipeRemove(context.Context) error { return f.record(OpRecipeRemove) }
+func (f *fakeSupervisor) SetChannel(context.Context, SetChannelArgs) error {
+	return f.record(OpSetChannel)
+}
+func (f *fakeSupervisor) LoginUser() string { return "alice" }
+
+func validArgs(op Op) json.RawMessage {
+	switch op {
+	case OpSetUser:
+		return json.RawMessage(`{"user":"bob"}`)
+	case OpRecipeBind:
+		return json.RawMessage(`{"token":"pbr_abc"}`)
+	case OpSetChannel:
+		return json.RawMessage(`{"channel":"beta"}`)
+	}
+	return nil
+}
+
+// Every op x every role: allowed ops reach the supervisor, refused ones never do and name the role and login user.
+func TestRoleMatrixPerOperation(t *testing.T) {
+	for op, need := range Required {
+		for _, role := range []Role{RoleOther, RoleUser, RoleAdmin} {
+			sup := &fakeSupervisor{}
+			response := handle(context.Background(), role, Request{Op: op, Args: validArgs(op)}, sup)
+			want := need == RoleOther || need == RoleUser && role != RoleOther || need == RoleAdmin && role == RoleAdmin
+			if want {
+				if !response.OK || len(sup.called()) != 1 || sup.called()[0] != op {
+					t.Errorf("%s as %s: want allowed and called, got %+v calls %v", op, role, response, sup.called())
+				}
+				continue
+			}
+			if response.OK || response.Code != CodeRoleRequired || response.RoleRequired != need || response.LoginUser != "alice" {
+				t.Errorf("%s as %s: want role_required %s naming alice, got %+v", op, role, need, response)
+			}
+			if len(sup.called()) != 0 {
+				t.Errorf("%s as %s: supervisor called despite refusal: %v", op, role, sup.called())
+			}
+		}
+	}
+}
+
+func TestUnknownOpIsRefusedWithoutCallingTheSupervisor(t *testing.T) {
+	sup := &fakeSupervisor{}
+	response := handle(context.Background(), RoleAdmin, Request{Op: "install"}, sup)
+	if response.OK || response.Code != CodeUnknownOp || len(sup.called()) != 0 {
+		t.Fatalf("unknown op: got %+v calls %v", response, sup.called())
+	}
+}
+
+func TestArgumentsAreBoundedBeforeTheSupervisor(t *testing.T) {
+	cases := map[string]Request{
+		"unknown field":   {Op: OpSetUser, Args: json.RawMessage(`{"user":"bob","uid":0}`)},
+		"bad user":        {Op: OpSetUser, Args: json.RawMessage(`{"user":"../root"}`)},
+		"option user":     {Op: OpSetUser, Args: json.RawMessage(`{"user":"-x"}`)},
+		"empty token":     {Op: OpRecipeBind, Args: json.RawMessage(`{"token":""}`)},
+		"long token":      {Op: OpRecipeBind, Args: json.RawMessage(`{"token":"` + strings.Repeat("a", 4<<10+1) + `"}`)},
+		"channel url":     {Op: OpSetChannel, Args: json.RawMessage(`{"channel":"https://evil"}`)},
+		"args not object": {Op: OpReset, Args: json.RawMessage(`[1]`)},
+	}
+	for name, request := range cases {
+		sup := &fakeSupervisor{}
+		response := handle(context.Background(), RoleAdmin, request, sup)
+		if response.OK || response.Code != CodeBadRequest || len(sup.called()) != 0 {
+			t.Errorf("%s: want bad_request without a call, got %+v calls %v", name, response, sup.called())
+		}
+	}
+}
+
+func TestSupervisorErrorsMapToStableCodes(t *testing.T) {
+	cases := map[error]string{
+		statedir.ErrNotInstalled:                 CodeNotInstalled,
+		ErrNotRoot:                               CodeUnavailable,
+		errors.New("disk full"):                  CodeFailed,
+		errors.Join(ErrNotRoot, errors.New("x")): CodeUnavailable,
+	}
+	for err, code := range cases {
+		response := handle(context.Background(), RoleAdmin, Request{Op: OpRepair}, &fakeSupervisor{err: err})
+		if response.OK || response.Code != code {
+			t.Errorf("%v: want %s, got %+v", err, code, response)
+		}
+	}
+}
+
+func TestReadMessageRefusesABodyOverTheLimit(t *testing.T) {
+	big := `{"op":"status","args":{"pad":"` + strings.Repeat("a", MaxMessage) + `"}}`
+	var request Request
+	if err := readMessage(strings.NewReader(big), &request); !errors.Is(err, errTooLarge) {
+		t.Fatalf("over-limit body: want errTooLarge, got %v", err)
+	}
+	if err := readMessage(strings.NewReader(`{"op":"status"}`), &request); err != nil || request.Op != OpStatus {
+		t.Fatalf("small body: got %v %+v", err, request)
+	}
+	if err := readMessage(strings.NewReader(`not json`), &request); err == nil {
+		t.Fatal("garbage body accepted")
+	}
+}
+
+func TestResponseErrorMapping(t *testing.T) {
+	err := responseError(Response{Code: CodeRoleRequired, RoleRequired: RoleAdmin, LoginUser: "alice", Error: "x"})
+	var roleErr *RoleError
+	if !errors.As(err, &roleErr) || roleErr.Need != RoleAdmin || roleErr.LoginUser != "alice" || !errors.Is(err, ErrRoleRequired) {
+		t.Fatalf("role_required: got %#v", err)
+	}
+	// A role_required answer naming no valid role escalates to admin rather than doing nothing.
+	if err := responseError(Response{Code: CodeRoleRequired}); !errors.As(err, &roleErr) || roleErr.Need != RoleAdmin {
+		t.Fatalf("role_required without role: got %#v", err)
+	}
+	err = responseError(Response{Code: CodeUnavailable, Error: ErrNotRoot.Error()})
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || apiErr.Code != CodeUnavailable || !errors.Is(err, ErrNotRoot) {
+		t.Fatalf("unavailable: got %#v", err)
+	}
+	if err := responseError(Response{OK: true}); err != nil {
+		t.Fatalf("ok: got %v", err)
+	}
+}

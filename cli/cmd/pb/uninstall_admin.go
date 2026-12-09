@@ -1,0 +1,40 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+)
+
+// uninstallStopTimeout bounds paperboatd stopping both children for an uninstall.
+const uninstallStopTimeout = 6 * time.Minute
+
+// processIsAdmin reports whether this pb runs as root (Unix) or with an elevated administrator token (Windows):
+// only then may it remove the installation itself. A variable for tests.
+var processIsAdmin = currentProcessIsAdmin
+
+// requireAdmin re-runs this command elevated (or prints the exact command) when the service is not there to answer
+// the role check itself. A variable for tests.
+var requireAdmin = adminclient.RequireAdmin
+
+// stopServiceForUninstall asks paperboatd to stop its children for an uninstall (OpUninstall, administrator only).
+// A non-administrator is re-run elevated by adminDo's escalation. When paperboatd is not running, an administrator
+// continues with the removal and anyone else is escalated the same way.
+func stopServiceForUninstall(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), uninstallStopTimeout)
+	defer cancel()
+	_, err := adminDo(ctx, adminapi.Request{Op: adminapi.OpUninstall})
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, adminapi.ErrUnavailable) {
+		return err
+	}
+	if processIsAdmin() {
+		return nil
+	}
+	return requireAdmin(ctx)
+}

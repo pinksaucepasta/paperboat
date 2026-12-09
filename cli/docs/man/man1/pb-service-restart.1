@@ -2,7 +2,7 @@
 .TH "PB-SERVICE-RESTART" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-service-restart - Restart the Paperboat daemon system service
+pb-service-restart - Restart Paperboat's connection and terminals host on this machine
 
 
 .SH SYNOPSIS
@@ -10,13 +10,13 @@ pb-service-restart - Restart the Paperboat daemon system service
 
 
 .SH DESCRIPTION
-Restart the Paperboat daemon system service
+Restart Paperboat's connection and terminals host on this machine
 
 .PP
-Restart the supervised daemon after a local configuration or binary change. Active connections may be interrupted; inspect pb service status afterward.
+Restart Paperboat's host on this machine: the Paperboat service stops and starts the process that runs connections, exec, files and tunnels as this computer's login user. Terminals survive the restart. The service itself keeps running; inspect pb service status afterward.
 
 .PP
-Service commands manage this machine's background Paperboat daemon through the host operating system. It is a system service that runs pb daemon as the operator account recorded at install; it is not a separate Paperboat binary. Use status to inspect the supervised process and restart after a local configuration change.
+Service commands take this machine online or offline and show the state of the one Paperboat service, paperboatd, which runs as root (LocalSystem on Windows) and starts Paperboat's host as the login user. Use status to inspect it and restart after a local configuration change.
 
 .PP
 JSON output is supported with --json.

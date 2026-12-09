@@ -286,14 +286,13 @@ func TestDoctorCommandUsesOwnerSocketAndStableJSON(t *testing.T) {
 	checkDoctorOwnerSocketJSON(t, t.Context(), "doctor", "--json")
 }
 
-// A Linux/macOS host has no Windows-only dependency to repair: --repair must
-// run the same checks (the local daemon is recovered while reading the
-// snapshot) instead of failing with operation_failed.
+// After paperboatd's repair (stubbed here) --repair runs the same checks instead of failing with operation_failed.
 func TestDoctorRepairOnUnixRunsTheChecks(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows repairs through the privileged host runtime")
 	}
-	checkDoctorOwnerSocketJSON(t, t.Context(), "doctor", "--repair", "--json")
+	ctx := withDoctorDependencies(t.Context(), func(d *doctorDependencies) { d.privilegedRepair = func(context.Context) error { return nil } })
+	checkDoctorOwnerSocketJSON(t, ctx, "doctor", "--repair", "--json")
 }
 
 func checkDoctorOwnerSocketJSON(t *testing.T, commandCtx context.Context, doctorArgs ...string) {

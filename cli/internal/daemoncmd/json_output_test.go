@@ -7,46 +7,29 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/spf13/cobra"
 )
 
+// pb service start/stop/restart send exactly their admin operation and report its failure unmasked; status asks
+// paperboatd and reports what it answered.
 func TestServiceJSONReportsActualOperationAndPropagatesFailure(t *testing.T) {
-	originalInstall, originalRemove := installDaemonService, removeDaemonService
-	originalStart, originalStop, originalInspect := startDaemonService, stopDaemonService, inspectDaemonService
-	originalExecutable, originalReady, originalStopped := serviceExecutable, awaitDaemonReady, awaitDaemonStopped
-	t.Cleanup(func() {
-		installDaemonService, removeDaemonService = originalInstall, originalRemove
-		startDaemonService, stopDaemonService, inspectDaemonService = originalStart, originalStop, originalInspect
-		serviceExecutable, awaitDaemonReady, awaitDaemonStopped = originalExecutable, originalReady, originalStopped
-	})
-	serviceExecutable = func() (string, error) { return "/test/pb", nil }
-	awaitDaemonReady = func(context.Context) error { return nil }
-	awaitDaemonStopped = func(context.Context, string) error { return nil }
-	for _, action := range []string{"install", "uninstall", "start", "stop", "restart", "status"} {
+	originalDo, originalCall := adminDo, adminCall
+	t.Cleanup(func() { adminDo, adminCall = originalDo, originalCall })
+	ops := map[string]adminapi.Op{"start": adminapi.OpOnline, "stop": adminapi.OpOffline, "restart": adminapi.OpRestartHost, "status": adminapi.OpStatus}
+	for action, op := range ops {
 		for _, fail := range []bool{false, true} {
-			called := ""
+			var called adminapi.Op
 			failure := error(nil)
 			if fail {
-				failure = errors.New("manager unavailable")
+				failure = errors.New("service refused")
 			}
-			installDaemonService = func(context.Context, string, string, string) error { called = "install"; return failure }
-			removeDaemonService = func(context.Context, string) error { called = "uninstall"; return failure }
-			startDaemonService = func(context.Context, string) error { called = "start"; return failure }
-			stopDaemonService = func(context.Context, string) error { called = "stop"; return failure }
-			inspectDaemonService = func(context.Context, string) (localdaemon.ServiceState, error) {
-				called = "status"
-				return localdaemon.ServiceState{Installed: true, Running: true}, failure
+			fake := func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
+				called = request.Op
+				result, _ := json.Marshal(adminapi.Status{Online: true, HostRunning: true, HostReady: true, LoginUser: "alice"})
+				return adminapi.Response{OK: failure == nil, Result: result}, failure
 			}
-			if action == "restart" {
-				stopDaemonService = func(context.Context, string) error { called = "restart"; return failure }
-				startDaemonService = func(context.Context, string) error {
-					if failure == nil {
-						called = "restart"
-					}
-					return failure
-				}
-			}
+			adminDo, adminCall = fake, fake
 			command := ServiceCommand()
 			var stdout, stderr bytes.Buffer
 			command.SetOut(&stdout)
@@ -55,8 +38,8 @@ func TestServiceJSONReportsActualOperationAndPropagatesFailure(t *testing.T) {
 			command.SilenceUsage = true
 			command.SetArgs([]string{action, "--json"})
 			err := command.ExecuteContext(t.Context())
-			if called != action {
-				t.Fatalf("requested %s, ran %s", action, called)
+			if called != op {
+				t.Fatalf("%s sent %q, want %q", action, called, op)
 			}
 			if fail {
 				if !errors.Is(err, failure) || stdout.Len() != 0 {
@@ -72,10 +55,25 @@ func TestServiceJSONReportsActualOperationAndPropagatesFailure(t *testing.T) {
 			if err != nil || json.Unmarshal(stdout.Bytes(), &value) != nil || !value.OK || value.Schema != "1.0" || value.Data["service"] != daemonServiceName || stderr.Len() != 0 {
 				t.Fatalf("%s result: %v %q %q", action, err, stdout.String(), stderr.String())
 			}
-			if action == "status" && value.Data["status"] != "running" {
-				t.Fatal("status projection missing")
+			if action == "status" && (value.Data["status"] != "online and ready" || value.Data["login_user"] != "alice") {
+				t.Fatalf("status projection: %v", value.Data)
 			}
 		}
+	}
+}
+
+func TestServiceStatusWithoutTheServiceSaysNotRunning(t *testing.T) {
+	originalCall := adminCall
+	t.Cleanup(func() { adminCall = originalCall })
+	adminCall = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		return adminapi.Response{}, adminapi.ErrUnavailable
+	}
+	command := ServiceCommand()
+	var stdout bytes.Buffer
+	command.SetOut(&stdout)
+	command.SetArgs([]string{"status"})
+	if err := command.ExecuteContext(t.Context()); err != nil || !bytes.Contains(stdout.Bytes(), []byte("not running")) {
+		t.Fatalf("got %v %q", err, stdout.String())
 	}
 }
 

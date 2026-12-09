@@ -1,14 +1,14 @@
 ## pb service stop
 
-Stop Paperboat on this machine; it goes offline until pb service start
+Take this machine offline until pb service start; the service keeps running
 
 ### Synopsis
 
-Stop Paperboat on this machine; it goes offline until pb service start
+Take this machine offline until pb service start; the service keeps running
 
-Stop Paperboat on this machine, like stopping tailscaled: the daemon stops and the machine service stops serving, so the machine shows Offline and remote exec, terminal and SSH to it fail. It stays offline, across reboots too, until pb service start. Nothing is uninstalled; pb uninstall removes Paperboat. Only this machine's enrolled user (or root/an administrator) can stop or start it.
+Take this machine offline, like tailscale down: the Paperboat service stops its host, so the machine shows Offline and remote exec, terminal and SSH to it fail. It stays offline, across reboots too, until pb service start. The service keeps running and nothing is uninstalled; pb uninstall removes Paperboat. Only the login user or an administrator can stop or start it.
 
-Service commands manage this machine's background Paperboat daemon through the host operating system. It is a system service that runs pb daemon as the operator account recorded at install; it is not a separate Paperboat binary. Use status to inspect the supervised process and restart after a local configuration change.
+Service commands take this machine online or offline and show the state of the one Paperboat service, paperboatd, which runs as root (LocalSystem on Windows) and starts Paperboat's host as the login user. Use status to inspect it and restart after a local configuration change.
 
 JSON output is supported with --json.
 
@@ -34,5 +34,5 @@ pb service stop [flags]
 
 ### SEE ALSO
 
-* [pb service](pb_service.md)	 - Manage the Paperboat background daemon service
+* [pb service](pb_service.md)	 - Take this machine online or offline, or show the Paperboat service's state
 

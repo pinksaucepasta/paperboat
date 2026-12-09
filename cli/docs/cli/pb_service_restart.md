@@ -1,14 +1,14 @@
 ## pb service restart
 
-Restart the Paperboat daemon system service
+Restart Paperboat's connection and terminals host on this machine
 
 ### Synopsis
 
-Restart the Paperboat daemon system service
+Restart Paperboat's connection and terminals host on this machine
 
-Restart the supervised daemon after a local configuration or binary change. Active connections may be interrupted; inspect pb service status afterward.
+Restart Paperboat's host on this machine: the Paperboat service stops and starts the process that runs connections, exec, files and tunnels as this computer's login user. Terminals survive the restart. The service itself keeps running; inspect pb service status afterward.
 
-Service commands manage this machine's background Paperboat daemon through the host operating system. It is a system service that runs pb daemon as the operator account recorded at install; it is not a separate Paperboat binary. Use status to inspect the supervised process and restart after a local configuration change.
+Service commands take this machine online or offline and show the state of the one Paperboat service, paperboatd, which runs as root (LocalSystem on Windows) and starts Paperboat's host as the login user. Use status to inspect it and restart after a local configuration change.
 
 JSON output is supported with --json.
 
@@ -34,5 +34,5 @@ pb service restart [flags]
 
 ### SEE ALSO
 
-* [pb service](pb_service.md)	 - Manage the Paperboat background daemon service
+* [pb service](pb_service.md)	 - Take this machine online or offline, or show the Paperboat service's state
 
