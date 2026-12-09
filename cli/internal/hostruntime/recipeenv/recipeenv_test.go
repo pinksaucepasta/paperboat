@@ -651,3 +651,32 @@ func TestTrailingDataChangesNothing(t *testing.T) {
 		t.Fatalf("an answer with trailing data was applied: %q", got)
 	}
 }
+
+// An elevated pair (recipe-bind as root) writes only root/recipe-binding.json: nothing in user/ or the login user's
+// home. The sign-in, config and user recipe key are the host child's to write as the login user (it gets the session
+// and key in the enroll request).
+func TestBindWritesNothingOutsideRoot(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	h := newHarness(t)
+	snapshot := func() map[string]bool {
+		files := map[string]bool{}
+		for _, dir := range []string{statedir.Base(), home} {
+			_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+				if err == nil && !d.IsDir() {
+					files[path] = true
+				}
+				return nil
+			})
+		}
+		return files
+	}
+	before := snapshot()
+	h.bind()
+	for path := range snapshot() {
+		if !before[path] && path != statedir.RecipeBindingFile() {
+			t.Fatalf("Bind as root wrote %s; only %s is root's to write", path, statedir.RecipeBindingFile())
+		}
+	}
+}
