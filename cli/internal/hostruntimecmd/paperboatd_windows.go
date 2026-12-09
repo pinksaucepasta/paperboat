@@ -68,13 +68,15 @@ func (p *windowsPlatform) prepareRootSide() error                 { return nil }
 func (p *windowsPlatform) readInstall() (statedir.Install, error) { return statedir.ReadInstall() }
 func (p *windowsPlatform) output() (io.Writer, io.Writer)         { return p.log, p.log }
 
+func (p *windowsPlatform) checkStart(statedir.Install) error { return nil } // the installer prepared everything
+
 // started hands the installer's one-shot enrollment (root\enrollment.json) to the first host child (A4).
-func (p *windowsPlatform) started(_ context.Context, _ statedir.Install) ([]byte, bool, error) {
+func (p *windowsPlatform) started(_ context.Context, _ statedir.Install) ([]byte, bool) {
 	enrollment, err := hostinstall.TakeWindowsEnrollment()
 	if err != nil {
 		fmt.Fprintln(p.log, "paperboatd: the enrollment handed over by the installer is unusable:", err)
 	}
-	return enrollment, false, nil
+	return enrollment, false
 }
 
 // openPaperboatdLog is root\logs\paperboatd.log, cut when it passes 4 MiB. It is opened before PrepareDirs, so it

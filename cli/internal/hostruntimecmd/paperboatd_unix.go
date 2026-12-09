@@ -690,19 +690,21 @@ func (p *unixPlatform) readInstall() (statedir.Install, error) {
 	return record, nil
 }
 
-// started runs the container's sshd and hands over the container's enrollment credential. A container start that
-// cannot work is refused here, once, before any child runs (containerStartReady).
-func (p *unixPlatform) started(ctx context.Context, record statedir.Install) ([]byte, bool, error) {
-	if p.container && record.UID == os.Geteuid() {
-		if err := containerStartReady(os.Getenv); err != nil {
-			return nil, true, err
-		}
+// checkStart refuses a container start that cannot work, once, before any child runs (containerStartReady).
+func (p *unixPlatform) checkStart(record statedir.Install) error {
+	if !p.container || record.UID != os.Geteuid() {
+		return nil
 	}
+	return containerStartReady(os.Getenv)
+}
+
+// started runs the container's sshd and hands over the container's enrollment credential.
+func (p *unixPlatform) started(ctx context.Context, record statedir.Install) ([]byte, bool) {
 	p.hostEnv = startContainerSSHD(ctx, p.container, p.stderr)
 	if !p.container {
-		return nil, false, nil
+		return nil, false
 	}
-	return enrollmentFromEnvironment(os.Getenv), true, nil
+	return enrollmentFromEnvironment(os.Getenv), true
 }
 
 // containerStartReady is a container's start check (the foreground supervisor's before paperboatd): the runtime

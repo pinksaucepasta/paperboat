@@ -555,7 +555,8 @@ func reportPaperboatdFailure(ctx context.Context, stderr io.Writer, err error) {
 type platformHooks interface {
 	prepareRootSide() error
 	readInstall() (statedir.Install, error)
-	started(ctx context.Context, record statedir.Install) (enrollment []byte, container bool, err error)
+	checkStart(record statedir.Install) error // a start that cannot work, refused before any child (and before anything else)
+	started(ctx context.Context, record statedir.Install) (enrollment []byte, container bool)
 	output() (stdout, stderr io.Writer)
 }
 
@@ -624,6 +625,11 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 		if code := prepare(); code != 0 {
 			return code
 		}
+		// A start that cannot work is refused once, before any child exists (a container then exits 78 instead of the host
+		// child restarting forever).
+		if err := hooks.checkStart(record); err != nil {
+			return fail(err)
+		}
 	}
 	if hooks != nil && testing.Testing() {
 		// The children are this executable: in a test binary they would run the whole test suite again, each
@@ -632,9 +638,7 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 	}
 	d := newPaperboatd(platform, record, stdout, stderr)
 	if hooks != nil {
-		if d.enrollment, d.container, err = hooks.started(ctx, record); err != nil {
-			return fail(err)
-		}
+		d.enrollment, d.container = hooks.started(ctx, record)
 	}
 	admin, err := listenAdmin()
 	if err != nil {
