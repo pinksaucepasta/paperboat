@@ -5,6 +5,7 @@ package hostruntimecmd
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -78,7 +79,7 @@ func TestChownFileAtActsOnTheOpenedFile(t *testing.T) {
 		uid, gid = 4242, 4242
 	}
 	for _, name := range []string{"plain", "linked", "fifo"} {
-		if err := chownFileAt(dirfd, name, uid, gid); err != nil {
+		if err := chownFileAt(dirfd, name, uid, gid, -1); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
@@ -123,5 +124,55 @@ func TestRunPaperboatdExitsWithoutTheAdminSocket(t *testing.T) {
 	}
 	if calls, hosts, _ := platform.snapshot(); len(hosts) != 0 || strings.Contains(strings.Join(calls, ","), "start-sessions") {
 		t.Fatalf("children started without the admin socket: %q", calls)
+	}
+}
+
+// Self-heal: what root left inside user/ before paperboatd starts (an older build's user/runtime/daemon/diagnostics)
+// is handed to the login user, so its host child can create its state. Links and hard-linked files stay as they are.
+func TestPrepareDirsAdoptsRootOwnedUserState(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root: the entries must be root-owned")
+	}
+	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	platform := &unixPlatform{root: true, stderr: io.Discard}
+	record := statedir.Install{LoginUser: "pbt", UID: 4242, GID: 4242, Home: "/home/pbt"}
+	if err := platform.PrepareDirs(record); err != nil {
+		t.Fatal(err)
+	}
+	diagnostics := filepath.Join(statedir.RuntimeDir(), "daemon", "diagnostics")
+	if err := os.MkdirAll(diagnostics, 0o700); err != nil { // as root, like the old diagnostics recorder
+		t.Fatal(err)
+	}
+	segment := filepath.Join(diagnostics, "segment.json")
+	rootFile := filepath.Join(t.TempDir(), "root-file")
+	for _, path := range []string{segment, rootFile} {
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linked := filepath.Join(statedir.RuntimeDir(), "linked")
+	if err := os.Link(rootFile, linked); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(rootFile, filepath.Join(statedir.RuntimeDir(), "symlink")); err != nil {
+		t.Fatal(err)
+	}
+	if err := platform.PrepareDirs(record); err != nil {
+		t.Fatal(err)
+	}
+	owner := func(path string) int {
+		var stat syscall.Stat_t
+		if err := syscall.Lstat(path, &stat); err != nil {
+			t.Fatal(err)
+		}
+		return int(stat.Uid)
+	}
+	for _, path := range []string{statedir.RuntimeDir(), filepath.Dir(diagnostics), diagnostics, segment} {
+		if owner(path) != 4242 {
+			t.Fatalf("%s still belongs to uid %d", path, owner(path))
+		}
+	}
+	if owner(rootFile) != 0 || owner(filepath.Join(statedir.RuntimeDir(), "symlink")) != 0 {
+		t.Fatal("a hard-linked or linked root file was handed over")
 	}
 }
