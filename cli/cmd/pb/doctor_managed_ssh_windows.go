@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
