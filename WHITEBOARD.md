@@ -338,15 +338,6 @@ Heavy admin work after launch. Backlog from the OSS operator-console comparison:
 
 ## Previews, tunnels and network
 
-### Carrier HTTP/2 fallback without DNS — hardening
-
-Recorded 2026-12-09 (P-18 triage, L4). The edge carrier's HTTP/2 leg (`cli/internal/hostruntime/connector/http_carrier.go`,
-plain `http.Transport`) is the only carrier dial that needs a fresh DNS answer: h3 races the address kept by `dnscap`
-(`shared/quicdial`), the API dials through `shared/httptransport/cached_dial.go`. On a network where DNS is down and UDP
-is blocked, a restarted carrier cannot come back until DNS returns. Give the h2 leg the kept-address race (the edge's
-TLS is pinned, so cache on the pinned handshake as `quicdial.verified` does, not only on WebPKI chains). Not a launch
-blocker: a UDP-blocking network that still resolves names falls back fine (P-18 was the harness killing loopback DNS).
-
 ### Generic UDP support — later
 
 Recorded 2026-09-07 by Codex from the user's direction.
@@ -544,8 +535,6 @@ review before push, send check on all three OSes; update the security page row w
 
 ### Before running a second server: per-server limits (2026-11-20)
 Relay speed sharing (each account's relay budget split by per-relay demand), sign-up/sign-in rate limits and abuse-report rate limits live in one server's memory. Before a second server runs, move them to Postgres or a shared store, so two servers do not double the limits.
-
-- Recipe machine-wide ENV: `systemenv.Install` re-runs `manager.Set` every refresh (up to one `launchctl setenv` per value every 5 min on macOS, one `systemctl set-environment` on Linux). Skip it when the values match what this boot already applied (boot id + values hash), re-apply after a reboot (E2E 12-08 fix review, efficiency only).
 
 ## SDK
 
