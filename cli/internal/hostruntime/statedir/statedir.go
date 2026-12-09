@@ -146,6 +146,9 @@ func ReadInstall() (Install, error) {
 	if record.LoginUser == "" {
 		return Install{}, fmt.Errorf("the install record names no login user")
 	}
+	if record.UID == 0 && record.LoginUser != "root" {
+		return Install{}, fmt.Errorf("the install record gives %s the root account id", record.LoginUser)
+	}
 	return record, nil
 }
 

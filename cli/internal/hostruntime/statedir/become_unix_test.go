@@ -29,6 +29,7 @@ func TestBecomeLoginUserHelper(t *testing.T) {
 	regained := syscall.Setuid(0) == nil
 	groups, _ := exec.Command("id", "-G").Output() // the system's view, which on macOS resolves more than 16 groups
 	fmt.Printf("uid=%d euid=%d gid=%d home=%s user=%s sudo=%s regained=%v\n", os.Getuid(), os.Geteuid(), os.Getgid(), os.Getenv("HOME"), os.Getenv("USER"), os.Getenv("SUDO_USER"), regained)
+	fmt.Printf("leaked=%s%s\n", os.Getenv("PAPERBOAT_CONFIG"), os.Getenv("SSH_AUTH_SOCK"))
 	fmt.Printf("groups=%s\n", sortedFields(string(groups)))
 	var unreadable []string // files only one group may read: the kernel's own membership check
 	for _, path := range strings.Fields(os.Getenv("PB_STATEDIR_GROUP_FILES")) {
@@ -59,7 +60,7 @@ func runBecomeHelper(t *testing.T, record Install, env ...string) string {
 		t.Fatal(err)
 	}
 	command := exec.Command(os.Args[0], "-test.run=^TestBecomeLoginUserHelper$", "-test.v")
-	command.Env = append(os.Environ(), "PB_STATEDIR_BECOME_HELPER=1", "SUDO_USER=someone", localtestroot.EnvName+"="+dir)
+	command.Env = append(os.Environ(), "PB_STATEDIR_BECOME_HELPER=1", "SUDO_USER=someone", "PAPERBOAT_CONFIG=/root/x.json", "SSH_AUTH_SOCK=/root/agent", localtestroot.EnvName+"="+dir)
 	command.Env = append(command.Env, env...)
 	output, err := command.CombinedOutput()
 	if err != nil {
@@ -113,8 +114,9 @@ func TestBecomeLoginUserDropsRootForGood(t *testing.T) {
 		t.Skip("needs root")
 	}
 	output := runBecomeHelper(t, Install{LoginUser: "nobody", UID: 65534, GID: 65534, Home: "/nonexistent"})
-	want := "uid=65534 euid=65534 gid=65534 home=/nonexistent user=nobody sudo= regained=false"
-	if !strings.Contains(output, want) {
-		t.Fatalf("helper said %s, want %q", output, want)
+	for _, want := range []string{"uid=65534 euid=65534 gid=65534 home=/nonexistent user=nobody sudo= regained=false\n", "leaked=\n"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("helper said %s, want %q", output, want)
+		}
 	}
 }

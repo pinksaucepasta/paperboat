@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	service "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -374,7 +375,9 @@ func userPaperboatRemovalPaths(command *cobra.Command) ([]string, error) {
 		}
 		paths = append(paths, configPath)
 	} else if path, err := config.DefaultPath(); err == nil {
-		if cfg, loadErr := config.Load(path); loadErr == nil && filepath.IsAbs(cfg.Auth.ProfileDir) {
+		// root never deletes a directory named in user/config (the login user writes it); TODO(l9-p5): root uninstall
+		// removes fixed paths only.
+		if cfg, loadErr := config.Load(path); loadErr == nil && filepath.IsAbs(cfg.Auth.ProfileDir) && !statedir.Privileged() {
 			paths = append(paths, cfg.Auth.ProfileDir)
 		}
 		paths = append(paths, filepath.Dir(path))

@@ -469,12 +469,16 @@ func applyUserForegroundLayout(environ func(string) string) error {
 	foregroundState, foregroundWorkspace = state, filepath.Clean(environ("HOME"))
 	foregroundHostdDir, foregroundUpdatedDir = filepath.Join(runBase, "hostd"), filepath.Join(runBase, "updated")
 	foregroundHost = filepath.Join(state, "host")
+	// User mode first: statedir (the runtime root below) resolves the user-mode layout only once it is declared.
+	if err := os.Setenv(usermode.Env, "1"); err != nil {
+		return err
+	}
 	runtimeRoot, err := userForegroundRuntime(environ)
 	if err != nil {
 		return err
 	}
 	foregroundRuntime = runtimeRoot
-	return os.Setenv(usermode.Env, "1")
+	return nil
 }
 
 func userForegroundRuntime(environ func(string) string) (string, error) {

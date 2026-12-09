@@ -265,6 +265,39 @@ func TestUserDirWipeKeepsOnlyWhatIsAsked(t *testing.T) {
 	}
 }
 
+// A kept path behind a link is reported, and nothing behind the link is touched.
+func TestUserDirWipeRefusesAKeptPathBehindALink(t *testing.T) {
+	userModeLayout(t)
+	if err := Ensure(selfRecord()); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "config.json"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, ConfigDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := UserDirWipe(SignInPaths()...); err == nil {
+		t.Fatal("UserDirWipe kept a path behind a link without an error")
+	}
+	if _, err := os.Stat(filepath.Join(outside, "config.json")); err != nil {
+		t.Fatalf("the wipe went through the link: %v", err)
+	}
+}
+
+// A record that gives a named account uid 0 is refused: sudo pb X would otherwise stay root.
+func TestReadInstallRefusesRootIDForAnotherUser(t *testing.T) {
+	userModeLayout(t)
+	if err := Ensure(selfRecord()); err != nil {
+		t.Fatal(err)
+	}
+	writeRecord(t, Install{LoginUser: "alice", UID: 0, GID: 0})
+	if _, err := ReadInstall(); err == nil {
+		t.Fatal("ReadInstall accepted uid 0 for alice")
+	}
+}
+
 func TestBecomeLoginUserWithoutRootDoesNothing(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("checks the non-root path")

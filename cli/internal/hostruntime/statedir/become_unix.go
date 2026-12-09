@@ -54,8 +54,7 @@ func BecomeLoginUser() error {
 		return fmt.Errorf("pb could not leave root to continue as %s", record.LoginUser)
 	}
 	for _, entry := range os.Environ() {
-		name, _, _ := strings.Cut(entry, "=")
-		if strings.HasPrefix(name, "SUDO_") || strings.HasPrefix(name, "XDG_") {
+		if name, _, _ := strings.Cut(entry, "="); rootVariable(name) {
 			_ = os.Unsetenv(name)
 		}
 	}
@@ -72,6 +71,22 @@ func BecomeLoginUser() error {
 	_ = os.Setenv("LOGNAME", record.LoginUser)
 	xdg.Reload()
 	return nil
+}
+
+// rootVariable names what the root caller's environment must not hand the login user: sudo's own variables, root's
+// session (XDG_*, agents, D-Bus, Kerberos) and every Paperboat override (PAPERBOAT_*, PB_*), which UserOverride
+// honours again once the process is no longer privileged.
+func rootVariable(name string) bool {
+	for _, prefix := range []string{"SUDO_", "XDG_", "PAPERBOAT_", "PB_", "SYSTEMD_"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	switch name {
+	case "SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO", "KRB5CCNAME", "DBUS_SESSION_BUS_ADDRESS", "MAIL":
+		return true
+	}
+	return false
 }
 
 // supplementaryGroups is the login user's group list (initgroups): the primary group plus every group naming the

@@ -33,6 +33,9 @@ func readTrusted(path string, limit int64) ([]byte, error) {
 // are per platform (rootFileOptions): Unix root:root, or the process's own account in user mode; Windows the
 // root\ DACL (SYSTEM + Administrators, protected), never a POSIX owner.
 func writeTrusted(path string, data []byte) error {
+	if err := insideRoot(path); err != nil { // never a root-owned file in user/ (B8)
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -50,12 +53,7 @@ func ReadRootFile(path string, limit int64) ([]byte, error) {
 }
 
 // WriteRootFile replaces a file under RootDir() atomically (writeTrusted).
-func WriteRootFile(path string, data []byte) error {
-	if err := insideRoot(path); err != nil {
-		return err
-	}
-	return writeTrusted(path, data)
-}
+func WriteRootFile(path string, data []byte) error { return writeTrusted(path, data) }
 
 func insideRoot(path string) error {
 	if !filepath.IsAbs(path) {

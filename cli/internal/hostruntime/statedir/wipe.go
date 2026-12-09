@@ -39,6 +39,9 @@ func UserDirWipe(keep ...string) error {
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return errors.New(UserDir() + " is not a directory")
 	}
+	if !ownedByCaller(info) {
+		return errors.New(UserDir() + " is wiped by its owner, the login user (pb daemon __userdir), not as root")
+	}
 	if err := wipeDir(UserDir(), "", kept); err != nil {
 		return err
 	}
@@ -57,7 +60,11 @@ func wipeDir(dir, rel string, kept map[string]bool) error {
 		if kept[childRel] {
 			continue
 		}
-		if entry.IsDir() && entry.Type()&os.ModeSymlink == 0 && keepsBelow(childRel, kept) {
+		if keepsBelow(childRel, kept) {
+			if entry.Type() != os.ModeDir { // a link, junction or file where a kept path's directory belongs
+				errs = append(errs, errors.New(child+" holds a kept path but is not a directory; nothing below it was kept"))
+				continue
+			}
 			errs = append(errs, wipeDir(child, childRel, kept))
 			continue
 		}
