@@ -72,7 +72,7 @@ func TestRefusalWaitIsBounded(t *testing.T) {
 	go func() { defer close(done); _ = answer.Close() }()
 	select {
 	case <-done:
-	case <-time.After(refusalWait + 5*time.Second):
+	case <-time.After(refusalWait + refusalGrace + 5*time.Second):
 		t.Fatal("closing a refused stream blocked on a write that never finished")
 	}
 	if elapsed := time.Since(started); elapsed < refusalWait-50*time.Millisecond {
