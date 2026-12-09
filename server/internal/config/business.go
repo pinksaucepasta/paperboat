@@ -31,7 +31,8 @@ type Business struct {
 	AuditStreamBatchWindow time.Duration `json:"audit_stream_batch_window"`
 	AuditStreamMaxBackoff  time.Duration `json:"audit_stream_max_backoff"`
 	AuditStreamAlertAfter  time.Duration `json:"audit_stream_alert_after"`
-	// FlowRetention* is how long each plan keeps network flow logs (L11 B4): 0 turns them off for that plan, else
+	// FlowRetention* is how long each plan keeps network flow logs (L11 B4): 0 turns them off for that plan (the Free
+	// default, user decision 2026-12-09), else
 	// from one day to the same plan's audit retention. Worst case at FlowRowsPerMachineHour's cap: 1000 rows/h x
 	// 720 h = 720k rows, about 300 MB per machine-month; typical use is orders of magnitude smaller.
 	FlowRetentionFree time.Duration `json:"flow_retention_free"`
@@ -68,7 +69,7 @@ func defaultBusiness() Business {
 		AuditExportMaxRows:    1_000_000,
 		AuditStreamBatchBytes: 1 << 20, AuditStreamBatchWindow: 5 * time.Second,
 		AuditStreamMaxBackoff: time.Hour, AuditStreamAlertAfter: time.Hour,
-		FlowRetentionFree: 7 * day, FlowRetentionPro: 30 * day, FlowRetentionTeam: 90 * day,
+		FlowRetentionFree: 0, FlowRetentionPro: 30 * day, FlowRetentionTeam: 90 * day,
 	}
 }
 

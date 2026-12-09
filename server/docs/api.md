@@ -504,7 +504,7 @@ log's. Optional `machine_id` (destination), `src_account_id`, `consumer`, `outco
 `started_at`, `last_seen`, `ended_at` (null while open), `duration_ms`, `open`,
 `source:{account_id,email,machine_id,machine_name}`, `destination:{machine_id,machine_name,target}`, `protocol`,
 `path:{mode,node_id}`, `bytes_up`, `bytes_down`, `outcome`, `reason`, `count` and `access_session_id`. Flows are
-kept per plan (Free 7, Pro 30, Team 90 days); a plan with flow retention 0 returns 409 `plan_required`.
+kept per plan (Free 0 = off, Pro 30, Team 90 days); a plan with flow retention 0 returns 409 `plan_required`.
 `dropped` counts flows the workspace's machines did not log (caps) in the window. `GET /v1/flows/export?format=csv|json`
 exports a team workspace's flows (400 `flows_export_team_only` otherwise) and records `team.flows_exported`.
 Invalid filters return 400 `invalid_flows_query`.

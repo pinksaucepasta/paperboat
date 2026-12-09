@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -40,7 +41,7 @@ func TestFlowsRoutesStatusesAndShape(t *testing.T) {
 		f.handler = NewRouter(Options{Config: cfg, Auth: auth.NewService(f.store, f.writer, nil, []string{"test-activity-key"}, false),
 			Flows: flowlog.NewReader(f.store, cfg.Business), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	}
-	route(nil)
+	route(func(c *config.Config) { c.Business.FlowRetentionFree = 7 * 24 * time.Hour })
 	f.exec(`INSERT INTO flow_events(flow_key,workspace_id,dst_machine_id,dst_machine_name,src_account_id,consumer,target,path_mode,started_at,last_seen,outcome)
  VALUES('h:'||$1||':flowsroute',$2,$1,'activity-machine',$3,'ssh','root','relay',now()-interval '1 minute',now(),'allowed')`, f.machine, "personal:"+f.owner, f.owner)
 	t.Cleanup(func() {
@@ -86,7 +87,7 @@ func TestFlowsRoutesStatusesAndShape(t *testing.T) {
 	if code != 200 || !strings.HasPrefix(body, "id,started_at,") || !strings.Contains(header.Get("Content-Disposition"), "paperboat-flows-") {
 		t.Fatalf("export = %d %q %v", code, body, header)
 	}
-	route(func(c *config.Config) { c.Business.FlowRetentionFree = 0 })
+	route(nil) // the shipped default: Free keeps no flow logs
 	if code, body, _ := call(f, f.owner, "/v1/flows?workspace=personal"); code != 409 || !strings.Contains(body, `"plan_required"`) {
 		t.Fatalf("flows off for Free = %d %s, want 409 plan_required", code, body)
 	}

@@ -15,7 +15,7 @@ func TestBusinessDefaultsMatchTheUserDecisions(t *testing.T) {
 	}
 	if b.StripeTax ||
 		b.AuditRetentionFree != 30*day || b.AuditRetentionPro != 90*day || b.AuditRetentionTeam != 365*day ||
-		b.FlowRetentionFree != 7*day || b.FlowRetentionPro != 30*day || b.FlowRetentionTeam != 90*day {
+		b.FlowRetentionFree != 0 || b.FlowRetentionPro != 30*day || b.FlowRetentionTeam != 90*day {
 		t.Fatalf("business defaults = %+v", b)
 	}
 }

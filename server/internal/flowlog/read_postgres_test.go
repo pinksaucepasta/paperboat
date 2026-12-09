@@ -107,6 +107,7 @@ func (f *fixture) add(rows ...flow) {
 
 func (f *fixture) reader(edit ...func(*config.Business)) *Reader {
 	cfg := config.Default().Business
+	cfg.FlowRetentionFree = 7 * 24 * time.Hour // the default is off (user decision); most tests need a Free window
 	for _, e := range edit {
 		e(&cfg)
 	}
@@ -150,7 +151,7 @@ func TestPostgresFlowsReadAuthorization(t *testing.T) {
 	}
 }
 
-// Each plan sees its own flow window (Free 7, Pro 30, Team 90 days by default); a plan with 0 has no flow logs.
+// Each plan sees its own flow window (Pro 30, Team 90 days by default, Free 7 here); Free is off by default and a plan with 0 has no flow logs.
 func TestPostgresFlowsRetentionPerPlan(t *testing.T) {
 	f := newFixture(t)
 	day := 24 * time.Hour
@@ -178,7 +179,7 @@ func TestPostgresFlowsRetentionPerPlan(t *testing.T) {
 			t.Fatalf("%s: retention_days=%d flows=%d err=%v, want %d and %d", c.account, p.RetentionDays, len(p.Flows), err, c.days, c.want)
 		}
 	}
-	off := f.reader(func(b *config.Business) { b.FlowRetentionFree = 0 })
+	off := NewReader(f.store, config.Default().Business) // the shipped default: Free keeps no flow logs
 	if _, err := off.List(ctx, f.outsider, workspace.Scope{ID: "personal"}, Query{}); !errors.Is(err, ErrPlanRequired) {
 		t.Fatalf("free with flow retention 0 = %v, want ErrPlanRequired", err)
 	}
