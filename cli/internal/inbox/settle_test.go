@@ -1,4 +1,4 @@
-package main
+package inbox
 
 import (
 	"os"
@@ -14,7 +14,7 @@ func TestUninstallRemovesAnEmptyInboxAndKeepsOneWithFiles(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(inbox, "from-laptop"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if kept := settleInboxes([]string{inbox}); len(kept) != 0 {
+	if kept := Settle([]string{inbox}); len(kept) != 0 {
 		t.Fatalf("empty Inbox kept: %v", kept)
 	}
 	if _, err := os.Stat(filepath.Join(home, "Paperboat")); !os.IsNotExist(err) {
@@ -28,14 +28,14 @@ func TestUninstallRemovesAnEmptyInboxAndKeepsOneWithFiles(t *testing.T) {
 	if err := os.WriteFile(file, []byte("user data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	kept := settleInboxes([]string{inbox})
+	kept := Settle([]string{inbox})
 	if len(kept) != 1 || kept[0] != inbox {
 		t.Fatalf("Inbox with a user file not reported as kept: %v", kept)
 	}
 	if _, err := os.Stat(file); err != nil {
 		t.Fatalf("user file removed: %v", err)
 	}
-	if kept := settleInboxes([]string{filepath.Join(home, "missing")}); len(kept) != 0 {
+	if kept := Settle([]string{filepath.Join(home, "missing")}); len(kept) != 0 {
 		t.Fatalf("missing Inbox reported: %v", kept)
 	}
 }
@@ -55,7 +55,7 @@ func TestInboxRuleClassifiesEachKindOfFile(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(inbox, "sub", name), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if kept := settleInboxes([]string{inbox}); len(kept) != 0 {
+		if kept := Settle([]string{inbox}); len(kept) != 0 {
 			t.Fatalf("%q kept the Inbox", name)
 		}
 		if _, err := os.Stat(inbox); !os.IsNotExist(err) {
@@ -71,7 +71,7 @@ func TestInboxRuleClassifiesEachKindOfFile(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(inbox, name), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if kept := settleInboxes([]string{inbox}); len(kept) != 1 {
+		if kept := Settle([]string{inbox}); len(kept) != 1 {
 			t.Fatalf("user file %q did not keep the Inbox", name)
 		}
 	}

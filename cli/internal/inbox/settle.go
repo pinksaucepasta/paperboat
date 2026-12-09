@@ -1,4 +1,4 @@
-package main
+package inbox
 
 import (
 	"errors"
@@ -6,34 +6,35 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 )
 
-// settleInboxes applies the uninstall rule for the Paperboat Inbox (~/Paperboat/Inbox) on every platform: an Inbox
+// Settle applies the uninstall rule for the Paperboat Inbox (~/Paperboat/Inbox) on every platform: an Inbox
 // that holds no user files (empty folders, OS clutter and the Inbox's own markers; see inboxClutter) is removed, and its ~/Paperboat parent with it when
 // that is left empty; an Inbox that holds any file is kept, and returned so uninstall can say so with its path. A
 // path that cannot be read is kept (never delete what could not be inspected).
-func settleInboxes(inboxes []string) (kept []string) {
-	for _, inbox := range inboxes {
-		info, err := os.Lstat(inbox)
+func Settle(inboxes []string) (kept []string) {
+	for _, path := range inboxes {
+		info, err := os.Lstat(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil || !info.IsDir() {
-			kept = append(kept, inbox)
+			kept = append(kept, path)
 			continue
 		}
-		holdsFiles, err := directoryHoldsFiles(inbox)
+		holdsFiles, err := directoryHoldsFiles(path)
 		if err != nil || holdsFiles {
-			kept = append(kept, inbox)
+			kept = append(kept, path)
 			continue
 		}
-		if err := removeEmptyTree(inbox); err != nil {
-			kept = append(kept, inbox)
+		if err := removeEmptyTree(path); err != nil {
+			kept = append(kept, path)
 			continue
 		}
-		pruneEmptyParent(filepath.Dir(inbox))
+		// The emptied ~/Paperboat goes too; os.Remove refuses one that is not empty, Lstat skips a link.
+		if parent, err := os.Lstat(filepath.Dir(path)); err == nil && parent.IsDir() {
+			_ = os.Remove(filepath.Dir(path))
+		}
 	}
 	return kept
 }
@@ -52,7 +53,7 @@ func inboxClutter(entry fs.DirEntry) bool {
 	case strings.EqualFold(name, "desktop.ini"), strings.EqualFold(name, "Thumbs.db"):
 		return true
 	}
-	return inbox.OwnedFileName(name)
+	return OwnedFileName(name)
 }
 
 // directoryHoldsFiles reports whether a user file is under root. Symlinks are not followed.

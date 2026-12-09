@@ -1,0 +1,89 @@
+//go:build linux || darwin
+
+package hostinstall
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"syscall"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/binarytarget"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+)
+
+// CheckSuppliedExecutable runs the root step's file checks as the invoking user (uid), before any administrator
+// prompt, so a refusal names its fix.
+func CheckSuppliedExecutable(path string, uid int) error {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return ErrInvalidRequest
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("inspecting %s: %w", path, err)
+	}
+	return suppliedExecutableProblem(path, info, uid)
+}
+
+// suppliedExecutableProblem: a regular file, writable by nobody but its owner, owned by root or the login user (who
+// can already act as root, so trusting their file adds no authority).
+func suppliedExecutableProblem(path string, info os.FileInfo, uid int) error {
+	switch {
+	case !info.Mode().IsRegular():
+		return &SuppliedExecutableError{Path: path, Reason: "is not a regular file", Fix: "run the real pb file directly, not a link or directory"}
+	case info.Mode().Perm()&0o022 != 0:
+		return &SuppliedExecutableError{Path: path, Reason: fmt.Sprintf("is writable by other users (mode %04o)", info.Mode().Perm()), Fix: "run `chmod go-w " + path + "`"}
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || (int(stat.Uid) != 0 && int(stat.Uid) != uid) {
+		return &SuppliedExecutableError{Path: path, Reason: "is owned by another user", Fix: "copy it to a file you own (or run `sudo chown " + strconv.Itoa(uid) + " " + path + "`)"}
+	}
+	return nil
+}
+
+// readSuppliedExecutable is the root step's read of the supplied pb: one descriptor opened without following a
+// link, that descriptor checked (suppliedExecutableProblem, size), and the bytes read must be exactly the ones the
+// caller verified (length and SHA-256), so a file changed after the check is refused. Root writes only these bytes.
+func readSuppliedExecutable(path string, loginUID int, source installsource.Source) (_ []byte, resultErr error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return nil, ErrInvalidRequest
+	}
+	// O_NONBLOCK: opening a FIFO planted at path must not hang the root step; the descriptor check refuses it.
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, syscall.ELOOP) {
+		return nil, &SuppliedExecutableError{Path: path, Reason: "is not a regular file", Fix: "run the real pb file directly, not a link or directory"}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("opening %s: %w", path, err)
+	}
+	defer func() { resultErr = errors.Join(resultErr, file.Close()) }()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("inspecting %s: %w", path, err)
+	}
+	if problem := suppliedExecutableProblem(path, info, loginUID); problem != nil {
+		return nil, problem
+	}
+	if info.Size() != source.Length || info.Size() < 1 || info.Size() > installsource.MaxBytes {
+		return nil, fmt.Errorf("%w: %s changed after it was checked", ErrInvalidRequest, path)
+	}
+	data, err := io.ReadAll(io.LimitReader(file, installsource.MaxBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	sum := sha256.Sum256(data)
+	if int64(len(data)) != source.Length || hex.EncodeToString(sum[:]) != source.SHA256 {
+		return nil, fmt.Errorf("%w: %s changed after it was checked", ErrInvalidRequest, path)
+	}
+	// The caller ran the same check on these bytes (same digest); this repeats it as root.
+	if err := binarytarget.Validate(path, runtime.GOOS, runtime.GOARCH); err != nil {
+		return nil, fmt.Errorf("%s is not a pb for this computer: %w", path, err)
+	}
+	return data, nil
+}

@@ -19,7 +19,6 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"syscall"
@@ -61,6 +60,9 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 	if ctx == nil {
 		return "", hostinstall.ErrInvalidRequest
 	}
+	if ctx.Err() != nil {
+		return "", runtimeFailure("installing the supplied Paperboat executable failed; if administrator access was declined, approve it and rerun `pb install`", runtimeContextFailure(ctx))
+	}
 	if bundlePath != "" {
 		return "", runtimeFailure("offline update bundles are applied by the Paperboat service; run `sudo pb update`", hostinstall.ErrInvalidRequest)
 	}
@@ -75,9 +77,15 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 	if err != nil {
 		return "", err
 	}
-	request := hostinstall.ServiceRequest{Executable: executable, ControlURL: server, Version: source.Version}
+	request := hostinstall.ServiceRequest{Executable: executable, ControlURL: server, Source: source}
 	if err := hostinstall.ValidControlURL(server); err != nil {
 		return "", runtimeFailure("the server address for this computer is not valid; pass --server https://...", err)
+	}
+	if os.Geteuid() != 0 {
+		// The root step's file checks, before the administrator prompt, so a refusal names its fix.
+		if err := hostinstall.CheckSuppliedExecutable(executable, os.Getuid()); err != nil {
+			return "", err
+		}
 	}
 	step := newPairStep(os.Stderr, "Installing the Paperboat service...")
 	if os.Geteuid() == 0 {
@@ -120,7 +128,7 @@ func installServiceAsRoot(ctx context.Context, request hostinstall.ServiceReques
 	if err := hostinstall.InstallService(ctx, request, nil); err != nil {
 		return err
 	}
-	if err := documentation.Install("/usr/local/share/man"); err != nil {
+	if err := documentation.Install(hostinstall.ManualDirectory); err != nil {
 		fmt.Fprintln(os.Stderr, "Paperboat is installed, but its manuals could not be installed:", err)
 	}
 	return nil
@@ -148,7 +156,12 @@ func runPrivilegedInstall(ctx context.Context, request hostinstall.ServiceReques
 	out := step.stopOnWrite(os.Stderr)
 	command.Stdout, command.Stderr = out, io.MultiWriter(out, reason)
 	command.WaitDelay = privilegedPipeWaitDelay
-	if err := command.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+	err = command.Run()
+	if errors.Is(err, exec.ErrWaitDelay) && stepCtx.Err() != nil {
+		// sudo ended because the step was interrupted; the root step may still be running.
+		return runtimeFailure("installing the Paperboat service was interrupted; the privileged step may still be finishing: run `pb status`, then `pb install` again", stepCtx.Err())
+	}
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		if refused := sudoRefusal("Installing the Paperboat service", err, reason.String()); refused != nil {
 			return refused
 		}
@@ -197,6 +210,13 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, _, _
 	if os.Geteuid() != 0 {
 		return runtimeFailure("this step needs administrator rights", hostinstall.ErrNotPrivileged)
 	}
+	// The root step has its own bound: it outlives the caller's sudo when the caller is interrupted.
+	limit := 3 * time.Minute
+	if args[0] == "install" {
+		limit = 10 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
+	defer cancel()
 	switch args[0] {
 	case "install":
 		request, err := hostinstall.DecodeServiceRequest(stdin)
@@ -224,7 +244,7 @@ func runPurge(ctx context.Context, args []string, _ io.Reader, _, _ io.Writer) (
 	if err := hostinstall.Uninstall(ctx); err != nil {
 		return nil, runtimeFailure("removing Paperboat from this computer did not finish; run `sudo pb uninstall` again", err)
 	}
-	return []string{service.PaperboatdBinary, statedir.Base(), statedir.RunDir()}, nil
+	return []string{service.PaperboatdServiceBinary(runtime.GOOS), statedir.Base(), statedir.RunDir()}, nil
 }
 
 // ExecutePurge runs the root uninstall for `pb uninstall` (TODO(l9-p4): pb uninstall calls OpUninstall, then this as
@@ -245,7 +265,7 @@ func ExecuteResetPurge(context.Context, io.Reader, io.Writer, io.Writer) error {
 // newUnixManualRefresher and runInstallInventoryLocked belonged to the deleted multi-unit update path.
 // TODO(l9-p7): delete their caller (updated_unix.go).
 func newUnixManualRefresher(string, int, int) (func(context.Context) error, error) {
-	return func(context.Context) error { return documentation.Install(filepath.Join("/usr/local/share", "man")) }, nil
+	return func(context.Context) error { return documentation.Install(hostinstall.ManualDirectory) }, nil
 }
 
 func runInstallInventoryLocked(context.Context, int, bool) error { return nil }

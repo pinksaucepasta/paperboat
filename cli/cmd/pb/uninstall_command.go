@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"io"
 	"io/fs"
 	"os"
@@ -86,7 +87,7 @@ func uninstallCommand() *cobra.Command {
 					if homeErr != nil {
 						return homeErr
 					}
-					_, err := removeEnvHookFromRCFiles(home)
+					_, err := envhook.RemoveFromRCFiles(home)
 					return err
 				}},
 				{name: "remove the machine-wide ENV hook", run: func() error {
@@ -170,7 +171,7 @@ func uninstallCommand() *cobra.Command {
 					return uninstallCleanupError{err: uninstallStepFailure{name: uninstallSystemRuntimeStep, err: err}}
 				}
 			}
-			keptInboxes := settleInboxes(preservedInboxes)
+			keptInboxes := inbox.Settle(preservedInboxes)
 			if jsonOutput {
 				result := uninstallJSONResult(hostname, removedByName)
 				if len(keptInboxes) > 0 {

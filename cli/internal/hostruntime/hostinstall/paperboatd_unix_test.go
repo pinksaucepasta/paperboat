@@ -10,11 +10,13 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
@@ -27,6 +29,10 @@ func testHost(t *testing.T, platform string) (unixHost, *[]string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	// The root install step runs with umask 022; CI runs tests with 002, which makes new folders group-writable and
+	// trips checkBinaryLocation.
+	oldUmask := syscall.Umask(0o022)
+	t.Cleanup(func() { syscall.Umask(oldUmask) })
 	restore := statedir.SetBaseForTest(filepath.Join(root, "base"), filepath.Join(root, "run"))
 	t.Cleanup(restore)
 	oldOwner, oldTrusted := fileOwner, trustedUID
@@ -46,6 +52,8 @@ func testHost(t *testing.T, platform string) (unixHost, *[]string) {
 		readyWait: time.Second,
 		now:       func() time.Time { return time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC) },
 		ensure:    statedir.Ensure,
+		// The fake source is a script: readSuppliedExecutable has its own tests.
+		readExecutable: func(path string, _ int, _ installsource.Source) ([]byte, error) { return os.ReadFile(path) },
 		readInstall: func() (statedir.Install, error) {
 			var record statedir.Install
 			data, err := os.ReadFile(statedir.InstallFile())
@@ -59,7 +67,7 @@ func testHost(t *testing.T, platform string) (unixHost, *[]string) {
 			return nil
 		},
 		ready:     func(context.Context) error { return nil },
-		processes: func(context.Context, string) ([]int, error) { return nil, nil },
+		processes: func(context.Context, string, int) ([]int, error) { return nil, nil },
 		signal:    func(int, syscall.Signal) error { return errors.New("no such process") },
 		stopWait:  time.Second,
 	}
@@ -116,16 +124,20 @@ func TestResolveLoginUser(t *testing.T) {
 }
 
 func TestDecodeServiceRequestValidates(t *testing.T) {
-	good := `{"executable":"/tmp/pb","control_url":"https://pprbt.example","version":"2026.12.9"}`
+	source := `{"version":"2026.12.9","platform":"` + runtime.GOOS + `","architecture":"` + runtime.GOARCH + `","distribution":"custom","sha256":"` + strings.Repeat("ab", 32) + `","length":10}`
+	good := `{"executable":"/tmp/pb","control_url":"https://pprbt.example","source":` + source + `}`
 	if _, err := DecodeServiceRequest(strings.NewReader(good)); err != nil {
 		t.Fatal(err)
 	}
+	other := strings.Replace(good, runtime.GOARCH, map[string]string{"amd64": "arm64", "arm64": "amd64"}[runtime.GOARCH], 1)
 	for name, body := range map[string]string{
 		"relative executable": `{"executable":"pb","control_url":"https://x.example"}`,
 		"http remote":         `{"executable":"/tmp/pb","control_url":"http://x.example"}`,
 		"credentials in url":  `{"executable":"/tmp/pb","control_url":"https://u:p@x.example"}`,
 		"unknown field":       `{"executable":"/tmp/pb","control_url":"https://x.example","login_user":"root"}`,
 		"too large":           `{"executable":"/tmp/pb","control_url":"https://x.example","version":"` + strings.Repeat("a", MaxServiceRequest) + `"}`,
+		"no source":           `{"executable":"/tmp/pb","control_url":"https://pprbt.example"}`,
+		"other architecture":  other,
 	} {
 		if _, err := DecodeServiceRequest(strings.NewReader(body)); !errors.Is(err, ErrInvalidRequest) {
 			t.Errorf("%s: %v", name, err)
@@ -138,7 +150,7 @@ func TestDecodeServiceRequestValidates(t *testing.T) {
 
 func TestInstallWritesOneUnitTheRecordAndStartsIt(t *testing.T) {
 	h, commands := testHost(t, "linux")
-	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Version: "2026.12.9"}
+	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "2026.12.9"}}
 	if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -177,11 +189,11 @@ func TestInstallWritesOneUnitTheRecordAndStartsIt(t *testing.T) {
 
 func TestReinstallKeepsTheRecordedLoginUser(t *testing.T) {
 	h, _ := testHost(t, "linux")
-	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Version: "1"}
+	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
 	if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
 		t.Fatal(err)
 	}
-	request.Version = "2"
+	request.Source.Version = "2"
 	if err := h.install(context.Background(), request, LoginUser{Name: "root", UID: 0, GID: 0, Home: "/root"}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +206,7 @@ func TestReinstallKeepsTheRecordedLoginUser(t *testing.T) {
 func TestFailedFirstInstallRemovesWhatItCreated(t *testing.T) {
 	h, commands := testHost(t, "linux")
 	h.ready = func(context.Context) error { return errors.New("host child not ready") }
-	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Version: "1"}
+	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
 	err := h.install(context.Background(), request, loginAccount, nil)
 	if err == nil || !strings.Contains(err.Error(), "did not become ready") {
 		t.Fatalf("install did not fail on readiness: %v", err)
@@ -212,7 +224,7 @@ func TestFailedFirstInstallRemovesWhatItCreated(t *testing.T) {
 
 func TestFailedReinstallRestoresThePreviousFiles(t *testing.T) {
 	h, _ := testHost(t, "linux")
-	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Version: "1"}
+	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
 	if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +234,7 @@ func TestFailedReinstallRestoresThePreviousFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.ready = func(context.Context) error { return errors.New("not ready") }
-	if err := h.install(context.Background(), ServiceRequest{Executable: newer, ControlURL: "https://pprbt.example", Version: "2"}, loginAccount, nil); err == nil {
+	if err := h.install(context.Background(), ServiceRequest{Executable: newer, ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "2"}}, loginAccount, nil); err == nil {
 		t.Fatal("reinstall did not fail")
 	}
 	if data, _ := os.ReadFile(h.binary); !strings.Contains(string(data), "echo new\n") {
@@ -346,8 +358,13 @@ func TestUninstallStopsEveryProcessBeforeCheckingTheSockets(t *testing.T) {
 	}
 	var order []string
 	h.stopSessions = func(context.Context, statedir.Install) error { order = append(order, "sessions"); return nil }
-	h.processes = func(context.Context, string) ([]int, error) { return []int{4242}, nil }
 	alive := true
+	h.processes = func(context.Context, string, int) ([]int, error) {
+		if alive {
+			return []int{4242}, nil
+		}
+		return nil, nil
+	}
 	h.signal = func(pid int, sig syscall.Signal) error {
 		if sig == syscall.SIGTERM && alive {
 			order = append(order, "term")
@@ -420,5 +437,173 @@ func TestUninstallRemovesNothingBelowAnUntrustedAncestor(t *testing.T) {
 	listen(t, statedir.WorkSocket())
 	if err := h.uninstall(context.Background()); !errors.Is(err, ErrStillAnswering) {
 		t.Fatalf("a live socket below an untrusted ancestor: %v", err)
+	}
+}
+
+// A failed reinstall starts the previous service only after its binary and record are back (DeepSeek P5 #1).
+func TestFailedReinstallStartsThePreviousServiceOnItsOwnFiles(t *testing.T) {
+	h, commands := testHost(t, "linux")
+	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
+	if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
+		t.Fatal(err)
+	}
+	newer := filepath.Join(t.TempDir(), "pb-newer")
+	if err := os.WriteFile(newer, []byte("#!/bin/sh\necho newer\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	failing := false
+	var startedOn []string
+	run := h.run
+	h.run = func(ctx context.Context, name string, args ...string) error {
+		if failing && strings.Join(args, " ") == "restart paperboatd.service" {
+			data, _ := os.ReadFile(h.binary)
+			record, _ := os.ReadFile(statedir.InstallFile())
+			startedOn = append(startedOn, string(data)+string(record))
+		}
+		return run(ctx, name, args...)
+	}
+	h.ready = func(context.Context) error {
+		failing = true
+		return errors.New("not ready")
+	}
+	*commands = nil
+	if err := h.install(context.Background(), ServiceRequest{Executable: newer, ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "2"}}, loginAccount, nil); err == nil {
+		t.Fatal("reinstall did not fail")
+	}
+	if len(startedOn) != 1 || strings.Contains(startedOn[0], "newer") || !strings.Contains(startedOn[0], `"version": "1"`) {
+		t.Fatalf("the previous service was started on %q", startedOn)
+	}
+	if last := (*commands)[len(*commands)-1]; last != "systemctl restart paperboatd.service" {
+		t.Fatalf("rollback did not end by starting the previous service: %q", *commands)
+	}
+}
+
+// A refused uninstall leaves the service running again, not stopped and disabled (DeepSeek P5 #5).
+func TestRefusedUninstallStartsTheServiceAgain(t *testing.T) {
+	h, commands := testHost(t, "linux")
+	installed(t, h)
+	if err := os.WriteFile(h.unitPath, []byte("unit"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	listen(t, statedir.WorkSocket())
+	*commands = nil
+	if err := h.uninstall(context.Background()); !errors.Is(err, ErrStillAnswering) {
+		t.Fatalf("uninstall with a live socket: %v", err)
+	}
+	if last := (*commands)[len(*commands)-1]; last != "systemctl restart paperboatd.service" {
+		t.Fatalf("the service was not started again: %q", *commands)
+	}
+}
+
+// KILL goes only to pids a fresh scan still finds running pb: a pid reused by another program is left alone
+// (DeepSeek P5 #4).
+func TestStopProcessesNeverKillsAReusedPid(t *testing.T) {
+	h, _ := testHost(t, "linux")
+	h.stopWait = 300 * time.Millisecond
+	scans := 0
+	h.processes = func(context.Context, string, int) ([]int, error) {
+		scans++
+		if scans == 1 {
+			return []int{100, 200}, nil
+		}
+		return []int{200}, nil // 100 exited (its pid may now be anyone's); 200 ignores TERM
+	}
+	var killed []int
+	h.signal = func(pid int, sig syscall.Signal) error {
+		if sig == syscall.SIGKILL {
+			killed = append(killed, pid)
+		}
+		return nil
+	}
+	if err := h.stopProcesses(context.Background(), 1000); err != nil {
+		t.Fatal(err)
+	}
+	if len(killed) != 1 || killed[0] != 200 {
+		t.Fatalf("killed %v, want [200]", killed)
+	}
+}
+
+// Linux: pb runs as root from /usr/local/bin/pb, so a folder there that others can write is refused before anything
+// is written (L9 decision, same rule as rootupdate's checkBinaryLocation).
+func TestInstallRefusesABinaryFolderOthersCanWrite(t *testing.T) {
+	h, _ := testHost(t, "linux")
+	if err := os.Chmod(filepath.Dir(h.binary), 0o775); err != nil {
+		t.Fatal(err)
+	}
+	err := h.install(context.Background(), ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example"}, loginAccount, nil)
+	if !errors.Is(err, ErrUnsafeBinaryLocation) || !strings.Contains(err.Error(), "chmod go-w") {
+		t.Fatalf("install into a group-writable folder: %v", err)
+	}
+	for _, path := range []string{h.binary, h.unitPath, statedir.InstallFile()} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s written although the binary folder is unsafe: %v", path, err)
+		}
+	}
+}
+
+// macOS: the real binary sits below root-only folders and the pb command on PATH is a link to it. A missing link
+// folder is created; an older pb copied there is replaced; uninstall removes the link only while it is ours.
+func TestDarwinInstallLinksTheCommandToTheServiceBinary(t *testing.T) {
+	h, _ := testHost(t, "darwin")
+	h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "com.pinksaucepasta.paperboatd.plist")
+	h.binary = filepath.Join(filepath.Dir(filepath.Dir(h.binary)), "Library", "Paperboat", "bin", "pb")
+	h.link = filepath.Join(filepath.Dir(filepath.Dir(h.unitPath)), "usr-local", "bin", "pb")
+	if err := h.install(context.Background(), ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example"}, loginAccount, nil); err != nil {
+		t.Fatal(err)
+	}
+	if target, err := os.Readlink(h.link); err != nil || target != h.binary {
+		t.Fatalf("link %q -> %q (%v), want %q", h.link, target, err, h.binary)
+	}
+	if data, err := os.ReadFile(h.link); err != nil || !strings.Contains(string(data), "echo new") {
+		t.Fatalf("the command does not run the installed binary: %v", err)
+	}
+	// An older pb copied at the command path is replaced by the link, and no copy of it is kept.
+	if err := os.Remove(h.link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.link, []byte("old pb"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.install(context.Background(), ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example"}, loginAccount, nil); err != nil {
+		t.Fatal(err)
+	}
+	if target, _ := os.Readlink(h.link); target != h.binary {
+		t.Fatalf("older pb not replaced by the link: %q", target)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(h.link)); len(entries) != 1 {
+		t.Fatalf("leftovers next to the link: %v", entries)
+	}
+	if err := h.uninstall(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(h.link); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("our link left after uninstall: %v", err)
+	}
+	// Someone else's pb command is never removed.
+	if err := os.Symlink("/opt/elsewhere/pb", h.link); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeOurLink(h.link, h.binary); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(h.link); err != nil {
+		t.Fatalf("a foreign pb link was removed: %v", err)
+	}
+}
+
+func TestFailedDarwinFirstInstallRemovesTheLinkAndTheFoldersItCreated(t *testing.T) {
+	h, _ := testHost(t, "darwin")
+	h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "com.pinksaucepasta.paperboatd.plist")
+	top := filepath.Join(filepath.Dir(filepath.Dir(h.binary)), "Library")
+	h.binary = filepath.Join(top, "Paperboat", "bin", "pb")
+	h.link = filepath.Join(filepath.Dir(filepath.Dir(h.unitPath)), "usr-local", "bin", "pb")
+	h.ready = func(context.Context) error { return errors.New("not ready") }
+	if err := h.install(context.Background(), ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example"}, loginAccount, nil); err == nil {
+		t.Fatal("install did not fail")
+	}
+	for _, path := range []string{h.link, top} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s left after a failed first install: %v", path, err)
+		}
 	}
 }

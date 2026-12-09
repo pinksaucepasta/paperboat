@@ -1,0 +1,156 @@
+//go:build linux || darwin
+
+package hostinstall
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/user"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
+	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
+)
+
+func TestCleanUserHomeRemovesTheHookAndAnEmptyInbox(t *testing.T) {
+	home := shorttemp.Dir(t) // managedssh refuses a home below a group-writable folder (umask 0002 on CI)
+	t.Setenv("HOME", home)
+	rc := filepath.Join(home, ".bashrc")
+	if err := os.WriteFile(rc, []byte("export KEEP=1\neval \"$(pb env hook bash)\" "+envhook.Marker+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, "Paperboat", "Inbox", "from-laptop"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := CleanUserHome(); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(rc); string(data) != "export KEEP=1\n" {
+		t.Fatalf("hook line not removed or other lines touched: %q", data)
+	}
+	if _, err := os.Lstat(filepath.Join(home, "Paperboat")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("empty Inbox kept: %v", err)
+	}
+}
+
+func TestCleanUserHomeKeepsAnInboxWithFiles(t *testing.T) {
+	home := shorttemp.Dir(t) // managedssh refuses a home below a group-writable folder (umask 0002 on CI)
+	t.Setenv("HOME", home)
+	file := filepath.Join(home, "Paperboat", "Inbox", "report.pdf")
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := CleanUserHome(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("a received file was removed: %v", err)
+	}
+}
+
+func TestCleanUserHomeRefusesALinkedHome(t *testing.T) {
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "home")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", link)
+	if err := CleanUserHome(); err == nil || !strings.Contains(err.Error(), "refused") {
+		t.Fatalf("a linked home was cleaned: %v", err)
+	}
+}
+
+func TestHomeCleanupSkipsAGoneLoginUser(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "pb")
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var notes []string
+	clean := cleanHomeAsLoginUser(binary, func(note string) { notes = append(notes, note) })
+	if err := clean(context.Background(), statedir.Install{LoginUser: "gone-user", UID: 424242, GID: 424242}); err != nil {
+		t.Fatalf("a gone login user failed the uninstall: %v", err)
+	}
+	if len(notes) != 1 || !strings.Contains(notes[0], "no longer exists") {
+		t.Fatalf("notes %q", notes)
+	}
+}
+
+func TestRunAsLoginUserRunsTheHelperInTheHomeWithAFreshEnvironment(t *testing.T) {
+	account, err := lookupLoginAccount(statedir.Install{LoginUser: mustCurrentUser(t), UID: os.Getuid(), GID: os.Getgid()})
+	if err != nil {
+		t.Skip("the test account is not in the account database:", err)
+	}
+	if info, err := os.Stat(account.home); err != nil || !info.IsDir() {
+		t.Skip("the test account has no home directory")
+	}
+	out := filepath.Join(t.TempDir(), "seen")
+	binary := filepath.Join(t.TempDir(), "pb")
+	script := "#!/bin/sh\n{ pwd; echo \"HOME=$HOME\"; echo \"SECRET=$P5_TEST_SECRET\"; echo \"ARGS=$*\"; } > " + out + "\n"
+	if err := os.WriteFile(binary, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("P5_TEST_SECRET", "leaked")
+	if err := runAsLoginUser(context.Background(), binary, statedir.Install{LoginUser: account.name, UID: int(account.uid), GID: int(account.gid)}, 10*time.Second, "daemon", "__userdir", "home-cleanup"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(data)
+	home, _ := filepath.EvalSymlinks(account.home)
+	if !strings.Contains(got, "HOME="+account.home+"\n") || !strings.Contains(got, "SECRET=\n") || !strings.Contains(got, "ARGS=daemon __userdir home-cleanup\n") || !(strings.HasPrefix(got, account.home+"\n") || strings.HasPrefix(got, home+"\n")) {
+		t.Fatalf("helper ran with:\n%s", got)
+	}
+}
+
+func mustCurrentUser(t *testing.T) string {
+	t.Helper()
+	account, err := user.Current()
+	if err != nil {
+		t.Skip(err)
+	}
+	return account.Username
+}
+
+func TestUninstallCleansTheHomeBeforeRemovingTheBinaryAndRemovesOnlyOurManuals(t *testing.T) {
+	h, _ := testHost(t, "linux")
+	installed(t, h)
+	h.manDir = t.TempDir()
+	if err := documentation.Install(h.manDir); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(h.manDir, "man1", "git.1")
+	if err := os.WriteFile(other, []byte(".TH GIT 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var cleaned bool
+	h.cleanHome = func(_ context.Context, record statedir.Install) error {
+		if _, err := os.Stat(h.binary); err != nil {
+			t.Error("home cleanup ran after the binary was removed")
+		}
+		cleaned = record.LoginUser == "alice"
+		return nil
+	}
+	if err := h.uninstall(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !cleaned {
+		t.Fatal("the login user's home was not cleaned")
+	}
+	if _, err := os.Stat(filepath.Join(h.manDir, "man1", "pb.1")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("pb.1 left: %v", err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Fatalf("another program's manual was removed: %v", err)
+	}
+}
