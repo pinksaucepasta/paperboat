@@ -517,3 +517,46 @@ func TestSplitHalvesListASkippedFileOnce(t *testing.T) {
 		t.Fatalf("skipped = %+v, want one entry", combined.Skipped)
 	}
 }
+
+// P-11 (G-22 windows): the pull half of a split assignment runs first in a pass. With a force push
+// (or "keep the machine's version") pending for the push half, it pulled the repository's newer
+// version over the machine file; the push half then had nothing to publish and acknowledged the
+// force, so the repository never got the machine's content. The pull half now leaves it alone.
+func TestPullHalfLeavesTheMachineFileForAPendingForcePush(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		resolution *ConflictResolution
+		want       string
+	}{
+		{"no resolution pulls", nil, "one\ntwo\nREPOSITORY\n"},
+		{"config force push keeps the machine file", &ConflictResolution{ID: "force", Path: ".", Scope: "config", Action: "force_push"}, "one\ntwo\nthree\n"},
+		{"path keep_local keeps the machine file", &ConflictResolution{ID: "keep", Path: "config.txt", Scope: "path", Action: "keep_local"}, "one\ntwo\nthree\n"},
+		{"another path's keep_local does not", &ConflictResolution{ID: "other", Path: "other.txt", Scope: "path", Action: "keep_local"}, "one\ntwo\nREPOSITORY\n"},
+		{"force pull is the pull half's own", &ConflictResolution{ID: "pull", Path: ".", Scope: "config", Action: "force_pull"}, "one\ntwo\nREPOSITORY\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newReconcilerFixture(t)
+			writeTestFile(t, filepath.Join(f.repositoryRoot, "config.txt"), "one\ntwo\nREPOSITORY\n")
+			edit := commitAll(t, f.repository, "repository edit")
+			pull := f.descriptor
+			pull.Mode, pull.PullRepositoryID, pull.PushRepositoryID = ModePullOnly, pull.RepositoryID, pull.RepositoryID
+			reconciler := f.newReconciler(t, pull)
+			authority := &testResolutionAuthority{}
+			if test.resolution != nil {
+				resolution := *test.resolution
+				resolution.ConflictRevision, resolution.ExpectedRemoteRevision = strings.Repeat("a", 64), edit
+				authority.items = []ConflictResolution{resolution}
+			}
+			reconciler.resolutions = authority
+			if _, err := reconciler.Reconcile(context.Background(), f.repositoryRoot, RemoteSnapshot{Revision: edit}); err != nil {
+				t.Fatal(err)
+			}
+			if value, err := os.ReadFile(filepath.Join(f.configRoot, "config.txt")); err != nil || string(value) != test.want {
+				t.Fatalf("machine file = %q (%v), want %q", value, err, test.want)
+			}
+			if len(authority.acknowledged) != 0 {
+				t.Fatalf("the pull half acknowledged %v", authority.acknowledged)
+			}
+		})
+	}
+}

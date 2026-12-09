@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -67,6 +68,25 @@ func (r *PlaintextWorkspaceReconciler) leavesToOtherDirection(resolution Conflic
 		return r.descriptor.PullRepositoryID != "" && (resolution.Action == "keep_remote" || resolution.Action == "force_pull")
 	}
 	return false
+}
+
+// fenceOtherHalfKeepsLocal keeps a split assignment's pull half from writing over the machine
+// content its push half has a pending "keep the machine's version" or force push to publish. The
+// pull half runs first in a pass: it pulled a newer repository version over exactly that content,
+// the push half then found nothing to publish and acknowledged the force, and the repository never
+// got the machine's file (P-11, G-22 windows). all covers a configuration-wide force push.
+func fenceOtherHalfKeepsLocal(plan *ReconcilePlan, merged map[string]mergedContent, all bool, paths map[string]bool) {
+	if !all && len(paths) == 0 {
+		return
+	}
+	keep := func(path string) bool { return !all && !paths[path] }
+	plan.ApplyRemote = slices.DeleteFunc(plan.ApplyRemote, func(path string) bool { return !keep(path) })
+	plan.DeleteLocal = slices.DeleteFunc(plan.DeleteLocal, func(path string) bool { return !keep(path) })
+	for name := range merged {
+		if !keep(name) {
+			delete(merged, name)
+		}
+	}
 }
 
 // CombineDirectionalDiagnostics reports a bidirectional assignment's two reconcilers as one:
@@ -344,6 +364,8 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 	}
 	plan.Conflicts = append(frozenConflicts, mergeCandidates...)
 	sort.Slice(plan.Conflicts, func(i, j int) bool { return plan.Conflicts[i].Path < plan.Conflicts[j].Path })
+	// What the push half of this pass must publish from the machine (see fenceOtherHalfKeepsLocal).
+	keepLocalAll, keepLocalPaths := false, map[string]bool{}
 	if len(plan.Conflicts) > 0 || r.resolutions != nil {
 		plan.Conflicts = identifyConflicts(
 			r.descriptor.RepositoryID, r.descriptor.AssignmentID, remote.Revision,
@@ -359,6 +381,13 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 			}
 			for _, resolution := range resolutions {
 				if r.leavesToOtherDirection(resolution) {
+					if resolution.Valid() && (resolution.Action == "keep_local" || resolution.Action == "force_push") {
+						if resolution.Scope == "config" {
+							keepLocalAll = true
+						} else {
+							keepLocalPaths[resolution.Path] = true
+						}
+					}
 					continue
 				}
 				// A path resolution names one disagreement at one remote head, so a stale one waits.
@@ -441,6 +470,7 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 			}()
 		}
 	}
+	fenceOtherHalfKeepsLocal(&plan, mergedContents, keepLocalAll, keepLocalPaths)
 	r.diagnostics.PendingCleanPathCount = len(plan.PublishUpdates) + len(plan.PublishDeletes) + len(plan.ApplyRemote) + len(plan.DeleteLocal)
 
 	applyPaths := append(append([]string(nil), plan.ApplyRemote...), plan.DeleteLocal...)
