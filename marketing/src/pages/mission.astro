@@ -162,7 +162,6 @@ const next = [
         {
           next.map((item) => (
             <li class="cell">
-              <span class="tag d-mono">PLANNED</span>
               <b>{item.title}</b>
               <p>{item.body}</p>
             </li>
@@ -251,10 +250,10 @@ const next = [
     color: var(--cobalt);
   }
 
-  /* Points: the home page's hairline cells; flex, so the last row stretches and no box is empty. */
+  /* Points: the home page's hairline cells, three across so both lists (3 and 6) fill whole rows. */
   .cells {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1px;
     margin-top: var(--s6);
     background: var(--rule);
@@ -263,8 +262,13 @@ const next = [
     overflow: hidden;
   }
 
+  @media (max-width: 900px) {
+    .cells {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
   .cells > li {
-    flex: 1 1 280px;
     display: flex;
     flex-direction: column;
     padding: var(--s5);
@@ -284,12 +288,6 @@ const next = [
     text-wrap: pretty;
   }
 
-  .tag {
-    margin-bottom: 14px;
-    font-size: var(--text-tiny);
-    letter-spacing: 0.05em;
-    color: var(--fog);
-  }
 
   .src {
     margin-left: 4px;
