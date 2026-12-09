@@ -103,15 +103,23 @@ func TestRunPaperboatdExitsWithoutTheAdminSocket(t *testing.T) {
 		t.Setenv(usermode.Env, "1")
 	}
 	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
-	if err := statedir.WriteInstall(statedir.Install{LoginUser: "alice", UID: os.Getuid(), GID: os.Getgid(), Home: t.TempDir(), ControlURL: "https://control.example.test"}); err != nil {
+	uid, gid := os.Getuid(), os.Getgid()
+	if uid == 0 {
+		uid, gid = 4242, 4242 // a record naming root is refused earlier, for another reason
+	}
+	if err := statedir.WriteInstall(statedir.Install{LoginUser: "alice", UID: uid, GID: gid, Home: t.TempDir(), ControlURL: "https://control.example.test"}); err != nil {
 		t.Fatal(err)
 	}
 	old := listenAdmin
 	t.Cleanup(func() { listenAdmin = old })
-	listenAdmin = func() (net.Listener, error) { return nil, errors.New("address in use") }
+	listened := false
+	listenAdmin = func() (net.Listener, error) { listened = true; return nil, errors.New("address in use") }
 	platform := &fakePlatform{}
 	if code := RunPaperboatd(context.Background(), platform); code != paperboatdExitConfig {
 		t.Fatalf("exit %d, want %d", code, paperboatdExitConfig)
+	}
+	if !listened {
+		t.Fatal("paperboatd exited before it tried the admin socket")
 	}
 	if calls, hosts, _ := platform.snapshot(); len(hosts) != 0 || strings.Contains(strings.Join(calls, ","), "start-sessions") {
 		t.Fatalf("children started without the admin socket: %q", calls)
