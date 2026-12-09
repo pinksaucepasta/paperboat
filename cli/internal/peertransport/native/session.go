@@ -117,15 +117,20 @@ func (s *Session) AuthorizeHTTP3(ctx context.Context, header streamauth.Header, 
 		return ErrInvalid
 	}
 	var resource string
-	_, err := s.authorizeIncoming(ctx, header, "private_access", func(ctx context.Context, h streamauth.Header) (string, error) {
+	_, reason, err := s.authorizeIncoming(ctx, header, "private_access", func(ctx context.Context, h streamauth.Header) (string, error) {
 		var err error
 		resource, err = authorize(ctx, h)
 		return resource, err
 	})
 	if err != nil {
+		s.Deny(header, reason)
 		return err
 	}
-	return s.bindHTTP3Scope(resource, "accept", time.Unix(header.DeadlineUnix, 0))
+	if err := s.bindHTTP3Scope(resource, "accept", time.Unix(header.DeadlineUnix, 0)); err != nil {
+		s.Deny(header, DenyScope)
+		return err
+	}
+	return nil
 }
 
 var ErrStreamRejected = errors.New("native application stream rejected")
@@ -283,46 +288,47 @@ func (s *Session) AcceptAuthorized(ctx context.Context, authorize func(context.C
 func (s *Session) Admit(ctx context.Context, connection net.Conn, authorize func(context.Context, streamauth.Header) (string, error)) (net.Conn, streamauth.Header, error) {
 	encoded, err := readAuthorizationHeader(connection)
 	if err != nil {
-		return rejectAuthorizedStream(connection, err)
+		return s.rejectAuthorizedStream(connection, streamauth.Header{}, headerDenial(err), err)
 	}
 	header, err := streamauth.Parse(encoded, serverclock.Now().UTC())
 	if err != nil {
-		return rejectAuthorizedStream(connection, err)
+		return s.rejectAuthorizedStream(connection, header, headerDenial(err), err)
 	}
 	capability := peerconsumer.NetworkCapability(header.Consumer)
 	if capability == "" {
-		return rejectAuthorizedStream(connection, tailnet.ErrAdmission)
+		return s.rejectAuthorizedStream(connection, header, DenyHeaderInvalid, tailnet.ErrAdmission)
 	}
 	if header.Offline {
-		admitted, err := s.acceptOffline(ctx, connection, header, capability)
+		admitted, reason, err := s.acceptOffline(ctx, connection, header, capability)
 		if err != nil {
 			// Offline SSH already sent its typed refusal in place of a banner.
 			if header.Consumer == "ssh" {
+				s.Deny(header, reason)
 				return nil, streamauth.Header{}, errors.Join(ErrStreamRejected, err, connection.Close())
 			}
-			return rejectAuthorizedStream(connection, err)
+			return s.rejectAuthorizedStream(connection, header, reason, err)
 		}
 		return admitted, header, nil
 	}
 	if header.Resume != "" {
-		admitted, err := s.acceptResume(ctx, connection, header)
+		admitted, reason, err := s.acceptResume(ctx, connection, header)
 		if err != nil {
-			return rejectAuthorizedStream(connection, err)
+			return s.rejectAuthorizedStream(connection, header, reason, err)
 		}
 		return admitted, header, nil
 	}
 	var accessSessionID string
-	scopeResource, err := s.authorizeIncoming(ctx, header, capability, func(ctx context.Context, header streamauth.Header) (string, error) {
+	scopeResource, reason, err := s.authorizeIncoming(ctx, header, capability, func(ctx context.Context, header streamauth.Header) (string, error) {
 		var authorizeErr error
 		accessSessionID, authorizeErr = authorize(ctx, header)
 		return accessSessionID, authorizeErr
 	})
 	if err != nil {
-		return rejectAuthorizedStream(connection, err)
+		return s.rejectAuthorizedStream(connection, header, reason, err)
 	}
 	scoped, err := s.bindScope(newLimitedConn(connection, header.MaximumBytes), scopeResource, capability, "accept", time.Unix(header.DeadlineUnix, 0))
 	if err != nil {
-		return rejectAuthorizedStream(connection, err)
+		return s.rejectAuthorizedStream(connection, header, DenyScope, err)
 	}
 	if header.Consumer == "terminal" {
 		s.terminalUsed.Store(true)
@@ -345,14 +351,10 @@ func readAuthorizationHeader(connection net.Conn) ([]byte, error) {
 	return encoded, errors.Join(err, connection.SetReadDeadline(time.Time{}))
 }
 
-func rejectAuthorizedStream(connection net.Conn, err error) (net.Conn, streamauth.Header, error) {
-	reason := "denied"
-	switch {
-	case errors.Is(err, streamauth.ErrExpired):
-		reason = "deadline_passed"
-	case errors.Is(err, streamauth.ErrInvalid):
-		reason = "header_invalid"
-	}
+// rejectAuthorizedStream refuses one stream and records it in the flow log with what its header proved (header is
+// zero when it did not parse) and its nativeflow reason.
+func (s *Session) rejectAuthorizedStream(connection net.Conn, header streamauth.Header, reason string, err error) (net.Conn, streamauth.Header, error) {
+	s.Deny(header, reason)
 	// The refusal reaches the client as one stream code; the host log keeps why (F21-02). No error text: it may
 	// carry verifier detail.
 	diagnosticlog.TryWarn("native stream admission refused", "reason", reason, "server_clock_offset", serverclock.Offset().String())
@@ -663,29 +665,36 @@ var _ interface{ CloseWrite() error } = (*streamConn)(nil)
 // lacks reads its own write: the host refreshes again for up to scopeCatchUp before it denies (F21-164: 50 viewers joining
 // at once, the signed state lagged the access sessions just issued and 14 joins were denied for good). Concurrent joins
 // share each refresh (Authority.refresh coalesces requests asked before the one in flight).
-func (s *Session) authorizeIncoming(ctx context.Context, header streamauth.Header, capability string, authorize func(context.Context, streamauth.Header) (string, error)) (string, error) {
+// A refusal also returns its flow-log reason: credential (the operation credential was refused), unavailable (it or
+// the signed state could not be checked now) or scope (the signed state does not admit the peer here).
+func (s *Session) authorizeIncoming(ctx context.Context, header streamauth.Header, capability string, authorize func(context.Context, streamauth.Header) (string, error)) (string, string, error) {
 	resourceID, err := authorize(ctx, header)
 	if err != nil {
 		diagnosticlog.TryWarn("native stream admission refused", "direction", "accept", "reason", "application_authorize", "capability", capability)
-		return "", errors.Join(tailnet.ErrAdmission, err)
+		reason := DenyCredential
+		var refusal *AdmissionRefusal
+		if errors.As(err, &refusal) && refusal.Code == AdmissionUnavailable {
+			reason = DenyUnavailable
+		}
+		return "", reason, errors.Join(tailnet.ErrAdmission, err)
 	}
 	if s.owner.authority.Allows(s.peerID, resourceID, capability, "accept") {
-		return resourceID, nil
+		return resourceID, "", nil
 	}
 	if host := s.standingResource(capability); host != "" {
-		return host, nil
+		return host, "", nil
 	}
 	if s.owner.refreshAuthority != nil {
 		if err := s.refreshUntilAllowed(ctx, resourceID, capability, "accept"); err != nil {
 			diagnosticlog.TryWarn("native stream admission refused", "direction", "accept", "reason", "authority_refresh", "capability", capability)
-			return "", errors.Join(tailnet.ErrAdmission, err)
+			return "", DenyUnavailable, errors.Join(tailnet.ErrAdmission, err)
 		}
 	}
 	if !s.owner.authority.Allows(s.peerID, resourceID, capability, "accept") {
 		diagnosticlog.TryWarn("native stream admission refused", "direction", "accept", "reason", "authority_scope", "capability", capability)
-		return "", s.refuseScope()
+		return "", DenyScope, s.refuseScope()
 	}
-	return resourceID, nil
+	return resourceID, "", nil
 }
 
 // refuseScope refuses a stream whose peer the signed network does not allow, and asks for a fresh network so the
