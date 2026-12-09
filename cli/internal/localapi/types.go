@@ -594,6 +594,13 @@ const (
 	BusyFileTransfer = "file transfer"
 )
 
+// RecipeEnrollLimit bounds one recipe enrollment in the host child: the sign-in, then setup with its runtime download.
+// paperboatd's call waits recipeEnrollAnswerSlack longer so the host child's own answer arrives first; the admin
+// operation that binds a recipe waits longer still.
+const RecipeEnrollLimit = 10 * time.Minute
+
+const recipeEnrollAnswerSlack = 30 * time.Second
+
 // RecipeEnrollRequest is POST /v1/local/recipe/enroll (contract A7 as amended for P8): paperboatd, as root, hands
 // the host child the recipe session it started from the token and root's recipe key, which the host child stores as
 // is. One JSON, recipeenv's: {session:{access_token, refresh_token, token_type, expires_in, cli_client_session_id,

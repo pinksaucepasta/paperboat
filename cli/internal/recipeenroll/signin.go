@@ -47,6 +47,32 @@ func CompleteSignIn(ctx context.Context, cfg *config.Config, store config.Profil
 	return nil
 }
 
+// signOutLimit bounds revoking a failed pairing's session at the server.
+const signOutLimit = 10 * time.Second
+
+// SignOut undoes CompleteSignIn after the pairing failed: it removes the recipe session from store, revokes it at the
+// server and saves cfg (the caller restored what the sign-in changed in it).
+func SignOut(ctx context.Context, cfg *config.Config, store config.ProfileStore, httpClient *http.Client) error {
+	credential, err := store.Remove(cfg.ServerURL)
+	switch {
+	case errors.Is(err, config.ErrNoCredentials):
+		err = nil
+	case err != nil:
+		err = fmt.Errorf("remove the recipe sign-in: %w", err)
+	case credential.RefreshToken != "":
+		// The pairing's own deadline may have run out; the revocation gets its own bound.
+		revokeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), signOutLimit)
+		defer cancel()
+		if err = api.RevokeToken(revokeCtx, cfg.ServerURL, credential.RefreshToken, httpClient); err != nil {
+			err = fmt.Errorf("revoke the recipe session: %w", err)
+		}
+	}
+	if saveErr := cfg.Save(); saveErr != nil {
+		err = errors.Join(err, fmt.Errorf("save the configuration: %w", saveErr))
+	}
+	return err
+}
+
 // SaveKey writes root's recipe key file next to cfg as is (it opens the vaults the recipe reads; a rotate seals to a
 // key both copies hold) and returns the machine key's public half.
 func SaveKey(cfg *config.Config, key recipekey.File) ([]byte, error) {
