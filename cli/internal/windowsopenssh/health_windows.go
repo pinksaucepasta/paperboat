@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -73,8 +72,5 @@ func queryLoopbackService(name string) (ServiceRecord, error) {
 }
 
 func validLoopbackServiceCommand(config Config, result Result, command string) bool {
-	if strings.HasPrefix(config.ServiceName, ServiceName+"-") && validSSHGeneration(strings.TrimPrefix(config.ServiceName, ServiceName+"-")) {
-		return sameGenerationServiceCommand(command, config.ServiceName, config.ServiceExecutable)
-	}
 	return sameServiceCommand(command, config.ServiceExecutable)
 }

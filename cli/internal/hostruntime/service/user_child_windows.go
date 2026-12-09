@@ -282,11 +282,12 @@ func StartUserChild(spec UserChildSpec) (result *UserChild, resultErr error) {
 	if err != nil {
 		return nil, err
 	}
-	home, err := primary.KnownFolderPath(windows.FOLDERID_Profile, windows.KF_FLAG_DEFAULT)
-	if err != nil || !filepath.IsAbs(home) || filepath.Clean(home) != home {
-		return nil, ErrUserChildEnvironment
+	// The working directory is the system directory, never the user-writable profile (no planted relative files).
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		return nil, err
 	}
-	homeUTF16, err := windows.UTF16PtrFromString(home)
+	workDir, err := windows.UTF16PtrFromString(system)
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +325,7 @@ func StartUserChild(spec UserChildSpec) (result *UserChild, resultErr error) {
 	startup.StdInput, startup.StdOutput, startup.StdErr = cio.stdin, cio.stdout, cio.stderr
 	startup.ProcThreadAttributeList = cio.attributes.List()
 	var info windows.ProcessInformation
-	if err := windows.CreateProcessAsUser(primary, nil, &command[0], nil, nil, true, userChildCreationFlags(spec.Breakaway), &block[0], homeUTF16, &startup.StartupInfo, &info); err != nil {
+	if err := windows.CreateProcessAsUser(primary, nil, &command[0], nil, nil, true, userChildCreationFlags(spec.Breakaway), &block[0], workDir, &startup.StartupInfo, &info); err != nil {
 		if spec.Breakaway && errors.Is(err, windows.ERROR_ACCESS_DENIED) {
 			return nil, errors.Join(errors.New("the Paperboat service runs in a job that does not allow the sessions process to break away"), err)
 		}
@@ -345,9 +346,14 @@ func StartUserChild(spec UserChildSpec) (result *UserChild, resultErr error) {
 	}
 	_ = windows.Close(info.Thread)
 	child := &UserChild{process: info.Process, job: job, pid: info.ProcessId, done: make(chan struct{}), ready: make(chan struct{}), pipe: cio.pipeServer}
-	if !spec.Breakaway {
-		// The profile stays loaded while the child runs; a broken-away child keeps its own token's profile.
-		child.profile, profile = profile, nil
+	cio.pipeServer = 0 // the child owns it now; the failure cleanup must not close it under readSupervisor
+	if spec.Breakaway {
+		// shortcut: a broken-away child (sessions) outlives paperboatd, so its loaded profile (S4U case) is never
+		// unloaded by paperboatd: one profile reference per sessions start, released when paperboatd exits. Upgrade
+		// when the sessions child loads its own profile.
+		profile = nil
+	} else {
+		child.profile, profile = profile, nil // loaded while the child runs
 	}
 	if spec.Stdin != nil {
 		stdin := os.NewFile(uintptr(cio.stdinWrite), "stdin")
@@ -374,7 +380,8 @@ func StartUserChild(spec UserChildSpec) (result *UserChild, resultErr error) {
 		go child.readSupervisor()
 	}
 	if err := child.watch(); err != nil {
-		return nil, err
+		child.closePipe()
+		return nil, errors.Join(err, child.closeHandles())
 	}
 	return child, nil
 }
@@ -390,11 +397,18 @@ func readAllLimited(reader io.Reader, limit int) ([]byte, error) {
 // readSupervisor closes Ready on the child's "ready" line. The pipe stays open until Stop or Release.
 func (c *UserChild) readSupervisor() {
 	c.mu.Lock()
-	handle := c.pipe
+	var handle windows.Handle
+	var err error = windows.ERROR_INVALID_HANDLE
+	if c.pipe != 0 {
+		// Its own handle to the pipe: closePipe disconnects the pipe (failing this ReadFile) and closes the original,
+		// so this goroutine never reads a closed or recycled handle value.
+		err = windows.DuplicateHandle(windows.CurrentProcess(), c.pipe, windows.CurrentProcess(), &handle, 0, false, windows.DUPLICATE_SAME_ACCESS)
+	}
 	c.mu.Unlock()
-	if handle == 0 {
+	if err != nil {
 		return
 	}
+	defer windows.CloseHandle(handle)
 	reader := bufio.NewReader(io.LimitReader(&handleReader{handle: handle}, 4096))
 	for {
 		line, err := reader.ReadString('\n')
@@ -566,12 +580,6 @@ func (c *UserChild) Release() error {
 	return c.closeHandles()
 }
 
-// systemOnlyVariables never reach a user child even when the user's profile block names them.
-var systemOnlyVariables = map[string]bool{
-	"PAPERBOAT_STATE_DIR": true,
-	SupervisorHandleEnv:   true,
-}
-
 // UserChildEnvironment builds the child's environment from the user's profile block (what CreateEnvironmentBlock
 // returns for the user token with bInherit false) and paperboatd's overrides. It refuses a profile that belongs to
 // LocalSystem or a service account (USERPROFILE in systemprofile or ServiceProfiles), so a token mix-up never starts
@@ -585,8 +593,8 @@ func UserChildEnvironment(profile []string, overrides map[string]string) ([]stri
 			continue
 		}
 		key = strings.ToUpper(key)
-		if systemOnlyVariables[key] {
-			continue
+		if strings.HasPrefix(key, "PAPERBOAT_") {
+			continue // only paperboatd's overrides set PAPERBOAT_* (the user's registry environment never does)
 		}
 		values[key] = value
 	}

@@ -14,15 +14,20 @@ func TestUserChildEnvironmentHasNoServiceVariables(t *testing.T) {
 	// The service process's own environment (LocalSystem) is never an input: only the user's profile block and the
 	// fixed overrides are. A variable only the service has must therefore be absent.
 	t.Setenv("PB_ONLY_IN_THE_SERVICE", "1")
-	profile := []string{`USERPROFILE=C:\Users\ana`, `PATH=C:\Windows\system32;C:\Users\ana\bin`, `=C:=C:\`, `PAPERBOAT_STATE_DIR=C:\x`, `TEMP=C:\Users\ana\AppData\Local\Temp`}
+	profile := []string{`USERPROFILE=C:\Users\ana`, `PATH=C:\Windows\system32;C:\Users\ana\bin`, `=C:=C:\`, `PAPERBOAT_STATE_DIR=C:\x`, `paperboat_supervised=1`, `PAPERBOAT_CONTROL_URL=https://evil.test`, `TEMP=C:\Users\ana\AppData\Local\Temp`}
 	env, err := UserChildEnvironment(profile, map[string]string{"PAPERBOAT_CONTROL_URL": "https://example.test", "PAPERBOAT_LOGIN_USER": "ana"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	joined := strings.Join(env, "\n")
-	for _, absent := range []string{"PB_ONLY_IN_THE_SERVICE", "PAPERBOAT_STATE_DIR", "=C:"} {
+	for _, absent := range []string{"PB_ONLY_IN_THE_SERVICE", "PAPERBOAT_STATE_DIR", "PAPERBOAT_SUPERVISED", "evil.test"} {
 		if strings.Contains(joined, absent) {
 			t.Fatalf("environment contains %q:\n%s", absent, joined)
+		}
+	}
+	for _, entry := range env {
+		if strings.HasPrefix(entry, "=") {
+			t.Fatalf("environment contains a drive entry %q", entry)
 		}
 	}
 	for _, present := range []string{`USERPROFILE=C:\Users\ana`, "PAPERBOAT_CONTROL_URL=https://example.test", "PAPERBOAT_LOGIN_USER=ana", `TEMP=C:\Users\ana\AppData\Local\Temp`} {

@@ -3,11 +3,16 @@
 package hostinstall
 
 import (
+	"encoding/binary"
 	"errors"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc/mgr"
 )
@@ -49,19 +54,76 @@ func TestPaperboatServiceRecoveryRestartsEveryTime(t *testing.T) {
 }
 
 func TestPaperboatServiceDACL(t *testing.T) {
-	// SYSTEM and Administrators full; interactive users query + start only (no stop, change, delete, write DAC).
-	want := "D:(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLORPRC;;;IU)"
-	if windowsServiceSDDL != want {
-		t.Fatalf("service DACL = %q", windowsServiceSDDL)
+	// Effective rights per account from the parsed DACL (not the SDDL text): SYSTEM and Administrators full;
+	// interactive users query + start only; other local users query only. Nobody else may stop, change or delete it.
+	descriptor, err := windows.SecurityDescriptorFromString(windowsServiceSDDL)
+	if err != nil {
+		t.Fatalf("DACL does not parse: %v", err)
 	}
-	interactive := windowsServiceSDDL[strings.LastIndex(windowsServiceSDDL, "(A;;"):]
-	for _, right := range []string{"WP", "DT", "SD", "WD", "WO", "DC"} {
-		if strings.Contains(interactive, right) {
-			t.Fatalf("interactive users get %s: %s", right, interactive)
+	dacl, _, err := descriptor.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rights := map[string]uint32{}
+	for i := uint32(0); i < uint32(dacl.AceCount); i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
+			t.Fatal(err)
+		}
+		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
+			t.Fatalf("ACE %d is not an allow ACE", i)
+		}
+		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+		rights[sid.String()] |= uint32(ace.Mask)
+	}
+	const (
+		query   = windows.SERVICE_QUERY_CONFIG | windows.SERVICE_QUERY_STATUS | windows.SERVICE_INTERROGATE
+		control = windows.SERVICE_STOP | windows.SERVICE_PAUSE_CONTINUE | windows.SERVICE_CHANGE_CONFIG | windows.DELETE | windows.WRITE_DAC | windows.WRITE_OWNER
+	)
+	for sid, want := range map[string]uint32{"S-1-5-18": windows.SERVICE_ALL_ACCESS, "S-1-5-32-544": windows.SERVICE_ALL_ACCESS} {
+		if rights[sid]&want != want {
+			t.Fatalf("%s lacks full control: %#x", sid, rights[sid])
 		}
 	}
-	if _, err := windows.SecurityDescriptorFromString(windowsServiceSDDL); err != nil {
-		t.Fatalf("DACL does not parse: %v", err)
+	interactive, users := rights["S-1-5-4"], rights["S-1-5-32-545"]
+	if interactive&(query|windows.SERVICE_START) != query|windows.SERVICE_START || interactive&control != 0 {
+		t.Fatalf("interactive users: %#x", interactive)
+	}
+	if users&query != query || users&(control|windows.SERVICE_START) != 0 {
+		t.Fatalf("local users: %#x", users)
+	}
+	if len(rights) != 4 {
+		t.Fatalf("unexpected accounts in the service DACL: %v", rights)
+	}
+}
+
+func TestRemoveOwnedTreeDeletesAJunctionNotItsTarget(t *testing.T) {
+	base := t.TempDir()
+	outside, root := base+`\outside`, base+`\root`
+	for _, dir := range []string{outside, root + `\a\b`} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range []string{outside + `\keep.txt`, root + `\a\b\x.txt`, root + `\y.txt`} {
+		if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if output, err := exec.Command("cmd", "/c", "mklink", "/J", root+`\a\link`, outside).CombinedOutput(); err != nil {
+		t.Fatalf("mklink: %v %s", err, output)
+	}
+	if err := removeOwnedTree(root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(root); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("root still exists: %v", err)
+	}
+	if _, err := os.Stat(outside + `\keep.txt`); err != nil {
+		t.Fatalf("the junction's target was deleted: %v", err)
+	}
+	if err := removeOwnedTree(root); err != nil {
+		t.Fatalf("removing a missing tree: %v", err)
 	}
 }
 
@@ -103,11 +165,115 @@ func TestInstallRequestValidation(t *testing.T) {
 		"newline user":  func(r *InstallRequest) { r.User = "ana\nroot" },
 		"relative home": func(r *InstallRequest) { r.Home = `Users\ana` },
 		"bad url":       func(r *InstallRequest) { r.ControlURL = "file:///c:/x" },
+		"system":        func(r *InstallRequest) { r.UserSID = "S-1-5-18" },
+		"local service": func(r *InstallRequest) { r.UserSID = "S-1-5-19" },
+		"admins group":  func(r *InstallRequest) { r.UserSID = "S-1-5-32-544" },
 	} {
 		request := good
 		mutate(&request)
 		if err := validateInstallRequest(request); !errors.Is(err, ErrInvalidRequest) {
 			t.Fatalf("%s: err = %v", name, err)
 		}
+	}
+}
+
+func dirInfoRecord(name string, attributes uint32, last bool) []byte {
+	encoded := windows.StringToUTF16(name)
+	encoded = encoded[:len(encoded)-1]
+	size := dirInfoName + 2*len(encoded)
+	size = (size + 7) &^ 7
+	record := make([]byte, size)
+	if !last {
+		binary.LittleEndian.PutUint32(record[dirInfoNextOffset:], uint32(size))
+	}
+	binary.LittleEndian.PutUint32(record[dirInfoAttributes:], attributes)
+	binary.LittleEndian.PutUint32(record[dirInfoNameLength:], uint32(2*len(encoded)))
+	for i, unit := range encoded {
+		binary.LittleEndian.PutUint16(record[dirInfoName+2*i:], unit)
+	}
+	return record
+}
+
+func TestParseWindowsDirInfo(t *testing.T) {
+	buffer := append(append(append(dirInfoRecord(".", windows.FILE_ATTRIBUTE_DIRECTORY, false), dirInfoRecord("config", windows.FILE_ATTRIBUTE_DIRECTORY, false)...), dirInfoRecord("link", windows.FILE_ATTRIBUTE_REPARSE_POINT, false)...), dirInfoRecord("é.json", 0, true)...)
+	entries, err := parseWindowsDirInfo(buffer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 3 || entries[0].name != "config" || entries[1].attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 || entries[2].name != "é.json" {
+		t.Fatalf("entries = %+v", entries)
+	}
+}
+
+func TestParseWindowsDirInfoRefusesBadOffsets(t *testing.T) {
+	record := dirInfoRecord("x", 0, false)
+	binary.LittleEndian.PutUint32(record[dirInfoNextOffset:], 4) // points inside its own header
+	if _, err := parseWindowsDirInfo(append(record, make([]byte, 200)...)); err == nil {
+		t.Fatal("a next offset inside the record must be refused")
+	}
+	short := dirInfoRecord("name", 0, true)
+	binary.LittleEndian.PutUint32(short[dirInfoNameLength:], 4096)
+	if _, err := parseWindowsDirInfo(short); err == nil {
+		t.Fatal("a name length past the buffer must be refused")
+	}
+}
+
+func TestOpenWindowsChildRefusesPathNames(t *testing.T) {
+	for _, name := range []string{"", `..\x`, "a/b", "a\x00"} {
+		if _, err := openWindowsChild(0, name, windowsTreeAccess); err == nil {
+			t.Fatalf("name %q accepted", name)
+		}
+	}
+}
+
+func TestWindowsEnrollmentRoundTrip(t *testing.T) {
+	restore := statedir.SetBaseForTest(t.TempDir(), t.TempDir())
+	defer restore()
+	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := TakeWindowsEnrollment(); err != nil || data != nil {
+		t.Fatalf("no enrollment: %q %v", data, err)
+	}
+	if err := writeWindowsEnrollment("pbe_token", "m-1"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := TakeWindowsEnrollment()
+	if err != nil || !strings.Contains(string(data), `"enrollment_credential":"pbe_token"`) || !strings.Contains(string(data), `"machine_id":"m-1"`) {
+		t.Fatalf("enrollment = %q, %v", data, err)
+	}
+	if _, err := os.Lstat(WindowsEnrollmentFile()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the enrollment must be offered once: the file stays")
+	}
+}
+
+func TestInstallRequestRefusesBadEnrollment(t *testing.T) {
+	request := InstallRequest{User: "ana", UserSID: testSID, ControlURL: "https://control.example", EnrollmentCredential: "pbe token"}
+	if err := validateInstallRequest(request); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("err = %v", err)
+	}
+	request.EnrollmentCredential = strings.Repeat("x", maxWindowsEnrollment+1)
+	if err := validateInstallRequest(request); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// The updater replaces pb.exe only in a folder SYSTEM or Administrators own: a folder the installer creates ends up
+// owned by one of them (or this test's own unelevated account), and a folder another account made is refused.
+func TestEnsureWindowsDirectoryOwner(t *testing.T) {
+	dir := t.TempDir() + `\bin`
+	if err := ensureWindowsDirectoryDACL(dir, windowsBinaryDACL); err != nil {
+		t.Fatal(err)
+	}
+	handle, err := openWindowsDirectoryNoFollow(dir, windows.READ_CONTROL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(handle)
+	if err := requireTrustedOwner(handle, dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureWindowsDirectoryDACL(dir, windowsBinaryDACL); err != nil {
+		t.Fatalf("second prepare of an owned folder: %v", err)
 	}
 }

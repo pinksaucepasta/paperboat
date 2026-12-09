@@ -61,7 +61,7 @@ func TestManagedSSHFilesGetTheirOwnDACLAndAWidenedKeyFileIsRepaired(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !windowssecurity.ProtectedDACLMatches(config, generationFileDACL(owner)) || !windowssecurity.OwnerMatchesSID(config, system) {
+	if !windowssecurity.ProtectedDACLMatches(config, configFileDACL(owner)) || !windowssecurity.OwnerMatchesSID(config, system) {
 		t.Fatal("sshd_config must be SYSTEM-owned: SYSTEM and Administrators full, the owner read, nothing inherited")
 	}
 }
