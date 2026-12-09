@@ -1,0 +1,173 @@
+package execprocess
+
+import (
+	"context"
+	"crypto/ecdh"
+	"crypto/rand"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
+	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
+	wire "github.com/pinksaucepasta/paperboat/shared/recording"
+)
+
+// recordedManager is a command manager whose runs are recorded with a fresh team key, as in a session owner.
+func recordedManager(t *testing.T) (*Manager, *recordings.Service, *ecdh.PrivateKey, string) {
+	t.Helper()
+	root := t.TempDir()
+	service, err := recordings.Open(recordings.Config{Root: filepath.Join(t.TempDir(), "recordings")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { service.Shutdown() })
+	environment := []string{"PATH=/usr/bin:/bin", "LANG=C"}
+	if runtime.GOOS == "windows" {
+		environment = []string{"PATH=" + os.Getenv("PATH"), "PATHEXT=" + os.Getenv("PATHEXT"), "SystemRoot=" + os.Getenv("SystemRoot"),
+			"TEMP=" + os.Getenv("TEMP"), "TMP=" + os.Getenv("TMP"), "WINDIR=" + os.Getenv("WINDIR")}
+	}
+	manager, err := New(Config{WorkspaceRoot: root, BaseEnvironment: environment, MaximumActive: 4, ReplayBytes: 64 << 10,
+		ChunkBytes: 1024, CancelGrace: 100 * time.Millisecond, Recordings: service})
+	if err != nil {
+		t.Fatal(err)
+	}
+	team, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return manager, service, team, root
+}
+
+func recordRequest(team *ecdh.PrivateKey) *recordings.StartRequest {
+	return &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_a", Accounts: []string{"acct_a"},
+		Key: recordings.Key{Generation: 1, Public: team.PublicKey().Bytes()}, QuotaBytes: 1 << 20}
+}
+
+// stdinOutputExitArgv reads one stdin line, prints "out" and "err" on stdout and stderr, and exits 4.
+func stdinOutputExitArgv() []string {
+	if runtime.GOOS == "windows" {
+		powershell := filepath.Join(os.Getenv("WINDIR"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+		return []string{powershell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+			"$null = [Console]::In.ReadLine(); [Console]::Out.Write(\"out`n\"); [Console]::Out.Flush(); [Console]::Error.Write(\"err`n\"); exit 4"}
+	}
+	return []string{"/bin/sh", "-c", "read line; echo out; echo err >&2; exit 4"}
+}
+
+// replayExec decrypts a recording's segments with the team key, as a viewer does.
+func replayExec(t *testing.T, service *recordings.Service, team *ecdh.PrivateKey, meta recordings.Meta) string {
+	t.Helper()
+	var out strings.Builder
+	for index := uint32(0); index < meta.Segments; index++ {
+		file, err := service.ReadSegment(meta.ID, index)
+		if err != nil {
+			t.Fatal(err)
+		}
+		header, err := recording.ParseSegmentHeader(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := recording.OpenDataKey(team.Bytes(), meta.ID, header.KeyGeneration, header.SealedKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, plaintext, err := recording.OpenSegment(file, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out.Write(plaintext)
+	}
+	return out.String()
+}
+
+func onlyRecording(t *testing.T, service *recordings.Service) recordings.Meta {
+	t.Helper()
+	metas, err := service.List()
+	if err != nil || len(metas) != 1 {
+		t.Fatalf("recordings %+v, %v", metas, err)
+	}
+	return metas[0]
+}
+
+func TestRecordedExecHoldsOutputAndExitNeverInput(t *testing.T) {
+	manager, service, team, root := recordedManager(t)
+	request := Request{OperationID: "op_recorded", Argv: stdinOutputExitArgv(), CWD: root}
+	ctx := WithRecording(context.Background(), recordRequest(team))
+	execution, replay, err := manager.Start(ctx, request)
+	if err != nil || replay {
+		t.Fatalf("start: replay=%v %v", replay, err)
+	}
+	state := execution.Snapshot().Recording
+	if state == nil || state.Trigger != wire.TriggerManual || state.StartedBy != "acct_a" || !state.Valid() {
+		t.Fatalf("snapshot recording %+v", state)
+	}
+	if _, err := execution.Write([]byte("SECRET-INPUT\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := execution.CloseInput(); err != nil {
+		t.Fatal(err)
+	}
+	waitCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	snapshot, err := execution.Wait(waitCtx)
+	if err != nil || snapshot.Result == nil || snapshot.Result.Code != 4 {
+		t.Fatalf("wait %+v, %v", snapshot, err)
+	}
+	// A replayed start (a client retry after a lost answer) opens no second recording.
+	again, replay, err := manager.Start(ctx, request)
+	if err != nil || !replay || again.Snapshot().Recording == nil || again.Snapshot().Recording.ID != state.ID {
+		t.Fatalf("replayed start: replay=%v %v", replay, err)
+	}
+	meta := onlyRecording(t, service)
+	if meta.ID != state.ID || meta.Kind != wire.SessionExec || meta.EndedAt == nil || meta.EndReason != recordings.ReasonSessionEnded || meta.ExitCode == nil || *meta.ExitCode != 4 {
+		t.Fatalf("index entry %+v", meta)
+	}
+	text := replayExec(t, service, team, meta)
+	if !strings.Contains(text, `"out\r\n"`) || !strings.Contains(text, `"err\r\n"`) || !strings.Contains(text, `"m","exited 4"]`) || strings.Contains(text, "SECRET") {
+		t.Fatalf("recording:\n%s", text)
+	}
+	if strings.Index(text, `"m","exited 4"]`) < strings.Index(text, "err") {
+		t.Fatalf("the end marker is not last:\n%s", text)
+	}
+}
+
+func TestUnrecordedExecMakesNoRecording(t *testing.T) {
+	manager, service, _, root := recordedManager(t)
+	execution, _, err := manager.Start(context.Background(), Request{OperationID: "op_plain", Argv: stdinOutputExitArgv(), CWD: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = execution.CloseInput()
+	waitCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if snapshot, err := execution.Wait(waitCtx); err != nil || snapshot.Recording != nil {
+		t.Fatalf("wait %+v, %v", snapshot, err)
+	}
+	if metas, err := service.List(); err != nil || len(metas) != 0 {
+		t.Fatalf("recordings %+v, %v", metas, err)
+	}
+}
+
+func TestAskedRecordingThatCannotStartDoesNotRunTheCommand(t *testing.T) {
+	manager, _, _, root := recordedManager(t)
+	request := &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_a", Key: recordings.Key{Generation: 1, Public: []byte("bad")}, QuotaBytes: 1 << 20}
+	marker := filepath.Join(root, "ran")
+	argv := []string{"/bin/sh", "-c", "touch " + marker}
+	if runtime.GOOS == "windows" {
+		argv = []string{filepath.Join(os.Getenv("WINDIR"), "System32", "cmd.exe"), "/c", "type nul > " + marker}
+	}
+	execution, _, err := manager.Start(WithRecording(context.Background(), request), Request{OperationID: "op_bad", Argv: argv, CWD: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := execution.Wait(context.Background())
+	if err != nil || snapshot.State != StateFailed || snapshot.ErrorCode != wire.ErrorUnavailable {
+		t.Fatalf("snapshot %+v, %v", snapshot, err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("the command ran: %v", err)
+	}
+}
