@@ -35,18 +35,17 @@ func validateAttachmentTarget(target LeaseTarget) error {
 	}
 }
 
-// edgeTunnelEndpoint reports whether value is an edge carrier tunnel entry (scheme wss) and returns it when
-// carriertunnel.ParseURL accepts it for the edge target. An unusable one is ignored rather than refused: it costs only
-// the tunnel path, never the direct ones.
-func edgeTunnelEndpoint(value string) (tunnel bool, usable string) {
+// edgeTunnelEndpoint reports whether value is an edge carrier tunnel entry (scheme wss); one that
+// carriertunnel.ParseURL refuses for the edge target is an invalid admission.
+func edgeTunnelEndpoint(value string) (bool, error) {
 	parsed, err := url.Parse(value)
 	if err != nil || !strings.EqualFold(parsed.Scheme, "wss") {
-		return false, ""
+		return false, nil
 	}
 	if _, target, err := carriertunnel.ParseURL(value); err != nil || target != carriertunnel.TargetEdge {
-		return true, ""
+		return true, fmt.Errorf("%w: invalid edge carrier tunnel endpoint", ErrAttachmentBinding)
 	}
-	return true, value
+	return true, nil
 }
 
 func validateAttachmentEndpoint(value string, edge bool) error {
