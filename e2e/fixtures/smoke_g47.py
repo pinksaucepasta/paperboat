@@ -116,7 +116,9 @@ def run(t, device, directory, script, args, check, seconds, judged=judge):
             code, output = done.returncode, done.stdout + done.stderr
             for path in sorted(Path(scratch).glob(DIAGNOSTIC + '*')):
                 output += f'\n--- {path.name}\n' + path.read_text(errors='replace')[:3000]
-        t.log(f'{script} exit={code}\n{output[-2500:]}')
+        # The whole output: exec_ssh_after_restart prints every leg's time, attempts and daemon events up front
+        # and only the last leg's tail fits in a suffix (a 5.3 s exec peer once kept only "no answer").
+        t.log(f'{script} exit={code}\n{output}')
     else:
         result = device.sh(command(directory, script, args), timeout=seconds)
         code, output = result.code, result.output
