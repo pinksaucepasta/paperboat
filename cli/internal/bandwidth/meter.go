@@ -4,8 +4,6 @@ package bandwidth
 import (
 	"context"
 	"net"
-
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
 type Path struct{ Mode, NodeID string }
@@ -64,7 +62,7 @@ func (c *meteredConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	if n > 0 {
 		c.count(int64(n), !c.binding.Reverse)
-		c.recorder.add(c.binding, samePath(before, c.observe(direction)), int64(n), !c.binding.Reverse, serverclock.Now().UTC(), c.flow)
+		c.recorder.add(c.binding, samePath(before, c.observe(direction)), int64(n), !c.binding.Reverse, flowClock(), c.flow)
 	}
 	return n, err
 }
@@ -77,7 +75,7 @@ func (c *meteredConn) Write(p []byte) (int, error) {
 	n, err := c.Conn.Write(p)
 	if n > 0 {
 		c.count(int64(n), c.binding.Reverse)
-		c.recorder.add(c.binding, samePath(before, c.observe(direction)), int64(n), c.binding.Reverse, serverclock.Now().UTC(), c.flow)
+		c.recorder.add(c.binding, samePath(before, c.observe(direction)), int64(n), c.binding.Reverse, flowClock(), c.flow)
 	}
 	return n, err
 }
