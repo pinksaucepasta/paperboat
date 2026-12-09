@@ -33,7 +33,7 @@ func writeWindowsEnrollment(credential, machineID string) error {
 	if err != nil {
 		return err
 	}
-	return atomicfile.Write(WindowsEnrollmentFile(), data, atomicfile.Options{Mode: 0o600})
+	return atomicfile.Write(WindowsEnrollmentFile(), data, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
 }
 
 // TakeWindowsEnrollment reads and deletes root\enrollment.json: the enrollment is offered to one paperboatd start

@@ -229,7 +229,15 @@ func installWindowsBinary(source, target string) error {
 	if err := out.Close(); err != nil {
 		return errors.Join(err, os.Remove(staged))
 	}
-	return windows.MoveFileEx(windows.StringToUTF16Ptr(staged), windows.StringToUTF16Ptr(target), windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
+	if err := windows.MoveFileEx(windows.StringToUTF16Ptr(staged), windows.StringToUTF16Ptr(target), windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH); err != nil {
+		return err
+	}
+	handle, err := windows.CreateFile(windows.StringToUTF16Ptr(target), windows.READ_CONTROL|windows.WRITE_OWNER, windows.FILE_SHARE_READ|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(handle)
+	return takeOwnershipIfCreated(handle, target, true)
 }
 
 func registerWindowsService(manager *mgr.Mgr, executable string) error {

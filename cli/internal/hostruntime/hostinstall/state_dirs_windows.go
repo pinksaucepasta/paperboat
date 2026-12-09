@@ -60,18 +60,38 @@ func PrepareWindowsStateDirs(install statedir.Install) error {
 }
 
 func ensureWindowsDirectoryDACL(path, sddl string) error {
-	if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+	err := os.Mkdir(path, 0o700)
+	if err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
-	handle, err := openWindowsDirectoryNoFollow(path, windows.READ_CONTROL|windows.WRITE_DAC)
+	created := err == nil
+	handle, err := openWindowsDirectoryNoFollow(path, windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER)
 	if err != nil {
 		return err
 	}
 	defer windows.CloseHandle(handle)
-	if err := requireTrustedOwner(handle, path); err != nil {
+	if err := takeOwnershipIfCreated(handle, path, created); err != nil {
 		return err
 	}
 	return setWindowsHandleDACL(handle, sddl)
+}
+
+// takeOwnershipIfCreated refuses an object SYSTEM or Administrators do not own, except one this installer just
+// created: an elevated administrator's objects may be owned by the user itself ("object creator" owner policy), so
+// those are given to BUILTIN\Administrators (the updater only replaces an administrators-owned pb.exe).
+func takeOwnershipIfCreated(handle windows.Handle, path string, created bool) error {
+	err := requireTrustedOwner(handle, path)
+	if err == nil || !created {
+		return err
+	}
+	administrators, sidErr := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if sidErr != nil {
+		return sidErr
+	}
+	if setErr := windows.SetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, administrators, nil, nil, nil); setErr != nil {
+		return fmt.Errorf("giving %s to Administrators: %w", path, setErr)
+	}
+	return nil
 }
 
 // CheckWindowsRootDir reports whether path is a plain directory (not a link) SYSTEM or Administrators own.

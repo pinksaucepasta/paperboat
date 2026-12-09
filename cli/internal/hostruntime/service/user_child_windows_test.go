@@ -20,9 +20,14 @@ func TestUserChildEnvironmentHasNoServiceVariables(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := strings.Join(env, "\n")
-	for _, absent := range []string{"PB_ONLY_IN_THE_SERVICE", "PAPERBOAT_STATE_DIR", "PAPERBOAT_SUPERVISED", "evil.test", "=C:"} {
+	for _, absent := range []string{"PB_ONLY_IN_THE_SERVICE", "PAPERBOAT_STATE_DIR", "PAPERBOAT_SUPERVISED", "evil.test"} {
 		if strings.Contains(joined, absent) {
 			t.Fatalf("environment contains %q:\n%s", absent, joined)
+		}
+	}
+	for _, entry := range env {
+		if strings.HasPrefix(entry, "=") {
+			t.Fatalf("environment contains a drive entry %q", entry)
 		}
 	}
 	for _, present := range []string{`USERPROFILE=C:\Users\ana`, "PAPERBOAT_CONTROL_URL=https://example.test", "PAPERBOAT_LOGIN_USER=ana", `TEMP=C:\Users\ana\AppData\Local\Temp`} {

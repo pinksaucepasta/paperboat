@@ -257,3 +257,23 @@ func TestInstallRequestRefusesBadEnrollment(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// The updater replaces pb.exe only in a folder SYSTEM or Administrators own: a folder the installer creates ends up
+// owned by one of them (or this test's own unelevated account), and a folder another account made is refused.
+func TestEnsureWindowsDirectoryOwner(t *testing.T) {
+	dir := t.TempDir() + `\bin`
+	if err := ensureWindowsDirectoryDACL(dir, windowsBinaryDACL); err != nil {
+		t.Fatal(err)
+	}
+	handle, err := openWindowsDirectoryNoFollow(dir, windows.READ_CONTROL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(handle)
+	if err := requireTrustedOwner(handle, dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureWindowsDirectoryDACL(dir, windowsBinaryDACL); err != nil {
+		t.Fatalf("second prepare of an owned folder: %v", err)
+	}
+}

@@ -53,13 +53,11 @@ func TestServiceOwnerQueryACLPreservesExistingRights(t *testing.T) {
 	if _, err := validatedServiceQueryOwner(ServiceName, owner.String()); err != nil {
 		t.Fatal(err)
 	}
+	// One PaperboatSshd: the old per-release generation names are foreign services now.
 	generation := strings.Repeat("a", 32)
-	if _, err := validatedServiceQueryOwner(ServiceName+"-"+generation, owner.String()); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{ServiceName + "-" + generation + "-extra", ServiceName + "-u000000000000000000000000-" + generation} {
+	for _, name := range []string{ServiceName + "-" + generation, ServiceName + "-" + generation + "-extra", ServiceName + "-u000000000000000000000000-" + generation} {
 		if _, err := validatedServiceQueryOwner(name, owner.String()); err == nil {
-			t.Fatal("foreign generation accepted owner permission grant")
+			t.Fatalf("%s accepted owner permission grant", name)
 		}
 	}
 	if _, err := validatedServiceQueryOwner(ServiceName+"-u000000000000000000000000", owner.String()); err == nil {
@@ -72,15 +70,12 @@ func TestServiceQueryOwnerIsBoundToTheInstalledOwner(t *testing.T) {
 	previous := InstalledOwnerSID
 	t.Cleanup(func() { InstalledOwnerSID = previous })
 	const installed, other = "S-1-5-21-111-222-333-1001", "S-1-5-21-111-222-333-1002"
-	generation := ServiceName + "-" + strings.Repeat("a", 32)
 	InstalledOwnerSID = func() (string, error) { return installed, nil }
-	for _, name := range []string{ServiceName, generation} {
-		if _, err := validatedServiceQueryOwner(name, installed); err != nil {
-			t.Fatalf("%s refused the installed owner: %v", name, err)
-		}
-		if _, err := validatedServiceQueryOwner(name, other); !errors.Is(err, ErrServiceOwnership) {
-			t.Fatalf("%s accepted another account: %v", name, err)
-		}
+	if _, err := validatedServiceQueryOwner(ServiceName, installed); err != nil {
+		t.Fatalf("%s refused the installed owner: %v", ServiceName, err)
+	}
+	if _, err := validatedServiceQueryOwner(ServiceName, other); !errors.Is(err, ErrServiceOwnership) {
+		t.Fatalf("%s accepted another account: %v", ServiceName, err)
 	}
 	unreadable := errors.New("record unreadable")
 	InstalledOwnerSID = func() (string, error) { return "", unreadable }
