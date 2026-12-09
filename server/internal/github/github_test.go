@@ -54,8 +54,10 @@ func TestCredentialRefusedOnlyForUnauthorizedOrForbidden(t *testing.T) {
 		err  error
 		want bool
 	}{
-		{APIError{StatusCode: http.StatusUnauthorized}, true},
-		{fmt.Errorf("check: %w", APIError{StatusCode: http.StatusForbidden}), true},
+		{APIError{StatusCode: http.StatusUnauthorized, Message: "Bad credentials"}, true},
+		{fmt.Errorf("check: %w", APIError{StatusCode: http.StatusForbidden, Message: "Sorry. Your account was suspended."}), true},
+		{APIError{StatusCode: http.StatusForbidden, Message: "Resource protected by organization SAML enforcement."}, false},
+		{APIError{StatusCode: http.StatusForbidden, Message: "You have exceeded a secondary rate limit."}, false},
 		{APIError{StatusCode: http.StatusNotFound}, false},
 		{APIError{StatusCode: http.StatusBadGateway}, false},
 		{errors.New("network down"), false},

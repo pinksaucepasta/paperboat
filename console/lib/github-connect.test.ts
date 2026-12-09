@@ -14,11 +14,11 @@ afterEach(() => {
 })
 
 /** The callback answers `refusal` (the one-time code is spent); the status says whether GitHub is connected. */
-function server(connected: boolean, refusal = { status: 401, code: "github_oauth_failed" }) {
+function server(connected: boolean, refusal = { status: 401, code: "github_oauth_failed" }, reconnectRequired = false) {
   const posts: string[] = []
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     if (String(input).endsWith("/github/status"))
-      return Response.json({ data: sampleFor("GET /v1/github/status", { connected, install_required: false }) })
+      return Response.json({ data: sampleFor("GET /v1/github/status", { connected, install_required: false, reconnect_required: reconnectRequired }) })
     posts.push(`${init?.method} ${input}`)
     return Response.json({ error: { code: refusal.code, message: "refused" } }, { status: refusal.status })
   }) as typeof fetch
@@ -38,6 +38,12 @@ describe("finishing a GitHub connect", () => {
   test("a failed connect that left nothing connected stays an error", async () => {
     server(false)
     expect(finishConnect("spent", "state")).rejects.toMatchObject({ code: "github_oauth_failed" })
+  })
+
+  // Reconnecting a connection GitHub refuses: it still reads "connected", so the failed reconnect must stay an error.
+  test("a failed reconnect of a refused connection stays an error", async () => {
+    server(true, { status: 401, code: "github_oauth_failed" }, true)
+    expect(finishConnect("code", "state")).rejects.toMatchObject({ code: "github_oauth_failed" })
   })
 
   test("a refusal of this GitHub account is shown even with another connection", async () => {

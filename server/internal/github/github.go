@@ -902,11 +902,16 @@ func (e APIError) DiagnosticStatus() int { return e.StatusCode }
 
 func (e APIError) Unwrap() error { return e.Cause }
 
-// credentialRefused: GitHub answered 401 or 403 to the stored user token itself (bad credentials, or the account is
-// suspended). Rate limits are not APIError (go-github has their own error types), so they never count.
+// credentialRefused: GitHub refuses the stored user token itself: 401 (bad credentials: revoked grant, deleted
+// account), or a 403 that says the account is suspended. Other 403s (an org's SSO or IP policy, a secondary rate
+// limit go-github did not recognize, a proxy) are not the connection's fault, so they never ask for a reconnect.
 func credentialRefused(err error) bool {
 	var apiErr APIError
-	return errors.As(err, &apiErr) && (apiErr.StatusCode == http.StatusUnauthorized || apiErr.StatusCode == http.StatusForbidden)
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	return apiErr.StatusCode == http.StatusUnauthorized ||
+		apiErr.StatusCode == http.StatusForbidden && strings.Contains(strings.ToLower(apiErr.Message), "suspend")
 }
 
 func (e APIError) OAuthCredentialRejected() bool {

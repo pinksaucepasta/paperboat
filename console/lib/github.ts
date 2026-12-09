@@ -81,7 +81,8 @@ export async function finishConnect(code: string, state: string): Promise<GitHub
   } catch (error) {
     if (!(error instanceof ApiError) || refusedAccount.has(error.code)) throw error
     const status = await api<GitHubStatus>("github/status").catch(() => null)
-    if (status?.connected) return status
+    // A connection GitHub refuses is "connected" too: a failed reconnect must not read as success.
+    if (status?.connected && !status.reconnect_required) return status
     throw error
   }
 }
