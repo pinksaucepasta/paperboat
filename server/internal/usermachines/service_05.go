@@ -18,7 +18,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
-	"log/slog"
 	"path"
 	"slices"
 	"strconv"
@@ -219,17 +218,6 @@ func (s *Service) Get(ctx context.Context, userID, userMachineID string) (UserMa
 	item := mapMachine(row)
 	if err := s.describeMachineAccess(ctx, userID, &item); err != nil {
 		return UserMachine{}, err
-	}
-	// The managed SSH CA set of a machine is its enrolling user's (also on a team machine): an elevated pb ssh trust
-	// pins this against the set's owner_account_id. The owner's email is only for those who manage the machine, and an
-	// email that cannot be read is left out rather than failing the machine's answer.
-	item.CAOwnerAccountID = row.UserID
-	if item.CanManage {
-		err := s.db.SQL().QueryRowContext(ctx, `SELECT primary_email FROM paperboat.users WHERE id=$1 AND status='active'`, row.UserID).Scan(&item.CAOwnerEmail)
-		if err != nil {
-			item.CAOwnerEmail = ""
-			slog.WarnContext(ctx, "machine CA owner email unavailable", "machine_id", row.ID, "error", err)
-		}
 	}
 	return item, nil
 }

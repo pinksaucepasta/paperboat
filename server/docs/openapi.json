@@ -16083,14 +16083,6 @@
           "owner_team_id": {
             "type": "string"
           },
-          "ca_owner_account_id": {
-            "type": "string",
-            "description": "Account the machine's managed SSH CA set belongs to (its owner_account_id): the enrolling user, also on a team machine. GET /v1/machines/{machine_id} only."
-          },
-          "ca_owner_email": {
-            "type": "string",
-            "description": "Email of ca_owner_account_id, only for callers who can manage the machine, and left out when it cannot be read. GET /v1/machines/{machine_id} only."
-          },
           "id": {
             "type": "string"
           },
