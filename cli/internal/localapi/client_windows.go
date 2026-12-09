@@ -56,6 +56,19 @@ func validPipePath(path string) bool {
 	return !strings.ContainsAny(path[len(prefix):], "/\\:*?\"<>|\x00\r\n")
 }
 
+// NewClientServedBy is a client for paperboatd (LocalSystem): the pipe must be owned and served by ownerSID, the
+// login user from the root-only install record (pipeauth.DialServedBy).
+func NewClientServedBy(socketPath, ownerSID string, timeout time.Duration) (*Client, error) {
+	if !validPipePath(socketPath) || timeout <= 0 || timeout > time.Minute {
+		return nil, ErrInvalidConfig
+	}
+	return newClientWithDial(socketPath, timeout, func(callCtx context.Context) (net.Conn, error) {
+		dialCtx, cancel := context.WithTimeout(callCtx, timeout)
+		defer cancel()
+		return pipeauth.DialServedBy(dialCtx, socketPath, ownerSID)
+	}), nil
+}
+
 // ReadSystemOwnerSnapshot is the privileged updater's read-only readiness
 // probe. The owner comes from its protected installation configuration.
 func ReadSystemOwnerSnapshot(ctx context.Context, socketPath, ownerSID string, timeout time.Duration) (Snapshot, error) {

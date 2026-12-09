@@ -109,6 +109,52 @@ func DialSystemOwner(ctx context.Context, path, ownerSID string) (net.Conn, erro
 	})
 }
 
+// DialServedBy is DialOwnedBy plus a check of the serving process: its token user must be ownerSID too. paperboatd
+// (LocalSystem) uses it for the login user's work pipe with ownerSID from the root-only install record, so only the
+// host child it started as that user receives its requests. LocalSystem may query any process; an administrator
+// terminal uses DialOwnedBy.
+func DialServedBy(ctx context.Context, path, ownerSID string) (net.Conn, error) {
+	conn, err := DialOwnedBy(ctx, path, ownerSID)
+	if err != nil {
+		return nil, err
+	}
+	server, err := serverProcessUser(conn)
+	if err == nil && server != ownerSID {
+		err = fmt.Errorf("the named pipe is served by %s, not by %s", server, ownerSID)
+	}
+	if err != nil {
+		return nil, pipeAuthFailure{message: "refusing named pipe not served by the expected account", cause: errors.Join(err, conn.Close())}
+	}
+	return conn, nil
+}
+
+// serverProcessUser is the token user of the process serving the pipe conn is connected to.
+var serverProcessUser = func(conn net.Conn) (string, error) {
+	handle, ok := conn.(interface{ Fd() uintptr })
+	if !ok {
+		return "", errors.New("named pipe connection has no Windows handle")
+	}
+	var pid uint32
+	if err := windows.GetNamedPipeServerProcessId(windows.Handle(handle.Fd()), &pid); err != nil {
+		return "", fmt.Errorf("find the named pipe's server process: %w", err)
+	}
+	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return "", fmt.Errorf("open the named pipe's server process: %w", err)
+	}
+	defer windows.CloseHandle(process)
+	var token windows.Token
+	if err := windows.OpenProcessToken(process, windows.TOKEN_QUERY, &token); err != nil {
+		return "", fmt.Errorf("read the named pipe server's account: %w", err)
+	}
+	defer token.Close()
+	user, err := token.GetTokenUser()
+	if err != nil {
+		return "", fmt.Errorf("read the named pipe server's account: %w", err)
+	}
+	return user.User.Sid.String(), nil
+}
+
 func dialChecked(ctx context.Context, path string, check func(*windows.SECURITY_DESCRIPTOR) error) (net.Conn, error) {
 	conn, err := dialPipe(ctx, path)
 	if err != nil {
