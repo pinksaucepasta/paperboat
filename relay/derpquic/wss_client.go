@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"net"
 	"net/http"
@@ -14,6 +15,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/pinksaucepasta/paperboat/relay/nodetls"
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=wss-fallback-carrier-client
 	"tailscale.com/derp"
@@ -32,6 +35,10 @@ type WSSClientConfig struct {
 	Namespace       [32]byte
 	GenerationDisco key.DiscoPublic
 	Proxy           func(*http.Request) (*url.URL, error)
+	// Tunnel, when set, opens the relay's carrier tunnel (shared/carriertunnel) through the edge's public HTTPS: tried
+	// after the direct dial fails for a reason other than a relay decision. The same pinned TLS, upgrade and frames
+	// run inside it; it carries no trust of its own.
+	Tunnel func(context.Context) (net.Conn, error)
 }
 
 type WSSClient struct {
@@ -144,22 +151,7 @@ func (c *WSSClient) ensure(ctx context.Context) (*wssClientConn, error) {
 		c.refusal, c.refusedToken = retainDecision(ErrAdmission, err), ""
 		return nil, c.refusal
 	}
-	proxy := c.config.Proxy
-	if proxy == nil {
-		proxy = http.ProxyFromEnvironment
-	}
-	transport := &http.Transport{Proxy: proxy, TLSClientConfig: c.config.TLS.Clone(), ForceAttemptHTTP2: false}
-	if parsed, err := url.Parse(c.config.URL); err == nil && c.config.DialAddress != "" {
-		named := parsed.Host
-		transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-			if address == named { // not a proxy's address
-				address = c.config.DialAddress
-			}
-			return (&net.Dialer{}).DialContext(ctx, network, address)
-		}
-	}
-	defer transport.CloseIdleConnections()
-	ws, response, err := websocket.Dial(dialCtx, c.config.URL, &websocket.DialOptions{HTTPClient: &http.Client{Transport: transport}, Subprotocols: []string{WSSSubprotocol}, CompressionMode: websocket.CompressionDisabled})
+	ws, response, err := c.dial(dialCtx)
 	if err != nil {
 		if response != nil && response.StatusCode == http.StatusUnauthorized {
 			c.refusal, c.refusedToken = retainDecision(ErrAdmission, err), token
@@ -205,6 +197,92 @@ func (c *WSSClient) ensure(ctx context.Context) (*wssClientConn, error) {
 	go c.read(cc)
 	go c.refresh(cc)
 	return cc, nil
+}
+
+// dial opens the WebSocket: directly (or through the configured proxy), then through the carrier tunnel when the
+// direct dial fails and the relay has not decided anything (no response, or no upgrade without a refusal).
+func (c *WSSClient) dial(ctx context.Context) (*websocket.Conn, *http.Response, error) {
+	directCtx := ctx
+	if c.config.Tunnel != nil {
+		// Leave the tunnel time inside the dial window, as the QUIC attempt leaves it to WSS (FallbackCarrier).
+		var cancel context.CancelFunc
+		directCtx, cancel = context.WithTimeout(ctx, preferredAttemptTimeout)
+		defer cancel()
+	}
+	proxy := c.config.Proxy
+	if proxy == nil {
+		proxy = http.ProxyFromEnvironment
+	}
+	parsed, parseErr := url.Parse(c.config.URL)
+	var inspected atomic.Bool // set on the transport's dial goroutine, which can outlive a canceled Dial
+	direct := c.config.TLS.Clone()
+	if pinned := direct.VerifyConnection; pinned != nil && parseErr == nil {
+		name := direct.ServerName
+		if name == "" {
+			name = parsed.Hostname()
+		}
+		direct.VerifyConnection = func(state tls.ConnectionState) error {
+			err := pinned(state)
+			if errors.Is(err, nodetls.ErrIdentity) && verifiesUnderSystemRoots(state, name) {
+				inspected.Store(true)
+			}
+			return err
+		}
+	}
+	transport := &http.Transport{Proxy: proxy, TLSClientConfig: direct, ForceAttemptHTTP2: false}
+	if parseErr == nil && c.config.DialAddress != "" {
+		named := parsed.Host
+		transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+			if address == named { // not a proxy's address
+				address = c.config.DialAddress
+			}
+			return (&net.Dialer{}).DialContext(ctx, network, address)
+		}
+	}
+	ws, response, err := websocket.Dial(directCtx, c.config.URL, &websocket.DialOptions{HTTPClient: &http.Client{Transport: transport}, Subprotocols: []string{WSSSubprotocol}, CompressionMode: websocket.CompressionDisabled})
+	transport.CloseIdleConnections()
+	if inspected.Load() {
+		noteTLSInspection(c.config.URL, c.config.Tunnel != nil)
+	}
+	if err == nil || c.config.Tunnel == nil || response != nil || ctx.Err() != nil || rememberRefusal(classifyWSS(err)) {
+		return ws, response, err
+	}
+	tunnel := &http.Transport{TLSClientConfig: c.config.TLS.Clone(), ForceAttemptHTTP2: false, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return c.config.Tunnel(ctx) // no proxy here: the tunnel's outer leg takes the client's proxy itself
+	}}
+	defer tunnel.CloseIdleConnections()
+	return websocket.Dial(ctx, c.config.URL, &websocket.DialOptions{HTTPClient: &http.Client{Transport: tunnel}, Subprotocols: []string{WSSSubprotocol}, CompressionMode: websocket.CompressionDisabled})
+}
+
+// verifiesUnderSystemRoots reports whether a chain that failed the relay's pin is publicly trusted for its name:
+// something on the path (a company's TLS inspection) answered for the relay. It only explains the failure; the pin
+// still refuses the chain.
+func verifiesUnderSystemRoots(state tls.ConnectionState, name string) bool {
+	if len(state.PeerCertificates) == 0 || name == "" {
+		return false
+	}
+	intermediates := x509.NewCertPool()
+	for _, cert := range state.PeerCertificates[1:] {
+		intermediates.AddCert(cert)
+	}
+	_, err := state.PeerCertificates[0].Verify(x509.VerifyOptions{DNSName: name, Intermediates: intermediates})
+	return err == nil
+}
+
+var lastInspectionLog atomic.Int64
+
+// noteTLSInspection logs a detected TLS inspection at most once a minute: every reconnect meets it again.
+func noteTLSInspection(relayURL string, tunnel bool) {
+	now := time.Now().UnixNano()
+	last := lastInspectionLog.Load()
+	if now-last < int64(time.Minute) || !lastInspectionLog.CompareAndSwap(last, now) {
+		return
+	}
+	if tunnel {
+		diagnosticlog.TryWarn("TLS inspection detected; using the HTTPS tunnel", "relay", relayURL)
+		return
+	}
+	diagnosticlog.TryWarn("TLS inspection detected; this relay has no HTTPS tunnel", "relay", relayURL)
 }
 
 func (c *WSSClient) Connect(ctx context.Context) error { _, err := c.ensure(ctx); return err }
