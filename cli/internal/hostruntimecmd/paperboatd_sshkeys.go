@@ -14,31 +14,30 @@ import (
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
 
-// sshKeysState serializes OpSSHAuthorizedKeys (read record, write files, write record) and holds the server's JWKS,
-// built at first use. identity is the enrolled machine (nil: the host child's answer, enrolledIdentity).
+// sshKeysState serializes OpSSHAuthorizedKeys (read the pin, write it, write the files) and holds the server's JWKS,
+// built at first use.
 type sshKeysState struct {
-	mu       sync.Mutex
-	keys     auth.KeySource
-	identity func(context.Context) (localapi.LocalIdentity, error)
+	mu   sync.Mutex
+	keys auth.KeySource
 }
 
 // errNoSSHKeys answers OpSSHAuthorizedKeys where the system's sshd reads the user's own files (Unix).
 var errNoSSHKeys = errors.New("unavailable: this system's SSH server reads the login user's own authorized keys")
 
-// The server's JWKS and the newest CA set written, both SYSTEM/root-only.
+// The server's JWKS and the pin of the CA sets written (auth.CASetRecord), both SYSTEM/root-only.
 func caSetJWKSFile() string { return filepath.Join(statedir.RootDir(), "ssh-ca-set", "jwks.json") }
 func caSetAppliedFile() string {
 	return filepath.Join(statedir.RootDir(), "ssh-ca-set", "applied.json")
 }
 
 // SSHAuthorizedKeys is OpSSHAuthorizedKeys: on Windows PaperboatSshd's authorized keys, which only SYSTEM and
-// Administrators may write (supervisor.SSHKeys). The login user sends the set, so only one the server signed for the
-// machine and installation the host child is enrolled as, not older than the last one written, reaches the files; an
-// empty set removes every managed CA (trusting nothing needs no proof).
+// Administrators may write (supervisor.SSHKeys). The login user sends the set and also controls the host child, so
+// nothing it says names the machine: the first set the server signed pins its machine and installation generation in
+// root\ (auth.CASetRecord), and after that only that machine's sets, at no lower generation and no older version, reach
+// the files. An empty set removes every managed CA (trusting nothing needs no proof).
 func (d *paperboatd) SSHAuthorizedKeys(ctx context.Context, args adminapi.SSHAuthorizedKeysArgs) error {
 	if err := args.Validate(); err != nil {
 		return paperboatdRefusal(err.Error())
@@ -53,36 +52,21 @@ func (d *paperboatd) SSHAuthorizedKeys(ctx context.Context, args adminapi.SSHAut
 		_, err := writer.ReconcileSSHAuthorizedKeys(ctx, nil, "", nil)
 		return err
 	}
-	claims, record, err := d.verifiedCASet(ctx, args.Signed)
+	claims, err := d.acceptCASet(ctx, args.Signed)
 	if err != nil {
 		return err
 	}
-	if _, err := writer.ReconcileSSHAuthorizedKeys(ctx, claims.Keys, claims.Principal, claims.RevokedKeyIDs); err != nil {
-		return err
-	}
-	next, changed := record.Next(claims)
-	if !changed {
-		return nil
-	}
-	data, err := json.Marshal(next)
-	if err == nil {
-		err = statedir.WriteRootFile(caSetAppliedFile(), data)
-	}
-	if err != nil {
-		return fmt.Errorf("record the applied managed SSH CA set: %w", err)
-	}
-	return nil
+	_, err = writer.ReconcileSSHAuthorizedKeys(ctx, claims.Keys, claims.Principal, claims.RevokedKeyIDs)
+	return err
 }
 
-func (d *paperboatd) verifiedCASet(ctx context.Context, token string) (wire.CASetClaims, auth.CASetRecord, error) {
-	identity, err := d.enrolledIdentity(ctx)
-	if err != nil {
-		return wire.CASetClaims{}, auth.CASetRecord{}, err
-	}
+// acceptCASet verifies token against the root\ pin and moves the pin to it before the files are written: a failed
+// write then leaves the floor at this set, which the same version passes again.
+func (d *paperboatd) acceptCASet(ctx context.Context, token string) (wire.CASetClaims, error) {
 	if d.sshKeys.keys == nil {
 		keys, err := hostruntime.ServerKeys(d.current().ControlURL, caSetJWKSFile())
 		if err != nil {
-			return wire.CASetClaims{}, auth.CASetRecord{}, fmt.Errorf("managed SSH: load the server's signing keys: %w", err)
+			return wire.CASetClaims{}, fmt.Errorf("managed SSH: load the server's signing keys: %w", err)
 		}
 		d.sshKeys.keys = keys
 	}
@@ -91,28 +75,32 @@ func (d *paperboatd) verifiedCASet(ctx context.Context, token string) (wire.CASe
 		data, err = nil, nil
 	}
 	if err != nil {
-		return wire.CASetClaims{}, auth.CASetRecord{}, fmt.Errorf("read the applied managed SSH CA set: %w", err)
+		return wire.CASetClaims{}, fmt.Errorf("read the managed SSH CA set pin: %w", err)
 	}
-	record, err := auth.ParseCASetRecord(data)
+	pin, err := auth.ParseCASetRecord(data)
 	if err != nil {
-		return wire.CASetClaims{}, auth.CASetRecord{}, fmt.Errorf("%w: an administrator can remove %s", err, caSetAppliedFile())
+		return wire.CASetClaims{}, fmt.Errorf("%w: an administrator can remove %s", err, caSetAppliedFile())
 	}
-	claims, err := auth.VerifiedCASet(ctx, d.sshKeys.keys, token, identity.MachineID, identity.Generation, record.LastVersion(identity.MachineID), d.now())
-	return claims, record, err
+	claims, err := auth.VerifiedCASet(ctx, d.sshKeys.keys, token, pin, d.now())
+	if err != nil {
+		return wire.CASetClaims{}, err
+	}
+	if next, changed := pin.Next(claims); changed {
+		data, err := json.Marshal(next)
+		if err == nil {
+			err = statedir.WriteRootFile(caSetAppliedFile(), data)
+		}
+		if err != nil {
+			return wire.CASetClaims{}, fmt.Errorf("record the managed SSH CA set pin: %w", err)
+		}
+	}
+	return claims, nil
 }
 
-// enrolledIdentity is the machine and installation the host child is enrolled as. The host child sends the set while
-// it may still be starting, so this waits (within ctx) for its work socket.
-func (d *paperboatd) enrolledIdentity(ctx context.Context) (localapi.LocalIdentity, error) {
-	if d.sshKeys.identity != nil {
-		return d.sshKeys.identity(ctx)
+// clearCASetPin lets the next login user's first signed set pin the machine again (set-user, an administrator's op).
+func clearCASetPin() error {
+	if err := os.Remove(caSetAppliedFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("clear the managed SSH CA set pin: %w", err)
 	}
-	if !d.waitHostReady(ctx) {
-		return localapi.LocalIdentity{}, errHostNotReady
-	}
-	identity, err := d.hostIdentity(ctx)
-	if err == nil && (identity.MachineID == "" || identity.Generation == 0) {
-		err = errors.New("managed SSH: this computer is not enrolled")
-	}
-	return identity, err
+	return nil
 }

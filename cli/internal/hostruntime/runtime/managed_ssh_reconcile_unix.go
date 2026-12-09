@@ -160,7 +160,7 @@ func (s *managedSSHKeyReconciler) reconcile(ctx context.Context) error {
 	keys, active, err := reconcileManagedSSHAuthorityWithOperations(ctx, s.client, s.identity, s.registration, s.observationGeneration(), s.publicKeys, "managed-ssh-observe-"+suffix, "managed-ssh-keys-"+suffix)
 	var set *managedSSHCASet // nil: the host keys are neither active nor pending, so no CA is trusted
 	if err == nil && keys.Signed != "" {
-		set, err = s.caSets.verify(ctx, keys.Signed, s.registration)
+		set, err = s.caSets.accept(ctx, keys.Signed, s.registration)
 	}
 	s.hostKeyInUse.Store(hostKeysInUseElsewhere(err))
 	if s.hostKeyInUse.Load() {
@@ -189,9 +189,6 @@ func (s *managedSSHKeyReconciler) reconcile(ctx context.Context) error {
 	}
 	s.host.SetRevoked(revoked)
 	_, err = reconcilePlatformAuthorizedKeys(s.home, s.ownerUID, set)
-	if err == nil && set != nil {
-		err = s.caSets.applied(set)
-	}
 	s.ready.Store(err == nil && active)
 	return err
 }

@@ -34,7 +34,10 @@ func newManagedSSHCASets(keys auth.KeySource, stateRoot string) *managedSSHCASet
 	return &managedSSHCASets{keys: keys, recordPath: filepath.Join(stateRoot, "authorization", "managed-ssh-ca-set.json"), now: time.Now}
 }
 
-func (s *managedSSHCASets) verify(ctx context.Context, signed string, registration runtimeidentity.Registration) (*managedSSHCASet, error) {
+// accept verifies signed for this registration and records it as applied before the caller writes its files (a failed
+// write then leaves the floor at this set; the same version passes again). A record of another machine (re-enrolled
+// host child) does not bind: the host child's own registration is the pin here.
+func (s *managedSSHCASets) accept(ctx context.Context, signed string, registration runtimeidentity.Registration) (*managedSSHCASet, error) {
 	if s == nil || s.keys == nil {
 		return nil, ErrProductionInvalid
 	}
@@ -42,35 +45,27 @@ func (s *managedSSHCASets) verify(ctx context.Context, signed string, registrati
 	if err != nil {
 		return nil, err
 	}
-	machineID := registration.MachineID
-	claims, err := auth.VerifiedCASet(ctx, s.keys, signed, machineID, uint64(registration.InstallationGeneration), record.LastVersion(machineID), s.now())
+	pin := auth.CASetRecord{MachineID: registration.MachineID, Generation: uint64(registration.InstallationGeneration)}
+	if record.MachineID == pin.MachineID {
+		pin.Generation, pin.Version = max(pin.Generation, record.Generation), record.Version
+	}
+	claims, err := auth.VerifiedCASet(ctx, s.keys, signed, pin, s.now())
 	if err != nil {
 		return nil, err
 	}
+	if next, changed := record.Next(claims); changed {
+		data, err := json.Marshal(next)
+		if err == nil {
+			err = os.MkdirAll(filepath.Dir(s.recordPath), 0o700)
+		}
+		if err == nil {
+			err = atomicfile.Write(s.recordPath, data, atomicfile.CurrentOwnerOptions(0o600))
+		}
+		if err != nil {
+			return nil, fmt.Errorf("record the applied managed SSH CA set: %w", err)
+		}
+	}
 	return &managedSSHCASet{CASetClaims: claims, signed: signed}, nil
-}
-
-// applied records set as the newest applied, once its files were written.
-func (s *managedSSHCASets) applied(set *managedSSHCASet) error {
-	record, err := s.record()
-	if err != nil {
-		return err
-	}
-	next, changed := record.Next(set.CASetClaims)
-	if !changed {
-		return nil
-	}
-	data, err := json.Marshal(next)
-	if err == nil {
-		err = os.MkdirAll(filepath.Dir(s.recordPath), 0o700)
-	}
-	if err == nil {
-		err = atomicfile.Write(s.recordPath, data, atomicfile.CurrentOwnerOptions(0o600))
-	}
-	if err != nil {
-		return fmt.Errorf("record the applied managed SSH CA set: %w", err)
-	}
-	return nil
 }
 
 func (s *managedSSHCASets) record() (auth.CASetRecord, error) {

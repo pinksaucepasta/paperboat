@@ -112,11 +112,32 @@ func TestOversizedRequestOverTheSocketIsRefused(t *testing.T) {
 	}()
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	var response Response
-	if err := readMessage(conn, &response); err != nil {
+	if err := readMessage(conn, &response, MaxMessage); err != nil {
 		t.Fatalf("read answer: %v", err)
 	}
 	if response.OK || response.Code != CodeBadRequest || len(sup.called()) != 0 {
 		t.Fatalf("oversized request: got %+v calls %v", response, sup.called())
+	}
+}
+
+// A signed CA set over 64 KiB is read for the login user, but any other peer is held to 64 KiB.
+func TestOnlyTheLoginUserMaySendALargeRequest(t *testing.T) {
+	body := `{"op":"ssh-authorized-keys","args":{"signed":"` + strings.Repeat("a", 100<<10) + `"}}`
+	for role, wantOK := range map[Role]bool{RoleUser: true, RoleOther: false} {
+		sup := &fakeSupervisor{}
+		path := serveForTest(t, func(net.Conn) (Role, error) { return role, nil }, sup)
+		conn, err := net.Dial("unix", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() { _, _ = conn.Write([]byte(body)) }()
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		var response Response
+		err = readMessage(conn, &response, MaxMessage)
+		conn.Close()
+		if err != nil || response.OK != wantOK || !wantOK && response.Code != CodeBadRequest {
+			t.Fatalf("%s: %+v %v", role, response, err)
+		}
 	}
 }
 

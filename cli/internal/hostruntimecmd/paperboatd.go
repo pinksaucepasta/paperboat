@@ -431,6 +431,9 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 		if err := d.platform.ParkUserDir(previous); err != nil {
 			return errors.Join(fmt.Errorf("moving %s's Paperboat state aside failed: %w", previous.LoginUser, err), statedir.WriteInstall(previous))
 		}
+		if err := clearCASetPin(); err != nil {
+			return err
+		}
 		d.mu.Lock()
 		d.record = next
 		d.mu.Unlock()

@@ -1,10 +1,10 @@
 package hostruntimecmd
 
 import (
-	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -15,47 +15,70 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth/authtest"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
 
-// SYSTEM writes PaperboatSshd's files (Windows) only from a set the server signed for the machine and installation
-// the host child is enrolled as, not older than the last one written; the login user can send anything.
-func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
+func testSSHCA(t *testing.T) string {
+	t.Helper()
 	public, _, _ := ed25519.GenerateKey(nil)
-	sshKey, _ := ssh.NewPublicKey(public)
-	ca := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshKey)))
-	revoked := []string{"paperboat:user_a:session_a:m1"}
-	_, attacker, _ := ed25519.GenerateKey(nil)
-	good := authtest.CASet("m1", 2, 5, []string{ca}, revoked)
-	parts := strings.Split(authtest.SignCASet(good), ".")
-	stripped := good
-	stripped.RevokedKeyIDs = nil
-	strippedPayload, _ := json.Marshal(stripped)
-	expired := good
-	expired.Version, expired.IssuedAt, expired.ExpiresAt = 6, time.Now().Add(-3*time.Hour).Unix(), time.Now().Add(-2*time.Hour).Unix()
+	key, err := ssh.NewPublicKey(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
+}
 
+func sshKeysTestPaperboatd(t *testing.T) (*paperboatd, *sshPlatform) {
+	t.Helper()
 	platform := &sshPlatform{fakePlatform: &fakePlatform{root: true}}
 	d := testPaperboatd(t, platform.fakePlatform)
 	trustedRootForTest(t)
 	d.platform = platform
 	d.sshKeys.keys = authtest.NewKeys()
-	d.sshKeys.identity = func(context.Context) (localapi.LocalIdentity, error) {
-		return localapi.LocalIdentity{MachineID: "m1", Generation: 2, SignedIn: true}, nil
+	return d, platform
+}
+
+func caSetPin(t *testing.T) auth.CASetRecord {
+	t.Helper()
+	data, err := statedir.ReadRootFile(caSetAppliedFile(), 4<<10)
+	pin, parseErr := auth.ParseCASetRecord(data)
+	if err != nil || parseErr != nil {
+		t.Fatalf("pin: %v %v", err, parseErr)
 	}
+	return pin
+}
+
+// SYSTEM writes PaperboatSshd's files (Windows) only from sets the server signed for the machine the first set pinned,
+// at no lower installation generation and no older version. The login user sends the sets and controls the host
+// child, so nothing it says moves the pin: not another machine of its own account (exploit A: its CA with
+// principals=pb:B), and not a detour through another machine to reset the version floor (exploit B).
+func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
+	ca, attackerCA := testSSHCA(t), testSSHCA(t)
+	revoked := []string{"paperboat:user_a:session_a:m1"}
+	_, attacker, _ := ed25519.GenerateKey(nil)
+	good := authtest.CASet("m1", 2, 6, []string{ca}, revoked)
+	parts := strings.Split(authtest.SignCASet(good), ".")
+	stripped := good
+	stripped.RevokedKeyIDs = nil
+	strippedPayload, _ := json.Marshal(stripped)
+	expired := authtest.CASet("m1", 2, 7, []string{ca}, revoked)
+	expired.IssuedAt, expired.ExpiresAt = time.Now().Add(-3*time.Hour).Unix(), time.Now().Add(-2*time.Hour).Unix()
+
+	d, platform := sshKeysTestPaperboatd(t)
 	steps := []struct {
 		name   string
 		token  string
 		writes bool
 	}{
-		{"the server's current set", authtest.SignCASet(good), true},
-		{"a CA signed by another key", authtest.Sign(attacker, authtest.KeyID, wire.CASetType, authtest.CASet("m1", 2, 6, []string{ca}, nil)), false},
+		{"the first set pins the machine", authtest.SignCASet(good), true},
+		{"a CA signed by another key", authtest.Sign(attacker, authtest.KeyID, wire.CASetType, authtest.CASet("m1", 2, 7, []string{attackerCA}, nil)), false},
 		{"the revocation list stripped", parts[0] + "." + base64.RawURLEncoding.EncodeToString(strippedPayload) + "." + parts[2], false},
-		{"a replayed older version", authtest.SignCASet(authtest.CASet("m1", 2, 4, []string{ca}, nil)), false},
+		{"a replayed older version", authtest.SignCASet(authtest.CASet("m1", 2, 5, []string{ca}, nil)), false},
 		{"an expired set", authtest.SignCASet(expired), false},
-		{"another machine's set", authtest.SignCASet(authtest.CASet("m2", 2, 6, []string{ca}, nil)), false},
-		{"another installation's set", authtest.SignCASet(authtest.CASet("m1", 1, 6, []string{ca}, nil)), false},
-		{"unsigned JSON", `{"keys":["` + ca + `"],"principal":"pb:m1"}`, false},
+		{"exploit A: another machine of the account", authtest.SignCASet(authtest.CASet("m2", 1, 1, []string{attackerCA}, nil)), false},
+		{"exploit B: then the pinned machine's older set", authtest.SignCASet(authtest.CASet("m1", 2, 5, []string{ca}, nil)), false},
+		{"an older installation's set", authtest.SignCASet(authtest.CASet("m1", 1, 7, []string{ca}, nil)), false},
+		{"unsigned JSON", `{"keys":["` + attackerCA + `"],"principal":"pb:m2"}`, false},
 		{"the same set again", authtest.SignCASet(good), true},
 	}
 	for _, step := range steps {
@@ -68,9 +91,43 @@ func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
 			t.Fatalf("%s: wrote keys %v revoked %v", step.name, platform.keys, platform.revoked)
 		}
 	}
-	data, err := statedir.ReadRootFile(caSetAppliedFile(), 4<<10)
-	record, parseErr := auth.ParseCASetRecord(data)
-	if err != nil || parseErr != nil || record.LastVersion("m1") != 5 {
-		t.Fatalf("applied record %+v: %v %v", record, err, parseErr)
+	if pin := caSetPin(t); pin != (auth.CASetRecord{MachineID: "m1", Generation: 2, Version: 6}) {
+		t.Fatalf("pin %+v", pin)
+	}
+	// A reinstall over the machine moves its generation up; the pin follows, the version floor stays.
+	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(authtest.CASet("m1", 3, 6, []string{ca}, revoked))}); err != nil {
+		t.Fatalf("reinstalled machine: %v", err)
+	}
+	if pin := caSetPin(t); pin != (auth.CASetRecord{MachineID: "m1", Generation: 3, Version: 6}) {
+		t.Fatalf("pin after reinstall %+v", pin)
+	}
+	// Only an administrator's set-user clears the pin.
+	if err := clearCASetPin(); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(authtest.CASet("m2", 1, 1, []string{ca}, nil))}); err != nil {
+		t.Fatalf("first set after set-user: %v", err)
+	}
+}
+
+// The pin moves before the files are written: a failed write leaves the floor at the new set, so the set it replaced
+// cannot be replayed, and the same set passes when the write is retried.
+func TestPaperboatdPinsTheSetBeforeWritingIt(t *testing.T) {
+	ca := testSSHCA(t)
+	d, platform := sshKeysTestPaperboatd(t)
+	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(authtest.CASet("m1", 2, 6, []string{ca}, nil))}); err != nil {
+		t.Fatal(err)
+	}
+	platform.fail = errors.New("disk full")
+	newer := authtest.SignCASet(authtest.CASet("m1", 2, 7, []string{ca}, []string{"paperboat:user_a:session_a:m1"}))
+	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: newer}); !errors.Is(err, platform.fail) {
+		t.Fatalf("failed write: %v", err)
+	}
+	platform.fail = nil
+	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(authtest.CASet("m1", 2, 6, []string{ca}, nil))}); !errors.Is(err, auth.ErrCASetStale) {
+		t.Fatalf("the replaced set after a failed write: %v", err)
+	}
+	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: newer}); err != nil || len(platform.revoked) != 1 {
+		t.Fatalf("retried write: %v revoked %v", err, platform.revoked)
 	}
 }

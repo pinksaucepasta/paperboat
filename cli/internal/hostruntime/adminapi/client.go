@@ -54,7 +54,7 @@ func Call(ctx context.Context, request Request) (Response, error) {
 		return Response{}, errors.Join(errors.New("sending the request to the Paperboat service failed"), err, ctx.Err())
 	}
 	var response Response
-	if err := readMessage(conn, &response); err != nil {
+	if err := readMessage(conn, &response, MaxMessage); err != nil {
 		return Response{}, errors.Join(errors.New("the Paperboat service gave no answer"), err, ctx.Err())
 	}
 	return response, responseError(response)
