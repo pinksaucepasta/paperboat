@@ -1,0 +1,398 @@
+package flowlog
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
+)
+
+type fixture struct {
+	t                     *testing.T
+	store                 *db.DB
+	s                     string
+	owner, member, free   string
+	stranger, team        string
+	machine, freeMachine  string
+	srcMachine, session   string
+	ownerEndpoint, client string
+}
+
+func (f *fixture) exec(q string, args ...any) {
+	f.t.Helper()
+	if _, err := f.store.SQL().ExecContext(context.Background(), q, args...); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func openFixture(t *testing.T) *fixture {
+	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("requires isolated PostgreSQL")
+	}
+	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
+		t.Fatal(err)
+	}
+	store, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := db.Migrate(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	s := fmt.Sprint(time.Now().UnixNano())
+	f := &fixture{t: t, store: store, s: s, owner: "fl_owner_" + s, member: "fl_member_" + s, free: "fl_free_" + s, stranger: "fl_stranger_" + s,
+		team: "fl-team-" + s, machine: "fl_m_" + s, freeMachine: "fl_fm_" + s, srcMachine: "fl_src_" + s, session: "fl_session_" + s,
+		ownerEndpoint: "fl_cli_" + s, client: "fl_client_" + s}
+	t.Cleanup(func() {
+		for _, q := range []string{
+			`DELETE FROM paperboat.flow_events WHERE dst_machine_id LIKE 'fl\_%'||$1`,
+			`DELETE FROM paperboat.flow_ingest_hours WHERE machine_id LIKE 'fl\_%'||$1`,
+			`DELETE FROM paperboat.native_usage_authorities WHERE machine_id LIKE 'fl\_%'||$1`,
+			`DELETE FROM paperboat.user_machine_access_sessions WHERE id LIKE 'fl\_%'||$1`,
+			`DELETE FROM paperboat.cli_client_sessions WHERE id LIKE 'fl\_%'||$1`,
+			`DELETE FROM paperboat.peer_network_identities WHERE user_id LIKE 'fl\_%'||$1`,
+			`DELETE FROM paperboat.peer_endpoint_certificates WHERE user_id LIKE 'fl\_%'||$1`,
+			`DELETE FROM paperboat.user_machines WHERE id LIKE 'fl\_%'||$1`,
+			`DELETE FROM paperboat.billing_workspaces WHERE user_id LIKE 'fl\_%'||$1`,
+			`DELETE FROM paperboat.teams WHERE team_id LIKE 'fl-team-'||$1`,
+		} {
+			if _, err := store.SQL().ExecContext(context.Background(), q, s); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	for _, u := range []string{f.owner, f.member, f.free, f.stranger} {
+		f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, u)
+	}
+	// owner is on Pro (paid personal workspace); free is not.
+	f.exec(`INSERT INTO paperboat.billing_workspaces(id,user_id,state,quantity,period_start,period_end) VALUES('personal:'||$1,$1,'active',1,now()-interval '1 day',now()+interval '29 days')`, f.owner)
+	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, f.team, f.owner)
+	for _, m := range [][2]string{{f.machine, f.owner}, {f.freeMachine, f.free}, {f.srcMachine, f.member}} {
+		f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation,alias) VALUES($1,$2,$1,'linux','amd64','/workspace','online','occupied',true,1,$1||'-name')`, m[0], m[1])
+	}
+	// member's source machine endpoint and owner's CLI endpoint.
+	for _, e := range []struct{ user, endpoint, role string }{{f.member, f.srcMachine, "machine"}, {f.owner, f.ownerEndpoint, "cli"}} {
+		f.exec(`INSERT INTO paperboat.peer_endpoint_certificates(fingerprint,user_id,endpoint_id,role,generation,serial,certificate,quic_public_key,issued_at,expires_at,key_id,signer_public_key)
+VALUES(sha256(convert_to('q'||$2,'UTF8')),$1,$2,$3,1,1,decode(repeat('00',200),'hex'),sha256(convert_to('k'||$2,'UTF8')),now()-interval '1 minute',now()+interval '1 day','key',sha256(convert_to('k'||$2,'UTF8')))`, e.user, e.endpoint, e.role)
+		f.exec(`INSERT INTO paperboat.peer_network_identities(user_id,endpoint_id,role,machine_id,endpoint_generation,machine_generation,key_generation,wireguard_public_key,quic_certificate_fingerprint,virtual_address,created_at,updated_at)
+VALUES($1,$2,$3,CASE WHEN $3='machine' THEN $2 END,1,CASE WHEN $3='machine' THEN 1 ELSE 0 END,1,sha256(convert_to('wg'||$2,'UTF8')),sha256(convert_to('q'||$2,'UTF8')),('100.74.'||(abs(hashtext($2))%200)||'.'||(1+abs(hashtext($2||'x'))%200))::inet,now(),now())`, e.user, e.endpoint, e.role)
+	}
+	// member's terminal access to owner's personal machine, decided in the team (a machine shared into a team).
+	f.exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,$1,'Flows','desktop','linux',ARRAY['account:read'],'active',now(),now())`, f.client, f.member)
+	f.exec(`INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,helper_terminal_session_id,expires_at,created_at,capabilities,team_id) VALUES('control_plane_signed',$1,$2,$3,$2,$4,'','fixture',now()+interval '1 hour',now()-interval '1 hour',ARRAY['terminal']::text[],$5)`, f.session, f.machine, f.member, f.client, f.team)
+	return f
+}
+
+func (f *fixture) service(edit func(*config.Business)) *Service {
+	cfg := config.Default().Business
+	if edit != nil {
+		edit(&cfg)
+	}
+	return New(f.store, cfg)
+}
+
+var idCounter int
+
+func newID() string {
+	idCounter++
+	return fmt.Sprintf("%032x", idCounter+int(time.Now().UnixNano()%1e9)*1000)
+}
+
+func openFlow(now time.Time) nativeflow.Flow {
+	return nativeflow.Flow{ID: newID(), Outcome: "allowed", Consumer: "terminal", Mode: "direct", StartedAt: now.Add(-time.Minute), LastSeen: now, Count: 1}
+}
+
+type stored struct {
+	workspace                                 string
+	srcAccount, srcEmail, srcMachine, session sql.NullString
+	up, down                                  int64
+	final                                     sql.NullInt64
+	ended                                     sql.NullTime
+	path                                      string
+}
+
+func (f *fixture) row(machine, id string) (stored, bool) {
+	f.t.Helper()
+	var r stored
+	err := f.store.SQL().QueryRowContext(context.Background(), `SELECT workspace_id,src_account_id,src_email,src_machine_id,access_session_id,bytes_up,bytes_down,final_sequence,ended_at,path_mode FROM paperboat.flow_events WHERE flow_key=$1`, "h:"+machine+":"+id).
+		Scan(&r.workspace, &r.srcAccount, &r.srcEmail, &r.srcMachine, &r.session, &r.up, &r.down, &r.final, &r.ended, &r.path)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, false
+	}
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return r, true
+}
+
+func ingest(t *testing.T, s *Service, machine string, batch nativeflow.Batch) nativeflow.Receipt {
+	t.Helper()
+	receipt, err := s.Ingest(context.Background(), machine, 1, batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return receipt
+}
+
+func TestFlowIngestOnPostgres(t *testing.T) {
+	f := openFixture(t)
+	now := time.Now().UTC()
+
+	t.Run("validation rejects by index", func(t *testing.T) {
+		s := f.service(nil)
+		bad := func(edit func(*nativeflow.Flow)) nativeflow.Flow {
+			fl := openFlow(now)
+			fl.Outcome, fl.Reason = "denied", "scope"
+			edit(&fl)
+			return fl
+		}
+		ended := now.Add(-2 * time.Minute)
+		batch := nativeflow.Batch{Flows: []nativeflow.Flow{
+			bad(func(*nativeflow.Flow) {}), // 0 valid
+			bad(func(fl *nativeflow.Flow) { fl.ID = strings.ToUpper(fl.ID) }),
+			bad(func(fl *nativeflow.Flow) { fl.Outcome = "maybe" }),
+			bad(func(fl *nativeflow.Flow) { fl.Outcome = "allowed" }), // allowed with a reason
+			bad(func(fl *nativeflow.Flow) { fl.Reason = "policy" }),   // a server reason from a host
+			bad(func(fl *nativeflow.Flow) { fl.Consumer = "health_probe" }),
+			bad(func(fl *nativeflow.Flow) { fl.Target = "a\x00b" }),
+			bad(func(fl *nativeflow.Flow) { fl.Target = strings.Repeat("x", nativeflow.MaxTarget+1) }),
+			bad(func(fl *nativeflow.Flow) { fl.NodeID = "node" }), // direct with a node
+			bad(func(fl *nativeflow.Flow) { fl.LastSeen = now.Add(time.Hour) }),
+			bad(func(fl *nativeflow.Flow) { fl.LastSeen = now.Add(-8 * 24 * time.Hour); fl.StartedAt = fl.LastSeen }),
+			bad(func(fl *nativeflow.Flow) { fl.EndedAt = &ended; fl.CloseReason = "closed" }), // ended before start
+			bad(func(fl *nativeflow.Flow) { fl.CloseReason = "closed" }),                      // reason without end
+			bad(func(fl *nativeflow.Flow) { fl.Count = 0 }),
+			bad(func(fl *nativeflow.Flow) { fl.UploadBytes = -1 }),
+			bad(func(fl *nativeflow.Flow) { fl.PeerAccountID = "bad id" }),
+			bad(func(fl *nativeflow.Flow) { fl.Outcome, fl.Reason, fl.Count = "allowed", "", 2 }), // open coalesced row
+		}}
+		receipt := ingest(t, s, f.machine, batch)
+		if len(receipt.Rejected) != len(batch.Flows)-1 || receipt.Rejected[0] != 1 {
+			t.Fatalf("rejected %v of %d", receipt.Rejected, len(batch.Flows))
+		}
+		if _, ok := f.row(f.machine, batch.Flows[0].ID); !ok {
+			t.Fatal("the valid flow was not stored")
+		}
+		if _, err := s.Ingest(context.Background(), f.machine, 1, nativeflow.Batch{Flows: make([]nativeflow.Flow, nativeflow.MaxFlows+1)}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("oversized batch: %v", err)
+		}
+		if _, err := s.Ingest(context.Background(), f.machine, 1, nativeflow.Batch{Dropped: -1}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("negative dropped: %v", err)
+		}
+		// A machine of another generation (replaced) owns no flows.
+		if r := ingest(t, s, f.machine+"x", nativeflow.Batch{Flows: []nativeflow.Flow{openFlow(now)}}); len(r.Rejected) != 1 {
+			t.Fatalf("unknown machine: %v", r.Rejected)
+		}
+	})
+
+	t.Run("allowed flow needs an authority; workspace and source come from it", func(t *testing.T) {
+		s := f.service(nil)
+		none := openFlow(now)
+		none.AccessSessionID = "fl_nosuch_" + f.s
+		body := openFlow(now)
+		body.AccessSessionID, body.PeerEndpointID, body.PeerAccountID = f.session, f.srcMachine, f.stranger
+		foreign := openFlow(now)
+		foreign.AccessSessionID, foreign.PeerEndpointID = f.session, f.ownerEndpoint
+		wrongConsumer := openFlow(now)
+		wrongConsumer.AccessSessionID, wrongConsumer.Consumer = f.session, "exec"
+		receipt := ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{none, body, foreign, wrongConsumer}})
+		if fmt.Sprint(receipt.Rejected) != "[0 3]" {
+			t.Fatalf("rejected = %v, want [0 3]", receipt.Rejected)
+		}
+		if _, ok := f.row(f.machine, none.ID); ok {
+			t.Fatal("a flow without authority was stored")
+		}
+		got, _ := f.row(f.machine, body.ID)
+		// Shared machine: the owner's personal machine, decided in the team; the body's peer account is ignored.
+		if got.workspace != "team:"+f.team || got.srcAccount.String != f.member || got.srcEmail.String != f.member+"@example.test" || got.srcMachine.String != f.srcMachine || got.session.String != f.session {
+			t.Fatalf("allowed row = %+v", got)
+		}
+		got, _ = f.row(f.machine, foreign.ID)
+		if got.srcAccount.String != f.member || got.srcMachine.Valid {
+			t.Fatalf("an endpoint of another account named the source machine: %+v", got)
+		}
+	})
+
+	t.Run("denied flow source only when the endpoint is the account's", func(t *testing.T) {
+		s := f.service(nil)
+		deny := func(peer, endpoint string) nativeflow.Flow {
+			fl := openFlow(now)
+			fl.Outcome, fl.Reason, fl.PeerAccountID, fl.PeerEndpointID = "denied", "scope", peer, endpoint
+			return fl
+		}
+		own := deny(f.owner, f.ownerEndpoint)         // the machine's owner, from their CLI
+		claimed := deny(f.owner, f.srcMachine)        // a host naming the owner with member's endpoint
+		stranger := deny(f.stranger, f.ownerEndpoint) // not a member: the machine's own workspace, no source
+		anonymous := deny("", "")
+		receipt := ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{own, claimed, stranger, anonymous}})
+		if len(receipt.Rejected) != 0 {
+			t.Fatalf("rejected %v", receipt.Rejected)
+		}
+		for _, c := range []struct {
+			fl     nativeflow.Flow
+			source string
+		}{{own, f.owner}, {claimed, ""}, {stranger, ""}, {anonymous, ""}} {
+			got, _ := f.row(f.machine, c.fl.ID)
+			if got.workspace != "personal:"+f.owner || got.srcAccount.String != c.source || (c.source == "" && got.srcEmail.Valid) || !got.final.Valid || got.session.Valid {
+				t.Errorf("denied %s/%s = %+v", c.fl.PeerAccountID, c.fl.PeerEndpointID, got)
+			}
+		}
+	})
+
+	t.Run("upsert grows only and final rows never change", func(t *testing.T) {
+		s := f.service(nil)
+		fl := openFlow(now.Add(-time.Minute))
+		fl.AccessSessionID, fl.UploadBytes, fl.DownloadBytes = f.session, 10, 20
+		ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{fl}})
+		fl.UploadBytes, fl.DownloadBytes, fl.LastSeen, fl.Mode, fl.NodeID = 5, 30, now, "relay", "node-a"
+		ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{fl}})
+		got, _ := f.row(f.machine, fl.ID)
+		if got.up != 10 || got.down != 30 || got.final.Valid || got.ended.Valid || got.path != "relay" {
+			t.Fatalf("open row = %+v", got)
+		}
+		end := now
+		fl.EndedAt, fl.CloseReason, fl.UploadBytes = &end, "closed", 11
+		ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{fl}})
+		final, _ := f.row(f.machine, fl.ID)
+		if !final.final.Valid || !final.ended.Valid || final.up != 11 {
+			t.Fatalf("ended row = %+v", final)
+		}
+		fl.UploadBytes, fl.DownloadBytes = 99, 99
+		ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{fl}})
+		again, _ := f.row(f.machine, fl.ID)
+		if again.final != final.final || again.up != 11 || again.down != 30 {
+			t.Fatalf("a final row changed: %+v -> %+v", final, again)
+		}
+	})
+
+	t.Run("hourly cap counts the rows not logged", func(t *testing.T) {
+		// srcMachine is member's, a Free personal workspace: turn Free flow logs on for this case.
+		s := f.service(func(b *config.Business) { b.FlowRowsPerMachineHour, b.FlowRetentionFree = 2, 24*time.Hour })
+		var flows []nativeflow.Flow
+		for range 3 {
+			fl := openFlow(now)
+			fl.Outcome, fl.Reason = "denied", "credential"
+			flows = append(flows, fl)
+		}
+		// srcMachine has no rows yet this hour.
+		receipt := ingest(t, s, f.srcMachine, nativeflow.Batch{Flows: flows, Dropped: 5})
+		if len(receipt.Rejected) != 0 {
+			t.Fatalf("rejected %v", receipt.Rejected)
+		}
+		var rows int
+		var dropped int64
+		if err := f.store.SQL().QueryRow(`SELECT rows,dropped FROM paperboat.flow_ingest_hours WHERE machine_id=$1`, f.srcMachine).Scan(&rows, &dropped); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := f.row(f.srcMachine, flows[2].ID); ok || rows != 2 || dropped != 6 {
+			t.Fatalf("rows=%d dropped=%d third stored=%v", rows, dropped, ok)
+		}
+		// An update of a stored row is not a new row.
+		ingest(t, s, f.srcMachine, nativeflow.Batch{Flows: flows[:1]})
+		if err := f.store.SQL().QueryRow(`SELECT rows,dropped FROM paperboat.flow_ingest_hours WHERE machine_id=$1`, f.srcMachine).Scan(&rows, &dropped); err != nil || rows != 2 || dropped != 6 {
+			t.Fatalf("after replay rows=%d dropped=%d %v", rows, dropped, err)
+		}
+	})
+
+	t.Run("plan with flow logs off stores nothing", func(t *testing.T) {
+		s := f.service(func(b *config.Business) { b.FlowRetentionFree = 0 })
+		freeFlow, proFlow := openFlow(now), openFlow(now)
+		freeFlow.Outcome, freeFlow.Reason = "denied", "scope"
+		proFlow.Outcome, proFlow.Reason = "denied", "scope"
+		if r := ingest(t, s, f.freeMachine, nativeflow.Batch{Flows: []nativeflow.Flow{freeFlow}}); len(r.Rejected) != 0 {
+			t.Fatalf("a flow of a plan without flow logs was rejected: %v", r.Rejected)
+		}
+		if _, ok := f.row(f.freeMachine, freeFlow.ID); ok {
+			t.Fatal("a Free flow was stored with Free retention 0")
+		}
+		ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{proFlow}})
+		if _, ok := f.row(f.machine, proFlow.ID); !ok {
+			t.Fatal("a Pro flow was not stored")
+		}
+		// Server refusals follow the same switch.
+		if err := s.RecordServerDenied(context.Background(), f.freeMachine, f.stranger, "terminal", "machine_not_in_workspace", "personal:"+f.stranger, "k"); err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if err := f.store.SQL().QueryRow(`SELECT count(*) FROM paperboat.flow_events WHERE dst_machine_id=$1`, f.freeMachine).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("free server refusals stored: %d %v", n, err)
+		}
+	})
+
+	t.Run("server refusal is one final row per key", func(t *testing.T) {
+		s := f.service(nil)
+		for range 3 {
+			if err := s.RecordServerDenied(context.Background(), f.machine, f.member, "managed_ssh", "policy", "team:"+f.team, f.member+":managed_ssh:policy:1"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// Not an access-policy refusal: no flow.
+		if err := s.RecordServerDenied(context.Background(), f.machine, f.member, "terminal", "outside_token_scope", "team:"+f.team, "other"); err != nil {
+			t.Fatal(err)
+		}
+		// An outsider's refusal is in the machine's own workspace.
+		if err := s.RecordServerDenied(context.Background(), f.machine, f.stranger, "files", "machine_not_in_workspace", "personal:"+f.stranger, "outsider"); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := f.store.SQL().Query(`SELECT workspace_id,src_account_id,consumer,path_mode,reason,final_sequence IS NOT NULL FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server' ORDER BY id`, f.machine)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var got []string
+		for rows.Next() {
+			var ws, src, consumer, path, reason string
+			var final bool
+			if err := rows.Scan(&ws, &src, &consumer, &path, &reason, &final); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, fmt.Sprint(ws == "team:"+f.team, ws == "personal:"+f.owner, src == f.member, consumer, reason, final))
+		}
+		want := []string{"true false true ssh policy true", "false true false file_transfer machine_not_in_workspace true"}
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Fatalf("server rows = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("prune keeps each plan's window", func(t *testing.T) {
+		s := f.service(nil) // Free 0, Pro 30 d, Team 90 d
+		insert := func(key, workspace string, age time.Duration) {
+			f.exec(`INSERT INTO paperboat.flow_events(flow_key,workspace_id,dst_machine_id,consumer,path_mode,started_at,last_seen,outcome) VALUES($1,$2,$3,'terminal','direct',now()-$4::interval,now()-$4::interval,'allowed')`, "h:"+f.machine+":"+key, workspace, f.machine, fmt.Sprintf("%d seconds", int(age.Seconds())))
+		}
+		day := 24 * time.Hour
+		insert("team-old", "team:"+f.team, 91*day)
+		insert("team-kept", "team:"+f.team, 80*day)
+		insert("pro-old", "personal:"+f.owner, 31*day)
+		insert("pro-kept", "personal:"+f.owner, 20*day)
+		insert("free-old", "personal:"+f.free, time.Hour)
+		f.exec(`INSERT INTO paperboat.flow_ingest_hours(machine_id,hour,rows) VALUES($1,date_trunc('hour',now()-interval '100 days'),1)`, f.machine)
+		for {
+			n, err := s.Prune(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n < PruneBatch {
+				break
+			}
+		}
+		for key, want := range map[string]bool{"team-old": false, "team-kept": true, "pro-old": false, "pro-kept": true, "free-old": false} {
+			if _, ok := f.row(f.machine, key); ok != want {
+				t.Errorf("%s kept = %v, want %v", key, ok, want)
+			}
+		}
+		var hours int
+		if err := f.store.SQL().QueryRow(`SELECT count(*) FROM paperboat.flow_ingest_hours WHERE machine_id=$1 AND hour<now()-interval '99 days'`, f.machine).Scan(&hours); err != nil || hours != 0 {
+			t.Fatalf("old hour counters kept: %d %v", hours, err)
+		}
+	})
+}
