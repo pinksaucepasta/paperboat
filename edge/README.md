@@ -78,7 +78,7 @@ drains. Hosts move their carriers to the new process on their own.
 
 ```sh
 make check   # toolchain, dependency pins, source policy, metrics schema, fmt, vet, tests, build
-make build   # bin/paperboat-edge (CGO off, Go 1.27.4)
+make build   # bin/paperboat-edge (CGO off, Go 1.27.5)
 ```
 
 The workspace module includes the shared `relay/selfhost` runtime-file

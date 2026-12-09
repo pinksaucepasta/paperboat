@@ -69,6 +69,9 @@ trap 'rm -rf "$stage"; board_release' EXIT
 git archive "$full" -- . ':!console' ':!marketing' | tar x -C "$stage"
 # The checker is this checkout's hook, never the pushed commit's: an old copy there would check nothing.
 [ "$module" != prepush ] || cp "$tools/hooks/pre-push" "$stage/.pb-prepush-check"
+# The Go every host runs comes from this checkout's .go-version, through this checkout's tools/go-ensure.sh (an older pushed commit has neither).
+cp "$tools/go-ensure.sh" "$stage/.pb-go-ensure.sh"
+go_version=$(tr -d ' \t\r\n' < "$tools/../.go-version")
 
 echo "remote-test: syncing $sha to $host:pb-remote-test/$worktree" >&2
 ssh -o BatchMode=yes "$host" "mkdir -p pb-remote-test/$worktree"
@@ -87,7 +90,7 @@ printf -v quoted ' %q' "$@"
 # otherwise see an empty log for a run that failed before go test printed anything.
 rc=0
 ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 "$host" \
-  "cap=; systemctl --user show-environment >/dev/null 2>&1 && cap='systemd-run --user --scope -q -p MemoryMax=60%'; lock='flock -w 3600'; command -v flock >/dev/null || lock='lockf -t 3600'; GITHUB_SHA=$full \$cap \$lock \$HOME/pb-remote-test/host.lock bash -s -- $module $worktree$quoted" <<'REMOTE' || rc=$?
+  "cap=; systemctl --user show-environment >/dev/null 2>&1 && cap='systemd-run --user --scope -q -p MemoryMax=60%'; lock='flock -w 3600'; command -v flock >/dev/null || lock='lockf -t 3600'; GITHUB_SHA=$full GO_VERSION=$go_version \$cap \$lock \$HOME/pb-remote-test/host.lock bash -s -- $module $worktree$quoted" <<'REMOTE' || rc=$?
 set -euo pipefail
 umask 022 # a host default of 002 makes every t.TempDir group-writable, which the daemon socket check refuses
 module=$1 worktree=$2
@@ -95,9 +98,9 @@ shift 2
 if [ "$module" = cli ] && ! sudo -n true 2>/dev/null; then
   echo "remote-test: warning: $(hostname) has no passwordless sudo; cli root-updater and isolated-filesystem tests will fail here, run cli on tools/ci-test.sh or a host with passwordless sudo" >&2
 fi
-# GitHub hosted runner images keep Go in the tool cache instead.
-for toolcache in "$HOME"/hostedtoolcache/go/1.27.4/*/bin; do [ -d "$toolcache" ] && PATH=$toolcache:$PATH; done
-export PATH=$HOME/.local/go1.27.4/bin:$HOME/go-sdk-1.27.4/bin:$PATH GOTOOLCHAIN=local
+# Exactly the repo's Go (GO_VERSION from .go-version), cached per host in ~/.local/go<version>; a different Go on the host fails here, loudly.
+gobin=$(bash "$HOME/pb-remote-test/$worktree/.pb-go-ensure.sh") || exit 1
+export PATH=$gobin:$PATH GOTOOLCHAIN=local
 if [ "$module" = prepush ]; then
   # One cache for every lane's push checks, so they stay warm on a host.
   export GOCACHE=$HOME/.cache/go-build-prepush
