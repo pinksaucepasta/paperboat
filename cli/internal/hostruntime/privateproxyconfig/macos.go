@@ -6,10 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
-	"net/url"
 	"os"
-	"strconv"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
@@ -33,18 +30,11 @@ type macService struct {
 	Enabled   bool
 }
 
-// ownPAC is the one URL the guard installs (machineguard PreviewPACURL); any other PAC, even on the guard's own port, is
-// the user's or their company's.
-var ownPAC = url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(httptransport.PreviewPACPort)), Path: httptransport.PreviewPACPath}
-
-// foreign reports a PAC the user or their company enabled. Paperboat never writes such a service: replacing it sends
-// the machine DIRECT, which a TLS-inspecting company firewall blocks. Previews there go through that proxy.
+// foreign reports an auto-proxy the user or their company enabled, even one with no URL. Paperboat never writes such a
+// service: replacing it sends the machine DIRECT, which a TLS-inspecting company firewall blocks, and an empty prior
+// URL could not be written back. Previews there go through that proxy.
 func (s macService) foreign() bool {
-	if !s.Enabled || s.URL == "" {
-		return false
-	}
-	u, err := url.Parse(s.URL)
-	return err != nil || *u != ownPAC // whole parsed URL: userinfo, query or fragment make it foreign
+	return s.Enabled && !httptransport.IsOwnPAC(s.URL)
 }
 
 // priorForeign maps each service name to whether Paperboat left it alone at install.
@@ -119,14 +109,12 @@ func parseMacProxy(name, output string) (macService, error) {
 	return s, nil
 }
 
-func (a *MacOSAdapter) Install(ctx context.Context, pac string) (resultErr error) {
+// Install writes only the services the journaled prior says Paperboat manages: a second snapshot could disagree with
+// the journal (a company PAC turned off in between) and leave a write that Restore never undoes.
+func (a *MacOSAdapter) Install(ctx context.Context, prior json.RawMessage, pac string) (resultErr error) {
 	defer protectProxyResult(&resultErr)
-	raw, err := a.Snapshot(ctx)
-	if err != nil {
-		return err
-	}
 	var state macState
-	if err := json.Unmarshal(raw, &state); err != nil {
+	if err := json.Unmarshal(prior, &state); err != nil {
 		return err
 	}
 	var skipped []string

@@ -106,7 +106,7 @@ func TestWindowsPreservesMissingValueAndRejectsSystem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Install(context.Background(), "http://127.0.0.1:1/a.pac"); err != nil {
+	if err := a.Install(context.Background(), raw, "http://127.0.0.1:1/a.pac"); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Restore(context.Background(), raw); err != nil {
@@ -149,7 +149,8 @@ type macMutationRunner struct {
 	services []macService
 	failURL  string
 	external bool
-	written  map[string]bool // services that got a -set* command
+	written  map[string]bool       // services that got a -set* command
+	flip     map[string]macService // a service's state after its first read
 }
 
 func (r *macMutationRunner) Run(_ context.Context, _ string, args ...string) ([]byte, error) {
@@ -177,7 +178,12 @@ func (r *macMutationRunner) Run(_ context.Context, _ string, args ...string) ([]
 			if s.Enabled {
 				enabled = "Yes"
 			}
-			return []byte("URL: " + s.URL + "\nEnabled: " + enabled + "\n"), nil
+			out := []byte("URL: " + s.URL + "\nEnabled: " + enabled + "\n")
+			if next, ok := r.flip[s.Name]; ok {
+				*s = next
+				delete(r.flip, s.Name)
+			}
+			return out, nil
 		case "-setautoproxyurl":
 			if s.Name == "Ethernet" && args[2] == r.failURL {
 				if r.external {
@@ -411,6 +417,41 @@ func TestManagerMacOwnsOnlyTheExactGuardPAC(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(r.services, prior) || r.written["A"] || r.written["B"] || r.written["C"] {
+		t.Fatalf("restore: services=%+v written=%v", r.services, r.written)
+	}
+}
+
+// The journal's snapshot alone decides what Paperboat manages: a company PAC turned off right after it was read is
+// still left alone, so uninstall has nothing to undo there. An enabled auto-proxy with no URL is the user's too.
+func TestManagerMacInstallsFromTheJournaledSnapshot(t *testing.T) {
+	ctx := t.Context()
+	pac := "http://127.0.0.1:17391/proxy.pac"
+	turnedOff := macService{Name: "Wi-Fi", URL: "http://127.0.0.1:8899/proxy.pac", Enabled: false}
+	noURL := macService{Name: "Thunderbolt", Enabled: true}
+	r := &macMutationRunner{
+		services: []macService{{Name: "Wi-Fi", URL: turnedOff.URL, Enabled: true}, noURL, {Name: "Ethernet"}},
+		flip:     map[string]macService{"Wi-Fi": turnedOff},
+	}
+	adapter := NewMacOSAdapter(r)
+	var log bytes.Buffer
+	adapter.log = &log
+	m, _ := New(filepath.Join(t.TempDir(), "j"), adapter)
+	if err := m.Install(ctx, pac); err != nil {
+		t.Fatal(err)
+	}
+	managed := []macService{turnedOff, noURL, {Name: "Ethernet", URL: pac, Enabled: true}}
+	if !reflect.DeepEqual(r.services, managed) || r.written["Wi-Fi"] || r.written["Thunderbolt"] || !r.written["Ethernet"] {
+		t.Fatalf("services=%+v written=%v", r.services, r.written)
+	}
+	if got := log.String(); got != "private preview system proxy: company PAC left in place on Wi-Fi, Thunderbolt\n" {
+		t.Fatalf("log=%q", got)
+	}
+	r.written = nil
+	if err := m.Remove(ctx); err != nil {
+		t.Fatal(err)
+	}
+	restored := []macService{turnedOff, noURL, {Name: "Ethernet", URL: pac, Enabled: false}}
+	if !reflect.DeepEqual(r.services, restored) || r.written["Wi-Fi"] || r.written["Thunderbolt"] {
 		t.Fatalf("restore: services=%+v written=%v", r.services, r.written)
 	}
 }

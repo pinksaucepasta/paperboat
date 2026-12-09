@@ -45,7 +45,7 @@ func (a *LinuxAdapter) Snapshot(ctx context.Context) (resultValue json.RawMessag
 	}
 	return json.Marshal(linuxState{Mode: strings.TrimSpace(string(mode)), URL: strings.TrimSpace(string(url))})
 }
-func (a *LinuxAdapter) Install(ctx context.Context, pac string) (resultErr error) {
+func (a *LinuxAdapter) Install(ctx context.Context, _ json.RawMessage, pac string) (resultErr error) {
 	defer protectProxyResult(&resultErr)
 	if err := a.supported(); err != nil {
 		return err
