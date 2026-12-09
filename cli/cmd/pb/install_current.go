@@ -4,11 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"runtime"
 	"time"
-
-	"github.com/spf13/cobra"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
@@ -119,13 +116,4 @@ func daemonHealthy(snapshot localapi.Snapshot) bool {
 		}
 	}
 	return true
-}
-
-// writeAlreadyCurrent reports an update from a file that is already the active build: nothing changed.
-func writeAlreadyCurrent(command *cobra.Command, installed string, actual installsource.Source) error {
-	if updateJSON(command) {
-		return writeUpdateFromResult(command, actual.Version, installed, actual) // the same receipt, "changed": false
-	}
-	_, err := fmt.Fprintf(command.OutOrStdout(), "Paperboat %s is already installed; nothing changed.\n", actual.Version)
-	return err
 }

@@ -9,11 +9,9 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -92,44 +90,6 @@ func TestDeliveredReceiptWarningWriteFailureKeepsBothCausesInOneObservation(t *t
 	}
 	if !foundWarningCause || strings.Contains(strings.Join(fault.ErrorChain, ",")+fault.Cause+fault.ErrorType, "PRIVATE_RECEIPT_WARNING_WRITER") {
 		t.Fatalf("warning writer cause was not safely retained: %+v", fault)
-	}
-}
-
-func TestUpdateProgressCancellationJoinsWorkerAndOriginalFailure(t *testing.T) {
-	command, _, err := newRootCommand().Find([]string{"update"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	command.SetContext(ctx)
-	var warning bytes.Buffer
-	command.SetErr(&warning)
-	started, finished := make(chan struct{}), make(chan struct{})
-	done := make(chan error, 1)
-	go func() {
-		_, err := updateWithProgress(command, ctx, func(ctx context.Context) (updated.ControlResponse, error) {
-			close(started)
-			<-ctx.Done()
-			defer close(finished)
-			return updated.ControlResponse{}, syscall.EIO
-		})
-		done <- err
-	}()
-	<-started
-	cancel()
-	select {
-	case err := <-done:
-		if !errors.Is(err, syscall.EIO) {
-			t.Fatal("update cancellation lost original worker failure")
-		}
-		select {
-		case <-finished:
-		default:
-			t.Fatal("update cancellation left worker running")
-		}
-	case <-time.After(time.Second):
-		t.Fatal("update cancellation did not finish")
 	}
 }
 

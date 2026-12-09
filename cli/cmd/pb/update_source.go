@@ -1,12 +1,9 @@
 package main
 
 import (
-	"archive/tar"
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,129 +11,13 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
-	"github.com/pinksaucepasta/paperboat/cli/internal/liveconnections"
 	"github.com/spf13/cobra"
 )
-
-// updateOpenConnectionsFromFile keeps an installation from a file from silently ending open SSH
-// connections and access forwards, as the signed updater does: replacing the daemon closes them.
-// A daemon that cannot answer never blocks the install (the updater must work when the app is broken); the failed probe
-// is recorded (liveconnections.RecordUnconfirmed) so a session it cut can be explained.
-func updateOpenConnectionsFromFile(ctx context.Context) error {
-	open, err := updateDependenciesOf(ctx).openConnections(ctx)
-	if err != nil {
-		liveconnections.RecordUnconfirmed("pb update", err)
-		return nil
-	}
-	if open.Total() == 0 {
-		return nil
-	}
-	return updateOpenConnectionsRefusal{message: (&autoupdate.ActiveTerminalSessionsError{SSH: open.SSH, Forwards: open.Forwards}).Error()}
-}
-
-// updateCompletionFailure reports a step that failed after the update was installed.
-type updateCompletionFailure struct {
-	stage string
-	cause error
-}
-
-func (e updateCompletionFailure) Error() string {
-	return "Paperboat was updated, but the CLI could not " + e.stage + ". The new version is installed; run `pb doctor` to confirm it is healthy before retrying."
-}
-func (e updateCompletionFailure) Unwrap() error { return e.cause }
-
-func installStagedUpdateSource(command *cobra.Command, ctx context.Context, stagedPath string, force bool) error {
-	var source installsource.Source
-	var err error
-	executable, bundle := stagedPath, ""
-	if strings.EqualFold(filepath.Ext(stagedPath), ".pb-update") {
-		executable, bundle = "", stagedPath
-	} else {
-		if err = os.Chmod(executable, 0700); err != nil {
-			return err
-		}
-		source, err = updateDependenciesOf(ctx).inspect(ctx, executable)
-		if err != nil {
-			if ctx.Err() != nil {
-				return err
-			}
-			// A file that does not run as a Paperboat build (a text file, another program, a wrong platform) is the user's
-			// input, not an internal failure. A candidate that ran and failed is quoted (exit status and last stderr
-			// line), or its own reason is lost. A local failure (permission, disk) keeps its cause: retrying can fix it.
-			if !errors.Is(err, installsource.ErrInput) {
-				return err
-			}
-			detail := "the file is not a Paperboat executable, package or .pb-update bundle for this machine"
-			var probe *installsource.ProbeError
-			if errors.As(err, &probe) {
-				detail += "; " + probe.Error()
-			}
-			return commandRejection{reason: commandRejectUpdateSource, detail: detail}
-		}
-	}
-	if bundle != "" {
-		if made, wrong := bundleMadeForOtherOS(bundle, runtime.GOOS); wrong {
-			return commandRejection{reason: commandRejectUpdateSource, detail: "this .pb-update bundle was made on " + made + " and this machine is " + runtime.GOOS + "; run `pb update bundle` on a " + runtime.GOOS + " machine"}
-		}
-	}
-	if !force {
-		if refusal := updateOpenConnectionsFromFile(ctx); refusal != nil {
-			return refusal
-		}
-	}
-	var current bool
-	installed, err := updateDependenciesOf(ctx).install(withCurrentCheck(ctx, &current), executable, source, bundle, force, selectedInstallServer(command))
-	if err != nil {
-		if errors.Is(err, hostdproto.ErrMaintenanceBusy) {
-			return finishingUpdateRefusal(ctx, err)
-		}
-		return err
-	}
-	// The installation is committed here. A failure below must say so, because
-	// the generic failure text invites a retry of an update that already landed.
-	canonical, err := filepath.EvalSymlinks(installed)
-	if err != nil {
-		return updateCompletionFailure{stage: "locate the installed executable", cause: err}
-	}
-	actual, err := updateDependenciesOf(ctx).inspect(ctx, canonical)
-	if err != nil {
-		return updateCompletionFailure{stage: "verify the installed executable", cause: err}
-	}
-	if bundle != "" {
-		// The bundle keeps the machine's own automatic-update setting, which this process cannot see: not reported.
-		actual.Distribution = installsource.Official
-	}
-	if current {
-		return writeAlreadyCurrent(command, installed, actual)
-	}
-	return writeUpdateFromResult(command, buildinfo.Version, installed, actual)
-}
-
-// writeUpdateFromResult says what the install did. Installing the build that is already
-// running replaces its files with identical ones, which is not an update.
-func writeUpdateFromResult(command *cobra.Command, previousVersion, installed string, actual installsource.Source) error {
-	changed := actual.Version != previousVersion
-	if updateJSON(command) {
-		result := map[string]any{"executable": installed, "version": actual.Version, "previous_version": previousVersion, "changed": changed, "distribution": actual.Distribution, "sha256": actual.SHA256, "enrollment": "unchanged"}
-		if actual.Distribution != installsource.Official {
-			result["automatic_update_checks"] = actual.AutomaticUpdates
-		}
-		return writeCLIJSON(command.OutOrStdout(), result)
-	}
-	if !changed {
-		_, err := fmt.Fprintf(command.OutOrStdout(), "Paperboat is already on %s; reinstalled it from the supplied file.\n", actual.Version)
-		return err
-	}
-	_, err := fmt.Fprintf(command.OutOrStdout(), "Updated Paperboat from %s to %s.\n", previousVersion, actual.Version)
-	return err
-}
 
 func updateBundleCommand() *cobra.Command {
 	command := &cobra.Command{Use: "bundle --output <file.pb-update>", Short: "Save an official update and its signed proof for offline installation", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
@@ -189,47 +70,6 @@ func bundleExportError(err error) error {
 	return err
 }
 
-// installOfficialBundle installs the signed official release as a bundle, verified like `pb update --from <bundle>`.
-// force moves a custom installation to official bytes; a custom runtime still cannot enable automatic updates or
-// select arbitrary release URLs. A non-empty checkedVersion binds the install to the release that was checked: a bundle
-// of another version (the release moved on, or a different one resolved) installs nothing.
-func installOfficialBundle(command *cobra.Command, ctx context.Context, force bool, checkedVersion string) error {
-	directory, err := os.MkdirTemp("", "paperboat-official-update-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(directory)
-	bundle := filepath.Join(directory, "release.pb-update")
-	exported, err := updateDependenciesOf(ctx).exportBundle(ctx, filepath.Join(directory, "proof"), bundle)
-	if err != nil {
-		return bundleExportError(err)
-	}
-	if checkedVersion != "" && exported != checkedVersion {
-		return commandRejection{reason: commandRejectUpdateSource, detail: "the signed release changed while updating (checked " + checkedVersion + ", fetched " + exported + "); nothing was installed, run `pb update` again"}
-	}
-	return installStagedUpdateSource(command, ctx, bundle, force)
-}
-
-// exportOfficialBundle saves the signed release as a bundle and returns its version.
-func exportOfficialBundle(ctx context.Context, proofDirectory, output string) (string, error) {
-	repository, err := buildinfo.ReleaseRepository()
-	if err != nil {
-		return "", err
-	}
-	index, err := bootstrap.ExportUpdateBundle(ctx, repository, proofDirectory, output, nil, time.Now())
-	return index.Version, err
-}
-
-// finishingUpdateRefusal refuses an install that hostd's maintenance lock turned away, naming the activation that
-// holds it when the updater says which one.
-func finishingUpdateRefusal(ctx context.Context, cause error) error {
-	response, err := updaterActivation(ctx)
-	if err != nil || response.Transaction.CandidateVersion == "" {
-		return commandRejection{reason: commandRejectUpdateBusy, cause: cause}
-	}
-	return activationRefusal(response, cause)
-}
-
 // activationRefusal says an update is being activated (the JSON code stays update_busy).
 func activationRefusal(response updated.ControlResponse, cause error) error {
 	update := "an update"
@@ -242,22 +82,6 @@ func activationRefusal(response updated.ControlResponse, cause error) error {
 	}
 	finishing := strings.TrimPrefix(activationFinishingText(state.HealthDeadline, time.Now()), "installed, ")
 	return commandRejection{reason: commandRejectUpdateActivating, cause: cause, detail: "A" + update[1:] + " is in progress: " + finishing + ". Run `pb update status` to follow it, and `pb update` again once it has finished."}
-}
-
-// sameActivationResult is the result of the activation in its stability window when it installs the signed release a
-// new `pb update` would install: the rerun of an interrupted update reports it as the first run did, instead of busy.
-func sameActivationResult(ctx context.Context) (updateResult, bool) {
-	response, err := updaterActivation(ctx)
-	state := response.Transaction
-	// A failed activation (TO's health check failed; the helper is rolling back) is no result to report as pending:
-	// Windows reports it as ActivationFailure, the Unix journal (also a removed machine's pending status) as Failure.
-	if err != nil || !response.Activating || response.ActivationFailure != "" || state.Failure != "" || state.Quarantined || state.CandidateVersion == "" || activationOverdue(state, time.Now()) {
-		return updateResult{}, false
-	}
-	if version, err := updateDependenciesOf(ctx).releaseVersion(ctx); err != nil || version != state.CandidateVersion {
-		return updateResult{}, false
-	}
-	return updateResult{PreviousVersion: buildinfo.Version, Version: state.CandidateVersion, ActivationPending: true, HealthDeadline: state.HealthDeadline}, true
 }
 
 // activationWindow is the signed stability window (releasepolicy StabilityWindowSeconds) that bounds an activation;
@@ -346,39 +170,4 @@ func fetchSignedReleaseVersion(ctx context.Context) (string, error) {
 	defer os.RemoveAll(directory)
 	index, err := bootstrap.FetchVerifiedReleaseIndex(ctx, repository, directory, nil, time.Now())
 	return index.Version, err
-}
-
-// bundleMadeForOtherOS tells from the file magic of the executable inside a .pb-update bundle (which records no platform) that it was made
-// on another OS than `current`. A bundle it cannot read, or an executable of an unknown kind, is left to the signature checks.
-func bundleMadeForOtherOS(path, current string) (made string, wrong bool) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", false
-	}
-	defer file.Close()
-	archive := tar.NewReader(file)
-	for {
-		header, err := archive.Next()
-		if err != nil {
-			return "", false
-		}
-		if strings.HasPrefix(header.Name, "metadata/") {
-			continue
-		}
-		magic := make([]byte, 4)
-		if _, err := io.ReadFull(archive, magic); err != nil {
-			return "", false
-		}
-		switch {
-		case bytes.Equal(magic, []byte("\x7fELF")):
-			made = "linux"
-		case bytes.Equal(magic, []byte{0xcf, 0xfa, 0xed, 0xfe}), bytes.Equal(magic, []byte{0xca, 0xfe, 0xba, 0xbe}):
-			made = "darwin"
-		case bytes.Equal(magic[:2], []byte("MZ")):
-			made = "windows"
-		default:
-			return "", false
-		}
-		return made, made != current
-	}
 }

@@ -1,14 +1,11 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -17,26 +14,13 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	service "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selfupdate"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
-
-type updateResult struct {
-	PreviousVersion   string `json:"previous_version"`
-	Version           string `json:"version"`
-	CLIUpdated        bool   `json:"cli_updated"`
-	RuntimeUpdated    bool   `json:"runtime_updated"`
-	ActivationPending bool   `json:"activation_pending,omitempty"`
-	// HealthDeadline: when the pending activation's health check ends, if the updater knows it.
-	HealthDeadline time.Time `json:"health_deadline,omitempty"`
-}
 
 func updateCommand() *cobra.Command {
 	command := &cobra.Command{Use: "update", Short: "Update pb from the signed Paperboat release", Args: commandArgs(cobra.NoArgs), RunE: actionUpdate}
@@ -48,10 +32,7 @@ func updateCommand() *cobra.Command {
 	check.Flags().Bool("json", false, "print JSON")
 	status := &cobra.Command{Use: "status", Short: "Show installed Paperboat update state", Args: commandArgs(cobra.NoArgs), RunE: actionUpdateStatus}
 	status.Flags().Bool("json", false, "print JSON")
-	command.Flags().String("approve", "", "install the exact downloaded candidate ID after reviewing it")
-	download := &cobra.Command{Use: "download", Short: "Download and verify an update without installing it", Args: commandArgs(cobra.NoArgs), RunE: actionUpdateDownload}
-	download.Flags().Bool("json", false, "print JSON")
-	command.AddCommand(check, status, download, updateSettingsCommand(), updateBundleCommand())
+	command.AddCommand(check, status, updateSettingsCommand(), updateBundleCommand())
 	return command
 }
 
@@ -167,218 +148,21 @@ func signedUpdateAvailable(installed, latest string) (bool, error) {
 	return comparison > 0, nil
 }
 
-func daemonSnapshotAvailable(snapshot localapi.Snapshot) bool {
-	return snapshot.DaemonVersion != "" && (snapshot.DaemonState == "ready" || snapshot.DaemonState == "degraded")
-}
-
-func actionUpdateDownload(command *cobra.Command, _ []string) error {
-	// The wait comes before the work deadline starts: an activation may take most of its 10 minutes.
-	if err := waitForActivation(command, command.Context()); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(command.Context(), 15*time.Minute)
-	defer cancel()
-	client, err := newUpdateControlClient(ctx, 15*time.Minute)
-	if err != nil {
-		return err
-	}
-	response, err := updateWithProgress(command, ctx, client.Download)
-	if err != nil {
-		return updateControlFailure("download signed update", err)
-	}
-	return writeDownloadedUpdate(command, response)
-}
-
-func writePreparedUpdate(command *cobra.Command, candidate *workerupdate.PreparedCandidate) {
-	fmt.Fprintf(command.OutOrStdout(), "Downloaded Paperboat %s (%s/%s, %d bytes).\nSHA256: %s\n", candidate.Version, candidate.Platform, candidate.Architecture, candidate.Length, candidate.SHA256)
-	fmt.Fprintf(command.OutOrStdout(), "Review this update, then install with:\n  pb update --approve %s\n", candidate.ID)
-	if candidate.OwnerMaintenance {
-		fmt.Fprintln(command.OutOrStdout(), "This update replaces the process owner. Installation waits for protected sessions to close. Use --force only to permit interruption.")
-	} else {
-		fmt.Fprintln(command.OutOrStdout(), "Installation briefly interrupts active connections. Running shells and commands stay alive while clients reconnect.")
-	}
-}
-
-// updateNeedsPrompt reports whether `pb update` asks before installing: only in a terminal, without --yes, --force or
-// --json (like `tailscale update`, an unattended run proceeds).
-func updateNeedsPrompt(command *cobra.Command, ctx context.Context, force bool) bool {
-	yes, _ := command.Flags().GetBool("yes")
-	return !force && !yes && !updateJSON(command) && updateDependenciesOf(ctx).inputIsTerminal(command)
-}
-
-// askUpdateInstall asks with the default Yes: an empty answer installs.
-func askUpdateInstall(command *cobra.Command, version string) (bool, error) {
-	fmt.Fprintf(command.OutOrStdout(), "Install Paperboat %s now? [Y/n] ", version)
-	answer, err := bufio.NewReader(io.LimitReader(command.InOrStdin(), 128)).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return false, fmt.Errorf("read update approval: %w", err)
-	}
-	answer = strings.TrimSpace(strings.ToLower(answer))
-	return answer == "" || answer == "y" || answer == "yes", nil
-}
-
-// updatePendingEnrollmentInstall installs the signed release when it is newer than this build; the check is the same
-// signed metadata read `pb update check` makes. It follows the rules of a downloaded candidate: a terminal asks first
-// (default Yes), unattended, --json and --yes runs proceed. The bundle is bound to the version checked here.
-func updatePendingEnrollmentInstall(command *cobra.Command, ctx context.Context, client *updated.Client, force bool) error {
-	latest, err := checkSignedRelease(ctx, client)
-	if err != nil {
-		return updateControlFailure("check with the Paperboat updater", err)
-	}
-	available, err := signedUpdateAvailable(buildinfo.Version, latest)
-	if err != nil {
-		return fmt.Errorf("validate signed update version: %w", err)
-	}
-	if !available {
-		return writeDownloadedUpdate(command, updated.ControlResponse{})
-	}
-	if updateNeedsPrompt(command, ctx, force) {
-		approved, err := askUpdateInstall(command, latest)
-		if err != nil {
-			return err
-		}
-		if !approved {
-			fmt.Fprintln(command.OutOrStdout(), "The update was not installed.")
-			return nil
-		}
-	}
-	return installOfficialBundle(command, ctx, force, latest)
-}
-
-func writeDownloadedUpdate(command *cobra.Command, response updated.ControlResponse) error {
-	if updateJSON(command) {
-		return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": response})
-	}
-	if response.Candidate != nil {
-		writePreparedUpdate(command, response.Candidate)
-	} else {
-		fmt.Fprintln(command.OutOrStdout(), "Paperboat is up to date.")
-	}
-	return nil
-}
-
 func updateInputIsTerminal(command *cobra.Command) bool {
 	input, ok := command.InOrStdin().(*os.File)
 	return ok && term.IsTerminal(int(input.Fd()))
 }
 
-// updateApprovalIDPattern is the shape of a candidate ID: the updater refuses anything else, and the user is told so before
-// any request is made.
-var updateApprovalIDPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
-
 func actionUpdate(command *cobra.Command, _ []string) error {
-	// The signed release is paperboatd's job (rootupdate): plain `pb update` asks for it now and --from names a local
-	// release file for it to verify and install. --approve keeps its own path. TODO(l9-p7): fold --approve in.
+	// The signed release is paperboatd's job (rootupdate): plain `pb update` asks it to install now, --from names a
+	// local release file for it to verify and install.
 	if err := refuseInvalidGivenServer(command); err != nil {
 		return err
 	}
-	from, _ := command.Flags().GetString("from")
-	approval, _ := command.Flags().GetString("approve")
-	switch {
-	case from != "" && approval != "":
-		return commandRejection{reason: commandRejectUpdateFlags}
-	case from != "":
+	if from, _ := command.Flags().GetString("from"); from != "" {
 		return adminUpdateFrom(command, from)
-	case approval == "":
-		return adminUpdate(command, adminapi.OpUpdateNow, 17*time.Minute+30*time.Second)
 	}
-	if err := refuseInvalidGivenServer(command); err != nil {
-		return err
-	}
-	force, _ := command.Flags().GetBool("force")
-	approvalID := approval
-	if approvalID != "" && !updateApprovalIDPattern.MatchString(approvalID) {
-		return commandRejection{reason: commandRejectUpdateApprovalID}
-	}
-	if activating, response := updateActivating(command.Context()); activating {
-		// A rerun (an interrupted `pb update`) of the activation in its stability window gets that activation's result;
-		// an explicit approval or a failing activation is refused at once. Any other update waits for it below.
-		if approvalID == "" {
-			if result, same := sameActivationResult(command.Context()); same {
-				return writeUpdateResult(command, result, result.Version)
-			}
-		}
-		if approvalID != "" || response.ActivationFailure != "" || response.Transaction.Failure != "" {
-			return activationRefusal(response, hostdproto.ErrMaintenanceBusy)
-		}
-	}
-	// The wait comes before the work deadline starts: an activation may take most of its 10 minutes.
-	if err := waitForActivation(command, command.Context()); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(command.Context(), 15*time.Minute)
-	defer cancel()
-	client, err := newUpdateControlClient(ctx, 15*time.Minute)
-	if err != nil {
-		return err
-	}
-	targetVersion := ""
-	if approvalID == "" {
-		response, err := updateWithProgress(command, ctx, client.Download)
-		if err != nil {
-			var controlErr *updated.ControlError
-			if force && errors.As(err, &controlErr) && controlErr.Code == "custom_installation" {
-				return installOfficialBundle(command, ctx, true, "")
-			}
-			// Updating is fetching the signed public release, not an account feature: an install whose enrollment is still
-			// pending cannot take the updater's prepared update (it would replace the slot the enrollment commit verifies),
-			// so it installs the same signed bundle through the supplied-install transaction, which keeps the enrollment
-			// pending and re-points it at the new slot.
-			if errors.As(err, &controlErr) && controlErr.Code == "installation_pending" || errors.Is(err, updated.ErrUnavailable) && updaterNotInstalled(ctx) {
-				return updatePendingEnrollmentInstall(command, ctx, client, force)
-			}
-			return updateControlFailure("download signed update", err)
-		}
-		if response.Candidate == nil {
-			return writeDownloadedUpdate(command, response)
-		}
-		if updateNeedsPrompt(command, ctx, force) {
-			writePreparedUpdate(command, response.Candidate)
-			approved, err := askUpdateInstall(command, response.Candidate.Version)
-			if err != nil {
-				return err
-			}
-			if !approved {
-				fmt.Fprintln(command.OutOrStdout(), "Update remains downloaded; installation was not requested.")
-				return nil
-			}
-		}
-		approvalID, targetVersion = response.Candidate.ID, response.Candidate.Version
-	}
-	if refusal := refuseSignedUpdateWhileConnectionsOpen(ctx, runtime.GOOS, force); refusal != nil {
-		return refusal
-	}
-	response, err := updateWithProgress(command, ctx, func(ctx context.Context) (updated.ControlResponse, error) {
-		return client.Install(ctx, approvalID, force)
-	})
-	if err != nil {
-		return withQuarantinedVersion(updateControlFailure("install approved update", err), targetVersion)
-	}
-	var snapshot *localapi.Snapshot
-	if response.Updated && !response.Pending {
-		if value, err := updateDependenciesOf(ctx).daemonSnapshot(ctx); err == nil {
-			snapshot = &value
-		}
-	}
-	return writeUpdateResult(command, updateCommandResult(buildinfo.Version, response, snapshot), response.Version)
-}
-
-// refuseSignedUpdateWhileConnectionsOpen is the Windows counterpart of the Unix updater's own refusal: replacing the
-// daemon ends open `pb ssh` connections and access forwards, so a manual update says so first and --force overrides.
-// Unix refuses inside the updater service, which the Windows service (a different account) cannot ask for the user's
-// connections; an automatic Windows update is checked by the updater service itself (updated.refuseWhileConnectionsAreOpen),
-// and a probe that cannot answer proceeds in both and is recorded (liveconnections.RecordUnconfirmed).
-func refuseSignedUpdateWhileConnectionsOpen(ctx context.Context, goos string, force bool) error {
-	if goos != "windows" || force {
-		return nil
-	}
-	return updateOpenConnectionsFromFile(ctx)
-}
-
-func updateCommandResult(previousVersion string, response updated.ControlResponse, snapshot *localapi.Snapshot) updateResult {
-	completed := response.Updated && !response.Pending
-	runtimeUpdated := completed && snapshot != nil && daemonSnapshotAvailable(*snapshot) && snapshot.DaemonVersion == response.Version
-	return updateResult{PreviousVersion: previousVersion, Version: response.Version, CLIUpdated: completed, RuntimeUpdated: runtimeUpdated, ActivationPending: response.Pending, HealthDeadline: response.Transaction.HealthDeadline}
+	return adminUpdate(command, adminapi.OpUpdateNow, 17*time.Minute+30*time.Second)
 }
 
 // activationFinishingText says what a pending activation is doing and roughly when it ends. Without a
@@ -396,71 +180,9 @@ func activationFinishingText(deadline, now time.Time) string {
 	return fmt.Sprintf("%s (about %d minutes left)", text, int((left+time.Minute-1)/time.Minute))
 }
 
-// updateWithProgress keeps the control protocol single-response and bounded,
-// while making the deliberately long health-monitoring hold visible to human
-// users. JSON mode remains machine-clean: progress is omitted entirely.
-func updateWithProgress(command *cobra.Command, ctx context.Context, update func(context.Context) (updated.ControlResponse, error)) (updated.ControlResponse, error) {
-	if update == nil {
-		return updated.ControlResponse{}, errors.New("update operation is unavailable")
-	}
-	if updateJSON(command) {
-		return update(ctx)
-	}
-	endStep := hostruntimecmd.StartWaitStep(command.ErrOrStderr(), "Processing the signed Paperboat update...")
-	type result struct {
-		response updated.ControlResponse
-		err      error
-	}
-	resultCh := make(chan result, 1)
-	go func() {
-		response, err := update(ctx)
-		resultCh <- result{response: response, err: err}
-	}()
-	for {
-		select {
-		case result := <-resultCh:
-			endStep(result.err == nil)
-			return result.response, result.err
-		case <-ctx.Done():
-			// The control client closes its connection on cancellation, so its result follows at once; a call
-			// that does not is abandoned after the grace instead of holding the CLI past its deadline.
-			grace := time.NewTimer(timingsOf(ctx).updateCancelGrace)
-			defer grace.Stop()
-			defer endStep(false)
-			select {
-			case finished := <-resultCh:
-				return finished.response, errors.Join(finished.err, ctx.Err())
-			case <-grace.C:
-				return updated.ControlResponse{}, ctx.Err()
-			}
-		}
-	}
-}
-
 func updateJSON(command *cobra.Command) bool {
 	jsonOutput, _ := command.Flags().GetBool("json")
 	return jsonOutput
-}
-
-func writeUpdateResult(command *cobra.Command, result updateResult, version string) error {
-	jsonOutput, _ := command.Flags().GetBool("json")
-	if jsonOutput {
-		return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": result})
-	}
-	if result.ActivationPending {
-		fmt.Fprintf(command.OutOrStdout(), "Paperboat %s is %s. Run `pb update status` to confirm completion.\n", version, activationFinishingText(result.HealthDeadline, time.Now()))
-		return nil
-	}
-	if !result.CLIUpdated && !result.RuntimeUpdated {
-		fmt.Fprintf(command.OutOrStdout(), "pb %s is already up to date.\n", version)
-		return nil
-	}
-	if result.CLIUpdated && !result.RuntimeUpdated {
-		fmt.Fprintf(command.OutOrStdout(), "Updated pb to %s.\n", version)
-		return nil
-	}
-	fmt.Fprintf(command.OutOrStdout(), "Updated Paperboat runtime to %s.\n", version)
-	return nil
 }
 
 func newUpdateControlClient(ctx context.Context, timeout time.Duration) (*updated.Client, error) {
@@ -561,15 +283,4 @@ func (e updateOpenConnectionsRefusal) Error() string { return e.message }
 // forwards are open; its message already says how many and what to do.
 func openConnectionsRefusal(failure *updated.ControlError) bool {
 	return failure != nil && failure.Code == "active_terminal_sessions" && strings.HasPrefix(failure.Message, "Paperboat is busy:")
-}
-
-// withQuarantinedVersion names the refused version in a release_quarantined refusal: the CLI knows which candidate it
-// asked to install, so the message needs no updater protocol field.
-func withQuarantinedVersion(err error, version string) error {
-	var rejection commandRejection
-	if version == "" || !errors.As(err, &rejection) || rejection.reason != commandRejectReleaseQuarantined {
-		return err
-	}
-	rejection.detail = version
-	return rejection
 }

@@ -224,11 +224,10 @@ for reproducible output. No separate hand-maintained command inventory is used.
 ## Updates
 
 `pb update check` checks signed release metadata without changing the installation.
-`pb update download` downloads and verifies an available release without running it.
-Review the reported version, platform, size and SHA-256 digest, then install with
-`pb update --approve <candidate-id>`. `pb update` installs the newest release; in a
-terminal it asks first (default yes), and `--yes`, `--json` and noninteractive use
-install without asking. While an earlier update is still activating, it waits.
+`pb update` asks the Paperboat service to install the newest signed release now: it
+downloads it, verifies its signature, length and SHA-256 before touching the installed
+`pb`, swaps it in and restarts, and puts the previous version back if the new one does
+not become healthy.
 
 `pb update --from PATH_OR_HTTPS_URL` installs a local or HTTPS executable, package or
 verified offline bundle; `pb update bundle` saves an official update with its signed
@@ -250,9 +249,7 @@ pb update settings --auto=true     # enable them again
 ```
 
 With automatic updates off, availability checks continue while downloads and
-installation wait for manual action. The manual `pb update check`, `download`, and
-`--approve` flows remain available; `pb update download` stages a verified release
-without installing it.
+installation wait for manual action; `pb update check` and `pb update` remain available.
 
 A manual update refuses to run while it would end work it cannot keep: with open SSH
 connections or port forwards it says "Paperboat is busy: N open SSH connections. Wait, close

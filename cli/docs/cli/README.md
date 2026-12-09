@@ -301,7 +301,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb update](pb_update.md) | Update pb from the signed Paperboat release |
 | [pb update bundle](pb_update_bundle.md) | Save an official update and its signed proof for offline installation |
 | [pb update check](pb_update_check.md) | Check the signed Paperboat release without installing it |
-| [pb update download](pb_update_download.md) | Download and verify an update without installing it |
 | [pb update settings](pb_update_settings.md) | View or change automatic update settings |
 | [pb update status](pb_update_status.md) | Show installed Paperboat update state |
 | [pb version](pb_version.md) | Print the pb version |

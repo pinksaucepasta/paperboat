@@ -210,9 +210,6 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		if changed {
 			result.StateChanged = true
 		}
-	case updateCompletionFailure:
-		result.Code, result.Category, result.StateChanged = "update_installed_unverified", "local_io", true
-		result.Recovery = "Run pb doctor to confirm the new version is healthy; do not repeat the update."
 	case *api.APIError:
 		if failure.owner != typed || failure.apiCauseInvalid {
 			break
@@ -315,17 +312,9 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 				result.Code, result.StateChanged, result.Retryable = "insufficient_disk_space", false, false
 				result.Recovery = "Free disk space on the disk that holds the Paperboat installation, then retry."
 			}
-			if typed.reason == commandRejectUpdateApprovalID {
-				result.Code, result.Category, result.StateChanged, result.Retryable = "invalid_update_approval", "usage", false, false
-				result.Recovery = "Run `pb update` to download and review the current update, then install it with `pb update --approve <id>`."
-			}
 			if typed.reason == commandRejectUpdateSource {
 				result.Code, result.Category, result.StateChanged, result.Retryable = "update_source_unreadable", "usage", false, false
 				result.Recovery = "Give --from the path of an executable, package or .pb-update bundle, or an HTTPS URL."
-			}
-			if typed.reason == commandRejectUpdateFlags {
-				result.Code, result.Category, result.StateChanged, result.Retryable = "conflicting_update_flags", "usage", false, false
-				result.Recovery = "Run `pb update --from <path-or-URL>` or `pb update --approve <id>`, not both."
 			}
 			if typed.reason == commandRejectUpdateUnpaired {
 				result.Code, result.StateChanged, result.Retryable = "machine_not_paired", false, false

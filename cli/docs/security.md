@@ -82,8 +82,7 @@ terminal or file contents.
 After the first installation, `pb` updates itself from signed (TUF) release metadata. Before anything is
 replaced it checks the signature, the length and SHA-256 of the file, and that the version is not older
 than the one installed. By default updates install at 04:00 local time; `pb update settings` changes that
-or turns automatic updates off, and `pb update check` and `pb update download` let you look at a release
-first. The first installation trusts the installer's HTTPS origin and its pinned hash; see
+or turns automatic updates off, and `pb update check` lets you look at a release first. The first installation trusts the installer's HTTPS origin and its pinned hash; see
 [install.md](install.md).
 
 ## What Paperboat cannot protect

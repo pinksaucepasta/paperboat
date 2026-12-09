@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -21,8 +20,6 @@ import (
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -152,40 +149,6 @@ func TestUpdateCommandContract(t *testing.T) {
 	}
 }
 
-func TestUpdateWithProgressReportsHumanProgressOnStderr(t *testing.T) {
-	command, _, err := newRootCommand().Find([]string{"update"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	command.SetContext(context.Background())
-	stderr := &progressBuffer{}
-	command.SetErr(stderr)
-	started := make(chan struct{})
-	resultCh := make(chan updated.ControlResponse, 1)
-	go func() {
-		response, updateErr := updateWithProgress(command, command.Context(), func(context.Context) (updated.ControlResponse, error) {
-			close(started)
-			// Finish only after a progress line was written; a fixed sleep races the ticker on a loaded machine.
-			for deadline := time.Now().Add(10 * time.Second); !strings.Contains(stderr.String(), "still waiting") && time.Now().Before(deadline); {
-				time.Sleep(time.Millisecond)
-			}
-			return updated.ControlResponse{Version: "2026.08.27.47"}, nil
-		})
-		if updateErr != nil {
-			t.Errorf("updateWithProgress error = %v", updateErr)
-		}
-		resultCh <- response
-	}()
-	<-started
-	response := <-resultCh
-	if response.Version != "2026.08.27.47" {
-		t.Fatalf("response = %+v", response)
-	}
-	if !strings.Contains(stderr.String(), "Processing the signed Paperboat update") || !strings.Contains(stderr.String(), "still waiting") {
-		t.Fatalf("progress output = %q", stderr.String())
-	}
-}
-
 // progressBuffer is a bytes.Buffer that the progress goroutine and the test can use together.
 type progressBuffer struct {
 	mu   sync.Mutex
@@ -202,111 +165,6 @@ func (b *progressBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.data.String()
-}
-
-func TestUpdateWithProgressDoesNotWriteJSONStdout(t *testing.T) {
-	command, _, err := newRootCommand().Find([]string{"update"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := command.Flags().Set("json", "true"); err != nil {
-		t.Fatal(err)
-	}
-	command.SetContext(context.Background())
-	var stdout, stderr bytes.Buffer
-	command.SetOut(&stdout)
-	command.SetErr(&stderr)
-	_, err = updateWithProgress(command, command.Context(), func(context.Context) (updated.ControlResponse, error) {
-		return updated.ControlResponse{Version: "2026.08.27.47"}, nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stdout.Len() != 0 || stderr.Len() != 0 {
-		t.Fatalf("progress contaminated machine output: stdout=%q stderr=%q", stdout.String(), stderr.String())
-	}
-}
-
-func TestUpdateWithProgressHonorsCancellation(t *testing.T) {
-	command, _, err := newRootCommand().Find([]string{"update"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	command.SetContext(ctx)
-	_, err = updateWithProgress(command, ctx, func(ctx context.Context) (updated.ControlResponse, error) {
-		<-ctx.Done()
-		return updated.ControlResponse{}, ctx.Err()
-	})
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("error = %v, want context.Canceled", err)
-	}
-}
-
-// A control call that ignores its context must not hold `pb update` past the command's deadline.
-func TestUpdateWithProgressReturnsAtTheDeadlineWhenTheCallIgnoresIt(t *testing.T) {
-	command, _, err := newRootCommand().Find([]string{"update"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	command.SetErr(io.Discard)
-	graceCtx := withTimings(context.Background(), func(timings *commandTimings) { timings.updateCancelGrace = 50 * time.Millisecond })
-	ctx, cancel := context.WithTimeout(graceCtx, 50*time.Millisecond)
-	defer cancel()
-	release := make(chan struct{})
-	defer close(release)
-	began := time.Now()
-	_, err = updateWithProgress(command, ctx, func(context.Context) (updated.ControlResponse, error) {
-		<-release
-		return updated.ControlResponse{}, nil
-	})
-	if !errors.Is(err, context.DeadlineExceeded) || time.Since(began) > 5*time.Second {
-		t.Fatalf("error = %v after %v, want the deadline within the grace", err, time.Since(began))
-	}
-}
-
-func TestUpdateReturnsStagedResultSoCanonicalCallerCanExit(t *testing.T) {
-	response := updated.ControlResponse{Version: "2026.08.27.50", Pending: true}
-	result := updateCommandResult("2026.08.27.46", response, nil)
-	if !result.ActivationPending || result.CLIUpdated || result.RuntimeUpdated {
-		t.Fatalf("result = %+v", result)
-	}
-	command, _, err := newRootCommand().Find([]string{"update"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var output bytes.Buffer
-	command.SetOut(&output)
-	if err := writeUpdateResult(command, result, response.Version); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(output.String(), "is installed, verifying the new version") || !strings.Contains(output.String(), "pb update status") {
-		t.Fatalf("output = %q", output.String())
-	}
-}
-
-func TestUpdateCommandResultRequiresCompletedMatchingDaemon(t *testing.T) {
-	matching := &localapi.Snapshot{DaemonState: "ready", DaemonVersion: "candidate"}
-	for _, test := range []struct {
-		name     string
-		response updated.ControlResponse
-		snapshot *localapi.Snapshot
-		wantCLI  bool
-		wantRun  bool
-	}{
-		{name: "pending", response: updated.ControlResponse{Version: "candidate", Updated: true, Pending: true}, snapshot: matching},
-		{name: "missing daemon", response: updated.ControlResponse{Version: "candidate", Updated: true}, wantCLI: true},
-		{name: "wrong daemon version", response: updated.ControlResponse{Version: "candidate", Updated: true}, snapshot: &localapi.Snapshot{DaemonState: "ready", DaemonVersion: "previous"}, wantCLI: true},
-		{name: "matching daemon", response: updated.ControlResponse{Version: "candidate", Updated: true}, snapshot: matching, wantCLI: true, wantRun: true},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			result := updateCommandResult("previous", test.response, test.snapshot)
-			if result.CLIUpdated != test.wantCLI || result.RuntimeUpdated != test.wantRun {
-				t.Fatalf("result=%+v, want cli=%t runtime=%t", result, test.wantCLI, test.wantRun)
-			}
-		})
-	}
 }
 
 func TestReadLocalDaemonSnapshotIsReadOnly(t *testing.T) {
@@ -683,9 +541,9 @@ func TestGroupsExecuteDeclaredFlagsIntoActions(t *testing.T) {
 	}
 }
 
-// F14-09/C216: a malformed approval ID and an unreadable --from source are refused with what is wrong and what to run, before any
-// request is made, not with the generic "could not finish the command".
-func TestUpdateRefusesABadApprovalIDAndAnUnreadableSourceWithAClearMessage(t *testing.T) {
+// F14-09/C216: an unreadable --from source is refused with what is wrong and what to run, before any request is made, not
+// with the generic "could not finish the command".
+func TestUpdateRefusesAnUnreadableSourceWithAClearMessage(t *testing.T) {
 	run := func(args ...string) error {
 		command, _, err := newRootCommand().Find([]string{"update"})
 		if err != nil {
@@ -710,73 +568,15 @@ func TestUpdateRefusesABadApprovalIDAndAnUnreadableSourceWithAClearMessage(t *te
 		}
 		assertCLIJSONFailure(t, output.Bytes(), code, "usage")
 	}
-	err := run("approve", "bogus")
-	assertJSON(err, "invalid_update_approval")
 	var rejection commandRejection
-	if !errors.As(err, &rejection) || rejection.reason != commandRejectUpdateApprovalID || !strings.Contains(err.Error(), "64-character") || !strings.Contains(err.Error(), "pb update --approve") {
-		t.Fatalf("a malformed approval ID: %v", err)
-	}
 	missing := filepath.Join(t.TempDir(), "missing-update")
-	err = run("from", missing)
+	err := run("from", missing)
 	if !errors.As(err, &rejection) || rejection.reason != commandRejectUpdateSource || !strings.Contains(err.Error(), "--from takes the path") || !strings.Contains(err.Error(), "Nothing was changed") {
 		t.Fatalf("an unreadable source: %v", err)
 	}
 	assertJSON(err, "update_source_unreadable")
 	if message := userFacingError(err); !strings.Contains(message, "--from takes the path") {
 		t.Fatalf("an unreadable source reaches the user as %q", message)
-	}
-	conflict := run("from", filepath.Join(t.TempDir(), "x"), "approve", strings.Repeat("a", 64))
-	if !errors.As(conflict, &rejection) || rejection.reason != commandRejectUpdateFlags || !strings.Contains(conflict.Error(), "--from") || !strings.Contains(conflict.Error(), "--approve") {
-		t.Fatalf("--from with --approve: %v", conflict)
-	}
-	assertJSON(conflict, "conflicting_update_flags")
-}
-
-// An update that is installed but whose last step keeps failing must not read as "Activation: complete".
-// A file that is not a Paperboat build (a text file, another program) is refused as unreadable input with that reason, not as the
-// generic "could not finish the command" (C216 error bar).
-func TestUpdateFromAFileThatCouldNotBeInspectedKeepsItsLocalFailure(t *testing.T) {
-	notABuild := filepath.Join(t.TempDir(), "build")
-	if err := os.WriteFile(notABuild, []byte("hello\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	command, _, err := newRootCommand().Find([]string{"update"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	command.SetOut(&bytes.Buffer{})
-	command.SetErr(&bytes.Buffer{})
-	ctx := withUpdateDependencies(t.Context(), func(deps *updateDependencies) {
-		deps.inspect = func(context.Context, string) (installsource.Source, error) {
-			return installsource.Source{}, fs.ErrPermission
-		}
-	})
-	err = installStagedUpdateSource(command, ctx, notABuild, false)
-	if result := classifyCLIJSONError(err); !errors.Is(err, fs.ErrPermission) || result.Code == "update_source_unreadable" || result.Category != "local_io" {
-		t.Fatalf("a permission failure was classified %+v (%v)", result, err)
-	}
-}
-
-func TestUpdateFromAFileThatIsNotAPaperboatBuildIsRefusedClearly(t *testing.T) {
-	notABuild := filepath.Join(t.TempDir(), "not-a-build")
-	if err := os.WriteFile(notABuild, []byte("hello\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	command, _, err := newRootCommand().Find([]string{"update"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	command.SetOut(&bytes.Buffer{})
-	command.SetErr(&bytes.Buffer{})
-	ctx := withUpdateDependencies(t.Context(), func(deps *updateDependencies) {
-		deps.inspect = func(context.Context, string) (installsource.Source, error) {
-			return installsource.Source{}, installsource.ErrInput
-		}
-	})
-	err = installStagedUpdateSource(command, ctx, notABuild, false)
-	result := classifyCLIJSONError(err)
-	if result.Code != "update_source_unreadable" || !strings.Contains(result.Message, "not a Paperboat executable") || strings.Contains(result.Message, "exec format") {
-		t.Fatalf("a file that is not a build was classified %+v (%v)", result, err)
 	}
 }
 

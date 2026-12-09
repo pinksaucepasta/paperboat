@@ -201,8 +201,6 @@ func commandFailureMessage(err error, failure commandFailure) string {
 		return owned.Error()
 	case *recordingReplayFailure:
 		return owned.Error()
-	case updateCompletionFailure:
-		return owned.Error()
 	case *hostruntimecmd.CommandFailure:
 		if owned.StillFinishing() {
 			return owned.Error()
@@ -334,8 +332,6 @@ func typedCommandOwnerMessage(owner error, failure commandFailure) string {
 		}
 		return message
 	case *recordingReplayFailure:
-		return owner.Error()
-	case updateCompletionFailure:
 		return owner.Error()
 	case *envHostRefreshFailure:
 		return owner.Error()
