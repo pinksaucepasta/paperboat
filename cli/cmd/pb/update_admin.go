@@ -96,7 +96,11 @@ type adminUpdateStatus struct {
 	NextMaintenance   *time.Time             `json:"next_maintenance_at,omitempty"`
 	ActivationPending bool                   `json:"activation_pending"`
 	ActivationFailure string                 `json:"activation_failure,omitempty"`
+	PendingVersion    string                 `json:"pending_version,omitempty"` // the version being confirmed
 	LastResult        string                 `json:"last_result,omitempty"`
+	LastFrom          string                 `json:"last_from,omitempty"`
+	LastTo            string                 `json:"last_to,omitempty"`
+	LastAt            *time.Time             `json:"last_at,omitempty"`
 	BadVersions       []string               `json:"bad_versions,omitempty"`
 	BlockedReason     string                 `json:"blocked_reason,omitempty"`
 	LastCheck         *time.Time             `json:"last_check,omitempty"`
@@ -128,11 +132,18 @@ func adminUpdateStatusOf(state rootUpdateState) adminUpdateStatus {
 		ActivationPending: state.Pending != nil, BadVersions: state.Bad,
 		LastCheck: state.LastCheck, NextCheck: state.NextCheck, LastFailure: state.LastFailure,
 	}
+	if state.Pending != nil {
+		result.PendingVersion = state.Pending.To
+	}
 	if !state.Supported {
 		result.BlockedReason = state.Reason
 	}
 	if state.Last != nil {
-		result.LastResult = state.Last.Result
+		result.LastResult, result.LastFrom, result.LastTo = state.Last.Result, state.Last.From, state.Last.To
+		if !state.Last.At.IsZero() {
+			at := state.Last.At
+			result.LastAt = &at
+		}
 		if state.Last.Result == "failed" || state.Last.Result == "rolled_back" {
 			result.ActivationFailure = state.Last.Result
 			if state.Last.Error != "" {

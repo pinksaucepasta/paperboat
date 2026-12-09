@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,7 +79,7 @@ func TestUpdateSettingsReadsByDefaultAndWritesOnlyChangedValues(t *testing.T) {
 
 func TestUpdateStatusMapsRootUpdateState(t *testing.T) {
 	fake := &fakeUpdateAdmin{state: `{"version":"1.2.3","previous":"1.2.2","available":"1.2.4","automatic":false,"local_time":"04:00",
-		"supported":true,"bad":["1.2.1"],"last":{"result":"rolled_back","from":"1.2.3","to":"1.2.1","at":"2026-12-09T10:00:00Z","error":"health check failed"},
+		"supported":true,"bad":["1.2.4"],"last":{"result":"rolled_back","from":"1.2.3","to":"1.2.4","at":"2026-12-09T10:00:00Z","error":"health check failed"},
 		"last_check":"2026-12-09T09:00:00Z","next_check":"2026-12-09T15:00:00Z","last_failure":"release server unreachable"}`}
 	fake.install(t)
 	code, stdout, stderr := runUpdateCLI(t, "status", "--json")
@@ -95,6 +96,9 @@ func TestUpdateStatusMapsRootUpdateState(t *testing.T) {
 	settings, _ := data["settings"].(map[string]any)
 	if data["runtime_version"] != "1.2.3" || data["update_available"] != true || data["activation_pending"] != false ||
 		data["activation_failure"] != "rolled_back: health check failed" || data["cli_version"] == nil || settings["enabled"] != false ||
+		data["last_result"] != "rolled_back" || data["last_from"] != "1.2.3" || data["last_to"] != "1.2.4" ||
+		data["last_at"] != "2026-12-09T10:00:00Z" || data["previous_version"] != "1.2.2" || data["latest_version"] != "1.2.4" ||
+		fmt.Sprint(data["bad_versions"]) != "[1.2.4]" || data["pending_version"] != nil ||
 		data["last_check"] != "2026-12-09T09:00:00Z" || data["next_check"] != "2026-12-09T15:00:00Z" || data["last_failure"] != "release server unreachable" {
 		t.Fatalf("status %v", data)
 	}

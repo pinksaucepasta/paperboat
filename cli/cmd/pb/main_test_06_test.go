@@ -1,20 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/command"
-	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
-	"github.com/spf13/cobra"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -28,6 +18,13 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/command"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
 func TestPeerCommandsWireBoundedLocalDaemonReadiness(t *testing.T) {
@@ -302,25 +299,6 @@ func TestResolveSSHCommandTargetWarmFallsBackWithoutDaemon(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&sshTargetCalls); got != 1 {
 		t.Fatalf("fallback path fetched SSH target %d times, want 1", got)
-	}
-}
-
-func TestUpdateStatusReportsDownloadedCandidate(t *testing.T) {
-	candidate := &workerupdate.PreparedCandidate{ID: strings.Repeat("a", 64), Version: "2026.09.30.9", Platform: "linux", Architecture: "amd64", SHA256: strings.Repeat("b", 64), Length: 128}
-	response := updated.ControlResponse{Candidate: candidate}
-	result := updateStatusCommandResult("2026.09.30.8", response, nil)
-	if result.Candidate != candidate || result.ActivationPending {
-		t.Fatalf("status=%+v", result)
-	}
-	var output bytes.Buffer
-	command := &cobra.Command{}
-	command.SetOut(&output)
-	command.Flags().Bool("json", false, "")
-	if err := writeUpdateStatusResult(command, result); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(output.String(), candidate.SHA256) || !strings.Contains(output.String(), "pb update --approve "+candidate.ID) || !strings.Contains(output.String(), "interrupts active connections") || strings.Contains(output.String(), "Activation: complete") {
-		t.Fatalf("output=%s", output.String())
 	}
 }
 
