@@ -23,11 +23,7 @@ export type InboxListing = Data<"/v1/machines/{machine_id}/inbox">
 export type InboxFile = InboxListing["items"][number]
 
 /** A Team Inbox request as `GET /v1/team-inbox/requests` lists it (teaminbox.Request). */
-export type InboxRequest = Schemas["TeamInboxRequest"] & {
-  /** Stored (offline) requests: names are sealed, so `files` is empty and only the count and size are known. */
-  file_count?: number
-  sealed_manifest?: string
-}
+export type InboxRequest = Schemas["TeamInboxRequest"]
 
 /** What a request row says about its files. */
 export type RequestFiles = { title: string; more: number; totalBytes: number; encrypted: boolean }

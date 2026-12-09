@@ -9773,6 +9773,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/team-inbox/manifest-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's sealed manifest-key grants for stored Team Inbox requests
+         * @description Each grant is the stored request's manifest key sealed by the source machine to the caller's ENV vault sharing key, so an unlocked console can read the file names. Only the caller's own grants for requests it is still sender or recipient of are returned; unknown ids are absent. writer_public is the source machine identity key the grant must verify under.
+         */
+        get: operations["list_team_inbox_manifest_grants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -39589,6 +39609,41 @@ export interface operations {
             429: components["responses"]["Error"];
             502: components["responses"]["Error"];
             503: components["responses"]["Error"];
+        };
+    };
+    list_team_inbox_manifest_grants: {
+        parameters: {
+            query: {
+                /** @description Stored request ids, 1 to 200, repeated. */
+                request_id: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            grants: {
+                                request_id: string;
+                                /** @description Sealed grant, at most 2048 bytes. */
+                                sealed: string;
+                                /** @description Source machine Ed25519 identity public key. */
+                                writer_public: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
         };
     };
 }
