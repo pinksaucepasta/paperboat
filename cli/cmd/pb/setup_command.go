@@ -368,6 +368,12 @@ func setupCommand() *cobra.Command {
 				if errors.Is(err, api.ErrUnauthenticated) {
 					return err
 				}
+				// A final refusal (4xx) changed nothing on the server: under pb pair it is shown as the server said it
+				// (recipe_machine_exists: a recipe install only adds new machines) and pb pair undoes its sign-in, so a
+				// rerun gets the same answer instead of "already paired" (P06-B B2).
+				if recipeSetupRefused(command.Context(), err) {
+					return err
+				}
 				return setupFailure(err)
 			}
 			var priorRegistration *identity.Registration
