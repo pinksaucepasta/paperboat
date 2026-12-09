@@ -49,7 +49,7 @@ func newCarrierComponentWithTelemetry(
 	reporter *reporting.Reporter,
 	firstAdmission <-chan struct{},
 	runtimeWorkers ...*edgeruntime.RuntimeCarrierWorker,
-) (edgeruntime.Component, func() error, error) {
+) (edgeruntime.Component, *datacarrier.HTTPService, error) {
 	if durableExpected == nil && durableRoutes != nil || durableExpected != nil && durableRoutes == nil {
 		return nil, nil, errors.New("durable carrier admission and route registry are required")
 	}
@@ -344,7 +344,7 @@ func newCarrierComponentWithTelemetry(
 		_ = service.Close()
 		return nil, nil, fmt.Errorf("create carrier assembly: %w", err)
 	}
-	return assembly, service.Close, nil
+	return assembly, service, nil
 }
 
 // carrierWorkersOutcome is how the component ends: a worker's own failure wins over the server stopping or the

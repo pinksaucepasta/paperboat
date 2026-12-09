@@ -70,14 +70,14 @@ func TestCarrierArrivingBeforeFirstAdmissionWaitsForIt(t *testing.T) {
 	defer routes.Close()
 	tcpAddress, quicAddress := dynamicCarrierListenAddresses(t)
 	firstAdmission := make(chan struct{})
-	component, closeService, err := newCarrierComponentWithTelemetry(
+	component, carrierService, err := newCarrierComponentWithTelemetry(
 		config.Deployment{CarrierTCPListenAddress: tcpAddress, CarrierQUICListenAddress: quicAddress, ControlInterval: time.Hour},
 		dynamicCarrierCertificate(t, "edge-carrier", nil, nil), durable, nil, routes, nil, nil, nil, firstAdmission,
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeService()
+	defer carrierService.Close()
 	if err := component.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

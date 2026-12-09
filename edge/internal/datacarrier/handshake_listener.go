@@ -65,13 +65,19 @@ func (l *handshakeListener) acceptLoop() {
 			return
 		}
 		delay = 0
-		release, ok := l.pending.Admit(remoteIP(raw), false)
-		if !ok {
-			_ = raw.Close()
-			continue
-		}
-		go l.handshake(raw, release) // each handshake ends at the timeout
+		l.admit(raw)
 	}
+}
+
+// admit starts raw's handshake under the per-address cap, or closes raw and reports false when the cap is full.
+func (l *handshakeListener) admit(raw net.Conn) bool {
+	release, ok := l.pending.Admit(remoteIP(raw), false)
+	if !ok {
+		_ = raw.Close()
+		return false
+	}
+	go l.handshake(raw, release) // each handshake ends at the timeout
+	return true
 }
 
 func (l *handshakeListener) handshake(raw net.Conn, release func()) {

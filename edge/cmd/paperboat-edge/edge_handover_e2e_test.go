@@ -145,14 +145,14 @@ func TestEdgeHandoverHelperProcess(t *testing.T) {
 	if err := worker.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	component, closeService, err := newCarrierComponentWithTelemetry(
+	component, carrierService, err := newCarrierComponentWithTelemetry(
 		config.Deployment{CarrierTCPListenAddress: tcpAddress, CarrierQUICListenAddress: quicAddress, ControlInterval: time.Hour},
 		dynamicCarrierCertificate(t, "edge-carrier", nil, nil), nil, nil, nil, nil, nil, nil, nil, worker,
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeService()
+	defer carrierService.Close()
 	if err := component.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

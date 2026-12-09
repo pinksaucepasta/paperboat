@@ -49,6 +49,8 @@ const (
 	MetricOperationConflicts        = "paperboat_edge_operation_conflicts_total"
 	// MetricForward counts visitors this edge forwarded to another managed node, by outcome (edge/internal/forward).
 	MetricForward = "paperboat_edge_forward_total"
+	// MetricCarrierTunnel counts HTTPS carrier tunnels (shared/carriertunnel) by target and outcome.
+	MetricCarrierTunnel = "paperboat_edge_carrier_tunnel_total"
 )
 
 var localMetricDescriptors = []sharedmetrics.Descriptor{
@@ -94,6 +96,7 @@ var localMetricDescriptors = []sharedmetrics.Descriptor{
 	{Name: MetricPreviewLeaseCleanup, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "reason", AllowedValues: []string{"stop", "expiry", "owner_lost", "edge_lost", "shutdown", "unknown"}}}},
 	{Name: MetricOperationIdempotencyReuse, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "operation", AllowedValues: []string{"create", "update", "delete", "reconcile", "certificate", "access"}}}},
 	{Name: MetricForward, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "outcome", AllowedValues: []string{"forwarded", "holder_miss", "unreachable", "loop_refused", "refused"}}}},
+	{Name: MetricCarrierTunnel, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "target", AllowedValues: []string{"edge", "relay", "none"}}, {Name: "outcome", AllowedValues: []string{"opened", "refused", "unavailable", "not_tunnel", "plaintext", "not_upgrade", "origin", "target", "remote_address", "total", "address", "upgrade", "subprotocol"}}}},
 	{Name: MetricOperationConflicts, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "operation", AllowedValues: []string{"create", "update", "delete", "reconcile", "certificate", "access"}}}},
 }
 
