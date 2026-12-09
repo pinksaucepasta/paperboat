@@ -64,13 +64,19 @@
   // workspace has no team default.
   const workspaces = await get("workspaces")
   const team = document.cookie.match(/pb-workspace=([a-z0-9-]+)/)?.[1] ?? "personal"
-  const isPersonal = (workspaces?.items ?? []).find((w) => w.id === team)?.kind !== "team"
+  const current = (workspaces?.items ?? []).find((w) => w.id === team)
+  const isPersonal = current?.kind !== "team"
+  // A team's owners and admins pick its default from their own repositories, so they see their GitHub account too.
+  const teamAdmin = !isPersonal && ["owner", "admin"].includes(current?.role)
   const pageText = main()?.innerText ?? ""
   if (isPersonal) {
     pass("GitHub block names the account, not a repository", !/config in /.test(pageText))
     pass("Repositories section has a Connect button", /Repositories/.test(pageText) && /Connect/.test(pageText))
     pass("a Personal workspace shows no team default", !/Team default/.test(pageText))
-  } else pass("a team workspace shows its team default", /Team default/.test(pageText) && !/GitHub account/.test(pageText))
+  } else {
+    pass("a team workspace shows its team default", /Team default/.test(pageText))
+    pass("the GitHub account shows to a team's owners and admins only", /GitHub account/.test(pageText) === teamAdmin)
+  }
   // Each repository says how many machines use it; the list is shown only in the Personal workspace (a team
   // workspace has the Team default row, whose Choose dialog marks the current default).
   const repositories = isPersonal ? ((await get("config-repositories?workspace=personal&limit=20"))?.items ?? []) : []

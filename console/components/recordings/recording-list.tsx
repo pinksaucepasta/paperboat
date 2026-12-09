@@ -26,9 +26,10 @@ export function MachineRecordings() {
 /** The workspace's recordings (a team's, or your own), newest first, or one machine's (its tab, or the machine picked in the header). */
 export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   const workspace = useWorkspace()
-  const { scope } = useListScope(tabMachine)
-  // Your personal machine shared into a team records under that team (recording_team_id), so its tab lists the team's.
-  const recordingTeam = tabMachine?.recording_team_id
+  const { scope, machine } = useListScope(tabMachine)
+  // Your personal machine shared into a team records under that team (recording_team_id), so its recordings are the
+  // team's: on its tab and when it is picked in the header.
+  const recordingTeam = machine?.recording_team_id
   const personal = !recordingTeam && workspace?.kind === "personal"
   const teamId = recordingTeam || (personal ? personalWorkspace : workspace?.kind === "team" ? workspace.id : "")
   const pages = usePageParam(`${teamId}|${scope ?? ""}`)
@@ -54,7 +55,8 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
                 : "Terminals are recorded by the team's rules, or when their owner starts recording."}
             </EmptyDescription>
           </EmptyHeader>
-          {!personal && ["owner", "admin", "auditor"].includes(workspace?.role ?? "") && (
+          {/* Settings belong to the selected team; a shared machine's team may not be the one selected. */}
+          {!personal && !recordingTeam && ["owner", "admin", "auditor"].includes(workspace?.role ?? "") && (
             <EmptyContent>
               <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/team?tab=recordings" />}>
                 Recording settings

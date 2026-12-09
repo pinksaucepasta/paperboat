@@ -20,6 +20,7 @@ export function GitHubConnection() {
   const queryClient = useQueryClient()
   const status = useApiQuery(githubStatusQuery)
   const [disconnecting, setDisconnecting] = useShellState("config/github-connection.tsx:disconnecting", false)
+  const [switching, setSwitching] = useShellState("config/github-connection.tsx:switching", false)
   const connect = useGitHubConnect("/config")
   // Busy from the click until the browser has left for GitHub (success only starts the navigation).
   const leaving = connect.isPending || connect.isSuccess
@@ -62,7 +63,7 @@ export function GitHubConnection() {
           )}
           {/* Switching goes through GitHub's account picker; it needs no disconnect (config sync may block that). */}
           {data.connected && !data.reconnect_required && (
-            <Button variant="outline" size="lg" disabled={leaving} onClick={() => connect.mutate(true)}>
+            <Button variant="outline" size="lg" disabled={leaving} onClick={() => setSwitching(true)}>
               {leaving && connect.variables === true ? "Opening GitHub…" : "Switch account"}
             </Button>
           )}
@@ -121,6 +122,17 @@ export function GitHubConnection() {
           <ErrorMessage error={connect.error} />
         </p>
       )}
+      <ConfirmAction
+        open={switching}
+        onOpenChange={setSwitching}
+        title="Switch GitHub account?"
+        description={`GitHub asks which account to connect. Machines syncing from repositories only ${data.login ?? "this account"} can reach stop syncing until you set them up from the new account.`}
+        action="Continue to GitHub"
+        pending="Opening GitHub…"
+        mutation={{
+          mutationFn: () => connect.mutateAsync(true),
+        }}
+      />
       <ConfirmAction
         open={disconnecting}
         onOpenChange={setDisconnecting}
