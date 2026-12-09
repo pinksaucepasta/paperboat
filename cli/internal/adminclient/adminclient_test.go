@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -66,6 +67,9 @@ func TestOtherAccountGetsTheOneSentence(t *testing.T) {
 	var reran []string
 	_, err := escalatorFor(&adminapi.RoleError{Need: adminapi.RoleUser, LoginUser: "alice"}, true, &reran).Do(context.Background(), adminapi.Request{Op: adminapi.OpReset})
 	want := "Paperboat on this computer is used by alice. An administrator can change that with sudo pb set --user."
+	if runtime.GOOS == "windows" { // no sudo there: the sentence names the elevated terminal
+		want = "Paperboat on this computer is used by alice. An administrator can change that with pb set --user from an elevated terminal."
+	}
 	if err == nil || err.Error() != want || len(reran) != 0 {
 		t.Fatalf("got %v (reran %v)", err, reran)
 	}

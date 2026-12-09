@@ -277,3 +277,51 @@ func TestEnsureWindowsDirectoryOwner(t *testing.T) {
 		t.Fatalf("second prepare of an owned folder: %v", err)
 	}
 }
+
+// P-17: a second, standard account must be able to start pb.exe, or Windows answers "Access is denied" before pb can
+// say who set it up. The installed file (and so every file the updater stages beside it) grants Users read and run,
+// and no write.
+func TestInstalledBinaryAdmitsEveryLocalUserToReadAndRun(t *testing.T) {
+	if allowed, err := checkAdministrator(); err != nil {
+		t.Fatal(err)
+	} else if !allowed {
+		t.Skip("elevated Windows runner required")
+	}
+	dir := t.TempDir() + `\bin`
+	if err := ensureWindowsDirectoryDACL(dir, windowsBinaryDACL); err != nil {
+		t.Fatal(err)
+	}
+	source := t.TempDir() + `\source.exe`
+	if err := os.WriteFile(source, []byte("MZ"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := dir + `\pb.exe`
+	if err := installWindowsBinary(source, target); err != nil {
+		t.Fatal(err)
+	}
+	descriptor, err := windows.GetNamedSecurityInfo(target, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dacl, _, err := descriptor.DACL()
+	if err != nil || dacl == nil {
+		t.Fatalf("pb.exe has no DACL: %v", err)
+	}
+	var users uint32
+	for i := uint32(0); i < uint32(dacl.AceCount); i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
+			t.Fatal(err)
+		}
+		if sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart)); ace.Header.AceType == windows.ACCESS_ALLOWED_ACE_TYPE && sid.IsWellKnown(windows.WinBuiltinUsersSid) {
+			users |= uint32(ace.Mask)
+		}
+	}
+	const (
+		readRun = windows.FILE_READ_DATA | windows.FILE_EXECUTE | windows.FILE_READ_ATTRIBUTES | windows.FILE_READ_EA | windows.SYNCHRONIZE
+		write   = windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA | windows.FILE_WRITE_EA | windows.FILE_WRITE_ATTRIBUTES | windows.DELETE | windows.WRITE_DAC | windows.WRITE_OWNER
+	)
+	if users&readRun != readRun || users&write != 0 {
+		t.Fatalf("Users' rights on the installed pb.exe = %#x, want read and run without write", users)
+	}
+}
