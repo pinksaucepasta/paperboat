@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"io"
 	"io/fs"
 	"os"
@@ -13,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diskspace"
 )
