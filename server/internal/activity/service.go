@@ -134,30 +134,39 @@ func parseCursor(scope, value string) (int64, error) {
 	return n, nil
 }
 
-func workspaceID(account string, scope workspace.Scope) string {
+// WorkspaceID is the stored workspace key of scope for account: team:<id> or personal:<account>.
+func WorkspaceID(account string, scope workspace.Scope) string {
 	if scope.TeamID != "" {
 		return "team:" + scope.TeamID
 	}
 	return "personal:" + account
 }
 
-// authorizeTx checks that account may read this workspace's audit log: the owner of a personal
-// workspace, or a team member holding audit.read. It returns the workspace's retention.
-func (s *Service) authorizeTx(ctx context.Context, tx *db.Tx, account string, scope workspace.Scope) (time.Duration, error) {
+// AuthorizeReadTx checks that account may read this workspace's logs (audit and network flows): the
+// owner of a personal workspace, or a team member holding audit.read. It returns the workspace's
+// retention class (free, pro or team).
+func AuthorizeReadTx(ctx context.Context, tx *db.Tx, account string, scope workspace.Scope) (string, error) {
 	if err := workspace.ValidateTx(ctx, tx, account, scope); err != nil {
-		return 0, err
+		return "", err
 	}
 	if scope.TeamID != "" {
 		var allowed bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM teams t JOIN team_members m USING(team_id) WHERE t.team_id=$1 AND m.account_id=$2 AND m.active AND team_role_allows(CASE WHEN t.owner_account=$2 THEN 'owner' ELSE m.role END,'audit.read'))`, scope.TeamID, account).Scan(&allowed); err != nil {
-			return 0, err
+			return "", err
 		}
 		if !allowed {
-			return 0, workspace.ErrForbidden
+			return "", workspace.ErrForbidden
 		}
 	}
 	var class string
-	if err := tx.QueryRow(ctx, `SELECT audit_retention_class($1)`, workspaceID(account, scope)).Scan(&class); err != nil {
+	err := tx.QueryRow(ctx, `SELECT audit_retention_class($1)`, WorkspaceID(account, scope)).Scan(&class)
+	return class, err
+}
+
+// authorizeTx is AuthorizeReadTx returning the audit log's retention.
+func (s *Service) authorizeTx(ctx context.Context, tx *db.Tx, account string, scope workspace.Scope) (time.Duration, error) {
+	class, err := AuthorizeReadTx(ctx, tx, account, scope)
+	if err != nil {
 		return 0, err
 	}
 	return s.retention(class), nil
@@ -294,7 +303,7 @@ func (s *Service) List(ctx context.Context, account string, scope workspace.Scop
 	if err := q.Validate(); err != nil {
 		return out, err
 	}
-	ws := workspaceID(account, scope)
+	ws := WorkspaceID(account, scope)
 	before, err := parseCursor(ws, q.Cursor)
 	if err != nil {
 		return out, err

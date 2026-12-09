@@ -7400,6 +7400,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/flows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search the workspace network flow log
+         * @description Cookie session or account:read bearer scope. Readers are the audit log's: the owner of a personal workspace, or a team member whose role holds audit.read (owner, admin, auditor). One row per native stream a destination host admitted or refused, plus the server's policy refusals. Flows are kept per workspace plan (server config business.flow_retention_*: Free 0 = off, Pro 30, Team 90 days); a plan whose flow retention is 0 has no flow logs (409 plan_required). Newest first by started_at with an opaque cursor; authorization is rechecked for each page. dropped counts flows not logged (host and per-machine hourly caps) on the workspace's machines in the window.
+         */
+        get: operations["get_v1_flows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/flows/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export the team network flow log
+         * @description Team workspaces only; role with audit.read. Streams every matching flow (newest first, at most business.audit_export_max_rows) as a CSV file (columns: id, started_at, last_seen, ended_at, duration_ms, open, source_account_id, source_email, source_machine_id, source_machine_name, destination_machine_id, destination_machine_name, destination_target, protocol, path_mode, path_node_id, bytes_up, bytes_down, outcome, reason, count, access_session_id; cells starting with = + - @ are prefixed with an apostrophe) or one JSON array of Flow. The export is recorded as team.flows_exported.
+         */
+        get: operations["get_v1_flows_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/billing/workspaces/teams/{team_id}/seats/preview": {
         parameters: {
             query?: never;
@@ -15819,6 +15859,49 @@ export interface components {
         };
         SelfhostPortChecks: {
             checks: components["schemas"]["SelfhostPortCheck"][];
+        };
+        Flow: {
+            id: string;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            last_seen: string;
+            /** Format: date-time */
+            ended_at: string | null;
+            duration_ms: number;
+            open: boolean;
+            source: {
+                account_id: string;
+                email: string;
+                machine_id: string;
+                machine_name: string;
+            };
+            destination: {
+                machine_id: string;
+                machine_name: string;
+                target: string;
+            };
+            /** @enum {string} */
+            protocol: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
+            path: {
+                /** @enum {string} */
+                mode: "direct" | "relay" | "edge" | "unknown" | "server";
+                node_id: string;
+            };
+            bytes_up: number;
+            bytes_down: number;
+            /** @enum {string} */
+            outcome: "allowed" | "denied";
+            /** @description Denied flows: header_invalid, deadline_passed, credential, scope, unavailable, login_not_allowed, revoked, policy, machine_not_in_workspace, team_sso_required; empty when allowed. */
+            reason: string;
+            count: number;
+            access_session_id: string;
+        };
+        FlowPage: {
+            flows: components["schemas"]["Flow"][];
+            next_cursor?: string;
+            retention_days: number;
+            dropped: number;
         };
     };
     responses: {
@@ -33732,6 +33815,78 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    get_v1_flows: {
+        parameters: {
+            query?: {
+                workspace?: string;
+                machine_id?: string;
+                src_account_id?: string;
+                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
+                outcome?: "allowed" | "denied";
+                since?: string;
+                until?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Flow page; empty flows means no matching flows in the retention window. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FlowPage"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    get_v1_flows_export: {
+        parameters: {
+            query: {
+                workspace?: string;
+                machine_id?: string;
+                src_account_id?: string;
+                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
+                outcome?: "allowed" | "denied";
+                since?: string;
+                until?: string;
+                format: "csv" | "json";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The export file (Content-Disposition attachment). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/json": components["schemas"]["Flow"][];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };

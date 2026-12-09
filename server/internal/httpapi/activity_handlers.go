@@ -107,9 +107,9 @@ func activityExport(service *activity.Service) http.HandlerFunc {
 // deferredHeader sends the download headers with the first byte, so errors found before any
 // event was written still get a normal JSON error response.
 type deferredHeader struct {
-	w            http.ResponseWriter
-	format, team string
-	started      bool
+	w                 http.ResponseWriter
+	format, team, log string // log names the file: "flows", or "" for the audit log
+	started           bool
 }
 
 func (d *deferredHeader) start() {
@@ -122,7 +122,11 @@ func (d *deferredHeader) start() {
 		contentType = "application/json"
 	}
 	d.w.Header().Set("Content-Type", contentType)
-	d.w.Header().Set("Content-Disposition", `attachment; filename="paperboat-audit-`+d.team+`-`+time.Now().UTC().Format("20060102T150405Z")+`.`+d.format+`"`)
+	log := "audit"
+	if d.log != "" {
+		log = d.log
+	}
+	d.w.Header().Set("Content-Disposition", `attachment; filename="paperboat-`+log+`-`+d.team+`-`+time.Now().UTC().Format("20060102T150405Z")+`.`+d.format+`"`)
 	d.w.WriteHeader(http.StatusOK)
 }
 

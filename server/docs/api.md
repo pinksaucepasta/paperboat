@@ -497,6 +497,18 @@ return an empty array. Invalid filters or cursor return 400 `invalid_activity_qu
 auth 401, unavailable workspace or insufficient team role 403, and storage failure 500
 `activity_unavailable`.
 
+`GET /v1/flows?workspace=personal` returns the network flow log,
+`{data:{flows,next_cursor?,retention_days,dropped}}`, newest first by `started_at`. Readers are the activity
+log's. Optional `machine_id` (destination), `src_account_id`, `consumer`, `outcome` (`allowed`, `denied`),
+`since`, `until` (on `started_at`), opaque `cursor` and `limit` (1–200, default 50). Each flow has `id`,
+`started_at`, `last_seen`, `ended_at` (null while open), `duration_ms`, `open`,
+`source:{account_id,email,machine_id,machine_name}`, `destination:{machine_id,machine_name,target}`, `protocol`,
+`path:{mode,node_id}`, `bytes_up`, `bytes_down`, `outcome`, `reason`, `count` and `access_session_id`. Flows are
+kept per plan (Free 0 = off, Pro 30, Team 90 days); a plan with flow retention 0 returns 409 `plan_required`.
+`dropped` counts flows the workspace's machines did not log (caps) in the window. `GET /v1/flows/export?format=csv|json`
+exports a team workspace's flows (400 `flows_export_team_only` otherwise) and records `team.flows_exported`.
+Invalid filters return 400 `invalid_flows_query`.
+
 `totals.by_path` and each series point's `by_path` contain
 `{mode, hosting, upload_bytes, download_bytes}` aggregates over all matching
 measurements, independently of resource/path pagination. Modes are `direct`,
