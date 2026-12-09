@@ -48,10 +48,18 @@ func caSetPin(t *testing.T) auth.CASetRecord {
 	return pin
 }
 
-// SYSTEM writes PaperboatSshd's files (Windows) only from sets the server signed for the machine the first set pinned,
-// at no lower installation generation and no older version. The login user sends the sets and controls the host
-// child, so nothing it says moves the pin: not another machine of its own account (exploit A: its CA with
-// principals=pb:B), and not a detour through another machine to reset the version floor (exploit B).
+func bindTestMachine(t *testing.T, d *paperboatd, machineID string, generation uint64) {
+	t.Helper()
+	if err := d.BindMachine(t.Context(), adminapi.BindMachineArgs{MachineID: machineID, Generation: generation}); err != nil {
+		t.Fatalf("bind %s/%d: %v", machineID, generation, err)
+	}
+}
+
+// SYSTEM writes PaperboatSshd's files (Windows) only from sets the server signed for the machine an administrator
+// bound (the elevated pair's bind-machine), at no lower installation generation and no older version. The login user
+// sends the sets and controls the host child, so nothing it says moves the pin: not another machine of its own
+// account (exploit A: its CA with principals=pb:B), and not a detour through another machine to reset the version
+// floor (exploit B).
 func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
 	ca, attackerCA := testSSHCA(t), testSSHCA(t)
 	revoked := []string{"paperboat:user_a:session_a:m1"}
@@ -65,12 +73,16 @@ func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
 	expired.IssuedAt, expired.ExpiresAt = time.Now().Add(-3*time.Hour).Unix(), time.Now().Add(-2*time.Hour).Unix()
 
 	d, platform := sshKeysTestPaperboatd(t)
+	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(good)}); !errors.Is(err, errCASetUnbound) || platform.writes != 0 {
+		t.Fatalf("a set before any administrator bound the machine: %v writes %d", err, platform.writes)
+	}
+	bindTestMachine(t, d, "m1", 2)
 	steps := []struct {
 		name   string
 		token  string
 		writes bool
 	}{
-		{"the first set pins the machine", authtest.SignCASet(good), true},
+		{"the bound machine's set", authtest.SignCASet(good), true},
 		{"a CA signed by another key", authtest.Sign(attacker, authtest.KeyID, wire.CASetType, authtest.CASet("m1", 2, 7, []string{attackerCA}, nil)), false},
 		{"the revocation list stripped", parts[0] + "." + base64.RawURLEncoding.EncodeToString(strippedPayload) + "." + parts[2], false},
 		{"a replayed older version", authtest.SignCASet(authtest.CASet("m1", 2, 5, []string{ca}, nil)), false},
@@ -101,12 +113,47 @@ func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
 	if pin := caSetPin(t); pin != (auth.CASetRecord{MachineID: "m1", Generation: 3, Version: 6}) {
 		t.Fatalf("pin after reinstall %+v", pin)
 	}
-	// Only an administrator's set-user clears the pin.
+	// pb reset is the login user's op: the pin stays, and the other machine's set is still refused.
+	if err := d.Reset(t.Context(), adminapi.ResetArgs{}); err != nil {
+		t.Fatal(err)
+	}
+	if pin := caSetPin(t); pin != (auth.CASetRecord{MachineID: "m1", Generation: 3, Version: 6}) {
+		t.Fatalf("pin after reset %+v", pin)
+	}
+	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(authtest.CASet("m2", 1, 1, []string{attackerCA}, nil))}); !errors.Is(err, auth.ErrCASetWrongMachine) {
+		t.Fatalf("another machine's set after reset: %v", err)
+	}
+	// Re-binding the same machine keeps its version floor; binding another machine starts that machine's floor.
+	bindTestMachine(t, d, "m1", 3)
+	if pin := caSetPin(t); pin.Version != 6 {
+		t.Fatalf("pin after re-binding the same machine %+v", pin)
+	}
+	bindTestMachine(t, d, "m2", 1)
+	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(authtest.CASet("m2", 1, 1, []string{ca}, revoked))}); err != nil {
+		t.Fatalf("the newly bound machine's set: %v", err)
+	}
+	// set-user and uninstall (an administrator's ops) clear the pin: sets wait for the next elevated pair.
 	if err := clearCASetPin(); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(authtest.CASet("m2", 1, 1, []string{ca}, nil))}); err != nil {
-		t.Fatalf("first set after set-user: %v", err)
+	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(authtest.CASet("m2", 1, 2, []string{ca}, nil))}); !errors.Is(err, errCASetUnbound) {
+		t.Fatalf("a set after set-user: %v", err)
+	}
+}
+
+func TestPaperboatdBindMachineChecksItsArguments(t *testing.T) {
+	d, _ := sshKeysTestPaperboatd(t)
+	for name, args := range map[string]adminapi.BindMachineArgs{
+		"no machine":    {Generation: 1},
+		"no generation": {MachineID: "m1"},
+		"bad machine":   {MachineID: "m1 m2", Generation: 1},
+	} {
+		if err := d.BindMachine(t.Context(), args); err == nil {
+			t.Errorf("%s: bound %+v", name, args)
+		}
+	}
+	if _, err := statedir.ReadRootFile(caSetAppliedFile(), 4<<10); err == nil {
+		t.Fatal("a refused bind wrote the pin")
 	}
 }
 
@@ -115,6 +162,7 @@ func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
 func TestPaperboatdPinsTheSetBeforeWritingIt(t *testing.T) {
 	ca := testSSHCA(t)
 	d, platform := sshKeysTestPaperboatd(t)
+	bindTestMachine(t, d, "m1", 2)
 	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(authtest.CASet("m1", 2, 6, []string{ca}, nil))}); err != nil {
 		t.Fatal(err)
 	}

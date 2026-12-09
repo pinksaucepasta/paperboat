@@ -63,6 +63,9 @@ func (f *fakeSupervisor) KeepAwake(context.Context, KeepAwakeArgs) error {
 func (f *fakeSupervisor) SSHAuthorizedKeys(context.Context, SSHAuthorizedKeysArgs) error {
 	return f.record(OpSSHAuthorizedKeys)
 }
+func (f *fakeSupervisor) BindMachine(context.Context, BindMachineArgs) error {
+	return f.record(OpBindMachine)
+}
 func (f *fakeSupervisor) UpdateSettings(context.Context, UpdateSettingsArgs) error {
 	return f.record(OpUpdateSettings)
 }
@@ -82,6 +85,8 @@ func validArgs(op Op) json.RawMessage {
 		return json.RawMessage(`{"signed":"header.claims.signature"}`)
 	case OpUpdateSettings:
 		return json.RawMessage(`{"enabled":false,"local_time":"03:30"}`)
+	case OpBindMachine:
+		return json.RawMessage(`{"machine_id":"machine_1","generation":2}`)
 	}
 	return nil
 }
@@ -109,6 +114,15 @@ func TestRoleMatrixPerOperation(t *testing.T) {
 	}
 }
 
+// The login user controls the host child, so it must never name the machine whose CA sets SYSTEM trusts.
+func TestTheLoginUserCannotBindTheMachine(t *testing.T) {
+	sup := &fakeSupervisor{}
+	response := handle(context.Background(), RoleUser, Request{Op: OpBindMachine, Args: validArgs(OpBindMachine)}, sup)
+	if response.OK || response.Code != CodeRoleRequired || response.RoleRequired != RoleAdmin || len(sup.called()) != 0 {
+		t.Fatalf("bind-machine as the login user: %+v calls %v", response, sup.called())
+	}
+}
+
 func TestUnknownOpIsRefusedWithoutCallingTheSupervisor(t *testing.T) {
 	sup := &fakeSupervisor{}
 	response := handle(context.Background(), RoleAdmin, Request{Op: "install"}, sup)
@@ -119,18 +133,21 @@ func TestUnknownOpIsRefusedWithoutCallingTheSupervisor(t *testing.T) {
 
 func TestArgumentsAreBoundedBeforeTheSupervisor(t *testing.T) {
 	cases := map[string]Request{
-		"unknown field":    {Op: OpSetUser, Args: json.RawMessage(`{"user":"bob","uid":0}`)},
-		"bad user":         {Op: OpSetUser, Args: json.RawMessage(`{"user":"../root"}`)},
-		"option user":      {Op: OpSetUser, Args: json.RawMessage(`{"user":"-x"}`)},
-		"empty token":      {Op: OpRecipeBind, Args: json.RawMessage(`{"token":""}`)},
-		"long token":       {Op: OpRecipeBind, Args: json.RawMessage(`{"token":"` + strings.Repeat("a", 4<<10+1) + `"}`)},
-		"channel url":      {Op: OpSetChannel, Args: json.RawMessage(`{"channel":"https://evil"}`)},
-		"args not object":  {Op: OpReset, Args: json.RawMessage(`[1]`)},
-		"long reason":      {Op: OpKeepAwake, Args: json.RawMessage(`{"on":true,"reason":"` + strings.Repeat("r", 201) + `"}`)},
-		"oversized CA set": {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"signed":"` + strings.Repeat("a", wire.MaxCASetTokenBytes+1) + `"}`)},
-		"unsigned keys":    {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["ssh-ed25519 AAAA"],"principal":"pb:machine_1"}`)},
-		"bad time":         {Op: OpUpdateSettings, Args: json.RawMessage(`{"local_time":"3am"}`)},
-		"empty settings":   {Op: OpUpdateSettings, Args: json.RawMessage(`{}`)},
+		"unknown field":     {Op: OpSetUser, Args: json.RawMessage(`{"user":"bob","uid":0}`)},
+		"bad user":          {Op: OpSetUser, Args: json.RawMessage(`{"user":"../root"}`)},
+		"option user":       {Op: OpSetUser, Args: json.RawMessage(`{"user":"-x"}`)},
+		"empty token":       {Op: OpRecipeBind, Args: json.RawMessage(`{"token":""}`)},
+		"long token":        {Op: OpRecipeBind, Args: json.RawMessage(`{"token":"` + strings.Repeat("a", 4<<10+1) + `"}`)},
+		"channel url":       {Op: OpSetChannel, Args: json.RawMessage(`{"channel":"https://evil"}`)},
+		"args not object":   {Op: OpReset, Args: json.RawMessage(`[1]`)},
+		"long reason":       {Op: OpKeepAwake, Args: json.RawMessage(`{"on":true,"reason":"` + strings.Repeat("r", 201) + `"}`)},
+		"oversized CA set":  {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"signed":"` + strings.Repeat("a", wire.MaxCASetTokenBytes+1) + `"}`)},
+		"unsigned keys":     {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["ssh-ed25519 AAAA"],"principal":"pb:machine_1"}`)},
+		"bind no machine":   {Op: OpBindMachine, Args: json.RawMessage(`{"generation":2}`)},
+		"bind generation 0": {Op: OpBindMachine, Args: json.RawMessage(`{"machine_id":"machine_1"}`)},
+		"bind bad machine":  {Op: OpBindMachine, Args: json.RawMessage(`{"machine_id":"m 1,*","generation":2}`)},
+		"bad time":          {Op: OpUpdateSettings, Args: json.RawMessage(`{"local_time":"3am"}`)},
+		"empty settings":    {Op: OpUpdateSettings, Args: json.RawMessage(`{}`)},
 	}
 	for name, request := range cases {
 		sup := &fakeSupervisor{}

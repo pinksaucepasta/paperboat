@@ -258,6 +258,12 @@ func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMes
 		return nil, sup.RecipeBind(ctx, args)
 	case OpRecipeRemove:
 		return nil, sup.RecipeRemove(ctx)
+	case OpBindMachine:
+		var args BindMachineArgs
+		if err := decodeValidated(request.Args, &args); err != nil {
+			return nil, err
+		}
+		return nil, sup.BindMachine(ctx, args)
 	case OpSetChannel:
 		var args SetChannelArgs
 		if err := decodeArgs(request.Args, &args); err != nil {

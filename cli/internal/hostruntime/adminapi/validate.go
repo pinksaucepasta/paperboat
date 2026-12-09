@@ -25,6 +25,14 @@ func (a SSHAuthorizedKeysArgs) Validate() error {
 	return nil
 }
 
+// Validate takes a machine the server could have signed a CA set for (principal pb:<machine>) at a real generation.
+func (a BindMachineArgs) Validate() error {
+	if a.MachineID == "" || a.Generation == 0 || !wire.ValidCAPrincipal("pb:"+a.MachineID) {
+		return errors.New("name the enrolled machine and its installation generation")
+	}
+	return nil
+}
+
 // Validate bounds an update-settings request (shape only; rootupdate checks the time's meaning).
 func (a UpdateSettingsArgs) Validate() error {
 	if a.Enabled == nil && a.LocalTime == "" {

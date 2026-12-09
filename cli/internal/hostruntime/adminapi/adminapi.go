@@ -43,6 +43,7 @@ const (
 	OpRecipeBind   Op = "recipe-bind"   // write root/recipe-binding.json from a pbr_ token and enroll
 	OpRecipeRemove Op = "recipe-remove" // remove the binding and the machine-wide ENV it applied
 	OpSetChannel   Op = "set-channel"   // update channel (stable/beta); never a URL or path
+	OpBindMachine  Op = "bind-machine"  // the elevated pair names the machine whose signed managed-SSH CA sets are accepted (Windows)
 )
 
 // Role is the caller's class as the server sees it.
@@ -59,7 +60,7 @@ var Required = map[Op]Role{
 	OpStatus: RoleOther, OpUpdateState: RoleOther,
 	OpOnline: RoleUser, OpOffline: RoleUser, OpRestartHost: RoleUser, OpReset: RoleUser, OpRepair: RoleUser, OpUpdateNow: RoleUser,
 	OpKeepAwake: RoleUser, OpSSHAuthorizedKeys: RoleUser, OpUpdateSettings: RoleUser,
-	OpUninstall: RoleAdmin, OpSetUser: RoleAdmin, OpRecipeBind: RoleAdmin, OpRecipeRemove: RoleAdmin, OpSetChannel: RoleAdmin,
+	OpUninstall: RoleAdmin, OpSetUser: RoleAdmin, OpRecipeBind: RoleAdmin, OpRecipeRemove: RoleAdmin, OpSetChannel: RoleAdmin, OpBindMachine: RoleAdmin,
 }
 
 // Allowed reports whether role may run op.
@@ -116,6 +117,13 @@ type SSHAuthorizedKeysArgs struct {
 	Signed string `json:"signed,omitempty"`
 }
 
+// BindMachineArgs names the machine (and its installation generation) this computer enrolled as, sent by the elevated
+// pb after the user approved pairing; PaperboatSshd then trusts only that machine's signed CA sets.
+type BindMachineArgs struct {
+	MachineID  string `json:"machine_id"`
+	Generation uint64 `json:"generation"`
+}
+
 type ResetArgs struct {
 	KeepSignIn bool `json:"keep_sign_in,omitempty"`
 }
@@ -160,6 +168,7 @@ type Supervisor interface {
 	SetChannel(ctx context.Context, args SetChannelArgs) error
 	KeepAwake(ctx context.Context, args KeepAwakeArgs) error
 	SSHAuthorizedKeys(ctx context.Context, args SSHAuthorizedKeysArgs) error
+	BindMachine(ctx context.Context, args BindMachineArgs) error
 	UpdateSettings(ctx context.Context, args UpdateSettingsArgs) error
 	LoginUser() string
 }

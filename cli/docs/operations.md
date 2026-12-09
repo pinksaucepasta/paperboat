@@ -150,8 +150,9 @@ example `scp file root@hn.<local access domain>:/tmp/file`.
 
 A machine trusts only the managed-SSH CA set the server signed for it (keys, principal and revoked certificate key
 IDs in one token, verified against the server's JWKS) and refuses an older one than it applied. On Windows the
-service pins the machine and installation generation the first set named, under its administrator-only state, and
-only an administrator's `pb set --user` or uninstall clears that pin. A host child that stops sending sets
+service trusts only the machine and installation generation the elevated `pb pair` bound, under its
+administrator-only state; sets are refused until that pin exists, `pb reset` keeps it, and only `pb set --user` or
+uninstall clears it. A host child that stops sending sets
 freezes the CA set it last wrote on that machine (an attacker must already run code as the login user); a revoked
 certificate still ends at its own short expiry.
 

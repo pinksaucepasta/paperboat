@@ -113,25 +113,31 @@ func TestVerifiedCASetFetchesARotatedKeyOnce(t *testing.T) {
 	}
 }
 
-// The first set pins an unpinned host; the pin then moves only with the machine's own newer sets.
-func TestCASetRecordPinsTheFirstMachine(t *testing.T) {
+// Without a pinned machine no set is accepted; the pin then moves only with the machine's own newer sets.
+func TestCASetRecordAcceptsOnlyThePinnedMachine(t *testing.T) {
 	ca := testCAKey(t)
-	first, err := VerifiedCASet(t.Context(), authtest.NewKeys(), authtest.SignCASet(authtest.CASet("m1", 2, 7, []string{ca}, nil)), CASetRecord{}, time.Now())
-	if err != nil {
-		t.Fatalf("first set on an unpinned host: %v", err)
+	token := authtest.SignCASet(authtest.CASet("m1", 2, 7, []string{ca}, nil))
+	if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), token, CASetRecord{}, time.Now()); !errors.Is(err, ErrCASetWrongMachine) {
+		t.Fatalf("a set with no pinned machine: %v", err)
 	}
-	pin, changed := CASetRecord{}.Next(first)
+	bound := CASetRecord{MachineID: "m1", Generation: 2}
+	claims, err := VerifiedCASet(t.Context(), authtest.NewKeys(), token, bound, time.Now())
+	if err != nil {
+		t.Fatalf("the bound machine's first set: %v", err)
+	}
+	pin, changed := bound.Next(claims)
 	if !changed || pin != (CASetRecord{MachineID: "m1", Generation: 2, Version: 7}) {
 		t.Fatalf("pin %+v", pin)
 	}
-	if next, changed := pin.Next(first); changed || next != pin {
+	if next, changed := pin.Next(claims); changed || next != pin {
 		t.Fatal("the same set moved the pin")
 	}
-	data := mustJSON(t, pin)
-	if parsed, err := ParseCASetRecord(data); err != nil || parsed != pin {
-		t.Fatalf("parsed %+v %v", parsed, err)
+	for _, record := range []CASetRecord{bound, pin} {
+		if parsed, err := ParseCASetRecord(mustJSON(t, record)); err != nil || parsed != record {
+			t.Fatalf("parsed %+v %v", parsed, err)
+		}
 	}
-	for _, damaged := range []string{"seven", `{"machine_id":"m1","version":7}`} {
+	for _, damaged := range []string{"seven", `{"machine_id":"m1","version":7}`, `{"generation":2}`} {
 		if _, err := ParseCASetRecord([]byte(damaged)); err == nil {
 			t.Fatalf("a damaged record was read: %s", damaged)
 		}
