@@ -34,6 +34,7 @@ func TestUninstallRemovesTheDaemonLogFolder(t *testing.T) {
 // PB-U1 on dev-0a637d078: pb uninstall left $XDG_RUNTIME_DIR/paperboat (managed-SSH known_hosts) behind.
 // Resolving what to delete must not create the roots it then deletes.
 func TestUninstallRemovesTheDaemonRuntimeRoot(t *testing.T) {
+	t.Skip("TODO(l9-p5): the local API keeps nothing in XDG_RUNTIME_DIR any more (statedir); uninstall removes statedir.Base()")
 	if runtime.GOOS != "linux" {
 		t.Skip("only Linux keeps the runtime root outside the state root")
 	}

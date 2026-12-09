@@ -25,6 +25,7 @@ import (
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
@@ -58,9 +59,6 @@ func pairCommand() *cobra.Command {
 		Example: "  pb pair pbr_k7f3q9xa2m_...\n  PB_RECIPE=pbr_k7f3q9xa2m_... pb pair\n  pb pair --enrollment-token-file /root/pb-token",
 		Args:    commandArgs(cobra.MaximumNArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
-			if err := macRootRunsAsSudoUser(runtime.GOOS, os.Geteuid()); err != nil {
-				return err
-			}
 			jsonOutput, _ := command.Flags().GetBool("json")
 			enrollmentToken, _ := command.Flags().GetString("enrollment-token")
 			enrollmentFile, _ := command.Flags().GetString("enrollment-token-file")
@@ -85,7 +83,7 @@ func pairCommand() *cobra.Command {
 				return err
 			}
 			if stateRoot == "" {
-				stateRoot = os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT")
+				stateRoot = statedir.UserOverride("PAPERBOAT_RUNTIME_STATE_ROOT")
 			}
 			if stateRoot == "" {
 				stateRoot, err = helperconfig.DefaultStateRoot(os.Getenv)
@@ -306,7 +304,7 @@ func setupCommand() *cobra.Command {
 				return err
 			}
 			if stateRoot == "" {
-				stateRoot = os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT")
+				stateRoot = statedir.UserOverride("PAPERBOAT_RUNTIME_STATE_ROOT")
 			}
 			if stateRoot == "" {
 				stateRoot, err = helperconfig.DefaultStateRoot(os.Getenv)

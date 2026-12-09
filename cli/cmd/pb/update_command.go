@@ -483,12 +483,6 @@ func updateInputIsTerminal(command *cobra.Command) bool {
 var updateApprovalIDPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 func actionUpdate(command *cobra.Command, _ []string) error {
-	if err := macRootRunsAsSudoUser(runtime.GOOS, os.Geteuid()); err != nil {
-		return err
-	}
-	if err := updateRunsAsOperator(runtime.GOOS); err != nil {
-		return err
-	}
 	if err := refuseInvalidGivenServer(command); err != nil {
 		return err
 	}

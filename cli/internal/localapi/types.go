@@ -317,6 +317,8 @@ type Peer struct {
 	// SID is set only for Windows named-pipe peers. Windows authorization never
 	// relies on the Unix UID/GID fields.
 	SID string `json:"sid,omitempty"`
+	// Admin is set for a Windows peer whose token is an elevated member of Administrators.
+	Admin bool `json:"admin,omitempty"`
 }
 
 // NoPathCode is a machine's health item while this computer recently failed to reach it on any path.

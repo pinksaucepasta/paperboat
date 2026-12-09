@@ -2449,7 +2449,7 @@ func uninstallWindowsKeepingCLI(ctx context.Context, layout service.Layout, purg
 	if keep == "" {
 		result = errors.Join(result, winenv.RemoveMachinePath(filepath.Dir(layout.Binary)))
 	}
-	for _, path := range []string{WindowsInstallConfigPath(), WindowsHostdTokenPath(), WindowsOperatorMarkerPath()} {
+	for _, path := range []string{WindowsInstallConfigPath(), WindowsHostdTokenPath()} {
 		if err := os.Remove(path); err != nil && !installNotExistOnly(err) {
 			result = errors.Join(result, err)
 		}
@@ -3044,7 +3044,7 @@ func writeWindowsConfigAt(config WindowsRuntimeConfig, root string) error {
 	if err := applyWindowsOwnedDACL(filepath.Join(root, "runtime-install.json"), trustedOwner, fileDACL); err != nil {
 		return err
 	}
-	return writeWindowsOperatorMarker(root, config.OwnerSID)
+	return nil // TODO(l9-p6): the login user is recorded with statedir.WriteInstall (the operator marker is gone).
 }
 
 func validWindowsConfig(config WindowsRuntimeConfig) bool {

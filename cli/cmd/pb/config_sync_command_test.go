@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/spf13/cobra"
 )
 
@@ -356,6 +357,7 @@ func TestConfigSyncSourcePathInitJSON(t *testing.T) {
 	previous := xdg.ConfigHome
 	xdg.ConfigHome = root
 	t.Cleanup(func() { xdg.ConfigHome = previous })
+	t.Setenv(localtestroot.EnvName, root) // the machine source lives in statedir.ConfigDir()
 	for _, operation := range []string{"path", "init"} {
 		command := newRootCommand()
 		command.SetContext(context.Background())

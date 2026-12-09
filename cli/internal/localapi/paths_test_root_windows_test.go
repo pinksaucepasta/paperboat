@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
@@ -27,7 +28,7 @@ func TestTestLocalRootMovesStateDNSAndPipeAwayFromTheInstalledDaemon(t *testing.
 	if isolated.StateRoot != filepath.Join(root, "Paperboat", "state") || isolated.StateRoot == real.StateRoot {
 		t.Fatalf("state root=%q real=%q", isolated.StateRoot, real.StateRoot)
 	}
-	if isolated.SocketPath == real.SocketPath || !strings.HasPrefix(isolated.SocketPath, `\\.\pipe\paperboat-local-api-`) || len(isolated.SocketPath) != len(real.SocketPath) {
+	if isolated.SocketPath == real.SocketPath || real.SocketPath != statedir.WorkPipe || !strings.HasPrefix(isolated.SocketPath, statedir.WorkPipe+"-test-") {
 		t.Fatalf("pipe=%q real=%q", isolated.SocketPath, real.SocketPath)
 	}
 	if dns := DNSFile(); dns == realDNS || !strings.HasPrefix(dns, root) {

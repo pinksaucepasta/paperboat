@@ -4,10 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"runtime"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/shared/clientcaps"
 )
 
@@ -83,7 +82,10 @@ func (c Config) Validate() error {
 }
 
 func FromEnv(version string, environ func(string) string) (Config, error) {
-	root := environ("PAPERBOAT_RUNTIME_STATE_ROOT")
+	root := environ(RuntimeRootEnv)
+	if statedir.Privileged() {
+		root = "" // root takes its state location only from the fixed layout
+	}
 	if root == "" {
 		var err error
 		root, err = DefaultStateRoot(environ)
@@ -95,19 +97,22 @@ func FromEnv(version string, environ func(string) string) (Config, error) {
 	return c, c.Validate()
 }
 
-// DefaultStateRoot resolves durable runtime state separately from user
-// configuration. Linux follows XDG_STATE_HOME; macOS uses Application Support.
-func DefaultStateRoot(environ func(string) string) (string, error) {
-	if runtime.GOOS == "linux" {
-		if base := environ("XDG_STATE_HOME"); base != "" {
-			if !filepath.IsAbs(base) {
-				return "", fmt.Errorf("XDG_STATE_HOME must be absolute: %w", ErrInvalid)
-			}
-			return filepath.Join(base, "paperboat", "runtime"), nil
-		}
-		return userpaths.State("paperboat/runtime")
+// RuntimeRootEnv overrides the runtime state root for a process that is not root (tests, a login user's tools).
+const RuntimeRootEnv = "PAPERBOAT_RUNTIME_STATE_ROOT"
+
+// DefaultStateRoot is the machine's runtime state root, statedir.RuntimeDir(). It no longer depends on the
+// environment; environ is kept for callers that pass one.
+func DefaultStateRoot(func(string) string) (string, error) {
+	return statedir.RuntimeDir(), nil
+}
+
+// RuntimeRoot is the runtime state root: PAPERBOAT_RUNTIME_STATE_ROOT for a process that is not root, else
+// statedir.RuntimeDir().
+func RuntimeRoot() string {
+	if root := statedir.UserOverride(RuntimeRootEnv); root != "" {
+		return root
 	}
-	return userpaths.State("Paperboat/runtime")
+	return statedir.RuntimeDir()
 }
 
 var ErrInvalid = errors.New("invalid configuration")

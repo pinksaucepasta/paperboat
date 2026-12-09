@@ -24,10 +24,13 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 // baseOverride is for tests only (set with SetBaseForTest). Production paths are fixed; no environment variable
-// selects them, so paperboatd never takes its state location from something the login user controls.
+// selects them, so paperboatd never takes its state location from something the login user controls. A test binary
+// (and only a test binary: localtestroot.Root checks testing.Testing) with PAPERBOAT_TEST_LOCAL_ROOT set keeps its
+// state below that root.
 var baseOverride, runOverride string
 
 // SetBaseForTest points Base() and RunDir() at temporary directories and returns a restore function.
@@ -38,21 +41,41 @@ func SetBaseForTest(base, run string) (restore func()) {
 }
 
 // Base is the machine state directory: /var/lib/paperboat, /Library/Application Support/Paperboat,
-// %ProgramData%\Paperboat; in user mode the user's own state home + /paperboat.
+// %ProgramData%\Paperboat; in user mode the user's own state home + /paperboat (userBase).
 func Base() string {
 	if baseOverride != "" {
 		return baseOverride
 	}
+	if root := localtestroot.Root(); root != "" {
+		return filepath.Join(root, "statedir")
+	}
 	if usermode.Enabled() {
-		return filepath.Join(usermode.RuntimeDir(), "paperboat")
+		return userBase(os.Getenv)
 	}
 	return platformBase()
+}
+
+// userBase is user mode's persistent state: $XDG_STATE_HOME/paperboat (absolute only), else
+// ~/.local/state/paperboat, as the container supervisor's foregroundDirs picks its state home (the container image
+// sets XDG_STATE_HOME to its state volume). pb daemon --foreground refuses a HOME that is not absolute before any
+// child runs, so the last case is a process outside that supervisor.
+func userBase(environ func(string) string) string {
+	if base := environ("XDG_STATE_HOME"); filepath.IsAbs(base) {
+		return filepath.Join(filepath.Clean(base), "paperboat")
+	}
+	if home := environ("HOME"); filepath.IsAbs(home) && filepath.Clean(home) != "/" {
+		return filepath.Join(filepath.Clean(home), ".local", "state", "paperboat")
+	}
+	return filepath.Join(usermode.RuntimeDir(), "paperboat")
 }
 
 // RunDir holds the sockets: /run/paperboat (Linux), /var/run/paperboat (macOS); unused on Windows (pipes).
 func RunDir() string {
 	if runOverride != "" {
 		return runOverride
+	}
+	if root := localtestroot.Root(); root != "" {
+		return filepath.Join(root, "statedir-run")
 	}
 	if usermode.Enabled() {
 		return filepath.Join(Base(), "run")
@@ -65,6 +88,7 @@ func UserDir() string    { return filepath.Join(Base(), "user") }
 func ConfigDir() string  { return filepath.Join(UserDir(), "config") }
 func RuntimeDir() string { return filepath.Join(UserDir(), "runtime") }
 func LogDir() string     { return filepath.Join(UserDir(), "logs") }
+func CacheDir() string   { return filepath.Join(UserDir(), "cache") } // rebuildable; each writer creates its own subdirectory
 func UpdateDir() string  { return filepath.Join(RootDir(), "update") }
 
 // InstallFile is root/install.json.
@@ -121,6 +145,9 @@ func ReadInstall() (Install, error) {
 	}
 	if record.LoginUser == "" {
 		return Install{}, fmt.Errorf("the install record names no login user")
+	}
+	if record.UID == 0 && record.LoginUser != "root" {
+		return Install{}, fmt.Errorf("the install record gives %s the root account id", record.LoginUser)
 	}
 	return record, nil
 }
