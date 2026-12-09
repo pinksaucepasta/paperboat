@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"io"
 	"os"
 	"path/filepath"
@@ -172,7 +173,18 @@ func runHostChild(command *cobra.Command) error {
 	}()
 	// The host child starts its own version's sessions owner when it is missing (a crash); paperboatd starts it too.
 	hostruntime.StartSessionsOwner = func(ctx context.Context) error { return startSessionsDetached(ctx, executable) }
-	enrolled := func(ctx context.Context) error { return waitHostChildEnrolled(ctx, configuredMachineID) }
+	// An enrollment credential comes only on stdin from paperboatd (contract A4), never in the environment or a file.
+	credential := readEnrollmentCredential(command.InOrStdin(), enrollmentReadLimit)
+	enrolled := func(ctx context.Context) error {
+		if credential != "" {
+			if _, err := configuredMachineID(); errors.Is(err, os.ErrNotExist) {
+				if err := enrollHostChild(ctx, command, layout.runtime, credential); err != nil {
+					return err
+				}
+			}
+		}
+		return waitHostChildEnrolled(ctx, configuredMachineID)
+	}
 	components := []hostComponent{
 		{name: "local daemon", run: func(ctx context.Context) error { return runLocalDaemonService(ctx, command) }},
 		{name: "hostd", run: func(ctx context.Context) error {
@@ -254,6 +266,42 @@ func waitWorkSocketListening(ctx context.Context, address string) error {
 		case <-ticker.C:
 		}
 	}
+}
+
+// enrollmentReadLimit bounds the wait for paperboatd's stdin: it writes the credential and closes stdin at once, or
+// gives no stdin at all.
+const enrollmentReadLimit = 5 * time.Second
+
+// readEnrollmentCredential reads the enrollment credential paperboatd wrote to stdin (at most 4 KiB, until EOF).
+func readEnrollmentCredential(stdin io.Reader, limit time.Duration) string {
+	if stdin == nil {
+		return ""
+	}
+	result := make(chan string, 1)
+	go func() {
+		defer safego.Report()
+		data, _ := io.ReadAll(io.LimitReader(stdin, 4<<10))
+		result <- strings.TrimSpace(string(data))
+	}()
+	select {
+	case credential := <-result:
+		return credential
+	case <-time.After(limit):
+		return ""
+	}
+}
+
+// enrollHostChild enrolls this machine as the login user with paperboatd's credential (no service install).
+func enrollHostChild(ctx context.Context, command *cobra.Command, runtimeRoot, credential string) error {
+	controlURL := strings.TrimSpace(os.Getenv("PAPERBOAT_CONTROL_URL"))
+	if controlURL == "" {
+		controlURL = buildinfo.DefaultServerURL
+	}
+	code := hostruntimecmd.Execute(ctx, []string{"bootstrap", "--enroll-only", "--server", controlURL, "--enrollment-token", credential, "--state-root", runtimeRoot}, strings.NewReader(""), command.OutOrStdout(), command.ErrOrStderr())
+	if code != 0 {
+		return exitCodeError{code: code} // the enrollment printed and reported its own reason
+	}
+	return nil
 }
 
 // waitHostChildEnrolled returns once this computer is enrolled (a machine id is recorded). Before that only the local

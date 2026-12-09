@@ -588,3 +588,21 @@ const (
 	BusySSHStream    = "ssh stream"
 	BusyFileTransfer = "file transfer"
 )
+
+// RecipeEnrollRequest is POST /v1/local/recipe/enroll (contract A7): paperboatd, as root, hands the host child a
+// recipe token; the host child enrolls this machine as the login user and answers who it is now.
+type RecipeEnrollRequest struct {
+	Token string `json:"token"`
+}
+
+// RecipeEnrollResult is what recipeenv.Bind writes into root/recipe-binding.json with the recipe key.
+type RecipeEnrollResult struct {
+	MachineID         string `json:"machine_id"`
+	IdentityPublicKey string `json:"identity_public_key"`
+	TokenID           string `json:"token_id"`
+}
+
+// Valid reports a complete answer.
+func (r RecipeEnrollResult) Valid() bool {
+	return safeValue(r.MachineID) && r.IdentityPublicKey != "" && len(r.IdentityPublicKey) <= 4096 && safeValue(r.TokenID)
+}
