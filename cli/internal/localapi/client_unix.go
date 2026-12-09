@@ -676,9 +676,10 @@ func (c *Client) Busy(ctx context.Context) (LocalBusy, error) {
 	return result, nil
 }
 
-// RecipeEnroll asks the host child to enroll this machine from a recipe token (paperboatd as root only).
-func (c *Client) RecipeEnroll(ctx context.Context, token string) (RecipeEnrollResult, error) {
-	body, err := json.Marshal(RecipeEnrollRequest{Token: token})
+// RecipeEnroll asks the host child to enroll this machine from a recipe token with the recipe machine key root keeps
+// (paperboatd as root only). It takes minutes at most: ctx bounds it.
+func (c *Client) RecipeEnroll(ctx context.Context, token string, machineKey []byte) (RecipeEnrollResult, error) {
+	body, err := json.Marshal(RecipeEnrollRequest{Token: token, MachineKey: machineKey})
 	if err != nil || len(body) > maxJSONBytes {
 		return RecipeEnrollResult{}, ErrInvalidConfig
 	}

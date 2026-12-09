@@ -168,3 +168,26 @@ func TestHostChildWaitsForEnrollment(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// paperboatd's credential arrives on a pipe; a terminal or /dev/null (a hand run) is not waited for.
+func TestEnrollmentCredentialIsReadFromAPipeAndNotWaitedForOnATerminal(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	_, _ = writer.WriteString("pbe_secret\n")
+	_ = writer.Close()
+	if got := readEnrollmentCredential(reader, time.Second); got != "pbe_secret" {
+		t.Fatalf("credential %q", got)
+	}
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	started := time.Now()
+	if got := readEnrollmentCredential(null, 5*time.Second); got != "" || time.Since(started) > time.Second {
+		t.Fatalf("null device: %q after %s", got, time.Since(started))
+	}
+}

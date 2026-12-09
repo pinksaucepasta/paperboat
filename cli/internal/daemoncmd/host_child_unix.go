@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 )
 
@@ -45,3 +46,11 @@ func startSessionsDetached(_ context.Context, executable string) error {
 	go func() { _ = command.Wait() }()
 	return nil
 }
+
+// hostChildHostdSocket is hostd's private lifecycle socket inside the host child's own runtime directory.
+func hostChildHostdSocket(hostdDir string) (string, error) {
+	return filepath.Join(hostdDir, "hostd.sock"), nil
+}
+
+// hostdOwnerSID is the account a hostd client checks the server against: Windows only.
+func hostdOwnerSID() (string, error) { return "", nil }

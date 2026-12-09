@@ -4,6 +4,7 @@ package daemoncmd
 
 import (
 	"context"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"net"
 	"os"
 	"os/exec"
@@ -47,3 +48,16 @@ func startSessionsDetached(_ context.Context, executable string) error {
 	go func() { _ = command.Wait() }()
 	return nil
 }
+
+// hostChildHostdSocket is hostd's private lifecycle pipe, named for the login user; the pipe's ACL admits only that
+// SID and clients check the server's owner (hostdproto).
+func hostChildHostdSocket(string) (string, error) {
+	sid, err := hostdOwnerSID()
+	if err != nil {
+		return "", err
+	}
+	return `\\.\pipe\paperboat-hostd-` + sid, nil
+}
+
+// hostdOwnerSID is the login user's SID: hostd's pipe must be served by that account.
+func hostdOwnerSID() (string, error) { return localdaemon.CurrentUserSID() }

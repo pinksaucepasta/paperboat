@@ -18,8 +18,14 @@ func sessionsEndpoint(generation string) string {
 	return filepath.Join(sessionowner.SessionsRunDir(), generation+".sock")
 }
 
+// prepareSessionsEndpoint makes the sockets' directory owner-only (0700) whatever the umask or an earlier run left;
+// hostdproto's Listen makes the socket itself 0600.
 func prepareSessionsEndpoint(d sessionowner.Descriptor) error {
-	if err := os.MkdirAll(filepath.Dir(d.Endpoint), 0o700); err != nil {
+	directory := filepath.Dir(d.Endpoint)
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return err
+	}
+	if err := os.Chmod(directory, 0o700); err != nil {
 		return err
 	}
 	// The caller holds this version's lock, so a socket here was left by an owner that ended.

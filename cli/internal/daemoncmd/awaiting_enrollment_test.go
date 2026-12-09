@@ -41,7 +41,7 @@ func TestAwaitingEnrollmentServesIPCAndTransitions(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			done := make(chan error, 1)
-			go func() { done <- runAwaitingEnrollment(ctx, cfg, paths) }()
+			go func() { done <- runAwaitingEnrollment(ctx, cfg, paths, nil) }()
 			client, err := localapi.NewClient(paths.SocketPath, time.Second)
 			if err != nil {
 				t.Fatal(err)
@@ -100,7 +100,7 @@ func TestAwaitingEnrollmentCancellationRetainsStartupFailure(t *testing.T) {
 	paths := localapi.Paths{StateRoot: state, RuntimeRoot: filepath.Join(root, "run"), SocketPath: filepath.Join(root, "run", "api.sock"), LockPath: filepath.Join(state, "daemon.lock")}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	err = runAwaitingEnrollment(ctx, cfg, paths)
+	err = runAwaitingEnrollment(ctx, cfg, paths, nil)
 	var native *os.PathError
 	if !errors.Is(err, context.Canceled) || !errors.As(err, &native) {
 		t.Fatal("caller cancellation hid local IPC startup failure", err)

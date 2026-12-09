@@ -15,15 +15,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// saveRecipeKey writes this machine's recipe key file (internal/recipekey) for a fresh pairing.
-func saveRecipeKey(cfg *config.Config, token recipe.Token) error {
-	f, err := recipekey.New(token)
-	if err != nil {
-		return err
-	}
-	return recipekey.Save(cfg.Path(), f)
-}
-
 // recipeMachineEnvironment reads the vaults this machine's recipe reads with the recipe key: the
 // values, the recipe itself, and whether this machine was paired from a recipe at all.
 func recipeMachineEnvironment(ctx context.Context, command *cobra.Command) (map[string]string, json.RawMessage, bool, error) {

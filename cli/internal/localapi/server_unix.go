@@ -348,7 +348,7 @@ func (s *Server) handler() http.Handler {
 			return
 		}
 		if request.URL.Path == "/v1/local/busy" {
-			s.busy(writer, request, requestID)
+			s.busy(writer, request, requestID, peer)
 			return
 		}
 		if request.URL.Path == "/v1/local/recipe/enroll" {
@@ -887,7 +887,12 @@ func (s *Server) openConnections(writer http.ResponseWriter, request *http.Reque
 // busy answers GET /v1/local/busy for paperboatd's updater: true while a managed SSH stream (this host's own outgoing
 // ones or the incoming ones the worker bridges) or a file transfer is in progress. An update restarts the host
 // child and would end them.
-func (s *Server) busy(writer http.ResponseWriter, request *http.Request, requestID string) {
+// busy is GET /v1/local/busy: the login user and paperboatd (its updater) may ask, nobody else.
+func (s *Server) busy(writer http.ResponseWriter, request *http.Request, requestID string, peer Peer) {
+	if !s.ownsPeer(peer) && !peerIsRoot(peer) {
+		writeError(writer, http.StatusForbidden, requestID, "permission_denied", "busy is for this account and the Paperboat service")
+		return
+	}
 	if request.Method != http.MethodGet {
 		writer.Header().Set("Allow", http.MethodGet)
 		writeError(writer, http.StatusMethodNotAllowed, requestID, "method_not_allowed", "busy method not allowed")
@@ -911,9 +916,13 @@ func (s *Server) transfers() *atomic.Int64 {
 	return s.activeTransfers
 }
 
-// recipeEnroll is POST /v1/local/recipe/enroll: root only (paperboatd binding a recipe), never the login user.
+// recipeEnrollMaxBytes bounds the enroll body: a token and a 32-byte key.
+const recipeEnrollMaxBytes = 16 << 10
+
+// recipeEnroll is POST /v1/local/recipe/enroll: root only (paperboatd binding a recipe), never the login user. The
+// body holds the token and a private key: nothing here logs it.
 func (s *Server) recipeEnroll(writer http.ResponseWriter, request *http.Request, requestID string, peer Peer) {
-	if request.Method != http.MethodPost || request.URL.RawQuery != "" || request.Header.Get("Content-Type") != "application/json" || request.ContentLength < 0 || request.ContentLength > maxJSONBytes {
+	if request.Method != http.MethodPost || request.URL.RawQuery != "" || request.Header.Get("Content-Type") != "application/json" || request.ContentLength < 0 || request.ContentLength > recipeEnrollMaxBytes {
 		writeError(writer, http.StatusBadRequest, requestID, "invalid_request", "recipe enroll request is invalid")
 		return
 	}
@@ -922,7 +931,7 @@ func (s *Server) recipeEnroll(writer http.ResponseWriter, request *http.Request,
 		return
 	}
 	var value RecipeEnrollRequest
-	if err := decodeStrictJSON(io.LimitReader(request.Body, maxJSONBytes+1), &value); err != nil || !strings.HasPrefix(value.Token, "pbr_") || len(value.Token) > 4096 {
+	if err := decodeStrictJSON(io.LimitReader(request.Body, recipeEnrollMaxBytes+1), &value); err != nil || !strings.HasPrefix(value.Token, "pbr_") || len(value.Token) > 4096 || len(value.MachineKey) != 32 {
 		writeError(writer, http.StatusBadRequest, requestID, "invalid_recipe_token", "recipe enroll request is invalid")
 		return
 	}
