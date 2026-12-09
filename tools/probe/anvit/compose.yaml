@@ -36,7 +36,7 @@ services:
     pids_limit: 256
     tmpfs: ["/tmp:size=64m"]
     env_file: /etc/paperboat-probe/canary.env   # RUN_B (no XDG_RUNTIME_DIR), CANARY_A/B, PROBE_STEPS, CANARY_ENV_NAME/VALUE, CANARY_TUNNEL_URL (this node's canary-<node>)
-    environment: {CANARY_STATE: /state, STATUS_PROBE_CONFIG: /config/status.json, BROWSER_CANARY_STATE: /browser-state}
+    environment: {CANARY_STATE: /state, STATUS_PROBE_CONFIG: /config/status.json, BROWSER_CANARY_STATE: /browser-state, PB_SENTRY_ENVIRONMENT: canary}
     volumes:
       - /var/lib/paperboat-probe/canary:/state
       - /var/lib/paperboat-probe/browser-canary:/browser-state:ro   # the browser canary's last run, posted with the status steps
@@ -61,7 +61,7 @@ services:
     shm_size: 512m
     tmpfs: ["/tmp:size=512m"]
     env_file: /etc/paperboat-probe/account.env   # ACCOUNT_RUN (ssh prefix to the pair machine, no XDG_RUNTIME_DIR), ACCOUNT_SERVER, ACCOUNT_ORIGIN, ACCOUNT_PASSWORD_FILE, ACCOUNT_SLOT
-    environment: {CANARY_STATE: /state, STATUS_PROBE_CONFIG: /config/status.json}
+    environment: {CANARY_STATE: /state, STATUS_PROBE_CONFIG: /config/status.json, PB_SENTRY_ENVIRONMENT: canary}
     volumes:
       - /etc/paperboat-probe/browser-canary:/secret:ro
       - /etc/paperboat-probe/canary.key:/config/canary.key:ro
@@ -81,7 +81,7 @@ services:
     shm_size: 256m
     tmpfs: ["/tmp:size=256m"]
     env_file: /etc/paperboat-probe/browser-canary.env   # CANARY_TUNNEL_URL, CANARY_EDGES, BROWSER_CANARY_RUN (RUN_B's ssh prefix, no XDG_RUNTIME_DIR)
-    environment: {STATUS_PROBE_CONFIG: /config/status.json}   # its alerts go to the status Worker (alert_url), like pb-canary's
+    environment: {STATUS_PROBE_CONFIG: /config/status.json, PB_SENTRY_ENVIRONMENT: canary}   # its alerts go to the status Worker (alert_url), like pb-canary's
     volumes:
       - /etc/paperboat-probe/browser-canary:/secret:ro
       - /etc/paperboat-probe/canary.key:/config/canary.key:ro
