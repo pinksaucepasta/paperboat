@@ -8,6 +8,8 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowstest"
 )
 
@@ -100,5 +102,22 @@ func TestReadRootFileRefusesUntrustedWindows(t *testing.T) {
 	setDACL(t, RootDir(), "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;FA;;;BU)")
 	if _, err := ReadRootFile(path, 1<<10); err == nil {
 		t.Error("a file in a Users-writable root\\ was read")
+	}
+}
+
+// An elevated process keeps the ProgramData root whatever PAPERBOAT_USER_MODE and XDG_STATE_HOME say (a user can set
+// both in HKCU\Environment, which a UAC rerun inherits).
+func TestElevatedBaseIgnoresUserModeVariables(t *testing.T) {
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Skip("needs an elevated process")
+	}
+	t.Setenv(localtestroot.EnvName, "") // the real layout, not the test root
+	t.Setenv("PAPERBOAT_USER_MODE", "1")
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if got, want := Base(), platformBase(); got != want {
+		t.Fatalf("Base() = %q, want %q", got, want)
+	}
+	if usermode.Enabled() {
+		t.Fatal("user mode is on in an elevated process")
 	}
 }
