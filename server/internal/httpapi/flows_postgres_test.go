@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -11,6 +13,21 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 )
+
+// call is the fixture's raw request plus the session cookie rotation (the first response replaces the token).
+func call(f *activityFixture, user, path string) (int, string, http.Header) {
+	f.t.Helper()
+	r := httptest.NewRequest("GET", path, nil)
+	r.AddCookie(&http.Cookie{Name: auth.DevSessionCookieName, Value: f.tokens[user]})
+	w := httptest.NewRecorder()
+	f.handler.ServeHTTP(w, r)
+	for _, c := range w.Result().Cookies() {
+		if c.Name == auth.DevSessionCookieName {
+			f.tokens[user] = c.Value
+		}
+	}
+	return w.Code, w.Body.String(), w.Header()
+}
 
 // GET /v1/flows and its export: the reader's status codes, the B5 page shape and the download.
 func TestFlowsRoutesStatusesAndShape(t *testing.T) {
@@ -29,7 +46,7 @@ func TestFlowsRoutesStatusesAndShape(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = f.store.SQL().Exec(`DELETE FROM flow_events WHERE flow_key=$1`, "h:"+f.machine+":flowsroute")
 	})
-	code, body, _ := f.raw(f.owner, "/v1/flows?workspace=personal&limit=10")
+	code, body, _ := call(f, f.owner, "/v1/flows?workspace=personal&limit=10")
 	var page struct{ Data map[string]json.RawMessage }
 	if code != 200 || json.Unmarshal([]byte(body), &page) != nil {
 		t.Fatalf("list = %d %s", code, body)
@@ -56,21 +73,21 @@ func TestFlowsRoutesStatusesAndShape(t *testing.T) {
 		"/v1/flows/export?workspace=personal&format=csv":     400,
 		"/v1/flows/export?workspace=personal&format=xml":     400,
 	} {
-		if code, body, _ := f.raw(f.owner, path); code != want {
+		if code, body, _ := call(f, f.owner, path); code != want {
 			t.Errorf("%s = %d %s, want %d", path, code, body, want)
 		}
 	}
 	f.exec(`INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Flow team')`, f.team, f.owner)
 	f.exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, f.team, f.owner, f.other)
-	if code, _, _ := f.raw(f.other, "/v1/flows?workspace="+f.team); code != 403 {
+	if code, _, _ := call(f, f.other, "/v1/flows?workspace="+f.team); code != 403 {
 		t.Fatalf("member read team flows: %d", code)
 	}
-	code, body, header := f.raw(f.owner, "/v1/flows/export?workspace="+f.team+"&format=csv")
+	code, body, header := call(f, f.owner, "/v1/flows/export?workspace="+f.team+"&format=csv")
 	if code != 200 || !strings.HasPrefix(body, "id,started_at,") || !strings.Contains(header.Get("Content-Disposition"), "paperboat-flows-") {
 		t.Fatalf("export = %d %q %v", code, body, header)
 	}
 	route(func(c *config.Config) { c.Business.FlowRetentionFree = 0 })
-	if code, body, _ := f.raw(f.owner, "/v1/flows?workspace=personal"); code != 409 || !strings.Contains(body, `"plan_required"`) {
+	if code, body, _ := call(f, f.owner, "/v1/flows?workspace=personal"); code != 409 || !strings.Contains(body, `"plan_required"`) {
 		t.Fatalf("flows off for Free = %d %s, want 409 plan_required", code, body)
 	}
 }
