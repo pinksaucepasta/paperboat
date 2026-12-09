@@ -319,18 +319,8 @@ func TestTunnelListenerRefusesForeignPeersAndBadPreambles(t *testing.T) {
 	l := NewTunnelListener(inner)
 	defer l.Close()
 	client := netip.MustParseAddrPort("198.51.100.7:40000")
-	offer := func(remote string, preamble func(io.Writer)) net.Conn {
-		ours, theirs := net.Pipe()
-		t.Cleanup(func() { _ = ours.Close() })
-		inner.conns <- addressedConn{Conn: theirs, remote: net.TCPAddrFromAddrPort(netip.MustParseAddrPort(remote))}
-		go preamble(ours)
-		return ours
-	}
-	closed := func(c net.Conn) bool {
-		_ = c.SetReadDeadline(time.Now().Add(waitBound))
-		_, err := c.Read(make([]byte, 1))
-		return errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe)
-	}
+	offer := func(remote string, write func(io.Writer)) net.Conn { return offerTunnel(t, inner, remote, write) }
+	closed := closedByListener
 	good := func(w io.Writer) { _ = carriertunnel.WritePreamble(w, client) }
 	if c := offer("192.0.2.1:5000", good); !closed(c) {
 		t.Fatal("a non-loopback peer was not closed")
@@ -346,5 +336,138 @@ func TestTunnelListenerRefusesForeignPeersAndBadPreambles(t *testing.T) {
 	defer accepted.Close()
 	if accepted.RemoteAddr().String() != client.String() {
 		t.Fatalf("accepted remote %s, want the preamble's %s", accepted.RemoteAddr(), client)
+	}
+}
+
+// connectThroughTunnel connects a pinned WSS client whose direct dial goes to direct, and reports the error.
+func connectThroughTunnel(t *testing.T, f *fixture, tr *tunnelRelay, direct string) (*WSSClient, error) {
+	cert := certificate(t)
+	g := f.grant(key.NewNode().Public(), cert, "tunnel")
+	wss := NewWSSClient(WSSClientConfig{URL: "wss://localhost:443/derp", DialAddress: direct, TLS: pinnedRelayTLS(t, f, cert, false), Credential: func(context.Context) (string, error) { return f.token(g), nil }, Tunnel: tr.dial})
+	t.Cleanup(func() { _ = wss.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), waitBound)
+	defer cancel()
+	return wss, wss.Connect(ctx)
+}
+
+// A company's TLS inspection answers for the relay with a certificate its roots trust: the pin refuses it, the
+// inspection is logged, and the carrier goes through the tunnel with the relay's real identity.
+func TestInspectedDirectWSSUsesTheTunnelAndLogsIt(t *testing.T) {
+	f := newFixture(t)
+	server, _, _ := f.start("127.0.0.1:0")
+	tr := f.tunnelRelay(server)
+	inspector := certificateFor(t, "localhost")
+	inspectionRoots = x509.NewCertPool()
+	inspectionRoots.AddCert(inspector.Leaf)
+	t.Cleanup(func() { inspectionRoots = nil })
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{inspector}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() { _ = c.(*tls.Conn).Handshake(); _ = c.Close() }()
+		}
+	}()
+	lastInspectionLog.Store(0)
+	if _, err := connectThroughTunnel(t, f, tr, ln.Addr().String()); err != nil {
+		t.Fatal(err)
+	}
+	if tr.tunnels.Load() != 1 || server.Snapshot().Accepted != 1 {
+		t.Fatalf("tunnels %d, accepted %d", tr.tunnels.Load(), server.Snapshot().Accepted)
+	}
+	if lastInspectionLog.Load() == 0 {
+		t.Fatal("the inspected direct dial was not logged")
+	}
+}
+
+// A direct port that swallows packets (no reset, no answer) costs the direct attempt, then the tunnel connects.
+func TestSilentDirectWSSUsesTheTunnel(t *testing.T) {
+	f := newFixture(t)
+	server, _, _ := f.start("127.0.0.1:0")
+	tr := f.tunnelRelay(server)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var held sync.WaitGroup
+	defer held.Wait()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			held.Add(1)
+			go func() { defer held.Done(); _, _ = io.Copy(io.Discard, c); _ = c.Close() }()
+		}
+	}()
+	if _, err := connectThroughTunnel(t, f, tr, ln.Addr().String()); err != nil {
+		t.Fatal(err)
+	}
+	if tr.tunnels.Load() != 1 || server.Snapshot().Accepted != 1 {
+		t.Fatalf("tunnels %d, accepted %d", tr.tunnels.Load(), server.Snapshot().Accepted)
+	}
+}
+
+// offerTunnel hands l a loopback connection whose peer side runs write, and returns that peer side.
+func offerTunnel(t *testing.T, inner *pipeListener, remote string, write func(io.Writer)) net.Conn {
+	ours, theirs := net.Pipe()
+	t.Cleanup(func() { _ = ours.Close() })
+	inner.conns <- addressedConn{Conn: theirs, remote: net.TCPAddrFromAddrPort(netip.MustParseAddrPort(remote))}
+	go write(ours)
+	return ours
+}
+
+func closedByListener(c net.Conn) bool {
+	_ = c.SetReadDeadline(time.Now().Add(waitBound))
+	_, err := c.Read(make([]byte, 1))
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe)
+}
+
+// A connection that names no client within the preamble bound, or sends more than a preamble, is closed; one that
+// stalls never holds up the next.
+func TestTunnelListenerBoundsThePreamble(t *testing.T) {
+	inner := &pipeListener{conns: make(chan net.Conn), done: make(chan struct{})}
+	l := NewTunnelListener(inner)
+	defer l.Close()
+	silent := func(io.Writer) {}
+	started := time.Now()
+	stalled := offerTunnel(t, inner, "127.0.0.1:6001", silent)
+	client := netip.MustParseAddrPort("203.0.113.9:41000")
+	offerTunnel(t, inner, "127.0.0.1:6002", func(w io.Writer) { _ = carriertunnel.WritePreamble(w, client) })
+	accepted, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer accepted.Close()
+	if accepted.RemoteAddr().String() != client.String() || time.Since(started) >= tunnelPreambleTimeout {
+		t.Fatalf("the stalled connection held up the next: %s after %s", accepted.RemoteAddr(), time.Since(started))
+	}
+	if !closedByListener(stalled) || time.Since(started) < tunnelPreambleTimeout-100*time.Millisecond {
+		t.Fatalf("a silent connection was not closed at the preamble bound (%s)", time.Since(started))
+	}
+	oversized := offerTunnel(t, inner, "127.0.0.1:6003", func(w io.Writer) { _, _ = w.Write(bytes.Repeat([]byte{'a'}, 200)) })
+	if !closedByListener(oversized) {
+		t.Fatal("an oversized preamble was not closed")
+	}
+}
+
+// Connections still reading their preamble are capped all together: one more is closed at once.
+func TestTunnelListenerCapsPendingPreambles(t *testing.T) {
+	inner := &pipeListener{conns: make(chan net.Conn), done: make(chan struct{})}
+	l := newTunnelListener(inner, 1)
+	defer l.Close()
+	offerTunnel(t, inner, "127.0.0.1:6101", func(io.Writer) {}) // holds the only slot until its preamble bound
+	started := time.Now()
+	over := offerTunnel(t, inner, "127.0.0.1:6102", func(w io.Writer) { _ = carriertunnel.WritePreamble(w, netip.MustParseAddrPort("203.0.113.9:41001")) })
+	if !closedByListener(over) || time.Since(started) >= tunnelPreambleTimeout {
+		t.Fatalf("a connection over the pending cap was not closed at once (%s)", time.Since(started))
 	}
 }

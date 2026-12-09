@@ -26,6 +26,11 @@ import (
 	"tailscale.com/types/key"
 )
 
+const (
+	wssDialTimeout = 5 * time.Second  // credential, direct dial and upgrade
+	tunnelTimeout  = 10 * time.Second // the carrier tunnel's attempt after a failed direct dial (carriertunnel's own dial bound)
+)
+
 type WSSClientConfig struct {
 	URL             string
 	DialAddress     string // host:port a direct connection to URL's host dials instead (its verified address); "" looks it up
@@ -132,7 +137,11 @@ func (c *WSSClient) ensure(ctx context.Context) (*wssClientConn, error) {
 		c.refusal = ErrAdmission
 		return nil, c.refusal
 	}
-	dialCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	budget := wssDialTimeout
+	if c.config.Tunnel != nil {
+		budget += tunnelTimeout // the tunnel's own time, not what the direct dial leaves
+	}
+	dialCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	stop := context.AfterFunc(c.ctx, cancel)
 	defer stop()
@@ -204,7 +213,7 @@ func (c *WSSClient) ensure(ctx context.Context) (*wssClientConn, error) {
 func (c *WSSClient) dial(ctx context.Context) (*websocket.Conn, *http.Response, error) {
 	directCtx := ctx
 	if c.config.Tunnel != nil {
-		// Leave the tunnel time inside the dial window, as the QUIC attempt leaves it to WSS (FallbackCarrier).
+		// The direct dial gets what QUIC gets (FallbackCarrier); the tunnel then has its own tunnelTimeout.
 		var cancel context.CancelFunc
 		directCtx, cancel = context.WithTimeout(ctx, preferredAttemptTimeout)
 		defer cancel()
@@ -247,11 +256,13 @@ func (c *WSSClient) dial(ctx context.Context) (*websocket.Conn, *http.Response, 
 	if err == nil || c.config.Tunnel == nil || response != nil || ctx.Err() != nil || rememberRefusal(classifyWSS(err)) {
 		return ws, response, err
 	}
+	tunnelCtx, cancel := context.WithTimeout(ctx, tunnelTimeout)
+	defer cancel()
 	tunnel := &http.Transport{TLSClientConfig: c.config.TLS.Clone(), ForceAttemptHTTP2: false, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return c.config.Tunnel(ctx) // no proxy here: the tunnel's outer leg takes the client's proxy itself
 	}}
 	defer tunnel.CloseIdleConnections()
-	return websocket.Dial(ctx, c.config.URL, &websocket.DialOptions{HTTPClient: &http.Client{Transport: tunnel}, Subprotocols: []string{WSSSubprotocol}, CompressionMode: websocket.CompressionDisabled})
+	return websocket.Dial(tunnelCtx, c.config.URL, &websocket.DialOptions{HTTPClient: &http.Client{Transport: tunnel}, Subprotocols: []string{WSSSubprotocol}, CompressionMode: websocket.CompressionDisabled})
 }
 
 // verifiesUnderSystemRoots reports whether a chain that failed the relay's pin is publicly trusted for its name:
@@ -265,9 +276,12 @@ func verifiesUnderSystemRoots(state tls.ConnectionState, name string) bool {
 	for _, cert := range state.PeerCertificates[1:] {
 		intermediates.AddCert(cert)
 	}
-	_, err := state.PeerCertificates[0].Verify(x509.VerifyOptions{DNSName: name, Intermediates: intermediates})
+	_, err := state.PeerCertificates[0].Verify(x509.VerifyOptions{DNSName: name, Intermediates: intermediates, Roots: inspectionRoots})
 	return err == nil
 }
+
+// inspectionRoots are the roots an inspected chain is checked against: nil, the system's. Tests set their own.
+var inspectionRoots *x509.CertPool
 
 var lastInspectionLog atomic.Int64
 
