@@ -432,3 +432,9 @@ func skipDelivered(delivered, start uint64, data []byte) (uint64, []byte, uint64
 	}
 	return start, data, end
 }
+
+// resumeGap reports a resumed attach whose replay starts later than the sequence the page asked for: the output
+// between them is gone, which the page must show like a replay_gap.
+func resumeGap(state terminalAttachState, requested uint64) bool {
+	return state.Resumed && state.ReplayFrom > requested
+}

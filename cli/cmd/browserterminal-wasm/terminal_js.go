@@ -251,7 +251,12 @@ func (connection *browserTerminal) connectAndServe() error {
 		}
 		connection.mu.Unlock()
 		if attachState.Resumed {
-			return nil // output follows as this stream's replay, from what the page already has
+			// Output follows as this stream's replay. A replay that starts past the page's sequence (the host's
+			// bounded tail) is a gap like replay_gap: the page draws the marker and moves its cursor there.
+			if attachState.Gap = resumeGap(attachState, fromSequence); attachState.Gap {
+				checkpoint, checkpointSequence = []byte(terminalprotocol.ReplayGapMarker), attachState.ReplayFrom
+			}
+			return nil
 		}
 		checkpoint, checkpointSequence, err = readScreenCheckpoint(clientTLS, attachState.StreamID)
 		if err != nil {

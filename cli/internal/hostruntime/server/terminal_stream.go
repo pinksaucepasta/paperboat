@@ -312,19 +312,19 @@ func browserResume(authorization Authorization, request terminalRequest) bool {
 // The normal request and journal replay bind the same authenticated participant.
 func (d *Dispatcher) attachTerminalParticipant(authorization Authorization, request terminalRequest, attachmentID string) (session.AttachResult, error) {
 	participant := session.Participant{SourceMachineID: authorization.SourceMachineID, AttachmentID: attachmentID, AccountID: authorization.AccountID, ClientID: authorization.ClientID, Role: string(authorization.TerminalRole), ConnectedAt: d.config.Now(), Browser: authorization.BrowserTerminal, Dimensions: pty.Dimensions{Columns: request.Columns, Rows: request.Rows}}
+	from := request.FromSequence
+	if authorization.BrowserTerminal && !browserResume(authorization, request) {
+		from = 0 // a browser's first attach and every browser viewer stay on the shared feed
+	}
 	if isGenerationBoundTerminal(authorization) {
 		if request.AtLiveBoundary && authorization.BrowserTerminal {
 			return d.config.Sessions.AttachLiveParticipantAtGeneration(request.SessionID, participant, authorization.TerminalGeneration)
 		}
-		return d.config.Sessions.AttachParticipantAtGeneration(request.SessionID, participant, request.FromSequence, authorization.TerminalGeneration)
+		return d.config.Sessions.AttachParticipantAtGeneration(request.SessionID, participant, from, authorization.TerminalGeneration)
 	}
 	participant.Role = string(TerminalRoleOwner)
 	if request.Action == "attach" && request.AtLiveBoundary {
 		return d.config.Sessions.AttachLiveParticipant(request.SessionID, participant)
-	}
-	from := request.FromSequence
-	if authorization.BrowserTerminal && !browserResume(authorization, request) {
-		from = 0 // a browser viewer stays on the shared feed
 	}
 	return d.config.Sessions.AttachParticipant(request.SessionID, participant, from)
 }

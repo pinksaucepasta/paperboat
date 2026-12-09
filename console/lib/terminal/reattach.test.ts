@@ -5,6 +5,8 @@ describe("reattach", () => {
   test("a resumed reattach keeps the screen and counts as a replay; a gap fallback resets and counts a gap", () => {
     expect(attachOutcome({ resumed: true })).toEqual({ keepScreen: true, replay: true, gap: false })
     expect(attachOutcome({ gap: true })).toEqual({ keepScreen: false, replay: false, gap: true })
+    // A resumed replay starting past the page's sequence keeps the screen but is a gap (marker, counter).
+    expect(attachOutcome({ resumed: true, gap: true })).toEqual({ keepScreen: true, replay: true, gap: true })
     expect(attachOutcome({})).toEqual({ keepScreen: false, replay: false, gap: false })
   })
 

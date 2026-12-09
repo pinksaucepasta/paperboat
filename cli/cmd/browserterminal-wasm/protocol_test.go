@@ -293,3 +293,13 @@ func TestResumedAttachDedupesReplayAgainstThePage(t *testing.T) {
 		t.Fatal("a fresh (not resumed) attachment dropped output")
 	}
 }
+
+// The host's bounded replay tail can start past the page's sequence: that is a gap, not a silent skip.
+func TestResumedAttachStartingLateIsAGap(t *testing.T) {
+	if resumeGap(terminalAttachState{Resumed: true, ReplayFrom: 10}, 10) || resumeGap(terminalAttachState{ReplayFrom: 50}, 10) {
+		t.Fatal("an exact resume or a fresh attach counted as a gap")
+	}
+	if !resumeGap(terminalAttachState{Resumed: true, ReplayFrom: 50}, 10) {
+		t.Fatal("a replay starting past the page's sequence was not a gap")
+	}
+}

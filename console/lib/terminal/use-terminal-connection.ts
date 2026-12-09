@@ -831,7 +831,7 @@ export function useTerminalConnection({
         if (
           !terminal ||
           !core ||
-          !(outcome.keepScreen || (event.screen instanceof Uint8Array && event.screen_sequence)) ||
+          !((outcome.keepScreen && !outcome.gap) || (event.screen instanceof Uint8Array && event.screen_sequence)) ||
           !event.columns ||
           !event.rows
         ) {
@@ -862,6 +862,20 @@ export function useTerminalConnection({
           setMobileModifiers(noMobileModifiers)
         }
         // A resumed reattach keeps the screen: the host replays what the page missed as output, from its sequence.
+        if (outcome.keepScreen && outcome.gap) {
+          // The replay starts past the page's sequence (output compacted away): mark it and move the cursor there.
+          try {
+            const at = normalizeSequence(event.screen_sequence ?? "")
+            writeTerminal(event.screen as Uint8Array)
+            displaySequenceRef.current = at
+            ackSequenceRef.current = at
+          } catch {
+            setPhaseValue("transport-error")
+            setError("The terminal returned an invalid sequence number. Reconnect and try again.")
+            apiRef.current?.leave(connectionID)
+            return
+          }
+        }
         if (!outcome.keepScreen) {
           const screenSequence = normalizeSequence(event.screen_sequence ?? "")
           try {
