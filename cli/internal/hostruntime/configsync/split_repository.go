@@ -18,6 +18,10 @@ type SplitRepository struct {
 	pullRemote RemoteSnapshot
 }
 
+type forcePushPendingSource interface {
+	ForcePushPendingForOtherHalf(context.Context) (bool, error)
+}
+
 func (r *SplitRepository) Fetch(ctx context.Context) (RemoteSnapshot, error) {
 	if r == nil || r.Pull == nil || r.Push == nil {
 		return RemoteSnapshot{}, ErrGitRepositoryInvalid
@@ -51,6 +55,20 @@ func (r *SplitRepository) Reconcile(ctx context.Context, pushRemote RemoteSnapsh
 	r.mu.Unlock()
 	if pullRemote.Revision == "" || pushRemote.Revision == "" {
 		return PreparedPublication{}, ErrRemoteRevisionChanged
+	}
+	// A confirmed force push of the whole configuration publishes the machine's files over the
+	// repository. Pulled first in the same pass, a newer repository version replaced exactly those
+	// files; the push half then found nothing to publish and acknowledged the force, and the
+	// repository never got the machine's content (P-11, G-22 windows). The pull half sits this pass
+	// out, its baseline untouched; the next pass pulls what the push published.
+	if source, ok := r.Pull.(forcePushPendingSource); ok {
+		pending, err := source.ForcePushPendingForOtherHalf(ctx)
+		if err != nil {
+			return PreparedPublication{}, err
+		}
+		if pending {
+			return r.Push.Reconcile(ctx, pushRemote)
+		}
 	}
 	pulled, err := r.Pull.Reconcile(ctx, pullRemote)
 	if err != nil {

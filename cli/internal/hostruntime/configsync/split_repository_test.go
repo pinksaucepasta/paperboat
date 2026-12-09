@@ -2,6 +2,7 @@ package configsync
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -24,5 +25,53 @@ func TestSplitRepositoryAppliesPullThenPreparesAgainstPushHead(t *testing.T) {
 	}
 	if !reflect.DeepEqual(pull.committed, []string{"pull-head:pull-head"}) {
 		t.Fatalf("pull baseline=%v", pull.committed)
+	}
+}
+
+type forcePushPull struct {
+	*observingRepository
+	pending bool
+	err     error
+}
+
+func (r *forcePushPull) ForcePushPendingForOtherHalf(context.Context) (bool, error) {
+	return r.pending, r.err
+}
+
+// P-11 (G-22 windows): with a force push of the whole configuration pending, the pull half pulled a newer
+// repository version over the machine files first and the push half then had nothing to publish. The pull
+// half now sits that pass out, its baseline untouched.
+func TestSplitRepositorySkipsThePullWhileAForcePushIsPending(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		pending bool
+		want    []string
+	}{
+		{"force push pending", true, []string{"reconcile:push-head"}},
+		{"nothing pending", false, []string{"reconcile:pull-head", "reconcile:push-head"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			events := []string{}
+			pull := &forcePushPull{observingRepository: &observingRepository{fakeRepository: &fakeRepository{events: &events, prepared: PreparedPublication{ExpectedRemoteRevision: "pull-head", CommitID: "pull-head"}}}, pending: test.pending}
+			push := &fakeRepository{events: &events, prepared: PreparedPublication{ExpectedRemoteRevision: "push-head", CommitID: "push-next", HasChanges: true}}
+			repository := &SplitRepository{Pull: pull, Push: push, pullRemote: RemoteSnapshot{Revision: "pull-head"}}
+			prepared, err := repository.Reconcile(context.Background(), RemoteSnapshot{Revision: "push-head"})
+			if err != nil || prepared.CommitID != "push-next" {
+				t.Fatalf("prepared=%+v err=%v", prepared, err)
+			}
+			if !reflect.DeepEqual(events, test.want) {
+				t.Fatalf("events=%v, want %v", events, test.want)
+			}
+			if test.pending && len(pull.committed) != 0 {
+				t.Fatalf("the skipped pull half committed a baseline: %v", pull.committed)
+			}
+		})
+	}
+	events := []string{}
+	failure := errors.New("pending unavailable")
+	pull := &forcePushPull{observingRepository: &observingRepository{fakeRepository: &fakeRepository{events: &events}}, err: failure}
+	repository := &SplitRepository{Pull: pull, Push: &fakeRepository{events: &events}, pullRemote: RemoteSnapshot{Revision: "pull-head"}}
+	if _, err := repository.Reconcile(context.Background(), RemoteSnapshot{Revision: "push-head"}); !errors.Is(err, failure) || len(events) != 0 {
+		t.Fatalf("an unreadable resolution list must fail the pass before anything runs: %v %v", err, events)
 	}
 }
