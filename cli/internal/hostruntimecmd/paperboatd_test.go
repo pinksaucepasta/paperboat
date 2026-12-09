@@ -240,13 +240,15 @@ func TestPaperboatdUninstallStopsBothChildrenForGood(t *testing.T) {
 	}
 }
 
+func second[T any](_ T, err error) error { return err }
+
 // Root-only operations answer unavailable in user mode; a recipe token is bounded.
 func TestPaperboatdRootOnlyOperations(t *testing.T) {
 	d := testPaperboatd(t, &fakePlatform{root: false})
 	ctx := context.Background()
 	for name, err := range map[string]error{
 		"set-user":      d.SetUser(ctx, adminapi.SetUserArgs{User: "bob"}),
-		"recipe-bind":   d.RecipeBind(ctx, adminapi.RecipeBindArgs{Token: "pbr_x"}),
+		"recipe-bind":   second(d.RecipeBind(ctx, adminapi.RecipeBindArgs{Token: "pbr_x"})),
 		"recipe-remove": d.RecipeRemove(ctx),
 		"set-channel":   d.SetChannel(ctx, adminapi.SetChannelArgs{Channel: "beta"}),
 		"trust":         d.Trust(ctx),
@@ -259,7 +261,7 @@ func TestPaperboatdRootOnlyOperations(t *testing.T) {
 		t.Fatalf("update-now in user mode: %v", err)
 	}
 	root := testPaperboatd(t, &fakePlatform{root: true})
-	if err := root.RecipeBind(ctx, adminapi.RecipeBindArgs{Token: strings.Repeat("x", 5<<10)}); err == nil {
+	if _, err := root.RecipeBind(ctx, adminapi.RecipeBindArgs{Token: strings.Repeat("x", 5<<10)}); err == nil {
 		t.Fatal("recipe-bind took a 5 KiB token")
 	}
 }

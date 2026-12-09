@@ -4,9 +4,9 @@ Let managed SSH on this Windows computer trust your Paperboat account (administr
 
 ### Synopsis
 
-Let managed SSH on this Windows computer trust the account that owns this machine.
+Let managed SSH on this Windows computer trust a Paperboat account.
 
-On Windows, Paperboat's SSH server trusts only certificate authorities the server signed for one owner account, named by an administrator: pb pair and recipe pairing name it. When pb ssh to this machine says to run pb ssh trust, run it in an elevated terminal (Run as administrator). It asks the server whose managed SSH this machine gets, shows that account's email and asks you to confirm. Outside a terminal pass --yes with that --account id.
+On Windows, Paperboat's SSH server trusts only certificate authorities the server signed for one owner account, confirmed by an administrator: pb pair and recipe pairing name it. When pb ssh to this machine says to run pb ssh trust, run it in an elevated terminal (Run as administrator). It asks you to sign in in a browser with the account to trust (your saved session is not used), shows that account's email and id and asks you to confirm; the Paperboat service checks the sign-in with the server itself. Outside a terminal pass --yes with that --account id.
 
 This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
 

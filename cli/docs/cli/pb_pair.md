@@ -25,12 +25,14 @@ pb pair [pbr_…] [flags]
 ### Options
 
 ```
+      --account string                 Windows: the account id --yes must match
       --enrollment-token string        single-use pairing token
       --enrollment-token-file string   absolute protected file containing a single-use pairing token
   -h, --help                           help for pair
       --json                           print JSON
       --name string                    machine name
       --state-root string              runtime state directory
+      --yes                            Windows: trust the token's account for managed SSH without asking (needs --account)
 ```
 
 ### Options inherited from parent commands

@@ -2,6 +2,7 @@ package hostruntimecmd
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	clientapi "github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth/authtest"
@@ -53,9 +55,23 @@ func caSetPin(t *testing.T) auth.CASetRecord {
 	return pin
 }
 
+// serverSaysAccount makes paperboatd's own GET /v1/me answer account (id, id@example.test, active) for any token.
+func serverSaysAccount(t *testing.T, account string) *[]string {
+	t.Helper()
+	asked := &[]string{}
+	previous := paperboatdAccountOf
+	t.Cleanup(func() { paperboatdAccountOf = previous })
+	paperboatdAccountOf = func(_ context.Context, controlURL, token string) (clientapi.Me, error) {
+		*asked = append(*asked, controlURL+" "+token)
+		return clientapi.Me{ID: account, Email: account + "@example.test", Status: "active"}, nil
+	}
+	return asked
+}
+
 func bindTestOwner(t *testing.T, d *paperboatd, account string) {
 	t.Helper()
-	if err := d.BindOwner(t.Context(), adminapi.BindOwnerArgs{AccountID: account}); err != nil {
+	serverSaysAccount(t, account)
+	if err := d.BindOwner(t.Context(), adminapi.BindOwnerArgs{AccountID: account, Email: account + "@example.test", AccessToken: "at_" + account}); err != nil {
 		t.Fatalf("bind %s: %v", account, err)
 	}
 }
@@ -201,10 +217,23 @@ func TestPaperboatdSetUserAndUninstallForgetTheOwner(t *testing.T) {
 
 func TestPaperboatdBindOwnerChecksItsArguments(t *testing.T) {
 	d, _ := sshKeysTestPaperboatd(t)
-	for _, account := range []string{"", "user 1", strings.Repeat("a", 129), `a"b`, "a\nb"} {
-		if err := d.BindOwner(t.Context(), adminapi.BindOwnerArgs{AccountID: account}); err == nil {
-			t.Errorf("bound %q", account)
+	asked := serverSaysAccount(t, "owner")
+	for _, args := range []adminapi.BindOwnerArgs{
+		{AccountID: "", Email: "a@example.test", AccessToken: "at"},
+		{AccountID: "user 1", Email: "a@example.test", AccessToken: "at"},
+		{AccountID: strings.Repeat("a", 129), Email: "a@example.test", AccessToken: "at"},
+		{AccountID: `a"b`, Email: "a@example.test", AccessToken: "at"},
+		{AccountID: "a\nb", Email: "a@example.test", AccessToken: "at"},
+		{AccountID: "owner", Email: "", AccessToken: "at"},
+		{AccountID: "owner", Email: "owner@example.test", AccessToken: ""},
+		{AccountID: "owner", Email: "owner@example.test", AccessToken: strings.Repeat("a", 4<<10+1)},
+	} {
+		if err := d.BindOwner(t.Context(), args); err == nil {
+			t.Errorf("bound %+v", args)
 		}
+	}
+	if len(*asked) != 0 {
+		t.Fatalf("refused arguments still reached the server: %q", *asked)
 	}
 	if _, err := statedir.ReadRootFile(caSetAppliedFile(), 4<<10); err == nil {
 		t.Fatal("a refused bind wrote the pin")
@@ -264,5 +293,99 @@ func TestPaperboatdIgnoresTheLoginUsersIdentityFiles(t *testing.T) {
 	}
 	if pin := caSetPin(t); pin.OwnerAccountID != "owner" || pin.MachineID != "m1" {
 		t.Fatalf("pin %+v", pin)
+	}
+}
+
+// M1/M3: pb ssh trust's bind-owner carries the administrator's fresh sign-in; paperboatd asks the server itself which
+// account that is (GET /v1/me with the token, over its own transport) and binds only the id and email the
+// administrator confirmed. A token of another account, or a confirmation that showed another email, binds nothing.
+func TestPaperboatdBindOwnerTrustsOnlyTheAccountTheServerNamesForTheSignIn(t *testing.T) {
+	d, _ := sshKeysTestPaperboatd(t)
+	d.record.ControlURL = "https://control.example.test"
+	asked := serverSaysAccount(t, "attacker")
+	for name, args := range map[string]adminapi.BindOwnerArgs{
+		"token of another account": {AccountID: "owner", Email: "owner@example.test", AccessToken: "at_attacker"},
+		"another email was shown":  {AccountID: "attacker", Email: "owner@example.test", AccessToken: "at_attacker"},
+	} {
+		if err := d.BindOwner(t.Context(), args); err == nil || !strings.Contains(err.Error(), "nothing was trusted") {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if _, err := statedir.ReadRootFile(caSetAppliedFile(), 4<<10); err == nil {
+		t.Fatal("a refused bind wrote the pin")
+	}
+	if (*asked)[0] != "https://control.example.test at_attacker" {
+		t.Fatalf("paperboatd asked %q", *asked)
+	}
+	if err := d.BindOwner(t.Context(), adminapi.BindOwnerArgs{AccountID: "attacker", Email: "attacker@example.test", AccessToken: "at_attacker"}); err != nil {
+		t.Fatal(err)
+	}
+	if pin := caSetPin(t); pin.OwnerAccountID != "attacker" {
+		t.Fatalf("pin = %+v", pin)
+	}
+}
+
+// M2/M3: a pairing's token reaches the host child only after paperboatd fetched the server's signed statement about it
+// and that names the account (id and email) the administrator confirmed in the elevated pb pair; the owner is pinned
+// first. A swapped token, a forged confirmation or an unreachable server enrols nothing and pins nothing.
+func TestPaperboatdChecksThePairingOwnerBeforeTheHostChildGetsTheToken(t *testing.T) {
+	previous, retry := paperboatdPairingOwner, paperboatdOwnerRetry
+	t.Cleanup(func() { paperboatdPairingOwner, paperboatdOwnerRetry = previous, retry })
+	paperboatdOwnerRetry = time.Millisecond
+	pairing := []byte(`{"enrollment_credential":"pbe_token","machine_id":"m1","owner_account_id":"owner","owner_email":"owner@example.test"}`)
+	statement := func(account, email string, err error) *int {
+		calls := new(int)
+		paperboatdPairingOwner = func(_ context.Context, controlURL, token string) (wire.PairingOwnerClaims, error) {
+			*calls++
+			if controlURL != "https://control.example.test" || token != "pbe_token" {
+				t.Errorf("asked %s about %q", controlURL, token)
+			}
+			return wire.PairingOwnerClaims{AccountID: account, Email: email}, err
+		}
+		return calls
+	}
+	start := func(t *testing.T) *paperboatd {
+		d, _ := sshKeysTestPaperboatd(t)
+		d.record.ControlURL = "https://control.example.test"
+		d.enrollment = pairing
+		return d
+	}
+	for name, test := range map[string]struct {
+		account, email string
+		err            error
+		calls          int
+	}{
+		"token of another account": {account: "attacker", email: "attacker@example.test", calls: 1},
+		"confirmation forged":      {account: "attacker", email: "owner@example.test", calls: 1},
+		"server unreachable":       {err: errors.New("dial tcp: no route"), calls: ownerFetchAttempts},
+		"token already used":       {err: &clientapi.APIError{Status: 409, Code: "enrollment_token_used"}, calls: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := start(t)
+			calls := statement(test.account, test.email, test.err)
+			d.acceptEnrollment(t.Context())
+			if d.enrollment != nil || *calls != test.calls {
+				t.Fatalf("enrollment %q after %d fetches", d.enrollment, *calls)
+			}
+			if _, err := statedir.ReadRootFile(caSetAppliedFile(), 4<<10); err == nil {
+				t.Fatal("a refused pairing wrote the pin")
+			}
+		})
+	}
+	d := start(t)
+	statement("owner", "owner@example.test", nil)
+	d.acceptEnrollment(t.Context())
+	if string(d.enrollment) != `{"enrollment_credential":"pbe_token","machine_id":"m1"}` {
+		t.Fatalf("the host child gets %s", d.enrollment)
+	}
+	if pin := caSetPin(t); pin.OwnerAccountID != "owner" {
+		t.Fatalf("pin = %+v", pin)
+	}
+	// Where the system's sshd reads the login user's own files (Unix) a deployment's enrollment passes unchanged.
+	unix := testPaperboatd(t, &fakePlatform{root: true})
+	unix.enrollment = []byte(`{"enrollment_credential":"pbe_token"}`)
+	unix.acceptEnrollment(t.Context())
+	if string(unix.enrollment) != `{"enrollment_credential":"pbe_token"}` {
+		t.Fatalf("unix enrollment = %s", unix.enrollment)
 	}
 }

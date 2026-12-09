@@ -184,7 +184,15 @@ func pairCommand() *cobra.Command {
 				serverURL = registration.ServerURL
 			}
 			arguments := []string{"bootstrap", "--server", serverURL}
-			for _, name := range []string{"enrollment-token", "enrollment-token-file", "name", "state-root"} {
+			names := []string{"enrollment-token", "enrollment-token-file", "name", "state-root"}
+			if runtime.GOOS == "windows" {
+				// The account managed SSH trusts is confirmed on Windows only (Unix's sshd reads the user's own files).
+				names = append(names, "account")
+				if yes, _ := command.Flags().GetBool("yes"); yes {
+					arguments = append(arguments, "--yes")
+				}
+			}
+			for _, name := range names {
 				value, err := command.Flags().GetString(name)
 				if err != nil {
 					return err
@@ -244,6 +252,8 @@ func pairCommand() *cobra.Command {
 	command.Flags().String("enrollment-token-file", "", "absolute protected file containing a single-use pairing token")
 	command.Flags().String("name", "", "machine name")
 	command.Flags().String("state-root", "", "runtime state directory")
+	command.Flags().Bool("yes", false, "Windows: trust the token's account for managed SSH without asking (needs --account)")
+	command.Flags().String("account", "", "Windows: the account id --yes must match")
 	command.Flags().Bool("json", false, "print JSON")
 	return command
 }

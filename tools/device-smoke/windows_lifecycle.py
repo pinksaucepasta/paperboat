@@ -120,7 +120,8 @@ def enrollment_token_from_add(output):
 
 
 def mint_token(host, alias):
-    """Mint an enrollment token on a paired Linux machine, stage it on the Windows device owner-only; return nothing printed."""
+    """Mint an enrollment token on a paired Linux machine, stage it on the Windows device owner-only; return the minting
+    account's id, which the elevated pb pair confirms with --yes --account (it never prints the token)."""
     code, out = linux(f'{PB_LINUX} machine add --json --name {alias}') if host == 'linux' else (1, '')
     if code:  # say why; a token must never reach the log
         said = re.sub(r'[A-Za-z0-9]{16,}', '<redacted>', out)[-400:]  # tokens are one long alphanumeric run
@@ -133,6 +134,10 @@ def mint_token(host, alias):
         f"icacls '{TOKEN_FILE}' /remove Administrators | Out-Null")
     if code:
         raise RuntimeError('could not stage the enrollment token on the Windows device')
+    code, out = linux(f'{PB_LINUX} auth status --json')
+    if code:
+        raise RuntimeError(f'could not read the minting account on {host} (exit {code})')
+    return json.loads(out)['data']['account']['id']
 
 
 def machine_named(machine_id):
@@ -149,9 +154,9 @@ def check_install_pair(win, args):
     with open(args.windows_install_json, 'w') as saved:
         json.dump(receipt, saved)
     win.pb = receipt['data']['executable']
-    mint_token(args.token_from, args.machine)
+    account = mint_token(args.token_from, args.machine)
     try:
-        code, receipt = win.json('pair', '--enrollment-token-file', TOKEN_FILE, '--name', args.machine, timeout=420)
+        code, receipt = win.json('pair', '--enrollment-token-file', TOKEN_FILE, '--name', args.machine, '--yes', '--account', account, timeout=420)
         assert code == 0 and receipt.get('ok'), 'pair failed: ' + json.dumps(receipt.get('error', {}))[:200]
     finally:
         powershell_on_device(f"Remove-Item -Force '{TOKEN_FILE}' -ErrorAction SilentlyContinue")
@@ -180,11 +185,11 @@ def check_pair_firewall_failure(win, args):
     receipt = json.loads(out[out.index('{'):])
     assert code == 0 and receipt.get('ok'), 'install failed: ' + json.dumps(receipt.get('error', {}))[:200]
     win.pb = receipt['data']['executable']
-    mint_token(args.token_from, args.machine)
+    account = mint_token(args.token_from, args.machine)
     # The firewall cmdlets live in NetSecurity: without it the snapshot fails on every retry like a broken ActiveStore read.
     powershell_on_device(f"Rename-Item -Path '{NET_SECURITY}' -NewName NetSecurity.pbtest")
     try:
-        code, receipt = win.json('pair', '--enrollment-token-file', TOKEN_FILE, '--name', args.machine, timeout=420)
+        code, receipt = win.json('pair', '--enrollment-token-file', TOKEN_FILE, '--name', args.machine, '--yes', '--account', account, timeout=420)
     finally:
         powershell_on_device(f"Remove-Item -Force '{TOKEN_FILE}' -ErrorAction SilentlyContinue; "
                f"if (Test-Path '{NET_SECURITY}.pbtest') {{ Rename-Item -Path '{NET_SECURITY}.pbtest' -NewName NetSecurity }}")
@@ -420,12 +425,12 @@ def check_exec_self(win, args):
 def check_reset_pair(win, args):
     """F1-10: pb reset + pair with a new token on the same machine; the old record is replaced; doctor healthy."""
     old_id = json.loads(powershell_on_device(r"Get-Content -Raw (Join-Path $env:LOCALAPPDATA 'Paperboat\runtime\machine-registration.json')")[1])['machine_id']
-    mint_token(args.token_from, args.machine)
+    account = mint_token(args.token_from, args.machine)
     host = powershell_on_device('hostname')[1].strip()
     try:
         code, receipt = win.json('reset', '--confirmation', 'RESET PAPERBOAT', '--hostname', host, '--enrollment-token-file', TOKEN_FILE, timeout=300)
         assert code == 0 and receipt.get('data', {}).get('reset'), 'reset failed: ' + json.dumps(receipt.get('error', {}))[:160]
-        code, receipt = win.json('pair', '--enrollment-token-file', TOKEN_FILE, '--name', args.machine, timeout=420)
+        code, receipt = win.json('pair', '--enrollment-token-file', TOKEN_FILE, '--name', args.machine, '--yes', '--account', account, timeout=420)
         assert code == 0 and receipt.get('ok'), 'pair failed: ' + json.dumps(receipt.get('error', {}))[:200]
     finally:
         powershell_on_device(f"Remove-Item -Force '{TOKEN_FILE}' -ErrorAction SilentlyContinue")

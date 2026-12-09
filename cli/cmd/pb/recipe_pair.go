@@ -38,12 +38,23 @@ func recipePair(c *command.Context, tokenText string, _ []string) error {
 		return err
 	}
 	// No deadline here: the admin call waits for recipe-bind's own bound, longer than the host child's enroll.
-	if _, err := adminDo(c.Context, adminapi.Request{Op: adminapi.OpRecipeBind, Args: args}); err != nil {
+	response, err := adminDo(c.Context, adminapi.Request{Op: adminapi.OpRecipeBind, Args: args})
+	if err != nil {
 		return err
+	}
+	var bound adminapi.RecipeBound
+	if len(response.Result) > 0 {
+		if err := json.Unmarshal(response.Result, &bound); err != nil {
+			return fmt.Errorf("read the pairing result: %w", err)
+		}
 	}
 	if c.Bool("json") {
 		return writeCLIJSON(c.Writer, map[string]any{"paired": true, "recipe": true})
 	}
-	_, err = fmt.Fprintln(c.Writer, "This machine is paired from the recipe.")
+	if _, err := fmt.Fprintln(c.Writer, "This machine is paired from the recipe."); err != nil || bound.OwnerAccountID == "" {
+		return err
+	}
+	// The recipe's account, which root learnt from the session it started itself: shown so the person sees it.
+	_, err = fmt.Fprintf(c.Writer, "Managed SSH on this machine trusts account %s.\n", bound.OwnerAccountID)
 	return err
 }
