@@ -59,14 +59,6 @@ func ReconcileAuthorizedKeysContext(ctx context.Context, stateRoot string, caKey
 			return false, ErrQualificationEnrollment
 		}
 	}
-	// The KRL first: a certificate revoked in this same answer is refused before the CA lines could change.
-	if err := os.MkdirAll(filepath.Dir(revokedKeysFile(stateRoot)), 0o700); err != nil {
-		return false, err
-	}
-	krl := wire.KRL(blobs, revoked, uint64(time.Now().UnixNano()), uint64(time.Now().Unix()))
-	if err := atomicfile.Write(revokedKeysFile(stateRoot), krl, managedKeysFileOptions()); err != nil {
-		return false, err
-	}
 	slices.Sort(lines)
 	body := []byte(nil)
 	if len(lines) > 0 {
@@ -81,16 +73,41 @@ func ReconcileAuthorizedKeysContext(ctx context.Context, stateRoot string, caKey
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
+	// The KRL first, for every CA either key file trusts: the new set and the one still in place. A retiring CA's
+	// revoked certificates stay refused until the new file replaces it, and when that write fails.
+	krl := wire.KRL(appendCABlobs(blobs, existing), revoked, uint64(time.Now().UnixNano()), uint64(time.Now().Unix()))
+	if err := writeManagedFile(revokedKeysFile(stateRoot), krl, managedKeysFileOptions()); err != nil {
+		return false, err
+	}
 	if bytes.Equal(existing, body) {
 		return false, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	if err := atomicfile.Write(path, body, managedKeysFileOptions()); err != nil {
+	if err := writeManagedFile(path, body, managedKeysFileOptions()); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+// writeManagedFile is atomicfile.Write (a test seam for a failed write).
+var writeManagedFile = atomicfile.Write
+
+// appendCABlobs adds the CA keys of an authorized-keys body to blobs, each once.
+func appendCABlobs(blobs [][]byte, body []byte) [][]byte {
+	out := slices.Clone(blobs)
+	for len(body) > 0 {
+		key, _, _, rest, err := ssh.ParseAuthorizedKey(body)
+		if err != nil {
+			break
+		}
+		if blob := key.Marshal(); !slices.ContainsFunc(out, func(known []byte) bool { return bytes.Equal(known, blob) }) {
+			out = append(out, blob)
+		}
+		body = rest
+	}
+	return out
 }
 
 // protectManagedKeys gives Paperboat's key file and KRL their fixed owner and DACL at
