@@ -105,8 +105,6 @@ func purgeSystemInstallationReport(ctx context.Context, preserveCLI bool) (remov
 		return removed, warnings, err
 	}
 	err = sweep.purgeAccount(ctx)
-	// A root container's layout is not named for an account: removed and checked here, so uninstall fails over it.
-	err = errors.Join(err, purgeForegroundLayout())
 	return removed, warnings, err
 }
 

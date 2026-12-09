@@ -20,45 +20,27 @@ var foregroundPurgeAsRoot = func() bool { return os.Geteuid() == 0 }
 // foregroundBinary is where pb install puts pb on a machine without systemd (installBinaryOnly, as root).
 var foregroundBinary = "/usr/local/bin/pb"
 
-// foregroundLayoutPaths is what a container's `pb daemon --foreground` and pb install create: the supervisor's
-// state tree and socket directories (foregroundDirs), its session-owner runtime directory and the binary. None of
-// it is named for an account, so the per-account sweep never saw it (G-07 stock root container: uninstall reported
-// uninstalled:true and left all of it).
-func foregroundLayoutPaths() []string { return foregroundLayoutPathsWith(true) }
-
-// foregroundLayoutPathsWith leaves out the binary when withBinary is false: the binary may be the pb running this
-// uninstall or reset, and every later step resolves it (G-07: removing it while the daemon stopped failed the
-// system purge with "Could not remove /usr/local/bin/pb: no such file or directory", exit 1).
-func foregroundLayoutPathsWith(withBinary bool) []string {
-	paths := []string{filepath.Join(os.TempDir(), "paperboat-"+strconv.Itoa(os.Geteuid()))}
-	if withBinary && foregroundPurgeAsRoot() {
-		paths = append(paths, foregroundBinary) // a user's own pb goes with its per-user install
-	}
-	// TODO(l9-p5): paperboatd's container layout is statedir.Base() and RunDir(); reset/uninstall order is P5's.
-	paths = append(paths, statedir.Base(), statedir.RunDir())
-	return paths
+// foregroundStatePaths is a unit-less supervisor's state: its socket-owner runtime directory, statedir.Base() and
+// RunDir(). The binary is not among them: it may be the pb running this step (G-07). An installed machine's layout,
+// binary included, is removed by hostinstall.Uninstall after paperboatd's OpUninstall.
+func foregroundStatePaths() []string {
+	return []string{filepath.Join(os.TempDir(), "paperboat-"+strconv.Itoa(os.Geteuid())), statedir.Base(), statedir.RunDir()}
 }
 
-// purgeForegroundLayout removes the container layout on a machine without systemd, for root or any user, then fails naming anything
-// still there, so uninstall never reports success over it. It runs after the foreground daemon was stopped.
-func purgeForegroundLayout() error { return purgeForegroundPaths(true) }
-
-// purgeForegroundState is purgeForegroundLayout without the binary: a leftover supervisor's state, removed while
-// the daemon stops. The binary goes last, in the system purge (or stays, for reset).
-func purgeForegroundState() error { return purgeForegroundPaths(false) }
-
-func purgeForegroundPaths(withBinary bool) error {
+// purgeForegroundState removes a leftover unit-less supervisor's state on a machine without systemd, then fails
+// naming anything still there.
+func purgeForegroundState() error {
 	if !NoSystemd() {
 		return nil
 	}
 	var result error
-	for _, path := range foregroundLayoutPathsWith(withBinary) {
+	for _, path := range foregroundStatePaths() {
 		if err := removeContainerPath(path); err != nil {
 			result = errors.Join(result, err)
 		}
 	}
 	var left []string
-	for _, path := range foregroundLayoutPathsWith(withBinary) {
+	for _, path := range foregroundStatePaths() {
 		if remainingContainerPath(path) {
 			left = append(left, path)
 		}
