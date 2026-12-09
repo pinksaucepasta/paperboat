@@ -2,7 +2,10 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
+	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 )
 
@@ -48,33 +55,51 @@ func TestNativeFlowsBodyCap(t *testing.T) {
 	}
 }
 
-// Both machine upload routes allow their burst per machine credential, then answer 429 rate_limited with
-// Retry-After before the body or proof is read; another machine keeps its own bucket.
+// Both machine upload routes allow their burst per verified machine, then answer 429 rate_limited with Retry-After
+// before anything is decoded or stored; another machine keeps its own bucket. The verified machine is the key, so a
+// machine cannot spread its uploads over several credentials, and an unverified request never takes a token.
 func TestNativeUploadsAreRateLimitedPerMachine(t *testing.T) {
 	const burst = 3
+	verifier := machineProofVerifierFunc(func(_ context.Context, token string, _ []byte, _, _ string, _ []byte) (controlplane.MachineRequestClaims, error) {
+		if token == "forged" {
+			return controlplane.MachineRequestClaims{}, controlplane.ErrHelperProof
+		}
+		machine, _, _ := strings.Cut(token, "/")                          // "machine-a/1" and "machine-a/2" are two credentials of one machine
+		return controlplane.MachineRequestClaims{MachineID: machine}, nil // generation 0: the service refuses it, 400
+	})
 	routes := map[string]func(*ratelimit.Limiter) http.HandlerFunc{
-		"/v1/usage/native": func(l *ratelimit.Limiter) http.HandlerFunc { return resourceUsageNative(nil, nil, l) },
-		nativeflow.Path:    func(l *ratelimit.Limiter) http.HandlerFunc { return resourceUsageNativeFlows(nil, nil, l) },
+		"/v1/usage/native": func(l *ratelimit.Limiter) http.HandlerFunc {
+			return resourceUsageNative(verifier, &resourceusage.Service{}, l)
+		},
+		nativeflow.Path: func(l *ratelimit.Limiter) http.HandlerFunc {
+			return resourceUsageNativeFlows(verifier, flowlog.New(nil, config.Business{}), l)
+		},
 	}
 	for path, handler := range routes {
 		serve := handler(ratelimit.New(60, burst, 1000))
 		request := func(token string) *httptest.ResponseRecorder {
 			r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
 			r.Header.Set("Authorization", "Bearer "+token)
+			r.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString([]byte("proof")))
 			w := httptest.NewRecorder()
 			serve(w, r)
 			return w
 		}
-		for i := range burst {
-			if w := request("machine-a"); w.Code != http.StatusUnauthorized {
-				t.Fatalf("%s request %d within the limit: status %d, want 401 from machine proof", path, i+1, w.Code)
+		for range burst + 2 {
+			if w := request("forged"); w.Code != http.StatusUnauthorized {
+				t.Fatalf("%s forged credential: status %d, want 401", path, w.Code)
 			}
 		}
-		limited := request("machine-a")
-		if limited.Code != http.StatusTooManyRequests || limited.Header().Get("Retry-After") == "" || !strings.Contains(limited.Body.String(), `"rate_limited"`) {
-			t.Fatalf("%s request %d: status %d retry-after %q body %s, want 429 rate_limited", path, burst+1, limited.Code, limited.Header().Get("Retry-After"), limited.Body.String())
+		for i := range burst {
+			if w := request(fmt.Sprintf("machine-a/%d", i)); w.Code != http.StatusBadRequest {
+				t.Fatalf("%s request %d within the limit: status %d body %s, want 400 from the service", path, i+1, w.Code, w.Body.String())
+			}
 		}
-		if w := request("machine-b"); w.Code != http.StatusUnauthorized {
+		limited := request("machine-a/new")
+		if limited.Code != http.StatusTooManyRequests || limited.Header().Get("Retry-After") != "1" || !strings.Contains(limited.Body.String(), `"rate_limited"`) {
+			t.Fatalf("%s request %d: status %d retry-after %q body %s, want 429 rate_limited, Retry-After 1", path, burst+1, limited.Code, limited.Header().Get("Retry-After"), limited.Body.String())
+		}
+		if w := request("machine-b/1"); w.Code != http.StatusBadRequest {
 			t.Fatalf("%s: another machine was limited: status %d", path, w.Code)
 		}
 	}

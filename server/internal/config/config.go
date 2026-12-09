@@ -230,10 +230,11 @@ type RateLimits struct {
 	MachinePeerNetworkConfigPerMinute int `json:"machine_peer_network_config_per_minute"`
 	MachinePeerNetworkConfigBurst     int `json:"machine_peer_network_config_burst"`
 	// MachineUsageUploadPerMinute/Burst: a machine's usage and flow uploads (POST /v1/usage/native and
-	// /v1/usage/native-flows), one bucket per route and machine credential. A healthy host sends each about once per
-	// 5 minutes, retries a failed one every 10 s from each of its two recorders (hostd and carrier: 12 a minute), and
-	// a flush after an outage sends one request per 64 counters; 30 a minute with a burst of 60 never refuses that,
-	// while a looping client gets 429 with Retry-After (a refused flush keeps what was sent and resumes after it).
+	// /v1/usage/native-flows), one bucket per route and verified machine. A healthy host sends each about once per
+	// 5 minutes and retries a failed one every 10 s from each of its two recorders (hostd and carrier: 12 a minute);
+	// a flush after an outage sends one usage request per 64 counters, at most 2 x 8192/64 = 256 for two full
+	// recorders. 30 a minute with a burst of 300 never refuses that, while a looping client gets 429 with Retry-After
+	// (a refused flush keeps what was delivered and resumes after it).
 	MachineUsageUploadPerMinute int `json:"machine_usage_upload_per_minute"`
 	MachineUsageUploadBurst     int `json:"machine_usage_upload_burst"`
 	// PeerNetworkConfigMaxInflight: signed-network configuration requests being built or waiting for their endpoint's
@@ -683,7 +684,7 @@ func Default() Config {
 			Driver: "postgres",
 			DSN:    "postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable",
 		},
-		RateLimits:        RateLimits{SDKSessionPerMinute: 30, SDKSessionBurst: 10, SDKDescriptorPerMinute: 120, SDKDescriptorBurst: 32, SignInPerMinute: 30, SignInBurst: 10, TokenFailuresPerMinute: 20, TokenFailuresBurst: 10, MachinePeerNetworkConfigPerMinute: 30, MachinePeerNetworkConfigBurst: 20, MachineUsageUploadPerMinute: 30, MachineUsageUploadBurst: 60, PeerNetworkConfigMaxInflight: 64, AbuseReportsPerMinute: 5, AbuseReportsBurst: 10, BrowserBeginPerMinute: 60, BrowserBeginBurst: 20, BrowserBeginGlobalPerMinute: 3000, BrowserBeginGlobalBurst: 500, BrowserBeginMaxLive: 20000, TunnelAddressPerMinute: 6, TunnelAddressBurst: 10, SelfhostPortProbePerMinute: 6, SelfhostPortProbeBurst: 12, MaxClients: 100000},
+		RateLimits:        RateLimits{SDKSessionPerMinute: 30, SDKSessionBurst: 10, SDKDescriptorPerMinute: 120, SDKDescriptorBurst: 32, SignInPerMinute: 30, SignInBurst: 10, TokenFailuresPerMinute: 20, TokenFailuresBurst: 10, MachinePeerNetworkConfigPerMinute: 30, MachinePeerNetworkConfigBurst: 20, MachineUsageUploadPerMinute: 30, MachineUsageUploadBurst: 300, PeerNetworkConfigMaxInflight: 64, AbuseReportsPerMinute: 5, AbuseReportsBurst: 10, BrowserBeginPerMinute: 60, BrowserBeginBurst: 20, BrowserBeginGlobalPerMinute: 3000, BrowserBeginGlobalBurst: 500, BrowserBeginMaxLive: 20000, TunnelAddressPerMinute: 6, TunnelAddressBurst: 10, SelfhostPortProbePerMinute: 6, SelfhostPortProbeBurst: 12, MaxClients: 100000},
 		APITokens:         APITokens{MaxLifetimeDays: 365, DefaultLifetimeDays: 90, MaxPerMember: 100, RetrySeconds: 600},
 		Billing:           Billing{FairUse: FairUse{EdgeFreeBytesPerSecond: 64_000, EdgeBytesPerSecond: 125_000, TeamPerSeatBytes: 100_000_000_000, RelayMbitFree: 10, RelayMbitPaid: 100, TerminalMbit: 10}, TopupMaxQuantity: 100, PersonalAllowanceBytes: new(int64(5_000_000_000)), Limits: PlanLimits{SDK: SDKLimits{SessionsPerToken: 10, SessionsPerAccount: 100, OperationsPerToken: 32, OperationsPerAccount: 128}, Machines: PlanLimit{Free: limits.Default(limits.Free).Machines, Pro: limits.Default(limits.Pro).Machines, TeamCeiling: limits.Default(limits.Team).Machines}, Publications: PlanLimit{Free: limits.Default(limits.Free).Publications, Pro: limits.Default(limits.Pro).Publications, TeamCeiling: limits.Default(limits.Team).Publications}, BrowserTerminals: PlanLimit{Free: limits.Default(limits.Free).BrowserTerminals, Pro: limits.Default(limits.Pro).BrowserTerminals, TeamCeiling: limits.Default(limits.Team).BrowserTerminals}, ViewersPerSharedTerminal: limits.Default(limits.Team).ViewersPerSharedTerminal, SelfHostedCeiling: 10000, PublicTCP: PublicTCPLimit{Free: limits.Default(limits.Free).PublicTCP, Pro: limits.Default(limits.Pro).PublicTCP, TeamPerSeat: limits.Default(limits.Team).PublicTCP}}},
 		Business:          defaultBusiness(),

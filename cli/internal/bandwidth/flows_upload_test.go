@@ -262,7 +262,7 @@ func TestUploadsWaitOutRetryAfter(t *testing.T) {
 		if err := r.flushFlows(context.Background(), now); err == nil {
 			t.Fatal("refused flow upload hidden")
 		}
-		if r.flowsDue(now.Add(flushInterval)) || r.flowsDue(now.Add(tc.held-time.Second)) || !r.flowsDue(now.Add(tc.held)) {
+		if r.flowsDue(now.Add(flushInterval)) || r.flowsDue(now.Add(tc.held-time.Second)) || !r.flowsDue(time.Now().Add(tc.held+time.Second)) {
 			t.Fatalf("Retry-After %v: flow upload not held for exactly %v", tc.retryAfter, tc.held)
 		}
 		_ = r.Close(context.Background())

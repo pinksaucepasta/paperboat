@@ -22,13 +22,10 @@ const maxNativeFlowBody = nativeflow.MaxFlows * 3 << 10
 
 // resourceUsageNativeFlows accepts a machine's network flow batch (L11 B4) under its machine proof. Flows have their
 // own request and transaction, so a flow bug never blocks the usage reports billing depends on.
-// limiter bounds uploads per machine credential before the body is read (config MachineUsageUpload*).
+// limiter bounds uploads per verified machine (config MachineUsageUpload*), before the flows are decoded or stored.
 func resourceUsageNativeFlows(identities machineRequestVerifier, flows *flowlog.Service, limiter *ratelimit.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
-		if machineCredentialLimited(w, r, limiter, "Flow reports are sent too often. Retry after the delay.") {
-			return
-		}
 		body, err := io.ReadAll(io.LimitReader(r.Body, maxNativeFlowBody+1))
 		if err != nil {
 			if expectedHTTPErrorOnly(err, context.Canceled) {
@@ -49,6 +46,9 @@ func resourceUsageNativeFlows(identities machineRequestVerifier, flows *flowlog.
 		identity, err := identities.VerifyMachineRequest(r.Context(), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), proof, r.Method, r.URL.Path, body)
 		if err != nil {
 			writeMachineProofFailure(w, r, err, "unauthenticated", "Current signed runtime identity is required.")
+			return
+		}
+		if machineLimited(w, r, limiter, identity.MachineID, "Flow reports are sent too often. Retry after the delay.") {
 			return
 		}
 		// Decoded only after the proof: an unauthenticated body of empty flows would otherwise allocate per element.

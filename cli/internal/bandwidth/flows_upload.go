@@ -94,13 +94,13 @@ func (r *Recorder) flowsDue(now time.Time) bool {
 // so a failed save is tried again on the next tick. Only the flush loop calls it.
 func (r *Recorder) flushFlows(ctx context.Context, now time.Time) error {
 	err := r.sendFlows(ctx)
+	r.flowsRetryAt = time.Now().Add(retryDelay(err)) // from the answer, not the tick: the uploads before it took time
 	if saveErr := r.persistFlows(); saveErr != nil {
 		return errors.Join(err, saveErr)
 	}
 	if err == nil {
 		r.flowsSent = now
 	}
-	r.flowsRetryAt = now.Add(retryDelay(err))
 	return err
 }
 

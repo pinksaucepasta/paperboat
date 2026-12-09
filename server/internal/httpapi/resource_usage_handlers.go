@@ -97,13 +97,10 @@ func resourceUsageGet(service *resourceusage.Service) http.HandlerFunc {
 // validateNativeReport) fit in 2 KiB per report; a larger body is never valid.
 const maxNativeUsageBody = resourceusage.MaxReports * 2 << 10
 
-// limiter bounds uploads per machine credential before the body is read (config MachineUsageUpload*).
+// limiter bounds uploads per verified machine (config MachineUsageUpload*), before the reports are stored.
 func resourceUsageNative(identities machineRequestVerifier, service *resourceusage.Service, limiter *ratelimit.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
-		if machineCredentialLimited(w, r, limiter, "Bandwidth reports are sent too often. Retry after the delay.") {
-			return
-		}
 		body, err := io.ReadAll(io.LimitReader(r.Body, maxNativeUsageBody+1))
 		if err != nil {
 			if expectedHTTPErrorOnly(err, context.Canceled) {
@@ -130,6 +127,9 @@ func resourceUsageNative(identities machineRequestVerifier, service *resourceusa
 		identity, err := identities.VerifyMachineRequest(r.Context(), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), proof, r.Method, r.URL.Path, body)
 		if err != nil {
 			writeMachineProofFailure(w, r, err, "unauthenticated", "Current signed runtime identity is required.")
+			return
+		}
+		if machineLimited(w, r, limiter, identity.MachineID, "Bandwidth reports are sent too often. Retry after the delay.") {
 			return
 		}
 		receipt, err := service.RecordNative(r.Context(), identity.MachineID, identity.InstallationGeneration, batch)
