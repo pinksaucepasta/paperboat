@@ -17,7 +17,7 @@ func ServiceInstallFix() string {
 		return "pb daemon start"
 	}
 	if runtime.GOOS == "windows" {
-		return "pb install (from a terminal opened with Run as administrator)"
+		return "pb install" // it asks for administrator approval (UAC) itself
 	}
 	return "sudo pb install"
 }

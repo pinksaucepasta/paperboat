@@ -6,19 +6,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
-	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
 	"net"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
+	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
+	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
@@ -29,7 +30,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
-	service "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
@@ -375,7 +375,6 @@ func doctorProbes(command *cobra.Command, snapshot localapi.Snapshot, machine *l
 	}
 	probes = append(probes, doctorServiceStartProbes(hostDependenciesOf(command.Context()).goos)...)
 	probes = append(probes, doctorDaemonHealthProbes(snapshot.Health)...)
-	probes = append(probes, doctorCarrierProbes()...)
 	probes = append(probes, doctorDependenciesOf(command.Context()).hostd()...)
 	probes = append(probes, doctorDependenciesOf(command.Context()).sshSources()...)
 	probes = append(probes, doctorpkg.Probe{Code: "managed_ssh_port", Run: doctorSSHPortCheck}, doctorpkg.Probe{Code: "managed_ssh_include", Run: doctorSSHIncludeCheck})
@@ -1087,55 +1086,27 @@ func collectLocalDoctor(ctx context.Context) (report localDoctorReport) {
 		report.CredentialState = "invalid_or_expired"
 		report.RecoveryActions = append(report.RecoveryActions, "run pb pair to renew host authority")
 	}
-	if runtime.GOOS == "windows" {
-		report.ConfigService = windowsConfigServiceStatus()
-		if report.ConfigService == "invalid" {
-			report.RecoveryActions = append(report.RecoveryActions, "repair the Windows config-sync service")
-		}
-	} else {
-		definition := filepath.Join("/etc", "systemd", "system", service.ConfigUnit)
-		if runtime.GOOS == "darwin" {
-			definition = filepath.Join("/Library", "LaunchDaemons", service.ConfigLabel+".plist")
-		}
-		if info, err := os.Lstat(definition); err == nil && info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
-			report.ConfigService = localConfigServiceState()
-		} else if err == nil {
-			report.ConfigService = "invalid"
-			report.RecoveryActions = append(report.RecoveryActions, "repair the config-sync service definition")
-		} else if !errors.Is(err, os.ErrNotExist) {
-			report.failure = errors.Join(report.failure, err)
-			report.ConfigService = "unavailable"
-			report.RecoveryActions = append(report.RecoveryActions, "check access to the config-sync service definition")
-		}
-	}
+	report.ConfigService = configSyncState(ctx)
 	inspectLocalRuntimeHealth(ctx, &report, stateRoot)
 	return report
 }
 
-func localConfigServiceState() string {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if runtime.GOOS == "linux" {
-		output, err := exec.CommandContext(ctx, "systemctl", "is-active", service.ConfigUnit).Output() // other-os: Linux only.
-		state := strings.TrimSpace(string(output))
-		if err == nil && state == "active" {
-			return "active"
-		}
-		if state == "inactive" || state == "failed" || state == "activating" || state == "deactivating" {
-			return "installed_inactive"
-		}
+// configSyncState is config sync's service state: it runs inside the host child, so it is paperboatd's host state
+// (not_installed, installed_inactive, active or unavailable).
+func configSyncState(ctx context.Context) string {
+	installed, err := serviceInstalled()
+	if err != nil {
 		return "unavailable"
 	}
-	if runtime.GOOS == "windows" {
-		return windowsConfigServiceStatus()
+	if !installed {
+		return "not_installed"
 	}
-	// other-os: macOS only.
-	output, err := exec.CommandContext(ctx, "launchctl", "print", "system/"+service.ConfigLabel).Output()
-	if err != nil {
-		return "installed_inactive"
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if status, err := daemoncmd.AdminStatus(ctx); err == nil && status.HostRunning {
+		return "active"
 	}
-	disabled := service.LaunchdController{Runner: service.ExecRunner{}, UID: 0, Label: service.ConfigLabel}.Disabled(ctx)
-	return launchdConfigState(string(output), disabled)
+	return "installed_inactive"
 }
 
 // launchdConfigState is the config service's state from `launchctl print`: launchd prints any loaded job, so a job

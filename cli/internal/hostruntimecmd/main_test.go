@@ -6,13 +6,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
-	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"io"
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"

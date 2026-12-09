@@ -152,6 +152,21 @@ func ReadInstall() (Install, error) {
 	return record, nil
 }
 
+// Installed reports whether Paperboat is installed. Root (an elevated process on Windows) reads the install
+// record; another account cannot read root/ (root only), so it sees whether the installer created root/.
+func Installed() (bool, error) {
+	var err error
+	if Privileged() {
+		_, err = ReadInstall()
+	} else {
+		_, err = os.Lstat(RootDir())
+	}
+	if errors.Is(err, ErrNotInstalled) || errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // WriteInstall writes root/install.json atomically (root/SYSTEM only).
 func WriteInstall(record Install) error {
 	data, err := json.MarshalIndent(record, "", "  ")

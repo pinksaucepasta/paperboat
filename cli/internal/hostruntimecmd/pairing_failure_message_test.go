@@ -150,7 +150,7 @@ func TestNamedReadyMessageUsesTheServerName(t *testing.T) {
 // The bootstraps are single long functions, so the order is checked in their source.
 func TestPairStepLinesComeInOrderBeforeTheNamedReadyLine(t *testing.T) {
 	for file, steps := range map[string][]string{
-		"bootstrap_unix.go":       {`"Administrator approval is required`, `"Starting the machine services..."`, `"Connecting to Paperboat..."`, `namedReadyMessage(paired, material.Alias)`, `"Setting up encrypted environment..."`, `reportPairEnvironment(stdout, environmentErr, paired)`},
+		"bootstrap_unix.go":       {`installForPairing(ctx, *serverURL)`, `"Enrollment accepted."`, `"Connecting to Paperboat..."`, `namedReadyMessage(pairedMessage(ctx, localdaemon.ProbeCurrentUserForUpdate), material.Alias)`, `"Setting up encrypted environment..."`, `reportPairEnvironment(stdout, environmentErr, paired)`},
 		"pair_install_windows.go": {`"Installing the Paperboat service..."`, `"Enrolling this machine..."`, `"Setting up encrypted environment..."`, `reportPairEnvironment(stdout, environmentErr, ready)`},
 	} {
 		source, err := os.ReadFile(file)

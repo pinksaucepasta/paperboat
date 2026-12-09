@@ -16,13 +16,10 @@ import (
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
-	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	service "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -45,8 +42,8 @@ func updateCommand() *cobra.Command {
 	command := &cobra.Command{Use: "update", Short: "Update pb from the signed Paperboat release", Args: commandArgs(cobra.NoArgs), RunE: actionUpdate}
 	command.Flags().Bool("json", false, "print JSON")
 	command.Flags().BoolP("yes", "y", false, "install without asking")
-	command.Flags().Bool("force", false, "install now, allowing interruption of work that cannot be preserved")
-	command.Flags().String("from", "", "install a release file from a local path (the Paperboat service verifies it; needs an administrator)")
+	command.Flags().Bool("force", false, "install now, allowing interruption of work that cannot be preserved; with --from, also a build that is not newer or, on Windows, not signed")
+	command.Flags().String("from", "", "install a pb build from a local file (needs an administrator; Linux/macOS trust it by root ownership, Windows also checks its signature)")
 	check := &cobra.Command{Use: "check", Short: "Check the signed Paperboat release without installing it", Args: commandArgs(cobra.NoArgs), RunE: actionUpdateCheck}
 	check.Flags().Bool("json", false, "print JSON")
 	status := &cobra.Command{Use: "status", Short: "Show installed Paperboat update state", Args: commandArgs(cobra.NoArgs), RunE: actionUpdateStatus}
@@ -170,219 +167,8 @@ func signedUpdateAvailable(installed, latest string) (bool, error) {
 	return comparison > 0, nil
 }
 
-type updateStatusResult struct {
-	OwnerMaintenance *autoupdate.OwnerMaintenanceNotice `json:"owner_maintenance,omitempty"`
-	Settings         *autoupdate.Preferences            `json:"settings,omitempty"`
-	NextMaintenance  time.Time                          `json:"next_maintenance_at,omitempty"`
-	LatestVersion    string                             `json:"latest_version,omitempty"`
-	UpdateAvailable  bool                               `json:"update_available"`
-	BlockedReason    string                             `json:"blocked_reason,omitempty"`
-	RequiredVersion  string                             `json:"required_version,omitempty"`
-	CLIVersion       string                             `json:"cli_version"`
-	RuntimeVersion   string                             `json:"runtime_version"`
-	RuntimeAvailable bool                               `json:"runtime_available"`
-	RuntimeState     string                             `json:"runtime_state,omitempty"`
-	// HostService is whether the native host service (hostd) answers: the daemon reports itself ready without it,
-	// and exec, files and terminals all go through it (a test Mac 12-01: a failed update left no hostd while status said ready).
-	HostService       string `json:"host_service,omitempty"`
-	ActivationPending bool   `json:"activation_pending"`
-	ActivationFailure string `json:"activation_failure,omitempty"`
-	// FailedUpdate is the last update that was rolled back, with where it failed and when.
-	FailedUpdate   *failedUpdate `json:"failed_update,omitempty"`
-	HealthDeadline time.Time     `json:"health_deadline,omitempty"`
-	// ActivationFinishing: the update is installed and the last step (hostd commit, manuals) is being retried.
-	ActivationFinishing bool                            `json:"activation_finishing,omitempty"`
-	LastCheck           time.Time                       `json:"last_check,omitempty"`
-	NextCheck           time.Time                       `json:"next_check,omitempty"`
-	LastFailure         string                          `json:"last_failure,omitempty"`
-	Candidate           *workerupdate.PreparedCandidate `json:"candidate,omitempty"`
-	// CandidateRejected: a downloaded update failed verification (unsafe file, another target, signature).
-	CandidateRejected *updated.CandidateRejection `json:"candidate_rejected,omitempty"`
-}
-
-// updateStatus reads the updater's status; while the activator still runs and the updater does not answer, it waits
-// once for the activation and reads again, then reports the activation as busy.
-func updateStatus(command *cobra.Command, waited bool) error {
-	ctx, cancel := context.WithTimeout(command.Context(), 10*time.Second)
-	defer cancel()
-	client, err := newUpdateControlClient(ctx, 10*time.Second)
-	if err != nil {
-		return err
-	}
-	response, err := client.Status(ctx)
-	if err == nil {
-		var snapshot *localapi.Snapshot
-		if daemonSnapshot, snapshotErr := updateDependenciesOf(ctx).daemonSnapshot(ctx); snapshotErr == nil {
-			snapshot = &daemonSnapshot
-		}
-		result := updateStatusCommandResult(buildinfo.Version, response, snapshot)
-		result.HostService = updateHostServiceState(ctx)
-		return writeUpdateStatusResult(command, result)
-	}
-	if running, _ := updateDependenciesOf(ctx).activating(); running {
-		if waited {
-			return activationRefusal(updated.ControlResponse{}, hostdproto.ErrMaintenanceBusy)
-		}
-		if err := waitForActivation(command, command.Context()); err != nil {
-			return err
-		}
-		return updateStatus(command, true)
-	}
-	if updaterRestarting(ctx, err) {
-		// The updater socket is gone while the updater restarts to activate an approved update (the test host 2026-10-27).
-		return commandRejection{reason: commandRejectUpdaterRestarting}
-	}
-	return fmt.Errorf("read the Paperboat updater status: %w", err)
-}
-
-func updateStatusCommandResult(cliVersion string, response updated.ControlResponse, snapshot *localapi.Snapshot) updateStatusResult {
-	// An older updater reports an empty candidate (no id, no version) while an installed update finishes: it is no
-	// candidate (smoke 11-27). One known by version only still counts for the newer-version logic below.
-	if response.Candidate != nil && response.Candidate.ID == "" && response.Candidate.Version == "" {
-		response.Candidate = nil
-	}
-	result := updateStatusResult{BlockedReason: response.Observation.BlockedReason, RequiredVersion: response.Observation.RequiredVersion, CLIVersion: cliVersion, ActivationPending: response.Activating, HealthDeadline: response.Transaction.HealthDeadline, ActivationFailure: response.ActivationFailure, ActivationFinishing: response.Transaction.CommitPending, LastCheck: response.Observation.CheckedAt, NextCheck: response.Observation.NextCheckAt, LastFailure: response.Observation.Failure, Candidate: response.Candidate, CandidateRejected: response.CandidateRejected}
-	result.LatestVersion = response.Observation.Version
-	if state := response.Transaction; result.ActivationFailure != "" && state.FailedVersion != "" {
-		result.FailedUpdate = &failedUpdate{Version: state.FailedVersion, Step: state.FailedStep, Reason: state.FailedReason, RolledBackAt: state.UpdatedAt, Output: response.ActivationOutput}
-		// The rolled-back release is still available to retry, even if the last check is older.
-		if comparison, err := selfupdate.CompareVersions(state.FailedVersion, result.LatestVersion); result.LatestVersion == "" || err == nil && comparison > 0 {
-			result.LatestVersion = state.FailedVersion
-		}
-	}
-	if result.ActivationFailure == "" && (response.Transaction.Failure == updateflow.FailureCommit || response.Transaction.Failure == updateflow.FailureRevoked) {
-		result.ActivationFailure = string(response.Transaction.Failure)
-	}
-	// A prepared candidate is verified release evidence even when the last
-	// periodic observation predates its download. Preserve a newer observation.
-	candidateVersion := ""
-	if response.Candidate != nil {
-		candidateVersion = response.Candidate.Version
-	} else if response.Pending {
-		candidateVersion = response.Transaction.CandidateVersion
-	}
-	if candidateVersion != "" {
-		observedVersion := result.LatestVersion
-		if observedVersion == "" {
-			observedVersion = candidateVersion
-		}
-		if comparison, compareErr := selfupdate.CompareVersions(candidateVersion, observedVersion); compareErr == nil && comparison >= 0 {
-			result.LatestVersion = candidateVersion
-		}
-	}
-	result.Settings, result.NextMaintenance, result.OwnerMaintenance = response.Settings, response.NextMaintenanceAt, response.OwnerMaintenance
-	installed := response.Transaction.ActiveVersion
-	if installed == "" {
-		installed = cliVersion
-	}
-	// Checks from before the installed version (failed while an activation held the updater) are not current: the
-	// installed release is the latest known, and their failure is dropped unless a check after the install failed too.
-	if older, err := signedUpdateAvailable(result.LatestVersion, installed); err == nil && older {
-		result.LatestVersion = installed
-		if response.Transaction.UpdatedAt.IsZero() || !result.LastCheck.After(response.Transaction.UpdatedAt) {
-			result.LastFailure = ""
-		}
-	}
-	if available, err := signedUpdateAvailable(installed, result.LatestVersion); err == nil {
-		result.UpdateAvailable = available
-	}
-	if snapshot != nil {
-		result.RuntimeState = snapshot.DaemonState
-		if daemonSnapshotAvailable(*snapshot) {
-			result.RuntimeVersion = snapshot.DaemonVersion
-			result.RuntimeAvailable = true
-		}
-	}
-	return result
-}
-
-// updateRejectionText is the plain-language reason of a rejected downloaded update.
-func updateRejectionText(reason string) string {
-	switch reason {
-	case "unsafe_file":
-		return "its file has unsafe ownership or permissions"
-	case "wrong_target":
-		return "it is not built for this machine"
-	case "signature":
-		return "its signature did not verify"
-	default:
-		return "it is not a valid downloaded update"
-	}
-}
-
 func daemonSnapshotAvailable(snapshot localapi.Snapshot) bool {
 	return snapshot.DaemonVersion != "" && (snapshot.DaemonState == "ready" || snapshot.DaemonState == "degraded")
-}
-
-func writeUpdateStatusResult(command *cobra.Command, result updateStatusResult) error {
-	jsonOutput, _ := command.Flags().GetBool("json")
-	if jsonOutput {
-		return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": result})
-	}
-	rows := []cliout.KV{{Key: "CLI", Value: result.CLIVersion}}
-	if result.Settings != nil {
-		if result.Settings.Enabled {
-			rows = append(rows, cliout.KV{Key: "Automatic updates", Value: "on, at " + result.Settings.LocalTime + " machine local time"})
-		} else {
-			rows = append(rows, cliout.KV{Key: "Automatic updates", Value: "off"})
-		}
-	}
-	if !result.NextMaintenance.IsZero() {
-		rows = append(rows, cliout.KV{Key: "Next maintenance", Value: result.NextMaintenance.Local().Format(time.RFC3339)})
-	}
-	if result.RuntimeAvailable {
-		rows = append(rows, cliout.KV{Key: "Runtime", Value: result.RuntimeVersion})
-	} else {
-		rows = append(rows, cliout.KV{Key: "Runtime", Value: "unavailable"})
-	}
-	if result.RuntimeState != "" {
-		rows = append(rows, cliout.KV{Key: "Runtime state", Value: result.RuntimeState})
-	}
-	cliout.KeyValues(command.OutOrStdout(), rows...)
-	writeOwnerMaintenanceNotice(command.OutOrStdout(), result.OwnerMaintenance)
-	switch result.HostService {
-	case "not_running":
-		fmt.Fprintln(command.OutOrStdout(), "Host service: not running; exec, files and terminals are unavailable. Run `pb doctor`.")
-	case "unknown":
-		fmt.Fprintln(command.OutOrStdout(), "Host service: unknown (it could not be checked). Run `pb doctor`.")
-	}
-	if result.UpdateAvailable && (result.Candidate == nil || result.Candidate.ID == "") && !result.ActivationPending {
-		fmt.Fprintf(command.OutOrStdout(), "Paperboat %s is available. Run `pb update` to download and review it.\n", result.LatestVersion)
-	}
-	if result.CandidateRejected != nil {
-		fmt.Fprintf(command.OutOrStdout(), "The downloaded update %s failed verification (%s). Run `pb update download` to fetch it again.\n", result.CandidateRejected.Version, updateRejectionText(result.CandidateRejected.Reason))
-	}
-	// An updater finishing an installed update reported an empty candidate (no id): nothing to review or approve, and
-	// printing it read "Downloaded Paperboat  (/, 0 bytes) ... pb update --approve " (smoke 11-27).
-	if result.Candidate != nil && result.Candidate.ID != "" {
-		writePreparedUpdate(command, result.Candidate)
-	} else if result.ActivationFinishing {
-		fmt.Fprintln(command.OutOrStdout(), "Activation: installed, finishing the last step (retrying)")
-	} else if result.ActivationPending {
-		fmt.Fprintln(command.OutOrStdout(), "Activation: "+activationFinishingText(result.HealthDeadline, time.Now()))
-	} else if result.ActivationFailure == string(updateflow.FailureRevoked) {
-		fmt.Fprintf(command.OutOrStdout(), "Activation: failed (%s). The installed version is no longer allowed. Run `pb update` to install the current release, or `pb uninstall` to remove Paperboat.\n", result.ActivationFailure)
-	} else if result.FailedUpdate != nil {
-		fmt.Fprintln(command.OutOrStdout(), "Activation: "+result.FailedUpdate.text(result.ActivationFailure))
-		if output := strings.TrimSpace(result.FailedUpdate.Output); output != "" {
-			fmt.Fprintln(command.OutOrStdout(), "Failed version's last output:")
-			for _, line := range strings.Split(output, "\n") {
-				fmt.Fprintln(command.OutOrStdout(), "  "+line)
-			}
-		}
-	} else if result.ActivationFailure != "" {
-		fmt.Fprintf(command.OutOrStdout(), "Activation: failed (%s)\n", result.ActivationFailure)
-	} else {
-		fmt.Fprintln(command.OutOrStdout(), "Activation: complete")
-	}
-	if !result.NextCheck.IsZero() {
-		fmt.Fprintf(command.OutOrStdout(), "Next automatic check: %s\n", result.NextCheck.Local().Format(time.RFC3339))
-	}
-	if result.LastFailure != "" {
-		fmt.Fprintf(command.OutOrStdout(), "Last update failure: %s\n", result.LastFailure)
-	}
-
-	return nil
 }
 
 func actionUpdateDownload(command *cobra.Command, _ []string) error {

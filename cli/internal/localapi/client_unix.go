@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -687,7 +688,7 @@ func (c *Client) RecipeEnroll(ctx context.Context, value RecipeEnrollRequest) (R
 	if err != nil || len(body) > recipeEnrollMaxBytes {
 		return RecipeEnrollResult{}, ErrInvalidConfig
 	}
-	ctx, cancel := context.WithTimeout(ctx, RecipeEnrollLimit+recipeEnrollAnswerSlack)
+	ctx, cancel := context.WithTimeout(ctx, adminapi.RecipeEnrollLimit+recipeEnrollAnswerSlack)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://paperboat.local/v1/local/recipe/enroll", bytes.NewReader(body))
 	if err != nil {

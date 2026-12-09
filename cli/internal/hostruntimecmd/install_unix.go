@@ -237,26 +237,3 @@ func runPurge(ctx context.Context, args []string, _ io.Reader, _, _ io.Writer) (
 	}
 	return []string{service.PaperboatdServiceBinary(runtime.GOOS), statedir.Base(), statedir.RunDir()}, nil
 }
-
-// ExecutePurge runs the root uninstall for `pb uninstall` (TODO(l9-p4): pb uninstall calls OpUninstall, then this as
-// root).
-func ExecutePurge(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) ([]string, error) {
-	if ctx == nil || stdin == nil || stdout == nil || stderr == nil {
-		return nil, runtimeFailure("privileged cleanup invocation is invalid")
-	}
-	return runPurge(ctx, nil, stdin, stdout, stderr)
-}
-
-// ExecuteResetPurge is gone with the old reset: pb reset is paperboatd's OpReset (TODO(l9-p4): fresh_reset_other.go
-// calls adminapi instead).
-func ExecuteResetPurge(context.Context, io.Reader, io.Writer, io.Writer) error {
-	return runtimeFailure("pb reset now goes through the Paperboat service", errors.ErrUnsupported)
-}
-
-// newUnixManualRefresher and runInstallInventoryLocked belonged to the deleted multi-unit update path.
-// TODO(l9-p7): delete their caller (updated_unix.go).
-func newUnixManualRefresher(string, int, int) (func(context.Context) error, error) {
-	return func(context.Context) error { return documentation.Install(hostinstall.ManualDirectory) }, nil
-}
-
-func runInstallInventoryLocked(context.Context, int, bool) error { return nil }

@@ -105,8 +105,9 @@ type KeepAwakeArgs struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// UpdateFromArgs names a local release file by absolute path. Only an administrator may send it; rootupdate opens it
-// without following links, checks the opened file and verifies it exactly as a downloaded release.
+// UpdateFromArgs names a local pb build by absolute path. Only an administrator may send it; rootupdate opens it
+// without following links and trusts it by custody (owned by root/Administrators, not writable by others; Windows
+// also checks its signature).
 type UpdateFromArgs struct {
 	Path  string `json:"path"`
 	Force bool   `json:"force,omitempty"` // install a build that is not newer, or skip only the native signature (rootupdate logs it)

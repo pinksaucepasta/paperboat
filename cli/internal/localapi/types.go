@@ -4,13 +4,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"strings"
+	"time"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
-	"strings"
-	"time"
 )
 
 const (
@@ -594,11 +595,8 @@ const (
 	BusyFileTransfer = "file transfer"
 )
 
-// RecipeEnrollLimit bounds one recipe enrollment in the host child: the sign-in, then setup with its runtime download.
-// paperboatd's call waits recipeEnrollAnswerSlack longer so the host child's own answer arrives first; the admin
-// operation that binds a recipe waits longer still.
-const RecipeEnrollLimit = 10 * time.Minute
-
+// recipeEnrollAnswerSlack: paperboatd's call waits this much past adminapi.RecipeEnrollLimit (the host child's bound)
+// so the host child's own answer arrives first; the admin operation that binds a recipe waits longer still.
 const recipeEnrollAnswerSlack = 30 * time.Second
 
 // RecipeEnrollRequest is POST /v1/local/recipe/enroll (contract A7 as amended for P8): paperboatd, as root, hands

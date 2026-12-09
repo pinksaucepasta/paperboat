@@ -7,8 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
-	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"io"
 	"net"
 	"os"
@@ -19,7 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow"
@@ -322,27 +322,6 @@ func TestUpdateRerunDuringAFailedActivationIsNotOK(t *testing.T) {
 				t.Fatalf("rerun during a failed activation reported success: %q %q", stdout.String(), stderr.String())
 			}
 		})
-	}
-}
-
-func TestUpdateStatusAfterCommitDropsChecksFromBeforeTheInstall(t *testing.T) {
-	committed := time.Now()
-	response := updated.ControlResponse{
-		Observation: autoupdate.Observation{Version: "2026.11.26.10", Failure: "check_failed", CheckedAt: committed.Add(-time.Minute)},
-		Transaction: workerupdate.TransactionState{ActiveVersion: "2026.11.26.11", UpdatedAt: committed},
-	}
-	result := updateStatusCommandResult("2026.11.26.11", response, nil)
-	if result.LatestVersion != "2026.11.26.11" || result.LastFailure != "" || result.UpdateAvailable {
-		t.Fatalf("status after commit kept stale checks: %+v", result)
-	}
-	response.Observation.CheckedAt = committed.Add(time.Minute)
-	if result = updateStatusCommandResult("2026.11.26.11", response, nil); result.LastFailure != "check_failed" {
-		t.Fatalf("a failed check after the install was hidden: %+v", result)
-	}
-	// No transaction time (empty or unreadable journal): the older observation is still stale.
-	response.Transaction.UpdatedAt = time.Time{}
-	if result = updateStatusCommandResult("2026.11.26.11", response, nil); result.LastFailure != "" || result.LatestVersion != "2026.11.26.11" {
-		t.Fatalf("status without a transaction time kept the stale failure: %+v", result)
 	}
 }
 

@@ -12,17 +12,14 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtimeport"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/shared/boundedread"
 )
 
@@ -165,50 +162,25 @@ func collectDoctor(ctx context.Context, stateRoot string) doctorReport {
 	return report
 }
 
-// systemServiceScope checks the native services owned by the unified runtime.
+// adminStatusCall is adminapi.Call; tests replace it.
+var adminStatusCall = adminapi.Call
+
+// systemServiceScope checks the one system service: paperboatd answers its admin status and runs the host child.
 func systemServiceScope(ctx context.Context) (string, error) {
-	// hostd runs one unit per generation; the active carrier names the installed one.
-	generation, err := hostinstall.ActiveCarrierGeneration(ctx)
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	response, err := adminStatusCall(ctx, adminapi.Request{Op: adminapi.OpStatus})
 	if err != nil {
-		return "system", runtimeFailure("host service is inactive", err)
+		return "system", runtimeFailure("the Paperboat service is not running", err)
 	}
-	return systemServiceScopeWithRunner(ctx, runtime.GOOS, os.Getuid(), generation, runSystemServiceCommand)
-}
-
-type systemServiceCommandRunner func(context.Context, string, ...string) ([]byte, error)
-
-func systemServiceScopeWithRunner(ctx context.Context, platform string, uid int, generation string, run systemServiceCommandRunner) (string, error) {
-	if ctx == nil || run == nil || uid < 0 {
-		return "system", errors.New("inactive")
+	var status adminapi.Status
+	if err := json.Unmarshal(response.Result, &status); err != nil {
+		return "system", runtimeFailure("the Paperboat service sent a status this pb cannot read", err)
 	}
-	var commands [][]string
-	switch platform {
-	case "linux":
-		commands = append(commands,
-			[]string{"/usr/bin/systemctl", "is-active", "paperboat-hostd-" + generation + ".service"},
-			[]string{"/usr/bin/systemctl", "is-active", "paperboat-updated.service"},
-			[]string{"/usr/bin/systemctl", "is-active", "paperboat-runtime-privileged.service"},
-		)
-	case "darwin":
-		commands = append(commands,
-			[]string{"/bin/launchctl", "print", "system/" + service.HostdLabel + "." + generation},
-			[]string{"/bin/launchctl", "print", "system/" + service.UpdaterLabel},
-			[]string{"/bin/launchctl", "print", "system/" + service.HostLabel},
-		)
-	default:
-		return "system", errors.New("inactive")
-	}
-	for _, command := range commands {
-		output, err := run(ctx, command[0], command[1:]...)
-		if err != nil || (platform == "linux" && strings.TrimSpace(string(output)) != "active") || (platform == "darwin" && len(output) == 0) {
-			return "system", runtimeFailure("host service is inactive", err)
-		}
+	if !status.HostRunning {
+		return "system", runtimeFailure("the Paperboat host is not running")
 	}
 	return "system", nil
-}
-
-func runSystemServiceCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, name, args...).Output()
 }
 
 func workerListenAddress(stateRoot string) string {

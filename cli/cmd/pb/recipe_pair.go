@@ -1,12 +1,10 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
@@ -39,9 +37,8 @@ func recipePair(c *command.Context, tokenText string, _ []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(c.Context, 6*time.Minute)
-	defer cancel()
-	if _, err := adminDo(ctx, adminapi.Request{Op: adminapi.OpRecipeBind, Args: args}); err != nil {
+	// No deadline here: the admin call waits for recipe-bind's own bound, longer than the host child's enroll.
+	if _, err := adminDo(c.Context, adminapi.Request{Op: adminapi.OpRecipeBind, Args: args}); err != nil {
 		return err
 	}
 	if c.Bool("json") {

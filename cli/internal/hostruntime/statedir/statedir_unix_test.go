@@ -422,3 +422,20 @@ func TestRootFilesInUserMode(t *testing.T) {
 		}
 	}
 }
+
+// A non-root CLI cannot read root/install.json; it sees Paperboat installed once the installer made root/.
+func TestInstalledAsNonRootChecksRootDir(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads the install record")
+	}
+	t.Cleanup(SetBaseForTest(t.TempDir(), t.TempDir()))
+	if installed, err := Installed(); err != nil || installed {
+		t.Fatalf("fresh: installed=%t err=%v", installed, err)
+	}
+	if err := os.Mkdir(RootDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if installed, err := Installed(); err != nil || !installed {
+		t.Fatalf("after install: installed=%t err=%v", installed, err)
+	}
+}

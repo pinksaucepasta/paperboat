@@ -10,30 +10,28 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
@@ -46,7 +44,6 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	legacyToken := flags.String("enrollment-token", "", "dashboard enrollment token (deprecated; use --enrollment-token-file)")
 	tokenFile := flags.String("enrollment-token-file", "", "absolute protected dashboard enrollment token file")
 	name := flags.String("name", "", "User machine name")
-	shell := flags.String("shell", "", "Absolute login shell (default: auto-detect)")
 	stateRoot := flags.String("state-root", "", "Paperboat runtime state directory")
 	// The host child enrolls with the credential paperboatd gave it on stdin (contract A4) and installs nothing:
 	// paperboatd is the one service.
@@ -101,10 +98,6 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	// Root is a supported enrollment account. Dashboard-issued one-shot
 	// commands are intentionally non-interactive, so do not require a
 	// confirmation prompt that would fail when stdin is piped from curl.
-	resolvedShell, err := resolveUserShell(ctx, *shell, os.Getenv)
-	if err != nil {
-		return err
-	}
 	workspace, err := canonicalUserHome()
 	if err != nil {
 		return err
@@ -115,6 +108,12 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 			return err
 		}
 		*stateRoot = root
+	}
+	if !*enrollOnly && !NoSystemd() {
+		// The enrollment below writes this user's runtime state inside statedir.UserDir(), which the install creates.
+		if err := installForPairing(ctx, *serverURL); err != nil {
+			return err
+		}
 	}
 	identityStore, err := identity.Open(identity.Config{StateRoot: *stateRoot})
 	if err != nil {
@@ -192,8 +191,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	if err != nil {
 		return failBootstrapBeforeRuntime(ctx, err, material, *stateRoot, "artifact_verification")
 	}
-	wasRuntimeEnrolled := resume.RuntimeEnrolled
-	if err := prepareInstalledBootstrapListener(ctx, *stateRoot, &material, &resume, strconv.Itoa(uid)); err != nil {
+	if err := prepareBootstrapListener(*stateRoot, &material, &resume, strconv.Itoa(uid)); err != nil {
 		return err
 	}
 	if resume.RuntimeReady {
@@ -202,7 +200,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		material.ReuseIdentity = true
 		material.EnrollmentCredential = ""
 	}
-	artifactPath, err := prepareUnixBootstrapRuntime(ctx, &material, *stateRoot, client, resume.RuntimeEnrolled, func() error {
+	_, err = prepareUnixBootstrapRuntime(ctx, &material, *stateRoot, client, resume.RuntimeEnrolled, func() error {
 		resume.RuntimeEnrolled = true
 		return bootstrap.SaveResume(*stateRoot, resume)
 	})
@@ -239,273 +237,71 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		// there is no systemd to start it.
 		return startUserDaemonWithoutSystemd(ctx, stderr, *stateRoot)
 	}
-	source, err := installsource.Inspect(artifactPath, buildinfo.Version, buildinfo.Distribution)
+	// paperboatd's host child started before this enrollment existed: it starts again on the enrolled state.
+	connecting := newPairStep(stderr, "Connecting to Paperboat...")
+	connecting.spin()
+	err = restartEnrolledHost(ctx)
+	connecting.end(err == nil)
+	if err != nil {
+		return &installationStageError{Stage: "daemon_readiness", Cause: err}
+	}
+	paired := namedReadyMessage(pairedMessage(ctx, localdaemon.ProbeCurrentUserForUpdate), material.Alias)
+	environment := newPairStep(stderr, "Setting up encrypted environment...")
+	environment.spin()
+	environmentErr := hostruntime.PreparePairEnvironment(ctx, *stateRoot, material.ControlURL, httptransport.Default())
+	environment.endPending(environmentErr != nil) // pending ENV is not a pairing failure
+	if err := bootstrap.ClearResume(*stateRoot); err != nil {
+		return fmt.Errorf("clear completed machine enrollment resume state: %w", err)
+	}
+	return reportPairEnvironment(stdout, environmentErr, paired)
+}
+
+// installForPairing installs the one service with this pb when it is not installed yet (the privileged step asks
+// for administrator approval); an installed computer keeps its service.
+func installForPairing(ctx context.Context, serverURL string) error {
+	installed, err := pairingInstalled()
+	if err != nil || installed {
+		return err
+	}
+	executable, source, err := installsource.Current()
 	if err != nil {
 		return err
 	}
-	executable := artifactPath
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return failBootstrapInstallation(ctx, err, material, *stateRoot, "service_install")
-	}
-	commandDirectory := systemCommandDirectory
-	servicePath := os.Getenv("PATH")
-	if !pathListContains(servicePath, commandDirectory) {
-		servicePath = commandDirectory + string(os.PathListSeparator) + servicePath
-	}
-	installRequest := hostinstall.Request{
-		Schema: hostinstall.SchemaV1, Platform: runtime.GOOS, User: account.Username, UID: uid, Group: group.Name, GID: gid,
-		Executable: executable, Artifact: hostinstall.InstallationTarget(source), Source: source,
-		Home: home, Path: servicePath, StateRoot: *stateRoot, WorkspaceRoot: workspace, ControlURL: material.ControlURL,
-		UserMachineID: material.UserMachineID, Shell: resolvedShell, HelperListenAddress: material.HelperListenAddress,
-		InstallationGeneration: material.InstallationGeneration,
-	}
-	previousGeneration, generationErr := readWorkerGeneration(*stateRoot)
-	if generationErr != nil && !runtimeCausesOnly(generationErr, os.ErrNotExist) {
-		return &installationStageError{Stage: "service_readiness", Cause: generationErr}
-	}
-	if previousGeneration == ^uint64(0) {
-		return &installationStageError{Stage: "service_readiness", Cause: runtimeFailure("runtime generation cannot advance")}
-	}
-	minimumGeneration := previousGeneration + 1
-	resumingWorker := wasRuntimeEnrolled && previousGeneration > 0
-	if resumingWorker {
-		minimumGeneration = previousGeneration
-	}
-	readinessStarted := time.Now().UTC()
-	fmt.Fprintln(stderr, "Paperboat must run before login and while this account is logged out.")
-	if os.Geteuid() != 0 {
-		fmt.Fprintln(stderr, "Administrator approval is required to install its durable system service.")
-	}
-	// Administrator approval is interactive and has no product deadline; only
-	// the installation that follows is bounded.
-	if err := approveAdministrator(ctx, stdin, stderr); err != nil {
-		return &installationStageError{Stage: "service_install", Cause: err, Undo: executable}
-	}
-	starting := newPairStep(stderr, "Starting the machine services...")
-	defer starting.end(false)
-	installCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	_, err = InstallRunningBinary(ctx, executable, source, serverURL)
+	return err
+}
+
+// restartEnrolledHost has paperboatd restart its host child and waits until it is ready (its work socket listens).
+func restartEnrolledHost(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, daemonBindWindow)
 	defer cancel()
-	// Any sudo password is asked first on a clean line; the step then spins through the install.
-	if authorizeSudoForStep(installCtx) {
-		starting.spin()
-	} else {
-		starting.plain()
+	if _, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpRestartHost}); err != nil {
+		return runtimeFailure("restarting the Paperboat host on the new enrollment failed; run `pb doctor`", err)
 	}
-	if err := authorizeServiceInstall(installCtx, executable, installRequest, stdin, starting.stopOnWrite(stdout), starting.stopOnWrite(stderr)); err != nil {
-		// Missing or delayed administrator approval is locally retryable. The
-		// protected journal and runtime identity must survive so the next run
-		// does not need the already-consumed one-shot token. The pb running now is the only one installed yet.
-		return &installationStageError{Stage: "service_install", Cause: err, Undo: executable}
-	}
-	// The services are installed; the readiness wait below can take up to 90 s, so it gets its own live step
-	// instead of a silent pause after the approval prompt (the installer looked frozen here).
-	starting.end(true)
-	starting = newPairStep(stderr, "Waiting for the machine services to become ready...")
-	starting.spin()
-	defer starting.end(false) // every early return stops this step's output
-	readyCtx, readyCancel := context.WithTimeout(ctx, 90*time.Second)
-	defer readyCancel()
-	healthClient := &http.Client{Timeout: 2 * time.Second}
-	var firstReadinessErr, lastReadinessErr error
-	failedProbes := 0
-	lastPending := probeHelperHealth
 	for {
-		request, requestErr := http.NewRequestWithContext(readyCtx, http.MethodGet, "http://"+material.HelperListenAddress+"/healthz", nil)
-		var response *http.Response
-		if requestErr == nil {
-			response, requestErr = healthClient.Do(request)
-		}
-		ready, pending, probeErr := checkBootstrapWorkerReadyNamed(readyCtx, response, *stateRoot, source.Version, minimumGeneration, readinessStarted, true)
-		updaterReady, updaterErr := checkBootstrapUpdaterReady(readyCtx, source.Version)
-		if requestErr != nil {
-			pending = probeHelperHealth
-		} else if pending == "" && !updaterReady {
-			pending = probeUpdaterSocket
-		}
-		if pending != "" {
-			lastPending = pending
-		}
-		lastReadinessErr = runtimeFailureIfAny("runtime readiness is not confirmed", requestErr, probeErr, updaterErr)
-		if lastReadinessErr != nil {
-			if failedProbes++; failedProbes == 1 {
-				firstReadinessErr = lastReadinessErr
-			}
-		}
-		if requestErr == nil && ready && updaterReady {
-			resume.RuntimeReady = true
-			if err := bootstrap.SaveResume(*stateRoot, resume); err != nil {
-				return &installationStageError{Stage: "service_readiness", Cause: fmt.Errorf("checkpoint existing runtime finalization: %w", err)}
-			}
-			starting.end(true)
-			// The commit runs the privileged helper again and can take over 10 s (13.9 s silent on a G-33 Mac),
-			// so it is its own live step.
-			finishing := newPairStep(stderr, "Finishing the machine service installation...")
-			finishing.spin()
-			if err := authorizeServiceOperation(ctx, executable, "commit", installRequest, finishing.stopOnWrite(stdout), finishing.stopOnWrite(stderr)); err != nil {
-				finishing.end(false)
-				return &installationStageError{Stage: "service_readiness", Cause: runtimeFailure("installation commit could not be confirmed; keep the installed files and run pb doctor before retrying", err)}
-			}
-			finishing.end(true)
-			// Runtime startup and commit may consume their readiness budget.
-			// Canonical daemon cutover gets its own bounded readiness window.
-			connecting := newPairStep(stderr, "Connecting to Paperboat...")
-			connecting.spin()
-			daemonCtx, daemonCancel := context.WithTimeout(ctx, daemonBindWindow)
-			err := bindBootstrapDaemon(daemonCtx, material.ControlURL, source.Version)
-			daemonCancel()
-			connecting.end(err == nil)
-			if err != nil {
-				return &installationStageError{Stage: "daemon_readiness", Cause: err}
-			}
-			paired := pairedMessage(ctx, localdaemon.ProbeCurrentUserForUpdate)
-			paired = namedReadyMessage(paired, material.Alias)
-			environment := newPairStep(stderr, "Setting up encrypted environment...")
-			environment.spin()
-			environmentErr := hostruntime.PreparePairEnvironment(ctx, *stateRoot, material.ControlURL, httptransport.Default())
-			environment.endPending(environmentErr != nil) // pending ENV is not a pairing failure
-			if err := bootstrap.ClearResume(*stateRoot); err != nil {
-				return fmt.Errorf("clear completed machine enrollment resume state: %w", err)
-			}
-			return reportPairEnvironment(stdout, environmentErr, paired)
+		response, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpStatus})
+		var status adminapi.Status
+		if err == nil && json.Unmarshal(response.Result, &status) == nil && status.HostReady {
+			return nil
 		}
 		select {
-		case <-readyCtx.Done():
-			if resumingWorker {
-				return &installationStageError{Stage: "service_readiness", Cause: &readinessProbeError{Probe: lastPending, Err: runtimeFailure("existing installation retained; retry enrollment after restoring runtime readiness", runtimeContextFailure(readyCtx), readinessFailures(firstReadinessErr, lastReadinessErr, failedProbes))}}
-			}
-			starting.end(false)
-			failureErr := errors.Join(&readinessProbeError{Probe: lastPending, Err: runtimeFailure("host service did not become ready", runtimeContextFailure(readyCtx), readinessFailures(firstReadinessErr, lastReadinessErr, failedProbes))}, rollbackFirstInstall(ctx, executable, nil, stdin, stdout, stderr))
-			return failBootstrapInstallation(ctx, failureErr, material, *stateRoot, "service_readiness")
-		case <-time.After(time.Second):
+		case <-ctx.Done():
+			return runtimeFailure("the Paperboat host did not become ready after enrollment; run `pb doctor`", err, ctx.Err())
+		case <-time.After(250 * time.Millisecond):
 		}
 	}
 }
+
+// Seams: tests never install or call a real service.
+var (
+	adminCall        = adminapi.Call
+	pairingInstalled = statedir.Installed
+)
 
 // bootstrapUpdaterReady verifies that the newly installed managed updater is
 // actually serving its authenticated control socket before enrollment is
 // reported complete. A machine runtime must not return with pb update/check
 // pointing at a service that has not started yet.
-
-func checkBootstrapUpdaterReady(ctx context.Context, expectedVersion string) (bool, error) {
-	layout, err := service.DefaultLayout(runtime.GOOS)
-	if err != nil {
-		return false, err
-	}
-	client, err := updated.NewClient(layout.UpdaterSocket, 2*time.Second)
-	if err != nil {
-		return false, err
-	}
-	response, err := client.Status(ctx)
-	return err == nil && response.Status == "ok" && response.Version == expectedVersion, err
-}
-func checkBootstrapWorkerReady(ctx context.Context, response *http.Response, stateRoot, version string, minimum uint64, since time.Time, requireService bool) (ready bool, resultErr error) {
-	ready, _, resultErr = checkBootstrapWorkerReadyNamed(ctx, response, stateRoot, version, minimum, since, requireService)
-	return ready, resultErr
-}
-
-// checkBootstrapWorkerReadyNamed also returns the first readiness probe that is not yet satisfied, so a timed-out
-// pairing can say which one never came up (the 2026.12.01.1 macOS failure printed only "confirming system service
-// readiness" and nobody could tell which probe waited).
-func checkBootstrapWorkerReadyNamed(ctx context.Context, response *http.Response, stateRoot, version string, minimum uint64, since time.Time, requireService bool) (ready bool, pending string, resultErr error) {
-	if response == nil || response.Body == nil {
-		return false, probeHelperHealth, nil
-	}
-	defer func() {
-		if err := response.Body.Close(); err != nil {
-			ready = false
-			resultErr = withCleanup("closing runtime readiness response failed", resultErr, err)
-		}
-	}()
-	matches, err := checkBootstrapHealthMatches(response, version)
-	if err != nil || !matches {
-		return false, probeHelperHealth, err
-	}
-	generation, err := readWorkerGeneration(stateRoot)
-	if err != nil || generation == 0 || generation < minimum {
-		return false, probeWorkerGeneration, err
-	}
-	heartbeat, err := checkServerHeartbeatReady(stateRoot, version, generation, since)
-	if err != nil || !heartbeat {
-		return false, probeServerHeartbeat, err
-	}
-	if requireService {
-		_, err := systemServiceScope(ctx)
-		if err != nil {
-			return false, probeSystemServiceScope, err
-		}
-	}
-	return true, "", nil
-}
-
-func checkServerHeartbeatReady(stateRoot, expectedVersion string, generation uint64, acceptedAfter time.Time) (bool, error) {
-	var receipt struct {
-		Schema           string    `json:"schema"`
-		WorkerGeneration uint64    `json:"worker_generation"`
-		ReporterVersion  string    `json:"reporter_version"`
-		AcceptedAt       time.Time `json:"accepted_at"`
-	}
-	if err := decodeStrictFile(filepath.Join(stateRoot, "runtime", "server-heartbeat.json"), 4096, &receipt); err != nil {
-		return false, err
-	}
-	return receipt.Schema == "paperboat.server-heartbeat/v1" && generation > 0 && receipt.WorkerGeneration == generation && receipt.ReporterVersion == expectedVersion && !receipt.AcceptedAt.IsZero() && !receipt.AcceptedAt.Before(acceptedAfter), nil
-}
-
-func checkBootstrapHealthMatches(response *http.Response, expectedVersion string) (bool, error) {
-	if response == nil || response.Body == nil {
-		return false, nil
-	}
-	if response.StatusCode != http.StatusOK {
-		return false, runtimeHTTPFailure{status: response.StatusCode}
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, 64<<10+1))
-	if err != nil {
-		return false, runtimeFailure("reading runtime readiness response failed", err)
-	}
-	if len(body) == 0 || len(body) > 64<<10 {
-		return false, runtimeFailure("runtime readiness response has an invalid size")
-	}
-	// /healthz is intentionally a stable liveness endpoint. Older managed
-	// hostd releases returned the full health snapshot, while the current
-	// endpoint returns only {"live":true}. The signed artifact version is
-	// proven independently by worker-boot and server-heartbeat below, so do
-	// not require mutable diagnostics fields from the liveness response.
-	var liveness struct {
-		Live bool `json:"live"`
-	}
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	var extra any
-	if err := decoder.Decode(&liveness); err != nil {
-		return false, runtimeFailure("runtime readiness response is invalid", err)
-	}
-	if err := decoder.Decode(&extra); err != io.EOF {
-		return false, runtimeFailure("runtime readiness response contains trailing data", err)
-	}
-	if !liveness.Live {
-		return false, nil
-	}
-	var snapshot health.Snapshot
-	if json.Unmarshal(body, &snapshot) == nil && snapshot.Version != "" && snapshot.Version != expectedVersion {
-		return false, nil
-	}
-	return true, nil
-}
-
-func readWorkerGeneration(stateRoot string) (uint64, error) {
-	var state struct {
-		Schema     string    `json:"schema"`
-		OSBootID   string    `json:"os_boot_id"`
-		Generation uint64    `json:"generation"`
-		StartedAt  time.Time `json:"started_at"`
-	}
-	if err := decodeStrictFile(filepath.Join(stateRoot, "runtime", "worker-boot.json"), 4096, &state); err != nil {
-		return 0, err
-	}
-	if state.Schema != "paperboat.worker-boot/v1" || state.OSBootID == "" || state.Generation < 1 || state.StartedAt.IsZero() {
-		return 0, runtimeFailure("runtime worker generation receipt is invalid")
-	}
-	return state.Generation, nil
-}
 
 func failBootstrapInstallation(ctx context.Context, cause error, material bootstrap.Material, stateRoot, stage string) error {
 	reportErr := reportInstallationFailure(ctx, material, stateRoot, stage)
@@ -569,63 +365,6 @@ func removeNewEnrollmentCredentials(stateRoot string) error {
 
 var sudoExecutable = "/usr/bin/sudo"
 
-// approveAdministrator obtains sudo credentials before any bounded privileged
-// step, so a slow password entry cannot consume an installation deadline.
-func approveAdministrator(ctx context.Context, stdin io.Reader, stderr io.Writer) error {
-	if runningAsRoot() {
-		return nil
-	}
-	// A passwordless grant needs no approval. `sudo -v` still asks for a password
-	// when another matching sudoers entry has none (a stock `(ALL:ALL) ALL` rule
-	// beside a later NOPASSWD rule), which blocked pairing on a passwordless host.
-	if exec.CommandContext(ctx, sudoExecutable, "-n", "true").Run() == nil {
-		return nil
-	}
-	// A recipe install (PB_RECIPE) never asks for a password, so it never hangs a CI job (PLAN F26).
-	if os.Getenv("PB_RECIPE") != "" {
-		return runtimeFailure(recipeNeedsRootMessage, errAdministratorApproval, errRecipeNeedsRoot)
-	}
-	command := exec.CommandContext(ctx, sudoExecutable, "-v")
-	command.Stdin = stdin
-	command.Stderr = stderr
-	if err := command.Run(); err != nil {
-		return runtimeFailure("administrator approval was not granted", errAdministratorApproval, err, runtimeContextFailure(ctx))
-	}
-	return nil
-}
-
-func authorizeServiceInstall(ctx context.Context, executable string, request hostinstall.Request, stdin io.Reader, stdout, stderr io.Writer) error {
-	return authorizeServiceOperation(ctx, executable, "install", request, stdout, stderr)
-}
-
-func authorizeServiceOperation(ctx context.Context, executable, operation string, request hostinstall.Request, stdout, stderr io.Writer) error {
-	if !filepath.IsAbs(executable) {
-		return hostinstall.ErrInvalidRequest
-	}
-	if operation != "install" && operation != "commit" && operation != "uninstall" {
-		return hostinstall.ErrInvalidRequest
-	}
-	payload, err := json.Marshal(request)
-	if err != nil {
-		return err
-	}
-	// The privileged step acts for this explicit caller only (InvokingUID never
-	// reads SUDO_UID); it is set after sudo's environment reset.
-	command := sudoCommand(ctx, "--", "/usr/bin/env",
-		"PAPERBOAT_INVOKING_UID="+strconv.Itoa(os.Getuid()), executable, "__runtime-service", operation)
-	command.Stdin = bytes.NewReader(payload)
-	command.Stdout = stdout
-	reason := &tailBuffer{limit: 2048}
-	command.Stderr = io.MultiWriter(stderr, reason)
-	if err := command.Run(); err != nil {
-		if refused := sudoRefusal("Installing the Paperboat system service", err, reason.String()); refused != nil {
-			return refused
-		}
-		return &privilegedStepError{Err: err, Output: reason.String()}
-	}
-	return nil
-}
-
 // canonicalUserHome is the directory the account's home names, links resolved once: macOS root's home is below the
 // /var link, and refusing it refused every root pairing.
 func canonicalUserHome() (string, error) {
@@ -642,189 +381,6 @@ func canonicalUserHome() (string, error) {
 		return "", errors.New("user home directory must exist")
 	}
 	return home, nil
-}
-
-// resolveUserShell picks the explicit shell, else $SHELL, else the account's login shell from the directory,
-// else /bin/sh. Each source is consulted only when the earlier ones gave nothing usable, so a usable $SHELL never
-// waits on directory services; the directory lookup is bounded by ctx (it hung setup when dscl/getent stalled).
-func resolveUserShell(ctx context.Context, explicit string, getenv func(string) string) (string, error) {
-	explicit = strings.TrimSpace(explicit)
-	if explicit != "" {
-		return validateUserShell(explicit)
-	}
-	sources := []func() string{
-		func() string {
-			if getenv == nil {
-				return ""
-			}
-			return strings.TrimSpace(getenv("SHELL"))
-		},
-		func() string { return loginShellLookup(ctx) },
-		func() string { return "/bin/sh" },
-	}
-	for _, source := range sources {
-		if candidate := source(); candidate != "" {
-			if resolved, err := validateUserShell(candidate); err == nil {
-				return resolved, nil
-			}
-		}
-	}
-	return "", errors.New("could not detect an executable login shell; use --shell")
-}
-
-func validateUserShell(path string) (string, error) {
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return "", errors.New("shell must be an absolute canonical path")
-	}
-	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil || !filepath.IsAbs(resolved) || filepath.Clean(resolved) != resolved {
-		return "", errors.New("shell must be an executable regular file")
-	}
-	info, err := os.Lstat(resolved)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
-		return "", errors.New("shell must be an executable regular file")
-	}
-	return resolved, nil
-}
-
-// loginShellLookup reads the account's login shell from the directory; replaced in tests.
-var loginShellLookup = accountLoginShell
-
-// loginShellTimeout bounds one directory lookup, so a stalled directory service cannot hang setup.
-const loginShellTimeout = 5 * time.Second
-
-func accountLoginShell(ctx context.Context) string {
-	current, err := currentUnixUser()
-	if err != nil || current.Username == "" {
-		return ""
-	}
-	ctx, cancel := context.WithTimeout(ctx, loginShellTimeout)
-	defer cancel()
-	if runtime.GOOS == "darwin" {
-		output, err := exec.CommandContext(ctx, "dscl", ".", "-read", "/Users/"+current.Username, "UserShell").Output()
-		if err == nil {
-			return strings.TrimSpace(strings.TrimPrefix(string(output), "UserShell:"))
-		}
-	}
-	output, err := exec.CommandContext(ctx, "getent", "passwd", current.Username).Output()
-	if err != nil {
-		return ""
-	}
-	fields := strings.Split(strings.TrimSpace(string(output)), ":")
-	if len(fields) != 7 {
-		return ""
-	}
-	return fields[6]
-}
-
-type workerCommandInstallation struct {
-	commandPath string
-	backupPath  string
-}
-
-func installWorkerCommand(directory, artifact string) (installation *workerCommandInstallation, resultErr error) {
-	if !filepath.IsAbs(directory) || !filepath.IsAbs(artifact) {
-		return nil, bootstrap.ErrInvalid
-	}
-	if err := os.MkdirAll(directory, 0o755); err != nil {
-		return nil, err
-	}
-	info, err := os.Lstat(directory)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, runtimeFailure("Paperboat command directory is invalid", bootstrap.ErrInvalid, err)
-	}
-	commandPath := filepath.Join(directory, "pb")
-	backupPath := filepath.Join(directory, fmt.Sprintf(".pb-backup-%d", time.Now().UnixNano()))
-	previousExists := false
-	if info, err = os.Lstat(commandPath); err == nil {
-		if info.Mode()&os.ModeSymlink == 0 && (!info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 || info.Mode().Perm()&0o022 != 0) {
-			return nil, bootstrap.ErrInvalid
-		}
-		//paperboat:allow-source-policy atomic-replacement owner=runtime-bootstrap reason=command-backup-transition
-		if err := os.Rename(commandPath, backupPath); err != nil {
-			return nil, err
-		}
-		previousExists = true
-	} else if !runtimeCausesOnly(err, os.ErrNotExist) {
-		return nil, err
-	}
-	temporary := filepath.Join(directory, fmt.Sprintf(".pb-%d", time.Now().UnixNano()))
-	if err := os.Symlink(artifact, temporary); err != nil {
-		if previousExists {
-			//paperboat:allow-source-policy atomic-replacement owner=runtime-bootstrap reason=failed-symlink-rollback
-			return nil, runtimeFailure("publishing the Paperboat command or restoring its backup failed", err, os.Rename(backupPath, commandPath))
-		}
-		return nil, err
-	}
-	defer func() {
-		if err := os.Remove(temporary); err != nil && !runtimeCausesOnly(err, os.ErrNotExist) {
-			resultErr = withCleanup("removing the temporary Paperboat command failed", resultErr, err)
-		}
-	}()
-	//paperboat:allow-source-policy atomic-replacement owner=runtime-bootstrap reason=command-symlink-activation
-	if err := os.Rename(temporary, commandPath); err != nil {
-		if previousExists {
-			//paperboat:allow-source-policy atomic-replacement owner=runtime-bootstrap reason=activation-failure-rollback
-			return nil, runtimeFailure("publishing the Paperboat command or restoring its backup failed", err, os.Rename(backupPath, commandPath))
-		}
-		return nil, err
-	}
-	if !previousExists {
-		backupPath = ""
-	}
-	return &workerCommandInstallation{commandPath: commandPath, backupPath: backupPath}, nil
-}
-
-// Seams for the first-install rollback test.
-var (
-	removeUserDaemonService = localdaemon.RemoveSystemService
-	purgeFirstInstall       = func(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) error {
-		_, err := runPurge(ctx, nil, stdin, stdout, stderr)
-		return err
-	}
-)
-
-// rollbackFirstInstall undoes a failed first pairing the way pb uninstall does: the user daemon, then the
-// account's system runtime and, when no other account is installed, the machine guard. Only the narrow
-// __runtime-service uninstall ran here before, which left paperboatd and the guard running (E2E G-08).
-// /usr/local/bin/pb goes last, once the services are gone. The native uninstall inside the purge may already have
-// removed it, so a failed cleanup names the pb that ran this pairing, which still exists.
-func rollbackFirstInstall(ctx context.Context, executable string, command *workerCommandInstallation, stdin io.Reader, stdout, stderr io.Writer) error {
-	if err := errors.Join(removeUserDaemonService(ctx, executable), purgeFirstInstall(ctx, stdin, stdout, stderr)); err != nil {
-		return runtimeFailure(fmt.Sprintf("removing the failed installation did not finish; run %s uninstall", executable), err)
-	}
-	if command == nil {
-		return nil
-	}
-	return command.Rollback()
-}
-
-func (i *workerCommandInstallation) Commit() error {
-	if i.backupPath == "" {
-		return nil
-	}
-	return os.Remove(i.backupPath)
-}
-
-func (i *workerCommandInstallation) Rollback() error {
-	removeErr := os.Remove(i.commandPath)
-	if runtimeCausesOnly(removeErr, os.ErrNotExist) {
-		removeErr = nil
-	}
-	if i.backupPath == "" {
-		return removeErr
-	}
-	//paperboat:allow-source-policy atomic-replacement owner=runtime-bootstrap reason=explicit-command-rollback
-	return errors.Join(removeErr, os.Rename(i.backupPath, i.commandPath))
-}
-
-func pathListContains(value, want string) bool {
-	for _, entry := range filepath.SplitList(value) {
-		if entry == want {
-			return true
-		}
-	}
-	return false
 }
 
 func reportInstallationFailure(ctx context.Context, material bootstrap.Material, stateRoot, stage string) error {

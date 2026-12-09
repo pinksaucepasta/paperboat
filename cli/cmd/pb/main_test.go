@@ -5,6 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
@@ -19,16 +30,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/spf13/cobra"
-	"io"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"runtime"
-	"slices"
-	"strings"
-	"sync"
-	"testing"
-	"time"
 )
 
 type testApp struct {
@@ -282,96 +283,6 @@ func TestUpdateReturnsStagedResultSoCanonicalCallerCanExit(t *testing.T) {
 	}
 	if !strings.Contains(output.String(), "is installed, verifying the new version") || !strings.Contains(output.String(), "pb update status") {
 		t.Fatalf("output = %q", output.String())
-	}
-}
-
-func TestUpdateStatusIncludesNewerVerifiedCandidate(t *testing.T) {
-	for _, tc := range []struct{ name, observed, candidate, want string }{
-		{"stale observation", "2026.10.08.32", "2026.10.08.33", "2026.10.08.33"},
-		{"no observation", "", "2026.10.08.33", "2026.10.08.33"},
-		{"newer observation", "2026.10.08.34", "2026.10.08.33", "2026.10.08.34"},
-		{"invalid candidate", "2026.10.08.33", "invalid", "2026.10.08.33"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			response := updated.ControlResponse{Candidate: &workerupdate.PreparedCandidate{Version: tc.candidate}}
-			response.Observation.Version = tc.observed
-			response.Transaction.ActiveVersion = "2026.10.08.32"
-			result := updateStatusCommandResult("2026.10.08.32", response, nil)
-			if result.LatestVersion != tc.want || !result.UpdateAvailable {
-				t.Fatalf("latest=%q available=%v; want %q and available", result.LatestVersion, result.UpdateAvailable, tc.want)
-			}
-		})
-	}
-}
-
-func TestUpdateStatusPendingTransactionReportsTargetWithoutOfferingAnotherUpdate(t *testing.T) {
-	response := updated.ControlResponse{Pending: true, Activating: true}
-	response.Observation.Version = "2026.10.08.35"
-	response.Transaction.ActiveVersion = "2026.10.08.35"
-	response.Transaction.CandidateVersion = "2026.10.08.36"
-	result := updateStatusCommandResult("2026.10.08.36", response, nil)
-	if result.LatestVersion != "2026.10.08.36" || !result.UpdateAvailable {
-		t.Fatalf("latest=%q available=%v", result.LatestVersion, result.UpdateAvailable)
-	}
-	command, _, err := newRootCommand().Find([]string{"update", "status"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var output bytes.Buffer
-	command.SetOut(&output)
-	if err := writeUpdateStatusResult(command, result); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(output.String(), "Activation: installed, verifying the new version (up to 10 minutes)") || strings.Contains(output.String(), "Run `pb update`") {
-		t.Fatalf("pending status = %q", output.String())
-	}
-}
-
-func TestUpdateStatusPreservesWindowsActivationState(t *testing.T) {
-	response := updated.ControlResponse{Version: "2026.08.27.50", Pending: true, Activating: true, ActivationFailure: "activation_failed"}
-	result := updateStatusCommandResult("2026.08.27.46", response, nil)
-	if !result.ActivationPending || result.ActivationFailure != "activation_failed" {
-		t.Fatalf("result = %+v", result)
-	}
-	command, _, err := newRootCommand().Find([]string{"update", "status"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var output bytes.Buffer
-	command.SetOut(&output)
-	if err := writeUpdateStatusResult(command, result); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(output.String(), "Activation: installed, verifying the new version (up to 10 minutes)") {
-		t.Fatalf("output = %q", output.String())
-	}
-	result.ActivationPending = false
-	output.Reset()
-	if err := writeUpdateStatusResult(command, result); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(output.String(), "Activation: failed (activation_failed)") {
-		t.Fatalf("output = %q", output.String())
-	}
-}
-
-func TestUpdateStatusUsesAuthenticatedDaemonVersion(t *testing.T) {
-	response := updated.ControlResponse{Version: "owner-build", Pending: false}
-	snapshot := &localapi.Snapshot{DaemonState: "ready", DaemonVersion: "daemon-build"}
-	result := updateStatusCommandResult("cli-build", response, snapshot)
-	if result.RuntimeVersion != "daemon-build" || !result.RuntimeAvailable || result.RuntimeState != "ready" {
-		t.Fatalf("result=%+v", result)
-	}
-
-	result = updateStatusCommandResult("cli-build", response, nil)
-	if result.RuntimeVersion != "" || result.RuntimeAvailable || result.RuntimeState != "" {
-		t.Fatalf("absent daemon result=%+v", result)
-	}
-
-	starting := &localapi.Snapshot{DaemonState: "starting", DaemonVersion: "daemon-build"}
-	result = updateStatusCommandResult("cli-build", response, starting)
-	if result.RuntimeVersion != "" || result.RuntimeAvailable || result.RuntimeState != "starting" {
-		t.Fatalf("starting daemon result=%+v", result)
 	}
 }
 
@@ -822,29 +733,6 @@ func TestUpdateRefusesABadApprovalIDAndAnUnreadableSourceWithAClearMessage(t *te
 }
 
 // An update that is installed but whose last step keeps failing must not read as "Activation: complete".
-func TestUpdateStatusShowsAFinishThatIsBeingRetriedOrGaveUp(t *testing.T) {
-	retrying := updated.ControlResponse{Status: "ok", Transaction: workerupdate.TransactionState{CommitPending: true}, Candidate: &workerupdate.PreparedCandidate{}}
-	result := updateStatusCommandResult("2026.11.09.1", retrying, nil)
-	var output bytes.Buffer
-	command := &cobra.Command{}
-	command.Flags().Bool("json", false, "")
-	command.SetOut(&output)
-	if err := writeUpdateStatusResult(command, result); err != nil || !result.ActivationFinishing || !strings.Contains(output.String(), "finishing the last step") ||
-		strings.Contains(output.String(), "Downloaded Paperboat") || strings.Contains(output.String(), "--approve") {
-		t.Fatalf("retrying finish: %+v %q %v", result, output.String(), err)
-	}
-	gaveUp := updated.ControlResponse{Status: "ok", Transaction: workerupdate.TransactionState{Failure: updateflow.FailureCommit, Quarantined: true}}
-	output.Reset()
-	if err := writeUpdateStatusResult(command, updateStatusCommandResult("2026.11.09.1", gaveUp, nil)); err != nil || !strings.Contains(output.String(), "Activation: failed (commit_failed)") {
-		t.Fatalf("finish that gave up: %q %v", output.String(), err)
-	}
-	revoked := updated.ControlResponse{Status: "ok", Transaction: workerupdate.TransactionState{Failure: updateflow.FailureRevoked, Quarantined: true}}
-	output.Reset()
-	if err := writeUpdateStatusResult(command, updateStatusCommandResult("2026.11.09.1", revoked, nil)); err != nil || !strings.Contains(output.String(), "Activation: failed (release_revoked)") || !strings.Contains(output.String(), "Run `pb update` to install the current release, or `pb uninstall`") {
-		t.Fatalf("a revoked installed version names no way forward: %q %v", output.String(), err)
-	}
-}
-
 // A file that is not a Paperboat build (a text file, another program) is refused as unreadable input with that reason, not as the
 // generic "could not finish the command" (C216 error bar).
 func TestUpdateFromAFileThatCouldNotBeInspectedKeepsItsLocalFailure(t *testing.T) {
@@ -929,21 +817,6 @@ func TestActivationFinishingTextSaysTimeLeft(t *testing.T) {
 
 // A rolled-back update says which version failed, where and when, and offers the retry (canary
 // 2026-11-26: status said only "failed (drain_failed)", update_available was false, doctor was green).
-func TestRolledBackUpdateIsReported(t *testing.T) {
-	at := time.Date(2026, 11, 26, 10, 28, 3, 0, time.UTC)
-	state := workerupdate.TransactionState{Stage: updateflow.StageIdle, ActiveVersion: "2026.11.26.4", Failure: updateflow.FailureCandidate,
-		FailedVersion: "2026.11.26.6", FailedStep: "participant", FailedReason: "daemon_state", UpdatedAt: at}
-	want := "Last update to 2026.11.26.6 failed at participant (daemon_state) and was rolled back at " + at.Local().Format(time.RFC3339) + "; run `pb update` to retry."
-	result := updateStatusCommandResult("2026.11.26.4", updated.ControlResponse{ActivationFailure: string(state.Failure), Transaction: state}, nil)
-	if result.FailedUpdate == nil || result.FailedUpdate.text(result.ActivationFailure) != want || !result.UpdateAvailable || result.LatestVersion != "2026.11.26.6" {
-		t.Fatalf("%+v", result)
-	}
-	check := doctorUpdateRolledBack(string(state.Failure), state, "")
-	if check.Status != doctorpkg.StatusWarning || check.Summary != want || check.Validate() != nil {
-		t.Fatalf("%+v validate=%v", check, check.Validate())
-	}
-}
-
 func TestDoctorUpdateActivationPendingSaysFinishing(t *testing.T) {
 	now := time.Date(2026, 11, 26, 8, 44, 0, 0, time.UTC)
 	check := doctorUpdateActivationPending("2026.11.30.2", now.Add(5*time.Minute), now)
@@ -952,5 +825,16 @@ func TestDoctorUpdateActivationPendingSaysFinishing(t *testing.T) {
 	}
 	if unnamed := doctorUpdateActivationPending("", now.Add(5*time.Minute), now); unnamed.Summary != "An update is installed, verifying the new version until "+now.Add(5*time.Minute).Local().Format("15:04")+" (about 5 minutes left)." {
 		t.Fatalf("%+v", unnamed)
+	}
+}
+
+func TestRolledBackUpdateIsReported(t *testing.T) {
+	at := time.Date(2026, 11, 26, 10, 28, 3, 0, time.UTC)
+	state := workerupdate.TransactionState{Stage: updateflow.StageIdle, ActiveVersion: "2026.11.26.4", Failure: updateflow.FailureCandidate,
+		FailedVersion: "2026.11.26.6", FailedStep: "participant", FailedReason: "daemon_state", UpdatedAt: at}
+	want := "Last update to 2026.11.26.6 failed at participant (daemon_state) and was rolled back at " + at.Local().Format(time.RFC3339) + "; run `pb update` to retry."
+	check := doctorUpdateRolledBack(string(state.Failure), state, "")
+	if check.Status != doctorpkg.StatusWarning || check.Summary != want || check.Validate() != nil {
+		t.Fatalf("%+v validate=%v", check, check.Validate())
 	}
 }

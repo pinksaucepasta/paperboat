@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -18,13 +19,57 @@ var adminCommands = map[string]bool{
 	"install": true, "uninstall": true, "update": true, "daemon": true, "service": true,
 }
 
+// rootBeforeInstall lists the top-level commands besides the admin ones that `sudo pb` may run before Paperboat is
+// installed: they write nothing into the caller's home.
+var rootBeforeInstall = map[string]bool{"doctor": true, "reset": true, "version": true, "help": true, "completion": true, "docs": true}
+
+// Seams for tests.
+var (
+	privileged  = statedir.Privileged
+	readInstall = statedir.ReadInstall
+)
+
 // becomeLoginUserUnlessAdmin makes a root CLI continue as the recorded login user (statedir.BecomeLoginUser) for
 // every command but the admin ones, so `sudo pb X` does what `pb X` does and leaves nothing root-owned in user/.
+// Before Paperboat is installed there is no login user to become: `sudo pb X` would run as root and write root-owned
+// files into the caller's home, so it is refused with the commands to run instead.
 func becomeLoginUserUnlessAdmin(args []string) error {
-	if !statedir.Privileged() || staysRoot(args) {
+	if !privileged() || staysRoot(args) {
 		return nil
 	}
+	if os.Getenv("SUDO_UID") != "" && os.Getenv("SUDO_UID") != "0" {
+		if _, err := readInstall(); errors.Is(err, statedir.ErrNotInstalled) {
+			if path, ok := rootBeforeInstallRefused(args); ok {
+				return localArgumentError(fmt.Sprintf("Paperboat is not installed on this computer yet, so `sudo pb %s` would run as root. "+
+					"Run `pb %s` without sudo, or install first with `sudo pb install`.", path, path))
+			}
+		}
+	}
 	return statedir.BecomeLoginUser()
+}
+
+// rootBeforeInstallRefused reports the command path of a command root may not run before install.
+func rootBeforeInstallRefused(args []string) (string, bool) {
+	root := newRootCommand()
+	command, rest, err := root.Find(args)
+	if err != nil {
+		return "", false // cobra reports the unknown command; nothing runs
+	}
+	_ = command.ParseFlags(rest)
+	top := command
+	for current := command; current.HasParent() && current.Parent().HasParent(); current = current.Parent() {
+		top = current.Parent()
+	}
+	if command == root {
+		if version, _ := command.Flags().GetBool("version"); version {
+			return "", false
+		}
+		return "", true
+	}
+	if rootBeforeInstall[top.Name()] {
+		return "", false
+	}
+	return strings.TrimPrefix(command.CommandPath(), root.Name()+" "), true
 }
 
 // staysRoot reports an admin command (adminCommands, `set --user`, `pair pbr_…`) or an internal entry point

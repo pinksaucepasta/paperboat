@@ -184,7 +184,7 @@ func pairCommand() *cobra.Command {
 				serverURL = registration.ServerURL
 			}
 			arguments := []string{"bootstrap", "--server", serverURL}
-			for _, name := range []string{"enrollment-token", "enrollment-token-file", "name", "shell", "state-root"} {
+			for _, name := range []string{"enrollment-token", "enrollment-token-file", "name", "state-root"} {
 				value, err := command.Flags().GetString(name)
 				if err != nil {
 					return err
@@ -243,7 +243,6 @@ func pairCommand() *cobra.Command {
 	command.Flags().String("enrollment-token", "", "single-use pairing token")
 	command.Flags().String("enrollment-token-file", "", "absolute protected file containing a single-use pairing token")
 	command.Flags().String("name", "", "machine name")
-	command.Flags().String("shell", "", "absolute login shell")
 	command.Flags().String("state-root", "", "runtime state directory")
 	command.Flags().Bool("json", false, "print JSON")
 	return command

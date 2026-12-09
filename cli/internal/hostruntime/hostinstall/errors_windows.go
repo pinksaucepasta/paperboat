@@ -3,7 +3,6 @@
 package hostinstall
 
 import (
-	"context"
 	"errors"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
@@ -25,10 +24,5 @@ func checkAdministrator() (bool, error) {
 	return token.IsElevated(), nil
 }
 
-// Bridges for callers in other parts' areas until they move to the one-service design (removed at integration).
-
 // ErrRemovalAtRestart: Uninstall scheduled files still in use for deletion at the next restart.
 var ErrRemovalAtRestart = errors.New("Paperboat was removed; files that are still in use are deleted when Windows restarts")
-
-// Purge is Uninstall. TODO(l9-p4): pb uninstall calls adminapi uninstall, then Uninstall (amendment D15).
-func Purge(ctx context.Context, _ string) error { return Uninstall(ctx) }

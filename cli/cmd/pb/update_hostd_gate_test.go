@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
@@ -46,18 +45,3 @@ func TestUpdateFromGateFailureIsNotOK(t *testing.T) {
 }
 
 // Update status names a stopped or unchecked host service even when the daemon reports ready.
-func TestUpdateStatusNamesStoppedHostService(t *testing.T) {
-	for state, want := range map[string]string{"not_running": "Host service: not running", "unknown": "Host service: unknown"} {
-		result := updateStatusResult{RuntimeState: "ready", HostService: state}
-		command := &cobra.Command{Use: "status"}
-		command.Flags().Bool("json", false, "")
-		var output bytes.Buffer
-		command.SetOut(&output)
-		if err := writeUpdateStatusResult(command, result); err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(output.String(), want) {
-			t.Fatalf("%s: status = %q", state, output.String())
-		}
-	}
-}

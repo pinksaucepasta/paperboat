@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipeenroll"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
@@ -47,7 +48,7 @@ func hostChildRecipeEnroll(steps recipeEnrollSteps) func(context.Context, locala
 		case <-ctx.Done():
 			return localapi.RecipeEnrollResult{}, errors.New("another recipe pairing is still running; try again when it ends")
 		}
-		ctx, cancel := context.WithTimeout(ctx, localapi.RecipeEnrollLimit)
+		ctx, cancel := context.WithTimeout(ctx, adminapi.RecipeEnrollLimit)
 		defer cancel()
 		cfg, err := steps.loadConfig()
 		if err != nil {
