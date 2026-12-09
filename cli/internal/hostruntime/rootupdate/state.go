@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -35,6 +36,7 @@ type Pending struct {
 	To     string    `json:"to"`
 	At     time.Time `json:"at"`
 	SHA256 string    `json:"sha256,omitempty"` // the new binary's signed digest
+	Source string    `json:"source,omitempty"` // sourceSupplied for `pb update --from`
 	// PreviousSHA256 / PreviousLength identify pb.previous; the rollback restores only exactly those bytes.
 	PreviousSHA256 string `json:"previous_sha256"`
 	PreviousLength int64  `json:"previous_length"`
@@ -53,6 +55,10 @@ type Outcome struct {
 	To     string    `json:"to,omitempty"`
 	At     time.Time `json:"at"`
 	Error  string    `json:"error,omitempty"`
+	// Source is "supplied" for a build installed with `pb update --from` (empty for a release); SHA256 is the new
+	// binary's digest. The supplied file's path is never recorded: status is readable by every local account.
+	Source string `json:"source,omitempty"`
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // Status is OpUpdateState's result.
@@ -110,13 +116,19 @@ func removeState(name string) error {
 	return err
 }
 
+var labelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// validLabel accepts a release version or a build label such as dev-ab12cd3 (the running or a supplied build's
+// version). Only a release version has an order (validVersion); a label is a safe name and nothing more.
+func validLabel(value string) bool { return labelPattern.MatchString(value) }
+
 func readPending() (*Pending, error) {
 	var pending Pending
 	found, err := readJSON(pendingName, &pending)
 	if err != nil || !found {
 		return nil, err
 	}
-	if !validVersion(pending.To) || !validVersion(pending.From) || pending.PreviousLength <= 0 || !releasepolicy.IsDigest(strings.ToLower(pending.PreviousSHA256)) {
+	if !validLabel(pending.To) || !validLabel(pending.From) || pending.PreviousLength <= 0 || !releasepolicy.IsDigest(strings.ToLower(pending.PreviousSHA256)) {
 		return nil, fmt.Errorf("the pending update record is incomplete")
 	}
 	return &pending, nil

@@ -1,0 +1,54 @@
+//go:build !windows
+
+package rootupdate
+
+import (
+	"os"
+	"path/filepath"
+	"syscall"
+	"testing"
+)
+
+// trustOwner: a file the test user creates is already owned by the daemon's owner (user mode).
+func trustOwner(*testing.T, string) {}
+
+// A file others can write, a file with a second name, an unclean path and a world-writable parent directory (one
+// that is not sticky) are all refused before a byte is read.
+func TestApplySuppliedRefusesAnUntrustedFileOrPath(t *testing.T) {
+	h := setup(t, oldVersion)
+	h.reports(devVersion)
+	writable := suppliedFile(t, "supplied binary")
+	if err := os.Chmod(writable, 0o775); err != nil {
+		t.Fatal(err)
+	}
+	h.refuse(writable, true, ErrInvalidSupplied)
+	linked := suppliedFile(t, "supplied binary")
+	if err := os.Link(linked, linked+".second"); err != nil {
+		t.Fatal(err)
+	}
+	h.refuse(linked, true, ErrInvalidSupplied)
+	clean := suppliedFile(t, "supplied binary")
+	h.refuse(filepath.Dir(clean)+"/../"+filepath.Base(filepath.Dir(clean))+"/pb-supplied", true, ErrInvalidSupplied)
+	open := suppliedFile(t, "supplied binary")
+	if err := os.Chmod(filepath.Dir(open), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	h.refuse(open, true, ErrInvalidSupplied)
+}
+
+// A link is never followed (O_NOFOLLOW), even to a trusted regular file, and a pipe never blocks the open.
+func TestApplySuppliedRefusesALinkAndAPipe(t *testing.T) {
+	h := setup(t, oldVersion)
+	h.reports(devVersion)
+	target := suppliedFile(t, "supplied binary")
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	h.refuse(link, true, ErrInvalidSupplied)
+	pipe := filepath.Join(t.TempDir(), "pipe")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.refuse(pipe, true, ErrInvalidSupplied)
+}

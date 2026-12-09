@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,9 +16,9 @@ import (
 
 const versionCheckTimeout = 15 * time.Second
 
-// checkStagedVersion runs the staged, already verified binary's `pb --version --json` and requires it to report
-// want: a binary that cannot even start is never swapped in.
-func checkStagedVersion(ctx context.Context, path, want string) error {
+// readStagedVersion runs the staged, already verified binary's `pb --version --json` and returns the version it
+// reports: a binary that cannot even start is never swapped in.
+func readStagedVersion(ctx context.Context, path string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, versionCheckTimeout)
 	defer cancel()
 	command := exec.CommandContext(ctx, path, "--version", "--json")
@@ -26,16 +27,31 @@ func checkStagedVersion(ctx context.Context, path, want string) error {
 	command.Dir = filepath.Dir(path)
 	var stdout limitedBuffer
 	command.Stdout = &stdout
+	// A descendant that keeps stdout open must not hold the update lock past the timeout.
+	command.WaitDelay = time.Second
 	if err := command.Run(); err != nil {
-		return fmt.Errorf("the downloaded version did not start: %w", err)
+		return "", fmt.Errorf("the staged binary did not start: %w", err)
 	}
+	return parseVersionAnswer(stdout.buf.Bytes())
+}
+
+// parseVersionAnswer reads pb's `--version --json` envelope: {"schema_version":"1.0","ok":true,"data":{"command":"pb","version":…}}.
+func parseVersionAnswer(output []byte) (string, error) {
 	var answer struct {
-		Version string `json:"version"`
+		SchemaVersion string `json:"schema_version"`
+		OK            bool   `json:"ok"`
+		Data          struct {
+			Command string `json:"command"`
+			Version string `json:"version"`
+		} `json:"data"`
 	}
-	if err := json.Unmarshal(bytes.TrimSpace(stdout.buf.Bytes()), &answer); err != nil || answer.Version != want {
-		return fmt.Errorf("the downloaded binary reports version %q, not %s", answer.Version, want)
+	if err := json.Unmarshal(bytes.TrimSpace(output), &answer); err != nil {
+		return "", fmt.Errorf("the staged binary did not report its version: %w", err)
 	}
-	return nil
+	if answer.SchemaVersion != "1.0" || !answer.OK || answer.Data.Command != "pb" || answer.Data.Version == "" {
+		return "", errors.New("the staged binary did not report its version as pb does")
+	}
+	return answer.Data.Version, nil
 }
 
 // versionCheckEnv passes only what a process needs to start; nothing of paperboatd's own environment. On Unix PATH

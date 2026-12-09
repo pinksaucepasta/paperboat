@@ -97,9 +97,10 @@ func setup(t *testing.T, version string) *harness {
 		NewSource: func(string) (Source, error) { return h.source, nil },
 		Verify:    func(context.Context, string, Release) error { return nil },
 		Restart:   h.exits.restart, Supported: func() error { return nil },
-		VersionCheck: func(context.Context, string, string) error { return nil },
-		CheckBinary:  func(string) error { return nil },
-		BusyLimit:    50 * time.Millisecond, BusyPoll: 5 * time.Millisecond,
+		Validate:    func(string, string, string) error { return nil },
+		VersionOf:   func(context.Context, string) (string, error) { return newVersion, nil },
+		CheckBinary: func(string) error { return nil },
+		BusyLimit:   50 * time.Millisecond, BusyPoll: 5 * time.Millisecond,
 		ReadyLimit: 50 * time.Millisecond, ReadyPoll: 5 * time.Millisecond,
 		StabilityWindow: 40 * time.Millisecond, StabilityPoll: 5 * time.Millisecond,
 		AutomaticDefault: true,
@@ -359,12 +360,9 @@ func TestOfflineConfirmsWithoutWaiting(t *testing.T) {
 func TestStagedVersionMismatchLeavesBinaryUntouched(t *testing.T) {
 	h := setup(t, oldVersion)
 	var staged string
-	h.deps.VersionCheck = func(_ context.Context, path, want string) error {
+	h.deps.VersionOf = func(_ context.Context, path string) (string, error) {
 		staged = path
-		if want != newVersion {
-			t.Errorf("want %s", want)
-		}
-		return errors.New("reports another version")
+		return "2026.12.11.1", nil // not the release's version
 	}
 	if _, err := New(h.deps).Now(context.Background()); err == nil {
 		t.Fatal("swapped in a binary whose version check failed")

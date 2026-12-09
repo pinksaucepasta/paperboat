@@ -14,9 +14,11 @@
 //     either fails, it restores pb.previous, marks the version bad (never installed again automatically) and restarts.
 //     Every update (automatic, `pb update`, a supplied build) confirms through this one function.
 //
-// No caller can supply a path, URL or version: the release source is the binary's own build
-// (buildinfo.ReleaseRepository) and the installed binary is the running executable. The sessions child is never
-// stopped by an update, so terminals survive; the connection drops for a few seconds.
+// No caller can supply a URL or a version: the release source is the binary's own build
+// (buildinfo.ReleaseRepository) and the installed binary is the running executable. The one caller-supplied input is
+// ApplySupplied's file path (`pb update --from`, root or administrator only): the file is copied from one opened
+// handle, and every later check and the install use that copy. The sessions child is never stopped by an update, so
+// terminals survive; the connection drops for a few seconds.
 package rootupdate
 
 import (
@@ -112,9 +114,12 @@ type Deps struct {
 
 	// Test seams.
 	NewSource func(machineID string) (Source, error)
-	Verify    func(ctx context.Context, path string, release Release) error
-	// VersionCheck runs the staged binary and checks it reports want (default: `<staged> --version --json`).
-	VersionCheck func(ctx context.Context, path, want string) error
+	// Validate checks the staged file's executable format for platform and architecture (default binarytarget.Validate).
+	Validate func(path, platform, architecture string) error
+	// Verify checks the staged file's native OS code signature (default nativesignature); the format is Validate's.
+	Verify func(ctx context.Context, path string, release Release) error
+	// VersionOf runs the staged binary and returns the version it reports (default: `<staged> --version --json`).
+	VersionOf func(ctx context.Context, path string) (string, error)
 	// CheckBinary refuses an installed binary that is not root-owned in a root-owned directory (Unix).
 	CheckBinary func(path string) error
 	Now         func() time.Time
@@ -157,11 +162,14 @@ func New(deps Deps) *Updater {
 	if deps.NewSource == nil {
 		deps.NewSource = newTUFSource
 	}
+	if deps.Validate == nil {
+		deps.Validate = binarytarget.Validate
+	}
 	if deps.Verify == nil {
 		deps.Verify = verifyNative
 	}
-	if deps.VersionCheck == nil {
-		deps.VersionCheck = checkStagedVersion
+	if deps.VersionOf == nil {
+		deps.VersionOf = readStagedVersion
 	}
 	if deps.CheckBinary == nil {
 		deps.CheckBinary = checkBinaryLocation
@@ -285,9 +293,6 @@ func newTUFSource(machineID string) (Source, error) {
 }
 
 func verifyNative(ctx context.Context, path string, release Release) error {
-	if err := binarytarget.Validate(path, release.Platform, release.Architecture); err != nil {
-		return ErrInvalidRelease
-	}
 	if err := nativesignature.New(nil).VerifyRelease(ctx, path, release.Platform, release.Architecture, release.AuthenticodeSigned); err != nil {
 		return ErrInvalidRelease
 	}
@@ -499,9 +504,48 @@ func validRelease(release Release) error {
 	return nil
 }
 
-// apply downloads, verifies, keeps the previous binary, records pending, replaces the installed binary and
-// schedules the restart. Nothing installed is touched before the download is fully verified.
+// candidate is a staged, fully verified binary: version is what it reports (a release version, or the label of a
+// supplied build) and sha256 is the digest of the staged bytes.
+type candidate struct{ staged, version, sha256, source string }
+
+// sourceSupplied marks an update installed from a file the administrator supplied.
+const sourceSupplied = "supplied"
+
+// apply installs a signed release: stage and verify the download, then install.
 func (u *Updater) apply(ctx context.Context, source Source, release Release) (Outcome, error) {
+	return u.install(release.Version, func(binary string) (candidate, error) {
+		if err := validRelease(release); err != nil {
+			return candidate{}, err
+		}
+		staged, err := u.stage(ctx, source, release, filepath.Dir(binary))
+		if err != nil {
+			return candidate{}, err
+		}
+		if err := u.requireVersion(ctx, staged, release.Version); err != nil {
+			os.Remove(staged)
+			return candidate{}, err
+		}
+		return candidate{staged: staged, version: release.Version, sha256: release.SHA256}, nil
+	})
+}
+
+// requireVersion runs the staged binary and requires it to report want: a binary that cannot even start, or reports
+// another version, is never swapped in.
+func (u *Updater) requireVersion(ctx context.Context, staged, want string) error {
+	got, err := u.deps.VersionOf(ctx, staged)
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return fmt.Errorf("the downloaded binary reports version %q, not %s", got, want)
+	}
+	return nil
+}
+
+// install is the one install path of every update (automatic, `pb update`, a supplied build): stage via prepare
+// (nothing installed is touched before the candidate is fully verified), keep the previous binary, record pending,
+// replace the installed binary and schedule the restart. to is the version the outcome names until prepare knows it.
+func (u *Updater) install(to string, prepare func(binary string) (candidate, error)) (Outcome, error) {
 	if !u.mu.TryLock() {
 		return Outcome{}, ErrInProgress
 	}
@@ -512,15 +556,16 @@ func (u *Updater) apply(ctx context.Context, source Source, release Release) (Ou
 		return Outcome{}, ErrInProgress
 	}
 	from := u.deps.Version
+	var source, digest string // known once the candidate is staged
 	fail := func(err error) (Outcome, error) {
-		u.record(Outcome{Result: "failed", From: from, To: release.Version, Error: err.Error()})
+		u.record(Outcome{Result: "failed", From: from, To: to, Error: err.Error(), Source: source, SHA256: digest})
 		return Outcome{}, err
 	}
 	if u.deps.Restart == nil {
 		return fail(ErrNoRestart)
 	}
-	if err := validRelease(release); err != nil {
-		return fail(err)
+	if !validLabel(from) {
+		return fail(fmt.Errorf("the running version %q cannot be recorded for a rollback", from))
 	}
 	binary, err := u.binary()
 	if err != nil {
@@ -529,38 +574,36 @@ func (u *Updater) apply(ctx context.Context, source Source, release Release) (Ou
 	if err := u.deps.CheckBinary(binary); err != nil {
 		return fail(fmt.Errorf("%w; run the Paperboat installer again as an administrator to make it updatable", err))
 	}
-	staged, err := u.stage(ctx, source, release, filepath.Dir(binary))
+	next, err := prepare(binary)
 	if err != nil {
 		return fail(err)
 	}
-	defer os.Remove(staged) // a no-op after the swap renamed it
-	if err := u.deps.VersionCheck(ctx, staged, release.Version); err != nil {
-		return fail(err)
-	}
+	to, source, digest = next.version, next.source, next.sha256
+	defer os.Remove(next.staged) // a no-op after the swap renamed it
 	previousDigest, previousLength, err := savePrevious(binary)
 	if err != nil {
 		return fail(fmt.Errorf("keeping the previous version: %w", err))
 	}
-	pending := Pending{From: from, To: release.Version, At: u.now(), SHA256: release.SHA256, PreviousSHA256: previousDigest, PreviousLength: previousLength}
+	pending := Pending{From: from, To: to, At: u.now(), SHA256: next.sha256, Source: next.source, PreviousSHA256: previousDigest, PreviousLength: previousLength}
 	if err := writeJSON(pendingName, pending); err != nil {
 		return fail(err)
 	}
-	if err := swapStaged(staged, binary, from); err != nil {
+	if err := swapStaged(next.staged, binary, from); err != nil {
 		err = fmt.Errorf("replacing %s: %w", binary, err)
 		if !binaryIntact(binary) {
 			// Windows: both moves failed and the path is empty. Put the kept previous version back; if even that
 			// fails, keep pending.json so the record of what happened survives (P7 review).
-			if restoreErr := installBinary(PreviousBinary(), binary, previousLength, previousDigest, release.Version); restoreErr != nil {
+			if restoreErr := installBinary(PreviousBinary(), binary, previousLength, previousDigest, to); restoreErr != nil {
 				return fail(errors.Join(err, ErrRestoreFailed, restoreErr))
 			}
 		}
 		_ = removeState(pendingName)
 		return fail(err)
 	}
-	outcome := Outcome{Result: "restarting", From: from, To: release.Version}
+	outcome := Outcome{Result: "restarting", From: from, To: to, Source: source, SHA256: digest}
 	u.record(outcome)
 	outcome.At = u.now()
-	u.deps.Log.Info("update installed; restarting", "from", from, "to", release.Version)
+	u.deps.Log.Info("update installed; restarting", "from", from, "to", to)
 	u.restartSoon()
 	return outcome, nil
 }
@@ -600,6 +643,10 @@ func (u *Updater) stage(ctx context.Context, source Source, release Release, dir
 		return "", fmt.Errorf("staging the download in %s: %w", dir, err)
 	}
 	if written != release.Length || !strings.EqualFold(digest, release.SHA256) {
+		os.Remove(path)
+		return "", ErrInvalidRelease
+	}
+	if err := u.deps.Validate(path, release.Platform, release.Architecture); err != nil {
 		os.Remove(path)
 		return "", ErrInvalidRelease
 	}
@@ -655,7 +702,7 @@ func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Cont
 		// The new binary is not what runs: the replace did not happen, or a rollback finished before the record
 		// was cleared.
 		_ = removeState(pendingName)
-		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Error: "version " + pending.To + " did not start; " + u.deps.Version + " is running"})
+		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: "version " + pending.To + " did not start; " + u.deps.Version + " is running"})
 		return nil
 	}
 	if pending.Starts >= rollbackStarts {
@@ -689,7 +736,7 @@ func (u *Updater) confirm(pending Pending, message string) error {
 	if err := removeState(pendingName); err != nil {
 		return err
 	}
-	u.record(Outcome{Result: "updated", From: pending.From, To: pending.To})
+	u.record(Outcome{Result: "updated", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256})
 	u.deps.Log.Info(message, "from", pending.From, "to", pending.To)
 	return nil
 }
@@ -808,13 +855,13 @@ func (u *Updater) rollback(ctx context.Context, binary string, pending Pending, 
 	}
 	if err := installBinary(PreviousBinary(), binary, pending.PreviousLength, pending.PreviousSHA256, pending.To); err != nil {
 		// Keep pending: the next start tries again (Starts keeps growing, so it rolls back at once).
-		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Error: reason + "; " + ErrRestoreFailed.Error() + ": " + err.Error()})
+		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: reason + "; " + ErrRestoreFailed.Error() + ": " + err.Error()})
 		return errors.Join(ErrRestoreFailed, err)
 	}
 	if err := removeState(pendingName); err != nil {
 		u.deps.Log.Warn("pending update record not removed", "error", err)
 	}
-	u.record(Outcome{Result: "rolled_back", From: pending.From, To: pending.To, Error: reason})
+	u.record(Outcome{Result: "rolled_back", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: reason})
 	if u.deps.Restart == nil {
 		return errors.Join(ErrRolledBack, ErrNoRestart)
 	}
