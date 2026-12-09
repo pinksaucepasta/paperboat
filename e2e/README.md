@@ -552,7 +552,7 @@ terminal to all members (the share is ended in cleanup), and wraps two tools/dev
    in the web terminal, so its `--console-start-cmd` is `console_start_bridge.py`, the files conversation `fixture_checks.py` uses;
    the row answers each request with the browser driver `browser/g31_record_start.mjs` (opens `/terminals/<session>` in the owner's
    session, unlocks the vault when asked, clicks Start recording, waits for the REC chip; a refusal is the failed answer).
-2. `recordings_lifecycle.py` once per phase (`--only manual`, `second`, `rule`, `long`), each phase a golden step, also on the
+2. `recordings_lifecycle.py` once per phase (`--only manual`, `exec`, `second`, `rule`, `long`; `exec` is `pb exec --record`, and `rule` also records a `pb exec` run), each phase a golden step, also on the
    controller. `e2e/fixtures/controller_pb.py` copies the build's Linux binary into a temporary HOME, signs it in to the account (the
    approval link is a registered secret) and, in cleanup, logs it out and removes the HOME with the vault password file.
    `e2e/fixtures/recordings_smoke.py` maps a phase to a step: a crash, a non-zero exit, no receipt, a status other than PASS or a

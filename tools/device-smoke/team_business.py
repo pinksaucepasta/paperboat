@@ -105,9 +105,12 @@ elif cmd == 'serve':
                 self.send_response(503); self.end_headers(); return
             sig = dict(p.split('=', 1) for p in self.headers.get('Pb-Signature', '').split(',') if '=' in p)
             want = hmac.new(rd('.f19sig').encode(), (sig.get('t', '') + '.').encode() + body, hashlib.sha256).hexdigest()
-            events = [json.loads(l) for l in body.decode().splitlines() if l.strip()]
+            lines = [json.loads(l) for l in body.decode().splitlines() if l.strip()]
+            events = [e for e in lines if e.get('log') == 'audit']  # every line says which log it is from; flows have no action
             rec = {'sig_ok': hmac.compare_digest(want, sig.get('v1', '')), 'header_ok': self.headers.get('X-F19-Check') == rd('.f19hdr'),
-                   'type': self.headers.get('Content-Type'), 'events': [[e['id'], e['action'], e.get('result')] for e in events]}
+                   'type': self.headers.get('Content-Type'), 'logs': [e.get('log') for e in lines],
+                   'flows': [[e.get('id'), e.get('protocol'), e.get('outcome')] for e in lines if e.get('log') == 'flow'],
+                   'events': [[e['id'], e['action'], e.get('result')] for e in events]}
             with open(log, 'a') as f:
                 f.write(json.dumps(rec) + '\n')
             self.send_response(204); self.end_headers()
@@ -414,6 +417,13 @@ def wait(cond, seconds=90):
         time.sleep(5)
 
 
+def log_lines_ok(batches):
+    """Every NDJSON line of a batch carries "log": "audit" | "flow"; a flow line has an id, a consumer and an outcome."""
+    kinds = all(x.get('logs') and set(x['logs']) <= {'audit', 'flow'} for x in batches)
+    flows = all(f[0] and f[1] and f[2] in ('allowed', 'denied') for x in batches for f in x.get('flows', []))
+    return bool(batches) and kinds and flows
+
+
 def touch_role(c, member):
     """Makes two audit events (member → auditor → back) and returns their actions' count."""
     t = c.pbj('team', 'get', c.a.team)
@@ -444,8 +454,10 @@ def stream_https(c, team, member):
     url, tid = tunnel(c, '8099')
     if not c.step('publish the receiver with pb tunnel', url.startswith('https://'), url):
         return tid
-    r = c.api('PUT', '/v1/teams/%s/audit-streams/https' % team, {'url': url + '/hook', 'header_name': 'X-F19-Check', 'header_value': '@.f19hdr'})
-    c.step('configure the HTTPS stream (signing secret returned once)', r['status'] == 200 and r['data'].get('signing_secret') == '<stored>', r)
+    r = c.api('PUT', '/v1/teams/%s/audit-streams/https' % team, {'url': url + '/hook', 'header_name': 'X-F19-Check', 'header_value': '@.f19hdr',
+                                                                  'include_flows': True})
+    c.step('configure the HTTPS stream (signing secret returned once, network flows included)',
+           r['status'] == 200 and r['data'].get('signing_secret') == '<stored>' and r['data'].get('include_flows') is True, r)
     r = c.api('POST', '/v1/teams/%s/audit-streams/https/test' % team)
     got = wait(lambda: [x for x in received(c) if any(e[1] == 'team.activity_stream_test' for e in x['events'])], 30)
     c.step('send a test event: signed, custom header, NDJSON', r['status'] in (200, 204) and got and got[0]['sig_ok'] and got[0]['header_ok']
@@ -454,6 +466,7 @@ def stream_https(c, team, member):
     got = wait(lambda: [e for x in received(c) for e in x['events'] if e[1] == 'team.role'][-2:] if len([e for x in received(c) for e in x['events'] if e[1] == 'team.role']) >= 2 else None)
     batches = received(c)
     c.step('new events arrive signed, within 90 s', got and all(x['sig_ok'] and x['header_ok'] for x in batches), batches[-3:])
+    c.step('every streamed line says which log it is from; a flow line is a final allowed or denied connection', log_lines_ok(batches), batches[-3:])
     ids = [e[0] for x in batches for e in x['events'] if not e[0].startswith('test_')]
     c.step('events arrive in order without gaps from the stream start', ids == sorted(ids, key=ids.index) and len(ids) == len(set(ids)), ids)
     c.run(['touch', 'f19recv.fail'])

@@ -90,3 +90,19 @@ class Parts(unittest.TestCase):
         self.assertIn('roles', business)
         self.assertIn('https', business)
         self.assertEqual(self.calls('all')[:3], ['roles', 'identity', ('commands', 'm1')])
+
+
+class LogLines(unittest.TestCase):
+    """The stream's lines say which log they are from (audit | flow); a flow line is a final allowed or denied connection."""
+    audit = {'logs': ['audit', 'audit'], 'flows': [], 'events': [['e1', 'team.role', 'success']]}
+    both = {'logs': ['audit', 'flow'], 'flows': [['7', 'exec', 'allowed']], 'events': []}
+
+    def test_audit_and_flow_lines_pass(self):
+        self.assertTrue(team_business.log_lines_ok([self.audit, self.both]))
+
+    def test_a_line_without_log_fails(self):
+        self.assertFalse(team_business.log_lines_ok([{'logs': [None], 'flows': [], 'events': []}]))
+        self.assertFalse(team_business.log_lines_ok([]))
+
+    def test_a_flow_without_outcome_fails(self):
+        self.assertFalse(team_business.log_lines_ok([{'logs': ['flow'], 'flows': [['7', 'exec', 'pending']], 'events': []}]))

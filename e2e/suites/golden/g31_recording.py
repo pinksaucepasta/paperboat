@@ -16,6 +16,7 @@ from e2e.fixtures import controller_pb, recordings_smoke, smoke_g31k, teams
 from e2e.suites.golden import common
 
 SMOKE_PHASES = (('manual', 'recordings: start, stop, list, export and play while REC is on'),
+                ('exec', 'recordings: pb exec --record is listed as kind exec with its exit code; stdout and stderr play as "o" and it ends "exited 3"'),
                 ('second', 'recordings: a client attaching mid-recording shows REC'),
                 ('rule', 'recordings: a record rule starts a recording and removing it stops new ones'),
                 ('long', 'recordings: a long recording exports whole'))
@@ -30,8 +31,10 @@ SMOKE_PHASES = (('manual', 'recordings: start, stop, list, export and play while
                  'team recording key: the first console recording makes the key, replace keeps older recordings readable '
                  'for the member, reset makes them and new ones unreadable for everyone; the member is refused after reset',
                  'the team smoke (recordings_lifecycle.py): manual start and stop with REC, list, export and play',
+                 'the team smoke: `pb exec --record` is listed as kind exec with run_as, exit_code 3 and a sealed command; the vault opens the command; '
+                 'the export holds stdout and stderr as "o" events (no "e") and ends with the marker "exited 3"; `pb exec --json` names {id, trigger}',
                  'the team smoke: a client attaching mid-recording shows REC',
-                 'the team smoke: a record rule starts a recording; removing it stops new ones',
+                 'the team smoke: a record rule starts a recording and records a `pb exec` run (trigger rule, exit_code 0); removing it stops new ones',
                  'the team smoke: a long recording exports whole'],
         timeout=1800, needs=['account:2', 'team', 'devices:2', 'browser'],
         breaks={'replay-unavailable': "the recording's data cannot be fetched when opened from the tab"})
