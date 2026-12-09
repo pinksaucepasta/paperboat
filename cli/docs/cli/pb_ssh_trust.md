@@ -19,7 +19,7 @@ pb ssh trust [flags]
 ```
       --account string   the account id --yes must match
   -h, --help             help for trust
-      --yes              trust without asking (needs --account)
+      --yes              trust without asking (needs --account; counts only when started from an elevated terminal)
 ```
 
 ### Options inherited from parent commands
