@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -90,6 +91,24 @@ func TestPipelinedExecRefusalIsNotStarted(t *testing.T) {
 		}
 	}
 }
+
+// A refusal the request's own write meets (the stream's admission already failed) is not started either.
+func TestExecStartWriteRefusalIsNotStarted(t *testing.T) {
+	message := &refusingWrites{execMessageConnection: newExecMessageConnection(), err: &native.AdmissionRefusal{Code: native.AdmissionDenied}}
+	_, err := helperRequestSyncOperation(t.Context(), message, "exec.v1", "operation_exec_1", json.RawMessage(`{}`), nil)
+	var refused *errNotAdmitted
+	var uncertain *ExecStartUncertainError
+	if !errors.As(err, &refused) || errors.As(err, &uncertain) {
+		t.Fatalf("start request write refused: %v, want errNotAdmitted and no uncertain marker", err)
+	}
+}
+
+type refusingWrites struct {
+	*execMessageConnection
+	err error
+}
+
+func (r *refusingWrites) WriteMessage(context.Context, helperMessageType, []byte) error { return r.err }
 
 // Anything else in place of the welcome fails closed, and since the start request may have reached the host it is
 // uncertain, never "not started": a lost transport, or the start response arriving before the welcome.
