@@ -10,15 +10,16 @@
 set -eu
 cd "$(dirname "$0")/../cli"
 wrapper=$(cd ../tools && pwd)/testwrapper.py
-packages="./internal/hostruntime/service ./internal/hostruntime/hostinstall ./internal/hostruntimecmd ./internal/localdaemon
+packages="./internal/hostruntime/service ./internal/hostruntime/hostinstall ./internal/hostruntimecmd ./internal/localdaemon ./internal/hostruntime/statedir ./internal/localapi
   ./internal/hostruntime/updated ./internal/hostruntime/releaseeligibility ./internal/hostruntime/sessionowner
   ./internal/hostruntime/environmentkey ./internal/machineguard ./internal/machineservices ./cmd/pb ./internal/hostruntime/runtime"
 # The two-OS-user gateway checks (F23-01, F23-02) run processes under these uids; they need no account.
 # Root gets its own home, build cache and module cache, so nothing of the caller's ever becomes root's (a root-owned file
 # there fails every later build with "permission denied"). Its module cache fills from the caller's downloads, read only,
 # before the usual proxy.
-# The Linux pool's user-scoped Go 1.27.4 (tools/remote-test.sh does the same; the image's Go is older).
-export PATH=$HOME/.local/go1.27.4/bin:$PATH
+# The Linux pool's user-scoped Go at go.work's version (tools/remote-test.sh does the same; the image's Go is older).
+goversion=$(awk '$1 == "go" { print $2; exit }' ../go.work)
+export PATH=$HOME/.local/go$goversion/bin:$PATH
 
 guard_paths="/etc/systemd/system/paperboat-machineguard.service /etc/systemd/system/paperboat-machineguard-deny.service
   /var/lib/paperboat-machineguard /run/paperboat-machineguard /usr/local/libexec/paperboat-machineguard"
