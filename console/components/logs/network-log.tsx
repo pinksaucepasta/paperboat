@@ -26,7 +26,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
   const flows = query.data?.pages.flatMap((page) => page.flows) ?? []
   const dropped = query.data?.pages[0]?.dropped ?? 0
   const { filters, showMachine } = place
-  const filtered = Boolean(filters.member || filters.protocol !== "all" || filters.denied || filters.range !== "all")
+  const filtered = Boolean(filters.member || filters.protocol !== "all" || filters.denied || filters.range !== "all" || Boolean(place.scope.machineId))
   return (
     <>
       <p className="text-sm text-muted-foreground">
@@ -126,6 +126,7 @@ function FlowDrawer({ flow, place, onClose }: { flow: Flow; place: LogPlace; onC
     <LogDrawer
       open
       onOpenChange={(open) => !open && onClose()}
+      rowId={flow.id}
       title={`${protocolText(flow.protocol)} to ${flow.destination.machine_name}`}
       fields={[
         ["Started", at(flow.started_at)],
@@ -156,10 +157,11 @@ function FlowDrawer({ flow, place, onClose }: { flow: Flow; place: LogPlace; onC
                 ...place.filters,
                 view: "activity",
                 protocol: "all",
+                denied: false,
                 q: "",
                 area: "all",
                 action: "machine.access_started,machine.access_ended",
-                member: flow.source.account_id ?? place.filters.member,
+                member: flow.source.account_id || place.filters.member,
                 range: "custom",
                 since: new Date(Date.parse(flow.started_at) - minute).toISOString(),
                 until: new Date(end + minute).toISOString(),

@@ -224,22 +224,19 @@ function StreamDialog({
     prefix: stream?.prefix ?? "",
     access_key_id: stream?.access_key_id ?? "",
     secret_access_key: "",
-    // PUT replaces the stream: send the stored value back so a save never turns flow streaming off.
-    include_flows: stream?.include_flows ?? false,
   }
   const [draft, setDraft] = useShellState("logs/audit-streams.tsx:draft", blank)
   const [secret, setSecret] = useState<string>()
   const keepsHeader = Boolean(stream?.header_name) && draft.header_name.trim() === stream?.header_name
   const save = useMutation({
     mutationFn: () => {
-      // Editing the destination keeps its flow setting (the switch owns it).
+      // PUT replaces the stream: send the stored flow setting back (the switch owns it), so a save never turns it off.
       const include_flows = stream?.include_flows ?? false
       const input: AuditStreamInput =
         kind === "https"
           ? {
               include_flows,
               url: draft.url.trim(),
-              include_flows: draft.include_flows,
               // An empty name clears the header; an empty value keeps the stored one (PUT semantics).
               header_name: draft.header_name.trim(),
               ...(draft.header_value && { header_value: draft.header_value }),
@@ -247,7 +244,6 @@ function StreamDialog({
           : {
               include_flows,
               url: draft.url.trim(),
-              include_flows: draft.include_flows,
               region: draft.region.trim(),
               bucket: draft.bucket.trim(),
               prefix: draft.prefix.trim(),
