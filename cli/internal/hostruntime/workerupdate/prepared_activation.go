@@ -126,7 +126,8 @@ var (
 	candidateActivePoll = 200 * time.Millisecond
 )
 
-// awaitCandidateActive reads hostd's worker status until the candidate's generation answers it. Validation starts
+// awaitCandidateActive reads hostd's worker status until the given release's generation answers it (the candidate
+// after a cutover, the previous version after a rollback). Validation starts
 // right after the network moves, while the listener handover may still be under way: the previous generation then
 // holds the hostd socket and answers with its own worker, and the socket can refuse for an instant as it changes
 // hands. One read in that window called a healthy candidate invalid and rolled it back as health_failed (G-25 macOS
@@ -181,8 +182,9 @@ func (m *Manager) finishRestored(ctx context.Context, journal updateflow.Journal
 	if prepared && m.config.Gate != nil {
 		recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseDuration(signed.RollbackTimeout, m.config.RollbackTimeout))
 		defer cancel()
-		status, statusErr := m.config.Hostd.Active(recoveryCtx)
-		if statusErr != nil || !m.validActiveRuntime(status, m.active) {
+		// The restored generation's worker may still be coming back (the mirror of the forward handover).
+		status, statusErr := m.awaitCandidateActive(recoveryCtx, m.active)
+		if statusErr != nil {
 			return result, errors.Join(cause, statusErr, ErrBlocked)
 		}
 		request := GateRequest{TransactionID: journal.TransactionID, Previous: signed, Candidate: m.active, Worker: status}
