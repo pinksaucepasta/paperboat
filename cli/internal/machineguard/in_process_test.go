@@ -3,6 +3,7 @@ package machineguard
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,13 +13,16 @@ import (
 // paperboatd runs the guard in-process: RunInProcess serves with the fixed socket, state and range until ctx ends.
 func TestRunInProcessStartsAndStops(t *testing.T) {
 	started := make(chan Config, 1)
-	restore := serveInProcess
+	restore, restoreFail := serveInProcess, failClosed
+	var events []string
+	failClosed = func(context.Context) error { events = append(events, "fail-closed"); return nil }
 	serveInProcess = func(ctx context.Context, cfg Config) error {
+		events = append(events, "serve")
 		started <- cfg
 		<-ctx.Done()
 		return nil
 	}
-	t.Cleanup(func() { serveInProcess = restore })
+	t.Cleanup(func() { serveInProcess, failClosed = restore, restoreFail })
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- RunInProcess(ctx, Config{}) }()
@@ -39,6 +43,10 @@ func TestRunInProcessStartsAndStops(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the guard did not stop with its context")
+	}
+	// L9 D1: fail closed before any socket is bound and again after the guard stopped.
+	if got := strings.Join(events, ","); got != "fail-closed,serve,fail-closed" {
+		t.Fatalf("events = %s", got)
 	}
 	failure := errors.New("rules failed")
 	serveInProcess = func(context.Context, Config) error { return failure }

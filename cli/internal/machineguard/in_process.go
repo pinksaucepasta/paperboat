@@ -2,7 +2,10 @@ package machineguard
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 )
@@ -22,8 +25,18 @@ func RunInProcess(ctx context.Context, cfg Config) error {
 	if strings.TrimSpace(cfg.LoopbackCIDR) == "" {
 		cfg.LoopbackCIDR = machineloopback.DefaultCIDR
 	}
-	return serveInProcess(ctx, cfg)
+	// Fail closed before any guard socket is bound and again after the guard stopped, however it stopped (L9 D1).
+	if err := failClosed(ctx); err != nil {
+		return fmt.Errorf("machine guard: load the fail-closed rules: %w", err)
+	}
+	err := serveInProcess(ctx, cfg)
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	return errors.Join(err, failClosed(stopCtx))
 }
 
-// serveInProcess is Serve; tests replace it.
-var serveInProcess = Serve
+// serveInProcess and failClosed are Serve and FailClosed; tests replace them.
+var (
+	serveInProcess = Serve
+	failClosed     = FailClosed
+)

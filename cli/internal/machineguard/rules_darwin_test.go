@@ -65,3 +65,20 @@ func TestDarwinRulesRedirectAMachinePortToItsHighPort(t *testing.T) {
 		t.Errorf("translation rules must come before filter rules:\n%s", rules)
 	}
 }
+
+// L9 D1: the fail-closed anchor (no lease: paperboatd start, orderly stop, before an exec in place) holds only the
+// block lines for the loopback prefixes, never rdr or pass, and is never empty.
+func TestDarwinFailClosedAnchorIsBlockOnly(t *testing.T) {
+	rules, err := darwinRules(t.Context(), nil, "127.100.0.0/16")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(rules, "rdr ") || strings.Contains(rules, "pass ") || !strings.Contains(rules, "block drop quick on ! lo0 inet from any to 127.100.0.0/16") {
+		t.Fatalf("fail-closed anchor:\n%s", rules)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(rules), "\n") {
+		if !strings.HasPrefix(line, "block drop ") {
+			t.Fatalf("non-block line in the fail-closed anchor: %q", line)
+		}
+	}
+}
