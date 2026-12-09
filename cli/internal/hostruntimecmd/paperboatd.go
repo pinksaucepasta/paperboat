@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
@@ -599,6 +600,11 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 			fmt.Fprintln(stderr, "paperboatd: keeping the computer awake failed:", err)
 		}
 		defer func() { _ = platform.KeepAwake(context.Background(), false) }()
+	}
+	if hooks != nil && testing.Testing() {
+		// The children are this executable: in a test binary they would run the whole test suite again, each
+		// starting more (a fork bomb). Tests drive paperboatd through fake platforms instead.
+		return fail(paperboatdRefusal("paperboatd does not start its children from a test binary"))
 	}
 	d := newPaperboatd(platform, record, stdout, stderr)
 	if hooks != nil {
