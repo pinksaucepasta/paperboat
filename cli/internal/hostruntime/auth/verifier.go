@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
@@ -213,7 +214,7 @@ func (v Verifier) Verify(ctx context.Context, token string, policy Policy) (Clai
 	if err != nil || !ok || len(key) != ed25519.PublicKeySize {
 		return Claims{}, &Error{Code: KeyUnknown, Cause: err}
 	}
-	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+	signature, err := base64url.Decode(parts[2])
 	if err != nil || len(signature) != ed25519.SignatureSize {
 		return Claims{}, &Error{Code: Malformed, Cause: err}
 	}
@@ -316,7 +317,7 @@ func policyScopesMatch(actual []string, policy Policy) bool {
 }
 
 func decodeSegment(segment string, target any) error {
-	b, err := base64.RawURLEncoding.DecodeString(segment)
+	b, err := base64url.Decode(segment)
 	if err != nil {
 		return err
 	}

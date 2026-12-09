@@ -3,7 +3,6 @@ package server
 import (
 	"cmp"
 	"context"
-	"encoding/base64"
 	"errors"
 	"io"
 	"net"
@@ -11,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"github.com/pinksaucepasta/paperboat/shared/admission"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -72,7 +72,7 @@ func nativePrivateHTTP3Handler(session nativePrivateHTTP3Session, authorize func
 			http.Error(writer, "invalid private HTTP request", http.StatusBadRequest)
 			return
 		}
-		encoded, decodeErr := base64.RawURLEncoding.DecodeString(request.Header.Get("X-Paperboat-Native-Authorization"))
+		encoded, decodeErr := base64url.Decode(request.Header.Get("X-Paperboat-Native-Authorization"))
 		header, parseErr := streamauth.Parse(encoded, serverclock.Now().UTC())
 		var accessSessionID string
 		meterAuthorize := func(ctx context.Context, header streamauth.Header) (string, error) {
