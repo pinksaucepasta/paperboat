@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 )
@@ -234,6 +235,54 @@ func TestServeNativePrivateTCPCancelsBeforeReadiness(t *testing.T) {
 				}
 			case <-time.After(time.Second):
 				t.Fatal("cancellation did not interrupt setup")
+			}
+		})
+	}
+}
+
+// An admitted private TCP stream refused for its route turns into exactly one denied flow: scope for a binding or
+// route this host does not serve now, unavailable when the route state cannot be read; a dial failure is no refusal.
+func TestServeNativePrivateTCPRefusalsMarkTheFlowDenied(t *testing.T) {
+	binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "tunnel", ResourceID: "tun_1", ResourceGeneration: 1, RouteID: "route_1", RouteGeneration: 1, TargetGeneration: 1, OwnerEndpointID: "machine_1", Protocol: "tcp", TargetScheme: "tcp", TargetAddress: "127.0.0.1:5432", ExpiresAt: time.Now().UTC().Add(time.Minute)}
+	target, _ := json.Marshal(binding)
+	header, err := streamauth.NewNativePrivate("operation_1", "private_tcp", "stream_1", "credential", binding.ExpiresAt, 1024, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpBinding := binding
+	httpBinding.Protocol, httpBinding.TargetScheme = "http", "http"
+	httpTarget, _ := json.Marshal(httpBinding)
+	wrongProtocol, _ := streamauth.NewNativePrivate("operation_1", "private_tcp", "stream_1", "credential", binding.ExpiresAt, 1024, httpTarget)
+	current := func(until time.Time, err error) NativePrivateTCPCurrent {
+		return func(context.Context, nativeprivate.Binding) (time.Time, <-chan struct{}, error) {
+			return until, nil, err
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		header  streamauth.Header
+		current NativePrivateTCPCurrent
+		want    []string
+	}{
+		{"http binding on a tcp stream", wrongProtocol, current(binding.ExpiresAt, nil), []string{"scope"}},
+		{"route no longer current", header, current(time.Time{}, ErrNativePrivateBinding), []string{"scope"}},
+		{"route state unavailable", header, current(time.Time{}, errors.New("state store down")), []string{"unavailable"}},
+		{"access expired", header, current(time.Now().Add(-time.Second), nil), []string{"scope"}},
+		{"stream ended", header, current(time.Time{}, context.Canceled), nil},
+		{"origin refused", header, current(binding.ExpiresAt, nil), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var marked []string
+			markFlowDenied = func(_ net.Conn, reason string) bool { marked = append(marked, reason); return true }
+			t.Cleanup(func() { markFlowDenied = bandwidth.MarkDenied })
+			client, peer := net.Pipe()
+			defer client.Close()
+			defer peer.Close()
+			_ = ServeNativePrivateTCP(context.Background(), tc.header, client, tc.current, func(context.Context, string, string) (net.Conn, error) {
+				return nil, errors.New("connection refused")
+			})
+			if len(marked) != len(tc.want) || len(tc.want) == 1 && marked[0] != tc.want[0] {
+				t.Fatalf("marked %v, want %v", marked, tc.want)
 			}
 		})
 	}

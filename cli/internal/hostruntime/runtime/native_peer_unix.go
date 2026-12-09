@@ -309,6 +309,8 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 			mode, node := binding.Path(direction)
 			return bandwidth.Path{Mode: mode, NodeID: node}
 		})
+	}, DenyIncoming: func(denied native.DeniedStream) {
+		usage.Denied(denied.PeerAccountID, denied.PeerEndpointID, denied.Consumer, denied.Target, denied.Reason)
 	}, Observe: func(event native.Event) {
 		if trip, next := s.inbound.Observe(event); trip {
 			diagnosticlog.TryInfo("native inbound watchdog", "stage", "rebuild", "next_window", next.String())
@@ -766,6 +768,13 @@ func (s *productionNativePeerService) serveStream(ctx context.Context, header st
 			return managedssh.ErrSSHHostStale
 		}
 		_, err := s.config.ssh.Serve(ctx, target.Generation, stream)
+		if reason := sshDenial(err); reason != "" {
+			metered := stream
+			if offline, ok := stream.(*native.OfflineConn); ok {
+				metered = offline.Conn // the offline wrapper sits outside the metered stream
+			}
+			bandwidth.MarkDenied(metered, reason)
+		}
 		return err
 	case "private_tcp":
 		if s.config.privateCurrent == nil || s.config.privateDial == nil {
@@ -775,6 +784,18 @@ func (s *productionNativePeerService) serveStream(ctx context.Context, header st
 	default:
 		return ErrProductionInvalid
 	}
+}
+
+// sshDenial is the flow-log reason when managed SSH refused an admitted stream: a login user the machine's Remote
+// Login does not allow, or a peer whose access was revoked. Other failures are not access refusals ("").
+func sshDenial(err error) string {
+	switch {
+	case errors.Is(err, managedssh.ErrSSHLoginNotAllowed):
+		return native.DenyLoginNotAllowed
+	case errors.Is(err, managedssh.ErrSSHAccessRevoked):
+		return native.DenyRevoked
+	}
+	return ""
 }
 
 func (s *productionNativePeerService) Shutdown(ctx context.Context) error {

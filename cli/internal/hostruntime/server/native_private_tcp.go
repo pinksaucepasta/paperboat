@@ -13,9 +13,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 )
+
+// markFlowDenied turns an admitted stream's flow into a denied one (a variable so tests can watch it).
+var markFlowDenied = bandwidth.MarkDenied
 
 type NativePrivateTCPCurrent func(context.Context, nativeprivate.Binding) (time.Time, <-chan struct{}, error)
 type NativePrivateTCPDial func(context.Context, string, string) (net.Conn, error)
@@ -29,14 +34,21 @@ func ServeNativePrivateTCP(ctx context.Context, header streamauth.Header, client
 	}
 	binding, err := nativeprivate.Decode([]byte(header.Target), serverclock.Now().UTC())
 	if err != nil || binding.Protocol != "tcp" || binding.TargetScheme != "tcp" {
+		markFlowDenied(client, native.DenyScope)
 		recordNativeAdmissionFailure("private_binding", cmp.Or(err, nativeprivate.ErrInvalid))
 		return ErrNativePrivateBinding
 	}
 	validUntil, revoked, err := current(ctx, binding)
 	if err != nil {
+		if expectedNativePrivateBindingFailure(err) {
+			markFlowDenied(client, native.DenyScope)
+		} else if !expectedNativePrivateTermination(err) {
+			markFlowDenied(client, native.DenyUnavailable) // the route is not ready here
+		}
 		return classifyNativePrivateFailure("peer_authority", "peer_authority_failed", err)
 	}
 	if !validUntil.After(serverclock.Now().UTC()) {
+		markFlowDenied(client, native.DenyScope)
 		recordNativeAdmissionFailure("private_access", errNativePrivateAccessExpired)
 		return ErrNativePrivateBinding
 	}
