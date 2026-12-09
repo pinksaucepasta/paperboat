@@ -228,7 +228,7 @@ func (e Env) Reach() string {
 		case e.GOOS == "windows":
 			return "every new process on this machine (machine environment)"
 		case e.GOOS == "darwin":
-			return "every user's shells, pb exec/ssh and launchd jobs"
+			return "every user's shells, pb exec/ssh and launchd daemons started after the install"
 		case e.Systemd():
 			return "every user's shells and sessions, pb exec/ssh and systemd services"
 		}
@@ -248,11 +248,28 @@ var reserved = map[string]bool{
 	"SYSTEMROOT": true, "WINDIR": true, "COMSPEC": true, "PATHEXT": true, "TEMP": true, "TMP": true,
 	"USERPROFILE": true, "APPDATA": true, "LOCALAPPDATA": true, "PROGRAMDATA": true, "PROGRAMFILES": true,
 	"NOTIFY_SOCKET": true, "LISTEN_FDS": true, "LISTEN_PID": true, "XDG_RUNTIME_DIR": true,
-	// Windows' own machine environment: overwriting or later deleting these breaks the machine.
+}
+
+// windowsReserved is Windows' own machine environment: overwriting or later deleting these breaks a
+// Windows machine. Elsewhere they are ordinary names (an app's OS or USERNAME).
+var windowsReserved = map[string]bool{
 	"PSMODULEPATH": true, "OS": true, "NUMBER_OF_PROCESSORS": true, "PROCESSOR_ARCHITECTURE": true,
 	"PROCESSOR_IDENTIFIER": true, "PROCESSOR_LEVEL": true, "PROCESSOR_REVISION": true, "USERNAME": true,
 	"DRIVERDATA": true, "ALLUSERSPROFILE": true, "COMMONPROGRAMFILES": true, "PUBLIC": true, "SYSTEMDRIVE": true,
 	"PROGRAMW6432": true, "COMMONPROGRAMW6432": true, "USERDOMAIN": true, "COMPUTERNAME": true,
+}
+
+// filter is Filter plus this OS's own reserved names.
+func (e Env) filter(values map[string]string) map[string]string {
+	out := Filter(values)
+	if e.GOOS == "windows" {
+		for name := range out {
+			if windowsReserved[strings.ToUpper(name)] {
+				delete(out, name)
+			}
+		}
+	}
+	return out
 }
 
 // Settable reports whether a recipe value may be set machine-wide.
@@ -370,7 +387,7 @@ func (e Env) ownRecord() (Record, error) {
 	if record.Schema != RecordSchema {
 		return record, errors.New("invalid machine ENV record")
 	}
-	record.Values = Filter(record.Values)
+	record.Values = e.filter(record.Values)
 	return record, nil
 }
 

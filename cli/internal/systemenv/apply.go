@@ -34,7 +34,7 @@ type foreignChecker interface {
 // set that values no longer has are unset everywhere. Safe to run again: unchanged files are not
 // rewritten.
 func (e Env) Install(values map[string]string, manager Manager) ([]string, error) {
-	values = Filter(values)
+	values = e.filter(values)
 	previous, _ := e.ownRecord()
 	var foreign []string
 	if checker, ok := manager.(foreignChecker); ok {

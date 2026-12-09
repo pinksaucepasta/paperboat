@@ -18,7 +18,7 @@ func removeMachineRecipeEnv() error {
 	if env.UserHome != "" {
 		own := env
 		own.Home, own.UserHome = env.UserHome, ""
-		_, err := own.Remove(nil)
+		_, err := own.Remove(systemenv.HostManager(own)) // Windows: the user's HKCU names; Unix: none
 		return err
 	}
 	_, err := env.Decline(systemenv.HostManager(env))

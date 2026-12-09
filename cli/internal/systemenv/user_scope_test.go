@@ -109,7 +109,7 @@ func TestUserScopeReadsLaterMachineInstall(t *testing.T) {
 // section), and pb names which processes each scope reaches.
 func TestScopeManagersAndReach(t *testing.T) {
 	mac := testEnv(t, "darwin", nil, "etc")
-	if HostManager(mac) == nil || !mac.MachineWide() || !strings.Contains(mac.Reach(), "launchd jobs") {
+	if HostManager(mac) == nil || !mac.MachineWide() || !strings.Contains(mac.Reach(), "launchd daemons") {
 		t.Fatalf("root on macOS: %#v %q", HostManager(mac), mac.Reach())
 	}
 	mac.Home = filepath.Join(mac.Root, "home")
@@ -168,5 +168,16 @@ func TestInstallLeavesForeignManagerNames(t *testing.T) {
 	}
 	if _, err := e.Install(map[string]string{"API_KEY": "2"}, m); err != nil || m.set["API_KEY"] != "2" {
 		t.Fatalf("our own name was dropped: %v %v", m.set, err)
+	}
+}
+
+// Windows' own machine names are reserved on Windows only; elsewhere OS or USERNAME is an app's value.
+func TestWindowsReservedNamesOnlyOnWindows(t *testing.T) {
+	values := map[string]string{"OS": "linux-app", "API_KEY": "1"}
+	if got := (Env{GOOS: "linux"}).filter(values); got["OS"] != "linux-app" || got["API_KEY"] != "1" {
+		t.Fatalf("linux filter = %v", got)
+	}
+	if got := (Env{GOOS: "windows"}).filter(values); got["OS"] != "" || got["API_KEY"] != "1" {
+		t.Fatalf("windows filter = %v", got)
 	}
 }
