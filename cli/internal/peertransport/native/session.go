@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
-	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/reattach"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -98,27 +97,6 @@ func (s *Session) sessionContext() context.Context {
 		return nil
 	}
 	return s.quic.Connection.Context()
-}
-
-// flowTarget names what an admitted stream reaches, for the flow log: the port of a private TCP binding, the route of a
-// private HTTP binding, the login user of an SSH stream (validated with the header); empty for anything else or a
-// binding that does not decode.
-func flowTarget(header streamauth.Header) string {
-	switch header.Consumer {
-	case "ssh":
-		return header.LoginUser
-	case "private_tcp", "private_http":
-		binding, err := nativeprivate.Decode([]byte(header.Target), serverclock.Now().UTC())
-		if err != nil {
-			return ""
-		}
-		if header.Consumer == "private_http" {
-			return binding.RouteID
-		}
-		_, port, _ := net.SplitHostPort(binding.TargetAddress)
-		return port
-	}
-	return ""
 }
 
 // OpenAuthorizedHTTP3 validates native network admission and exposes the

@@ -315,10 +315,14 @@ func TestFlowMarkDeniedTurnsTheSameFlow(t *testing.T) {
 		t.Fatal("MarkDenied on a conn that is not metered reported true")
 	}
 	conn := r.Wrap(echoConn{}, Binding{AccessSessionID: "as_1", StreamID: "s", Consumer: "ssh", PeerAccountID: "acct", PeerEndpointID: "ep", Target: "root"}, relay)
+	_, _ = conn.Write(make([]byte, 9))
 	if !MarkDenied(wrapperConn{conn}, "login_not_allowed") || !MarkDenied(conn, "login_not_allowed") {
 		t.Fatal("MarkDenied on a metered conn reported false")
 	}
-	_, _ = conn.Write(make([]byte, 9)) // the refusal message
+	if f := conn.(*meteredConn).flow.flow; f.EndedAt == nil || f.Outcome != "denied" {
+		t.Fatalf("a refused stream's flow stays open: %+v", f)
+	}
+	_, _ = conn.Write(make([]byte, 4)) // the refusal message: after the decision, not in the row
 	_ = conn.Close()
 	r.Denied("acct", "ep", "ssh", "admin", "login_not_allowed")
 	if r.flows.allowed != 0 || r.flows.denied != 1 {

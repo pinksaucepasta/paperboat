@@ -254,7 +254,8 @@ func deniedReason(reason string) string {
 }
 
 // MarkDenied turns the flow of a stream that was wrapped and then refused (a managed-SSH login, a private TCP route
-// or binding) into a denied flow with reason: the same row, counted once. It returns false when conn is not metered.
+// or binding) into a denied flow with reason, ended: the same row, counted once; bytes after the refusal are not in it.
+// It returns false when conn is not metered.
 // A flow already handed to the server as allowed keeps that outcome (its row is not changed by later uploads), so the
 // refusal is logged as its own denied row instead; likewise when the flow already ended.
 func MarkDenied(conn net.Conn, reason string) bool {
@@ -267,12 +268,13 @@ func MarkDenied(conn net.Conn, reason string) bool {
 	}
 	r, e := c.recorder, c.flow
 	reason = deniedReason(reason)
+	now := flowClock()
 	r.mu.Lock()
 	if !e.gone && e.flow.EndedAt == nil && !e.offered && e.flow.Outcome == "allowed" {
-		r.revision++
 		e.flow.Outcome, e.flow.Reason = "denied", reason
 		r.flows.allowed--
 		r.flows.denied++
+		r.endFlowLocked(e, "closed", now) // a denied row arrives final; it joins the minute's refusals of this peer
 		r.mu.Unlock()
 		return true
 	}

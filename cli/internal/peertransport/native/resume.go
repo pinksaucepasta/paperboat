@@ -27,6 +27,9 @@ func (c *ResumeConn) ResumePeer() (accountID, endpointID, sessionID, resource st
 	return c.peer.AccountID, c.peer.EndpointID, c.header.OperationID, c.header.Resume, c.standing
 }
 
+// NetConn is the metered stream under the wrapper (bandwidth.MarkDenied finds the stream's flow through it).
+func (c *ResumeConn) NetConn() net.Conn { return c.Conn }
+
 // CloseWrite keeps half-close working through the wrapper.
 func (c *ResumeConn) CloseWrite() error {
 	if closer, ok := c.Conn.(interface{ CloseWrite() error }); ok {

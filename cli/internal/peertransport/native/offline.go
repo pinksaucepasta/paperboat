@@ -39,6 +39,9 @@ func (c *OfflineConn) OfflinePeer() (accountID, endpointID, consumer, operationI
 // OfflineWorkspace is the team the client asked the launch's ENV layers from; empty means the machine's own.
 func (c *OfflineConn) OfflineWorkspace() string { return c.header.Workspace }
 
+// NetConn is the metered stream under the wrapper (bandwidth.MarkDenied finds the stream's flow through it).
+func (c *OfflineConn) NetConn() net.Conn { return c.Conn }
+
 // CloseWrite keeps half-close working through the wrapper.
 func (c *OfflineConn) CloseWrite() error {
 	if closer, ok := c.Conn.(interface{ CloseWrite() error }); ok {
