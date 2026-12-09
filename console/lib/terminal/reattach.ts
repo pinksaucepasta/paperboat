@@ -6,6 +6,15 @@ export function attachOutcome(event: { resumed?: boolean; gap?: boolean }) {
   return { keepScreen: event.resumed === true, replay: event.resumed === true, gap: event.gap === true }
 }
 
+/** Applies an `attached` event's screen: a resumed reattach keeps the page's screen and cursor (its missed output
+ *  follows as output events); any other attach resets the page to the host's screen at its boundary. */
+export function applyAttachedScreen(
+  event: { resumed?: boolean; screen?: Uint8Array; screen_sequence?: string },
+  reset: (screen: Uint8Array, sequence: string) => void,
+) {
+  if (event.resumed !== true) reset(event.screen ?? new Uint8Array(), event.screen_sequence ?? "")
+}
+
 type TextCore = Pick<
   TerminalCore,
   | "getRows"

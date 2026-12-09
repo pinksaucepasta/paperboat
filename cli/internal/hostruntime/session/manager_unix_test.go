@@ -1299,88 +1299,44 @@ func waitCond(t *testing.T, manager *Manager, sessionID, attachmentID, what stri
 	}
 }
 
-// A browser reattaching from its last sequence gets exactly the output it missed, once, from its own replay (no
-// checkpoint, not control-only); from 0 it stays control-only; past compaction it gets the replay gap.
-func TestBrowserReattachResumesFromItsLastSequence(t *testing.T) {
-	manager, root, shell := realManager(t)
-	created, err := manager.Create(context.Background(), CreateRequest{Name: "resume", Command: shellCommand(shell, root, "printf first; read line; seq 1 3000; read line")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer manager.Close(context.Background(), created.ID)
-	waitLatest(t, manager, created.ID, uint64(len("first")))
-	browser := Participant{AttachmentID: "att_browser", AccountID: "acc", ClientID: "cli_browser", Role: "owner", ConnectedAt: time.Now(), Browser: true}
-	fresh, err := manager.AttachParticipant(created.ID, browser, 0)
-	if err != nil || fresh.Replay.FromSequence != fresh.Replay.ToSequence || fresh.Replay.ToSequence != fresh.Replay.LatestSequence {
-		t.Fatalf("fresh browser attach is not control-only at the live boundary: %+v err=%v", fresh.Replay, err)
-	}
-	last := fresh.Replay.LatestSequence
-	if err := manager.WriteStream(created.ID, browser.AttachmentID, created.Generation, []byte("\n")); err != nil {
-		t.Fatal(err)
-	}
-	if err := manager.Detach(created.ID, browser.AttachmentID); err != nil {
-		t.Fatal(err)
-	}
-	latest := waitLatest(t, manager, created.ID, last+uint64(len("3000\n"))*1000).LatestSequence
-	waitOutput := func() uint64 { // output settles once seq finishes
-		for {
-			time.Sleep(50 * time.Millisecond)
-			now := waitLatest(t, manager, created.ID, latest).LatestSequence
-			if now == latest {
-				return now
-			}
-			latest = now
-		}
-	}
-	latest = waitOutput()
-	resumed, err := manager.AttachParticipant(created.ID, browser, last)
-	if err != nil || resumed.Replay.FromSequence != last {
-		t.Fatalf("browser reattach replay=%+v err=%v", resumed.Replay, err)
-	}
-	var got bytes.Buffer
-	next := last
-	for next < latest {
-		event, ok, err := manager.Next(created.ID, browser.AttachmentID)
-		if err != nil || !ok {
-			t.Fatalf("replay stopped at %d of %d: ok=%v err=%v", next, latest, ok, err)
-		}
-		if event.Channel == 1 {
-			if event.StartSequence != next {
-				t.Fatalf("replay event starts at %d, want %d", event.StartSequence, next)
-			}
-			got.Write(event.Data)
-		}
-		next = event.EndSequence
-		event.Release()
-	}
-	if !bytes.Contains(got.Bytes(), []byte("\n3000")) || bytes.Contains(got.Bytes(), []byte("first")) {
-		t.Fatalf("browser replay is not exactly the missed output (%d bytes)", got.Len())
-	}
-	if _, ok, _ := manager.Next(created.ID, browser.AttachmentID); ok {
-		t.Fatal("browser received output twice")
-	}
-}
-
-func TestBrowserReattachPastCompactionIsAReplayGap(t *testing.T) {
+// A browser resume replays only what this session retains and one attachment can hold, and never for a viewer: the
+// caller then sends a screen with the gap marker.
+func TestBrowserReplayAttachmentRefusesWhatItCannotReplayExactly(t *testing.T) {
 	root := t.TempDir()
 	adapter, err := pty.NewAdapter(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager, err := NewManager(ManagerConfig{Launch: func(command pty.Command) (PTYProcess, error) { return adapter.Start(command) }, Random: bytes.NewReader(make([]byte, 128)), HistoryBytes: 4096, AttachmentBytes: 1 << 20, TerminationTimeout: 3 * time.Second, TerminationGrace: 100 * time.Millisecond})
+	manager, err := NewManager(ManagerConfig{Launch: func(command pty.Command) (PTYProcess, error) { return adapter.Start(command) }, Random: bytes.NewReader(make([]byte, 128)), HistoryBytes: 8192, AttachmentBytes: 4096, TerminationTimeout: 3 * time.Second, TerminationGrace: 100 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
 	shutdownAtEnd(t, manager)
-	created, err := manager.Create(context.Background(), CreateRequest{Name: "gap", Command: shellCommand("/bin/sh", root, "seq 1 3000; read line")})
+	created, err := manager.Create(context.Background(), CreateRequest{Name: "replay", Command: shellCommand("/bin/sh", root, "seq 1 3000; read line")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer manager.Close(context.Background(), created.ID)
-	waitLatest(t, manager, created.ID, 8192)
-	browser := Participant{AttachmentID: "att_browser", AccountID: "acc", ClientID: "cli_browser", Role: "owner", ConnectedAt: time.Now(), Browser: true}
+	latest := waitLatest(t, manager, created.ID, 16893).LatestSequence // all of seq 1 3000
+	owner := Participant{AttachmentID: "att_owner", AccountID: "acc", ClientID: "cli_owner", Role: "owner", ConnectedAt: time.Now(), Browser: true}
+	viewer := Participant{AttachmentID: "att_viewer", AccountID: "acc_v", ClientID: "cli_viewer", Role: "viewer", ConnectedAt: time.Now(), Browser: true}
+	for _, p := range []Participant{owner, viewer} {
+		if _, err := manager.AttachLiveParticipantAtGeneration(created.ID, p, created.Generation); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var gap *history.GapError
-	if _, err := manager.AttachParticipant(created.ID, browser, 1); !errors.As(err, &gap) {
-		t.Fatalf("reattach past compaction err=%v, want a replay gap", err)
+	if _, _, err := manager.BrowserReplayAttachment(created.ID, owner.AttachmentID, owner.AccountID, owner.ClientID, created.Generation, 1); !errors.As(err, &gap) {
+		t.Fatalf("resume past compaction err=%v, want a gap", err)
+	}
+	if _, _, err := manager.BrowserReplayAttachment(created.ID, owner.AttachmentID, owner.AccountID, owner.ClientID, created.Generation, latest-4000); !errors.Is(err, ErrResourceLimit) {
+		t.Fatalf("resume past one attachment's replay err=%v, want the resource limit", err)
+	}
+	if _, _, err := manager.BrowserReplayAttachment(created.ID, viewer.AttachmentID, viewer.AccountID, viewer.ClientID, created.Generation, latest-10); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("viewer resume err=%v", err)
+	}
+	events, boundary, err := manager.BrowserReplayAttachment(created.ID, owner.AttachmentID, owner.AccountID, owner.ClientID, created.Generation, latest-10)
+	if err != nil || boundary < latest || len(events) == 0 || events[0].StartSequence != latest-10 || events[len(events)-1].EndSequence != boundary {
+		t.Fatalf("resume of the last 10 bytes: %d events to %d err=%v", len(events), boundary, err)
 	}
 }

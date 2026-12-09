@@ -36,7 +36,7 @@ import {
   type MobileModifiers,
 } from "@/lib/terminal/mobile-keys"
 import { HeldInput, holdsInput } from "@/lib/terminal/held-input"
-import { attachOutcome, terminalText } from "@/lib/terminal/reattach"
+import { applyAttachedScreen, attachOutcome, terminalText } from "@/lib/terminal/reattach"
 import { createLivenessProbe } from "@/lib/terminal/liveness-probe"
 import { endedMessage, nextReconnectDelay, reconnectWait, terminalCloseCodes, ticketCloseCode, workerCloseCode } from "@/lib/terminal/close-codes"
 import { paletteSequence, type TerminalTheme } from "@/lib/terminal/themes"
@@ -177,7 +177,7 @@ export function useTerminalConnection({
   const [ready, setReady] = useState(false)
   // Transports opened after the first one; checks read it to prove a tab switch cost none.
   const [reconnects, setReconnects] = useState(0)
-  // Output frames the host sent again that were already on screen.
+  // Reattaches that resumed from the page's sequence (kept the screen, replayed what they missed).
   const [replays, setReplays] = useState(0)
   // Checkpoints the machine sent again on one connection after the edge dropped output the page could
   // not keep up with: a repaint, not a reconnect.
@@ -831,7 +831,7 @@ export function useTerminalConnection({
         if (
           !terminal ||
           !core ||
-          !((outcome.keepScreen && !outcome.gap) || (event.screen instanceof Uint8Array && event.screen_sequence)) ||
+          !(outcome.keepScreen || (event.screen instanceof Uint8Array && event.screen_sequence)) ||
           !event.columns ||
           !event.rows
         ) {
@@ -861,45 +861,32 @@ export function useTerminalConnection({
           mobileModifiersRef.current = noMobileModifiers
           setMobileModifiers(noMobileModifiers)
         }
-        // A resumed reattach keeps the screen: the host replays what the page missed as output, from its sequence.
-        if (outcome.keepScreen && outcome.gap) {
-          // The replay starts past the page's sequence (output compacted away): mark it and move the cursor there.
-          try {
-            const at = normalizeSequence(event.screen_sequence ?? "")
-            writeTerminal(event.screen as Uint8Array)
-            displaySequenceRef.current = at
-            ackSequenceRef.current = at
-          } catch {
-            setPhaseValue("transport-error")
-            setError("The terminal returned an invalid sequence number. Reconnect and try again.")
-            apiRef.current?.leave(connectionID)
-            return
-          }
-        }
-        if (!outcome.keepScreen) {
-          const screenSequence = normalizeSequence(event.screen_sequence ?? "")
-          try {
+        const { columns, rows } = event
+        try {
+          // A resumed reattach keeps the screen: the output it missed follows as output events from its sequence.
+          applyAttachedScreen(event, (screen, sequence) => {
+            const screenSequence = normalizeSequence(sequence)
             // The host's screen is authoritative on every attach: it replaces the whole terminal, so partial
             // escape sequences, scrollback and the cells of the old screen cannot leak across attachments.
             const fresh = newCoreRef.current?.()
             if (!fresh) throw new Error("terminal renderer is not ready")
-            fresh.init(event.columns, event.rows)
+            fresh.init(columns, rows)
             terminal.bridge = fresh
             core.dispose()
             coreRef.current = fresh
             // The renderer still holds the rows it drew for the old screen and reuses them by position: a resize
             // makes it rebuild every row (the terminal is empty here).
-            terminal.resize(event.columns, event.rows)
+            terminal.resize(columns, rows)
             writeTerminal(paletteSequence(themeRef.current))
-            writeTerminal(event.screen as Uint8Array)
+            writeTerminal(screen)
             displaySequenceRef.current = screenSequence
             ackSequenceRef.current = screenSequence
-          } catch {
-            setPhaseValue("transport-error")
-            setError("The terminal screen could not be restored. Reconnect and try again.")
-            apiRef.current?.leave(connectionID)
-            return
-          }
+          })
+        } catch {
+          setPhaseValue("transport-error")
+          setError("The terminal screen could not be restored. Reconnect and try again.")
+          apiRef.current?.leave(connectionID)
+          return
         }
         // Keys typed while the terminal was connecting go out once, in order, now that it is attached.
         const cut = heldInput.cut
@@ -926,7 +913,6 @@ export function useTerminalConnection({
         const next = normalizeSequence(event.next_sequence)
         const current = displaySequenceRef.current
         if (current !== null && compareSequence(next, current) <= 0) {
-          setReplays((count) => count + 1)
           acknowledge(connectionID, current)
           return
         }

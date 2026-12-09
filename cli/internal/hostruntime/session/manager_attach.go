@@ -45,13 +45,10 @@ func (m *Manager) attachParticipantLocked(session *managedSession, participant P
 	}
 	m.pruneParticipantsLocked(session)
 	takeOverSameClientLocked(session, participant)
-	// A browser attaching from 0 reads the shared feed from a checkpoint; a browser reattaching from its last
-	// sequence resumes with its own replay, like a native client (the dispatcher's browserResume decides).
-	controlOnly := participant.Browser && fromSequence == 0
 	if fromSequence == 0 {
 		fromSequence, _, _ = session.history.Bounds()
 	}
-	result, err := m.attachLocked(session, participant.AttachmentID, fromSequence, controlOnly, controllingOwner(participant))
+	result, err := m.attachLocked(session, participant.AttachmentID, fromSequence, participant.Browser, controllingOwner(participant))
 	if err == nil {
 		if session.participants == nil {
 			session.participants = make(map[string]Participant)
@@ -168,6 +165,42 @@ func (m *Manager) BrowserScreenAttachment(sessionID, attachmentID, accountID, cl
 		return nil, 0, err
 	}
 	return checkpoint, latest, nil
+}
+
+// BrowserReplayAttachment moves a reattaching browser attachment to the live boundary like BrowserScreenAttachment, but
+// returns the retained output [fromSequence, boundary) it missed instead of a screen, so its page keeps its scrollback.
+// A *history.GapError or history.ErrInvalidCursor (output gone) or ErrResourceLimit (more than one attachment's replay)
+// tells the caller to send a screen instead. Like a native resume, only output this session still retains is replayed.
+func (m *Manager) BrowserReplayAttachment(sessionID, attachmentID, accountID, clientID string, expectedGeneration, fromSequence uint64) ([]history.Event, uint64, error) {
+	session, err := m.get(sessionID)
+	if err != nil {
+		return nil, 0, err
+	}
+	session.opMu.Lock()
+	defer session.opMu.Unlock()
+	_, generation := session.lifecycle.Snapshot()
+	participant, ok := session.participants[attachmentID]
+	if expectedGeneration == 0 || generation != expectedGeneration || !ok || participant.AccountID != accountID || participant.ClientID != clientID || participant.Role == "viewer" {
+		return nil, 0, ErrInvalidInput
+	}
+	if state, _, err := session.fanout.Status(attachmentID); err != nil || state != Attached {
+		return nil, 0, ErrInvalidInput
+	}
+	limit := min(attachmentReplayLimit(m.config.AttachmentBytes), protocol.MaxTerminalScreenCheckpointBytes)
+	replay, err := session.history.Replay(fromSequence, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+	if replay.ToSequence < replay.LatestSequence {
+		return nil, 0, ErrResourceLimit
+	}
+	if err := session.fanout.SkipTo(attachmentID, replay.LatestSequence); err != nil {
+		return nil, 0, err
+	}
+	if err := session.history.Acknowledge(attachmentID, replay.LatestSequence); err != nil {
+		return nil, 0, err
+	}
+	return replay.Events, replay.LatestSequence, nil
 }
 
 func validParticipant(participant Participant, expectedGeneration uint64) bool {

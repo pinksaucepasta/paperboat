@@ -11,7 +11,9 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/browserbroadcastserver"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/history"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 )
@@ -32,6 +34,8 @@ type terminalOutputStream struct {
 	checkpointSequence uint64
 	checkpointOffset   int
 	checkpointSent     bool
+	checkpointFlags    byte            // protocol.CheckpointReplay or CheckpointGap for a resuming browser
+	replay             []history.Event // output a resuming browser missed, sent before its (empty) checkpoint
 	broadcast          *browserbroadcastserver.Registry
 	keyUpdates         <-chan browserbroadcastserver.Epoch
 	// screenRequests asks a browser stream for a fresh checkpoint of its own attachment (accountID, clientID,
@@ -186,7 +190,9 @@ func (d *Dispatcher) openTerminalStream(ctx context.Context, authorization Autho
 		recordingID = response.Session.Snapshot.Recording.ID
 	}
 	stream := &terminalOutputStream{recordingID: recordingID, manager: d.config.Sessions, sessionID: request.SessionID, attachmentID: response.AttachmentID, attachmentLease: response.AttachmentLease, expectedGeneration: expectedGeneration, checkpointSent: true, accountID: authorization.AccountID, clientID: authorization.ClientID, generation: generation}
-	if authorization.BrowserTerminal && !browserResume(authorization, request) || request.AtLiveBoundary {
+	if authorization.BrowserTerminal || request.AtLiveBoundary {
+		// A browser stays a control-only attachment on the shared feed; a resuming one gets the output it missed
+		// instead of a screen (prepareTerminalCheckpoint).
 		if err := d.prepareTerminalCheckpoint(ctx, authorization, request, response, stream); err != nil {
 			return nil, false, err
 		}
@@ -255,12 +261,20 @@ func (d *Dispatcher) prepareTerminalCheckpoint(ctx context.Context, authorizatio
 			}
 		}()
 	}
-	checkpoint, boundary, err := d.config.Sessions.BrowserScreenAttachment(request.SessionID, response.AttachmentID, authorization.AccountID, authorization.ClientID, generation)
-	if err != nil {
-		return err
+	if browserResume(authorization, request) {
+		stream.checkpointFlags = protocol.CheckpointGap
+		if events, boundary, err := d.config.Sessions.BrowserReplayAttachment(request.SessionID, response.AttachmentID, authorization.AccountID, authorization.ClientID, generation, request.FromSequence); err == nil {
+			stream.replay, stream.checkpointSequence, stream.checkpointFlags = events, boundary, protocol.CheckpointReplay
+		}
 	}
-	stream.checkpoint = checkpoint
-	stream.checkpointSequence = boundary
+	if stream.checkpointFlags != protocol.CheckpointReplay {
+		checkpoint, boundary, err := d.config.Sessions.BrowserScreenAttachment(request.SessionID, response.AttachmentID, authorization.AccountID, authorization.ClientID, generation)
+		if err != nil {
+			return err
+		}
+		stream.checkpoint = checkpoint
+		stream.checkpointSequence = boundary
+	}
 	stream.checkpointSent = false
 	if authorization.BrowserTerminal {
 		stream.broadcast = d.config.BrowserOutput
@@ -280,9 +294,7 @@ type terminalAttachResponse struct {
 	AttachmentID    string `json:"attachment_id"`
 	InputSequence   uint64 `json:"input_sequence,omitempty"`
 	FirstAttachment bool   `json:"first_attachment,omitempty"`
-	// Resumed tells a browser its output follows as its own replay and stream frames, with no checkpoint.
-	Resumed bool `json:"resumed,omitempty"`
-	Session struct {
+	Session         struct {
 		Snapshot session.Snapshot `json:"snapshot"`
 		Replay   struct {
 			FromSequence     uint64 `json:"from_sequence"`
@@ -303,8 +315,8 @@ func newTerminalAttachResponse(attachmentID string, attached session.AttachResul
 	return response
 }
 
-// browserResume reports a browser owner reattaching from its last sequence: it gets its own replay and output frames
-// (as a native client), not the shared feed and a checkpoint. Must match the control-only rule in session attach.
+// browserResume reports a browser that reattaches from the last sequence its page has (not a viewer, which follows the
+// shared feed from a screen). It may replay up to the retained history from before its grant, as a native client can.
 func browserResume(authorization Authorization, request terminalRequest) bool {
 	return authorization.BrowserTerminal && request.FromSequence > 0 && !request.AtLiveBoundary && authorization.TerminalRole != TerminalRoleViewer
 }
@@ -312,21 +324,17 @@ func browserResume(authorization Authorization, request terminalRequest) bool {
 // The normal request and journal replay bind the same authenticated participant.
 func (d *Dispatcher) attachTerminalParticipant(authorization Authorization, request terminalRequest, attachmentID string) (session.AttachResult, error) {
 	participant := session.Participant{SourceMachineID: authorization.SourceMachineID, AttachmentID: attachmentID, AccountID: authorization.AccountID, ClientID: authorization.ClientID, Role: string(authorization.TerminalRole), ConnectedAt: d.config.Now(), Browser: authorization.BrowserTerminal, Dimensions: pty.Dimensions{Columns: request.Columns, Rows: request.Rows}}
-	from := request.FromSequence
-	if authorization.BrowserTerminal && !browserResume(authorization, request) {
-		from = 0 // a browser's first attach and every browser viewer stay on the shared feed
-	}
 	if isGenerationBoundTerminal(authorization) {
 		if request.AtLiveBoundary && authorization.BrowserTerminal {
 			return d.config.Sessions.AttachLiveParticipantAtGeneration(request.SessionID, participant, authorization.TerminalGeneration)
 		}
-		return d.config.Sessions.AttachParticipantAtGeneration(request.SessionID, participant, from, authorization.TerminalGeneration)
+		return d.config.Sessions.AttachParticipantAtGeneration(request.SessionID, participant, request.FromSequence, authorization.TerminalGeneration)
 	}
 	participant.Role = string(TerminalRoleOwner)
 	if request.Action == "attach" && request.AtLiveBoundary {
 		return d.config.Sessions.AttachLiveParticipant(request.SessionID, participant)
 	}
-	return d.config.Sessions.AttachParticipant(request.SessionID, participant, from)
+	return d.config.Sessions.AttachParticipant(request.SessionID, participant, request.FromSequence)
 }
 
 func (s *terminalOutputStream) Close() error {

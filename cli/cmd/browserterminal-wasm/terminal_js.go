@@ -155,11 +155,10 @@ func (connection *browserTerminal) connectAndServe() error {
 		"root_key_id":      connection.config.RootKeyID,
 	})
 	var (
-		inspector          bool
-		gap                bool // attached at the live boundary after a replay gap
-		attachState        terminalAttachState
-		checkpoint         []byte
-		checkpointSequence uint64
+		inspector   bool
+		gap         bool // attached at the live boundary after a replay gap
+		attachState terminalAttachState
+		attached    attachCheckpoint
 	)
 	setupErr := withAttachDeadline(ws, attachSetupTimeout, func() error {
 		if err := connection.sendHello(clientTLS); err != nil {
@@ -245,26 +244,14 @@ func (connection *browserTerminal) connectAndServe() error {
 		connection.inputSequence = attachState.InputSequence
 		connection.resizeSequence = 0
 		connection.attached = true
-		connection.delivered = 0
-		if attachState.Resumed {
-			connection.delivered = attachState.ReplayFrom
-		}
 		connection.mu.Unlock()
-		if attachState.Resumed {
-			// Output follows as this stream's replay. A replay that starts past the page's sequence (the host's
-			// bounded tail) is a gap like replay_gap: the page draws the marker and moves its cursor there.
-			if attachState.Gap = resumeGap(attachState, fromSequence); attachState.Gap {
-				checkpoint, checkpointSequence = []byte(terminalprotocol.ReplayGapMarker), attachState.ReplayFrom
-			}
-			return nil
-		}
-		checkpoint, checkpointSequence, err = readScreenCheckpoint(clientTLS, attachState.StreamID)
+		attached, err = readScreenCheckpoint(clientTLS, attachState.StreamID, fromSequence)
 		if err != nil {
 			return &terminalConnectError{state: "transport-error", code: "invalid_checkpoint", message: "The machine could not restore the terminal screen.", cause: err}
 		}
-		if gap {
-			checkpoint = append(checkpoint, terminalprotocol.ReplayGapMarker...)
-			attachState.Gap = true
+		if gap || attached.gap {
+			attached.screen = append(attached.screen, terminalprotocol.ReplayGapMarker...)
+			attached.gap = true
 		}
 		return nil
 	})
@@ -286,15 +273,17 @@ func (connection *browserTerminal) connectAndServe() error {
 	connection.keyEvents = make(chan browserbroadcast.Epoch, 4)
 	connection.mu.Lock()
 	connection.attachState = attachState
-	connection.attachState.Gap = false // a later resync on this connection is not a gap
 	connection.resynced = make(chan uint64, 1)
 	connection.mu.Unlock()
 	go connection.writeLoop(clientTLS, ws)
-	connection.emitAttached(attachState, attachState.InputSequence, checkpoint, checkpointSequence)
-	if attachState.Resumed {
-		return connection.readTerminalStream(clientTLS)
+	first := attachState // a resync later on this connection is a plain screen
+	first.Resumed, first.Gap = attached.resumed, attached.gap
+	connection.emitAttached(first, attachState.InputSequence, attached.screen, attached.sequence)
+	// A resumed page gets the output it missed before the shared feed starts at the boundary, so it arrives in order.
+	for _, frame := range attached.replay {
+		connection.emitOutput(frame)
 	}
-	go connection.readBroadcast(ws, peer.Certificate.Claims.QUICPublicKey, attachState.Generation, checkpointSequence)
+	go connection.readBroadcast(ws, peer.Certificate.Claims.QUICPublicKey, attachState.Generation, attached.sequence)
 	return connection.readTerminalStream(clientTLS)
 }
 
@@ -318,6 +307,17 @@ func (connection *browserTerminal) emitAttached(attachState terminalAttachState,
 		"recording":         attachState.recordingJSON(),
 		"resumed":           attachState.Resumed,
 		"gap":               attachState.Gap,
+	})
+}
+
+func (connection *browserTerminal) emitOutput(frame protocol.TerminalOutputFrame) {
+	start := connection.replayOffset(frame.StartSequence)
+	connection.emit("output", map[string]any{
+		"stream_id":      frame.StreamID,
+		"channel":        frame.Channel,
+		"start_sequence": strconv.FormatUint(start, 10),
+		"next_sequence":  strconv.FormatUint(start+uint64(len(frame.Data)), 10),
+		"data":           jsByteArray(frame.Data),
 	})
 }
 
@@ -393,20 +393,7 @@ func (connection *browserTerminal) readTerminalStream(stream io.Reader) error {
 				}
 				continue
 			}
-			start := connection.replayOffset(frame.StartSequence)
-			connection.mu.Lock()
-			start, frame.Data, connection.delivered = skipDelivered(connection.delivered, start, frame.Data)
-			connection.mu.Unlock()
-			if len(frame.Data) == 0 {
-				continue
-			}
-			connection.emit("output", map[string]any{
-				"stream_id":      frame.StreamID,
-				"channel":        frame.Channel,
-				"start_sequence": strconv.FormatUint(start, 10),
-				"next_sequence":  strconv.FormatUint(start+uint64(len(frame.Data)), 10),
-				"data":           jsByteArray(frame.Data),
-			})
+			connection.emitOutput(frame)
 			continue
 		}
 		frame, decodeErr := decodeStructuredFrame(payload)

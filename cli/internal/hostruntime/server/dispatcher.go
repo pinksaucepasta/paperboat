@@ -431,13 +431,19 @@ func (s *execOutputStream) Close() error {
 
 func (s *terminalOutputStream) Next(ctx context.Context) (protocol.BinaryFrame, error) {
 	if !s.checkpointSent {
+		if len(s.replay) > 0 {
+			event := s.replay[0]
+			s.replay = s.replay[1:]
+			return protocol.BinaryFrame{Channel: event.Channel, StartSequence: event.StartSequence, Data: event.Data}, nil
+		}
 		const chunkSize = 64 << 10
 		remaining := len(s.checkpoint) - s.checkpointOffset
 		n := min(remaining, chunkSize)
 		last := n == remaining
 		data := make([]byte, 1+n)
+		data[0] = s.checkpointFlags
 		if last {
-			data[0] = 1
+			data[0] |= protocol.CheckpointFinal
 		}
 		copy(data[1:], s.checkpoint[s.checkpointOffset:s.checkpointOffset+n])
 		s.checkpointOffset += n
@@ -592,6 +598,7 @@ func (s *terminalOutputStream) loadScreen() error {
 		return err
 	}
 	s.checkpoint, s.checkpointSequence, s.checkpointOffset, s.checkpointSent = checkpoint, boundary, 0, false
+	s.checkpointFlags, s.replay = 0, nil
 	s.received = boundary
 	return nil
 }
@@ -717,7 +724,6 @@ func (d *Dispatcher) terminal(ctx context.Context, authorization Authorization, 
 			return domainResult(nil, err)
 		}
 		attachResponse := newTerminalAttachResponse(attachmentID, value)
-		attachResponse.Resumed = browserResume(authorization, request)
 		d.attachedRecording(authorization, request.SessionID, &attachResponse)
 		if attachResponse.InputSequence, err = d.config.Sessions.InputSequence(request.SessionID, authorization.ClientID, attachmentID, value.Snapshot.Generation); err != nil {
 			errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "sessions", "input_sequence", "terminal_session_failed", err)

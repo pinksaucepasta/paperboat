@@ -254,7 +254,7 @@ func TestScreenCheckpointAssemblesFramesAtOneBoundary(t *testing.T) {
 		"boundary moved": frame(1, 41, "x"),
 		"other stream":   {StreamID: 4, Channel: protocol.TerminalScreenCheckpoint, StartSequence: 40, Data: []byte{1, 'x'}},
 		"not a screen":   {StreamID: 3, Channel: protocol.TerminalStdout, StartSequence: 40, Data: []byte{1, 'x'}},
-		"bad final flag": frame(2, 40, "x"),
+		"bad flag bits":  frame(8, 40, "x"),
 	} {
 		next := screenCheckpoint{started: true, sequence: 40}
 		if _, err := next.add(bad, 3); err == nil {
@@ -263,43 +263,45 @@ func TestScreenCheckpointAssemblesFramesAtOneBoundary(t *testing.T) {
 	}
 }
 
-// A resumed attach is marked by the host and its replay is deduped against what the page already has.
-func TestResumedAttachDedupesReplayAgainstThePage(t *testing.T) {
-	payload := []byte(`{"result":{"stream_id":3,"attachment_id":"att","attachment_lease":1,"resumed":true,"session":{"snapshot":{"generation":1,"dimensions":{"columns":80,"rows":24}},"replay":{"from_sequence":10,"to_sequence":20}}}}`)
-	state, err := parseAttachResponse(payload)
-	if err != nil || !state.Resumed || state.ReplayFrom != 10 {
-		t.Fatalf("resumed attach parsed as %+v err=%v", state, err)
-	}
-	fresh, err := parseAttachResponse(bytes.Replace(payload, []byte(`"resumed":true,`), nil, 1))
-	if err != nil || fresh.Resumed {
-		t.Fatalf("attach without resumed parsed as resumed: %+v err=%v", fresh, err)
-	}
-	delivered := state.ReplayFrom
-	var got []byte
-	for _, frame := range []struct {
-		start uint64
-		data  string
-	}{{6, "ghij"}, {8, "ijKL"}, {12, "MN"}, {12, "MN"}} {
-		start, data, next := skipDelivered(delivered, frame.start, []byte(frame.data))
-		if len(data) > 0 && start != delivered {
-			t.Fatalf("frame at %d kept from %d, page has %d", frame.start, start, delivered)
+// A resuming browser gets the output it missed, then an empty replay checkpoint at the boundary; a resume whose
+// output is gone gets a screen flagged as a gap; replay that does not reach the boundary is refused.
+func TestResumedAttachReadsReplayThenTheBoundary(t *testing.T) {
+	stream := func(frames ...protocol.TerminalOutputFrame) *bytes.Buffer {
+		var buffer bytes.Buffer
+		for _, frame := range frames {
+			frame.StreamID = 3
+			encoded, err := protocol.EncodeTerminalOutput(frame, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := writeApplicationFrame(&buffer, appKindBinary, encoded); err != nil {
+				t.Fatal(err)
+			}
 		}
-		got, delivered = append(got, data...), next
+		return &buffer
 	}
-	if string(got) != "KLMN" || delivered != 14 {
-		t.Fatalf("page received %q up to %d, want KLMN up to 14", got, delivered)
+	out := func(start uint64, data string) protocol.TerminalOutputFrame {
+		return protocol.TerminalOutputFrame{Channel: protocol.TerminalStdout, StartSequence: start, Data: []byte(data)}
 	}
-	if start, data, next := skipDelivered(0, 5, []byte("x")); start != 5 || string(data) != "x" || next != 0 {
-		t.Fatal("a fresh (not resumed) attachment dropped output")
+	boundary := func(flags byte, at uint64, screen string) protocol.TerminalOutputFrame {
+		return protocol.TerminalOutputFrame{Channel: protocol.TerminalScreenCheckpoint, StartSequence: at, Data: append([]byte{protocol.CheckpointFinal | flags}, screen...)}
 	}
-}
-
-// The host's bounded replay tail can start past the page's sequence: that is a gap, not a silent skip.
-func TestResumedAttachStartingLateIsAGap(t *testing.T) {
-	if resumeGap(terminalAttachState{Resumed: true, ReplayFrom: 10}, 10) || resumeGap(terminalAttachState{ReplayFrom: 50}, 10) {
-		t.Fatal("an exact resume or a fresh attach counted as a gap")
+	got, err := readScreenCheckpoint(stream(out(10, "abc"), out(13, "de"), boundary(protocol.CheckpointReplay, 15, "")), 3, 10)
+	if err != nil || !got.resumed || got.gap || got.sequence != 15 || len(got.screen) != 0 || len(got.replay) != 2 || string(got.replay[1].Data) != "de" {
+		t.Fatalf("resumed attach read %+v err=%v", got, err)
 	}
-	if !resumeGap(terminalAttachState{Resumed: true, ReplayFrom: 50}, 10) {
-		t.Fatal("a replay starting past the page's sequence was not a gap")
+	got, err = readScreenCheckpoint(stream(boundary(protocol.CheckpointGap, 90, "$ ")), 3, 10)
+	if err != nil || got.resumed || !got.gap || string(got.screen) != "$ " || got.sequence != 90 {
+		t.Fatalf("gap fallback read %+v err=%v", got, err)
+	}
+	for name, frames := range map[string][]protocol.TerminalOutputFrame{
+		"replay short of the boundary": {out(10, "abc"), boundary(protocol.CheckpointReplay, 15, "")},
+		"replay not from the cursor":   {out(11, "abcd"), boundary(protocol.CheckpointReplay, 15, "")},
+		"replay before a screen":       {out(10, "abcde"), boundary(0, 15, "$ ")},
+		"replay with a screen":         {out(10, "abcde"), boundary(protocol.CheckpointReplay, 15, "$ ")},
+	} {
+		if _, err := readScreenCheckpoint(stream(frames...), 3, 10); err == nil {
+			t.Fatalf("%s was accepted", name)
+		}
 	}
 }
