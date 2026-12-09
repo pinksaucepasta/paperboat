@@ -63,6 +63,7 @@ var Required = map[Op]Role{
 	OpOnline: RoleUser, OpOffline: RoleUser, OpRestartHost: RoleUser, OpReset: RoleUser, OpRepair: RoleUser, OpUpdateNow: RoleUser,
 	OpKeepAwake: RoleUser, OpSSHAuthorizedKeys: RoleUser, OpUpdateSettings: RoleUser, OpUpdateFrom: RoleAdmin, OpTrust: RoleAdmin,
 	OpUninstall: RoleAdmin, OpSetUser: RoleAdmin, OpRecipeBind: RoleAdmin, OpRecipeRemove: RoleAdmin, OpSetChannel: RoleAdmin,
+	OpBindOwner: RoleAdmin,
 }
 
 // Allowed reports whether role may run op.

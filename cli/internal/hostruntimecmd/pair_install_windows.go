@@ -45,7 +45,6 @@ var (
 	windowsLoadIdentity    = enrollment.LoadRuntimeIdentity
 	windowsPairingOwner    = hostruntime.PairingOwner
 	windowsParentElevated  = elevation.IsParentProcessElevated
-	windowsReadInstall     = statedir.ReadInstall
 )
 
 // windowsServerAllowed refuses a control URL other than this build's server or the one root's install record already
