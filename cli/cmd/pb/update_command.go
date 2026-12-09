@@ -486,6 +486,9 @@ var updateApprovalIDPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 func actionUpdate(command *cobra.Command, _ []string) error {
 	// The signed release is paperboatd's job (rootupdate): plain `pb update` only asks for it now. --from and
 	// --approve keep their own paths until P7 settles them. TODO(l9-p7): fold --from/--approve into rootupdate.
+	if err := refuseInvalidGivenServer(command); err != nil {
+		return err
+	}
 	if from, _ := command.Flags().GetString("from"); from == "" {
 		if approval, _ := command.Flags().GetString("approve"); approval == "" {
 			return adminUpdate(command, adminapi.OpUpdateNow, 35*time.Minute+30*time.Second)

@@ -352,9 +352,13 @@ func TestDoctorReportsAMachineItsOwnerStopped(t *testing.T) {
 	if named != 1 || starts != 0 {
 		t.Fatalf("named=%d starts=%d report=%+v", named, starts, report)
 	}
+	previousWait := doctorRepairReadyWait
+	t.Cleanup(func() { doctorRepairReadyWait = previousWait })
+	doctorRepairReadyWait = time.Second
 	_, _, _ = runDoctorCommand(ctx, configPath, "doctor", "--repair")
-	if starts != 1 || *installs == 0 {
-		t.Fatalf("--repair did not start the stopped machine: starts=%d installs=%d", starts, *installs)
+	// paperboatd starts the host child (OpOnline); the CLI installs nothing itself.
+	if starts != 1 || *installs != 0 {
+		t.Fatalf("--repair did not bring the stopped machine online: starts=%d installs=%d", starts, *installs)
 	}
 }
 

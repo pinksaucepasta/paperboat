@@ -26,7 +26,7 @@ func platformDoctorRepair(ctx context.Context) error {
 }
 
 // doctorRepairReadyWait is how long doctor --repair waits for the restarted host child's work socket.
-const doctorRepairReadyWait = 60 * time.Second
+var doctorRepairReadyWait = 60 * time.Second
 
 // readDoctorSnapshotAfterRepair waits for the host child that paperboatd just restarted to answer.
 func readDoctorSnapshotAfterRepair(command *cobra.Command) (localapi.Snapshot, error) {
