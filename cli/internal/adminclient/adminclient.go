@@ -215,3 +215,9 @@ func sentence(message string) string {
 func interactiveTerminal() bool {
 	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))
 }
+
+// RequireAdmin escalates as for a role_required(admin) answer when there was no service to ask (uninstall with
+// paperboatd down): re-run elevated when interactive, else a *Refusal naming the exact command.
+func RequireAdmin(ctx context.Context) error {
+	return Default().escalate(ctx, &adminapi.RoleError{Need: adminapi.RoleAdmin, Message: "this needs an administrator"})
+}

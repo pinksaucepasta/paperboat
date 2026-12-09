@@ -6,19 +6,17 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
-	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/spf13/cobra"
 )
 
@@ -50,9 +48,6 @@ func freshEnrollmentResetCommand() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(command *cobra.Command, _ []string) error {
-			if err := macRootRunsAsSudoUser(runtime.GOOS, os.Geteuid()); err != nil {
-				return err
-			}
 			hostname, err := os.Hostname()
 			if err != nil || strings.TrimSpace(hostname) == "" {
 				return errors.New("could not resolve this machine hostname")
@@ -253,35 +248,19 @@ func freshResetPreserved(command *cobra.Command) ([]string, error) {
 	return append(preserved, freshEnrollmentPreserved(command)...), err
 }
 
+// runFreshEnrollmentCleanup asks paperboatd to reset: it stops the host child, wipes user/ (keeps the install
+// record) and starts it again. The CLI deletes nothing itself (ARCH-SIMPLIFY 1.5). Another account gets the
+// other-account sentence; a service that is not running is said plainly.
 func runFreshEnrollmentCleanup(command *cobra.Command) error {
-	preservedInboxes, inboxErr := freshResetPreserved(command)
-	executable, executableErr := os.Executable()
-	home, homeErr := os.UserHomeDir()
-	return performFreshEnrollmentCleanup(inboxErr,
-		func() error {
-			if executableErr != nil {
-				return executableErr
-			}
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(command.Context()), daemoncmd.ServiceElevationTimeout())
-			defer cancel()
-			return stopFreshEnrollmentDaemons(
-				func() error { return removeLocalDaemonService(ctx, executable) },
-				func() error { return hostruntimecmd.RemoveUserSupervisor(ctx) },
-				func() error { return stopForegroundDaemons(ctx) })
-		}, func() error {
-			if homeErr != nil {
-				return homeErr
-			}
-			_, err := managedssh.UninstallOpenSSHConfig(home, uint32(os.Geteuid()))
-			return err
-		}, func() error {
-			if homeErr != nil {
-				return homeErr
-			}
-			return managedssh.UninstallManagedIdentityPublicKey(home, uint32(os.Geteuid()))
-		}, func() error { return freshEnrollmentRuntimePurge(command) },
-		func() error { return discardUnfinishedEnrollment(command) },
-		func() error { return purgeUserPaperboatState(command, preservedInboxes) })
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(command.Context()), daemoncmd.ServiceElevationTimeout()+5*time.Minute)
+	defer cancel()
+	_, err := adminDo(ctx, adminapi.Request{Op: adminapi.OpReset})
+	var refusal *adminclient.Refusal
+	var rerun adminclient.RerunExit
+	if err == nil || errors.As(err, &refusal) || errors.As(err, &rerun) {
+		return err
+	}
+	return freshResetCleanupError{err: errors.Join(errFreshResetStateRetained, err)}
 }
 
 // freshEnrollmentPreserved is what reset keeps until the new pairing works: the note naming the record it
@@ -295,58 +274,4 @@ func freshEnrollmentPreserved(command *cobra.Command) []string {
 		paths = append(paths, path)
 	}
 	return paths
-}
-
-// discardUnfinishedEnrollment removes the pairing journal that makes pb pair
-// demand a reset. Only pairing reads it (the runtime never does), so it goes
-// even when the system runtime could not be removed; otherwise a failed purge
-// leaves pair and reset pointing at each other.
-func discardUnfinishedEnrollment(command *cobra.Command) error {
-	root, _ := command.Flags().GetString("state-root")
-	if root == "" {
-		var err error
-		if root, err = helperconfig.DefaultStateRoot(os.Getenv); err != nil {
-			return err
-		}
-	}
-	return bootstrap.ClearResume(root)
-}
-
-func performFreshEnrollmentCleanup(inboxErr error, removeDaemon, removeSSHConfig, removeSSHIdentity, purgeRuntime, discardEnrollment, purgeState func() error) error {
-	daemonStopped := false
-	runtimePurged := false
-	cleanupErr := performUninstallCleanup([]uninstallCleanupStep{
-		{name: "resolve Paperboat Inbox preservation", run: func() error { return inboxErr }},
-		{name: "stop local daemon", run: func() error { err := removeDaemon(); daemonStopped = err == nil; return err }},
-		{name: "remove managed OpenSSH configuration", run: removeSSHConfig},
-		{name: "remove managed SSH public identity", run: removeSSHIdentity},
-		{name: "remove system Paperboat runtime", run: func() error { err := purgeRuntime(); runtimePurged = err == nil; return err }},
-		{name: "discard unfinished enrollment", run: discardEnrollment},
-		{name: "remove user Paperboat state", run: func() error {
-			if inboxErr != nil {
-				return fmt.Errorf("%w: Paperboat Inbox location could not be proven; state removal was skipped", errFreshResetStateRetained)
-			}
-			if !daemonStopped || !runtimePurged {
-				return fmt.Errorf("%w: Paperboat service termination was not confirmed", errFreshResetStateRetained)
-			}
-			return purgeState()
-		}},
-	})
-	if cleanupErr != nil {
-		return freshResetCleanupError{err: cleanupErr}
-	}
-	return nil
-}
-
-// stopFreshEnrollmentDaemons stops everything that runs the old enrollment before a reset, login --fresh or re-pair:
-// the daemon service and, on a host without systemd, the detached supervisor and any `pb daemon --foreground` started
-// in a terminal, as uninstall does. A supervisor left running kept its lock and old identity, so the new pairing saw
-// it (foregroundRunning) and started no supervisor for the new machine, which stayed offline. A reset run by the
-// supervisor itself (usermode.Env declared) does not stop its own parent.
-func stopFreshEnrollmentDaemons(removeService, removeSupervisor, stopForeground func() error) error {
-	err := errors.Join(removeService(), removeSupervisor())
-	if _, underSupervisor := os.LookupEnv(usermode.Env); !underSupervisor {
-		err = errors.Join(err, stopForeground())
-	}
-	return err
 }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
@@ -15,9 +16,11 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	// Tests never reach a real hostd on the machine running them (a pool runner with Paperboat installed made
-	// `service start` stop at the owner request): tests that cover it stub these.
-	hostdOwnerControl = func(context.Context, string) (bool, error) { return false, errNoHostd }
+	// Tests never reach a real paperboatd on the machine running them: tests that cover it stub these.
+	offline := func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		return adminapi.Response{}, adminapi.ErrUnavailable
+	}
+	adminCall, adminDo = offline, offline
 	// CI runs in containers without systemd; tests choose the container branches themselves.
 	hostruntimecmd.NoSystemd = func() bool { return false }
 	code := m.Run()

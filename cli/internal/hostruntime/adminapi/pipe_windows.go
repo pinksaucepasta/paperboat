@@ -181,3 +181,52 @@ func verifyServerProcess(conn net.Conn) error {
 	}
 	return nil
 }
+
+func verifyAdminPipe(conn net.Conn) error {
+	withHandle, ok := conn.(interface{ Fd() uintptr })
+	if !ok {
+		return errors.New("admin pipe connection has no handle")
+	}
+	descriptor, err := windows.GetSecurityInfo(windows.Handle(withHandle.Fd()), windows.SE_KERNEL_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return fmt.Errorf("read the admin pipe's security descriptor: %w", err)
+	}
+	return checkAdminPipeDescriptor(descriptor)
+}
+
+// checkAdminPipeDescriptor accepts only a pipe owned by SYSTEM or Administrators whose DACL grants full access to
+// no one but SYSTEM and Administrators and at most clientAccess to Authenticated Users.
+func checkAdminPipeDescriptor(descriptor *windows.SECURITY_DESCRIPTOR) error {
+	owner, _, err := descriptor.Owner()
+	if err != nil || owner == nil || !owner.IsValid() {
+		return errors.Join(errors.New("the admin pipe has no valid owner"), err)
+	}
+	if !owner.Equals(systemSID) && !owner.Equals(administratorsSID) {
+		return fmt.Errorf("refusing the admin pipe: it is owned by %s, not by the Paperboat service", owner)
+	}
+	dacl, _, err := descriptor.DACL()
+	if err != nil || dacl == nil {
+		return errors.Join(errors.New("refusing the admin pipe: it has no DACL"), err)
+	}
+	for index := range uint32(dacl.AceCount) {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, index, &ace); err != nil {
+			return fmt.Errorf("read the admin pipe DACL: %w", err)
+		}
+		switch ace.Header.AceType {
+		case windows.ACCESS_DENIED_ACE_TYPE:
+			continue
+		case windows.ACCESS_ALLOWED_ACE_TYPE:
+		default:
+			return fmt.Errorf("refusing the admin pipe: unexpected DACL entry type %d", ace.Header.AceType)
+		}
+		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+		switch {
+		case sid.Equals(systemSID), sid.Equals(administratorsSID):
+		case sid.Equals(authenticatedSID) && uint32(ace.Mask)&^uint32(clientAccess) == 0:
+		default:
+			return fmt.Errorf("refusing the admin pipe: it grants %s access that could serve it", sid)
+		}
+	}
+	return nil
+}

@@ -28,7 +28,7 @@ func TestServiceCommandRegistration(t *testing.T) {
 
 	var buf bytes.Buffer
 	service := ServiceCommand()
-	for _, sub := range []string{"install", "uninstall", "start", "stop", "restart", "status"} {
+	for _, sub := range []string{"start", "stop", "restart", "status"} {
 		cmd, _, err := service.Find([]string{sub})
 		if err != nil || cmd == nil || cmd.Name() != sub {
 			t.Fatalf("expected 'service %s' command to be registered: %v", sub, err)
@@ -39,7 +39,7 @@ func TestServiceCommandRegistration(t *testing.T) {
 	if err := service.ExecuteContext(context.Background()); err != nil {
 		t.Fatalf("unexpected error running 'service --help': %v", err)
 	}
-	if !strings.Contains(buf.String(), "Manage the Paperboat background daemon service") {
+	if !strings.Contains(buf.String(), "Take this machine online or offline") {
 		t.Fatalf("expected service help text, got: %s", buf.String())
 	}
 }
@@ -53,14 +53,6 @@ func TestRPCCommandsRegistration(t *testing.T) {
 		if cmd == nil || cmd.Name() != name && !strings.HasPrefix(cmd.Use, name) {
 			t.Fatalf("expected command %s to be valid", name)
 		}
-	}
-}
-
-func TestServiceInstallRejectsRelativeConfiguration(t *testing.T) {
-	command := serviceInstallCommand()
-	command.SetArgs([]string{"--config", "relative.json"})
-	if err := command.ExecuteContext(t.Context()); err == nil || !strings.Contains(err.Error(), "must be absolute") {
-		t.Fatalf("relative service config error = %v", err)
 	}
 }
 
@@ -78,7 +70,7 @@ func TestRunCommandDelegatesToLocalDaemonAndPreservesStartupFailure(t *testing.T
 }
 
 func TestServiceCommandsRejectCompetingOwnerFlags(t *testing.T) {
-	for _, action := range []string{"install", "uninstall", "start", "stop", "restart", "status"} {
+	for _, action := range []string{"start", "stop", "restart", "status"} {
 		command := serviceCommand()
 		command.SetArgs([]string{action, "--service-name", "other"})
 		if err := command.ExecuteContext(t.Context()); err == nil {
