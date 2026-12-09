@@ -6,7 +6,7 @@ Update pb from the signed Paperboat release
 
 Update pb from the signed Paperboat release
 
-Ask the Paperboat service to find, verify and install the signed Paperboat release now; it confirms the new version is healthy and rolls back if not. pb update status shows the installed version, the last update and the schedule; pb update settings changes the schedule. --from PATH installs a release file an administrator names: the service opens and verifies it exactly as a downloaded release (local files only, never a URL).
+Ask the Paperboat service to find, verify and install the signed Paperboat release now; it confirms the new version is healthy and rolls back if not. pb update status shows the installed version, the last update and the schedule; pb update settings changes the schedule. --from PATH installs a pb build from a local file (never a URL) and needs an administrator. On Linux and macOS the file is trusted only because root owns it and no other account can write it; no publisher signature is checked there. Windows also checks the file's signature. With --from, --force also installs a build that is not newer or, on Windows, not signed.
 
 JSON output is supported with --json.
 
@@ -18,8 +18,8 @@ pb update [flags]
 
 ```
       --approve string   install the exact downloaded candidate ID after reviewing it
-      --force            install now, allowing interruption of work that cannot be preserved; with --from, also a build that is not newer or not signed
-      --from string      install a release file from a local path (the Paperboat service verifies it; needs an administrator)
+      --force            install now, allowing interruption of work that cannot be preserved; with --from, also a build that is not newer or, on Windows, not signed
+      --from string      install a pb build from a local file (needs an administrator; Linux/macOS trust it by root ownership, Windows also checks its signature)
   -h, --help             help for update
       --json             print JSON
   -y, --yes              install without asking

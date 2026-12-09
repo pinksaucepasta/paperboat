@@ -470,8 +470,7 @@ func (d *paperboatd) UpdateSettings(ctx context.Context, args adminapi.UpdateSet
 }
 
 // UpdateFrom is OpUpdateFrom (an administrator's `pb update --from PATH`): rootupdate opens the file without
-// following links, checks the opened file, verifies it as a downloaded release and installs it with the same
-// stability window.
+// following links, checks its custody on the opened file and installs it with the same stability window.
 func (d *paperboatd) UpdateFrom(ctx context.Context, args adminapi.UpdateFromArgs) (json.RawMessage, error) {
 	if !d.platform.Root() {
 		return nil, errUnavailableUserMode

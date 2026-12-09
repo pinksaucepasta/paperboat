@@ -121,6 +121,18 @@ func TestRoleMatrixPerOperation(t *testing.T) {
 	}
 }
 
+// update-from installs a file as the new pb: only an administrator (root, or an elevated Administrator) may ask.
+func TestUpdateFromRefusesTheLoginUser(t *testing.T) {
+	if Required[OpUpdateFrom] != RoleAdmin {
+		t.Fatalf("update-from needs %s, want admin", Required[OpUpdateFrom])
+	}
+	sup := &fakeSupervisor{}
+	response := handle(context.Background(), RoleUser, Request{Op: OpUpdateFrom, Args: validArgs(OpUpdateFrom)}, sup, make(chan struct{}, 1))
+	if response.OK || response.Code != CodeRoleRequired || response.RoleRequired != RoleAdmin || len(sup.called()) != 0 {
+		t.Fatalf("login user: %+v calls %v", response, sup.called())
+	}
+}
+
 func TestUnknownOpIsRefusedWithoutCallingTheSupervisor(t *testing.T) {
 	sup := &fakeSupervisor{}
 	response := handle(context.Background(), RoleAdmin, Request{Op: "install"}, sup, make(chan struct{}, 1))

@@ -195,8 +195,8 @@ func actionUpdateStatus(command *cobra.Command, _ []string) error {
 	return err
 }
 
-// adminUpdateFrom installs a release file an administrator names: paperboatd opens and verifies it (rootupdate), so
-// only its absolute path crosses; a URL is refused here.
+// adminUpdateFrom installs a pb build an administrator names: paperboatd opens and checks it (rootupdate), so only
+// its absolute path crosses; a URL is refused here.
 func adminUpdateFrom(command *cobra.Command, input string) error {
 	if strings.Contains(input, "://") {
 		return localArgumentError("pb update --from takes a local release file; download it first")

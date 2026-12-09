@@ -42,8 +42,8 @@ func updateCommand() *cobra.Command {
 	command := &cobra.Command{Use: "update", Short: "Update pb from the signed Paperboat release", Args: commandArgs(cobra.NoArgs), RunE: actionUpdate}
 	command.Flags().Bool("json", false, "print JSON")
 	command.Flags().BoolP("yes", "y", false, "install without asking")
-	command.Flags().Bool("force", false, "install now, allowing interruption of work that cannot be preserved; with --from, also a build that is not newer or not signed")
-	command.Flags().String("from", "", "install a release file from a local path (the Paperboat service verifies it; needs an administrator)")
+	command.Flags().Bool("force", false, "install now, allowing interruption of work that cannot be preserved; with --from, also a build that is not newer or, on Windows, not signed")
+	command.Flags().String("from", "", "install a pb build from a local file (needs an administrator; Linux/macOS trust it by root ownership, Windows also checks its signature)")
 	check := &cobra.Command{Use: "check", Short: "Check the signed Paperboat release without installing it", Args: commandArgs(cobra.NoArgs), RunE: actionUpdateCheck}
 	check.Flags().Bool("json", false, "print JSON")
 	status := &cobra.Command{Use: "status", Short: "Show installed Paperboat update state", Args: commandArgs(cobra.NoArgs), RunE: actionUpdateStatus}
