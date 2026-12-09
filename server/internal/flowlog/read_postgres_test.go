@@ -267,12 +267,25 @@ func TestPostgresFlowsFiltersCursorAndDropped(t *testing.T) {
 	}
 }
 
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("client went away") }
+
+func (f *readFixture) exportEvents(account string) int {
+	f.t.Helper()
+	var n int
+	if err := f.store.SQL().QueryRowContext(f.t.Context(), `SELECT count(*) FROM audit_events WHERE event_type='team.flows_exported' AND actor_user_id=$1 AND resource_id=$2 AND metadata->>'format'='csv'`, account, f.team).Scan(&n); err != nil {
+		f.t.Fatal(err)
+	}
+	return n
+}
+
 // Export is Team only, capped by AuditExportMaxRows, quotes formula cells and is audited.
 func TestPostgresFlowsExport(t *testing.T) {
 	f := newReadFixture(t)
 	ws := "team:" + f.team
 	f.add(flow{key: "x1", ws: ws, machine: f.teamMachine, src: f.member, consumer: "private_tcp", target: "=HYPERLINK(1)", outcome: "allowed", started: time.Hour, seen: time.Minute},
-		flow{key: "x2", ws: ws, machine: f.teamMachine, src: f.member, outcome: "denied", started: 2 * time.Hour, seen: 2 * time.Hour},
+		flow{key: "x2", ws: ws, machine: f.teamMachine, src: f.member, target: " =cmd|' /C calc'!A0", outcome: "allowed", started: 2 * time.Hour, seen: 2 * time.Hour},
 		flow{key: "x3", ws: ws, machine: f.teamMachine, src: f.member, outcome: "allowed", started: 3 * time.Hour, seen: 3 * time.Hour, ended: true})
 	ctx := t.Context()
 	r := f.reader()
@@ -280,8 +293,15 @@ func TestPostgresFlowsExport(t *testing.T) {
 	if err := r.Export(ctx, f.owner, workspace.Scope{ID: "personal"}, Query{}, "csv", &out); !errors.Is(err, ErrExportNeedsTeam) || out.Len() != 0 {
 		t.Fatalf("personal export = %v (%d bytes)", err, out.Len())
 	}
+	// The plan check comes before the Team-only refusal: Free with flow logs off gets 409 plan_required, not 400.
+	if err := NewReader(f.store, config.Default().Business).Export(ctx, f.owner, workspace.Scope{ID: "personal"}, Query{}, "csv", &out); !errors.Is(err, ErrPlanRequired) || out.Len() != 0 {
+		t.Fatalf("personal export with flow logs off = %v (%d bytes)", err, out.Len())
+	}
 	if err := r.Export(ctx, f.member, f.teamScope(), Query{}, "csv", &out); !errors.Is(err, workspace.ErrForbidden) || out.Len() != 0 {
 		t.Fatalf("member export = %v", err)
+	}
+	if n := f.exportEvents(f.member); n != 0 {
+		t.Fatalf("a refused export wrote %d team.flows_exported events", n)
 	}
 	if err := r.Export(ctx, f.auditor, f.teamScope(), Query{}, "csv", &out); err != nil {
 		t.Fatal(err)
@@ -293,9 +313,18 @@ func TestPostgresFlowsExport(t *testing.T) {
 	if got := records[1][12]; got != "'=HYPERLINK(1)" {
 		t.Fatalf("formula cell = %q", got)
 	}
-	var events int
-	if err := f.store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM audit_events WHERE event_type='team.flows_exported' AND actor_user_id=$1 AND resource_id=$2 AND metadata->>'rows'='3' AND metadata->>'format'='csv'`, f.auditor, f.team).Scan(&events); err != nil || events != 1 {
-		t.Fatalf("team.flows_exported events = %d, %v", events, err)
+	if got := records[2][12]; got != "' =cmd|' /C calc'!A0" {
+		t.Fatalf("formula cell after a leading space = %q", got)
+	}
+	if n := f.exportEvents(f.auditor); n != 1 {
+		t.Fatalf("team.flows_exported events = %d, want 1", n)
+	}
+	// The event is written before the first byte: a download that fails on its first write is still recorded.
+	if err := r.Export(ctx, f.admin, f.teamScope(), Query{}, "csv", failingWriter{}); err == nil {
+		t.Fatal("export to a failing writer succeeded")
+	}
+	if n := f.exportEvents(f.admin); n != 1 {
+		t.Fatalf("an export cut short wrote %d team.flows_exported events, want 1", n)
 	}
 	capped := f.reader(func(b *config.Business) { b.AuditExportMaxRows = 2 })
 	out.Reset()
@@ -303,7 +332,7 @@ func TestPostgresFlowsExport(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rows []Flow
-	if err := json.Unmarshal([]byte(out.String()), &rows); err != nil || len(rows) != 2 || rows[0].Destination.Target != "=HYPERLINK(1)" || rows[1].Reason != "policy" {
+	if err := json.Unmarshal([]byte(out.String()), &rows); err != nil || len(rows) != 2 || rows[0].Destination.Target != "=HYPERLINK(1)" || rows[1].Outcome != "allowed" {
 		t.Fatalf("json export = %s, %v", out.String(), err)
 	}
 }
