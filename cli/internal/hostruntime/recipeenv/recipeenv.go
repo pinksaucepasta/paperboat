@@ -34,6 +34,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
@@ -41,6 +42,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
@@ -634,7 +636,7 @@ func saveBinding(b Binding) error {
 	if err != nil {
 		return err
 	}
-	return statedir.WriteRootFile(statedir.RecipeBindingFile(), data)
+	return writeRootFile(statedir.RecipeBindingFile(), data)
 }
 
 func loadApplied() (Applied, bool, error) {
@@ -658,5 +660,13 @@ func saveApplied(record Applied) error {
 	if err != nil {
 		return err
 	}
-	return statedir.WriteRootFile(statedir.SystemEnvAppliedFile(), data)
+	return writeRootFile(statedir.SystemEnvAppliedFile(), data)
+}
+
+// writeRootFile replaces a file under root/ atomically, 0600, owned by this process (root/SYSTEM in production).
+func writeRootFile(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return atomicfile.Write(path, data, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
 }
