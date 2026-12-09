@@ -49,7 +49,7 @@ func Operation(s string) string {
 	case "bandwidth", "relay_latency", "peer_stream", "peer_probe", "machine_pairing", "preview_observation", "private_authorization", "preview_attachment", "runtime_observation", "authorization_keys", "browser_authorization", "revocation_refresh", "accessor_discovery", "helper_enrollment", "config_sync", "identity_renewal", "machine_control", "peer_identity", "environment_enrollment", "tunnel_enrollment", "connector_admission", "tunnel_bootstrap", "inspector_authorization", "component_start", "component_shutdown", "component_rollback", "route_transition", "exec", "sftp", "rsync", "environments", "team", "desktop", "ping", "relay", "auth", "inbox", "session", "sessions", "machine", "pair", "setup", "uninstall", "install", "send", "transfer", "wait", "bugreport", "resolve", "tag", "approve", "service", "edge", "route", "origin", "dns", "certificate", "access", "login", "logout", "project", "workspace", "connect", "terminal", "ssh", "scp", "serve", "preview", "tunnel", "env", "vault", "config", "sync", "update", "doctor", "status", "version", "help", "daemon", "control_request", "runtime_lifecycle", "diagnostic":
 		return s
 	}
-	if strings.HasPrefix(s, "__runtime-") {
+	if strings.HasPrefix(s, "__runtime-") || s == "__host" || s == "__sessions" || s == "__userdir" {
 		return "daemon"
 	}
 	return "command"
