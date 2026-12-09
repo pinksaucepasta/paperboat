@@ -131,6 +131,7 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 			continue
 		}
 		started := d.now()
+		// d.mu is held since the top of the loop (d.current() would deadlock); SetUser writes d.record under it.
 		host, err := d.platform.StartHost(ctx, d.record, d.enrollment)
 		if err == nil {
 			d.host = host
@@ -553,7 +554,7 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 	if err != nil {
 		// Never run without the control plane (offline, reset, stop); the service manager starts paperboatd again.
 		fmt.Fprintln(stderr, "paperboatd: opening the admin socket failed; exiting so the service manager retries:", err)
-		return 1
+		return paperboatdExitConfig
 	}
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -597,7 +598,7 @@ func (d *paperboatd) updateMachineID(ctx context.Context) (string, error) {
 // updateEligible is rootupdate's Eligible: the host child is ready and the computer is signed in.
 func (d *paperboatd) updateEligible(ctx context.Context) bool {
 	identity, err := d.hostIdentity(ctx)
-	return err == nil && identity.SignedIn
+	return err == nil && identity.SignedIn && identity.MachineID != ""
 }
 
 // runMachineGuard runs the in-process machine guard, started again with a doubling wait (1 s to 30 s) when it
