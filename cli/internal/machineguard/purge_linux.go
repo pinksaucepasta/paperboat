@@ -59,6 +59,20 @@ func purgeLinux(ctx context.Context, p linuxPurge) error {
 			result = errors.Join(result, fmt.Errorf("remove the guard's nft table: %w: %s", err, output))
 		}
 	}
+	// Owned trust files whose records are gone (damaged or removed state) are still the guard's by name.
+	swept := false
+	for _, directory := range []string{p.TrustDir, "/etc/ssl/certs"} {
+		matches, _ := filepath.Glob(filepath.Join(directory, "paperboat-machineguard-*"))
+		for _, path := range matches {
+			swept = true
+			result = errors.Join(result, removeOwnedPath(path))
+		}
+	}
+	if swept {
+		if output, err := p.Run(ctx, "update-ca-certificates", "--fresh"); err != nil {
+			result = errors.Join(result, fmt.Errorf("update system certificate trust: %w: %s", err, output))
+		}
+	}
 	if p.RuntimeDir != "" {
 		result = errors.Join(result, removeOwnedPath(p.RuntimeDir))
 	}

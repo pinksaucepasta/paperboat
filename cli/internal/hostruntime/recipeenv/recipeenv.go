@@ -359,17 +359,22 @@ func (s *Service) apply(answer machineRecipe, values map[string]string) {
 		return // unchanged since this service start: no file rewrite, no launchctl/systemctl/registry calls
 	}
 	record := Applied{TokenID: answer.TokenID, MachineID: answer.MachineID, SHA256: sum, AppliedAt: s.deps.Now().UTC()}
-	var err error
 	if want {
 		record.Names = sortedNames(values)
-		_, err = env.Install(values, manager)
 	} else {
 		record.Declined = true
-		_, err = env.Decline(manager)
 	}
-	// The record is written even after a partial failure: Remove must find what may have been applied.
-	if recErr := saveApplied(record); recErr != nil {
-		err = errors.Join(err, recErr)
+	// The record goes first: a crash or failure mid-apply still leaves Remove a record of what may be applied.
+	if err := saveApplied(record); err != nil {
+		s.deps.Log("recipe ENV: recording the apply failed; nothing changed", "error", err)
+		s.lastHash = ""
+		return
+	}
+	var err error
+	if want {
+		_, err = env.Install(values, manager)
+	} else {
+		_, err = env.Decline(manager)
 	}
 	if err != nil {
 		s.deps.Log("recipe ENV: applying failed; retrying on the next refresh", "error", err)
