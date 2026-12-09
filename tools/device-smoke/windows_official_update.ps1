@@ -51,13 +51,15 @@ try {
     $raw = [IO.File]::ReadAllBytes($bundle)
     $raw[[int]($raw.Length / 2)] = $raw[[int]($raw.Length / 2)] -bxor 0xFF
     [IO.File]::WriteAllBytes($tampered, $raw)
-    Pb update --from $tampered --json | Out-Null
-    if ($script:rc -eq 0) { throw 'tampered bundle was accepted' }
+    # --force: the bundle is the official release already installed (refused as not newer without it); force never
+    # skips the signed proof, so the tampered copy must still be refused.
+    Pb update --from $tampered --force --json | Out-Null
+    if ($script:rc -eq 0) { throw 'tampered bundle was accepted (forced)' }
     if ((Version) -ne $official) { throw 'tampered bundle changed the version' }
     Healthy 'after the tampered bundle'
     $steps.Add('tamper-refused')
-    $out = Pb update --from $bundle --json
-    if ($script:rc -ne 0) { throw "offline bundle install failed rc=$($script:rc): $($out.Trim())" }
+    $out = Pb update --from $bundle --force --json
+    if ($script:rc -ne 0) { throw "offline reinstall of the same release from the bundle (--force) failed rc=$($script:rc): $($out.Trim())" }
     if ((Version) -ne $official) { throw 'offline bundle install changed the version' }
     Healthy 'after the offline bundle install'
     $steps.Add('offline-install')

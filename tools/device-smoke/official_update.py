@@ -42,11 +42,13 @@ def update_checks(binary, password, directory):
         raw = bytearray(bundle.read_bytes())
         raw[len(raw) // 2] ^= 0xFF
         tampered.write_bytes(raw)
-    bad = result('update', '--from', str(tampered), '--json')
-    assert bad.returncode != 0, 'tampered bundle was accepted'
+    # --force: the bundle is the official release already installed, which is refused as not newer without it (and
+    # force never skips the signed proof, so the tampered copy must still be refused).
+    bad = result('update', '--from', str(tampered), '--force', '--json')
+    assert bad.returncode != 0, 'tampered bundle was accepted (forced)'
     assert version() == official and p.invoke(binary, 'doctor', '--json', timeout=60)['overall'] == 'healthy', 'tampered bundle disturbed the install'
-    good = result('update', '--from', str(bundle), '--json')
-    assert good.returncode == 0, 'offline bundle install failed rc=%s: %s' % (good.returncode, re.sub(r'\x1b\[[0-9;?]*[a-zA-Z]', '', good.stdout)[-700:])
+    good = result('update', '--from', str(bundle), '--force', '--json')
+    assert good.returncode == 0, 'offline reinstall of the same release from the bundle (--force) failed rc=%s: %s' % (good.returncode, re.sub(r'\x1b\[[0-9;?]*[a-zA-Z]', '', good.stdout)[-700:])
     assert p.invoke(binary, 'doctor', '--json', timeout=60)['overall'] == 'healthy', 'doctor unhealthy after bundle install'
     return True
 
