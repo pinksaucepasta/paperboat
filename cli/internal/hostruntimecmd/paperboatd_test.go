@@ -229,7 +229,7 @@ func TestPaperboatdUninstallStopsBothChildrenForGood(t *testing.T) {
 	}
 }
 
-// Root-only operations answer unavailable in user mode; the channel is never a URL.
+// Root-only operations answer unavailable in user mode; a recipe token is bounded.
 func TestPaperboatdRootOnlyOperations(t *testing.T) {
 	d := testPaperboatd(t, &fakePlatform{root: false})
 	ctx := context.Background()
@@ -247,15 +247,6 @@ func TestPaperboatdRootOnlyOperations(t *testing.T) {
 		t.Fatalf("update-now in user mode: %v", err)
 	}
 	root := testPaperboatd(t, &fakePlatform{root: true})
-	if err := root.SetChannel(ctx, adminapi.SetChannelArgs{Channel: "https://evil.example/pb"}); err == nil {
-		t.Fatal("set-channel took a URL")
-	}
-	if err := root.SetChannel(ctx, adminapi.SetChannelArgs{Channel: "beta"}); err != nil {
-		t.Fatal(err)
-	}
-	if data, err := os.ReadFile(statedir.UpdateDir() + "/channel"); err != nil || string(data) != "beta\n" {
-		t.Fatalf("channel file = %q, %v", data, err)
-	}
 	if err := root.RecipeBind(ctx, adminapi.RecipeBindArgs{Token: strings.Repeat("x", 5<<10)}); err == nil {
 		t.Fatal("recipe-bind took a 5 KiB token")
 	}

@@ -28,6 +28,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
@@ -652,6 +653,20 @@ func RunPaperboatd(ctx context.Context, options PaperboatdOptions, stdout, stder
 			return fail(err)
 		}
 	}
+	executable, err := os.Executable()
+	if err == nil {
+		executable, err = filepath.EvalSymlinks(executable)
+	}
+	if err != nil {
+		return fail(fmt.Errorf("resolving the pb executable failed: %w", err))
+	}
+	restart := func(context.Context) error { return syscall.Exec(executable, os.Args, os.Environ()) }
+	// First thing: a pending update that already failed to start once is rolled back before anything else runs.
+	if root {
+		if err := rootupdate.EarlyStart(ctx, restart); err != nil {
+			return fail(fmt.Errorf("checking the pending update failed: %w", err))
+		}
+	}
 	lock, held, err := lockPaperboatd()
 	if err != nil {
 		return fail(fmt.Errorf("taking the service lock failed: %w", err))
@@ -660,13 +675,6 @@ func RunPaperboatd(ctx context.Context, options PaperboatdOptions, stdout, stder
 		return fail(paperboatdRefusal("the Paperboat service is already running on this computer"))
 	}
 	defer lock.Close()
-	executable, err := os.Executable()
-	if err == nil {
-		executable, err = filepath.EvalSymlinks(executable)
-	}
-	if err != nil {
-		return fail(fmt.Errorf("resolving the pb executable failed: %w", err))
-	}
 	record, err := readOrCreateInstall(container, os.Getenv)
 	if err != nil {
 		return fail(err)

@@ -8,7 +8,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -223,6 +222,9 @@ func (d *paperboatd) hostReady(ctx context.Context) bool {
 	}
 }
 
+// updateReady is P7's ready check: the host child's "ready" line, or offline by choice (AMENDMENT 1 A2).
+func (d *paperboatd) updateReady(ctx context.Context) bool { return offline() || d.hostReady(ctx) }
+
 // waitHostReady waits until a host child reports ready or ctx ends (P7's ConfirmOrRollback).
 func (d *paperboatd) waitHostReady(ctx context.Context) bool {
 	ticker := time.NewTicker(250 * time.Millisecond)
@@ -396,20 +398,12 @@ func (d *paperboatd) RecipeRemove(ctx context.Context) error {
 	return recipeenv.Remove(ctx)
 }
 
-// updateChannels are the only channels SetChannel records; never a URL or path.
-var updateChannels = map[string]bool{"stable": true, "beta": true}
-
+// SetChannel is OpSetChannel: the updater decides which names exist (never a URL or path).
 func (d *paperboatd) SetChannel(ctx context.Context, args adminapi.SetChannelArgs) error {
 	if !d.platform.Root() {
 		return errUnavailableUserMode
 	}
-	if !updateChannels[args.Channel] {
-		return paperboatdRefusal("the update channel must be stable or beta")
-	}
-	if err := os.MkdirAll(statedir.UpdateDir(), 0o700); err != nil {
-		return err
-	}
-	return writeRootFile(filepath.Join(statedir.UpdateDir(), "channel"), []byte(args.Channel+"\n"))
+	return rootupdate.SetChannel(args.Channel)
 }
 
 // writeRootFile replaces path in root/ (root-only, so no other account can plant a link there).
@@ -455,10 +449,18 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 		d.superviseHost(ctx)
 	}()
 	if root {
-		start("update confirmation", func(ctx context.Context) error { return rootupdate.ConfirmOrRollback(ctx, d.waitHostReady) })
 		start("updater", func(ctx context.Context) error {
-			return rootupdate.Run(ctx, rootupdate.Deps{HostReady: d.hostReady, Restart: d.platform.Restart})
+			return rootupdate.Run(ctx, rootupdate.Deps{
+				Restart: d.platform.Restart,
+				// TODO(l9-p3): the machine ID and "signed in" come from the host child (paperboatd never reads
+				// user/); until then cohorts use P7's random root-owned ID and eligibility is "host child ready".
+				MachineID:    func(context.Context) (string, error) { return "", nil },
+				Eligible:     d.hostReady,
+				LoginUserSID: record.SID,
+			})
 		})
+		// After the admin socket serves and the host child was started; ready is the host child's "ready" line.
+		start("update confirmation", func(ctx context.Context) error { return rootupdate.ConfirmOrRollback(ctx, d.updateReady) })
 		start("recipe ENV", func(ctx context.Context) error {
 			return recipeenv.Run(ctx, recipeenv.Deps{ControlURL: record.ControlURL})
 		})
