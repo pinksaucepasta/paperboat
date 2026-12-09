@@ -156,3 +156,10 @@ test("a member who cannot make the team's first key is told who can", async () =
   }
   await expect(startRecording(async () => "recording_unavailable", "team-1", refused)).rejects.toThrow(recordingNeedsAdmin)
 })
+
+test("a team whose key cannot be read (suspended) answers with the machine's refusal", async () => {
+  const gone = async () => {
+    throw new ApiError(404, "recording_not_found", "The recording or team is unavailable.")
+  }
+  expect(await startRecording(async () => "recording_unavailable", "team-1", gone)).toBe("recording_unavailable")
+})

@@ -68,7 +68,8 @@ export const personalWorkspace = "personal"
 /**
  * Whose recording key a machine records with (server recordings MachinePolicy, paperboat.recording_team): its owning
  * team's; on your own personal machine shared into a team, that team's (recording_team_id); on your own unshared
- * personal machine, your personal one. Undefined for anyone else's personal machine: only its owner can make that key.
+ * personal machine, your personal one. Undefined for anyone else's personal machine: its owner's key is theirs alone,
+ * and a shared machine's team is named only to its owner (a team admin makes that key from Recordings settings).
  */
 export function recordingWorkspaceFor(
   machine: Pick<components["schemas"]["Machine"], "owner_team_id" | "owner_account" | "recording_team_id"> | undefined,
@@ -197,6 +198,8 @@ export async function startRecording(
     // A plain member's machine shared into a team: the server refuses them the team's first key (recording_forbidden),
     // whose own sentence is about replay access.
     if (error instanceof ApiError && error.code === "recording_forbidden") throw new Error(recordingNeedsAdmin)
+    // A suspended team's key cannot be read: the machine's own refusal says it best, not "this recording doesn't exist".
+    if (error instanceof ApiError && error.code === "recording_not_found") return code
     throw error
   }
   if (!made) return code
