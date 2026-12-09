@@ -34,6 +34,10 @@ type managedSSHService interface {
 	GetPendingHost(context.Context, managedssh.GetHostKeySetRequest) (managedssh.HostKeySet, error)
 }
 
+type sshCASetSigner interface {
+	SignManagedSSHCASet(wire.CASetClaims) (string, error)
+}
+
 type machineRequestVerifier interface {
 	VerifyMachineRequest(context.Context, string, []byte, string, string, []byte) (controlplane.MachineRequestClaims, error)
 }
@@ -169,7 +173,9 @@ func managedSSHHostKeysObserve(service managedSSHService, identities machineRequ
 	}
 }
 
-func managedSSHUserCAs(service managedSSHService, identities machineRequestVerifier) http.HandlerFunc {
+// managedSSHUserCAs returns the machine's CA set, also signed (wire.CASetClaims) so its root host service can verify
+// a set it is handed locally.
+func managedSSHUserCAs(service managedSSHService, identities machineRequestVerifier, signer sshCASetSigner) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, ok := readManagedSSHBody(w, r)
 		if !ok {
@@ -195,11 +201,18 @@ func managedSSHUserCAs(service managedSSHService, identities machineRequestVerif
 			writeError(w, r, http.StatusUnauthorized, "authentication_required", "Machine authentication is required.")
 			return
 		}
-		set, err := service.TrustedUserCAs(r.Context(), managedssh.UserCAsRequest{ActorUserID: claims.UserID, UserMachineID: claims.MachineID, MachineGeneration: uint64(claims.InstallationGeneration), Now: time.Now().UTC()})
+		now := time.Now().UTC()
+		generation := uint64(claims.InstallationGeneration)
+		set, err := service.TrustedUserCAs(r.Context(), managedssh.UserCAsRequest{ActorUserID: claims.UserID, UserMachineID: claims.MachineID, MachineGeneration: generation, Now: now})
 		if managedSSHError(w, r, err) {
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: wire.UserCAsDocument{Type: "ssh_user_ca_set", Version: 1, MachineID: claims.MachineID, MachineGeneration: uint64(claims.InstallationGeneration), Keys: set.Keys, Principal: set.Principal, RevokedKeyIDs: set.RevokedKeyIDs}})
+		signed, err := signer.SignManagedSSHCASet(wire.CASetClaims{Type: wire.CASetClaimType, MachineID: claims.MachineID, MachineGeneration: generation, Principal: set.Principal, Keys: set.Keys, RevokedKeyIDs: set.RevokedKeyIDs, Version: set.Version, IssuedAt: now.Unix(), ExpiresAt: now.Add(wire.MaxCASetLifetime).Unix()})
+		if err != nil {
+			writeError(w, r, http.StatusServiceUnavailable, "managed_ssh_unavailable", "Managed SSH is temporarily unavailable. Retry shortly.", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: wire.UserCAsDocument{Type: "ssh_user_ca_set", Version: 1, MachineID: claims.MachineID, MachineGeneration: generation, Keys: set.Keys, Principal: set.Principal, RevokedKeyIDs: set.RevokedKeyIDs, Signed: signed}})
 	}
 }
 

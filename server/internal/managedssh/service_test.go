@@ -43,9 +43,9 @@ func (r *fakeRepository) CertificateAuthority(_ context.Context, _ IssueCertific
 	}
 	return CertificateAuthorization{}, ErrUnavailable
 }
-func (r *fakeRepository) UserCAs(_ context.Context, _ UserCAsRequest, candidate NewUserCA) ([]UserCA, []string, error) {
+func (r *fakeRepository) UserCAs(_ context.Context, _ UserCAsRequest, candidate NewUserCA) ([]UserCA, []string, uint64, error) {
 	r.ensureCA(candidate)
-	return r.cas, r.revoked, r.err
+	return r.cas, r.revoked, 1, r.err
 }
 func (r *fakeRepository) RotateUserCA(_ context.Context, _ RotateUserCARequest, candidate NewUserCA) ([]UserCA, error) {
 	r.cas = append(r.cas, UserCA{ID: candidate.ID, State: "pending", PublicKey: candidate.PublicKey, PrivateKeyCiphertext: candidate.PrivateKeyCiphertext})

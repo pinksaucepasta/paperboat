@@ -770,7 +770,7 @@ func NewRouter(opts Options) http.Handler {
 		}
 		if opts.ManagedSSH != nil && opts.RuntimeIdentity != nil {
 			mux.HandleFunc("PUT /v1/machines/{machine_id}/ssh-host-keys", managedSSHHostKeysObserve(opts.ManagedSSH, opts.RuntimeIdentity))
-			mux.HandleFunc("POST /v1/machines/{machine_id}/ssh-user-cas", managedSSHUserCAs(opts.ManagedSSH, opts.RuntimeIdentity))
+			mux.HandleFunc("POST /v1/machines/{machine_id}/ssh-user-cas", managedSSHUserCAs(opts.ManagedSSH, opts.RuntimeIdentity, opts.MintKeys))
 		}
 		if opts.PeerIdentity != nil && opts.RuntimeIdentity != nil {
 			mux.HandleFunc("POST /v1/machine-peer-identity", machineEndpointRequest(opts.PeerIdentity, opts.RuntimeIdentity))
