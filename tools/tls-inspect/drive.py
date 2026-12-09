@@ -20,6 +20,7 @@ import secrets
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 
@@ -102,15 +103,20 @@ class Host:
         return code == 0, out
 
     def pair(self, token):
+        """The token reaches the host in a 0600 file (never argv or a log) and is removed after the pair."""
         path = f'{self.tools}/token-{secrets.token_hex(3)}'
-        if self.win:
-            script = (f'$f = {ps_quote(path)}; [IO.File]::WriteAllText($f, [Console]::In.ReadToEnd()); '
-                      f'try {{ {self.pb_cmd("pair", "--name", self.name, "--enrollment-token-file", path, "--json")} }} '
-                      'finally { Remove-Item -Force $f }')
+        if self.win:  # PowerShell -EncodedCommand over ssh does not hand stdin to the script: copy a file instead
+            with tempfile.NamedTemporaryFile('w', prefix='pbrig-token-') as local:
+                local.write(token)
+                local.flush()
+                subprocess.run(['scp', '-q', '-o', 'BatchMode=yes', local.name, f'{self.alias}:{path}'], check=True, timeout=120)
+            script = (f'try {{ {self.pb_cmd("pair", "--name", self.name, "--enrollment-token-file", path, "--json")} }} '
+                      f'finally {{ Remove-Item -Force {ps_quote(path)} }}')
+            code, out = self.run(script, timeout=600)
         else:
             script = (f'f={path}; umask 077; cat > "$f"; trap \'rm -f "$f"\' EXIT; '
                       + self.pb_cmd('pair', '--name', self.name, '--enrollment-token-file', path, '--json'))
-        code, out = self.run(script, timeout=600, input=token)
+            code, out = self.run(script, timeout=600, input=token)
         ids = MACHINE_ID.findall(out)
         self.machine_id = ids[0] if ids else None
         return code == 0, out

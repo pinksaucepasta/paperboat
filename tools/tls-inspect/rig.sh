@@ -76,6 +76,21 @@ trust_ca() {
   fi || die "step trust: the mitmproxy CA was not added to the OS store"
 }
 
+# pb's install asks a person at the Mac's screen to trust its own root (a certificate dialog nobody can answer on a
+# pool VM). Stand in for that person: approve every root pb puts in its trusted-ca directory, as `sudo security
+# add-trusted-cert` does in the dialog's name.
+trust_watch() {
+  (while :; do
+    for pem in "/Library/Application Support/Paperboat/machineguard/trusted-ca/"*.pem; do
+      [ -e "$pem" ] && ! security verify-cert -p ssl -c "$pem" -k /Library/Keychains/System.keychain >/dev/null 2>&1 &&
+        perl -e 'alarm 60; exec @ARGV' security add-trusted-cert -d -r trustRoot -p ssl -k /Library/Keychains/System.keychain "$pem" \
+          >>$D/trust-watch.log 2>&1
+    done
+    sleep 2
+  done) </dev/null >/dev/null 2>&1 &
+  echo $! >$D/trust-watch.pid
+}
+
 untrust_ca() {
   if [ "$OS" = Linux ]; then
     rm -f $CA_LINUX && update-ca-certificates --fresh >/dev/null 2>&1
@@ -206,11 +221,13 @@ up() {
   [ -e $D/mode ] && die "already up ($(cat $D/mode)); run down first"
   mkdir -p $D && echo "$mode" >$D/mode
   install_mitm; start_mitm; trust_ca; set_proxy "$mode"
+  [ "$OS" = Darwin ] && trust_watch
   if [ "$OS" = Linux ]; then fw_up_linux; else fw_up_mac; fi
   say "up: mode $mode, proxy $PROXY, PAC $PAC, log $LOG; shell settings: . $D/env.sh"
 }
 
 down() {
+  [ -s $D/trust-watch.pid ] && kill "$(cat $D/trust-watch.pid)" 2>/dev/null
   pkill -x mitmdump 2>/dev/null # by name: -f would match any command line naming it
   if [ "$OS" = Linux ]; then fw_down_linux; else fw_down_mac; fi
   untrust_ca; unset_proxy
