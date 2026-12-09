@@ -1,0 +1,95 @@
+package service
+
+// The one service (L9 contract): paperboatd runs as root, started by systemd or launchd, and is the only unit pb
+// registers on Linux and macOS. The unit text is fixed: nothing in it comes from the installing account or its
+// environment, so paperboatd never runs anything a login user could have chosen.
+
+const (
+	// PaperboatdBinary is where the installer copies pb and what the unit runs.
+	PaperboatdBinary = "/usr/local/bin/pb"
+	// PaperboatdSystemdUnit is the Linux unit name.
+	PaperboatdSystemdUnit = "paperboatd.service"
+	// PaperboatdSystemdPath is the Linux unit file.
+	PaperboatdSystemdPath = "/etc/systemd/system/paperboatd.service"
+	// PaperboatdLaunchdLabel is the macOS LaunchDaemon label (same value as DaemonLabel).
+	PaperboatdLaunchdLabel = "com.pinksaucepasta.paperboatd"
+	// PaperboatdLaunchdPath is the macOS LaunchDaemon property list.
+	PaperboatdLaunchdPath = "/Library/LaunchDaemons/com.pinksaucepasta.paperboatd.plist"
+)
+
+// PaperboatdSystemdUnitText is the whole systemd unit. KillMode=process: paperboatd stops the host child itself and
+// the sessions child must outlive a restart of the service. No NoNewPrivileges: terminals start below it and their
+// users run sudo there. StartLimitIntervalSec=0: a short crash loop must never leave the unit failed for good (that
+// would also defeat the updater's rollback).
+func PaperboatdSystemdUnitText() []byte {
+	return []byte(`[Unit]
+Description=Paperboat
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+ExecStart=` + PaperboatdBinary + ` daemon
+KillMode=process
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+`)
+}
+
+// PaperboatdLaunchdPlistText is the whole LaunchDaemon property list. AbandonProcessGroup keeps the sessions child
+// (its own process group) alive when launchd stops or restarts paperboatd. logPath is paperboatd's own log, a fixed
+// root-only path (statedir.RootDir()/paperboatd.log).
+func PaperboatdLaunchdPlistText(logPath string) []byte {
+	return []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>` + PaperboatdLaunchdLabel + `</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>` + PaperboatdBinary + `</string>
+		<string>daemon</string>
+	</array>
+	<key>UserName</key>
+	<string>root</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>AbandonProcessGroup</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+	<key>StandardOutPath</key>
+	<string>` + xmlEscape(logPath) + `</string>
+	<key>StandardErrorPath</key>
+	<string>` + xmlEscape(logPath) + `</string>
+</dict>
+</plist>
+`)
+}
+
+func xmlEscape(value string) string {
+	out := make([]byte, 0, len(value))
+	for i := 0; i < len(value); i++ {
+		switch c := value[i]; c {
+		case '&':
+			out = append(out, "&amp;"...)
+		case '<':
+			out = append(out, "&lt;"...)
+		case '>':
+			out = append(out, "&gt;"...)
+		case '"':
+			out = append(out, "&quot;"...)
+		default:
+			out = append(out, c)
+		}
+	}
+	return string(out)
+}

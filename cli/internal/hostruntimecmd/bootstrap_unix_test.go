@@ -381,39 +381,6 @@ func TestInstallHelperCommandCommitsRegularExecutableReplacement(t *testing.T) {
 	}
 }
 
-func TestRemoveSystemHelperCommandOnlyRemovesCanonicalSymlink(t *testing.T) {
-	for name, target := range map[string]struct {
-		target  string
-		removed bool
-	}{
-		"canonical": {target: systemWorkerExecutable(), removed: true},
-		"unrelated": {target: "/tmp/user-helper", removed: false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			home := t.TempDir()
-			t.Setenv("HOME", home)
-			directory := filepath.Join(home, ".local", "bin")
-			if err := os.MkdirAll(directory, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			commandPath := filepath.Join(directory, "pb")
-			if err := os.Symlink(target.target, commandPath); err != nil {
-				t.Fatal(err)
-			}
-			if err := removeSystemWorkerCommand(); err != nil {
-				t.Fatal(err)
-			}
-			_, err := os.Lstat(commandPath)
-			if target.removed && !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("canonical command remains: %v", err)
-			}
-			if !target.removed && err != nil {
-				t.Fatalf("unrelated command removed: %v", err)
-			}
-		})
-	}
-}
-
 func structuralHTTPStatus(err error) int {
 	var status interface{ DiagnosticStatus() int }
 	if errors.As(err, &status) {
