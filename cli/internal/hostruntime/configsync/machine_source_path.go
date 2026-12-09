@@ -1,15 +1,12 @@
 package configsync
 
 import (
-	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
-	"runtime"
+	"path/filepath"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// DefaultMachineSourcePath is the single authoritative configuration file for this user and machine.
+// DefaultMachineSourcePath is the single authoritative configuration file for this machine, in statedir.ConfigDir().
 func DefaultMachineSourcePath() (string, error) {
-	name := "Paperboat/config-sync.jsonc"
-	if runtime.GOOS == "linux" {
-		name = "paperboat/config-sync.jsonc"
-	}
-	return userpaths.Config(name)
+	return filepath.Join(statedir.ConfigDir(), "config-sync.jsonc"), nil
 }

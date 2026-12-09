@@ -39,16 +39,26 @@ func validateServerConfig(config ServerConfig) error {
 	return nil
 }
 
+// defaultReadAuthorizer admits the login user (the owner the host child runs as), LocalSystem (paperboatd) and an
+// elevated member of Administrators (an administrator terminal); every other account is refused.
 func defaultReadAuthorizer(config ServerConfig) ReadAuthorizer {
-	return func(peer Peer) bool { return peer.SID == config.OwnerSID || peer.SID == systemSID }
+	return func(peer Peer) bool { return WorkPeerAllowed(peer, config) }
+}
+
+// WorkPeerAllowed is the work pipe's rule: the login user, SYSTEM, or an elevated administrator.
+func WorkPeerAllowed(peer Peer, config ServerConfig) bool {
+	return peer.SID != "" && (peer.SID == config.OwnerSID || peer.SID == systemSID || peer.Admin)
 }
 
 // listen creates a byte-mode pipe with a protected DACL. This is the mode
 // required for HTTP/1.1 request/response framing; hijacked peer and transfer
 // streams remain full-duplex and retain their existing cancellation behavior.
-// The only allowed principals are the enrolled user and LocalSystem.
-// pipeListener also checks the client process ID and token SID before HTTP
-// sees the connection. go-winio v0.6.2 creates pipes with
+// The allowed principals are the login user, LocalSystem and elevated
+// administrators (WorkPeerAllowed); pipeListener checks the client process ID
+// and token before HTTP sees the connection. go-winio creates the first pipe
+// instance with FILE_CREATE (NtCreateNamedPipeFile), the native form of
+// FILE_FLAG_FIRST_PIPE_INSTANCE: if another account already holds the name,
+// listen fails instead of joining its pipe. go-winio v0.6.2 creates pipes with
 // FILE_PIPE_REJECT_REMOTE_CLIENTS, so network clients are rejected by Windows
 // before an accept reaches this code.
 func (s *Server) listen(context.Context) (net.Listener, error) {
@@ -73,7 +83,7 @@ func validSID(value string) bool {
 }
 
 func pipeSecurityDescriptor(ownerSID string) string {
-	return "O:" + ownerSID + "D:P(A;;GWGR;;;SY)(A;;GWGR;;;" + ownerSID + ")"
+	return "O:" + ownerSID + "D:P(A;;GWGR;;;SY)(A;;GWGR;;;BA)(A;;GWGR;;;" + ownerSID + ")"
 }
 
 type pipeListener struct {
@@ -88,7 +98,7 @@ func (l *pipeListener) Accept() (net.Conn, error) {
 			return nil, err
 		}
 		peer, err := windowsPeerIdentity(connection)
-		if err != nil || peer.SID != l.ownerSID && peer.SID != systemSID {
+		if err != nil || !WorkPeerAllowed(peer, ServerConfig{OwnerSID: l.ownerSID}) {
 			_ = connection.Close()
 			continue
 		}
@@ -116,19 +126,21 @@ func windowsPeerIdentity(connection net.Conn) (Peer, error) {
 	if pid == 0 {
 		return Peer{}, ErrPermission
 	}
-	ownerSID, err := windowsNamedPipeClientSID(pipeHandle)
+	ownerSID, admin, err := windowsNamedPipeClientSID(pipeHandle)
 	if err != nil {
 		return Peer{}, errors.Join(ErrPermission, err)
 	}
-	return Peer{UID: -1, GID: -1, PID: int(pid), SID: ownerSID}, nil
+	return Peer{UID: -1, GID: -1, PID: int(pid), SID: ownerSID, Admin: admin}, nil
 }
 
 var advapi32 = windows.NewLazySystemDLL("advapi32.dll")
 var impersonateNamedPipeClientProc = advapi32.NewProc("ImpersonateNamedPipeClient")
 
-func windowsNamedPipeClientSID(pipe windows.Handle) (string, error) {
+// windowsNamedPipeClientSID is the client token's user and whether it is an elevated member of Administrators
+// (CheckTokenMembership on the impersonation token: false for an administrator's filtered, unelevated token).
+func windowsNamedPipeClientSID(pipe windows.Handle) (string, bool, error) {
 	if pipe == 0 {
-		return "", ErrPermission
+		return "", false, ErrPermission
 	}
 
 	// Impersonation changes thread-local security state. Keep the complete
@@ -138,9 +150,9 @@ func windowsNamedPipeClientSID(pipe windows.Handle) (string, error) {
 	result, _, callErr := impersonateNamedPipeClientProc.Call(uintptr(pipe))
 	if result == 0 {
 		if callErr != nil {
-			return "", callErr
+			return "", false, callErr
 		}
-		return "", ErrPermission
+		return "", false, ErrPermission
 	}
 	defer func() {
 		// Returning an impersonated thread to the Go scheduler would leak the
@@ -154,16 +166,20 @@ func windowsNamedPipeClientSID(pipe windows.Handle) (string, error) {
 	var token windows.Token
 	openErr := windows.OpenThreadToken(windows.CurrentThread(), windows.TOKEN_QUERY, true, &token)
 	if openErr != nil {
-		return "", openErr
+		return "", false, openErr
 	}
 	defer token.Close()
 
 	user, err := token.GetTokenUser()
 	if err != nil {
-		return "", errors.Join(ErrPermission, err)
+		return "", false, errors.Join(ErrPermission, err)
 	}
 	if user == nil || user.User.Sid == nil || !user.User.Sid.IsValid() {
-		return "", ErrPermission
+		return "", false, ErrPermission
 	}
-	return user.User.Sid.String(), nil
+	admin := false
+	if administrators, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid); err == nil {
+		admin, _ = token.IsMember(administrators)
+	}
+	return user.User.Sid.String(), admin, nil
 }

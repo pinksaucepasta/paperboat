@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -11,6 +10,7 @@ import (
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/spf13/cobra"
@@ -102,7 +102,7 @@ func doctorMachineRecord(ctx context.Context, command *cobra.Command, machineID 
 }
 
 func renewalRefusedInState() bool {
-	root := strings.TrimSpace(os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT"))
+	root := statedir.UserOverride("PAPERBOAT_RUNTIME_STATE_ROOT")
 	if root == "" {
 		var err error
 		if root, err = helperconfig.DefaultStateRoot(os.Getenv); err != nil {

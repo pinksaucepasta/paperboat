@@ -76,10 +76,10 @@ func mainExit() (exitCode int) {
 		cancel()
 		<-signalDone
 	}()
-	// The operator gate runs before anything writes per-user state (DNS file, diagnostics) and regardless of any
-	// command's own PersistentPreRunE.
-	if err := earlyOperatorGate(os.Args[1:]); err != nil {
-		return reportOperatorGateRefusal(os.Args[1:], err, os.Stdout, os.Stderr)
+	// A root CLI continues as the login user before anything reads or writes state (DNS file, diagnostics, config),
+	// so `sudo pb X` is `pb X`. Admin commands stay root.
+	if err := becomeLoginUserUnlessAdmin(os.Args[1:]); err != nil {
+		return reportLoginUserFailure(os.Args[1:], err, os.Stdout, os.Stderr)
 	}
 	dnsfile.Open(localapi.DNSFile())
 	reporter := errorreport.FromEnvironment()
@@ -421,9 +421,6 @@ recovery instructions before retrying an operation that may have created resourc
 	root.PersistentFlags().Bool("no-customization", false, "ignore local shortcuts, command defaults, and TUI preferences")
 	root.SetHelpCommand(newCLIHelpCommand(root))
 	root.PersistentPreRunE = func(command *cobra.Command, args []string) error {
-		if err := enforceOperatorGate(command); err != nil {
-			return err
-		}
 		if err := command.ValidateRequiredFlags(); err != nil {
 			return invocationError(err)
 		}

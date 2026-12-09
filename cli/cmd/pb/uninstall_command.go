@@ -51,36 +51,15 @@ func uninstallCommand() *cobra.Command {
 				command.SetOut(io.Discard)
 				command.SetErr(io.Discard)
 			}
-			// Root also removes the operator account's own files: its sign-in and Inbox are read from that account's home,
-			// and root's own steps use root's home even when sudo kept the operator's.
-			operator := findUninstallOperator()
-			leaveOperator := func() {}
-			if operator != nil {
-				leaveOperator = operator.enter()
-			}
+			// TODO(l9-p4): uninstall becomes OpUninstall on the admin socket, then hostinstall.Uninstall (P5/P6).
 			endRecord := hostruntimecmd.StartWaitStep(command.ErrOrStderr(), "Removing this computer from your account...")
-			var serverRecordNotice string
-			if operator != nil {
-				serverRecordNotice = removeServerRecordAsOperator(command, *operator)
-			} else {
-				serverRecordNotice = removeOwnServerRecord(actionContext(command, nil))
-			}
+			serverRecordNotice := removeOwnServerRecord(actionContext(command, nil))
 			endRecord(serverRecordNotice == "")
 			if serverRecordNotice != "" && !jsonOutput {
 				fmt.Fprintln(command.ErrOrStderr(), serverRecordNotice)
 			}
-			var operatorInboxes []string
-			var operatorInboxErr error
-			if operator != nil {
-				operatorInboxes, operatorInboxErr = uninstallInboxPaths(command)
-				leaveOperator()
-				if root := lookupUninstallAccount(0); root != nil {
-					defer root.enter()()
-				}
-			}
 			rootInboxes, inboxErr := uninstallInboxPaths(command)
-			preservedInboxes := append(append([]string(nil), rootInboxes...), operatorInboxes...)
-			inboxErr = errors.Join(inboxErr, operatorInboxErr)
+			preservedInboxes := append([]string(nil), rootInboxes...)
 			foreign := foreignPathsOf(command, preservedInboxes)
 			executable, executableErr := os.Executable()
 			home, homeErr := os.UserHomeDir()
@@ -92,7 +71,7 @@ func uninstallCommand() *cobra.Command {
 			productStatusPath := ""
 			daemonStopConfirmed := false
 			runtimePurged := false
-			var removedByName, rootKept []string
+			var removedByName []string
 			// The steps' own lines go through the running step; the step lines themselves use the real stderr.
 			progress, stdout := command.ErrOrStderr(), command.OutOrStdout()
 			route := &stepOutput{}
@@ -180,12 +159,7 @@ func uninstallCommand() *cobra.Command {
 						return nil
 					}
 					return removeUserStateAfterSystemPurge(daemonStopConfirmed, runtimePurged, func() error {
-						err := purgeUserPaperboatState(command, preservedInboxes)
-						if operator != nil {
-							rootKept = settleInboxes(rootInboxes) // settled while this process can still read root's home
-							err = errors.Join(err, removeOperatorState(command, *operator, preservedInboxes))
-						}
-						return err
+						return purgeUserPaperboatState(command, preservedInboxes)
 					})
 				}},
 			})
@@ -202,12 +176,7 @@ func uninstallCommand() *cobra.Command {
 					return uninstallCleanupError{err: uninstallStepFailure{name: uninstallSystemRuntimeStep, err: err}}
 				}
 			}
-			var keptInboxes []string
-			if operator != nil {
-				keptInboxes = append(rootKept, settleInboxes(operatorInboxes)...)
-			} else {
-				keptInboxes = settleInboxes(preservedInboxes)
-			}
+			keptInboxes := settleInboxes(preservedInboxes)
 			if jsonOutput {
 				result := uninstallJSONResult(hostname, removedByName)
 				if len(keptInboxes) > 0 {
@@ -246,12 +215,6 @@ func uninstallCommand() *cobra.Command {
 	command.Flags().String("state-root", "", "additional Paperboat runtime state directory to remove")
 	addYesFlags(command, "remove without asking")
 	command.Flags().Bool("json", false, "print JSON")
-	// What root's uninstall runs as the operator: it prints why the record stays, nothing when it is gone.
-	command.AddCommand(&cobra.Command{Use: operatorServerRecordName, Hidden: true, Args: commandArgs(cobra.NoArgs),
-		RunE: func(command *cobra.Command, _ []string) error {
-			_, err := io.WriteString(command.OutOrStdout(), removeOwnServerRecord(actionContext(command, nil)))
-			return err
-		}})
 	return command
 }
 

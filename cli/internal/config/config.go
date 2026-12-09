@@ -15,7 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
-	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
 // EnvConfigPath overrides the config file location when set.
@@ -229,17 +229,13 @@ func (c *Config) TelemetryPath() string {
 	return filepath.Join(filepath.Dir(c.path), "telemetry.jsonl")
 }
 
-// DefaultPath resolves the config path from the env override or the user's
-// config dir (~/.config/paperboat/config.json on Unix).
+// DefaultPath is the machine's config file, statedir.ConfigDir()/config.json. PAPERBOAT_CONFIG overrides it only
+// for a process that is not root (statedir.UserOverride).
 func DefaultPath() (string, error) {
-	if p := os.Getenv(EnvConfigPath); p != "" {
-		return filepath.Abs(p) // the user service is registered with this path and refuses a relative one
+	if p := statedir.UserOverride(EnvConfigPath); p != "" {
+		return filepath.Abs(p)
 	}
-	path, err := userpaths.Config("paperboat/config.json")
-	if err != nil {
-		return "", safeConfigCause("user config location could not be resolved", err)
-	}
-	return path, nil
+	return filepath.Join(statedir.ConfigDir(), "config.json"), nil
 }
 
 // Load reads the config at path (or DefaultPath when path is empty). A missing
