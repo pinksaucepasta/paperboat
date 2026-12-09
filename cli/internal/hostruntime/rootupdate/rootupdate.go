@@ -506,7 +506,10 @@ func validRelease(release Release) error {
 
 // candidate is a staged, fully verified binary: version is what it reports (a release version, or the label of a
 // supplied build) and sha256 is the digest of the staged bytes.
-type candidate struct{ staged, version, sha256 string }
+type candidate struct{ staged, version, sha256, source string }
+
+// sourceSupplied marks an update installed from a file the administrator supplied.
+const sourceSupplied = "supplied"
 
 // apply installs a signed release: stage and verify the download, then install.
 func (u *Updater) apply(ctx context.Context, source Source, release Release) (Outcome, error) {
@@ -553,8 +556,9 @@ func (u *Updater) install(to string, prepare func(binary string) (candidate, err
 		return Outcome{}, ErrInProgress
 	}
 	from := u.deps.Version
+	var source, digest string // known once the candidate is staged
 	fail := func(err error) (Outcome, error) {
-		u.record(Outcome{Result: "failed", From: from, To: to, Error: err.Error()})
+		u.record(Outcome{Result: "failed", From: from, To: to, Error: err.Error(), Source: source, SHA256: digest})
 		return Outcome{}, err
 	}
 	if u.deps.Restart == nil {
@@ -574,13 +578,13 @@ func (u *Updater) install(to string, prepare func(binary string) (candidate, err
 	if err != nil {
 		return fail(err)
 	}
-	to = next.version
+	to, source, digest = next.version, next.source, next.sha256
 	defer os.Remove(next.staged) // a no-op after the swap renamed it
 	previousDigest, previousLength, err := savePrevious(binary)
 	if err != nil {
 		return fail(fmt.Errorf("keeping the previous version: %w", err))
 	}
-	pending := Pending{From: from, To: to, At: u.now(), SHA256: next.sha256, PreviousSHA256: previousDigest, PreviousLength: previousLength}
+	pending := Pending{From: from, To: to, At: u.now(), SHA256: next.sha256, Source: next.source, PreviousSHA256: previousDigest, PreviousLength: previousLength}
 	if err := writeJSON(pendingName, pending); err != nil {
 		return fail(err)
 	}
@@ -596,7 +600,7 @@ func (u *Updater) install(to string, prepare func(binary string) (candidate, err
 		_ = removeState(pendingName)
 		return fail(err)
 	}
-	outcome := Outcome{Result: "restarting", From: from, To: to}
+	outcome := Outcome{Result: "restarting", From: from, To: to, Source: source, SHA256: digest}
 	u.record(outcome)
 	outcome.At = u.now()
 	u.deps.Log.Info("update installed; restarting", "from", from, "to", to)
@@ -698,7 +702,7 @@ func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Cont
 		// The new binary is not what runs: the replace did not happen, or a rollback finished before the record
 		// was cleared.
 		_ = removeState(pendingName)
-		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Error: "version " + pending.To + " did not start; " + u.deps.Version + " is running"})
+		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: "version " + pending.To + " did not start; " + u.deps.Version + " is running"})
 		return nil
 	}
 	if pending.Starts >= rollbackStarts {
@@ -732,7 +736,7 @@ func (u *Updater) confirm(pending Pending, message string) error {
 	if err := removeState(pendingName); err != nil {
 		return err
 	}
-	u.record(Outcome{Result: "updated", From: pending.From, To: pending.To})
+	u.record(Outcome{Result: "updated", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256})
 	u.deps.Log.Info(message, "from", pending.From, "to", pending.To)
 	return nil
 }
@@ -851,13 +855,13 @@ func (u *Updater) rollback(ctx context.Context, binary string, pending Pending, 
 	}
 	if err := installBinary(PreviousBinary(), binary, pending.PreviousLength, pending.PreviousSHA256, pending.To); err != nil {
 		// Keep pending: the next start tries again (Starts keeps growing, so it rolls back at once).
-		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Error: reason + "; " + ErrRestoreFailed.Error() + ": " + err.Error()})
+		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: reason + "; " + ErrRestoreFailed.Error() + ": " + err.Error()})
 		return errors.Join(ErrRestoreFailed, err)
 	}
 	if err := removeState(pendingName); err != nil {
 		u.deps.Log.Warn("pending update record not removed", "error", err)
 	}
-	u.record(Outcome{Result: "rolled_back", From: pending.From, To: pending.To, Error: reason})
+	u.record(Outcome{Result: "rolled_back", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: reason})
 	if u.deps.Restart == nil {
 		return errors.Join(ErrRolledBack, ErrNoRestart)
 	}

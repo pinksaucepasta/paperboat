@@ -49,8 +49,13 @@ func (h *harness) refuse(path string, force bool, want error) {
 	if entries, _ := os.ReadDir(filepath.Dir(h.binary)); len(entries) != 1 {
 		h.t.Fatalf("staging left in the install directory: %v", entries)
 	}
-	if last, _ := readLast(); last == nil || last.Result != "failed" {
+	last, _ := readLast()
+	if last == nil || last.Result != "failed" {
 		h.t.Fatalf("last = %+v", last)
+	}
+	// Status is readable by every local account: the supplied path is not in it.
+	if strings.Contains(last.Error, path) || strings.Contains(last.Error, filepath.Dir(path)) {
+		h.t.Fatalf("last.json error names the supplied path: %q", last.Error)
 	}
 }
 
@@ -76,6 +81,9 @@ func TestApplySuppliedReplacesBinaryKeepsPreviousRecordsPendingAndRestarts(t *te
 	pending, err := readPending()
 	if err != nil || pending == nil || pending.From != oldVersion || pending.To != devVersion || pending.SHA256 != hex.EncodeToString(sum[:]) || pending.PreviousLength != int64(len("old binary")) {
 		t.Fatalf("pending = %+v, %v", pending, err)
+	}
+	if last, _ := readLast(); last == nil || last.Source != "supplied" || last.SHA256 != hex.EncodeToString(sum[:]) || strings.Contains(string(raw), path) {
+		t.Fatalf("last = %+v (outcome %s)", last, raw)
 	}
 	if got := h.read(path); got != "supplied binary" || h.source.fetches() != 0 {
 		t.Fatalf("supplied file %q, %d downloads", got, h.source.fetches())

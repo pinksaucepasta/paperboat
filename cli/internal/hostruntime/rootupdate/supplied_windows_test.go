@@ -4,7 +4,9 @@ package rootupdate
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows"
@@ -69,4 +71,28 @@ func TestOpenSuppliedChecksTheOwnerOfTheHandle(t *testing.T) {
 		t.Fatal(err)
 	}
 	file.Close()
+}
+
+// A junction in any directory above the file is refused, whoever owns the file.
+func TestOpenSuppliedRefusesAJunctionAbovePath(t *testing.T) {
+	root := t.TempDir()
+	real := filepath.Join(root, "real")
+	if err := os.Mkdir(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(real, "pb-supplied"), []byte("supplied binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, real).CombinedOutput(); err != nil {
+		t.Skipf("cannot make a junction here: %v: %s", err, out)
+	}
+	file, err := openSupplied(filepath.Join(link, "pb-supplied"))
+	if err == nil {
+		file.Close()
+		t.Fatal("a path through a junction was opened")
+	}
+	if !strings.Contains(err.Error(), "junction") {
+		t.Fatalf("err = %v, want the junction refusal", err)
+	}
 }

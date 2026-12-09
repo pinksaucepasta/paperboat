@@ -3,6 +3,7 @@
 package rootupdate
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,7 +18,7 @@ import (
 // no second name.
 func openSupplied(path string) (*os.File, error) {
 	if path != filepath.Clean(path) {
-		return nil, fmt.Errorf("%s is not a clean absolute path", path)
+		return nil, errors.New("the path is not clean and absolute")
 	}
 	// Links in the path itself (macOS /tmp, /var) are resolved once; the resolved directories are what is checked.
 	dir, err := filepath.EvalSymlinks(filepath.Dir(path))
@@ -39,11 +40,11 @@ func openSupplied(path string) (*os.File, error) {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	switch {
 	case !ok || !usermode.TrustedOwner(stat.Uid):
-		err = fmt.Errorf("%s is not owned by root", path)
+		err = errors.New("the file is not owned by root")
 	case info.Mode().Perm()&0o022 != 0:
-		err = fmt.Errorf("%s is writable by others", path)
+		err = errors.New("the file is writable by others")
 	case stat.Nlink != 1:
-		err = fmt.Errorf("%s has more than one name", path)
+		err = errors.New("the file has more than one name")
 	}
 	if err != nil {
 		file.Close()

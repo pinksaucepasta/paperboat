@@ -36,6 +36,7 @@ type Pending struct {
 	To     string    `json:"to"`
 	At     time.Time `json:"at"`
 	SHA256 string    `json:"sha256,omitempty"` // the new binary's signed digest
+	Source string    `json:"source,omitempty"` // sourceSupplied for `pb update --from`
 	// PreviousSHA256 / PreviousLength identify pb.previous; the rollback restores only exactly those bytes.
 	PreviousSHA256 string `json:"previous_sha256"`
 	PreviousLength int64  `json:"previous_length"`
@@ -54,6 +55,10 @@ type Outcome struct {
 	To     string    `json:"to,omitempty"`
 	At     time.Time `json:"at"`
 	Error  string    `json:"error,omitempty"`
+	// Source is "supplied" for a build installed with `pb update --from` (empty for a release); SHA256 is the new
+	// binary's digest. The supplied file's path is never recorded: status is readable by every local account.
+	Source string `json:"source,omitempty"`
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // Status is OpUpdateState's result.
