@@ -166,7 +166,7 @@ func TestKeepAwakeOpDrivesTheApplier(t *testing.T) {
 	if err := user.KeepAwake(context.Background(), adminapi.KeepAwakeArgs{On: true}); err == nil {
 		t.Fatal("keep-awake in user mode was accepted")
 	}
-	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{Principal: "alice"}); err != errNoSSHKeys {
+	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{Signed: "header.claims.signature"}); err != errNoSSHKeys {
 		t.Fatalf("authorized keys on Unix: %v", err)
 	}
 }

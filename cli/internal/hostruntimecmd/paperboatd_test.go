@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
+	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
 
 type fakeHost struct {
@@ -330,12 +331,12 @@ func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
 	platform := &sshPlatform{fakePlatform: &fakePlatform{root: true}}
 	d := testPaperboatd(t, platform.fakePlatform)
 	d.platform = platform
-	args := adminapi.SSHAuthorizedKeysArgs{Keys: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICnkiJ/UtZwiQ/0tyocQJvewUNn9R0LuiKNQOxRYt+jK"}, Principal: "alice"}
-	if err := d.SSHAuthorizedKeys(context.Background(), args); err != nil || platform.got.Principal != "alice" {
+	args := adminapi.SSHAuthorizedKeysArgs{Signed: "header.claims.signature"}
+	if err := d.SSHAuthorizedKeys(context.Background(), args); err != nil || platform.got.Signed != args.Signed {
 		t.Fatalf("reconcile: %v (%+v)", err, platform.got)
 	}
-	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{Keys: make([]string, 65), Principal: "alice"}); err == nil {
-		t.Fatal("65 keys were accepted")
+	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{Signed: strings.Repeat("a", wire.MaxCASetTokenBytes+1)}); err == nil {
+		t.Fatal("an oversized CA set was accepted")
 	}
 	plain := testPaperboatd(t, &fakePlatform{root: true})
 	if err := plain.SSHAuthorizedKeys(context.Background(), args); !errors.Is(err, errNoSSHKeys) {

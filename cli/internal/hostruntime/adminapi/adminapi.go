@@ -16,6 +16,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
+	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
 
 // Op names one admin operation.
@@ -107,11 +109,11 @@ type UpdateSettingsArgs struct {
 	LocalTime string `json:"local_time,omitempty"`
 }
 
-// SSHAuthorizedKeysArgs: at most 64 keys of at most 8 KiB, each an SSH public key; Principal names the account.
+// SSHAuthorizedKeysArgs carries the server-signed managed-SSH CA set (shared/managedssh CASetClaims, a compact JWT)
+// that replaces the previous one. paperboatd verifies it before writing anything, so the login user cannot invent a
+// CA, empty the revocation list or replay an older set. Empty Signed removes every managed CA and revocation.
 type SSHAuthorizedKeysArgs struct {
-	Keys      []string `json:"keys"`
-	Principal string   `json:"principal"`
-	Revoked   []string `json:"revoked,omitempty"`
+	Signed string `json:"signed,omitempty"`
 }
 
 type ResetArgs struct {
@@ -179,5 +181,5 @@ type RoleError struct {
 func (e *RoleError) Error() string { return e.Message }
 func (e *RoleError) Unwrap() error { return ErrRoleRequired }
 
-// MaxMessage bounds a request or response body.
-const MaxMessage = 64 << 10
+// MaxMessage bounds a request or response body. The largest is the signed managed-SSH CA set.
+const MaxMessage = wire.MaxCASetTokenBytes + 64<<10

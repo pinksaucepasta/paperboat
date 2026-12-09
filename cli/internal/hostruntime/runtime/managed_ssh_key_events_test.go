@@ -23,7 +23,7 @@ func TestManagedSSHRequiresMachineAccessSubscription(t *testing.T) {
 		wantError bool
 	}{{"missing", nil, true}, {"subscribed", subscriptions[0], false}} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := newProductionManagedSSH("https://example.test", nil, registration, func() (runtimeidentity.Registration, error) { return registration, nil }, revocationTestAuth{}, 1, 0, newMachineCapabilityController(nil), tc.events, nil)
+			_, _, err := newProductionManagedSSH("https://example.test", nil, registration, func() (runtimeidentity.Registration, error) { return registration, nil }, revocationTestAuth{}, testManagedSSHCASets(t), 1, 0, newMachineCapabilityController(nil), tc.events, nil)
 			if tc.wantError {
 				if !errors.Is(err, ErrProductionInvalid) {
 					t.Fatalf("missing subscription error = %v", err)
@@ -88,7 +88,7 @@ func TestManagedSSHFollowsASavedPort(t *testing.T) {
 	saved := runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 1, SSHUser: "owner", SSHPort: firstPort}
 	registration := saved
 	_, subscriptions, _ := eventstest.Start(t, time.Hour, machineevents.TopicMachineAccess)
-	host, service, err := newProductionManagedSSH("https://example.test", nil, registration, func() (runtimeidentity.Registration, error) { return saved, nil }, revocationTestAuth{}, 1, 7, newMachineCapabilityController(nil), subscriptions[0], nil)
+	host, service, err := newProductionManagedSSH("https://example.test", nil, registration, func() (runtimeidentity.Registration, error) { return saved, nil }, revocationTestAuth{}, testManagedSSHCASets(t), 1, 7, newMachineCapabilityController(nil), subscriptions[0], nil)
 	if err != nil {
 		t.Fatal(err)
 	}

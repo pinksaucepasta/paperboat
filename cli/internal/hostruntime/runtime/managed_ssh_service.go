@@ -57,8 +57,8 @@ func warnManagedSSHOff(message string, args ...any) {
 	}
 }
 
-func newProductionManagedSSH(controlURL string, transport http.RoundTripper, registration runtimeidentity.Registration, registered func() (runtimeidentity.Registration, error), identity managedSSHIdentitySource, generation uint64, workerEpoch uint64, gate server.CapabilityGate, keyEvents *machineevents.Subscription, audit managedssh.SessionAudit) (*managedssh.Host, Service, error) {
-	if registration.MachineID == "" || registration.InstallationGeneration < 1 || identity == nil || generation == 0 || gate == nil || keyEvents == nil {
+func newProductionManagedSSH(controlURL string, transport http.RoundTripper, registration runtimeidentity.Registration, registered func() (runtimeidentity.Registration, error), identity managedSSHIdentitySource, caSets *managedSSHCASets, generation uint64, workerEpoch uint64, gate server.CapabilityGate, keyEvents *machineevents.Subscription, audit managedssh.SessionAudit) (*managedssh.Host, Service, error) {
+	if registration.MachineID == "" || registration.InstallationGeneration < 1 || identity == nil || caSets == nil || generation == 0 || gate == nil || keyEvents == nil {
 		return nil, nil, ErrProductionInvalid
 	}
 	if registration.SSHUser == "" && registration.SSHPort == 0 {
@@ -74,7 +74,7 @@ func newProductionManagedSSH(controlURL string, transport http.RoundTripper, reg
 		return nil, nil, err
 	}
 	service := &managedSSHService{gate: gate, interval: 5 * time.Second, timeout: 45 * time.Second, cleanup: func(ctx context.Context) error { return cleanupProductionManagedSSH(ctx, registration) }, initialize: func(ctx context.Context) (Service, error) {
-		return initializeProductionManagedSSH(ctx, host, controlURL, transport, currentSSHPort(registration, registered), identity, generation, workerEpoch, keyEvents)
+		return initializeProductionManagedSSH(ctx, host, controlURL, transport, currentSSHPort(registration, registered), identity, caSets, generation, workerEpoch, keyEvents)
 	}}
 	service.answered = true
 	service.probe = func(ctx context.Context) (bool, error) {

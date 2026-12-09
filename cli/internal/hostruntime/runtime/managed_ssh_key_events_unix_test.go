@@ -39,7 +39,7 @@ func TestManagedSSHKeysAreFetchedOnlyWhenAChangeIsPublished(t *testing.T) {
 
 	key := managedSSHTestPublicKey(t)
 	client := &rotatingManagedSSHClient{keys: [][]string{{key}}}
-	service := &managedSSHKeyReconciler{client: client, identity: &refreshingManagedSSHIdentity{}, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 9, publicKeys: []string{key}, readPublicKeys: func() ([]string, error) { return []string{key}, nil }, home: managedSSHRuntimeTestHome(t), ownerUID: uint32(os.Getuid()), interval: 10 * time.Millisecond, timeout: time.Second, events: events}
+	service := &managedSSHKeyReconciler{caSets: testManagedSSHCASets(t), client: client, identity: &refreshingManagedSSHIdentity{}, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 9, publicKeys: []string{key}, readPublicKeys: func() ([]string, error) { return []string{key}, nil }, home: managedSSHRuntimeTestHome(t), ownerUID: uint32(os.Getuid()), interval: 10 * time.Millisecond, timeout: time.Second, events: events}
 	if err := service.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}

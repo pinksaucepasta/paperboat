@@ -26,8 +26,10 @@ import (
 
 type managedSSHKeyReconciler struct {
 	// host refuses the revoked certificates' sessions in its bridge (managedssh.Host.SetRevoked).
-	host             *managedssh.Host
-	client           managedSSHControlClient
+	host   *managedssh.Host
+	client managedSSHControlClient
+	// caSets verifies the server-signed CA set before any of it is used and refuses an older one than was applied.
+	caSets           *managedSSHCASets
 	identity         managedSSHIdentitySource
 	registration     runtimeidentity.Registration
 	workerGeneration uint64
@@ -61,7 +63,7 @@ type managedSSHKeyReconciler struct {
 }
 
 func (s *managedSSHKeyReconciler) Start(ctx context.Context) error {
-	if ctx == nil || s.client == nil || s.identity == nil || s.registration.MachineID == "" || s.registration.InstallationGeneration < 1 || s.workerGeneration == 0 || len(s.publicKeys) == 0 || s.home == "" || s.interval <= 0 || s.timeout <= 0 {
+	if ctx == nil || s.client == nil || s.caSets == nil || s.identity == nil || s.registration.MachineID == "" || s.registration.InstallationGeneration < 1 || s.workerGeneration == 0 || len(s.publicKeys) == 0 || s.home == "" || s.interval <= 0 || s.timeout <= 0 {
 		return ErrProductionInvalid
 	}
 	s.mu.Lock()
@@ -156,6 +158,10 @@ func (s *managedSSHKeyReconciler) reconcile(ctx context.Context) error {
 	sequence := s.sequence.Add(1)
 	suffix := s.registration.MachineID + "-" + strconv.FormatUint(uint64(s.registration.InstallationGeneration), 10) + "-" + strconv.FormatUint(s.workerGeneration, 10) + "-refresh-" + strconv.FormatUint(sequence, 10)
 	keys, active, err := reconcileManagedSSHAuthorityWithOperations(ctx, s.client, s.identity, s.registration, s.observationGeneration(), s.publicKeys, "managed-ssh-observe-"+suffix, "managed-ssh-keys-"+suffix)
+	var set *managedSSHCASet // nil: the host keys are neither active nor pending, so no CA is trusted
+	if err == nil && keys.Signed != "" {
+		set, err = s.caSets.verify(ctx, keys.Signed, s.registration)
+	}
 	s.hostKeyInUse.Store(hostKeysInUseElsewhere(err))
 	if s.hostKeyInUse.Load() {
 		s.refusedAt = time.Now()
@@ -170,15 +176,22 @@ func (s *managedSSHKeyReconciler) reconcile(ctx context.Context) error {
 		if !s.hostKeyInUse.Load() && retryableManagedSSHAuthorityError(err) {
 			return &managedSSHAuthorityUnavailable{cause: err}
 		}
-		_, cleanupErr := reconcilePlatformAuthorizedKeys(s.home, s.ownerUID, nil, "", nil)
+		_, cleanupErr := reconcilePlatformAuthorizedKeys(s.home, s.ownerUID, nil)
 		if cleanupErr == nil && s.hostKeyInUse.Load() {
 			return &managedSSHHostKeyInUse{cause: err}
 		}
 		return errors.Join(err, cleanupErr)
 	}
 	// Not active (pending): the keys are the server's current client keys, kept so trust-host works at once.
-	s.host.SetRevoked(keys.RevokedKeyIDs)
-	_, err = reconcilePlatformAuthorizedKeys(s.home, s.ownerUID, keys.Keys, keys.Principal, keys.RevokedKeyIDs)
+	var revoked []string
+	if set != nil {
+		revoked = set.RevokedKeyIDs
+	}
+	s.host.SetRevoked(revoked)
+	_, err = reconcilePlatformAuthorizedKeys(s.home, s.ownerUID, set)
+	if err == nil && set != nil {
+		err = s.caSets.record(set.Version)
+	}
 	s.ready.Store(err == nil && active)
 	return err
 }

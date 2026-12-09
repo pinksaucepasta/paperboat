@@ -4,16 +4,10 @@ import (
 	"errors"
 	"strings"
 
-	"golang.org/x/crypto/ssh"
+	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
 
-const (
-	maxKeepAwakeReason = 200
-	maxAuthorizedKeys  = 64
-	maxAuthorizedKey   = 8 << 10
-	maxRevokedKeys     = 4096
-	maxPrincipal       = 256
-)
+const maxKeepAwakeReason = 200
 
 // Validate bounds a keep-awake request.
 func (a KeepAwakeArgs) Validate() error {
@@ -23,24 +17,10 @@ func (a KeepAwakeArgs) Validate() error {
 	return nil
 }
 
-// Validate bounds an authorized-keys request: every key must parse as one SSH public key.
+// Validate bounds an authorized-keys request; paperboatd verifies the token itself (wire.Verify) before using it.
 func (a SSHAuthorizedKeysArgs) Validate() error {
-	if len(a.Keys) > maxAuthorizedKeys || len(a.Revoked) > maxRevokedKeys || a.Principal == "" || len(a.Principal) > maxPrincipal ||
-		strings.ContainsAny(a.Principal, "\x00\r\n") {
-		return errors.New("invalid authorized keys request")
-	}
-	for _, key := range a.Keys {
-		if len(key) > maxAuthorizedKey || strings.ContainsAny(key, "\x00\r\n") {
-			return errors.New("an authorized key is too long or spans lines")
-		}
-		if _, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(key)); err != nil || len(rest) != 0 {
-			return errors.New("an authorized key is not an SSH public key")
-		}
-	}
-	for _, key := range a.Revoked {
-		if len(key) > maxAuthorizedKey || strings.ContainsAny(key, "\x00\r\n") {
-			return errors.New("a revoked key is too long or spans lines")
-		}
+	if len(a.Signed) > wire.MaxCASetTokenBytes {
+		return errors.New("the managed SSH CA set is too large")
 	}
 	return nil
 }
