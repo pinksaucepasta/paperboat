@@ -17,7 +17,7 @@ func (a KeepAwakeArgs) Validate() error {
 	return nil
 }
 
-// Validate bounds an authorized-keys request; paperboatd verifies the token itself (wire.Verify) before using it.
+// Validate bounds an authorized-keys request; paperboatd verifies the token itself (auth.VerifiedCASet) before using it.
 func (a SSHAuthorizedKeysArgs) Validate() error {
 	if len(a.Signed) > wire.MaxCASetTokenBytes {
 		return errors.New("the managed SSH CA set is too large")

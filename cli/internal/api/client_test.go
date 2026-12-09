@@ -1032,6 +1032,11 @@ func TestManagedSSHUserCAsCarriesTheSignedSet(t *testing.T) {
 	if set, err := client.ManagedSSHUserCAs(t.Context(), "machine_1", "credential_1", 1, []byte("proof")); err != nil || set.Signed != answer.Signed {
 		t.Fatalf("set=%+v err=%v", set, err)
 	}
+	// About 5000 revoked key IDs (~1 MB signed): revocations are never capped, so the response must still be read.
+	answer = ManagedSSHUserCAs{Signed: strings.Repeat("a", 1<<20)}
+	if set, err := client.ManagedSSHUserCAs(t.Context(), "machine_1", "credential_1", 1, []byte("proof")); err != nil || len(set.Signed) != 1<<20 {
+		t.Fatalf("a 1 MiB signed set: %d bytes, %v", len(set.Signed), err)
+	}
 	for name, signed := range map[string]string{"missing": "", "oversized": strings.Repeat("a", wire.MaxCASetTokenBytes+1)} {
 		answer = ManagedSSHUserCAs{Signed: signed}
 		if _, err := client.ManagedSSHUserCAs(t.Context(), "machine_1", "credential_1", 1, []byte("proof")); err == nil {

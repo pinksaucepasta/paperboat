@@ -13,7 +13,7 @@ import (
 // GET /v1/local/identity answers the provider's machine and sign-in state; a bad ID, another method or no provider
 // is refused.
 func TestIdentityRoute(t *testing.T) {
-	answer := LocalIdentity{MachineID: "um_1", SignedIn: true}
+	answer := LocalIdentity{MachineID: "um_1", Generation: 3, SignedIn: true}
 	var fail error
 	server := &Server{config: ServerConfig{Timeout: time.Second, Identity: func(context.Context) (LocalIdentity, error) { return answer, fail }}}
 	get := func(method string) *httptest.ResponseRecorder {

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	clientapi "github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth/authtest"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
 
@@ -34,10 +36,7 @@ func (c *scriptedCASetClient) ManagedSSHUserCAs(context.Context, string, string,
 func TestManagedSSHReconcilerWritesOnlyVerifiedCASets(t *testing.T) {
 	ca, other := managedSSHTestPublicKey(t), managedSSHTestPublicKey(t)
 	_, forgedKey, _ := ed25519.GenerateKey(nil)
-	forged, err := wire.Sign("test", forgedKey, testCASetClaims([]string{other}, nil, 3))
-	if err != nil {
-		t.Fatal(err)
-	}
+	forged := authtest.Sign(forgedKey, authtest.KeyID, wire.CASetType, testCASetClaims([]string{other}, nil, 3))
 	good := signTestCASet([]string{ca}, []string{"paperboat:user_a:session_a:machine_1"}, 2)
 	client := &scriptedCASetClient{tokens: []string{good, forged, good, signTestCASet([]string{other}, nil, 1)}}
 	home := managedSSHRuntimeTestHome(t)
@@ -50,16 +49,17 @@ func TestManagedSSHReconcilerWritesOnlyVerifiedCASets(t *testing.T) {
 	if err := service.reconcile(t.Context()); err != nil || !trusts(ca) {
 		t.Fatalf("good set: %v trusts=%t", err, trusts(ca))
 	}
-	if applied, err := service.caSets.applied(); err != nil || applied != 2 {
-		t.Fatalf("applied=%d err=%v", applied, err)
+	if record, err := service.caSets.record(); err != nil || record.LastVersion("machine_1") != 2 {
+		t.Fatalf("record=%+v err=%v", record, err)
 	}
-	if err := service.reconcile(t.Context()); !errors.Is(err, wire.ErrBadSignature) || trusts(other) || trusts(ca) {
+	var refused *auth.Error
+	if err := service.reconcile(t.Context()); !errors.As(err, &refused) || refused.Code != auth.SignatureInvalid || trusts(other) || trusts(ca) {
 		t.Fatalf("forged set: %v trusts other=%t ca=%t", err, trusts(other), trusts(ca))
 	}
 	if err := service.reconcile(t.Context()); err != nil || !trusts(ca) {
 		t.Fatalf("good set again: %v", err)
 	}
-	if err := service.reconcile(t.Context()); !errors.Is(err, wire.ErrStale) || trusts(other) || trusts(ca) {
+	if err := service.reconcile(t.Context()); !errors.Is(err, auth.ErrCASetStale) || trusts(other) || trusts(ca) {
 		t.Fatalf("replayed set: %v trusts other=%t ca=%t", err, trusts(other), trusts(ca))
 	}
 }

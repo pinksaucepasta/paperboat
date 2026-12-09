@@ -1,13 +1,10 @@
 package supervisor
 
-import (
-	"context"
-
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
-)
+import "context"
 
 // SSHKeys is an optional Platform capability (Windows: PaperboatSshd's SYSTEM-only authorized keys). paperboatd
-// type-asserts it for adminapi.OpSSHAuthorizedKeys; a Platform without it answers unavailable.
+// type-asserts it for adminapi.OpSSHAuthorizedKeys and hands it only a set it verified (nil keys: trust no CA); a
+// Platform without it answers unavailable.
 type SSHKeys interface {
-	ReconcileSSHAuthorizedKeys(ctx context.Context, args adminapi.SSHAuthorizedKeysArgs) (changed bool, err error)
+	ReconcileSSHAuthorizedKeys(ctx context.Context, keys []string, principal string, revoked []string) (changed bool, err error)
 }

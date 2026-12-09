@@ -90,6 +90,10 @@ func TestManagedSSHUserCAsReturnsSetSignedByMintKey(t *testing.T) {
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &response) != nil {
 		t.Fatalf("status %d body %s", w.Code, w.Body)
 	}
+	// Only the signed token: no unsigned copy of the set a host could be tempted to read.
+	if strings.Contains(w.Body.String(), `"keys"`) || strings.Contains(w.Body.String(), `"revoked_key_ids"`) || strings.Contains(w.Body.String(), `"principal"`) {
+		t.Fatalf("unsigned fields served: %s", w.Body)
+	}
 	claims, err := verifyCASet(t, response.Data.Signed, keys)
 	if err != nil || claims.MachineID != "m1" || claims.MachineGeneration != 2 || claims.Version != 5 || claims.Keys[0] != set.Keys[0] || claims.RevokedKeyIDs[0] != set.RevokedKeyIDs[0] || claims.Principal != "pb:m1" {
 		t.Fatalf("signed set %+v, %v", claims, err)

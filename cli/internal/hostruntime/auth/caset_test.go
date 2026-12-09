@@ -1,0 +1,138 @@
+package auth
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth/authtest"
+	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
+)
+
+func testCAKey(t *testing.T) string {
+	t.Helper()
+	public, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ssh.NewPublicKey(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
+}
+
+// The one decision every host makes before it writes a managed-SSH CA set (host child on Linux, macOS and Windows;
+// the Windows service before SYSTEM writes): only the server's own, current set for this machine and installation.
+func TestVerifiedCASetAcceptsOnlyTheServersCurrentSetForThisMachine(t *testing.T) {
+	ca := testCAKey(t)
+	revoked := []string{"paperboat:user_a:session_a:m1"}
+	good := authtest.CASet("m1", 2, 5, []string{ca}, revoked)
+	_, attacker, _ := ed25519.GenerateKey(nil)
+	parts := strings.Split(authtest.SignCASet(good), ".")
+	stripped := good
+	stripped.RevokedKeyIDs = nil
+	strippedPayload, _ := json.Marshal(stripped)
+	expired := good
+	expired.IssuedAt, expired.ExpiresAt = time.Now().Add(-3*time.Hour).Unix(), time.Now().Add(-2*time.Hour).Unix()
+	withExtra := strings.TrimSuffix(string(mustJSON(t, good)), "}") + `,"admin":true}`
+	many := good
+	for n := range 5000 {
+		many.RevokedKeyIDs = append(many.RevokedKeyIDs, fmt.Sprintf("paperboat:user_%d:session_%d:m1", n, n))
+	}
+
+	cases := map[string]struct {
+		token string
+		want  error // nil: accepted
+	}{
+		"the server's current set":         {authtest.SignCASet(good), nil},
+		"5000 revoked key IDs":             {authtest.SignCASet(many), nil},
+		"a CA signed by another key":       {authtest.Sign(attacker, authtest.KeyID, wire.CASetType, good), &Error{Code: SignatureInvalid}},
+		"a key the JWKS does not have":     {authtest.Sign(attacker, "attacker", wire.CASetType, good), &Error{Code: KeyUnknown}},
+		"the revocation list stripped":     {parts[0] + "." + base64.RawURLEncoding.EncodeToString(strippedPayload) + "." + parts[2], &Error{Code: SignatureInvalid}},
+		"a replayed older version":         {authtest.SignCASet(authtest.CASet("m1", 2, 3, []string{ca}, nil)), ErrCASetStale},
+		"an expired set":                   {authtest.SignCASet(expired), wire.ErrExpired},
+		"another machine's set":            {authtest.SignCASet(authtest.CASet("m2", 2, 6, []string{ca}, nil)), ErrCASetWrongMachine},
+		"another installation's set":       {authtest.SignCASet(authtest.CASet("m1", 1, 6, []string{ca}, nil)), ErrCASetWrongMachine},
+		"another token type":               {authtest.Sign(authtest.Signer, authtest.KeyID, "paperboat-credential+jwt", good), &Error{Code: AlgorithmInvalid}},
+		"an unknown claim":                 {authtest.Sign(authtest.Signer, authtest.KeyID, wire.CASetType, json.RawMessage(withExtra)), &Error{Code: Malformed}},
+		"unsigned JSON":                    {string(mustJSON(t, good)), &Error{Code: Malformed}},
+		"claims Check refuses (no CA key)": {authtest.SignCASet(authtest.CASet("m1", 2, 6, nil, nil)), wire.ErrInvalidClaims},
+		"over the size cap":                {strings.Repeat("a", wire.MaxCASetTokenBytes+1), wire.ErrInvalidClaims},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			claims, err := VerifiedCASet(t.Context(), authtest.NewKeys(), tc.token, "m1", 2, 4, time.Now())
+			if tc.want == nil {
+				if err != nil || claims.MachineID != "m1" || claims.Keys[0] != ca || claims.Version < 5 {
+					t.Fatalf("refused: %+v %v", claims, err)
+				}
+				return
+			}
+			var code *Error
+			if want, ok := tc.want.(*Error); ok {
+				if !errors.As(err, &code) || code.Code != want.Code {
+					t.Fatalf("err=%v, want code %s", err, want.Code)
+				}
+				return
+			}
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("err=%v, want %v", err, tc.want)
+			}
+		})
+	}
+	// Equal to the applied version is the set in force, not a replay.
+	if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), authtest.SignCASet(good), "m1", 2, 5, time.Now()); err != nil {
+		t.Fatalf("the applied set again: %v", err)
+	}
+}
+
+// A rotated signing key is fetched once; an unreachable JWKS is a network error the host retries (keeps its last set).
+func TestVerifiedCASetFetchesARotatedKeyOnce(t *testing.T) {
+	_, rotated, _ := ed25519.GenerateKey(nil)
+	token := authtest.Sign(rotated, "rotated", wire.CASetType, authtest.CASet("m1", 2, 1, []string{testCAKey(t)}, nil))
+	keys := authtest.NewKeys()
+	keys.Pending = map[string]ed25519.PublicKey{"rotated": rotated.Public().(ed25519.PublicKey)}
+	keys.RefreshFn = func() error { return &net.OpError{Op: "dial", Err: errors.New("unreachable")} }
+	var network net.Error
+	if _, err := VerifiedCASet(t.Context(), keys, token, "m1", 2, 0, time.Now()); !errors.As(err, &network) {
+		t.Fatalf("unreachable JWKS: %v", err)
+	}
+	keys.RefreshFn = nil
+	if _, err := VerifiedCASet(t.Context(), keys, token, "m1", 2, 0, time.Now()); err != nil || keys.Refreshes != 2 {
+		t.Fatalf("after the fetch: %v refreshes=%d", err, keys.Refreshes)
+	}
+}
+
+func TestCASetRecordStartsOverForAnotherMachine(t *testing.T) {
+	record, err := ParseCASetRecord([]byte(`{"machine_id":"m1","version":7}`))
+	if err != nil || record.LastVersion("m1") != 7 || record.LastVersion("m2") != 0 {
+		t.Fatalf("record %+v %v", record, err)
+	}
+	if next, changed := record.Next(authtest.CASet("m1", 2, 7, nil, nil)); changed || next != record {
+		t.Fatal("the same version rewrote the record")
+	}
+	if _, err := ParseCASetRecord([]byte("seven")); err == nil {
+		t.Fatal("a damaged record was read")
+	}
+	if record, err := ParseCASetRecord(nil); err != nil || record.LastVersion("m1") != 0 {
+		t.Fatalf("no record: %+v %v", record, err)
+	}
+}
+
+func mustJSON(t *testing.T, value any) []byte {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}

@@ -190,7 +190,7 @@ func (s *managedSSHKeyReconciler) reconcile(ctx context.Context) error {
 	s.host.SetRevoked(revoked)
 	_, err = reconcilePlatformAuthorizedKeys(s.home, s.ownerUID, set)
 	if err == nil && set != nil {
-		err = s.caSets.record(set.Version)
+		err = s.caSets.applied(set)
 	}
 	s.ready.Store(err == nil && active)
 	return err

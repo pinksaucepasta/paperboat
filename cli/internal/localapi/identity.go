@@ -10,7 +10,10 @@ import (
 // (root) asks it for update cohorts and eligibility instead of reading the login user's state (AMENDMENT 1 B8).
 type LocalIdentity struct {
 	MachineID string `json:"machine_id"` // "" while not enrolled
-	SignedIn  bool   `json:"signed_in"`
+	// Generation is the machine's installation generation (0 while not enrolled): paperboatd binds a signed managed-SSH
+	// CA set to it.
+	Generation uint64 `json:"generation,omitempty"`
+	SignedIn   bool   `json:"signed_in"`
 }
 
 func (i LocalIdentity) Validate() error {

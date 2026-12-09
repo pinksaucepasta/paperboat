@@ -315,13 +315,17 @@ func TestPaperboatdRunStartsSessionsAndReportsReady(t *testing.T) {
 	}
 }
 
+// sshPlatform records what paperboatd hands PaperboatSshd's writer (supervisor.SSHKeys).
 type sshPlatform struct {
 	*fakePlatform
-	got adminapi.SSHAuthorizedKeysArgs
+	writes  int
+	keys    []string
+	revoked []string
 }
 
-func (p *sshPlatform) ReconcileSSHAuthorizedKeys(_ context.Context, args adminapi.SSHAuthorizedKeysArgs) (bool, error) {
-	p.got = args
+func (p *sshPlatform) ReconcileSSHAuthorizedKeys(_ context.Context, keys []string, _ string, revoked []string) (bool, error) {
+	p.writes++
+	p.keys, p.revoked = keys, revoked
 	return true, nil
 }
 
@@ -331,11 +335,11 @@ func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
 	platform := &sshPlatform{fakePlatform: &fakePlatform{root: true}}
 	d := testPaperboatd(t, platform.fakePlatform)
 	d.platform = platform
-	args := adminapi.SSHAuthorizedKeysArgs{Signed: "header.claims.signature"}
-	if err := d.SSHAuthorizedKeys(context.Background(), args); err != nil || platform.got.Signed != args.Signed {
-		t.Fatalf("reconcile: %v (%+v)", err, platform.got)
+	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{}); err != nil || platform.writes != 1 || platform.keys != nil {
+		t.Fatalf("removing every CA: %v (%d writes, keys %v)", err, platform.writes, platform.keys)
 	}
-	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{Signed: strings.Repeat("a", wire.MaxCASetTokenBytes+1)}); err == nil {
+	args := adminapi.SSHAuthorizedKeysArgs{Signed: "header.claims.signature"}
+	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{Signed: strings.Repeat("a", wire.MaxCASetTokenBytes+1)}); err == nil || platform.writes != 1 {
 		t.Fatal("an oversized CA set was accepted")
 	}
 	plain := testPaperboatd(t, &fakePlatform{root: true})

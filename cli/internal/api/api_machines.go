@@ -130,7 +130,7 @@ type ManagedSSHHostKeySet struct {
 }
 
 // ManagedSSHUserCAs is the server-signed set of user CA keys, principal and revoked key IDs a machine trusts for
-// managed SSH logins (shared/managedssh CASetClaims). The host verifies it (wire.Verify) before using any of it.
+// managed SSH logins (shared/managedssh CASetClaims). The host verifies it (auth.VerifiedCASet) before using any of it.
 type ManagedSSHUserCAs struct {
 	Signed string `json:"signed"`
 }

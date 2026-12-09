@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -173,8 +174,8 @@ func managedSSHHostKeysObserve(service managedSSHService, identities machineRequ
 	}
 }
 
-// managedSSHUserCAs returns the machine's CA set, also signed (wire.CASetClaims) so its root host service can verify
-// a set it is handed locally.
+// managedSSHUserCAs returns the machine's CA set only as a token signed by the mint key (wire.UserCAsDocument): every
+// host verifies it before using it. A set the server cannot sign is a 503, never an unsigned answer.
 func managedSSHUserCAs(service managedSSHService, identities machineRequestVerifier, signer sshCASetSigner) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, ok := readManagedSSHBody(w, r)
@@ -208,11 +209,14 @@ func managedSSHUserCAs(service managedSSHService, identities machineRequestVerif
 			return
 		}
 		signed, err := signer.SignManagedSSHCASet(wire.CASetClaims{Type: wire.CASetClaimType, MachineID: claims.MachineID, MachineGeneration: generation, Principal: set.Principal, Keys: set.Keys, RevokedKeyIDs: set.RevokedKeyIDs, Version: set.Version, IssuedAt: now.Unix(), ExpiresAt: now.Add(wire.MaxCASetLifetime).Unix()})
+		if err == nil && len(signed) > wire.MaxCASetTokenBytes {
+			err = fmt.Errorf("the signed managed SSH CA set is %d bytes, over %d", len(signed), wire.MaxCASetTokenBytes)
+		}
 		if err != nil {
 			writeError(w, r, http.StatusServiceUnavailable, "managed_ssh_unavailable", "Managed SSH is temporarily unavailable. Retry shortly.", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: wire.UserCAsDocument{Type: "ssh_user_ca_set", Version: 1, MachineID: claims.MachineID, MachineGeneration: generation, Keys: set.Keys, Principal: set.Principal, RevokedKeyIDs: set.RevokedKeyIDs, Signed: signed}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: wire.UserCAsDocument{Signed: signed}})
 	}
 }
 

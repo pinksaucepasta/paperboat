@@ -27,7 +27,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
-	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -160,7 +159,6 @@ type windowsPlatform struct {
 	keepAwakeMu    sync.Mutex
 	keepAwake      hostservice.Applier
 	authorizedKeys *hostservice.WindowsAuthorizedKeys
-	caSets         caSetVerifier
 }
 
 var (
@@ -331,33 +329,8 @@ func (p *windowsPlatform) Restart(ctx context.Context) error {
 	return nil
 }
 
-// caSetVerifier is the root-side verifier of the server-signed managed-SSH CA set: the server's JWKS fetched and cached
-// as SYSTEM, and the last accepted version kept under statedir.RootDir, so the login user cannot replay an older set.
-type caSetVerifier interface {
-	Verify(ctx context.Context, token string) (wire.CASetClaims, error)
-	Accepted(version uint64) error
-}
-
-var errNoCASetVerifier = errors.New("the Paperboat service has no managed SSH CA set verifier, so it refuses to trust any CA")
-
 // ReconcileSSHAuthorizedKeys replaces PaperboatSshd's authorized keys and revocation list (SYSTEM/Administrators-only
-// files, as sshd requires) with the host child's set (admin op "ssh-authorized-keys", supervisor.SSHKeys). The login
-// user sends it, so only a set the server signed for this machine, not older than the last accepted one, is written;
-// an empty one removes every managed CA (trusting nothing needs no proof).
-func (p *windowsPlatform) ReconcileSSHAuthorizedKeys(ctx context.Context, args adminapi.SSHAuthorizedKeysArgs) (bool, error) {
-	if args.Signed == "" {
-		return p.authorizedKeys.ReconcileAuthorizedKeys(ctx, nil, "", nil)
-	}
-	if p.caSets == nil {
-		return false, errNoCASetVerifier
-	}
-	claims, err := p.caSets.Verify(ctx, args.Signed)
-	if err != nil {
-		return false, err
-	}
-	changed, err := p.authorizedKeys.ReconcileAuthorizedKeys(ctx, claims.Keys, claims.Principal, claims.RevokedKeyIDs)
-	if err != nil {
-		return changed, err
-	}
-	return changed, p.caSets.Accepted(claims.Version)
+// files, as sshd requires) with a CA set paperboatd verified (paperboatd_sshkeys.go; supervisor.SSHKeys).
+func (p *windowsPlatform) ReconcileSSHAuthorizedKeys(ctx context.Context, keys []string, principal string, revoked []string) (bool, error) {
+	return p.authorizedKeys.ReconcileAuthorizedKeys(ctx, keys, principal, revoked)
 }

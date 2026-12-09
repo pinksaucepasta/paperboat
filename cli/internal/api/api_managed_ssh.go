@@ -77,7 +77,8 @@ func (c *Client) ManagedSSHUserCAs(ctx context.Context, machineID, keyID string,
 		return ManagedSSHUserCAs{}, errors.New("valid managed SSH user CA request is required")
 	}
 	var set ManagedSSHUserCAs
-	err := c.doWithHeaders(ctx, http.MethodPost, "/v1/machines/"+url.PathEscape(machineID)+"/ssh-user-cas", map[string]any{}, &set, http.Header{"X-Paperboat-Machine-Identity": []string{keyID}, "X-Paperboat-Machine-Proof": []string{base64.RawURLEncoding.EncodeToString(proof)}})
+	// Revoked key IDs have no count cap, so the body is bounded by the signed set's own cap, not a smaller default.
+	err := c.doRequestMetaLimited(ctx, http.MethodPost, "/v1/machines/"+url.PathEscape(machineID)+"/ssh-user-cas", map[string]any{}, &set, http.Header{"X-Paperboat-Machine-Identity": []string{keyID}, "X-Paperboat-Machine-Proof": []string{base64.RawURLEncoding.EncodeToString(proof)}}, false, nil, wire.MaxCASetTokenBytes+64<<10)
 	if err != nil {
 		return ManagedSSHUserCAs{}, err
 	}

@@ -78,6 +78,9 @@ type paperboatd struct {
 	enrollment []byte
 	wake       chan struct{}
 
+	// sshKeys serializes OpSSHAuthorizedKeys and owns the server JWKS it verifies CA sets with (paperboatd_sshkeys.go).
+	sshKeys sshKeysState
+
 	// stopRun ends run (a rollback whose restart returned); exitCode is RunPaperboatd's status then.
 	stopRun  func()
 	exitCode atomic.Int32
@@ -429,23 +432,6 @@ func (d *paperboatd) KeepAwake(ctx context.Context, args adminapi.KeepAwakeArgs)
 		return errUnavailableUserMode
 	}
 	return d.platform.KeepAwake(ctx, args.On)
-}
-
-// errNoSSHKeys answers OpSSHAuthorizedKeys where the system's sshd reads the user's own files (Unix).
-var errNoSSHKeys = errors.New("unavailable: this system's SSH server reads the login user's own authorized keys")
-
-// SSHAuthorizedKeys is OpSSHAuthorizedKeys: on Windows PaperboatSshd's authorized keys, which only SYSTEM and
-// Administrators may write (supervisor.SSHKeys).
-func (d *paperboatd) SSHAuthorizedKeys(ctx context.Context, args adminapi.SSHAuthorizedKeysArgs) error {
-	if err := args.Validate(); err != nil {
-		return paperboatdRefusal(err.Error())
-	}
-	keys, ok := d.platform.(supervisor.SSHKeys)
-	if !ok {
-		return errNoSSHKeys
-	}
-	_, err := keys.ReconcileSSHAuthorizedKeys(ctx, args)
-	return err
 }
 
 // UpdateSettings is OpUpdateSettings: automatic updates on or off and the maintenance time, in root/update.
