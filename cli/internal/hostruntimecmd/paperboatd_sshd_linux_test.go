@@ -145,3 +145,19 @@ func TestForegroundSSHDTargetByMode(t *testing.T) {
 		t.Fatalf("user target = %+v", target)
 	}
 }
+
+// Root's container tools come from the system directories only, and never see the enrollment credential.
+func TestContainerToolsIgnorePATHAndTheCredential(t *testing.T) {
+	planted := t.TempDir()
+	if err := os.WriteFile(filepath.Join(planted, "sh"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", planted)
+	if path, err := systemCommand("sh"); err != nil || filepath.Dir(path) == planted {
+		t.Fatalf("sh resolved to %q, %v", path, err)
+	}
+	kept := withoutEnrollment([]string{"A=1", "PAPERBOAT_ENROLLMENT_CREDENTIAL=pbe_x", "B=2"})
+	if strings.Join(kept, ",") != "A=1,B=2" {
+		t.Fatalf("environment = %q", kept)
+	}
+}

@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
@@ -27,7 +26,7 @@ func foregroundRunning() bool        { return false }
 func foregroundSupervisorSeen() bool { return false }
 
 // listenAdmin is paperboatd's admin pipe (P4's ListenPipe).
-func listenAdmin() (net.Listener, error) { return adminapi.ListenPipe() }
+var listenAdmin = adminapi.ListenPipe
 
 // workClient talks to the host child's work pipe. TODO(l9-p6): check the pipe server is the login user's process.
 func workClient(statedir.Install) (*localapi.Client, error) {

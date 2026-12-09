@@ -373,3 +373,53 @@ func TestPaperboatdUpdateIdentityNeedsAReadyHost(t *testing.T) {
 		t.Fatalf("machine %q, %v, eligible %v without a host child", id, err, d.updateEligible(context.Background()))
 	}
 }
+
+// The admin socket is the control plane: if Serve returns while paperboatd runs, run ends with exit 78 so the
+// service manager restarts paperboatd, never a headless daemon.
+func TestPaperboatdExitsWhenTheAdminSocketStops(t *testing.T) {
+	platform := &fakePlatform{}
+	d := testPaperboatd(t, platform)
+	d.serve = func(context.Context, net.Listener, adminapi.Supervisor) error { return errors.New("accept failed") }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	d.stopRun = cancel
+	done := make(chan struct{})
+	go func() { defer close(done); d.run(ctx, nil) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("run kept going without its admin socket")
+	}
+	if code := d.exitCode.Load(); code != paperboatdExitConfig {
+		t.Fatalf("exit code %d, want %d", code, paperboatdExitConfig)
+	}
+}
+
+// The updater's restart waits for a running admin operation, so it never lands between set-user's chown and
+// its record write.
+func TestPaperboatdRestartWaitsForAnAdminOperation(t *testing.T) {
+	platform := &fakePlatform{}
+	d := testPaperboatd(t, platform)
+	inside, release := make(chan struct{}), make(chan struct{})
+	held := make(chan error, 1)
+	go func() {
+		held <- d.hold(context.Background(), func() error { close(inside); <-release; return nil })
+	}()
+	<-inside
+	restarted := make(chan struct{})
+	go func() { _ = d.restartSerialized(context.Background()); close(restarted) }()
+	select {
+	case <-restarted:
+		t.Fatal("restart ran inside an admin operation")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	if err := <-held; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-restarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("restart never ran after the operation")
+	}
+}

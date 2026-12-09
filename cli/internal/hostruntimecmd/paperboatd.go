@@ -78,6 +78,12 @@ type paperboatd struct {
 	enrollment []byte
 	wake       chan struct{}
 
+	// opMu serializes admin operations that hold the host child and the updater's in-place restart, so a restart
+	// never lands between set-user's chown and its record write, and two mutations never interleave.
+	opMu sync.Mutex
+	// serve answers the admin socket (adminapi.Serve; a test seam).
+	serve func(context.Context, net.Listener, adminapi.Supervisor) error
+
 	// stopRun ends run (a rollback whose restart returned); exitCode is RunPaperboatd's status then.
 	stopRun  func()
 	exitCode atomic.Int32
@@ -87,7 +93,7 @@ func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout
 	return &paperboatd{
 		platform: platform, record: record, stdout: stdout, stderr: stderr,
 		backoffMin: time.Second, backoffMax: 30 * time.Second, now: time.Now,
-		stopping: map[supervisor.HostChild]bool{}, wake: make(chan struct{}, 1),
+		stopping: map[supervisor.HostChild]bool{}, wake: make(chan struct{}, 1), serve: adminapi.Serve,
 	}
 }
 
@@ -152,7 +158,9 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 				case <-host.Done():
 					waiting = false
 				case <-ctx.Done():
-					d.stopHost(context.WithoutCancel(ctx))
+					if err := d.stopHost(context.WithoutCancel(ctx)); err != nil {
+						fmt.Fprintln(d.stderr, "paperboatd: stopping the host child:", err)
+					}
 					return
 				}
 			}
@@ -182,7 +190,7 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 }
 
 // stopHost stops the running host child, if any, and waits for it.
-func (d *paperboatd) stopHost(ctx context.Context) {
+func (d *paperboatd) stopHost(ctx context.Context) error {
 	d.mu.Lock()
 	host := d.host
 	if host != nil {
@@ -190,26 +198,32 @@ func (d *paperboatd) stopHost(ctx context.Context) {
 	}
 	d.mu.Unlock()
 	if host == nil {
-		return
+		return nil
 	}
-	stopCtx, cancel := context.WithTimeout(ctx, hostStopLimit+5*time.Second)
+	stopCtx, cancel := context.WithTimeout(ctx, hostStopLimit+10*time.Second)
 	defer cancel()
-	if err := host.Stop(stopCtx); err != nil {
-		fmt.Fprintln(d.stderr, "paperboatd: stopping the host child:", err)
-	}
+	err := host.Stop(stopCtx)
 	select {
 	case <-host.Done():
 	case <-stopCtx.Done():
+		err = errors.Join(err, errors.New("the host child did not stop in time"))
 	}
+	return err
 }
 
-// hold stops the host child, runs fn while no host child may start, then lets the supervisor start it again.
 func (d *paperboatd) hold(ctx context.Context, fn func() error) error {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
 	d.mu.Lock()
 	d.held++
 	d.mu.Unlock()
-	d.stopHost(ctx)
-	err := fn()
+	// fn (chown, wipe, record) never runs while the old host child or its processes still hold files in user/.
+	err := d.stopHost(ctx)
+	if err == nil {
+		err = fn()
+	} else {
+		err = fmt.Errorf("stopping the host child failed: %w", err)
+	}
 	d.mu.Lock()
 	d.held--
 	d.mu.Unlock()
@@ -350,8 +364,7 @@ func (d *paperboatd) Uninstall(ctx context.Context) error {
 	d.mu.Lock()
 	d.retired = true
 	d.mu.Unlock()
-	d.stopHost(ctx)
-	return d.platform.StopSessions(ctx, d.current())
+	return errors.Join(d.stopHost(ctx), d.platform.StopSessions(ctx, d.current()))
 }
 
 // SetUser changes the login user: stop both children, hand user/ to the new account (fd walk, no links), record
@@ -627,6 +640,13 @@ func (d *paperboatd) runMachineGuard(ctx context.Context) error {
 
 // rolledBack ends paperboatd after a rollback whose restart returned: the service manager starts the restored
 // binary. Any other update error is only logged.
+// restartSerialized is the updater's Restart: it waits for a running admin operation (opMu) to finish first.
+func (d *paperboatd) restartSerialized(ctx context.Context) error {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
+	return d.platform.Restart(ctx)
+}
+
 func (d *paperboatd) rolledBack(err error) error {
 	if errors.Is(err, rootupdate.ErrRolledBack) {
 		fmt.Fprintln(d.stderr, "paperboatd:", err)
@@ -639,7 +659,7 @@ func (d *paperboatd) rolledBack(err error) error {
 }
 
 // run is paperboatd after its record is read and its directories exist: the admin socket, the sessions child, the
-// host child and the root goroutines, until ctx ends. admin may be nil (the socket could not open).
+// host child and the root goroutines, until ctx ends (or the admin socket stops serving: exit 78).
 func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 	var background sync.WaitGroup
 	start := func(name string, fn func(context.Context) error) {
@@ -652,7 +672,18 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 			}
 		}()
 	}
-	start("admin socket", func(ctx context.Context) error { return adminapi.Serve(ctx, admin, d) })
+	start("admin socket", func(ctx context.Context) error {
+		err := d.serve(ctx, admin, d)
+		if ctx.Err() == nil {
+			// Never run headless: without the admin socket nobody can take the machine offline, reset or stop it.
+			fmt.Fprintln(d.stderr, "paperboatd: the admin socket stopped serving; exiting so the service manager restarts it:", err)
+			d.exitCode.Store(paperboatdExitConfig)
+			if d.stopRun != nil {
+				d.stopRun()
+			}
+		}
+		return err
+	})
 	record := d.current()
 	root := d.platform.Root()
 	if root {
@@ -672,7 +703,7 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 	if root {
 		start("updater", func(ctx context.Context) error {
 			return d.rolledBack(rootupdate.Run(ctx, rootupdate.Deps{
-				Restart:       d.platform.Restart,
+				Restart:       d.restartSerialized,
 				BeforeRestart: guardFailClosed,
 				MachineID:     d.updateMachineID,
 				Eligible:      d.updateEligible,
