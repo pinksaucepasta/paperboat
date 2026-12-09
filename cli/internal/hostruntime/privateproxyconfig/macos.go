@@ -33,8 +33,9 @@ type macService struct {
 	Enabled   bool
 }
 
-// The guard holds this loopback port, so a PAC on it is Paperboat's; any other PAC, loopback or not, is the user's.
-var ownPACHost = net.JoinHostPort("127.0.0.1", strconv.Itoa(httptransport.PreviewPACPort))
+// ownPAC is the one URL the guard installs (machineguard PreviewPACURL); any other PAC, even on the guard's own port, is
+// the user's or their company's.
+var ownPAC = url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(httptransport.PreviewPACPort)), Path: httptransport.PreviewPACPath}
 
 // foreign reports a PAC the user or their company enabled. Paperboat never writes such a service: replacing it sends
 // the machine DIRECT, which a TLS-inspecting company firewall blocks. Previews there go through that proxy.
@@ -43,7 +44,7 @@ func (s macService) foreign() bool {
 		return false
 	}
 	u, err := url.Parse(s.URL)
-	return err != nil || u.Scheme != "http" || u.Host != ownPACHost
+	return err != nil || *u != ownPAC // whole parsed URL: userinfo, query or fragment make it foreign
 }
 
 // priorForeign maps each service name to whether Paperboat left it alone at install.
