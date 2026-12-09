@@ -7,11 +7,13 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 	"unsafe"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc/mgr"
@@ -160,14 +162,15 @@ func TestInstallRequestValidation(t *testing.T) {
 		t.Fatalf("good request refused: %v", err)
 	}
 	for name, mutate := range map[string]func(*InstallRequest){
-		"bad sid":       func(r *InstallRequest) { r.UserSID = "S-1-bogus" },
-		"no user":       func(r *InstallRequest) { r.User = "" },
-		"newline user":  func(r *InstallRequest) { r.User = "ana\nroot" },
-		"relative home": func(r *InstallRequest) { r.Home = `Users\ana` },
-		"bad url":       func(r *InstallRequest) { r.ControlURL = "file:///c:/x" },
-		"system":        func(r *InstallRequest) { r.UserSID = "S-1-5-18" },
-		"local service": func(r *InstallRequest) { r.UserSID = "S-1-5-19" },
-		"admins group":  func(r *InstallRequest) { r.UserSID = "S-1-5-32-544" },
+		"bad sid":               func(r *InstallRequest) { r.UserSID = "S-1-bogus" },
+		"no user":               func(r *InstallRequest) { r.User = "" },
+		"newline user":          func(r *InstallRequest) { r.User = "ana\nroot" },
+		"relative home":         func(r *InstallRequest) { r.Home = `Users\ana` },
+		"bad url":               func(r *InstallRequest) { r.ControlURL = "file:///c:/x" },
+		"system":                func(r *InstallRequest) { r.UserSID = "S-1-5-18" },
+		"local service":         func(r *InstallRequest) { r.UserSID = "S-1-5-19" },
+		"admins group":          func(r *InstallRequest) { r.UserSID = "S-1-5-32-544" },
+		"source without digest": func(r *InstallRequest) { r.Source = `C:\Users\ana\Downloads\pb.exe` },
 	} {
 		request := good
 		mutate(&request)
@@ -296,7 +299,7 @@ func TestInstalledBinaryAdmitsEveryLocalUserToReadAndRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := dir + `\pb.exe`
-	if err := installWindowsBinary(source, target); err != nil {
+	if err := installWindowsBinary(source, target, 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	descriptor, err := windows.GetNamedSecurityInfo(target, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
@@ -323,5 +326,31 @@ func TestInstalledBinaryAdmitsEveryLocalUserToReadAndRun(t *testing.T) {
 	)
 	if users&readRun != readRun || users&write != 0 {
 		t.Fatalf("Users' rights on the installed pb.exe = %#x, want read and run without write", users)
+	}
+}
+
+// A pb.exe swapped in after the caller verified it (its folder is the user's) is refused: the staged copy in the
+// protected bin folder must match the verified digest, and target is never replaced.
+func TestInstallWindowsBinaryRefusesASwappedSource(t *testing.T) {
+	dir := t.TempDir()
+	source, target := filepath.Join(dir, "source.exe"), filepath.Join(dir, "bin", "pb.exe")
+	if err := os.WriteFile(source, []byte("MZ verified"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	length, sum, err := installsource.Digest(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("MZ swapped!"), 0o755); err != nil { // same length, other bytes
+		t.Fatal(err)
+	}
+	if err := installWindowsBinary(source, target, length, sum); err == nil {
+		t.Fatal("a swapped source was installed")
+	}
+	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("target was written: %v", err)
+	}
+	if _, err := os.Stat(target + ".new"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the staged copy was left behind: %v", err)
 	}
 }

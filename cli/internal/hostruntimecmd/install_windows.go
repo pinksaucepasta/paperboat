@@ -68,7 +68,8 @@ func installWindows(ctx context.Context, executable string, source installsource
 	if err != nil {
 		return "", err
 	}
-	request := hostinstall.InstallRequest{User: account, UserSID: sid, Home: home, ControlURL: strings.TrimRight(server, "/"), Source: executable}
+	request := hostinstall.InstallRequest{User: account, UserSID: sid, Home: home, ControlURL: strings.TrimRight(server, "/"),
+		Source: executable, SourceLength: source.Length, SourceSHA256: source.SHA256}
 	step := newPairStep(os.Stderr, "Installing the Paperboat service...")
 	step.spin()
 	err = windowsInstallService(ctx, request)

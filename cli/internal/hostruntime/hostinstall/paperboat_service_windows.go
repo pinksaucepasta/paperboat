@@ -20,6 +20,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"golang.org/x/sys/windows"
@@ -100,8 +101,12 @@ type InstallRequest struct {
 	UserSID    string
 	Home       string
 	ControlURL string
-	// Source is the pb.exe to install (the running binary when empty).
-	Source string
+	// Source is the pb.exe to install (the running binary when empty), SourceLength and SourceSHA256 its verified
+	// digest (installsource.Source): the staged copy must match it, so a file swapped in after the caller verified
+	// it is never installed. A Source needs its digest.
+	Source       string
+	SourceLength int64
+	SourceSHA256 string
 	// EnrollmentCredential is the one-shot dashboard enrollment token of a pairing. The installer hands it to
 	// paperboatd in root\enrollment.json (SYSTEM and Administrators only); paperboatd gives it to the host child on
 	// stdin and deletes the file (AMENDMENT 1 A4). Empty for an install without pairing.
@@ -125,6 +130,9 @@ func validateInstallRequest(request InstallRequest) error {
 	}
 	if len(request.EnrollmentCredential) > maxWindowsEnrollment || strings.ContainsAny(request.EnrollmentCredential, "\x00\r\n\t ") || len(request.MachineID) > 256 || strings.ContainsAny(request.MachineID, "\x00\r\n") {
 		return fmt.Errorf("%w: the enrollment token is invalid", ErrInvalidRequest)
+	}
+	if request.Source != "" && (request.SourceLength < 1 || len(request.SourceSHA256) != 64) {
+		return fmt.Errorf("%w: the executable to install has no verified digest", ErrInvalidRequest)
 	}
 	if request.Home != "" && (!filepath.IsAbs(request.Home) || strings.ContainsAny(request.Home, "\x00\r\n")) {
 		return fmt.Errorf("%w: the login user's home is invalid", ErrInvalidRequest)
@@ -174,7 +182,7 @@ func InstallService(ctx context.Context, request InstallRequest) error {
 	if err := prepareWindowsBinaryDir(); err != nil {
 		return err
 	}
-	if err := installWindowsBinary(source, WindowsBinaryPath()); err != nil {
+	if err := installWindowsBinary(source, WindowsBinaryPath(), request.SourceLength, request.SourceSHA256); err != nil {
 		return fmt.Errorf("installing pb.exe: %w", err)
 	}
 	// The directories are protected (and their owners checked) before the record is written into them.
@@ -202,7 +210,9 @@ func InstallService(ctx context.Context, request InstallRequest) error {
 	return waitWindowsHostReady(ctx, windowsReadyTimeout)
 }
 
-func installWindowsBinary(source, target string) error {
+// installWindowsBinary copies source to target through a staged file beside target (in the protected bin folder).
+// With a digest, the staged copy must match it before it replaces target.
+func installWindowsBinary(source, target string, length int64, sha256 string) error {
 	if strings.EqualFold(filepath.Clean(source), filepath.Clean(target)) {
 		return nil
 	}
@@ -228,6 +238,11 @@ func installWindowsBinary(source, target string) error {
 	}
 	if err := out.Close(); err != nil {
 		return errors.Join(err, os.Remove(staged))
+	}
+	if sha256 != "" {
+		if err := installsource.VerifyDigest(staged, length, sha256); err != nil {
+			return errors.Join(fmt.Errorf("the copied pb.exe is not the verified one (was %s replaced during the install?): %w", source, err), os.Remove(staged))
+		}
 	}
 	if err := windows.MoveFileEx(windows.StringToUTF16Ptr(staged), windows.StringToUTF16Ptr(target), windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH); err != nil {
 		return err
