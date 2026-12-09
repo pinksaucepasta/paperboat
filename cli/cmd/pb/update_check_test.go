@@ -48,3 +48,14 @@ func TestUpdateCheckOnACustomBuildSaysSoAndNamesFrom(t *testing.T) {
 		t.Fatalf("a custom build's check says %q (%v)", message, err)
 	}
 }
+
+// pb update's help says how each --from file is trusted: a bundle by its signed release metadata, a plain build by
+// root ownership (and its signature on Windows), not root ownership alone for every file.
+func TestUpdateHelpSaysABundleIsVerifiedByItsSignedMetadata(t *testing.T) {
+	help := commandHelpDetails["pb update"]
+	for _, want := range []string{".pb-update bundle", "verified by its signed release metadata", "A plain pb build has no such proof"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("pb update help lacks %q: %s", want, help)
+		}
+	}
+}
