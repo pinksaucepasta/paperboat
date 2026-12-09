@@ -5,6 +5,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 )
 
 // readTrusted reads a root-owned file without following a final symlink and with a size limit. The owner and mode
@@ -37,30 +39,8 @@ func readTrusted(path string, limit int64) ([]byte, error) {
 
 // writeTrusted replaces path atomically with mode 0600 in a directory it creates as 0700.
 func writeTrusted(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	temp, err := os.CreateTemp(dir, ".tmp-*")
-	if err != nil {
-		return err
-	}
-	name := temp.Name()
-	defer os.Remove(name)
-	if _, err := temp.Write(data); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Chmod(0o600); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Sync(); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(name, path)
+	return atomicfile.Write(path, data, atomicfile.Options{Mode: 0o600})
 }
