@@ -136,7 +136,7 @@ func (d *paperboatd) BindOwner(ctx context.Context, args adminapi.BindOwnerArgs)
 	}
 	if me.ID != args.AccountID || me.Email != args.Email || me.Status != "active" {
 		// Account ids only: the service log keeps no email.
-		line := fmt.Sprintf("the sign-in is account %s (%s), not account %s as confirmed, or its email differs; nothing was trusted",
+		line := fmt.Sprintf("the sign-in is account %q (%q), not account %q as confirmed, or its email differs; nothing was trusted",
 			me.ID, me.Status, args.AccountID)
 		d.sshKeys.mu.Lock() // logRefusal's state is acceptCASet's too
 		d.logRefusal("refused bind-owner: " + line)
@@ -244,7 +244,7 @@ func (d *paperboatd) checkedEnrollment(ctx context.Context, offered []byte) ([]b
 	}
 	if claims.AccountID != pairing.OwnerAccountID || claims.Email != pairing.OwnerEmail {
 		// Logged by acceptEnrollment: account ids only, no email.
-		return nil, fmt.Errorf("the pairing token enrols into account %s, not account %s as the administrator confirmed, or its email differs",
+		return nil, fmt.Errorf("the pairing token enrols into account %q, not account %q as the administrator confirmed, or its email differs",
 			claims.AccountID, pairing.OwnerAccountID)
 	}
 	if err := d.pinOwner(ctx, claims.AccountID); err != nil {
