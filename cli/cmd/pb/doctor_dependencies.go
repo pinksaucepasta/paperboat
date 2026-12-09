@@ -33,6 +33,10 @@ type doctorDependencies struct {
 	serviceInstalled func(context.Context) (bool, error)
 	// undoOwnerStop is what --repair does first on such a machine.
 	undoOwnerStop func(context.Context) error
+	// startStoppedDaemon starts an installed local service that is not running, as pb service start does. --repair
+	// runs it when the local service does not answer: on Linux and macOS installService only checks the unit the
+	// privileged install wrote and starts nothing; on Windows installService itself starts the service.
+	startStoppedDaemon func(context.Context) error
 	// guardStatus asks the running machine guard for its status (version and code revision).
 	guardStatus func(context.Context) (machineguard.RuntimeStatus, error)
 	// guardStartFailure is the reason the guard last stopped before serving.
@@ -47,17 +51,18 @@ type doctorDependencies struct {
 
 func defaultDoctorDependencies() doctorDependencies {
 	return doctorDependencies{
-		hostd:             doctorHostdProbes,
-		sshSources:        doctorSSHSourceProbes,
-		privilegedRepair:  platformDoctorRepair,
-		ownerStopped:      daemoncmd.OwnerStopped,
-		undoOwnerStop:     daemoncmd.UndoOwnerStop,
-		serviceInstalled:  localServiceInstalled,
-		guardStatus:       readRunningMachineGuardStatus,
-		guardStartFailure: machineguard.StartFailure,
-		guardNotExpected:  doctorGuardNotExpected,
-		renewalRefused:    renewalRefusedInState,
-		machineRecord:     doctorMachineRecord,
+		hostd:              doctorHostdProbes,
+		sshSources:         doctorSSHSourceProbes,
+		privilegedRepair:   platformDoctorRepair,
+		ownerStopped:       daemoncmd.OwnerStopped,
+		undoOwnerStop:      daemoncmd.UndoOwnerStop,
+		startStoppedDaemon: platformDoctorStartDaemon,
+		serviceInstalled:   localServiceInstalled,
+		guardStatus:        readRunningMachineGuardStatus,
+		guardStartFailure:  machineguard.StartFailure,
+		guardNotExpected:   doctorGuardNotExpected,
+		renewalRefused:     renewalRefusedInState,
+		machineRecord:      doctorMachineRecord,
 	}
 }
 
