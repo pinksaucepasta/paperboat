@@ -341,7 +341,7 @@ func performFreshEnrollmentCleanup(inboxErr error, removeDaemon, removeSSHConfig
 // supervisor itself (usermode.Env declared) does not stop its own parent.
 func stopFreshEnrollmentDaemons(removeService, removeSupervisor, stopForeground func() error) error {
 	err := errors.Join(removeService(), removeSupervisor())
-	if _, underSupervisor := os.LookupEnv(usermode.Env); !underSupervisor {
+	if !usermode.Declared() {
 		err = errors.Join(err, stopForeground())
 	}
 	return err
