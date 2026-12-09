@@ -571,9 +571,7 @@ func TestFailedRemovalReappliesOnTheNextAnswer(t *testing.T) {
 func TestProofHelperIsBounded(t *testing.T) {
 	h := newHarness(t)
 	h.bind()
-	saved := proofTimeout
-	proofTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { proofTimeout = saved })
+	h.service.deps.ProofTimeout = 50 * time.Millisecond
 	h.service.deps.MachineProof = func(ctx context.Context, _ []byte) ([]byte, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -590,14 +588,12 @@ func TestProofHelperIsBounded(t *testing.T) {
 	}
 }
 
-// P8 #10: a flood of recipe events costs at most one refresh per minEventGap.
+// P8 #10: a flood of recipe events costs at most one refresh per EventGap.
 func TestEventRefreshesAreSpaced(t *testing.T) {
 	h := newHarness(t)
 	h.bind()
 	h.answer = errorAnswer(503, "authorization_unavailable")
-	saved := minEventGap
-	minEventGap = 300 * time.Millisecond
-	t.Cleanup(func() { minEventGap = saved })
+	h.service.deps.EventGap = 300 * time.Millisecond
 	events := make(chan struct{})
 	h.service.deps.Events = events
 	select { // Bind's own poke is not an event: drop it so only the start refresh counts
@@ -607,7 +603,7 @@ func TestEventRefreshesAreSpaced(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
 	go func() { _ = h.service.Run(ctx); close(stopped) }()
-	t.Cleanup(func() { cancel(); <-stopped }) // runs before minEventGap is restored
+	t.Cleanup(func() { cancel(); <-stopped })
 	deadline := time.Now().Add(150 * time.Millisecond)
 	for time.Now().Before(deadline) {
 		select {

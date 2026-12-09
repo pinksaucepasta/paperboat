@@ -82,12 +82,13 @@ const (
 	requestTimeout  = 15 * time.Second
 )
 
-// minEventGap spaces refreshes woken by recipe events: each costs a helper process and a TLS request, and the login
-// user's host child can emit events at will. The timer and Bind's poke are not spaced.
-var minEventGap = 30 * time.Second
-
-// proofTimeout bounds the login user's proof helper: a hung helper must not hold mu (Bind/Remove wait on it).
-var proofTimeout = 10 * time.Second
+const (
+	// DefaultEventGap spaces refreshes woken by recipe events: each costs a helper process and a TLS request, and the
+	// login user's host child can emit events at will. The timer and Bind's poke are not spaced.
+	DefaultEventGap = 30 * time.Second
+	// DefaultProofTimeout bounds the login user's proof helper: a hung helper must not hold mu (Bind/Remove wait on it).
+	DefaultProofTimeout = 10 * time.Second
+)
 
 var (
 	// ErrUnavailable answers Bind/Remove when paperboatd does not run as root/SYSTEM (user mode).
@@ -131,8 +132,10 @@ type Deps struct {
 	// MachineProof runs `pb daemon __userdir machine-proof` as the login user with digest on stdin and returns its
 	// stdout (P2 wires it to supervisor.Platform.RunUserDir; the helper calls UserSideMachineProof).
 	MachineProof func(ctx context.Context, digest []byte) ([]byte, error)
-	// Interval overrides DefaultInterval (tests).
-	Interval time.Duration
+	// Interval, EventGap and ProofTimeout override DefaultInterval, DefaultEventGap and DefaultProofTimeout (tests).
+	Interval     time.Duration
+	EventGap     time.Duration
+	ProofTimeout time.Duration
 
 	// Test seams. Production leaves them zero.
 	Env        *systemenv.Env
@@ -180,6 +183,12 @@ var active atomic.Pointer[Service]
 func New(deps Deps) *Service {
 	if deps.Interval <= 0 {
 		deps.Interval = DefaultInterval
+	}
+	if deps.EventGap <= 0 {
+		deps.EventGap = DefaultEventGap
+	}
+	if deps.ProofTimeout <= 0 {
+		deps.ProofTimeout = DefaultProofTimeout
 	}
 	if deps.Now == nil {
 		deps.Now = time.Now
@@ -248,7 +257,7 @@ func (s *Service) Run(ctx context.Context) error {
 			select {
 			case <-ctx.Done():
 				return nil
-			case <-time.After(time.Until(last.Add(minEventGap))):
+			case <-time.After(time.Until(last.Add(s.deps.EventGap))):
 			case <-s.poke:
 			}
 		}
@@ -558,7 +567,7 @@ func (s *Service) fetch(ctx context.Context, binding Binding) (machineRecipe, st
 	if err != nil {
 		return machineRecipe{}, "", err
 	}
-	proofCtx, cancelProof := context.WithTimeout(ctx, proofTimeout)
+	proofCtx, cancelProof := context.WithTimeout(ctx, s.deps.ProofTimeout)
 	output, err := s.deps.MachineProof(proofCtx, digest)
 	cancelProof()
 	if err != nil {
