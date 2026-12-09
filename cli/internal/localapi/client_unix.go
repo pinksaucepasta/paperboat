@@ -676,6 +676,37 @@ func (c *Client) Busy(ctx context.Context) (LocalBusy, error) {
 	return result, nil
 }
 
+// RecipeEnroll asks the host child to enroll this machine from a recipe token (paperboatd as root only).
+func (c *Client) RecipeEnroll(ctx context.Context, token string) (RecipeEnrollResult, error) {
+	body, err := json.Marshal(RecipeEnrollRequest{Token: token})
+	if err != nil || len(body) > maxJSONBytes {
+		return RecipeEnrollResult{}, ErrInvalidConfig
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://paperboat.local/v1/local/recipe/enroll", bytes.NewReader(body))
+	if err != nil {
+		return RecipeEnrollResult{}, err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-Paperboat-Request-ID", localRequestID())
+	response, err := c.http.Do(request)
+	if err != nil {
+		return RecipeEnrollResult{}, err
+	}
+	defer response.Body.Close()
+	if response.Header.Get("X-Paperboat-Protocol") != ProtocolV1 {
+		return RecipeEnrollResult{}, ErrVersionMismatch
+	}
+	limited := io.LimitReader(response.Body, maxJSONBytes+1)
+	if response.StatusCode != http.StatusOK {
+		return RecipeEnrollResult{}, decodeRemoteErrorReader(response.StatusCode, limited)
+	}
+	var result RecipeEnrollResult
+	if response.Header.Get("Content-Type") != "application/json" || decodeStrictJSON(limited, &result) != nil || !result.Valid() {
+		return RecipeEnrollResult{}, ErrInvalidResponse
+	}
+	return result, nil
+}
+
 func (c *Client) PublishTransportObservation(ctx context.Context, observation TransportObservation) error {
 	if observation.Validate() != nil {
 		return ErrInvalidConfig
