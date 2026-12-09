@@ -63,7 +63,7 @@ func testHost(t *testing.T, platform string) (unixHost, *[]string) {
 			return nil
 		},
 		ready:     func(context.Context) error { return nil },
-		processes: func(context.Context, string) ([]int, error) { return nil, nil },
+		processes: func(context.Context, string, int) ([]int, error) { return nil, nil },
 		signal:    func(int, syscall.Signal) error { return errors.New("no such process") },
 		stopWait:  time.Second,
 	}
@@ -354,8 +354,13 @@ func TestUninstallStopsEveryProcessBeforeCheckingTheSockets(t *testing.T) {
 	}
 	var order []string
 	h.stopSessions = func(context.Context, statedir.Install) error { order = append(order, "sessions"); return nil }
-	h.processes = func(context.Context, string) ([]int, error) { return []int{4242}, nil }
 	alive := true
+	h.processes = func(context.Context, string, int) ([]int, error) {
+		if alive {
+			return []int{4242}, nil
+		}
+		return nil, nil
+	}
 	h.signal = func(pid int, sig syscall.Signal) error {
 		if sig == syscall.SIGTERM && alive {
 			order = append(order, "term")
@@ -428,5 +433,88 @@ func TestUninstallRemovesNothingBelowAnUntrustedAncestor(t *testing.T) {
 	listen(t, statedir.WorkSocket())
 	if err := h.uninstall(context.Background()); !errors.Is(err, ErrStillAnswering) {
 		t.Fatalf("a live socket below an untrusted ancestor: %v", err)
+	}
+}
+
+// A failed reinstall starts the previous service only after its binary and record are back (DeepSeek P5 #1).
+func TestFailedReinstallStartsThePreviousServiceOnItsOwnFiles(t *testing.T) {
+	h, commands := testHost(t, "linux")
+	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
+	if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
+		t.Fatal(err)
+	}
+	newer := filepath.Join(t.TempDir(), "pb-newer")
+	if err := os.WriteFile(newer, []byte("#!/bin/sh\necho newer\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	failing := false
+	var startedOn []string
+	run := h.run
+	h.run = func(ctx context.Context, name string, args ...string) error {
+		if failing && strings.Join(args, " ") == "restart paperboatd.service" {
+			data, _ := os.ReadFile(h.binary)
+			record, _ := os.ReadFile(statedir.InstallFile())
+			startedOn = append(startedOn, string(data)+string(record))
+		}
+		return run(ctx, name, args...)
+	}
+	h.ready = func(context.Context) error {
+		failing = true
+		return errors.New("not ready")
+	}
+	*commands = nil
+	if err := h.install(context.Background(), ServiceRequest{Executable: newer, ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "2"}}, loginAccount, nil); err == nil {
+		t.Fatal("reinstall did not fail")
+	}
+	if len(startedOn) != 1 || strings.Contains(startedOn[0], "newer") || !strings.Contains(startedOn[0], `"version": "1"`) {
+		t.Fatalf("the previous service was started on %q", startedOn)
+	}
+	if last := (*commands)[len(*commands)-1]; last != "systemctl restart paperboatd.service" {
+		t.Fatalf("rollback did not end by starting the previous service: %q", *commands)
+	}
+}
+
+// A refused uninstall leaves the service running again, not stopped and disabled (DeepSeek P5 #5).
+func TestRefusedUninstallStartsTheServiceAgain(t *testing.T) {
+	h, commands := testHost(t, "linux")
+	installed(t, h)
+	if err := os.WriteFile(h.unitPath, []byte("unit"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	listen(t, statedir.WorkSocket())
+	*commands = nil
+	if err := h.uninstall(context.Background()); !errors.Is(err, ErrStillAnswering) {
+		t.Fatalf("uninstall with a live socket: %v", err)
+	}
+	if last := (*commands)[len(*commands)-1]; last != "systemctl restart paperboatd.service" {
+		t.Fatalf("the service was not started again: %q", *commands)
+	}
+}
+
+// KILL goes only to pids a fresh scan still finds running pb: a pid reused by another program is left alone
+// (DeepSeek P5 #4).
+func TestStopProcessesNeverKillsAReusedPid(t *testing.T) {
+	h, _ := testHost(t, "linux")
+	h.stopWait = 300 * time.Millisecond
+	scans := 0
+	h.processes = func(context.Context, string, int) ([]int, error) {
+		scans++
+		if scans == 1 {
+			return []int{100, 200}, nil
+		}
+		return []int{200}, nil // 100 exited (its pid may now be anyone's); 200 ignores TERM
+	}
+	var killed []int
+	h.signal = func(pid int, sig syscall.Signal) error {
+		if sig == syscall.SIGKILL {
+			killed = append(killed, pid)
+		}
+		return nil
+	}
+	if err := h.stopProcesses(context.Background(), 1000); err != nil {
+		t.Fatal(err)
+	}
+	if len(killed) != 1 || killed[0] != 200 {
+		t.Fatalf("killed %v, want [200]", killed)
 	}
 }

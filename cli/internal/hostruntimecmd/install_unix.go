@@ -153,7 +153,12 @@ func runPrivilegedInstall(ctx context.Context, request hostinstall.ServiceReques
 	out := step.stopOnWrite(os.Stderr)
 	command.Stdout, command.Stderr = out, io.MultiWriter(out, reason)
 	command.WaitDelay = privilegedPipeWaitDelay
-	if err := command.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+	err = command.Run()
+	if errors.Is(err, exec.ErrWaitDelay) && stepCtx.Err() != nil {
+		// sudo ended because the step was interrupted; the root step may still be running.
+		return runtimeFailure("installing the Paperboat service was interrupted; the privileged step may still be finishing: run `pb status`, then `pb install` again", stepCtx.Err())
+	}
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		if refused := sudoRefusal("Installing the Paperboat service", err, reason.String()); refused != nil {
 			return refused
 		}
@@ -202,6 +207,13 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, _, _
 	if os.Geteuid() != 0 {
 		return runtimeFailure("this step needs administrator rights", hostinstall.ErrNotPrivileged)
 	}
+	// The root step has its own bound: it outlives the caller's sudo when the caller is interrupted.
+	limit := 3 * time.Minute
+	if args[0] == "install" {
+		limit = 10 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
+	defer cancel()
 	switch args[0] {
 	case "install":
 		request, err := hostinstall.DecodeServiceRequest(stdin)

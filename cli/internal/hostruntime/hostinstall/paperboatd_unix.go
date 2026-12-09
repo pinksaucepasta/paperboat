@@ -70,6 +70,9 @@ func DecodeServiceRequest(r io.Reader) (ServiceRequest, error) {
 	if err := decoder.Decode(&request); err != nil {
 		return ServiceRequest{}, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
 	}
+	if decoder.More() {
+		return ServiceRequest{}, fmt.Errorf("%w: more than one request", ErrInvalidRequest)
+	}
 	return request, request.validate()
 }
 
@@ -169,7 +172,7 @@ type unixHost struct {
 	stopSessions func(context.Context, statedir.Install) error
 	cleanHome    func(context.Context, statedir.Install) error
 	manDir       string // the manual directory install writes (documentation.Install); "" = none
-	processes    func(ctx context.Context, binary string) ([]int, error)
+	processes    func(ctx context.Context, binary string, loginUID int) ([]int, error)
 	signal       func(pid int, sig syscall.Signal) error
 	stopWait     time.Duration
 }
@@ -197,7 +200,12 @@ func systemdRunning() bool {
 
 var newUnixHost = defaultUnixHost
 
+// serviceCommandLimit bounds one systemctl or launchctl call: a wedged service manager must not hold the root step.
+const serviceCommandLimit = time.Minute
+
 func runCommand(ctx context.Context, name string, args ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, serviceCommandLimit)
+	defer cancel()
 	command := exec.CommandContext(ctx, name, args...)
 	var output bytes.Buffer
 	command.Stdout, command.Stderr = &output, &output
@@ -268,7 +276,14 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 		}
 	}()
 
-	baseExisted := exists(statedir.Base())
+	baseExisted, runExisted := exists(statedir.Base()), exists(statedir.RunDir())
+	if exists(h.unitPath) && exists(h.binary) {
+		// Undone last, after every file is back: the previous installation runs again on its own binary and record.
+		changes = append(changes, installChange{"the previous service", h.startUnit})
+	}
+	if !runExisted {
+		changes = append(changes, installChange{statedir.RunDir(), func(context.Context) error { return removeTree(statedir.RunDir()) }})
+	}
 	if !baseExisted {
 		changes = append(changes, installChange{"the state directory", func(context.Context) error { return removeTree(statedir.Base()) }})
 	}
@@ -294,6 +309,10 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	if previous, err := h.readInstall(); err == nil {
 		// A reinstall keeps the recorded login user; `sudo pb set --user` changes it.
 		record.LoginUser, record.UID, record.GID, record.Home = previous.LoginUser, previous.UID, previous.GID, previous.Home
+	}
+	// root/ is private from the start (statedir.Ensure keeps it so).
+	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
+		return fmt.Errorf("creating %s: %w", statedir.RootDir(), err)
 	}
 	undo, err = replaceFile(statedir.InstallFile(), func(target string) error {
 		data, err := json.MarshalIndent(record, "", "  ")
@@ -326,8 +345,7 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 			return errors.Join(stopErr, err)
 		}
 		if unitExisted {
-			// The previous unit is back: start it again so the machine is left as it was.
-			return h.startUnit(ctx)
+			return nil // "the previous service" starts it once the binary and the record are back
 		}
 		return errors.Join(stopErr, h.forgetUnit(ctx))
 	}})

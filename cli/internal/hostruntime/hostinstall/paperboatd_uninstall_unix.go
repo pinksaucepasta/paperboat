@@ -53,9 +53,14 @@ func Uninstall(ctx context.Context) error {
 func (h unixHost) uninstall(ctx context.Context) error {
 	var result error
 	record, recordErr := h.readInstall()
+	loginUID := -1
+	if recordErr == nil {
+		loginUID = record.UID
+	}
+	unitExisted := exists(h.unitPath)
 
 	// 1. Stop everything that could hold a socket.
-	if exists(h.unitPath) {
+	if unitExisted {
 		_ = h.stopUnit(ctx) // already stopped or failed is fine
 	}
 	if recordErr == nil && h.stopSessions != nil {
@@ -66,7 +71,7 @@ func (h unixHost) uninstall(ctx context.Context) error {
 	if h.platform != "darwin" && h.managedUnit {
 		_ = h.run(ctx, "systemctl", "kill", "--kill-whom=all", "--signal=SIGKILL", service.PaperboatdSystemdUnit)
 	}
-	if err := h.stopProcesses(ctx); err != nil {
+	if err := h.stopProcesses(ctx, loginUID); err != nil {
 		result = errors.Join(result, err)
 	}
 
@@ -79,7 +84,14 @@ func (h unixHost) uninstall(ctx context.Context) error {
 
 	// 2. Only now: does anything still answer?
 	if answering := answeringSockets(ctx, []string{statedir.AdminSocket(), statedir.WorkSocket()}); len(answering) > 0 {
-		return errors.Join(result, fmt.Errorf("%w: %s; nothing was removed", ErrStillAnswering, strings.Join(answering, ", ")))
+		refused := fmt.Errorf("%w: %s; nothing was removed", ErrStillAnswering, strings.Join(answering, ", "))
+		if unitExisted {
+			// Leave the machine as it was: the service runs again (and starts at boot).
+			if err := h.startUnit(ctx); err != nil {
+				refused = fmt.Errorf("%w; the Paperboat service is stopped and could not be started again (%v): start it with `sudo pb service start`", refused, err)
+			}
+		}
+		return errors.Join(result, refused)
 	}
 
 	// 3. Remove.
@@ -113,6 +125,8 @@ func (h unixHost) uninstall(ctx context.Context) error {
 func removeFixedTree(path string) error {
 	path = filepath.Clean(path)
 	if err := ownerpath.CheckAncestors(path, trustedUID()); err != nil {
+		// P-10: nothing is removed through a path another account controls; nothing answers, so say what stays.
+		fmt.Fprintf(os.Stderr, "Left %s in place: %v. Remove it yourself once you have checked its parent directories.\n", path, err)
 		return nil
 	}
 	return removeTree(path)
@@ -140,7 +154,14 @@ func removeTree(path string) error {
 	if !info.IsDir() {
 		return os.Remove(path)
 	}
-	return os.RemoveAll(path)
+	err = os.RemoveAll(path)
+	if errors.Is(err, syscall.EBUSY) {
+		// A mount point (a container's state volume): its contents are gone, the mount itself stays.
+		if entries, readErr := os.ReadDir(path); readErr == nil && len(entries) == 0 {
+			return nil
+		}
+	}
+	return err
 }
 
 // answeringSockets returns the sockets something still accepts a connection on. A refused or missing socket is
@@ -187,32 +208,43 @@ func cleanHomeAsLoginUser(binary string, note func(string)) func(context.Context
 	}
 }
 
-// stopProcesses stops every process running the installed binary except this process and its ancestors (the CLI
-// that ran sudo is one): TERM, then KILL after 5 s.
-func (h unixHost) stopProcesses(ctx context.Context) error {
-	targets, err := h.processes(ctx, h.binary)
+// stopProcesses stops every process running the installed binary as root or the login user, except this process
+// and its ancestors (the CLI that ran sudo is one): TERM, then KILL after stopWait. Each wait and the KILL go only to
+// pids a fresh scan still finds running the binary, so a pid reused by another program is never signalled.
+func (h unixHost) stopProcesses(ctx context.Context, loginUID int) error {
+	targets, err := h.processes(ctx, h.binary, loginUID)
 	if err != nil {
 		return err
 	}
 	for _, pid := range targets {
 		_ = h.signal(pid, syscall.SIGTERM)
 	}
-	deadline := time.Now().Add(h.stopWait)
-	for len(targets) > 0 && time.Now().Before(deadline) {
+	still := func() ([]int, error) {
+		current, err := h.processes(ctx, h.binary, loginUID)
+		if err != nil {
+			return nil, err
+		}
+		running := map[int]bool{}
+		for _, pid := range current {
+			running[pid] = true
+		}
 		alive := targets[:0]
 		for _, pid := range targets {
-			if h.signal(pid, 0) == nil {
+			if running[pid] {
 				alive = append(alive, pid)
 			}
 		}
-		targets = alive
-		if len(targets) == 0 {
-			return nil
-		}
+		return alive, nil
+	}
+	deadline := time.Now().Add(h.stopWait)
+	for len(targets) > 0 && time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-time.After(100 * time.Millisecond):
+		}
+		if targets, err = still(); err != nil {
+			return err
 		}
 	}
 	for _, pid := range targets {
@@ -221,8 +253,9 @@ func (h unixHost) stopProcesses(ctx context.Context) error {
 	return nil
 }
 
-// installedProcesses lists the pids whose executable is binary, without this process and its ancestors.
-func installedProcesses(ctx context.Context, binary string) ([]int, error) {
+// installedProcesses lists the pids whose executable is binary and whose owner is root or loginUID, without this
+// process and its ancestors. Another account's own pb (a shell, a copy) is not ours to stop.
+func installedProcesses(ctx context.Context, binary string, loginUID int) ([]int, error) {
 	excluded := map[int]bool{}
 	for pid := os.Getpid(); pid > 1 && !excluded[pid]; pid = parentPID(ctx, pid) {
 		excluded[pid] = true
@@ -232,16 +265,21 @@ func installedProcesses(ctx context.Context, binary string) ([]int, error) {
 		return nil, err
 	}
 	var pids []int
-	for pid, exe := range all {
-		if strings.TrimSuffix(exe, " (deleted)") == binary && !excluded[pid] && pid > 1 {
+	for pid, process := range all {
+		if strings.TrimSuffix(process.exe, " (deleted)") == binary && (process.uid == 0 || process.uid == loginUID) && !excluded[pid] && pid > 1 {
 			pids = append(pids, pid)
 		}
 	}
 	return pids, nil
 }
 
-func processExecutables(ctx context.Context) (map[int]string, error) {
-	result := map[int]string{}
+type runningProcess struct {
+	exe string
+	uid int
+}
+
+func processExecutables(ctx context.Context) (map[int]runningProcess, error) {
+	result := map[int]runningProcess{}
 	if runtime.GOOS == "linux" {
 		entries, err := os.ReadDir("/proc")
 		if err != nil {
@@ -252,26 +290,31 @@ func processExecutables(ctx context.Context) (map[int]string, error) {
 			if err != nil {
 				continue
 			}
-			if exe, err := os.Readlink(filepath.Join("/proc", entry.Name(), "exe")); err == nil {
-				result[pid] = exe
+			exe, err := os.Readlink(filepath.Join("/proc", entry.Name(), "exe"))
+			info, statErr := os.Stat(filepath.Join("/proc", entry.Name()))
+			if err != nil || statErr != nil {
+				continue
+			}
+			if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+				result[pid] = runningProcess{exe: exe, uid: int(stat.Uid)}
 			}
 		}
 		return result, nil
 	}
-	output, err := exec.CommandContext(ctx, "/bin/ps", "-axo", "pid=,comm=").Output()
+	// -ww: never cut the path; comm is the executable's full path on macOS.
+	output, err := exec.CommandContext(ctx, "/bin/ps", "-axwwo", "pid=,uid=,comm=").Output()
 	if err != nil {
 		return nil, err
 	}
 	for _, line := range strings.Split(string(output), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
+		pidText, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
+		uidText, exe, _ := strings.Cut(strings.TrimLeft(rest, " "), " ")
+		pid, pidErr := strconv.Atoi(pidText)
+		uid, uidErr := strconv.Atoi(uidText)
+		if pidErr != nil || uidErr != nil {
 			continue
 		}
-		pid, err := strconv.Atoi(fields[0])
-		if err != nil {
-			continue
-		}
-		result[pid] = strings.Join(fields[1:], " ")
+		result[pid] = runningProcess{exe: strings.TrimLeft(exe, " "), uid: uid}
 	}
 	return result, nil
 }

@@ -61,24 +61,24 @@ func CleanUserHome() error {
 	return result
 }
 
-// loginAccount is the login user as the account database knows it now: uid and gid from the root-owned record,
+// loginIdentity is the login user as the account database knows it now: uid and gid from the root-owned record,
 // supplementary groups and the shell from the database.
-type loginAccount struct {
+type loginIdentity struct {
 	uid, gid uint32
 	groups   []uint32
 	name     string
 	home     string
 }
 
-func lookupLoginAccount(record statedir.Install) (loginAccount, error) {
+func lookupLoginAccount(record statedir.Install) (loginIdentity, error) {
 	account, err := user.LookupId(strconv.Itoa(record.UID))
 	if err != nil {
-		return loginAccount{}, fmt.Errorf("%w (%s, uid %d)", ErrLoginUserGone, record.LoginUser, record.UID)
+		return loginIdentity{}, fmt.Errorf("%w (%s, uid %d)", ErrLoginUserGone, record.LoginUser, record.UID)
 	}
 	if account.Username != record.LoginUser {
-		return loginAccount{}, fmt.Errorf("%w: uid %d is now %q, not %q", ErrLoginUserGone, record.UID, account.Username, record.LoginUser)
+		return loginIdentity{}, fmt.Errorf("%w: uid %d is now %q, not %q", ErrLoginUserGone, record.UID, account.Username, record.LoginUser)
 	}
-	result := loginAccount{uid: uint32(record.UID), gid: uint32(record.GID), name: account.Username, home: account.HomeDir}
+	result := loginIdentity{uid: uint32(record.UID), gid: uint32(record.GID), name: account.Username, home: account.HomeDir}
 	if ids, err := account.GroupIds(); err == nil {
 		for _, id := range ids {
 			if gid, err := strconv.ParseUint(id, 10, 32); err == nil {
