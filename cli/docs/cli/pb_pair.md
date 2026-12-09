@@ -33,7 +33,7 @@ pb pair [pbr_…] [flags]
       --name string                    machine name
       --shell string                   absolute login shell
       --state-root string              runtime state directory
-      --yes                            Windows: trust the token's account for managed SSH without asking (needs --account)
+      --yes                            Windows, in an elevated terminal: trust the token's account for managed SSH without asking (needs --account)
 ```
 
 ### Options inherited from parent commands
