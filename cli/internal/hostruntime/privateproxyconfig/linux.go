@@ -56,7 +56,7 @@ func (a *LinuxAdapter) Install(ctx context.Context, pac string) (resultErr error
 	_, err := a.runner.Run(ctx, gsettings, "set", gnomeProxySchema, "mode", "'auto'")
 	return err
 }
-func (a *LinuxAdapter) Owns(ctx context.Context, pac string) (resultValue bool, resultErr error) {
+func (a *LinuxAdapter) Owns(ctx context.Context, _ json.RawMessage, pac string) (resultValue bool, resultErr error) {
 	defer protectProxyResult(&resultErr)
 	raw, err := a.Snapshot(ctx)
 	if err != nil {
@@ -96,13 +96,13 @@ func (a *LinuxAdapter) Restore(ctx context.Context, raw json.RawMessage) (result
 	return err
 }
 
-func (a *LinuxAdapter) OwnsTransition(ctx context.Context, oldURL, newURL string) (resultValue bool, resultErr error) {
+func (a *LinuxAdapter) OwnsTransition(ctx context.Context, _ json.RawMessage, oldURL, newURL string) (resultValue bool, resultErr error) {
 	defer protectProxyResult(&resultErr)
-	owned, err := a.Owns(ctx, oldURL)
+	owned, err := a.Owns(ctx, nil, oldURL)
 	if err != nil || owned {
 		return owned, err
 	}
-	return a.Owns(ctx, newURL)
+	return a.Owns(ctx, nil, newURL)
 }
 
 func (a *LinuxAdapter) OwnsRestoration(ctx context.Context, prior json.RawMessage, pacURL, previousPACURL string) (resultValue bool, resultErr error) {
