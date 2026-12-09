@@ -92,10 +92,7 @@ func (s TUFSource) eligible(ctx context.Context, index releaseindex.Index, now t
 	if index.Validate(now) != nil || !releasepolicy.IsIdentifier(s.MachineID) {
 		return false, ErrInvalidRelease
 	}
-	if index.Revoked || index.MinimumVersion != "" && compareVersion(index.Version, index.MinimumVersion) < 0 || index.DeploymentPlan == nil || index.DeploymentPlan.RolloutState != releasepolicy.RolloutStateActive {
-		return false, nil
-	}
-	if now.Before(index.CreatedAt) {
+	if !offered(index, now) {
 		return false, nil
 	}
 	if s.Deferral == nil {
@@ -120,6 +117,13 @@ func (s TUFSource) eligible(ctx context.Context, index releaseindex.Index, now t
 		}
 	}
 	return index.EligibleFor(releaseindex.EligibilityInput{MachineID: s.MachineID, Platform: index.Platform, Architecture: index.Architecture, FailureDomain: standaloneFailureDomain, Now: now, BypassCohort: bypassCohort}), nil
+}
+
+// offered: the signed index offers its release for install now: not revoked, not below its own minimum version, its
+// rollout active (not paused or quarantined) and its creation time reached. Updates and offline bundles share it.
+func offered(index releaseindex.Index, now time.Time) bool {
+	return !index.Revoked && (index.MinimumVersion == "" || compareVersion(index.Version, index.MinimumVersion) >= 0) &&
+		index.DeploymentPlan != nil && index.DeploymentPlan.RolloutState == releasepolicy.RolloutStateActive && !now.Before(index.CreatedAt)
 }
 
 // Fetch returns the verified pb target for release, re-checking that the signed index still names exactly it.

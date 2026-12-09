@@ -18,14 +18,18 @@ import (
 // bundleExtension marks an official offline update bundle (`pb update bundle`).
 const bundleExtension = ".pb-update"
 
+// ErrReleaseWithdrawn: the bundle's own signed rollout no longer offers its release (paused, quarantined or revoked).
+var ErrReleaseWithdrawn = fmt.Errorf("%w: its publisher paused, quarantined or revoked this release, so it will not be installed; a newer release will install normally", ErrInvalidRelease)
+
 // importBundle authenticates a bundle from its own signed proof (bootstrap.ImportUpdateBundle); tests replace it.
 var importBundle = bootstrap.ImportUpdateBundle
 
 // stageBundle is `pb update --from <file.pb-update>`: the official release an offline bundle carries. Its signed proof
 // is checked against this machine's own TUF state and floors, under the apply lock, with no network
 // (bootstrap.ImportUpdateBundle binds the artifact to the signed length and digest); the artifact is then staged and
-// verified exactly like a download (stage: length, digest, format, native signature; requireVersion). force installs
-// a release that is not newer; it never skips a check. Recorded as a release (source ""): a rollback marks it bad.
+// verified exactly like a download (stage: length, digest, format, native signature; requireVersion). A release its
+// signed rollout no longer offers (offered: paused, quarantined, revoked) is refused. force installs a release that
+// is not newer; it never skips a check. Recorded as a release (source ""): a rollback marks it bad.
 func (u *Updater) stageBundle(ctx context.Context, path string, force bool, dir string) (candidate, error) {
 	if !filepath.IsAbs(path) {
 		return candidate{}, fmt.Errorf("%w: the path is not absolute", ErrInvalidSupplied)
@@ -54,6 +58,9 @@ func (u *Updater) stageBundle(ctx context.Context, path string, force bool, dir 
 	release, ok := releaseFromIndex(verified.Index)
 	if !ok || validRelease(release) != nil || !activeVersionPermitted(verified.Index, release.Version) {
 		return candidate{}, ErrInvalidRelease
+	}
+	if !offered(verified.Index, u.now()) {
+		return candidate{}, ErrReleaseWithdrawn
 	}
 	if !force && (release.Version == u.deps.Version || validVersion(u.deps.Version) && compareVersion(release.Version, u.deps.Version) <= 0) {
 		return candidate{}, fmt.Errorf("%w: it is %s and %s runs", ErrNotNewer, release.Version, u.deps.Version)

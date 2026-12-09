@@ -16,10 +16,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
+	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 )
 
 // bundleFake replaces the signed-proof import: it stages artifact in the destination, as bootstrap does, and answers
-// an index for version whose pb target is signed (length, digest) for signed.
+// an index for version, in an active rollout, whose pb target is signed (length, digest) for signed.
 type bundleFake struct {
 	version          string
 	artifact, signed []byte
@@ -42,7 +43,7 @@ func (f *bundleFake) install(t *testing.T) {
 			return bootstrap.VerifiedBundle{}, err
 		}
 		sum := sha256.Sum256(f.signed)
-		index := releaseindex.Index{Version: f.version, Platform: runtime.GOOS, Architecture: runtime.GOARCH, Targets: []releaseindex.Target{{
+		index := releaseindex.Index{Version: f.version, Platform: runtime.GOOS, Architecture: runtime.GOARCH, DeploymentPlan: &releasepolicy.Plan{RolloutState: releasepolicy.RolloutStateActive}, Targets: []releaseindex.Target{{
 			Component: "pb", SHA256: hex.EncodeToString(sum[:]), Length: int64(len(f.signed)), Platform: runtime.GOOS, Architecture: runtime.GOARCH,
 		}}}
 		return bootstrap.VerifiedBundle{Index: index, ArtifactPath: staged}, nil

@@ -207,3 +207,15 @@ func TestApplySuppliedBundleRealImportLeavesTheBinaryFolderAlone(t *testing.T) {
 	}
 	h.waitExit()
 }
+
+// A bundle whose own signed rollout is paused or quarantined (or revoked) is refused, even forced, before the binary
+// changes: an offline bundle is no way around a withdrawn release.
+func TestApplySuppliedBundleRefusesAWithdrawnRelease(t *testing.T) {
+	for _, state := range []string{releasepolicy.RolloutStatePaused, releasepolicy.RolloutStateQuarantined} {
+		t.Run(state, func(t *testing.T) {
+			h := setup(t, oldVersion)
+			bundle := signedBundle(t, newVersion, []byte("withdrawn binary"), func(plan *releasepolicy.Plan) { plan.RolloutState = state })
+			h.refuse(bundle, true, ErrReleaseWithdrawn)
+		})
+	}
+}
