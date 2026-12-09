@@ -51,27 +51,23 @@ func newSource(data []byte) *fakeSource {
 	return &fakeSource{found: true, data: data, release: Release{Version: newVersion, SHA256: hex.EncodeToString(sum[:]), Length: int64(len(data)), Platform: runtime.GOOS, Architecture: runtime.GOARCH, ManifestSHA256: hex.EncodeToString(sum[:])}}
 }
 
-type exits struct {
-	mu    sync.Mutex
-	codes []int
-	ch    chan int
+type restarts struct {
+	ch chan struct{}
 }
 
-func (e *exits) exit(code int) {
-	e.mu.Lock()
-	e.codes = append(e.codes, code)
-	e.mu.Unlock()
+func (r *restarts) restart(context.Context) error {
 	select {
-	case e.ch <- code:
+	case r.ch <- struct{}{}:
 	default:
 	}
+	return nil
 }
 
 type harness struct {
 	t      *testing.T
 	binary string
 	source *fakeSource
-	exits  *exits
+	exits  *restarts
 	deps   Deps
 }
 
@@ -92,7 +88,7 @@ func setup(t *testing.T, version string) *harness {
 	if err := os.WriteFile(binary, []byte("old binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	h := &harness{t: t, binary: binary, source: newSource([]byte("new binary bytes")), exits: &exits{ch: make(chan int, 4)}}
+	h := &harness{t: t, binary: binary, source: newSource([]byte("new binary bytes")), exits: &restarts{ch: make(chan struct{}, 4)}}
 	h.deps = Deps{
 		Version: version, Binary: binary, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		MachineID: func(context.Context) (string, error) { return "machine-1", nil },
@@ -100,8 +96,10 @@ func setup(t *testing.T, version string) *harness {
 		Busy:      func(context.Context) (bool, string, error) { return false, "", nil },
 		NewSource: func(string) (Source, error) { return h.source, nil },
 		Verify:    func(context.Context, string, Release) error { return nil },
-		Exit:      h.exits.exit, Supported: func() error { return nil },
-		BusyLimit: 50 * time.Millisecond, BusyPoll: 5 * time.Millisecond,
+		Restart:   h.exits.restart, Supported: func() error { return nil },
+		VersionCheck: func(context.Context, string, string) error { return nil },
+		CheckBinary:  func(string) error { return nil },
+		BusyLimit:    50 * time.Millisecond, BusyPoll: 5 * time.Millisecond,
 		ReadyLimit: 50 * time.Millisecond, ReadyPoll: 5 * time.Millisecond,
 		AutomaticDefault: true,
 	}
@@ -117,14 +115,12 @@ func (h *harness) read(path string) string {
 	return string(data)
 }
 
-func (h *harness) waitExit() int {
+func (h *harness) waitExit() {
 	h.t.Helper()
 	select {
-	case code := <-h.exits.ch:
-		return code
+	case <-h.exits.ch:
 	case <-time.After(5 * time.Second):
-		h.t.Fatal("no restart exit")
-		return 0
+		h.t.Fatal("no restart")
 	}
 }
 
@@ -150,9 +146,7 @@ func TestNowReplacesBinaryKeepsPreviousRecordsPendingAndRestarts(t *testing.T) {
 	if err != nil || pending == nil || pending.From != oldVersion || pending.To != newVersion || pending.PreviousLength != int64(len("old binary")) {
 		t.Fatalf("pending = %+v, %v", pending, err)
 	}
-	if code := h.waitExit(); code != RestartExitCode {
-		t.Fatalf("exit code %d", code)
-	}
+	h.waitExit()
 }
 
 func TestVerifyFailureLeavesInstalledBinaryUntouched(t *testing.T) {
@@ -262,9 +256,7 @@ func TestRollbackOnFailedHealthMarksBadAndRestarts(t *testing.T) {
 	if last, _ := readLast(); last == nil || last.Result != "rolled_back" {
 		t.Fatalf("last = %+v", last)
 	}
-	if code := h.waitExit(); code != RestartExitCode {
-		t.Fatalf("exit %d", code)
-	}
+	h.waitExit()
 }
 
 func TestRollbackRefusesAlteredPreviousBinary(t *testing.T) {
@@ -308,26 +300,116 @@ func TestPendingForOtherVersionIsCleared(t *testing.T) {
 	}
 }
 
-func TestRepeatedStartsRollBackWithoutWaiting(t *testing.T) {
+func TestEarlyStartRollsBackAtSecondStartOfPendingVersion(t *testing.T) {
 	h := setup(t, oldVersion)
 	if _, err := New(h.deps).Now(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	h.waitExit()
-	pending, _ := readPending()
-	pending.Starts = maxStarts
-	if err := writeJSON(pendingName, pending); err != nil {
+	next := h.deps
+	next.Version = newVersion
+	// First start of the new binary (the exec after the swap): counted, no rollback.
+	if err := New(next).EarlyStart(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.read(h.binary); got != "new binary bytes" {
+		t.Fatalf("rolled back at the first start: %q", got)
+	}
+	// It died before ConfirmOrRollback finished; the service manager starts it again.
+	if err := New(next).EarlyStart(context.Background()); !errors.Is(err, ErrRolledBack) {
+		t.Fatalf("err = %v", err)
+	}
+	if got := h.read(h.binary); got != "old binary" {
+		t.Fatalf("binary = %q", got)
+	}
+	if bad, _ := isBad(newVersion); !bad || exists(updatePath(pendingName)) {
+		t.Fatalf("bad %v, pending left %v", bad, exists(updatePath(pendingName)))
+	}
+	h.waitExit()
+	// The restored old binary starts: EarlyStart has nothing to do.
+	if err := New(h.deps).EarlyStart(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOfflineConfirmsWithoutWaiting(t *testing.T) {
+	h := setup(t, oldVersion)
+	if _, err := New(h.deps).Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	if err := os.WriteFile(statedir.OfflineFile(), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	next := h.deps
 	next.Version = newVersion
-	called := false
-	err := New(next).ConfirmOrRollback(context.Background(), func(context.Context) bool { called = true; return true })
-	if !errors.Is(err, ErrRolledBack) || called {
-		t.Fatalf("err %v, ready called %v", err, called)
+	next.ReadyLimit = time.Hour
+	if err := New(next).ConfirmOrRollback(context.Background(), func(context.Context) bool { return false }); err != nil {
+		t.Fatal(err)
 	}
-	if got := h.read(h.binary); got != "old binary" {
-		t.Fatalf("binary = %q", got)
+	if exists(updatePath(pendingName)) || h.read(h.binary) != "new binary bytes" {
+		t.Fatal("offline machine not confirmed")
+	}
+	if bad, _ := isBad(newVersion); bad {
+		t.Fatal("offline machine marked the version bad")
+	}
+}
+
+func TestStagedVersionMismatchLeavesBinaryUntouched(t *testing.T) {
+	h := setup(t, oldVersion)
+	var staged string
+	h.deps.VersionCheck = func(_ context.Context, path, want string) error {
+		staged = path
+		if want != newVersion {
+			t.Errorf("want %s", want)
+		}
+		return errors.New("reports another version")
+	}
+	if _, err := New(h.deps).Now(context.Background()); err == nil {
+		t.Fatal("swapped in a binary whose version check failed")
+	}
+	if filepath.Dir(staged) != filepath.Dir(h.binary) {
+		t.Fatalf("staged at %s, not beside %s", staged, h.binary)
+	}
+	if exists(staged) || h.read(h.binary) != "old binary" || exists(updatePath(pendingName)) {
+		t.Fatal("version-check failure left a change behind")
+	}
+}
+
+func TestCheckBinaryRefusalStopsUpdate(t *testing.T) {
+	h := setup(t, oldVersion)
+	h.deps.CheckBinary = func(string) error { return errors.New("not root-owned") }
+	if _, err := New(h.deps).Now(context.Background()); err == nil || h.source.fetches() != 0 {
+		t.Fatalf("err %v, fetches %d", err, h.source.fetches())
+	}
+}
+
+func TestNoRestartRefusesUpdate(t *testing.T) {
+	h := setup(t, oldVersion)
+	h.deps.Restart = nil
+	if _, err := New(h.deps).Now(context.Background()); !errors.Is(err, ErrNoRestart) {
+		t.Fatalf("err = %v", err)
+	}
+	if h.read(h.binary) != "old binary" {
+		t.Fatal("binary changed")
+	}
+}
+
+func TestBadMarkDroppedOnceNewerVersionExists(t *testing.T) {
+	h := setup(t, oldVersion)
+	automaticReady(t, oldVersion)
+	if err := markBad("2026.12.9.5"); err != nil {
+		t.Fatal(err)
+	}
+	if err := markBad(newVersion); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(h.deps).automaticCheck(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	bad, _ := readBad()
+	if len(bad.Versions) != 1 || bad.Versions[0] != newVersion {
+		t.Fatalf("bad = %v", bad.Versions)
 	}
 }
 

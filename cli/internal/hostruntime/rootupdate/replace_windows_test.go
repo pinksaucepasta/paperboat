@@ -10,50 +10,69 @@ import (
 	"testing"
 )
 
-func TestWindowsInstallMovesRunningBinaryAside(t *testing.T) {
+func writeFile(t *testing.T, path, data string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(data), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func digestOf(data string) string {
+	sum := sha256.Sum256([]byte(data))
+	return hex.EncodeToString(sum[:])
+}
+
+func TestWindowsInstallMovesRunningBinaryAsidePerVersion(t *testing.T) {
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "pb.exe")
-	if err := os.WriteFile(binary, []byte("old"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, binary, "old")
 	source := filepath.Join(t.TempDir(), "new.exe")
-	data := []byte("new binary")
-	if err := os.WriteFile(source, data, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256(data)
-	if err := installBinary(source, binary, int64(len(data)), hex.EncodeToString(sum[:])); err != nil {
+	writeFile(t, source, "new binary")
+	if err := installBinary(source, binary, 10, digestOf("new binary"), "2026.12.9.1"); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(binary); string(got) != "new binary" {
 		t.Fatalf("pb.exe = %q", got)
 	}
-	if got, _ := os.ReadFile(oldBinary(binary)); string(got) != "old" {
-		t.Fatalf("pb.old.exe = %q", got)
+	aside := filepath.Join(dir, "pb.old-2026.12.9.1.exe")
+	if got, _ := os.ReadFile(aside); string(got) != "old" {
+		t.Fatalf("aside = %q", got)
 	}
 	cleanupReplaced(binary)
-	if _, err := os.Lstat(oldBinary(binary)); !os.IsNotExist(err) {
-		t.Fatalf("pb.old.exe not removed: %v", err)
+	if _, err := os.Lstat(aside); !os.IsNotExist(err) {
+		t.Fatalf("aside image not removed: %v", err)
+	}
+}
+
+func TestWindowsAsideNameNeverOverwritesHeldImage(t *testing.T) {
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "pb.exe")
+	held := filepath.Join(dir, "pb.old-2026.12.9.1.exe")
+	writeFile(t, held, "still running")
+	// An open handle without FILE_SHARE_DELETE stands in for a sessions child running that image.
+	handle, err := os.Open(held)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Close()
+	if got := asidePath(binary, "2026.12.9.1"); got == held {
+		t.Fatalf("aside path %s would overwrite the held image", got)
 	}
 }
 
 func TestWindowsInstallRefusesWrongDigest(t *testing.T) {
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "pb.exe")
-	if err := os.WriteFile(binary, []byte("old"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, binary, "old")
 	source := filepath.Join(t.TempDir(), "new.exe")
-	if err := os.WriteFile(source, []byte("new binary"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := installBinary(source, binary, 10, "00"); err == nil {
+	writeFile(t, source, "new binary")
+	if err := installBinary(source, binary, 10, digestOf("other"), "2026.12.9.1"); err == nil {
 		t.Fatal("installed a file with the wrong digest")
 	}
 	if got, _ := os.ReadFile(binary); string(got) != "old" {
 		t.Fatalf("pb.exe = %q", got)
 	}
-	if _, err := os.Lstat(oldBinary(binary)); !os.IsNotExist(err) {
+	if matches, _ := filepath.Glob(filepath.Join(dir, "pb.old-*.exe")); len(matches) != 0 {
 		t.Fatal("moved the old binary aside before the new one was verified")
 	}
 }

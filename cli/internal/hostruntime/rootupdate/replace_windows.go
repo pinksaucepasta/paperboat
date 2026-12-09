@@ -4,47 +4,66 @@ package rootupdate
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"golang.org/x/sys/windows"
 )
 
-// oldBinary is where the running pb.exe is moved aside; Windows lets a running executable be renamed but not
-// replaced or deleted. It is removed on the next start (cleanupReplaced).
-func oldBinary(binary string) string {
-	return strings.TrimSuffix(binary, filepath.Ext(binary)) + ".old.exe"
+// stagePattern names the download beside pb.exe; the .exe suffix lets the staged binary be run for its version.
+const stagePattern = ".pb.new-*.exe"
+
+// asidePath is where the running pb.exe is moved: Windows lets a running image be renamed but not replaced or
+// deleted, and the sessions child may keep an old image open while a terminal lives, so the name is unique per
+// version and an existing one is never overwritten.
+func asidePath(binary, version string) string {
+	if !validVersion(version) {
+		version = "unknown"
+	}
+	dir := filepath.Dir(binary)
+	candidate := filepath.Join(dir, "pb.old-"+version+".exe")
+	for n := 1; ; n++ {
+		if _, err := os.Lstat(candidate); errors.Is(err, os.ErrNotExist) {
+			return candidate
+		}
+		if os.Remove(candidate) == nil {
+			return candidate
+		}
+		candidate = filepath.Join(dir, fmt.Sprintf("pb.old-%s-%d.exe", version, n))
+	}
 }
 
-// installBinary puts the verified file at source in place of binary: copy next to it, fsync, move the running
-// pb.exe aside to pb.old.exe, move the new one in. If the second move fails the old one is moved back.
-func installBinary(source, binary string, length int64, digest string) error {
-	dir := filepath.Dir(binary)
-	temp, _, _, err := copyVerified(source, dir, ".pb.new-*", length, digest)
+// swapIn moves the running pb.exe aside and the verified staged file in. If the second move fails, the old one is
+// moved back.
+func swapIn(staged, binary, replacedVersion string) error {
+	aside := asidePath(binary, replacedVersion)
+	if err := moveFile(binary, aside, false); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := moveFile(staged, binary, false); err != nil {
+		if restoreErr := moveFile(aside, binary, false); restoreErr != nil {
+			return errors.Join(err, restoreErr)
+		}
+		return err
+	}
+	return nil
+}
+
+// installBinary copies the file at source beside binary, checks the copy's length and digest, and swaps it in.
+func installBinary(source, binary string, length int64, digest, replacedVersion string) error {
+	temp, _, _, err := copyVerified(source, filepath.Dir(binary), stagePattern, length, digest)
 	if err != nil {
 		return err
 	}
-	old := oldBinary(binary)
-	if err := os.Remove(old); err != nil && !errors.Is(err, os.ErrNotExist) {
-		os.Remove(temp)
-		return err
-	}
-	if err := moveFile(binary, old); err != nil && !errors.Is(err, os.ErrNotExist) {
-		os.Remove(temp)
-		return err
-	}
-	if err := moveFile(temp, binary); err != nil {
-		if restoreErr := moveFile(old, binary); restoreErr != nil {
-			return errors.Join(err, restoreErr)
-		}
+	if err := swapIn(temp, binary, replacedVersion); err != nil {
 		os.Remove(temp)
 		return err
 	}
 	return nil
 }
 
-func moveFile(from, to string) error {
+func moveFile(from, to string, replace bool) error {
 	fromPtr, err := windows.UTF16PtrFromString(from)
 	if err != nil {
 		return err
@@ -53,17 +72,31 @@ func moveFile(from, to string) error {
 	if err != nil {
 		return err
 	}
-	err = windows.MoveFileEx(fromPtr, toPtr, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
+	flags := uint32(windows.MOVEFILE_WRITE_THROUGH)
+	if replace {
+		flags |= windows.MOVEFILE_REPLACE_EXISTING
+	}
+	err = windows.MoveFileEx(fromPtr, toPtr, flags)
 	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
 		return os.ErrNotExist
 	}
 	return err
 }
 
-// cleanupReplaced removes the pb.old.exe a previous update moved aside (the process that ran it has exited).
+// cleanupReplaced removes moved-aside images and staged downloads that are no longer in use; one an old sessions
+// child still runs stays until a later start.
 func cleanupReplaced(binary string) {
-	_ = os.Remove(oldBinary(binary))
+	dir := filepath.Dir(binary)
+	for _, pattern := range []string{"pb.old-*.exe", stagePattern} {
+		matches, _ := filepath.Glob(filepath.Join(dir, pattern))
+		for _, match := range matches {
+			_ = os.Remove(match)
+		}
+	}
 }
+
+// checkBinaryLocation: the install directory's ACL is set by the Windows installer (P6).
+func checkBinaryLocation(string) error { return nil }
 
 // Windows cannot fsync a directory handle opened with os.Open.
 func isSyncUnsupported(err error) bool {

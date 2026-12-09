@@ -23,7 +23,6 @@ const (
 	deferralName    = "deferral.json"
 	cohortName      = "cohort-id"
 	tufName         = "tuf"
-	stagedName      = "pb.new"
 	maxStateBytes   = 64 << 10
 	maxBadVersions  = 64
 )
@@ -142,6 +141,24 @@ func markBad(version string) error {
 		bad.Versions = bad.Versions[len(bad.Versions)-maxBadVersions:]
 	}
 	return writeJSON(badName, bad)
+}
+
+// pruneBad drops bad marks for versions older than latest: a mark only ever blocks that exact version, and the
+// login user (who can make the host child fail) must not be able to pin the machine to an old version.
+func pruneBad(latest string) {
+	bad, err := readBad()
+	if err != nil || len(bad.Versions) == 0 {
+		return
+	}
+	kept := bad.Versions[:0]
+	for _, version := range bad.Versions {
+		if compareVersion(version, latest) >= 0 {
+			kept = append(kept, version)
+		}
+	}
+	if len(kept) != len(bad.Versions) {
+		_ = writeJSON(badName, Bad{Versions: kept})
+	}
 }
 
 func readLast() (*Outcome, error) {
