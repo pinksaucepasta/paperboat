@@ -17,8 +17,12 @@ func cachedDialTLS(dial func(context.Context, string, string) (net.Conn, error),
 		if err != nil {
 			return nil, err
 		}
-		if kept := dnscap.Cached(host); kept.IsValid() {
-			conn, err := verifiedDial(ctx, dial, config, network, net.JoinHostPort(kept.String(), port), host, dnscap.KeptDialWait)
+		wait := dnscap.KeptDialWait
+		if deadline, ok := ctx.Deadline(); ok {
+			wait = min(wait, time.Until(deadline)/2) // a short budget still reaches the lookup (as quicdial's race)
+		}
+		if kept := dnscap.Cached(host); kept.IsValid() && wait > 0 {
+			conn, err := verifiedDial(ctx, dial, config, network, net.JoinHostPort(kept.String(), port), host, wait)
 			if err == nil {
 				dnscap.Refresh(host, func(ctx context.Context) {
 					if conn, err := verifiedDial(ctx, dial, config, network, address, host, 0); err == nil {
