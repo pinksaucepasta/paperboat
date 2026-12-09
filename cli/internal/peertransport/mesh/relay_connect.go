@@ -3,6 +3,7 @@ package mesh
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -24,6 +25,9 @@ const (
 const relayConnectTimeout = time.Second
 
 var errRelayConnectHeld = errors.New("mesh: relay region recently failed or is being connected")
+
+// errRelayConnectBusy is errRelayConnectHeld while another handshake's connect to the region is still running.
+var errRelayConnectBusy = fmt.Errorf("%w (connect in progress)", errRelayConnectHeld)
 
 // relayConnects shares relay connects across every peer's handshake on one engine. A region that answered a connect
 // within relayConnectHold is used without another; a region that failed is not used while its backoff runs (no
@@ -55,7 +59,7 @@ func (r *relayConnects) ensure(ctx context.Context, region tailcfg.DERPRegionID,
 	}
 	if r.busy[region] {
 		r.mu.Unlock()
-		return errRelayConnectHeld
+		return errRelayConnectBusy
 	}
 	r.busy[region] = true
 	r.mu.Unlock()

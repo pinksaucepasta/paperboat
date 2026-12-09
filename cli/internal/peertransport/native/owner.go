@@ -316,7 +316,9 @@ func (o *Owner) dialOnce(ctx context.Context, descriptor mesh.Addr, peerID strin
 		}
 	}
 	carrierEnd := diagnostics.ReconnectStep(ctx, "carrier_dial")
+	carrierStarted := time.Now()
 	socket, err := client.Dial(ctx)
+	carrierTook := time.Since(carrierStarted)
 	carrierEnd(err)
 	if err != nil {
 		return nil, o.failedPeerDial(ctx, peerID, client, err)
@@ -330,7 +332,7 @@ func (o *Owner) dialOnce(ctx context.Context, descriptor mesh.Addr, peerID strin
 	diagnosticlog.TryInfo("native handshake path", "stage", "start", "path_category", pathBefore)
 	handshakeEnd := diagnostics.ReconnectStep(ctx, "quic_handshake")
 	sessionConfig := peerquic.DevelopmentSessionConfig(class)
-	sessionConfig.HandshakeTimeout = o.handshakeWait(peerID)
+	sessionConfig.HandshakeTimeout = o.handshakeWait(peerID, carrierTook)
 	quicSession, err := peerquic.DialPacket(ctx, socket, tlsConfig, sessionConfig)
 	handshakeEnd(err)
 	pathAfter, _ := o.authority.PeerPath(peerID)

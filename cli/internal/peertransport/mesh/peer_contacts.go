@@ -160,7 +160,10 @@ func (s *Server) LocalEndpoints() []netip.AddrPort {
 // handshake is acknowledged or newHandshakeHold passes: a disco answer does not show the peer's WireGuard side is
 // ready for us (a test VM q3: after a target restart the direct answer came in 4 ms, the flow's first initiation was
 // lost, and wireguard-go allows the next one only 5 s later, so QUIC's 1 s handshake failed; held until the
-// acknowledgment, 30 of 30 got through).
+// acknowledgment, 30 of 30 got through). The hold runs from when the handshake has left, not from the direct answer:
+// right after a daemon restart the relay connect took 650 ms, so a hold from the answer ran out before the peer could
+// have heard us, and the first initiation was lost in 54 of 60 restarts (P-15). A connect in progress is bounded by
+// relayConnectTimeout, so the hold starts at the latest then.
 func (s *Server) awaitRelayOrDirect(ctx context.Context, peer key.NodePublic) error {
 	s.peerReadyMu.Lock()
 	answered := s.peerReady[peer] != nil && s.peerReady[peer].claimed
@@ -172,14 +175,25 @@ func (s *Server) awaitRelayOrDirect(ctx context.Context, peer key.NodePublic) er
 		return net.ErrClosed
 	}
 	meowCtx, stopMeow := context.WithTimeout(closing, backgroundMeow)
+	left := make(chan struct{})
 	s.background.Add(1)
 	go func() {
 		defer s.background.Done()
 		defer stopMeow()
-		relay <- s.awaitMeow(meowCtx, peer) // keeps running, bounded, after a direct answer: the peer learns we may connect
+		// keeps running, bounded, after a direct answer: the peer learns we may connect
+		relay <- s.awaitMeow(meowCtx, peer, func() { close(left) })
 	}()
+	sent := (<-chan struct{})(left)
+	sendBound := time.NewTimer(relayConnectTimeout)
+	defer sendBound.Stop()
 	direct := s.pingDirect(ctx, peer)
+	directAnswered := false
 	var hold <-chan time.Time // runs once a direct answer is waiting for a new handshake's acknowledgment
+	startHold := func() {
+		if directAnswered && sent == nil && hold == nil {
+			hold = time.After(newHandshakeHold)
+		}
+	}
 	for {
 		select {
 		case err := <-relay:
@@ -188,18 +202,27 @@ func (s *Server) awaitRelayOrDirect(ctx context.Context, peer key.NodePublic) er
 				return nil
 			}
 			relay = nil // the relay handshake ended without an answer; only a direct answer is left
-			if hold != nil {
+			if directAnswered {
 				diagnosticlog.TryInfo("native underlay session", "stage", "ready_by_direct")
 				return nil
 			}
 		case <-direct:
 			direct = nil
-			if !answered && relay != nil {
-				hold = time.After(newHandshakeHold)
-				continue
+			if answered || relay == nil {
+				diagnosticlog.TryInfo("native underlay session", "stage", "ready_by_direct")
+				return nil
 			}
-			diagnosticlog.TryInfo("native underlay session", "stage", "ready_by_direct")
-			return nil
+			directAnswered = true
+			startHold()
+			continue
+		case <-sent:
+			sent = nil
+			startHold()
+			continue
+		case <-sendBound.C:
+			sent = nil
+			startHold()
+			continue
 		case <-hold:
 			diagnosticlog.TryInfo("native underlay session", "stage", "ready_by_direct")
 			return nil
