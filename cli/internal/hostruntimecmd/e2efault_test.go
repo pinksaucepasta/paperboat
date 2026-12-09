@@ -11,6 +11,7 @@ import (
 
 // The fault must fire before "ready": exit at once; degraded alive until paperboatd closes the pipe; late after a delay.
 func TestE2EHostChildFaultModes(t *testing.T) {
+	old := e2eHostdFaultMode
 	t.Cleanup(func() { e2eHostdFaultMode = old })
 
 	e2eHostdFaultMode = ""
