@@ -130,24 +130,37 @@ var (
 // right after the network moves, while the listener handover may still be under way: the previous generation then
 // holds the hostd socket and answers with its own worker, and the socket can refuse for an instant as it changes
 // hands. One read in that window called a healthy candidate invalid and rolled it back as health_failed (G-25 macOS
-// full2 #2, 2026-12-08: 1 s after the network moved it saw the previous version). Only a candidate that does not
-// answer within the bound fails, with the last error or ErrInvalidRelease.
+// full2 #2, 2026-12-08: 1 s after the network moved it saw the previous version). A candidate generation that is
+// active but has not sent its first heartbeat yet (a relaunched hostd still starting its worker) is waited for too, as
+// the Windows activation does (updated validWindowsRuntimeStatus); at the bound such a status is taken as before and
+// the health monitor judges it. Only a candidate that does not answer within the bound fails, with the last error or
+// ErrInvalidRelease. The bound covers a read in flight: a socket that accepts and stalls cannot stretch it.
 func (m *Manager) awaitCandidateActive(ctx context.Context, signed Release) (hostdproto.Status, error) {
-	deadline := time.Now().Add(candidateActiveWait)
+	waitCtx, cancel := context.WithTimeout(ctx, candidateActiveWait)
+	defer cancel()
+	var starting *hostdproto.Status
 	for {
-		status, err := m.config.Hostd.Active(ctx)
+		status, err := m.config.Hostd.Active(waitCtx)
 		if err == nil && m.validActiveRuntime(status, signed) {
-			return status, nil
+			if status.LastHeartbeatUnixMilli > 0 {
+				return status, nil
+			}
+			starting = &status
 		}
 		if err == nil {
 			err = ErrInvalidRelease
 		}
-		if !time.Now().Before(deadline) {
+		if waitCtx.Err() != nil || ctx.Err() != nil {
+			if starting != nil && ctx.Err() == nil {
+				return *starting, nil
+			}
+			if ctx.Err() != nil {
+				return status, errors.Join(err, ctx.Err())
+			}
 			return status, err
 		}
 		select {
-		case <-ctx.Done():
-			return status, errors.Join(err, ctx.Err())
+		case <-waitCtx.Done():
 		case <-time.After(candidateActivePoll):
 		}
 	}

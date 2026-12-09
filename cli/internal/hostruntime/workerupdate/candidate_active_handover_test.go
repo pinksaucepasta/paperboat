@@ -39,7 +39,7 @@ func (h *handoverHostd) Active(ctx context.Context) (hostdproto.Status, error) {
 // for the candidate's generation within a bound.
 func TestAwaitCandidateActiveWaitsOutTheListenerHandover(t *testing.T) {
 	release := Release{Version: "2026.12.08.3", HostdAPIMin: 1, HostdAPIMax: 1}
-	candidate := hostdproto.Status{State: hostdproto.StateActive, WorkerID: workerID(release.Version), APIVersion: 1, Epoch: 7}
+	candidate := hostdproto.Status{State: hostdproto.StateActive, WorkerID: workerID(release.Version), APIVersion: 1, Epoch: 7, LastHeartbeatUnixMilli: time.Now().UnixMilli()}
 	previous := hostdproto.Status{State: hostdproto.StateActive, WorkerID: workerID("2026.12.08.1"), APIVersion: 1, Epoch: 6}
 	hostd := &handoverHostd{fakeHostd: &fakeHostd{active: candidate}, previous: previous, oldReads: 3, refused: 1}
 	manager := &Manager{config: Config{Hostd: hostd}}
@@ -47,10 +47,26 @@ func TestAwaitCandidateActiveWaitsOutTheListenerHandover(t *testing.T) {
 	if err != nil || status.WorkerID != candidate.WorkerID || hostd.reads != 5 {
 		t.Fatalf("status=%+v err=%v reads=%d", status, err, hostd.reads)
 	}
+	// A candidate generation still starting its worker (no heartbeat yet) is waited for; at the bound it is taken as
+	// before and the health monitor judges it.
+	starting := candidate
+	starting.LastHeartbeatUnixMilli = 0
+	slow := &handoverHostd{fakeHostd: &fakeHostd{active: starting}, previous: starting, oldReads: 2}
+	manager = &Manager{config: Config{Hostd: slow}}
+	started := time.Now()
+	if status, err := manager.awaitCandidateActive(context.Background(), release); err != nil || status.WorkerID != candidate.WorkerID || time.Since(started) < candidateActiveWait/2 || slow.reads < 3 {
+		t.Fatalf("starting candidate: status=%+v err=%v after %s reads=%d", status, err, time.Since(started), slow.reads)
+	}
+	// A read that stalls is cut at the bound.
+	manager = &Manager{config: Config{Hostd: stallingHostd{&fakeHostd{}}}}
+	started = time.Now()
+	if _, err := manager.awaitCandidateActive(context.Background(), release); err == nil || time.Since(started) > 10*candidateActiveWait {
+		t.Fatalf("a stalled read: err=%v after %s", err, time.Since(started))
+	}
 	// A candidate whose generation never answers still fails, after the bound.
 	hostd = &handoverHostd{fakeHostd: &fakeHostd{active: previous}, previous: previous}
 	manager = &Manager{config: Config{Hostd: hostd}}
-	started := time.Now()
+	started = time.Now()
 	if _, err := manager.awaitCandidateActive(context.Background(), release); !errors.Is(err, ErrInvalidRelease) || time.Since(started) < candidateActiveWait {
 		t.Fatalf("a candidate that never answers: err=%v after %s", err, time.Since(started))
 	}
@@ -65,4 +81,12 @@ func TestAwaitCandidateActiveWaitsOutTheListenerHandover(t *testing.T) {
 	if _, err := manager.awaitCandidateActive(ctx, release); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled: err=%v", err)
 	}
+}
+
+// stallingHostd accepts and never answers until its context ends.
+type stallingHostd struct{ *fakeHostd }
+
+func (stallingHostd) Active(ctx context.Context) (hostdproto.Status, error) {
+	<-ctx.Done()
+	return hostdproto.Status{}, ctx.Err()
 }
