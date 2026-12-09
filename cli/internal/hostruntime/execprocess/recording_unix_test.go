@@ -55,7 +55,7 @@ func TestStoppedExecRecordingLeavesTheCommandRunning(t *testing.T) {
 	if snapshot, err := execution.Wait(waitCtx); err != nil || snapshot.Result == nil || snapshot.Result.Code != 0 {
 		t.Fatalf("wait %+v, %v", snapshot, err)
 	}
-	if text := replayExec(t, service, team, onlyRecording(t, service)); strings.Contains(text, "after") || strings.Contains(text, "exited") {
+	if text := replayExec(t, service, team, onlyRecording(t, service)); strings.Contains(text, `"o","after`) || strings.Contains(text, `"m","exited`) {
 		t.Fatalf("recorded after its stop:\n%s", text)
 	}
 	if err := manager.StopRecording("operation_long"); err != recordings.ErrNotRecording {

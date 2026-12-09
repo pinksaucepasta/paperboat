@@ -42,7 +42,7 @@ func (f *fakeRecordingControl) StopRecording(sessionID, actor string) (recording
 }
 func (f *fakeRecordingControl) Attached(string, string) bool { return false }
 func (f *fakeRecordingControl) ExecRecording(account string, manual bool) (*recordings.StartRequest, error) {
-	f.execAsked = append(f.execAsked, fmt.Sprint(account, manual))
+	f.execAsked = append(f.execAsked, fmt.Sprintf("%s %v", account, manual))
 	return f.execRequest, f.execRefusal
 }
 
