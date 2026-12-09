@@ -328,8 +328,11 @@ def run_row(shared, alarm, test, directory, run_id, copy, broken):
     why = base.lost_runner(failed_at) if outcome == V.FAIL else None
     if why:
         why = base.redact(why)
-        record.update(verdict=V.SETUP_FAIL, runner_gone=why,
-                      reason=f'runner gone: {why}. The failure the row had: {record["reason"]}')
+        if record['failed_steps']:  # a recorded step failure stays FAIL; the runner loss is only noted
+            record['runner_gone'] = why
+        else:
+            record.update(verdict=V.SETUP_FAIL, runner_gone=why,
+                          reason=f'runner gone: {why}. The failure the row had: {record["reason"]}')
     if record['verdict'] != V.PASS:
         row.evidence()
     row.run_cleanups()
