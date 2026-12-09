@@ -357,3 +357,35 @@ func TestReadTrustedRefusesUntrustedFiles(t *testing.T) {
 		})
 	}
 }
+
+// Root files: only under root/, written as the process's own account in user mode (a container with --user N),
+// read back through the trusted checks.
+func TestRootFilesInUserMode(t *testing.T) {
+	userModeLayout(t)
+	if err := Ensure(selfRecord()); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(UpdateDir(), "pending.json")
+	if err := WriteRootFile(path, []byte(`{"v":1}`)); err != nil {
+		t.Fatalf("WriteRootFile in user mode: %v", err)
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stat := info.Sys().(*syscall.Stat_t); int(stat.Uid) != os.Geteuid() || info.Mode().Perm() != 0o600 {
+		t.Fatalf("root file owner %d mode %o", stat.Uid, info.Mode().Perm())
+	}
+	data, err := ReadRootFile(path, 1<<10)
+	if err != nil || string(data) != `{"v":1}` {
+		t.Fatalf("ReadRootFile = %q, %v", data, err)
+	}
+	for _, outside := range []string{filepath.Join(UserDir(), "x.json"), RootDir(), filepath.Join(RootDir(), "..", "user", "x"), "relative.json"} {
+		if err := WriteRootFile(outside, nil); err == nil {
+			t.Errorf("WriteRootFile accepted %q", outside)
+		}
+		if _, err := ReadRootFile(outside, 1); err == nil {
+			t.Errorf("ReadRootFile accepted %q", outside)
+		}
+	}
+}

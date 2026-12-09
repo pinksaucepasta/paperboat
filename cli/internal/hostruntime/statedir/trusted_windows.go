@@ -10,6 +10,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 )
 
@@ -55,4 +56,12 @@ func trustedHandleOwner(handle windows.Handle) bool {
 		}
 	}
 	return false
+}
+
+// rootFileDACL is root\'s access for one file: SYSTEM and Administrators only, protected. The owner is the
+// writer's default owner (SYSTEM for paperboatd, Administrators for an elevated terminal), which openTrusted accepts.
+const rootFileDACL = "D:P(A;;FA;;;SY)(A;;FA;;;BA)"
+
+func rootFileOptions() atomicfile.Options {
+	return atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, SecurityDescriptor: rootFileDACL}
 }

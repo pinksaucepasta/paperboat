@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 )
@@ -28,10 +29,41 @@ func readTrusted(path string, limit int64) ([]byte, error) {
 	return data, nil
 }
 
-// writeTrusted replaces path atomically with mode 0600 in a directory it creates as 0700.
+// writeTrusted replaces path atomically with mode 0600 in a directory it creates as 0700. The owner and access
+// are per platform (rootFileOptions): Unix root:root, or the process's own account in user mode; Windows the
+// root\ DACL (SYSTEM + Administrators, protected), never a POSIX owner.
 func writeTrusted(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return atomicfile.Write(path, data, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
+	return atomicfile.Write(path, data, rootFileOptions())
+}
+
+// ReadRootFile reads a file under RootDir() with readTrusted's checks (no link, regular file, owner root/SYSTEM/
+// Administrators, not writable by others) and a size limit. paperboatd's own packages (rootupdate, recipeenv)
+// keep their root/ records with it and WriteRootFile.
+func ReadRootFile(path string, limit int64) ([]byte, error) {
+	if err := insideRoot(path); err != nil {
+		return nil, err
+	}
+	return readTrusted(path, limit)
+}
+
+// WriteRootFile replaces a file under RootDir() atomically (writeTrusted).
+func WriteRootFile(path string, data []byte) error {
+	if err := insideRoot(path); err != nil {
+		return err
+	}
+	return writeTrusted(path, data)
+}
+
+func insideRoot(path string) error {
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("%q is not an absolute path", path)
+	}
+	rel, err := filepath.Rel(RootDir(), filepath.Clean(path))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return fmt.Errorf("%s is not inside %s", path, RootDir())
+	}
+	return nil
 }

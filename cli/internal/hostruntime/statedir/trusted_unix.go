@@ -10,6 +10,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
@@ -65,4 +66,10 @@ func checkTrustedDir(dir string) error {
 		return fmt.Errorf("%s is not a directory owned by root and closed to others", dir)
 	}
 	return nil
+}
+
+// rootFileOptions owns root/ files by root:root, or by the process's own account in user mode (a container run
+// with --user N cannot chown to root).
+func rootFileOptions() atomicfile.Options {
+	return atomicfile.Options{Mode: 0o600, OwnerUID: usermode.OwnerUID(), OwnerGID: usermode.OwnerGID()}
 }
