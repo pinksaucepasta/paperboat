@@ -3,6 +3,7 @@ package hostruntimecmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
 )
@@ -341,5 +343,28 @@ func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
 	}
 	if err := plain.UpdateSettings(context.Background(), adminapi.UpdateSettingsArgs{Enabled: &enabled}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Only a rollback ends paperboatd (exit 1); any other update error is logged and it keeps serving.
+func TestPaperboatdRolledBackStopsOnlyOnRollback(t *testing.T) {
+	d := testPaperboatd(t, &fakePlatform{root: true})
+	stopped := false
+	d.stopRun = func() { stopped = true }
+	_ = d.rolledBack(errors.New("download failed"))
+	if stopped || d.exitCode.Load() != 0 {
+		t.Fatal("an ordinary update error stopped paperboatd")
+	}
+	_ = d.rolledBack(fmt.Errorf("confirm: %w", rootupdate.ErrRolledBack))
+	if !stopped || d.exitCode.Load() != 1 {
+		t.Fatal("a rollback did not stop paperboatd with status 1")
+	}
+}
+
+// Without a ready host child the updater sees no machine and the machine is not eligible.
+func TestPaperboatdUpdateIdentityNeedsAReadyHost(t *testing.T) {
+	d := testPaperboatd(t, &fakePlatform{root: true})
+	if id, err := d.updateMachineID(context.Background()); id != "" || err != nil || d.updateEligible(context.Background()) {
+		t.Fatalf("machine %q, %v, eligible %v without a host child", id, err, d.updateEligible(context.Background()))
 	}
 }
