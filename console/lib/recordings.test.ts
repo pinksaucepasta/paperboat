@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { convertBytes, editRecordingRules, formatClock, formatDuration, parseCast, playerClock, recordingNeedsEnv, recordingRules, recordingScope, recordsSessions, SegmentFramer, startRecording, toBase64 } from "@/lib/recordings"
+import { convertBytes, editRecordingRules, formatClock, formatDuration, parseCast, playerClock, recordingNeedsEnv, recordingRules, recordingsQuery, recordingScope, recordsSessions, SegmentFramer, startRecording, toBase64 } from "@/lib/recordings"
 
 const policy = `{
   "tags": { "tag:prod": [] },
@@ -135,4 +135,27 @@ test("a recording the machine accepts starts without making a key", async () => 
   const sent: string[] = []
   expect(await startRecording(async (action) => (sent.push(action), undefined), "team-1")).toBeUndefined()
   expect(sent).toEqual(["record-start"])
+})
+
+// L11 exec recording: the kind filter is the server's (the list pages there), and each kind caches apart.
+test("the recordings query asks the server for one kind and keys it apart", async () => {
+  const realFetch = globalThis.fetch
+  const urls: string[] = []
+  globalThis.fetch = (async (url: string) => {
+    urls.push(String(url))
+    return Response.json({ data: { recordings: [], total: 0 } })
+  }) as unknown as typeof fetch
+  try {
+    for (const kind of [undefined, "exec"] as const) {
+      const options = recordingsQuery("t1", "m1", 2, kind)
+      await (options.queryFn as (context: { signal: AbortSignal }) => Promise<unknown>)({ signal: new AbortController().signal })
+    }
+  } finally {
+    globalThis.fetch = realFetch
+  }
+  expect(urls).toEqual([
+    "/api/v1/teams/t1/recordings?limit=50&offset=50&machine=m1",
+    "/api/v1/teams/t1/recordings?limit=50&offset=50&machine=m1&kind=exec",
+  ])
+  expect(recordingsQuery("t1", "m1", 2).queryKey).not.toEqual(recordingsQuery("t1", "m1", 2, "exec").queryKey)
 })
