@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""F25-01..04 and C273..C278 on a Unix device: terminal recordings by hand and by rule, REC, list, play, export.
+"""F25-01..04 and C273..C278 on a Unix device: terminal recordings by hand and by rule, REC, list, play, export; and
+exec recordings (pb exec --record, a record rule): kind, exit code, sealed command, stdout and stderr as "o" events.
 
 Usage: recordings_lifecycle.py TARGET --team TEAM [--vault-password-file FILE]
 TARGET is a machine of TEAM that the signed-in account (a team owner or admin who may replay) reaches with pb connect.
@@ -11,6 +12,7 @@ import json
 import os
 import re
 import select
+import shlex
 import subprocess
 import sys
 import time
@@ -214,6 +216,75 @@ def phase_manual(team, target, directory, replay=True):
         cleanup(PB, target, name)
 
 
+def exec_argv(target, script_out, script_err, code):
+    """A command that prints a marker on stdout and another on stderr and exits with `code`, for the target's OS."""
+    if target_is_windows(target):
+        return ['cmd', '/d', '/c', 'echo %s& echo %s 1>&2& exit /b %d' % (script_out, script_err, code)]
+    return ['sh', '-c', 'echo %s; echo %s >&2; exit %d' % (script_out, script_err, code)]
+
+
+def exec_recorded(team, target, argv, *flags):
+    """pb exec --json on the target. -> (exit code, the "recording" {id, trigger} its events name or None). The flag goes
+    before `--`: after it, it would be part of the remote command."""
+    result = command_result(PB, '--workspace', team, 'exec', *flags, '--json', target, '--', *argv, timeout=180)
+    recording = None
+    for line in result.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get('recording'):
+            recording = event['recording']
+    return result.returncode, recording
+
+
+def cast_events(text):
+    """The events of an asciicast v2 export: [time, code, data] after its header line."""
+    return [json.loads(line) for line in text.splitlines()[1:] if line.strip()]
+
+
+def phase_exec(team, target, directory, replay=True):
+    """pb exec --record: the run is listed as kind exec with its exit code, OS user and sealed command; its export holds
+    stdout and stderr as "o" events (no "e") and the final marker "exited 3". Needs no stop: an exec recording ends with its command."""
+    tag = uuid.uuid4().hex[:10]
+    out, err = 'PB_EXEC_OUT_' + tag, 'PB_EXEC_ERR_' + tag
+    argv = exec_argv(target, out, err, 3)
+    code, started = exec_recorded(team, target, argv, '--record')
+    if code != 3:
+        raise RuntimeError('pb exec --record exited %d, want the command\'s 3' % code)
+    if not started or not started.get('id') or started.get('trigger') != 'manual':
+        raise RuntimeError('pb exec --json did not name a manual recording (%r)' % (started,))
+    item = finished(team, started['id'])
+    if item.get('kind') != 'exec' or item.get('exit_code') != 3 or not item.get('run_as') or not item.get('command_sealed'):
+        raise RuntimeError('the listed exec recording lacks kind exec, exit_code 3, run_as or command_sealed (kind %r, exit_code %r)'
+                           % (item.get('kind'), item.get('exit_code')))
+    if replay:
+        if item.get('command') != shlex.join(argv):  # shown only to a viewer whose unlocked vault opens the team key
+            raise RuntimeError('pb recordings list did not show the command line the vault opens')
+        events = cast_events(export_text(item['id'], directory))
+        if not events or {e[1] for e in events} - {'o', 'r', 'm'}:
+            raise RuntimeError('the exec export has events other than o, r and m: %s' % sorted({e[1] for e in events}))
+        output = ''.join(e[2] for e in events if e[1] == 'o')
+        if out not in output or err not in output:
+            raise RuntimeError('the exec export lacks the stdout or the stderr marker as "o" events')
+        if events[-1][1:] != ['m', 'exited 3']:
+            raise RuntimeError('the exec export does not end with the marker "exited 3" (%r)' % (events[-1][1:],))
+        played = played_text(item['id'])
+        if out not in played or err not in played:
+            raise RuntimeError('pb recordings play did not show the recorded stdout and stderr')
+    return item['id']
+
+
+def exec_under_rule(team, target):
+    """A run by an account a record rule names is recorded without --record (trigger rule) and ends with its command."""
+    code, started = exec_recorded(team, target, exec_argv(target, 'PB_RULE_OUT', 'PB_RULE_ERR', 0))
+    if code != 0 or not started or started.get('trigger') != 'rule':
+        raise RuntimeError('the rule did not record pb exec (exit %d, recording %r)' % (code, started))
+    item = finished(team, started['id'])
+    if item.get('kind') != 'exec' or item.get('exit_code') != 0:
+        raise RuntimeError('the rule recording of pb exec is not kind exec with exit_code 0 (%r, %r)' % (item.get('kind'), item.get('exit_code')))
+
+
 def phase_long(team, target, directory, replay=True, size=6_000_000):
     """F25-04: a long recording (about 8 MB of terminal output, many segments; `size` random bytes on Unix) streams to the end and verifies."""
     before = {r['id'] for r in listing(team)}
@@ -306,6 +377,7 @@ def phase_rule(team, target, directory, replay=True):
         if recording['trigger'] != 'rule' or recording['state'] != STARTED:
             raise RuntimeError('the rule did not start the recording (trigger %s, state %s)' % (recording['trigger'], recording['state']))
         wait_for('REC in this client', session.saw_rec, timeout=30, interval=0.3)
+        exec_under_rule(team, target)
         policy_set(restore, team)
         # Removing the rule stops the recording it started within seconds (the session itself goes on).
         ended = finished(team, recording['id'])
@@ -341,7 +413,7 @@ def main():
     parser.add_argument('target')
     parser.add_argument('--team', required=True)
     parser.add_argument('--vault-password-file')
-    parser.add_argument('--only', default='manual,second,rule,long')
+    parser.add_argument('--only', default='manual,exec,second,rule,long')
     parser.add_argument('--no-replay', action='store_true', help='skip export and play: this account has no unlocked vault that opens the team recording key')
     args = parser.parse_args()
     os.environ['PB_SMOKE_WORKSPACE'] = args.team
@@ -356,6 +428,9 @@ def main():
         if 'manual' in phases:
             receipt['manual_recording'] = phase_manual(args.team, args.target, directory, not args.no_replay)
             receipt['phases'] += ['manual_start_stop', 'rec_in_connect', 'cli_list'] + ([] if args.no_replay else ['cli_export', 'cli_play'])
+        if 'exec' in phases:
+            receipt['exec_recording'] = phase_exec(args.team, args.target, directory, not args.no_replay)
+            receipt['phases'] += ['exec_record', 'exec_list'] + ([] if args.no_replay else ['exec_command', 'exec_export', 'exec_play'])
         if 'long' in phases:
             receipt['long_recording'] = phase_long(args.team, args.target, directory, not args.no_replay)
             receipt['phases'].append('cli_export_long')
@@ -364,7 +439,7 @@ def main():
             receipt['phases'].append('rec_on_attach')
         if 'rule' in phases:
             receipt['rule_recording'] = phase_rule(args.team, args.target, directory, not args.no_replay)
-            receipt['phases'] += ['rule_start', 'rule_removed_stops_new_recordings']
+            receipt['phases'] += ['rule_start', 'rule_exec_recorded', 'rule_removed_stops_new_recordings']
     receipt['seconds'] = round(time.monotonic() - started, 1)
     print(json.dumps(receipt), flush=True)
 

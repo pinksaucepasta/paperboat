@@ -74,7 +74,8 @@ export async function vaultCrypto<T>(request: { action: string } & Record<string
     unlocked = true
     notify()
   }
-  if (unlocked) {
+  // Reading stored file names follows list refreshes, not the user: it must not keep the vault open.
+  if (unlocked && request.action !== "stored-names") {
     if (idle) clearTimeout(idle)
     idle = setTimeout(lockVault, idleLockMs)
   }

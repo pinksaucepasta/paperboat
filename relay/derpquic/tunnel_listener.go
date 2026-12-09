@@ -14,12 +14,20 @@ import (
 // preamble as its first bytes, so anything slower is not the edge.
 const tunnelPreambleTimeout = 2 * time.Second
 
+// tunnelPendingMax bounds connections still waiting for their preamble, all peers together: every peer is loopback,
+// so per-peer accounting means nothing here. The edge caps its own tunnels per client address before it dials.
+const tunnelPendingMax = 256
+
 // NewTunnelListener accepts the co-located edge's carrier-tunnel connections (shared/carriertunnel, to=relay).
 // Each starts with the outer client's address, which becomes the connection's RemoteAddr, so the pre-grant limit
-// (admitPreGrant) and the logs see the real client, not the edge. Only loopback peers are accepted. The caller
-// serves the result with tls.NewListener and the relay's WSS TLS config: the client's pinned mTLS runs inside.
-func NewTunnelListener(l net.Listener) net.Listener {
-	t := &tunnelListener{Listener: l, accepted: make(chan tunnelAccept), closed: make(chan struct{})}
+// (admitPreGrant) and the logs see the real client, not the edge. Only loopback peers are accepted: loopback is the
+// trust boundary, since the edge and the relay share the host, and a local process could name any client address
+// (dodging that address's pre-grant share, never the pinned TLS or the grant). The caller serves the result with
+// tls.NewListener and the relay's WSS TLS config: the client's pinned mTLS runs inside.
+func NewTunnelListener(l net.Listener) net.Listener { return newTunnelListener(l, tunnelPendingMax) }
+
+func newTunnelListener(l net.Listener, pendingMax int) net.Listener {
+	t := &tunnelListener{Listener: l, accepted: make(chan tunnelAccept), closed: make(chan struct{}), pending: make(chan struct{}, pendingMax)}
 	go t.run()
 	return t
 }
@@ -29,6 +37,7 @@ type tunnelListener struct {
 	accepted  chan tunnelAccept
 	closed    chan struct{}
 	closeOnce sync.Once
+	pending   chan struct{} // one slot per connection still reading its preamble
 }
 
 type tunnelAccept struct {
@@ -60,7 +69,12 @@ func (t *tunnelListener) run() {
 			}
 			continue
 		}
-		go t.admit(c)
+		select {
+		case t.pending <- struct{}{}:
+			go t.admit(c)
+		default:
+			_ = c.Close() // too many connections that have not named their client yet
+		}
 	}
 }
 
@@ -69,11 +83,13 @@ func (t *tunnelListener) admit(c net.Conn) {
 	defer safego.Report()
 	peer, ok := c.RemoteAddr().(*net.TCPAddr)
 	if !ok || !peer.IP.IsLoopback() {
+		<-t.pending
 		_ = c.Close()
 		return
 	}
 	_ = c.SetReadDeadline(time.Now().Add(tunnelPreambleTimeout))
 	client, err := carriertunnel.ReadPreamble(c)
+	<-t.pending
 	if err != nil || c.SetReadDeadline(time.Time{}) != nil {
 		_ = c.Close()
 		return

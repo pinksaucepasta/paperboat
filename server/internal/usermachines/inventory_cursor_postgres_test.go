@@ -119,6 +119,28 @@ SELECT $1||'_m'||g,$1,$1||'_e'||g,(ARRAY['bravo','alpha','delta','charlie','echo
 			t.Errorf("%s: %v (total %d), %v; want %v", c.name, got, total, err, c.want)
 		}
 	}
+	// The Recipe machines tab: one machine was paired from a recipe. source=recipe lists it (with the recipe's name),
+	// direct lists the rest, empty lists all.
+	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,name,source,canonical,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,'ci-fleet','','{}'::jsonb,sha256(convert_to($1::text,'UTF8')),now()+interval '1 day')`, user+"_recipe", user)
+	exec(`INSERT INTO paperboat.recipe_machines(machine_id,recipe_id) VALUES($1,$2)`, user+"_m3", user+"_recipe")
+	for _, c := range []struct {
+		source string
+		want   []string
+	}{
+		{"recipe", []string{"m3"}},
+		{"direct", []string{"m2", "m1", "m4", "m5", "m6", "m7"}},
+		{"", []string{"m2", "m1", "m4", "m3", "m5", "m6", "m7"}},
+	} {
+		items, total, _, err := service.ListInventory(personal, user, InventoryOptions{Limit: 50, Source: c.source})
+		if got := ids(items); err != nil || !slices.Equal(got, c.want) || total != len(c.want) {
+			t.Errorf("source %q: %v (total %d), %v; want %v", c.source, got, total, err, c.want)
+		}
+		for _, item := range items {
+			if want := map[bool]string{true: "ci-fleet"}[item.ID == user+"_m3"]; item.Recipe != want {
+				t.Errorf("source %q: %s recipe %q, want %q", c.source, item.ID, item.Recipe, want)
+			}
+		}
+	}
 }
 
 // A machine removed between the page's id read and its row load (15:36:05Z on 2026-11-12: a disconnect committed

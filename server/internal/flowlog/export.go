@@ -22,8 +22,11 @@ var CSVHeader = []string{"id", "started_at", "last_seen", "ended_at", "duration_
 	"bytes_up", "bytes_down", "outcome", "reason", "count", "access_session_id"}
 
 // Export writes the workspace's flows matching q (newest first, at most AuditExportMaxRows) to w as "csv" or
-// "json" (one JSON array), then records team.flows_exported. Like the activity export, every page re-checks
-// authorization in its own short transaction and is written after it ends, so a slow client pins nothing.
+// "json" (one JSON array). Like the activity export, every page re-checks authorization in its own short
+// transaction and is written after it ends, so a slow client pins nothing. The first page's transaction also
+// writes team.flows_exported, before any byte is streamed (a failed audit write means no export, and a download
+// cut short is still recorded); the row count is therefore not in the event. A personal workspace gets the plan
+// check (409 plan_required) before the Team-only refusal.
 func (s *Reader) Export(ctx context.Context, account string, scope workspace.Scope, q Query, format string, w io.Writer) error {
 	if format != "csv" && format != "json" {
 		return ErrInvalid
@@ -31,9 +34,6 @@ func (s *Reader) Export(ctx context.Context, account string, scope workspace.Sco
 	q.Cursor, q.Limit = "", 0
 	if err := q.Validate(); err != nil {
 		return err
-	}
-	if scope.TeamID == "" {
-		return ErrExportNeedsTeam
 	}
 	ws := activity.WorkspaceID(account, scope)
 	rows := 0
@@ -48,6 +48,15 @@ func (s *Reader) Export(ctx context.Context, account string, scope workspace.Sco
 			retention, err := s.authorizeTx(ctx, tx, account, scope)
 			if err != nil {
 				return err
+			}
+			if scope.TeamID == "" {
+				return ErrExportNeedsTeam
+			}
+			if out == nil {
+				if err = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "team.flows_exported", ResourceType: "team", ResourceID: scope.TeamID,
+					Metadata: map[string]any{"format": format, "machine_id": q.MachineID, "src_account_id": q.SrcAccountID, "consumer": q.Consumer, "outcome": q.Outcome, "since": timeText(q.Since), "until": timeText(q.Until)}}); err != nil {
+					return err
+				}
 			}
 			next, err = scan(ctx, tx, ws, retention, after, q, want, func(f Flow) bool {
 				page = append(page, f)
@@ -71,11 +80,7 @@ func (s *Reader) Export(ctx context.Context, account string, scope workspace.Sco
 			break
 		}
 	}
-	if err := out.close(); err != nil {
-		return err
-	}
-	return audit.NewWriter(s.db).Write(ctx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "team.flows_exported", ResourceType: "team", ResourceID: scope.TeamID,
-		Metadata: map[string]any{"format": format, "rows": rows, "since": timeText(q.Since), "until": timeText(q.Until)}})
+	return out.close()
 }
 
 func timeText(t time.Time) string {

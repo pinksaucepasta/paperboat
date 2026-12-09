@@ -146,4 +146,24 @@ func TestAccessorAdmissionRejectsMalformedWireFields(t *testing.T) {
 			}
 		})
 	}
+	// The optional third entry is the edge's HTTPS carrier tunnel (accessors behind TLS-inspecting firewalls). The
+	// carrier chain is checked for the h2 carrier host only: the tunnel host names the outer leg, not the carrier.
+	tunnelTrust, err := NewProcessCarrierServerTrust("edge_1", "epoch_0001", "edge.example.test", now, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tunneled := valid()
+	tunneled.EdgeProcessEpoch = "epoch_0001" // valid()'s epoch is shorter than an epoch may be: it fixes only refusals
+	tunneled.EdgeCarrierServerSPKISHA256, tunneled.EdgeCarrierServerCertificateChainPEM = tunnelTrust.SPKISHA256, tunnelTrust.CertificateChainPEM
+	if err := ValidatePrivateAccessCarrierAdmission(tunneled, "edge_1", "epoch_0001", now); err != nil {
+		t.Fatalf("admission without the carrier tunnel refused: %v", err)
+	}
+	tunneled.EdgeEndpoints = append(tunneled.EdgeEndpoints, "wss://edge-t.other.example.test/_paperboat/carrier-tunnel?to=edge")
+	if err := ValidatePrivateAccessCarrierAdmission(tunneled, "edge_1", "epoch_0001", now); err != nil {
+		t.Fatalf("admission with the carrier tunnel refused: %v", err)
+	}
+	tunneled.EdgeEndpoints[2] = "wss://edge-t.other.example.test/_paperboat/carrier-tunnel?to=relay"
+	if ValidatePrivateAccessCarrierAdmission(tunneled, "edge_1", "epoch_0001", now) == nil {
+		t.Fatal("admission with a relay tunnel accepted")
+	}
 }

@@ -254,10 +254,53 @@ func TestScreenCheckpointAssemblesFramesAtOneBoundary(t *testing.T) {
 		"boundary moved": frame(1, 41, "x"),
 		"other stream":   {StreamID: 4, Channel: protocol.TerminalScreenCheckpoint, StartSequence: 40, Data: []byte{1, 'x'}},
 		"not a screen":   {StreamID: 3, Channel: protocol.TerminalStdout, StartSequence: 40, Data: []byte{1, 'x'}},
-		"bad final flag": frame(2, 40, "x"),
+		"bad flag bits":  frame(8, 40, "x"),
 	} {
 		next := screenCheckpoint{started: true, sequence: 40}
 		if _, err := next.add(bad, 3); err == nil {
+			t.Fatalf("%s was accepted", name)
+		}
+	}
+}
+
+// A resuming browser gets the output it missed, then an empty replay checkpoint at the boundary; a resume whose
+// output is gone gets a screen flagged as a gap; replay that does not reach the boundary is refused.
+func TestResumedAttachReadsReplayThenTheBoundary(t *testing.T) {
+	stream := func(frames ...protocol.TerminalOutputFrame) *bytes.Buffer {
+		var buffer bytes.Buffer
+		for _, frame := range frames {
+			frame.StreamID = 3
+			encoded, err := protocol.EncodeTerminalOutput(frame, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := writeApplicationFrame(&buffer, appKindBinary, encoded); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return &buffer
+	}
+	out := func(start uint64, data string) protocol.TerminalOutputFrame {
+		return protocol.TerminalOutputFrame{Channel: protocol.TerminalStdout, StartSequence: start, Data: []byte(data)}
+	}
+	boundary := func(flags byte, at uint64, screen string) protocol.TerminalOutputFrame {
+		return protocol.TerminalOutputFrame{Channel: protocol.TerminalScreenCheckpoint, StartSequence: at, Data: append([]byte{protocol.CheckpointFinal | flags}, screen...)}
+	}
+	got, err := readScreenCheckpoint(stream(out(10, "abc"), out(13, "de"), boundary(protocol.CheckpointReplay, 15, "")), 3, 10)
+	if err != nil || !got.resumed || got.gap || got.sequence != 15 || len(got.screen) != 0 || len(got.replay) != 2 || string(got.replay[1].Data) != "de" {
+		t.Fatalf("resumed attach read %+v err=%v", got, err)
+	}
+	got, err = readScreenCheckpoint(stream(boundary(protocol.CheckpointGap, 90, "$ ")), 3, 10)
+	if err != nil || got.resumed || !got.gap || string(got.screen) != "$ " || got.sequence != 90 {
+		t.Fatalf("gap fallback read %+v err=%v", got, err)
+	}
+	for name, frames := range map[string][]protocol.TerminalOutputFrame{
+		"replay short of the boundary": {out(10, "abc"), boundary(protocol.CheckpointReplay, 15, "")},
+		"replay not from the cursor":   {out(11, "abcd"), boundary(protocol.CheckpointReplay, 15, "")},
+		"replay before a screen":       {out(10, "abcde"), boundary(0, 15, "$ ")},
+		"replay with a screen":         {out(10, "abcde"), boundary(protocol.CheckpointReplay, 15, "$ ")},
+	} {
+		if _, err := readScreenCheckpoint(stream(frames...), 3, 10); err == nil {
 			t.Fatalf("%s was accepted", name)
 		}
 	}

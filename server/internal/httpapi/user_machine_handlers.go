@@ -356,10 +356,10 @@ func readMachineListQuery(w http.ResponseWriter, r *http.Request) (usermachines.
 		writeError(w, r, 400, "invalid_inventory_query", "Use one valid limit (1–200), an offset or a cursor, and supported inventory filters.")
 		return usermachines.InventoryOptions{}, false
 	}
-	if len(values["platform"]) > 1 || len(values["tag"]) > 1 {
+	if len(values["platform"]) > 1 || len(values["tag"]) > 1 || len(values["source"]) > 1 {
 		return bad()
 	}
-	query, after, ok := readKeysetInventoryQuery(w, r, []string{"online", "offline", "pending"}, "platform", "tag")
+	query, after, ok := readKeysetInventoryQuery(w, r, []string{"online", "offline", "pending"}, "platform", "tag", "source")
 	if !ok {
 		return usermachines.InventoryOptions{}, false
 	}
@@ -373,6 +373,12 @@ func readMachineListQuery(w http.ResponseWriter, r *http.Request) (usermachines.
 		opts.Platform = platform
 	case "macos":
 		opts.Platform = "darwin"
+	default:
+		return bad()
+	}
+	switch source := values.Get("source"); source {
+	case "", "recipe", "direct":
+		opts.Source = source
 	default:
 		return bad()
 	}

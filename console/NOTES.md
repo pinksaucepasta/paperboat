@@ -474,8 +474,8 @@ combined series (no per-path lines), and these are measurements, not billing.
 
 **Logs** (`components/logs/`, `lib/logs.ts`) reads `GET /v1/activity` (events carry the server's `area` and
 `phrase` from its event catalog; the page carries `retention_days`) and `GET /v1/flows` (network connections;
-409 `plan_required` shows the upgrade state). `/v1/flows` is not in openapi.json yet, so its row type is written by
-hand in `lib/logs.ts`. The activity API has no `access_session_id` filter: a connection's "Show activity" narrows to
+409 `plan_required` shows the upgrade state and hides Export); the flow row types are the generated `Schemas["Flow"]` and
+`["FlowPage"]`. The activity API has no `access_session_id` filter: a connection's "Show activity" narrows to
 its member, machine, time and the access events instead.
 
 ## Machine details worth reporting in the heartbeat

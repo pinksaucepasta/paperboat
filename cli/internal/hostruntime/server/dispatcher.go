@@ -431,13 +431,22 @@ func (s *execOutputStream) Close() error {
 
 func (s *terminalOutputStream) Next(ctx context.Context) (protocol.BinaryFrame, error) {
 	if !s.checkpointSent {
+		if len(s.replay) > 0 {
+			event := s.replay[0]
+			s.replay[0] = history.Event{} // drop the stream's hold on sent output
+			if s.replay = s.replay[1:]; len(s.replay) == 0 {
+				s.replay = nil
+			}
+			return protocol.BinaryFrame{Channel: event.Channel, StartSequence: event.StartSequence, Data: event.Data}, nil
+		}
 		const chunkSize = 64 << 10
 		remaining := len(s.checkpoint) - s.checkpointOffset
 		n := min(remaining, chunkSize)
 		last := n == remaining
 		data := make([]byte, 1+n)
+		data[0] = s.checkpointFlags
 		if last {
-			data[0] = 1
+			data[0] |= protocol.CheckpointFinal
 		}
 		copy(data[1:], s.checkpoint[s.checkpointOffset:s.checkpointOffset+n])
 		s.checkpointOffset += n
@@ -592,6 +601,7 @@ func (s *terminalOutputStream) loadScreen() error {
 		return err
 	}
 	s.checkpoint, s.checkpointSequence, s.checkpointOffset, s.checkpointSent = checkpoint, boundary, 0, false
+	s.checkpointFlags, s.replay = 0, nil
 	s.received = boundary
 	return nil
 }

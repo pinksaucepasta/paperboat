@@ -31,7 +31,7 @@ STEP = re.compile(r'^(PASS|FAIL|SKIP) {2}(.*)$')
 ALLOWED_SKIPS = ('offline machine state',)  # not part of a row's cell; every other skipped step is a failure
 EMAIL = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+')
 
-ADMIN_CHECKS = (('check-f19.js', '/team'), ('check-f19-security.js', '/team'), ('check-audit-streams.js', '/activity'))
+ADMIN_CHECKS = (('check-f19.js', '/team'), ('check-f19-security.js', '/team'), ('check-audit-streams.js', '/logs'))
 PAGING_CHECKS = (('check-machines-paging.js', '/'),)
 
 

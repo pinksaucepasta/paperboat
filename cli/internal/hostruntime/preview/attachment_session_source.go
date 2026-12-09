@@ -525,13 +525,11 @@ func (s *MachineAttachmentSessionSource) endpointConfigsValues(edgeEndpoints []s
 	seen := make(map[connector.Transport]struct{}, 2)
 	tunnelURL := ""
 	for _, raw := range edgeEndpoints {
-		if tunnel, usable := edgeTunnelEndpoint(raw); tunnel {
-			if usable != "" && tunnelURL != "" {
-				return connector.NetworkDialerConfig{}, false, false, fmt.Errorf("%w: duplicate tunnel endpoint", ErrMachineAttachmentSessionInvalid)
+		if tunnel, err := edgeTunnelEndpoint(raw); tunnel {
+			if err != nil || tunnelURL != "" {
+				return connector.NetworkDialerConfig{}, false, false, fmt.Errorf("%w: invalid or duplicate tunnel endpoint", ErrMachineAttachmentSessionInvalid)
 			}
-			if usable != "" {
-				tunnelURL = usable
-			}
+			tunnelURL = raw
 			continue
 		}
 		scheme, address, serverName, err := normalizeCarrierEndpoint(raw)

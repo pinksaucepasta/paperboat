@@ -41,6 +41,7 @@ func loadCarrierIdentity(ctx context.Context, version string, environ func(strin
 	if err != nil {
 		return nil, err
 	}
+	openControlAddresses(environ, false)
 	transport, err := productionTransport(environ("PAPERBOAT_CONTROL_CA_FILE"), environ)
 	if err != nil {
 		return nil, err

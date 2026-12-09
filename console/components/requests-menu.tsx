@@ -11,7 +11,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { AnnouncementLink } from "@/components/announcement-banner"
 import { useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
 import { announcementsQuery, markNoticesRead, type AnnouncementNotice } from "@/lib/announcements"
-import { decideRequest, type InboxRequest } from "@/lib/files"
+import { decideRequest, displayRequestFiles, type InboxRequest } from "@/lib/files"
+import { RequestFileName } from "@/components/files/request-files"
 import { formatBytes } from "@/lib/format"
 import {
   answersMachines,
@@ -202,15 +203,11 @@ function FileRequest({ request, workspace }: { request: InboxRequest; workspace:
       toast.success(reply === "accept" ? "Accepted" : "Declined")
     },
   })
-  const [first, ...rest] = request.files
-  const size = formatBytes(request.files.reduce((sum, file) => sum + file.size, 0))
+  const size = formatBytes(displayRequestFiles(request).totalBytes)
   return (
     <div className={rowClass}>
       <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="truncate">
-          <span className="font-medium">{first?.basename}</span>
-          {rest.length > 0 && ` and ${rest.length} more`}
-        </span>
+        <RequestFileName request={request} />
         <span className="text-xs text-muted-foreground">
           {size} from {request.source_machine_name || "a teammate’s machine"} to{" "}
           {request.destination_machine_name || "your machine"} · expires <Time iso={request.expires_at} relative />

@@ -76,6 +76,12 @@ func (r *restartTracker) wait(peer string, local bool, now time.Time) time.Durat
 	return restartHandshake(m.took) // a local peer with no measurement gets the floor
 }
 
+// measured reports whether a handshake to peer was measured recently enough to predict the next one.
+func (r *restartTracker) measured(peer string, now time.Time) bool {
+	m, known := r.took[peer]
+	return known && now.Sub(m.at) < handshakeTookTTL
+}
+
 // failed records a handshake that did not complete within wait. An open window is extended. Outside one, a short wait
 // can only be a local peer's (wait returns 0 for every other dial) and its timeout says the handshake needs at least
 // wait: that becomes the measurement, so a loaded machine gets three times it and then the normal timeout instead of

@@ -38,7 +38,26 @@ func TestPrivateAccessAdmissionValidate(t *testing.T) {
 	if err := catchAll.Validate(now); err != nil {
 		t.Fatalf("HTTP catch_all: %v", err)
 	}
+	// An accessor behind a TLS-inspecting firewall reaches the edge through its HTTPS carrier tunnel: h2, h3, then wss.
+	tunneled := valid
+	tunneled.EdgeEndpoints = append(append([]string(nil), valid.EdgeEndpoints...), "wss://edge-t.example.test/_paperboat/carrier-tunnel?to=edge")
+	if err := tunneled.Validate(now); err != nil {
+		t.Fatalf("tunnel entry: %v", err)
+	}
 	for name, mutate := range map[string]func(*PrivateAccessAdmission){
+		"relay tunnel": func(a *PrivateAccessAdmission) {
+			a.EdgeEndpoints = append(a.EdgeEndpoints, "wss://edge-t.example.test/_paperboat/carrier-tunnel?to=relay")
+		},
+		"tunnel port": func(a *PrivateAccessAdmission) {
+			a.EdgeEndpoints = append(a.EdgeEndpoints, "wss://edge-t.example.test:8443/_paperboat/carrier-tunnel?to=edge")
+		},
+		"tunnel first": func(a *PrivateAccessAdmission) {
+			a.EdgeEndpoints = []string{tunneled.EdgeEndpoints[2], a.EdgeEndpoints[0], a.EdgeEndpoints[1]}
+		},
+		"h2 third": func(a *PrivateAccessAdmission) { a.EdgeEndpoints = append(a.EdgeEndpoints, a.EdgeEndpoints[0]) },
+		"two tunnels": func(a *PrivateAccessAdmission) {
+			a.EdgeEndpoints = append(a.EdgeEndpoints, tunneled.EdgeEndpoints[2], tunneled.EdgeEndpoints[2])
+		},
 		"tls endpoint":         func(a *PrivateAccessAdmission) { a.EdgeEndpoints[0] = "tls://edge.example.test:25001" },
 		"zero port":            func(a *PrivateAccessAdmission) { a.EdgeEndpoints[1] = "h3://edge.example.test:0" },
 		"preview no operation": func(a *PrivateAccessAdmission) { a.OperationID = "" },

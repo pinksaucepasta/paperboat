@@ -19,6 +19,8 @@ type InventoryOptions struct {
 	After *InventoryPosition
 	// Platform (linux, darwin, windows) and Tag (a workspace policy tag, without "tag:"; the policy stores it as tag:<name>) narrow the machine list.
 	Platform, Tag string
+	// Source narrows the list to machines paired from a recipe ("recipe") or not ("direct"); empty lists both.
+	Source string
 	// WithoutLiveMetadata skips the terminal catalog's live host enrichment (current directory,
 	// foreground process, participants) for callers that need only the stored rows.
 	WithoutLiveMetadata bool
@@ -71,22 +73,28 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 	page := fmt.Sprintf(`) AS x WHERE $%d::text IS NULL OR (x.k,x.id) > ($%d::text,$%d::text) ORDER BY x.k,x.id LIMIT $%d OFFSET $%d`, n+1, n+1, n+2, n+3, n+4)
 	ids := []string{}
 	var loaded []dbsqlc.UserMachine
+	recipes := map[string]string{}
 	// The page's ids and their rows come from one snapshot: read separately, a machine retired (disconnected,
 	// revoked, deleted) between the two reads failed the whole list with 500.
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		ids, total = ids[:0], -1
-		rows, err := tx.Query(ctx, with+`SELECT x.id,x.total FROM (SELECT m.id,lower(m.alias) AS k,count(*) OVER () AS total`+predicate+page,
+		clear(recipes)
+		rows, err := tx.Query(ctx, with+`SELECT x.id,x.total,coalesce((SELECT r.name FROM recipe_machines rm JOIN recipes r ON r.id=rm.recipe_id WHERE rm.machine_id=x.id LIMIT 1),'') FROM (SELECT m.id,lower(m.alias) AS k,count(*) OVER () AS total`+predicate+page,
 			append(args, afterKey, afterID, opts.Limit+1, opts.Offset)...)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id, &total); err != nil {
+			var id, recipe string
+			if err := rows.Scan(&id, &total, &recipe); err != nil {
 				rows.Close()
 				return err
 			}
 			ids = append(ids, id)
+			// The recipe each machine was paired from (the console's Recipe machines tab), read in the page's own query.
+			if recipe != "" {
+				recipes[id] = recipe
+			}
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
@@ -121,7 +129,9 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 		if !ok {
 			return nil, 0, fmt.Errorf("machine inventory changed: %w", ErrNotFound)
 		}
-		out = append(out, mapMachine(row))
+		machine := mapMachine(row)
+		machine.Recipe = recipes[id]
+		out = append(out, machine)
 	}
 	items := make([]*UserMachine, len(out))
 	for i := range out {
@@ -230,7 +240,7 @@ func (s *Service) ListTerminalSessionInventory(ctx context.Context, account, mac
 	return out, total, nil
 }
 
-// inventoryFilter is the machine list's authorization and filters ($1..$6) as a WITH clause and a FROM/WHERE
+// inventoryFilter is the machine list's authorization and filters ($1..$9) as a WITH clause and a FROM/WHERE
 // predicate over live_user_machines m.
 func inventoryFilter(ctx context.Context, account string, opts InventoryOptions) (with, predicate string, args []any) {
 	scoped, team := workspaceTeamArgument(ctx)
@@ -281,6 +291,7 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
  AND ($8='' OR EXISTS(SELECT 1 FROM workspace_policy_tags tg JOIN workspace_policies p ON p.id=tg.policy_id
   WHERE tg.machine_id=m.id AND tg.tag='tag:'||$8 AND (($3::text IS NOT NULL AND p.team_id=$3)
    OR ($3::text IS NULL AND p.team_id IS NULL AND p.owner_account=$1)
-   OR (NOT $2::boolean AND p.team_id IN (SELECT team_id FROM team_members WHERE account_id=$1 AND active)))))`
-	return with, predicate, []any{account, scoped, teamID, opts.Q, opts.State, opts.Owner, opts.Platform, opts.Tag}
+   OR (NOT $2::boolean AND p.team_id IN (SELECT team_id FROM team_members WHERE account_id=$1 AND active)))))
+ AND ($9='' OR ($9='recipe')=EXISTS(SELECT 1 FROM recipe_machines rm WHERE rm.machine_id=m.id))`
+	return with, predicate, []any{account, scoped, teamID, opts.Q, opts.State, opts.Owner, opts.Platform, opts.Tag, opts.Source}
 }

@@ -72,8 +72,8 @@ func runSystemEnvironmentHook(command *cobra.Command, install bool) error {
 		if err != nil && sessionauth.RecipeAccessEnded(err) {
 			// The server said, finally, that this machine may no longer read the recipe (revoked, machine
 			// removed): its values go too (P-21). `pb daemon --foreground` containers have only this refresh.
-			if _, removeErr := env.Decline(manager); removeErr != nil {
-				return errors.Join(err, fmt.Errorf("remove the recipe ENV this machine may no longer read: %w", removeErr))
+			if removeErr := declineRecipeEnv(env); removeErr != nil {
+				return errors.Join(err, removeErr)
 			}
 			return fmt.Errorf("%w; the recipe ENV was removed from this machine", err)
 		}
@@ -105,6 +105,15 @@ func runSystemEnvironmentHook(command *cobra.Command, install bool) error {
 	}
 	_, err = fmt.Fprintf(out, "Machine-wide recipe ENV removed from %s.\n", strings.Join(removed, ", "))
 	return err
+}
+
+// declineRecipeEnv removes the recipe ENV of env's scope after the server's final answer (P-21) and
+// records the decline, so `pb env run` does not wait for values that will never come.
+func declineRecipeEnv(env systemenv.Env) error {
+	if _, err := env.Decline(envHookSystemManager(env)); err != nil {
+		return fmt.Errorf("remove the recipe ENV this machine may no longer read: %w", err)
+	}
+	return nil
 }
 
 // recipeEnvScopeName names the scope of the recipe ENV in pb's messages: machine-wide (root or an

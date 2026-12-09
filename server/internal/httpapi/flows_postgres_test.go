@@ -91,4 +91,7 @@ func TestFlowsRoutesStatusesAndShape(t *testing.T) {
 	if code, body, _ := call(f, f.owner, "/v1/flows?workspace=personal"); code != 409 || !strings.Contains(body, `"plan_required"`) {
 		t.Fatalf("flows off for Free = %d %s, want 409 plan_required", code, body)
 	}
+	if code, body, _ := call(f, f.owner, "/v1/flows/export?workspace=personal&format=csv"); code != 409 || !strings.Contains(body, `"plan_required"`) {
+		t.Fatalf("personal export with flows off = %d %s, want 409 plan_required before the team-only 400", code, body)
+	}
 }

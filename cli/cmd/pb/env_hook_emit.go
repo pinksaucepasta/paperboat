@@ -30,6 +30,7 @@ type envHookResult struct {
 	values []string
 	names  []runtime.EnvironmentName // only from the names request
 	reason string
+	err    error // the typed cause behind reason when there is one: a refused recipe vault fetch
 	quiet  bool
 	// disabled: the workspace turned off "Commands on machines can list ENV names".
 	disabled bool
@@ -114,14 +115,17 @@ func readEnvHookRecord(command *cobra.Command) (envHookRecord, error) {
 // this unix user is still the recorded one; the runtime then refuses any
 // account but its own.
 func loadEnvironmentHook(ctx context.Context, command *cobra.Command, record envHookRecord) envHookResult {
-	result := loadFromRuntime(ctx, command, record, runtime.ShellEnvironmentPath)
+	return withRecipeVaults(ctx, command, loadFromRuntime(ctx, command, record, runtime.ShellEnvironmentPath))
+}
+
+// withRecipeVaults: a machine paired from a recipe also gets the values of the vaults the recipe reads (F26).
+func withRecipeVaults(ctx context.Context, command *cobra.Command, result envHookResult) envHookResult {
 	if result.quiet || result.reason != "" {
 		return result
 	}
-	// A machine paired from a recipe also gets the values of the vaults the recipe reads (F26).
 	values, err := withRecipeVaultValues(ctx, command, result.values)
 	if err != nil {
-		return envHookResult{reason: err.Error()}
+		return envHookResult{reason: err.Error(), err: err} // pb env run tells a final refusal from an outage (P-21)
 	}
 	result.values = values
 	return result

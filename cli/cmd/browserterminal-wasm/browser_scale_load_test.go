@@ -352,7 +352,7 @@ func openTerm(api *loadAPI, machine, session string, timings map[string]time.Dur
 	if err != nil {
 		return fail("attach response", err)
 	}
-	if _, _, err := readScreenCheckpoint(client, state.StreamID); err != nil {
+	if _, err := readScreenCheckpoint(client, state.StreamID, 0); err != nil {
 		return fail("checkpoint", err)
 	}
 	timings["attach"] = time.Since(t2)

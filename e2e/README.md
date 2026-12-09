@@ -416,6 +416,11 @@ row runs `pb daemon start`, then `pb env run -- printenv` and `bash -lc printenv
 within 6 minutes, and `pb uninstall` must remove it from `/etc/environment`, `/etc/profile.d`, `/etc/systemd`, the shared rc files and `/etc/paperboat`
 (Windows: the machine environment variable and `ProgramData\Paperboat\env-hook.json`) and leave the platform's leftover check clean.
 
+G-35 also checks the recipe machine list (L7): before the pairing `GET /v1/machines?source=recipe` is empty and the console's machine list shows no
+"Recipe machines" tab (`console_machine_tabs.mjs`; a search shows it with count 0); after it `source=recipe` lists the machine once with `recipe` = the
+recipe's name, `source=direct` does not, `source=bogus` is 400, and the console lists it under the tab (`?tab=recipes`, `data-machine-tab`, `data-count`)
+and not under the default "Machines" tab. `console_machines.mjs` takes `recipe: true` to look for a row under that tab.
+
 On Linux, G-35 also covers the account's own (non-recipe) ENV vault on the creator, a normally paired machine: `pb env set` (personal layer), `pb env hook --install`,
 then a new interactive shell, `pb env run -- printenv` and `pb exec` show the value, and after `pb env unset` (with its confirmation code) all three lose it.
 `pb ssh` into the same machine is not part of it (a machine does not ssh to itself); the plain-ssh delivery and the scope layers (machine, tag) stay in
@@ -552,7 +557,7 @@ terminal to all members (the share is ended in cleanup), and wraps two tools/dev
    in the web terminal, so its `--console-start-cmd` is `console_start_bridge.py`, the files conversation `fixture_checks.py` uses;
    the row answers each request with the browser driver `browser/g31_record_start.mjs` (opens `/terminals/<session>` in the owner's
    session, unlocks the vault when asked, clicks Start recording, waits for the REC chip; a refusal is the failed answer).
-2. `recordings_lifecycle.py` once per phase (`--only manual`, `second`, `rule`, `long`), each phase a golden step, also on the
+2. `recordings_lifecycle.py` once per phase (`--only manual`, `exec`, `second`, `rule`, `long`; `exec` is `pb exec --record`, and `rule` also records a `pb exec` run), each phase a golden step, also on the
    controller. `e2e/fixtures/controller_pb.py` copies the build's Linux binary into a temporary HOME, signs it in to the account (the
    approval link is a registered secret) and, in cleanup, logs it out and removes the HOME with the vault password file.
    `e2e/fixtures/recordings_smoke.py` maps a phase to a step: a crash, a non-zero exit, no receipt, a status other than PASS or a

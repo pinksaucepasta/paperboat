@@ -76,11 +76,16 @@ func OpenStoredFileKey(ctx context.Context, raw, authenticatedWriter, hostPrivat
 		!bytes.Equal(c.WriterPublic, authenticatedWriter) {
 		return nil, ErrInvalid
 	}
-	private, err := ecdh.X25519().NewPrivateKey(hostPrivate)
-	if err != nil || !bytes.Equal(private.PublicKey().Bytes(), c.HostPublic) {
+	return openSealedKey(ctx, storedFileKeyDomain, e, hostPrivate, c.HostPublic)
+}
+
+// openSealedKey opens a 32-byte key only with the private key the claims name.
+func openSealedKey(ctx context.Context, domain string, e vaultDeliveryEnvelope, privateBytes, public []byte) ([]byte, error) {
+	private, err := ecdh.X25519().NewPrivateKey(privateBytes)
+	if err != nil || !bytes.Equal(private.PublicKey().Bytes(), public) {
 		return nil, ErrInvalid
 	}
-	key, err := openVaultDelivery(ctx, storedFileKeyDomain, e, hostPrivate)
+	key, err := openVaultDelivery(ctx, domain, e, privateBytes)
 	if err != nil {
 		return nil, err
 	}

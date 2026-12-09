@@ -380,7 +380,7 @@ func (s *Server) prepareAuthorizedPeer(ctx context.Context, peer key.NodePublic,
 	if s.lb.directContact(peer) {
 		return s.awaitRelayOrDirect(ctx, peer)
 	}
-	return s.awaitMeow(ctx, peer)
+	return s.awaitMeow(ctx, peer, nil)
 }
 
 // meowed handles a peer's answer to our handshake. Only the first answer that echoes the outstanding handshake's
@@ -471,8 +471,14 @@ var meowNonceRead = rand.Read
 // once a second.
 func meowFanout(attempt int) bool { return attempt > 0 && attempt&(attempt-1) == 0 && attempt <= 16 }
 
-// awaitMeow sends the meow handshake over the peer's relay region until the peer acknowledges it.
-func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic) error {
+// awaitMeow sends the meow handshake over the peer's relay region until the peer acknowledges it. sent, when set, is
+// called once the first handshake has left (or the relay was found unusable, or no new handshake was needed): a hold
+// on its acknowledgment runs from then (awaitRelayOrDirect).
+func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()) error {
+	if sent == nil {
+		sent = func() {}
+	}
+	sent = sync.OnceFunc(sent)
 	s.peerReadyMu.Lock()
 	if s.peerReady == nil {
 		s.peerReady = make(map[key.NodePublic]*meowWait)
@@ -507,6 +513,7 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic) error {
 		w.probeWaiters++
 		nonce, ack := w.probe, w.probeAck
 		s.peerReadyMu.Unlock()
+		sent()
 		defer func() {
 			s.peerReadyMu.Lock()
 			w.probeWaiters--
@@ -536,6 +543,12 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic) error {
 		region := s.lb.peerDERPRegion(peer)
 		lastSendErr = send(region)
 		diagnosticlog.TryInfo("native underlay session", "stage", "meow_send", "failed", lastSendErr != nil)
+		// A connect still in progress (another handshake's) is not an answer about the relay: the hold waits for the
+		// handshake to leave. A failed connect or one in its backoff is: the relay is unusable now and a direct answer
+		// decides after the hold, as before.
+		if !errors.Is(lastSendErr, errRelayConnectBusy) {
+			sent()
+		}
 		if meowFanout(attempt) {
 			// Unanswered where the peer was last known: it may have moved to another relay before its new home
 			// reached us. Ask on every other relay (at most maxRelayRegions); the answer comes back on the peer's

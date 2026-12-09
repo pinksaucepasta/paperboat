@@ -57,6 +57,12 @@ class Polling(unittest.TestCase):
         self.assertIn('the idle activity page requests per row', text)
         self.assertIn('the idle activity page fetched the list', text)
 
+    def test_the_page_script_opens_logs_checks_the_old_address_redirect_and_the_activity_contract(self):
+        text = (MODULE.parent / 'g30_activity.mjs').read_text(encoding='utf-8')
+        self.assertNotIn('open(h, page, "/activity"', text)  # /activity redirects: open() would fail on the address
+        for wanted in ('open(h, page, "/logs"', 'goto(h.origin + "/activity"', 'tr[data-log-row]', 'area=bogus', 'retention_days', 'data-logs-retention'):
+            self.assertIn(wanted, text)
+
 
 if __name__ == '__main__':
     unittest.main()

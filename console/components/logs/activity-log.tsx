@@ -30,7 +30,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
   const [open, setOpen] = useState<ActivityEvent>()
   const events = query.data?.pages.flatMap((page) => page.items) ?? []
   const { filters, showMachine } = place
-  const filtered = Boolean(filters.q || filters.area !== "all" || filters.action || filters.member || filters.denied || filters.range !== "all")
+  const filtered = Boolean(filters.q || filters.area !== "all" || filters.action || filters.member || filters.denied || filters.range !== "all" || Boolean(place.scope.machineId))
   const actor = (event: ActivityEvent) => actorName(event, me?.id, place.memberNames)
   return (
     <>
@@ -128,6 +128,7 @@ function EventDrawer({
     <LogDrawer
       open
       onOpenChange={(open) => !open && onClose()}
+      rowId={event.id}
       title={eventPhrase(event)}
       fields={[
         ["Time", `${exact.local} (${exact.utc})`],

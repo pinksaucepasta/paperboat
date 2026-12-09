@@ -36,8 +36,8 @@ class Row(unittest.TestCase):
         self.assertEqual(test.timeout, 1800)  # the split keeps it under 30 min
 
     def test_every_smoke_phase_has_a_step_and_its_receipt_names(self):
-        self.assertEqual([phase for phase, _ in g31.SMOKE_PHASES], ['manual', 'second', 'rule', 'long'])
-        self.assertEqual(set(rs.PHASES), {'manual', 'second', 'rule', 'long'})
+        self.assertEqual([phase for phase, _ in g31.SMOKE_PHASES], ['manual', 'exec', 'second', 'rule', 'long'])
+        self.assertEqual(set(rs.PHASES), {'manual', 'exec', 'second', 'rule', 'long'})
 
 
 class Receipt(unittest.TestCase):

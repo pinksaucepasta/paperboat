@@ -9,13 +9,14 @@ import { useShellState } from "@/lib/use-shell-state"
  */
 const MachineQuery = createContext<[string, (query: string) => void] | null>(null)
 
-/** The page's URL as it was when the page was last shown: `?q=` and `?page=`. */
-export type MachineUrl = { q: string; page: number }
-const UrlContext = createContext<MachineUrl>({ q: "", page: 1 })
+/** The page's URL as it was when the page was last shown: `?q=`, `?page=` and `?tab=recipes`. */
+export type MachineTab = "direct" | "recipes"
+export type MachineUrl = { q: string; page: number; tab: MachineTab }
+const UrlContext = createContext<MachineUrl>({ q: "", page: 1, tab: "direct" })
 
 const readUrl = (): MachineUrl => {
   const params = new URLSearchParams(window.location.search)
-  return { q: params.get("q") ?? "", page: Number(params.get("page")) || 1 }
+  return { q: params.get("q") ?? "", page: Number(params.get("page")) || 1, tab: params.get("tab") === "recipes" ? "recipes" : "direct" }
 }
 
 /**
@@ -26,7 +27,7 @@ const readUrl = (): MachineUrl => {
  * the unfiltered list first.
  */
 export function MachineQueryProvider({ initial, children }: { initial?: MachineUrl; children: React.ReactNode }) {
-  const [url, setUrl] = useState<MachineUrl>(initial ?? { q: "", page: 1 })
+  const [url, setUrl] = useState<MachineUrl>(initial ?? { q: "", page: 1, tab: "direct" })
   const [typed, setTyped] = useShellState<{ text: string; under: MachineUrl } | null>("machine-query.tsx:typed", null)
   // Reads the URL each time the page is shown: Next re-runs effects when it shows the kept page.
   // eslint-disable-next-line react-hooks/set-state-in-effect

@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
@@ -105,18 +106,41 @@ const envRunRecipeWait = 30 * time.Second
 
 // loadEnvironmentForRun is the account's ENV plus, on a recipe machine, the recipe's values.
 func loadEnvironmentForRun(command *cobra.Command) ([]string, error) {
-	values, err := loadAccountEnvironmentForRun(command)
+	values, err := loadAccountEnvironment(command)
 	if !recipeMachineHere(command) {
 		return values, err
 	}
+	if sessionauth.RecipeAccessEnded(err) {
+		return nil, recipeAccessEndedForRun(envHookSystemEnv(), err)
+	}
 	machine := waitMachineRecipeValues(command.Context(), envHookSystemEnv(), envRunRecipeWait, 500*time.Millisecond, command.ErrOrStderr())
 	if err != nil {
-		if len(machine) > 0 { // a container's root has no login of its own: the recipe's values are its ENV
+		// A container's root has no login of its own, or the runtime or server is out of reach: the copy
+		// the daemon keeps is the recipe's ENV until the server's final answer removes it (offline until revoked).
+		if len(machine) > 0 {
 			return machine, nil
 		}
 		return nil, err
 	}
 	return systemenv.AddMissing(values, machine), nil
+}
+
+// loadAccountEnvironment is loadAccountEnvironmentForRun; tests swap it.
+var loadAccountEnvironment = loadAccountEnvironmentForRun
+
+// recipeAccessEndedForRun: the server said, finally, that this machine may no longer read its recipe
+// (P-21), so the command does not run on the local copy. Where the daemon would remove that copy (its
+// own scope, not root's machine-wide copy read by a plain user) it goes now, as the daemon's
+// `pb env hook --install --system` does on the same answer.
+func recipeAccessEndedForRun(env systemenv.Env, err error) error {
+	message := "Paperboat ENV not loaded: this machine's recipe access ended (the recipe was revoked or this machine was removed)"
+	if env.UserHome == "" {
+		if removeErr := declineRecipeEnv(env); removeErr != nil {
+			return envCommandError(errors.Join(err, removeErr), message+"; "+removeErr.Error()+"; the command did not run.")
+		}
+		message += "; its recipe ENV was removed from this machine"
+	}
+	return envCommandError(err, message+"; the command did not run.")
 }
 
 // recipeMachineHere: this machine was (or is being) paired from a recipe.
@@ -176,12 +200,16 @@ func loadAccountEnvironmentForRun(command *cobra.Command) ([]string, error) {
 	}
 	ctx, cancel := context.WithTimeout(command.Context(), envRunBudget)
 	defer cancel()
-	result := loadEnvironmentHook(ctx, command, record)
+	return accountValuesForRun(loadEnvironmentHook(ctx, command, record))
+}
+
+// accountValuesForRun is what pb env run uses of one hook load; a failure keeps its typed cause.
+func accountValuesForRun(result envHookResult) ([]string, error) {
 	switch {
 	case result.quiet:
-		return nil, fail("this machine belongs to another Paperboat account")
+		return nil, envCommandError(nil, "Paperboat ENV not loaded: this machine belongs to another Paperboat account; the command did not run.")
 	case result.reason != "":
-		return nil, fail(result.reason)
+		return nil, envCommandError(result.err, "Paperboat ENV not loaded: "+result.reason+"; the command did not run.")
 	}
 	values := make([]string, 0, len(result.values))
 	for _, entry := range result.values {

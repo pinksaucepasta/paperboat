@@ -11,7 +11,9 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/browserbroadcastserver"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/history"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 )
@@ -32,6 +34,8 @@ type terminalOutputStream struct {
 	checkpointSequence uint64
 	checkpointOffset   int
 	checkpointSent     bool
+	checkpointFlags    byte            // protocol.CheckpointReplay or CheckpointGap for a resuming browser
+	replay             []history.Event // output a resuming browser missed, sent before its (empty) checkpoint
 	broadcast          *browserbroadcastserver.Registry
 	keyUpdates         <-chan browserbroadcastserver.Epoch
 	// screenRequests asks a browser stream for a fresh checkpoint of its own attachment (accountID, clientID,
@@ -187,6 +191,8 @@ func (d *Dispatcher) openTerminalStream(ctx context.Context, authorization Autho
 	}
 	stream := &terminalOutputStream{recordingID: recordingID, manager: d.config.Sessions, sessionID: request.SessionID, attachmentID: response.AttachmentID, attachmentLease: response.AttachmentLease, expectedGeneration: expectedGeneration, checkpointSent: true, accountID: authorization.AccountID, clientID: authorization.ClientID, generation: generation}
 	if authorization.BrowserTerminal || request.AtLiveBoundary {
+		// A browser stays a control-only attachment on the shared feed; a resuming one gets the output it missed
+		// instead of a screen (prepareTerminalCheckpoint).
 		if err := d.prepareTerminalCheckpoint(ctx, authorization, request, response, stream); err != nil {
 			return nil, false, err
 		}
@@ -255,12 +261,20 @@ func (d *Dispatcher) prepareTerminalCheckpoint(ctx context.Context, authorizatio
 			}
 		}()
 	}
-	checkpoint, boundary, err := d.config.Sessions.BrowserScreenAttachment(request.SessionID, response.AttachmentID, authorization.AccountID, authorization.ClientID, generation)
-	if err != nil {
-		return err
+	if browserResume(authorization, request) {
+		stream.checkpointFlags = protocol.CheckpointGap
+		if events, boundary, err := d.config.Sessions.BrowserReplayAttachment(request.SessionID, response.AttachmentID, authorization.AccountID, authorization.ClientID, generation, request.FromSequence); err == nil {
+			stream.replay, stream.checkpointSequence, stream.checkpointFlags = events, boundary, protocol.CheckpointReplay
+		}
 	}
-	stream.checkpoint = checkpoint
-	stream.checkpointSequence = boundary
+	if stream.checkpointFlags != protocol.CheckpointReplay {
+		checkpoint, boundary, err := d.config.Sessions.BrowserScreenAttachment(request.SessionID, response.AttachmentID, authorization.AccountID, authorization.ClientID, generation)
+		if err != nil {
+			return err
+		}
+		stream.checkpoint = checkpoint
+		stream.checkpointSequence = boundary
+	}
 	stream.checkpointSent = false
 	if authorization.BrowserTerminal {
 		stream.broadcast = d.config.BrowserOutput
@@ -299,6 +313,12 @@ func newTerminalAttachResponse(attachmentID string, attached session.AttachResul
 	response.Session.Replay.EarliestSequence = attached.Replay.EarliestSequence
 	response.Session.Replay.LatestSequence = attached.Replay.LatestSequence
 	return response
+}
+
+// browserResume reports a browser owner that reattaches from the last sequence its page has; viewers and interactive
+// teammates follow the shared feed from a screen. It may replay up to the retained history from before its grant, as a native client can.
+func browserResume(authorization Authorization, request terminalRequest) bool {
+	return authorization.BrowserTerminal && request.FromSequence > 0 && !request.AtLiveBoundary && authorization.TerminalRole == TerminalRoleOwner
 }
 
 // The normal request and journal replay bind the same authenticated participant.

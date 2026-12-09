@@ -1,0 +1,72 @@
+import type { TerminalCore } from "@wterm/core"
+
+/** How an `attached` event changes the page: a resumed reattach keeps the screen and replays what it missed; any
+ *  other attach resets to the host's screen, and `gap` says it fell back past compacted output (marker drawn). */
+export function attachOutcome(event: { resumed?: boolean; gap?: boolean }) {
+  return { keepScreen: event.resumed === true, replay: event.resumed === true, gap: event.gap === true }
+}
+
+/** Applies an `attached` event's screen: a resumed reattach keeps the page's screen and cursor (its missed output
+ *  follows as output events) but takes back the host's size at the page's sequence (`hostSize`; the page may have fit
+ *  itself while the connection was dead), so the replay wraps as the host wrote it; any other attach resets the page
+ *  to the host's screen at its boundary. Returns the replay's end while it is still to come: the page holds its own
+ *  fit until then, so no resize lands between replayed rows. */
+export function applyAttachedScreen(
+  event: { resumed?: boolean; screen?: Uint8Array; screen_sequence?: string },
+  hostSize: { columns: number; rows: number },
+  displaySequence: string | null,
+  terminal: { cols: number; rows: number; resize(columns: number, rows: number): void },
+  reset: (screen: Uint8Array, sequence: string) => void,
+): string | null {
+  if (event.resumed !== true) {
+    reset(event.screen ?? new Uint8Array(), event.screen_sequence ?? "")
+    return null
+  }
+  if (terminal.cols !== hostSize.columns || terminal.rows !== hostSize.rows)
+    terminal.resize(hostSize.columns, hostSize.rows)
+  const end = event.screen_sequence ?? ""
+  return /^\d+$/.test(end) && displaySequence !== null && BigInt(end) > BigInt(displaySequence) ? end : null
+}
+
+type TextCore = Pick<
+  TerminalCore,
+  | "getRows"
+  | "getCols"
+  | "getCell"
+  | "getRowMetadata"
+  | "getScrollbackCount"
+  | "getScrollbackCell"
+  | "getScrollbackLineLen"
+  | "getScrollbackRowMetadata"
+>
+
+function cellText(cell: { char: number; chars?: string; width?: number }) {
+  if (cell.width === 0) return ""
+  return cell.chars ?? (cell.char ? String.fromCodePoint(cell.char) : " ")
+}
+
+/** Scrollback then screen as plain text: one line per row, soft-wrapped rows joined, trailing spaces trimmed. */
+export function terminalText(core: TextCore): string {
+  const rows: { text: string; wraps: boolean }[] = []
+  for (let offset = core.getScrollbackCount() - 1; offset >= 0; offset--) {
+    let text = ""
+    for (let col = 0; col < core.getScrollbackLineLen(offset); col++)
+      text += cellText(core.getScrollbackCell(offset, col))
+    rows.push({ text, wraps: core.getScrollbackRowMetadata?.(offset)?.wrapsToNext ?? false })
+  }
+  for (let row = 0; row < core.getRows(); row++) {
+    let text = ""
+    for (let col = 0; col < core.getCols(); col++) text += cellText(core.getCell(row, col))
+    rows.push({ text, wraps: core.getRowMetadata?.(row)?.wrapsToNext ?? false })
+  }
+  const lines: string[] = []
+  let line = ""
+  for (const row of rows) {
+    line += row.text
+    if (row.wraps) continue
+    lines.push(line.replace(/ +$/, ""))
+    line = ""
+  }
+  if (line) lines.push(line.replace(/ +$/, ""))
+  return lines.join("\n")
+}

@@ -27,6 +27,8 @@ func teamInboxError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusGone, "team_inbox_expired", "The transfer request expired.")
 	case errors.Is(err, teaminbox.ErrRevoked):
 		writeError(w, r, http.StatusForbidden, "team_inbox_revoked", "Team access for this transfer was revoked.")
+	case errors.Is(err, teaminbox.ErrSendModeChanged):
+		writeError(w, r, http.StatusConflict, "send_mode_changed", "How the recipient's team receives files changed. Check the send mode and retry.")
 	case errors.Is(err, teaminbox.ErrConflict):
 		writeError(w, r, http.StatusConflict, "team_inbox_conflict", "The Team Inbox request changed; refresh its status.")
 	case errors.Is(err, teaminbox.ErrLimit):
@@ -137,12 +139,24 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"requests": out.Requests, "pagination": inventoryPagination(query.Limit, query.Offset, total, len(out.Requests))}})
 	})))
+	mux.Handle("GET /v1/team-inbox/send-mode", read(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		account, ok := principal(w, r)
+		if !ok {
+			return
+		}
+		stored, err := service.SendMode(r.Context(), account, r.URL.Query().Get("source_machine_id"), r.URL.Query().Get("destination_machine_id"))
+		if err != nil {
+			teamInboxError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]bool{"stored": stored}})
+	})))
 	mux.Handle("POST /v1/team-inbox/requests", write(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, ok := principal(w, r)
 		if !ok {
 			return
 		}
-		limitEnvironmentJSON(w, r, teaminbox.MaximumManifestBytes)
+		limitEnvironmentJSON(w, r, teaminbox.MaximumRequestBytes)
 		var in struct {
 			RequestID            string           `json:"request_id"`
 			OperationID          string           `json:"operation_id"`
@@ -150,12 +164,15 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 			DestinationMachineID string           `json:"destination_machine_id"`
 			BatchID              string           `json:"batch_id"`
 			Files                []teaminbox.File `json:"files"`
+			SealedManifest       []byte           `json:"sealed_manifest"`
+			FileCount            int              `json:"file_count"`
+			TotalBytes           int64            `json:"total_bytes"`
 			ExpiresAt            time.Time        `json:"expires_at"`
 		}
 		if !decodeStrictJSON(w, r, &in) {
 			return
 		}
-		out, err := service.Create(r.Context(), teaminbox.RequestInput{RequestID: in.RequestID, OperationID: in.OperationID, SenderAccount: account, SourceMachineID: in.SourceMachineID, DestinationMachineID: in.DestinationMachineID, BatchID: in.BatchID, Files: in.Files, ExpiresAt: in.ExpiresAt})
+		out, err := service.Create(r.Context(), teaminbox.RequestInput{RequestID: in.RequestID, OperationID: in.OperationID, SenderAccount: account, SourceMachineID: in.SourceMachineID, DestinationMachineID: in.DestinationMachineID, BatchID: in.BatchID, Files: in.Files, SealedManifest: in.SealedManifest, FileCount: in.FileCount, TotalBytes: in.TotalBytes, ExpiresAt: in.ExpiresAt})
 		if err != nil {
 			teamInboxError(w, r, err)
 			return

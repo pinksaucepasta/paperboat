@@ -48,11 +48,12 @@ test("a ticket for this terminal opens the connection with the pinned key, and e
     onEvent: (id, pin) => seen.push(`${id}:${pin.rootKeyID}`),
   })
   expect(opened?.id).toBe("connection_1")
-  expect(calls.config).toMatchObject({ terminal_session_id: "term_1", from_sequence: "7", root_key_id: "root_1", role: "owner" })
+  // A reattach from the page's sequence asks to resume (not the live boundary); a first attach joins at the boundary.
+  expect(calls.config).toMatchObject({ terminal_session_id: "term_1", from_sequence: "7", at_live_boundary: false, root_key_id: "root_1", role: "owner" })
   // The worker verifies the machine certificate under the ticket's account: the machine's, not the shell owner's.
   const { browser: teamBrowser, calls: teamCalls } = fakeBrowser()
   await openBrowserConnection(teamBrowser, { session, fetchTicket: async () => ticket({ owner_account_id: "acct_installer" }), onEvent: () => undefined })
-  expect(teamCalls.config).toMatchObject({ owner_account_id: "acct_installer" })
+  expect(teamCalls.config).toMatchObject({ owner_account_id: "acct_installer", from_sequence: "0", at_live_boundary: true })
   expect(calls.discarded).toEqual([]) // the connect took the key
   emit({ type: "attached" })
   expect(seen).toEqual(["connection_1:root_1"])

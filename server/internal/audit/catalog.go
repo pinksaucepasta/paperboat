@@ -241,6 +241,7 @@ func init() {
 			"team.directory_invited":          "invited someone through the company directory to",
 			"team.directory_invitation_role":  "changed an invitation's role through the company directory in",
 			"team.directory_settings":         "changed the company directory settings of",
+			"team.directory_group_role":       "changed which role a directory group gets in",
 			"team.sso_settings":               "changed the SSO settings of",
 			"team.sso_exempt":                 "changed who is exempt from SSO",
 			"team.sso_bypassed":               "used the team without SSO (owner or exempt member)",

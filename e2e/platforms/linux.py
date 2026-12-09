@@ -148,14 +148,14 @@ class LinuxDevice(PosixDevice):
             self.installed()
         return done
 
-    def pair(self, name, token, timeout=600):
+    def pair(self, name, token, timeout=600, env=None):
         """The token goes over stdin into a 0600 file that is removed after the pair; never argv or logs."""
         if not NAME.fullmatch(name):
             raise ValueError(f'bad machine name {name!r}')
         token_file = f'"$HOME/.pb-e2e-token-{secrets.token_hex(3)}"'
         self.sh(f'umask 077; cat > {token_file}', timeout=60, input=token).ok()
         done = self.sh(f'f={token_file}; trap \'rm -f "$f"\' EXIT; {self.pb_path} pair --name {name} '
-                       '--enrollment-token-file "$f" --json', timeout=timeout)
+                       '--enrollment-token-file "$f" --json', timeout=timeout, env=env)
         if done.code == 0:
             self.name = name
             ids = MACHINE_ID.findall(done.output)

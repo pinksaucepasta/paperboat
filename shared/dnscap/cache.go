@@ -123,7 +123,7 @@ func Persist(body []byte, write func([]byte)) {
 	defer mu.Unlock()
 	save = write
 	for host, e := range loaded {
-		if old, known := hosts[host]; cacheable(host, e.Address) && (!known || e.Verified.After(old.Verified)) {
+		if old, known := hosts[host]; cacheable(host, e.Address) && (known && e.Verified.After(old.Verified) || !known && len(hosts) < maxHosts) { // never past maxHosts, or the next start drops the whole file
 			hosts[host] = e
 		}
 	}

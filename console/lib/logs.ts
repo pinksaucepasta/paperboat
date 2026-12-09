@@ -11,29 +11,8 @@ import { queryKeys } from "@/lib/query-keys"
 
 export type ActivityEvent = Schemas["ActivityEvent"]
 
-/**
- * One connection as `GET /v1/flows` returns it.
- * shortcut: written by hand from the L11 contract (DESIGN.md B5) until the flows API is in openapi.json; then use Schemas.
- */
-export type Flow = {
-  id: string
-  started_at: string
-  last_seen: string
-  ended_at: string | null
-  duration_ms: number
-  open: boolean
-  source: { account_id?: string; email?: string; machine_id?: string; machine_name?: string }
-  destination: { machine_id: string; machine_name: string; target?: string }
-  protocol: string
-  path: { mode: string; node_id?: string }
-  bytes_up: number
-  bytes_down: number
-  outcome: "allowed" | "denied"
-  reason?: string
-  count: number
-  access_session_id?: string
-}
-export type FlowPage = { flows: Flow[]; next_cursor?: string; retention_days: number; dropped: number }
+export type Flow = Schemas["Flow"]
+export type FlowPage = Schemas["FlowPage"]
 
 export const logViews = { activity: "Activity", network: "Network", streaming: "Streaming" } as const
 export type LogView = keyof typeof logViews
@@ -307,7 +286,8 @@ export const protocolText = (protocol: string) => protocols[oneOf<Protocol>(prot
 
 /** How a connection travelled; "" when not known. */
 export function pathText(path: Flow["path"]) {
-  const mode = { direct: "Direct", relay: "Relay", edge: "Edge", server: "Refused by the server" }[path.mode]
+  const modes: Record<string, string | undefined> = { direct: "Direct", relay: "Relay", edge: "Edge", server: "Refused by the server" }
+  const mode = modes[path.mode]
   if (!mode) return ""
   return path.node_id && (path.mode === "relay" || path.mode === "edge") ? `${mode} via ${path.node_id}` : mode
 }

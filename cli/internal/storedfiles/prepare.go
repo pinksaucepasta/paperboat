@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/diskspace"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	receiver "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
+	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -26,7 +27,7 @@ import (
 // PartPlainBytes leaves room for AES-GCM's nonce and tag inside the bucket limit.
 const PartPlainBytes = teambucket.MaxObjectBytes - 12 - 16
 
-var ErrInvalid = errors.New("stored file metadata or ciphertext is invalid")
+var ErrInvalid = storedmanifest.ErrInvalid
 
 // Prepared holds only ciphertext, in a private temporary directory. Close removes
 // it on every sender exit, including an interrupted upload.
@@ -87,7 +88,7 @@ func validContext(id, manifest string) bool {
 	return id != "" && len(id) <= 256 && err == nil && len(hash) == 32 && hex.EncodeToString(hash) == manifest
 }
 
-// Prepare snapshots the measured sources as independently authenticated encrypted
+// Prepare snapshots the measured sources (manifest is the sealed manifest's digest) as independently authenticated encrypted
 // parts. Hashing the bytes again detects a source changed since file selection.
 func Prepare(ctx context.Context, id, manifest string, sources []filetransfer.Source, key []byte, directory string) (_ *Prepared, resultErr error) {
 	if ctx == nil || !validContext(id, manifest) || !filepath.IsAbs(directory) {
@@ -95,13 +96,6 @@ func Prepare(ctx context.Context, id, manifest string, sources []filetransfer.So
 	}
 	if err := filetransfer.ValidateSources(sources, filetransfer.Limits{MaxFileBytes: receiver.AutomaticTransferLimit, MaxBatchFiles: receiver.MaxBatchFiles, MaxBatchBytes: receiver.AutomaticTransferLimit}); err != nil {
 		return nil, err
-	}
-	files := make([]wire.File, len(sources))
-	for i, source := range sources {
-		files[i] = wire.File{Basename: source.Basename, Size: source.Size, SHA256: hex.EncodeToString(source.SHA256[:])}
-	}
-	if ManifestDigest(files) != manifest {
-		return nil, ErrInvalid
 	}
 	aead, err := newCipher(key)
 	if err != nil {
@@ -177,13 +171,4 @@ func (p *Prepared) prepareFile(ctx context.Context, aead cipher.AEAD, id, manife
 		return errors.New("the source changed while preparing stored files; select it again")
 	}
 	return nil
-}
-
-// ManifestDigest is the exact ordered file manifest protected by every key seal.
-func ManifestDigest(files []wire.File) string {
-	raw, err := json.Marshal(files)
-	if err != nil {
-		return ""
-	}
-	return digest(raw)
 }

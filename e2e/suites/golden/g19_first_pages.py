@@ -7,7 +7,7 @@ from e2e.core.meta import golden
         platforms=(P.WEB,),
         asserts=['home lists the paired machine',
                  'the machine page and its overview, terminals, previews, tunnels, files, environment, config, '
-                 'usage and activity tabs render for that machine',
+                 'usage and logs tabs render for that machine',
                  'previews, tunnels, files, terminals, account and API tokens render',
                  'every page settles with no load error, raw value, uncaught page error or 5xx',
                  'sweep: every console route (sections, machine tabs, settings, account) loads with no uncaught page error, '

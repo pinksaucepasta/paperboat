@@ -20,7 +20,11 @@ type SendPrepareRequest struct {
 	OperationID          string
 	BatchID              string
 	Files                []TeamInboxFile
-	ExpiresAt            time.Time
+	// SealedManifest, FileCount and TotalBytes replace Files for a stored send.
+	SealedManifest []byte
+	FileCount      int
+	TotalBytes     int64
+	ExpiresAt      time.Time
 	// TransferMode is "unlimited" for the --unlimited flag, else "" for the account's preference: the server reads it,
 	// which removes the standalone preference call from the send path.
 	TransferMode  string
@@ -42,7 +46,7 @@ type SendPrepareResponse struct {
 // waited out by retryWhileMachineOffline). Repeating a lost answer is safe: the operation ID resolves to the same request.
 func (c *Client) PrepareSend(ctx context.Context, in SendPrepareRequest) (SendPrepareResponse, error) {
 	var out SendPrepareResponse
-	if strings.TrimSpace(in.DestinationMachineID) == "" || strings.TrimSpace(in.SourceMachineID) == "" || strings.TrimSpace(in.RequestID) == "" || strings.TrimSpace(in.OperationID) == "" || strings.TrimSpace(in.BatchID) == "" || len(in.Files) == 0 {
+	if strings.TrimSpace(in.DestinationMachineID) == "" || strings.TrimSpace(in.SourceMachineID) == "" || strings.TrimSpace(in.RequestID) == "" || strings.TrimSpace(in.OperationID) == "" || strings.TrimSpace(in.BatchID) == "" || len(in.Files) == 0 && in.SealedManifest == nil {
 		return out, errors.New("send prepare requires a destination, source machine, request, operation and batch IDs, and files")
 	}
 	body := map[string]any{
@@ -52,11 +56,11 @@ func (c *Client) PrepareSend(ctx context.Context, in SendPrepareRequest) (SendPr
 		"request_id":             in.RequestID,
 		"operation_id":           in.OperationID,
 		"batch_id":               in.BatchID,
-		"files":                  in.Files,
 		"expires_at":             in.ExpiresAt,
 		"transfer_mode":          in.TransferMode,
 		"declared_bytes":         in.DeclaredBytes,
 	}
+	addTeamInboxFiles(body, in.Files, in.SealedManifest, in.FileCount, in.TotalBytes)
 	err := c.doWithHeaders(ctx, http.MethodPost, "/v1/sends/prepare", body, &out, http.Header{"Idempotency-Key": []string{in.OperationID}})
 	return out, err
 }

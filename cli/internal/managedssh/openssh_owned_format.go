@@ -43,7 +43,10 @@ type ownedOpenSSH struct {
 	CertificateCommand string
 }
 
-const ownedOpenSSHTransport = "    StrictHostKeyChecking yes\n    CheckHostIP no\n    UserKnownHostsFile none\n    GlobalKnownHostsFile none\n    CanonicalizeHostname yes\n"
+// CanonicalizeHostname no: with it on, OpenSSH parses the config a second time (its final pass) and runs the Match exec
+// certificate helper again, a whole pb process per connection (P-15: 0.7-1.4 s); Tailscale turns it off for its own
+// ssh too (~/ref/tailscale/cmd/tailscale/cli/ssh.go:114, tailscale#10348).
+const ownedOpenSSHTransport = "    StrictHostKeyChecking yes\n    CheckHostIP no\n    UserKnownHostsFile none\n    GlobalKnownHostsFile none\n    CanonicalizeHostname no\n"
 
 const ownedOpenSSHManagedAuth = "    IdentitiesOnly yes\n    BatchMode yes\n    PasswordAuthentication no\n    KbdInteractiveAuthentication no\n"
 

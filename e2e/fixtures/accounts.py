@@ -219,8 +219,9 @@ class Account:
             raise V.CheckFailed('POST /api/v1/machine-enrollments answered without a bootstrap_token')
         return self.t.secret(token)
 
-    def machines(self):
-        data = self.data('GET', '/machines')
+    def machines(self, source=None):
+        """The account's machines; source 'recipe' or 'direct' lists only those paired from a recipe, or not."""
+        data = self.data('GET', '/machines' + (f'?source={source}' if source else ''))
         if isinstance(data, list):
             return data
         for key in ('items', 'machines'):

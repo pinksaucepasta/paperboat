@@ -16,16 +16,24 @@ function serverFilters(filters: Filters): Record<string, string> {
   }
 }
 
+/** The Machines page's tabs: machines added directly, and machines added through recipes. */
+export type MachineSource = "direct" | "recipe"
+
 /**
  * One page of the workspace's machines in name order, searched, filtered and counted by the
  * server; only the page on screen is loaded and refreshed. Revoked machines appear only when the
  * Status filter asks for them (the server's default leaves them out).
  */
-export const machineListQuery = (workspace: string, text: string, filters: Filters, page: number) =>
+export const machineListQuery = (workspace: string, text: string, filters: Filters, page: number, source?: MachineSource) =>
   queryOptions({
-    queryKey: queryKeys.machineList(workspace, text, filters, page),
+    queryKey: queryKeys.machineList(workspace, text, filters, page, source),
     queryFn: ({ signal }) =>
-      cursorPage<Machine>("machines", { workspace, ...(text && { q: text }), ...serverFilters(filters) }, page, signal),
+      cursorPage<Machine>(
+        "machines",
+        { workspace, ...(text && { q: text }), ...serverFilters(filters), ...(source && { source }) },
+        page,
+        signal,
+      ),
     placeholderData: keepWithinWorkspace(workspace),
     // Presence changes show within 3 s while the page is visible; hidden tabs never poll
     // (refetchIntervalInBackground stays off). Live push: WHITEBOARD "Console live machine presence".

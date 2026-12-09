@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -27,7 +28,7 @@ import (
 
 const tunnelTestHost = "edge-tunnel.example.test"
 
-func TestEdgeTunnelEndpointIsAcceptedOnlyWhenParseURLAccepts(t *testing.T) {
+func TestEdgeTunnelEndpointIsUsedOnlyWhenParseURLAccepts(t *testing.T) {
 	stateRoot, store := newMachineAttachmentIdentity(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	identityValue := testPreviewCarrierIdentity(1)
@@ -44,31 +45,60 @@ func TestEdgeTunnelEndpointIsAcceptedOnlyWhenParseURLAccepts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// What the server signs for preview admissions too (CarrierAdmission.Validate).
+	validate := func(endpoints []string) error {
+		a := machineAttachmentAdmission(t, store, now, identityValue, endpoints)
+		a.Schema, a.Kind, a.AttachmentGeneration, a.Endpoint = PreviewTunnelSchemaV1, PreviewCarrierAttachmentKind, 1, "https://api.example.test"
+		a.ConfigContentHash = "sha256:" + strings.Repeat("ab", 32)
+		b := &a.Binding
+		b.PreviewID, b.OperationID, b.OwnerMachineID, b.OwnerSessionID, b.RouteID = "preview_1", "operation_1", b.HostID, "owner_session_1", "route_1"
+		b.LeaseGeneration, b.RouteGeneration = 1, 1
+		return a.Validate(now)
+	}
+	if err := validate([]string{"h3://edge.example.test:7272", "h2://edge.example.test:7272"}); err != nil {
+		t.Fatalf("admission without a tunnel: %v", err) // so each refusal below is the tunnel entry's
+	}
 	for _, c := range []struct {
-		name, tunnel, want string
+		name, tunnel string
+		usable       bool
 	}{
-		{"valid", good, good},
-		{"port", "wss://" + tunnelTestHost + ":8443" + carriertunnel.Path + "?to=edge", ""},
-		{"path", "wss://" + tunnelTestHost + "/other?to=edge", ""},
-		{"userinfo", "wss://user@" + tunnelTestHost + carriertunnel.Path + "?to=edge", ""},
-		{"relay target", relay, ""},
-		{"unknown target", "wss://" + tunnelTestHost + carriertunnel.Path + "?to=origin", ""},
+		{"valid", good, true},
+		{"port", "wss://" + tunnelTestHost + ":8443" + carriertunnel.Path + "?to=edge", false},
+		{"path", "wss://" + tunnelTestHost + "/other?to=edge", false},
+		{"userinfo", "wss://user@" + tunnelTestHost + carriertunnel.Path + "?to=edge", false},
+		{"relay target", relay, false},
+		{"unknown target", "wss://" + tunnelTestHost + carriertunnel.Path + "?to=origin", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			admission := machineAttachmentAdmission(t, store, now, identityValue, []string{"h3://edge.example.test:7272", "h2://edge.example.test:7272", c.tunnel})
-			_, _, _, endpoints, _, err := prepareTestAdmission(source, admission, now)
+			endpoints := []string{"h3://edge.example.test:7272", "h2://edge.example.test:7272", c.tunnel}
+			if err := validate(endpoints); (err == nil) != c.usable {
+				t.Fatalf("Validate = %v, want usable %v", err, c.usable)
+			}
+			admission := machineAttachmentAdmission(t, store, now, identityValue, endpoints)
+			_, _, _, prepared, _, err := prepareTestAdmission(source, admission, now)
+			if !c.usable {
+				if !errors.Is(err, ErrMachineAttachmentSessionInvalid) {
+					t.Fatalf("a wss entry ParseURL refuses must refuse the admission: %v", err)
+				}
+				return
+			}
 			if err != nil {
-				t.Fatalf("an unusable tunnel entry must be ignored, not refuse the admission: %v", err)
+				t.Fatal(err)
 			}
-			if endpoints.Tunnel.URL != c.want || (c.want != "") != (endpoints.Tunnel.Proxy != nil) {
-				t.Fatalf("tunnel = %q (proxy set %v), want %q", endpoints.Tunnel.URL, endpoints.Tunnel.Proxy != nil, c.want)
+			if prepared.Tunnel.URL != good || prepared.Tunnel.Proxy == nil || prepared.Tunnel.TLS != nil {
+				t.Fatalf("tunnel = %q (proxy set %v, outer TLS %v)", prepared.Tunnel.URL, prepared.Tunnel.Proxy != nil, prepared.Tunnel.TLS)
 			}
-			if endpoints.TCPMux.Address != "edge.example.test:7272" || endpoints.QUIC.Address != "edge.example.test:7272" {
-				t.Fatalf("direct endpoints changed: %+v %+v", endpoints.TCPMux.Address, endpoints.QUIC.Address)
+			// The inner TLS names the h2 carrier host and pins its chain; the tunnel host never appears in it.
+			if prepared.TCPMux.Address != "edge.example.test:7272" || prepared.TCPMux.TLS.ServerName != "edge.example.test" || prepared.QUIC.Address != "edge.example.test:7272" {
+				t.Fatalf("direct endpoints changed: %q %q %q", prepared.TCPMux.Address, prepared.TCPMux.TLS.ServerName, prepared.QUIC.Address)
 			}
 		})
 	}
-	admission := machineAttachmentAdmission(t, store, now, identityValue, []string{"h2://edge.example.test:7272", good, good})
+	duplicate := []string{"h2://edge.example.test:7272", good, good}
+	if err := validate(duplicate); err == nil {
+		t.Fatal("Validate accepted two tunnel endpoints")
+	}
+	admission := machineAttachmentAdmission(t, store, now, identityValue, duplicate)
 	if _, _, _, _, _, err := prepareTestAdmission(source, admission, now); !errors.Is(err, ErrMachineAttachmentSessionInvalid) {
 		t.Fatalf("duplicate tunnel endpoint = %v", err)
 	}
