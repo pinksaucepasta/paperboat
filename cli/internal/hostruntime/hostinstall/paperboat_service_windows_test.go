@@ -403,6 +403,30 @@ func TestStageWindowsBinaryCopiesThePinnedFileNotThePath(t *testing.T) {
 	}
 }
 
+// The installed pb.exe pinned through another spelling of its path (a junction here; 8.3 names and \\?\ alike) is
+// recognised by file ID: nothing is staged, so the running service's binary is never replaced by itself.
+func TestStageWindowsBinarySkipsTheInstalledFileUnderAnotherName(t *testing.T) {
+	dir := t.TempDir()
+	bin, link := filepath.Join(dir, "bin"), filepath.Join(dir, "link")
+	target := filepath.Join(bin, "pb.exe")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("MZ installed"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := exec.Command("cmd", "/c", "mklink", "/J", link, bin).CombinedOutput(); err != nil {
+		t.Fatalf("mklink: %v %s", err, output)
+	}
+	staged, err := stageWindowsBinary(pinTestFile(t, filepath.Join(link, "pb.exe")), target)
+	if err != nil || staged != "" {
+		t.Fatalf("the installed file under another name was staged: %q %v", staged, err)
+	}
+	if _, err := os.Stat(target + ".new"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a staged copy was written: %v", err)
+	}
+}
+
 // InstallService installs only the pinned image it runs from, and refuses before touching the service when that
 // image is not the one the caller verified (pb install / pb login pass their digest).
 func TestInstallServiceRefusesAnImageThatIsNotTheVerifiedOne(t *testing.T) {

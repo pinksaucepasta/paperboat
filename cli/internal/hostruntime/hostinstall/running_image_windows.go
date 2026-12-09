@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"unsafe"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
@@ -40,7 +41,22 @@ func pinRunningImage() (pinnedExecutable, error) {
 	if err != nil {
 		return pinnedExecutable{}, err
 	}
-	return pinExecutable(path, image)
+	return pinImage(path, image)
+}
+
+// pinImage pins path, which must be the running image named image. Looking the name up and opening it are separate
+// steps: the image renamed away and another file linked at its old name in between would match by file ID. The pin
+// denies renames, so the image still having that name after the pin proves the pinned file is the image.
+func pinImage(path, image string) (pinnedExecutable, error) {
+	pinned, err := pinExecutable(path, image)
+	if err != nil {
+		return pinnedExecutable{}, err
+	}
+	if again, err := runningImageName(); err != nil || !strings.EqualFold(again, image) {
+		pinned.close()
+		return pinnedExecutable{}, errors.Join(fmt.Errorf("%s was replaced after this program started; run the command again", path), err)
+	}
+	return pinned, nil
 }
 
 // runningImageName is the NT name (\Device\...) of the file this process's image is mapped from; it follows renames.
@@ -70,7 +86,7 @@ func pinExecutable(path, image string) (pinnedExecutable, error) {
 		return pinnedExecutable{}, fmt.Errorf("open %s to install it: %w", path, err)
 	}
 	pinned := pinnedExecutable{path: path, file: os.NewFile(uintptr(handle), path)}
-	if same, err := sameWindowsFile(handle, image); err != nil || !same {
+	if same, err := sameWindowsFile(handle, `\\?\GLOBALROOT`+image); err != nil || !same {
 		pinned.close()
 		return pinnedExecutable{}, errors.Join(fmt.Errorf("%s was replaced after this program started; run the command again", path), err)
 	}
@@ -109,9 +125,9 @@ func windowsFileID(handle windows.Handle) (fileIDInfo, error) {
 	return info, err
 }
 
-// sameWindowsFile reports whether handle is the file at the NT path image (same FILE_ID_INFO).
-func sameWindowsFile(handle windows.Handle, image string) (bool, error) {
-	other, err := windows.CreateFile(windows.StringToUTF16Ptr(`\\?\GLOBALROOT`+image), windows.FILE_READ_ATTRIBUTES,
+// sameWindowsFile reports whether handle is the file at path (same FILE_ID_INFO).
+func sameWindowsFile(handle windows.Handle, path string) (bool, error) {
+	other, err := windows.CreateFile(windows.StringToUTF16Ptr(path), windows.FILE_READ_ATTRIBUTES,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
 	if err != nil {
 		return false, err

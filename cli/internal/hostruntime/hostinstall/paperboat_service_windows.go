@@ -181,10 +181,14 @@ func InstallService(ctx context.Context, request InstallRequest) error {
 	}
 	// Replacing the binary of a running service (an install over an install): stopped only once the new one is
 	// staged and verified, so a failed copy leaves it running.
-	if err := stopWindowsServiceIfRunning(ctx, manager, WindowsServiceName); err != nil {
-		return errors.Join(err, removeStaged(staged))
+	stopped, err := stopWindowsServiceIfRunning(ctx, manager, WindowsServiceName)
+	if err == nil {
+		err = commitWindowsBinary(staged, WindowsBinaryPath())
 	}
-	if err := commitWindowsBinary(staged, WindowsBinaryPath()); err != nil {
+	if err != nil { // the old pb.exe is still in place: it runs again
+		if stopped {
+			restartWindowsService(manager, WindowsServiceName)
+		}
 		return fmt.Errorf("installing pb.exe: %w", errors.Join(err, removeStaged(staged)))
 	}
 	// The directories are protected (and their owners checked) before the record is written into them.
@@ -213,10 +217,12 @@ func InstallService(ctx context.Context, request InstallRequest) error {
 }
 
 // stageWindowsBinary copies the pinned pb.exe to target+".new" (in the protected bin folder) and returns that path,
-// or "" when the pinned file is target itself. The copy's bytes must hash to the pinned digest.
+// or "" when the pinned file is target itself (by file ID: any spelling of its path). The copy's bytes must hash to
+// the pinned digest.
 func stageWindowsBinary(source pinnedExecutable, target string) (string, error) {
-	if strings.EqualFold(filepath.Clean(source.path), filepath.Clean(target)) {
-		return "", nil
+	same, err := sameWindowsFile(windows.Handle(source.file.Fd()), target)
+	if same || err != nil && !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) && !errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
+		return "", err
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return "", err
@@ -340,37 +346,49 @@ func startWindowsService(ctx context.Context, manager *mgr.Mgr, name string) err
 	return nil
 }
 
-func stopWindowsServiceIfRunning(ctx context.Context, manager *mgr.Mgr, name string) error {
+// stopWindowsServiceIfRunning stops the service and waits until it has stopped. stopped is whether it was running (or
+// stopping) when called, so a caller that then fails can start it again.
+func stopWindowsServiceIfRunning(ctx context.Context, manager *mgr.Mgr, name string) (stopped bool, err error) {
 	service, err := manager.OpenService(name)
 	if err != nil {
-		return nil // not installed
+		return false, nil // not installed
 	}
 	defer service.Close()
 	status, err := service.Query()
 	if err != nil || status.State == svc.Stopped {
-		return err
+		return false, err
 	}
 	if status.State != svc.StopPending {
 		if _, err := service.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
-			return fmt.Errorf("stopping the %s service: %w", name, err)
+			return false, fmt.Errorf("stopping the %s service: %w", name, err)
 		}
 	}
 	deadline := time.Now().Add(60 * time.Second)
 	for time.Now().Before(deadline) {
 		status, err = service.Query()
 		if err != nil {
-			return err
+			return true, err
 		}
 		if status.State == svc.Stopped {
-			return nil
+			return true, nil
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return true, ctx.Err()
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
-	return fmt.Errorf("the %s service did not stop", name)
+	return true, fmt.Errorf("the %s service did not stop", name)
+}
+
+// restartWindowsService starts the service again, best effort, after an install stopped it and then failed: a stop
+// still pending (the install's context ended while waiting) finishes first, under its own bound.
+func restartWindowsService(manager *mgr.Mgr, name string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
+	defer cancel()
+	if _, err := stopWindowsServiceIfRunning(ctx, manager, name); err == nil {
+		_ = startWindowsService(ctx, manager, name)
+	}
 }
 
 // waitWindowsHostReady asks paperboatd for its status until the host child answers.
@@ -421,7 +439,8 @@ func Uninstall(ctx context.Context) error {
 		return errors.Join(result, fmt.Errorf("opening the Windows service manager: %w", err))
 	}
 	defer manager.Disconnect()
-	result = errors.Join(result, stopWindowsServiceIfRunning(ctx, manager, WindowsServiceName))
+	_, err = stopWindowsServiceIfRunning(ctx, manager, WindowsServiceName)
+	result = errors.Join(result, err)
 	result = errors.Join(result, terminateInstalledProcesses(WindowsBinaryPath()))
 	result = errors.Join(result, cleanLoginUserHome(ctx, install))
 	config := windowsSSHDConfig(install.SID)

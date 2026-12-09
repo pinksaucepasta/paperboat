@@ -5,6 +5,7 @@ package hostinstall
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
@@ -39,5 +40,46 @@ func TestPinRunningImageRefusesASwappedExecutable(t *testing.T) {
 	if other, err := pinExecutable(swapped, image); err == nil {
 		other.close()
 		t.Fatal("a file other than the running image was pinned for install")
+	}
+}
+
+// Re-review attack: the genuine image renamed away after its name was looked up, and another file put at that old
+// name, matches the old name by file ID (pinExecutable alone accepts it); the image's name after the pin differs, so
+// pinImage refuses it.
+func TestPinImageRefusesAFileAtTheImagesOldName(t *testing.T) {
+	image, err := runningImageName()
+	if err != nil {
+		t.Fatal(err)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	genuine, evil := executable+".genuine", filepath.Join(filepath.Dir(executable), "evil.exe")
+	if err := os.Rename(executable, genuine); err != nil {
+		t.Fatalf("rename the running image: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = os.Remove(executable)
+		_ = os.Remove(evil)
+		if err := os.Rename(genuine, executable); err != nil {
+			t.Errorf("restore the test binary: %v", err)
+		}
+	})
+	if err := os.WriteFile(evil, []byte("MZ evil"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(evil, executable); err != nil { // another link of evil at the image's old name
+		t.Fatal(err)
+	}
+	if moved, err := runningImageName(); err != nil || strings.EqualFold(moved, image) {
+		t.Fatalf("the image's name did not follow its rename: %s (%v)", moved, err)
+	}
+	if other, err := pinExecutable(executable, image); err == nil {
+		other.close() // the file at the old name matches it by ID: this is the hole pinImage closes
+	}
+	if other, err := pinImage(executable, image); err == nil {
+		other.close()
+		t.Fatal("a file put at the running image's old name was pinned for install")
 	}
 }
