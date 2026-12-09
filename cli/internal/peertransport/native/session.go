@@ -685,7 +685,7 @@ func (s *Session) authorizeIncoming(ctx context.Context, header streamauth.Heade
 		diagnosticlog.TryWarn("native stream admission refused", "direction", "accept", "reason", "application_authorize", "capability", capability)
 		reason := DenyCredential
 		var refusal *AdmissionRefusal
-		if errors.As(err, &refusal) && refusal.Code == AdmissionUnavailable {
+		if errors.As(err, &refusal) && refusal.Code == AdmissionUnavailable || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			reason = DenyUnavailable
 		}
 		return "", reason, errors.Join(tailnet.ErrAdmission, err)

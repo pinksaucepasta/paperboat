@@ -721,6 +721,10 @@ func (s *productionNativePeerService) serveStream(ctx context.Context, header st
 			return err
 		}
 		defer remote.Close()
+		if header.Consumer == "private_tcp" {
+			// The worker refused the route: log it on the stream this carrier metered.
+			remote = server.ObservePrivateTCPRefusal(remote, func(reason string) { bandwidth.MarkDenied(stream, reason) })
+		}
 		stop := context.AfterFunc(ctx, func() { _ = remote.Close(); _ = stream.Close() })
 		defer stop()
 		return server.BridgeNativeDispatch(stream, remote)

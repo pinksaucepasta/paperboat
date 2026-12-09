@@ -264,10 +264,10 @@ func TestServeNativePrivateTCPRefusalsMarkTheFlowDenied(t *testing.T) {
 		current NativePrivateTCPCurrent
 		want    []string
 	}{
-		{"http binding on a tcp stream", wrongProtocol, current(binding.ExpiresAt, nil), []string{"scope"}},
+		{"http binding on a tcp stream", wrongProtocol, current(binding.ExpiresAt, nil), []string{"header_invalid"}},
 		{"route no longer current", header, current(time.Time{}, ErrNativePrivateBinding), []string{"scope"}},
 		{"route state unavailable", header, current(time.Time{}, errors.New("state store down")), []string{"unavailable"}},
-		{"access expired", header, current(time.Now().Add(-time.Second), nil), []string{"scope"}},
+		{"access expired", header, current(time.Now().Add(-time.Second), nil), []string{"deadline_passed"}},
 		{"stream ended", header, current(time.Time{}, context.Canceled), nil},
 		{"origin refused", header, current(binding.ExpiresAt, nil), nil},
 	} {
@@ -278,11 +278,23 @@ func TestServeNativePrivateTCPRefusalsMarkTheFlowDenied(t *testing.T) {
 			client, peer := net.Pipe()
 			defer client.Close()
 			defer peer.Close()
+			// The far end sees the refusal byte, which a carrier's ObservePrivateTCPRefusal turns into the same reason.
+			var observed []string
+			sent := make(chan struct{})
+			go func() {
+				defer close(sent)
+				_, _ = io.Copy(io.Discard, ObservePrivateTCPRefusal(peer, func(reason string) { observed = append(observed, reason) }))
+			}()
 			_ = ServeNativePrivateTCP(context.Background(), tc.header, client, tc.current, func(context.Context, string, string) (net.Conn, error) {
 				return nil, errors.New("connection refused")
 			})
+			_ = client.Close()
+			<-sent
 			if len(marked) != len(tc.want) || len(tc.want) == 1 && marked[0] != tc.want[0] {
 				t.Fatalf("marked %v, want %v", marked, tc.want)
+			}
+			if len(observed) != len(tc.want) || len(tc.want) == 1 && observed[0] != tc.want[0] {
+				t.Fatalf("carrier observed %v, want %v", observed, tc.want)
 			}
 		})
 	}

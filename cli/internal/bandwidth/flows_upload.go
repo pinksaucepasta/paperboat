@@ -105,6 +105,9 @@ func (r *Recorder) flushFlows(ctx context.Context, now time.Time) (err error) {
 			diagnosticlog.TryWarn("native flows refused by the server", "count", len(rejected))
 		}
 		r.flowsAck(token, rejected)
+		if len(flows) == 0 {
+			break // a dropped-only batch is sent once per upload
+		}
 	}
 	r.flowsSent = now
 	return nil
