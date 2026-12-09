@@ -69,6 +69,12 @@ func TestStoredCredentialRefusesAnExpiringTokenALatchedSignOutAndAnEndedLifetime
 	if credential, err := signedOut.StoredCredential(); !errors.As(err, &refused) || credential.AccessToken != "" {
 		t.Fatalf("a signed-out session's token was handed out: %q err=%v", credential.AccessToken, err)
 	}
+	signedOut.retry.mu.Lock() // a refresh in flight must not hide the latch
+	credential, err := signedOut.StoredCredential()
+	signedOut.retry.mu.Unlock()
+	if !errors.As(err, &refused) || credential.AccessToken != "" {
+		t.Fatalf("signed-out latch skipped while a refresh held the lock: %q err=%v", credential.AccessToken, err)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

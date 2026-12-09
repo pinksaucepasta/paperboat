@@ -173,12 +173,15 @@ func (b *BrowserAccess) callback(w http.ResponseWriter, r *http.Request, live bo
 	defer cancel()
 	session, err := b.Authority.Redeem(ctx, transaction, nonce, r.PostForm.Get("handoff"), host, r.Header.Get("Origin"))
 	clearBrowserHandoff(w)
+	// The refusal pages begin a fresh sign-in for their switch-account link within what is left of the same budget, so
+	// the callback asks control for at most browserSignInTimeout in all: a name with no route here is served on a
+	// connection with a 10 s deadline (serveBrandedPage).
 	if errors.Is(err, control.ErrBrowserDenied) && live {
-		b.noAccessPage(r.Context(), w, host, b.NavigationGated != nil && b.NavigationGated(host))
+		b.noAccessPage(ctx, w, host, b.NavigationGated != nil && b.NavigationGated(host))
 		return
 	}
 	if errors.Is(err, control.ErrBrowserDenied) {
-		b.notFoundPage(r.Context(), w, host)
+		b.notFoundPage(ctx, w, host)
 		return
 	}
 	if err != nil {

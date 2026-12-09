@@ -516,6 +516,18 @@ func TestBrowserSignInCallsGetTheControlTimeout(t *testing.T) {
 			t.Fatalf("sign-in call %d may take %v, want about %v", n, allowed, browserSignInTimeout)
 		}
 	}
+
+	// A slow redeem leaves the refusal page's begin only the rest of the callback's budget: the callback asks control
+	// for at most browserSignInTimeout in all (an unrouted name's connection ends at 10 s, serveBrandedPage).
+	slow := &slowControlAuthority{delay: 300 * time.Millisecond}
+	r = httptest.NewRequest("POST", "https://app.example.test"+browserCallbackPath, strings.NewReader("transaction_id=bat_test&handoff=bah_denied"))
+	r.Header.Set("Origin", testLoginOrigin)
+	r.Header.Set("Cookie", "__Host-pb-handoff=bat_test.nonce")
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	(&BrowserAccess{Authority: slow}).callback(httptest.NewRecorder(), r, false)
+	if len(slow.allowed) != 2 || slow.allowed[1] > browserSignInTimeout-250*time.Millisecond {
+		t.Fatalf("refusal page begin may take %v after a 300 ms redeem, want the rest of one %v budget", slow.allowed, browserSignInTimeout)
+	}
 	if browserSignInTimeout < 5*time.Second {
 		t.Fatalf("browserSignInTimeout=%v: a ~4 s stall on the way to the server fails a sign-in it completes", browserSignInTimeout)
 	}
