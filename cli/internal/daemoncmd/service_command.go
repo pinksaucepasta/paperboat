@@ -26,7 +26,10 @@ var (
 // service manager for that, and the installer registers the one unit.
 func ServiceCommand() *cobra.Command { return serviceCommand() }
 func serviceCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "service", Short: "Take this machine online or offline, or show the Paperboat service's state"}
+	cmd := &cobra.Command{Use: "service", Short: "Take this machine online or offline, or show the Paperboat service's state",
+		Long: "Asks the Paperboat service (paperboatd) to take this machine online or offline, restart its host, or report its " +
+			"state. These are administrator commands: the computer's Paperboat user runs them directly, and an administrator " +
+			"runs them with sudo (or from an administrator terminal on Windows), as itself. Other accounts can only read the status."}
 	cmd.AddCommand(
 		serviceOpCommand("start", "Bring this machine online (undoes pb service stop)", adminapi.OpOnline, "Paperboat started: this machine is online"),
 		serviceOpCommand("stop", "Take this machine offline until pb service start; the service keeps running", adminapi.OpOffline, "Paperboat stopped: this machine is offline until `pb service start`"),
@@ -69,16 +72,18 @@ func serviceStatusCommand() *cobra.Command {
 		defer cancel()
 		status, err := AdminStatus(ctx)
 		if errors.Is(err, adminapi.ErrUnavailable) {
-			return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "status": "not running", "running": false},
-				"Paperboat status: the Paperboat service is not running on this computer")
+			return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "status": "not-running", "running": false,
+				"message": "the Paperboat service is not running on this computer"},
+				"Paperboat service status: not-running (the Paperboat service is not running on this computer)")
 		}
 		if err != nil {
 			return err
 		}
-		state := StatusSentence(status)
-		return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "status": state, "running": true, "online": status.Online,
-			"host_running": status.HostRunning, "host_ready": status.HostReady, "sessions": status.Sessions, "login_user": status.LoginUser,
-			"stopped_by_owner": !status.Online, "version": status.Version}, "Paperboat status: "+state)
+		state, message := StatusState(status), StatusSentence(status)
+		return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "status": state, "message": message, "running": true,
+			"online": status.Online, "host_running": status.HostRunning, "host_ready": status.HostReady, "sessions": status.Sessions,
+			"login_user": status.LoginUser, "stopped_by_owner": !status.Online, "version": status.Version},
+			"Paperboat service status: "+state+" ("+message+")")
 	}
 	cmd.Flags().Bool("json", false, "print JSON")
 	return cmd
@@ -98,6 +103,20 @@ func StatusSentence(status adminapi.Status) string {
 		return "starting"
 	default:
 		return "online, but the host is not running; run `pb doctor --repair`"
+	}
+}
+
+// StatusState is the machine-readable state scripts compare: running, starting, stopped (by its owner) or degraded.
+func StatusState(status adminapi.Status) string {
+	switch {
+	case !status.Online:
+		return "stopped"
+	case status.HostReady:
+		return "running"
+	case status.HostRunning:
+		return "starting"
+	default:
+		return "degraded"
 	}
 }
 

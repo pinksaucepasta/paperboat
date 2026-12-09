@@ -18,6 +18,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/spf13/cobra"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
@@ -29,7 +32,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/ownedpaths"
 	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
-	"github.com/spf13/cobra"
 )
 
 func uninstallCommand() *cobra.Command {
@@ -46,6 +48,7 @@ func uninstallCommand() *cobra.Command {
 			if err := confirmRemoval(command, "Remove Paperboat from this computer?", "pb uninstall"); err != nil {
 				return err
 			}
+			adminclient.AssumeYes() // the elevated re-run must not ask again
 			// Fable D15: paperboatd stops both children and stops restarting them (an administrator operation, so
 			// the login user's pb re-runs itself with sudo/UAC here); then this root CLI removes the installation.
 			// A service that is already down is fine for root.

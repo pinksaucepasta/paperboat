@@ -469,6 +469,29 @@ func (d *paperboatd) UpdateSettings(ctx context.Context, args adminapi.UpdateSet
 	return rootupdate.SaveSettings(settings)
 }
 
+// UpdateFrom is OpUpdateFrom (an administrator's `pb update --from PATH`): rootupdate opens the file without
+// following links, checks the opened file, verifies it as a downloaded release and installs it with the same
+// stability window.
+func (d *paperboatd) UpdateFrom(ctx context.Context, args adminapi.UpdateFromArgs) (json.RawMessage, error) {
+	if !d.platform.Root() {
+		return nil, errUnavailableUserMode
+	}
+	return rootupdate.ApplySupplied(ctx, args.Path)
+}
+
+// Trust is OpTrust (`pb trust`): the machine guard running in this process prepares its local CA again and may ask
+// at the screen. A prompt left unanswered is adminapi.ErrTrustPending, so the CLI prints how to finish it.
+func (d *paperboatd) Trust(ctx context.Context) error {
+	err := guardTrust(ctx)
+	if errors.Is(err, machineguard.ErrTrustPending) {
+		return fmt.Errorf("%w: %v", adminapi.ErrTrustPending, err)
+	}
+	return err
+}
+
+// guardTrust is machineguard.Trust; tests replace it.
+var guardTrust = machineguard.Trust
+
 var _ adminapi.Supervisor = (*paperboatd)(nil)
 
 // reportPaperboatdFailure prints and reports a failed start; refusals and stops are observed, anything else is

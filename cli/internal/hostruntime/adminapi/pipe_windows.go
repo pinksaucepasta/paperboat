@@ -11,8 +11,9 @@ import (
 	"unsafe"
 
 	"github.com/Microsoft/go-winio"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"golang.org/x/sys/windows"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
 // clientAccess is what an admin client asks for and what Authenticated Users are granted: read and write data,
@@ -28,12 +29,19 @@ var pipeSDDL = fmt.Sprintf("O:SYG:SYD:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x%x;;;AU)", 
 // FILE_CREATE (the NT form of FILE_FLAG_FIRST_PIPE_INSTANCE): it fails when anyone already holds the name, and the
 // listener keeps that first handle for its lifetime. Every connection's role comes from the client's token
 // (platformConnRole).
-func ListenPipe() (net.Listener, error) {
-	return winio.ListenPipe(statedir.AdminPipe, &winio.PipeConfig{
+func ListenPipe() (net.Listener, error) { return listenPipe(statedir.AdminPipe) }
+
+func listenPipe(name string) (net.Listener, error) {
+	listener, err := winio.ListenPipe(name, &winio.PipeConfig{
 		SecurityDescriptor: pipeSDDL,
 		InputBufferSize:    MaxMessage + 4096,
 		OutputBufferSize:   MaxMessage + 4096,
 	})
+	if err != nil {
+		// Someone else holding the name is a squat or a second service: never serve beside it.
+		return nil, fmt.Errorf("create the Paperboat admin pipe %s (another process may already hold the name): %w", name, err)
+	}
+	return listener, nil
 }
 
 var (
@@ -87,7 +95,7 @@ var impersonateNamedPipeClient = windows.NewLazySystemDLL("advapi32.dll").NewPro
 
 // pipeClientIdentity reads the client's token by impersonating it (clients dial at identification level, which
 // allows querying but not acting as them) on a locked OS thread, and reverts before returning.
-func pipeClientIdentity(conn net.Conn) (clientIdentity, error) {
+func pipeClientIdentity(conn net.Conn) (identity clientIdentity, resultErr error) {
 	withHandle, ok := conn.(interface{ Fd() uintptr })
 	if !ok {
 		return clientIdentity{}, errors.New("admin pipe connection has no handle")
@@ -98,14 +106,22 @@ func pipeClientIdentity(conn net.Conn) (clientIdentity, error) {
 		return clientIdentity{}, errors.Join(errors.New("admin pipe client has no process"), err)
 	}
 	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
+	reverted := true
+	defer func() {
+		if reverted {
+			runtime.UnlockOSThread()
+		}
+	}()
 	if result, _, callErr := impersonateNamedPipeClient.Call(uintptr(pipe)); result == 0 {
 		return clientIdentity{}, errors.Join(errors.New("impersonate the admin pipe client"), callErr)
 	}
 	defer func() {
-		// A thread left impersonating would run unrelated work as the client: fail closed.
+		// A thread left impersonating would run unrelated work as the client: never unlock it (the runtime then
+		// ends this goroutine's thread with it) and drop the connection.
 		if err := windows.RevertToSelf(); err != nil {
-			panic(fmt.Errorf("revert admin pipe impersonation: %w", err))
+			reverted = false
+			resultErr = errors.Join(errors.New("revert admin pipe impersonation"), err)
+			identity = clientIdentity{}
 		}
 	}()
 	var token windows.Token
@@ -117,7 +133,7 @@ func pipeClientIdentity(conn net.Conn) (clientIdentity, error) {
 	if err != nil || user == nil || user.User.Sid == nil || !user.User.Sid.IsValid() {
 		return clientIdentity{}, errors.Join(errors.New("read the admin pipe client's account"), err)
 	}
-	identity := clientIdentity{SID: user.User.Sid.String()}
+	identity = clientIdentity{SID: user.User.Sid.String()}
 	// CheckTokenMembership ignores deny-only groups, so a filtered (not elevated) administrator is not a member.
 	if member, err := token.IsMember(administratorsSID); err == nil && member {
 		identity.Administrator = true

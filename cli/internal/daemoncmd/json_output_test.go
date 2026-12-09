@@ -55,7 +55,7 @@ func TestServiceJSONReportsActualOperationAndPropagatesFailure(t *testing.T) {
 			if err != nil || json.Unmarshal(stdout.Bytes(), &value) != nil || !value.OK || value.Schema != "1.0" || value.Data["service"] != daemonServiceName || stderr.Len() != 0 {
 				t.Fatalf("%s result: %v %q %q", action, err, stdout.String(), stderr.String())
 			}
-			if action == "status" && (value.Data["status"] != "online and ready" || value.Data["login_user"] != "alice") {
+			if action == "status" && (value.Data["status"] != "running" || value.Data["message"] != "online and ready" || value.Data["login_user"] != "alice") {
 				t.Fatalf("status projection: %v", value.Data)
 			}
 		}

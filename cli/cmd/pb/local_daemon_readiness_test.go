@@ -326,7 +326,7 @@ func TestMissingDaemonServiceNamesTheInstallCommand(t *testing.T) {
 		fmt.Errorf("read local Paperboat diagnostics: %w", errors.Join(cold, fmt.Errorf("%w: %w", localdaemon.ErrServiceNotInstalled, os.ErrNotExist))),
 		fmt.Errorf("start Paperboat local daemon service: %w", localdaemon.ErrServiceNotInstalled),
 	} {
-		if got := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(got, "`pb service install`") {
+		if got := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(got, "`sudo pb install`") {
 			t.Fatalf("message = %q", got)
 		}
 		hostruntimecmd.NoSystemd = func() bool { return true }

@@ -3,14 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"github.com/spf13/cobra"
 )
 
@@ -69,47 +68,35 @@ func actionUpdateSettings(command *cobra.Command, _ []string) error {
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(command.Context(), 10*time.Second)
-	defer cancel()
-	client, err := newUpdateControlClient(ctx, 10*time.Second)
+	if autoChanged || timeChanged {
+		args := adminapi.UpdateSettingsArgs{}
+		if autoChanged {
+			args.Enabled = &auto
+		}
+		if timeChanged {
+			args.LocalTime = localTime
+		}
+		raw, _ := json.Marshal(args)
+		ctx, cancel := context.WithTimeout(command.Context(), 30*time.Second)
+		_, err := adminDo(ctx, adminapi.Request{Op: adminapi.OpUpdateSettings, Args: raw})
+		cancel()
+		if err != nil {
+			return err
+		}
+	}
+	state, err := readRootUpdateState(command.Context())
 	if err != nil {
 		return err
 	}
-	response, err := client.Settings(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("read automatic update settings: %w", err)
+	if timeChanged && state.LocalTime != "" && state.LocalTime != localTime || autoChanged && state.Automatic != auto {
+		return &adminclient.Refusal{Message: "The Paperboat service did not confirm the requested automatic update settings; run `pb update settings` to see them."}
 	}
-	if response.Settings == nil {
-		return fmt.Errorf("the Paperboat updater returned no automatic update settings")
+	settings := autoupdate.Preferences{Schema: autoupdate.PreferencesSchema, Enabled: state.Automatic, LocalTime: state.LocalTime}
+	var next time.Time
+	if state.NextMaintenanceAt != nil {
+		next = *state.NextMaintenanceAt
 	}
-	settings := *response.Settings
-	if err := settings.Validate(); err != nil {
-		return fmt.Errorf("the Paperboat updater returned invalid automatic update settings")
-	}
-
-	if autoChanged || timeChanged {
-		if autoChanged {
-			settings.Enabled = auto
-		}
-		if timeChanged {
-			settings.LocalTime = localTime
-		}
-		if err := settings.Validate(); err != nil {
-			return fmt.Errorf("invalid automatic update settings: %w", err)
-		}
-		response, err = client.Settings(ctx, &settings)
-		if err != nil {
-			return updateControlFailure("save automatic update settings", err)
-		}
-		if response.Settings == nil || *response.Settings != settings {
-			return fmt.Errorf("the Paperboat updater did not confirm the requested automatic update settings")
-		}
-	}
-
-	if response.Settings == nil {
-		return fmt.Errorf("the Paperboat updater returned no automatic update settings")
-	}
-	result := updateSettingsCommandResult(*response.Settings, response.NextMaintenanceAt)
+	result := updateSettingsCommandResult(settings, next)
 	if updateJSON(command) {
 		return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{
 			"schema_version": "1.0",
@@ -159,50 +146,4 @@ func writeUpdateSettingsResult(output io.Writer, result updateSettingsResult) er
 	}
 	_, err := fmt.Fprintln(output, "Availability checks continue; downloads and installs wait for manual action.")
 	return err
-}
-
-func updateControlFailure(operation string, err error) error {
-	if rejection := (commandRejection{}); errors.As(err, &rejection) {
-		return err
-	}
-	var remote *updated.ControlError
-	if errors.As(err, &remote) {
-		switch remote.Code {
-		case "installation_pending":
-			return commandRejection{reason: commandRejectUpdateUnpaired}
-		case "custom_installation":
-			return commandRejection{reason: commandRejectCustomUpdate}
-		case "release_quarantined":
-			return commandRejection{reason: commandRejectReleaseQuarantined, cause: err}
-		case "activation_pending":
-			return commandRejection{reason: commandRejectUpdateBusy, cause: err}
-		}
-	}
-	if errors.As(err, &remote) && openConnectionsRefusal(remote) {
-		return updateOpenConnectionsRefusal{message: remote.Message}
-	}
-	return fmt.Errorf("%s: %w", operation, err)
-}
-
-// updateOpenConnectionsRefusal is an update refused because SSH connections or access forwards are
-// open. Nothing was changed; the message says how many are open and that --force ends them.
-type updateOpenConnectionsRefusal struct{ message string }
-
-func (e updateOpenConnectionsRefusal) Error() string { return e.message }
-
-// openConnectionsRefusal reports an update the updater refused because SSH connections or access
-// forwards are open; its message already says how many and what to do.
-func openConnectionsRefusal(failure *updated.ControlError) bool {
-	return failure != nil && failure.Code == "active_terminal_sessions" && strings.HasPrefix(failure.Message, "Paperboat is busy:")
-}
-
-// withQuarantinedVersion names the refused version in a release_quarantined refusal: the CLI knows which candidate it
-// asked to install, so the message needs no updater protocol field.
-func withQuarantinedVersion(err error, version string) error {
-	var rejection commandRejection
-	if version == "" || !errors.As(err, &rejection) || rejection.reason != commandRejectReleaseQuarantined {
-		return err
-	}
-	rejection.detail = version
-	return rejection
 }

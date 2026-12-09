@@ -13,10 +13,15 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/term"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
-	"golang.org/x/term"
 )
 
 // Refusal is a user-facing sentence: the service refused, is not running, or the caller must re-run the command
@@ -53,11 +58,22 @@ type Escalator struct {
 	Stderr      io.Writer
 }
 
+// rerunTimeout bounds an elevated re-run, prompt included; the re-run bounds its own work.
+const rerunTimeout = time.Hour
+
+var assumeYes bool
+
+// AssumeYes makes a later elevated re-run carry --yes: the person already confirmed in this process.
+func AssumeYes() { assumeYes = true }
+
 // Default is the production escalator for this process (os.Args).
 func Default() Escalator {
 	args := []string(nil)
 	if len(os.Args) > 1 {
 		args = append(args, os.Args[1:]...)
+	}
+	if assumeYes && !slices.Contains(args, "--yes") && !slices.Contains(args, "-y") {
+		args = append(args, "--yes")
 	}
 	return Escalator{
 		Call:        adminapi.Call,
@@ -118,7 +134,8 @@ func Decide(roleErr *adminapi.RoleError, interactive bool) Action {
 }
 
 func (e Escalator) escalate(ctx context.Context, roleErr *adminapi.RoleError) error {
-	interactive := e.Interactive != nil && e.Interactive()
+	// A UAC re-run gets its own console, so its JSON would never reach this caller: print the command instead.
+	interactive := e.Interactive != nil && e.Interactive() && !(runtime.GOOS == "windows" && slices.Contains(e.Args, "--json"))
 	switch Decide(roleErr, interactive) {
 	case ActionOtherAccount:
 		return &Refusal{Message: OtherAccountMessage(roleErr.LoginUser), Cause: roleErr}
@@ -130,7 +147,10 @@ func (e Escalator) escalate(ctx context.Context, roleErr *adminapi.RoleError) er
 		if e.Stderr != nil {
 			fmt.Fprintln(e.Stderr, "This needs an administrator; asking for permission.")
 		}
-		code, err := e.Rerun(ctx, executable, e.Args)
+		// Not the admin call's deadline: a person may take a while at the sudo or UAC prompt.
+		rerunCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rerunTimeout)
+		defer cancel()
+		code, err := e.Rerun(rerunCtx, executable, e.Args)
 		if err != nil {
 			return &Refusal{Message: "This needs an administrator. Run: " + Command(runtime.GOOS, executable, e.Args), Cause: errors.Join(roleErr, err)}
 		}
@@ -159,6 +179,12 @@ func (e Escalator) absExecutable() (string, error) {
 // shell); on Windows the program and arguments to run from an administrator terminal.
 func Command(goos, executable string, args []string) string {
 	parts := make([]string, 0, len(args)+3)
+	args = slices.Clone(args)
+	for i, arg := range args {
+		if strings.HasPrefix(arg, "pbr_") {
+			args[i] = "<your pbr_ token>" // a printed secret lands in scrollback and logs
+		}
+	}
 	if goos == "windows" {
 		parts = append(parts, windowsQuote(executable))
 		for _, arg := range args {
@@ -205,7 +231,8 @@ func sentence(message string) string {
 	if message == "" {
 		return "The Paperboat service refused the request."
 	}
-	message = strings.ToUpper(message[:1]) + message[1:]
+	first, size := utf8.DecodeRuneInString(message)
+	message = string(unicode.ToUpper(first)) + message[size:]
 	if !strings.HasSuffix(message, ".") {
 		message += "."
 	}

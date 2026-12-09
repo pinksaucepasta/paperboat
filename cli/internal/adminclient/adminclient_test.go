@@ -3,6 +3,8 @@ package adminclient
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,7 +44,8 @@ func TestInteractiveAdminRefusalRerunsTheSameCommand(t *testing.T) {
 	if !errors.As(err, &exit) || exit.Code != 3 {
 		t.Fatalf("want RerunExit 3, got %v", err)
 	}
-	if strings.Join(reran, " ") != "/usr/local/bin/pb uninstall --yes" {
+	// filepath.Abs puts a drive letter on Windows.
+	if len(reran) != 3 || !strings.HasSuffix(filepath.ToSlash(reran[0]), "/usr/local/bin/pb") || strings.Join(reran[1:], " ") != "uninstall --yes" {
 		t.Fatalf("rerun argv: %q", reran)
 	}
 }
@@ -85,5 +88,41 @@ func TestCommandQuoting(t *testing.T) {
 	got := Command("linux", "/opt/my pb/pb", []string{"set", "--user", "o'neil"})
 	if got != `sudo -- '/opt/my pb/pb' set --user 'o'\''neil'` {
 		t.Fatalf("unix: %s", got)
+	}
+}
+
+func TestPrintedCommandHidesARecipeToken(t *testing.T) {
+	got := Command("linux", "/usr/local/bin/pb", []string{"pair", "pbr_secret"})
+	if strings.Contains(got, "pbr_secret") || !strings.Contains(got, "<your pbr_ token>") {
+		t.Fatalf("command %q", got)
+	}
+}
+
+// The person may sit at the sudo or UAC prompt past the admin call's deadline: the re-run must not inherit it.
+func TestRerunOutlivesTheAdminCallDeadline(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	e := Escalator{
+		Interactive: func() bool { return true },
+		Executable:  func() (string, error) { return "/usr/local/bin/pb", nil },
+		Args:        []string{"uninstall"},
+		Rerun: func(ctx context.Context, _ string, _ []string) (int, error) {
+			if ctx.Err() != nil {
+				t.Error("the re-run got the admin call's cancelled context")
+			}
+			return 0, nil
+		},
+	}
+	var exit RerunExit
+	if err := e.escalate(ctx, &adminapi.RoleError{Need: adminapi.RoleAdmin}); !errors.As(err, &exit) {
+		t.Fatalf("want RerunExit, got %v", err)
+	}
+}
+
+func TestAssumeYesAddsYesToTheRerun(t *testing.T) {
+	t.Cleanup(func() { assumeYes = false })
+	AssumeYes()
+	if args := Default().Args; !slices.Contains(args, "--yes") {
+		t.Fatalf("args %q", args)
 	}
 }

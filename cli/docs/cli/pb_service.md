@@ -4,7 +4,7 @@ Take this machine online or offline, or show the Paperboat service's state
 
 ### Synopsis
 
-Take this machine online or offline, or show the Paperboat service's state
+Asks the Paperboat service (paperboatd) to take this machine online or offline, restart its host, or report its state. These are administrator commands: the computer's Paperboat user runs them directly, and an administrator runs them with sudo (or from an administrator terminal on Windows), as itself. Other accounts can only read the status.
 
 Take this machine online (start) or offline (stop), restart Paperboat's host, or show the Paperboat service's state. The installer registers the one service; only an administrator stops or starts the service itself, with the operating system's service manager.
 
