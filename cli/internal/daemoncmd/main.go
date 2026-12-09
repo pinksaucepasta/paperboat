@@ -240,6 +240,9 @@ func consoleModeQueryCommand() *cobra.Command {
 		}}
 }
 
+// paperboatdRun is runPaperboatd; tests replace it.
+var paperboatdRun = runPaperboatd
+
 func localDaemonCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:    "daemon",
@@ -247,7 +250,7 @@ func localDaemonCommand() *cobra.Command {
 		Args:   commandArgs(cobra.NoArgs),
 		// pb daemon is paperboatd; the local daemon runs only inside the host child (pb daemon __host).
 		RunE: func(command *cobra.Command, _ []string) error {
-			if code := runPaperboatd(command.Context(), command, false); code != 0 {
+			if code := paperboatdRun(command.Context(), command, false); code != 0 {
 				return exitCodeError{code: code}
 			}
 			return nil

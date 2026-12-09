@@ -3,10 +3,7 @@ package daemoncmd
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -56,16 +53,24 @@ func TestRPCCommandsRegistration(t *testing.T) {
 	}
 }
 
-func TestRunCommandDelegatesToLocalDaemonAndPreservesStartupFailure(t *testing.T) {
-	command := NewCommand()
-	invalid := filepath.Join(t.TempDir(), "invalid.json")
-	if err := os.WriteFile(invalid, []byte("{"), 0600); err != nil {
-		t.Fatal(err)
+// pb daemon run is paperboatd, as pb daemon is (the local daemon runs only inside the host child), and keeps its
+// exit status.
+func TestRunCommandRunsPaperboatd(t *testing.T) {
+	previous := paperboatdRun
+	t.Cleanup(func() { paperboatdRun = previous })
+	calls := 0
+	paperboatdRun = func(_ context.Context, _ *cobra.Command, foreground bool) int {
+		calls++
+		if foreground {
+			t.Error("pb daemon run asked for the foreground supervisor")
+		}
+		return 7
 	}
-	command.SetArgs([]string{"run", "--config", invalid, "--server", "https://api.example.test"})
-	var syntax *json.SyntaxError
-	if err := command.ExecuteContext(t.Context()); !errors.As(err, &syntax) || strings.Contains(err.Error(), invalid) {
-		t.Fatalf("daemon configuration error = %v", err)
+	command := NewCommand()
+	command.SetArgs([]string{"run"})
+	var exit exitCodeError
+	if err := command.ExecuteContext(t.Context()); !errors.As(err, &exit) || exit.code != 7 || calls != 1 {
+		t.Fatalf("pb daemon run = %v after %d paperboatd runs", err, calls)
 	}
 }
 
