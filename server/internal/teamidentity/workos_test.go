@@ -62,6 +62,7 @@ func TestOrganizationReadsGroupMembershipPerGroup(t *testing.T) {
 func TestCreateOrganizationAdoptsExactExternalID(t *testing.T) {
 	cases := []struct {
 		name       string
+		externalID string // default team-a
 		createCode string // WorkOS error code of the POST; "" = success
 		byExternal map[string]any
 		lookupCode int
@@ -74,17 +75,22 @@ func TestCreateOrganizationAdoptsExactExternalID(t *testing.T) {
 		{name: "refuses a different external_id", createCode: "external_id_already_used", byExternal: map[string]any{"id": "org_other", "external_id": "TEAM-A"}, wantErr: "workos create organization failed (HTTP 400 external_id_already_used)", wantLookup: true},
 		{name: "refuses an invalid id", createCode: "external_id_already_used", byExternal: map[string]any{"id": "x", "external_id": "team-a"}, wantErr: "HTTP 400 external_id_already_used", wantLookup: true},
 		{name: "lookup failure is reported", createCode: "external_id_already_used", lookupCode: http.StatusNotFound, wantErr: "workos read organization by external id failed (HTTP 404 entity_not_found)", wantLookup: true},
+		{name: "a dot-segment id is never looked up", externalID: "..", createCode: "external_id_already_used", wantErr: "HTTP 400 external_id_already_used"},
 		{name: "other 400 is not adopted", createCode: "invalid_request_parameters", wantErr: "workos create organization failed (HTTP 400 invalid_request_parameters)"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			looked := false
+			external := tc.externalID
+			if external == "" {
+				external = "team-a"
+			}
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch {
 				case r.Method == http.MethodPost && r.URL.Path == "/organizations":
 					var in map[string]string
 					_ = json.NewDecoder(r.Body).Decode(&in)
-					if in["external_id"] != "team-a" || r.Header.Get("Idempotency-Key") != "key-a" {
+					if in["external_id"] != external || r.Header.Get("Idempotency-Key") != "key-a" {
 						t.Errorf("create body=%v key=%q", in, r.Header.Get("Idempotency-Key"))
 					}
 					if tc.createCode != "" {
@@ -107,7 +113,7 @@ func TestCreateOrganizationAdoptsExactExternalID(t *testing.T) {
 				}
 			}))
 			defer srv.Close()
-			id, err := HTTPWorkOS{BaseURL: srv.URL, APIKey: "sk_test", Client: srv.Client()}.CreateOrganization(context.Background(), "Team A", "team-a", "key-a")
+			id, err := HTTPWorkOS{BaseURL: srv.URL, APIKey: "sk_test", Client: srv.Client()}.CreateOrganization(context.Background(), "Team A", external, "key-a")
 			if looked != tc.wantLookup {
 				t.Fatalf("lookup=%v want %v", looked, tc.wantLookup)
 			}

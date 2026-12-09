@@ -20,12 +20,17 @@ type fakeWorkOS struct {
 	orgs  int
 	org   string // teams.workos_organization_id is unique across the database: one per test run
 	links int    // portal links generated
+	// onCreate runs inside CreateOrganization (a change made while the provider call is in flight)
+	onCreate func()
 }
 
 func (f *fakeWorkOS) CreateOrganization(context.Context, string, string, string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.orgs++
+	if f.onCreate != nil {
+		f.onCreate()
+	}
 	return f.org, nil
 }
 func (f *fakeWorkOS) DeleteOrganization(context.Context, string) error { return nil }
@@ -399,9 +404,16 @@ func TestPostgresPortalLinkNeverLinksAnotherTeamsOrganization(t *testing.T) {
 			t.Fatalf("%s: team linked to %q", held, got)
 		}
 	}
+	// A team deleted while the organization was being created is not linked and gets no link.
+	gone := &fakeWorkOS{org: "org_late_" + x, onCreate: func() { exec(`UPDATE paperboat.teams SET deleted_at=now() WHERE team_id=$1`, team) }}
+	s := New(store, gone, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{})
+	if link, err := s.PortalLink(ctx, owner, team, "sso"); !errors.Is(err, ErrNotFound) || link != "" || gone.links != 0 || linked() != "" {
+		t.Fatalf("deleted meanwhile: link=%q links=%d err=%v linked=%q", link, gone.links, err, linked())
+	}
+	exec(`UPDATE paperboat.teams SET deleted_at=NULL WHERE team_id=$1`, team)
 	// A fresh organization still links and opens the portal.
 	fake := &fakeWorkOS{org: "org_fresh_" + x}
-	s := New(store, fake, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{})
+	s = New(store, fake, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{})
 	if link, err := s.PortalLink(ctx, owner, team, "sso"); err != nil || link == "" || linked() != "org_fresh_"+x {
 		t.Fatalf("fresh org: link=%q err=%v linked=%q", link, err, linked())
 	}
