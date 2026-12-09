@@ -11,8 +11,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
@@ -20,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimeentry"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/spf13/cobra"
 )
@@ -44,6 +47,9 @@ func hostChildCommand() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(command *cobra.Command, _ []string) error {
+			if err := requireLoginUser("__host"); err != nil {
+				return err
+			}
 			return runHostChild(command)
 		},
 	}
@@ -72,6 +78,9 @@ func sessionsChildCommand() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(command *cobra.Command, _ []string) error {
+			if err := requireLoginUser("__sessions"); err != nil {
+				return err
+			}
 			if stop, _ := command.Flags().GetBool("stop"); stop {
 				return hostruntimecmd.StopSessionsChildren(command.Context())
 			}
@@ -106,6 +115,49 @@ func currentHostChildHostd() (string, []byte, error) {
 	return hostChildEndpoint.socket, append([]byte(nil), hostChildEndpoint.token...), nil
 }
 
+// hostChildWork is hostd's workload owner in this host child while hostd runs: the work socket's busy answer asks
+// it for the worker's open SSH connections and file transfers.
+var hostChildWork struct {
+	sync.Mutex
+	owner hostruntimecmd.HostChildWork
+}
+
+func setHostChildWork(owner hostruntimecmd.HostChildWork) {
+	hostChildWork.Lock()
+	defer hostChildWork.Unlock()
+	hostChildWork.owner = owner
+}
+
+func currentHostChildWork() (hostruntimecmd.HostChildWork, error) {
+	hostChildWork.Lock()
+	defer hostChildWork.Unlock()
+	if hostChildWork.owner == nil {
+		return nil, os.ErrNotExist
+	}
+	return hostChildWork.owner, nil
+}
+
+// localDaemonHooks adds the host child's work-socket hooks to a local daemon configuration; nil adds none.
+type localDaemonHooks func(*localdaemon.DaemonConfig)
+
+func (h localDaemonHooks) apply(config *localdaemon.DaemonConfig) {
+	if h != nil {
+		h(config)
+	}
+}
+
+// recipeEnrolling is set while a recipe enrollment runs: its registration appears before setup finished, so the
+// parts that wait for an enrolled machine keep waiting until it is done.
+var recipeEnrolling atomic.Bool
+
+// enrolledMachineID is the machine id once this computer is enrolled and no enrollment is still running.
+func enrolledMachineID() (string, error) {
+	if recipeEnrolling.Load() {
+		return "", os.ErrNotExist
+	}
+	return configuredMachineID()
+}
+
 // hostChildLayout is where the host child keeps its parts' state, all under statedir.RuntimeDir().
 type hostChildLayout struct {
 	runtime     string // the runtime state root: identity, hostd, sessions
@@ -114,10 +166,11 @@ type hostChildLayout struct {
 	work        localapi.Paths
 }
 
-func currentHostChildLayout() hostChildLayout {
+func currentHostChildLayout() (hostChildLayout, error) {
 	runtime := statedir.RuntimeDir()
 	hostdDir := filepath.Join(runtime, "hostd")
-	return hostChildLayout{runtime: runtime, hostdDir: hostdDir, hostdSocket: filepath.Join(hostdDir, "hostd.sock"), work: localapi.WorkPaths()}
+	socket, err := hostChildHostdSocket(hostdDir)
+	return hostChildLayout{runtime: runtime, hostdDir: hostdDir, hostdSocket: socket, work: localapi.WorkPaths()}, err
 }
 
 // prepare creates the host child's own directories (owner-only). RunDir()/user, the work socket's directory, is
@@ -141,7 +194,10 @@ func (l hostChildLayout) environment() map[string]string {
 
 func runHostChild(command *cobra.Command) error {
 	ctx := command.Context()
-	layout := currentHostChildLayout()
+	layout, err := currentHostChildLayout()
+	if err != nil {
+		return err
+	}
 	if err := layout.prepare(); err != nil {
 		return err
 	}
@@ -183,15 +239,34 @@ func runHostChild(command *cobra.Command) error {
 				}
 			}
 		}
-		return waitHostChildEnrolled(ctx, configuredMachineID)
+		return waitHostChildEnrolled(ctx, enrolledMachineID)
+	}
+	enroll := hostChildRecipeEnroll(productionRecipeEnrollSteps(func() (*config.Config, error) { return loadDaemonConfig(command) }, executable, layout.runtime, command.ErrOrStderr()))
+	hooks := func(daemon *localdaemon.DaemonConfig) {
+		daemon.RecipeEnroll = enroll
+		daemon.WorkerOpenSSH = func(ctx context.Context) (int, error) {
+			work, err := currentHostChildWork()
+			if err != nil {
+				return 0, err
+			}
+			return work.OpenSSHStreams(ctx)
+		}
+		daemon.HostFileTransfers = func(ctx context.Context) (int, error) {
+			work, err := currentHostChildWork()
+			if err != nil {
+				return 0, err
+			}
+			return work.FileTransfers(ctx)
+		}
 	}
 	components := []hostComponent{
-		{name: "local daemon", run: func(ctx context.Context) error { return runLocalDaemonService(ctx, command) }},
+		{name: "local daemon", run: func(ctx context.Context) error { return runLocalDaemonService(ctx, command, hooks) }},
 		{name: "hostd", run: func(ctx context.Context) error {
 			if err := enrolled(ctx); err != nil {
 				return err
 			}
-			return hostruntimecmd.RunHostChildHostd(ctx, command.OutOrStdout(), hostruntimecmd.HostChildHostd{Socket: layout.hostdSocket, StateDir: layout.hostdDir, Executable: executable, Token: token})
+			defer setHostChildWork(nil)
+			return hostruntimecmd.RunHostChildHostd(ctx, command.OutOrStdout(), hostruntimecmd.HostChildHostd{Socket: layout.hostdSocket, StateDir: layout.hostdDir, Executable: executable, Token: token, Owner: setHostChildWork})
 		}},
 		{name: "config sync", run: func(ctx context.Context) error {
 			if err := enrolled(ctx); err != nil {
@@ -273,9 +348,15 @@ func waitWorkSocketListening(ctx context.Context, address string) error {
 const enrollmentReadLimit = 5 * time.Second
 
 // readEnrollmentCredential reads the enrollment credential paperboatd wrote to stdin (at most 4 KiB, until EOF).
+// A terminal (a hand run) or /dev/null holds no credential: it is not waited for.
 func readEnrollmentCredential(stdin io.Reader, limit time.Duration) string {
 	if stdin == nil {
 		return ""
+	}
+	if file, ok := stdin.(*os.File); ok {
+		if info, err := file.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
+			return ""
+		}
 	}
 	result := make(chan string, 1)
 	go func() {

@@ -1,5 +1,3 @@
-//go:build !windows
-
 package daemoncmd
 
 import (
@@ -16,5 +14,9 @@ func installedHostdOwnerClient(timeout time.Duration) (hostdproto.WorkerControlC
 	if err != nil {
 		return nil, err
 	}
-	return hostdproto.NewClient(socket, token, timeout, "")
+	sid, err := hostdOwnerSID()
+	if err != nil {
+		return nil, err
+	}
+	return hostdproto.NewClient(socket, token, timeout, sid)
 }

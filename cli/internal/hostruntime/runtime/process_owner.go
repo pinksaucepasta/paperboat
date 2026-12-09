@@ -172,30 +172,40 @@ func (o *ProcessOwner) HandleUpdateGate(ctx context.Context, r hostdproto.Update
 	return result, err
 }
 
-// OpenSSHStreams asks the active worker how many managed SSH connections it bridges. A worker from
-// before this route answers 404, which is an error here.
+// OpenSSHStreams asks the active worker how many managed SSH connections it bridges.
 func (o *ProcessOwner) OpenSSHStreams(ctx context.Context) (int, error) {
+	open, err := o.openWork(ctx)
+	return open.SSH, err
+}
+
+// FileTransfers asks the active worker how many file transfers it serves now.
+func (o *ProcessOwner) FileTransfers(ctx context.Context) (int, error) {
+	open, err := o.openWork(ctx)
+	return open.Transfers, err
+}
+
+func (o *ProcessOwner) openWork(ctx context.Context) (ownerOpenSSH, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", "http://"+o.listen+ownerOpenSSHPath, nil)
 	if err != nil {
-		return 0, err
+		return ownerOpenSSH{}, err
 	}
 	req.Header.Set("X-Paperboat-Owner-Capability", base64.RawURLEncoding.EncodeToString(o.token))
 	//paperboat:allow-source-policy default-http owner=process-owner reason=socket-timeout-bounds-loopback-call
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return 0, err
+		return ownerOpenSSH{}, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return 0, ErrHostInvalid
+		return ownerOpenSSH{}, ErrHostInvalid
 	}
 	var result ownerOpenSSH
 	decoder := json.NewDecoder(http.MaxBytesReader(nil, res.Body, 4<<10))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&result) != nil || result.SSH < 0 {
-		return 0, ErrHostInvalid
+	if decoder.Decode(&result) != nil || result.SSH < 0 || result.Transfers < 0 {
+		return ownerOpenSSH{}, ErrHostInvalid
 	}
-	return result.SSH, nil
+	return result, nil
 }
 
 // Diagnostics asks the active worker for one diagnostic item. A worker from before this route answers 404, which is

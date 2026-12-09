@@ -5,21 +5,148 @@ package hostruntimecmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"golang.org/x/sys/windows"
 )
 
-// HostChildHostd is hostd inside pb daemon __host (see worker_unix.go).
-type HostChildHostd struct {
-	Socket, StateDir, Executable string
-	Token                        []byte
-}
+// RunHostChildHostd is hostd inside pb daemon __host on Windows, as on Unix (worker_unix.go): it owns the workloads,
+// serves its private pipe (named for the login user, admitting only that SID) and starts the worker as a same-user
+// child that gets the in-memory capability token on its control pipe. It returns when ctx ends or a part fails; the
+// host child then exits and paperboatd starts it again.
+func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHostd) (resultErr error) {
+	if faulted, err := e2eHostdFault(ctx); faulted {
+		return err
+	}
+	socket, stateDir, executable, token := config.Socket, config.StateDir, config.Executable, config.Token
+	if !validWindowsPipe(socket) || !filepath.IsAbs(stateDir) || filepath.Clean(stateDir) != stateDir || !filepath.IsAbs(executable) || filepath.Clean(executable) != executable || len(token) != 32 {
+		return errors.New("hostd requires its pipe, state and executable paths and a capability token")
+	}
+	if err := validateWindowsWorkerExecutable(executable); err != nil {
+		return err
+	}
+	sid, err := currentWindowsSID()
+	if err != nil {
+		return err
+	}
+	if err := ensureWindowsHostdStateDirectory(stateDir, sid); err != nil {
+		return err
+	}
+	// A stop signal (OS shutdown, uninstall, a service stop) is a goodbye: the worker's final observation says so.
+	// The marker is cleared here so a crash never leaves the next start saying goodbye.
+	goodbyePath := filepath.Join(stateDir, hostdproto.GoodbyeFile)
+	if err := errors.Join(hostdproto.ClearGoodbye(goodbyePath), os.Setenv(hostruntime.GoodbyeFileEnv, goodbyePath)); err != nil {
+		return err
+	}
+	// A fresh environment need not carry ComSpec: pin the native shell the production host validates.
+	if os.Getenv("PAPERBOAT_SHELL") == "" {
+		system, err := windows.GetSystemDirectory()
+		if err != nil {
+			return err
+		}
+		if err := os.Setenv("PAPERBOAT_SHELL", filepath.Join(system, "cmd.exe")); err != nil {
+			return err
+		}
+	}
+	host, err := hostruntime.NewProductionOwner(ctx, buildinfo.Version, os.Getenv)
+	if err != nil {
+		return runtimeFailure("hostd initialization failed", err)
+	}
+	if config.Owner != nil {
+		config.Owner(host)
+	}
+	if err := host.StartHostd(ctx); err != nil {
+		return err
+	}
 
-// errWindowsHostChildHostd: on Windows hostd still runs from the per-generation install configuration
-// (runOwnerHostd); moving it into the host child needs the Windows install record from P6.
-var errWindowsHostChildHostd = errors.New("hostd inside the Windows host child is not available yet")
+	template := workerStartRequest{Executable: executable, Version: buildinfo.Version, APIMin: 1, APIMax: 1, WorkerID: "runtime-" + strings.ReplaceAll(buildinfo.Version, " ", "-"), HostdEndpoint: socket, Capability: token, MutationsDisabled: true}
+	owned := newOwnedWorkers(ctx, template, func(ctx context.Context, r workerStartRequest) (workerProcess, error) {
+		return startWindowsRuntimeWorkerForRelease(ctx, r.Executable, socket, token, sid, r.WorkerID, r.Version, r.APIMin, r.APIMax)
+	})
+	var stopServer context.CancelFunc
+	var serverDone chan error
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
+		defer cancel()
+		if ctx.Err() != nil {
+			_ = hostdproto.WriteGoodbye(goodbyePath)
+		}
+		workerErr := owned.shutdown(shutdownCtx)
+		var serverErr error
+		if stopServer != nil {
+			stopServer()
+			select {
+			case serverErr = <-serverDone:
+			case <-shutdownCtx.Done():
+				serverErr = runtimeContextFailure(shutdownCtx)
+			}
+		}
+		resultErr = withCleanup("hostd failed or its cleanup did not finish", resultErr, workerErr, serverErr, host.ShutdownHostd(shutdownCtx))
+	}()
 
-// RunHostChildHostd on Windows. TODO(l9-p6): build runOwnerHostd's configuration from statedir and the install
-// record instead of hostinstall.WindowsRuntimeConfig, with the in-memory token on an inherited handle.
-func RunHostChildHostd(context.Context, io.Writer, HostChildHostd) error {
-	return errWindowsHostChildHostd
+	procdiag.EnableSampling()
+	server, err := hostdproto.NewServer(hostdproto.SocketConfig{SocketPath: socket, StatePath: filepath.Join(stateDir, "fence.json"), SID: sid, Token: token, APIMin: 1, APIMax: 1, Workloads: host.WorkloadStatus, OpenSSH: host.OpenSSHStreams, UpdateGate: host.UpdateGate(), WorkerControl: owned, RequestTimeout: 31 * time.Minute, WorkerDiagnostics: workerDiagnosticsOf(host)})
+	if err != nil {
+		return err
+	}
+	host.BindLifecycle(socket+".workloads", token, server.Status, server.AcquireActive)
+	if err := host.StartBridge(ctx); err != nil {
+		return err
+	}
+	serverCtx, serverCancel := context.WithCancel(ctx)
+	stopServer = serverCancel
+	serverDone = make(chan error, 1)
+	go func() { defer safego.Report(); defer close(serverDone); serverDone <- server.Run(serverCtx) }()
+	if err := waitForWindowsHostdPipe(ctx, socket, sid, token, serverDone); err != nil {
+		return err
+	}
+	_, err = owned.HandleWorkerControl(ctx, hostdproto.WorkerControlRequest{Operation: "start", WorkerID: template.WorkerID, Executable: executable, Version: template.Version, APIMin: 1, APIMax: 1})
+	if err == nil {
+		_, err = owned.HandleWorkerControl(ctx, hostdproto.WorkerControlRequest{Operation: "ready", WorkerID: template.WorkerID})
+	}
+	if err == nil {
+		_, err = owned.HandleWorkerControl(ctx, hostdproto.WorkerControlRequest{Operation: "activate", WorkerID: template.WorkerID})
+	}
+	if err == nil {
+		err = owned.bindControlPlane(ctx)
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintln(output, "pb daemon hostd ready"); err != nil {
+		return runtimeFailure("hostd readiness could not be written", err)
+	}
+	livenessTicker := time.NewTicker(workerLivenessInterval)
+	defer livenessTicker.Stop()
+	var liveness workerLiveness
+	for {
+		select {
+		case <-ctx.Done():
+			return runtimeShutdownCause(ctx)
+		case serverErr := <-serverDone:
+			if ctx.Err() != nil && serverErr == nil {
+				return runtimeShutdownCause(ctx)
+			}
+			return runtimeFailure("hostd lifecycle listener stopped", serverErr)
+		case lost := <-owned.lost:
+			// Without its worker the machine is not serving; the host child exits and paperboatd starts it again.
+			return lost
+		case <-livenessTicker.C:
+			// The tick's own timestamp can predate a freeze; the gap check needs the time the checker really ran.
+			if liveness.silent(server.Status(), time.Now()) {
+				owned.dumpActiveStacks(ctx, os.Stderr)
+				return runtimeFailure("the runtime worker stopped sending heartbeats", errWorkerSilent)
+			}
+		}
+	}
 }

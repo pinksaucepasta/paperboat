@@ -786,6 +786,14 @@ func (h *Host) OpenSSHStreams() int {
 	return h.hostd.Workloads().ManagedSSH.OpenStreams()
 }
 
+// activeTransfers is the number of file transfers this host serves now.
+func (h *Host) activeTransfers() int {
+	if h == nil || h.transfers == nil {
+		return 0
+	}
+	return int(h.transfers.ActiveCount())
+}
+
 // WorkloadStatus is the stable host's monotonic snapshot used to fence a
 // supervisor maintenance activation. It counts ownership-bearing workloads,
 // not merely network clients, and advances whenever that set changes.

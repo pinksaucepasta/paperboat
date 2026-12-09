@@ -7,16 +7,14 @@ import (
 	"os"
 	"runtime"
 	"strings"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
-	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/recipeenroll"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
 // recipeTokenFromPair returns the recipe token `pb pair` was given: the argument, else PB_RECIPE
@@ -91,34 +89,11 @@ func recipePair(c *command.Context, tokenText string, setupArgs []string) error 
 		return identityErr
 	}
 	label := "Recipe on " + firstNonEmpty(loginDeviceName(), runtime.GOOS)
-	started, err := recipeSessionStart(c, issuer, token, label)
+	started, err := recipeenroll.SignIn(c.Context, cfg, store, token, label, deps.httpClient())
 	if err != nil {
-		return fmt.Errorf("start pairing from the recipe: %w", friendlyCommandError(err))
+		return err
 	}
-	t := started.TokenSet
-	if t.TokenType != "Bearer" || t.AccessToken == "" || t.RefreshToken == "" || t.CLIClientSessionID == "" || t.ExpiresIn <= 0 || t.ExpiresIn > 86400 {
-		return errors.New("the server returned an invalid session for the recipe")
-	}
-	credential := config.Credential{AccessToken: t.AccessToken, RefreshToken: t.RefreshToken, TokenType: t.TokenType, ExpiresAt: serverclock.Now().UTC().Add(time.Duration(t.ExpiresIn) * time.Second)}
-	client := api.New(issuer, credential, deps.httpClient())
-	me, err := client.Me(c.Context)
-	if err != nil {
-		return fmt.Errorf("check the recipe's account: %w", friendlyCommandError(err))
-	}
-	previous := ""
-	if old, e := store.Load(issuer); e == nil {
-		previous = old.CLIClientSessionID
-	} else if !errors.Is(e, config.ErrNoCredentials) {
-		return e
-	}
-	if _, err = auth.CompleteLogin(c.Context, auth.LoginCompletion{Store: store, Client: client, Issuer: issuer, Credential: credential, SessionID: t.CLIClientSessionID, ExpectedAccountID: me.ID, PreviousSessionID: &previous, AllowAccountChange: true, ServerAuthorized: true}); err != nil {
-		return fmt.Errorf("save the recipe session; run the same pb pair again: %w", err)
-	}
-	if err = cfg.Save(); err != nil {
-		return fmt.Errorf("save the configuration; run the same pb pair again: %w", err)
-	}
-	// The recipe key opens the vaults the recipe reads.
-	if err = saveRecipeKey(cfg, token); err != nil {
+	if _, err = recipeenroll.SaveKey(cfg, token, nil); err != nil {
 		return err
 	}
 	if !c.Bool("json") {
@@ -157,17 +132,3 @@ func recipeHasConfig(spec json.RawMessage) bool {
 }
 
 const recipeMachineRemovedMessage = "This machine was removed from Paperboat (its recipe was revoked, or machine_lifetime or remove_after_offline removed it). Run `pb uninstall`, then the recipe install again."
-
-func recipeSessionStart(c *command.Context, issuer string, token recipe.Token, label string) (clientapi.RecipeSession, error) {
-	return api.StartRecipeSession(c.Context, issuer, token, label, recipeDeviceType(), runtime.GOOS, authDependenciesOf(c.Context).httpClient())
-}
-
-func recipeDeviceType() string {
-	if _, err := os.Stat("/.dockerenv"); err == nil {
-		return "container"
-	}
-	if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
-		return "server"
-	}
-	return "desktop"
-}

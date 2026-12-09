@@ -114,7 +114,6 @@ func NewCommand() *cobra.Command {
 	root.AddCommand(privilegedHostServiceCommand())
 	root.AddCommand(runDaemonCommand())
 	root.AddCommand(daemonStartCommand())
-	AddMachineGuardCommand(root)
 	if platformUpdateProbeCommand != nil {
 		root.AddCommand(platformUpdateProbeCommand())
 	}
@@ -300,7 +299,7 @@ func localDaemonCommand() *cobra.Command {
 		Args:   commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, _ []string) error {
 			// TODO(l9-p2): pb daemon becomes paperboatd; the local daemon runs only inside the host child.
-			return runLocalDaemonService(command.Context(), command)
+			return runLocalDaemonService(command.Context(), command, nil)
 		},
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -309,13 +308,14 @@ func localDaemonCommand() *cobra.Command {
 
 // runLocalDaemonService is the local daemon (sign-in, inventory, outgoing connections, the work socket). It runs as
 // a part of the host child (pb daemon __host) until ctx ends.
-func runLocalDaemonService(ctx context.Context, command *cobra.Command) (resultErr error) {
+// runLocalDaemonService runs the local daemon; hooks (the host child's, else nil) add work-socket hooks to it.
+func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks localDaemonHooks) (resultErr error) {
 	paths, err := currentLocalDaemonPaths()
 	if err != nil {
 		return err
 	}
-	cfg, machineID, err := enrolledConfig(func() (*config.Config, error) { return loadDaemonConfig(command) }, configuredMachineID, func(cfg *config.Config) error {
-		return runAwaitingEnrollment(ctx, cfg, paths)
+	cfg, machineID, err := enrolledConfig(func() (*config.Config, error) { return loadDaemonConfig(command) }, enrolledMachineID, func(cfg *config.Config) error {
+		return runAwaitingEnrollment(ctx, cfg, paths, hooks)
 	})
 	if err != nil {
 		return err
@@ -518,7 +518,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command) (resultE
 			}()
 		}
 		teamShared := &teamSharedMachines{}
-		return runLocalDaemon(ctx, localdaemon.DaemonConfig{
+		return runLocalDaemon(ctx, hooks, localdaemon.DaemonConfig{
 			MachineEvents: events.receive, InventoryEvents: inventoryEvents, AccessEvents: accessEvents, LocalAccessChanged: coordinator.LocalAccessChanged(), Steps: steps,
 			CredentialsEnded: func() bool {
 				_, err := authSource.Credential()

@@ -29,31 +29,6 @@ func TestWindowsWorkerRejectsNonPipeEndpoint(t *testing.T) {
 	}
 }
 
-func TestWindowsHostdWorkerEnvironmentCarriesInstalledMachine(t *testing.T) {
-	layout, err := service.DefaultLayout("windows")
-	if err != nil {
-		t.Fatal(err)
-	}
-	{
-		install := hostinstall.WindowsRuntimeConfig{OwnerSID: "S-1-5-21-1", TokenFile: hostinstall.WindowsHostdTokenPath(), StateRoot: `C:\State`, Workspace: `C:\Workspace`, ControlURL: "https://api.example.test", ListenAddress: "127.0.0.1:8080", MachineID: "machine"}
-		environment, err := windowsHostdWorkerEnvironment(install, layout, `C:\Program Files\Paperboat\runtime.exe`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, exists := environment["PAPERBOAT_SETUP_MODE"]; exists {
-			t.Fatal("retired setup mode injected")
-		}
-		systemDirectory, err := windows.GetSystemDirectory()
-		if err != nil {
-			t.Fatal(err)
-		}
-		wantShell := filepath.Join(systemDirectory, "cmd.exe")
-		if environment["PAPERBOAT_SHELL"] != wantShell {
-			t.Fatalf("shell=%q, want %q", environment["PAPERBOAT_SHELL"], wantShell)
-		}
-	}
-}
-
 func TestParseWindowsWorkerStatus(t *testing.T) {
 	status, err := parseWindowsWorkerStatus("active 7 1\n", "active", "runtime-test")
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 	"github.com/spf13/cobra"
 )
@@ -38,7 +39,11 @@ func TestRecipeMachineReadsItsVaultValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saveRecipeKey(cfg, token); err != nil {
+	key, err := recipekey.New(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := recipekey.Save(cfg.Path(), key); err != nil {
 		t.Fatal(err)
 	}
 	command := &cobra.Command{}
