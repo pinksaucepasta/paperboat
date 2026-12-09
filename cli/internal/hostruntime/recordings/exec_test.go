@@ -117,13 +117,13 @@ func TestExecRecordingNeverSharesATerminalSessionID(t *testing.T) {
 func TestReportRunAsFitsTheReport(t *testing.T) {
 	long := strings.Repeat("é", wire.MaxRunAsBytes)
 	for name, want := range map[string]string{
-		"deploy":      "deploy",
-		"a\tb":        "a?b",
-		"esc\x1b[31m": "esc?[31m",
-		"bidi‮evil":   "bidi?evil",
-		"bad\xffutf8": "bad?utf8",
-		long:          long[:wire.MaxRunAsBytes],
-		"":            "",
+		"deploy":         "deploy",
+		"a\tb":           "a?b",
+		"esc\x1b[31m":    "esc?[31m",
+		"bidi\u202eevil": "bidi?evil",
+		"bad\xffutf8":    "bad?utf8",
+		long:             long[:wire.MaxRunAsBytes],
+		"":               "",
 	} {
 		// What wire.Report.Validate checks of RunAs.
 		got := reportRunAs(name)
