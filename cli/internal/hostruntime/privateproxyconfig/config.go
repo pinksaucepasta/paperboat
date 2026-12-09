@@ -31,9 +31,10 @@ type Adapter interface {
 	Name() string
 	Snapshot(context.Context) (json.RawMessage, error)
 	Install(context.Context, string) error
-	Owns(context.Context, string) (bool, error)
+	// Owns and OwnsTransition get the install's prior snapshot: fields Paperboat left alone are not drift.
+	Owns(context.Context, json.RawMessage, string) (bool, error)
 	// OwnsTransition accepts only fields containing either exact owned URL.
-	OwnsTransition(context.Context, string, string) (bool, error)
+	OwnsTransition(context.Context, json.RawMessage, string, string) (bool, error)
 	// OwnsRestoration accepts only prior values and this transaction's PAC values.
 	OwnsRestoration(context.Context, json.RawMessage, string, string) (bool, error)
 	Matches(context.Context, json.RawMessage) (bool, error)
@@ -282,9 +283,9 @@ func (m *Manager) ownsJournal(ctx context.Context, j journal) (bool, error) {
 		return m.adapter.OwnsRestoration(ctx, j.Prior, j.PACURL, j.PreviousPACURL)
 	}
 	if j.Phase == "refreshing" {
-		return m.adapter.OwnsTransition(ctx, j.PreviousPACURL, j.PACURL)
+		return m.adapter.OwnsTransition(ctx, j.Prior, j.PreviousPACURL, j.PACURL)
 	}
-	return m.adapter.Owns(ctx, j.PACURL)
+	return m.adapter.Owns(ctx, j.Prior, j.PACURL)
 }
 
 // Refresh changes only this transaction's owned PAC URL. The original user
@@ -333,7 +334,7 @@ func (m *Manager) Refresh(ctx context.Context, pacURL string) (resultErr error) 
 	if j.Adapter != m.adapter.Name() || j.Phase != "applied" {
 		return ErrConflict
 	}
-	owned, err := m.adapter.Owns(ctx, j.PACURL)
+	owned, err := m.adapter.Owns(ctx, j.Prior, j.PACURL)
 	if err != nil {
 		return err
 	}
