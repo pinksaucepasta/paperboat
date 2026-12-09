@@ -29,6 +29,9 @@ func InstallRunningBinary(ctx context.Context, executable string, source install
 	return installWindows(ctx, executable, source, controlURL)
 }
 
+// InstalledBinary is the pb the Paperboat service runs.
+func InstalledBinary() string { return hostinstall.WindowsBinaryPath() }
+
 func installWindows(ctx context.Context, executable string, source installsource.Source, controlURL string) (string, error) {
 	if ctx == nil {
 		return "", hostinstall.ErrInvalidRequest

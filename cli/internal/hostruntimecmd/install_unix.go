@@ -37,6 +37,9 @@ var suppliedInstallBound = 15 * time.Minute
 // systemWorkerExecutable is the installed pb.
 func systemWorkerExecutable() string { return service.PaperboatdBinary }
 
+// InstalledBinary is the pb the Paperboat service runs.
+func InstalledBinary() string { return service.PaperboatdServiceBinary(runtime.GOOS) }
+
 // InstallRunningBinary installs this executable. controlURL is the selected server (pb --server); empty uses the
 // configured one.
 func InstallRunningBinary(ctx context.Context, executable string, source installsource.Source, controlURL string) (string, error) {

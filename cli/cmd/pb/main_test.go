@@ -251,13 +251,12 @@ func TestSignedUpdateAvailableNeverOffersDowngrade(t *testing.T) {
 	}
 }
 
-func TestUpdateRequiresManagedUpdater(t *testing.T) {
+// Without a Paperboat service to ask, `pb update` fails; it never installs by itself.
+func TestUpdateRequiresTheService(t *testing.T) {
 	oldVersion := buildinfo.Version
 	t.Cleanup(func() { buildinfo.Version = oldVersion })
 	buildinfo.Version = "2026.08.18.1"
-	ctx := withUpdateDependencies(t.Context(), func(deps *updateDependencies) {
-		deps.socket = func() (string, error) { return filepath.Join(t.TempDir(), "missing-updater.sock"), nil }
-	})
+	ctx := t.Context()
 	command, _, err := newRootCommand().Find([]string{"update"})
 	if err != nil {
 		t.Fatal(err)
@@ -267,7 +266,7 @@ func TestUpdateRequiresManagedUpdater(t *testing.T) {
 	command.SetOut(&output)
 	command.SetErr(&output)
 	if err := actionUpdate(command, nil); err == nil {
-		t.Fatalf("expected managed updater error, output=%q", output.String())
+		t.Fatalf("pb update without the service succeeded, output=%q", output.String())
 	}
 }
 
@@ -575,14 +574,18 @@ func TestUpdateRefusesAnUnreadableSourceWithAClearMessage(t *testing.T) {
 		t.Fatalf("an unreadable source: %v", err)
 	}
 	assertJSON(err, "update_source_unreadable")
-	if message := userFacingError(err); !strings.Contains(message, "--from takes the path") {
+	if message := userFacingError(err); !strings.Contains(message, "--from takes the path") || strings.Contains(message, "HTTPS") {
 		t.Fatalf("an unreadable source reaches the user as %q", message)
+	}
+	// The service opens a local file only: a URL is refused here, before anything is asked of it.
+	if err := run("from", "https://example.test/pb"); err == nil || !strings.Contains(err.Error(), "download it first") {
+		t.Fatalf("a URL: %v", err)
 	}
 }
 
 // C217 on Windows: a release with no build for this platform is named, not "could not finish the command".
-func TestUpdateBundleNamesAnUnpublishedPlatform(t *testing.T) {
-	err := bundleExportError(bootstrap.ErrReleasePlatformUnpublished)
+func TestUpdateCheckAndBundleNameAnUnpublishedPlatform(t *testing.T) {
+	err := releaseCheckError(bootstrap.ErrReleasePlatformUnpublished)
 	message := userFacingError(err)
 	if !strings.Contains(message, "no build for this platform ("+runtime.GOOS+"/"+runtime.GOARCH+")") || strings.Contains(message, "could not finish") {
 		t.Fatalf("an unpublished platform reaches the user as %q", message)
@@ -591,7 +594,7 @@ func TestUpdateBundleNamesAnUnpublishedPlatform(t *testing.T) {
 	if writeErr := writeCLIJSONError(&output, err); writeErr != nil || !strings.Contains(output.String(), `"update_platform_unpublished"`) {
 		t.Fatalf("json: %s %v", output.String(), writeErr)
 	}
-	if other := errors.New("x"); bundleExportError(other) != other {
+	if other := errors.New("x"); releaseCheckError(other) != other {
 		t.Fatal("other export errors must pass through unchanged")
 	}
 }

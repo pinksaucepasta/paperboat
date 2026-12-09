@@ -20,10 +20,6 @@ const (
 	commandRejectOpenSessionDelete
 	commandRejectMissingServer
 	commandRejectNoninteractiveHome
-	commandRejectCustomUpdate
-	commandRejectUpdateBusy
-	commandRejectUpdateActivating
-	commandRejectReleaseQuarantined
 	commandRejectUpdateVerification
 	commandRejectLegacyCarrierRunning
 	commandRejectActivationPending
@@ -47,11 +43,10 @@ const (
 	commandRejectInsufficientSpace
 	commandRejectUpdateNotReady
 	commandRejectApproval
-	commandRejectUpdaterRestarting
 	commandRejectUpdateSource
+	commandRejectCustomUpdate
 	commandRejectDaemonDegraded
 	commandRejectAdministrator
-	commandRejectUpdateUnpaired
 	commandRejectUpdatePlatform
 	commandRejectHostLocalSendNoSession
 	commandRejectPreviewAllowList
@@ -144,10 +139,6 @@ func (e commandRejection) Error() string {
 		return "close the terminal session before deleting its record."
 	case commandRejectMissingServer:
 		return "Paperboat server is not configured; set server_url or use --server."
-	case commandRejectUpdateUnpaired:
-		return "This machine is not paired. Run `pb pair <token>` with the enrollment token from the Paperboat dashboard, then retry."
-	case commandRejectCustomUpdate:
-		return "The installed Paperboat is a custom build, which cannot use official updates. To switch, run `pb update --force` (it may interrupt running work) or install an official bundle with `pb update --from <file.pb-update>`."
 	case commandRejectLegacyCarrierRunning:
 		return hostinstall.ErrLegacyCarrierRunning.Error()
 	case commandRejectUpdateVerification:
@@ -162,29 +153,16 @@ func (e commandRejection) Error() string {
 		return "There is not enough free disk space to stage the update. Free space on the disk that holds the Paperboat installation (often /usr/local or the system disk), then run the command again. Nothing was changed."
 	case commandRejectActivationPending:
 		return "An approved signed update owns installation recovery. Wait for its update service to finish, then retry; run pb doctor if this continues."
-	case commandRejectUpdaterRestarting:
-		return "The Paperboat updater is not answering. It restarts while an approved update activates, which takes about a minute; run `pb update status` again then. If it still fails, run `pb doctor`."
 	case commandRejectUpdateSource:
 		message := "The update to install cannot be read"
 		if e.detail != "" {
 			message += " (" + e.detail + ")"
 		}
-		return message + ". --from takes the path of an executable, package or .pb-update bundle, or an HTTPS URL. Nothing was changed."
+		return message + ". --from takes the path of a pb executable or .pb-update bundle on this computer; a URL is not accepted, download the file first. Nothing was changed."
+	case commandRejectCustomUpdate:
+		return "This is a custom build with no official release source, so it cannot check for or install official updates. Install an official build, or a supplied one with `pb update --from <file>`."
 	case commandRejectUpdatePlatform:
-		return "The official Paperboat release has no build for this platform (" + e.detail + ") yet, so there is no official update to save or install. Nothing was changed. Install a supplied build with `pb update --from <file>`."
-	case commandRejectReleaseQuarantined:
-		version := "This version"
-		if e.detail != "" {
-			version = "Version " + e.detail
-		}
-		return version + " was rolled back on this machine after a failed update, so it will not be installed again; a newer release will install normally."
-	case commandRejectUpdateActivating:
-		return e.detail
-	case commandRejectUpdateBusy:
-		if e.detail != "" {
-			return "Paperboat is busy: " + e.detail + ". The installed version is unchanged."
-		}
-		return "Paperboat is busy; the installed version is unchanged. Wait for active work or another update to finish, then retry. Use --force only if you want to interrupt active sessions."
+		return "The official Paperboat release has no build for this platform (" + e.detail + ") yet, so there is no official update to check, save or install. Nothing was changed. Install a supplied build with `pb update --from <file>`."
 	case commandRejectNoninteractiveHome:
 		return "pb requires a command or environment when used without an interactive terminal"
 	}

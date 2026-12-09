@@ -69,9 +69,9 @@ func TestARefusedFileIsNotReported(t *testing.T) {
 
 // GO-46: a command's own refusal is not sent as an exception; failures of the same commands still are.
 func TestSetupRefusalsAreNotCaptured(t *testing.T) {
-	refusal := classifyCommandFailure(commandRejection{reason: commandRejectUpdaterRestarting})
+	refusal := classifyCommandFailure(commandRejection{reason: commandRejectUpdateSource})
 	if capturesSetupFailure(refusal.kind, "update", refusal.owner) {
-		t.Fatal("the updater-restarting refusal is captured")
+		t.Fatal("the unreadable-source refusal is captured")
 	}
 	for name, err := range map[string]error{
 		"verification": hostinstall.ErrUpdateVerificationFailed,

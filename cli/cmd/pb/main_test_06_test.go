@@ -23,7 +23,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
@@ -299,20 +298,6 @@ func TestResolveSSHCommandTargetWarmFallsBackWithoutDaemon(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&sshTargetCalls); got != 1 {
 		t.Fatalf("fallback path fetched SSH target %d times, want 1", got)
-	}
-}
-
-func TestUpdateControlUsesInstalledOwnerNamespace(t *testing.T) {
-	layout, err := service.DefaultLayout(runtime.GOOS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	socket, err := updatedControlSocket()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if socket != layout.UpdaterSocket {
-		t.Fatalf("CLI updater endpoint %q differs from default layout endpoint %q", socket, layout.UpdaterSocket)
 	}
 }
 

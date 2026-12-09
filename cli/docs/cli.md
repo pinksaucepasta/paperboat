@@ -229,14 +229,15 @@ downloads it, verifies its signature, length and SHA-256 before touching the ins
 `pb`, swaps it in and restarts, and puts the previous version back if the new one does
 not become healthy.
 
-`pb update --from PATH_OR_HTTPS_URL` installs a local or HTTPS executable, package or
-verified offline bundle; `pb update bundle` saves an official update with its signed
-proof for offline installation; `--force` allows interrupting work that cannot be
-preserved (artifact verification and rollback protection still apply).
+`pb update --from PATH` installs a file on this computer (an administrator runs it): an
+official `.pb-update` bundle, which `pb update bundle` saves with its signed proof for
+offline installation and which is verified against that proof, or a pb executable
+(Linux and macOS trust it by root ownership, Windows also checks its signature). It must
+be newer than the installed build unless `--force` is given; a URL is not accepted,
+download the file first.
 
-Official installations have scheduled updates enabled by default. Custom builds
-cannot check, download or schedule official updates; `pb update --force` or an official
-`.pb-update` bundle (`pb update --from`) switches them to an official build. Scheduled
+Official installations have scheduled updates enabled by default. Custom builds have no
+official release source, so they cannot check, download or schedule official updates. Scheduled
 updates check for a release and download and verify it ahead of the maintenance window, then install it
 at 04:00 in the machine's local time zone. Configure or inspect this machine-level
 schedule with `pb update settings`:

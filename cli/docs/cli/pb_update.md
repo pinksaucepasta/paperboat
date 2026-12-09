@@ -18,7 +18,7 @@ pb update [flags]
 
 ```
       --force         install now, allowing interruption of work that cannot be preserved; with --from, also a build that is not newer or, on Windows, not signed
-      --from string   install a pb build from a local file (needs an administrator; Linux/macOS trust it by root ownership, Windows also checks its signature)
+      --from string   install from a local file (needs an administrator): an official .pb-update bundle (verified by its signed proof), or a pb build (Linux/macOS trust it by root ownership, Windows also checks its signature)
   -h, --help          help for update
       --json          print JSON
   -y, --yes           install without asking

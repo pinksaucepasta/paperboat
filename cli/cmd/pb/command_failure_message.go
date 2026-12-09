@@ -353,8 +353,6 @@ func typedCommandOwnerMessage(owner error, failure commandFailure) string {
 		return localAPIFailureMessage(owner.Code)
 	case *filetransfer.LimitError:
 		return transferLimitMessage(owner)
-	case updateOpenConnectionsRefusal:
-		return owner.message
 	case destinationStorageFullError, destinationFileTooLargeError, destinationBusyError, destinationGoneError:
 		return owner.Error()
 	case *TunnelCreateExistingError:

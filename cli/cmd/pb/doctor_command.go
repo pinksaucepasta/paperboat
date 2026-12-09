@@ -814,26 +814,22 @@ func doctorUpdateHealthCheck(value string) doctorpkg.Check {
 	return check
 }
 
-// doctorUpdateActivationCheck reports an activation in its stability window (canary update 11-26: doctor
-// said nothing while transfers and status looked stuck for 10 minutes).
+// doctorUpdateActivationCheck reports an update paperboatd is still confirming (canary update 11-26: doctor said
+// nothing while transfers and status looked stuck) and the last one it rolled back, from its update state.
 func doctorUpdateActivationCheck(ctx context.Context) doctorpkg.Check {
-	check := doctorpkg.Check{Category: "update", Code: "update_activation", Status: doctorpkg.StatusUnavailable, Summary: "The updater could not be asked about updates."}
+	check := doctorpkg.Check{Category: "update", Code: "update_activation", Status: doctorpkg.StatusUnavailable, Summary: "The Paperboat service could not be asked about updates."}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	client, err := newUpdateControlClient(ctx, 5*time.Second)
-	if err != nil {
-		return check
-	}
-	response, err := client.Status(ctx)
+	state, err := readRootUpdateState(ctx)
 	if err != nil {
 		return check
 	}
 	check.Status, check.Summary = doctorpkg.StatusPass, noUpdateSummary
-	if response.Pending {
-		return doctorUpdateActivationPending(response.Transaction.CandidateVersion, response.Transaction.HealthDeadline, time.Now())
+	if state.Pending != nil {
+		return doctorUpdateActivationPending(state.Pending.To, time.Time{}, time.Now())
 	}
-	if response.ActivationFailure != "" && response.Transaction.FailedVersion != "" {
-		return doctorUpdateRolledBack(response.ActivationFailure, response.Transaction, response.ActivationOutput)
+	if state.Last != nil && state.Last.Result == "rolled_back" {
+		return doctorUpdateRolledBack(state.Last.Error, workerupdate.TransactionState{FailedVersion: state.Last.To, UpdatedAt: state.Last.At}, "")
 	}
 	return check
 }

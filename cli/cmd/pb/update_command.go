@@ -3,10 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
-	"runtime"
 	"strings"
 	"time"
 
@@ -14,8 +12,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
-	service "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selfupdate"
 	"github.com/spf13/cobra"
@@ -27,7 +23,7 @@ func updateCommand() *cobra.Command {
 	command.Flags().Bool("json", false, "print JSON")
 	command.Flags().BoolP("yes", "y", false, "install without asking")
 	command.Flags().Bool("force", false, "install now, allowing interruption of work that cannot be preserved; with --from, also a build that is not newer or, on Windows, not signed")
-	command.Flags().String("from", "", "install a pb build from a local file (needs an administrator; Linux/macOS trust it by root ownership, Windows also checks its signature)")
+	command.Flags().String("from", "", "install from a local file (needs an administrator): an official .pb-update bundle (verified by its signed proof), or a pb build (Linux/macOS trust it by root ownership, Windows also checks its signature)")
 	check := &cobra.Command{Use: "check", Short: "Check the signed Paperboat release without installing it", Args: commandArgs(cobra.NoArgs), RunE: actionUpdateCheck}
 	check.Flags().Bool("json", false, "print JSON")
 	status := &cobra.Command{Use: "status", Short: "Show installed Paperboat update state", Args: commandArgs(cobra.NoArgs), RunE: actionUpdateStatus}
@@ -66,61 +62,20 @@ func readLocalDaemonSnapshot(ctx context.Context) (localapi.Snapshot, error) {
 	return client.Snapshot(probeCtx)
 }
 
+// actionUpdateCheck reads the signed release metadata itself, as rootupdate does: checking needs no service, updater
+// or sign-in (prior art: `tailscale update` works logged out, ~/ref/tailscale/clientupdate/clientupdate.go).
 func actionUpdateCheck(command *cobra.Command, _ []string) error {
-	// During an activation the check cannot decide eligibility (hostd does not answer): wait for it to finish first.
-	if err := waitForActivation(command, command.Context()); err != nil {
-		return err
-	}
 	ctx, cancel := context.WithTimeout(command.Context(), 30*time.Second)
 	defer cancel()
-	client, err := newUpdateControlClient(ctx, 30*time.Second)
+	latest, err := updateDependenciesOf(ctx).releaseVersion(ctx)
 	if err != nil {
-		return err
+		return releaseCheckError(err)
 	}
-	latest, err := checkSignedRelease(ctx, client)
-	if err == nil {
-		available, err := signedUpdateAvailable(buildinfo.Version, latest)
-		if err != nil {
-			return fmt.Errorf("validate signed update version: %w", err)
-		}
-		return writeUpdateCheckResult(command, latest, available)
-	}
-	return updateControlFailure("check with the Paperboat updater", err)
-}
-
-// updaterRestarting reports an updater that dropped the request or does not answer while its socket exists: it
-// restarts after an activation. A refusal it answered, or a denied peer, is a real answer.
-func updaterRestarting(ctx context.Context, err error) bool {
-	var remote *updated.ControlError
-	if errors.As(err, &remote) || errors.Is(err, updated.ErrControlDenied) {
-		return false
-	}
-	return errors.Is(err, updated.ErrUnavailable) || !updaterNotInstalled(ctx)
-}
-
-// checkSignedRelease asks the updater for the signed release. Without a reachable updater (an install that was never
-// paired, or was signed out, has none) it reads the same signed public TUF metadata itself: checking needs no sign-in
-// (prior art: `tailscale update` works logged out, ~/ref/tailscale/clientupdate/clientupdate.go).
-func checkSignedRelease(ctx context.Context, client *updated.Client) (string, error) {
-	response, err := client.Check(ctx)
-	if errors.Is(err, updated.ErrUnavailable) {
-		return updateDependenciesOf(ctx).releaseVersion(ctx)
-	}
-	if err != nil && updaterRestarting(ctx, err) {
-		return "", commandRejection{reason: commandRejectUpdaterRestarting}
-	}
-	return response.Version, err
-}
-
-// updaterNotInstalled reports that the updater's control socket does not exist, as on an install that was never paired;
-// a socket that exists but does not answer is an updater restarting, which an install must not go around.
-func updaterNotInstalled(ctx context.Context) bool {
-	socket, err := updateDependenciesOf(ctx).socket()
+	available, err := signedUpdateAvailable(buildinfo.Version, latest)
 	if err != nil {
-		return false
+		return fmt.Errorf("validate signed update version: %w", err)
 	}
-	_, err = os.Lstat(socket)
-	return errors.Is(err, os.ErrNotExist)
+	return writeUpdateCheckResult(command, latest, available)
 }
 
 func writeUpdateCheckResult(command *cobra.Command, latest string, available bool) error {
@@ -185,19 +140,6 @@ func updateJSON(command *cobra.Command) bool {
 	return jsonOutput
 }
 
-func newUpdateControlClient(ctx context.Context, timeout time.Duration) (*updated.Client, error) {
-	socket, err := updateDependenciesOf(ctx).socket()
-	if err != nil {
-		return nil, fmt.Errorf("resolve the current user's updater: %w", err)
-	}
-	return updated.NewClient(socket, timeout)
-}
-
-func updatedControlSocket() (string, error) {
-	layout, err := service.DefaultLayout(runtime.GOOS)
-	return layout.UpdaterSocket, err
-}
-
 type failedUpdate struct {
 	Version      string    `json:"version"`
 	Step         string    `json:"step,omitempty"`
@@ -248,39 +190,4 @@ var updateHostServiceState = func(ctx context.Context) string {
 		}
 	}
 	return ""
-}
-
-func updateControlFailure(operation string, err error) error {
-	if rejection := (commandRejection{}); errors.As(err, &rejection) {
-		return err
-	}
-	var remote *updated.ControlError
-	if errors.As(err, &remote) {
-		switch remote.Code {
-		case "installation_pending":
-			return commandRejection{reason: commandRejectUpdateUnpaired}
-		case "custom_installation":
-			return commandRejection{reason: commandRejectCustomUpdate}
-		case "release_quarantined":
-			return commandRejection{reason: commandRejectReleaseQuarantined, cause: err}
-		case "activation_pending":
-			return commandRejection{reason: commandRejectUpdateBusy, cause: err}
-		}
-	}
-	if errors.As(err, &remote) && openConnectionsRefusal(remote) {
-		return updateOpenConnectionsRefusal{message: remote.Message}
-	}
-	return fmt.Errorf("%s: %w", operation, err)
-}
-
-// updateOpenConnectionsRefusal is an update refused because SSH connections or access forwards are
-// open. Nothing was changed; the message says how many are open and that --force ends them.
-type updateOpenConnectionsRefusal struct{ message string }
-
-func (e updateOpenConnectionsRefusal) Error() string { return e.message }
-
-// openConnectionsRefusal reports an update the updater refused because SSH connections or access
-// forwards are open; its message already says how many and what to do.
-func openConnectionsRefusal(failure *updated.ControlError) bool {
-	return failure != nil && failure.Code == "active_terminal_sessions" && strings.HasPrefix(failure.Message, "Paperboat is busy:")
 }

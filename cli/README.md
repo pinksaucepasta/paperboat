@@ -332,10 +332,9 @@ server without downloading another runtime. Downloaded updates require TUF
 verification; local/custom builds do not use the official update feed. Official installations
 enable automatic updates at 04:00 local time by default; change the schedule with
 `pb update settings --time 22:15` or disable it with `--auto=false`.
-Use `pb update` for an official update, or `pb update --from <path-or-https-url>`
-to install a supplied executable or package through the same native installer.
-An authenticated `.pb-update` bundle supports official offline installation; bare
-supplied executables remain custom builds. Existing terminal sessions and established
+Use `pb update` for an official update, or `pb update --from <path>` to install a pb
+executable or an official `.pb-update` bundle (`pb update bundle`, for offline machines)
+from this computer through the same service. Existing terminal sessions and established
 managed SSH connections retain their owners while new work uses the updated runtime.
 Finite operations finish before replacement, and previews and tunnels restart.
 The initial migration from an older runtime requires its existing work to stop.
