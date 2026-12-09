@@ -34,10 +34,11 @@ func Sign(key ed25519.PrivateKey, kid, typ string, claims any) string {
 	return unsigned + "." + base64.RawURLEncoding.EncodeToString(ed25519.Sign(key, []byte(unsigned)))
 }
 
-// CASet is a CA set for machineID at generation, valid for an hour from now.
+// CASet is a CA set for machineID at generation, valid for an hour from now, owned by account user_1 (the claim
+// requires an owner account).
 func CASet(machineID string, generation, version uint64, keys, revoked []string) wire.CASetClaims {
 	now := time.Now()
-	return wire.CASetClaims{Type: wire.CASetClaimType, MachineID: machineID, MachineGeneration: generation, Principal: "pb:" + machineID,
+	return wire.CASetClaims{Type: wire.CASetClaimType, MachineID: machineID, MachineGeneration: generation, OwnerAccountID: "user_1", Principal: "pb:" + machineID,
 		Keys: keys, RevokedKeyIDs: revoked, Version: version, IssuedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix()}
 }
 
