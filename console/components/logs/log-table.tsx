@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 
-export type LogQuery<Page> = UseInfiniteQueryResult<InfiniteData<Page, string>>
+export type LogQuery<Page> = UseInfiniteQueryResult<InfiniteData<Page, unknown>>
 
 /** A column: its header text and the classes its header, cells and loading cell share. */
 export type LogColumn = { title: string; className?: string; bar?: string } | false

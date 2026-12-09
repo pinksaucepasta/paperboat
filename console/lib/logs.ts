@@ -117,18 +117,18 @@ const time = (value: string | null) => (value && !Number.isNaN(Date.parse(value)
 
 /** The filters in a URL; anything unknown reads as its default (the URL can say anything). */
 export function readLogFilters(params: URLSearchParams): LogFilters {
-  const range = oneOf(logRanges, params.get("range"), "all")
+  const range = oneOf<LogRange>(logRanges, params.get("range"), "all")
   return {
-    view: oneOf(logViews, params.get("view"), "activity"),
+    view: oneOf<LogView>(logViews, params.get("view"), "activity"),
     member: params.get("member") ?? "",
     range,
     since: range === "custom" ? time(params.get("since")) : "",
     until: range === "custom" ? time(params.get("until")) : "",
     denied: params.get("result") === "denied",
-    area: oneOf(activityAreas, params.get("area"), "all"),
+    area: oneOf<ActivityArea>(activityAreas, params.get("area"), "all"),
     action: params.get("action") ?? "",
     q: params.get("q") ?? "",
-    protocol: oneOf(protocols, params.get("protocol"), "all"),
+    protocol: oneOf<Protocol>(protocols, params.get("protocol"), "all"),
   }
 }
 
@@ -303,7 +303,7 @@ export function reasonText(code: string | undefined) {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-export const protocolText = (protocol: string) => protocols[oneOf(protocols, protocol, "unknown")]
+export const protocolText = (protocol: string) => protocols[oneOf<Protocol>(protocols, protocol, "unknown")]
 
 /** How a connection travelled; "" when not known. */
 export function pathText(path: Flow["path"]) {
