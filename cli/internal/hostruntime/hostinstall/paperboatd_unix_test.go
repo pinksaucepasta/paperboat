@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
@@ -462,10 +463,15 @@ func TestFailedReinstallStartsThePreviousServiceOnItsOwnFiles(t *testing.T) {
 		}
 		return run(ctx, name, args...)
 	}
+	readyAfterRestart := false
 	h.ready = func(context.Context) error {
+		if failing && len(startedOn) > 0 {
+			readyAfterRestart = true // B5: the restored service is waited for
+		}
 		failing = true
 		return errors.New("not ready")
 	}
+	h.readyWait = 300 * time.Millisecond
 	*commands = nil
 	if err := h.install(context.Background(), ServiceRequest{Executable: newer, ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "2"}}, loginAccount, nil); err == nil {
 		t.Fatal("reinstall did not fail")
@@ -473,8 +479,8 @@ func TestFailedReinstallStartsThePreviousServiceOnItsOwnFiles(t *testing.T) {
 	if len(startedOn) != 1 || strings.Contains(startedOn[0], "newer") || !strings.Contains(startedOn[0], `"version": "1"`) {
 		t.Fatalf("the previous service was started on %q", startedOn)
 	}
-	if last := (*commands)[len(*commands)-1]; last != "systemctl restart paperboatd.service" {
-		t.Fatalf("rollback did not end by starting the previous service: %q", *commands)
+	if last := (*commands)[len(*commands)-1]; last != "systemctl restart paperboatd.service" || !readyAfterRestart {
+		t.Fatalf("rollback did not end by starting the previous service and waiting for it (waited %v): %q", readyAfterRestart, *commands)
 	}
 }
 
@@ -605,5 +611,19 @@ func TestFailedDarwinFirstInstallRemovesTheLinkAndTheFoldersItCreated(t *testing
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s left after a failed first install: %v", path, err)
 		}
+	}
+}
+
+// B3 (L6 e2e plan): an offline machine (the owner's `pb service stop`, signed out) has no host child to wait for;
+// paperboatd answering is ready enough, or pb install over it could never succeed.
+func TestReadyAcceptsAnOfflineMachine(t *testing.T) {
+	if err := readyFrom(adminapi.Status{Online: false}); err != nil {
+		t.Fatalf("an offline machine is never ready: %v", err)
+	}
+	if err := readyFrom(adminapi.Status{Online: true}); err == nil {
+		t.Fatal("an online machine without a ready host child counted as ready")
+	}
+	if err := readyFrom(adminapi.Status{Online: true, HostReady: true}); err != nil {
+		t.Fatal(err)
 	}
 }

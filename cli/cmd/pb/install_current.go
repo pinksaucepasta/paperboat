@@ -2,17 +2,16 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"runtime"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
-	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
@@ -36,6 +35,11 @@ var installedCurrent = sameBuildActive
 // sameBuildActive asks the updater, the daemon and hostd. Anything it cannot read means "not current": install as
 // before, so a reinstall still repairs.
 func sameBuildActive(ctx context.Context, source installsource.Source) bool {
+	if runtime.GOOS != "windows" {
+		return serviceRunsBuild(ctx, source, serviceStatus, func(source installsource.Source) bool {
+			return source.Verify(service.PaperboatdServiceBinary(runtime.GOOS)) == nil
+		})
+	}
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second) // the sum of each probe's own bound (updater 5 s, hostd retries 6 s, ...)
 	defer cancel()
 	snapshot, snapshotErr := updateDependenciesOf(ctx).daemonSnapshot(ctx)
@@ -50,10 +54,7 @@ func sameBuildActive(ctx context.Context, source installsource.Source) bool {
 		response, err = client.Status(ctx)
 	}
 	if err != nil {
-		// A never-paired install runs only the daemon (no updater, no serving hostd until pairing): its installed file
-		// decides. Pairing writes the machine registration; a paired machine without its updater is repaired instead.
-		return snapshotErr == nil && healthErr == nil && !health.Answering && !machineRegistered() &&
-			neverPaired(source, snapshot, installedBinaryMatches)
+		return false
 	}
 	// The owner's `pb service stop` leaves no daemon to ask; installing the same build again changes nothing there either.
 	ownerStopped := snapshotErr != nil && daemoncmd.OwnerStopped(ctx)
@@ -61,6 +62,29 @@ func sameBuildActive(ctx context.Context, source installsource.Source) bool {
 		return false
 	}
 	return activeAndHealthy(source, response, snapshot, ownerStopped, hostdVersion, runtime.GOOS)
+}
+
+// serviceRunsBuild (Linux, macOS): paperboatd answers on its admin socket, runs source's version with its host child
+// ready (or the machine switched off), and the installed binary is source's bytes. Anything it cannot read means
+// "not current": install as before, so a reinstall still repairs.
+func serviceRunsBuild(ctx context.Context, source installsource.Source, status func(context.Context) (adminapi.Status, error), installed func(installsource.Source) bool) bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	current, err := status(ctx)
+	return err == nil && source.SHA256 != "" && current.Version == source.Version && (current.HostReady || !current.Online) && installed(source)
+}
+
+// serviceStatus is paperboatd's OpStatus (any local account may read it).
+func serviceStatus(ctx context.Context) (adminapi.Status, error) {
+	var status adminapi.Status
+	response, err := adminapi.Call(ctx, adminapi.Request{Op: adminapi.OpStatus})
+	if err != nil {
+		return status, err
+	}
+	if !response.OK {
+		return status, errors.New(response.Error)
+	}
+	return status, json.Unmarshal(response.Result, &status)
 }
 
 // activeAndHealthy: the updater's active build is exactly source (its bytes, distribution and update policy where
@@ -104,29 +128,4 @@ func writeAlreadyCurrent(command *cobra.Command, installed string, actual instal
 	}
 	_, err := fmt.Fprintf(command.OutOrStdout(), "Paperboat %s is already installed; nothing changed.\n", actual.Version)
 	return err
-}
-
-// neverPaired: the daemon of this build waits for a sign-in and the installed pb is source's exact bytes.
-// shortcut: the recorded distribution is not compared (only root reads it), so `pb install` then `pb update --from`
-// of the same file on an unpaired machine keeps the first one's update policy; compare it once the pending install's
-// record is readable without the updater.
-func neverPaired(source installsource.Source, snapshot localapi.Snapshot, matches func(installsource.Source) bool) bool {
-	return runtime.GOOS != "windows" && snapshot.DaemonState == "awaiting_enrollment" && snapshot.DaemonVersion == source.Version &&
-		matches(source)
-}
-
-// installedBinaryMatches: the installed pb is source's bytes.
-func installedBinaryMatches(source installsource.Source) bool {
-	layout, err := service.DefaultLayout(runtime.GOOS)
-	return err == nil && source.Verify(layout.Binary) == nil
-}
-
-// machineRegistered: pairing has written this account's machine registration (or it cannot be told).
-func machineRegistered() bool {
-	root, err := helperconfig.DefaultStateRoot(os.Getenv)
-	if err != nil {
-		return true
-	}
-	_, err = os.Lstat(filepath.Join(root, "machine-registration.json"))
-	return !errors.Is(err, os.ErrNotExist)
 }

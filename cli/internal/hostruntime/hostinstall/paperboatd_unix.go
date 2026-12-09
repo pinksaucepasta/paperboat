@@ -236,7 +236,13 @@ func hostReady(ctx context.Context) error {
 	if err := json.Unmarshal(response.Result, &status); err != nil {
 		return fmt.Errorf("paperboatd status: %w", err)
 	}
-	if !status.HostReady {
+	return readyFrom(status)
+}
+
+// readyFrom: the host child answers, or the machine is switched off (`pb service stop`, signed out): paperboatd
+// answering is then all an install can wait for, and installing over an offline machine must succeed.
+func readyFrom(status adminapi.Status) error {
+	if !status.HostReady && status.Online {
 		return errors.New("the Paperboat service is running but its host process is not ready yet")
 	}
 	return nil
@@ -282,7 +288,12 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	baseExisted, runExisted := exists(statedir.Base()), exists(statedir.RunDir())
 	if exists(h.unitPath) && exists(h.binary) {
 		// Undone last, after every file is back: the previous installation runs again on its own binary and record.
-		changes = append(changes, installChange{"the previous service", h.startUnit})
+		changes = append(changes, installChange{"the previous service", func(ctx context.Context) error {
+			if err := h.startUnit(ctx); err != nil {
+				return err
+			}
+			return h.waitReady(ctx)
+		}})
 	}
 	if !runExisted {
 		changes = append(changes, installChange{statedir.RunDir(), func(context.Context) error { return removeTree(statedir.RunDir()) }})
