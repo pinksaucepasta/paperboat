@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"golang.org/x/sys/unix"
 
@@ -22,17 +21,18 @@ type dirSpec struct {
 	mode     uint32
 }
 
-// Ensure creates the state layout for the install record and repairs ownership and modes:
+// Ensure is paperboatd's part of the layout (root, at every start and after set-user):
 //
 //	Base()        root 0755
 //	root/         root 0700
-//	user/         login user 0700, with config/ runtime/ logs/ (login user 0700)
-//	RunDir()      root 0755, with user/ (login user 0755: the host child creates the work socket there)
+//	user/         login user 0700 (only the directory itself: created and fchowned by fd, nothing inside is touched)
+//	RunDir()      root 0755
+//	RunDir()/user login user 0700 (the host child creates the work socket there)
 //
-// No component is followed if it is a symbolic link: every directory below the parent of Base() (and of RunDir())
-// is created with mkdirat and opened with O_NOFOLLOW relative to its already opened parent, and ownership and mode
-// are set on the opened descriptor, so a login user who owns user/ cannot redirect a chown of root's to another
-// path. A directory owned by an account other than root or (for user/) the login user is refused, not taken over.
+// No component is followed if it is a symbolic link: each directory is created with mkdirat and opened with
+// O_NOFOLLOW relative to its already opened parent, and owner and mode are set on the opened descriptor. A
+// directory owned by an account other than root or its intended owner is refused, not taken over. What is inside
+// user/ is the login user's: UserDirEnsure and UserDirWipe run as that user (pb daemon __userdir).
 //
 // In user mode (no root) the login user is the process itself: everything is owned by it and nothing is chowned.
 func Ensure(record Install) error {
@@ -52,17 +52,7 @@ func Ensure(record Install) error {
 		return err
 	}
 	defer unix.Close(base)
-	if err := ensureChildren(base, Base(), rootUID, []dirSpec{{"root", rootUID, rootGID, 0o700}}); err != nil {
-		return err
-	}
-	user, err := ensureDir(base, Base(), dirSpec{"user", userUID, userGID, 0o700}, rootUID)
-	if err != nil {
-		return err
-	}
-	defer unix.Close(user)
-	if err := ensureChildren(user, UserDir(), rootUID, []dirSpec{
-		{"config", userUID, userGID, 0o700}, {"runtime", userUID, userGID, 0o700}, {"logs", userUID, userGID, 0o700},
-	}); err != nil {
+	if err := ensureChildren(base, Base(), rootUID, []dirSpec{{"root", rootUID, rootGID, 0o700}, {"user", userUID, userGID, 0o700}}); err != nil {
 		return err
 	}
 	run, err := openBaseDir(RunDir(), rootUID, rootGID, 0o755)
@@ -70,7 +60,42 @@ func Ensure(record Install) error {
 		return err
 	}
 	defer unix.Close(run)
-	return ensureChildren(run, RunDir(), rootUID, []dirSpec{{"user", userUID, userGID, 0o755}})
+	return ensureChildren(run, RunDir(), rootUID, []dirSpec{{"user", userUID, userGID, 0o700}})
+}
+
+// UserDirEnsure creates config/, runtime/ and logs/ inside user/. It runs as the login user (pb daemon __userdir
+// ensure), never as root: user/ must already exist and belong to this process (Ensure made it).
+func UserDirEnsure() error {
+	self, group := os.Geteuid(), os.Getegid()
+	user, err := openOwnDir(UserDir(), self)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(user)
+	return ensureChildren(user, UserDir(), self, []dirSpec{
+		{"config", self, group, 0o700}, {"runtime", self, group, 0o700}, {"logs", self, group, 0o700},
+	})
+}
+
+// openOwnDir opens path without following a final link and requires it to be a directory owned by uid.
+func openOwnDir(path string, uid int) (int, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		if errors.Is(err, unix.ELOOP) || errors.Is(err, unix.ENOTDIR) {
+			return -1, fmt.Errorf("%s is not a directory (a link or a file is in its place)", path)
+		}
+		return -1, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		unix.Close(fd)
+		return -1, &os.PathError{Op: "stat", Path: path, Err: err}
+	}
+	if int(stat.Uid) != uid {
+		unix.Close(fd)
+		return -1, fmt.Errorf("%s belongs to uid %d, not to this account (uid %d)", path, stat.Uid, uid)
+	}
+	return fd, nil
 }
 
 // openBaseDir creates path (its parent must exist and is trusted as a system directory) and opens it without
@@ -142,41 +167,111 @@ func ensureDir(parent int, parentPath string, spec dirSpec, rootUID int) (int, e
 	return fd, nil
 }
 
-// ChownToUser gives path, and every directory between UserDir() and path that root created, to the login user.
-// A CLI running as root (sudo pb ...) that writes a file under user/ calls it after the write, so the host child,
-// which runs as the login user, can read and replace it. Paths outside UserDir() are refused. Symbolic links are
-// never followed: a link is re-owned itself (lchown) and the walk does not continue through it. It does nothing
-// when the process is not root or in user mode.
-func ChownToUser(path string) error {
-	if os.Geteuid() != 0 || usermode.Enabled() {
+// ChownToUser changes user/ and RunDir()/user to the account in to (set-user only; root). It walks user/ by
+// descriptor: every directory is opened with O_NOFOLLOW relative to its parent and checked to be the entry that
+// was listed, symbolic links are never followed or re-owned, and only directories and regular files with a single
+// link are changed (a hard link the login user made to another file is skipped). Run Ensure afterwards.
+func ChownToUser(to Install) error {
+	if usermode.Enabled() {
 		return nil
 	}
-	rel, err := userRelative(path)
-	if err != nil {
-		return err
+	if to.UID < 0 || to.GID < 0 || to.LoginUser == "" {
+		return fmt.Errorf("the new install record has no account id")
 	}
-	record, err := ReadInstall()
-	if err != nil {
-		return err
-	}
-	if record.UID < 0 || record.GID < 0 {
-		return fmt.Errorf("the install record has no account id for %s", record.LoginUser)
-	}
-	current := UserDir()
-	for _, part := range strings.Split(rel, string(filepath.Separator)) {
-		current = filepath.Join(current, part)
-		var stat unix.Stat_t
-		if err := unix.Lstat(current, &stat); err != nil {
-			return &os.PathError{Op: "lstat", Path: current, Err: err}
+	for _, path := range []string{UserDir(), filepath.Join(RunDir(), "user")} {
+		fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if errors.Is(err, unix.ENOENT) {
+			continue
 		}
-		if stat.Uid == 0 {
-			if err := unix.Lchown(current, record.UID, record.GID); err != nil {
-				return &os.PathError{Op: "lchown", Path: current, Err: err}
+		if err != nil {
+			return &os.PathError{Op: "open", Path: path, Err: err}
+		}
+		err = chownTree(fd, path, to.UID, to.GID, 0)
+		unix.Close(fd)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// chownTreeDepth bounds the walk; user/ is never this deep.
+const chownTreeDepth = 64
+
+func chownTree(dir int, path string, uid, gid, depth int) error {
+	if depth > chownTreeDepth {
+		return fmt.Errorf("%s is nested too deeply", path)
+	}
+	if err := unix.Fchown(dir, uid, gid); err != nil {
+		return &os.PathError{Op: "chown", Path: path, Err: err}
+	}
+	listing, err := unix.Dup(dir)
+	if err != nil {
+		return err
+	}
+	file := os.NewFile(uintptr(listing), path)
+	entries, err := file.ReadDir(-1)
+	file.Close()
+	if err != nil {
+		return &os.PathError{Op: "readdir", Path: path, Err: err}
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		child := filepath.Join(path, name)
+		var listed unix.Stat_t
+		if err := unix.Fstatat(dir, name, &listed, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			if errors.Is(err, unix.ENOENT) {
+				continue
+			}
+			return &os.PathError{Op: "lstat", Path: child, Err: err}
+		}
+		switch listed.Mode & unix.S_IFMT {
+		case unix.S_IFDIR:
+			fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+			if err != nil {
+				return &os.PathError{Op: "open", Path: child, Err: err}
+			}
+			if err := sameEntry(fd, listed, child); err != nil {
+				unix.Close(fd)
+				return err
+			}
+			err = chownTree(fd, child, uid, gid, depth+1)
+			unix.Close(fd)
+			if err != nil {
+				return err
+			}
+		case unix.S_IFREG:
+			if listed.Nlink != 1 {
+				continue
+			}
+			fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
+			if err != nil {
+				return &os.PathError{Op: "open", Path: child, Err: err}
+			}
+			var opened unix.Stat_t
+			err = unix.Fstat(fd, &opened)
+			if err == nil && (opened.Mode&unix.S_IFMT != unix.S_IFREG || opened.Nlink != 1 || opened.Ino != listed.Ino || opened.Dev != listed.Dev) {
+				err = fmt.Errorf("%s changed while it was re-owned", child)
+			}
+			if err == nil {
+				err = unix.Fchown(fd, uid, gid)
+			}
+			unix.Close(fd)
+			if err != nil {
+				return &os.PathError{Op: "chown", Path: child, Err: err}
 			}
 		}
-		if stat.Mode&unix.S_IFMT == unix.S_IFLNK {
-			return nil
-		}
+	}
+	return nil
+}
+
+func sameEntry(fd int, listed unix.Stat_t, path string) error {
+	var opened unix.Stat_t
+	if err := unix.Fstat(fd, &opened); err != nil {
+		return &os.PathError{Op: "stat", Path: path, Err: err}
+	}
+	if opened.Ino != listed.Ino || opened.Dev != listed.Dev {
+		return fmt.Errorf("%s changed while it was re-owned", path)
 	}
 	return nil
 }

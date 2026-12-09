@@ -158,10 +158,7 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, stdo
 		if err == nil && args[0] == "install-supplied" {
 			err = ensureSystemCommandLink(systemCommandDirectory)
 		}
-		if err == nil && args[0] != "commit-supplied" {
-			// The daemon restarts on the supplied (or, on rollback, the restored) binary.
-			err = hostinstall.InstallSuppliedOperatorServices(ctx, request, args[0], operatorCallerUID())
-		}
+		// TODO(l9-p5): restart paperboatd on the supplied (or restored) binary; the operator units are gone.
 		return err
 	}
 	if args[0] == "uninstall" {
@@ -184,24 +181,9 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, stdo
 	return ensureSystemCommandLink(systemCommandDirectory)
 }
 
-// withOperatorServices writes the local daemon and config sync units for the recorded operator once the
-// root step that writes hostd and the updater has succeeded.
-func withOperatorServices(ctx context.Context, err error) error {
-	if err != nil {
-		return err
-	}
-	return installOperatorServices(ctx, operatorCallerUID())
-}
-
-var installOperatorServices = hostinstall.InstallOperatorServices
-
-// operatorCallerUID is the uid the sudo helper named, or -1 when root ran the step directly.
-func operatorCallerUID() int {
-	if os.Getenv("PAPERBOAT_INVOKING_UID") == "" {
-		return -1
-	}
-	return invokingServiceUID()
-}
+// withOperatorServices used to write the operator's units after a root install step.
+// TODO(l9-p5): the one paperboatd unit is written by the installer.
+func withOperatorServices(_ context.Context, err error) error { return err }
 
 // withInstallInventory ends a root install operation, failed or not, with the
 // install inventory; the operation's own failure stays first.

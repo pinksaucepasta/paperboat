@@ -24,9 +24,6 @@ func suppliedInstallTimeout(platform string) time.Duration {
 func platformInstallCommand() *cobra.Command {
 	command := &cobra.Command{Use: "install", Short: "Install this executable and its local service", Args: commandArgs(cobra.NoArgs), SilenceUsage: true, SilenceErrors: true,
 		RunE: func(c *cobra.Command, _ []string) error {
-			if err := macRootRunsAsSudoUser(runtime.GOOS, os.Geteuid()); err != nil {
-				return err
-			}
 			if err := refuseRecipeInstallWithoutRoot(c); err != nil {
 				return err
 			}

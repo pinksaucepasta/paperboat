@@ -17,14 +17,14 @@ import (
 //
 //	Base()  SYSTEM + Administrators full control; the login user may list and traverse it (this folder only)
 //	root\   SYSTEM + Administrators only
-//	user\   SYSTEM + Administrators + the login user, inherited by config\ runtime\ logs\ and every file
+//	user\   SYSTEM + Administrators + the login user, inherited by everything inside (made by UserDirEnsure)
 func baseDACL(userSID string) string {
 	return "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200a9;;;" + userSID + ")"
 }
 
 const rootDACL = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 
-// Ensure creates Base(), root\ and user\ (with config\ runtime\ logs\) and sets their protected DACLs. A link or
+// Ensure creates Base(), root\ and user\ (nothing inside it) and sets their protected DACLs. A link or
 // junction in place of any of them is refused, and so is a directory whose owner is not SYSTEM or Administrators
 // (another account created it first). Named pipes replace RunDir() on Windows, so it is not created.
 func Ensure(record Install) error {
@@ -50,9 +50,30 @@ func Ensure(record Install) error {
 			return err
 		}
 	}
+	return nil
+}
+
+// UserDirEnsure creates config\ runtime\ logs\ inside user\; it runs as the login user (pb daemon __userdir
+// ensure). They inherit user\'s DACL.
+func UserDirEnsure() error {
+	info, err := os.Lstat(UserDir())
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+		return fmt.Errorf("%s is not a directory", UserDir())
+	}
 	for _, name := range []string{"config", "runtime", "logs"} {
-		if err := ensureWindowsDir(filepath.Join(UserDir(), name)); err != nil {
+		path := filepath.Join(UserDir(), name)
+		if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 			return err
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			return fmt.Errorf("%s is not a directory (a link or a file is in its place)", path)
 		}
 	}
 	return nil
@@ -101,9 +122,15 @@ func setProtectedDACL(path, sddl string) error {
 	return nil
 }
 
-// ChownToUser does nothing on Windows: user\ grants the login user full control and every file below inherits it.
-// The path must still be inside UserDir().
-func ChownToUser(path string) error {
-	_, err := userRelative(path)
-	return err
+// ChownToUser gives user\ to the account in to (set-user only): the protected DACL names the new SID, and every
+// file below inherits it.
+func ChownToUser(to Install) error {
+	sid, err := windows.StringToSid(to.SID)
+	if err != nil || !sid.IsValid() {
+		return fmt.Errorf("the new install record has no valid account SID")
+	}
+	if err := setProtectedDACL(Base(), baseDACL(sid.String())); err != nil {
+		return err
+	}
+	return setProtectedDACL(UserDir(), windowssecurity.OwnerFullControlDirectoryDACL(sid.String()))
 }
