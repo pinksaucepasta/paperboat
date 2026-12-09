@@ -678,7 +678,7 @@ func (c *Client) Busy(ctx context.Context) (LocalBusy, error) {
 }
 
 // RecipeEnroll asks the host child to enroll this machine with the recipe session and root's recipe key (paperboatd's
-// recipeenv Enroll). It takes minutes at most: ctx bounds it. The answer's unknown fields are ignored.
+// recipeenv Enroll). The enroll limit bounds it, not the client's short timeout. The answer's unknown fields are ignored.
 func (c *Client) RecipeEnroll(ctx context.Context, value RecipeEnrollRequest) (RecipeEnrollResult, error) {
 	if !validRecipeEnrollRequest(value) {
 		return RecipeEnrollResult{}, ErrInvalidConfig
@@ -687,6 +687,8 @@ func (c *Client) RecipeEnroll(ctx context.Context, value RecipeEnrollRequest) (R
 	if err != nil || len(body) > recipeEnrollMaxBytes {
 		return RecipeEnrollResult{}, ErrInvalidConfig
 	}
+	ctx, cancel := context.WithTimeout(ctx, RecipeEnrollLimit+recipeEnrollAnswerSlack)
+	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://paperboat.local/v1/local/recipe/enroll", bytes.NewReader(body))
 	if err != nil {
 		return RecipeEnrollResult{}, err

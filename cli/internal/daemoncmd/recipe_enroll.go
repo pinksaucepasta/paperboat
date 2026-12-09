@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -18,9 +17,6 @@ import (
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 )
 
-// recipeEnrollLimit bounds one recipe enrollment: the sign-in, then setup with its runtime download.
-const recipeEnrollLimit = 10 * time.Minute
-
 // recipeEnrollment runs one recipe enrollment at a time; a second waits only as long as its own request may.
 var recipeEnrollment = make(chan struct{}, 1)
 
@@ -28,6 +24,7 @@ var recipeEnrollment = make(chan struct{}, 1)
 type recipeEnrollSteps struct {
 	loadConfig func() (*config.Config, error)
 	signIn     func(context.Context, *config.Config, clientapi.TokenSet) error
+	signOut    func(context.Context, *config.Config) error
 	saveKey    func(*config.Config, recipekey.File) ([]byte, error)
 	setup      func(context.Context) error
 	identity   func() (machineID, publicKey string, err error)
@@ -40,7 +37,7 @@ type recipeEnrollSteps struct {
 // machine already added only stores the key and answers, so binding again does not enroll again. The pbr_ token never
 // reaches this process.
 func hostChildRecipeEnroll(steps recipeEnrollSteps) func(context.Context, localapi.RecipeEnrollRequest) (localapi.RecipeEnrollResult, error) {
-	return func(ctx context.Context, request localapi.RecipeEnrollRequest) (localapi.RecipeEnrollResult, error) {
+	return func(ctx context.Context, request localapi.RecipeEnrollRequest) (_ localapi.RecipeEnrollResult, resultErr error) {
 		if request.RecipeKey.TokenID == "" || len(request.RecipeKey.PrivateKey) == 0 {
 			return localapi.RecipeEnrollResult{}, errors.New("the recipe key is incomplete")
 		}
@@ -50,7 +47,7 @@ func hostChildRecipeEnroll(steps recipeEnrollSteps) func(context.Context, locala
 		case <-ctx.Done():
 			return localapi.RecipeEnrollResult{}, errors.New("another recipe pairing is still running; try again when it ends")
 		}
-		ctx, cancel := context.WithTimeout(ctx, recipeEnrollLimit)
+		ctx, cancel := context.WithTimeout(ctx, localapi.RecipeEnrollLimit)
 		defer cancel()
 		cfg, err := steps.loadConfig()
 		if err != nil {
@@ -65,9 +62,20 @@ func hostChildRecipeEnroll(steps recipeEnrollSteps) func(context.Context, locala
 			// Until setup finished, the parts waiting for an enrolled machine keep waiting.
 			recipeEnrolling.Store(true)
 			defer recipeEnrolling.Store(false)
+			allowFileFallback := cfg.Auth.AllowFileFallback
 			if err = steps.signIn(ctx, cfg, request.Session); err != nil {
 				return localapi.RecipeEnrollResult{}, err
 			}
+			// A pairing that failed after the sign-in leaves no signed-in machine that was never added.
+			defer func() {
+				if resultErr == nil {
+					return
+				}
+				cfg.Auth.AllowFileFallback = allowFileFallback
+				if err := steps.signOut(ctx, cfg); err != nil {
+					resultErr = errors.Join(resultErr, fmt.Errorf("sign the failed recipe pairing out: %w", err))
+				}
+			}()
 		}
 		// Root's key is stored as is, on a machine already added too, so both copies always hold the same key.
 		machinePublic, err := steps.saveKey(cfg, request.RecipeKey)
@@ -114,6 +122,13 @@ func productionRecipeEnrollSteps(loadConfig func() (*config.Config, error), exec
 				return err
 			}
 			return recipeenroll.CompleteSignIn(ctx, cfg, store, session, nil)
+		},
+		signOut: func(ctx context.Context, cfg *config.Config) error {
+			store, err := config.ProfileStoreFor(cfg)
+			if err != nil {
+				return err
+			}
+			return recipeenroll.SignOut(ctx, cfg, store, nil)
 		},
 		saveKey: recipeenroll.SaveKey,
 		setup: func(ctx context.Context) error {

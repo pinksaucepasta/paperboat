@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"os"
 	"testing"
 
@@ -68,5 +69,49 @@ func TestHostChildRecipeEnrollSignsInSetsUpAndAnswersOnce(t *testing.T) {
 	}
 	if _, err := enroll(t.Context(), localapi.RecipeEnrollRequest{Session: session}); err == nil {
 		t.Fatal("a request without a recipe key was accepted")
+	}
+}
+
+// A pairing that fails after the sign-in (the key save or setup) signs that session out again with the
+// configuration's file-fallback choice as it was; a failed sign-in leaves the store alone.
+func TestHostChildRecipeEnrollSignsAFailedPairingOut(t *testing.T) {
+	session := clientapi.TokenSet{AccessToken: "at", RefreshToken: "rt", TokenType: "Bearer", ExpiresIn: 600, CLIClientSessionID: "cs_1", Scope: "recipe"}
+	key := recipekey.File{TokenID: "abcdefgh23", PrivateKey: bytes.Repeat([]byte{5}, 32), Machine: bytes.Repeat([]byte{9}, 32)}
+	failure := errors.New("step failed")
+	for _, failing := range []string{"signIn", "saveKey", "setup"} {
+		signOuts := 0
+		steps := recipeEnrollSteps{
+			loadConfig: func() (*config.Config, error) { return &config.Config{ServerURL: "https://api.example.test"}, nil },
+			signIn: func(_ context.Context, cfg *config.Config, _ clientapi.TokenSet) error {
+				cfg.Auth.AllowFileFallback = true
+				if failing == "signIn" {
+					return failure
+				}
+				return nil
+			},
+			signOut: func(_ context.Context, cfg *config.Config) error {
+				signOuts++
+				if cfg.Auth.AllowFileFallback {
+					t.Errorf("%s: signed out with the sign-in's file fallback still set", failing)
+				}
+				return nil
+			},
+			saveKey: func(*config.Config, recipekey.File) ([]byte, error) {
+				if failing == "saveKey" {
+					return nil, failure
+				}
+				return bytes.Repeat([]byte{4}, 32), nil
+			},
+			setup:    func(context.Context) error { return failure },
+			identity: func() (string, string, error) { return "", "", os.ErrNotExist },
+		}
+		_, err := hostChildRecipeEnroll(steps)(t.Context(), localapi.RecipeEnrollRequest{Session: session, RecipeKey: key})
+		want := 1
+		if failing == "signIn" {
+			want = 0
+		}
+		if !errors.Is(err, failure) || signOuts != want {
+			t.Fatalf("%s failing: err=%v, sign-outs %d; want the step's error and %d", failing, err, signOuts, want)
+		}
 	}
 }

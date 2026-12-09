@@ -930,15 +930,16 @@ func (s *Server) transfers() *atomic.Int64 {
 // recipeEnrollMaxBytes bounds the enroll body: a session and a recipe key.
 const recipeEnrollMaxBytes = 16 << 10
 
-// recipeEnroll is POST /v1/local/recipe/enroll: the login user's own host child, asked by paperboatd (root) or the
-// login user, never another account. The body holds a session and private keys: nothing here logs it.
+// recipeEnroll is POST /v1/local/recipe/enroll: the login user's own host child, asked only by paperboatd (root; the
+// same user in user mode). Another process of the login user could enroll the machine into its own account. The body
+// holds a session and private keys: nothing here logs it.
 func (s *Server) recipeEnroll(writer http.ResponseWriter, request *http.Request, requestID string, peer Peer) {
 	if request.Method != http.MethodPost || request.URL.RawQuery != "" || request.Header.Get("Content-Type") != "application/json" || request.ContentLength < 0 || request.ContentLength > recipeEnrollMaxBytes {
 		writeError(writer, http.StatusBadRequest, requestID, "invalid_request", "recipe enroll request is invalid")
 		return
 	}
-	if !s.ownsPeer(peer) && !peerIsRoot(peer) {
-		writeError(writer, http.StatusForbidden, requestID, "permission_denied", "recipe enrollment is for this account and the Paperboat service")
+	if !peerIsRoot(peer) {
+		writeError(writer, http.StatusForbidden, requestID, "permission_denied", "recipe enrollment is for the Paperboat service")
 		return
 	}
 	var value RecipeEnrollRequest
