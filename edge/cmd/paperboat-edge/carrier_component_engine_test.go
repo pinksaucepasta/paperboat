@@ -85,7 +85,7 @@ func TestRuntimeCarrierBecomesTheReplicaOfItsEngineTunnelRoutes(t *testing.T) {
 	}
 	defer routes.Close()
 	tcpAddress, quicAddress := dynamicCarrierListenAddresses(t)
-	assembly, closeService, err := newCarrierComponentWithTelemetry(
+	assembly, carrierService, err := newCarrierComponentWithTelemetry(
 		config.Deployment{CarrierTCPListenAddress: tcpAddress, CarrierQUICListenAddress: quicAddress, ControlInterval: time.Hour},
 		dynamicCarrierCertificate(t, "edge-carrier", nil, nil), durableExpected, nil,
 		routes, nil, nil, nil, nil, worker,
@@ -93,7 +93,7 @@ func TestRuntimeCarrierBecomesTheReplicaOfItsEngineTunnelRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeService()
+	defer carrierService.Close()
 	if err := assembly.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestRuntimeRouteAttachesWhenItsAdmissionArrivesAfterTheEngineCarrierConnect
 	}
 	defer routes.Close()
 	tcpAddress, quicAddress := dynamicCarrierListenAddresses(t)
-	assembly, closeService, err := newCarrierComponentWithTelemetry(
+	assembly, carrierService, err := newCarrierComponentWithTelemetry(
 		config.Deployment{CarrierTCPListenAddress: tcpAddress, CarrierQUICListenAddress: quicAddress, ControlInterval: time.Hour},
 		dynamicCarrierCertificate(t, "edge-carrier", nil, nil), durableExpected, nil,
 		routes, nil, nil, nil, nil, worker,
@@ -236,7 +236,7 @@ func TestRuntimeRouteAttachesWhenItsAdmissionArrivesAfterTheEngineCarrierConnect
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeService()
+	defer carrierService.Close()
 	if err := assembly.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

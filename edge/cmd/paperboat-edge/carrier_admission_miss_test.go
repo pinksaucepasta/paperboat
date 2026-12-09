@@ -117,14 +117,14 @@ func carrierAdmittedOnFirstDial(t *testing.T, pullDelay, observeDelay time.Durat
 	defer func() { _ = worker.Shutdown(context.Background()) }()
 	waitDynamicCondition(t, ctx, func() bool { source.mu.Lock(); defer source.mu.Unlock(); return source.pulls >= 1 })
 
-	component, closeService, err := newCarrierComponentWithTelemetry(
+	component, carrierService, err := newCarrierComponentWithTelemetry(
 		config.Deployment{CarrierTCPListenAddress: tcpAddress, CarrierQUICListenAddress: quicAddress, ControlInterval: time.Hour},
 		dynamicCarrierCertificate(t, "edge-carrier", nil, nil), nil, nil, nil, nil, nil, nil, nil, worker,
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeService()
+	defer carrierService.Close()
 	if err := component.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

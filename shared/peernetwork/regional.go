@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
 	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
 )
 
@@ -55,6 +56,10 @@ type RegionalNode struct {
 	CapacityObservedAt int64  `json:"capacity_observed_at"`
 	DrainDeadline      *int64 `json:"drain_deadline,omitempty"`
 	Hosting            string `json:"hosting,omitempty"`
+	// TunnelURL is the HTTPS carrier tunnel (carriertunnel.URL, target relay) through the edge on this relay's node, for
+	// networks whose TLS-inspecting firewall blocks QUIC and the pinned WSS; set only for a relay that shares its node
+	// with an edge. The same pinned TLS runs inside it, so it adds no trust.
+	TunnelURL string `json:"tunnel_url,omitempty"`
 }
 
 // DialHost is what the node is dialed at: its verified IPv4, else its IPv6, else its name.
@@ -116,6 +121,11 @@ func (c RegionalCandidates) Check(now time.Time) error {
 	for _, n := range c.Nodes {
 		if n.Hosting != "" && n.Hosting != HostingManaged && n.Hosting != HostingSelfHosted {
 			return invalid("regional candidate hosting")
+		}
+		if n.TunnelURL != "" {
+			if _, target, err := carriertunnel.ParseURL(n.TunnelURL); err != nil || target != carriertunnel.TargetRelay {
+				return invalid("regional candidate tunnel")
+			}
 		}
 		if n.TLSSPKISHA256 != "" {
 			pin, err := base64.RawURLEncoding.Strict().DecodeString(n.TLSSPKISHA256)

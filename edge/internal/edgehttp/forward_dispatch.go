@@ -161,6 +161,10 @@ type hostAdmission struct {
 // resolveHost decides how host is served from the current authority; false means it is denied (the connection is
 // dropped). It takes no connection and waits for nothing, so dispatch and Admit share it.
 func (l *SharedTLSListener) resolveHost(host string) (hostAdmission, bool) {
+	if host != "" && host == l.carrierTunnelHostname {
+		// The node's own tunnel name, like its infrastructure name: no route's decision or a control outage changes it.
+		return hostAdmission{https: true, infrastructureHTTPS: true}, true
+	}
 	ctx, cancel := context.WithTimeout(l.ctx, 2*time.Second)
 	decisions, err := l.authority.SnapshotForHost(ctx, host)
 	cancel()

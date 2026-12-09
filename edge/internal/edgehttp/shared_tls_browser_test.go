@@ -941,3 +941,55 @@ func TestSharedTLSListedPublicPreviewIsServedOnItsCarrier(t *testing.T) {
 		})
 	}
 }
+
+// The node's carrier tunnel name reaches this node's HTTPS handler without any route naming it and through a
+// control outage; the same name is not served when it is not the tunnel name.
+func TestSharedTLSCarrierTunnelNameIsServedHere(t *testing.T) {
+	const host = "eu-alpha.runtime.test"
+	for _, tunnel := range []string{host, ""} {
+		t.Run("tunnel="+tunnel, func(t *testing.T) {
+			clientTLS, serverTLS, _, _, _ := task24Certificates(t, host)
+			clientTLS.ServerName = host
+			raw, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
+			defer registry.Close()
+			authority := &sharedTLSOutageAuthority{}
+			authority.unavailable.Store(true)
+			manager, err := NewPublicTCPListeners(PublicTCPListenerConfig{ListenHost: "127.0.0.1", InfrastructureHostname: "infrastructure.test", CarrierTunnelHostname: tunnel, Authority: authority, Routes: registry})
+			if err != nil {
+				raw.Close()
+				t.Fatal(err)
+			}
+			shared, err := manager.WrapTLSListener(raw, func(string) bool { return false }, func(string) bool { return false })
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer shared.Close()
+			server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "ready") })}
+			defer server.Close()
+			go server.ServeTLS(shared, "", "")
+			transport := &http.Transport{TLSClientConfig: clientTLS, DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, raw.Addr().String())
+			}}
+			defer transport.CloseIdleConnections()
+			response, err := (&http.Client{Transport: transport, Timeout: exchangeBudget}).Get("https://" + host + "/")
+			if tunnel == "" {
+				if err == nil {
+					response.Body.Close()
+					t.Fatal("a name with no route and no tunnel reached the HTTPS handler")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("tunnel name during a control outage: %v", err)
+			}
+			defer response.Body.Close()
+			if body, _ := io.ReadAll(response.Body); string(body) != "ready" {
+				t.Fatalf("tunnel name answered %q, want this node's HTTPS handler", body)
+			}
+		})
+	}
+}

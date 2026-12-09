@@ -129,7 +129,7 @@ func engineRouteThroughRealEdge(t *testing.T, routesFirst bool) {
 	}
 	defer routes.Close()
 	tcpAddress, quicAddress := dynamicCarrierListenAddresses(t)
-	assembly, closeService, err := newCarrierComponentWithTelemetry(
+	assembly, carrierService, err := newCarrierComponentWithTelemetry(
 		config.Deployment{CarrierTCPListenAddress: tcpAddress, CarrierQUICListenAddress: quicAddress, ControlInterval: time.Hour},
 		dynamicCarrierCertificate(t, "edge-carrier", nil, nil), durable, nil,
 		routes, nil, nil, nil, nil,
@@ -138,7 +138,7 @@ func engineRouteThroughRealEdge(t *testing.T, routesFirst bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeService()
+	defer carrierService.Close()
 	if err := assembly.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

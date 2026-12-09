@@ -26,6 +26,8 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
+	"github.com/pinksaucepasta/paperboat/shared/dnscap"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 )
 
 // Path is the tunnel's only HTTP path.
@@ -167,7 +169,6 @@ func Dial(ctx context.Context, c DialConfig) (net.Conn, error) {
 	config.NextProtos = []string{"http/1.1"}                    // the upgrade needs HTTP/1.1; never h2
 	config.Certificates, config.GetClientCertificate = nil, nil // the outer leg never presents an identity
 	transport := &http.Transport{
-		Proxy:                  c.Proxy,
 		TLSClientConfig:        config,
 		ForceAttemptHTTP2:      false,
 		TLSNextProto:           map[string]func(string, *tls.Conn) http.RoundTripper{},
@@ -175,6 +176,17 @@ func Dial(ctx context.Context, c DialConfig) (net.Conn, error) {
 		ResponseHeaderTimeout:  dialTimeout,
 		MaxResponseHeaderBytes: 16 << 10,
 		DisableCompression:     true,
+	}
+	// One proxy answer decides both the route and the dialer, so a PAC that varies per call cannot split them.
+	via, err := proxyFor(c.Proxy, host)
+	if err != nil {
+		return nil, fmt.Errorf("carrier tunnel proxy: %w", err)
+	}
+	transport.Proxy = func(*http.Request) (*url.URL, error) { return via, nil }
+	if via == nil {
+		// No proxy: dial the address the tunnel host last verified at, so the tunnel works while DNS is down. Through a
+		// proxy the proxy resolves the name, and net/http would hand this dialer an https proxy's address.
+		transport.DialTLSContext = httptransport.CachedDialTLS(tunnelDial, config)
 	}
 	defer transport.CloseIdleConnections()
 	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
@@ -195,6 +207,19 @@ func Dial(ctx context.Context, c DialConfig) (net.Conn, error) {
 		return nil, ErrProtocol
 	}
 	return newConn(ws, nil), nil
+}
+
+// tunnelDial opens the outer TCP connection of a direct tunnel, with a resolver of its own (dnscap); tests replace it.
+var tunnelDial = func(ctx context.Context, network, address string) (net.Conn, error) {
+	return (&net.Dialer{Resolver: dnscap.New()}).DialContext(ctx, network, address)
+}
+
+// proxyFor is the proxy choice for the tunnel to host (nil: direct), asked once with the request net/http will make.
+func proxyFor(proxy func(*http.Request) (*url.URL, error), host string) (*url.URL, error) {
+	if proxy == nil {
+		return nil, nil
+	}
+	return proxy(&http.Request{Method: http.MethodGet, URL: &url.URL{Scheme: "https", Host: host, Path: Path}, Host: host, Header: http.Header{}})
 }
 
 // conn is a tunnel's byte stream: the WebSocket's binary messages as a net.Conn, its lifetime its own (not the

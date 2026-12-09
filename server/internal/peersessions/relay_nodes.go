@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 )
 
 // relayNodeTTL is how long one account's eligible relay nodes are reused across configuration requests. The rows
@@ -22,6 +24,7 @@ const maximumRelayNodeRows = 256
 // relayNodeRow is one ready relay node an account may use, with the columns regional candidates and relay grants read.
 type relayNodeRow struct {
 	id, processEpoch, region, failureDomain, host, state string
+	tunnelHost                                           string // selfhost.TunnelHostSQL: the co-located edge's tunnel name
 	nodeGeneration                                       int64
 	roles, transports, pin, peerRelayWG, peerRelayDisco  []byte
 	tcpPort, quicPort                                    int
@@ -57,7 +60,7 @@ func (s *NetworkService) relayNodes(ctx context.Context, account string, now tim
 	rows, err := s.store.SQL().QueryContext(ctx, `SELECT id,node_generation,process_epoch,region,failure_domain,array_to_json(roles),array_to_json(transports),coalesce(endpoint_host,''),coalesce(endpoint_tcp_port,0),coalesce(endpoint_quic_port,0),state,last_heartbeat_at,registry_expires_at,capacity_used,capacity_observed_at,drain_deadline,tls_spki_sha256,
  EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=control_tunnel_nodes.id AND i.scope_kind IN ('account','team')),
  roles @> ARRAY['relay']::text[] AND transports @> ARRAY['derp_quic']::text[],roles @> ARRAY['peer_relay']::text[],peer_relay_wireguard_public_key,peer_relay_disco_public_key,host(peer_relay_virtual_address),
- CASE WHEN public_ingress_verified_at IS NOT NULL THEN host(public_ingress_ipv4) END,CASE WHEN public_ingress_verified_at IS NOT NULL THEN host(public_ingress_ipv6) END
+ CASE WHEN public_ingress_verified_at IS NOT NULL THEN host(public_ingress_ipv4) END,CASE WHEN public_ingress_verified_at IS NOT NULL THEN host(public_ingress_ipv6) END,`+selfhost.TunnelHostSQL("control_tunnel_nodes")+`
  FROM paperboat.control_tunnel_nodes WHERE region IS NOT NULL AND paperboat.node_pool_eligible(id,$1,'relay') AND state='ready' AND ready AND last_heartbeat_at>$2::timestamptz-interval '15 seconds' AND registry_expires_at>$2::timestamptz AND capacity_observed_at>$2::timestamptz-interval '15 seconds' AND drain_deadline IS NULL AND NOT EXISTS (SELECT 1 FROM paperboat.node_load_out l WHERE l.node_id=control_tunnel_nodes.id AND l.out_for_load) ORDER BY region,paperboat.node_load_percent(id) NULLS LAST,id LIMIT $3`,
 		account, now, maximumRelayNodeRows)
 	if err != nil {
@@ -68,7 +71,7 @@ func (s *NetworkService) relayNodes(ctx context.Context, account string, now tim
 	for rows.Next() {
 		var n relayNodeRow
 		if err := rows.Scan(&n.id, &n.nodeGeneration, &n.processEpoch, &n.region, &n.failureDomain, &n.roles, &n.transports, &n.host, &n.tcpPort, &n.quicPort, &n.state, &n.observed, &n.expires, &n.capacityUsed, &n.capacityAt, &n.drain, &n.pin,
-			&n.selfHosted, &n.relay, &n.peerRelay, &n.peerRelayWG, &n.peerRelayDisco, &n.peerRelayAddress, &n.ingressIPv4, &n.ingressIPv6); err != nil {
+			&n.selfHosted, &n.relay, &n.peerRelay, &n.peerRelayWG, &n.peerRelayDisco, &n.peerRelayAddress, &n.ingressIPv4, &n.ingressIPv6, &n.tunnelHost); err != nil {
 			return nil, err
 		}
 		out = append(out, n)
