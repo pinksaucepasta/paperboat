@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -20,6 +21,10 @@ type testSink struct {
 	mu      sync.Mutex
 	fail    bool
 	reports map[string]api.NativeUsageReport
+}
+
+func (*testSink) ReportNativeFlows(context.Context, nativeflow.Batch) (nativeflow.Receipt, error) {
+	return nativeflow.Receipt{}, nil
 }
 
 func (s *testSink) ReportNativeUsage(_ context.Context, reports []api.NativeUsageReport, _, _ int64, _ bool) error {
@@ -218,6 +223,10 @@ func TestUncleanRestartAndCorruptStateMarkIncomplete(t *testing.T) {
 type blockingSink struct {
 	entered chan struct{}
 	release chan struct{}
+}
+
+func (*blockingSink) ReportNativeFlows(context.Context, nativeflow.Batch) (nativeflow.Receipt, error) {
+	return nativeflow.Receipt{}, nil
 }
 
 func (s *blockingSink) ReportNativeUsage(ctx context.Context, _ []api.NativeUsageReport, _, _ int64, _ bool) error {
