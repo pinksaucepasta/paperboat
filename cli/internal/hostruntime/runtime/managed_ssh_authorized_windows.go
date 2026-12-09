@@ -28,7 +28,7 @@ var newWindowsAuthorizedKeysClient = func(time.Duration) (windowsAuthorizedKeysC
 type adminSSHKeysClient struct{}
 
 func (adminSSHKeysClient) ReconcileAuthorizedKeys(ctx context.Context, keys []string, principal string, revoked []string) (bool, error) {
-	args, err := json.Marshal(adminapi.SSHAuthorizedKeysArgs{Keys: keys, Principal: principal, Revoked: revoked})
+	args, err := json.Marshal(adminapi.SSHAuthorizedKeysArgs{Keys: keys, Principal: principal, RevokedKeyIDs: revoked})
 	if err != nil {
 		return false, err
 	}

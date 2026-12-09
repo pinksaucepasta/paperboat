@@ -335,11 +335,11 @@ func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
 	platform := &sshPlatform{fakePlatform: &fakePlatform{root: true}}
 	d := testPaperboatd(t, platform.fakePlatform)
 	d.platform = platform
-	args := adminapi.SSHAuthorizedKeysArgs{Keys: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICnkiJ/UtZwiQ/0tyocQJvewUNn9R0LuiKNQOxRYt+jK"}, Principal: "pb:m-test"}
-	if err := d.SSHAuthorizedKeys(context.Background(), args); err != nil || platform.got.Principal != "pb:m-test" {
+	args := adminapi.SSHAuthorizedKeysArgs{Keys: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICnkiJ/UtZwiQ/0tyocQJvewUNn9R0LuiKNQOxRYt+jK"}, Principal: "pb:machine_1"}
+	if err := d.SSHAuthorizedKeys(context.Background(), args); err != nil || platform.got.Principal != "pb:machine_1" {
 		t.Fatalf("reconcile: %v (%+v)", err, platform.got)
 	}
-	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{Keys: make([]string, 65), Principal: "pb:m-test"}); err == nil {
+	if err := d.SSHAuthorizedKeys(context.Background(), adminapi.SSHAuthorizedKeysArgs{Keys: make([]string, 65), Principal: "pb:machine_1"}); err == nil {
 		t.Fatal("65 keys were accepted")
 	}
 	plain := testPaperboatd(t, &fakePlatform{root: true})
@@ -483,5 +483,23 @@ func TestPaperboatdTrust(t *testing.T) {
 	result = errors.New("keychain failed")
 	if err := d.Trust(context.Background()); err == nil || errors.Is(err, adminapi.ErrTrustPending) {
 		t.Fatalf("failed trust = %v", err)
+	}
+}
+
+// Once the host child knows the machine ID, only that machine's principal is accepted; while it is unknown, any
+// valid principal is (the login user on its own machine).
+func TestCheckSSHPrincipal(t *testing.T) {
+	for _, c := range []struct {
+		principal, machineID string
+		ok                   bool
+	}{
+		{"pb:machine_1", "machine_1", true},
+		{"pb:machine_2", "machine_1", false},
+		{"pb:machine_2", "", true},
+		{"", "machine_1", true}, // no keys: the set is being emptied
+	} {
+		if err := checkSSHPrincipal(c.principal, c.machineID); (err == nil) != c.ok {
+			t.Fatalf("principal %q on %q: err=%v", c.principal, c.machineID, err)
+		}
 	}
 }

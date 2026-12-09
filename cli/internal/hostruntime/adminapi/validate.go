@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -12,6 +13,7 @@ const (
 	maxKeepAwakeReason = 200
 	maxAuthorizedKeys  = 64
 	maxAuthorizedKey   = 8 << 10
+	maxRevokedKeyIDs   = 4096 // more cannot fit in one MaxMessage anyway
 )
 
 // Validate bounds a keep-awake request.
@@ -22,7 +24,8 @@ func (a KeepAwakeArgs) Validate() error {
 	return nil
 }
 
-// Validate bounds an authorized-keys request: every key must parse as one SSH public key.
+// Validate bounds an authorized-keys request: every key must parse as one SSH public key, the principal is the
+// server's machine principal (required when there are keys) and every revoked key ID is one the server issues.
 func (a SSHAuthorizedKeysArgs) Validate() error {
 	if len(a.Keys) > maxAuthorizedKeys {
 		return errors.New("at most 64 authorized keys")
@@ -33,6 +36,17 @@ func (a SSHAuthorizedKeysArgs) Validate() error {
 		}
 		if _, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(key)); err != nil || len(rest) != 0 {
 			return errors.New("an authorized key is not an SSH public key")
+		}
+	}
+	if (len(a.Keys) > 0 || a.Principal != "") && !wire.ValidCAPrincipal(a.Principal) {
+		return errors.New("the SSH principal is not a machine principal")
+	}
+	if len(a.RevokedKeyIDs) > maxRevokedKeyIDs {
+		return errors.New("too many revoked key IDs")
+	}
+	for _, id := range a.RevokedKeyIDs {
+		if !wire.ValidRevokedKeyID(id) {
+			return errors.New("a revoked key ID is not one the server issues")
 		}
 	}
 	return nil

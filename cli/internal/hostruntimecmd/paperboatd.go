@@ -485,6 +485,11 @@ func (d *paperboatd) SSHAuthorizedKeys(ctx context.Context, args adminapi.SSHAut
 	if !ok {
 		return errNoSSHKeys
 	}
+	if machineID, err := d.updateMachineID(ctx); err == nil {
+		if err := checkSSHPrincipal(args.Principal, machineID); err != nil {
+			return err
+		}
+	}
 	_, err := keys.ReconcileSSHAuthorizedKeys(ctx, args)
 	return err
 }
@@ -500,6 +505,15 @@ func (d *paperboatd) Trust(ctx context.Context) error {
 		return fmt.Errorf("%w: %w", adminapi.ErrTrustPending, err)
 	}
 	return err
+}
+
+// checkSSHPrincipal refuses a principal that is not this machine's once the host child knows the machine ID. While
+// it is unknown any valid principal passes: the caller is the login user on its own machine (RoleUser).
+func checkSSHPrincipal(principal, machineID string) error {
+	if machineID != "" && principal != "" && principal != "pb:"+machineID {
+		return paperboatdRefusal("the SSH principal is not this machine's")
+	}
+	return nil
 }
 
 // UpdateSettings is OpUpdateSettings: automatic updates on or off and the maintenance time, in root/update.

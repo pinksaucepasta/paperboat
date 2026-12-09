@@ -27,7 +27,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
-	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -329,45 +328,12 @@ func (p *windowsPlatform) Restart(ctx context.Context) error {
 	return nil
 }
 
-// maxSSHKeyBytes bounds one key (L9: <= 64 keys, each <= 8 KiB, must parse; windowsopenssh parses and allows
-// managedssh.MaxUserCAs).
-const (
-	maxSSHKeys     = 64
-	maxSSHKeyBytes = 8 << 10
-	maxSSHRevoked  = 4096
-)
-
-// ReconcileSSHAuthorizedKeys writes PaperboatSshd's authorized keys and revocation list (SYSTEM/Administrators-only
-// files, as sshd requires) for the host child (admin op "ssh-authorized-keys", supervisor.SSHKeys). The login user
-// sends it, so every key is bounded and must parse here, before SYSTEM writes anything.
+// ReconcileSSHAuthorizedKeys replaces PaperboatSshd's authorized keys and revocation list (SYSTEM/Administrators-only
+// files, as sshd requires) with the host child's whole set (admin op "ssh-authorized-keys", supervisor.SSHKeys). The
+// login user sends it, so it is checked here too before SYSTEM writes anything.
 func (p *windowsPlatform) ReconcileSSHAuthorizedKeys(ctx context.Context, args adminapi.SSHAuthorizedKeysArgs) (bool, error) {
-	if err := validWindowsSSHKeys(args); err != nil {
+	if err := args.Validate(); err != nil {
 		return false, err
 	}
-	return p.authorizedKeys.ReconcileAuthorizedKeys(ctx, args.Keys, args.Principal, args.Revoked)
-}
-
-var errInvalidSSHKeys = errors.New("invalid authorized keys request")
-
-func validWindowsSSHKeys(args adminapi.SSHAuthorizedKeysArgs) error {
-	if err := args.Validate(); err != nil {
-		return err
-	}
-	if len(args.Keys) > maxSSHKeys || len(args.Revoked) > maxSSHRevoked || args.Principal == "" || len(args.Principal) > 256 || strings.ContainsAny(args.Principal, "\x00\r\n\t ,") {
-		return errInvalidSSHKeys
-	}
-	for _, key := range args.Keys {
-		if len(key) > maxSSHKeyBytes {
-			return errInvalidSSHKeys
-		}
-		if _, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(key)); err != nil || len(strings.TrimSpace(string(rest))) != 0 {
-			return errInvalidSSHKeys
-		}
-	}
-	for _, id := range args.Revoked {
-		if id == "" || len(id) > 256 || strings.ContainsAny(id, "\x00\r\n") {
-			return errInvalidSSHKeys
-		}
-	}
-	return nil
+	return p.authorizedKeys.ReconcileAuthorizedKeys(ctx, args.Keys, args.Principal, args.RevokedKeyIDs)
 }

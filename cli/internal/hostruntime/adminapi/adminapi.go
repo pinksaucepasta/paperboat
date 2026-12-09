@@ -115,10 +115,13 @@ type UpdateSettingsArgs struct {
 	LocalTime string `json:"local_time,omitempty"`
 }
 
-// SSHAuthorizedKeysArgs: at most 64 keys of at most 8 KiB, each an SSH public key (the whole set; it replaces the
-// previous one).
+// SSHAuthorizedKeysArgs is the whole managed-SSH trust set and replaces the previous one: at most 64 user CA keys of
+// at most 8 KiB, each an SSH public key; the machine's CA principal ("pb:<machine>", required with keys); and the
+// revoked certificate key IDs for the KRL (revoking one certificate of a CA that stays trusted).
 type SSHAuthorizedKeysArgs struct {
-	Keys []string `json:"keys"`
+	Keys          []string `json:"keys"`
+	Principal     string   `json:"principal,omitempty"`
+	RevokedKeyIDs []string `json:"revoked_key_ids,omitempty"`
 }
 
 type ResetArgs struct {
