@@ -47,7 +47,10 @@ func TestTunnelDialUsesKeptAddressWhileDNSIsDown(t *testing.T) {
 		}
 		return remoteAs{Conn: conn, remote: &net.TCPAddr{IP: net.ParseIP(edgeIP), Port: 443}}, nil
 	}
-	t.Cleanup(func() { tunnelDial = previous; dnscap.Forget(testHost, dnscap.Cached(testHost)) })
+	t.Cleanup(func() {
+		tunnelDial = previous
+		dnscap.Verified(testHost, &net.TCPAddr{IP: net.ParseIP("10.0.0.1"), Port: 443})
+	}) // a private answer drops the kept entry
 	took := func() string {
 		mu.Lock()
 		defer mu.Unlock()
