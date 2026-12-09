@@ -435,6 +435,9 @@ func New(opts Options) (*App, error) {
 		controlplane.ConfigRepositoryAccessIssuerFuncs{
 			Issue: func(ctx context.Context, userID, repositoryID, contentsPermission string) (controlplane.ScopedRepositoryCredential, error) {
 				issued, issueErr := githubService.IssueUserRepositoryAccess(ctx, userID, repositoryID, contentsPermission)
+				if errors.Is(issueErr, pbgithub.ErrRepositoryUnreachable) {
+					issueErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, issueErr)
+				}
 				return controlplane.ScopedRepositoryCredential{Token: issued.Token, ExpiresAt: issued.ExpiresAt}, issueErr
 			},
 		}, opts.Config.Secrets.EncryptionKey)

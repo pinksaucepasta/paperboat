@@ -354,3 +354,59 @@ func decodeTestJSON(t *testing.T, r *http.Request, target any) {
 		t.Fatal(err)
 	}
 }
+
+// A machine without an assignment gets 404 config_not_assigned (not 401) and a deleted repository 409
+// repository_unreachable (not a retryable 503): both are classified so the supervisor parks instead of retrying.
+func TestControlClientClassifiesNotAssignedAndUnreachableRepository(t *testing.T) {
+	now := time.Date(2026, 7, 24, 12, 0, 0, 0, time.UTC)
+	credentialStatus, credentialCode := http.StatusNotFound, "config_not_assigned"
+	accessStatus, accessCode := http.StatusConflict, "repository_unreachable"
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/config/credentials":
+			if credentialStatus != http.StatusOK {
+				w.WriteHeader(credentialStatus)
+				writeTestJSON(t, w, map[string]any{"error": map[string]any{"code": credentialCode, "message": "x"}})
+				return
+			}
+			writeTestJSON(t, w, map[string]any{"data": map[string]any{
+				"credential": "config-credential", "environment_id": "env", "machine_id": "helper",
+				"assignment_id": "assignment", "warning_revision": "warning", "expires_at": now.Add(5 * time.Minute),
+			}})
+		case "/v1/config/repository-access":
+			w.WriteHeader(accessStatus)
+			writeTestJSON(t, w, map[string]any{"error": map[string]any{"code": accessCode}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	client, err := NewControlClient(ControlClientConfig{
+		BaseURL: server.URL, AllowedHosts: []string{"127.0.0.1"},
+		Identities: tokenSourceFunc(func(context.Context) (string, error) { return "identity", nil }),
+		Proofs:     &recordingProofSource{}, OperationID: func() (string, error) { return "operation", nil },
+		Transport: server.Client().Transport, Clock: func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Credential(context.Background()); !errors.Is(err, ErrNotAssigned) || errors.Is(err, ErrAuthorization) {
+		t.Fatalf("not assigned error = %v", err)
+	}
+	credentialCode = "route_not_found"
+	if _, err := client.Credential(context.Background()); errors.Is(err, ErrNotAssigned) || !errors.Is(err, ErrControlClientInvalid) {
+		t.Fatalf("other 404 error = %v, want ErrControlClientInvalid", err)
+	}
+	credentialStatus, credentialCode = http.StatusUnauthorized, "credential_invalid"
+	if _, err := client.Credential(context.Background()); !errors.Is(err, ErrAuthorization) {
+		t.Fatalf("rejected credential error = %v", err)
+	}
+	credentialStatus = http.StatusOK
+	if _, err := client.RepositoryAccess(context.Background()); !errors.Is(err, ErrRepositoryUnreachable) {
+		t.Fatalf("unreachable repository error = %v", err)
+	}
+	accessStatus, accessCode = http.StatusServiceUnavailable, "access_uncertain"
+	if _, err := client.RepositoryAccess(context.Background()); errors.Is(err, ErrRepositoryUnreachable) || !errors.Is(err, ErrControlClientInvalid) {
+		t.Fatalf("uncertain access error = %v", err)
+	}
+}

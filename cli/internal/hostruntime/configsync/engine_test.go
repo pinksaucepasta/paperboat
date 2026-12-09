@@ -418,3 +418,42 @@ func TestEngineCleanPassDoesNotStartPushFloor(t *testing.T) {
 		t.Fatalf("clean pass after a publish moved lastPush %v -> %v (err %v)", pushed, engine.lastPush, err)
 	}
 }
+
+// P-09: a repository the server says is gone is final (no in-pass retries, says what to do) and holds the engine's
+// timed passes instead of polling it at RemotePollInterval; a later success clears the hold.
+func TestEngineUnreachableRepositoryIsFinalAndHoldsTimedPasses(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	syncer := &retryingSyncer{failures: 2, err: controlFailure(ErrRepositoryUnreachable, ErrRepositoryUnreachable)}
+	engine, err := NewEngine(EngineConfig{HomeRoot: resolvedTempDir(t), Descriptor: testEngineDescriptor(3), Syncer: syncer, Clock: clock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Apply(context.Background()); !errors.Is(err, ErrRepositoryUnreachable) {
+		t.Fatalf("error = %v", err)
+	}
+	if syncer.calls != 1 || engine.status.State != "error" || engine.status.ErrorCode != "repository_unreachable" ||
+		len(engine.status.RecoveryActions) != 2 || engine.status.RecoveryActions[0] != "reconnect_github" || engine.status.RecoveryActions[1] != "choose_repository" {
+		t.Fatalf("calls = %d, status = %#v", syncer.calls, engine.status)
+	}
+	if !engine.holdingUnreachable() {
+		t.Fatal("timed passes are not held after an unreachable repository")
+	}
+	now = now.Add(unreachableHoldInitial + time.Second)
+	if engine.holdingUnreachable() {
+		t.Fatal("the hold did not end after its first interval")
+	}
+	if err := engine.Apply(context.Background()); !errors.Is(err, ErrRepositoryUnreachable) {
+		t.Fatalf("second error = %v", err)
+	}
+	now = now.Add(unreachableHoldInitial + time.Second)
+	if !engine.holdingUnreachable() {
+		t.Fatal("the hold did not double while the repository stays unreachable")
+	}
+	if err := engine.Apply(context.Background()); err != nil {
+		t.Fatalf("recovery: %v", err)
+	}
+	if engine.holdingUnreachable() || engine.status.State != "healthy" {
+		t.Fatalf("recovered engine still held: state %q", engine.status.State)
+	}
+}

@@ -17,6 +17,10 @@ var ErrEngineInvalid = errors.New("invalid config sync engine")
 const (
 	initialSyncRetryDelay = 100 * time.Millisecond
 	maximumSyncRetryDelay = 2 * time.Second
+	// A repository the server says is gone is not polled at RemotePollInterval: the engine holds its timed passes
+	// (poll, debounced local edits) for this long, doubling to the maximum; a config topic wake always runs a pass.
+	unreachableHoldInitial = 5 * time.Minute
+	unreachableHoldMax     = 30 * time.Minute
 )
 
 type Syncer interface {
@@ -70,6 +74,9 @@ type Engine struct {
 	lastPush       time.Time
 	dirtySince     time.Time
 	status         Status
+	// unreachableUntil holds timed passes after the server said the repository is gone (P-09).
+	unreachableUntil time.Time
+	unreachableHold  time.Duration
 }
 
 func (e *Engine) Apply(ctx context.Context) error {
@@ -269,9 +276,13 @@ func (e *Engine) run(ctx context.Context, done chan<- struct{}, watcher *fsnotif
 			e.markDirty()
 			resetTimer(debounce, e.descriptor.Policy.Debounce)
 		case <-debounce.C:
-			e.backgroundSync(ctx)
+			if !e.holdingUnreachable() {
+				e.backgroundSync(ctx)
+			}
 		case <-poll.C:
-			e.backgroundSync(ctx)
+			if !e.holdingUnreachable() {
+				e.backgroundSync(ctx)
+			}
 		case <-e.wake:
 			e.backgroundSync(ctx)
 		}
@@ -289,6 +300,12 @@ func (e *Engine) backgroundSync(ctx context.Context) {
 	if usable {
 		e.syncFailures.recovered(ctx)
 	}
+}
+
+func (e *Engine) holdingUnreachable() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return !e.unreachableUntil.IsZero() && e.clock().UTC().Before(e.unreachableUntil)
 }
 
 func (e *Engine) markDirty() {
@@ -411,6 +428,12 @@ func (e *Engine) syncNow(ctx context.Context) error {
 		e.dirtySince = time.Time{}
 		e.status.LastSuccessfulAt = &now
 	}
+	if errors.Is(err, ErrRepositoryUnreachable) {
+		e.unreachableHold = min(max(e.unreachableHold*2, unreachableHoldInitial), unreachableHoldMax)
+		e.unreachableUntil = now.Add(e.unreachableHold)
+	} else {
+		e.unreachableHold, e.unreachableUntil = 0, time.Time{}
+	}
 	switch {
 	case result.Landed && err != nil:
 		e.status.State = "warning"
@@ -437,6 +460,11 @@ func (e *Engine) syncNow(ctx context.Context) error {
 		e.status.State = "sync_uncertain"
 		e.status.ErrorCode = "sync_uncertain"
 		e.status.RecoveryActions = []string{"observe_remote"}
+	case errors.Is(err, ErrRepositoryUnreachable):
+		// Final until the owner acts: say what to do, not "retry".
+		e.status.State = "error"
+		e.status.ErrorCode = "repository_unreachable"
+		e.status.RecoveryActions = []string{"reconnect_github", "choose_repository"}
 	case errors.Is(err, ErrRepositoryUnavailable):
 		e.status.State = "offline"
 		e.status.ErrorCode = "repository_unavailable"
@@ -530,6 +558,7 @@ func retryableSyncError(err error) bool {
 		!errors.Is(err, ErrConfigConflict) &&
 		!errors.Is(err, ErrSyncUncertain) &&
 		!errors.Is(err, ErrAuthorization) &&
+		!errors.Is(err, ErrRepositoryUnreachable) &&
 		!errors.Is(err, ErrWritesDisabled) &&
 		!errors.Is(err, ErrReviewRequired) &&
 		!errors.Is(err, ErrManifestMissing) &&

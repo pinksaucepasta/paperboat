@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/spf13/cobra"
 )
@@ -221,4 +224,61 @@ func noServiceManager(t *testing.T) {
 	old := envHookSystemManager
 	envHookSystemManager = func(systemenv.Env) systemenv.Manager { return nil }
 	t.Cleanup(func() { envHookSystemManager = old })
+}
+
+// pb says which scope the recipe ENV has and what it reaches (P-06): a user-scope install names what
+// it does not reach and how to get machine-wide; a machine-wide one does not.
+func TestRecipeEnvStatusNamesItsScope(t *testing.T) {
+	env := machineEnvTestEnv(t)
+	noServiceManager(t)
+	if _, err := env.Install(map[string]string{"A": "1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := systemEnvironmentHookStatus(env); !strings.HasPrefix(got, "Machine-wide recipe ENV: 1 values") || strings.Contains(got, "sudo") {
+		t.Fatalf("machine scope: %q", got)
+	}
+	user := machineEnvTestEnv(t)
+	user.Home = filepath.Join(user.Root, "home")
+	if _, err := user.Install(map[string]string{"A": "1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := systemEnvironmentHookStatus(user)
+	if !strings.HasPrefix(got, "Recipe ENV for this user only: 1 values") || !strings.Contains(got, "not services or other users") || strings.Contains(got, "Running services") || !strings.Contains(got, "machine-wide install") {
+		t.Fatalf("user scope: %q", got)
+	}
+}
+
+// `pb env hook --install --system` removes the recipe ENV when the server says, finally, that this
+// machine may no longer read the recipe (P-21: `pb daemon --foreground` containers have only this
+// refresh); an outage keeps it.
+func TestSystemHookRemovesTheEnvOnTheServersFinalAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		err     error
+		removed bool
+	}{
+		{"revoked", &sessionauth.CredentialFailure{Cause: &api.APIError{Status: http.StatusBadRequest, Code: "invalid_grant"}}, true},
+		{"outage", &api.APIError{Status: http.StatusServiceUnavailable}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := machineEnvTestEnv(t)
+			noServiceManager(t)
+			if _, err := env.Install(map[string]string{"A": "secret"}, nil); err != nil {
+				t.Fatal(err)
+			}
+			old := readRecipeMachineEnvironment
+			readRecipeMachineEnvironment = func(context.Context, *cobra.Command) (map[string]string, json.RawMessage, bool, error) {
+				return nil, nil, true, tc.err
+			}
+			t.Cleanup(func() { readRecipeMachineEnvironment = old })
+			command := &cobra.Command{}
+			command.SetOut(&bytes.Buffer{})
+			if err := runSystemEnvironmentHook(command, true); err == nil {
+				t.Fatal("the failure was not reported")
+			}
+			if got := len(env.Values()) == 0; got != tc.removed {
+				t.Fatalf("values after %s: %v", tc.name, env.Values())
+			}
+		})
+	}
 }

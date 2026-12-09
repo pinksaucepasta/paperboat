@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
@@ -40,6 +41,19 @@ func recipeMachineEnvironment(ctx context.Context, command *cobra.Command) (map[
 		return nil, nil, true, err
 	}
 	state, err := client.RecipeMachine(ctx)
+	if errors.Is(err, api.ErrUnauthenticated) {
+		// A bare 401 is also what a server swap answers for a while; the refresh's answer (invalid_grant for
+		// a revoked recipe session) is final, so `pb env hook --install --system` can drop the values (P-21).
+		if d, depsErr := buildDeps(actionContext(command, nil)); depsErr == nil {
+			if refresher, ok := d.auth.(interface {
+				Refresh() (config.Credential, error)
+			}); ok {
+				if _, refreshErr := refresher.Refresh(); refreshErr != nil {
+					err = errors.Join(err, refreshErr)
+				}
+			}
+		}
+	}
 	if err != nil {
 		return nil, nil, true, fmt.Errorf("read the recipe's vaults: %w", friendlyCommandError(err))
 	}

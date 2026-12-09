@@ -1053,6 +1053,7 @@ choose_different_domain
 choose_different_hostname
 choose_different_match
 choose_private_or_team
+choose_repository
 chown
 chunks
 ci
@@ -1226,6 +1227,7 @@ config_generation_before_rotation
 config_hash
 config_install
 config_invalid
+config_not_assigned
 config_path
 config_path_invalid
 config_pending
@@ -5618,6 +5620,7 @@ reconciler
 reconciliation
 reconciliation_version
 reconnect
+reconnect_github
 reconnect_machine
 reconnect_transport
 record
@@ -5946,6 +5949,7 @@ repository_name
 repository_path
 repository_read_access_unavailable
 repository_unavailable
+repository_unreachable
 repository_url
 repository_visibility
 reproduction_marker

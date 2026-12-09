@@ -261,6 +261,12 @@ func TestConfigCredentialIsBoundReplaySafeAndRevokedWithAssignment(t *testing.T)
 	if _, err := credentials.Issue(ctx, identity.Credential, resignHelperProof(proofClaims, helperPrivate), body, "POST", "/v1/config/credentials"); !errors.Is(err, ErrConfigCredentialReplay) {
 		t.Fatalf("revoked replay error = %v", err)
 	}
+	// A machine without an assignment is answered "not assigned", not a rejected credential (it polled 401 every 30 s).
+	fresh := proofClaims
+	fresh.OperationID = "config-credential-operation-02"
+	if _, err := credentials.Issue(ctx, identity.Credential, resignHelperProof(fresh, helperPrivate), body, "POST", "/v1/config/credentials"); !errors.Is(err, ErrConfigNotAssigned) || errors.Is(err, ErrConfigCredentialInvalid) {
+		t.Fatalf("unassigned machine error = %v, want ErrConfigNotAssigned", err)
+	}
 	edge := NewEdgeService(store, "edge-control-test")
 	edge.clock = func() time.Time { return now }
 	edge.SetSigner(testMintProvider(t, "config-active", "config-test", "config-active", "other-key"))

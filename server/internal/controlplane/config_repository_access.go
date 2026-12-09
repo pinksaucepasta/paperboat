@@ -19,9 +19,13 @@ import (
 )
 
 var (
-	ErrConfigRepositoryAccessInvalid         = errors.New("config repository access request is invalid")
-	ErrConfigRepositoryAccessReplay          = errors.New("config repository access operation conflicts with an earlier request")
-	ErrConfigRepositoryAccessUncertain       = errors.New("config repository access issuance outcome is uncertain")
+	ErrConfigRepositoryAccessInvalid   = errors.New("config repository access request is invalid")
+	ErrConfigRepositoryAccessReplay    = errors.New("config repository access operation conflicts with an earlier request")
+	ErrConfigRepositoryAccessUncertain = errors.New("config repository access issuance outcome is uncertain")
+	// ErrConfigRepositoryUnreachable: the provider answered definitively that the repository is gone or the owner's
+	// authorization no longer reaches it (the issuer joins it only for such answers). Final, unlike Uncertain: the
+	// owner reconnects GitHub or picks another repository.
+	ErrConfigRepositoryUnreachable           = errors.New("config repository is gone or no longer reachable with the owner's authorization")
 	errInvalidScopedRepositoryCredential     = errors.New("provider returned an invalid scoped repository credential")
 	errRepositoryAccessUncertainNotPersisted = errors.New("config repository access uncertainty was not persisted")
 )
@@ -191,6 +195,11 @@ func (s *ConfigRepositoryAccessService) Issue(ctx context.Context, identityToken
 		var issueErr error
 		issued, issueErr = s.issuer.IssueRepositoryAccess(ctx, repository.OwnerUserID, repository.ExternalRepositoryID.String, contentsPermission)
 		if issueErr != nil {
+			if errors.Is(issueErr, ErrConfigRepositoryUnreachable) {
+				// No token was issued: the operation records why and the machine is told it is final.
+				markErr := s.markProviderOutcome(ctx, operationID, now, configRepositoryUnreachableCode)
+				return ConfigRepositoryAccess{}, errors.Join(issueErr, markErr)
+			}
 			markErr := s.markProviderOutcomeUncertain(ctx, operationID, now)
 			return ConfigRepositoryAccess{}, errors.Join(ErrConfigRepositoryAccessUncertain, issueErr, markErr)
 		}
@@ -238,9 +247,18 @@ func (s *ConfigRepositoryAccessService) Issue(ctx context.Context, identityToken
 	return result, err
 }
 
+// configRepositoryUnreachableCode is the last_error_code of an operation the provider answered "gone".
+const configRepositoryUnreachableCode = "repository_unreachable"
+
 func (s *ConfigRepositoryAccessService) markProviderOutcomeUncertain(ctx context.Context, operationID string, now time.Time) error {
+	return s.markProviderOutcome(ctx, operationID, now, "provider_outcome_uncertain")
+}
+
+// markProviderOutcome closes a pending operation that issued no token (state uncertain: never replayed as issued),
+// naming why in last_error_code.
+func (s *ConfigRepositoryAccessService) markProviderOutcome(ctx context.Context, operationID string, now time.Time, code string) error {
 	rows, err := s.store.Queries().MarkControlConfigRepositoryAccessUncertain(ctx, dbsqlc.MarkControlConfigRepositoryAccessUncertainParams{
-		LastErrorCode: sql.NullString{String: "provider_outcome_uncertain", Valid: true},
+		LastErrorCode: sql.NullString{String: code, Valid: true},
 		Now:           now,
 		OperationID:   operationID,
 	})
@@ -256,6 +274,10 @@ func (s *ConfigRepositoryAccessService) markProviderOutcomeUncertain(ctx context
 func (s *ConfigRepositoryAccessService) replay(row dbsqlc.ControlConfigRepositoryAccessOperation, requestHash []byte, capability string, now time.Time) (ConfigRepositoryAccess, error) {
 	if !bytes.Equal(row.RequestHash, requestHash) {
 		return ConfigRepositoryAccess{}, ErrConfigRepositoryAccessReplay
+	}
+	// An operation the provider answered "gone" replays as that final answer (409), not as uncertain (503).
+	if row.State == "uncertain" && row.LastErrorCode.Valid && row.LastErrorCode.String == configRepositoryUnreachableCode {
+		return ConfigRepositoryAccess{}, ErrConfigRepositoryUnreachable
 	}
 	if row.State == "pending" || row.State == "uncertain" {
 		return ConfigRepositoryAccess{}, ErrConfigRepositoryAccessUncertain

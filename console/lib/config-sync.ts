@@ -103,6 +103,7 @@ const actions: Record<string, string> = {
   apply_configuration: "apply the configuration again",
   check_repository_access: "check the repository's access",
   check_status: "check the status on the machine",
+  choose_repository: "choose another repository",
   configure_repository_credentials: "connect the repository again",
   fix_configuration: "fix the configuration",
   fix_manifest: "fix the config manifest",
@@ -110,6 +111,7 @@ const actions: Record<string, string> = {
   keep_local: "keep the machine's version",
   keep_remote: "keep the repository's version",
   observe_remote: "wait for the repository to settle",
+  reconnect_github: "reconnect GitHub",
   retry: "try again",
   review_revision: "review the change",
   wait_for_lease: "wait for the other machine to finish",
@@ -126,6 +128,7 @@ const errors: Record<string, string> = {
   credential_expired: "Repository access expired",
   network_error: "Couldn’t reach the repository",
   provider_outcome_uncertain: "Couldn’t confirm the last sync",
+  repository_unreachable: "The repository is gone or GitHub no longer gives access",
 }
 const errorLabel = (code: string) => errors[code] ?? "Couldn’t sync"
 

@@ -21,6 +21,10 @@ import (
 var (
 	ErrConfigCredentialInvalid = errors.New("config credential request is invalid")
 	ErrConfigCredentialReplay  = errors.New("config credential request conflicts with an existing operation")
+	// ErrConfigNotAssigned: the machine proved who it is, but it has no eligible configuration assignment (none, not
+	// consented, or consented to an older warning). It is an answer, not a rejected credential: the worker waits for the
+	// machine's config topic instead of retrying. A removed machine or a bad proof stays ErrConfigCredentialInvalid.
+	ErrConfigNotAssigned = errors.New("machine has no eligible configuration assignment")
 )
 
 type ConfigCredentialService struct {
@@ -76,14 +80,8 @@ func (s *ConfigCredentialService) Issue(ctx context.Context, identityToken strin
 		if getErr == nil && (!bytes.Equal(existing.RequestHash, requestHash[:]) || existing.RevokedAt.Valid || !existing.ExpiresAt.After(now)) {
 			return ErrConfigCredentialReplay
 		}
-		assignment, err := tx.Queries().GetEligibleMachineConfigAssignment(ctx, dbsqlc.GetEligibleMachineConfigAssignmentParams{MachineID: claims.MachineID, EnvironmentID: claims.EnvironmentID, InstallationGeneration: claims.InstallationGeneration})
-		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return ErrConfigCredentialInvalid
-			}
-			return err
-		}
 		// The machine's current name: a rename changes it, which restarts the daemon's config sync (supervisor binding check).
+		// Read first: a machine removed since its proof was verified is a rejected credential, not "not assigned".
 		machine, err := tx.Queries().GetActiveUserMachineForControl(ctx, claims.MachineID)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -91,8 +89,19 @@ func (s *ConfigCredentialService) Issue(ctx context.Context, identityToken strin
 			}
 			return err
 		}
-		if !assignment.WarningRevision.Valid || s.warningRevision == "" || assignment.WarningRevision.String != s.warningRevision {
+		assignment, err := tx.Queries().GetEligibleMachineConfigAssignment(ctx, dbsqlc.GetEligibleMachineConfigAssignmentParams{MachineID: claims.MachineID, EnvironmentID: claims.EnvironmentID, InstallationGeneration: claims.InstallationGeneration})
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrConfigNotAssigned
+			}
+			return err
+		}
+		if s.warningRevision == "" {
 			return ErrConfigCredentialInvalid
+		}
+		// Consent to an older warning: the owner accepts the current one (a version bump that moves the config topic).
+		if !assignment.WarningRevision.Valid || assignment.WarningRevision.String != s.warningRevision {
+			return ErrConfigNotAssigned
 		}
 		if getErr == nil {
 			if !bytes.Equal(existing.RequestHash, requestHash[:]) || existing.AssignmentID != assignment.ID || existing.WarningRevision.String != s.warningRevision || existing.RevokedAt.Valid || !existing.ExpiresAt.After(now) {

@@ -332,27 +332,41 @@ func (t ownedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	observed.duration.Store(int64(time.Since(started)))
 	outcome := "success"
-	if err != nil {
+	expected, _ := req.Context().Value(expectedStatusKey{}).(int)
+	switch {
+	case err != nil:
 		outcome = "failed"
 		if ctx.Err() != nil {
 			outcome = "canceled"
 		}
-	} else if response.StatusCode >= 500 {
+	case expected != 0 && response.StatusCode == expected:
+		// An answer the caller asked for (WithExpectedStatus): no failure record, no rejected outcome.
+	case response.StatusCode >= 500:
 		outcome = "failed"
-	} else if response.StatusCode >= 400 {
+	case response.StatusCode >= 400:
 		outcome = "rejected"
 	}
-	if err != nil || response.StatusCode >= 400 {
+	failed := err != nil || (response.StatusCode >= 400 && response.StatusCode != expected)
+	if failed {
 		observed.observed.Store(true)
 	}
 	if err != nil {
 		r.ObserveFailure(ctx, component, t.operation, "control_request", "control_request_failed", err)
 		err = RecordedHTTPFailure(err)
-	} else if response.StatusCode >= 400 {
+	} else if failed {
 		r.ObserveFailure(ctx, component, t.operation, "control_request", "control_request_failed", responseFault(response.StatusCode))
 	}
 	end(outcome)
 	return response, err
+}
+
+type expectedStatusKey struct{}
+
+// WithExpectedStatus marks one HTTP status as an expected answer to the requests made with ctx: the owned transport
+// records neither a failure nor a rejected outcome for it. For answers that are a normal state, not a fault: the
+// config worker's 404 config_not_assigned, which most machines get on every fallback.
+func WithExpectedStatus(ctx context.Context, status int) context.Context {
+	return context.WithValue(ctx, expectedStatusKey{}, status)
 }
 
 type attemptFaultKey struct{}

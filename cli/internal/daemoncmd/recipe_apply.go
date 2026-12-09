@@ -66,6 +66,28 @@ type recipeApplier struct {
 	// file is created with "mode": "pull_only" when there is none; an existing file is the user's.
 	machineSource string
 	run           recipeRunner
+	// removeEnv takes the recipe's vault ENV off this machine (systemenv): it runs when the server
+	// rejects the recipe session, so a removed machine keeps no copy (P-21). nil does nothing.
+	removeEnv func() error
+}
+
+// forgetRecipeEnv removes the machine-wide vault ENV after the server rejected this machine's recipe
+// session (the machine was removed, the recipe revoked, or rotated without it): the values are no
+// longer this machine's to read, and `pb env run` reads the local copy without asking the server.
+// A later successful apply installs them again, so a rejection that turns out wrong heals itself.
+func (a *recipeApplier) forgetRecipeEnv() error {
+	if a.removeEnv == nil {
+		return nil
+	}
+	if err := a.removeEnv(); err != nil {
+		return fmt.Errorf("remove the recipe ENV of a machine the server no longer accepts: %w", err)
+	}
+	state := a.load()
+	if !state.SystemHook {
+		return nil
+	}
+	state.SystemHook = false // the 5-minute refresh stops until an apply succeeds again
+	return a.save(state)
 }
 
 func pbRunner(configPath string) recipeRunner {
@@ -282,19 +304,26 @@ func (a *recipeApplier) ensure(ctx context.Context, created map[string]string, w
 	return errors.Join(failed...)
 }
 
-// confirmed runs a command that may ask for a confirmation code and runs it again with the code: the
-// recipe's creation is the approval.
+// confirmed runs a command that may need a confirmation and, when pb answers confirmation_required,
+// runs it again with --yes: the recipe's creation is the approval. Only commands that ask (and so take
+// --yes) get it; pb rejects --yes on the others.
 func (a *recipeApplier) confirmed(ctx context.Context, args ...string) ([]byte, error) {
 	out, err := a.run(ctx, args...)
-	if err == nil {
-		return out, nil
-	}
-	data := jsonData(out)
-	if data["outcome"] != "confirmation_required" {
+	if err == nil || !confirmationRequired(out) {
 		return out, err
 	}
-	token, _ := data["confirmation_token"].(string)
-	return a.run(ctx, append(args, "--confirm", token)...)
+	return a.run(ctx, append(args, "--yes")...)
+}
+
+// confirmationRequired reports whether pb's --json output is the confirmation_required error envelope
+// ({"ok":false,"error":{"code":"confirmation_required",...}}).
+func confirmationRequired(out []byte) bool {
+	var envelope struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	return json.Unmarshal(out, &envelope) == nil && envelope.Error.Code == "confirmation_required"
 }
 
 func notFound(err error) bool {
@@ -388,7 +417,15 @@ func recipeClients(serverURL string, auth *sessionauth.Source, transport http.Ro
 		if err != nil {
 			return api.RecipeMachineState{}, err
 		}
-		return c.RecipeMachine(ctx)
+		state, err := c.RecipeMachine(ctx)
+		if errors.Is(err, api.ErrUnauthenticated) {
+			// A bare 401 is also what a server swap answers for a while; the refresh's answer tells a revoked
+			// recipe session (invalid_grant: signed out) from that (P-21).
+			if _, refreshErr := auth.WithContext(ctx).Refresh(); refreshErr != nil {
+				err = errors.Join(err, refreshErr)
+			}
+		}
+		return state, err
 	}
 	report := func(ctx context.Context, revision int64, sections map[string]any, machinePublic []byte) error {
 		c, err := client(ctx)
@@ -421,6 +458,11 @@ func refreshRecipe(ctx context.Context, steps *health.Registry, applier *recipeA
 		state, err := fetch(stepCtx)
 		if err == nil {
 			err = applyRecipeState(stepCtx, applier, configPath, state, report)
+		}
+		if recipeAccessEnded(err) {
+			if forgetErr := applier.forgetRecipeEnv(); forgetErr != nil {
+				err = errors.Join(err, forgetErr)
+			}
 		}
 		err = recipeStepError(err)
 		cancel()
@@ -465,6 +507,9 @@ func applyRecipeState(ctx context.Context, applier *recipeApplier, configPath st
 	sections, err := applier.apply(ctx, state.Revision, r)
 	return errors.Join(err, report(ctx, state.Revision, sections, public))
 }
+
+// recipeAccessEnded: the server's final answer that this machine may no longer read its recipe (P-21).
+func recipeAccessEnded(err error) bool { return sessionauth.RecipeAccessEnded(err) }
 
 // recipeStepError names a rejected recipe session in the recipe's terms: its credential comes from the
 // recipe install, not pb login.

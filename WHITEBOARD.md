@@ -545,6 +545,8 @@ review before push, send check on all three OSes; update the security page row w
 ### Before running a second server: per-server limits (2026-11-20)
 Relay speed sharing (each account's relay budget split by per-relay demand), sign-up/sign-in rate limits and abuse-report rate limits live in one server's memory. Before a second server runs, move them to Postgres or a shared store, so two servers do not double the limits.
 
+- Recipe machine-wide ENV: `systemenv.Install` re-runs `manager.Set` every refresh (up to one `launchctl setenv` per value every 5 min on macOS, one `systemctl set-environment` on Linux). Skip it when the values match what this boot already applied (boot id + values hash), re-apply after a reboot (E2E 12-08 fix review, efficiency only).
+
 ## SDK
 
 ### SDK, direct API and MCP — after launch (user 2026-11-16)
