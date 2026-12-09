@@ -68,8 +68,11 @@ type Status struct {
 	LastCheck   time.Time `json:"last_check,omitzero"`
 	NextCheck   time.Time `json:"next_check,omitzero"`
 	LastFailure string    `json:"last_failure,omitempty"`
-	Supported   bool      `json:"supported"`        // false: user mode or a build with no release source
-	Reason      string    `json:"reason,omitempty"` // why updates are not supported here
+	// The configured local maintenance time (HH:MM) and, with automatic updates on, the next window (pb update settings).
+	LocalTime       string    `json:"local_time,omitempty"`
+	NextMaintenance time.Time `json:"next_maintenance_at,omitzero"`
+	Supported       bool      `json:"supported"`        // false: user mode or a build with no release source
+	Reason          string    `json:"reason,omitempty"` // why updates are not supported here
 }
 
 func updatePath(name string) string { return filepath.Join(statedir.UpdateDir(), name) }

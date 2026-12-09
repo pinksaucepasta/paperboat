@@ -847,6 +847,12 @@ func (u *Updater) State() (json.RawMessage, error) {
 	settings, err := LoadSettings(u.deps.AutomaticDefault)
 	errs = append(errs, err)
 	state.Automatic = err == nil && settings.Enabled
+	if err == nil {
+		state.LocalTime = settings.LocalTime
+		if settings.Enabled {
+			state.NextMaintenance = settings.NextMaintenance(u.deps.Now().In(time.Local))
+		}
+	}
 	if available, ok := u.available.Load().(string); ok {
 		state.Available = available
 	}

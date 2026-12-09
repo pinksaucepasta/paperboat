@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
@@ -361,5 +362,37 @@ func TestApplyRefusedWhilePendingAndAutomaticDefers(t *testing.T) {
 	result, err := New(h.deps).automaticCheck(context.Background())
 	if err != nil || !result.Deferred || h.source.fetches() != 0 {
 		t.Fatalf("automatic check with a pending update: %+v, %v, fetches %d", result, err, h.source.fetches())
+	}
+}
+
+// pb update settings prints the configured local time and the next maintenance window from the status.
+func TestStateShowsMaintenanceTimeAndNextWindow(t *testing.T) {
+	h := setup(t, oldVersion)
+	settings := autoupdate.DefaultPreferences(true)
+	settings.LocalTime = "03:30"
+	if err := SaveSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	read := func() Status {
+		raw, err := New(h.deps).State()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var status Status
+		if err := json.Unmarshal(raw, &status); err != nil {
+			t.Fatal(err)
+		}
+		return status
+	}
+	on := read()
+	if on.LocalTime != "03:30" || !on.NextMaintenance.After(time.Now()) {
+		t.Fatalf("automatic on: local_time %q, next %v", on.LocalTime, on.NextMaintenance)
+	}
+	settings.Enabled = false
+	if err := SaveSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	if off := read(); off.LocalTime != "03:30" || !off.NextMaintenance.IsZero() {
+		t.Fatalf("automatic off: local_time %q, next %v", off.LocalTime, off.NextMaintenance)
 	}
 }
