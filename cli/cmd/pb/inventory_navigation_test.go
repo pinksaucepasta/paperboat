@@ -71,12 +71,12 @@ func TestHomeSessionActionsRespectLifecycleAndSharing(t *testing.T) {
 }
 
 func TestInteractiveForegroundCommandsKeepTheirTerminal(t *testing.T) {
-	for _, args := range [][]string{{"new"}, {"session"}, {"machine"}, {"environments"}, {"daemon"}, {"daemon", "run"}, {"daemon", "machine-guard", "run"}, {"send", "file.txt", "--to", "target"}, {"rsync", "source", "target:"}} {
+	for _, args := range [][]string{{"new"}, {"session"}, {"machine"}, {"environments"}, {"daemon"}, {"daemon", "run"}, {"send", "file.txt", "--to", "target"}, {"rsync", "source", "target:"}} {
 		if !interactiveStreaming(args) {
 			t.Errorf("foreground command captured: %v", args)
 		}
 	}
-	for _, args := range [][]string{{"send", "list"}, {"session", "list"}, {"daemon", "machine-guard", "install"}} {
+	for _, args := range [][]string{{"send", "list"}, {"session", "list"}} {
 		if interactiveStreaming(args) {
 			t.Errorf("finite command incorrectly streamed: %v", args)
 		}

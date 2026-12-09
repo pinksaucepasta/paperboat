@@ -406,7 +406,7 @@ func interactiveStreaming(args []string) bool {
 	case "new", "connect", "ssh", "scp", "sftp", "rsync", "exec", "preview", "access", "auth", "setup", "pair", "uninstall":
 		return true
 	}
-	if args[0] == "daemon" && (len(args) > 1 && args[1] == "run" || len(args) > 2 && args[1] == "machine-guard" && args[2] == "run") {
+	if args[0] == "daemon" && len(args) > 1 && args[1] == "run" {
 		return true
 	}
 	if args[0] == "send" && len(args) > 1 {
