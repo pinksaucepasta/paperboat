@@ -93,7 +93,8 @@ func validHostname(s string) bool {
 			return false
 		}
 	}
-	return true
+	// A name, never an address: the top-level label holds a letter (rules out 127.0.0.1 and other IP literals).
+	return strings.ContainsFunc(labels[len(labels)-1], func(r rune) bool { return r >= 'a' && r <= 'z' })
 }
 
 // Host is the tunnel name of a node. nodeLabel is the first DNS label of the node's NodeName ("<region>-<label>");
