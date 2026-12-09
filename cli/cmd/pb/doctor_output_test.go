@@ -300,7 +300,7 @@ func TestDoctorNamesTheInstallForAServiceThatIsNotRegistered(t *testing.T) {
 		d.serviceInstalled = func(context.Context) (bool, error) { return false, nil }
 	})
 	code, stdout, stderr := runDoctorCommand(ctx, configPath, "doctor")
-	if code != 1 || *installs != 0 || !strings.Contains(stdout, "is not installed") || !strings.Contains(stdout, "→ fix: sudo pb install") {
+	if code != 1 || *installs != 0 || !strings.Contains(stdout, "is not installed") || !strings.Contains(stdout, "→ fix: "+wantInstallFix()) {
 		t.Fatalf("code=%d installs=%d stdout=%q stderr=%q", code, *installs, stdout, stderr)
 	}
 }

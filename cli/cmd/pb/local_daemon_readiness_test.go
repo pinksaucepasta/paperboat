@@ -326,7 +326,7 @@ func TestMissingDaemonServiceNamesTheInstallCommand(t *testing.T) {
 		fmt.Errorf("read local Paperboat diagnostics: %w", errors.Join(cold, fmt.Errorf("%w: %w", localdaemon.ErrServiceNotInstalled, os.ErrNotExist))),
 		fmt.Errorf("start Paperboat local daemon service: %w", localdaemon.ErrServiceNotInstalled),
 	} {
-		if got := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(got, "`sudo pb install`") {
+		if got := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(got, "`"+wantInstallFix()+"`") {
 			t.Fatalf("message = %q", got)
 		}
 		hostruntimecmd.NoSystemd = func() bool { return true }
@@ -335,4 +335,12 @@ func TestMissingDaemonServiceNamesTheInstallCommand(t *testing.T) {
 		}
 		hostruntimecmd.NoSystemd = func() bool { return false }
 	}
+}
+
+// wantInstallFix is the install command a missing service names: Windows' pb install asks for UAC itself.
+func wantInstallFix() string {
+	if runtime.GOOS == "windows" {
+		return "pb install"
+	}
+	return "sudo pb install"
 }
