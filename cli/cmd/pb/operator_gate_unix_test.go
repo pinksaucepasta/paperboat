@@ -362,3 +362,37 @@ func TestOperatorGateInstallAfterResetResidue(t *testing.T) {
 		t.Fatal("install with a state directory but no marker or token admitted")
 	}
 }
+
+// Before install there is no operator to act for: `sudo pb X` is refused with the exact commands, while install,
+// administrator commands, exempt commands, a root login (no SUDO_UID) and an unprivileged run go ahead.
+func TestOperatorGateRefusesSudoBeforeInstall(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "hostd.token")
+	t.Setenv("SUDO_UID", "4242")
+	ran, _, err := runGated(t, missing, 0, "status")
+	if ran || err == nil || !strings.Contains(err.Error(), "`pb status` without sudo") || !strings.Contains(err.Error(), "sudo pb install") {
+		t.Fatalf("sudo pb status before install: ran=%v err=%v", ran, err)
+	}
+	for _, args := range [][]string{{"install"}, {"service", "start"}, {"pair", "pbr_abc"}, {"doctor"}, {"set"}} {
+		if ran, _, err := runGated(t, missing, 0, args...); err != nil || !ran {
+			t.Fatalf("%v: ran=%v err=%v", args, ran, err)
+		}
+	}
+	if ran, _, err := runGated(t, missing, os.Geteuid()+1, "status"); err != nil || !ran {
+		t.Fatalf("unprivileged: ran=%v err=%v", ran, err)
+	}
+	t.Setenv("SUDO_UID", "")
+	if ran, _, err := runGated(t, missing, 0, "status"); err != nil || !ran {
+		t.Fatalf("root login: ran=%v err=%v", ran, err)
+	}
+}
+
+// `sudo pb pair pbr_…` and `sudo pb service status` run as root: as the operator paperboatd would ask for sudo again.
+func TestOperatorGateRootKeepsRootForAdminCommands(t *testing.T) {
+	token := installedToken(t)
+	nonRootTokenOwner(t, token)
+	for _, args := range [][]string{{"pair", "pbr_abc"}, {"service", "status"}, {"set"}} {
+		if ran, reexec, err := runGated(t, token, 0, args...); err != nil || !ran || reexec != nil {
+			t.Fatalf("%v: ran=%v reexec=%v err=%v", args, ran, reexec, err)
+		}
+	}
+}

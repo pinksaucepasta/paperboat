@@ -88,3 +88,6 @@ func windowsPrivateDACL(descriptor *windows.SECURITY_DESCRIPTOR, user, administr
 	}
 	return true
 }
+
+// openTokenFile: insecureEnrollmentTokenFile already refused reparse points and extra links by path.
+func openTokenFile(path string) (*os.File, error) { return os.Open(path) }

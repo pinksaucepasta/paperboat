@@ -134,10 +134,13 @@ func enforceOperatorGate(command *cobra.Command) error {
 		return nil
 	}
 	operator, installed, err := findInstalledOperator()
+	euid := operatorEUID()
+	if !installed && euid == 0 && sudoInvoker() > 0 && !operatorGateIsInstall(command) && !operatorGateStaysRoot(command) {
+		return localArgumentError(sudoBeforeInstallMessage(command))
+	}
 	if !installed || operatorGateIsInstall(command) && operatorStateGone() {
 		return nil
 	}
-	euid := operatorEUID()
 	if euid == 0 && (err != nil || operator.uid == 0 || operatorGateStaysRoot(command) || operatorGateIsInstall(command)) {
 		return nil
 	}
@@ -151,6 +154,15 @@ func enforceOperatorGate(command *cobra.Command) error {
 		return runAsOperator(operator)
 	}
 	return localArgumentError(operatorGateMessage(operator.name))
+}
+
+// sudoInvoker is the uid of the account that ran this root pb through sudo, or 0.
+func sudoInvoker() int {
+	uid, err := strconv.Atoi(os.Getenv("SUDO_UID"))
+	if err != nil || uid < 0 {
+		return 0
+	}
+	return uid
 }
 
 // operatorCredential resolves the operator's primary gid and every supplementary group from the account database

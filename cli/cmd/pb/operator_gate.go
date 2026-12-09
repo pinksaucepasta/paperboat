@@ -15,7 +15,7 @@ import (
 // guard that root and the macOS broker account run.
 var operatorGateExempt = map[string]bool{
 	"version": true, "help": true, "doctor": true, "docs": true, "completion": true,
-	"install": true, "uninstall": true, "update": true, "daemon": true,
+	"install": true, "uninstall": true, "update": true, "daemon": true, "set": true,
 }
 
 // operatorGateApplies reports whether command needs the operator's daemon or enrollment. Any Hidden or `__*`
@@ -38,18 +38,37 @@ func operatorGateApplies(command *cobra.Command) bool {
 }
 
 // operatorGateStaysRoot lists the gated commands root runs as itself instead of acting for the operator: the
-// system-wide env hook and the service controls change root-owned state.
+// system-wide env hook, the service commands and `pb pair pbr_…` (recipe-bind) are administrator commands; run as
+// the operator they would be refused by paperboatd and ask for sudo again.
 func operatorGateStaysRoot(command *cobra.Command) bool {
 	if system, err := command.Flags().GetBool("system"); err == nil && system && command.Name() == "hook" && command.HasParent() && command.Parent().Name() == "env" {
 		return true
 	}
 	if command.HasParent() && command.Parent().Name() == "service" && command.Parent().Parent() == command.Root() {
 		switch command.Name() {
-		case "start", "stop", "restart":
+		case "start", "stop", "restart", "status":
 			return true
 		}
 	}
+	if command.Name() == "pair" && command.Parent() == command.Root() {
+		for _, arg := range command.Flags().Args() {
+			if strings.HasPrefix(arg, "pbr_") {
+				return true
+			}
+		}
+	}
 	return false
+}
+
+// sudoBeforeInstallMessage refuses `sudo pb X` before Paperboat is installed: there is no operator to act for yet,
+// and as root the command would write root-owned files into the caller's home.
+func sudoBeforeInstallMessage(command *cobra.Command) string {
+	path := strings.TrimPrefix(command.CommandPath(), command.Root().Name()+" ")
+	if command == command.Root() {
+		path = ""
+	}
+	return strings.TrimSpace(fmt.Sprintf("Paperboat is not installed on this computer yet, so `sudo pb %s` would run as root. "+
+		"Run `pb %s` without sudo, or install first with `sudo pb install`.", path, path))
 }
 
 // operatorGateMessage names the operator; "" when this account cannot read who it is (Windows install record).
