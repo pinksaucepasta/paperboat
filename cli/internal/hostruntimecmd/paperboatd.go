@@ -262,10 +262,12 @@ func (d *paperboatd) Status(ctx context.Context) adminapi.Status {
 	loginUser := d.record.LoginUser
 	d.mu.Unlock()
 	_, bindingErr := os.Lstat(statedir.RecipeBindingFile())
-	// Sessions: TODO(l9-p3) from the host child (AMENDMENT 1 B10); paperboatd never probes the sessions child.
+	// The host child says whether the sessions child serves: paperboatd never probes it (AMENDMENT 1 B10).
+	identity, identityErr := d.hostIdentity(ctx)
 	return adminapi.Status{
 		Version: buildinfo.Version, LoginUser: loginUser, Online: !offline(), HostRunning: running,
 		HostReady: d.hostReady(ctx), Root: d.platform.Root(), RecipeBound: bindingErr == nil,
+		Sessions: identityErr == nil && identity.Sessions,
 	}
 }
 
@@ -685,7 +687,20 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 			return d.rolledBack(rootupdate.ConfirmOrRollback(ctx, d.updateReady))
 		})
 		start("recipe ENV", func(ctx context.Context) error {
-			return recipeenv.Run(ctx, recipeenv.Deps{ControlURL: record.ControlURL})
+			return recipeenv.Run(ctx, recipeenv.Deps{
+				ControlURL: record.ControlURL,
+				// The host child completes the pairing as the login user (contract A7, one JSON: recipeenv's).
+				Enroll: func(ctx context.Context, request recipeenv.EnrollRequest) (recipeenv.Enrollment, error) {
+					client, err := workClient(d.current())
+					if err != nil {
+						return recipeenv.Enrollment{}, err
+					}
+					return client.RecipeEnroll(ctx, request)
+				},
+				MachineProof: func(ctx context.Context, digest []byte) ([]byte, error) {
+					return d.platform.RunUserDir(ctx, d.current(), "machine-proof", digest)
+				},
+			})
 		})
 	}
 	<-hostDone
