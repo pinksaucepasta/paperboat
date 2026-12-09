@@ -28,6 +28,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/jwks"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
@@ -863,7 +864,7 @@ func (p *Provider) verifyCredential(token, expectedIssuer, expectedClass string,
 	if len(parts) != 3 {
 		return CredentialClaims{}, CredentialVerificationError{Code: CredentialMalformed}
 	}
-	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+	headerBytes, err := base64url.Decode(parts[0])
 	if err != nil {
 		return CredentialClaims{}, CredentialVerificationError{Code: CredentialMalformed}
 	}
@@ -881,11 +882,11 @@ func (p *Provider) verifyCredential(token, expectedIssuer, expectedClass string,
 	if !ok {
 		return CredentialClaims{}, CredentialVerificationError{Code: CredentialKeyUnknown}
 	}
-	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+	signature, err := base64url.Decode(parts[2])
 	if err != nil || !ed25519.Verify(privateKey.Public().(ed25519.PublicKey), []byte(parts[0]+"."+parts[1]), signature) {
 		return CredentialClaims{}, CredentialVerificationError{Code: CredentialSignatureInvalid}
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	payload, err := base64url.Decode(parts[1])
 	if err != nil {
 		return CredentialClaims{}, CredentialVerificationError{Code: CredentialMalformed}
 	}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 
+	"github.com/pinksaucepasta/paperboat/shared/base64url/base64urltest"
 	"github.com/pinksaucepasta/paperboat/shared/jwks"
 	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
 )
@@ -225,6 +226,34 @@ func TestSignCredentialUsesExactClassBindings(t *testing.T) {
 	}
 	if _, err := provider.SignCredential(CredentialInput{Issuer: "https://api.example.test", Audience: "paperboat-enrollment", Subject: "env_1", JTI: "jti_enroll_2", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "helper_enrollment", Scopes: []string{"helper:connect"}, EnvironmentID: "env_1", EnrollmentID: "enr_1"}); err == nil {
 		t.Fatal("broader or wrong scope accepted")
+	}
+}
+
+// A credential has exactly one accepted spelling: a lenient decoder read a flipped unused trailing bit of the
+// signature, or a CR/LF anywhere in it, as the same bytes, so one token had many valid spellings.
+func TestVerifyCredentialRefusesNonCanonicalSignatureSpellings(t *testing.T) {
+	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
+	provider, err := New([]Key{{ID: "key-1", PrivateKey: testKey(1)}}, "key-1", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := provider.SignCredential(CredentialInput{Issuer: "https://api.example.test", Audience: "paperboat-enrollment", Subject: "env_1", JTI: "jti_enroll_1", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "helper_enrollment", Scopes: []string{"helper:enroll"}, EnvironmentID: "env_1", EnrollmentID: "enr_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.VerifyCredential(token, "https://api.example.test", "helper_enrollment", now); err != nil {
+		t.Fatalf("canonical credential refused: %v", err)
+	}
+	cut := strings.LastIndexByte(token, '.') + 1
+	variants := base64urltest.NonCanonical(token[cut:])
+	if len(variants) != 2 {
+		t.Fatalf("signature segment has no unused trailing bits: %d variants", len(variants))
+	}
+	for _, signature := range variants {
+		var verificationError CredentialVerificationError
+		if _, err := provider.VerifyCredential(token[:cut]+signature, "https://api.example.test", "helper_enrollment", now); !errors.As(err, &verificationError) || verificationError.Code != CredentialSignatureInvalid {
+			t.Fatalf("signature spelled %q: err = %v, want %s", signature, err, CredentialSignatureInvalid)
+		}
 	}
 }
 
