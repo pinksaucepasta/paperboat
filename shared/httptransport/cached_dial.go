@@ -34,6 +34,12 @@ func cachedDialTLS(dial func(context.Context, string, string) (net.Conn, error),
 	}
 }
 
+// CachedDialTLS is cachedDialTLS for a direct connection that does not go through Transport: the edge carrier's
+// HTTP/2 leg, which must reach the edge while DNS is down as the HTTP/3 leg does (shared/quicdial).
+func CachedDialTLS(dial func(context.Context, string, string) (net.Conn, error), tlsConfig *tls.Config) func(context.Context, string, string) (net.Conn, error) {
+	return cachedDialTLS(dial, Config{TLSConfig: tlsConfig, TLSHandshakeTimeout: DevelopmentConfig().TLSHandshakeTimeout})
+}
+
 // verifiedDial dials address, limited to wait (0: none) each for TCP and TLS, and keeps where a looked-up name verified.
 func verifiedDial(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), config Config, network, address, host string, wait time.Duration) (net.Conn, error) {
 	dialCtx, handshakeWait := ctx, config.TLSHandshakeTimeout
