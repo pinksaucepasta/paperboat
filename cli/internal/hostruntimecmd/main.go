@@ -160,12 +160,8 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		}
 		return 0
 	}
-	if args[0] == "updated" {
-		if err := runUpdated(ctx, args[1:], stdout, stderr); err != nil {
-			return finishRuntimeCommand(ctx, args[0], stderr, err, 1)
-		}
-		return 0
-	}
+	// TODO(l9-p7): the updater service (`updated`, `__runtime-updated`) is gone; paperboatd runs rootupdate.
+	// Remove updatedRuntimeCommand from daemoncmd/main.go at integration.
 	if args[0] == "activate" {
 		if err := runActivator(ctx, args[1:], stdout, stderr); err != nil {
 			return finishRuntimeCommand(ctx, args[0], stderr, err, 1)
@@ -275,7 +271,7 @@ func finishRuntimeCommand(ctx context.Context, operation string, output io.Write
 		operation = "pair"
 	case "hostd", "worker", "session-owner", "run", "local-daemon-service":
 		operation = "daemon"
-	case "updated", "activate":
+	case "activate":
 		operation = "update"
 	case "purge":
 		operation = "uninstall"
@@ -351,7 +347,7 @@ func serviceFailureExitCode(err error) int {
 // longRunningRuntimeService reports the commands that systemd or launchd starts.
 func longRunningRuntimeService(operation string) bool {
 	switch operation {
-	case "hostd", "worker", "session-owner", "carrier", "updated":
+	case "hostd", "worker", "session-owner", "carrier":
 		return true
 	}
 	return false

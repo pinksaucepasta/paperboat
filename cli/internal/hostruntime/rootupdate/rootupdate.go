@@ -1,0 +1,968 @@
+// Package rootupdate is paperboatd's updater (ARCH-SIMPLIFY 1.7, contract part P7). It runs inside the one root /
+// SYSTEM service:
+//
+//   - discover and download the release with the signed-metadata (TUF) code (tuf.go), verify length, digest,
+//     executable format and the native signature in root/update before anything installed is touched;
+//   - the download is staged beside the installed binary (same filesystem), verified, and run once for its
+//     version; then the running binary is kept as statedir.UpdateDir()/pb.previous, update/pending.json is
+//     written, the staged file is swapped in (Unix: one rename; Windows: the running pb.exe is moved aside to a
+//     per-version name, the new one moved in), and paperboatd restarts through Deps.Restart (Unix: exec in place,
+//     so a container's PID 1 survives; Windows: exit for SCM recovery);
+//   - EarlyStart, first thing in `pb daemon`, counts starts of a pending update: a second start restores
+//     pb.previous before anything else (a binary that dies early is not restarted forever);
+//   - ConfirmOrRollback waits for the host child's ready line and for it to stay ready for the stability window; if
+//     either fails, it restores pb.previous, marks the version bad (never installed again automatically) and restarts.
+//     Every update (automatic, `pb update`, a supplied build) confirms through this one function.
+//
+// No caller can supply a URL or a version: the release source is the binary's own build
+// (buildinfo.ReleaseRepository) and the installed binary is the running executable. The one caller-supplied input is
+// ApplySupplied's file path (`pb update --from`, root or administrator only): the file is copied from one opened
+// handle, and every later check and the install use that copy. The sessions child is never stopped by an update, so
+// terminals survive; the connection drops for a few seconds.
+package rootupdate
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/binarytarget"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/nativesignature"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/releaseeligibility"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
+)
+
+const (
+	defaultBusyLimit  = 30 * time.Minute
+	defaultBusyPoll   = 30 * time.Second
+	defaultReadyLimit = 90 * time.Second
+	defaultReadyPoll  = 2 * time.Second
+	// defaultStabilityWindow: after the host child says ready it must stay ready this long before the update is
+	// confirmed, so a candidate that fails seconds after ready rolls back too (the automatic path and a supplied
+	// build go through the same ConfirmOrRollback).
+	defaultStabilityWindow = time.Minute
+	defaultStabilityPoll   = 250 * time.Millisecond
+	installWait            = 5 * time.Second // how long ConfirmOrRollback waits for Run to install the updater
+	manualTimeout          = 15 * time.Minute
+	restartDelay           = time.Second // lets the admin answer to OpUpdateNow reach the CLI before the restart
+	readyCallTimeout       = 10 * time.Second
+	// rollbackStarts: the start of a pending update at which EarlyStart restores the previous binary (the first
+	// start is the new binary's own; a second one means it stopped before ConfirmOrRollback finished).
+	rollbackStarts = 2
+)
+
+var (
+	ErrUnsupported = errors.New("unavailable: the service does not run as root")
+	ErrNoSource    = errors.New("unavailable: this build has no official release source")
+	ErrInProgress  = errors.New("an update is already in progress")
+	ErrNotRunning  = errors.New("the updater is not running")
+	ErrRolledBack  = errors.New("the update failed its health check and the previous version was restored")
+	ErrNoRestart   = errors.New("unavailable: the service cannot restart itself")
+	// ErrRestoreFailed: a rollback could not put the previous version back. pending.json is kept and every later
+	// start retries the restore, so the caller must keep serving (log it), never exit on it.
+	ErrRestoreFailed = errors.New("the previous version could not be restored")
+)
+
+// Source discovers and fetches the signed release (TUFSource in production).
+type Source interface {
+	Resolve(context.Context) (Release, bool, error)
+	ResolveManual(context.Context) (Release, bool, error)
+	Fetch(context.Context, Release) (io.ReadCloser, error)
+}
+
+// Deps is what paperboatd (P2 Unix, P6 Windows) gives the updater. Zero values take the production defaults.
+type Deps struct {
+	// Version is the running version (default buildinfo.Version).
+	Version string
+	// Binary is the installed executable this process runs (default os.Executable with links resolved). paperboatd
+	// is started by its unit from the fixed install path, so this is /usr/local/bin/pb or the installed pb.exe.
+	Binary string
+	// MachineID is the machine's ID from the host child's identity; "" when signed out. Used for rollout cohorts.
+	MachineID func(context.Context) (string, error)
+	// Eligible reports a running, signed-in machine (host child running and signed in). The automatic updater acts
+	// only then (user decision 2026-12-07); nil means never. `pb update` (Now) works regardless.
+	Eligible func(context.Context) bool
+	// Busy reports an open SSH stream or file transfer (default HostBusy(LoginUserSID): GET /v1/local/busy).
+	Busy BusyFunc
+	// LoginUserSID is the login user's SID on Windows (the account allowed to serve the work pipe).
+	LoginUserSID string
+	// AutomaticDefault is the automatic-update setting when root/update/settings.json does not exist.
+	AutomaticDefault bool
+	Log              *slog.Logger
+
+	// Restart replaces the running paperboatd after an update or rollback (supervisor.Platform.Restart: Unix exec
+	// in place, Windows exit for SCM recovery). Required for updating; the updater never exits by itself.
+	Restart func(context.Context) error
+	// BeforeRestart runs right before every Restart (P2 wires the machine guard's fail-closed, Fable D1).
+	BeforeRestart func()
+
+	// Test seams.
+	NewSource func(machineID string) (Source, error)
+	// Validate checks the staged file's executable format for platform and architecture (default binarytarget.Validate).
+	Validate func(path, platform, architecture string) error
+	// Verify checks the staged file's native OS code signature (default nativesignature); the format is Validate's.
+	Verify func(ctx context.Context, path string, release Release) error
+	// VersionOf runs the staged binary and returns the version it reports (default: `<staged> --version --json`).
+	VersionOf func(ctx context.Context, path string) (string, error)
+	// CheckBinary refuses an installed binary that is not root-owned in a root-owned directory (Unix).
+	CheckBinary func(path string) error
+	Now         func() time.Time
+	BusyLimit   time.Duration
+	BusyPoll    time.Duration
+	ReadyLimit  time.Duration
+	ReadyPoll   time.Duration
+	// StabilityWindow and StabilityPoll: how long, and how often checked, the host child must stay ready after its
+	// ready line before ConfirmOrRollback confirms the update.
+	StabilityWindow time.Duration
+	StabilityPoll   time.Duration
+	// Paused reports that the host child is down on purpose (an admin stop, hold or reset; P2 wires its hold marker).
+	// While it is, the stability window stands still instead of counting a not-ready host child as a failure.
+	Paused func() bool
+	// Supported overrides the root / release-source check (tests).
+	Supported func() error
+}
+
+// Updater is one paperboatd's updater. The package functions use the one Run installed.
+type Updater struct {
+	deps      Deps
+	mu        sync.Mutex
+	available atomic.Value // string: newest signed version seen by the last check
+	scheduler atomic.Pointer[autoupdate.Scheduler]
+}
+
+var current atomic.Pointer[Updater]
+
+// New builds an updater with defaults filled in.
+func New(deps Deps) *Updater {
+	if deps.Version == "" {
+		deps.Version = buildinfo.Version
+	}
+	if deps.Log == nil {
+		deps.Log = slog.Default()
+	}
+	if deps.Busy == nil {
+		deps.Busy = HostBusy(deps.LoginUserSID)
+	}
+	if deps.NewSource == nil {
+		deps.NewSource = newTUFSource
+	}
+	if deps.Validate == nil {
+		deps.Validate = binarytarget.Validate
+	}
+	if deps.Verify == nil {
+		deps.Verify = verifyNative
+	}
+	if deps.VersionOf == nil {
+		deps.VersionOf = readStagedVersion
+	}
+	if deps.CheckBinary == nil {
+		deps.CheckBinary = checkBinaryLocation
+	}
+	if deps.Now == nil {
+		deps.Now = time.Now
+	}
+	if deps.BusyLimit <= 0 {
+		deps.BusyLimit = defaultBusyLimit
+	}
+	if deps.BusyPoll <= 0 {
+		deps.BusyPoll = defaultBusyPoll
+	}
+	if deps.ReadyLimit <= 0 {
+		deps.ReadyLimit = defaultReadyLimit
+	}
+	if deps.ReadyPoll <= 0 {
+		deps.ReadyPoll = defaultReadyPoll
+	}
+	if deps.StabilityWindow <= 0 {
+		deps.StabilityWindow = defaultStabilityWindow
+	}
+	if deps.StabilityPoll <= 0 {
+		deps.StabilityPoll = defaultStabilityPoll
+	}
+	if deps.Supported == nil {
+		deps.Supported = supported
+	}
+	return &Updater{deps: deps}
+}
+
+func currentOrDefault() *Updater {
+	if updater := current.Load(); updater != nil {
+		return updater
+	}
+	return New(Deps{})
+}
+
+// Run installs the updater for Now/State and runs the periodic automatic check until ctx ends. It returns at once
+// (nil) where updates are not supported (user mode, a build with no release source).
+func Run(ctx context.Context, deps Deps) error {
+	updater := New(deps)
+	current.Store(updater)
+	return updater.Run(ctx)
+}
+
+// Now is OpUpdateNow: check for the signed release now and apply it. On success paperboatd restarts (Deps.Restart)
+// shortly after the answer is returned.
+func Now(ctx context.Context) (json.RawMessage, error) {
+	updater := current.Load()
+	if updater == nil {
+		return nil, ErrNotRunning
+	}
+	return updater.Now(ctx)
+}
+
+// State is OpUpdateState.
+func State() (json.RawMessage, error) { return currentOrDefault().State() }
+
+// ConfirmOrRollback is called once at paperboatd start, after the admin socket serves and the host child was
+// started. ready reports the host child's "ready" line on the supervisor pipe (work socket listening). Call it after
+// Run has installed the updater (or pass the same Deps to New) so it can restart.
+func ConfirmOrRollback(ctx context.Context, ready func(context.Context) bool) error {
+	return waitCurrent(ctx).ConfirmOrRollback(ctx, ready)
+}
+
+// waitCurrent is the updater Run installs: paperboatd starts Run and the confirmation side by side, and the confirmation
+// must use Run's updater (its Restart, and the one lock apply shares with it), not a default made a moment too early.
+func waitCurrent(ctx context.Context) *Updater {
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	timeout := time.NewTimer(installWait)
+	defer timeout.Stop()
+	for current.Load() == nil {
+		select {
+		case <-ctx.Done():
+			return currentOrDefault()
+		case <-timeout.C:
+			return currentOrDefault()
+		case <-ticker.C:
+		}
+	}
+	return currentOrDefault()
+}
+
+// EarlyStart is called first thing in `pb daemon` (before the install record, sockets or children). It counts the
+// starts of a pending update; at the second start of the same pending version it restores pb.previous, marks the
+// version bad and calls restart. Caller contract: exit only on errors.Is(err, ErrRolledBack) (the previous version
+// is installed but the in-place restart returned); log any other error and keep starting: ErrRestoreFailed keeps
+// pending.json so the next start retries, and a refused state directory leaves updates off until it is fixed.
+func EarlyStart(ctx context.Context, restart func(context.Context) error, beforeRestart func()) error {
+	return New(Deps{Restart: restart, BeforeRestart: beforeRestart}).EarlyStart(ctx)
+}
+
+func supported() error {
+	if usermode.Enabled() {
+		return ErrUnsupported
+	}
+	if _, err := buildinfo.ReleaseRepository(); err != nil {
+		return ErrNoSource
+	}
+	return nil
+}
+
+func newTUFSource(machineID string) (Source, error) {
+	repository, err := buildinfo.ReleaseRepository()
+	if err != nil {
+		return nil, ErrNoSource
+	}
+	tufRoot := updatePath(tufName)
+	for _, dir := range []string{filepath.Join(tufRoot, "index"), filepath.Join(tufRoot, "targets")} {
+		if err := ensureStateDir(dir); err != nil {
+			return nil, err
+		}
+	}
+	deferral, err := releaseeligibility.NewFileStore(updatePath(deferralName))
+	if err != nil {
+		return nil, err
+	}
+	return TUFSource{RepositoryURL: repository, StateRoot: tufRoot, MachineID: machineID, Deferral: deferral}, nil
+}
+
+func verifyNative(ctx context.Context, path string, release Release) error {
+	if err := nativesignature.New(nil).VerifyRelease(ctx, path, release.Platform, release.Architecture, release.AuthenticodeSigned); err != nil {
+		return ErrInvalidRelease
+	}
+	return nil
+}
+
+func (u *Updater) binary() (string, error) {
+	if u.deps.Binary != "" {
+		return u.deps.Binary, nil
+	}
+	path, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(path)
+}
+
+func (u *Updater) now() time.Time { return u.deps.Now().UTC() }
+
+func (u *Updater) record(outcome Outcome) {
+	outcome.At = u.now()
+	if err := recordOutcome(outcome); err != nil {
+		u.deps.Log.Warn("update outcome not recorded", "result", outcome.Result, "error", err)
+	}
+}
+
+// Run is the periodic automatic check.
+func (u *Updater) Run(ctx context.Context) error {
+	if err := u.deps.Supported(); err != nil {
+		u.deps.Log.Info("automatic updates are off on this computer", "reason", err.Error())
+		return nil
+	}
+	if err := ensureStateDir(statedir.UpdateDir()); err != nil {
+		return err
+	}
+	scheduler, err := autoupdate.New(autoupdate.Config{Check: u.automaticCheck, Now: u.deps.Now, NextCheck: u.nextCheck})
+	if err != nil {
+		return err
+	}
+	u.scheduler.Store(scheduler)
+	err = scheduler.Run(ctx)
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
+}
+
+func (u *Updater) nextCheck(now, next time.Time) time.Time {
+	settings, err := LoadSettings(u.deps.AutomaticDefault)
+	if err != nil || !settings.Enabled {
+		return next
+	}
+	maintenance := settings.NextMaintenance(now.In(time.Local))
+	if maintenance.After(now) && maintenance.Before(next) {
+		return maintenance
+	}
+	return next
+}
+
+func (u *Updater) machineID(ctx context.Context) string {
+	if u.deps.MachineID == nil {
+		return ""
+	}
+	id, err := u.deps.MachineID(ctx)
+	if err != nil || !releasepolicy.IsIdentifier(id) {
+		return ""
+	}
+	return id
+}
+
+// automaticCheck is one scheduled check. It installs only on a running, signed-in machine, with automatic
+// updates on, inside the maintenance window, for a version that never failed here, and after the host child has
+// been idle (no SSH stream / file transfer) or BusyLimit passed.
+func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error) {
+	version := u.deps.Version
+	if u.deps.Eligible == nil || !u.deps.Eligible(ctx) { // unwired means not eligible (P7 review)
+		return autoupdate.Result{Version: version, Deferred: true}, nil
+	}
+	machineID := u.machineID(ctx)
+	if machineID == "" {
+		return autoupdate.Result{Version: version, Deferred: true}, nil
+	}
+	settings, err := LoadSettings(u.deps.AutomaticDefault)
+	if err != nil {
+		return autoupdate.Result{}, err
+	}
+	source, err := u.deps.NewSource(machineID)
+	if err != nil {
+		return autoupdate.Result{}, err
+	}
+	release, found, err := source.Resolve(ctx)
+	if err != nil {
+		return autoupdate.Result{}, err
+	}
+	if !found || compareVersion(release.Version, version) <= 0 {
+		u.available.Store("")
+		return autoupdate.Result{Version: version}, nil
+	}
+	u.available.Store(release.Version)
+	pruneBad(release.Version)
+	if !settings.Enabled {
+		return autoupdate.Result{Version: version}, nil
+	}
+	if bad, err := isBad(release.Version); err != nil {
+		return autoupdate.Result{}, err
+	} else if bad {
+		u.deps.Log.Info("automatic update skipped: this version failed its health check here", "version", release.Version)
+		return autoupdate.Result{Version: version}, nil
+	}
+	maintenancePath := updatePath(maintenanceName)
+	state, err := autoupdate.LoadMaintenanceState(maintenancePath)
+	if err != nil {
+		return autoupdate.Result{}, err
+	}
+	localNow := u.deps.Now().In(time.Local)
+	due, err := settings.Due(maintenancePath, localNow, state, version)
+	if err != nil || !due {
+		return autoupdate.Result{Version: version}, err
+	}
+	// Pending: a window whose install did not finish is retried at the next check.
+	if err := autoupdate.SaveMaintenanceState(maintenancePath, settings, localNow, true, version); err != nil {
+		return autoupdate.Result{}, err
+	}
+	if idle, reason := u.waitIdle(ctx); !idle {
+		u.record(Outcome{Result: "waiting", From: version, To: release.Version, Error: "waited " + u.deps.BusyLimit.String() + " for an open " + reason + " to end"})
+		return autoupdate.Result{Version: version, Deferred: true}, nil
+	}
+	outcome, err := u.apply(ctx, source, release)
+	if errors.Is(err, ErrInProgress) {
+		return autoupdate.Result{Version: version, Deferred: true}, nil
+	}
+	if err != nil {
+		return autoupdate.Result{}, err
+	}
+	return autoupdate.Result{Version: outcome.To, Updated: true}, nil
+}
+
+// waitIdle waits while the host child reports busy, at most BusyLimit. A host child that does not answer is not
+// busy: the update must still be able to repair a broken host.
+func (u *Updater) waitIdle(ctx context.Context) (bool, string) {
+	deadline := u.deps.Now().Add(u.deps.BusyLimit)
+	for {
+		busy, reason, err := u.deps.Busy(ctx)
+		if err != nil || !busy {
+			return true, ""
+		}
+		if reason == "" {
+			reason = "session"
+		}
+		if !u.deps.Now().Before(deadline) {
+			return false, reason
+		}
+		timer := time.NewTimer(u.deps.BusyPoll)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return false, reason
+		case <-timer.C:
+		}
+	}
+}
+
+// Now applies the newest signed release (cohort delay bypassed, like `pb update`), without waiting for idle: the
+// user asked, and terminals survive the restart.
+func (u *Updater) Now(ctx context.Context) (json.RawMessage, error) {
+	if err := u.deps.Supported(); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, manualTimeout)
+	defer cancel()
+	if err := ensureStateDir(statedir.UpdateDir()); err != nil {
+		return nil, err
+	}
+	machineID := u.machineID(ctx)
+	if machineID == "" {
+		id, err := cohortID()
+		if err != nil {
+			return nil, err
+		}
+		machineID = id
+	}
+	source, err := u.deps.NewSource(machineID)
+	if err != nil {
+		return nil, err
+	}
+	release, found, err := source.ResolveManual(ctx)
+	if err != nil {
+		u.record(Outcome{Result: "failed", From: u.deps.Version, Error: err.Error()})
+		return nil, err
+	}
+	if !found || compareVersion(release.Version, u.deps.Version) <= 0 {
+		u.available.Store("")
+		outcome := Outcome{Result: "up_to_date", From: u.deps.Version, At: u.now()}
+		return json.Marshal(outcome)
+	}
+	u.available.Store(release.Version)
+	pruneBad(release.Version)
+	outcome, err := u.apply(ctx, source, release)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(outcome)
+}
+
+func validRelease(release Release) error {
+	if !validVersion(release.Version) || !releasepolicy.IsDigest(strings.ToLower(release.SHA256)) || release.Length < 1 || release.Length > maxBinaryBytes || release.Platform != runtime.GOOS || release.Architecture != runtime.GOARCH {
+		return ErrInvalidRelease
+	}
+	return nil
+}
+
+// candidate is a staged, fully verified binary: version is what it reports (a release version, or the label of a
+// supplied build) and sha256 is the digest of the staged bytes.
+type candidate struct{ staged, version, sha256, source string }
+
+// sourceSupplied marks an update installed from a file the administrator supplied.
+const sourceSupplied = "supplied"
+
+// apply installs a signed release: stage and verify the download, then install.
+func (u *Updater) apply(ctx context.Context, source Source, release Release) (Outcome, error) {
+	return u.install(release.Version, func(binary string) (candidate, error) {
+		if err := validRelease(release); err != nil {
+			return candidate{}, err
+		}
+		staged, err := u.stage(ctx, source, release, filepath.Dir(binary))
+		if err != nil {
+			return candidate{}, err
+		}
+		if err := u.requireVersion(ctx, staged, release.Version); err != nil {
+			os.Remove(staged)
+			return candidate{}, err
+		}
+		return candidate{staged: staged, version: release.Version, sha256: release.SHA256}, nil
+	})
+}
+
+// requireVersion runs the staged binary and requires it to report want: a binary that cannot even start, or reports
+// another version, is never swapped in.
+func (u *Updater) requireVersion(ctx context.Context, staged, want string) error {
+	got, err := u.deps.VersionOf(ctx, staged)
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return fmt.Errorf("the downloaded binary reports version %q, not %s", got, want)
+	}
+	return nil
+}
+
+// install is the one install path of every update (automatic, `pb update`, a supplied build): stage via prepare
+// (nothing installed is touched before the candidate is fully verified), keep the previous binary, record pending,
+// replace the installed binary and schedule the restart. to is the version the outcome names until prepare knows it.
+func (u *Updater) install(to string, prepare func(binary string) (candidate, error)) (Outcome, error) {
+	if !u.mu.TryLock() {
+		return Outcome{}, ErrInProgress
+	}
+	defer u.mu.Unlock()
+	// A pending record means this start's confirmation has not finished (or is about to clear a stale one): replacing
+	// pending.json and pb.previous now would be undone by it, leaving the new version with no rollback (P7 review).
+	if _, err := os.Lstat(updatePath(pendingName)); err == nil {
+		return Outcome{}, ErrInProgress
+	}
+	from := u.deps.Version
+	var source, digest string // known once the candidate is staged
+	fail := func(err error) (Outcome, error) {
+		u.record(Outcome{Result: "failed", From: from, To: to, Error: err.Error(), Source: source, SHA256: digest})
+		return Outcome{}, err
+	}
+	if u.deps.Restart == nil {
+		return fail(ErrNoRestart)
+	}
+	if !validLabel(from) {
+		return fail(fmt.Errorf("the running version %q cannot be recorded for a rollback", from))
+	}
+	binary, err := u.binary()
+	if err != nil {
+		return fail(err)
+	}
+	if err := u.deps.CheckBinary(binary); err != nil {
+		return fail(fmt.Errorf("%w; run the Paperboat installer again as an administrator to make it updatable", err))
+	}
+	next, err := prepare(binary)
+	if err != nil {
+		return fail(err)
+	}
+	to, source, digest = next.version, next.source, next.sha256
+	defer os.Remove(next.staged) // a no-op after the swap renamed it
+	previousDigest, previousLength, err := savePrevious(binary)
+	if err != nil {
+		return fail(fmt.Errorf("keeping the previous version: %w", err))
+	}
+	pending := Pending{From: from, To: to, At: u.now(), SHA256: next.sha256, Source: next.source, PreviousSHA256: previousDigest, PreviousLength: previousLength}
+	if err := writeJSON(pendingName, pending); err != nil {
+		return fail(err)
+	}
+	if err := swapStaged(next.staged, binary, from); err != nil {
+		err = fmt.Errorf("replacing %s: %w", binary, err)
+		if !binaryIntact(binary) {
+			// Windows: both moves failed and the path is empty. Put the kept previous version back; if even that
+			// fails, keep pending.json so the record of what happened survives (P7 review).
+			if restoreErr := installBinary(PreviousBinary(), binary, previousLength, previousDigest, to); restoreErr != nil {
+				return fail(errors.Join(err, ErrRestoreFailed, restoreErr))
+			}
+		}
+		_ = removeState(pendingName)
+		return fail(err)
+	}
+	outcome := Outcome{Result: "restarting", From: from, To: to, Source: source, SHA256: digest}
+	u.record(outcome)
+	outcome.At = u.now()
+	u.deps.Log.Info("update installed; restarting", "from", from, "to", to)
+	u.restartSoon()
+	return outcome, nil
+}
+
+// swapStaged is swapIn; tests replace it to fail half-way.
+var swapStaged = swapIn
+
+func (u *Updater) restartSoon() {
+	restart, log := u.deps.Restart, u.deps.Log
+	go func() {
+		timer := time.NewTimer(restartDelay)
+		<-timer.C
+		u.beforeRestart()
+		if err := restart(context.Background()); err != nil {
+			// The new binary is installed and pending.json is written: the next start of paperboatd confirms it.
+			log.Error("restart after the update failed; the new version starts with the next service start", "error", err)
+		}
+	}()
+}
+
+// stage downloads the release beside the installed binary (dir: same filesystem, so the swap is one rename) and
+// verifies length, digest, executable format and native signature. It returns the verified file's path.
+func (u *Updater) stage(ctx context.Context, source Source, release Release, dir string) (string, error) {
+	stream, err := source.Fetch(ctx, release)
+	if err != nil {
+		return "", err
+	}
+	defer stream.Close()
+	path, written, digest, err := writeTemp(dir, stagePattern, contextReader{ctx: ctx, reader: stream}, release.Length)
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		if errors.Is(err, errTooLarge) {
+			return "", ErrInvalidRelease
+		}
+		return "", fmt.Errorf("staging the download in %s: %w", dir, err)
+	}
+	if written != release.Length || !strings.EqualFold(digest, release.SHA256) {
+		os.Remove(path)
+		return "", ErrInvalidRelease
+	}
+	if err := u.deps.Validate(path, release.Platform, release.Architecture); err != nil {
+		os.Remove(path)
+		return "", ErrInvalidRelease
+	}
+	if err := u.deps.Verify(ctx, path, release); err != nil {
+		os.Remove(path)
+		return "", ErrInvalidRelease
+	}
+	return path, nil
+}
+
+type contextReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.reader.Read(p)
+}
+
+// ConfirmOrRollback finishes an update recorded in pending.json: success once the host child answers within
+// ReadyLimit and stays ready for StabilityWindow (one poll that finds it not ready is a failure: a deliberate host
+// stop within that minute of an update is rolled back too), otherwise restore pb.previous, mark the version bad and restart.
+func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Context) bool) error {
+	if u.deps.Supported() != nil {
+		return nil // user mode or no release source: no update can be pending
+	}
+	if err := u.checkExistingStateDir(); err != nil {
+		u.deps.Log.Error("update state refused; updates stay off until it is fixed", "error", err)
+		return err
+	}
+	// apply must not replace pending.json or pb.previous while this start confirms or rolls back (P7 review).
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	binary, err := u.binary()
+	if err != nil {
+		return err
+	}
+	cleanupReplaced(binary)
+	pending, err := readPending()
+	if err != nil {
+		// An unreadable record cannot be acted on; drop it rather than block every start.
+		_ = removeState(pendingName)
+		u.record(Outcome{Result: "failed", From: u.deps.Version, Error: "the pending update record was unreadable: " + err.Error()})
+		return err
+	}
+	if pending == nil {
+		return nil
+	}
+	if u.deps.Version != pending.To {
+		// The new binary is not what runs: the replace did not happen, or a rollback finished before the record
+		// was cleared.
+		_ = removeState(pendingName)
+		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: "version " + pending.To + " did not start; " + u.deps.Version + " is running"})
+		return nil
+	}
+	if pending.Starts >= rollbackStarts {
+		// EarlyStart was not called (or its rollback failed): do it now.
+		return u.rollback(ctx, binary, *pending, fmt.Sprintf("version %s stopped before it was healthy", pending.To))
+	}
+	// Offline by choice: no host child will start, so there is nothing to wait for (the admin socket serves).
+	if _, err := os.Lstat(statedir.OfflineFile()); err == nil {
+		return u.confirm(*pending, "confirmed while offline")
+	}
+	reason := "the host process did not become ready within " + u.deps.ReadyLimit.String()
+	if u.waitReady(ctx, ready) {
+		if u.waitStable(ctx, ready) {
+			return u.confirm(*pending, "update confirmed")
+		}
+		reason = "the host process stopped within " + u.deps.StabilityWindow.String() + " of becoming ready"
+	}
+	if ctx.Err() != nil {
+		// An orderly stop (reboot, service stop) is not an early death: clear this start's count so the next start
+		// confirms again instead of rolling back a healthy version (P7 review).
+		pending.Starts = 0
+		if err := writeJSON(pendingName, pending); err != nil {
+			u.deps.Log.Warn("pending update start count not reset", "error", err)
+		}
+		return ctx.Err()
+	}
+	return u.rollback(ctx, binary, *pending, reason)
+}
+
+func (u *Updater) confirm(pending Pending, message string) error {
+	if err := removeState(pendingName); err != nil {
+		return err
+	}
+	u.record(Outcome{Result: "updated", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256})
+	u.deps.Log.Info(message, "from", pending.From, "to", pending.To)
+	return nil
+}
+
+// EarlyStart counts this start of a pending update and rolls back at the second one (see package EarlyStart).
+func (u *Updater) EarlyStart(ctx context.Context) error {
+	if u.deps.Supported() != nil {
+		return nil
+	}
+	if err := u.checkExistingStateDir(); err != nil {
+		u.deps.Log.Error("update state refused; updates stay off until it is fixed", "error", err)
+		return err
+	}
+	pending, err := readPending()
+	if err != nil || pending == nil || pending.To != u.deps.Version {
+		return nil // ConfirmOrRollback reports an unreadable record and clears a stale one
+	}
+	pending.Starts++
+	if err := writeJSON(pendingName, pending); err != nil {
+		// A count that cannot be kept never reaches rollbackStarts, so a crashing binary would restart forever.
+		u.deps.Log.Error("pending update start count not recorded; restoring the previous version", "error", err)
+	} else if pending.Starts < rollbackStarts {
+		return nil
+	}
+	binary, err := u.binary()
+	if err != nil {
+		return err
+	}
+	return u.rollback(ctx, binary, *pending, fmt.Sprintf("version %s stopped before it was healthy", pending.To))
+}
+
+// checkExistingStateDir proves root/update is the service's own before anything in it is read; a missing one has
+// nothing pending.
+func (u *Updater) checkExistingStateDir() error {
+	if _, err := os.Lstat(statedir.UpdateDir()); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return checkStateChain(statedir.UpdateDir())
+}
+
+func (u *Updater) beforeRestart() {
+	if u.deps.BeforeRestart != nil {
+		u.deps.BeforeRestart()
+	}
+}
+
+func (u *Updater) waitReady(ctx context.Context, ready func(context.Context) bool) bool {
+	if ready == nil {
+		u.deps.Log.Error("no host readiness check was given; the pending update rolls back")
+		return false
+	}
+	deadline, last := u.deps.Now().Add(u.deps.ReadyLimit), u.deps.Now()
+	for {
+		paused := u.paused()
+		callCtx, cancel := context.WithTimeout(ctx, readyCallTimeout)
+		ok := ready(callCtx)
+		cancel()
+		if ok {
+			return true
+		}
+		now := u.deps.Now()
+		if paused || u.paused() {
+			deadline = deadline.Add(now.Sub(last)) // down on purpose: the limit does not run
+		}
+		last = now
+		if ctx.Err() != nil || !u.deps.Now().Before(deadline) {
+			return false
+		}
+		timer := time.NewTimer(u.deps.ReadyPoll)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return false
+		case <-timer.C:
+		}
+	}
+}
+
+func (u *Updater) paused() bool { return u.deps.Paused != nil && u.deps.Paused() }
+
+// waitStable reports whether ready keeps answering true for the whole StabilityWindow after the ready line. ready is
+// the host child's current state, so a child that died and was restarted answers false until it is ready again.
+func (u *Updater) waitStable(ctx context.Context, ready func(context.Context) bool) bool {
+	deadline, last := u.deps.Now().Add(u.deps.StabilityWindow), u.deps.Now()
+	for {
+		timer := time.NewTimer(u.deps.StabilityPoll)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return false
+		case <-timer.C:
+		}
+		paused := u.paused() // sampled before and after ready: a pause that ends between the two still counts
+		callCtx, cancel := context.WithTimeout(ctx, readyCallTimeout)
+		ok := ready(callCtx)
+		cancel()
+		now := u.deps.Now()
+		if !ok {
+			if !paused && !u.paused() {
+				return false
+			}
+			deadline = deadline.Add(now.Sub(last)) // down on purpose: the window does not run
+		}
+		last = now
+		if ok && !now.Before(deadline) {
+			return true
+		}
+	}
+}
+
+// rollback restores pb.previous. A release is marked bad first, so a crash at any later step never retries it. A
+// supplied build is not: bad.json only gates the automatic updater, which never installs supplied bytes, and an
+// unreleased label marked bad would block the real release of that version.
+func (u *Updater) rollback(ctx context.Context, binary string, pending Pending, reason string) error {
+	u.deps.Log.Warn("update failed; restoring the previous version", "from", pending.From, "to", pending.To, "reason", reason)
+	if pending.Source != sourceSupplied {
+		if err := markBad(pending.To); err != nil {
+			u.deps.Log.Warn("failed version not recorded", "version", pending.To, "error", err)
+		}
+	}
+	if err := installBinary(PreviousBinary(), binary, pending.PreviousLength, pending.PreviousSHA256, pending.To); err != nil {
+		// Keep pending: the next start tries again (Starts keeps growing, so it rolls back at once).
+		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: reason + "; " + ErrRestoreFailed.Error() + ": " + err.Error()})
+		return errors.Join(ErrRestoreFailed, err)
+	}
+	if err := removeState(pendingName); err != nil {
+		u.deps.Log.Warn("pending update record not removed", "error", err)
+	}
+	u.record(Outcome{Result: "rolled_back", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: reason})
+	if u.deps.Restart == nil {
+		return errors.Join(ErrRolledBack, ErrNoRestart)
+	}
+	u.beforeRestart()
+	if err := u.deps.Restart(ctx); err != nil {
+		return errors.Join(ErrRolledBack, err)
+	}
+	return ErrRolledBack
+}
+
+// State is OpUpdateState's result.
+func (u *Updater) State() (json.RawMessage, error) {
+	state := Status{Version: u.deps.Version, Supported: true}
+	if err := u.deps.Supported(); err != nil {
+		state.Supported, state.Reason = false, err.Error()
+	}
+	var errs []error
+	pending, err := readPending()
+	errs = append(errs, err)
+	state.Pending = pending
+	last, err := readLast()
+	errs = append(errs, err)
+	state.Last = last
+	if last != nil && last.Result == "updated" && last.To == u.deps.Version {
+		state.Previous = last.From
+	}
+	bad, err := readBad()
+	errs = append(errs, err)
+	state.Bad = bad.Versions
+	settings, err := LoadSettings(u.deps.AutomaticDefault)
+	errs = append(errs, err)
+	state.Automatic = err == nil && settings.Enabled
+	if err == nil {
+		state.LocalTime = settings.LocalTime
+		if settings.Enabled {
+			state.NextMaintenance = settings.NextMaintenance(u.deps.Now().In(time.Local))
+		}
+	}
+	if available, ok := u.available.Load().(string); ok {
+		state.Available = available
+	}
+	if scheduler := u.scheduler.Load(); scheduler != nil {
+		observed := scheduler.Snapshot()
+		state.LastCheck, state.NextCheck, state.LastFailure = observed.CheckedAt, observed.NextCheckAt, observed.Failure
+	}
+	data, err := json.Marshal(state)
+	if err != nil {
+		return nil, err
+	}
+	// Partial state is still useful to pb status; the first error is returned beside it.
+	return data, errors.Join(errs...)
+}
+
+// LoadSettings reads root/update/settings.json (automatic on/off and the maintenance time).
+func LoadSettings(automaticDefault bool) (autoupdate.Preferences, error) {
+	return autoupdate.LoadPreferences(updatePath(settingsName), automaticDefault)
+}
+
+// SaveSettings writes root/update/settings.json. Callers are paperboatd's admin handlers only.
+func SaveSettings(settings autoupdate.Preferences) error {
+	if err := ensureStateDir(statedir.UpdateDir()); err != nil {
+		return err
+	}
+	if err := autoupdate.SavePreferences(updatePath(settingsName), settings); err != nil {
+		return err
+	}
+	if updater := current.Load(); updater != nil {
+		if scheduler := updater.scheduler.Load(); scheduler != nil {
+			scheduler.Wake() // a new window or switch applies now, not at the next jittered check
+		}
+	}
+	return nil
+}
+
+// SetChannel is OpSetChannel. The signed index has one fixed target (stable); any other name is refused.
+func SetChannel(channel string) error {
+	if channel != "stable" {
+		return fmt.Errorf("unknown update channel %q: only stable is published", channel)
+	}
+	return nil
+}
+
+// cohortID is a random root-owned identifier for rollout cohort selection when no machine ID is known (signed
+// out); `pb update` must still work then.
+func cohortID() (string, error) {
+	data, err := statedir.ReadRootFile(updatePath(cohortName), 256)
+	if err == nil {
+		if id := strings.TrimSpace(string(data)); releasepolicy.IsIdentifier(id) {
+			return id, nil
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	id := "c" + hex.EncodeToString(raw[:])
+	return id, statedir.WriteRootFile(updatePath(cohortName), []byte(id))
+}
