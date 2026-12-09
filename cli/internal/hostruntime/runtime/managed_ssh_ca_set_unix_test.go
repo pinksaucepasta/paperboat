@@ -13,6 +13,7 @@ import (
 	"time"
 
 	clientapi "github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth/authtest"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
@@ -61,5 +62,46 @@ func TestManagedSSHReconcilerWritesOnlyVerifiedCASets(t *testing.T) {
 	}
 	if err := service.reconcile(t.Context()); !errors.Is(err, auth.ErrCASetStale) || trusts(other) || trusts(ca) {
 		t.Fatalf("replayed set: %v trusts other=%t ca=%t", err, trusts(other), trusts(ca))
+	}
+}
+
+// On Windows paperboatd refuses every set until an administrator trusts an account, and is sometimes busy or
+// restarting. Neither answer is a reason to touch the files: the host child never sends the empty set after them, keeps
+// the refused set to offer again locally (no server request), and treats busy as retryable.
+func TestManagedSSHReconcilerNeverWipesOnAnUntrustedOrBusyService(t *testing.T) {
+	answer := error(&adminapi.Error{Code: adminapi.CodeOwnerUntrusted})
+	var sent []*managedSSHCASet
+	previous := reconcileAuthorizedKeys
+	t.Cleanup(func() { reconcileAuthorizedKeys = previous })
+	reconcileAuthorizedKeys = func(_ string, _ uint32, set *managedSSHCASet) (bool, error) {
+		sent = append(sent, set)
+		return answer == nil, answer
+	}
+	good := signTestCASet([]string{managedSSHTestPublicKey(t)}, nil, 2)
+	client := &scriptedCASetClient{tokens: []string{good, good, good}}
+	service := &managedSSHKeyReconciler{caSets: testManagedSSHCASets(t), client: client, identity: &refreshingManagedSSHIdentity{}, registration: testCASetRegistration, workerGeneration: 9, publicKeys: []string{"ssh-ed25519 AAAA host"}, home: managedSSHRuntimeTestHome(t), interval: time.Hour, timeout: time.Second}
+
+	if err := service.reconcile(t.Context()); !errors.Is(err, adminapi.ErrOwnerUntrusted) || service.untrustedSet == nil {
+		t.Fatalf("untrusted: %v kept=%v", err, service.untrustedSet != nil)
+	}
+	if service.ownerTrusted() {
+		t.Fatal("trusted while the service still refuses")
+	}
+	answer = nil
+	if !service.ownerTrusted() {
+		t.Fatal("not trusted after the service accepted the kept set")
+	}
+	answer = &adminapi.Error{Code: adminapi.CodeUnavailable}
+	var unavailable *managedSSHAuthorityUnavailable
+	if err := service.reconcile(t.Context()); !errors.As(err, &unavailable) {
+		t.Fatalf("busy service: %v", err)
+	}
+	for i, set := range sent {
+		if set == nil {
+			t.Fatalf("call %d sent the empty set (wiping the CAs)", i)
+		}
+	}
+	if len(sent) != 4 {
+		t.Fatalf("%d calls, want 4", len(sent))
 	}
 }

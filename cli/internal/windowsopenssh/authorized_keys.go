@@ -59,14 +59,38 @@ func ReconcileAuthorizedKeysContext(ctx context.Context, stateRoot string, caKey
 			return false, ErrQualificationEnrollment
 		}
 	}
-	// The KRL first: a certificate revoked in this same answer is refused before the CA lines could change.
-	if err := os.MkdirAll(filepath.Dir(revokedKeysFile(stateRoot)), 0o700); err != nil {
+	// The KRL first while CAs stay trusted: a certificate revoked in this same answer is refused before the CA lines
+	// change. With no CA left, the CA lines go first: a failure between the two writes never drops a revocation while
+	// its CA is still trusted.
+	writeKRL := func() error {
+		if err := os.MkdirAll(filepath.Dir(revokedKeysFile(stateRoot)), 0o700); err != nil {
+			return err
+		}
+		krl := wire.KRL(blobs, revoked, uint64(time.Now().UnixNano()), uint64(time.Now().Unix()))
+		return writeManagedFile(revokedKeysFile(stateRoot), krl, managedKeysFileOptions())
+	}
+	if len(lines) > 0 {
+		if err := writeKRL(); err != nil {
+			return false, err
+		}
+	}
+	changed, err := writeCALines(ctx, stateRoot, lines)
+	if err != nil {
 		return false, err
 	}
-	krl := wire.KRL(blobs, revoked, uint64(time.Now().UnixNano()), uint64(time.Now().Unix()))
-	if err := atomicfile.Write(revokedKeysFile(stateRoot), krl, managedKeysFileOptions()); err != nil {
-		return false, err
+	if len(lines) == 0 {
+		if err := writeKRL(); err != nil {
+			return false, err
+		}
 	}
+	return changed, nil
+}
+
+// writeManagedFile is atomicfile.Write; tests fail one write to check the order.
+var writeManagedFile = atomicfile.Write
+
+// writeCALines replaces authorized_keys\paperboat with lines, reporting whether it changed.
+func writeCALines(ctx context.Context, stateRoot string, lines []string) (bool, error) {
 	slices.Sort(lines)
 	body := []byte(nil)
 	if len(lines) > 0 {
@@ -87,7 +111,7 @@ func ReconcileAuthorizedKeysContext(ctx context.Context, stateRoot string, caKey
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	if err := atomicfile.Write(path, body, managedKeysFileOptions()); err != nil {
+	if err := writeManagedFile(path, body, managedKeysFileOptions()); err != nil {
 		return false, err
 	}
 	return true, nil

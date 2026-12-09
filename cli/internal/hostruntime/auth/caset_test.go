@@ -155,3 +155,39 @@ func mustJSON(t *testing.T, value any) []byte {
 	}
 	return data
 }
+
+// The Windows service pins the owner account: only its sets pass, for whichever machine the verified set names, and a
+// change of machine needs a set issued after the last one applied.
+func TestVerifiedCASetWithAnOwnerPin(t *testing.T) {
+	ca := testCAKey(t)
+	owned := func(owner, machine string, version uint64, issuedAt int64) string {
+		claims := authtest.CASet(machine, 1, version, []string{ca}, nil)
+		claims.OwnerAccountID, claims.IssuedAt = owner, issuedAt
+		return authtest.SignCASet(claims)
+	}
+	now := time.Now().Unix()
+	pin := CASetRecord{OwnerAccountID: "owner"}
+	if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), owned("attacker", "m1", 1, now), pin, time.Now()); !errors.Is(err, ErrCASetWrongOwner) {
+		t.Fatalf("another account's set: %v", err)
+	}
+	if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), owned("", "m1", 1, now), pin, time.Now()); !errors.Is(err, ErrCASetWrongOwner) {
+		t.Fatalf("a set naming no owner: %v", err)
+	}
+	claims, err := VerifiedCASet(t.Context(), authtest.NewKeys(), owned("owner", "m1", 3, now), pin, time.Now())
+	if err != nil {
+		t.Fatalf("the owner's set: %v", err)
+	}
+	pin, _ = pin.Next(claims)
+	if pin != (CASetRecord{OwnerAccountID: "owner", MachineID: "m1", Generation: 1, Version: 3, IssuedAt: now}) {
+		t.Fatalf("pin %+v", pin)
+	}
+	if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), owned("owner", "m2", 1, now), pin, time.Now()); !errors.Is(err, ErrCASetStale) {
+		t.Fatalf("another machine's set issued with the applied one: %v", err)
+	}
+	if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), owned("owner", "m2", 1, now+1), pin, time.Now()); err != nil {
+		t.Fatalf("the owner's re-paired machine: %v", err)
+	}
+	if parsed, err := ParseCASetRecord([]byte(`{"owner_account_id":"owner"}`)); err != nil || parsed.OwnerAccountID != "owner" {
+		t.Fatalf("an owner-only record: %+v %v", parsed, err)
+	}
+}

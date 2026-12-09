@@ -354,7 +354,7 @@ func (d *paperboatd) Uninstall(ctx context.Context) error {
 	d.retired = true
 	d.mu.Unlock()
 	d.stopHost(ctx)
-	return d.platform.StopSessions(ctx, d.current())
+	return errors.Join(d.platform.StopSessions(ctx, d.current()), d.forgetOwner(ctx))
 }
 
 // SetUser changes the login user: stop both children, hand user/ to the new account (fd walk, no links), record
@@ -379,8 +379,8 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 		if err := d.platform.ChownUserTree(previous, next); err != nil {
 			return err
 		}
-		// The pin goes first: a crash after it leaves the new user with no trusted machine, never the old user's.
-		if err := clearCASetPin(); err != nil {
+		// The trusted account goes first: a crash after it leaves the new user with none, never the old user's.
+		if err := d.forgetOwner(ctx); err != nil {
 			return err
 		}
 		if err := statedir.WriteInstall(next); err != nil {

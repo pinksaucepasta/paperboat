@@ -25,10 +25,14 @@ func (a SSHAuthorizedKeysArgs) Validate() error {
 	return nil
 }
 
-// Validate takes a machine the server could have signed a CA set for (principal pb:<machine>) at a real generation.
-func (a BindMachineArgs) Validate() error {
-	if a.MachineID == "" || a.Generation == 0 || !wire.ValidCAPrincipal("pb:"+a.MachineID) {
-		return errors.New("name the enrolled machine and its installation generation")
+// Validate takes a server account id: 1-128 letters, digits, '_' or '-'.
+func (a BindOwnerArgs) Validate() error {
+	valid := a.AccountID != "" && len(a.AccountID) <= 128
+	for _, r := range a.AccountID {
+		valid = valid && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-')
+	}
+	if !valid {
+		return errors.New("name the Paperboat account that owns this machine")
 	}
 	return nil
 }

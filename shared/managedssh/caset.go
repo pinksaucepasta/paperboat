@@ -27,15 +27,17 @@ var (
 // so a host refuses a replayed older set (TUF: a client never accepts older metadata). Revocations have no count cap
 // (6475298dd3): the server keeps a key ID only while its certificate is valid.
 type CASetClaims struct {
-	Type              string   `json:"typ"`
-	MachineID         string   `json:"machine_id"`
-	MachineGeneration uint64   `json:"machine_generation"`
-	Principal         string   `json:"principal"`
-	Keys              []string `json:"keys"`
-	RevokedKeyIDs     []string `json:"revoked_key_ids"`
-	Version           uint64   `json:"version"`
-	IssuedAt          int64    `json:"iat"`
-	ExpiresAt         int64    `json:"exp"`
+	Type              string `json:"typ"`
+	MachineID         string `json:"machine_id"`
+	MachineGeneration uint64 `json:"machine_generation"`
+	// OwnerAccountID is the account that owns the machine: the Windows service trusts only its bound owner's sets.
+	OwnerAccountID string   `json:"owner_account_id,omitempty"`
+	Principal      string   `json:"principal"`
+	Keys           []string `json:"keys"`
+	RevokedKeyIDs  []string `json:"revoked_key_ids"`
+	Version        uint64   `json:"version"`
+	IssuedAt       int64    `json:"iat"`
+	ExpiresAt      int64    `json:"exp"`
 }
 
 // Check validates the claims on their own: shape, bounds and the iat/exp window at now (clockleeway). The signer

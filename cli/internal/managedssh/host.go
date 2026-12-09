@@ -17,6 +17,8 @@ var (
 	ErrSSHHostStale   = errors.New("managed SSH host target generation is stale")
 	// ErrSSHAccessRevoked refuses a stream whose CLI session lost access to this machine (Host.SetRevoked).
 	ErrSSHAccessRevoked = errors.New("managed SSH access to this machine was revoked")
+	// ErrSSHOwnerUntrusted refuses a stream while no administrator trusted an account for managed SSH (Windows).
+	ErrSSHOwnerUntrusted = errors.New("managed SSH on this machine waits for an administrator to run pb ssh trust")
 	// ErrSSHSessionsOpen refuses retiring a host or source while SSH sessions it accepted are still open.
 	ErrSSHSessionsOpen = errors.New("managed SSH sessions are still open")
 )
@@ -56,6 +58,8 @@ type Host struct {
 	loginDenied    *loginDenied
 	// revoked are the (account, CLI session) peers whose certificates this machine refuses (SetRevoked).
 	revoked map[revokedPeer]struct{}
+	// ownerUntrusted: no administrator trusted an account here yet, so sshd would refuse every certificate.
+	ownerUntrusted bool
 }
 
 type revokedPeer struct{ account, session string }
@@ -240,6 +244,17 @@ func (h *Host) SetRevoked(keyIDs []string) {
 	}
 }
 
+// SetOwnerUntrusted tells the host whether Paperboat's service refused the CA set for want of a trusted account
+// (Windows): while it does, streams are refused with the one command that fixes it instead of sshd's bare refusal.
+func (h *Host) SetOwnerUntrusted(untrusted bool) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.ownerUntrusted = untrusted
+}
+
 // Enable restores admission after the current worker applies an enabled policy.
 // An in-progress native retirement fence remains closed.
 func (h *Host) Enable() error {
@@ -288,6 +303,11 @@ func (h *Host) Serve(ctx context.Context, generation uint64, stream io.ReadWrite
 		h.mu.Unlock()
 		h.Refused(ctx, stream, generation, RefusedNoAccess)
 		return BridgeResult{}, ErrSSHAccessRevoked
+	}
+	if h.ownerUntrusted {
+		h.mu.Unlock()
+		h.refuse(ctx, stream, generation, RefusedOwnerUntrusted, RefusedNotSetUp)
+		return BridgeResult{}, ErrSSHOwnerUntrusted
 	}
 	if user := loginUserFrom(ctx); user != "" && h.config.LoginDenied != nil && h.loginDenied.get(user, h.config.LoginDenied) {
 		h.mu.Unlock()

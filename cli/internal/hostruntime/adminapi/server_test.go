@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -68,8 +69,8 @@ func (f *fakeSupervisor) SSHAuthorizedKeys(context.Context, SSHAuthorizedKeysArg
 	}
 	return err
 }
-func (f *fakeSupervisor) BindMachine(context.Context, BindMachineArgs) error {
-	return f.record(OpBindMachine)
+func (f *fakeSupervisor) BindOwner(context.Context, BindOwnerArgs) error {
+	return f.record(OpBindOwner)
 }
 func (f *fakeSupervisor) UpdateSettings(context.Context, UpdateSettingsArgs) error {
 	return f.record(OpUpdateSettings)
@@ -90,8 +91,8 @@ func validArgs(op Op) json.RawMessage {
 		return json.RawMessage(`{"signed":"header.claims.signature"}`)
 	case OpUpdateSettings:
 		return json.RawMessage(`{"enabled":false,"local_time":"03:30"}`)
-	case OpBindMachine:
-		return json.RawMessage(`{"machine_id":"machine_1","generation":2}`)
+	case OpBindOwner:
+		return json.RawMessage(`{"account_id":"user_1"}`)
 	}
 	return nil
 }
@@ -119,12 +120,18 @@ func TestRoleMatrixPerOperation(t *testing.T) {
 	}
 }
 
-// The login user controls the host child, so it must never name the machine whose CA sets SYSTEM trusts.
-func TestTheLoginUserCannotBindTheMachine(t *testing.T) {
+// The login user controls the host child, so neither it nor any other account may name the owner SYSTEM trusts.
+func TestOnlyAnAdministratorCanBindTheOwner(t *testing.T) {
+	for _, role := range []Role{RoleUser, RoleOther} {
+		sup := &fakeSupervisor{}
+		response := handle(context.Background(), role, Request{Op: OpBindOwner, Args: validArgs(OpBindOwner)}, sup)
+		if response.OK || response.Code != CodeRoleRequired || response.RoleRequired != RoleAdmin || len(sup.called()) != 0 {
+			t.Fatalf("bind-owner as %s: %+v calls %v", role, response, sup.called())
+		}
+	}
 	sup := &fakeSupervisor{}
-	response := handle(context.Background(), RoleUser, Request{Op: OpBindMachine, Args: validArgs(OpBindMachine)}, sup)
-	if response.OK || response.Code != CodeRoleRequired || response.RoleRequired != RoleAdmin || len(sup.called()) != 0 {
-		t.Fatalf("bind-machine as the login user: %+v calls %v", response, sup.called())
+	if response := handle(context.Background(), RoleAdmin, Request{Op: OpBindOwner, Args: validArgs(OpBindOwner)}, sup); !response.OK {
+		t.Fatalf("bind-owner as an administrator: %+v", response)
 	}
 }
 
@@ -148,9 +155,9 @@ func TestArgumentsAreBoundedBeforeTheSupervisor(t *testing.T) {
 		"long reason":       {Op: OpKeepAwake, Args: json.RawMessage(`{"on":true,"reason":"` + strings.Repeat("r", 201) + `"}`)},
 		"oversized CA set":  {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"signed":"` + strings.Repeat("a", wire.MaxCASetTokenBytes+1) + `"}`)},
 		"unsigned keys":     {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["ssh-ed25519 AAAA"],"principal":"pb:machine_1"}`)},
-		"bind no machine":   {Op: OpBindMachine, Args: json.RawMessage(`{"generation":2}`)},
-		"bind generation 0": {Op: OpBindMachine, Args: json.RawMessage(`{"machine_id":"machine_1"}`)},
-		"bind bad machine":  {Op: OpBindMachine, Args: json.RawMessage(`{"machine_id":"m 1,*","generation":2}`)},
+		"bind no account":   {Op: OpBindOwner, Args: json.RawMessage(`{}`)},
+		"bind bad account":  {Op: OpBindOwner, Args: json.RawMessage(`{"account_id":"user 1,*"}`)},
+		"bind long account": {Op: OpBindOwner, Args: json.RawMessage(`{"account_id":"` + strings.Repeat("a", 129) + `"}`)},
 		"bad time":          {Op: OpUpdateSettings, Args: json.RawMessage(`{"local_time":"3am"}`)},
 		"empty settings":    {Op: OpUpdateSettings, Args: json.RawMessage(`{}`)},
 	}
@@ -209,5 +216,12 @@ func TestResponseErrorMapping(t *testing.T) {
 	}
 	if err := responseError(Response{OK: true}); err != nil {
 		t.Fatalf("ok: got %v", err)
+	}
+}
+
+// paperboatd's "no owner bound" answer reaches the host child as ErrOwnerUntrusted, so it can tell the user what to run.
+func TestOwnerUntrustedCrossesTheConnection(t *testing.T) {
+	if err := responseError(errorResponse(fmt.Errorf("managed SSH: %w", ErrOwnerUntrusted))); !errors.Is(err, ErrOwnerUntrusted) {
+		t.Fatalf("got %v", err)
 	}
 }

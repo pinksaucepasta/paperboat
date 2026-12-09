@@ -42,6 +42,8 @@ const (
 	// Why a session was refused.
 	RefusedNoAccess = "no_access"
 	RefusedNotSetUp = "not_set_up"
+	// RefusedOwnerUntrusted is told to the client (audited as RefusedNotSetUp): no administrator trusted an account here.
+	RefusedOwnerUntrusted = "owner_untrusted"
 	// RefusedLoginNotAllowed is followed by ":" and the OS user the machine's Remote Login does not allow.
 	RefusedLoginNotAllowed = "login_not_allowed"
 
