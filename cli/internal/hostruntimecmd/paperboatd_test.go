@@ -110,6 +110,7 @@ func testPaperboatd(t *testing.T, platform *fakePlatform) *paperboatd {
 	}
 	d := newPaperboatd(platform, statedir.Install{LoginUser: "alice", UID: 1000, GID: 1000, Home: "/home/alice"}, io.Discard, io.Discard)
 	d.backoffMin, d.backoffMax = 20*time.Millisecond, 80*time.Millisecond
+	d.removeRecipe = func(context.Context) error { platform.record("recipe-remove"); return nil }
 	return d
 }
 
@@ -189,7 +190,7 @@ func TestPaperboatdHonoursTheOfflineFlag(t *testing.T) {
 // Reset stops the host and sessions children, has the login user wipe and re-create user/, then starts both again;
 // a host child stopped on purpose starts again without the crash wait.
 func TestPaperboatdResetOrder(t *testing.T) {
-	platform := &fakePlatform{}
+	platform := &fakePlatform{root: true}
 	d := testPaperboatd(t, platform)
 	d.backoffMin = time.Hour // a crash wait would hang the test
 	stop := supervise(t, d)
@@ -201,7 +202,7 @@ func TestPaperboatdResetOrder(t *testing.T) {
 	}
 	waitFor(t, "the host child again", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 2 })
 	calls, hosts, _ := platform.snapshot()
-	want := []string{"stop-sessions", "prepare", "userdir wipe", "userdir ensure", "start-sessions", "start-host"}
+	want := []string{"stop-sessions", "recipe-remove", "prepare", "userdir wipe", "userdir ensure", "start-sessions", "start-host"}
 	if strings.Join(calls, ",") != strings.Join(want, ",") || hosts[0].stops != 1 {
 		t.Fatalf("reset ran %q (host stops %d); want %q after stopping the host", calls, hosts[0].stops, want)
 	}
@@ -209,7 +210,7 @@ func TestPaperboatdResetOrder(t *testing.T) {
 	if err := d.Reset(context.Background(), adminapi.ResetArgs{KeepSignIn: true}); err != nil {
 		t.Fatal(err)
 	}
-	if calls, _, _ := platform.snapshot(); len(calls) < 3 || calls[2] != "userdir wipe --keep-sign-in" {
+	if calls, _, _ := platform.snapshot(); len(calls) < 4 || calls[3] != "userdir wipe --keep-sign-in" {
 		t.Fatalf("reset keeping the sign-in ran %q", calls)
 	}
 }
@@ -422,4 +423,37 @@ func TestPaperboatdRestartWaitsForAnAdminOperation(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("restart never ran after the operation")
 	}
+}
+
+// Paused (rootupdate) spans the whole deliberate gap: set before an admin operation stops the host child, still set
+// after the hold returns while the new child is not ready, cleared by its ready line, or by a crash.
+func TestPaperboatdPausedSpansTheDeliberateGap(t *testing.T) {
+	platform := &fakePlatform{}
+	d := testPaperboatd(t, platform)
+	stop := supervise(t, d)
+	defer stop()
+	host := func(i int) *fakeHost {
+		waitFor(t, fmt.Sprintf("host child %d", i+1), func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) > i })
+		_, hosts, _ := platform.snapshot()
+		return hosts[i]
+	}
+	close(host(0).ready)
+	if err := d.RestartHost(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	second := host(1)
+	if !d.updatePaused() {
+		t.Fatal("not paused while the restarted host child is not ready yet")
+	}
+	close(second.ready)
+	waitFor(t, "the pause to end at the ready line", func() bool { return !d.updatePaused() })
+	if err := d.RestartHost(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	third := host(2)
+	if !d.updatePaused() {
+		t.Fatal("not paused after the second restart")
+	}
+	third.exit() // a crash before its ready line
+	waitFor(t, "a crash to end the pause", func() bool { return !d.updatePaused() })
 }

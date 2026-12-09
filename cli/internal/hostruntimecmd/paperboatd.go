@@ -72,8 +72,11 @@ type paperboatd struct {
 	record statedir.Install
 	host   supervisor.HostChild
 	// stopping marks a host child stopped on purpose (offline, restart, reset): no crash wait.
-	stopping   map[supervisor.HostChild]bool
-	held       int  // >0: an admin operation holds the host child stopped
+	stopping map[supervisor.HostChild]bool
+	held     int // >0: an admin operation holds the host child stopped
+	// paused: the host child is down on purpose (rootupdate Deps.Paused). Set before an admin operation stops it,
+	// cleared only when the next host child reports ready or ends by itself, so the gap never counts as a failure.
+	paused     bool
 	retired    bool // uninstall: stop both children and never start them again
 	enrollment []byte
 	wake       chan struct{}
@@ -83,6 +86,8 @@ type paperboatd struct {
 	opMu sync.Mutex
 	// serve answers the admin socket (adminapi.Serve; a test seam).
 	serve func(context.Context, net.Listener, adminapi.Supervisor) error
+	// removeRecipe removes the machine-wide recipe ENV and binding on reset (recipeenv.Remove; a test seam).
+	removeRecipe func(context.Context) error
 
 	// stopRun ends run (a rollback whose restart returned); exitCode is RunPaperboatd's status then.
 	stopRun  func()
@@ -94,6 +99,7 @@ func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout
 		platform: platform, record: record, stdout: stdout, stderr: stderr,
 		backoffMin: time.Second, backoffMax: 30 * time.Second, now: time.Now,
 		stopping: map[supervisor.HostChild]bool{}, wake: make(chan struct{}, 1), serve: adminapi.Serve,
+		removeRecipe: recipeenv.Remove,
 	}
 }
 
@@ -152,7 +158,7 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 				select {
 				case <-ready:
 					d.mu.Lock()
-					d.enrollment = nil
+					d.enrollment, d.paused = nil, false
 					d.mu.Unlock()
 					ready = nil
 				case <-host.Done():
@@ -170,6 +176,9 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 			}
 			requested := d.stopping[host]
 			delete(d.stopping, host)
+			if !requested {
+				d.paused = false // it ended by itself: a crash, which the update confirmation must see
+			}
 			d.mu.Unlock()
 			if requested {
 				backoff = d.backoffMin
@@ -216,6 +225,7 @@ func (d *paperboatd) hold(ctx context.Context, fn func() error) error {
 	defer d.opMu.Unlock()
 	d.mu.Lock()
 	d.held++
+	d.paused = true
 	d.mu.Unlock()
 	// fn (chown, wipe, record) never runs while the old host child or its processes still hold files in user/.
 	err := d.stopHost(ctx)
@@ -312,6 +322,11 @@ func (d *paperboatd) Reset(ctx context.Context, args adminapi.ResetArgs) error {
 		record := d.current()
 		if err := d.platform.StopSessions(ctx, record); err != nil {
 			fmt.Fprintln(d.stderr, "paperboatd: stopping the sessions child:", err)
+		}
+		if d.platform.Root() {
+			if err := d.removeRecipe(ctx); err != nil {
+				return fmt.Errorf("removing the recipe ENV failed: %w", err)
+			}
 		}
 		if err := d.platform.PrepareDirs(record); err != nil {
 			return err
@@ -620,7 +635,7 @@ func (d *paperboatd) runMachineGuard(ctx context.Context) error {
 	wait := d.backoffMin
 	for ctx.Err() == nil {
 		started := d.now()
-		err := machineguard.RunInProcess(ctx, machineguard.Config{Container: d.container, TCPListeners: machineservices.GuardLister()})
+		err := machineguard.RunInProcess(ctx, machineguard.Config{Container: d.container, TCPListeners: machineservices.GuardLister(), ControlURL: d.current().ControlURL})
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -640,6 +655,18 @@ func (d *paperboatd) runMachineGuard(ctx context.Context) error {
 
 // rolledBack ends paperboatd after a rollback whose restart returned: the service manager starts the restored
 // binary. Any other update error is only logged.
+// updatePaused is rootupdate's Paused: the host child is down on purpose (see paperboatd.paused).
+func (d *paperboatd) updatePaused() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.paused
+}
+
+// machineProof is recipeenv's MachineProof: `pb daemon __userdir machine-proof` as the login user, digest on stdin.
+func (d *paperboatd) machineProof(ctx context.Context, digest []byte) ([]byte, error) {
+	return d.platform.RunUserDir(ctx, d.current(), "machine-proof", digest)
+}
+
 // restartSerialized is the updater's Restart: it waits for a running admin operation (opMu) to finish first.
 func (d *paperboatd) restartSerialized(ctx context.Context) error {
 	d.opMu.Lock()
@@ -708,6 +735,7 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 				MachineID:     d.updateMachineID,
 				Eligible:      d.updateEligible,
 				LoginUserSID:  record.SID,
+				Paused:        d.updatePaused,
 			}))
 		})
 		// After the admin socket serves and the host child was started; ready is the host child's "ready" line. A
@@ -716,7 +744,9 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 			return d.rolledBack(rootupdate.ConfirmOrRollback(ctx, d.updateReady))
 		})
 		start("recipe ENV", func(ctx context.Context) error {
-			return recipeenv.Run(ctx, recipeenv.Deps{ControlURL: record.ControlURL})
+			// Enroll: TODO(l9-integration) P3's localapi RecipeEnroll(token, machineKey) does not match P8's
+			// EnrollRequest{Session, RecipeKey}; L2 wires it once P3 and P8 agree on one body.
+			return recipeenv.Run(ctx, recipeenv.Deps{ControlURL: record.ControlURL, MachineProof: d.machineProof})
 		})
 	}
 	<-hostDone

@@ -18,6 +18,8 @@ type Deps struct {
 	Restart      func(context.Context) error
 	// BeforeRestart runs right before every Restart (the machine guard's fail-closed, Fable D1).
 	BeforeRestart func()
+	// Paused: the host child is down on purpose; the stability window stands still (P7 e9558873ee).
+	Paused func() bool
 }
 
 var ErrRolledBack = errors.New("the update failed its health check and the previous version was restored")
