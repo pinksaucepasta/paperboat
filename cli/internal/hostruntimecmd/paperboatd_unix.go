@@ -30,6 +30,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
@@ -102,8 +103,12 @@ func accountRecord(name string, current statedir.Install) (statedir.Install, err
 	if err := errors.Join(uidErr, gidErr); err != nil {
 		return statedir.Install{}, err
 	}
+	home := filepath.Clean(account.HomeDir)
+	if !filepath.IsAbs(home) {
+		return statedir.Install{}, paperboatdRefusal("the account " + name + " has no usable home folder")
+	}
 	next := current
-	next.LoginUser, next.UID, next.GID, next.Home = account.Username, uid, gid, filepath.Clean(account.HomeDir)
+	next.LoginUser, next.UID, next.GID, next.Home = account.Username, uid, gid, home
 	return next, nil
 }
 
@@ -706,5 +711,14 @@ func (p *unixPlatform) started(ctx context.Context, record statedir.Install) ([]
 }
 
 func listenAdmin() (net.Listener, error) { return adminapi.ListenUnix() }
+
+// workClient talks to the host child's work socket, refusing a listener that is not the login user's process.
+func workClient(record statedir.Install) (*localapi.Client, error) {
+	uid := record.UID
+	if os.Geteuid() != 0 {
+		uid = os.Geteuid()
+	}
+	return localapi.NewOwnerClient(statedir.WorkSocket(), 5*time.Second, uid)
+}
 
 var _ platformHooks = (*unixPlatform)(nil)

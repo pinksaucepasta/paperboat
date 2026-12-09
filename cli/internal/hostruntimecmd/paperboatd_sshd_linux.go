@@ -56,7 +56,7 @@ var (
 	}
 	foregroundRun = func(ctx context.Context, environment []string, name string, args ...string) error {
 		command := exec.CommandContext(ctx, name, args...)
-		command.Env = append(os.Environ(), environment...)
+		command.Env = append(withoutEnrollment(os.Environ()), environment...)
 		command.Stdin = nil // never wait on a prompt: there is no terminal in a container
 		output, err := command.CombinedOutput()
 		if err != nil {
@@ -271,4 +271,15 @@ func startForegroundSSHD(ctx context.Context, target sshdTarget, stderr io.Write
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
+}
+
+// withoutEnrollment drops the one-shot enrollment credential from package-manager, sshd and keygen environments.
+func withoutEnrollment(environ []string) []string {
+	kept := environ[:0:0]
+	for _, entry := range environ {
+		if !strings.HasPrefix(entry, "PAPERBOAT_ENROLLMENT_CREDENTIAL=") {
+			kept = append(kept, entry)
+		}
+	}
+	return kept
 }

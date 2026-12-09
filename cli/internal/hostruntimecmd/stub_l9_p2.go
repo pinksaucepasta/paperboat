@@ -5,9 +5,11 @@ package hostruntimecmd
 import (
 	"fmt"
 	"net"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
 // Windows pieces of the shared paperboatd that P6 owns or replaces. L9 removes this file at integration where P6
@@ -18,6 +20,11 @@ func foregroundSupervisorSeen() bool { return false }
 
 // listenAdmin is paperboatd's admin pipe (P4's ListenPipe).
 func listenAdmin() (net.Listener, error) { return adminapi.ListenPipe() }
+
+// workClient talks to the host child's work pipe. TODO(l9-p6): check the pipe server is the login user's process.
+func workClient(statedir.Install) (*localapi.Client, error) {
+	return localapi.NewClient(statedir.WorkPipe, 5*time.Second)
+}
 
 // accountRecord is the install record for another login user (set-user): the account's SID. TODO(l9-p6).
 func accountRecord(name string, current statedir.Install) (statedir.Install, error) {
