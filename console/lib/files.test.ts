@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { pickHost, shareNewFile, type InboxFile } from "@/lib/files"
+import { displayRequestFiles, pickHost, shareNewFile, type InboxFile, type InboxRequest } from "@/lib/files"
 import { inboxBasename } from "@/lib/terminal/inbox-upload"
 
 const item = (id: string, name: string): InboxFile => ({ id, name, size: 1, received_at: "2026-11-11T00:00:00Z" })
@@ -70,4 +70,29 @@ test("a share dialog pinned to a machine never hosts on another", () => {
   expect(pickHost(hosts, (host) => host === "peer-host", true)).toBe("peer-host")
   expect(pickHost(["canary-a"], (host) => host === "peer-host", true)).toBeUndefined()
   expect(pickHost(hosts, (host) => host === "gone", false)).toBe("canary-a")
+})
+
+const request = (extra: Partial<InboxRequest>) => ({ files: [], total_bytes: 0, ...extra }) as unknown as InboxRequest
+
+test("a live request shows its first name, how many more, and the sum of the file sizes", () => {
+  const files = [
+    { basename: "a.txt", size: 10, sha256: "x" },
+    { basename: "b.txt", size: 20, sha256: "y" },
+  ]
+  expect(displayRequestFiles(request({ files }))).toEqual({ title: "a.txt", more: 1, totalBytes: 30, encrypted: false })
+})
+
+test("a stored request has no names: one file reads 'Encrypted file', several say how many, size is total_bytes", () => {
+  expect(displayRequestFiles(request({ file_count: 1, total_bytes: 2048 }))).toEqual({
+    title: "Encrypted file",
+    more: 0,
+    totalBytes: 2048,
+    encrypted: true,
+  })
+  expect(displayRequestFiles(request({ file_count: 3, total_bytes: 9000, sealed_manifest: "AAAA" }))).toEqual({
+    title: "3 encrypted files",
+    more: 0,
+    totalBytes: 9000,
+    encrypted: true,
+  })
 })

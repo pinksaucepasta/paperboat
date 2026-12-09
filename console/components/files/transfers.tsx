@@ -1,7 +1,8 @@
 "use client"
 
 import { meQuery, useApiQuery, useMachines, useWorkspace } from "@/lib/api"
-import { requestsQuery, type InboxRequest } from "@/lib/files"
+import { displayRequestFiles, requestsQuery, type InboxRequest } from "@/lib/files"
+import { RequestFileName } from "@/components/files/request-files"
 import { formatBytes } from "@/lib/format"
 import { pauseReasons, transferModesLive } from "@/lib/transfer-mode"
 import { useNow } from "@/lib/use-now"
@@ -47,15 +48,14 @@ export function Transfers({ scope }: { scope?: string | null }) {
 }
 
 function TransferRow({ request, from, to }: { request: InboxRequest; from: string; to: string }) {
-  const [first, ...rest] = request.files
-  const total = request.total_bytes ?? request.files.reduce((sum, file) => sum + file.size, 0)
+  const total = request.total_bytes ?? displayRequestFiles(request).totalBytes
   const done = request.committed_bytes ?? 0
   return (
     <div className="flex flex-col gap-1 py-3 text-sm">
-      <span className="truncate">
-        <span className="font-medium">{first?.basename}</span>
-        {rest.length > 0 && ` and ${rest.length} more`} <span className="text-muted-foreground">to {to}</span>
-      </span>
+      <div className="flex min-w-0 items-baseline gap-1">
+        <RequestFileName request={request} />
+        <span className="shrink-0 text-muted-foreground">to {to}</span>
+      </div>
       <span className="text-xs text-muted-foreground">
         {formatBytes(done)} of {formatBytes(total)}
         {request.transfer_state === "sending" && " · Sending"}

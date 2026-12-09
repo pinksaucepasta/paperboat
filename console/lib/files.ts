@@ -22,7 +22,26 @@ export type InboxListing = Data<"/v1/machines/{machine_id}/inbox">
 export type InboxFile = InboxListing["items"][number]
 
 /** A Team Inbox request as `GET /v1/team-inbox/requests` lists it (teaminbox.Request). */
-export type InboxRequest = Schemas["TeamInboxRequest"]
+export type InboxRequest = Schemas["TeamInboxRequest"] & {
+  /** Stored (offline) requests: names are sealed, so `files` is empty and only the count and size are known. */
+  file_count?: number
+  sealed_manifest?: string
+}
+
+/** What a request row says about its files. */
+export type RequestFiles = { title: string; more: number; totalBytes: number; encrypted: boolean }
+
+/**
+ * The single place a request's files become words. Stored requests carry no plaintext names, so they read
+ * "Encrypted file(s)"; the unlock phase returns the decrypted names here instead.
+ */
+export function displayRequestFiles(request: InboxRequest): RequestFiles {
+  const [first, ...rest] = request.files ?? []
+  if (first) return { title: first.basename, more: rest.length, totalBytes: request.files.reduce((sum, f) => sum + f.size, 0), encrypted: false }
+  const count = request.file_count ?? 1
+  const title = count > 1 ? `${count} encrypted files` : "Encrypted file"
+  return { title, more: 0, totalBytes: request.total_bytes ?? 0, encrypted: true }
+}
 
 const inboxPath = (machineId: string) => `machines/${encodeURIComponent(machineId)}/inbox`
 const filePath = (machineId: string, fileId: string) => `${inboxPath(machineId)}/${encodeURIComponent(fileId)}`
