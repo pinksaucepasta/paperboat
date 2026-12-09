@@ -12,9 +12,14 @@ const (
 	MaxParts         = 65536
 	MaxRecipients    = 128
 	MaxMetadataBytes = 16 << 20
-	MachinePath      = "/v1/machine/stored-transfers"
+	// MaxSealedManifestBytes bounds the sealed file list: the old plaintext bound plus nonce and tag.
+	MaxSealedManifestBytes = 16384 + 12 + 16
+	MaxFiles               = 10
+	MachinePath            = "/v1/machine/stored-transfers"
 )
 
+// File is one entry of the sealed manifest. Only the sender and the recipient
+// machines see it; the server stores SealedManifest, never a File.
 type File struct {
 	Basename string `json:"basename"`
 	Size     int64  `json:"size"`
@@ -41,7 +46,7 @@ type Delivery struct {
 	SenderAccount   string   `json:"sender_account"`
 	RequestID       string   `json:"request_id"`
 	ManifestDigest  string   `json:"manifest_digest"`
-	Files           []File   `json:"files"`
+	SealedManifest  []byte   `json:"sealed_manifest"`
 	Metadata        Metadata `json:"metadata"`
 }
 type Page struct {
