@@ -57,6 +57,10 @@ func TestUpdateServiceDiagnosticsUseItsOwnStateRoot(t *testing.T) {
 		t.Fatalf("no diagnostics under the update state root: %v %v", entries, err)
 	}
 	stderr.Reset()
+	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil { // installed: a storage failure is reported
+		t.Fatal(err)
+	}
 	_, closeDiagnostics = openProcessDiagnostics(ctx, []string{"status"}, &errorreport.Reporter{}, &stderr)
 	closeDiagnostics()
 	if stderr.Len() == 0 {
