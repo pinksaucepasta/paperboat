@@ -3,6 +3,7 @@
 package main
 
 import (
+	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,7 +33,7 @@ func TestUninstallRemovesTheEnvHookFromEveryShellAndKeepsTheRest(t *testing.T) {
 	fish := filepath.Join(home, ".config", "fish", "config.fish")
 	write(fish, user+"\nset -gx EDITED 1; "+envHookLine("fish", "/x/pb")+"\n")
 
-	removed, err := removeEnvHookFromRCFiles(home)
+	removed, err := envhook.RemoveFromRCFiles(home)
 	if err != nil || len(removed) != 3 {
 		t.Fatalf("removed %v, %v", removed, err)
 	}
@@ -48,11 +49,11 @@ func TestUninstallRemovesTheEnvHookFromEveryShellAndKeepsTheRest(t *testing.T) {
 	if info, err := os.Lstat(filepath.Join(home, ".zshenv")); err != nil || info.Mode()&os.ModeSymlink == 0 {
 		t.Fatal("the symlinked ~/.zshenv is no longer a link")
 	}
-	if removed, err := removeEnvHookFromRCFiles(t.TempDir()); err != nil || len(removed) != 0 {
+	if removed, err := envhook.RemoveFromRCFiles(t.TempDir()); err != nil || len(removed) != 0 {
 		t.Fatalf("missing files: %v, %v", removed, err)
 	}
 	source, err := os.ReadFile("uninstall_command.go")
-	if err != nil || !strings.Contains(string(source), "removeEnvHookFromRCFiles(home)") {
+	if err != nil || !strings.Contains(string(source), "envhook.RemoveFromRCFiles(home)") {
 		t.Fatal("pb uninstall does not remove the ENV shell hook")
 	}
 }
@@ -66,7 +67,7 @@ func TestEnvHookRemovalGoesOnPastAFileItCannotRead(t *testing.T) {
 	if err := os.WriteFile(zsh, []byte("keep\n"+envHookLine("zsh", "/opt/pb")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	removed, err := removeEnvHookFromRCFiles(home)
+	removed, err := envhook.RemoveFromRCFiles(home)
 	if err == nil || len(removed) != 1 || removed[0] != zsh {
 		t.Fatalf("removed %v, err %v", removed, err)
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
@@ -24,12 +25,12 @@ import (
 	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	service "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -190,27 +191,6 @@ const (
 	doctorPresenceTimeout = 5 * time.Second
 )
 
-// repairDownHostd runs the privileged repair only for an installed host service that does not serve: a healthy
-// computer, one without the installation and one that could not be checked are never asked for administrator
-// approval.
-func repairDownHostd(ctx context.Context, probe func(context.Context) (daemoncmd.HostdHealth, error), repair func(context.Context) error) error {
-	health, err := probe(ctx)
-	if err != nil || !health.Down() {
-		return nil
-	}
-	return repair(ctx)
-}
-
-// repairEnrolled runs the privileged repair only for a paired installation. A computer that is not installed or
-// not paired has no services to repair: it asks for no administrator approval and the checks say what to do.
-func repairEnrolled(ctx context.Context, enrolled func() (bool, error), repair func(context.Context) error) error {
-	present, err := enrolled()
-	if err != nil || !present {
-		return err
-	}
-	return repair(ctx)
-}
-
 func doctorCommandV1() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "doctor [machine]",
@@ -232,8 +212,7 @@ func doctorCommandV1() *cobra.Command {
 			startedService := false
 			switch {
 			case repair:
-				// Linux and macOS own no privileged dependency: localDaemonSnapshot reinstalls and restarts a local
-				// service that does not answer. Windows first repairs a paired installation's services.
+				// paperboatd repairs and restarts the host child (OpRepair, OpOnline); the CLI installs nothing.
 				_, probeErr := readDoctorSnapshot(command)
 				_, wasDown := doctorServiceDown(probeErr)
 				if ownerStopped {
@@ -243,9 +222,14 @@ func doctorCommandV1() *cobra.Command {
 					wasDown, ownerStopped = true, false
 				}
 				if err := doctorDependenciesOf(command.Context()).privilegedRepair(command.Context()); err != nil {
+					var refusal *adminclient.Refusal
+					var rerun adminclient.RerunExit
+					if errors.As(err, &refusal) || errors.As(err, &rerun) {
+						return err
+					}
 					return commandPreparationFailure{step: prepareDoctorRepair, cause: err}
 				}
-				_, snapshot, err = localDaemonSnapshot(command, installDependenciesOf(command.Context()).installService)
+				snapshot, err = readDoctorSnapshotAfterRepair(command)
 				startedService = wasDown && err == nil
 			case ownerStopped:
 			default:
@@ -1024,13 +1008,13 @@ type localDoctorReport struct {
 func collectLocalDoctor(ctx context.Context) (report localDoctorReport) {
 	defer func() { observeLocalDoctorFailure(ctx, report.failure) }()
 	report = localDoctorReport{SetupState: "not_set_up", IdentityState: "missing", CredentialState: "missing", InboxState: "unconfigured", ConfigService: "not_installed", HostRuntime: "not_paired", WorkloadCounts: "unavailable"}
-	stateRoot := strings.TrimSpace(os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT"))
+	stateRoot := statedir.UserOverride("PAPERBOAT_RUNTIME_STATE_ROOT")
 	if stateRoot == "" {
 		root, err := helperconfig.DefaultStateRoot(os.Getenv)
 		if err != nil {
 			report.failure = err
 			report.SetupState = "error"
-			report.RecoveryActions = append(report.RecoveryActions, "set PAPERBOAT_RUNTIME_STATE_ROOT to an absolute private directory")
+			report.RecoveryActions = append(report.RecoveryActions, "run pb doctor --repair")
 			return report
 		}
 		stateRoot = root

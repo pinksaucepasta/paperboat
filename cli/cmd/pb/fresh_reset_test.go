@@ -16,8 +16,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
@@ -332,65 +334,31 @@ func TestFreshEnrollmentResetReportsOnlyAfterCleanup(t *testing.T) {
 	}
 }
 
-func TestFreshEnrollmentCleanupRetainsStateAfterServiceFailure(t *testing.T) {
-	statePurged := false
-	runtimeAttempted := false
-	err := performFreshEnrollmentCleanup(nil,
-		func() error { return errors.New("daemon still running") },
-		func() error { return nil },
-		func() error { return nil },
-		func() error { runtimeAttempted = true; return nil },
-		func() error { return nil },
-		func() error { statePurged = true; return nil },
-	)
-	if err == nil || !strings.Contains(err.Error(), "stop local daemon") || !strings.Contains(err.Error(), "remove user Paperboat state") {
-		t.Fatalf("cleanup error = %v", err)
+// pb reset only asks paperboatd: OpReset, nothing deleted by the CLI. A refusal (other account) is returned as the
+// sentence; any other failure keeps the retained-state marker that login --fresh checks.
+func TestFreshEnrollmentCleanupIsOneAdminReset(t *testing.T) {
+	original := adminDo
+	t.Cleanup(func() { adminDo = original })
+	var sent []adminapi.Op
+	failure := error(nil)
+	adminDo = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
+		sent = append(sent, request.Op)
+		return adminapi.Response{}, failure
 	}
-	if !runtimeAttempted {
-		t.Fatal("independent runtime teardown was not attempted")
+	command := &cobra.Command{}
+	command.SetContext(context.Background())
+	if err := runFreshEnrollmentCleanup(command); err != nil || len(sent) != 1 || sent[0] != adminapi.OpReset {
+		t.Fatalf("reset: err %v sent %v", err, sent)
 	}
-	if statePurged {
-		t.Fatal("credentials/state were deleted after unresolved daemon failure")
+	failure = &adminclient.Refusal{Message: adminclient.OtherAccountMessage("alice")}
+	if err := runFreshEnrollmentCleanup(command); err == nil || err.Error() != adminclient.OtherAccountMessage("alice") {
+		t.Fatalf("other account: got %v", err)
 	}
-}
-
-// F1-09 (a test Mac): a failed re-pair left an unfinished enrollment; reset's root
-// purge failed, so the journal was retained and pb pair kept demanding pb reset.
-func TestFreshEnrollmentResetDiscardsTheUnfinishedEnrollmentWhenTheRuntimePurgeFails(t *testing.T) {
-	root := t.TempDir()
-	record := bootstrap.NewResumeRecord("https://api.example.test", "public-key", "OLD-ENROLLMENT-TOKEN-0123456", "machine", "verifier-012345678901234567890123456789", time.Now().Add(time.Hour))
-	if err := bootstrap.SaveResume(root, record); err != nil {
-		t.Fatal(err)
-	}
-	command := freshEnrollmentResetCommand()
-	if err := command.Flags().Set("state-root", root); err != nil {
-		t.Fatal(err)
-	}
-	statePurged := false
-	err := performFreshEnrollmentCleanup(nil,
-		func() error { return nil },
-		func() error { return nil },
-		func() error { return nil },
-		func() error { return errors.New("host runtime command failed") },
-		func() error { return discardUnfinishedEnrollment(command) },
-		func() error { statePurged = true; return nil },
-	)
-	if err == nil || !strings.Contains(err.Error(), "remove system Paperboat runtime") || strings.Contains(err.Error(), "discard unfinished enrollment") {
-		t.Fatalf("cleanup error = %v", err)
-	}
-	if statePurged {
-		t.Fatal("credentials were deleted although the runtime purge failed")
-	}
-	if _, err := os.Lstat(bootstrap.ResumePath(root)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("unfinished enrollment survived reset: %v", err)
-	}
-	// The next pair with a new token starts fresh instead of asking for pb reset again.
-	if matches, err := bootstrap.ResumeMatchesEnrollmentToken(root, "NEW-ENROLLMENT-TOKEN-0123456"); err != nil || matches {
-		t.Fatalf("resume after reset: matches=%v err=%v", matches, err)
-	}
-	// A second reset over the already clean state is a no-op.
-	if err := discardUnfinishedEnrollment(command); err != nil {
-		t.Fatal(err)
+	failure = errors.New("wipe failed")
+	err := runFreshEnrollmentCleanup(command)
+	var cleanup freshResetCleanupError
+	if !errors.As(err, &cleanup) || !errors.Is(err, errFreshResetStateRetained) {
+		t.Fatalf("failure: got %#v", err)
 	}
 }
 

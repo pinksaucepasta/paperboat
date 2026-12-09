@@ -217,6 +217,30 @@ func (e Env) userFiles() []File {
 	return files
 }
 
+// MachineWide reports whether this scope reaches every user and the system services (root or an
+// administrator installed it); otherwise it reaches only this user's shells and pb exec/ssh.
+func (e Env) MachineWide() bool { return e.Home == "" }
+
+// Reach says in words which processes get the values of this scope, for pb's messages.
+func (e Env) Reach() string {
+	if e.MachineWide() {
+		switch {
+		case e.GOOS == "windows":
+			return "every new process on this machine (machine environment)"
+		case e.GOOS == "darwin":
+			return "every user's shells, pb exec/ssh and launchd daemons started after the install"
+		case e.Systemd():
+			return "every user's shells and sessions, pb exec/ssh and systemd services"
+		}
+		return "every user's shells and sessions and pb exec/ssh"
+	}
+	switch {
+	case e.GOOS == "windows":
+		return "this user's new processes (user environment), not services or other users"
+	}
+	return "this user's shells and pb exec/ssh, not services or other users"
+}
+
 // reserved names are never set machine-wide: they would break every process, not add a value.
 var reserved = map[string]bool{
 	"PATH": true, "HOME": true, "USER": true, "LOGNAME": true, "SHELL": true, "PWD": true, "TERM": true,
@@ -224,6 +248,29 @@ var reserved = map[string]bool{
 	"SYSTEMROOT": true, "WINDIR": true, "COMSPEC": true, "PATHEXT": true, "TEMP": true, "TMP": true,
 	"USERPROFILE": true, "APPDATA": true, "LOCALAPPDATA": true, "PROGRAMDATA": true, "PROGRAMFILES": true,
 	"NOTIFY_SOCKET": true, "LISTEN_FDS": true, "LISTEN_PID": true, "XDG_RUNTIME_DIR": true,
+}
+
+// windowsReserved is Windows' own machine environment: overwriting or later deleting these breaks a
+// Windows machine. Elsewhere they are ordinary names (an app's OS or USERNAME).
+var windowsReserved = map[string]bool{
+	"PSMODULEPATH": true, "OS": true, "NUMBER_OF_PROCESSORS": true, "PROCESSOR_ARCHITECTURE": true,
+	"PROCESSOR_IDENTIFIER": true, "PROCESSOR_LEVEL": true, "PROCESSOR_REVISION": true, "USERNAME": true,
+	"DRIVERDATA": true, "ALLUSERSPROFILE": true, "COMMONPROGRAMFILES": true, "PUBLIC": true, "SYSTEMDRIVE": true,
+	"PROGRAMW6432": true, "COMMONPROGRAMW6432": true, "USERDOMAIN": true, "COMPUTERNAME": true,
+	"PROCESSOR_ARCHITEW6432": true, "HOMEDRIVE": true, "HOMEPATH": true,
+}
+
+// Filter is the package Filter plus this OS's own reserved names: what Install would set.
+func (e Env) Filter(values map[string]string) map[string]string {
+	out := Filter(values)
+	if e.GOOS == "windows" {
+		for name := range out {
+			if windowsReserved[strings.ToUpper(name)] {
+				delete(out, name)
+			}
+		}
+	}
+	return out
 }
 
 // Settable reports whether a recipe value may be set machine-wide.
@@ -306,9 +353,9 @@ func (e Env) Render(file File, values map[string]string) string {
 }
 
 // SystemdQuote is one double-quoted word of a systemd setting with C escapes (systemd unquotes and
-// unescapes DefaultEnvironment).
+// unescapes DefaultEnvironment) and %% for % (DefaultEnvironment expands %-specifiers, systemd-system.conf(5)).
 func SystemdQuote(word string) string {
-	return "\"" + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "\t", `\t`).Replace(word) + "\""
+	return "\"" + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "\t", `\t`, "%", "%%").Replace(word) + "\""
 }
 
 // ReadRecord reads the machine record.
@@ -341,7 +388,7 @@ func (e Env) ownRecord() (Record, error) {
 	if record.Schema != RecordSchema {
 		return record, errors.New("invalid machine ENV record")
 	}
-	record.Values = Filter(record.Values)
+	record.Values = e.Filter(record.Values)
 	return record, nil
 }
 
@@ -376,19 +423,41 @@ func AddMissing(values, extra []string) []string {
 
 // RemoveBlock takes the managed block out of content.
 func RemoveBlock(content string) (string, bool) {
-	begin := strings.Index(content, BlockBegin)
+	begin := lineIndex(content, BlockBegin, 0)
 	if begin < 0 {
 		return content, false
 	}
-	end := strings.Index(content[begin:], BlockEnd)
+	// Markers count only as whole lines: a value that contains the end marker text sits inside a
+	// NAME="..." line and must not end the block early (the rest would stay in /etc/environment).
+	end := lineIndex(content, BlockEnd, begin+len(BlockBegin))
 	if end < 0 {
 		return content[:begin], true
 	}
-	end += begin + len(BlockEnd)
+	end += len(BlockEnd)
 	if end < len(content) && content[end] == '\n' {
 		end++
 	}
 	return content[:begin] + content[end:], true
+}
+
+// lineIndex is the offset of the first line at or after from that is exactly line (a trailing \r
+// allowed), or -1.
+func lineIndex(content, line string, from int) int {
+	for i := from; i <= len(content); {
+		j := strings.Index(content[i:], line)
+		if j < 0 {
+			return -1
+		}
+		at := i + j
+		after := at + len(line)
+		startsLine := at == 0 || content[at-1] == '\n'
+		endsLine := after == len(content) || content[after] == '\n' || content[after] == '\r'
+		if startsLine && endsLine {
+			return at
+		}
+		i = at + 1
+	}
+	return -1
 }
 
 // RemoveMarkedLines takes the recipe source lines (ending with Marker) out of content.

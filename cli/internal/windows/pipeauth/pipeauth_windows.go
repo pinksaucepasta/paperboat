@@ -79,6 +79,20 @@ func DialCurrentUser(ctx context.Context, path string) (net.Conn, error) {
 	})
 }
 
+// DialOwnedBy connects at identification impersonation level and rejects a pipe not created by ownerSID, or one
+// whose DACL lets anyone but that account, SYSTEM or Administrators serve it. An elevated caller uses it for the
+// login user's work pipe, with ownerSID from the root-only install record, so a pipe another account created first
+// never receives a request.
+func DialOwnedBy(ctx context.Context, path, ownerSID string) (net.Conn, error) {
+	owner, err := windows.StringToSid(ownerSID)
+	if err != nil || owner == nil || !owner.IsValid() {
+		return nil, pipeAuthFailure{message: "named pipe owner is not a valid account", cause: err}
+	}
+	return dialChecked(ctx, path, func(descriptor *windows.SECURITY_DESCRIPTOR) error {
+		return CheckOwnedBy(descriptor, owner.String())
+	})
+}
+
 // DialSystemOwner permits only LocalSystem to probe a specifically bound user
 // pipe. It still authenticates the connected object before exchanging bytes.
 func DialSystemOwner(ctx context.Context, path, ownerSID string) (net.Conn, error) {

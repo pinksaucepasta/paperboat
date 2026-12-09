@@ -82,36 +82,28 @@ func NewCommand() *cobra.Command {
 		}
 		return cobra.NoArgs(command, args)
 	})
-	localDaemon := root.RunE
 	root.RunE = func(command *cobra.Command, args []string) error {
-		if foreground, _ := command.Flags().GetBool("foreground"); foreground && len(args) > 0 {
+		foreground, _ := command.Flags().GetBool("foreground")
+		var code int
+		if foreground && len(args) > 0 {
 			// pb daemon --foreground -- <command…>: the container's app runs as a child with the recipe ENV.
-			code := foregroundWithChild(command, args)
-			if code != 0 {
-				return exitCodeError{code: code}
-			}
-			return nil
+			code = foregroundWithChild(command, args)
+		} else {
+			code = runPaperboatd(command.Context(), command, foreground)
 		}
-		if foreground, _ := command.Flags().GetBool("foreground"); foreground {
-			go recipeEnvForForeground(command) // a recipe container gets its ENV machine-wide
-			if code := hostruntimecmd.RunForeground(command.Context(), command.OutOrStdout(), command.ErrOrStderr()); code != 0 {
-				return exitCodeError{code: code}
-			}
-			return nil
+		if code != 0 {
+			return exitCodeError{code: code}
 		}
-		return localDaemon(command, args)
+		return nil
 	}
 	root.AddCommand(hostRuntimeCommand())
 	root.AddCommand(hostChildCommand())
 	root.AddCommand(sessionsChildCommand())
 	root.AddCommand(userDirCommand())
-	root.AddCommand(updatedRuntimeCommand())
 	root.AddCommand(bootstrapRuntimeCommand())
-	root.AddCommand(activatorRuntimeCommand())
 	root.AddCommand(windowsSSHDServiceCommand())
 	root.AddCommand(windowsSSHGenerationCommand())
 	root.AddCommand(consoleModeQueryCommand())
-	root.AddCommand(privilegedHostServiceCommand())
 	root.AddCommand(runDaemonCommand())
 	root.AddCommand(daemonStartCommand())
 	if platformUpdateProbeCommand != nil {
@@ -120,20 +112,11 @@ func NewCommand() *cobra.Command {
 	return root
 }
 
-// recipeEnvForForeground loads the recipe's ENV machine-wide once paired and keeps it current; the
-// foreground service in a container may run no recipe loop of its own.
-func recipeEnvForForeground(command *cobra.Command) {
-	defer safego.Report()
-	f := foregroundRecipeEnv(command)
-	f.values(command.Context())
-	f.refresh(command.Context())
-}
-
 func foregroundWithChild(command *cobra.Command, argv []string) int {
 	f := foregroundRecipeEnv(command)
 	f.argv = argv
 	f.service = func(ctx context.Context) int {
-		return hostruntimecmd.RunForeground(ctx, command.OutOrStdout(), command.ErrOrStderr())
+		return runPaperboatd(ctx, command, true)
 	}
 	return f.run(command.Context())
 }
@@ -208,16 +191,6 @@ func hostRuntimeCommand() *cobra.Command {
 	}
 }
 
-func updatedRuntimeCommand() *cobra.Command {
-	return &cobra.Command{Use: "__runtime-updated", Hidden: true, DisableFlagParsing: true, RunE: func(command *cobra.Command, args []string) error {
-		code := hostruntimecmd.Execute(command.Context(), append([]string{"updated"}, args...), command.InOrStdin(), command.OutOrStdout(), command.ErrOrStderr())
-		if code != 0 {
-			return exitCodeError{code: code}
-		}
-		return nil
-	}, SilenceUsage: true, SilenceErrors: true}
-}
-
 // withServerFlag hands --server back to bootstrap: pb's persistent --server flag takes it out of the arguments
 // of a command that disables flag parsing.
 func withServerFlag(command *cobra.Command, args []string) []string {
@@ -231,16 +204,6 @@ func withServerFlag(command *cobra.Command, args []string) []string {
 func bootstrapRuntimeCommand() *cobra.Command {
 	return &cobra.Command{Use: "__runtime-bootstrap", Hidden: true, DisableFlagParsing: true, RunE: func(command *cobra.Command, args []string) error {
 		code := hostruntimecmd.Execute(command.Context(), append([]string{"bootstrap"}, withServerFlag(command, args)...), command.InOrStdin(), command.OutOrStdout(), command.ErrOrStderr())
-		if code != 0 {
-			return exitCodeError{code: code}
-		}
-		return nil
-	}, SilenceUsage: true, SilenceErrors: true}
-}
-
-func activatorRuntimeCommand() *cobra.Command {
-	return &cobra.Command{Use: "__runtime-activate", Hidden: true, DisableFlagParsing: true, RunE: func(command *cobra.Command, args []string) error {
-		code := hostruntimecmd.Execute(command.Context(), append([]string{"activate"}, args...), command.InOrStdin(), command.OutOrStdout(), command.ErrOrStderr())
 		if code != 0 {
 			return exitCodeError{code: code}
 		}
@@ -588,23 +551,6 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			},
 		})
 	})
-}
-
-func privilegedHostServiceCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:                "__runtime-host-service",
-		Hidden:             true,
-		DisableFlagParsing: true,
-		RunE: func(command *cobra.Command, args []string) error {
-			code := hostruntimecmd.ExecuteHostService(command.Context(), args, command.ErrOrStderr())
-			if code != 0 {
-				return exitCodeError{code: code}
-			}
-			return nil
-		},
-		SilenceUsage:  true,
-		SilenceErrors: true,
-	}
 }
 
 func runtimeIdentityStore() (*identity.Store, error) {

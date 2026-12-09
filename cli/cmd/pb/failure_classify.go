@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -241,7 +242,7 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 				remaining = append(remaining, causeFrame{err: owner.cause, status: frame.status})
 			}
 			continue
-		case daemoncmd.ErrDaemonAccountMismatch, *daemoncmd.ApprovalRefusal, *daemoncmd.DaemonDegraded, *localdaemon.AdministratorRequiredError:
+		case daemoncmd.ErrDaemonAccountMismatch, *daemoncmd.ApprovalRefusal, *daemoncmd.DaemonDegraded, *localdaemon.AdministratorRequiredError, *adminclient.Refusal:
 			set(commandRejected, current)
 			continue
 		case *inspectorDaemonError:
@@ -263,7 +264,7 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 		case managedssh.NativeExitError:
 			set(commandNativeExit, current)
 			continue
-		case exitCodeError, jsonFailureExitCodeError, daemoncmd.ExitCodeError:
+		case exitCodeError, jsonFailureExitCodeError, daemoncmd.ExitCodeError, adminclient.RerunExit:
 			set(commandNativeExit, current)
 			continue
 		case *tunnel.RemoteExecError:
@@ -552,7 +553,7 @@ func soleCommandOwner(err error) error {
 			return commandRejection{reason: commandRejectUpdateNotReady, detail: notReady.Step}
 		}
 		switch err.(type) {
-		case *sessionauth.CredentialFailure, accessTunnelCauseError, *filetransfer.LimitError, updateOpenConnectionsRefusal, destinationStorageFullError, destinationFileTooLargeError, destinationBusyError, destinationGoneError, *sshTargetNotReadyError, *hostinstall.SuppliedExecutableError, *accessMachineStepError, commandRejection, *envCommandFailure, *envHostRefreshFailure, *recordingReplayFailure, updateCompletionFailure, setupFailureError, machineReplacementError, commandPreparationFailure, *api.APIError, *localapi.RemoteError, *TunnelCreateExistingError, *TunnelCreateChangedError, *TunnelOperationOutcomeError, *TunnelOperationWaitTimeoutError, uninstallCleanupError, freshResetCleanupError, preferenceLoadFailure, usageError, unsupportedJSONOutputError, managedssh.NativeExitError, managedssh.NativeLaunchError, exitCodeError, daemoncmd.ExitCodeError, jsonFailureExitCodeError, *sshDialError, *managedssh.RefusedError:
+		case *sessionauth.CredentialFailure, accessTunnelCauseError, *filetransfer.LimitError, updateOpenConnectionsRefusal, destinationStorageFullError, destinationFileTooLargeError, destinationBusyError, destinationGoneError, *sshTargetNotReadyError, *hostinstall.SuppliedExecutableError, *accessMachineStepError, commandRejection, *envCommandFailure, *envHostRefreshFailure, *recordingReplayFailure, updateCompletionFailure, setupFailureError, machineReplacementError, commandPreparationFailure, *api.APIError, *localapi.RemoteError, *TunnelCreateExistingError, *TunnelCreateChangedError, *TunnelOperationOutcomeError, *TunnelOperationWaitTimeoutError, uninstallCleanupError, freshResetCleanupError, preferenceLoadFailure, usageError, unsupportedJSONOutputError, managedssh.NativeExitError, managedssh.NativeLaunchError, exitCodeError, daemoncmd.ExitCodeError, adminclient.RerunExit, *adminclient.Refusal, jsonFailureExitCodeError, *sshDialError, *managedssh.RefusedError:
 			return err
 		}
 		wrapper, ok := err.(interface{ Unwrap() error })

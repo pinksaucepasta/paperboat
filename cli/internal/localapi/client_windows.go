@@ -8,10 +8,26 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/pipeauth"
 )
 
-var dialTrustedLocalPipe = pipeauth.DialCurrentUser
+var dialTrustedLocalPipe = dialWorkPipe
+
+// dialWorkPipe connects to the host child's work pipe. The login user requires a pipe it created itself. An
+// elevated caller (an administrator terminal, or paperboatd as SYSTEM) is another account: it requires the pipe to
+// be owned by the login user named in the root-only install record (review item 11: a squatted pipe is refused
+// before anything is sent).
+func dialWorkPipe(ctx context.Context, path string) (net.Conn, error) {
+	if statedir.Privileged() {
+		if record, err := statedir.ReadInstall(); err == nil && record.SID != "" {
+			if self, err := currentUserSID(); err == nil && self != record.SID {
+				return pipeauth.DialOwnedBy(ctx, path, record.SID)
+			}
+		}
+	}
+	return pipeauth.DialCurrentUser(ctx, path)
+}
 
 // NewClient connects to the same HTTP/1.1 local API contract as Unix, using
 // a byte-mode local named pipe. A pipe name is not a network address: the

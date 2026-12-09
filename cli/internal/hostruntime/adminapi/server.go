@@ -1,0 +1,348 @@
+package adminapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"sync"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+)
+
+// ErrNotRoot is what a user-mode paperboatd (no root, usermode.Enabled) answers for a root-only feature. Serve
+// reports it with Code "unavailable".
+var ErrNotRoot = errors.New("unavailable: the service does not run as root")
+
+// Codes carried in Response.Code.
+const (
+	CodeRoleRequired = "role_required"
+	CodeNotInstalled = "not_installed"
+	CodeUnknownOp    = "unknown_op"
+	CodeFailed       = "failed"
+	CodeUnavailable  = "unavailable"
+	CodeBadRequest   = "bad_request"
+)
+
+const (
+	// readTimeout bounds reading the request: a client that connects and sends nothing holds no goroutine longer.
+	readTimeout  = 10 * time.Second
+	writeTimeout = 10 * time.Second
+)
+
+// opTimeout is the handler deadline per operation. update-now may wait for the host child to go idle (P7: up to
+// 30 minutes); uninstall, reset and set-user stop and start children.
+func opTimeout(op Op) time.Duration {
+	switch op {
+	case OpStatus, OpUpdateState:
+		return 10 * time.Second
+	case OpUpdateNow:
+		return 35 * time.Minute
+	case OpUninstall, OpReset, OpSetUser, OpRecipeBind, OpRepair:
+		return 5 * time.Minute
+	default:
+		return 2 * time.Minute
+	}
+}
+
+// connRole is the caller's role from kernel credentials (peer_unix.go, pipe_windows.go). Tests replace it with a
+// fake peer. It runs before a single byte of the request is read.
+var connRole = platformConnRole
+
+// Serve answers admin requests on listener until ctx ends or Accept fails. Every connection carries one request
+// and one response. The caller's role comes from the kernel, never from the request; the role check runs before
+// sup is called.
+func Serve(ctx context.Context, listener net.Listener, sup Supervisor) error {
+	if listener == nil || sup == nil {
+		return errors.New("adminapi: Serve needs a listener and a supervisor")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	go func() {
+		<-ctx.Done()
+		_ = listener.Close()
+	}()
+	for {
+		conn, err := listener.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			var temporary interface{ Temporary() bool }
+			if errors.As(err, &temporary) && temporary.Temporary() {
+				select {
+				case <-ctx.Done():
+					return nil
+				case <-time.After(50 * time.Millisecond):
+				}
+				continue
+			}
+			return err
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			serveConn(ctx, conn, sup)
+		}()
+	}
+}
+
+func serveConn(ctx context.Context, conn net.Conn, sup Supervisor) {
+	defer conn.Close()
+	// Identity first: an unverifiable peer is dropped without reading its request.
+	role, err := connRole(conn)
+	if err != nil {
+		return
+	}
+	request, err := readRequest(conn)
+	var response Response
+	if err != nil {
+		response = Response{Code: CodeBadRequest, Error: err.Error()}
+	} else {
+		response = handle(ctx, role, request, sup)
+	}
+	_ = conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+	_ = writeMessage(conn, response)
+}
+
+var errTooLarge = errors.New("the request is larger than the admin socket accepts")
+
+func readRequest(conn net.Conn) (Request, error) {
+	_ = conn.SetReadDeadline(time.Now().Add(readTimeout))
+	var request Request
+	if err := readMessage(conn, &request); err != nil {
+		return Request{}, err
+	}
+	return request, nil
+}
+
+// readMessage decodes exactly one JSON value of at most MaxMessage bytes. A longer message is refused whole, not
+// truncated.
+func readMessage(reader io.Reader, target any) error {
+	decoder := json.NewDecoder(&limitedReader{reader: reader, remaining: MaxMessage})
+	if err := decoder.Decode(target); err != nil {
+		if errors.Is(err, errTooLarge) {
+			return errTooLarge
+		}
+		return errors.New("the request is not one JSON object")
+	}
+	return nil
+}
+
+func writeMessage(writer io.Writer, value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	if len(data) > MaxMessage {
+		return errTooLarge
+	}
+	_, err = writer.Write(append(data, '\n'))
+	return err
+}
+
+// limitedReader fails with errTooLarge once more than remaining bytes were asked for, so the decoder cannot read
+// an unbounded body.
+type limitedReader struct {
+	reader    io.Reader
+	remaining int
+}
+
+func (l *limitedReader) Read(p []byte) (int, error) {
+	if l.remaining <= 0 {
+		return 0, errTooLarge
+	}
+	if len(p) > l.remaining {
+		p = p[:l.remaining]
+	}
+	n, err := l.reader.Read(p)
+	l.remaining -= n
+	return n, err
+}
+
+func handle(ctx context.Context, role Role, request Request, sup Supervisor) Response {
+	need, known := Required[request.Op]
+	if !known {
+		return Response{Code: CodeUnknownOp, Error: "unknown admin operation " + quoteOp(request.Op)}
+	}
+	if !Allowed(request.Op, role) {
+		return Response{Code: CodeRoleRequired, Error: roleMessage(need), RoleRequired: need, LoginUser: sup.LoginUser()}
+	}
+	opCtx, cancel := context.WithTimeout(ctx, opTimeout(request.Op))
+	defer cancel()
+	type outcome struct {
+		result json.RawMessage
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		result, err := dispatch(opCtx, request, sup)
+		done <- outcome{result, err}
+	}()
+	select {
+	case out := <-done:
+		if out.err != nil {
+			return errorResponse(out.err)
+		}
+		return Response{OK: true, Result: out.result}
+	case <-opCtx.Done():
+		return Response{Code: CodeFailed, Error: "the Paperboat service did not finish " + string(request.Op) + " in time"}
+	}
+}
+
+func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMessage, error) {
+	switch request.Op {
+	case OpStatus:
+		return json.Marshal(sup.Status(ctx))
+	case OpOnline:
+		return nil, sup.SetOnline(ctx, true)
+	case OpOffline:
+		return nil, sup.SetOnline(ctx, false)
+	case OpRestartHost:
+		return nil, sup.RestartHost(ctx)
+	case OpReset:
+		var args ResetArgs
+		if err := decodeArgs(request.Args, &args); err != nil {
+			return nil, err
+		}
+		return nil, sup.Reset(ctx, args)
+	case OpRepair:
+		return nil, sup.Repair(ctx)
+	case OpUpdateNow:
+		return sup.UpdateNow(ctx)
+	case OpUpdateState:
+		return sup.UpdateState(ctx)
+	case OpUninstall:
+		return nil, sup.Uninstall(ctx)
+	case OpSetUser:
+		var args SetUserArgs
+		if err := decodeArgs(request.Args, &args); err != nil {
+			return nil, err
+		}
+		if !validLoginName(args.User) {
+			return nil, badRequest("the user name is not a valid account name")
+		}
+		return nil, sup.SetUser(ctx, args)
+	case OpRecipeBind:
+		var args RecipeBindArgs
+		if err := decodeArgs(request.Args, &args); err != nil {
+			return nil, err
+		}
+		if args.Token == "" || len(args.Token) > 4<<10 {
+			return nil, badRequest("the recipe token is missing or too long")
+		}
+		return nil, sup.RecipeBind(ctx, args)
+	case OpRecipeRemove:
+		return nil, sup.RecipeRemove(ctx)
+	case OpSetChannel:
+		var args SetChannelArgs
+		if err := decodeArgs(request.Args, &args); err != nil {
+			return nil, err
+		}
+		if args.Channel != "stable" && args.Channel != "beta" {
+			return nil, badRequest("the update channel must be stable or beta")
+		}
+		return nil, sup.SetChannel(ctx, args)
+	case OpKeepAwake:
+		var args KeepAwakeArgs
+		if err := decodeValidated(request.Args, &args); err != nil {
+			return nil, err
+		}
+		return nil, sup.KeepAwake(ctx, args)
+	case OpSSHAuthorizedKeys:
+		var args SSHAuthorizedKeysArgs
+		if err := decodeValidated(request.Args, &args); err != nil {
+			return nil, err
+		}
+		return nil, sup.SSHAuthorizedKeys(ctx, args)
+	case OpUpdateSettings:
+		var args UpdateSettingsArgs
+		if err := decodeValidated(request.Args, &args); err != nil {
+			return nil, err
+		}
+		return nil, sup.UpdateSettings(ctx, args)
+	}
+	return nil, badRequest("unknown admin operation")
+}
+
+// decodeValidated decodes args and runs their Validate before any supervisor call.
+func decodeValidated(raw json.RawMessage, target interface{ Validate() error }) error {
+	if err := decodeArgs(raw, target); err != nil {
+		return err
+	}
+	if err := target.Validate(); err != nil {
+		return badRequest(err.Error())
+	}
+	return nil
+}
+
+type badRequestError struct{ message string }
+
+func (e badRequestError) Error() string { return e.message }
+
+func badRequest(message string) error { return badRequestError{message} }
+
+func decodeArgs(raw json.RawMessage, target any) error {
+	if len(bytes.TrimSpace(raw)) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return nil
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return badRequest("the operation's arguments are not valid")
+	}
+	return nil
+}
+
+// validLoginName accepts a plain local account name (Unix: POSIX portable; Windows: DOMAIN\name or name). It only
+// bounds the input; the supervisor resolves the account and refuses one that does not exist.
+func validLoginName(name string) bool {
+	if name == "" || len(name) > 256 || name[0] == '-' {
+		return false
+	}
+	backslashes := 0
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-', r == '@', r == ' ':
+		case r == '\\':
+			backslashes++
+		default:
+			return false
+		}
+	}
+	return backslashes <= 1
+}
+
+func errorResponse(err error) Response {
+	var bad badRequestError
+	switch {
+	case errors.As(err, &bad):
+		return Response{Code: CodeBadRequest, Error: bad.message}
+	case errors.Is(err, statedir.ErrNotInstalled):
+		return Response{Code: CodeNotInstalled, Error: statedir.ErrNotInstalled.Error()}
+	case errors.Is(err, ErrNotRoot):
+		return Response{Code: CodeUnavailable, Error: ErrNotRoot.Error()}
+	default:
+		return Response{Code: CodeFailed, Error: err.Error()}
+	}
+}
+
+func roleMessage(need Role) string {
+	if need == RoleAdmin {
+		return "this needs an administrator"
+	}
+	return "this needs the account Paperboat is used by on this computer"
+}
+
+func quoteOp(op Op) string {
+	if len(op) > 64 {
+		op = op[:64]
+	}
+	data, _ := json.Marshal(string(op))
+	return string(data)
+}

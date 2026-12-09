@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/availability"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 )
@@ -24,7 +23,7 @@ func validatedMachineShell(path string) (string, error) { return validatedMachin
 func validateMachineWorkspace(path string) error        { return validateMachineWorkspaceUnix(path) }
 
 func newProductionAvailabilityHostClient(timeout time.Duration) (*availability.HostClient, error) {
-	return availability.NewHostClient(hostservice.DefaultSocketPath(), timeout)
+	return availability.NewHostClient("", timeout)
 }
 
 func cleanupProductionManagedSSH(ctx context.Context, registration runtimeidentity.Registration) error {

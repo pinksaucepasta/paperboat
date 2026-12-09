@@ -1,3 +1,5 @@
+//go:build !windows
+
 package hostinstall
 
 import "github.com/pinksaucepasta/paperboat/cli/internal/localapi"

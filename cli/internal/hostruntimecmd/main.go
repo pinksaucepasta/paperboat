@@ -133,18 +133,6 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		}
 		return 0
 	}
-	if args[0] == "updated" {
-		if err := runUpdated(ctx, args[1:], stdout, stderr); err != nil {
-			return finishRuntimeCommand(ctx, args[0], stderr, err, 1)
-		}
-		return 0
-	}
-	if args[0] == "activate" {
-		if err := runActivator(ctx, args[1:], stdout, stderr); err != nil {
-			return finishRuntimeCommand(ctx, args[0], stderr, err, 1)
-		}
-		return 0
-	}
 
 	return finishRuntimeCommand(ctx, "command", stderr, runtimeFailure("unknown command"), 2)
 }
@@ -245,8 +233,6 @@ func finishRuntimeCommand(ctx context.Context, operation string, output io.Write
 		operation = "pair"
 	case "worker", "run":
 		operation = "daemon"
-	case "updated", "activate":
-		operation = "update"
 	case "purge":
 		operation = "uninstall"
 	default:
@@ -321,7 +307,7 @@ func serviceFailureExitCode(err error) int {
 // longRunningRuntimeService reports the commands that systemd or launchd starts.
 func longRunningRuntimeService(operation string) bool {
 	switch operation {
-	case "worker", "updated":
+	case "worker":
 		return true
 	}
 	return false

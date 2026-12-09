@@ -11,3 +11,6 @@ func RunOpenSSH(context.Context, string, string) error { return ErrUnsupported }
 func LaunchDetached(context.Context, string, []string) error { return ErrUnsupported }
 
 func IsCurrentProcessElevated() bool { return false }
+
+// RerunElevated is Windows only.
+func RerunElevated(context.Context, string, []string) (int, error) { return -1, ErrUnsupported }

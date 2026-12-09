@@ -42,7 +42,6 @@ func TestExpectedRuntimeFailuresAreObservedNotCaptured(t *testing.T) {
 		"already enrolled":      {"bootstrap", errAlreadyEnrolled},
 		"sudo missing":          {"bootstrap", &installationStageError{Stage: "service_install", Cause: missingSudo}},
 		"sudo not allowed":      {"bootstrap", &installationStageError{Stage: "service_install", Cause: notAllowed}},
-		"sudo refused twice":    {"bootstrap", KeepInstallFailureOwner(notAllowed, notAllowed)},
 		"sudo, nothing to undo": {"bootstrap", errors.Join(missingSudo, nil)},
 	} {
 		if codes := finishedAs(t, test.operation, test.err); !slices.Equal(codes, []string{"command_failed"}) {

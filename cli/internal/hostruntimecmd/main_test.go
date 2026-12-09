@@ -201,7 +201,7 @@ func TestServiceRefusalExitStatusPreservesIndependentFailures(t *testing.T) {
 // generic sentence in the journal, so the cause needed strace to find.
 func TestServiceFailuresLogTheirCauseAndInteractiveOnesDoNot(t *testing.T) {
 	failure := runtimeFailure("hostd lifecycle socket could not bind", syscall.EADDRINUSE)
-	for _, operation := range []string{"worker", "updated"} {
+	for _, operation := range []string{"worker"} {
 		var output bytes.Buffer
 		if code := finishRuntimeCommand(context.Background(), operation, &output, failure, 1); code != 1 {
 			t.Fatalf("%s exit %d", operation, code)

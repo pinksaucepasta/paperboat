@@ -34,7 +34,11 @@ func userDirCommand() *cobra.Command {
 			case "home-cleanup":
 				return hostinstall.CleanUserHome()
 			case "machine-proof":
-				proof, err := recipeenv.UserSideMachineProof(io.LimitReader(command.InOrStdin(), maxMachineProofRequest))
+				request, err := io.ReadAll(io.LimitReader(command.InOrStdin(), maxMachineProofRequest))
+				if err != nil {
+					return err
+				}
+				proof, err := recipeenv.UserSideMachineProof(request)
 				if err != nil {
 					return err
 				}

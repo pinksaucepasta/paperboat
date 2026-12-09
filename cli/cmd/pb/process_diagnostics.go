@@ -258,7 +258,7 @@ func sourceIdentifier(value string, maximum int) string {
 }
 
 // processDiagnosticsDirectory is the user's state directory, except for the
-// root update service and its activation helper:
+// root update service and its activation helper, and the root machine guard:
 // they run under the service manager with no HOME and own their own state root,
 // so their diagnostics live there instead of failing to save at every start.
 // foregroundDiagnosticsDirectory is the container supervisor's own directory, on the state volume because the
@@ -272,11 +272,6 @@ func foregroundDiagnosticsDirectory(command *cobra.Command, args []string) strin
 }
 
 func processDiagnosticsDirectory(ctx context.Context, command *cobra.Command) (string, error) {
-	if command != nil && command.Name() == "__runtime-updated" {
-		if root := os.Getenv("PAPERBOAT_UPDATE_STATE_ROOT"); filepath.IsAbs(root) && filepath.Clean(root) == root {
-			return filepath.Join(root, "diagnostics"), nil
-		}
-	}
 	paths, err := hostDependenciesOf(ctx).daemonPaths()
 	if err != nil {
 		return "", err

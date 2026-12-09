@@ -10,132 +10,86 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 )
 
-// Purge completely removes the machine guard, including the deny-only
-// protection that Uninstall deliberately retains. It is used only when no
-// Paperboat installation remains on the machine.
+// Purge removes what the machine guard leaves on the machine after paperboatd (which runs it in-process,
+// RunInProcess) stopped: its owned browser trust, the local access domain selection, the default-deny nft table,
+// the control socket directory and its state. `pb uninstall` calls it once paperboatd is down. There are no guard
+// units to stop: the guard has no service of its own.
 func Purge(ctx context.Context) error {
 	if err := requirePrivilege(); err != nil {
 		return err
 	}
 	return purgeLinux(ctx, linuxPurge{
-		Paths: linuxPurgePaths{
-			UnitDir:    "/etc/systemd/system",
-			StateDir:   DefaultStateDir,
-			RuntimeDir: "/run/paperboat-machineguard",
-			Libexec:    []string{"/usr/local/libexec/paperboat-machineguard"},
-			TrustDirs:  []string{"/usr/local/share/ca-certificates", "/etc/ssl/certs"},
-		},
-		Run: runGuardPurgeCommand,
-		Uninstall: func(ctx context.Context) error {
-			_, err := Uninstall(ctx)
-			return err
-		},
+		StateDir:   DefaultStateDir,
+		RuntimeDir: filepath.Dir(DefaultSocket),
+		TrustDir:   "/usr/local/share/ca-certificates",
+		SweepDirs:  []string{"/usr/local/share/ca-certificates", "/etc/ssl/certs"},
+		Run:        runGuardPurgeCommand,
 	})
 }
 
-type linuxPurgePaths struct {
-	UnitDir  string
-	StateDir string
-	// RuntimeDir is the volatile control-socket directory.
-	RuntimeDir string
-	Libexec    []string
-	TrustDirs  []string
-}
-
-// linuxPurge carries every external effect so the purge order can be tested
-// against temporary roots and fake commands.
+// linuxPurge carries every external effect so the purge order can be tested against temporary roots.
 type linuxPurge struct {
-	Paths     linuxPurgePaths
-	Run       func(context.Context, string, ...string) error
-	Uninstall func(context.Context) error
+	StateDir   string
+	RuntimeDir string
+	TrustDir   string
+	// SweepDirs are searched for owned trust files whose records are gone.
+	SweepDirs []string
+	Run       func(context.Context, string, ...string) ([]byte, error)
 }
 
 func purgeLinux(ctx context.Context, p linuxPurge) error {
-	paths := p.Paths
 	var result error
-	// The guard's own uninstall removes listeners, names and owned trust while
-	// its state is intact; a missing or damaged guard must not block removal.
-	if _, err := os.Stat(paths.StateDir); err == nil {
-		if err := p.Uninstall(ctx); err != nil {
-			result = errors.Join(result, fmt.Errorf("guard uninstall: %w", err))
+	if _, err := os.Stat(p.StateDir); err == nil {
+		lifecycle, lockErr := lockGuardLifecycle(p.StateDir)
+		if lockErr != nil {
+			return lockErr
 		}
+		defer lifecycle.Close()
+		// A guard still serving (paperboatd up) keeps its rules and trust: removing them under it fails open.
+		running, err := lockStoppedGuard(ctx, p.StateDir)
+		if err != nil {
+			return err
+		}
+		defer running.Close()
+		roots, err := uninstallRoots(p.StateDir)
+		if err == nil {
+			err = removeLinuxOwnedTrust(ctx, roots, p.TrustDir, p.Run)
+		}
+		result = errors.Join(result, err, removeBrowserDomainSelection(p.StateDir))
 	} else if !os.IsNotExist(err) {
 		result = errors.Join(result, err)
 	}
-	for _, unit := range []string{"paperboat-machineguard.service", "paperboat-machineguard-deny.service"} {
-		// A unit that is not installed has nothing to stop; an installed one must stop.
-		_, statErr := os.Lstat(filepath.Join(paths.UnitDir, unit))
-		if err := p.Run(ctx, "systemctl", "disable", "--now", unit); err != nil && statErr == nil {
-			result = errors.Join(result, fmt.Errorf("stop %s: %w", unit, err))
-		}
-		if unit == "paperboat-machineguard.service" {
-			// before the unit file is removed below: see releaseGuardFDStore
-			_ = p.Run(ctx, "systemctl", "clean", "--what=fdstore", unit)
+	// The default-deny table outlives a stopped guard by design (no gap at a restart); a purge removes it.
+	if _, err := p.Run(ctx, "nft", "list", "table", "inet", guardTable); err == nil {
+		if output, err := p.Run(ctx, "nft", "delete", "table", "inet", guardTable); err != nil {
+			result = errors.Join(result, fmt.Errorf("remove the guard's nft table: %w: %s", err, output))
 		}
 	}
-	unitFiles, _ := filepath.Glob(filepath.Join(paths.UnitDir, "paperboat-machineguard*"))
-	for _, path := range unitFiles {
-		result = errors.Join(result, removeOwnedGuardUnit(path))
-	}
-	links, _ := filepath.Glob(filepath.Join(paths.UnitDir, "*", "paperboat-machineguard*"))
-	for _, path := range links {
-		result = errors.Join(result, removeOwnedPath(path))
-	}
-	result = errors.Join(result, p.Run(ctx, "systemctl", "daemon-reload"))
-	// The deny table outlives the guard by design; a complete purge removes it.
-	if p.Run(ctx, "nft", "list", "table", "inet", guardTable) == nil {
-		result = errors.Join(result, p.Run(ctx, "nft", "delete", "table", "inet", guardTable))
-	}
-	trustChanged := false
-	for _, directory := range paths.TrustDirs {
+	// Owned trust files whose records are gone (damaged or removed state) are still the guard's by name.
+	swept := false
+	for _, directory := range p.SweepDirs {
 		matches, _ := filepath.Glob(filepath.Join(directory, "paperboat-machineguard-*"))
 		for _, path := range matches {
-			trustChanged = true
+			swept = true
 			result = errors.Join(result, removeOwnedPath(path))
 		}
 	}
-	if trustChanged {
-		result = errors.Join(result, p.Run(ctx, "update-ca-certificates", "--fresh"))
+	if swept {
+		if output, err := p.Run(ctx, "update-ca-certificates", "--fresh"); err != nil {
+			result = errors.Join(result, fmt.Errorf("update system certificate trust: %w: %s", err, output))
+		}
 	}
-	for _, path := range paths.Libexec {
-		result = errors.Join(result, removeOwnedPath(path))
+	if p.RuntimeDir != "" {
+		result = errors.Join(result, removeOwnedPath(p.RuntimeDir))
 	}
-	if paths.RuntimeDir != "" {
-		result = errors.Join(result, removeOwnedPath(paths.RuntimeDir))
-	}
-	// State is the resumable record. Remove it only when every earlier step
-	// succeeded, so a retry still sees what it must clean up.
+	// State is the resumable record: removed only when every earlier step succeeded, so a retry still sees it.
 	if result == nil {
-		result = errors.Join(result, removeOwnedPath(paths.StateDir))
-	} else {
-		result = errors.Join(result, fmt.Errorf("machine guard state %s retained; fix the errors above and retry", paths.StateDir))
+		return removeOwnedPath(p.StateDir)
 	}
-	return result
-}
-
-// removeOwnedGuardUnit removes a unit only when it carries the guard's ownership
-// marker, the same rule install and uninstall apply before rewriting it.
-func removeOwnedGuardUnit(path string) error {
-	info, err := os.Lstat(path)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("unsafe machine guard unit %s; preserved", path)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if !bytes.HasPrefix(data, []byte(guardUnitMarker)) {
-		return fmt.Errorf("refusing to remove foreign machine guard unit %s", path)
-	}
-	return removeOwnedPath(path)
+	return errors.Join(result, fmt.Errorf("machine guard state %s retained; fix the errors above and retry", p.StateDir))
 }
 
 func removeOwnedPath(path string) error {
@@ -145,21 +99,50 @@ func removeOwnedPath(path string) error {
 	return nil
 }
 
-// systemdBooted reports whether systemd runs this machine (sd_booted: /run/systemd/system exists).
-var systemdBooted = func() bool {
-	info, err := os.Stat("/run/systemd/system")
-	return err == nil && info.IsDir()
+func runGuardPurgeCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return exec.CommandContext(ctx, name, args...).CombinedOutput()
 }
 
-// runGuardPurgeCommand runs one of the purge's service-manager commands; without systemd there is no guard unit to
-// stop, disable or reload.
-func runGuardPurgeCommand(ctx context.Context, name string, args ...string) error {
-	if filepath.Base(name) == "systemctl" && !systemdBooted() {
+func removeLinuxOwnedTrust(ctx context.Context, roots []ownedRoot, trust string, run func(context.Context, string, ...string) ([]byte, error)) error {
+	return removeLinuxTrustFiles(ctx, roots, trust, true, run)
+}
+
+func removeLinuxTrustFiles(ctx context.Context, roots []ownedRoot, trust string, removeState bool, run func(context.Context, string, ...string) ([]byte, error)) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for _, root := range roots {
+		path := linuxOwnedTrustPath(trust, root.suffix)
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || stat.Uid != 0 || !info.Mode().IsRegular() || info.Mode().Perm()&0022 != 0 {
+			return errors.New("unsafe owned trust certificate")
+		}
+		actual, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(actual, root.pem) {
+			return errors.New("trust certificate ownership conflict; foreign material preserved")
+		}
+		if err = os.Remove(path); err != nil {
+			return err
+		}
+	}
+	if len(roots) == 0 {
 		return nil
 	}
-	output, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("%s %v: %w: %s", name, args, err, output)
+	if output, err := run(ctx, "update-ca-certificates"); err != nil {
+		return fmt.Errorf("update system certificate trust after removing owned roots: %w: %s", err, output)
+	}
+	if removeState {
+		return removeOwnedRootState(roots)
 	}
 	return nil
 }

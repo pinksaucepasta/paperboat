@@ -313,3 +313,9 @@ func applyProtection(ctx context.Context, cfg Config, leases []*guardedLease) er
 }
 func notifyReady() error    { return nil }
 func retirePlatform(Config) {}
+
+// closeAfterRules is false: WFP permits by program path and SYSTEM, not by a socket owner.
+var closeAfterRules = false
+
+// FailClosed is nothing to do on Windows: the persistent WFP filters stay across a stop (L9 D1).
+func FailClosed(context.Context) error { return nil }

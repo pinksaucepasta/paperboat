@@ -10,12 +10,9 @@ import (
 	"crypto/x509/pkix"
 	"math/big"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
-
-	"golang.org/x/sys/windows"
 )
 
 func selfSignedRootDER(t *testing.T, commonName string) []byte {
@@ -51,15 +48,6 @@ func TestIsPaperboatLocalRootMatchesSubjectOnly(t *testing.T) {
 	}
 }
 
-func TestSameExecutablePathIgnoresCaseAndCleaning(t *testing.T) {
-	if !sameExecutablePath(`C:\Program Files\Paperboat\MachineGuard\pb.exe`, `c:\program files\paperboat\machineguard\.\pb.exe`) {
-		t.Fatal("same executable with different case was not matched")
-	}
-	if sameExecutablePath(`C:\Program Files\Paperboat\users\x\pb.exe`, `C:\Program Files\Paperboat\MachineGuard\pb.exe`) {
-		t.Fatal("user executable was matched as the guard")
-	}
-}
-
 func TestRemoveEmptyDirectoryKeepsSharedContent(t *testing.T) {
 	root := t.TempDir()
 	shared := filepath.Join(root, "Paperboat")
@@ -84,28 +72,5 @@ func TestRemoveEmptyDirectoryKeepsSharedContent(t *testing.T) {
 	}
 	if err := removeEmptyDirectory(filepath.Join(root, "absent")); err != nil {
 		t.Fatalf("absent directory: %v", err)
-	}
-}
-
-// G-26: uninstall failed with ERROR_GEN_FAILURE (31) inspecting a guard
-// process that had already exited but whose object was still referenced.
-func TestTerminateIfRunningFromIgnoresExitedProcess(t *testing.T) {
-	cmd := exec.Command("cmd.exe", "/c", "exit", "0")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	pid := uint32(cmd.Process.Pid)
-	// Hold the process object so it outlives the process, as another
-	// handle holder does during uninstall.
-	held, err := windows.OpenProcess(windows.SYNCHRONIZE, false, pid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer windows.CloseHandle(held)
-	if err := cmd.Wait(); err != nil {
-		t.Fatal(err)
-	}
-	if err := terminateIfRunningFrom(pid, `C:\Program Files\Paperboat\MachineGuard\pb.exe`); err != nil {
-		t.Fatalf("exited process: %v", err)
 	}
 }

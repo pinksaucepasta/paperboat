@@ -5,14 +5,11 @@ package daemonrpc
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 )
 
@@ -41,8 +38,7 @@ func cleanupCanonicalAddress(ctx context.Context, address string) error {
 	return cleanupUnusedAddress(ctx, path)
 }
 
-// CleanupUnusedAddresses includes Linux's finite default fallback locations
-// because the socket's removal can already have changed DefaultAddress.
+// CleanupUnusedAddresses removes the canonical socket's leftovers once the daemon has stopped.
 func CleanupUnusedAddresses(ctx context.Context) error {
 	addresses, err := cleanupAddresses()
 	if err != nil {
@@ -67,18 +63,11 @@ func CleanupUnusedAddresses(ctx context.Context) error {
 }
 
 func cleanupAddresses() ([]string, error) {
-	if runtime.GOOS == "darwin" {
-		paths, err := localapi.CurrentPaths(os.Geteuid())
-		if err != nil {
-			return nil, err
-		}
-		return []string{filepath.Join(paths.RuntimeRoot, "daemon.sock")}, nil
+	address := canonicalSocketAddress()
+	if address == "" {
+		return nil, errors.New("daemon socket location is not available")
 	}
-	allowed := []string{filepath.Join("/run/user", fmt.Sprint(os.Geteuid()), "paperboat", "daemon.sock"), filepath.Join(os.TempDir(), fmt.Sprintf("paperboat-%d", os.Geteuid()), "daemon.sock")}
-	if xdg := os.Getenv("XDG_RUNTIME_DIR"); xdg != "" {
-		allowed = append(allowed, filepath.Join(xdg, "paperboat", "daemon.sock"))
-	}
-	return allowed, nil
+	return []string{address}, nil
 }
 
 func cleanupUnusedAddress(ctx context.Context, path string) (resultErr error) {

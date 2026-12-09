@@ -34,13 +34,13 @@ func probeDoctorGuardVersion(ctx context.Context) doctorpkg.Check {
 		if reason := doctorDependenciesOf(ctx).guardStartFailure(); reason != "" {
 			check.Summary = "The machine guard did not start: " + reason
 		}
-		check.Recovery, check.Fix = "Run `pb install` to reinstall the machine guard.", "pb install"
+		check.Recovery, check.Fix = "Run `pb service restart`; the machine guard runs inside the Paperboat service.", "pb service restart"
 		return check
 	}
 	if !hostinstall.MachineGuardNotOlder(status, buildinfo.Version, machineguard.Revision) {
 		check.Status = doctorpkg.StatusWarning
 		check.Summary = "The machine guard runs " + status.Version + ", pb is " + buildinfo.Version + "."
-		check.Recovery, check.Fix = "Run `pb install` to install the matching machine guard.", "pb install"
+		check.Recovery, check.Fix = "Run `pb service restart` to run the matching machine guard.", "pb service restart"
 	} else if status.Ready && status.DefaultBrowserDomain != "" && !status.TrustReady {
 		check.Status = doctorpkg.StatusWarning
 		check.Summary = browserTrustPendingMessage(runtime.GOOS, status.DefaultBrowserDomain)

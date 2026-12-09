@@ -1,0 +1,203 @@
+package rootupdate
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+)
+
+// P7 review (Windows swap): when both moves fail and the installed path is left empty, the kept previous version
+// is put back; before, pending.json was cleared and the machine had no pb at all.
+func TestSwapThatLeavesNoBinaryRestoresThePreviousVersion(t *testing.T) {
+	h := setup(t, oldVersion)
+	original := swapStaged
+	t.Cleanup(func() { swapStaged = original })
+	swapStaged = func(_, binary, _ string) error {
+		_ = os.Remove(binary) // moved aside, then neither the new one nor the old one could be moved in
+		return errors.New("the file is locked")
+	}
+	if _, err := New(h.deps).Now(context.Background()); err == nil {
+		t.Fatal("a failed swap reported success")
+	}
+	if got := h.read(h.binary); got != "old binary" {
+		t.Fatalf("installed binary after a failed swap = %q", got)
+	}
+	if exists(updatePath(pendingName)) {
+		t.Fatal("pending left after the previous version was put back")
+	}
+}
+
+// If even the previous version cannot be put back, pending.json stays so the next start sees what happened.
+func TestSwapThatLeavesNoBinaryKeepsPendingWhenRestoreFails(t *testing.T) {
+	h := setup(t, oldVersion)
+	original := swapStaged
+	t.Cleanup(func() { swapStaged = original })
+	swapStaged = func(_, binary, _ string) error {
+		_ = os.Remove(binary)
+		_ = os.Remove(PreviousBinary())
+		return errors.New("the file is locked")
+	}
+	if _, err := New(h.deps).Now(context.Background()); !errors.Is(err, ErrRestoreFailed) {
+		t.Fatalf("err = %v", err)
+	}
+	if !exists(updatePath(pendingName)) {
+		t.Fatal("pending cleared although the machine has no binary")
+	}
+}
+
+// P7 review: user mode (or a build with no release source) never acts on update state at start.
+func TestEarlyStartAndConfirmDoNothingWhenUnsupported(t *testing.T) {
+	h := setup(t, oldVersion)
+	if _, err := New(h.deps).Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	next := h.deps
+	next.Version = newVersion
+	next.Supported = func() error { return ErrUnsupported }
+	for range 3 {
+		if err := New(next).EarlyStart(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := New(next).ConfirmOrRollback(context.Background(), func(context.Context) bool { return false }); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.read(h.binary); got != "new binary bytes" || !exists(updatePath(pendingName)) {
+		t.Fatalf("unsupported updater acted: binary %q, pending %v", got, exists(updatePath(pendingName)))
+	}
+}
+
+// Fable D1: BeforeRestart (the machine guard's fail-closed) runs before every restart, update and rollback.
+func TestBeforeRestartRunsBeforeEveryRestart(t *testing.T) {
+	h := setup(t, oldVersion)
+	var mu sync.Mutex
+	var calls []string
+	h.deps.BeforeRestart = func() { mu.Lock(); calls = append(calls, "guard"); mu.Unlock() }
+	restart := h.deps.Restart
+	h.deps.Restart = func(ctx context.Context) error {
+		mu.Lock()
+		calls = append(calls, "restart")
+		mu.Unlock()
+		return restart(ctx)
+	}
+	if _, err := New(h.deps).Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	next := h.deps
+	next.Version = newVersion
+	if err := New(next).ConfirmOrRollback(context.Background(), func(context.Context) bool { return false }); !errors.Is(err, ErrRolledBack) {
+		t.Fatalf("err = %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(calls) != 4 || calls[0] != "guard" || calls[1] != "restart" || calls[2] != "guard" || calls[3] != "restart" {
+		t.Fatalf("calls = %v", calls)
+	}
+}
+
+// The state chain check refuses a directory outside root/.
+func TestStateChainRefusesAPathOutsideRoot(t *testing.T) {
+	_ = setup(t, oldVersion)
+	if err := checkStateChain(t.TempDir()); !errors.Is(err, errForeignStateDir) {
+		t.Fatalf("err = %v", err)
+	}
+	if err := checkStateChain(statedir.UpdateDir()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func validPending(from, to string) Pending {
+	sum := sha256.Sum256([]byte("old binary"))
+	return Pending{From: from, To: to, At: time.Now(), PreviousSHA256: hex.EncodeToString(sum[:]), PreviousLength: int64(len("old binary"))}
+}
+
+// P7 DeepSeek review: a reboot or service stop while the new version waits for its host child is not an early
+// death. Before, the next start counted 2, rolled back the healthy version and marked it bad.
+func TestOrderlyStopDuringConfirmDoesNotRollBack(t *testing.T) {
+	h := setup(t, oldVersion)
+	if _, err := New(h.deps).Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	next := h.deps
+	next.Version = newVersion
+	next.ReadyLimit = time.Minute
+	for start := 0; start < 3; start++ {
+		if err := New(next).EarlyStart(context.Background()); err != nil {
+			t.Fatalf("start %d: EarlyStart = %v", start, err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		err := New(next).ConfirmOrRollback(ctx, func(context.Context) bool { cancel(); return false })
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("start %d: ConfirmOrRollback = %v", start, err)
+		}
+	}
+	if got := h.read(h.binary); got != "new binary bytes" {
+		t.Fatalf("healthy version rolled back: %q", got)
+	}
+	if bad, _ := isBad(newVersion); bad {
+		t.Fatal("healthy version marked bad")
+	}
+}
+
+// P7 DeepSeek review: `pb update` while this start confirms the previous update must not replace pending.json or
+// pb.previous under it.
+func TestApplyRefusedWhileConfirmRuns(t *testing.T) {
+	h := setup(t, oldVersion)
+	if _, err := New(h.deps).Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	next := h.deps
+	next.Version = newVersion
+	updater := New(next)
+	entered, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- updater.ConfirmOrRollback(context.Background(), func(context.Context) bool { close(entered); <-release; return true })
+	}()
+	<-entered
+	h.source.release.Version = "2026.12.11.1" // newer than the running version, so Now reaches apply
+	_, err := updater.Now(context.Background())
+	close(release)
+	confirmErr := <-done
+	if !errors.Is(err, ErrInProgress) {
+		t.Fatalf("apply during confirm: err = %v", err)
+	}
+	if confirmErr != nil {
+		t.Fatal(confirmErr)
+	}
+}
+
+// P7 DeepSeek review: a pending record without the previous version's digest is never acted on; before, the
+// rollback copied whatever pb.previous held over the installed binary unverified.
+func TestPendingWithoutPreviousDigestIsNeverRestored(t *testing.T) {
+	h := setup(t, newVersion)
+	if err := os.WriteFile(PreviousBinary(), []byte("unverified"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSON(pendingName, Pending{From: oldVersion, To: newVersion, Starts: rollbackStarts}); err != nil {
+		t.Fatal(err)
+	}
+	if err := New(h.deps).EarlyStart(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := New(h.deps).ConfirmOrRollback(context.Background(), func(context.Context) bool { return false }); err == nil {
+		t.Fatal("an incomplete pending record was accepted")
+	}
+	if got := h.read(h.binary); got != "old binary" {
+		t.Fatalf("unverified previous installed: %q", got)
+	}
+	if err := installBinary(PreviousBinary(), h.binary, 0, "", oldVersion); err == nil {
+		t.Fatal("installBinary accepted no length and digest")
+	}
+}

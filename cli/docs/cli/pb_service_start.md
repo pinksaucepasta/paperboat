@@ -1,14 +1,14 @@
 ## pb service start
 
-Start Paperboat on this machine (undoes pb service stop)
+Bring this machine online (undoes pb service stop)
 
 ### Synopsis
 
-Start Paperboat on this machine (undoes pb service stop)
+Bring this machine online (undoes pb service stop)
 
-Start Paperboat on this machine and undo pb service stop: the machine service serves again (the machine shows Online and accepts remote exec, terminal and SSH), then the daemon starts.
+Bring this machine back online and undo pb service stop: the Paperboat service starts its host again, so the machine shows Online and accepts remote exec, terminal and SSH. The service itself always runs; only an administrator stops it with the service manager.
 
-Service commands manage this machine's background Paperboat daemon through the host operating system. It is a system service that runs pb daemon as the operator account recorded at install; it is not a separate Paperboat binary. Use status to inspect the supervised process and restart after a local configuration change.
+Service commands take this machine online or offline and show the state of the one Paperboat service, paperboatd, which runs as root (LocalSystem on Windows) and starts Paperboat's host as the login user. Use status to inspect it and restart after a local configuration change.
 
 JSON output is supported with --json.
 
@@ -34,5 +34,5 @@ pb service start [flags]
 
 ### SEE ALSO
 
-* [pb service](pb_service.md)	 - Manage the Paperboat background daemon service
+* [pb service](pb_service.md)	 - Take this machine online or offline, or show the Paperboat service's state
 

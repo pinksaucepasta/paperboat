@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
@@ -217,20 +218,27 @@ func prepareNamespaceCA(state, domain string, existingOnly bool) (*splitdns.CA, 
 // retireHistoricalTrust is the platform removal of superseded roots; tests replace it.
 var retireHistoricalTrust = cleanupHistoricalTrustExcept
 
-func (g *guardServer) prepareLocalCA(ctx context.Context) error {
-	domains, err := loadBrowserDomains(g.cfg.StateDir)
+func (g *guardServer) prepareLocalCA(ctx context.Context) error { return prepareTrust(g, ctx, g.cfg) }
+
+// prepareTrust is prepareLocalCA with cfg's trust prompt setting (Trust asks at the screen); tests replace it.
+var prepareTrust = (*guardServer).prepareTrustWith
+
+func (g *guardServer) prepareTrustWith(ctx context.Context, cfg Config) error {
+	g.trustMu.Lock() // the start's CA step and a pb trust never interleave
+	defer g.trustMu.Unlock()
+	domains, err := loadBrowserDomains(cfg.StateDir)
 	if err != nil {
 		return err
 	}
 	var ca *splitdns.CA
 	var active []byte
 	if domains.Default != "" {
-		if ca, err = prepareNamespaceCA(g.cfg.StateDir, domains.Default, false); err != nil {
+		if ca, err = prepareNamespaceCA(cfg.StateDir, domains.Default, false); err != nil {
 			return err
 		}
 		active = ca.CertPEM()
 	}
-	if err := retireHistoricalTrust(ctx, g.cfg, active); err != nil {
+	if err := retireHistoricalTrust(ctx, cfg, active); err != nil {
 		// Retiring older Paperboat roots is housekeeping: failing to remove one (a keychain that refuses,
 		// a browser database in use) must not keep the active root untrusted and local access down.
 		slog.Warn("older Paperboat local roots could not be retired", "error", err)
@@ -246,14 +254,14 @@ func (g *guardServer) prepareLocalCA(ctx context.Context) error {
 	for domain := range domains.approved() {
 		current := ca
 		if domain != domains.Default {
-			current, err = prepareNamespaceCA(g.cfg.StateDir, domain, false)
+			current, err = prepareNamespaceCA(cfg.StateDir, domain, false)
 			if err != nil {
 				return err
 			}
 		}
 		// One failed trust request stops further OS trust prompts for this run.
 		if trustErr == nil {
-			trustErr = installLocalTrust(ctx, g.cfg, current.CertPEM())
+			trustErr = installLocalTrust(ctx, cfg, current.CertPEM())
 		}
 	}
 	if trustErr != nil {
@@ -320,31 +328,32 @@ func (g *guardServer) pruneCertificates(conn controlConn, owner string) {
 	}
 }
 
-func prepareInstalledLocalCA(ctx context.Context, cfg Config) error {
-	if err := requireInstallerPrivilege(); err != nil {
-		return err
+// ErrNotInProcess answers Trust in a process that does not run the machine guard: trust is set up by paperboatd.
+var ErrNotInProcess = errors.New("the machine guard runs in the Paperboat service; ask it to set up browser HTTPS trust (pb trust)")
+
+// running is the guard Serve runs in this process (paperboatd's RunInProcess); nil when none.
+var running atomic.Pointer[guardServer]
+
+// Trust is `pb trust`: the running guard prepares its local CA again and may ask at the screen for trust (macOS
+// keychain prompt; Linux and Windows install trust silently). paperboatd's admin operation calls it. Bounded like
+// the guard's own start; an unanswered prompt leaves trust pending (ErrTrustPending), never a silent success.
+func Trust(ctx context.Context) error {
+	g := running.Load()
+	if g == nil {
+		return ErrNotInProcess
 	}
-	if err := protectedDirectory(cfg.StateDir, 0700); err != nil {
-		return err
-	}
-	lock, err := lockStoppedGuard(ctx, cfg.StateDir)
-	if err != nil {
-		return err
-	}
-	defer lock.Close()
+	cfg := g.cfg
 	cfg.promptTrust = true
-	g := &guardServer{cfg: cfg}
-	// Bounded like the guard's own start: an unanswered OS approval prompt leaves trust pending.
 	trustCtx, cancel := context.WithTimeout(ctx, guardTrustTimeout)
 	defer cancel()
-	err = g.prepareLocalCA(trustCtx)
+	err := prepareTrust(g, trustCtx, cfg)
 	if err != nil && ctx.Err() != nil { // the caller's own deadline or cancellation is a failure, never pending
 		err = reporting.WithHiddenCause(fmt.Errorf("%v: %w", err, ctx.Err()), err) // %v drops ErrTrustPending; telemetry still sees it
 	} else if isTrustPending(err) {
 		return err
 	}
 	if err != nil {
-		return fmt.Errorf("prepare local browser trust; retry Paperboat installation: %w", err)
+		return fmt.Errorf("prepare local browser trust: %w", err)
 	}
 	return nil
 }

@@ -7,28 +7,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 )
 
-// withDoctorRepair runs --repair as Windows does: the privileged repair only for a paired installation.
-func withDoctorRepair(ctx context.Context, enrolled bool, repair func(context.Context) error) context.Context {
-	return withDoctorDependencies(ctx, func(d *doctorDependencies) {
-		d.privilegedRepair = func(ctx context.Context) error {
-			return repairEnrolled(ctx, func() (bool, error) { return enrolled, nil }, repair)
-		}
-	})
-}
-
-// Windows Sandbox, installed but not paired: `pb doctor --repair` printed only "Paperboat host runtime command
-// failed" (the elevated repair refuses an installation that awaits enrollment). Nothing privileged exists to
-// repair there: no administrator approval is asked for and the normal report follows, as on Linux.
-func TestDoctorRepairOnAnUnpairedComputerAsksForNoApprovalAndPrintsTheReport(t *testing.T) {
-	repairs := 0
-	ctx := withDoctorRepair(t.Context(), false, func(context.Context) error { repairs++; return nil })
-	checkDoctorOwnerSocketJSON(t, ctx, "doctor", "--repair", "--json") // one JSON document: the normal report
-	if repairs != 0 {
-		t.Fatalf("an unpaired computer was repaired %d times", repairs)
-	}
+// withDoctorRepair replaces paperboatd's repair (OpRepair + OpOnline) with repair.
+func withDoctorRepair(ctx context.Context, _ bool, repair func(context.Context) error) context.Context {
+	return withDoctorDependencies(ctx, func(d *doctorDependencies) { d.privilegedRepair = repair })
 }
 
 // Paired: the repair printed only the Windows dependency table and never ran the checks its help promises
@@ -57,5 +43,34 @@ func TestDoctorRepairFailureNamesTheStepAndNoReportFollows(t *testing.T) {
 			strings.Contains(stderr, "could not finish the command") || strings.Contains(stderr, "private detail") {
 			t.Fatalf("%s: code=%d stdout=%q stderr=%q", step, code, stdout, stderr)
 		}
+	}
+}
+
+// doctor --repair is two admin requests: repair, then online (which also undoes pb service stop).
+func TestDoctorRepairAsksTheServiceToRepairThenGoOnline(t *testing.T) {
+	original := adminDo
+	t.Cleanup(func() { adminDo = original })
+	var sent []adminapi.Op
+	adminDo = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
+		sent = append(sent, request.Op)
+		return adminapi.Response{OK: true}, nil
+	}
+	if err := platformDoctorRepair(t.Context()); err != nil || len(sent) != 2 || sent[0] != adminapi.OpRepair || sent[1] != adminapi.OpOnline {
+		t.Fatalf("err %v sent %v", err, sent)
+	}
+}
+
+// P-14 (from L6): an administrator stopped the unit itself, so repair cannot start it as the login user; the answer
+// names the exact command instead of timing out.
+func TestDoctorRepairWithTheServiceStoppedNamesTheStartCommand(t *testing.T) {
+	original := adminDo
+	t.Cleanup(func() { adminDo = original })
+	adminDo = adminclient.Escalator{Call: func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		return adminapi.Response{}, adminapi.ErrUnavailable
+	}}.Do
+	err := platformDoctorRepair(t.Context())
+	var refusal *adminclient.Refusal
+	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "not running") || !strings.Contains(refusal.Message, "start") {
+		t.Fatalf("got %v", err)
 	}
 }

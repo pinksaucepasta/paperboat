@@ -215,19 +215,6 @@ func TestUnclaimedInheritedLeasesAreReleased(t *testing.T) {
 	}
 }
 
-// systemctl disable on the guard unit flushed the descriptor store (measured on Linux test machine: store 35 to 0, then the new
-// guard started with no rules for 3 s): the install sequence restarts the unit and never disables it.
-func TestGuardInstallKeepsTheDescriptorStore(t *testing.T) {
-	for _, args := range guardInstallCommands {
-		if args[0] == "disable" || args[0] == "stop" {
-			t.Fatalf("install runs systemctl %v, which flushes the guard's descriptor store", args)
-		}
-	}
-	if last := guardInstallCommands[len(guardInstallCommands)-1]; last[0] != "restart" {
-		t.Fatalf("install ends with %v, want a restart that passes the stored descriptors on", last)
-	}
-}
-
 func inheritedGatewayFixture(t *testing.T) (*guardServer, int, *os.File) {
 	t.Helper()
 	listener, err := net.Listen("tcp4", net.JoinHostPort(splitdns.BrowserGatewayIP, "0"))

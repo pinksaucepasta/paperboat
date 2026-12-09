@@ -16,6 +16,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	service "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
@@ -199,7 +200,7 @@ type updateStatusResult struct {
 }
 
 func actionUpdateStatus(command *cobra.Command, _ []string) error {
-	return updateStatus(command, false)
+	return adminUpdate(command, adminapi.OpUpdateState, 15*time.Second)
 }
 
 // updateStatus reads the updater's status; while the activator still runs and the updater does not answer, it waits
@@ -483,11 +484,15 @@ func updateInputIsTerminal(command *cobra.Command) bool {
 var updateApprovalIDPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 func actionUpdate(command *cobra.Command, _ []string) error {
-	if err := macRootRunsAsSudoUser(runtime.GOOS, os.Geteuid()); err != nil {
+	// The signed release is paperboatd's job (rootupdate): plain `pb update` only asks for it now. --from and
+	// --approve keep their own paths until P7 settles them. TODO(l9-p7): fold --from/--approve into rootupdate.
+	if err := refuseInvalidGivenServer(command); err != nil {
 		return err
 	}
-	if err := updateRunsAsOperator(runtime.GOOS); err != nil {
-		return err
+	if from, _ := command.Flags().GetString("from"); from == "" {
+		if approval, _ := command.Flags().GetString("approve"); approval == "" {
+			return adminUpdate(command, adminapi.OpUpdateNow, 35*time.Minute+30*time.Second)
+		}
 	}
 	if err := refuseInvalidGivenServer(command); err != nil {
 		return err

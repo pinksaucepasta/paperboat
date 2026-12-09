@@ -3,6 +3,7 @@
 package main
 
 import (
+	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,14 +25,14 @@ func TestPowerShellEnvLoadFunctionInTheRealShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	profile := filepath.Join(dir, "profile.ps1")
-	if err := os.WriteFile(profile, []byte(envHookLine(envHookPowerShell, pb)+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(profile, []byte(envHookLine(envhook.PowerShell, pb)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	show := "[Environment]::GetEnvironmentVariable"
 	out := runPowerShell(t, ". '"+profile+"'; "+powerShellEchoUTF8+
 		"'<'+"+show+"('PB_LOADED')+'>'; Show 'PB_HOSTILE'; pb env load; '<'+"+show+"('PB_LOADED')+'>'; Show 'PB_HOSTILE'; "+
 		"pb status --x; pb env load extra; 'piped' | pb cat; pb exit7; 'exit=' + $LASTEXITCODE",
-		"FAKE_COUNTER="+filepath.Join(dir, "count"), "FAKE_ASSIGNMENT="+envHookAssignment(envHookPowerShell, "PB_HOSTILE", powerShellHostile))
+		"FAKE_COUNTER="+filepath.Join(dir, "count"), "FAKE_ASSIGNMENT="+envHookAssignment(envhook.PowerShell, "PB_HOSTILE", powerShellHostile))
 	lines := strings.Split(strings.ReplaceAll(strings.TrimSpace(out), "\r\n", "\n"), "\n")
 	if len(lines) != 9 {
 		t.Fatalf("output = %q", lines)

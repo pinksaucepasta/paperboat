@@ -176,6 +176,7 @@ func runWindowsDaemon(ctx context.Context, config DaemonConfig) (runErr error) {
 		OwnerSID:             ownerSID,
 		Source:               source,
 		Completions:          inventory,
+		Identity:             localIdentity(inventory),
 		Diagnostics:          diagnosticAPI,
 		AuthorizeDiagnostics: func(peer localapi.Peer) bool { return peer.SID == ownerSID },
 		Observations:         observations,

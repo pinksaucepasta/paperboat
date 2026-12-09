@@ -172,7 +172,14 @@ func currentHostChildLayout() (hostChildLayout, error) {
 	runtime := statedir.RuntimeDir()
 	hostdDir := filepath.Join(runtime, "hostd")
 	socket, err := hostChildHostdSocket(hostdDir)
-	return hostChildLayout{runtime: runtime, hostdDir: hostdDir, hostdSocket: socket, work: localapi.WorkPaths()}, err
+	if err != nil {
+		return hostChildLayout{}, err
+	}
+	work, err := localapi.CurrentPaths(max(os.Geteuid(), 0)) // Windows reports -1; its work pipe ignores the uid
+	if err != nil {
+		return hostChildLayout{}, fmt.Errorf("resolving the work socket failed: %w", err)
+	}
+	return hostChildLayout{runtime: runtime, hostdDir: hostdDir, hostdSocket: socket, work: work}, nil
 }
 
 // prepare creates the host child's own directories (owner-only). RunDir()/user, the work socket's directory, is
@@ -186,14 +193,6 @@ func (l hostChildLayout) prepare() error {
 	return nil
 }
 
-// hostChildEnvironment points every part at statedir: the parts read these names (the runtime state root, the
-// sessions catalog) from the process environment, which the host child sets itself so nothing inherited selects them.
-func (l hostChildLayout) environment() map[string]string {
-	return map[string]string{
-		"PAPERBOAT_RUNTIME_STATE_ROOT": l.runtime,
-	}
-}
-
 func runHostChild(command *cobra.Command) error {
 	ctx := command.Context()
 	layout, err := currentHostChildLayout()
@@ -202,11 +201,6 @@ func runHostChild(command *cobra.Command) error {
 	}
 	if err := layout.prepare(); err != nil {
 		return err
-	}
-	for key, value := range layout.environment() {
-		if err := os.Setenv(key, value); err != nil {
-			return err
-		}
 	}
 	// Variables of the removed per-generation services must not steer a part.
 	for _, key := range []string{"PAPERBOAT_HOSTD_SOCKET", "PAPERBOAT_HOSTD_TOKEN_FILE", "PAPERBOAT_HOSTD_HANDOVER_SOCKET", "PAPERBOAT_HOSTD_FENCE_FILE", "PAPERBOAT_SESSION_OWNER_CATALOG", "PAPERBOAT_UPDATED_SOCKET", "PAPERBOAT_SUPERVISOR_FD"} {

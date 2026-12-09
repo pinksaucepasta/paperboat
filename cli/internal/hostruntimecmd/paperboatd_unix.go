@@ -1,0 +1,724 @@
+//go:build linux || darwin
+
+package hostruntimecmd
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"os"
+	"os/exec"
+	"os/signal"
+	"os/user"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+)
+
+// paperboatd on Linux and macOS: `pb daemon` (and `pb daemon --foreground`, the same code) as root, or in user
+// mode as the login user itself (a container run with --user: no drop, root features unavailable). This file is
+// the Unix supervisor.Platform and the start sequence; the shared logic is paperboatd.go.
+
+const (
+	userDirLimit       = 5 * time.Minute
+	userDirOutputLimit = 64 << 10
+	sessionsStopLimit  = 30 * time.Second
+)
+
+// PaperboatdOptions are `pb daemon`'s flags.
+type PaperboatdOptions struct {
+	// Foreground is `pb daemon --foreground`: a container's main command. Without an install record it records
+	// the starting account, as a system install without a record refuses.
+	Foreground bool
+}
+
+// childAccount is the login user as the account database knows it. The name comes from root/install.json, the
+// rest from the account database; nothing comes from a file the login user can write.
+type childAccount struct {
+	Name   string
+	UID    uint32
+	GID    uint32
+	Groups []uint32
+	Home   string
+	Shell  string
+}
+
+// lookupChildAccount resolves the recorded login user and checks it still has the recorded uid.
+func lookupChildAccount(record statedir.Install) (childAccount, error) {
+	account, err := user.Lookup(record.LoginUser)
+	if err != nil {
+		return childAccount{}, fmt.Errorf("the login user %s does not exist on this computer: %w", record.LoginUser, err)
+	}
+	uid, uidErr := strconv.ParseUint(account.Uid, 10, 32)
+	gid, gidErr := strconv.ParseUint(account.Gid, 10, 32)
+	if err := errors.Join(uidErr, gidErr); err != nil {
+		return childAccount{}, err
+	}
+	if record.UID >= 0 && uint64(record.UID) != uid {
+		return childAccount{}, paperboatdRefusal(fmt.Sprintf("the login user %s now has uid %d, not the recorded %d: an administrator can run sudo pb set --user %s", record.LoginUser, uid, record.UID, record.LoginUser))
+	}
+	groups := []uint32{uint32(gid)}
+	if ids, err := account.GroupIds(); err == nil {
+		for _, id := range ids {
+			if value, err := strconv.ParseUint(id, 10, 32); err == nil && uint32(value) != uint32(gid) {
+				groups = append(groups, uint32(value))
+			}
+		}
+	}
+	home := filepath.Clean(account.HomeDir)
+	if !filepath.IsAbs(home) {
+		home = "/"
+	}
+	return childAccount{Name: account.Username, UID: uint32(uid), GID: uint32(gid), Groups: groups, Home: home, Shell: loginShell(account.Username)}, nil
+}
+
+// accountRecord is the install record for another login user (set-user), keeping the control URL.
+func accountRecord(name string, current statedir.Install) (statedir.Install, error) {
+	account, err := user.Lookup(name)
+	if err != nil {
+		return statedir.Install{}, paperboatdRefusal("there is no account " + name + " on this computer")
+	}
+	uid, uidErr := strconv.Atoi(account.Uid)
+	gid, gidErr := strconv.Atoi(account.Gid)
+	if err := errors.Join(uidErr, gidErr); err != nil {
+		return statedir.Install{}, err
+	}
+	home := filepath.Clean(account.HomeDir)
+	if !filepath.IsAbs(home) {
+		return statedir.Install{}, paperboatdRefusal("the account " + name + " has no usable home folder")
+	}
+	next := current
+	next.LoginUser, next.UID, next.GID, next.Home = account.Username, uid, gid, home
+	return next, nil
+}
+
+// childSysProcAttr is the full identity drop for a child: uid, gid and every supplementary group of the account
+// (Go calls setgroups because NoSetGroups is false), in a new session. A paperboatd that is not root runs the
+// child as itself: it may not call setgroups, and the child already is its own account.
+func childSysProcAttr(account childAccount, root bool) *syscall.SysProcAttr {
+	attr := &syscall.SysProcAttr{Setsid: true}
+	if root {
+		attr.Credential = &syscall.Credential{Uid: account.UID, Gid: account.GID, Groups: append([]uint32(nil), account.Groups...), NoSetGroups: false}
+	}
+	return attr
+}
+
+// defaultChildPath is the PATH every child starts with; the user's shell setup extends it in terminals.
+func defaultChildPath() string {
+	if isDarwin {
+		return "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+	}
+	return "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+}
+
+// childEnvironment is built fresh from the account record: nothing of paperboatd's own environment except LANG,
+// so no root variable (SUDO_*, the unit's credentials, an enrollment credential) reaches the login user.
+func childEnvironment(account childAccount, record statedir.Install, userMode bool, lang string, extra map[string]string) []string {
+	environment := []string{
+		"HOME=" + account.Home, "USER=" + account.Name, "LOGNAME=" + account.Name, "SHELL=" + account.Shell,
+		"PATH=" + defaultChildPath(), ControlURLEnv + "=" + record.ControlURL, LoginUserEnv + "=" + record.LoginUser,
+		SupervisedEnv + "=1",
+	}
+	if lang != "" && !strings.ContainsAny(lang, "\x00\n") {
+		environment = append(environment, "LANG="+lang)
+	}
+	if userMode {
+		environment = append(environment, usermode.Env+"=1") // the child resolves the same statedir.Base
+	}
+	for key, value := range extra {
+		environment = append(environment, key+"="+value)
+	}
+	return environment
+}
+
+// unixPlatform is supervisor.Platform on Linux and macOS.
+type unixPlatform struct {
+	executable string
+	root       bool
+	lang       string
+	stdout     io.Writer
+	stderr     io.Writer
+	container  bool
+	// hostEnv is added to the host child's environment (the container sshd's host key directory).
+	hostEnv map[string]string
+	// keepAwake is the absorbed host-service applier (systemd-inhibit, the macOS power assertion); nil in user mode.
+	keepAwake hostservice.Applier
+	// account resolves the login user; user mode uses the running account.
+	account func(statedir.Install) (childAccount, error)
+}
+
+func (p *unixPlatform) Root() bool { return p.root }
+
+// command is one child as the login user: full identity, fresh environment, cwd = home, no extra descriptors
+// unless the caller adds them.
+func (p *unixPlatform) command(ctx context.Context, record statedir.Install, extra map[string]string, args ...string) (*exec.Cmd, error) {
+	account, err := p.account(record)
+	if err != nil {
+		return nil, err
+	}
+	command := exec.CommandContext(ctx, p.executable, args...)
+	command.Env = childEnvironment(account, record, !p.root, p.lang, extra)
+	command.Dir = account.Home
+	command.Stdout, command.Stderr = p.stdout, p.stderr
+	command.SysProcAttr = childSysProcAttr(account, p.root)
+	return command, nil
+}
+
+// PrepareDirs creates Base, root/ and RunDir() (root's: an existing one owned by another account or a link is
+// refused, never adopted) and creates or fchowns user/ and RunDir()/user to the login user through an fd opened
+// without following links. Nothing inside user/ is touched (AMENDMENT 1 A6, B8).
+func (p *unixPlatform) PrepareDirs(record statedir.Install) error {
+	if err := p.prepareRootSide(); err != nil {
+		return err
+	}
+	userUID, userGID := record.UID, record.GID
+	if !p.root {
+		userUID, userGID = os.Geteuid(), os.Getegid()
+	}
+	for _, path := range []string{statedir.UserDir(), filepath.Dir(statedir.WorkSocket())} {
+		if err := ensureDirByFD(path, 0o700, userUID, userGID, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// prepareRootSide is PrepareDirs for the directories only paperboatd owns. It runs before anything is read from
+// root/ (the pending update, the install record): a state directory another account created is refused, so it
+// can never plant pending.json or pb.previous for root to restore.
+func (p *unixPlatform) prepareRootSide() error {
+	ownerUID, ownerGID := 0, 0
+	if !p.root {
+		ownerUID, ownerGID = os.Geteuid(), os.Getegid()
+	}
+	for _, dir := range []struct {
+		path string
+		mode os.FileMode
+	}{{statedir.Base(), 0o755}, {statedir.RootDir(), 0o700}, {statedir.RunDir(), 0o755}} {
+		if err := ensureDirByFD(dir.path, dir.mode, ownerUID, ownerGID, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ensureDirByFD makes path a plain directory (creating the last element; its parent is root's) and sets its mode,
+// and with adopt its owner, through an fd opened O_DIRECTORY|O_NOFOLLOW, so a link planted there is refused, never
+// followed. Without adopt an existing directory owned by another uid is refused.
+func ensureDirByFD(path string, mode os.FileMode, uid, gid int, adopt bool) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("creating %s failed: %w", filepath.Dir(path), err)
+	}
+	if err := unix.Mkdir(path, uint32(mode.Perm())); err != nil && !errors.Is(err, unix.EEXIST) {
+		return fmt.Errorf("creating %s failed: %w", path, err)
+	}
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return paperboatdRefusal(fmt.Sprintf("unsafe path %s: it must be a plain directory (%v)", path, err))
+	}
+	defer unix.Close(fd)
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		return err
+	}
+	if !adopt && int(stat.Uid) != uid {
+		return paperboatdRefusal(fmt.Sprintf("unsafe path %s: it belongs to uid %d, not %d; remove it and start again", path, stat.Uid, uid))
+	}
+	if err := errors.Join(unix.Fchown(fd, uid, gid), unix.Fchmod(fd, uint32(mode.Perm()))); err != nil {
+		return fmt.Errorf("securing %s failed: %w", path, err)
+	}
+	return nil
+}
+
+// unixHost is a running host child and paperboatd's end of its pipe (fd 3 in the child, AMENDMENT 1 A1). The
+// child writes "ready\n" once its work socket listens; closing the pipe tells it to exit.
+type unixHost struct {
+	command  *exec.Cmd
+	channel  *net.UnixConn
+	ready    chan struct{}
+	done     chan struct{}
+	exitCode int
+	stopOnce sync.Once
+}
+
+func (h *unixHost) Ready() <-chan struct{} { return h.ready }
+func (h *unixHost) Done() <-chan struct{}  { return h.done }
+func (h *unixHost) ExitCode() int {
+	select {
+	case <-h.done:
+		return h.exitCode
+	default:
+		return -1
+	}
+}
+
+// Stop closes the pipe (the child exits on EOF) and sends SIGTERM; the child is killed after hostStopLimit or
+// when ctx ends.
+func (h *unixHost) Stop(ctx context.Context) error {
+	h.stopOnce.Do(func() {
+		_ = h.channel.Close()
+		_ = h.command.Process.Signal(syscall.SIGTERM)
+	})
+	limit := time.NewTimer(hostStopLimit)
+	defer limit.Stop()
+	select {
+	case <-h.done:
+		return nil
+	case <-limit.C:
+	case <-ctx.Done():
+	}
+	_ = h.command.Process.Kill()
+	<-h.done
+	return nil
+}
+
+// StartHost starts `pb daemon __host` as the login user with the pipe as fd 3 and, on a first container start,
+// the enrollment credential on stdin (AMENDMENT 1 A4).
+func (p *unixPlatform) StartHost(ctx context.Context, record statedir.Install, enrollment []byte) (supervisor.HostChild, error) {
+	parent, child, err := hostservice.NewChannel()
+	if err != nil {
+		return nil, err
+	}
+	extra := map[string]string{hostservice.SupervisorFDEnv: strconv.Itoa(hostservice.SupervisorFD)}
+	for key, value := range p.hostEnv {
+		extra[key] = value
+	}
+	command, err := p.command(context.Background(), record, extra, "daemon", "__host")
+	if err != nil {
+		parent.Close()
+		child.Close()
+		return nil, err
+	}
+	command.ExtraFiles = []*os.File{child}
+	if enrollment != nil {
+		command.Stdin = bytes.NewReader(enrollment)
+	}
+	err = command.Start()
+	child.Close()
+	if err != nil {
+		parent.Close()
+		return nil, err
+	}
+	host := &unixHost{command: command, channel: parent, ready: make(chan struct{}), done: make(chan struct{})}
+	go func() {
+		defer safego.Report()
+		p.readChannel(host)
+	}()
+	go func() {
+		err := command.Wait()
+		host.exitCode = exitStatus(err)
+		close(host.done)
+		_ = parent.Close()
+	}()
+	return host, nil
+}
+
+func exitStatus(err error) int {
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return 0
+	case errors.As(err, &exit) && exit.ExitCode() > 0:
+		return exit.ExitCode()
+	default:
+		return 1
+	}
+}
+
+// readChannel reads the host child's pipe until it closes: the line "ready" closes host.ready.
+func (p *unixPlatform) readChannel(host *unixHost) {
+	buffer := make([]byte, 64)
+	var line []byte
+	for {
+		n, err := host.channel.Read(buffer)
+		for _, b := range buffer[:n] {
+			switch {
+			case b == '\n':
+				if string(line) == "ready" {
+					select {
+					case <-host.ready:
+					default:
+						close(host.ready)
+					}
+				}
+				line = line[:0]
+			case len(line) < 32:
+				line = append(line, b)
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// StartSessions runs `pb daemon __sessions` as the login user in its own session and does not wait: the unit stops
+// only paperboatd (KillMode=process, AbandonProcessGroup), so terminals survive a restart or update. A second copy
+// exits 3 on its own lock (AMENDMENT 1 B10); paperboatd never probes the sessions child itself.
+func (p *unixPlatform) StartSessions(ctx context.Context, record statedir.Install) error {
+	command, err := p.command(context.Background(), record, nil, "daemon", "__sessions")
+	if err != nil {
+		return err
+	}
+	if err := command.Start(); err != nil {
+		return err
+	}
+	go func() {
+		if err := command.Wait(); err != nil && exitStatus(err) != 3 {
+			fmt.Fprintln(p.stderr, "paperboatd: the sessions child ended:", err)
+		}
+	}()
+	return nil
+}
+
+// StopSessions runs `pb daemon __sessions --stop` as the login user and waits for it.
+func (p *unixPlatform) StopSessions(ctx context.Context, record statedir.Install) error {
+	ctx, cancel := context.WithTimeout(ctx, sessionsStopLimit)
+	defer cancel()
+	command, err := p.command(ctx, record, nil, "daemon", "__sessions", "--stop")
+	if err != nil {
+		return err
+	}
+	return command.Run()
+}
+
+// RunUserDir runs `pb daemon __userdir <op>` as the login user and returns its stdout (bounded). paperboatd never
+// works inside user/ itself (AMENDMENT 1 B8).
+func (p *unixPlatform) RunUserDir(ctx context.Context, record statedir.Install, op string, stdin []byte) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, userDirLimit)
+	defer cancel()
+	args := append([]string{"daemon", "__userdir"}, strings.Fields(op)...)
+	command, err := p.command(ctx, record, nil, args...)
+	if err != nil {
+		return nil, err
+	}
+	if stdin != nil {
+		command.Stdin = bytes.NewReader(stdin)
+	}
+	output := &limitedBuffer{limit: userDirOutputLimit}
+	command.Stdout = output
+	if err := command.Run(); err != nil {
+		return nil, fmt.Errorf("pb daemon __userdir %s failed: %w", op, err)
+	}
+	if output.over {
+		return nil, fmt.Errorf("pb daemon __userdir %s printed more than %d bytes", op, userDirOutputLimit)
+	}
+	return output.Bytes(), nil
+}
+
+type limitedBuffer struct {
+	bytes.Buffer
+	limit int
+	over  bool
+}
+
+func (b *limitedBuffer) Write(data []byte) (int, error) {
+	if b.Len()+len(data) > b.limit {
+		b.over = true
+		return len(data), nil
+	}
+	return b.Buffer.Write(data)
+}
+
+// ChownUserTree hands user/ to another login user (set-user only): an fd walk with AT_SYMLINK_NOFOLLOW that changes
+// directories and regular files with one link and skips everything else (links, devices, hard-linked files).
+func (p *unixPlatform) ChownUserTree(from, to statedir.Install) error {
+	if !p.root {
+		return errUnavailableUserMode
+	}
+	fd, err := unix.Open(statedir.UserDir(), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return fmt.Errorf("opening %s failed: %w", statedir.UserDir(), err)
+	}
+	return chownTreeFD(fd, to.UID, to.GID, 0)
+}
+
+const chownTreeDepth = 64
+
+// chownTreeFD changes dirfd (and closes it) and everything below it.
+func chownTreeFD(dirfd, uid, gid, depth int) error {
+	directory := os.NewFile(uintptr(dirfd), "user")
+	defer directory.Close()
+	if err := unix.Fchown(dirfd, uid, gid); err != nil {
+		return err
+	}
+	if depth >= chownTreeDepth {
+		return fmt.Errorf("the state directory is nested deeper than %d levels", chownTreeDepth)
+	}
+	names, err := directory.Readdirnames(-1)
+	if err != nil {
+		return err
+	}
+	var result error
+	for _, name := range names {
+		var stat unix.Stat_t
+		if err := unix.Fstatat(dirfd, name, &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			result = errors.Join(result, err)
+			continue
+		}
+		switch stat.Mode & unix.S_IFMT {
+		case unix.S_IFDIR:
+			child, err := unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+			if err != nil {
+				result = errors.Join(result, err)
+				continue
+			}
+			result = errors.Join(result, chownTreeFD(child, uid, gid, depth+1))
+		case unix.S_IFREG:
+			if stat.Nlink == 1 {
+				result = errors.Join(result, unix.Fchownat(dirfd, name, uid, gid, unix.AT_SYMLINK_NOFOLLOW))
+			}
+		}
+	}
+	return result
+}
+
+// KeepAwake keeps the computer awake (on) or lets it sleep with the absorbed host-service applier.
+func (p *unixPlatform) KeepAwake(ctx context.Context, on bool) error {
+	if p.keepAwake == nil {
+		return errUnavailableUserMode
+	}
+	mode := hostservice.AllowSleep
+	if on {
+		mode = hostservice.KeepAwake
+	}
+	return p.keepAwake.Apply(ctx, mode)
+}
+
+// Restart replaces this paperboatd in place (same PID: a container's PID 1 survives, AMENDMENT 1 A3). The host
+// child's pipe and the lock are close-on-exec: the child sees EOF and exits; the sessions child stays.
+func (p *unixPlatform) Restart(ctx context.Context) error {
+	return syscall.Exec(p.executable, os.Args, os.Environ())
+}
+
+var _ supervisor.Platform = (*unixPlatform)(nil)
+
+// --- start ---
+
+// containerControlURL is the control server a container names (PAPERBOAT_CONTROL_URL), else the build's.
+func containerControlURL(environ func(string) string) (string, error) {
+	controlURL := strings.TrimSpace(environ(ControlURLEnv))
+	if controlURL == "" {
+		controlURL = strings.TrimSpace(buildinfo.DefaultServerURL)
+	}
+	parsed, err := url.Parse(controlURL)
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", paperboatdRefusal("PAPERBOAT_CONTROL_URL must be an https URL (this build has no usable default)")
+	}
+	return strings.TrimRight(controlURL, "/"), nil
+}
+
+// readOrCreateInstall reads root/install.json. Without one, a start with no service manager (a container,
+// --foreground, or user mode) records the starting account from its own environment (AMENDMENT 1 A4); a system
+// install without a record refuses: only the installer writes it.
+func readOrCreateInstall(createAllowed bool, environ func(string) string) (statedir.Install, error) {
+	record, err := statedir.ReadInstall()
+	if err == nil || !errors.Is(err, statedir.ErrNotInstalled) {
+		return record, err
+	}
+	if !createAllowed {
+		return statedir.Install{}, paperboatdRefusal("Paperboat is not installed on this computer: run the installer")
+	}
+	controlURL, err := containerControlURL(environ)
+	if err != nil {
+		return statedir.Install{}, err
+	}
+	uid, gid := os.Geteuid(), os.Getegid()
+	name, home := environ("USER"), filepath.Clean(environ("HOME"))
+	if account, err := user.LookupId(strconv.Itoa(uid)); err == nil {
+		name = account.Username
+		if uid == 0 || !homeUsable(home) {
+			home = filepath.Clean(account.HomeDir) // a --user container's HOME is its volume; root keeps its own
+		}
+	}
+	if name == "" {
+		name = strconv.Itoa(uid)
+	}
+	if !homeUsable(home) {
+		return statedir.Install{}, paperboatdRefusal("pb daemon needs HOME set to an absolute directory other than /")
+	}
+	record = statedir.Install{LoginUser: name, UID: uid, GID: gid, Home: home, ControlURL: controlURL, Version: buildinfo.Version, Installed: serverclock.Now().UTC()}
+	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
+		return statedir.Install{}, err
+	}
+	if err := statedir.WriteInstall(record); err != nil {
+		return statedir.Install{}, fmt.Errorf("recording the install failed: %w", err)
+	}
+	return record, nil
+}
+
+func homeUsable(value string) bool { return filepath.IsAbs(value) && filepath.Clean(value) != "/" }
+
+// paperboatdLockPath is the one-per-machine lock; a variable for tests.
+var paperboatdLockPath = func() string { return filepath.Join(statedir.Base(), "paperboatd.lock") }
+
+// lockPaperboatd takes the lock. held is false when another paperboatd has it. The descriptor is close-on-exec,
+// so Restart's exec releases it for the new image.
+func lockPaperboatd() (lock *os.File, held bool, err error) {
+	path := paperboatdLockPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, false, err
+	}
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o644)
+	if err != nil {
+		return nil, false, err
+	}
+	err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	// A probe holds LOCK_SH for an instant (paperboatdSeen): retry briefly before calling that a running paperboatd.
+	for deadline := time.Now().Add(50 * time.Millisecond); errors.Is(err, syscall.EWOULDBLOCK) && time.Now().Before(deadline); {
+		<-time.After(5 * time.Millisecond)
+		err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	}
+	if err != nil {
+		file.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	return file, true, nil
+}
+
+// paperboatdSeen reports a running paperboatd without creating anything.
+func paperboatdSeen() bool {
+	file, err := os.OpenFile(paperboatdLockPath(), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
+		return errors.Is(err, syscall.EWOULDBLOCK)
+	}
+	_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+	return false
+}
+
+// foregroundRunning reports a running paperboatd (a pairing then starts no second supervisor).
+func foregroundRunning() bool { return paperboatdSeen() }
+
+// foregroundSupervisorSeen is a paperboatd running as a container's main command (no service manager), seen
+// without creating anything: `docker exec pb login` has no supervisor environment of its own.
+func foregroundSupervisorSeen() bool { return noServiceManager() && paperboatdSeen() }
+
+// enrollmentFromEnvironment is the host child's stdin on a first container start: the one-shot credential the
+// deployment set, never placed in the child's environment or a file.
+func enrollmentFromEnvironment(environ func(string) string) []byte {
+	credential := strings.TrimSpace(environ("PAPERBOAT_ENROLLMENT_CREDENTIAL"))
+	if credential == "" {
+		return nil
+	}
+	data, _ := json.Marshal(HostEnrollment{Credential: credential, MachineID: strings.TrimSpace(environ("PAPERBOAT_MACHINE_ID"))})
+	return data
+}
+
+// RunDaemon is `pb daemon` and `pb daemon --foreground` on Linux and macOS: the one-per-machine lock, then the
+// shared RunPaperboatd with the Unix platform.
+// TODO(l9-p2): wire in main.go (P3 owns daemoncmd/main.go): the daemon RunE calls paperboatdRunE.
+func RunDaemon(ctx context.Context, options PaperboatdOptions, stdout, stderr io.Writer) int {
+	ctx, stopSignals := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	defer stopSignals()
+	fail := func(err error) int {
+		reportPaperboatdFailure(ctx, stderr, err)
+		if ctx.Err() != nil {
+			return 0
+		}
+		return paperboatdExitConfig
+	}
+	root := os.Geteuid() == 0
+	if !root {
+		// User mode: this process is the login user; statedir resolves under its own state home.
+		if err := os.Setenv(usermode.Env, "1"); err != nil {
+			return fail(err)
+		}
+	}
+	executable, err := os.Executable()
+	if err == nil {
+		executable, err = filepath.EvalSymlinks(executable)
+	}
+	if err != nil {
+		return fail(fmt.Errorf("resolving the pb executable failed: %w", err))
+	}
+	lock, held, err := lockPaperboatd()
+	if err != nil {
+		return fail(fmt.Errorf("taking the service lock failed: %w", err))
+	}
+	if !held {
+		return fail(paperboatdRefusal("the Paperboat service is already running on this computer"))
+	}
+	defer lock.Close()
+	return RunPaperboatd(ctx, newUnixPlatform(executable, root, options.Foreground || noServiceManager() || !root, stdout, stderr))
+}
+
+func newUnixPlatform(executable string, root, container bool, stdout, stderr io.Writer) *unixPlatform {
+	platform := &unixPlatform{executable: executable, root: root, container: container, lang: os.Getenv("LANG"), stdout: stdout, stderr: stderr, account: lookupChildAccount}
+	if root {
+		platform.keepAwake = hostservice.NewPlatformApplier(filepath.Join(statedir.RootDir(), "power-baseline.json"))
+	} else {
+		platform.account = func(record statedir.Install) (childAccount, error) {
+			// User mode: the children are this account; a --user container may have no passwd entry for it.
+			return childAccount{Name: record.LoginUser, UID: uint32(os.Geteuid()), GID: uint32(os.Getegid()), Home: record.Home, Shell: loginShell(record.LoginUser)}, nil
+		}
+	}
+	return platform
+}
+
+// --- platformHooks: lock, root dirs, install record, user dirs, then the pending update (P7 review order) ---
+
+func (p *unixPlatform) output() (io.Writer, io.Writer) { return p.stdout, p.stderr }
+
+// readInstall reads the record, or creates it without a service manager, and checks the login user resolves.
+func (p *unixPlatform) readInstall() (statedir.Install, error) {
+	record, err := readOrCreateInstall(p.container, os.Getenv)
+	if err != nil {
+		return statedir.Install{}, err
+	}
+	if !p.root && record.UID != os.Geteuid() {
+		return statedir.Install{}, paperboatdRefusal(fmt.Sprintf("Paperboat on this computer is used by %s; start the service as that account or as root", record.LoginUser))
+	}
+	if _, err := p.account(record); err != nil {
+		return statedir.Install{}, err
+	}
+	return record, nil
+}
+
+// started runs the container's sshd and hands over the container's enrollment credential.
+func (p *unixPlatform) started(ctx context.Context, record statedir.Install) ([]byte, bool) {
+	p.hostEnv = startContainerSSHD(ctx, p.container, p.stderr)
+	if !p.container {
+		return nil, false
+	}
+	return enrollmentFromEnvironment(os.Getenv), true
+}
+
+func listenAdmin() (net.Listener, error) { return adminapi.ListenUnix() }
+
+// workClient talks to the host child's work socket, refusing a listener that is not the login user's process.
+func workClient(record statedir.Install) (*localapi.Client, error) {
+	uid := record.UID
+	if os.Geteuid() != 0 {
+		uid = os.Geteuid()
+	}
+	return localapi.NewOwnerClient(statedir.WorkSocket(), 5*time.Second, uid)
+}
+
+var _ platformHooks = (*unixPlatform)(nil)

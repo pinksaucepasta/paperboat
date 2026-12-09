@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
 // foregroundPurgeAsRoot is a variable so tests run the purge unprivileged.
@@ -32,9 +34,8 @@ func foregroundLayoutPathsWith(withBinary bool) []string {
 	if withBinary && foregroundPurgeAsRoot() {
 		paths = append(paths, foregroundBinary) // a user's own pb goes with its per-user install
 	}
-	if state, run, err := foregroundDirs(os.Getenv); err == nil {
-		paths = append(paths, state, run)
-	}
+	// TODO(l9-p5): paperboatd's container layout is statedir.Base() and RunDir(); reset/uninstall order is P5's.
+	paths = append(paths, statedir.Base(), statedir.RunDir())
 	return paths
 }
 
