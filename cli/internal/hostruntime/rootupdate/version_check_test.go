@@ -14,6 +14,7 @@ func TestParseVersionAnswerReadsPbsEnvelope(t *testing.T) {
 		"other command": `{"schema_version":"1.0","ok":true,"data":{"command":"x","version":"2026.12.10.1"}}`,
 		"other schema":  `{"schema_version":"2.0","ok":true,"data":{"command":"pb","version":"2026.12.10.1"}}`,
 		"no version":    `{"schema_version":"1.0","ok":true,"data":{"command":"pb"}}`,
+		"unsafe label":  `{"schema_version":"1.0","ok":true,"data":{"command":"pb","version":"../etc/passwd"}}`,
 		"not json":      `pb 2026.12.10.1`,
 	} {
 		if got, err := parseVersionAnswer([]byte(bad)); err == nil {

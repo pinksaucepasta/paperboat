@@ -20,7 +20,7 @@ const devVersion = "dev-ab12cd3"
 // suppliedFile writes a candidate build owned by the test user (the daemon's own owner in user mode).
 func suppliedFile(t *testing.T, content string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "pb-supplied")
+	path := filepath.Join(tempDir(t), "pb-supplied")
 	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -194,10 +194,25 @@ func TestPendingKeepsBuildLabelsAndRefusesUnsafeOnes(t *testing.T) {
 			t.Fatalf("to %q: %+v, %v (want ok=%v)", to, pending, err, ok)
 		}
 	}
+	digest := strings.Repeat("A", 64)
+	for _, tc := range []struct {
+		source, sha256 string
+		ok             bool
+	}{{"", "", true}, {sourceSupplied, digest, true}, {"other", "", false}, {"", "not-a-digest", false}, {"", digest + "0", false}} {
+		pending := validPending(oldVersion, devVersion)
+		pending.Source, pending.SHA256 = tc.source, tc.sha256
+		if err := writeJSON(pendingName, pending); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readPending(); (err == nil) != tc.ok {
+			t.Fatalf("source %q, sha256 %q: %v (want ok=%v)", tc.source, tc.sha256, err, tc.ok)
+		}
+	}
 }
 
-// A supplied build goes through the same stability window: ready, then gone inside the window, rolls back and the
-// label is kept in bad.json.
+// A supplied build goes through the same stability window: ready, then gone inside the window, rolls back. Its
+// label is not kept in bad.json: that list only gates the automatic updater, and an unreleased label marked bad
+// would block the real release of that version.
 func TestSuppliedBuildThatFailsAfterReadyRollsBack(t *testing.T) {
 	h := setup(t, oldVersion)
 	h.reports(devVersion)
@@ -219,7 +234,7 @@ func TestSuppliedBuildThatFailsAfterReadyRollsBack(t *testing.T) {
 	if got := h.read(h.binary); got != "old binary" {
 		t.Fatalf("binary = %q", got)
 	}
-	if bad := mustReadBad(t); len(bad.Versions) != 1 || bad.Versions[0] != devVersion || exists(updatePath(pendingName)) {
+	if bad := mustReadBad(t); len(bad.Versions) != 0 || exists(updatePath(pendingName)) {
 		t.Fatalf("bad %v, pending left %v", bad.Versions, exists(updatePath(pendingName)))
 	}
 }
