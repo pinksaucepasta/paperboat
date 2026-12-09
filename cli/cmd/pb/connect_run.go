@@ -995,6 +995,11 @@ func friendlyAPIError(err error) string {
 		return offlineMachineError(cmp.Or(apiErr.Machine, "the machine")).Error()
 	case "machine_revoked":
 		return "this machine has been disconnected or revoked; repair or reconnect it in the Paperboat dashboard"
+	case "workspace_unavailable", "invalid_workspace":
+		if apiErr.Workspace == "" {
+			return api.PublicMessage(apiErr.Code)
+		}
+		return fmt.Sprintf("The workspace %q is unavailable: it does not exist or this account is not a member of it. Run `pb switch personal` or choose another workspace.", apiErr.Workspace)
 	}
 	return ""
 }

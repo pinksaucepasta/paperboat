@@ -209,8 +209,8 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 		err = preferenceLoadFailure{cause: err}
 	}
 	if err == nil {
-		if _, _, findErr := root.Find(resolvedArgs); findErr != nil {
-			err = invocationError(findErr)
+		if found, _, findErr := root.Find(resolvedArgs); findErr != nil {
+			err = commandInvocationError(found, findErr)
 		} else {
 			root.SetArgs(resolvedArgs)
 			executed, err = root.ExecuteContextC(preferenceContext)
@@ -413,7 +413,7 @@ recovery instructions before retrying an operation that may have created resourc
 	root.SetVersionTemplate(versionDisplay(buildinfo.Version))
 	root.InitDefaultVersionFlag()
 	root.Flags().Lookup("version").Shorthand = "v"
-	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return invocationError(err) })
+	root.SetFlagErrorFunc(func(command *cobra.Command, err error) error { return commandInvocationError(command, err) })
 	root.PersistentFlags().String("config", "", "path to the CLI config file")
 	root.PersistentFlags().String("server", "", "paperboat-server base URL override")
 	root.PersistentFlags().String("workspace", "", "resource workspace selector: personal or a team slug")

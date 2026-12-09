@@ -59,7 +59,10 @@ type APIError struct {
 	// Machine is set by the CLI code that knows which machine the request was about; it is never decoded
 	// from the response. A machine_offline refusal names it.
 	Machine string
-	cause   error
+	// Workspace is set by the client bound to a workspace when the server refuses that workspace; it is never
+	// decoded from the response. A workspace_unavailable refusal names it.
+	Workspace string
+	cause     error
 }
 
 // ForMachine records on a machine_offline refusal in err which machine it is about, and returns err.

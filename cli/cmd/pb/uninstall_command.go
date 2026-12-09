@@ -122,8 +122,10 @@ func uninstallCommand() *cobra.Command {
 					defer cancelService()
 					// A host without systemd also runs the detached supervisor with hostd and the session owner under it;
 					// they hold the user's state until they are stopped.
-					// A foreground daemon started in a terminal is recorded nowhere: stop it too, or it rewrites its state.
-					err := errors.Join(localdaemon.RemoveSystemService(serviceCtx, executable), hostruntimecmd.RemoveUserSupervisor(serviceCtx), stopForegroundDaemons(serviceCtx))
+					// A foreground daemon started in a terminal is recorded nowhere: stop it too, or it rewrites its state. It
+					// stops first: in a container it holds the very socket the service removal then proves free (P-01).
+					foregroundErr := stopForegroundDaemons(serviceCtx)
+					err := errors.Join(foregroundErr, localdaemon.RemoveSystemService(serviceCtx, executable), hostruntimecmd.RemoveUserSupervisor(serviceCtx))
 					if err == nil {
 						daemonStopConfirmed = true
 					}

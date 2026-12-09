@@ -342,11 +342,12 @@ func performFreshEnrollmentCleanup(inboxErr error, removeDaemon, removeSSHConfig
 // the daemon service and, on a host without systemd, the detached supervisor and any `pb daemon --foreground` started
 // in a terminal, as uninstall does. A supervisor left running kept its lock and old identity, so the new pairing saw
 // it (foregroundRunning) and started no supervisor for the new machine, which stayed offline. A reset run by the
-// supervisor itself (usermode.Env declared) does not stop its own parent.
+// supervisor itself (usermode.Env declared) does not stop its own parent. Terminal daemons stop first: in a container
+// one holds the very socket the service removal then proves free, and the reset was left incomplete (P-10).
 func stopFreshEnrollmentDaemons(removeService, removeSupervisor, stopForeground func() error) error {
-	err := errors.Join(removeService(), removeSupervisor())
+	var err error
 	if _, underSupervisor := os.LookupEnv(usermode.Env); !underSupervisor {
-		err = errors.Join(err, stopForeground())
+		err = stopForeground()
 	}
-	return err
+	return errors.Join(err, removeService(), removeSupervisor())
 }

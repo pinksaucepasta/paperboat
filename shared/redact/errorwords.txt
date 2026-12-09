@@ -5359,6 +5359,7 @@ provided
 provided_reference
 provider
 provider_call
+provider_code
 provider_failure
 provider_github
 provider_http_error
@@ -6866,6 +6867,7 @@ sso_exempt_max
 sso_needs_addon
 sso_not_ready
 sso_portal_opened
+sso_provider_rejected
 sso_provider_unavailable
 sso_required
 sso_review_required
