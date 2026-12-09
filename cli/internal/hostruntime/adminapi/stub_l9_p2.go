@@ -61,3 +61,6 @@ func Call(ctx context.Context, request Request) (Response, error) { return Respo
 
 // ListenPipe opens statedir.AdminPipe (Windows). TODO(l9-p4).
 func ListenPipe() (net.Listener, error) { return nil, errors.New("adminapi.ListenPipe: TODO(l9-p4)") }
+
+// ErrTrustPending mirrors P4 173f545546: the browser certificate trust waits for the person at the computer.
+var ErrTrustPending = errors.New("browser certificate trust is waiting for approval at this computer")

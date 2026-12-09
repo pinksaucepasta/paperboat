@@ -209,7 +209,7 @@ func (p *unixPlatform) PrepareDirs(record statedir.Install) error {
 	if err != nil {
 		return fmt.Errorf("opening %s failed: %w", statedir.UserDir(), err)
 	}
-	if err := chownTreeFD(fd, userUID, userGID, 0, 0); err != nil {
+	if err := chownUserTree(fd, userUID, userGID, 0); err != nil {
 		// Logged, not fatal: what is left is reported again at the next start, and refusing to start helps nobody.
 		fmt.Fprintf(p.stderr, "paperboatd: handing root-owned entries in %s to %s failed: %v\n", statedir.UserDir(), record.LoginUser, err)
 	}
@@ -486,53 +486,88 @@ func (p *unixPlatform) ChownUserTree(from, to statedir.Install) error {
 	if err != nil {
 		return fmt.Errorf("opening %s failed: %w", statedir.UserDir(), err)
 	}
-	return chownTreeFD(fd, to.UID, to.GID, 0, -1)
+	return chownUserTree(fd, to.UID, to.GID, -1)
 }
 
-const chownTreeDepth = 64
+// chownTree bounds the walks over user/ (set-user hand-over, start-up self-heal): depth, entries, one device.
+const (
+	chownTreeDepth   = 64
+	chownTreeEntries = 200_000
+)
 
-// chownTreeFD changes dirfd (and closes it) and everything below it; with from >= 0 only what uid from owns.
-func chownTreeFD(dirfd, uid, gid, depth, from int) error {
+// chownTree is one walk: change to uid:gid; with from >= 0 only entries uid from owns; never leave device dev.
+type chownTree struct {
+	uid, gid, from int
+	dev            uint64
+	left           int
+}
+
+// chownUserTree walks dirfd (user/, closed when done) by descriptor: AT_SYMLINK_NOFOLLOW / O_NOFOLLOW at every
+// step, directories and single-link regular files only, the same device only, bounded depth and entry count.
+func chownUserTree(dirfd, uid, gid, from int) error {
+	var top unix.Stat_t
+	if err := unix.Fstat(dirfd, &top); err != nil {
+		unix.Close(dirfd)
+		return err
+	}
+	walk := &chownTree{uid: uid, gid: gid, from: from, dev: uint64(top.Dev), left: chownTreeEntries}
+	return walk.dir(dirfd, 0)
+}
+
+// dir changes dirfd (and closes it) and everything below it.
+func (w *chownTree) dir(dirfd, depth int) error {
 	directory := os.NewFile(uintptr(dirfd), "user")
 	defer directory.Close()
 	var own unix.Stat_t
 	if err := unix.Fstat(dirfd, &own); err != nil {
 		return err
 	}
-	if from < 0 || int(own.Uid) == from {
-		if err := unix.Fchown(dirfd, uid, gid); err != nil {
+	if uint64(own.Dev) != w.dev {
+		return nil // a mount inside user/ is not ours to change
+	}
+	if w.from < 0 || int(own.Uid) == w.from {
+		if err := unix.Fchown(dirfd, w.uid, w.gid); err != nil {
 			return err
 		}
 	}
 	if depth >= chownTreeDepth {
 		return fmt.Errorf("the state directory is nested deeper than %d levels", chownTreeDepth)
 	}
-	names, err := directory.Readdirnames(-1)
-	if err != nil {
-		return err
-	}
 	var result error
-	for _, name := range names {
-		var stat unix.Stat_t
-		if err := unix.Fstatat(dirfd, name, &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-			if !errors.Is(err, unix.ENOENT) { // removed while walking (a running sessions child)
-				result = errors.Join(result, err)
+	for {
+		names, err := directory.Readdirnames(256)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return result
 			}
-			continue
+			return errors.Join(result, err)
 		}
-		switch stat.Mode & unix.S_IFMT {
-		case unix.S_IFDIR:
-			child, err := unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-			if err != nil {
-				result = errors.Join(result, err)
+		for _, name := range names {
+			if w.left--; w.left < 0 {
+				return errors.Join(result, fmt.Errorf("the state directory holds more than %d entries", chownTreeEntries))
+			}
+			var stat unix.Stat_t
+			if err := unix.Fstatat(dirfd, name, &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+				if !errors.Is(err, unix.ENOENT) { // removed while walking (a running sessions child)
+					result = errors.Join(result, err)
+				}
 				continue
 			}
-			result = errors.Join(result, chownTreeFD(child, uid, gid, depth+1, from))
-		case unix.S_IFREG:
-			result = errors.Join(result, chownFileAt(dirfd, name, uid, gid, from))
+			switch stat.Mode & unix.S_IFMT {
+			case unix.S_IFDIR:
+				child, err := unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+				if err != nil {
+					if !errors.Is(err, unix.ENOENT) {
+						result = errors.Join(result, err)
+					}
+					continue
+				}
+				result = errors.Join(result, w.dir(child, depth+1))
+			case unix.S_IFREG:
+				result = errors.Join(result, chownFileAt(dirfd, name, w.uid, w.gid, w.from))
+			}
 		}
 	}
-	return result
 }
 
 // chownFileAt changes one regular file through the fd it opened, checking the link count on that same fd: the
@@ -540,6 +575,9 @@ func chownTreeFD(dirfd, uid, gid, depth, from int) error {
 // O_NONBLOCK: opening a FIFO swapped in for the name never blocks.
 func chownFileAt(dirfd int, name string, uid, gid, from int) error {
 	fd, err := unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if errors.Is(err, unix.ENOENT) {
+		return nil // removed while walking
+	}
 	if err != nil {
 		return err
 	}
