@@ -78,6 +78,9 @@ type rootUpdateState struct {
 	Available         string     `json:"available"`
 	Supported         bool       `json:"supported"`
 	Reason            string     `json:"reason"`
+	LastCheck         *time.Time `json:"last_check"`
+	NextCheck         *time.Time `json:"next_check"`
+	LastFailure       string     `json:"last_failure"`
 }
 
 // adminUpdateStatus is `pb update status --json`: the field names the update checks read (cli_version,
@@ -95,6 +98,9 @@ type adminUpdateStatus struct {
 	LastResult        string                 `json:"last_result,omitempty"`
 	BadVersions       []string               `json:"bad_versions,omitempty"`
 	BlockedReason     string                 `json:"blocked_reason,omitempty"`
+	LastCheck         *time.Time             `json:"last_check,omitempty"`
+	NextCheck         *time.Time             `json:"next_check,omitempty"`
+	LastFailure       string                 `json:"last_failure,omitempty"`
 }
 
 // readRootUpdateState asks paperboatd for rootupdate's state (any account may).
@@ -119,6 +125,7 @@ func adminUpdateStatusOf(state rootUpdateState) adminUpdateStatus {
 		Settings:          autoupdate.Preferences{Schema: autoupdate.PreferencesSchema, Enabled: state.Automatic, LocalTime: state.LocalTime},
 		NextMaintenance:   state.NextMaintenanceAt,
 		ActivationPending: state.Pending != nil, BadVersions: state.Bad,
+		LastCheck: state.LastCheck, NextCheck: state.NextCheck, LastFailure: state.LastFailure,
 	}
 	if !state.Supported {
 		result.BlockedReason = state.Reason
@@ -158,6 +165,15 @@ func actionUpdateStatus(command *cobra.Command, _ []string) error {
 	}
 	if result.ActivationFailure != "" {
 		fmt.Fprintf(out, "Last update: %s\n", result.ActivationFailure)
+	}
+	if result.LastCheck != nil {
+		fmt.Fprintf(out, "Last check: %s\n", result.LastCheck.Local().Format("Mon, Jan 2 at 15:04 MST"))
+	}
+	if result.LastFailure != "" {
+		fmt.Fprintf(out, "Last check failed: %s\n", result.LastFailure)
+	}
+	if result.NextCheck != nil {
+		fmt.Fprintf(out, "Next check: %s\n", result.NextCheck.Local().Format("Mon, Jan 2 at 15:04 MST"))
 	}
 	automatic := "Off"
 	if result.Settings.Enabled {
