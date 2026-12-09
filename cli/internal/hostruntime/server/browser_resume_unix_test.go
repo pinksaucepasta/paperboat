@@ -25,7 +25,7 @@ func (countingFeed) Close() error                  { return nil }
 
 // A browser owner reattaching from its last sequence stays on the shared feed but gets, instead of a screen, exactly
 // the output it missed as frames on its own stream, then an empty replay checkpoint at the boundary the feed starts
-// from. A browser viewer doing the same gets a screen.
+// from. A browser viewer or interactive teammate doing the same gets a screen.
 func TestResumedBrowserStreamReplaysTheMissedOutputThenFollowsTheFeed(t *testing.T) {
 	d, root := execDispatcher(t)
 	_, key, _ := ed25519.GenerateKey(rand.Reader)
@@ -126,11 +126,12 @@ func TestResumedBrowserStreamReplaysTheMissedOutputThenFollowsTheFeed(t *testing
 		}
 	}
 
-	viewer := owner
-	viewer.TerminalRole, viewer.AccountID, viewer.ClientID, viewer.BrowserAttachmentID = TerminalRoleViewer, "acc_viewer", "cli_viewer", "att_viewer"
-	viewerStream := open(viewer)
-	frame, err := viewerStream.Next(ctx)
-	if err != nil || frame.Channel != protocol.TerminalScreenCheckpoint || frame.Data[0]&(protocol.CheckpointReplay|protocol.CheckpointGap) != 0 {
-		t.Fatalf("viewer reattach: channel=%d err=%v, want a screen", frame.Channel, err)
+	for _, role := range []TerminalRole{TerminalRoleViewer, TerminalRoleInteractive} { // only the owner's page resumes
+		teammate := owner
+		teammate.TerminalRole, teammate.AccountID, teammate.ClientID, teammate.BrowserAttachmentID = role, "acc_"+string(role), "cli_"+string(role), "att_"+string(role)
+		frame, err := open(teammate).Next(ctx)
+		if err != nil || frame.Channel != protocol.TerminalScreenCheckpoint || frame.Data[0]&(protocol.CheckpointReplay|protocol.CheckpointGap) != 0 {
+			t.Fatalf("%s reattach: channel=%d err=%v, want a screen", role, frame.Channel, err)
+		}
 	}
 }

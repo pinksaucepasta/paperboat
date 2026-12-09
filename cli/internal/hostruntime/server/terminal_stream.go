@@ -315,10 +315,10 @@ func newTerminalAttachResponse(attachmentID string, attached session.AttachResul
 	return response
 }
 
-// browserResume reports a browser that reattaches from the last sequence its page has (not a viewer, which follows the
-// shared feed from a screen). It may replay up to the retained history from before its grant, as a native client can.
+// browserResume reports a browser owner that reattaches from the last sequence its page has; viewers and interactive
+// teammates follow the shared feed from a screen. It may replay up to the retained history from before its grant, as a native client can.
 func browserResume(authorization Authorization, request terminalRequest) bool {
-	return authorization.BrowserTerminal && request.FromSequence > 0 && !request.AtLiveBoundary && authorization.TerminalRole != TerminalRoleViewer
+	return authorization.BrowserTerminal && request.FromSequence > 0 && !request.AtLiveBoundary && authorization.TerminalRole == TerminalRoleOwner
 }
 
 // The normal request and journal replay bind the same authenticated participant.

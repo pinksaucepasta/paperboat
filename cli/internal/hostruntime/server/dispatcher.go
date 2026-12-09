@@ -433,7 +433,10 @@ func (s *terminalOutputStream) Next(ctx context.Context) (protocol.BinaryFrame, 
 	if !s.checkpointSent {
 		if len(s.replay) > 0 {
 			event := s.replay[0]
-			s.replay = s.replay[1:]
+			s.replay[0] = history.Event{} // drop the stream's hold on sent output
+			if s.replay = s.replay[1:]; len(s.replay) == 0 {
+				s.replay = nil
+			}
 			return protocol.BinaryFrame{Channel: event.Channel, StartSequence: event.StartSequence, Data: event.Data}, nil
 		}
 		const chunkSize = 64 << 10

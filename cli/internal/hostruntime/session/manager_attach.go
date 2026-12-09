@@ -180,7 +180,7 @@ func (m *Manager) BrowserReplayAttachment(sessionID, attachmentID, accountID, cl
 	defer session.opMu.Unlock()
 	_, generation := session.lifecycle.Snapshot()
 	participant, ok := session.participants[attachmentID]
-	if expectedGeneration == 0 || generation != expectedGeneration || !ok || participant.AccountID != accountID || participant.ClientID != clientID || participant.Role == "viewer" {
+	if expectedGeneration == 0 || generation != expectedGeneration || !ok || participant.AccountID != accountID || participant.ClientID != clientID || participant.Role != "owner" {
 		return nil, 0, ErrInvalidInput
 	}
 	if state, _, err := session.fanout.Status(attachmentID); err != nil || state != Attached {

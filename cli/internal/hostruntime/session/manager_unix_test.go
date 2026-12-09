@@ -1324,7 +1324,8 @@ func TestBrowserReplayAttachmentRefusesWhatItCannotReplayExactly(t *testing.T) {
 	}
 	owner := Participant{AttachmentID: "att_owner", AccountID: "acc", ClientID: "cli_owner", Role: "owner", ConnectedAt: time.Now(), Browser: true}
 	viewer := Participant{AttachmentID: "att_viewer", AccountID: "acc_v", ClientID: "cli_viewer", Role: "viewer", ConnectedAt: time.Now(), Browser: true}
-	for _, p := range []Participant{owner, viewer} {
+	interactive := Participant{AttachmentID: "att_interactive", AccountID: "acc_i", ClientID: "cli_interactive", Role: "interactive", ConnectedAt: time.Now(), Browser: true}
+	for _, p := range []Participant{owner, viewer, interactive} {
 		if _, err := manager.AttachLiveParticipantAtGeneration(created.ID, p, created.Generation); err != nil {
 			t.Fatal(err)
 		}
@@ -1336,8 +1337,10 @@ func TestBrowserReplayAttachmentRefusesWhatItCannotReplayExactly(t *testing.T) {
 	if _, _, err := manager.BrowserReplayAttachment(created.ID, owner.AttachmentID, owner.AccountID, owner.ClientID, created.Generation, earliest); !errors.Is(err, ErrResourceLimit) { // more than 128/2 bytes
 		t.Fatalf("resume past one attachment's replay err=%v, want the resource limit", err)
 	}
-	if _, _, err := manager.BrowserReplayAttachment(created.ID, viewer.AttachmentID, viewer.AccountID, viewer.ClientID, created.Generation, latest-10); !errors.Is(err, ErrInvalidInput) {
-		t.Fatalf("viewer resume err=%v", err)
+	for _, p := range []Participant{viewer, interactive} { // only the owner's page resumes
+		if _, _, err := manager.BrowserReplayAttachment(created.ID, p.AttachmentID, p.AccountID, p.ClientID, created.Generation, latest-10); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("%s resume err=%v", p.Role, err)
+		}
 	}
 	events, boundary, err := manager.BrowserReplayAttachment(created.ID, owner.AttachmentID, owner.AccountID, owner.ClientID, created.Generation, latest-10)
 	if err != nil || boundary < latest || len(events) == 0 || events[0].StartSequence != latest-10 || events[len(events)-1].EndSequence != boundary {

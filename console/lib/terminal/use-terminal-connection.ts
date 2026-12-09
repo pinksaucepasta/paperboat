@@ -973,7 +973,8 @@ export function useTerminalConnection({
         const ticketPath = `terminal-sessions/${encodeURIComponent(current.id)}/${accessMethod === "code" ? "guest-browser-ticket" : "browser-ticket"}`
         const opened = await openBrowserConnection(browser, {
           session: { id: current.id, machineId: current.target.machine_id },
-          fromSequence: ackSequenceRef.current,
+          // Resume from what is painted: an ACK still in flight must not make the host replay bytes already shown.
+          fromSequence: displaySequenceRef.current ?? ackSequenceRef.current,
           canceled: () => disposedRef.current,
           fetchTicket: (key) =>
             (accessMethod === "code" ? guestApi<Ticket> : api<Ticket>)(ticketPath, {

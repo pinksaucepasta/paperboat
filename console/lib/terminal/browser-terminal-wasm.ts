@@ -120,7 +120,7 @@ function nextTask(run: () => void) {
 }
 
 async function startRuntime(): Promise<BrowserTerminalAPI> {
-  const worker = new Worker(`/terminal/browser-terminal-worker.js?v=20261204-stop-cause`, {
+  const worker = new Worker(`/terminal/browser-terminal-worker.js?v=20261209-browser-resume`, {
     type: "module",
     name: "paperboat-terminal",
   })
