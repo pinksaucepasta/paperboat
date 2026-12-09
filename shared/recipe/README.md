@@ -87,7 +87,8 @@ Errors:
 | `recipe_expired` | 401 | `{recipe, at}` |
 | `recipe_replaced` | 401 | an older token after rotate; `{recipe, at}` |
 | `recipe_full` | 409 | `{recipe, max_machines}` (session start and setup) |
-| `recipe_machine_exists` | 409 | setup of an existing machine by a recipe session not bound to it, or of a new machine by a session bound to another: a recipe install only adds new machines (the server only limits recipe sessions to new machines; it is not machine consent) |
+| `recipe_machine_exists` | 409 | setup of an existing machine by a recipe session not bound to it: a recipe install only adds new machines (the server only limits recipe sessions to new machines; it is not machine consent) |
+| `recipe_session_used` | 409 | a recipe session that already set up a machine sets up another one; run the recipe install again for a new session |
 | `vault_in_use` | 409 | deleting a vault a recipe reads |
 
 Machines leave a recipe through the `pb machine revoke` path: revoke removes all of them;

@@ -71,11 +71,12 @@ func TestRecipePairUndoesItsSignInWhenSetupIsRefused(t *testing.T) {
 		signedIn    bool
 		existingKey bool
 		refusal     *api.APIError
+		revokeFails bool
 	}{
-		{"signed out, machine exists", false, false, &api.APIError{Status: 409, Code: "recipe_machine_exists"}},
-		{"signed in elsewhere, recipe full", true, true, &api.APIError{Status: 409, Code: "recipe_full"}},
-		{"signed out, identity conflict", false, true, &api.APIError{Status: 409, Code: "machine_identity_conflict"}},
-		{"failure after setup", false, false, nil},
+		{"signed out, machine exists", false, false, &api.APIError{Status: 409, Code: "recipe_machine_exists"}, false},
+		{"signed in elsewhere, recipe full", true, true, &api.APIError{Status: 409, Code: "recipe_full"}, false},
+		{"signed out, identity conflict, server unreachable for revoke", false, true, &api.APIError{Status: 409, Code: "machine_identity_conflict"}, true},
+		{"failure after setup", false, false, nil, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			token, err := recipe.NewToken("")
@@ -90,6 +91,10 @@ func TestRecipePairUndoesItsSignInWhenSetupIsRefused(t *testing.T) {
 					writeAPIData(t, w, map[string]any{"access_token": "rcp-access", "refresh_token": "rcp-refresh", "token_type": "Bearer", "expires_in": 3600, "cli_client_session_id": "cls_recipe",
 						"recipe": map[string]any{"id": "rcp_1", "name": "ci", "revision": 1, "workspace": "personal", "recipe": map[string]any{}}})
 				case "/v1/auth/token/revoke":
+					if test.revokeFails {
+						w.WriteHeader(http.StatusServiceUnavailable)
+						return
+					}
 					if r.Header.Get("Authorization") == "Bearer rcp-refresh" {
 						revoked++
 					}
@@ -163,8 +168,17 @@ func TestRecipePairUndoesItsSignInWhenSetupIsRefused(t *testing.T) {
 					}
 					continue
 				}
-				if revoked != run {
-					t.Fatalf("run %d: refused recipe session revoked %d times", run, revoked)
+				// Revoked now, so nothing stays queued for it; when the server cannot revoke it now, it stays queued.
+				queued := false
+				if pending, err := store.PendingRevocations(srv.URL); err != nil {
+					t.Fatal(err)
+				} else {
+					for _, p := range pending {
+						queued = queued || p.CLIClientSessionID == "cls_recipe"
+					}
+				}
+				if test.revokeFails && (revoked != 0 || !queued) || !test.revokeFails && (revoked != run || queued) {
+					t.Fatalf("run %d: refused recipe session revoked %d times, queued %v", run, revoked, queued)
 				}
 				if test.signedIn {
 					credential, credErr := store.CredentialFor(srv.URL)

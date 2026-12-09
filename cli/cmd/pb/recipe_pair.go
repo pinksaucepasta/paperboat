@@ -204,20 +204,38 @@ type recipePairingUndo struct {
 }
 
 // restore puts back the previous sign-in (or removes the recipe one) and recipe key, and revokes the refused
-// recipe session on the server, best effort; one it cannot revoke now is queued for the next sign-in.
-// Known gap: with no previous sign-in, removing the recipe sign-in also removes this account's peer root.
+// recipe session: queued first, then revoked now when the server answers. A sign-in that changed since this
+// pb pair (another sign-in) is left alone, key included. Known gap: with no previous sign-in, removing the
+// recipe sign-in also removes this account's peer root.
 func (u recipePairingUndo) restore(ctx context.Context, store config.ProfileStore, issuer, recipeSession, accountID string, recipeCredential config.Credential, hc *http.Client) error {
+	if active, err := store.Load(issuer); err != nil || active.CLIClientSessionID != recipeSession {
+		return errors.New("the sign-in changed since this pb pair started; left it as it is")
+	}
 	var err error
 	if u.hadProfile {
-		// Switch queues the recipe session for revocation; the restored session must not be revoked.
-		if err = store.Switch(recipeSession, u.profile, u.credential); err == nil {
-			err = store.DiscardRevocation(issuer, u.profile.CLIClientSessionID)
+		// Switch fails if the sign-in changed meanwhile and queues the recipe session for revocation; the
+		// restored session must not be revoked.
+		if err = store.Switch(recipeSession, u.profile, u.credential); err != nil {
+			return err
 		}
+		err = store.DiscardRevocation(issuer, u.profile.CLIClientSessionID)
 	} else {
+		if err = store.QueueRevocation(issuer, recipeSession, recipeCredential.RefreshToken, accountID); err != nil {
+			return err
+		}
 		err = store.Delete(issuer)
 	}
-	if revokeErr := api.RevokeToken(ctx, issuer, recipeCredential.RefreshToken, hc); revokeErr != nil && !u.hadProfile {
-		err = errors.Join(err, store.QueueRevocation(issuer, recipeSession, recipeCredential.RefreshToken, accountID))
+	if api.RevokeToken(ctx, issuer, recipeCredential.RefreshToken, hc) == nil {
+		if records, e := store.PendingRevocations(issuer); e == nil {
+			for _, record := range records {
+				if record.CLIClientSessionID == recipeSession {
+					if record, e = store.MarkRevocationSucceeded(record); e == nil {
+						e = store.CompleteRevocation(record)
+					}
+					err = errors.Join(err, e)
+				}
+			}
+		}
 	}
 	if u.hadKey {
 		err = errors.Join(err, atomicfile.Write(u.keyPath, u.key, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}))

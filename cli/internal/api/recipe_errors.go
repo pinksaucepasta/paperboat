@@ -22,6 +22,7 @@ var recipeMessages = map[string]string{
 	"recipe_replaced":       "This recipe token was replaced (`pb recipe rotate`). Use the new token; update PB_RECIPE where this one is stored.",
 	"recipe_full":           "This recipe has reached its max_machines. A machine leaves the recipe when it is removed; to allow more, raise max_machines and run `pb recipe update`.",
 	"recipe_machine_exists": "This machine is already registered in Paperboat; a recipe install only adds new machines. Run `pb uninstall`, then the recipe install again.",
+	"recipe_session_used":   "This recipe session already set up another machine; run the recipe install again to start a new one.",
 	"vault_in_use":          "A recipe reads this vault. Remove it from the recipe (`pb recipe update`) first.",
 	"vault_name_taken":      "A vault with this name already exists in this workspace.",
 }

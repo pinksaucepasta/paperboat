@@ -5597,6 +5597,7 @@ recipe_name_taken
 recipe_public_key
 recipe_replaced
 recipe_session_required
+recipe_session_used
 recipe_token_taken
 recipe_wraps
 recipekey

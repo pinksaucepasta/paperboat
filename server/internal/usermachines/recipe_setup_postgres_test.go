@@ -144,7 +144,7 @@ func TestRecipeSessionCannotAdoptAnExistingMachine(t *testing.T) {
 		t.Fatalf("another recipe adopted the machine: recipe %q, %v", recipeOf(b.ID), err)
 	}
 	// The session bound to B sets up no new machine.
-	if _, err := setup(&first, "machine-c", newIntegrationPublicIdentityKey(t)); !errors.Is(err, ErrRecipeMachineExists) || boundTo(first) != b.ID {
+	if _, err := setup(&first, "machine-c", newIntegrationPublicIdentityKey(t)); !errors.Is(err, ErrRecipeSessionUsed) || boundTo(first) != b.ID {
 		t.Fatalf("a bound session set up a new machine: bound %q, %v", boundTo(first), err)
 	}
 	// The second, still unbound session pairs its own new machine.
@@ -167,8 +167,8 @@ func TestRecipeSessionCannotAdoptAnExistingMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	staleKey := newIntegrationPublicIdentityKey(t)
-	if _, err := service.Setup(auth.WithRecipe(ctx, p.RecipeID, p.MachineID), userID, SetupInput{Alias: "machine-stale", Platform: "linux", Architecture: "amd64", WorkspaceRoot: "/home/paperboat", PublicIdentityKey: staleKey, RuntimeVersions: json.RawMessage(`{"pb":"dev-aaaaaaaa"}`), CLIClientSessionID: p.SessionID}); !errors.Is(err, ErrRecipeMachineExists) {
-		t.Fatalf("stale unbound context setup: %v, want ErrRecipeMachineExists", err)
+	if _, err := service.Setup(auth.WithRecipe(ctx, p.RecipeID, p.MachineID), userID, SetupInput{Alias: "machine-stale", Platform: "linux", Architecture: "amd64", WorkspaceRoot: "/home/paperboat", PublicIdentityKey: staleKey, RuntimeVersions: json.RawMessage(`{"pb":"dev-aaaaaaaa"}`), CLIClientSessionID: p.SessionID}); !errors.Is(err, ErrRecipeSessionUsed) {
+		t.Fatalf("stale unbound context setup: %v, want ErrRecipeSessionUsed", err)
 	}
 	var created int
 	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.user_machines WHERE public_identity_key=$1`, staleKey).Scan(&created); err != nil || created != 0 || boundTo(stale) != c.ID {

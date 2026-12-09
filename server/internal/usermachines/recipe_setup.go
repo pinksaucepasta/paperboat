@@ -53,11 +53,14 @@ func refuseRecipeAdoptionTx(ctx context.Context, tx *db.Tx, machineID string) er
 	return nil
 }
 
+// ErrRecipeSessionUsed means a recipe session that already set up a machine tried to set up another one.
+var ErrRecipeSessionUsed = errors.New("this recipe session already set up another machine")
+
 // refuseRecipeNewMachineTx refuses a recipe session already bound to a machine that sets up a new one: a
 // session sets up only its own machine; another machine starts its own session from the recipe token.
 func refuseRecipeNewMachineTx(ctx context.Context) error {
 	if _, ok := auth.RecipeFromContext(ctx); ok && auth.RecipeSessionMachine(ctx) != "" {
-		return ErrRecipeMachineExists
+		return ErrRecipeSessionUsed
 	}
 	return nil
 }
@@ -97,7 +100,7 @@ func attachRecipeMachineTx(ctx context.Context, tx *db.Tx, account, machineID, s
 			return err
 		}
 		if bound != 1 {
-			return ErrRecipeMachineExists
+			return ErrRecipeSessionUsed
 		}
 	}
 	w := teams.Workspace{Owner: account}
