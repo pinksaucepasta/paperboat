@@ -143,8 +143,9 @@ func TestApplySuppliedForceSkipsOnlyTheNativeSignatureAndLogsIt(t *testing.T) {
 	if verified != 1 || h.read(h.binary) != "supplied binary" {
 		t.Fatalf("force ran the signature check (%d) or did not install", verified)
 	}
-	if line := log.String(); !strings.Contains(line, "forced update") || !strings.Contains(line, path) {
-		t.Fatalf("the forced use is not logged with its path: %q", line)
+	sum := sha256.Sum256([]byte("supplied binary"))
+	if line := log.String(); !strings.Contains(line, "forced update") || !strings.Contains(line, hex.EncodeToString(sum[:])) || strings.Contains(line, filepath.Base(path)) {
+		t.Fatalf("the forced use is not logged with its digest only (no path): %q", line)
 	}
 	h.waitExit()
 }
