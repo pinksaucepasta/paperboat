@@ -40,7 +40,7 @@ func TestServiceCommandRegistration(t *testing.T) {
 	if err := service.ExecuteContext(context.Background()); err != nil {
 		t.Fatalf("unexpected error running 'service --help': %v", err)
 	}
-	if !strings.Contains(buf.String(), "Take this machine online or offline") {
+	if !strings.Contains(buf.String(), "take this machine online or offline") || !strings.Contains(buf.String(), "These are administrator commands") {
 		t.Fatalf("expected service help text, got: %s", buf.String())
 	}
 }
