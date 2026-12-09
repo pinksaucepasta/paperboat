@@ -1,0 +1,152 @@
+// Package adminapi is paperboatd's admin socket (ARCH-SIMPLIFY 1.5): one JSON request and one JSON response per
+// connection, over statedir.AdminSocket() (Unix, mode 0666 in a root-owned 0755 directory) or statedir.AdminPipe
+// (Windows, pipe ACL: Everyone connect; the server checks the client token).
+//
+// The server decides who may run each operation from kernel peer credentials (ospeer on Unix, the pipe client's
+// token on Windows), never from anything the client says. The CLI never decides; it only escalates (sudo/UAC) or
+// prints the exact command when the server answers RoleRequired with RoleAdmin.
+package adminapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+)
+
+// Op names one admin operation.
+type Op string
+
+const (
+	// Anyone.
+	OpStatus Op = "status"
+	// Login user or administrator.
+	OpOnline      Op = "online"       // start the host child and clear root/offline (pb service start)
+	OpOffline     Op = "offline"      // stop the host child, write root/offline (pb service stop)
+	OpRestartHost Op = "restart-host" // stop and start the host child (doctor --repair, after sign-in)
+	OpReset       Op = "reset"        // stop host child, wipe user/ (keeps root/install.json), start again
+	OpRepair      Op = "repair"       // re-create directories/ownership, restart host child
+	OpUpdateNow   Op = "update-now"   // check for the signed release now and apply it (no caller-supplied source)
+	OpUpdateState Op = "update-state" // last update result, current/previous version
+	// Administrator (root, or a member of Administrators on Windows / admin group on macOS) only.
+	OpUninstall    Op = "uninstall"     // stop children, remove unit, binary, state (ownedpaths), then exit
+	OpSetUser      Op = "set-user"      // change the login user: stop children, chown user/, record, start
+	OpRecipeBind   Op = "recipe-bind"   // write root/recipe-binding.json from a pbr_ token and enroll
+	OpRecipeRemove Op = "recipe-remove" // remove the binding and the machine-wide ENV it applied
+	OpSetChannel   Op = "set-channel"   // update channel (stable/beta); never a URL or path
+)
+
+// Role is the caller's class as the server sees it.
+type Role string
+
+const (
+	RoleOther Role = "other" // any other local account: status only
+	RoleUser  Role = "user"  // the recorded login user
+	RoleAdmin Role = "admin" // root / SYSTEM / administrator
+)
+
+// Required is the minimum role for each operation. The server refuses an unknown op.
+var Required = map[Op]Role{
+	OpStatus: RoleOther, OpUpdateState: RoleOther,
+	OpOnline: RoleUser, OpOffline: RoleUser, OpRestartHost: RoleUser, OpReset: RoleUser, OpRepair: RoleUser, OpUpdateNow: RoleUser,
+	OpUninstall: RoleAdmin, OpSetUser: RoleAdmin, OpRecipeBind: RoleAdmin, OpRecipeRemove: RoleAdmin, OpSetChannel: RoleAdmin,
+}
+
+// Allowed reports whether role may run op.
+func Allowed(op Op, role Role) bool {
+	need, ok := Required[op]
+	if !ok {
+		return false
+	}
+	switch need {
+	case RoleOther:
+		return true
+	case RoleUser:
+		return role == RoleUser || role == RoleAdmin
+	default:
+		return role == RoleAdmin
+	}
+}
+
+// Request is one admin call. Args is per-op JSON (SetUserArgs, RecipeBindArgs, SetChannelArgs, ResetArgs).
+type Request struct {
+	Op   Op              `json:"op"`
+	Args json.RawMessage `json:"args,omitempty"`
+}
+
+type SetUserArgs struct {
+	User string `json:"user"`
+}
+
+// RecipeBindArgs carries the pbr_ token. Limits: token <= 4 KiB; the server validates format before use.
+type RecipeBindArgs struct {
+	Token string `json:"token"`
+}
+
+type SetChannelArgs struct {
+	Channel string `json:"channel"`
+}
+
+type ResetArgs struct {
+	KeepSignIn bool `json:"keep_sign_in,omitempty"`
+}
+
+// Response is the answer. Error is a user-facing sentence; Code is stable for the CLI.
+type Response struct {
+	OK           bool            `json:"ok"`
+	Code         string          `json:"code,omitempty"` // "role_required", "not_installed", "unknown_op", "failed", "unavailable"
+	Error        string          `json:"error,omitempty"`
+	RoleRequired Role            `json:"role_required,omitempty"`
+	LoginUser    string          `json:"login_user,omitempty"` // set on role_required, for "Paperboat on this computer is used by X"
+	Result       json.RawMessage `json:"result,omitempty"`
+}
+
+// Status is OpStatus's result.
+type Status struct {
+	Version     string `json:"version"`
+	LoginUser   string `json:"login_user"`
+	Online      bool   `json:"online"`       // host child wanted
+	HostRunning bool   `json:"host_running"` // host child process alive
+	HostReady   bool   `json:"host_ready"`   // work socket answers
+	Sessions    bool   `json:"sessions"`     // sessions child alive
+	Root        bool   `json:"root"`         // paperboatd runs as root/SYSTEM (false in user mode)
+	RecipeBound bool   `json:"recipe_bound"`
+	Update      string `json:"update,omitempty"` // last update outcome sentence
+}
+
+// Supervisor is what paperboatd (W2 Unix, W3 Windows) gives the admin server. Every method is called only after
+// the role check passed.
+type Supervisor interface {
+	Status(ctx context.Context) Status
+	SetOnline(ctx context.Context, online bool) error
+	RestartHost(ctx context.Context) error
+	Reset(ctx context.Context, args ResetArgs) error
+	Repair(ctx context.Context) error
+	UpdateNow(ctx context.Context) (json.RawMessage, error)
+	UpdateState(ctx context.Context) (json.RawMessage, error)
+	Uninstall(ctx context.Context) error
+	SetUser(ctx context.Context, args SetUserArgs) error
+	RecipeBind(ctx context.Context, args RecipeBindArgs) error
+	RecipeRemove(ctx context.Context) error
+	SetChannel(ctx context.Context, args SetChannelArgs) error
+	LoginUser() string
+}
+
+var (
+	// ErrUnavailable: paperboatd is not running (no socket / pipe).
+	ErrUnavailable = errors.New("the Paperboat service is not running on this computer")
+	// ErrRoleRequired wraps a role_required answer; use errors.As with *RoleError.
+	ErrRoleRequired = errors.New("this needs another account")
+)
+
+// RoleError is returned by Call when the server answered role_required.
+type RoleError struct {
+	Need      Role
+	LoginUser string
+	Message   string
+}
+
+func (e *RoleError) Error() string { return e.Message }
+func (e *RoleError) Unwrap() error { return ErrRoleRequired }
+
+// MaxMessage bounds a request or response body.
+const MaxMessage = 64 << 10

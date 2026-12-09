@@ -1,0 +1,135 @@
+// Package statedir is the one place that names Paperboat's machine state (one-service design, ARCH-SIMPLIFY 1.4).
+//
+// Layout under Base():
+//
+//	root/  root or SYSTEM only (0700): install.json (login user, control URL), update/, recipe-binding.json,
+//	       systemenv-applied.json, offline (present = the host child is stopped by choice)
+//	user/  owned by the login user (0700): config/ (was ~/.config/paperboat), runtime/ (was the runtime state
+//	       root: identity, hostd, sessions), logs/
+//
+// Sockets live under RunDir(): admin.sock (served by paperboatd, any local account may connect, every operation is
+// checked with kernel peer credentials) and user/pb.sock (the work socket, served by the host child as the login
+// user). On Windows these are named pipes (AdminPipe, WorkPipe).
+//
+// A process started in user mode (a container run with --user, no root) is the login user itself: Base() is under
+// its own state home and root/ is owned by it (usermode.TrustedOwner).
+package statedir
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+)
+
+// baseOverride is for tests only (set with SetBaseForTest). Production paths are fixed; no environment variable
+// selects them, so paperboatd never takes its state location from something the login user controls.
+var baseOverride, runOverride string
+
+// SetBaseForTest points Base() and RunDir() at temporary directories and returns a restore function.
+func SetBaseForTest(base, run string) (restore func()) {
+	oldBase, oldRun := baseOverride, runOverride
+	baseOverride, runOverride = base, run
+	return func() { baseOverride, runOverride = oldBase, oldRun }
+}
+
+// Base is the machine state directory: /var/lib/paperboat, /Library/Application Support/Paperboat,
+// %ProgramData%\Paperboat; in user mode the user's own state home + /paperboat.
+func Base() string {
+	if baseOverride != "" {
+		return baseOverride
+	}
+	if usermode.Enabled() {
+		return filepath.Join(usermode.RuntimeDir(), "paperboat")
+	}
+	return platformBase()
+}
+
+// RunDir holds the sockets: /run/paperboat (Linux), /var/run/paperboat (macOS); unused on Windows (pipes).
+func RunDir() string {
+	if runOverride != "" {
+		return runOverride
+	}
+	if usermode.Enabled() {
+		return filepath.Join(Base(), "run")
+	}
+	return platformRun()
+}
+
+func RootDir() string    { return filepath.Join(Base(), "root") }
+func UserDir() string    { return filepath.Join(Base(), "user") }
+func ConfigDir() string  { return filepath.Join(UserDir(), "config") }
+func RuntimeDir() string { return filepath.Join(UserDir(), "runtime") }
+func LogDir() string     { return filepath.Join(UserDir(), "logs") }
+func UpdateDir() string  { return filepath.Join(RootDir(), "update") }
+
+// InstallFile is root/install.json.
+func InstallFile() string { return filepath.Join(RootDir(), "install.json") }
+
+// RecipeBindingFile is root/recipe-binding.json, written only by paperboatd on an administrator's request.
+func RecipeBindingFile() string { return filepath.Join(RootDir(), "recipe-binding.json") }
+
+// SystemEnvAppliedFile records the machine-wide ENV paperboatd applied, so it can remove exactly that.
+func SystemEnvAppliedFile() string { return filepath.Join(RootDir(), "systemenv-applied.json") }
+
+// OfflineFile present means the login user chose to go offline (pb service stop): paperboatd keeps running but
+// does not start the host child.
+func OfflineFile() string { return filepath.Join(RootDir(), "offline") }
+
+// AdminSocket is paperboatd's socket (Unix). Windows uses AdminPipe.
+func AdminSocket() string { return filepath.Join(RunDir(), "admin.sock") }
+
+// WorkSocket is the host child's local API socket (Unix). Windows uses WorkPipe.
+func WorkSocket() string { return filepath.Join(RunDir(), "user", "pb.sock") }
+
+const (
+	AdminPipe = `\\.\pipe\paperboat-admin`
+	WorkPipe  = `\\.\pipe\paperboat`
+)
+
+// Install is the root-owned install record: the only source of the login user and control URL for paperboatd.
+type Install struct {
+	LoginUser  string    `json:"login_user"`
+	UID        int       `json:"uid"`           // Unix; -1 on Windows
+	GID        int       `json:"gid"`           // Unix; -1 on Windows
+	SID        string    `json:"sid,omitempty"` // Windows
+	Home       string    `json:"home"`
+	ControlURL string    `json:"control_url"`
+	Version    string    `json:"version"`
+	Installed  time.Time `json:"installed_at"`
+}
+
+var ErrNotInstalled = errors.New("paperboat is not installed on this computer")
+
+// ReadInstall reads root/install.json. It refuses a record a non-trusted account could have written (checked in
+// readTrusted per platform: owner root/SYSTEM, not writable by group/others, no symlink).
+func ReadInstall() (Install, error) {
+	data, err := readTrusted(InstallFile(), 64<<10)
+	if errors.Is(err, os.ErrNotExist) {
+		return Install{}, ErrNotInstalled
+	}
+	if err != nil {
+		return Install{}, err
+	}
+	var record Install
+	if err := json.Unmarshal(data, &record); err != nil {
+		return Install{}, fmt.Errorf("reading the install record: %w", err)
+	}
+	if record.LoginUser == "" {
+		return Install{}, fmt.Errorf("the install record names no login user")
+	}
+	return record, nil
+}
+
+// WriteInstall writes root/install.json atomically (root/SYSTEM only).
+func WriteInstall(record Install) error {
+	data, err := json.MarshalIndent(record, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeTrusted(InstallFile(), data)
+}
