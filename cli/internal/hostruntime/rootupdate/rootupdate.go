@@ -590,7 +590,8 @@ func (r contextReader) Read(p []byte) (int, error) {
 }
 
 // ConfirmOrRollback finishes an update recorded in pending.json: success once the host child answers within
-// ReadyLimit, otherwise restore pb.previous, mark the version bad and restart.
+// ReadyLimit and stays ready for StabilityWindow (one poll that finds it not ready is a failure: a deliberate host
+// stop within that minute of an update is rolled back too), otherwise restore pb.previous, mark the version bad and restart.
 func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Context) bool) error {
 	if u.deps.Supported() != nil {
 		return nil // user mode or no release source: no update can be pending

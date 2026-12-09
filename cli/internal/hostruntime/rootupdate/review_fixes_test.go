@@ -161,9 +161,10 @@ func TestApplyRefusedWhileConfirmRuns(t *testing.T) {
 	next.Version = newVersion
 	updater := New(next)
 	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
 	done := make(chan error, 1)
 	go func() {
-		done <- updater.ConfirmOrRollback(context.Background(), func(context.Context) bool { close(entered); <-release; return true })
+		done <- updater.ConfirmOrRollback(context.Background(), func(context.Context) bool { once.Do(func() { close(entered); <-release }); return true })
 	}()
 	<-entered
 	h.source.release.Version = "2026.12.11.1" // newer than the running version, so Now reaches apply
