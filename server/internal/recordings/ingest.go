@@ -14,8 +14,8 @@ import (
 // reporting machine's own rows change. A recording reported by a machine that has no entitled recording team (the team
 // that owns it or that it is shared into) is not
 // indexed (its audit event still is).
-func ApplyReportTx(ctx context.Context, tx *db.Tx, machineID, kind string, r recording.Report) error {
-	switch kind {
+func ApplyReportTx(ctx context.Context, tx *db.Tx, machineID, event string, r recording.Report) error {
+	switch event {
 	case recording.KindStarted:
 		var team, name string
 		err := tx.QueryRow(ctx, `SELECT coalesce(paperboat.recording_team(m.id), $2 || m.user_id), m.alias FROM user_machines m LEFT JOIN teams t ON t.team_id = paperboat.recording_team(m.id)
@@ -30,14 +30,22 @@ func ApplyReportTx(ctx context.Context, tx *db.Tx, machineID, kind string, r rec
 		if r.ActorAccountID != "" {
 			startedBy = &r.ActorAccountID
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO session_recordings(id, team_id, machine_id, machine_name, session_id, trigger, started_by, key_generation, accounts, started_at)
- VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (id) DO NOTHING`,
-			r.RecordingID, team, machineID, name, r.SessionID, r.Trigger, startedBy, r.KeyGeneration, nonNil(r.Accounts), r.StartedAt)
+		kind := r.Kind
+		if kind == "" {
+			kind = recording.KindTerminal
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO session_recordings(id, team_id, machine_id, machine_name, session_id, trigger, started_by, key_generation, accounts, started_at,
+ kind, command_sealed, run_as, exit_code)
+ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, ''), $14) ON CONFLICT (id) DO NOTHING`,
+			r.RecordingID, team, machineID, name, r.SessionID, r.Trigger, startedBy, r.KeyGeneration, nonNil(r.Accounts), r.StartedAt,
+			kind, r.CommandSealed, r.RunAs, r.ExitCode)
 		return err
 	case recording.KindStopped:
+		// Only an exec recording keeps an exit code.
 		_, err := tx.Exec(ctx, `UPDATE session_recordings SET state = 'ended', ended_at = $3, end_reason = $4, bytes = $5, segments = $6,
- accounts = ARRAY(SELECT DISTINCT a FROM unnest(accounts || $7::text[]) a ORDER BY a LIMIT 64)
- WHERE id = $1 AND machine_id = $2 AND state = 'recording'`, r.RecordingID, machineID, r.EndedAt, r.Reason, r.Bytes, r.Segments, nonNil(r.Accounts))
+ accounts = ARRAY(SELECT DISTINCT a FROM unnest(accounts || $7::text[]) a ORDER BY a LIMIT 64),
+ exit_code = CASE WHEN kind = 'exec' THEN coalesce($8, exit_code) END
+ WHERE id = $1 AND machine_id = $2 AND state = 'recording'`, r.RecordingID, machineID, r.EndedAt, r.Reason, r.Bytes, r.Segments, nonNil(r.Accounts), r.ExitCode)
 		return err
 	case recording.KindDeleted:
 		_, err := tx.Exec(ctx, `UPDATE session_recordings SET state = 'deleted', deleted_at = now() WHERE id = $1 AND machine_id = $2 AND state <> 'deleted'`, r.RecordingID, machineID)

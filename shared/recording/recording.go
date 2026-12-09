@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -50,6 +52,18 @@ const (
 	KindStarted = "recording_started"
 	KindStopped = "recording_stopped"
 	KindDeleted = "recording_deleted"
+)
+
+// What a recording captured (Report.Kind, Recording.Kind). An exec recording's session id is the exec operation id.
+const (
+	KindTerminal = "terminal"
+	KindExec     = "exec"
+)
+
+// Bounds of an exec recording's sealed command line (only team recording key holders open it) and OS user.
+const (
+	MaxCommandSealedBytes = 2048
+	MaxRunAsBytes         = 128
 )
 
 // Index states of a recording.
@@ -143,6 +157,10 @@ const maxPolicyAccounts = 100_000
 type Report struct {
 	RecordingID    string    `json:"recording_id"`
 	SessionID      string    `json:"session_id,omitempty"`       // started
+	Kind           string    `json:"kind,omitempty"`             // KindTerminal (also when empty) or KindExec; stored from started
+	CommandSealed  []byte    `json:"command_sealed,omitempty"`   // KindExec, started: the command line sealed to the team key
+	RunAs          string    `json:"run_as,omitempty"`           // KindExec, started: the OS user the command ran as
+	ExitCode       *int32    `json:"exit_code,omitempty"`        // KindExec, stopped (a Windows code as its int32 bits)
 	Trigger        string    `json:"trigger,omitempty"`          // started
 	ActorAccountID string    `json:"actor_account_id,omitempty"` // manual start or stop
 	KeyGeneration  int64     `json:"key_generation,omitempty"`   // started
@@ -167,7 +185,11 @@ var ErrInvalidReport = errors.New("recording report is invalid")
 
 // Validate checks r for kind; now bounds the times.
 func (r Report) Validate(kind string, now time.Time) error {
-	if !ValidRecordingID(r.RecordingID) || len(r.Accounts) > MaxAccounts || r.Bytes < 0 || r.Segments < 0 {
+	if !ValidRecordingID(r.RecordingID) || len(r.Accounts) > MaxAccounts || r.Bytes < 0 || r.Segments < 0 ||
+		r.Kind != "" && r.Kind != KindTerminal && r.Kind != KindExec ||
+		r.Kind != KindExec && (r.CommandSealed != nil || r.RunAs != "" || r.ExitCode != nil) ||
+		r.CommandSealed != nil && (len(r.CommandSealed) == 0 || len(r.CommandSealed) > MaxCommandSealedBytes) ||
+		len(r.RunAs) > MaxRunAsBytes || !utf8.ValidString(r.RunAs) || strings.ContainsFunc(r.RunAs, unicode.IsControl) {
 		return ErrInvalidReport
 	}
 	for _, a := range r.Accounts {
@@ -203,26 +225,38 @@ func (r Report) Validate(kind string, now time.Time) error {
 
 // Recording is one index row as listed to accounts.
 type Recording struct {
-	ID          string     `json:"id"`
-	MachineID   string     `json:"machine_id"`
-	MachineName string     `json:"machine_name"`
-	SessionID   string     `json:"session_id"`
-	Trigger     string     `json:"trigger"`
-	StartedBy   string     `json:"started_by,omitempty"` // account, manual recordings only
-	Accounts    []string   `json:"accounts"`
-	StartedAt   time.Time  `json:"started_at"`
-	EndedAt     *time.Time `json:"ended_at,omitempty"`
-	Bytes       int64      `json:"bytes"`
-	Segments    int64      `json:"segments"`
+	ID          string `json:"id"`
+	MachineID   string `json:"machine_id"`
+	MachineName string `json:"machine_name"`
+	SessionID   string `json:"session_id"`
+	Kind        string `json:"kind"` // KindTerminal or KindExec
+	// KindExec only, else null: the command line sealed to KeyGeneration's team key (open with List.ViewerKey and
+	// List.Chain), the OS user and the exit code (null while running or when the host reported none).
+	CommandSealed []byte     `json:"command_sealed"`
+	RunAs         *string    `json:"run_as"`
+	ExitCode      *int32     `json:"exit_code"`
+	KeyGeneration int64      `json:"key_generation"`
+	Trigger       string     `json:"trigger"`
+	StartedBy     string     `json:"started_by,omitempty"` // account, manual recordings only
+	Accounts      []string   `json:"accounts"`
+	StartedAt     time.Time  `json:"started_at"`
+	EndedAt       *time.Time `json:"ended_at,omitempty"`
+	Bytes         int64      `json:"bytes"`
+	Segments      int64      `json:"segments"`
 	// ArchivedSegments of the recording's leading segments are in the team bucket (0 without one).
 	ArchivedSegments int64  `json:"archived_segments"`
 	State            string `json:"state"`
 }
 
-// List is GET /v1/teams/{team}/recordings?machine=&session=&limit=&offset=.
+// List is GET /v1/teams/{team}/recordings?machine=&session=&kind=&limit=&offset=.
 type List struct {
 	Recordings []Recording `json:"recordings"`
 	Total      int64       `json:"total"`
+	// ViewerKey is the caller's copy of the team's current key and Chain the links down to the oldest key generation
+	// of the page's sealed commands (as Replay; partial when a reset broke it), so a holder opens CommandSealed without
+	// a replay. Both absent when no listed recording has a sealed command or the caller holds no copy.
+	ViewerKey *SealedKey  `json:"viewer_key,omitempty"`
+	Chain     []ChainLink `json:"chain,omitempty"`
 }
 
 // SealedKey is a viewer's copy of one generation's private bundle (X25519 private key and Ed25519
@@ -271,6 +305,10 @@ type Replay struct {
 	MachineID     string                 `json:"machine_id"`
 	TeamID        string                 `json:"team_id"`        // the aad of the viewer's copy and the chain
 	KeyGeneration int64                  `json:"key_generation"` // the recording's
+	Kind          string                 `json:"kind"`           // as Recording
+	CommandSealed []byte                 `json:"command_sealed"` // as Recording: open it with ViewerKey and Chain
+	RunAs         *string                `json:"run_as"`
+	ExitCode      *int32                 `json:"exit_code"`
 	ViewerKey     SealedKey              `json:"viewer_key"`
 	Chain         []ChainLink            `json:"chain"` // from ViewerKey.Generation down to KeyGeneration+1
 	// Browser form only, as every browser ticket answer: the WebSocket subprotocols (the E2E protocol and
