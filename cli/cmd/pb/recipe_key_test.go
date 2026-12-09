@@ -39,11 +39,11 @@ func TestRecipeMachineReadsItsVaultValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := recipekey.New(token)
+	keyFile, err := recipekey.New(token)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := recipekey.Save(cfg.Path(), key); err != nil {
+	if err := recipekey.Save(cfg.Path(), keyFile); err != nil {
 		t.Fatal(err)
 	}
 	command := &cobra.Command{}

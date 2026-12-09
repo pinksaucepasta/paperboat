@@ -54,6 +54,8 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	tokenFile := flags.String("enrollment-token-file", "", "absolute dashboard enrollment token file")
 	name := flags.String("name", "", "User machine name")
 	stateRoot := flags.String("state-root", "", "Paperboat runtime state directory")
+	// The host child enrolls as the login user and installs nothing: paperboatd is the one service (contract A4, A7).
+	enrollOnly := flags.Bool("enroll-only", false, "enroll this machine and stop (pb daemon __host)")
 	if flags.Parse(args) != nil || flags.NArg() != 0 {
 		return errors.New("bootstrap accepts flags only")
 	}
@@ -302,6 +304,9 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		return err
 	}
 
+	if *enrollOnly {
+		return bootstrap.ClearResume(*stateRoot)
+	}
 	request := hostinstall.Request{Schema: hostinstall.SchemaV1, Platform: runtime.GOOS, User: windowsAccountName(account.Username), Group: "Paperboat", OwnerSID: sid, Executable: artifactPath, Artifact: hostinstall.InstallationTarget(sourceIdentity), Source: sourceIdentity, Home: home, Path: os.Getenv("PATH"), StateRoot: *stateRoot, WorkspaceRoot: home, ControlURL: material.ControlURL, UserMachineID: material.UserMachineID, Shell: filepath.Join(os.Getenv("WINDIR"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), HelperListenAddress: material.HelperListenAddress}
 	if err := hostinstall.ValidateFresh(request); err != nil {
 		return fmt.Errorf("validate Windows host installation request: %w", err)
