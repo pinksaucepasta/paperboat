@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
@@ -42,5 +44,35 @@ func TestExecRecordRefusalUsesTheRecordingsStartWording(t *testing.T) {
 	}
 	if execRecordingRefusal("exec_failed") {
 		t.Fatal("another failure counted as a --record refusal")
+	}
+}
+
+// A refused --record is a refusal, never a usage error: exit 125, pb recordings start's wording, no command usage,
+// with and without --json; a machine that cannot start an asked-for recording answers the same way (not exec_failed).
+func TestExecRecordRefusalExits125WithItsWording(t *testing.T) {
+	for _, code := range []string{wire.ErrorForbidden, wire.ErrorUnavailable} {
+		want := sentence(recordingRefusals[code])
+		remote := &localapi.RemoteError{Code: code, Message: "refused", StatusCode: 403}
+		for _, presented := range []bool{false, true} {
+			err := execCommandFailure{cause: remote, code: 125, presented: presented}
+			failure := classifyCommandFailure(err)
+			if failure.kind != commandRejected || presentedCommandExitCode(failure) != 125 || commandFailureMessage(err, failure) != want {
+				t.Fatalf("%s presented=%v: kind %v exit %d message %q", code, presented, failure.kind, presentedCommandExitCode(failure), commandFailureMessage(err, failure))
+			}
+		}
+		if got := safeExecError(remote); got != want {
+			t.Fatalf("%s --json detail %q", code, got)
+		}
+	}
+	if publicExecErrorCode(wire.ErrorUnavailable) != wire.ErrorUnavailable {
+		t.Fatal("a recording that could not start is reported as exec_failed")
+	}
+	for _, jsonOutput := range []bool{false, true} {
+		var stdout, stderr bytes.Buffer
+		err := finishExecResult(&stdout, &stderr, "operation_1", jsonOutput, true, 0, &tunnel.RemoteExecError{Code: wire.ErrorUnavailable})
+		var failure execCommandFailure
+		if !errors.As(err, &failure) || failure.code != 125 || !jsonOutput && !strings.Contains(stderr.String(), sentence(recordingRefusals[wire.ErrorUnavailable])) {
+			t.Fatalf("json=%v: %v stderr=%q", jsonOutput, err, stderr.String())
+		}
 	}
 }

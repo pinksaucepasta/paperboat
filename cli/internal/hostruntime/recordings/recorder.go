@@ -70,10 +70,19 @@ func (r *recorder) snapshot() Meta {
 	return meta
 }
 
-// enqueue copies data into the bounded queue or counts it as dropped; it never waits.
+// controlSlots are the queue slots output never takes: a resize or the end marker (a few bytes each) is never dropped
+// because output filled the queue.
+const controlSlots = 64
+
+// enqueue copies data into the bounded queue or counts it as dropped; it never waits. Output is bounded by QueueBytes
+// and leaves controlSlots free; control events take any free slot.
 func (r *recorder) enqueue(e event) {
 	size := int64(len(e.data))
-	if r.queued.Add(size) > r.service.config.QueueBytes {
+	if e.code == recording.CodeOutput && len(r.events) >= cap(r.events)-controlSlots {
+		r.dropped.Add(size)
+		return
+	}
+	if r.queued.Add(size) > r.service.config.QueueBytes && e.code == recording.CodeOutput {
 		r.queued.Add(-size)
 		r.dropped.Add(size)
 		return
