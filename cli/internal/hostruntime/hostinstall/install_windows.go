@@ -1076,13 +1076,23 @@ func existingWindowsOpenSSHServiceExecutable(layout service.Layout, config windo
 	return existing, true, nil
 }
 
+// paperboatWindowsServiceImage matches the images update activation owns
+// (updated.windowsOwnedServiceExecutable): the command slot, the rollback
+// slot, or releases\versions\<version>\pb.exe, as a clean absolute path.
 func paperboatWindowsServiceImage(layout service.Layout, image string) bool {
-	if strings.EqualFold(filepath.Clean(image), filepath.Clean(layout.Binary)) {
+	if !filepath.IsAbs(image) || filepath.Clean(image) != image {
+		return false
+	}
+	if strings.EqualFold(image, layout.Binary) || layout.BinaryRollback != "" && strings.EqualFold(image, layout.BinaryRollback) {
 		return true
 	}
 	relative, err := filepath.Rel(filepath.Join(layout.ReleasesRoot, "versions"), image)
+	if err != nil {
+		return false
+	}
 	parts := strings.Split(relative, string(filepath.Separator))
-	return err == nil && len(parts) == 2 && parts[0] != ".." && parts[0] != "." && strings.EqualFold(parts[1], "pb.exe")
+	return len(parts) == 2 && parts[0] != ".." && parts[0] != "." && len(parts[0]) <= 128 &&
+		!strings.ContainsAny(parts[0], `:*?"<>|`+"\x00\r\n") && strings.EqualFold(parts[1], "pb.exe")
 }
 
 // WindowsManagedSSHServiceExecutable is the pb image a rerun of setup, repair

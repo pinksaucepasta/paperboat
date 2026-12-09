@@ -13,8 +13,9 @@ import (
 // calling it a conflict, and still refuse any other image.
 func TestPaperboatWindowsServiceImage(t *testing.T) {
 	layout := service.Layout{
-		Binary:       `C:\Program Files\Paperboat\bin\pb.exe`,
-		ReleasesRoot: `C:\Program Files\Paperboat\releases`,
+		Binary:         `C:\Program Files\Paperboat\bin\pb.exe`,
+		BinaryRollback: `C:\Program Files\Paperboat\releases\pb.rollback.exe`,
+		ReleasesRoot:   `C:\Program Files\Paperboat\releases`,
 	}
 	for image, want := range map[string]bool{
 		`C:\Program Files\Paperboat\bin\pb.exe`:                            true,
@@ -25,9 +26,13 @@ func TestPaperboatWindowsServiceImage(t *testing.T) {
 		`C:\Program Files\Paperboat\releases\versions\a\b\pb.exe`:          false,
 		`C:\Program Files\Paperboat\releases\versions\..\pb.exe`:           false,
 		`C:\Program Files\Paperboat\releases\versions\1\sshd.exe`:          false,
+		`C:\Program Files\Paperboat\releases\pb.rollback.exe`:              true,
 		`C:\Program Files\Paperboat\releases\pb.rollback`:                  false,
-		`C:\Program Files\OpenSSH\sshd.exe`:                                false,
-		`C:\Users\x\pb.exe`:                                                false,
+		`C:\Program Files\Paperboat\releases\versions\x:y\pb.exe`:          false,
+		`C:\Program Files\Paperboat\bin\..\bin\pb.exe`:                     false,
+		`pb.exe`:                            false,
+		`C:\Program Files\OpenSSH\sshd.exe`: false,
+		`C:\Users\x\pb.exe`:                 false,
 	} {
 		if got := paperboatWindowsServiceImage(layout, image); got != want {
 			t.Errorf("%s: Paperboat's=%t, want %t", image, got, want)

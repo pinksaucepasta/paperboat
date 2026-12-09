@@ -35,7 +35,7 @@ func runSetupOpenSSH(ctx context.Context, step func(context.Context) error) erro
 		// Only a package this machine could not download is a network matter; an
 		// ownership or other refusal said "check the network" too (P-08).
 		var remote *elevation.RemoteError
-		if errors.As(err, &remote) && remote.Code == elevation.CodeOpenSSHUnobtainable || errors.Is(err, context.DeadlineExceeded) {
+		if (errors.As(err, &remote) && remote.Code == elevation.CodeOpenSSHUnobtainable) || errors.Is(err, context.DeadlineExceeded) {
 			return fmt.Errorf("set up managed SSH: %w; make sure the network allows downloading Microsoft OpenSSH (winget or "+
 				"Microsoft's installer from GitHub), then run the command again", err)
 		}
