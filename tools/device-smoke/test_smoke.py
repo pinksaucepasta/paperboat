@@ -1,4 +1,6 @@
 import os
+import io
+from contextlib import redirect_stdout
 import sys
 import pairing_lifecycle
 import json
@@ -855,6 +857,29 @@ TLIST=($DEVICES)
         with patch.object(e.winhost, 'run_pb', side_effect=err):
             with self.assertRaisesRegex(RuntimeError, 'no answer within .*waiting for the stream'):
                 e.attempt(None, 'ssh', 'self', ['x'], '1', 0, now=iter([0, 0, 11]).__next__)
+
+    def test_a_failed_windows_leg_keeps_every_attempt_and_its_daemon_events(self):
+        # G-47 windows (full2): exec peer took 5.3 s and kept only "no answer"; the attempts and events behind it were lost.
+        import exec_ssh_after_restart as e
+        results = [{'leg': 'exec self', 'ok': True, 'seconds': 3.0, 'limit': 5.0, 'why': 'no attempt', 'restart_s': 4.21,
+                    'attempts': [{'at': 0.0, 's': 2.95, 'rc': 0, 'ok': True, 'err': ''}], 'events': []},
+                   {'leg': 'exec peer', 'ok': False, 'seconds': 5.3, 'limit': 5.0, 'restart_s': 4.4,
+                    'why': 'exit -1: no answer, killed after 1630 ms; stderr before the kill: ',
+                    'attempts': [{'at': 0.0, 's': 3.12, 'rc': 1, 'ok': False, 'err': 'pb: the service is not ready yet'},
+                                 {'at': 3.37, 's': 1.93, 'rc': -1, 'ok': False, 'err': 'no answer, killed after 1630 ms; stderr before the kill: '}],
+                    'events': ['2026-12-08T17:37:25Z peer_connect/redial_step step=carrier_dial state=ready duration_ms=2900']}]
+        out = io.StringIO()
+        with redirect_stdout(out), self.assertRaises(RuntimeError) as caught:
+            e.legs_verdict(results)
+        message = str(caught.exception)
+        self.assertNotIn('exec self', message)  # only the failed leg is the verdict
+        for text in ('attempt at +0.00s took 3.12s: exit 1: pb: the service is not ready yet', 'attempt at +3.37s took 1.93s: exit -1',
+                     'step=carrier_dial state=ready duration_ms=2900', 'pb service restart took 4.40s'):
+            self.assertIn(text, message)
+        self.assertIn('attempt at +0.00s took 2.95s: exit 0', out.getvalue())  # a passing leg's timing is printed too
+        self.assertIn('PASS exec self 3.0s', out.getvalue())
+        self.assertIn('Events $since', e.DEVICE_LEGS)  # every leg reads its daemon events
+        self.assertIn('stderr before the kill', e.DEVICE_LEGS)
 
     def test_ssh_port_change_puts_the_port_back_and_waits_for_a_remote_answer(self):
         import ssh_port_change as p
