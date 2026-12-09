@@ -158,14 +158,16 @@ func nativePrivateHTTP3Handler(session nativePrivateHTTP3Session, authorize func
 			http.Error(writer, "private HTTP origin unavailable", http.StatusBadGateway)
 			return
 		}
-		origin = session.MeterIncoming(origin, header, accessSessionID, true)
-		defer origin.Close()
 		lease, err := admission.Admit(request.Context(), validUntil, revoked)
 		if err != nil {
+			_ = origin.Close()
 			http.Error(writer, "private HTTP access denied", http.StatusForbidden)
 			return
 		}
 		defer lease.Close()
+		// Metered over the lease, so a revocation mid-CONNECT ends the flow revoked (closed before the lease).
+		origin = session.MeterIncoming(revocableConn{Conn: origin, revoked: func() bool { return errors.Is(lease.Check(), admission.ErrRevoked) }}, header, accessSessionID, true)
+		defer origin.Close()
 		stopOrigin := lease.Bind(origin)
 		defer stopOrigin()
 		stopBody := lease.Bind(request.Body)

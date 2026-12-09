@@ -64,10 +64,11 @@ type Recorder struct {
 	idsMinute time.Time
 	flows     flowTable
 	// The flow log's own state file; flowsSent is when an upload last got through, flowsFailing whether the last
-	// one failed (logged once). Only the flush loop uses the last two.
+	// one failed (logged once), flowsSaved the bytes last written. Only the flush loop (then Close) uses the last three.
 	flowsPath    string
 	flowsSent    time.Time
 	flowsFailing bool
+	flowsSaved   []byte
 }
 
 type counterIdentity struct {

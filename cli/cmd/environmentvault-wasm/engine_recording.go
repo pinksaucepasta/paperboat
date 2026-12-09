@@ -257,7 +257,7 @@ func (e *engine) recordingKey(r request) ([]byte, error) {
 // recordingCommandOpen opens an exec recording's sealed command line; the team key is dropped at once.
 func (e *engine) recordingCommandOpen(r request) (any, error) {
 	sealed, err := decode(r.CommandSealed)
-	if err != nil || len(sealed) == 0 || len(sealed) > recording.MaxSealedCommand {
+	if err != nil || len(sealed) == 0 || len(sealed) > wire.MaxCommandSealedBytes {
 		return nil, env.ErrInvalid
 	}
 	teamKey, err := e.recordingKey(r)

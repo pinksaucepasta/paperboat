@@ -333,7 +333,7 @@ func execColumns(r wire.Recording, command string, opened bool) string {
 		runAs = printable(*r.RunAs)
 	}
 	if r.ExitCode != nil {
-		exit = "exit " + strconv.Itoa(int(*r.ExitCode))
+		exit = "exit " + strconv.FormatUint(uint64(uint32(*r.ExitCode)), 10) // a Windows code past MaxInt32 is its uint32
 	} else if r.EndedAt != nil {
 		exit = "-"
 	}
@@ -420,6 +420,14 @@ func recordingsControl(c *command.Context, action string) error {
 // execRecordingRefusal reports a machine's refusal of pb exec --record, worded as pb recordings start's.
 func execRecordingRefusal(code string) bool {
 	return code == wire.ErrorUnavailable || code == wire.ErrorForbidden
+}
+
+// execRecordRefusalMessage is pb exec --record's refusal, worded as pb recordings start's.
+func execRecordRefusalMessage(code string) (string, bool) {
+	if !execRecordingRefusal(code) {
+		return "", false
+	}
+	return sentence(recordingRefusals[code]), true
 }
 
 var recordingRefusals = map[string]string{

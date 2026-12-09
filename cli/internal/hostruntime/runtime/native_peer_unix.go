@@ -718,6 +718,8 @@ func (s *productionNativePeerService) serveStream(ctx context.Context, header st
 			remote, err = s.config.dispatch.Open(ctx, header)
 		}
 		if err != nil {
+			// The worker refused the stream or is down: the client is refused, so is its flow.
+			bandwidth.MarkDenied(stream, dispatchDenial(err))
 			return err
 		}
 		defer remote.Close()
@@ -755,10 +757,19 @@ func (s *productionNativePeerService) serveStream(ctx context.Context, header st
 	}
 }
 
+// dispatchDenial is the flow log's reason for a stream the worker did not open: revoked when its authority was
+// withdrawn, else unavailable (the worker refused it or is down).
+func dispatchDenial(err error) string {
+	if errors.Is(err, admission.ErrRevoked) {
+		return "revoked"
+	}
+	return "unavailable"
+}
+
 // withUsage points the owner's stream metering and refusal log at the host's usage recorder.
 func withUsage(usage *bandwidth.Recorder, config native.Config) native.Config {
 	config.MeterIncoming = func(conn net.Conn, binding native.MeterBinding) net.Conn {
-		return usage.Wrap(conn, bandwidth.Binding{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, PeerAccountID: binding.PeerAccountID, PeerEndpointID: binding.PeerEndpointID, Target: binding.Target, Reverse: binding.Reverse, Session: binding.Session}, func(direction string) bandwidth.Path {
+		return usage.Wrap(conn, bandwidth.Binding{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, PeerAccountID: binding.PeerAccountID, SessionAccountID: binding.SessionAccountID, PeerEndpointID: binding.PeerEndpointID, Target: binding.Target, Reverse: binding.Reverse, Session: binding.Session}, func(direction string) bandwidth.Path {
 			mode, node := binding.Path(direction)
 			return bandwidth.Path{Mode: mode, NodeID: node}
 		})

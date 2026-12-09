@@ -40,9 +40,7 @@ func newReadFixture(t *testing.T) *readFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	if err = db.Migrate(ctx, store); err != nil {
+	if err = db.Migrate(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
 	s := fmt.Sprint(time.Now().UnixNano())
@@ -254,13 +252,14 @@ func TestPostgresFlowsFiltersCursorAndDropped(t *testing.T) {
 	if len(seen) != 7 {
 		t.Fatalf("cursor walk saw %d of 7 flows", len(seen))
 	}
-	// Dropped: the window's counters of the workspace's machines only.
-	f.exec(`INSERT INTO flow_ingest_hours(machine_id,hour,rows,dropped) VALUES($1,date_trunc('hour',now()),10,4),($1,date_trunc('hour',now())-interval '2 hours',10,6),
- ($2,date_trunc('hour',now()),1,3),($1,date_trunc('hour',now())-interval '200 days',1,100),($3,date_trunc('hour',now()),1,1000)`, f.teamMachine, other, f.otherMachine)
+	// Dropped: the window's counters of the workspace only, also those of another account's machine shared into it.
+	f.exec(`INSERT INTO flow_ingest_hours(machine_id,workspace_id,hour,rows,dropped) VALUES($1,$4,date_trunc('hour',now()),10,4),($1,$4,date_trunc('hour',now())-interval '2 hours',10,6),
+ ($2,$4,date_trunc('hour',now()),1,3),($1,$4,date_trunc('hour',now())-interval '200 days',1,100),($3,'personal:'||$5,date_trunc('hour',now()),1,1000),($3,$4,date_trunc('hour',now()),1,20)`,
+		f.teamMachine, other, f.otherMachine, ws, f.outsider)
 	for _, c := range []struct {
 		q    Query
 		want int64
-	}{{Query{}, 13}, {Query{MachineID: other}, 3}, {Query{Since: time.Now().Add(-time.Hour)}, 7}} {
+	}{{Query{}, 33}, {Query{MachineID: other}, 3}, {Query{MachineID: f.otherMachine}, 20}, {Query{Since: time.Now().Add(-time.Hour)}, 27}} {
 		if p, err := r.List(ctx, f.owner, scope, c.q); err != nil || p.Dropped != c.want {
 			t.Errorf("dropped %+v = %d, %v; want %d", c.q, p.Dropped, err, c.want)
 		}

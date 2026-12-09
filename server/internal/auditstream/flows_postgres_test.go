@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -114,7 +115,7 @@ func TestPostgresAuditStreamFlows(t *testing.T) {
 	secret := d.SigningSecret
 	exec(`UPDATE paperboat.audit_stream_destinations SET url=$2 WHERE team_id=$1`, team, srv.URL)
 	flow("before", true, "1 minute")
-	audited("team.flow_stream_a")
+	audited("team.flows_exported")
 	reqs := take()
 	if len(reqs) != 1 || strings.Contains(reqs[0].body, `"log":"flow"`) || !strings.Contains(reqs[0].body, `"log":"audit","id":`) {
 		t.Fatalf("flows off delivered %+v", reqs)
@@ -187,11 +188,11 @@ func TestPostgresAuditStreamFlows(t *testing.T) {
 	failFlows = true
 	mu.Unlock()
 	_, flowBefore, _ := cursors()
-	audited("team.flow_stream_b")
+	audited("team.recording_commands_listed")
 	flow("failing", true, "1 minute")
 	reqs = take()
 	auditAfter, flowAfter, attempts := cursors()
-	if len(reqs) != 1 || !strings.Contains(reqs[0].body, "team.flow_stream_b") || auditAfter == auditBefore || flowAfter != flowBefore || attempts != 1 {
+	if len(reqs) != 1 || !strings.Contains(reqs[0].body, "team.recording_commands_listed") || auditAfter == auditBefore || flowAfter != flowBefore || attempts != 1 {
 		t.Fatalf("partial failure: reqs=%d audit %d->%d flow %d->%d attempts=%d", len(reqs), auditBefore, auditAfter, flowBefore, flowAfter, attempts)
 	}
 	if list, _ := s.List(ctx, owner, team); list[0].LastError == "" || list[0].FlowsPending != 1 {
@@ -207,16 +208,43 @@ func TestPostgresAuditStreamFlows(t *testing.T) {
 		t.Fatalf("after retry flow cursor %d attempts %d", flowNow, attempts)
 	}
 
-	// S3: flows go to their own objects under <workspace>/flows/.
+	// The audit log cannot be read: flows still go out, and the tick counts as failed (backoff, alert).
+	s.log = unreadableLog{s.log}
+	_, flowBefore, _ = cursors()
+	flow("audit-down", true, "1 minute")
+	reqs = take()
+	if _, flowNow, attempts := cursors(); len(reqs) != 1 || !strings.Contains(reqs[0].body, `"log":"flow"`) || flowNow == flowBefore || attempts != 1 {
+		t.Fatalf("audit log down: reqs=%d flow %d->%d attempts=%d", len(reqs), flowBefore, flowNow, attempts)
+	}
+	s.log = s.log.(unreadableLog).activityLog
+	if take(); func() int { _, _, a := cursors(); return a }() != 0 {
+		t.Fatal("a readable log did not clear the failure")
+	}
+
+	// S3: flows go to their own objects under <workspace>/flows/. A row finalized just before flows were turned on
+	// (unsettled then, maybe committed after the seed) is still sent once it settles.
 	exec(`DELETE FROM paperboat.audit_stream_destinations WHERE team_id=$1`, team)
+	flow("late", true, "1 second")
 	if _, err = s.Configure(ctx, owner, team, "s3", Input{URL: "https://s3.example.test", Region: "eu-central-1", Bucket: "audit", Prefix: "pb", AccessKeyID: "AKIAEXAMPLE", SecretAccessKey: "secret", IncludeFlows: true}); err != nil {
 		t.Fatal(err)
 	}
 	exec(`UPDATE paperboat.audit_stream_destinations SET url=$2 WHERE team_id=$1`, team, srv.URL)
 	flow("s3", true, "1 minute")
+	exec(`UPDATE paperboat.flow_events SET finalized_at=now()-interval '1 minute' WHERE flow_key=$1`, "h:m_dst:late"+x)
 	reqs = take()
 	prefix := "/audit/pb/team-" + team + "/flows/"
-	if len(reqs) != 1 || !strings.HasPrefix(reqs[0].path, prefix) || !strings.HasSuffix(reqs[0].path, ".ndjson.gz") || !strings.Contains(reqs[0].body, `"log":"flow"`) {
+	if len(reqs) != 1 || !strings.HasPrefix(reqs[0].path, prefix) || !strings.HasSuffix(reqs[0].path, ".ndjson.gz") || strings.Count(reqs[0].body, `"log":"flow"`) != 2 {
 		t.Fatalf("s3 flow upload = %+v", reqs)
 	}
+	// Streamed rows are the API's row shape: every field present, empty ones too.
+	if !strings.Contains(reqs[0].body, `"reason":""`) || !strings.Contains(reqs[0].body, `"access_session_id":""`) {
+		t.Fatalf("streamed row is not the API shape: %s", reqs[0].body)
+	}
+}
+
+// unreadableLog is an audit log whose reads fail.
+type unreadableLog struct{ activityLog }
+
+func (unreadableLog) Since(context.Context, string, int64, int, time.Duration) ([]activity.Event, error) {
+	return nil, errors.New("audit log down")
 }

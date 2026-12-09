@@ -62,8 +62,10 @@ func (s *Service) deliverOne(ctx context.Context, team, kind string) error {
 		return err
 	}
 	ws := "team:" + team
+	// Each log is read on its own: one that cannot be read never holds back the other, and its failure counts as a
+	// failed send (backoff and alert), never as an idle tick.
 	var audit, flows []batchLine
-	events, err := s.log.Since(ctx, ws, d.cursor, 1000, settle)
+	events, fetchErr := s.log.Since(ctx, ws, d.cursor, 1000, settle)
 	for _, e := range events {
 		line, err := json.Marshal(e)
 		if err != nil {
@@ -71,9 +73,9 @@ func (s *Service) deliverOne(ctx context.Context, team, kind string) error {
 		}
 		audit = append(audit, batchLine{auditLine(line), e.Sequence()})
 	}
-	if err == nil && d.IncludeFlows {
-		var rows []flowLine
-		rows, err = s.flowsSince(ctx, ws, d.flowCursor, 1000, settle)
+	if d.IncludeFlows {
+		rows, err := s.flowsSince(ctx, ws, d.flowCursor, 1000, settle)
+		fetchErr = errors.Join(fetchErr, err)
 		for _, f := range rows {
 			line, err := json.Marshal(f)
 			if err != nil {
@@ -82,10 +84,11 @@ func (s *Service) deliverOne(ctx context.Context, team, kind string) error {
 			flows = append(flows, batchLine{line, f.sequence})
 		}
 	}
-	if err != nil || len(audit) == 0 && len(flows) == 0 {
-		// Nothing to send: release the claim so new events go out on the next tick.
-		_, release := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.audit_stream_destinations SET next_attempt_at=now() WHERE team_id=$1 AND kind=$2 AND attempts=0`, team, kind)
-		return errors.Join(err, release)
+	if fetchErr == nil && len(audit) == 0 && len(flows) == 0 {
+		// Nothing to send and both logs read: release the claim so new events go out on the next tick. A failure
+		// counted earlier with nothing left behind it (a log that could not be read) is over.
+		_, release := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.audit_stream_destinations SET next_attempt_at=now(),attempts=0,last_error=NULL,failing_since=NULL,alerted_at=NULL WHERE team_id=$1 AND kind=$2`, team, kind)
+		return release
 	}
 	now := s.now()
 	// Each log is its own batch and cursor; one failed send fails the tick (shared backoff and alert).
@@ -101,6 +104,9 @@ func (s *Service) deliverOne(ctx context.Context, team, kind string) error {
 	sendErr := auditErr
 	if sendErr == nil {
 		sendErr = flowErr
+	}
+	if sendErr == nil && fetchErr != nil {
+		sendErr = errLogUnreadable
 	}
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A cursor moves only from the value this tick read, so a concurrent Configure that
@@ -127,7 +133,7 @@ func (s *Service) deliverOne(ctx context.Context, team, kind string) error {
 		}
 		message := sendErr.Error()
 		var delivery *DeliveryError
-		if !errors.As(sendErr, &delivery) {
+		if !errors.As(sendErr, &delivery) && sendErr != errLogUnreadable {
 			message = "delivery failed"
 		}
 		var failingSince time.Time
@@ -148,6 +154,9 @@ func (s *Service) deliverOne(ctx context.Context, team, kind string) error {
 		return s.alertTx(ctx, tx, team, kind, message, failingSince)
 	})
 }
+
+// errLogUnreadable is a tick whose audit or flow log could not be read; it fails the tick like a failed send.
+var errLogUnreadable = errors.New("the log could not be read")
 
 // batchLine is one NDJSON line and its position in its log.
 type batchLine struct {
