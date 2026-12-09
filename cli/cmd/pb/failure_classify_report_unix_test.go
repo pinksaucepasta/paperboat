@@ -3,14 +3,9 @@
 package main
 
 import (
-	"bytes"
-	"context"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
