@@ -5,13 +5,12 @@ package main
 import (
 	"context"
 	"errors"
-	"os"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc/mgr"
 
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 )
 
@@ -29,12 +28,10 @@ func managedSSHInstallWarnings() []string {
 // windowsManagedSSHCheck queries the installed runtime's own sshd generation, PaperboatSshd-<sha[:32]>
 // (the one its worker serves, production_platform_windows.go), so a retained older generation cannot hide it.
 func windowsManagedSSHCheck(ctx context.Context) doctorpkg.Check {
-	installed, err := hostinstall.LoadWindowsRuntimeConfig()
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, hostinstall.ErrNotInstalled) || err == nil && installed.EnrollmentPending {
+	if _, err := statedir.ReadInstall(); errors.Is(err, statedir.ErrNotInstalled) {
 		return doctorManagedSSHCheck(false, nil, "")
-	}
-	if err != nil || len(installed.Source.SHA256) < 32 {
-		return doctorManagedSSHCheck(true, errors.Join(errors.New("read installed runtime"), err), "")
+	} else if err != nil {
+		return doctorManagedSSHCheck(true, errors.Join(errors.New("read the install record"), err), "")
 	}
 	handle, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
@@ -42,6 +39,6 @@ func windowsManagedSSHCheck(ctx context.Context) doctorpkg.Check {
 	}
 	manager := &mgr.Mgr{Handle: handle}
 	defer manager.Disconnect()
-	state := windowsServiceState(manager, windowsopenssh.ServiceName+"-"+installed.Source.SHA256[:32])
+	state := windowsServiceState(manager, windowsopenssh.ServiceName)
 	return doctorManagedSSHCheck(true, nil, state)
 }

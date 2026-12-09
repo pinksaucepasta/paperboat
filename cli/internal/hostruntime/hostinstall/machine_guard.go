@@ -1,4 +1,4 @@
-//go:build darwin || linux || windows
+//go:build linux || darwin
 
 package hostinstall
 
@@ -17,7 +17,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selfupdate"
 )
 
 // The installation reuses an authenticated ready machine-wide guard.
@@ -94,21 +93,6 @@ func readyMachineGuard(ctx context.Context, version string, revision int) (resul
 // carries newer guard code (canaries 2026-11-26: custom -> official kept the custom build's guard). Revision 0
 // (the candidate's revision is unknown: Windows, the heal, a candidate built before it reported one) keeps only
 // the same version or a release not older, so an unknown build never keeps a guard it cannot prove is its own.
-func MachineGuardNotOlder(status machineguard.RuntimeStatus, version string, revision int) bool {
-	if status.Version == version {
-		return true
-	}
-	if order, err := selfupdate.CompareVersions(status.Version, version); err == nil {
-		return order >= 0
-	}
-	if revision == 0 {
-		return false
-	}
-	if _, err := selfupdate.CompareVersions(version, version); err == nil {
-		return status.Revision > revision
-	}
-	return status.Revision >= revision
-}
 
 // candidateGuardRevision is the guard revision of the build being installed: this process's for its own
 // units (nil), else the units' own, 0 when they do not say (never the installer's: it may be another build).
