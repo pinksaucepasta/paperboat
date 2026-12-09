@@ -163,7 +163,7 @@ func TestInstalledOpenSSHConfigResolvesEditorHostAlias(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, required := range []string{"user " + strings.ToLower(current.Username) + "\n", "port 38222\n", "canonicalizehostname true\n", "proxycommand \"/usr/local/bin/pb\" internal ssh-proxy --host %h --port %p\n"} {
+	for _, required := range []string{"user " + strings.ToLower(current.Username) + "\n", "port 38222\n", "canonicalizehostname false\n", "proxycommand \"/usr/local/bin/pb\" internal ssh-proxy --host %h --port %p\n"} {
 		if !strings.Contains(effective, required) {
 			t.Fatalf("effective editor target missing %q:\n%s", required, stdout.String())
 		}
