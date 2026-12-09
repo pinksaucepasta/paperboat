@@ -18,8 +18,11 @@ from install_lifecycle import registration
 PB = Path('/usr/local/bin/pb')
 TABLE = 'pbsmoke_udp'
 RECOVERY_SECONDS = 90
+# loopback stays open: on a whole host the local DNS stub (systemd-resolved, 127.0.0.53) answers from source port 53 to
+# the asker's random port on lo, and dropping that broke every name lookup, which is not the firewall this models
+# (2026-12-08 G-45 P-18 on whole hosts; containers have no stub, so they passed)
 BLOCK = (
-    f'table inet {TABLE} {{ chain out {{ type filter hook output priority 0; '
+    f'table inet {TABLE} {{ chain out {{ type filter hook output priority 0; oifname "lo" accept; '
     'udp dport { 53, 443 } accept; meta l4proto udp drop; }; }')
 
 
