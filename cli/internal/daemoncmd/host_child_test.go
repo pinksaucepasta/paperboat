@@ -169,17 +169,18 @@ func TestHostChildWaitsForEnrollment(t *testing.T) {
 	}
 }
 
-// paperboatd's credential arrives on a pipe; a terminal or /dev/null (a hand run) is not waited for.
+// paperboatd's credential arrives on a pipe as P2's HostEnrollment JSON; a terminal or /dev/null (a hand run) is
+// not waited for.
 func TestEnrollmentCredentialIsReadFromAPipeAndNotWaitedForOnATerminal(t *testing.T) {
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer reader.Close()
-	_, _ = writer.WriteString("pbe_secret\n")
+	_, _ = writer.WriteString(`{"enrollment_credential":" pbe_secret ","machine_id":"mach_1"}`)
 	_ = writer.Close()
-	if got := readEnrollmentCredential(reader, time.Second); got != "pbe_secret" {
-		t.Fatalf("credential %q", got)
+	if got := readEnrollmentCredential(reader, time.Second); got != (hostEnrollment{Credential: "pbe_secret", MachineID: "mach_1"}) {
+		t.Fatalf("offer %+v", got)
 	}
 	null, err := os.Open(os.DevNull)
 	if err != nil {
@@ -187,7 +188,36 @@ func TestEnrollmentCredentialIsReadFromAPipeAndNotWaitedForOnATerminal(t *testin
 	}
 	defer null.Close()
 	started := time.Now()
-	if got := readEnrollmentCredential(null, 5*time.Second); got != "" || time.Since(started) > time.Second {
+	if got := readEnrollmentCredential(null, 5*time.Second); got != (hostEnrollment{}) || time.Since(started) > time.Second {
 		t.Fatalf("null device: %q after %s", got, time.Since(started))
+	}
+}
+
+// The offer enrolls a state with no machine, does nothing on a state enrolled as the named machine, and refuses a
+// state enrolled as another one.
+func TestEnrollmentOfferEnrollsOnceAndRefusesAnotherMachinesState(t *testing.T) {
+	enrolls := 0
+	enroll := func(_ context.Context, credential string) error {
+		if credential != "pbe_secret" {
+			t.Errorf("credential %q", credential)
+		}
+		enrolls++
+		return nil
+	}
+	offer := hostEnrollment{Credential: "pbe_secret", MachineID: "mach_1"}
+	none := func() (string, error) { return "", os.ErrNotExist }
+	if err := enrollWithOffer(t.Context(), offer, none, enroll); err != nil || enrolls != 1 {
+		t.Fatalf("fresh state: %v, %d enrolls", err, enrolls)
+	}
+	same := func() (string, error) { return "mach_1", nil }
+	if err := enrollWithOffer(t.Context(), offer, same, enroll); err != nil || enrolls != 1 {
+		t.Fatalf("same machine: %v, %d enrolls", err, enrolls)
+	}
+	other := func() (string, error) { return "mach_2", nil }
+	if err := enrollWithOffer(t.Context(), offer, other, enroll); err == nil || enrolls != 1 {
+		t.Fatalf("another machine's state: %v, %d enrolls", err, enrolls)
+	}
+	if err := enrollWithOffer(t.Context(), hostEnrollment{}, none, enroll); err != nil || enrolls != 1 {
+		t.Fatalf("no offer: %v, %d enrolls", err, enrolls)
 	}
 }

@@ -13,11 +13,10 @@ func TestOperatorGateNeverAppliesToServiceCommandLines(t *testing.T) {
 	root := newRootCommand()
 	for _, args := range [][]string{
 		{"daemon"},
-		{"daemon", "__runtime-hostd"}, {"daemon", "__runtime-hostd", "--generation", "1"},
-		{"daemon", "__runtime-host-service"}, {"daemon", "__runtime-local-daemon"},
-		{"daemon", "__runtime-config"}, {"daemon", "__runtime-config", "--state-root", "/var/lib/paperboat"},
+		{"daemon", "__host"}, {"daemon", "__host", "worker"}, {"daemon", "__sessions"}, {"daemon", "__sessions", "--stop"},
+		{"daemon", "__userdir", "ensure"},
+		{"daemon", "__runtime-host-service"},
 		{"daemon", "__runtime-updated"}, {"daemon", "__runtime-updated", "--restored"},
-		{"daemon", "__runtime-carrier", "--generation", "1"}, {"daemon", "__runtime-session-owner", "--generation", "1"},
 		{"daemon", "__windows-sshd-service"}, {"daemon", "machine-guard"},
 		{"__runtime-service"}, {"__ssh-proxy"},
 	} {

@@ -182,7 +182,7 @@ func configureProcessLogging(args []string, recorder *diagnostics.Recorder, refe
 // command's terminal stays clean.
 func newProcessDiagnosticHandler(args []string, recorder *diagnostics.Recorder, component, reference string) processDiagnosticHandler {
 	handler := processDiagnosticHandler{recorder: recorder, component: component, reference: reference}
-	if slices.Contains(args, "__runtime-worker") {
+	if i := slices.Index(args, "__host"); i >= 0 && i+1 < len(args) && args[i+1] == "worker" {
 		handler.carrierEvents = os.Stderr
 	}
 	return handler

@@ -1,8 +1,10 @@
 package daemoncmd
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
@@ -34,7 +36,7 @@ import (
 // statedir.UserDir().
 
 // hostChildStopLimit bounds how long the parts get to stop after the first one ended or a stop signal arrived.
-const hostChildStopLimit = 60 * time.Second
+const hostChildStopLimit = 45 * time.Second // under paperboatd's own 60 s stop limit, so the child finishes its cleanup
 
 // hostChildEnrollmentPoll is how often a part that needs an enrolled machine checks for the enrollment.
 var hostChildEnrollmentPoll = 5 * time.Second
@@ -207,7 +209,7 @@ func runHostChild(command *cobra.Command) error {
 		}
 	}
 	// Variables of the removed per-generation services must not steer a part.
-	for _, key := range []string{"PAPERBOAT_HOSTD_SOCKET", "PAPERBOAT_HOSTD_TOKEN_FILE", "PAPERBOAT_HOSTD_HANDOVER_SOCKET", "PAPERBOAT_HOSTD_FENCE_FILE", "PAPERBOAT_SESSION_OWNER_CATALOG", "PAPERBOAT_UPDATED_SOCKET"} {
+	for _, key := range []string{"PAPERBOAT_HOSTD_SOCKET", "PAPERBOAT_HOSTD_TOKEN_FILE", "PAPERBOAT_HOSTD_HANDOVER_SOCKET", "PAPERBOAT_HOSTD_FENCE_FILE", "PAPERBOAT_SESSION_OWNER_CATALOG", "PAPERBOAT_UPDATED_SOCKET", "PAPERBOAT_SUPERVISOR_FD"} {
 		_ = os.Unsetenv(key)
 	}
 	executable, err := cliExecutable()
@@ -230,15 +232,22 @@ func runHostChild(command *cobra.Command) error {
 	// The host child starts its own version's sessions owner when it is missing (a crash); paperboatd starts it too.
 	hostruntime.StartSessionsOwner = func(ctx context.Context) error { return startSessionsDetached(ctx, executable) }
 	// An enrollment credential comes only on stdin from paperboatd (contract A4), never in the environment or a file.
-	credential := readEnrollmentCredential(command.InOrStdin(), enrollmentReadLimit)
+	offered := readEnrollmentCredential(command.InOrStdin(), enrollmentReadLimit)
+	// Both parts that need an enrolled machine wait here; the one-shot credential is used once, by the first.
+	var enrollOnce sync.Mutex
+	enrollDone := false
 	enrolled := func(ctx context.Context) error {
-		if credential != "" {
-			if _, err := configuredMachineID(); errors.Is(err, os.ErrNotExist) {
-				if err := enrollHostChild(ctx, command, layout.runtime, credential); err != nil {
-					return err
-				}
+		enrollOnce.Lock()
+		if !enrollDone {
+			if err := enrollWithOffer(ctx, offered, configuredMachineID, func(ctx context.Context, credential string) error {
+				return enrollHostChild(ctx, command, layout.runtime, credential)
+			}); err != nil {
+				enrollOnce.Unlock()
+				return err
 			}
+			enrollDone = true
 		}
+		enrollOnce.Unlock()
 		return waitHostChildEnrolled(ctx, enrolledMachineID)
 	}
 	enroll := hostChildRecipeEnroll(productionRecipeEnrollSteps(func() (*config.Config, error) { return loadDaemonConfig(command) }, executable, layout.runtime, command.ErrOrStderr()))
@@ -347,29 +356,60 @@ func waitWorkSocketListening(ctx context.Context, address string) error {
 // gives no stdin at all.
 const enrollmentReadLimit = 5 * time.Second
 
-// readEnrollmentCredential reads the enrollment credential paperboatd wrote to stdin (at most 4 KiB, until EOF).
-// A terminal (a hand run) or /dev/null holds no credential: it is not waited for.
-func readEnrollmentCredential(stdin io.Reader, limit time.Duration) string {
+// hostEnrollment is what paperboatd writes to the host child's stdin when the deployment supplied a one-shot
+// enrollment credential (a container): JSON, then stdin closes (contract A4; P2's HostEnrollment).
+type hostEnrollment struct {
+	Credential string `json:"enrollment_credential"`
+	MachineID  string `json:"machine_id,omitempty"` // refuse a state already enrolled as another machine
+}
+
+// readEnrollmentCredential reads paperboatd's enrollment offer from stdin (at most 4 KiB, until EOF). A terminal
+// (a hand run) or /dev/null holds none: it is not waited for. Anything that is not the offer is ignored.
+func readEnrollmentCredential(stdin io.Reader, limit time.Duration) hostEnrollment {
 	if stdin == nil {
-		return ""
+		return hostEnrollment{}
 	}
 	if file, ok := stdin.(*os.File); ok {
 		if info, err := file.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
-			return ""
+			return hostEnrollment{}
 		}
 	}
-	result := make(chan string, 1)
+	result := make(chan hostEnrollment, 1)
 	go func() {
 		defer safego.Report()
 		data, _ := io.ReadAll(io.LimitReader(stdin, 4<<10))
-		result <- strings.TrimSpace(string(data))
+		var offer hostEnrollment
+		if len(bytes.TrimSpace(data)) == 0 || json.Unmarshal(data, &offer) != nil {
+			offer = hostEnrollment{}
+		}
+		offer.Credential = strings.TrimSpace(offer.Credential)
+		result <- offer
 	}()
 	select {
-	case credential := <-result:
-		return credential
+	case offer := <-result:
+		return offer
 	case <-time.After(limit):
-		return ""
+		return hostEnrollment{}
 	}
+}
+
+// enrollWithOffer enrolls with paperboatd's credential when this state has no machine yet. A state already enrolled
+// as another machine than the offer names is refused: the container was given someone else's state.
+func enrollWithOffer(ctx context.Context, offer hostEnrollment, machineID func() (string, error), enroll func(context.Context, string) error) error {
+	if offer.Credential == "" {
+		return nil
+	}
+	current, err := machineID()
+	if errors.Is(err, os.ErrNotExist) {
+		return enroll(ctx, offer.Credential)
+	}
+	if err != nil {
+		return err
+	}
+	if offer.MachineID != "" && current != offer.MachineID {
+		return fmt.Errorf("this state is enrolled as machine %s, not %s; remove the container's Paperboat state or give it the matching PAPERBOAT_MACHINE_ID", current, offer.MachineID)
+	}
+	return nil
 }
 
 // enrollHostChild enrolls this machine as the login user with paperboatd's credential (no service install).

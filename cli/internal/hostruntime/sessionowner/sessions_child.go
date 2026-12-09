@@ -70,7 +70,39 @@ func LockSessions(generation string) (release func() error, err error) {
 	if errors.Is(err, context.Canceled) {
 		return nil, ErrSessionsRunning
 	}
-	return release, err
+	if err != nil {
+		return nil, err
+	}
+	// Whatever pid file is here belongs to an owner that ended: never let --stop signal it while this lock is held.
+	if err := ignoreMissing(os.Remove(sessionsPath(generation, ".pid"))); err != nil {
+		return nil, errors.Join(err, release())
+	}
+	return release, nil
+}
+
+// CollectEndedSessions removes the descriptors of owners that ended without unpublishing (a crash, a kill), so they
+// never count against the catalog's limit. An owner whose lock is held is left alone.
+func CollectEndedSessions() error {
+	entries, err := os.ReadDir(SessionsRunDir())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, entry := range entries {
+		generation, ok := strings.CutSuffix(entry.Name(), ".lock")
+		if !ok || !ValidGeneration(generation) || entry.IsDir() {
+			continue
+		}
+		release, lockErr := LockSessions(generation)
+		if lockErr != nil {
+			continue // running, or not ours to judge
+		}
+		errs = append(errs, UnpublishSessions(generation), release())
+	}
+	return errors.Join(errs...)
 }
 
 // PublishSessions writes an owner's descriptor (owner-only) and its pid for `__sessions --stop`.
