@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -43,6 +44,15 @@ const (
 	ReasonPolicy       = "policy"
 	ReasonError        = "error"
 	ReasonRetention    = "retention"
+)
+
+// What a recording records (Report.Kind): a terminal session, or one command run with pb exec.
+const (
+	SessionTerminal = "terminal"
+	SessionExec     = "exec"
+	// MaxSealedCommand bounds Report.CommandSealed; MaxRunAs bounds Report.RunAs.
+	MaxSealedCommand = 2048
+	MaxRunAs         = 128
 )
 
 // Audit backlog event kinds (usermachines OfflineAuditEvent.Kind) that carry a Report.
@@ -152,6 +162,12 @@ type Report struct {
 	Segments       int64     `json:"segments,omitempty"`         // stopped
 	StartedAt      time.Time `json:"started_at,omitzero"`        // started
 	EndedAt        time.Time `json:"ended_at,omitzero"`          // stopped
+	Kind           string    `json:"kind,omitempty"`             // started: SessionTerminal (also when empty) or SessionExec
+	// CommandSealed (exec, started) is the command line sealed to the recording's key generation
+	// (cli/internal/recording.SealCommand): the server stores it and never reads it.
+	CommandSealed []byte `json:"command_sealed,omitempty"`
+	RunAs         string `json:"run_as,omitempty"`    // exec, started: the OS user the command runs as
+	ExitCode      *int   `json:"exit_code,omitempty"` // exec, stopped: the command's exit code, when it ended
 }
 
 var (
@@ -183,16 +199,21 @@ func (r Report) Validate(kind string, now time.Time) error {
 	case KindStarted:
 		manual := r.Trigger == TriggerManual
 		if !idPattern.MatchString(r.SessionID) || (r.Trigger != TriggerRule && !manual) || manual != (r.ActorAccountID != "") ||
-			r.KeyGeneration < 1 || !inWindow(r.StartedAt) || !r.EndedAt.IsZero() || r.Reason != "" {
+			r.KeyGeneration < 1 || !inWindow(r.StartedAt) || !r.EndedAt.IsZero() || r.Reason != "" || r.ExitCode != nil {
+			return ErrInvalidReport
+		}
+		exec := r.Kind == SessionExec
+		if r.Kind != "" && r.Kind != SessionTerminal && !exec || exec != (len(r.CommandSealed) > 0) || len(r.CommandSealed) > MaxSealedCommand ||
+			len(r.RunAs) > MaxRunAs || !utf8.ValidString(r.RunAs) || !exec && r.RunAs != "" {
 			return ErrInvalidReport
 		}
 	case KindStopped:
 		if !slices.Contains([]string{ReasonStopped, ReasonSessionEnded, ReasonQuota, ReasonPolicy, ReasonError}, r.Reason) ||
-			(r.Reason == ReasonStopped) != (r.ActorAccountID != "") || !inWindow(r.EndedAt) {
+			(r.Reason == ReasonStopped) != (r.ActorAccountID != "") || !inWindow(r.EndedAt) || r.startedOnly() {
 			return ErrInvalidReport
 		}
 	case KindDeleted:
-		if r.Reason != ReasonRetention && r.Reason != ReasonQuota {
+		if r.Reason != ReasonRetention && r.Reason != ReasonQuota || r.startedOnly() || r.ExitCode != nil {
 			return ErrInvalidReport
 		}
 	default:
@@ -200,6 +221,9 @@ func (r Report) Validate(kind string, now time.Time) error {
 	}
 	return nil
 }
+
+// startedOnly reports fields only a started report carries.
+func (r Report) startedOnly() bool { return r.Kind != "" || len(r.CommandSealed) > 0 || r.RunAs != "" }
 
 // Recording is one index row as listed to accounts.
 type Recording struct {

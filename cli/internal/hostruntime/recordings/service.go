@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -85,12 +86,29 @@ type Meta struct {
 	EndReason     string     `json:"end_reason,omitempty"`
 	Bytes         int64      `json:"bytes"`
 	Segments      uint32     `json:"segments"`
+	// Kind is wire.SessionExec for a pb exec run, whose SessionID is its operation id; empty for a terminal session.
+	Kind          string `json:"kind,omitempty"`
+	CommandSealed []byte `json:"command_sealed,omitempty"` // exec: recording.SealCommand of its command line
+	RunAs         string `json:"run_as,omitempty"`         // exec: the OS user it runs as
+	ExitCode      *int   `json:"exit_code,omitempty"`      // exec: its exit code, once it ended
+}
+
+// execPrefix keys exec runs among the active recordings: operation ids are chosen by clients, so they must never
+// reach a terminal session's recording, nor a terminal id an exec's.
+const execPrefix = "exec:"
+
+// Key is the recording's key among the active ones.
+func (m Meta) Key() string {
+	if m.Kind == wire.SessionExec {
+		return execPrefix + m.SessionID
+	}
+	return m.SessionID
 }
 
 type Service struct {
 	config Config
 	mu     sync.RWMutex
-	active map[string]*recorder // by terminal session id
+	active map[string]*recorder // by Meta.Key
 	used   int64                // bytes of every segment on disk, guarded by mu
 	closed bool
 	// pruneMu serializes deletions, so two prunes never delete (and release) one recording twice.
@@ -182,17 +200,25 @@ func (s *Service) scan(cleanup bool) ([]Meta, error) {
 // receive output. Prepare does the disk work, so Activate can run under the session's output lock.
 type Prepared struct {
 	meta    Meta
+	exec    *Exec
 	dataKey []byte
 	sealed  recording.SealedKey
 	quota   int64
 }
 
 func (s *Service) Prepare(sessionID string, request StartRequest) (*Prepared, error) {
-	if sessionID == "" || (request.Trigger != TriggerRule && request.Trigger != TriggerManual) || request.Trigger == TriggerManual && request.ActorAccountID == "" || request.Key.Generation < 1 || request.QuotaBytes <= 0 {
+	if strings.HasPrefix(sessionID, execPrefix) {
+		return nil, ErrInvalid
+	}
+	return s.prepare(Meta{SessionID: sessionID}, nil, request)
+}
+
+func (s *Service) prepare(meta Meta, exec *Exec, request StartRequest) (*Prepared, error) {
+	if meta.SessionID == "" || (request.Trigger != TriggerRule && request.Trigger != TriggerManual) || request.Trigger == TriggerManual && request.ActorAccountID == "" || request.Key.Generation < 1 || request.QuotaBytes <= 0 {
 		return nil, ErrInvalid
 	}
 	s.mu.RLock()
-	_, busy := s.active[sessionID]
+	_, busy := s.active[meta.Key()]
 	closed := s.closed
 	s.mu.RUnlock()
 	if closed {
@@ -209,15 +235,19 @@ func (s *Service) Prepare(sessionID string, request StartRequest) (*Prepared, er
 	if err != nil {
 		return nil, err
 	}
-	p := &Prepared{dataKey: dataKey, quota: request.QuotaBytes, meta: Meta{
-		ID: "rec_" + id.String(), SessionID: sessionID, Trigger: request.Trigger, StartedBy: request.ActorAccountID,
-		KeyGeneration: request.Key.Generation, StartedAt: s.config.Now().UTC(),
-	}}
+	meta.ID, meta.Trigger, meta.StartedBy = "rec_"+id.String(), request.Trigger, request.ActorAccountID
+	meta.KeyGeneration, meta.StartedAt = request.Key.Generation, s.config.Now().UTC()
+	p := &Prepared{dataKey: dataKey, quota: request.QuotaBytes, meta: meta, exec: exec}
 	for _, account := range request.Accounts {
 		p.meta.Accounts = addAccount(p.meta.Accounts, account)
 	}
 	if p.sealed, err = recording.SealDataKey(request.Key.Public, p.meta.ID, request.Key.Generation, dataKey); err != nil {
 		return nil, fmt.Errorf("seal the recording key: %w", err)
+	}
+	if exec != nil {
+		if p.meta.CommandSealed, err = recording.SealCommand(request.Key.Public, p.meta.ID, request.Key.Generation, recording.CommandLine(exec.Argv)); err != nil {
+			return nil, fmt.Errorf("seal the recorded command: %w", err)
+		}
 	}
 	if err := store.EnsurePrivateDirectory(s.dir(p.meta.ID)); err != nil {
 		return nil, fmt.Errorf("create the recording directory: %w", err)
@@ -235,9 +265,13 @@ func (s *Service) Abort(p *Prepared) { _ = os.RemoveAll(s.dir(p.meta.ID)) }
 // Activate starts receiving output. screen is the session's current screen, the recording's first
 // output, so a recording started mid-session replays from what people saw. It does no disk work.
 func (s *Service) Activate(p *Prepared, columns, rows uint16, screen []byte) (State, error) {
+	info := recording.HeaderInfo{Recording: p.meta.ID, Session: p.meta.SessionID, Trigger: p.meta.Trigger, StartedBy: p.meta.StartedBy, Kind: p.meta.Kind}
+	if p.exec != nil {
+		info.Argv, info.CWD = p.exec.Argv, p.exec.CWD
+	}
 	header, err := recording.HeaderLine(recording.Header{
 		Width: int(columns), Height: int(rows), Timestamp: p.meta.StartedAt.Unix(), Env: map[string]string{"TERM": "xterm-256color"},
-		Paperboat: recording.HeaderInfo{Recording: p.meta.ID, Session: p.meta.SessionID, Trigger: p.meta.Trigger, StartedBy: p.meta.StartedBy},
+		Paperboat: info,
 	})
 	if err != nil {
 		return State{}, err
@@ -251,18 +285,26 @@ func (s *Service) Activate(p *Prepared, columns, rows uint16, screen []byte) (St
 	if s.closed {
 		return State{}, ErrStopped
 	}
-	if _, busy := s.active[p.meta.SessionID]; busy {
+	if _, busy := s.active[p.meta.Key()]; busy {
 		return State{}, ErrRecording
 	}
-	s.active[p.meta.SessionID] = r
+	s.active[p.meta.Key()] = r
 	go r.run()
 	return r.state(), nil
 }
 
+// lookup finds a terminal session's recording; exec keys are not terminal session ids.
 func (s *Service) lookup(sessionID string) *recorder {
+	if strings.HasPrefix(sessionID, execPrefix) {
+		return nil
+	}
+	return s.activeByKey(sessionID)
+}
+
+func (s *Service) activeByKey(key string) *recorder {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.active[sessionID]
+	return s.active[key]
 }
 
 // Output hands a session's PTY output to its recording, if any. It never blocks.
@@ -313,7 +355,10 @@ func (s *Service) State(sessionID string) *State {
 func (s *Service) Stop(sessionID, actorAccountID, reason string) (Meta, error) {
 	// The recorder leaves the active set itself once its index entry is written, so a concurrent Stop
 	// (the session exiting while it is deleted) waits for that write instead of returning early.
-	r := s.lookup(sessionID)
+	return s.stop(s.lookup(sessionID), actorAccountID, reason)
+}
+
+func (s *Service) stop(r *recorder, actorAccountID, reason string) (Meta, error) {
 	if r == nil {
 		return Meta{}, ErrNotRecording
 	}
@@ -342,7 +387,7 @@ func (s *Service) List() ([]Meta, error) {
 	}
 	s.mu.RLock()
 	for i := range metas {
-		if r := s.active[metas[i].SessionID]; r != nil && r.meta.ID == metas[i].ID {
+		if r := s.active[metas[i].Key()]; r != nil && r.meta.ID == metas[i].ID {
 			metas[i] = r.snapshot()
 		}
 	}
@@ -465,8 +510,8 @@ func (s *Service) release(size int64) {
 // selfEnded removes a recording that ended (stopped, quota, disk error) from the active set.
 func (s *Service) selfEnded(r *recorder) {
 	s.mu.Lock()
-	if s.active[r.meta.SessionID] == r {
-		delete(s.active, r.meta.SessionID)
+	if key := r.meta.Key(); s.active[key] == r {
+		delete(s.active, key)
 	}
 	s.mu.Unlock()
 }

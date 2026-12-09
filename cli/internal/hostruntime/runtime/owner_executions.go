@@ -10,18 +10,19 @@ import (
 	runtimeconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/execprocess"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/process"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 )
 
 // ownerExecutions builds a session owner's command manager. hostd adds its
 // local endpoints to each start (hostdExecutions), since only it knows them.
-func ownerExecutions(ctx context.Context, workspace, shell string, durable *store.Store) (*execprocess.Manager, error) {
+func ownerExecutions(ctx context.Context, workspace, shell string, durable *store.Store, recorder *recordings.Service) (*execprocess.Manager, error) {
 	environment, err := process.BaseEnvironment(shell)
 	if err != nil {
 		return nil, err
 	}
 	resources := runtimeconfig.DefaultResources
-	return execprocess.NewPersistent(ctx, execprocess.Config{WorkspaceRoot: workspace, BaseEnvironment: environment, MaximumActive: resources.MaxConcurrentOps, MaximumOperations: resources.MaxConcurrentOps * 32, ReplayBytes: int(runtimeconfig.DefaultLimits.PendingOutputBytes), CancelGrace: 2 * time.Second, Store: durable})
+	return execprocess.NewPersistent(ctx, execprocess.Config{WorkspaceRoot: workspace, BaseEnvironment: environment, MaximumActive: resources.MaxConcurrentOps, MaximumOperations: resources.MaxConcurrentOps * 32, ReplayBytes: int(runtimeconfig.DefaultLimits.PendingOutputBytes), CancelGrace: 2 * time.Second, Store: durable, Recordings: recorder})
 }
 
 // hostdExecutions forwards commands to the session owners and adds the

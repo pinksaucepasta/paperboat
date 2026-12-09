@@ -325,6 +325,11 @@ func recordingsControl(c *command.Context, action string) error {
 	return err
 }
 
+// execRecordingRefusal reports a machine's refusal of pb exec --record, worded as pb recordings start's.
+func execRecordingRefusal(code string) bool {
+	return code == wire.ErrorUnavailable || code == wire.ErrorForbidden
+}
+
 var recordingRefusals = map[string]string{
 	wire.ErrorUnavailable:    "recording is not available on this machine: it needs a recording key (set it up in the console under Terminals > Recordings; a team also needs the Teams plan) and the machine must be able to record",
 	wire.ErrorForbidden:      "you may not do that: only admins (on a personal machine, its owner) start recordings here, or a rule started this one and only an admin can stop it",

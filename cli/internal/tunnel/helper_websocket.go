@@ -57,7 +57,7 @@ type helperRemoteError struct {
 func (e *helperRemoteError) LocalAPICode() string {
 	if e != nil {
 		switch e.Code {
-		case "environment_unavailable", "resource_limit", "exec_cwd_unavailable":
+		case "environment_unavailable", "resource_limit", "exec_cwd_unavailable", wire.ErrorUnavailable, wire.ErrorForbidden:
 			return e.Code
 		case "unavailable", "deadline_exceeded":
 			// An authenticated terminal response proves the machine was reached.

@@ -122,7 +122,7 @@ type HostDependencies struct {
 	Capabilities        server.CapabilityGate
 	// RecordingControl builds the team recordings controller over the host's sessions.
 	StoredFiles      func(*filetransfer.Service) (Service, error)
-	RecordingControl func(session.Service) (*recordingcontrol.Controller, error)
+	RecordingControl func(session.Service, execprocess.Service) (*recordingcontrol.Controller, error)
 }
 
 func previewPrivateTCPAccessHandler(value any) http.Handler {
@@ -347,7 +347,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	var recordingControl *recordingcontrol.Controller
 	var recordingDecisions server.RecordingControl
 	if dependencies.RecordingControl != nil {
-		if recordingControl, err = dependencies.RecordingControl(sessions); err != nil {
+		if recordingControl, err = dependencies.RecordingControl(sessions, executions); err != nil {
 			return nil, err
 		}
 		recordingDecisions = recordingControl

@@ -23,6 +23,10 @@ type HeaderInfo struct {
 	Session   string `json:"session"`
 	Trigger   string `json:"trigger"`
 	StartedBy string `json:"started_by,omitempty"`
+	// Kind is "exec" for a command run with pb exec (Argv, CWD); empty for a terminal session.
+	Kind string   `json:"kind,omitempty"`
+	Argv []string `json:"argv,omitempty"`
+	CWD  string   `json:"cwd,omitempty"`
 }
 
 // Event codes: output, resize and marker. Typed input is never recorded (it can hold passwords).

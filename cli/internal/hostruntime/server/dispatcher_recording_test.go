@@ -9,10 +9,12 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/execprocess"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordingcontrol"
@@ -24,6 +26,10 @@ import (
 type fakeRecordingControl struct {
 	actor   string
 	refusal error
+	// ExecRecording's answer and what it was asked.
+	execRequest *recordings.StartRequest
+	execRefusal error
+	execAsked   []string
 }
 
 func (f *fakeRecordingControl) StartRecording(sessionID, actor string) (recordings.State, error) {
@@ -35,6 +41,66 @@ func (f *fakeRecordingControl) StopRecording(sessionID, actor string) (recording
 	return recordings.Meta{}, f.refusal
 }
 func (f *fakeRecordingControl) Attached(string, string) bool { return false }
+func (f *fakeRecordingControl) ExecRecording(account string, manual bool) (*recordings.StartRequest, error) {
+	f.execAsked = append(f.execAsked, fmt.Sprintf("%s %v", account, manual))
+	return f.execRequest, f.execRefusal
+}
+
+// startCapture is an exec service that keeps the context of each start.
+type startCapture struct {
+	execprocess.Service
+	starts  []context.Context
+	running bool
+}
+
+func (s *startCapture) Get(string) (execprocess.ExecutionService, error) {
+	if s.running {
+		return nil, nil
+	}
+	return nil, execprocess.ErrNotFound
+}
+
+func (s *startCapture) Start(ctx context.Context, request execprocess.Request) (execprocess.ExecutionService, bool, error) {
+	s.starts = append(s.starts, ctx)
+	return nil, false, execprocess.ErrCapacity
+}
+
+func TestExecStartCarriesTheRecordingDecisionBesideTheRequest(t *testing.T) {
+	control := &fakeRecordingControl{execRefusal: recordingcontrol.ErrForbidden}
+	exec := &startCapture{}
+	d := &Dispatcher{config: DispatcherConfig{Recordings: control, Exec: exec}}
+	start := func(record bool) operation.Outcome {
+		payload, _ := json.Marshal(map[string]any{"action": "start", "operation_id": "op_1", "argv": []string{"id"}, "record": record})
+		return d.exec(context.Background(), Authorization{AccountID: "acct_1"}, payload)
+	}
+	if outcome := start(true); outcome.ErrorCode != wire.ErrorForbidden || len(exec.starts) != 0 {
+		t.Fatalf("a refused --record: %+v, %d starts", outcome, len(exec.starts))
+	}
+	control.execRefusal, control.execRequest = nil, &recordings.StartRequest{Trigger: recordings.TriggerRule}
+	start(false)
+	if len(exec.starts) != 1 || execprocess.RecordingRequest(exec.starts[0]) != control.execRequest {
+		t.Fatal("the recording request did not reach the start")
+	}
+	control.execRequest = nil
+	start(false)
+	if len(exec.starts) != 2 || execprocess.RecordingRequest(exec.starts[1]) != nil {
+		t.Fatal("an unrecorded run carried a recording request")
+	}
+	if want := []string{"acct_1 true", "acct_1 false", "acct_1 false"}; fmt.Sprint(control.execAsked[:3]) != fmt.Sprint(want) {
+		t.Fatalf("asked %v", control.execAsked)
+	}
+	// A retry of a run that already started replays it although --record is refused now.
+	control.execRefusal, exec.running = recordingcontrol.ErrForbidden, true
+	start(true)
+	if len(exec.starts) != 3 || execprocess.RecordingRequest(exec.starts[2]) != nil {
+		t.Fatal("a retried start of a running command was refused")
+	}
+	exec.running = false
+	d.config.Recordings = nil
+	if outcome := start(true); outcome.ErrorCode != wire.ErrorUnavailable || len(exec.starts) != 3 {
+		t.Fatalf("--record on a host that cannot record: %+v", outcome)
+	}
+}
 
 func TestRecordingActionsActAsTheAttachedAccount(t *testing.T) {
 	control := &fakeRecordingControl{}

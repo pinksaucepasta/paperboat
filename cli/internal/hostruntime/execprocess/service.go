@@ -10,6 +10,8 @@ type Service interface {
 	Start(context.Context, Request) (ExecutionService, bool, error)
 	Get(string) (ExecutionService, error)
 	ActiveSnapshots() []Snapshot
+	// StopRecording ends a running command's recording; the command goes on.
+	StopRecording(operationID string) error
 }
 
 // UpdateAdmission lets the updater fence new executions until a replacement
