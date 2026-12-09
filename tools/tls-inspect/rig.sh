@@ -257,9 +257,46 @@ sys.exit(1)' $(printf '%s\n' 1.1.1.1 9.9.9.9 | grep -vxF "$(resolvers)"); then
   else say "FAIL https://example.com via the proxy: $code"; bad=1; fi
   if as_user curl -sv -m 30 -x $PROXY -o /dev/null https://example.com 2>&1 | grep -qi 'issuer:.*mitmproxy'; then
     say "ok   the certificate seen through the proxy is mitmproxy's"; else say "FAIL the proxy did not inspect TLS"; bad=1; fi
-  code=$(as_user curl -sS -m 30 -x $PROXY -o /dev/null -w '%{http_code}' https://self-signed.badssl.com/ 2>/dev/null)
-  if [ "$code" != 200 ] && grep -q 'TLS-FAIL-SERVER.*self-signed' $LOG; then
-    say "ok   a self-signed upstream is refused (HTTP $code)"; else say "FAIL self-signed upstream not refused ($code)"; bad=1; fi
+  local ss_dir ss_pid ss_port before
+  ss_dir=$(mktemp -d /tmp/pbrig-ss.XXXXXX)
+  printf '[req]\ndistinguished_name=dn\nx509_extensions=v3\nprompt=no\n[dn]\nCN=127.0.0.1\n[v3]\nsubjectAltName=IP:127.0.0.1\n' >"$ss_dir/openssl.cnf"
+  if openssl req -x509 -newkey rsa:2048 -nodes -keyout "$ss_dir/key.pem" -out "$ss_dir/cert.pem" -days 1 -config "$ss_dir/openssl.cnf" >/dev/null 2>&1; then
+    python3 - "$ss_dir/cert.pem" "$ss_dir/key.pem" "$ss_dir/port" <<'PY' >/dev/null 2>&1 &
+import socket, ssl, sys
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain(sys.argv[1], sys.argv[2])
+srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+srv.bind(('127.0.0.1', 0))
+srv.listen(8)
+with open(sys.argv[3], 'w') as f:
+    f.write(str(srv.getsockname()[1]))
+while True:
+    c, _ = srv.accept()
+    try:
+        ctx.wrap_socket(c, server_side=True).close()
+    except OSError:
+        c.close()
+PY
+    ss_pid=$!
+    for _ in $(seq 50); do [ -s "$ss_dir/port" ] && break; sleep 0.1; done
+    ss_port=$(cat "$ss_dir/port" 2>/dev/null)
+    before=$(wc -l <$LOG)
+    if [ -n "$ss_port" ]; then
+      code=$(as_user curl -sS -m 15 -x $PROXY --noproxy pbrig-none -o /dev/null -w '%{http_code}' "https://127.0.0.1:$ss_port/" 2>/dev/null)
+    else
+      code=000
+    fi
+    kill "$ss_pid" 2>/dev/null; wait "$ss_pid" 2>/dev/null || true
+    if [ "$code" != 200 ] && [ "$code" != 000 ] &&
+       tail -n +$((before + 1)) $LOG | grep -qE "TLS-FAIL-SERVER[[:space:]]+127\.0\.0\.1:$ss_port[[:space:]].*self-signed"; then
+      say "ok   a self-signed upstream is refused (HTTP $code)"
+    else
+      say "FAIL self-signed upstream not refused ($code)"; bad=1
+    fi
+  else
+    say "FAIL could not generate local self-signed test certificate"; bad=1
+  fi
+  rm -rf "$ss_dir"
   if curl -fs -m 5 $PAC | grep -q "PROXY 127.0.0.1:$PORT"; then say "ok   $PAC is served"
   else say "FAIL $PAC is not served"; bad=1; fi
   return $bad

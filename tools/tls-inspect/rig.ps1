@@ -145,8 +145,53 @@ function Test-Rig {
         if ($issuer -match 'mitmproxy') { Say "ok   https://example.com via the proxy, OS-trusted mitmproxy CA ($issuer)" }
         else { Say "FAIL the proxy did not inspect TLS (issuer $issuer)"; $bad = 1 }
     } catch { Say "FAIL https://example.com via the proxy: $($_.Exception.Message)"; $bad = 1 }
-    $code = curl.exe -s --ssl-no-revoke -m 30 -x $Proxy -o NUL -w '%{http_code}' https://self-signed.badssl.com/
-    if ($code -ne '200' -and (Select-String -Quiet 'TLS-FAIL-SERVER.*self-signed' $Log)) { Say "ok   a self-signed upstream is refused (HTTP $code)" }
+    $code = '000'
+    $refused = $false
+    try {
+        $rsa = [Security.Cryptography.RSA]::Create(2048)
+        $req = [Security.Cryptography.X509Certificates.CertificateRequest]::new(
+            'CN=127.0.0.1',
+            $rsa,
+            [Security.Cryptography.HashAlgorithmName]::SHA256,
+            [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        $san = [Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder]::new()
+        $san.AddIpAddress([Net.IPAddress]::Loopback)
+        $req.CertificateExtensions.Add($san.Build())
+        $tmpCert = $req.CreateSelfSigned([DateTimeOffset]::UtcNow.AddDays(-1), [DateTimeOffset]::UtcNow.AddDays(1))
+        $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new(
+            $tmpCert.Export([Security.Cryptography.X509Certificates.X509ContentType]::Pfx),
+            '',
+            [Security.Cryptography.X509Certificates.X509KeyStorageFlags]::Exportable)
+        $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+        $listener.Start()
+        $ssPort = $listener.LocalEndpoint.Port
+        $ps = [PowerShell]::Create().AddScript({
+            param($listener, $cert)
+            while ($true) {
+                try {
+                    $c = $listener.AcceptTcpClient()
+                    $s = [Net.Security.SslStream]::new($c.GetStream(), $false)
+                    try { $s.AuthenticateAsServer($cert) } catch {} finally { $s.Dispose(); $c.Dispose() }
+                } catch { break }
+            }
+        }).AddArgument($listener).AddArgument($cert)
+        $null = $ps.BeginInvoke()
+        $before = (Get-Content $Log -ErrorAction SilentlyContinue | Measure-Object -Line).Lines
+        try {
+            $code = curl.exe -s --ssl-no-revoke -m 15 -x $Proxy --noproxy pbrig-none -o NUL -w '%{http_code}' "https://127.0.0.1:$ssPort/"
+        } finally {
+            $listener.Stop()
+            $ps.Stop()
+            $ps.Dispose()
+            $cert.Dispose()
+            $rsa.Dispose()
+        }
+        $refused = (Get-Content $Log -ErrorAction SilentlyContinue | Select-Object -Skip $before) -match "TLS-FAIL-SERVER`t127\.0\.0\.1:$ssPort`t.*self-signed"
+    } catch {
+        Say "FAIL self-signed upstream check errored: $($_.Exception.Message)"
+        $bad = 1
+    }
+    if ($code -ne '200' -and $code -ne '000' -and $refused) { Say "ok   a self-signed upstream is refused (HTTP $code)" }
     else { Say "FAIL self-signed upstream not refused ($code)"; $bad = 1 }
     if ((curl.exe -fs -m 5 --noproxy '*' $Pac) -match "PROXY 127.0.0.1:$Port") { Say "ok   $Pac is served" } else { Say "FAIL $Pac is not served"; $bad = 1 }
     exit $bad

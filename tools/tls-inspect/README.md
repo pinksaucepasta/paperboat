@@ -17,7 +17,7 @@ one (L10, design: TLS-in-TLS fallback over the edge's public 443). Linux, macOS 
     sudo tools/tls-inspect/rig.sh up env      # or: up pac        Windows: tools\tls-inspect\rig.ps1 up env
     sudo tools/tls-inspect/rig.sh verify      # exit 0 only when: direct HTTPS and a UDP DNS query to 1.1.1.1 fail,
                                               # https://example.com via the proxy works with the OS-trusted mitm CA,
-                                              # self-signed.badssl.com is refused, the PAC is served
+                                              # a local self-signed upstream is refused, the PAC is served
     . /opt/pbrig/env.sh                       # the shell settings (Windows: . C:\pbrig\env.ps1)
     sudo tools/tls-inspect/rig.sh status      # CONNECTed hosts, TLS failures, firewall counters, proxy log tail
     sudo tools/tls-inspect/rig.sh down        # restores proxy settings, CA, firewall; removes /opt/pbrig (C:\pbrig)
