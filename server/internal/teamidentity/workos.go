@@ -181,7 +181,7 @@ func (c HTTPWorkOS) CreateOrganization(ctx context.Context, name, externalID, ke
 	var out struct{ ID string }
 	err := c.do(ctx, "create organization", http.MethodPost, "/organizations", key, map[string]any{"name": name, "external_id": externalID}, &out)
 	var werr ErrWorkOS
-	if errors.As(err, &werr) && werr.Status == http.StatusBadRequest && werr.Code == "external_id_already_used" &&
+	if errors.As(err, &werr) && (werr.Status == http.StatusBadRequest || werr.Status == http.StatusConflict) && werr.Code == "external_id_already_used" &&
 		externalID != "" && externalID != "." && externalID != ".." {
 		var existing struct {
 			ID         string `json:"id"`

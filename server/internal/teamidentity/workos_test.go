@@ -64,6 +64,7 @@ func TestCreateOrganizationAdoptsExactExternalID(t *testing.T) {
 		name       string
 		externalID string // default team-a
 		createCode string // WorkOS error code of the POST; "" = success
+		createHTTP int    // its status (default 400)
 		byExternal map[string]any
 		lookupCode int
 		wantID     string
@@ -71,6 +72,7 @@ func TestCreateOrganizationAdoptsExactExternalID(t *testing.T) {
 		wantLookup bool
 	}{
 		{name: "created", wantID: "org_new"},
+		{name: "adopts on a 409 too", createCode: "external_id_already_used", createHTTP: http.StatusConflict, byExternal: map[string]any{"id": "org_old", "external_id": "team-a"}, wantID: "org_old", wantLookup: true},
 		{name: "adopts exact match", createCode: "external_id_already_used", byExternal: map[string]any{"id": "org_old", "external_id": "team-a"}, wantID: "org_old", wantLookup: true},
 		{name: "refuses a different external_id", createCode: "external_id_already_used", byExternal: map[string]any{"id": "org_other", "external_id": "TEAM-A"}, wantErr: "workos create organization failed (HTTP 400 external_id_already_used)", wantLookup: true},
 		{name: "refuses an invalid id", createCode: "external_id_already_used", byExternal: map[string]any{"id": "x", "external_id": "team-a"}, wantErr: "HTTP 400 external_id_already_used", wantLookup: true},
@@ -94,7 +96,11 @@ func TestCreateOrganizationAdoptsExactExternalID(t *testing.T) {
 						t.Errorf("create body=%v key=%q", in, r.Header.Get("Idempotency-Key"))
 					}
 					if tc.createCode != "" {
-						w.WriteHeader(http.StatusBadRequest)
+						status := tc.createHTTP
+						if status == 0 {
+							status = http.StatusBadRequest
+						}
+						w.WriteHeader(status)
 						_ = json.NewEncoder(w).Encode(map[string]any{"code": tc.createCode, "message": "secret-ish provider text"})
 						return
 					}
