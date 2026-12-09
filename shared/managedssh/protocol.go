@@ -41,8 +41,8 @@ type CertificateDocument struct {
 
 // UserCAsDocument lists the user CA public keys a machine trusts for managed SSH (at most MaxUserCAs), the principal
 // every certificate must carry (the CA lines' principals= option) and the key IDs of still-valid certificates it must
-// refuse. Signed is the same set as a CASetClaims token signed by the server's mint key: the host service verifies it
-// (Verify) before it writes any of it, so a local process cannot hand it a CA of its own.
+// refuse. Signed is the same set as a CASetClaims token (typ CASetType) signed by the server's mint key: the host
+// service verifies it against the JWKS before it writes any of it, so a local process cannot hand it a CA of its own.
 type UserCAsDocument struct {
 	Type              string   `json:"type"`
 	Version           int      `json:"version"`

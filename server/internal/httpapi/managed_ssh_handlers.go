@@ -35,7 +35,7 @@ type managedSSHService interface {
 }
 
 type sshCASetSigner interface {
-	SignSSHCASet(wire.CASetClaims) (string, error)
+	SignManagedSSHCASet(wire.CASetClaims) (string, error)
 }
 
 type machineRequestVerifier interface {
@@ -207,7 +207,7 @@ func managedSSHUserCAs(service managedSSHService, identities machineRequestVerif
 		if managedSSHError(w, r, err) {
 			return
 		}
-		signed, err := signer.SignSSHCASet(wire.CASetClaims{Type: wire.CASetClaimType, MachineID: claims.MachineID, MachineGeneration: generation, Principal: set.Principal, Keys: set.Keys, RevokedKeyIDs: set.RevokedKeyIDs, Version: set.Version, IssuedAt: now.Unix(), ExpiresAt: now.Add(wire.MaxCASetLifetime).Unix()})
+		signed, err := signer.SignManagedSSHCASet(wire.CASetClaims{Type: wire.CASetClaimType, MachineID: claims.MachineID, MachineGeneration: generation, Principal: set.Principal, Keys: set.Keys, RevokedKeyIDs: set.RevokedKeyIDs, Version: set.Version, IssuedAt: now.Unix(), ExpiresAt: now.Add(wire.MaxCASetLifetime).Unix()})
 		if err != nil {
 			writeError(w, r, http.StatusServiceUnavailable, "managed_ssh_unavailable", "Managed SSH is temporarily unavailable. Retry shortly.", err)
 			return

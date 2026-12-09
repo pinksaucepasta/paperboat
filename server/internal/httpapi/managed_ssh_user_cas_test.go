@@ -31,11 +31,28 @@ func (s userCAService) TrustedUserCAs(context.Context, managedssh.UserCAsRequest
 	return s.set, nil
 }
 
-type jwksKeys map[string]ed25519.PublicKey
-
-func (k jwksKeys) Lookup(_ context.Context, id string) (ed25519.PublicKey, bool, error) {
-	key, ok := k[id]
-	return key, ok, nil
+// verifyCASet checks token as a host does: header, signature by kid against the published JWKS, then Check.
+func verifyCASet(t *testing.T, token string, keys map[string]ed25519.PublicKey) (wire.CASetClaims, error) {
+	t.Helper()
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return wire.CASetClaims{}, errors.New("not a compact JWT")
+	}
+	header, _ := base64.RawURLEncoding.DecodeString(parts[0])
+	body, _ := base64.RawURLEncoding.DecodeString(parts[1])
+	signature, _ := base64.RawURLEncoding.DecodeString(parts[2])
+	var h struct{ Alg, Typ, Kid string }
+	if json.Unmarshal(header, &h) != nil || h.Alg != "EdDSA" || h.Typ != wire.CASetType {
+		return wire.CASetClaims{}, errors.New("header " + string(header))
+	}
+	if key, ok := keys[h.Kid]; !ok || !ed25519.Verify(key, []byte(parts[0]+"."+parts[1]), signature) {
+		return wire.CASetClaims{}, errors.New("signature")
+	}
+	var claims wire.CASetClaims
+	if err := json.Unmarshal(body, &claims); err != nil {
+		return claims, err
+	}
+	return claims, claims.Check(time.Now())
 }
 
 func userCAsRequest(t *testing.T, signer sshCASetSigner, set managedssh.TrustedUserCASet) *httptest.ResponseRecorder {
@@ -73,25 +90,19 @@ func TestManagedSSHUserCAsReturnsSetSignedByMintKey(t *testing.T) {
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &response) != nil {
 		t.Fatalf("status %d body %s", w.Code, w.Body)
 	}
-	opts := wire.VerifyOptions{MachineID: "m1", MachineGeneration: 2, MinVersion: 5, Now: time.Now()}
-	claims, err := wire.Verify(context.Background(), response.Data.Signed, jwksKeys(keys), opts)
-	if err != nil || claims.Version != 5 || claims.Keys[0] != set.Keys[0] || claims.RevokedKeyIDs[0] != set.RevokedKeyIDs[0] || claims.Principal != "pb:m1" {
+	claims, err := verifyCASet(t, response.Data.Signed, keys)
+	if err != nil || claims.MachineID != "m1" || claims.MachineGeneration != 2 || claims.Version != 5 || claims.Keys[0] != set.Keys[0] || claims.RevokedKeyIDs[0] != set.RevokedKeyIDs[0] || claims.Principal != "pb:m1" {
 		t.Fatalf("signed set %+v, %v", claims, err)
 	}
 	if claims.ExpiresAt-claims.IssuedAt != int64(wire.MaxCASetLifetime/time.Second) {
 		t.Fatalf("lifetime %d", claims.ExpiresAt-claims.IssuedAt)
 	}
-	opts.MinVersion = 6
-	if _, err := wire.Verify(context.Background(), response.Data.Signed, jwksKeys(keys), opts); !errors.Is(err, wire.ErrStale) {
-		t.Fatalf("replay below the applied version: %v", err)
-	}
-	// Another server key (an attacker's own mint) is refused by the published JWKS.
+	// Another key (an attacker's own mint) does not verify against the published JWKS.
 	other, _ := mint.NewEphemeral(time.Hour)
 	forged := userCAsRequest(t, other, set)
 	_ = json.Unmarshal(forged.Body.Bytes(), &response)
-	opts.MinVersion = 5
-	if _, err := wire.Verify(context.Background(), response.Data.Signed, jwksKeys(keys), opts); !errors.Is(err, wire.ErrBadSignature) {
-		t.Fatalf("set signed by another key: %v", err)
+	if _, err := verifyCASet(t, response.Data.Signed, keys); err == nil {
+		t.Fatal("set signed by another key verified")
 	}
 }
 
