@@ -7,12 +7,25 @@ export function attachOutcome(event: { resumed?: boolean; gap?: boolean }) {
 }
 
 /** Applies an `attached` event's screen: a resumed reattach keeps the page's screen and cursor (its missed output
- *  follows as output events); any other attach resets the page to the host's screen at its boundary. */
+ *  follows as output events) but takes back the host's size at the page's sequence (`hostSize`; the page may have fit
+ *  itself while the connection was dead), so the replay wraps as the host wrote it; any other attach resets the page
+ *  to the host's screen at its boundary. Returns the replay's end while it is still to come: the page holds its own
+ *  fit until then, so no resize lands between replayed rows. */
 export function applyAttachedScreen(
   event: { resumed?: boolean; screen?: Uint8Array; screen_sequence?: string },
+  hostSize: { columns: number; rows: number },
+  displaySequence: string | null,
+  terminal: { cols: number; rows: number; resize(columns: number, rows: number): void },
   reset: (screen: Uint8Array, sequence: string) => void,
-) {
-  if (event.resumed !== true) reset(event.screen ?? new Uint8Array(), event.screen_sequence ?? "")
+): string | null {
+  if (event.resumed !== true) {
+    reset(event.screen ?? new Uint8Array(), event.screen_sequence ?? "")
+    return null
+  }
+  if (terminal.cols !== hostSize.columns || terminal.rows !== hostSize.rows)
+    terminal.resize(hostSize.columns, hostSize.rows)
+  const end = event.screen_sequence ?? ""
+  return /^\d+$/.test(end) && displaySequence !== null && BigInt(end) > BigInt(displaySequence) ? end : null
 }
 
 type TextCore = Pick<
