@@ -28,7 +28,8 @@ fail with `relay set unreadable`).
 ```
 /etc/paperboat-probe/status.json     status config (tools/probe/status_report.py): vantage, key_file /status/status.key, url, alert_url, checks, steps
                                      (probe.sh step -> status unit), relay_set_cmd 'cat /relays/peer-network-relays-v1-*.json'; edge_check_url and
-                                     the `tunnel_url` check hold this node's tunnel URL
+                                     the `tunnel_url` check hold this node's tunnel URL; runtime_base_domain (set after edge/relay carrier-tunnel
+                                     deploy) enables per-node `carrier_tunnel` checks for anvit/eu-1/us-west-1 (`to=edge`, `Origin` 403, `to=unknown` 404, `to=relay`)
 /etc/paperboat-probe/status.key      the vantage's signing key (mounted at /status/status.key inside the writable /var/lib/paperboat-probe/status,
                                      where status_report.py keeps <key_file>.nodes.json)
 /etc/paperboat-probe/canary.env      pb-canary (mode 0600): RUN_B (ssh prefix below), CANARY_B = this node's machine, CANARY_A = the next in the ring,

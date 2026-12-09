@@ -161,6 +161,26 @@ class CarrierTunnel(unittest.TestCase):
             got = self.check(f"wss://{self.host}/_paperboat/carrier-tunnel?to={target}")
             self.assertTrue(got["ok"], got)
 
+    def test_unknown_target_must_return_404(self):
+        dial, trust = socket.create_connection, ssl.create_default_context
+        port = self.server.server_port
+        with patch.object(sr.socket, "create_connection", side_effect=lambda address, timeout=None: dial(("127.0.0.1", port), timeout)), \
+                patch.object(sr.ssl, "create_default_context", side_effect=lambda: trust(cafile=self.crt)), \
+                patch.object(sr, "tunnel_answer", side_effect=[101, 403, 500]):
+            got = sr.run_checks([{"unit": "edge:eu-1", "kind": "carrier_tunnel", "url": f"wss://{self.host}/_paperboat/carrier-tunnel?to=edge"}])[0]
+        self.assertFalse(got["ok"]); self.assertEqual(got["error"], "unknown tunnel target answered 500")
+
+    def test_also_relay_checks_both_edge_and_relay_targets(self):
+        dial, trust = socket.create_connection, ssl.create_default_context
+        port = self.server.server_port
+        with patch.object(sr.socket, "create_connection", side_effect=lambda address, timeout=None: dial(("127.0.0.1", port), timeout)), \
+                patch.object(sr.ssl, "create_default_context", side_effect=lambda: trust(cafile=self.crt)):
+            got = sr.run_checks([{"unit": "edge:eu-1", "kind": "carrier_tunnel", "url": f"wss://{self.host}/_paperboat/carrier-tunnel?to=edge", "also_relay": True}])[0]
+            self.assertTrue(got["ok"], got)
+        with patch.object(sr, "tunnel_answer", side_effect=[101, 403, 404, 404]):
+            got = sr.run_checks([{"unit": "edge:eu-1", "kind": "carrier_tunnel", "url": f"wss://{self.host}/_paperboat/carrier-tunnel?to=edge", "also_relay": True}])[0]
+            self.assertFalse(got["ok"]); self.assertEqual(got["error"], "relay tunnel answered 404")
+
     def test_an_upgrade_without_the_subprotocol_fails(self):
         TunnelHandler.protocol = ""
         got = self.check(f"wss://{self.host}/_paperboat/carrier-tunnel?to=edge")
@@ -297,6 +317,22 @@ class Nodes(unittest.TestCase):
         self.assertEqual([(c["unit"], c["kind"]) for c in got], [("relay:eu-1", "relay"), ("edge:eu-1", "http")])
         self.assertEqual(got[0]["url"], "https://relay.node.example.test:443/")
         self.assertEqual(sr.node_checks(self.NODES, {}), [c for c in got if c["kind"] == "relay"])  # no tunnel URL: no edge check, never a wrong one
+
+    def test_runtime_base_domain_wires_carrier_tunnel_for_dns_edges_and_shared_relays(self):
+        nodes = [
+            {"id": "anvit", "role": "relay", "host": "anvit.node.example.test", "tcp_port": 443},
+            {"id": "anvit", "role": "edge", "host": "anvit.node.example.test", "tcp_port": 443},
+            {"id": "eu-1", "role": "edge", "host": "eu-1.node.example.test", "tcp_port": 443},
+            {"id": "ip-only", "role": "edge", "host": "127.0.0.1", "tcp_port": 443},
+        ]
+        cfg = {"edge_check_url": "https://tunnel.example.test/", "edge_expect": "hello", "runtime_base_domain": "runtime.example.test"}
+        got = {c["unit"]: c for c in sr.node_checks(nodes, cfg)}
+        self.assertEqual(got["edge:anvit"]["carrier_tunnel"], {"url": "wss://anvit.runtime.example.test/_paperboat/carrier-tunnel?to=edge", "also_relay": True})
+        self.assertEqual(got["edge:eu-1"]["carrier_tunnel"], {"url": "wss://eu-1.runtime.example.test/_paperboat/carrier-tunnel?to=edge", "also_relay": False})
+        self.assertNotIn("carrier_tunnel", got["edge:ip-only"])
+        only_tunnel = {c["unit"]: c for c in sr.node_checks(nodes, {"runtime_base_domain": "runtime.example.test"})}
+        self.assertEqual(only_tunnel["edge:anvit"]["kind"], "carrier_tunnel")
+        self.assertNotIn("edge:ip-only", only_tunnel)
 
     def test_an_edge_is_asked_at_its_own_address(self):
         r = sr.run_checks([{"unit": "edge:e", "kind": "http", "url": "http://nothing.invalid/", "connect_host": "no-such-host.invalid"}])[0]
