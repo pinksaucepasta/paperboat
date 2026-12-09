@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -55,6 +56,16 @@ func (u *Updater) ApplySupplied(ctx context.Context, path string, force bool) (j
 	return json.Marshal(outcome)
 }
 
+// withoutPath drops the file name an operating-system error carries ("open /x/y: …"): what reaches last.json, which
+// every local account can read, must not name the administrator's path.
+func withoutPath(err error) error {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return pathErr.Err
+	}
+	return err
+}
+
 func (u *Updater) stageSupplied(ctx context.Context, path string, force bool, dir string) (candidate, error) {
 	staged, digest, err := copySupplied(ctx, path, dir)
 	if err != nil {
@@ -75,12 +86,12 @@ func copySupplied(ctx context.Context, path, dir string) (string, string, error)
 	}
 	file, err := openSupplied(path)
 	if err != nil {
-		return "", "", fmt.Errorf("%w: %w", ErrInvalidSupplied, err)
+		return "", "", fmt.Errorf("%w: %w", ErrInvalidSupplied, withoutPath(err))
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return "", "", fmt.Errorf("%w: %w", ErrInvalidSupplied, err)
+		return "", "", fmt.Errorf("%w: %w", ErrInvalidSupplied, withoutPath(err))
 	}
 	if !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > maxBinaryBytes {
 		return "", "", fmt.Errorf("%w: it is not a regular file of 1 byte to %d MiB", ErrInvalidSupplied, maxBinaryBytes>>20)

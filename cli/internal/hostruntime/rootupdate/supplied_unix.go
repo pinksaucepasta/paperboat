@@ -4,7 +4,6 @@ package rootupdate
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -63,10 +62,10 @@ func checkAncestors(dir string) error {
 		}
 		stat, ok := info.Sys().(*syscall.Stat_t)
 		if !ok || !usermode.TrustedOwner(stat.Uid) {
-			return fmt.Errorf("%s is not owned by root", dir)
+			return errors.New("a directory above the file is not owned by root")
 		}
 		if info.Mode().Perm()&0o022 != 0 && info.Mode()&os.ModeSticky == 0 {
-			return fmt.Errorf("%s is writable by others", dir)
+			return errors.New("a directory above the file is writable by others")
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
