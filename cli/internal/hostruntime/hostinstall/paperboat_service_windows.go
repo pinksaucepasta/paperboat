@@ -396,6 +396,7 @@ func Uninstall(ctx context.Context) error {
 	defer manager.Disconnect()
 	result = errors.Join(result, stopWindowsServiceIfRunning(ctx, manager, WindowsServiceName))
 	result = errors.Join(result, terminateInstalledProcesses(WindowsBinaryPath()))
+	result = errors.Join(result, cleanLoginUserHome(install))
 	config := windowsSSHDConfig(install.SID)
 	sshdErr := windowsopenssh.RemoveServiceOwned(ctx, config)
 	result = errors.Join(result, sshdErr, windowsopenssh.RemovePaperboatState(ctx, config))
