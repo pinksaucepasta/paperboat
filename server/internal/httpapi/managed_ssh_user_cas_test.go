@@ -82,7 +82,7 @@ func TestManagedSSHUserCAsReturnsSetSignedByMintKey(t *testing.T) {
 	}
 	caPublic, _, _ := ed25519.GenerateKey(rand.Reader)
 	sshPublic, _ := ssh.NewPublicKey(caPublic)
-	set := managedssh.TrustedUserCASet{Keys: []string{strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPublic)))}, Principal: "pb:m1", RevokedKeyIDs: []string{"paperboat:u2:s2:m1"}, Version: 5}
+	set := managedssh.TrustedUserCASet{OwnerAccountID: "user_1", Keys: []string{strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPublic)))}, Principal: "pb:m1", RevokedKeyIDs: []string{"paperboat:u2:s2:m1"}, Version: 5}
 	w := userCAsRequest(t, provider, set)
 	var response struct {
 		Data wire.UserCAsDocument `json:"data"`
@@ -91,7 +91,7 @@ func TestManagedSSHUserCAsReturnsSetSignedByMintKey(t *testing.T) {
 		t.Fatalf("status %d body %s", w.Code, w.Body)
 	}
 	claims, err := verifyCASet(t, response.Data.Signed, keys)
-	if err != nil || claims.MachineID != "m1" || claims.MachineGeneration != 2 || claims.Version != 5 || claims.Keys[0] != set.Keys[0] || claims.RevokedKeyIDs[0] != set.RevokedKeyIDs[0] || claims.Principal != "pb:m1" {
+	if err != nil || claims.MachineID != "m1" || claims.MachineGeneration != 2 || claims.OwnerAccountID != "user_1" || claims.Version != 5 || claims.Keys[0] != set.Keys[0] || claims.RevokedKeyIDs[0] != set.RevokedKeyIDs[0] || claims.Principal != "pb:m1" {
 		t.Fatalf("signed set %+v, %v", claims, err)
 	}
 	if claims.ExpiresAt-claims.IssuedAt != int64(wire.MaxCASetLifetime/time.Second) {
@@ -103,6 +103,21 @@ func TestManagedSSHUserCAsReturnsSetSignedByMintKey(t *testing.T) {
 	_ = json.Unmarshal(forged.Body.Bytes(), &response)
 	if _, err := verifyCASet(t, response.Data.Signed, keys); err == nil {
 		t.Fatal("set signed by another key verified")
+	}
+}
+
+// A set the server cannot name an owner for is never signed: a host pins the owner, so an unowned set would be useless
+// at best and unpinnable at worst.
+func TestManagedSSHUserCAsRefusesSetWithoutOwner(t *testing.T) {
+	provider, err := mint.NewEphemeral(time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caPublic, _, _ := ed25519.GenerateKey(rand.Reader)
+	sshPublic, _ := ssh.NewPublicKey(caPublic)
+	set := managedssh.TrustedUserCASet{Keys: []string{strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPublic)))}, Principal: "pb:m1", Version: 1}
+	if w := userCAsRequest(t, provider, set); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("set without owner served: %d %s", w.Code, w.Body)
 	}
 }
 

@@ -23,13 +23,17 @@ var (
 )
 
 // CASetClaims is what the server signs for one machine: the user CA keys it trusts, the principal every certificate
-// must carry and the key IDs it refuses. Version grows with every change of keys or revocations and never goes down,
-// so a host refuses a replayed older set (TUF: a client never accepts older metadata). Revocations have no count cap
-// (6475298dd3): the server keeps a key ID only while its certificate is valid.
+// must carry and the key IDs it refuses. OwnerAccountID is the account the CA keys belong to (the machine's owner): a
+// host pins it from a server-authenticated source it holds itself (the enrolment JWT's account_id, the recipe
+// session's account_id, GET /v1/me), so the set of a machine in another account is refused. Version grows with every
+// change of keys or revocations and never goes down, so a host refuses a replayed older set (TUF: a client never
+// accepts older metadata). Revocations have no count cap (6475298dd3): the server keeps a key ID only while its
+// certificate is valid.
 type CASetClaims struct {
 	Type              string   `json:"typ"`
 	MachineID         string   `json:"machine_id"`
 	MachineGeneration uint64   `json:"machine_generation"`
+	OwnerAccountID    string   `json:"owner_account_id"`
 	Principal         string   `json:"principal"`
 	Keys              []string `json:"keys"`
 	RevokedKeyIDs     []string `json:"revoked_key_ids"`
@@ -42,6 +46,7 @@ type CASetClaims struct {
 // checks at iat; a host also checks the machine, generation and version it expects.
 func (c CASetClaims) Check(now time.Time) error {
 	if c.Type != CASetClaimType || c.MachineID == "" || c.MachineGeneration == 0 || c.Version == 0 ||
+		c.OwnerAccountID == "" || len(c.OwnerAccountID) > 128 || strings.ContainsAny(c.OwnerAccountID, "\"\r\n\t\x00 ") ||
 		c.Principal != "pb:"+c.MachineID || !ValidCAPrincipal(c.Principal) ||
 		len(c.Keys) == 0 || len(c.Keys) > MaxUserCAs ||
 		c.IssuedAt <= 0 || c.ExpiresAt <= c.IssuedAt || c.ExpiresAt-c.IssuedAt > int64(MaxCASetLifetime/time.Second) {

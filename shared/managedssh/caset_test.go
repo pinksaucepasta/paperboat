@@ -24,7 +24,7 @@ func caSetFixture(t *testing.T) CASetClaims {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return CASetClaims{Type: CASetClaimType, MachineID: "m1", MachineGeneration: 3, Principal: "pb:m1",
+	return CASetClaims{Type: CASetClaimType, MachineID: "m1", MachineGeneration: 3, OwnerAccountID: "user_1", Principal: "pb:m1",
 		Keys: []string{strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPublic)))}, RevokedKeyIDs: []string{"paperboat:u:s:m1"},
 		Version: 7, IssuedAt: caSetNow.Unix(), ExpiresAt: caSetNow.Add(MaxCASetLifetime).Unix()}
 }
@@ -71,6 +71,9 @@ func TestCASetCheckRefusesInvalidClaims(t *testing.T) {
 		"bad revoked id":  func(c *CASetClaims) { c.RevokedKeyIDs = []string{"x:m1"} },
 		"zero version":    func(c *CASetClaims) { c.Version = 0 },
 		"zero generation": func(c *CASetClaims) { c.MachineGeneration = 0 },
+		"no owner":        func(c *CASetClaims) { c.OwnerAccountID = "" },
+		"owner newline":   func(c *CASetClaims) { c.OwnerAccountID = "user_1\nuser_2" },
+		"owner too long":  func(c *CASetClaims) { c.OwnerAccountID = strings.Repeat("u", 129) },
 		"long lifetime":   func(c *CASetClaims) { c.ExpiresAt = c.IssuedAt + int64(MaxCASetLifetime/time.Second) + 1 },
 		"exp before iat":  func(c *CASetClaims) { c.ExpiresAt = c.IssuedAt },
 	} {

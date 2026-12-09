@@ -669,10 +669,12 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 	}
 	switch input.CredentialClass {
 	case "helper_enrollment":
-		if input.EnrollmentID == "" {
+		// account_id is the account the enrolled machine belongs to: the elevated installer pins it against the
+		// managed SSH CA set's owner_account_id.
+		if input.EnrollmentID == "" || input.AccountID == "" {
 			return "", errors.New("enrollment binding is required")
 		}
-		claims["enrollment_id"] = input.EnrollmentID
+		claims["enrollment_id"], claims["account_id"] = input.EnrollmentID, input.AccountID
 	case "helper_identity":
 		if input.HelperID == "" || input.MachineID == "" || input.KeyThumbprint == "" {
 			return "", errors.New("helper identity bindings are required")
@@ -935,7 +937,7 @@ func (p *Provider) verifyCredential(token, expectedIssuer, expectedClass string,
 	}
 	switch expectedClass {
 	case "helper_enrollment":
-		if claims.EnrollmentID == "" {
+		if claims.EnrollmentID == "" || claims.AccountID == "" {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
 	case "helper_identity":

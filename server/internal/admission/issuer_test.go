@@ -16,7 +16,7 @@ func TestIssuerUsesConfiguredAdmissionLifetimeAndExactBindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Second)
-	issued, err := issuer.Issue(mint.CredentialInput{Issuer: "https://api.example.test", Audience: "paperboat-enrollment", Subject: "environment_test", JTI: "enrollment_token", IssuedAt: now, CredentialClass: "helper_enrollment", Scopes: []string{"helper:enroll"}, EnvironmentID: "environment_test", EnrollmentID: "enrollment_test"})
+	issued, err := issuer.Issue(mint.CredentialInput{Issuer: "https://api.example.test", Audience: "paperboat-enrollment", Subject: "environment_test", JTI: "enrollment_token", IssuedAt: now, CredentialClass: "helper_enrollment", Scopes: []string{"helper:enroll"}, EnvironmentID: "environment_test", AccountID: "user_test", EnrollmentID: "enrollment_test"})
 	if err != nil {
 		t.Fatal(err)
 	}

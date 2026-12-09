@@ -142,7 +142,9 @@ func TestRecipeLifecycle(t *testing.T) {
 	// Pairing: a wrong auth is invalid, the right one is a session of the creator carrying the recipe.
 	refusal(t, func() error { _, err := f.session(other); return err }(), "recipe_invalid")
 	s, err := f.session(tok)
-	if err != nil || s.RecipeID != created.ID || s.Revision != 1 {
+	// AccountID is the recipe's account, the owner of every machine enrolled from it: an elevated recipe install pins
+	// it against the managed SSH CA set's owner_account_id.
+	if err != nil || s.RecipeID != created.ID || s.Revision != 1 || s.AccountID != f.account {
 		t.Fatalf("session: %+v %v", s, err)
 	}
 	var recipeID string
