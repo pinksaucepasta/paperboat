@@ -1307,7 +1307,7 @@ func TestBrowserReplayAttachmentRefusesWhatItCannotReplayExactly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager, err := NewManager(ManagerConfig{Launch: func(command pty.Command) (PTYProcess, error) { return adapter.Start(command) }, Random: bytes.NewReader(make([]byte, 128)), HistoryBytes: 8192, AttachmentBytes: 4096, TerminationTimeout: 3 * time.Second, TerminationGrace: 100 * time.Millisecond})
+	manager, err := NewManager(ManagerConfig{Launch: func(command pty.Command) (PTYProcess, error) { return adapter.Start(command) }, Random: bytes.NewReader(make([]byte, 128)), HistoryBytes: 8192, AttachmentBytes: 128, TerminationTimeout: 3 * time.Second, TerminationGrace: 100 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1317,7 +1317,11 @@ func TestBrowserReplayAttachmentRefusesWhatItCannotReplayExactly(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer manager.Close(context.Background(), created.ID)
-	latest := waitLatest(t, manager, created.ID, 16893).LatestSequence // all of seq 1 3000
+	settled := waitLatest(t, manager, created.ID, 16893) // all of seq 1 3000
+	earliest, latest := settled.EarliestSequence, settled.LatestSequence
+	if latest-earliest <= 64 {
+		t.Fatalf("history kept only [%d,%d)", earliest, latest)
+	}
 	owner := Participant{AttachmentID: "att_owner", AccountID: "acc", ClientID: "cli_owner", Role: "owner", ConnectedAt: time.Now(), Browser: true}
 	viewer := Participant{AttachmentID: "att_viewer", AccountID: "acc_v", ClientID: "cli_viewer", Role: "viewer", ConnectedAt: time.Now(), Browser: true}
 	for _, p := range []Participant{owner, viewer} {
@@ -1329,7 +1333,7 @@ func TestBrowserReplayAttachmentRefusesWhatItCannotReplayExactly(t *testing.T) {
 	if _, _, err := manager.BrowserReplayAttachment(created.ID, owner.AttachmentID, owner.AccountID, owner.ClientID, created.Generation, 1); !errors.As(err, &gap) {
 		t.Fatalf("resume past compaction err=%v, want a gap", err)
 	}
-	if _, _, err := manager.BrowserReplayAttachment(created.ID, owner.AttachmentID, owner.AccountID, owner.ClientID, created.Generation, latest-4000); !errors.Is(err, ErrResourceLimit) {
+	if _, _, err := manager.BrowserReplayAttachment(created.ID, owner.AttachmentID, owner.AccountID, owner.ClientID, created.Generation, earliest); !errors.Is(err, ErrResourceLimit) { // more than 128/2 bytes
 		t.Fatalf("resume past one attachment's replay err=%v, want the resource limit", err)
 	}
 	if _, _, err := manager.BrowserReplayAttachment(created.ID, viewer.AttachmentID, viewer.AccountID, viewer.ClientID, created.Generation, latest-10); !errors.Is(err, ErrInvalidInput) {
