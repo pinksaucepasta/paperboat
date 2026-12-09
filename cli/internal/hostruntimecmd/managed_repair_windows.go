@@ -7,7 +7,6 @@ import (
 	"os"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
-	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 )
 
 // EnrolledInstallation reports whether the current user has a paired Paperboat installation: the one thing the
@@ -18,12 +17,4 @@ func EnrolledInstallation() (bool, error) {
 		return false, nil
 	}
 	return err == nil && !installed.EnrollmentPending, err
-}
-
-func RepairManagedHost(ctx context.Context) error {
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	return runElevatedStep(ctx, os.Stderr, "Repairing Paperboat's system services...", elevation.ActionRepair, nil, executable)
 }

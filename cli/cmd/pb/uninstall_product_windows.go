@@ -155,7 +155,7 @@ func (windowsUninstallNoticeFailure) Error() string {
 
 func (e windowsUninstallNoticeFailure) Unwrap() error { return e.cause }
 
-func purgePlatformRuntime(*cobra.Command) ([]string, error) { return nil, nil }
+func purgePlatformRuntime(command *cobra.Command) ([]string, error) { return rootUninstall(command) }
 
 func platformUninstallSuccessMessage() string {
 	return "Windows cleanup was started. Removal continues after this command exits."

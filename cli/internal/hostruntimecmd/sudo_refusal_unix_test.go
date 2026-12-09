@@ -83,10 +83,9 @@ func TestPurgeUnderARefusedSudoNamesSudo(t *testing.T) {
 	requireAdministratorFailure(t, err, "Removing the Paperboat system runtime")
 }
 
-func TestPersistedUninstallAndRepairUnderARefusedSudoNameSudo(t *testing.T) {
+func TestPersistedUninstallUnderARefusedSudoNamesSudo(t *testing.T) {
 	refusingSudo(t, "sudo: a terminal is required")
 	requireAdministratorFailure(t, authorizePersistedUninstall(t.Context()), "Removing the Paperboat system service")
-	requireAdministratorFailure(t, RepairManagedHost(t.Context()), "Repairing the Paperboat system service")
 }
 
 func TestInstallUnderARefusedSudoReportsOneSudoSentence(t *testing.T) {

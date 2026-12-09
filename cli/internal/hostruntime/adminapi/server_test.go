@@ -56,7 +56,18 @@ func (f *fakeSupervisor) RecipeRemove(context.Context) error { return f.record(O
 func (f *fakeSupervisor) SetChannel(context.Context, SetChannelArgs) error {
 	return f.record(OpSetChannel)
 }
+func (f *fakeSupervisor) KeepAwake(context.Context, KeepAwakeArgs) error {
+	return f.record(OpKeepAwake)
+}
+func (f *fakeSupervisor) SSHAuthorizedKeys(context.Context, SSHAuthorizedKeysArgs) error {
+	return f.record(OpSSHAuthorizedKeys)
+}
+func (f *fakeSupervisor) UpdateSettings(context.Context, UpdateSettingsArgs) error {
+	return f.record(OpUpdateSettings)
+}
 func (f *fakeSupervisor) LoginUser() string { return "alice" }
+
+const testSSHKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHFE5lg/pEUmq1vtKZyeC0wZMfuxEabYY6HlEj0Df1A1 alice@example"
 
 func validArgs(op Op) json.RawMessage {
 	switch op {
@@ -66,6 +77,12 @@ func validArgs(op Op) json.RawMessage {
 		return json.RawMessage(`{"token":"pbr_abc"}`)
 	case OpSetChannel:
 		return json.RawMessage(`{"channel":"beta"}`)
+	case OpKeepAwake:
+		return json.RawMessage(`{"on":true,"reason":"ssh session"}`)
+	case OpSSHAuthorizedKeys:
+		return json.RawMessage(`{"keys":["` + testSSHKey + `"],"principal":"alice"}`)
+	case OpUpdateSettings:
+		return json.RawMessage(`{"enabled":false,"local_time":"03:30"}`)
 	}
 	return nil
 }
@@ -110,6 +127,13 @@ func TestArgumentsAreBoundedBeforeTheSupervisor(t *testing.T) {
 		"long token":      {Op: OpRecipeBind, Args: json.RawMessage(`{"token":"` + strings.Repeat("a", 4<<10+1) + `"}`)},
 		"channel url":     {Op: OpSetChannel, Args: json.RawMessage(`{"channel":"https://evil"}`)},
 		"args not object": {Op: OpReset, Args: json.RawMessage(`[1]`)},
+		"long reason":     {Op: OpKeepAwake, Args: json.RawMessage(`{"on":true,"reason":"` + strings.Repeat("r", 201) + `"}`)},
+		"not a key":       {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["ssh-ed25519 notbase64"],"principal":"alice"}`)},
+		"two keys in one": {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["` + testSSHKey + `\n` + testSSHKey + `"],"principal":"alice"}`)},
+		"too many keys":   {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":[` + strings.TrimSuffix(strings.Repeat(`"`+testSSHKey+`",`, 65), ",") + `],"principal":"alice"}`)},
+		"no principal":    {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["` + testSSHKey + `"]}`)},
+		"bad time":        {Op: OpUpdateSettings, Args: json.RawMessage(`{"local_time":"3am"}`)},
+		"empty settings":  {Op: OpUpdateSettings, Args: json.RawMessage(`{}`)},
 	}
 	for name, request := range cases {
 		sup := &fakeSupervisor{}

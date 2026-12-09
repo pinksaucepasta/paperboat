@@ -248,8 +248,37 @@ func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMes
 			return nil, badRequest("the update channel must be stable or beta")
 		}
 		return nil, sup.SetChannel(ctx, args)
+	case OpKeepAwake:
+		var args KeepAwakeArgs
+		if err := decodeValidated(request.Args, &args); err != nil {
+			return nil, err
+		}
+		return nil, sup.KeepAwake(ctx, args)
+	case OpSSHAuthorizedKeys:
+		var args SSHAuthorizedKeysArgs
+		if err := decodeValidated(request.Args, &args); err != nil {
+			return nil, err
+		}
+		return nil, sup.SSHAuthorizedKeys(ctx, args)
+	case OpUpdateSettings:
+		var args UpdateSettingsArgs
+		if err := decodeValidated(request.Args, &args); err != nil {
+			return nil, err
+		}
+		return nil, sup.UpdateSettings(ctx, args)
 	}
 	return nil, badRequest("unknown admin operation")
+}
+
+// decodeValidated decodes args and runs their Validate before any supervisor call.
+func decodeValidated(raw json.RawMessage, target interface{ Validate() error }) error {
+	if err := decodeArgs(raw, target); err != nil {
+		return err
+	}
+	if err := target.Validate(); err != nil {
+		return badRequest(err.Error())
+	}
+	return nil
 }
 
 type badRequestError struct{ message string }

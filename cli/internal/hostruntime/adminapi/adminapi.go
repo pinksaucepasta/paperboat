@@ -25,13 +25,16 @@ const (
 	// Anyone.
 	OpStatus Op = "status"
 	// Login user or administrator.
-	OpOnline      Op = "online"       // start the host child and clear root/offline (pb service start)
-	OpOffline     Op = "offline"      // stop the host child, write root/offline (pb service stop)
-	OpRestartHost Op = "restart-host" // stop and start the host child (doctor --repair, after sign-in)
-	OpReset       Op = "reset"        // stop host child, wipe user/ (keeps root/install.json), start again
-	OpRepair      Op = "repair"       // re-create directories/ownership, restart host child
-	OpUpdateNow   Op = "update-now"   // check for the signed release now and apply it (no caller-supplied source)
-	OpUpdateState Op = "update-state" // last update result, current/previous version
+	OpOnline            Op = "online"              // start the host child and clear root/offline (pb service start)
+	OpOffline           Op = "offline"             // stop the host child, write root/offline (pb service stop)
+	OpRestartHost       Op = "restart-host"        // stop and start the host child (doctor --repair, after sign-in)
+	OpReset             Op = "reset"               // stop host child, wipe user/ (keeps root/install.json), start again
+	OpRepair            Op = "repair"              // re-create directories/ownership, restart host child
+	OpUpdateNow         Op = "update-now"          // check for the signed release now and apply it (no caller-supplied source)
+	OpUpdateState       Op = "update-state"        // last update result, current/previous version
+	OpKeepAwake         Op = "keep-awake"          // the host child hands over the availability policy it resolved
+	OpSSHAuthorizedKeys Op = "ssh-authorized-keys" // PaperboatSshd's authorized keys (Windows; Unix: unavailable)
+	OpUpdateSettings    Op = "update-settings"     // automatic updates on/off, maintenance time (never a source)
 	// Administrator (root; SYSTEM or an elevated Administrators member on Windows) only.
 	OpUninstall    Op = "uninstall"     // stop both children and stop restarting them, then answer; the root CLI then runs hostinstall.Uninstall
 	OpSetUser      Op = "set-user"      // change the login user: stop children, chown user/, record, start
@@ -53,6 +56,7 @@ const (
 var Required = map[Op]Role{
 	OpStatus: RoleOther, OpUpdateState: RoleOther,
 	OpOnline: RoleUser, OpOffline: RoleUser, OpRestartHost: RoleUser, OpReset: RoleUser, OpRepair: RoleUser, OpUpdateNow: RoleUser,
+	OpKeepAwake: RoleUser, OpSSHAuthorizedKeys: RoleUser, OpUpdateSettings: RoleUser,
 	OpUninstall: RoleAdmin, OpSetUser: RoleAdmin, OpRecipeBind: RoleAdmin, OpRecipeRemove: RoleAdmin, OpSetChannel: RoleAdmin,
 }
 
@@ -89,6 +93,25 @@ type RecipeBindArgs struct {
 
 type SetChannelArgs struct {
 	Channel string `json:"channel"`
+}
+
+// KeepAwakeArgs: Reason is at most 200 bytes.
+type KeepAwakeArgs struct {
+	On     bool   `json:"on"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// UpdateSettingsArgs changes only what is set. LocalTime is HH:MM; rootupdate validates it.
+type UpdateSettingsArgs struct {
+	Enabled   *bool  `json:"enabled,omitempty"`
+	LocalTime string `json:"local_time,omitempty"`
+}
+
+// SSHAuthorizedKeysArgs: at most 64 keys of at most 8 KiB, each an SSH public key; Principal names the account.
+type SSHAuthorizedKeysArgs struct {
+	Keys      []string `json:"keys"`
+	Principal string   `json:"principal"`
+	Revoked   []string `json:"revoked,omitempty"`
 }
 
 type ResetArgs struct {
@@ -133,6 +156,9 @@ type Supervisor interface {
 	RecipeBind(ctx context.Context, args RecipeBindArgs) error
 	RecipeRemove(ctx context.Context) error
 	SetChannel(ctx context.Context, args SetChannelArgs) error
+	KeepAwake(ctx context.Context, args KeepAwakeArgs) error
+	SSHAuthorizedKeys(ctx context.Context, args SSHAuthorizedKeysArgs) error
+	UpdateSettings(ctx context.Context, args UpdateSettingsArgs) error
 	LoginUser() string
 }
 
