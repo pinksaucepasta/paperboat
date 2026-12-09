@@ -344,6 +344,8 @@ func (p *sshPlatform) ReconcileSSHAuthorizedKeys(_ context.Context, keys []strin
 // OpSSHAuthorizedKeys goes to a platform that keeps sshd's keys (Windows) after the bounds check; others answer
 // unavailable. OpUpdateSettings is root-only.
 func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
+	// The test's root/update is this user's, not root's: user mode trusts it as an install's root-owned one.
+	t.Setenv(usermode.Env, "1")
 	platform := &sshPlatform{fakePlatform: &fakePlatform{root: true}}
 	d := testPaperboatd(t, platform.fakePlatform)
 	d.platform = platform
@@ -370,6 +372,9 @@ func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
 	}
 	if err := plain.UpdateSettings(context.Background(), adminapi.UpdateSettingsArgs{Enabled: &enabled}); err != nil {
 		t.Fatal(err)
+	}
+	if saved, err := rootupdate.LoadSettings(true); err != nil || saved.Enabled {
+		t.Fatalf("saved settings = %+v, %v; want automatic updates off", saved, err)
 	}
 }
 
