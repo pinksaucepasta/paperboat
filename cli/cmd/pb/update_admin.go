@@ -198,7 +198,8 @@ func adminUpdateFrom(command *cobra.Command, input string) error {
 	if _, err := os.Stat(path); err != nil {
 		return commandRejection{reason: commandRejectUpdateSource}
 	}
-	args, _ := json.Marshal(adminapi.UpdateFromArgs{Path: path})
+	force, _ := command.Flags().GetBool("force")
+	args, _ := json.Marshal(adminapi.UpdateFromArgs{Path: path, Force: force})
 	ctx, cancel := context.WithTimeout(command.Context(), 17*time.Minute+30*time.Second)
 	defer cancel()
 	response, err := adminDo(ctx, adminapi.Request{Op: adminapi.OpUpdateFrom, Args: args})
