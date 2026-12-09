@@ -37,7 +37,7 @@ pb team create <team> [flags]
       --interval string         billing interval: month or year (default "month")
       --json                    print canonical JSON
       --no-wait                 print the Checkout link and return without waiting for payment
-      --seats int               seats to buy, including the owner's (the server sets the maximum, 10000 today) (default 1)
+      --seats int               seats to buy, including the owner's (default 1)
       --wait-timeout duration   how long to wait for payment before returning (default 15m0s)
 ```
 

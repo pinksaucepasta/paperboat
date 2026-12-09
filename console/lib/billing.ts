@@ -26,6 +26,9 @@ export type BillingWorkspace = components["schemas"]["BillingWorkspace"] & {
 /** "10,000": a cap or count, grouped the same way everywhere in billing text. */
 export const formatCount = (count: number) => count.toLocaleString("en-US")
 
+/** "2 of 10 seats used": seats bought and used, never the product's seat cap (an internal bound, not a plan fact). */
+export const seatsUsedLabel = (used: number, bought: number) => `${formatCount(used)} of ${formatCount(bought)} seats used`
+
 /** "6 of 1,000", "6 · Unlimited", or "6 · Unlimited (your own edges)" when the workspace runs its own edges. */
 export const formatLimit = ({ used, limit, granted, self_hosted }: Limit) =>
   limit === null

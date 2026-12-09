@@ -197,7 +197,7 @@ func teamCreateCommand() *cobra.Command {
 		timeout, _ := c.Flags().GetDuration("wait-timeout")
 		return waitForPaidTeam(c, client, args[0], timeout, jsonOutput)
 	}}
-	c.Flags().Int("seats", 1, "seats to buy, including the owner's (the server sets the maximum, 10000 today)")
+	c.Flags().Int("seats", 1, "seats to buy, including the owner's")
 	c.Flags().String("interval", "month", "billing interval: month or year")
 	c.Flags().Bool("accept-terms", false, "agree to the no-refund terms the command prints; required to pay")
 	c.Flags().Bool("no-wait", false, "print the Checkout link and return without waiting for payment")
