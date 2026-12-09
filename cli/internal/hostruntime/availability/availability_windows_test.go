@@ -2,8 +2,6 @@ package availability
 
 import (
 	"context"
-	"errors"
-	"strings"
 	"testing"
 	"time"
 )
