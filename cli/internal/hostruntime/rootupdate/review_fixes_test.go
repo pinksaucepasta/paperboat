@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -214,11 +215,14 @@ func TestHostThatFailsAfterReadyRollsBack(t *testing.T) {
 	h.waitExit()
 	next := h.deps
 	next.Version = newVersion
-	started := time.Now()
-	ready := func(context.Context) bool { return time.Since(started) < 15*time.Millisecond }
+	calls := 0
+	ready := func(context.Context) bool { calls++; return calls <= 3 } // ready, then gone inside the window
 	err := New(next).ConfirmOrRollback(context.Background(), ready)
 	if !errors.Is(err, ErrRolledBack) {
 		t.Fatalf("err = %v", err)
+	}
+	if last, _ := readLast(); last == nil || !strings.Contains(last.Error, "stopped within") {
+		t.Fatalf("rolled back for another reason than the stability window: %+v", last)
 	}
 	if got := h.read(h.binary); got != "old binary" {
 		t.Fatalf("binary = %q", got)
@@ -288,4 +292,57 @@ func TestStateShowsTheSchedulersChecks(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+// An orderly stop inside the stability window (not only before ready) resets the start count and rolls nothing back.
+func TestOrderlyStopInsideTheStabilityWindowKeepsTheUpdate(t *testing.T) {
+	h := setup(t, oldVersion)
+	if _, err := New(h.deps).Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	next := h.deps
+	next.Version = newVersion
+	if err := New(next).EarlyStart(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	calls := 0
+	err := New(next).ConfirmOrRollback(ctx, func(context.Context) bool {
+		if calls++; calls == 3 {
+			cancel()
+		}
+		return true
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+	if pending, _ := readPending(); pending == nil || pending.Starts != 0 {
+		t.Fatalf("pending after the stop = %+v", pending)
+	}
+	if got := h.read(h.binary); got != "new binary bytes" {
+		t.Fatalf("binary = %q", got)
+	}
+}
+
+// Confirmation started before Run installed the updater waits for it: a rollback needs Run's Restart.
+func TestConfirmUsesTheUpdaterRunInstalls(t *testing.T) {
+	h := setup(t, oldVersion)
+	if _, err := New(h.deps).Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	next := h.deps
+	next.Version = newVersion
+	t.Cleanup(func() { current.Store(nil) })
+	current.Store(nil)
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		current.Store(New(next))
+	}()
+	err := ConfirmOrRollback(context.Background(), func(context.Context) bool { return false })
+	if !errors.Is(err, ErrRolledBack) || errors.Is(err, ErrNoRestart) {
+		t.Fatalf("err = %v (a default updater has no Restart)", err)
+	}
+	h.waitExit()
 }

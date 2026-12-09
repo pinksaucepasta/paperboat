@@ -56,6 +56,7 @@ const (
 	// build go through the same ConfirmOrRollback).
 	defaultStabilityWindow = time.Minute
 	defaultStabilityPoll   = 250 * time.Millisecond
+	installWait            = 5 * time.Second // how long ConfirmOrRollback waits for Run to install the updater
 	manualTimeout          = 15 * time.Minute
 	restartDelay           = time.Second // lets the admin answer to OpUpdateNow reach the CLI before the restart
 	readyCallTimeout       = 10 * time.Second
@@ -224,7 +225,17 @@ func State() (json.RawMessage, error) { return currentOrDefault().State() }
 // started. ready reports the host child's "ready" line on the supervisor pipe (work socket listening). Call it after
 // Run has installed the updater (or pass the same Deps to New) so it can restart.
 func ConfirmOrRollback(ctx context.Context, ready func(context.Context) bool) error {
-	return currentOrDefault().ConfirmOrRollback(ctx, ready)
+	return waitCurrent(ctx).ConfirmOrRollback(ctx, ready)
+}
+
+// waitCurrent is the updater Run installs: paperboatd starts Run and the confirmation side by side, and the confirmation
+// must use Run's updater (its Restart, and the one lock apply shares with it), not a default made a moment too early.
+func waitCurrent(ctx context.Context) *Updater {
+	deadline := time.Now().Add(installWait)
+	for current.Load() == nil && time.Now().Before(deadline) && ctx.Err() == nil {
+		time.Sleep(10 * time.Millisecond)
+	}
+	return currentOrDefault()
 }
 
 // EarlyStart is called first thing in `pb daemon` (before the install record, sockets or children). It counts the
