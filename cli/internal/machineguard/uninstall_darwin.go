@@ -9,18 +9,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/pem"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"time"
-
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 )
 
 func cleanupHistoricalTrust(ctx context.Context, cfg Config) error {
