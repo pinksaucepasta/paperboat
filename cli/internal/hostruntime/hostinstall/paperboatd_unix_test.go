@@ -52,7 +52,15 @@ func testHost(t *testing.T, platform string) (unixHost, *[]string) {
 		unitPath:  filepath.Join(root, "units", "paperboatd.service"),
 		readyWait: time.Second,
 		now:       func() time.Time { return time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC) },
-		ensure:    statedir.Ensure,
+		// statedir.Ensure (P1) needs root; its own tests cover it. The installer only needs the layout to exist.
+		ensure: func(statedir.Install) error {
+			for _, dir := range []string{statedir.RootDir(), statedir.ConfigDir(), statedir.RuntimeDir(), filepath.Dir(statedir.WorkSocket())} {
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
 		// The fake source is a script: readSuppliedExecutable has its own tests.
 		readExecutable: func(path string, _ int, _ installsource.Source) ([]byte, error) { return os.ReadFile(path) },
 		readInstall: func() (statedir.Install, error) {

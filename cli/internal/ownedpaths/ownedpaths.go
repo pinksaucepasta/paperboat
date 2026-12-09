@@ -92,6 +92,8 @@ func ForRoot(directory string) Tree {
 		return union(app, hostRuntime, profile) // also a --state-root or profile directory of that name
 	case "credentials":
 		return union(profile, hostRuntime)
+	case "config":
+		return app // statedir.ConfigDir() (<base>/user/config) holds what <config>/paperboat held
 	}
 	if child, ok := app.Child(name); ok && child != nil && name != "runtime" {
 		return child
