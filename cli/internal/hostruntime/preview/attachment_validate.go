@@ -2,6 +2,7 @@ package preview
 
 import (
 	"bytes"
+	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
 
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -32,6 +33,20 @@ func validateAttachmentTarget(target LeaseTarget) error {
 	default:
 		return fmt.Errorf("%w: unsupported attachment target scheme", ErrAttachmentBinding)
 	}
+}
+
+// edgeTunnelEndpoint reports whether value is an edge carrier tunnel entry (scheme wss) and returns it when
+// carriertunnel.ParseURL accepts it for the edge target. An unusable one is ignored rather than refused: it costs only
+// the tunnel path, never the direct ones.
+func edgeTunnelEndpoint(value string) (tunnel bool, usable string) {
+	parsed, err := url.Parse(value)
+	if err != nil || !strings.EqualFold(parsed.Scheme, "wss") {
+		return false, ""
+	}
+	if _, target, err := carriertunnel.ParseURL(value); err != nil || target != carriertunnel.TargetEdge {
+		return true, ""
+	}
+	return true, value
 }
 
 func validateAttachmentEndpoint(value string, edge bool) error {
