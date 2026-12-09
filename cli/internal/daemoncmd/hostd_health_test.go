@@ -2,14 +2,9 @@ package daemoncmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
 	"time"
-
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 )
 
 func fakeHostd(dial func() error, ask func() (string, error)) hostdTarget {
