@@ -204,6 +204,8 @@ type Config struct {
 	// is usually one the next signed network knows.
 	RequestRefresh func()
 	MeterIncoming  func(net.Conn, MeterBinding) net.Conn
+	// DenyIncoming records a refused incoming stream in the host's flow log (Session.Deny).
+	DenyIncoming func(DeniedStream)
 	// AdmitOffline records and gates sessions started without Paperboat; nil refuses them all.
 	AdmitOffline func(context.Context, OfflineAdmission) error
 	// Inbound, when set, admits every completed inbound handshake (InboundWatchdog.Admit).
@@ -218,6 +220,7 @@ type Owner struct {
 	requestRefresh   func()
 	refreshRequested atomic.Int64 // unix nanoseconds of the last scope-refusal refresh request
 	meterIncoming    func(net.Conn, MeterBinding) net.Conn
+	denyIncoming     func(DeniedStream)
 	admitOffline     func(context.Context, OfflineAdmission) error
 	inbound          *InboundWatchdog
 	ctx              context.Context
@@ -241,7 +244,7 @@ func NewOwner(config Config) (*Owner, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Owner{authority: config.Authority, tls: config.TLS.Clone(), observe: config.Observe, refreshAuthority: config.RefreshAuthority, requestRefresh: config.RequestRefresh, meterIncoming: config.MeterIncoming, admitOffline: config.AdmitOffline, inbound: config.Inbound, ctx: ctx, cancel: cancel, sessions: make(map[*Session]struct{})}, nil
+	return &Owner{authority: config.Authority, tls: config.TLS.Clone(), observe: config.Observe, refreshAuthority: config.RefreshAuthority, requestRefresh: config.RequestRefresh, meterIncoming: config.MeterIncoming, denyIncoming: config.DenyIncoming, admitOffline: config.AdmitOffline, inbound: config.Inbound, ctx: ctx, cancel: cancel, sessions: make(map[*Session]struct{})}, nil
 }
 
 func (o *Owner) emit(event Event) {

@@ -50,13 +50,14 @@ func (c *OfflineConn) CloseWrite() error {
 // acceptOffline decides an offline header with the same scope check as an online one, with the
 // host itself as the resource: Allows(peer, self, capability, "accept"). The host's admitOffline
 // records the decision first (audit fails closed) and may refuse, e.g. when its backlog is full.
-func (s *Session) acceptOffline(ctx context.Context, connection net.Conn, header streamauth.Header, capability string) (net.Conn, error) {
+// A refusal also returns its flow-log reason.
+func (s *Session) acceptOffline(ctx context.Context, connection net.Conn, header streamauth.Header, capability string) (net.Conn, string, error) {
 	if s.owner.admitOffline == nil {
-		return nil, ErrOfflineRefused
+		return nil, DenyUnavailable, ErrOfflineRefused
 	}
 	self, err := s.owner.authority.Self()
 	if err != nil {
-		return nil, errors.Join(tailnet.ErrAdmission, err)
+		return nil, DenyUnavailable, errors.Join(tailnet.ErrAdmission, err)
 	}
 	allowed := s.owner.authority.Allows(s.peerID, self.MachineID, capability, "accept")
 	if !allowed && s.owner.refreshAuthority != nil {
@@ -71,16 +72,20 @@ func (s *Session) acceptOffline(ctx context.Context, connection net.Conn, header
 		streamauth.WriteSSHRefusal(connection, "no_access") // managedssh.RefusedNoAccess: pb says so, not OpenSSH
 	}
 	if err := s.owner.admitOffline(ctx, OfflineAdmission{Peer: s.binding, Header: header, Capability: capability, Allowed: allowed}); err != nil {
-		return nil, errors.Join(ErrOfflineRefused, err)
+		reason := DenyUnavailable
+		if !allowed {
+			reason = DenyScope
+		}
+		return nil, reason, errors.Join(ErrOfflineRefused, err)
 	}
 	if !allowed {
-		return nil, tailnet.ErrAdmission
+		return nil, DenyScope, tailnet.ErrAdmission
 	}
 	scoped, err := s.bindScope(newLimitedConn(connection, header.MaximumBytes), self.MachineID, capability, "accept", time.Unix(header.DeadlineUnix, 0))
 	if err != nil {
-		return nil, err
+		return nil, DenyScope, err
 	}
-	return &OfflineConn{Conn: s.MeterIncoming(scoped, header, self.MachineID, false), peer: s.binding, header: header}, nil
+	return &OfflineConn{Conn: s.MeterIncoming(scoped, header, self.MachineID, false), peer: s.binding, header: header}, "", nil
 }
 
 // OpenOffline asks the host to start a session from its own signed scopes. The client holds no
