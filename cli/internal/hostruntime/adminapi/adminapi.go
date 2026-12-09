@@ -107,11 +107,10 @@ type UpdateSettingsArgs struct {
 	LocalTime string `json:"local_time,omitempty"`
 }
 
-// SSHAuthorizedKeysArgs: at most 64 keys of at most 8 KiB, each an SSH public key; Principal names the account.
+// SSHAuthorizedKeysArgs: at most 64 keys of at most 8 KiB, each an SSH public key (the whole set; it replaces the
+// previous one).
 type SSHAuthorizedKeysArgs struct {
-	Keys      []string `json:"keys"`
-	Principal string   `json:"principal"`
-	Revoked   []string `json:"revoked,omitempty"`
+	Keys []string `json:"keys"`
 }
 
 type ResetArgs struct {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/spf13/cobra"
 )
 
@@ -75,6 +76,20 @@ func TestServiceCommandsRejectCompetingOwnerFlags(t *testing.T) {
 		command.SetArgs([]string{action, "--service-name", "other"})
 		if err := command.ExecuteContext(t.Context()); err == nil {
 			t.Fatalf("%s accepted arbitrary service owner", action)
+		}
+	}
+}
+
+// pb service status --json keeps a machine-readable state that install and smoke checks compare.
+func TestStatusStateIsTheMachineEnum(t *testing.T) {
+	for want, status := range map[string]adminapi.Status{
+		"stopped":  {Online: false, HostRunning: true, HostReady: true},
+		"running":  {Online: true, HostRunning: true, HostReady: true},
+		"starting": {Online: true, HostRunning: true},
+		"degraded": {Online: true},
+	} {
+		if got := StatusState(status); got != want {
+			t.Fatalf("%+v: %q, want %q", status, got, want)
 		}
 	}
 }

@@ -69,16 +69,18 @@ func serviceStatusCommand() *cobra.Command {
 		defer cancel()
 		status, err := AdminStatus(ctx)
 		if errors.Is(err, adminapi.ErrUnavailable) {
-			return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "status": "not running", "running": false},
-				"Paperboat status: the Paperboat service is not running on this computer")
+			return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "status": "not-running", "running": false,
+				"message": "the Paperboat service is not running on this computer"},
+				"Paperboat service status: not-running (the Paperboat service is not running on this computer)")
 		}
 		if err != nil {
 			return err
 		}
-		state := StatusSentence(status)
-		return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "status": state, "running": true, "online": status.Online,
-			"host_running": status.HostRunning, "host_ready": status.HostReady, "sessions": status.Sessions, "login_user": status.LoginUser,
-			"stopped_by_owner": !status.Online, "version": status.Version}, "Paperboat status: "+state)
+		state, message := StatusState(status), StatusSentence(status)
+		return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "status": state, "message": message, "running": true,
+			"online": status.Online, "host_running": status.HostRunning, "host_ready": status.HostReady, "sessions": status.Sessions,
+			"login_user": status.LoginUser, "stopped_by_owner": !status.Online, "version": status.Version},
+			"Paperboat service status: "+state+" ("+message+")")
 	}
 	cmd.Flags().Bool("json", false, "print JSON")
 	return cmd
@@ -98,6 +100,20 @@ func StatusSentence(status adminapi.Status) string {
 		return "starting"
 	default:
 		return "online, but the host is not running; run `pb doctor --repair`"
+	}
+}
+
+// StatusState is the machine-readable state scripts compare: running, starting, stopped (by its owner) or degraded.
+func StatusState(status adminapi.Status) string {
+	switch {
+	case !status.Online:
+		return "stopped"
+	case status.HostReady:
+		return "running"
+	case status.HostRunning:
+		return "starting"
+	default:
+		return "degraded"
 	}
 }
 

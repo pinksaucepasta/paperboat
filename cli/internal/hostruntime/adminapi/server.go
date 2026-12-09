@@ -33,14 +33,18 @@ const (
 	writeTimeout = 10 * time.Second
 )
 
-// opTimeout is the handler deadline per operation. update-now may wait for the host child to go idle (P7: up to
-// 30 minutes); uninstall, reset and set-user stop and start children.
+// maxConns bounds connections served at once; Accept waits for a free slot, so a flood of idle connections costs
+// at most maxConns goroutines, each held for readTimeout unless its caller passed the role check.
+const maxConns = 32
+
+// opTimeout is the handler deadline per operation. update-now waits for the host child to go idle (P7 bounds the
+// work at 15 minutes); uninstall, reset and set-user stop and start children.
 func opTimeout(op Op) time.Duration {
 	switch op {
 	case OpStatus, OpUpdateState:
 		return 10 * time.Second
 	case OpUpdateNow:
-		return 35 * time.Minute
+		return 17 * time.Minute
 	case OpUninstall, OpReset, OpSetUser, OpRecipeBind, OpRepair:
 		return 5 * time.Minute
 	default:
@@ -67,9 +71,17 @@ func Serve(ctx context.Context, listener net.Listener, sup Supervisor) error {
 		<-ctx.Done()
 		_ = listener.Close()
 	}()
+	slots := make(chan struct{}, maxConns)
+	ops := make(chan struct{}, 1)
 	for {
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			return nil
+		}
 		conn, err := listener.Accept()
 		if err != nil {
+			<-slots
 			if ctx.Err() != nil {
 				return nil
 			}
@@ -87,12 +99,13 @@ func Serve(ctx context.Context, listener net.Listener, sup Supervisor) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			serveConn(ctx, conn, sup)
+			defer func() { <-slots }()
+			serveConn(ctx, conn, sup, ops)
 		}()
 	}
 }
 
-func serveConn(ctx context.Context, conn net.Conn, sup Supervisor) {
+func serveConn(ctx context.Context, conn net.Conn, sup Supervisor, ops chan struct{}) {
 	defer conn.Close()
 	// Identity first: an unverifiable peer is dropped without reading its request.
 	role, err := connRole(conn)
@@ -104,7 +117,7 @@ func serveConn(ctx context.Context, conn net.Conn, sup Supervisor) {
 	if err != nil {
 		response = Response{Code: CodeBadRequest, Error: err.Error()}
 	} else {
-		response = handle(ctx, role, request, sup)
+		response = handle(ctx, role, request, sup, ops)
 	}
 	_ = conn.SetWriteDeadline(time.Now().Add(writeTimeout))
 	_ = writeMessage(conn, response)
@@ -165,7 +178,18 @@ func (l *limitedReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func handle(ctx context.Context, role Role, request Request, sup Supervisor) Response {
+// concurrent reports the operations that may run beside others: reads and the login user's small settings. Every
+// other operation holds ops until its handler returns, even after its caller was answered "not in time", so a reset
+// never runs beside a set-user or an uninstall.
+func concurrent(op Op) bool {
+	switch op {
+	case OpStatus, OpUpdateState, OpKeepAwake, OpSSHAuthorizedKeys, OpUpdateSettings:
+		return true
+	}
+	return false
+}
+
+func handle(ctx context.Context, role Role, request Request, sup Supervisor, ops chan struct{}) Response {
 	need, known := Required[request.Op]
 	if !known {
 		return Response{Code: CodeUnknownOp, Error: "unknown admin operation " + quoteOp(request.Op)}
@@ -179,8 +203,18 @@ func handle(ctx context.Context, role Role, request Request, sup Supervisor) Res
 		result json.RawMessage
 		err    error
 	}
+	if !concurrent(request.Op) {
+		select {
+		case ops <- struct{}{}:
+		case <-opCtx.Done():
+			return Response{Code: CodeFailed, Error: "the Paperboat service is busy with another change; retry in a moment"}
+		}
+	}
 	done := make(chan outcome, 1)
 	go func() {
+		if !concurrent(request.Op) {
+			defer func() { <-ops }()
+		}
 		result, err := dispatch(opCtx, request, sup)
 		done <- outcome{result, err}
 	}()
@@ -191,7 +225,7 @@ func handle(ctx context.Context, role Role, request Request, sup Supervisor) Res
 		}
 		return Response{OK: true, Result: out.result}
 	case <-opCtx.Done():
-		return Response{Code: CodeFailed, Error: "the Paperboat service did not finish " + string(request.Op) + " in time"}
+		return Response{Code: CodeFailed, Error: "the Paperboat service did not finish " + string(request.Op) + " in time; it may still be working, so check pb service status before you retry"}
 	}
 }
 

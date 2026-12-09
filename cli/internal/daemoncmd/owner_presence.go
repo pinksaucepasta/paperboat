@@ -3,6 +3,7 @@ package daemoncmd
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 )
@@ -10,6 +11,9 @@ import (
 // OwnerStopped reports whether the owner took this machine offline (`pb service stop`), from paperboatd's status.
 // Any failure to ask answers false: callers then behave as before.
 func OwnerStopped(ctx context.Context) bool {
+	// A wedged service must not hold up the command that asks (pb doctor runs this before its own budget).
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
 	status, err := AdminStatus(ctx)
 	return err == nil && !status.Online
 }

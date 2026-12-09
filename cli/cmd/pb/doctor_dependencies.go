@@ -6,14 +6,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
-	"github.com/spf13/cobra"
 )
 
 // doctorDependencies are the edges pb doctor reads that tests replace: the host service and machine guard live at
@@ -74,14 +74,7 @@ func readRunningMachineGuardStatus(ctx context.Context) (machineguard.RuntimeSta
 	return client.Status(ctx)
 }
 
-func localServiceInstalled(ctx context.Context) (bool, error) {
-	executable, err := os.Executable()
-	if err != nil {
-		return false, err
-	}
-	state, err := localdaemon.InspectSystemService(ctx, executable)
-	return state.Installed, err
-}
+func localServiceInstalled(context.Context) (bool, error) { return serviceInstalled() }
 
 // doctorMachineRecord asks outside any workspace, as the daemon's machine list does: scoped to the selected one,
 // the server answers 404 for a machine of another.
