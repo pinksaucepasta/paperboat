@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 )
 
@@ -36,6 +37,8 @@ func TestTerminalsSurviveAHostChildRestart(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(base) })
 	t.Cleanup(statedir.SetBaseForTest(base, filepath.Join(base, "run")))
+	// The test binary and its directories belong to this user, not root: user mode trusts them as an install would.
+	t.Setenv(usermode.Env, "1")
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	sessionsCtx, stopSessions := context.WithCancel(ctx)
