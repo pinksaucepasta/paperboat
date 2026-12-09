@@ -64,7 +64,7 @@ func TestMacMatchesIgnoresRetainedURLOnlyWhenProxyIsDisabled(t *testing.T) {
 		t.Fatalf("matched=%v err=%v", matched, err)
 	}
 
-	want, _ = json.Marshal(macState{Services: []macService{{Name: "Wi-Fi", URL: "http://127.0.0.1:17391/a.pac", Enabled: true}}})
+	want, _ = json.Marshal(macState{Services: []macService{{Name: "Wi-Fi", URL: "http://127.0.0.1:17391/proxy.pac", Enabled: true}}})
 	r = &scriptedRunner{outputs: [][]byte{[]byte("Wi-Fi\n"), []byte("URL: http://127.0.0.1:17391/b.pac\nEnabled: Yes\n")}}
 	matched, err = NewMacOSAdapter(r).Matches(context.Background(), want)
 	if err != nil || matched {
@@ -198,10 +198,11 @@ func TestManagerMacPartialRefreshRollbackAndExternalChange(t *testing.T) {
 	for _, external := range []bool{false, true} {
 		t.Run(map[bool]string{false: "rollback", true: "external"}[external], func(t *testing.T) {
 			ctx := context.Background()
-			prior := []macService{{Name: "Wi-Fi", URL: "http://127.0.0.1:17391/stale.pac", Enabled: true}, {Name: "Ethernet", URL: "http://prior.example/b", Enabled: false}}
+			prior := []macService{{Name: "Wi-Fi", URL: "http://127.0.0.1:17391/proxy.pac", Enabled: true}, {Name: "Ethernet", URL: "http://prior.example/b", Enabled: false}}
 			r := &macMutationRunner{services: append([]macService(nil), prior...)}
 			m, _ := New(filepath.Join(t.TempDir(), "j"), NewMacOSAdapter(r))
-			first, second := "http://127.0.0.1:17391/first.pac", "http://127.0.0.1:17391/second.pac"
+			// The guard only installs the first (its one URL); second exercises Manager.Refresh, which macOS never calls.
+			first, second := "http://127.0.0.1:17391/proxy.pac", "http://127.0.0.1:17391/second.pac"
 			if err := m.Install(ctx, first); err != nil {
 				t.Fatal(err)
 			}
@@ -245,11 +246,12 @@ func TestManagerMacInterruptedOriginalRestorationRecovery(t *testing.T) {
 	for _, external := range []bool{false, true} {
 		t.Run(map[bool]string{false: "recover", true: "external"}[external], func(t *testing.T) {
 			ctx := context.Background()
-			prior := []macService{{Name: "Wi-Fi", URL: "http://prior.example/a", Enabled: false}, {Name: "Ethernet", URL: "http://127.0.0.1:17391/stale.pac", Enabled: true}}
+			prior := []macService{{Name: "Wi-Fi", URL: "http://prior.example/a", Enabled: false}, {Name: "Ethernet", URL: "http://127.0.0.1:17391/proxy.pac", Enabled: true}}
 			r := &macMutationRunner{services: append([]macService(nil), prior...)}
 			path := filepath.Join(t.TempDir(), "j")
 			m, _ := New(path, NewMacOSAdapter(r))
-			first, second := "http://127.0.0.1:17391/first.pac", "http://127.0.0.1:17391/second.pac"
+			// The guard only installs the first (its one URL); second exercises Manager.Refresh, which macOS never calls.
+			first, second := "http://127.0.0.1:17391/proxy.pac", "http://127.0.0.1:17391/second.pac"
 			if err := m.Install(ctx, first); err != nil {
 				t.Fatal(err)
 			}
@@ -377,5 +379,38 @@ func TestManagerMacLeavesCompanyPACInPlace(t *testing.T) {
 	}
 	if strings.Count(log.String(), "\n") != 1 {
 		t.Fatalf("log=%q", log.String())
+	}
+}
+
+// Only the guard's exact URL is Paperboat's: a company agent may serve its PAC on the same loopback port.
+func TestManagerMacOwnsOnlyTheExactGuardPAC(t *testing.T) {
+	ctx := t.Context()
+	pac := "http://127.0.0.1:17391/proxy.pac"
+	prior := []macService{
+		{Name: "A", URL: "http://127.0.0.1:17391/company.pac", Enabled: true},
+		{Name: "B", URL: "http://user@127.0.0.1:17391/proxy.pac", Enabled: true},
+		{Name: "C", URL: "http://127.0.0.1:17391/proxy.pac?x=1", Enabled: true},
+		{Name: "D", URL: pac, Enabled: true},
+	}
+	r := &macMutationRunner{services: append([]macService(nil), prior...)}
+	adapter := NewMacOSAdapter(r)
+	var log bytes.Buffer
+	adapter.log = &log
+	m, _ := New(filepath.Join(t.TempDir(), "j"), adapter)
+	if err := m.Install(ctx, pac); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(r.services, prior) || r.written["A"] || r.written["B"] || r.written["C"] || !r.written["D"] {
+		t.Fatalf("services=%+v written=%v", r.services, r.written)
+	}
+	if got := log.String(); got != "private preview system proxy: company PAC left in place on A, B, C\n" {
+		t.Fatalf("log=%q", got)
+	}
+	r.written = nil
+	if err := m.Remove(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(r.services, prior) || r.written["A"] || r.written["B"] || r.written["C"] {
+		t.Fatalf("restore: services=%+v written=%v", r.services, r.written)
 	}
 }
