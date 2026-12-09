@@ -23,10 +23,13 @@ type Pagination struct {
 // UserMachine describes an enrolled machine. The control plane owns its lifecycle
 // and authorization; the CLI uses this metadata to select and manage it.
 type UserMachine struct {
-	Ownership    string   `json:"ownership"`
-	OwnerAccount string   `json:"owner_account,omitempty"`
-	OwnerTeamID  string   `json:"owner_team_id,omitempty"`
-	Permissions  []string `json:"permissions"`
+	Ownership    string `json:"ownership"`
+	OwnerAccount string `json:"owner_account,omitempty"`
+	// CAOwnerAccountID and CAOwnerEmail name the account the machine's managed-SSH CA set belongs to (UserMachine only).
+	CAOwnerAccountID string   `json:"ca_owner_account_id,omitempty"`
+	CAOwnerEmail     string   `json:"ca_owner_email,omitempty"`
+	OwnerTeamID      string   `json:"owner_team_id,omitempty"`
+	Permissions      []string `json:"permissions"`
 	// Tags are the machine's tags in the selected workspace's policy (tag:<name>).
 	Tags          []string `json:"tags,omitempty"`
 	CanManage     bool     `json:"can_manage"`
@@ -275,6 +278,13 @@ type UserMachinePage struct {
 func (c *Client) Me(ctx context.Context) (Me, error) {
 	var out Me
 	err := c.do(ctx, http.MethodGet, "/v1/me", nil, &out)
+	return out, err
+}
+
+// UserMachine fetches one machine, with the owner of its managed-SSH CA set.
+func (c *Client) UserMachine(ctx context.Context, machineID string) (UserMachine, error) {
+	var out UserMachine
+	err := c.do(ctx, http.MethodGet, "/v1/machines/"+url.PathEscape(machineID), nil, &out)
 	return out, err
 }
 

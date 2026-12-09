@@ -675,7 +675,7 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 			return d.rolledBack(rootupdate.ConfirmOrRollback(ctx, d.updateReady))
 		})
 		start("recipe ENV", func(ctx context.Context) error {
-			return recipeenv.Run(ctx, recipeenv.Deps{ControlURL: record.ControlURL})
+			return recipeenv.Run(ctx, recipeenv.Deps{ControlURL: record.ControlURL, BindOwner: d.recipeOwner})
 		})
 	}
 	<-hostDone

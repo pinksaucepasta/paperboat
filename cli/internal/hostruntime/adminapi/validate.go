@@ -25,13 +25,9 @@ func (a SSHAuthorizedKeysArgs) Validate() error {
 	return nil
 }
 
-// Validate takes a server account id: 1-128 letters, digits, '_' or '-'.
+// Validate takes an account id the server could have signed (wire.ValidAccountID).
 func (a BindOwnerArgs) Validate() error {
-	valid := a.AccountID != "" && len(a.AccountID) <= 128
-	for _, r := range a.AccountID {
-		valid = valid && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-')
-	}
-	if !valid {
+	if !wire.ValidAccountID(a.AccountID) {
 		return errors.New("name the Paperboat account that owns this machine")
 	}
 	return nil

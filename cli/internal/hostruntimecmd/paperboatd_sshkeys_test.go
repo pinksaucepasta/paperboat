@@ -127,7 +127,7 @@ func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
 	}
 	// Exploit B: the owner's newer set for another machine (this computer paired again) is accepted; the first
 	// machine's older set, missing a revocation, is not brought back by the detour.
-	repaired := authtest.CASet("m2", 1, 1, []string{ca}, revoked)
+	repaired := authtest.CASet("m2", 1, 1, []string{ca}, []string{"paperboat:user_a:session_a:m2"})
 	repaired.OwnerAccountID, repaired.IssuedAt = "owner", good.IssuedAt+1
 	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(repaired)}); err != nil {
 		t.Fatalf("the owner's re-paired machine: %v", err)
@@ -201,7 +201,7 @@ func TestPaperboatdSetUserAndUninstallForgetTheOwner(t *testing.T) {
 
 func TestPaperboatdBindOwnerChecksItsArguments(t *testing.T) {
 	d, _ := sshKeysTestPaperboatd(t)
-	for _, account := range []string{"", "user 1", strings.Repeat("a", 129), "../x"} {
+	for _, account := range []string{"", "user 1", strings.Repeat("a", 129), `a"b`, "a\nb"} {
 		if err := d.BindOwner(t.Context(), adminapi.BindOwnerArgs{AccountID: account}); err == nil {
 			t.Errorf("bound %q", account)
 		}
@@ -255,8 +255,9 @@ func TestPaperboatdIgnoresTheLoginUsersIdentityFiles(t *testing.T) {
 		t.Fatalf("the forged machine's set before any bind: %v", err)
 	}
 	bindTestOwner(t, d, "owner")
-	if err := d.SSHAuthorizedKeys(t.Context(), m2); !errors.Is(err, auth.ErrCASetWrongOwner) || platform.writes != 0 {
-		t.Fatalf("the forged machine's set after the bind: %v writes %d", err, platform.writes)
+	writes := platform.writes
+	if err := d.SSHAuthorizedKeys(t.Context(), m2); !errors.Is(err, auth.ErrCASetWrongOwner) || platform.writes != writes {
+		t.Fatalf("the forged machine's set after the bind: %v writes %d", err, platform.writes-writes)
 	}
 	if err := d.SSHAuthorizedKeys(t.Context(), ownedSet("owner", "m1", 2, 1, []string{ca}, nil)); err != nil {
 		t.Fatalf("the owner's set: %v", err)

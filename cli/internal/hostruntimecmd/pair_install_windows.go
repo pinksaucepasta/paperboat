@@ -9,6 +9,7 @@ package hostruntimecmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
@@ -44,6 +46,8 @@ var (
 	windowsRequireAdmin    = adminclient.RequireAdmin
 	windowsInstallService  = hostinstall.InstallService
 	windowsLoadIdentity    = enrollment.LoadRuntimeIdentity
+	windowsPairingOwner    = hostruntime.PairingOwner
+	windowsAdminCall       = adminapi.Call
 )
 
 // windowsInstallRequestFor builds the elevated install request for the account that ran pb. The login user is
@@ -85,6 +89,12 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 	if err != nil {
 		return err
 	}
+	// The account the token enrols into, from the server's signed statement about this very token, learnt before the
+	// token reaches the login user's process: it becomes the owner whose managed-SSH CA sets SYSTEM trusts.
+	owner, err := windowsPairingOwner(ctx, install.ControlURL, install.EnrollmentCredential)
+	if err != nil {
+		return fmt.Errorf("confirm the install command's account: %w", err)
+	}
 	installing := newPairStep(stderr, "Installing the Paperboat service...")
 	installing.spin()
 	err = windowsInstallService(ctx, install)
@@ -104,6 +114,10 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 	if err != nil {
 		return err
 	}
+	// The service answers by now (its host child enrolled); a set it refused meanwhile is offered again.
+	if err := bindWindowsOwner(ctx, owner.AccountID); err != nil {
+		return err
+	}
 	environment := newPairStep(stderr, "Setting up encrypted environment...")
 	environment.spin()
 	environmentErr := hostruntime.PreparePairEnvironment(ctx, statedir.RuntimeDir(), install.ControlURL, httptransport.Default())
@@ -113,6 +127,19 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 		ready = pairedReadyMessage
 	}
 	return reportPairEnvironment(stdout, environmentErr, ready)
+}
+
+// bindWindowsOwner names the account whose signed managed-SSH CA sets the service trusts (bind-owner, an
+// administrator's op sent from this elevated pb).
+func bindWindowsOwner(ctx context.Context, accountID string) error {
+	args, err := json.Marshal(adminapi.BindOwnerArgs{AccountID: accountID})
+	if err == nil {
+		_, err = windowsAdminCall(ctx, adminapi.Request{Op: adminapi.OpBindOwner, Args: args})
+	}
+	if err != nil {
+		return fmt.Errorf("Paperboat is installed, but managed SSH could not trust your account; run pb ssh trust in an elevated terminal: %w", err)
+	}
+	return nil
 }
 
 // waitWindowsEnrolled polls the host child's runtime identity until it exists (the host child enrolled) or the wait

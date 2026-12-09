@@ -12,17 +12,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
+	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
 
 // sshTrustCommand is `pb ssh trust`: on Windows SYSTEM writes PaperboatSshd's CAs and trusts only CA sets signed for
-// the account an administrator named (bind-owner). pb pair and recipe pairing name it; this names the signed-in
-// account by hand, after an administrator saw its email.
+// the account an administrator named (bind-owner). pb pair and recipe pairing name it; this names the owner the server
+// gives this machine's CA set, after an administrator saw its email.
 func sshTrustCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "trust",
@@ -39,7 +39,7 @@ func sshTrustCommand() *cobra.Command {
 var (
 	sshTrustWindows  = runtime.GOOS == "windows"
 	sshTrustElevated = elevation.IsCurrentProcessElevated
-	sshTrustAccount  = signedInAccount
+	sshTrustAccount  = caSetOwner
 )
 
 func actionSSHTrust(command *cobra.Command, _ []string) error {
@@ -51,7 +51,7 @@ func actionSSHTrust(command *cobra.Command, _ []string) error {
 	}
 	ctx, cancel := context.WithTimeout(command.Context(), time.Minute)
 	defer cancel()
-	me, err := sshTrustAccount(ctx, command)
+	owner, err := sshTrustAccount(ctx, command)
 	if err != nil {
 		return err
 	}
@@ -59,13 +59,13 @@ func actionSSHTrust(command *cobra.Command, _ []string) error {
 	yes, _ := command.Flags().GetBool("yes")
 	account, _ := command.Flags().GetString("account")
 	switch {
-	case yes && strings.TrimSpace(account) != me.ID:
-		return localArgumentError("pb ssh trust --yes needs --account " + me.ID + " (the signed-in account " + me.Email + "); nothing was trusted")
+	case yes && strings.TrimSpace(account) != owner.ID:
+		return localArgumentError("pb ssh trust --yes needs --account " + owner.ID + " (" + owner.Email + ", the owner of this machine's managed SSH); nothing was trusted")
 	case !yes:
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
 			return localArgumentError("pb ssh trust asks for confirmation; outside a terminal pass --yes --account <id>")
 		}
-		fmt.Fprintf(command.ErrOrStderr(), "Managed SSH on %s will trust certificates for %s (account %s).\nContinue? [y/N] ", host, me.Email, me.ID)
+		fmt.Fprintf(command.ErrOrStderr(), "Managed SSH on %s will trust certificates for %s (account %s).\nContinue? [y/N] ", host, owner.Email, owner.ID)
 		answer, readErr := bufio.NewReader(command.InOrStdin()).ReadString('\n')
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
 			return readErr
@@ -74,42 +74,49 @@ func actionSSHTrust(command *cobra.Command, _ []string) error {
 			return errors.New("nothing was trusted")
 		}
 	}
-	args, err := json.Marshal(adminapi.BindOwnerArgs{AccountID: me.ID})
+	args, err := json.Marshal(adminapi.BindOwnerArgs{AccountID: owner.ID})
 	if err != nil {
 		return err
 	}
 	if _, err := adminDo(ctx, adminapi.Request{Op: adminapi.OpBindOwner, Args: args}); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(command.OutOrStdout(), "Managed SSH on %s now trusts %s.\n", host, me.Email)
+	_, err = fmt.Fprintf(command.OutOrStdout(), "Managed SSH on %s now trusts %s.\n", host, owner.Email)
 	return err
 }
 
-// signedInAccount asks the server this computer's Paperboat uses (root's install record, which only an administrator
-// writes) who the signed-in session is. A session for another server is refused: the user's own config must not choose
-// where the account comes from.
-func signedInAccount(ctx context.Context, command *cobra.Command) (api.Me, error) {
+// caSetOwner asks the server this computer's Paperboat uses (root's install record, which only an administrator
+// writes) whose managed-SSH CA set this machine gets: its owner account and email. A session for another server is
+// refused: the user's own config must not choose where the account comes from. The person approving reads the email.
+func caSetOwner(ctx context.Context, command *cobra.Command) (caOwner, error) {
 	install, err := statedir.ReadInstall()
 	if err != nil {
-		return api.Me{}, fmt.Errorf("read this computer's Paperboat install: %w", err)
+		return caOwner{}, fmt.Errorf("read this computer's Paperboat install: %w", err)
 	}
 	d, err := buildDeps(actionContext(command, nil))
 	if err != nil {
-		return api.Me{}, err
+		return caOwner{}, err
 	}
 	if strings.TrimRight(d.cfg.ServerURL, "/") != strings.TrimRight(install.ControlURL, "/") {
-		return api.Me{}, localArgumentError("you are signed in to " + d.cfg.ServerURL + ", but this computer's Paperboat uses " + install.ControlURL + "; sign in there first")
+		return caOwner{}, localArgumentError("you are signed in to " + d.cfg.ServerURL + ", but this computer's Paperboat uses " + install.ControlURL + "; sign in there first")
+	}
+	machineID, err := configuredMachineID()
+	if err != nil {
+		return caOwner{}, err
 	}
 	client, err := backendForCommand(command)
 	if err != nil {
-		return api.Me{}, err
+		return caOwner{}, err
 	}
-	me, err := client.Me(ctx)
+	machine, err := client.UserMachine(ctx, machineID)
 	if err != nil {
-		return api.Me{}, friendlyCommandError(err)
+		return caOwner{}, friendlyCommandError(err)
 	}
-	if me.ID == "" || me.Email == "" {
-		return api.Me{}, errors.New("the server did not name the signed-in account")
+	if !wire.ValidAccountID(machine.CAOwnerAccountID) || machine.CAOwnerEmail == "" {
+		return caOwner{}, errors.New("the server did not name the owner of this machine's managed SSH")
 	}
-	return me, nil
+	return caOwner{ID: machine.CAOwnerAccountID, Email: machine.CAOwnerEmail}, nil
 }
+
+// caOwner is the account (and its email) whose managed-SSH CA set this machine gets.
+type caOwner struct{ ID, Email string }

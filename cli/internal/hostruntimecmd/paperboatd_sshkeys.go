@@ -142,6 +142,15 @@ func (d *paperboatd) BindOwner(ctx context.Context, args adminapi.BindOwnerArgs)
 	return nil
 }
 
+// recipeOwner is recipe-bind's owner step: the recipe session root started names the account. Where sshd reads the
+// login user's own files (Unix) there is nothing to pin.
+func (d *paperboatd) recipeOwner(ctx context.Context, accountID string) error {
+	if _, ok := d.platform.(supervisor.SSHKeys); !ok {
+		return nil
+	}
+	return d.BindOwner(ctx, adminapi.BindOwnerArgs{AccountID: accountID})
+}
+
 func readCASetPin() (auth.CASetRecord, error) {
 	data, err := statedir.ReadRootFile(caSetAppliedFile(), 4<<10)
 	if errors.Is(err, os.ErrNotExist) {

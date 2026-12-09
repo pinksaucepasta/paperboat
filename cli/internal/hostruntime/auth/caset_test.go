@@ -126,7 +126,7 @@ func TestCASetRecordAcceptsOnlyThePinnedMachine(t *testing.T) {
 		t.Fatalf("the bound machine's first set: %v", err)
 	}
 	pin, changed := bound.Next(claims)
-	if !changed || pin != (CASetRecord{MachineID: "m1", Generation: 2, Version: 7}) {
+	if !changed || pin != (CASetRecord{MachineID: "m1", Generation: 2, Version: 7, IssuedAt: claims.IssuedAt}) {
 		t.Fatalf("pin %+v", pin)
 	}
 	if next, changed := pin.Next(claims); changed || next != pin {
@@ -170,7 +170,7 @@ func TestVerifiedCASetWithAnOwnerPin(t *testing.T) {
 	if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), owned("attacker", "m1", 1, now), pin, time.Now()); !errors.Is(err, ErrCASetWrongOwner) {
 		t.Fatalf("another account's set: %v", err)
 	}
-	if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), owned("", "m1", 1, now), pin, time.Now()); !errors.Is(err, ErrCASetWrongOwner) {
+	if _, err := VerifiedCASet(t.Context(), authtest.NewKeys(), owned("", "m1", 1, now), pin, time.Now()); !errors.Is(err, wire.ErrInvalidClaims) {
 		t.Fatalf("a set naming no owner: %v", err)
 	}
 	claims, err := VerifiedCASet(t.Context(), authtest.NewKeys(), owned("owner", "m1", 3, now), pin, time.Now())

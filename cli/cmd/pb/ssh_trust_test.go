@@ -7,12 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/spf13/cobra"
 )
 
-// pb ssh trust binds only the signed-in account, only from an elevated terminal on Windows, and only after a person
+// pb ssh trust binds only the owner the server names for this machine's CA set, only from an elevated terminal on Windows, and only after a person
 // confirmed its email (or named its exact id with --yes).
 func TestSSHTrustBindsOnlyTheConfirmedAccountFromAnElevatedTerminal(t *testing.T) {
 	windows, elevated, account, do := sshTrustWindows, sshTrustElevated, sshTrustAccount, adminDo
@@ -22,8 +21,8 @@ func TestSSHTrustBindsOnlyTheConfirmedAccountFromAnElevatedTerminal(t *testing.T
 		sent = append(sent, request)
 		return adminapi.Response{OK: true}, nil
 	}
-	sshTrustAccount = func(context.Context, *cobra.Command) (api.Me, error) {
-		return api.Me{ID: "user_1", Email: "ada@example.test"}, nil
+	sshTrustAccount = func(context.Context, *cobra.Command) (caOwner, error) {
+		return caOwner{ID: "user_1", Email: "ada@example.test"}, nil
 	}
 	run := func(args ...string) error {
 		command := sshTrustCommand()
