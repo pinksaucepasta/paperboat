@@ -187,7 +187,7 @@ const faq = [
   },
   {
     q: "Does it work behind a company proxy or firewall?",
-    a: "Yes. Paperboat follows the operating system's proxy settings, including PAC auto-config files. It needs outbound HTTPS on port 443 to *.pprbt.dev, and uses UDP 443 when the network allows it. If your firewall inspects TLS, exclude *.pprbt.dev from inspection.",
+    a: "Yes. Paperboat follows the operating system's proxy settings, including PAC auto-config files. It needs outbound HTTPS on port 443 to *.pprbt.dev, and uses UDP 443 when the network allows it. If your firewall inspects TLS (a company certificate re-signs HTTPS) or blocks UDP, Paperboat falls back to an HTTPS tunnel to the Paperboat node on port 443, through your proxy when there is one. The firewall sees an ordinary HTTPS connection to a Paperboat node name. Inside the tunnel, Paperboat runs its own mutually authenticated, pinned TLS 1.3 unchanged, so the firewall cannot read or alter it, and you do not need to exclude *.pprbt.dev from inspection.",
   },
   {
     q: "Can a teammate I removed still get in?",
