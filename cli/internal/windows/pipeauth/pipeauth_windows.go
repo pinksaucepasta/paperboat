@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"unsafe"
 
@@ -168,14 +169,18 @@ var serverProcessUser = func(conn net.Conn) (string, error) {
 	return user.User.Sid.String(), nil
 }
 
-// mediumOrAbove: the integrity label's RID (its last subauthority) is at least SECURITY_MANDATORY_MEDIUM_RID.
+// mediumOrAbove: the integrity label (S-1-16-<RID>) has a RID of at least SECURITY_MANDATORY_MEDIUM_RID. Read from
+// the SID's string form: SID.SubAuthority* return pointers into Go memory from a syscall, which -race's checkptr
+// rejects as a fatal error.
 func mediumOrAbove(label *windows.Tokenmandatorylabel) bool {
 	const mediumRID = 0x2000
 	sid := label.Label.Sid
-	if sid == nil || !sid.IsValid() || sid.SubAuthorityCount() == 0 {
+	if sid == nil || !sid.IsValid() {
 		return false
 	}
-	return sid.SubAuthority(uint32(sid.SubAuthorityCount()-1)) >= mediumRID
+	rid, ok := strings.CutPrefix(sid.String(), "S-1-16-")
+	value, err := strconv.ParseUint(rid, 10, 32)
+	return ok && err == nil && value >= mediumRID
 }
 
 func dialChecked(ctx context.Context, path string, check func(*windows.SECURITY_DESCRIPTOR) error) (net.Conn, error) {

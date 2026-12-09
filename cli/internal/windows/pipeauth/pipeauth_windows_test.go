@@ -272,4 +272,9 @@ func TestMediumOrAboveRefusesLowIntegrity(t *testing.T) {
 	if mediumOrAbove(&windows.Tokenmandatorylabel{}) {
 		t.Fatal("a missing label passed")
 	}
+	if account, err := windows.StringToSid("S-1-5-21-1-2-3-9000"); err != nil {
+		t.Fatal(err)
+	} else if mediumOrAbove(&windows.Tokenmandatorylabel{Label: windows.SIDAndAttributes{Sid: account}}) {
+		t.Fatal("an account SID whose last RID is high passed as an integrity label")
+	}
 }
