@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"golang.org/x/sys/unix"
 	"maps"
@@ -165,11 +164,3 @@ func shutdownListener(listener net.Listener) error {
 }
 
 func retirePlatform(cfg Config) {}
-
-// RestoreDeny restores only the persistent prefix boundary before local logins.
-func RestoreDeny(ctx context.Context) error {
-	if err := requirePrivilege(); err != nil {
-		return err
-	}
-	return applyProtection(ctx, Config{LoopbackCIDR: machineloopback.DefaultCIDR}, nil)
-}
