@@ -3,6 +3,7 @@ package recording
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"strings"
 	"testing"
 	"time"
 )
@@ -108,6 +109,9 @@ func TestReportValidatesPerKind(t *testing.T) {
 		{KindStopped, Report{RecordingID: id, Reason: ReasonStopped, ActorAccountID: "user_1", EndedAt: now, Bytes: 10, Segments: 1}},
 		{KindStopped, Report{RecordingID: id, Reason: ReasonSessionEnded, EndedAt: now}},
 		{KindDeleted, Report{RecordingID: id, Reason: ReasonRetention}},
+		{KindStarted, Report{RecordingID: id, SessionID: "op_1", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now, Kind: SessionExec, CommandSealed: []byte{1}, RunAs: "deploy"}},
+		{KindStarted, Report{RecordingID: id, SessionID: "sess_1", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now, Kind: SessionTerminal}},
+		{KindStopped, Report{RecordingID: id, Reason: ReasonSessionEnded, EndedAt: now, ExitCode: new(int)}},
 	}
 	for i, c := range ok {
 		if err := c.r.Validate(c.kind, now); err != nil {
@@ -127,6 +131,13 @@ func TestReportValidatesPerKind(t *testing.T) {
 		{KindDeleted, Report{RecordingID: id, Reason: ReasonError}},
 		{KindStarted, Report{RecordingID: id, SessionID: "s", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now, Accounts: make([]string, MaxAccounts+1)}},
 		{"recording_other", Report{RecordingID: id}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now, Kind: "shell"}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now, Kind: SessionExec}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now, Kind: SessionExec, CommandSealed: make([]byte, MaxSealedCommand+1)}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now, Kind: SessionTerminal, RunAs: "root"}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now, Kind: SessionExec, CommandSealed: []byte{1}, RunAs: strings.Repeat("u", MaxRunAs+1)}},
+		{KindStopped, Report{RecordingID: id, Reason: ReasonSessionEnded, EndedAt: now, Kind: SessionExec}},
+		{KindDeleted, Report{RecordingID: id, Reason: ReasonQuota, ExitCode: new(int)}},
 	}
 	for i, c := range bad {
 		if c.r.Validate(c.kind, now) == nil {

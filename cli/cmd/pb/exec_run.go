@@ -36,6 +36,7 @@ func actionExecCobra(cobraCommand *cobra.Command, args []string, shorthand bool)
 		request.Timeout, _ = cobraCommand.Flags().GetDuration("timeout")
 		request.PTY, _ = cobraCommand.Flags().GetBool("pty")
 		jsonOutput, _ = cobraCommand.Flags().GetBool("json")
+		request.Record, _ = cobraCommand.Flags().GetBool("record")
 		values, _ := cobraCommand.Flags().GetStringArray("env")
 		var err error
 		request.Environment, err = parseExecEnvironment(values)
@@ -327,6 +328,12 @@ func execConnectInfo(machine api.UserMachine, descriptor api.ExecDescriptor, sel
 	}
 }
 
+// execRecording names a recorded run's recording in --json output (only there: a line on stderr would break scripts).
+type execRecording struct {
+	ID      string `json:"id"`
+	Trigger string `json:"trigger"`
+}
+
 func writeExecEvent(c *command.Context, encoder *json.Encoder, event tunnel.ExecEvent, pty, jsonOutput bool) error {
 	if jsonOutput {
 		wire := struct {
@@ -342,7 +349,11 @@ func writeExecEvent(c *command.Context, encoder *json.Encoder, event tunnel.Exec
 			Changed     *bool              `json:"changed,omitempty"`
 			Uncertain   bool               `json:"uncertain,omitempty"`
 			Warnings    []launchWarning    `json:"warnings,omitempty"`
+			Recording   *execRecording     `json:"recording,omitempty"`
 		}{Version: "paperboat.exec-event/v1", Event: execEventName(event), OperationID: event.OperationID, Stream: event.Stream, Sequence: execEventSequence(event), Data: event.Data, State: event.State, Result: event.Result, ErrorCode: publicExecErrorCode(event.ErrorCode), Changed: execEventChanged(event), Warnings: launchWarnings(event.Warnings)}
+		if event.Recording != nil {
+			wire.Recording = &execRecording{ID: event.Recording.ID, Trigger: event.Recording.Trigger}
+		}
 		return encoder.Encode(wire)
 	}
 	if line := launchWarningLine(event.Warnings); line != "" {

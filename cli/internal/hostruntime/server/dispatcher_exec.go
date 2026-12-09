@@ -6,6 +6,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/execprocess"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordingcontrol"
+	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"time"
 )
 
@@ -22,6 +24,8 @@ type execRequest struct {
 	FromSequence uint64            `json:"from_sequence,omitempty"`
 	Data         []byte            `json:"data,omitempty"`
 	Signal       string            `json:"signal,omitempty"`
+	// Record (start) is pb exec --record: record this run, if the team lets this person start recordings.
+	Record bool `json:"record,omitempty"`
 }
 
 // ExecEnd is one finished execution a peer started. A standing-rule exec makes no control-plane request, so the host
@@ -45,16 +49,21 @@ func (d *Dispatcher) exec(ctx context.Context, authorization Authorization, payl
 	}
 	switch request.Action {
 	case "start":
+		accountID := authorization.AccountID
+		if accountID == "" {
+			accountID = authorization.UserID
+		}
+		ctx, refusal := d.execRecording(ctx, accountID, request.Record)
+		if refusal != "" {
+			return failure(refusal)
+		}
 		execution, replay, err := d.config.Exec.Start(ctx, execprocess.Request{OperationID: request.OperationID, Argv: request.Argv, CWD: request.CWD, Environment: request.Environment, Timeout: time.Duration(request.TimeoutMS) * time.Millisecond, PTY: request.PTY, Dimensions: pty.Dimensions{Columns: request.Columns, Rows: request.Rows}})
 		if err != nil {
 			return execResult(nil, err)
 		}
 		if !replay && d.config.RecordExecEnd != nil {
 			// Only the attachment that started it records the end; reattaches and replays name the same execution.
-			end := ExecEnd{AccountID: authorization.AccountID, EndpointID: authorization.ClientID, OperationID: request.OperationID, Offline: authorization.Offline}
-			if end.AccountID == "" {
-				end.AccountID = authorization.UserID
-			}
+			end := ExecEnd{AccountID: accountID, EndpointID: authorization.ClientID, OperationID: request.OperationID, Offline: authorization.Offline}
 			go func() {
 				end.Snapshot, _ = execution.Wait(context.Background()) // an execution always ends (exit, timeout, linger, shutdown)
 				d.config.RecordExecEnd(end)
@@ -102,6 +111,22 @@ func (d *Dispatcher) exec(ctx context.Context, authorization Authorization, payl
 	default:
 		return failure("invalid_request")
 	}
+}
+
+// execRecording asks the recording controller whether this run is recorded and carries its answer beside the start; a
+// refused --record is the typed refusal of pb recordings start, and the command does not run.
+func (d *Dispatcher) execRecording(ctx context.Context, accountID string, manual bool) (context.Context, string) {
+	if d.config.Recordings == nil {
+		if manual {
+			return ctx, recording.ErrorUnavailable
+		}
+		return ctx, ""
+	}
+	request, err := d.config.Recordings.ExecRecording(accountID, manual)
+	if err != nil {
+		return ctx, recordingcontrol.Code(err)
+	}
+	return execprocess.WithRecording(ctx, request), ""
 }
 
 func execAttachmentResult(ctx context.Context, execution execprocess.ExecutionService, replay bool) operation.Outcome {

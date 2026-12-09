@@ -11,12 +11,15 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
 var (
@@ -77,6 +80,8 @@ type Snapshot struct {
 	Result       *Result    `json:"result,omitempty"`
 	ErrorCode    string     `json:"error_code,omitempty"`
 	NextSequence uint64     `json:"next_sequence"`
+	// Recording is set while the owner records the command (pb exec --json reports it).
+	Recording *recordings.State `json:"recording,omitempty"`
 }
 
 type Event struct {
@@ -104,6 +109,8 @@ type Config struct {
 	// DetachedLinger is how long a command with no attached client keeps
 	// running; it outlasts the client's reattach window (pb exec: ~30 s).
 	DetachedLinger time.Duration
+	// Recordings records the commands started WithRecording; nil records none.
+	Recordings *recordings.Service
 }
 
 type Manager struct {
@@ -155,6 +162,8 @@ type Execution struct {
 	// a reader gives up then.
 	abort     chan struct{}
 	abortOnce sync.Once
+	// recording is set before the process starts and only then; nil when the command is not recorded.
+	recording atomic.Pointer[recordings.ExecRecording]
 }
 
 type Reader struct {
@@ -301,6 +310,14 @@ func (m *Manager) Start(ctx context.Context, request Request) (ExecutionService,
 	m.operations[request.OperationID] = execution
 	m.active++
 	m.mu.Unlock()
+	if record := RecordingRequest(ctx); record != nil {
+		// A rule recording that cannot start leaves the command unrecorded, as a terminal's; one asked for is never
+		// skipped silently.
+		if execution.startRecording(*record) != nil && record.Trigger == recordings.TriggerManual {
+			execution.finish(ctx, StateFailed, Result{ExitedAt: m.config.Clock()}, wire.ErrorUnavailable)
+			return execution, false, nil
+		}
+	}
 	go execution.run(context.WithoutCancel(ctx))
 	return execution, false, nil
 }
@@ -566,7 +583,13 @@ func (e *Execution) Resize(dimensions pty.Dimensions) error {
 	if process == nil || !isPTY {
 		return ErrInvalid
 	}
-	return process.Resize(dimensions)
+	if err := process.Resize(dimensions); err != nil {
+		return err
+	}
+	if r := e.recording.Load(); r != nil {
+		r.Resize(time.Now(), dimensions.Columns, dimensions.Rows)
+	}
+	return nil
 }
 
 func (e *Execution) Cancel(ctx context.Context) error {
@@ -710,6 +733,9 @@ func (e *Execution) output(stream string, data []byte) {
 	if len(data) == 0 {
 		return
 	}
+	if r := e.recording.Load(); r != nil {
+		r.Output(time.Now(), data) // never blocks, so the recording sees output before back-pressure holds it
+	}
 	e.mu.Lock()
 	sequence := e.streamSequences[stream]
 	e.streamSequences[stream] += uint64(len(data))
@@ -752,6 +778,7 @@ func (e *Execution) transition(state State, result *Result, code string) {
 func (e *Execution) finish(ctx context.Context, state State, result Result, code string) {
 	e.stopOutput()
 	e.doneOnce.Do(func() {
+		e.endRecording(state, result, code)
 		var persistenceErr error
 		if e.manager.config.Store != nil {
 			snapshot := Snapshot{OperationID: e.request.OperationID, State: state, Result: &result, ErrorCode: code, NextSequence: e.next + 1}

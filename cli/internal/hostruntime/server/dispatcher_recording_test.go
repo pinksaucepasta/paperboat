@@ -35,6 +35,9 @@ func (f *fakeRecordingControl) StopRecording(sessionID, actor string) (recording
 	return recordings.Meta{}, f.refusal
 }
 func (f *fakeRecordingControl) Attached(string, string) bool { return false }
+func (f *fakeRecordingControl) ExecRecording(string, bool) (*recordings.StartRequest, error) {
+	return nil, nil
+}
 
 func TestRecordingActionsActAsTheAttachedAccount(t *testing.T) {
 	control := &fakeRecordingControl{}
