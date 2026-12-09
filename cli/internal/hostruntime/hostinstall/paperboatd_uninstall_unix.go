@@ -12,9 +12,10 @@ package hostinstall
 // answer", never "does the file exist": a killed process's stale socket is removed with its directory.
 //
 // Removal never follows a link: the unit file and the binary are unlinked, and statedir.Base() and RunDir() are
-// removed with os.RemoveAll, which on Linux and macOS walks the tree relative to directory descriptors (openat with
-// O_NOFOLLOW, unlinkat), so a link planted inside user/ or RunDir()/user is removed, never followed. Both tops are
-// fixed paths below root-owned directories; below an ancestor another account can change, nothing is removed.
+// removed with statedir.RemoveTreeOnDevice, which walks by directory descriptor (openat with O_NOFOLLOW, unlinkat)
+// and stops at another filesystem, so a link planted inside user/ or RunDir()/user is removed, never followed, and a
+// mount left under root/parked is not entered. Both tops are fixed paths below root-owned directories; below an
+// ancestor another account can change, nothing is removed.
 
 import (
 	"context"
@@ -144,20 +145,10 @@ var trustedUID = func() int {
 	return 0
 }
 
-// removeTree removes path without following links: a link at path itself is removed, not its target; a directory
-// is removed by os.RemoveAll, which walks by directory descriptor and never follows a link inside.
+// removeTree removes path without following links and without entering another filesystem (a mount under
+// root/parked stays, named in the error).
 func removeTree(path string) error {
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		return os.Remove(path)
-	}
-	err = os.RemoveAll(path)
+	err := statedir.RemoveTreeOnDevice(path)
 	if errors.Is(err, syscall.EBUSY) {
 		// A mount point (a container's state volume): its contents are gone, the mount itself stays.
 		if entries, readErr := os.ReadDir(path); readErr == nil && len(entries) == 0 {

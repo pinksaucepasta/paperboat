@@ -282,8 +282,11 @@ func installed(t *testing.T, h unixHost) (outside string) {
 	if err := os.WriteFile(outside, []byte("not ours"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// A link planted inside user/ must be removed, never followed.
+	// Links planted inside user/ (to a file and to a directory) must be removed, never followed.
 	if err := os.Symlink(outside, filepath.Join(statedir.ConfigDir(), "planted")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Dir(outside), filepath.Join(statedir.ConfigDir(), "planted-dir")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(filepath.Dir(h.binary), "other-tool"), []byte("x"), 0o755); err != nil {
