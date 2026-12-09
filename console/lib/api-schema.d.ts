@@ -13971,6 +13971,8 @@ export interface components {
             ownership: string;
             owner_account?: string;
             owner_team_id?: string;
+            /** @description Present only to the owner of a personal machine shared into a team: the team its terminal recordings use (that team's policy and recording key), the lowest team id when it is shared into several. A team machine records under owner_team_id; an unshared personal machine under its owner's own key. */
+            recording_team_id?: string;
             id: string;
             environment_id: string;
             alias: string;

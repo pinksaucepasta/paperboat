@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { convertBytes, editRecordingRules, formatClock, formatDuration, parseCast, playerClock, recordingNeedsEnv, recordingRules, recordingScope, recordsSessions, SegmentFramer, startRecording, toBase64 } from "@/lib/recordings"
+import { convertBytes, editRecordingRules, formatClock, formatDuration, parseCast, playerClock, recordingNeedsEnv, recordingRules, recordingScope, recordingWorkspaceFor, recordsSessions, SegmentFramer, startRecording, toBase64 } from "@/lib/recordings"
 
 const policy = `{
   "tags": { "tag:prod": [] },
@@ -135,4 +135,15 @@ test("a recording the machine accepts starts without making a key", async () => 
   const sent: string[] = []
   expect(await startRecording(async (action) => (sent.push(action), undefined), "team-1")).toBeUndefined()
   expect(sent).toEqual(["record-start"])
+})
+
+// P-12: the machine records under recording_team (server MachinePolicy); the console must make or use that same key.
+test("a personal machine shared into a team records with the team's key, not a personal one", () => {
+  expect(recordingWorkspaceFor({ owner_account: "acct-me", recording_team_id: "team-1" }, "acct-me")).toBe("team-1")
+  expect(recordingWorkspaceFor({ owner_account: "acct-me" }, "acct-me")).toBe("personal")
+  expect(recordingWorkspaceFor({ owner_team_id: "team-2" }, "acct-me")).toBe("team-2")
+  // Someone else's personal machine: only its owner can make that key.
+  expect(recordingWorkspaceFor({ owner_account: "acct-other" }, "acct-me")).toBeUndefined()
+  expect(recordingWorkspaceFor({ owner_account: "acct-me", recording_team_id: "team-1" }, undefined)).toBeUndefined()
+  expect(recordingWorkspaceFor(undefined, "acct-me")).toBeUndefined()
 })

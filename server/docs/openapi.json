@@ -16083,6 +16083,10 @@
           "owner_team_id": {
             "type": "string"
           },
+          "recording_team_id": {
+            "type": "string",
+            "description": "Present only to the owner of a personal machine shared into a team: the team its terminal recordings use (that team's policy and recording key), the lowest team id when it is shared into several. A team machine records under owner_team_id; an unshared personal machine under its owner's own key."
+          },
           "id": {
             "type": "string"
           },

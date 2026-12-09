@@ -66,6 +66,20 @@ export const recordingsQuery = (teamId: string, machine: string | undefined, pag
 export const personalWorkspace = "personal"
 
 /**
+ * Whose recording key a machine records with (server recordings MachinePolicy, paperboat.recording_team): its owning
+ * team's; on your own personal machine shared into a team, that team's (recording_team_id); on your own unshared
+ * personal machine, your personal one. Undefined for anyone else's personal machine: only its owner can make that key.
+ */
+export function recordingWorkspaceFor(
+  machine: Pick<components["schemas"]["Machine"], "owner_team_id" | "owner_account" | "recording_team_id"> | undefined,
+  me: string | undefined,
+): string | undefined {
+  if (machine?.owner_team_id) return machine.owner_team_id
+  if (!machine || !me || machine.owner_account !== me) return undefined
+  return machine.recording_team_id || personalWorkspace
+}
+
+/**
  * What the recording key is sealed under (shared/recording PersonalScope): the team id, or "personal:<account>" in
  * the personal workspace, whose only viewer is its owner.
  */
