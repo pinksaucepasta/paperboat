@@ -27,6 +27,21 @@ type machineEnvironment struct {
 	path string
 }
 
+// Foreign reports a name already in this environment key that an earlier install did not set
+// (Install consults the record first).
+func (m machineEnvironment) Foreign(name string) bool {
+	if m.root != registry.LOCAL_MACHINE { // a user's own environment is theirs to override, as rc files are on Unix
+		return false
+	}
+	key, err := registry.OpenKey(m.root, m.path, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer key.Close()
+	_, _, err = key.GetValue(name, nil)
+	return err == nil
+}
+
 func admin() bool { return windows.GetCurrentProcessToken().IsElevated() }
 
 func (m machineEnvironment) Set(values map[string]string) error {

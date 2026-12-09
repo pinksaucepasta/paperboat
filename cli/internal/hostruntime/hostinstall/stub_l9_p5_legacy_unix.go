@@ -16,9 +16,6 @@ import (
 	"io"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selfupdate"
-
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
@@ -180,20 +177,3 @@ func HostdTokenPath() string            { return "" }
 func OperatorMarkerPath() string        { return "" }
 func RecordedOperatorUID() (int, error) { return -1, errLegacyRemoved }
 func UseOwnDirectoriesUnderSudo()       {}
-
-// MachineGuardNotOlder: TODO(l9-p8) moves with the in-process machine guard.
-func MachineGuardNotOlder(status machineguard.RuntimeStatus, version string, revision int) bool {
-	if status.Version == version {
-		return true
-	}
-	if order, err := selfupdate.CompareVersions(status.Version, version); err == nil {
-		return order >= 0
-	}
-	if revision == 0 {
-		return false
-	}
-	if _, err := selfupdate.CompareVersions(version, version); err == nil {
-		return status.Revision > revision
-	}
-	return status.Revision >= revision
-}

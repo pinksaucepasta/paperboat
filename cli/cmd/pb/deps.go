@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/telemetry"
@@ -113,7 +114,7 @@ func runtimeIdentityStore() (*identity.Store, error) {
 
 // runtimeStateRoot is PAPERBOAT_RUNTIME_STATE_ROOT, else the user's state root.
 func runtimeStateRoot() (string, error) {
-	if root := os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT"); root != "" {
+	if root := statedir.UserOverride("PAPERBOAT_RUNTIME_STATE_ROOT"); root != "" {
 		return root, nil
 	}
 	return helperconfig.DefaultStateRoot(os.Getenv)

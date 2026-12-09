@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -133,12 +134,20 @@ type ServerConfig struct {
 	// /v1/connections also reports them (an update ends those too); the Unix updater service asks the worker itself. A
 	// worker that cannot answer adds zero. Optional.
 	WorkerOpenSSH func(context.Context) (int, error)
-	MachineEvents func(context.Context, MachineEventPush) error
+	// RecipeEnroll enrolls this machine from a recipe token (POST /v1/local/recipe/enroll). Only root may call it:
+	// paperboatd on an administrator's recipe bind. Optional.
+	RecipeEnroll func(context.Context, RecipeEnrollRequest) (RecipeEnrollResult, error)
+	// HostFileTransfers counts the incoming file transfers the host side serves now (GET /v1/local/busy). Optional.
+	HostFileTransfers func(context.Context) (int, error)
+	MachineEvents     func(context.Context, MachineEventPush) error
 }
 
 type Server struct {
 	config  ServerConfig
 	cleanup func() error
+	// activeTransfers counts the file-transfer streams this server bridges now (GET /v1/local/busy). A pointer so
+	// a copy of the server (tests) shares it.
+	activeTransfers *atomic.Int64
 }
 
 type peerContextKey struct{}
@@ -174,7 +183,7 @@ func NewServer(config ServerConfig) (*Server, error) {
 	if config.AuthorizeDiagnostics == nil {
 		config.AuthorizeDiagnostics = defaultReadAuthorizer(config)
 	}
-	return &Server{config: config, cleanup: func() error { return nil }}, nil
+	return &Server{config: config, cleanup: func() error { return nil }, activeTransfers: new(atomic.Int64)}, nil
 }
 
 func (s *Server) Run(ctx context.Context) (runErr error) {
@@ -336,6 +345,14 @@ func (s *Server) handler() http.Handler {
 		}
 		if request.URL.Path == "/v1/connections" {
 			s.openConnections(writer, request, requestID)
+			return
+		}
+		if request.URL.Path == "/v1/local/busy" {
+			s.busy(writer, request, requestID)
+			return
+		}
+		if request.URL.Path == "/v1/local/recipe/enroll" {
+			s.recipeEnroll(writer, request, requestID, peer)
 			return
 		}
 		if request.URL.Path == "/v1/relay-inventory" {
@@ -518,8 +535,11 @@ func (s *Server) fileTransferStream(writer http.ResponseWriter, request *http.Re
 		defer close(watchDone)
 		watchPeerHangup(streamCtx, local, peer, cancel)
 	}()
+	transfers := s.transfers()
+	transfers.Add(1)
 	go func() {
 		defer safego.Report()
+		defer transfers.Add(-1)
 		bridgePeerStream(streamCtx, local, stream)
 		cancel()
 		<-watchDone
@@ -862,6 +882,95 @@ func (s *Server) openConnections(writer http.ResponseWriter, request *http.Reque
 	writer.Header().Set("Content-Type", "application/json")
 	writer.Header().Set("X-Paperboat-Protocol", ProtocolV1)
 	_ = json.NewEncoder(writer).Encode(OpenConnections{Schema: OpenConnectionsSchemaV1, SSH: current.SSH, Forwards: current.Forwards})
+}
+
+// busy answers GET /v1/local/busy for paperboatd's updater: true while a managed SSH stream (this host's own outgoing
+// ones or the incoming ones the worker bridges) or a file transfer is in progress. An update restarts the host
+// child and would end them.
+func (s *Server) busy(writer http.ResponseWriter, request *http.Request, requestID string) {
+	if request.Method != http.MethodGet {
+		writer.Header().Set("Allow", http.MethodGet)
+		writeError(writer, http.StatusMethodNotAllowed, requestID, "method_not_allowed", "busy method not allowed")
+		return
+	}
+	if request.URL.RawQuery != "" || request.ContentLength != 0 || request.Header.Get("Content-Type") != "" {
+		writeError(writer, http.StatusBadRequest, requestID, "invalid_request", "busy request is invalid")
+		return
+	}
+	writer.Header().Set("Content-Type", "application/json")
+	writer.Header().Set("X-Paperboat-Protocol", ProtocolV1)
+	_ = json.NewEncoder(writer).Encode(s.Busy(request.Context()))
+}
+
+var detachedTransfers atomic.Int64
+
+func (s *Server) transfers() *atomic.Int64 {
+	if s.activeTransfers == nil {
+		return &detachedTransfers // a Server not made by NewServer (tests)
+	}
+	return s.activeTransfers
+}
+
+// recipeEnroll is POST /v1/local/recipe/enroll: root only (paperboatd binding a recipe), never the login user.
+func (s *Server) recipeEnroll(writer http.ResponseWriter, request *http.Request, requestID string, peer Peer) {
+	if request.Method != http.MethodPost || request.URL.RawQuery != "" || request.Header.Get("Content-Type") != "application/json" || request.ContentLength < 0 || request.ContentLength > maxJSONBytes {
+		writeError(writer, http.StatusBadRequest, requestID, "invalid_request", "recipe enroll request is invalid")
+		return
+	}
+	if !peerIsRoot(peer) {
+		writeError(writer, http.StatusForbidden, requestID, "permission_denied", "recipe enrollment is for the Paperboat service only")
+		return
+	}
+	var value RecipeEnrollRequest
+	if err := decodeStrictJSON(io.LimitReader(request.Body, maxJSONBytes+1), &value); err != nil || !strings.HasPrefix(value.Token, "pbr_") || len(value.Token) > 4096 {
+		writeError(writer, http.StatusBadRequest, requestID, "invalid_recipe_token", "recipe enroll request is invalid")
+		return
+	}
+	if s.config.RecipeEnroll == nil {
+		writeError(writer, http.StatusServiceUnavailable, requestID, "recipe_enroll_unavailable", "recipe enrollment is unavailable")
+		return
+	}
+	result, err := s.config.RecipeEnroll(request.Context(), value)
+	if err == nil && !result.Valid() {
+		err = ErrInvalidResponse
+	}
+	if err != nil {
+		s.recordCause(request.Context(), "recipe_enroll", err)
+		if writeServerRefusal(writer, requestID, err) {
+			return
+		}
+		writeError(writer, http.StatusServiceUnavailable, requestID, "recipe_enroll_failed", "recipe enrollment failed")
+		return
+	}
+	writer.Header().Set("Content-Type", "application/json")
+	writer.Header().Set("X-Paperboat-Protocol", ProtocolV1)
+	_ = json.NewEncoder(writer).Encode(result)
+}
+
+// Busy is what GET /v1/local/busy answers.
+func (s *Server) Busy(ctx context.Context) LocalBusy {
+	ssh := liveconnections.Current().SSH
+	if ssh == 0 && s.config.WorkerOpenSSH != nil {
+		workerCtx, cancel := context.WithTimeout(ctx, WorkerOpenSSHTimeout)
+		worker, err := s.config.WorkerOpenSSH(workerCtx)
+		cancel()
+		if err == nil && worker > 0 {
+			ssh += worker
+		}
+	}
+	if ssh > 0 {
+		return LocalBusy{Busy: true, Reason: BusySSHStream}
+	}
+	transfers := s.transfers().Load()
+	if transfers == 0 && s.config.HostFileTransfers != nil {
+		if count, err := s.config.HostFileTransfers(ctx); err == nil && count > 0 {
+			transfers = int64(count)
+		}
+	}
+	if transfers > 0 {
+		return LocalBusy{Busy: true, Reason: BusyFileTransfer}
+	}
+	return LocalBusy{}
 }
 
 func (s *Server) relayInventory(writer http.ResponseWriter, request *http.Request, requestID string) {

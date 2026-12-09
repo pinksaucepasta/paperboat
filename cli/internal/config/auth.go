@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
-	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
 const ProfileVersion = 1
@@ -536,7 +536,7 @@ func publishCredentialLocation(defaultDir, dir string) error {
 	return nil
 }
 func DefaultCredentialDir() (string, error) {
-	return userpaths.Config("paperboat/credentials")
+	return filepath.Join(statedir.ConfigDir(), "credentials"), nil
 }
 
 func atomicWrite(path string, data []byte, mode os.FileMode) error {

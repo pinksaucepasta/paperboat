@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"golang.org/x/sys/unix"
 	"maps"
@@ -166,10 +165,9 @@ func shutdownListener(listener net.Listener) error {
 
 func retirePlatform(cfg Config) {}
 
-// RestoreDeny restores only the persistent prefix boundary before local logins.
-func RestoreDeny(ctx context.Context) error {
-	if err := requirePrivilege(); err != nil {
-		return err
-	}
-	return applyProtection(ctx, Config{LoopbackCIDR: machineloopback.DefaultCIDR}, nil)
-}
+// closeAfterRules is false: nft matches the guard's sockets by SO_MARK, and a socket shut down first keeps every
+// retained rule pointing at nothing.
+var closeAfterRules = false
+
+// FailClosed is nothing to do on Linux: the default-deny table stays in the kernel across a stop (L9 D1).
+func FailClosed(context.Context) error { return nil }

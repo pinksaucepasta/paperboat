@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"io"
 	"io/fs"
 	"os"
@@ -19,14 +20,12 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	service "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/ownedpaths"
 	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
@@ -47,43 +46,34 @@ func uninstallCommand() *cobra.Command {
 			if err := confirmRemoval(command, "Remove Paperboat from this computer?", "pb uninstall"); err != nil {
 				return err
 			}
+			// Fable D15: paperboatd stops both children and stops restarting them (an administrator operation, so
+			// the login user's pb re-runs itself with sudo/UAC here); then this root CLI removes the installation.
+			// A service that is already down is fine for root.
+			if err := stopServiceForUninstall(command.Context()); err != nil {
+				return err
+			}
 			jsonWriter := command.OutOrStdout()
 			if jsonOutput {
 				command.SetOut(io.Discard)
 				command.SetErr(io.Discard)
 			}
-			// Root also removes the operator account's own files: its sign-in and Inbox are read from that account's home,
-			// and root's own steps use root's home even when sudo kept the operator's.
-			operator := findUninstallOperator()
-			leaveOperator := func() {}
-			if operator != nil {
-				leaveOperator = operator.enter()
-			}
+			// TODO(l9-p4): uninstall becomes OpUninstall on the admin socket, then hostinstall.Uninstall (P5/P6).
 			endRecord := hostruntimecmd.StartWaitStep(command.ErrOrStderr(), "Removing this computer from your account...")
-			var serverRecordNotice string
-			if operator != nil {
-				serverRecordNotice = removeServerRecordAsOperator(command, *operator)
-			} else {
-				serverRecordNotice = removeOwnServerRecord(actionContext(command, nil))
-			}
+			serverRecordNotice := removeOwnServerRecord(actionContext(command, nil))
 			endRecord(serverRecordNotice == "")
 			if serverRecordNotice != "" && !jsonOutput {
 				fmt.Fprintln(command.ErrOrStderr(), serverRecordNotice)
 			}
-			var operatorInboxes []string
-			var operatorInboxErr error
-			if operator != nil {
-				operatorInboxes, operatorInboxErr = uninstallInboxPaths(command)
-				leaveOperator()
-				if root := lookupUninstallAccount(0); root != nil {
-					defer root.enter()()
-				}
-			}
+			// Root on Linux and macOS removes fixed paths only (the install record's root-owned layout, via
+			// hostinstall.Uninstall); what pb made in the login user's home is removed by that user's own process
+			// (hostinstall.CleanUserHome, run as the login user). Root never deletes by path in a home directory.
+			rootFixedPathsOnly := runtime.GOOS != "windows" && os.Geteuid() == 0
 			rootInboxes, inboxErr := uninstallInboxPaths(command)
-			preservedInboxes := append(append([]string(nil), rootInboxes...), operatorInboxes...)
-			inboxErr = errors.Join(inboxErr, operatorInboxErr)
+			if rootFixedPathsOnly {
+				rootInboxes, inboxErr = nil, nil
+			}
+			preservedInboxes := append([]string(nil), rootInboxes...)
 			foreign := foreignPathsOf(command, preservedInboxes)
-			executable, executableErr := os.Executable()
 			home, homeErr := os.UserHomeDir()
 			// A container whose main process is pb: refuse before anything is removed.
 			if err := refuseForegroundDaemonAsPID1(); err != nil {
@@ -93,7 +83,7 @@ func uninstallCommand() *cobra.Command {
 			productStatusPath := ""
 			daemonStopConfirmed := false
 			runtimePurged := false
-			var removedByName, rootKept []string
+			var removedByName []string
 			// The steps' own lines go through the running step; the step lines themselves use the real stderr.
 			progress, stdout := command.ErrOrStderr(), command.OutOrStdout()
 			route := &stepOutput{}
@@ -101,6 +91,9 @@ func uninstallCommand() *cobra.Command {
 			command.SetErr(route.writer(progress))
 			cleanupErr := performUninstallCleanupShowing(command.Context(), progress, route, []uninstallCleanupStep{
 				{name: "remove the ENV shell hook", run: func() error {
+					if rootFixedPathsOnly {
+						return nil
+					}
 					if homeErr != nil {
 						return homeErr
 					}
@@ -109,28 +102,21 @@ func uninstallCommand() *cobra.Command {
 				}},
 				{name: "remove the machine-wide ENV hook", run: func() error {
 					userHome := home
-					if homeErr != nil {
+					if homeErr != nil || rootFixedPathsOnly {
 						userHome = ""
 					}
 					return removeRecipeEnv(userHome)
 				}},
 				{name: "resolve Paperboat Inbox preservation", run: func() error { return inboxErr }},
 				{name: "stop local daemon", privileged: true, run: func() error {
-					if executableErr != nil {
-						return executableErr
-					}
-					serviceCtx, cancelService := context.WithTimeout(context.WithoutCancel(command.Context()), daemoncmd.ServiceElevationTimeout())
-					defer cancelService()
-					// A host without systemd also runs the detached supervisor with hostd and the session owner under it;
-					// they hold the user's state until they are stopped.
-					// A foreground daemon started in a terminal is recorded nowhere: stop it too, or it rewrites its state.
-					err := errors.Join(localdaemon.RemoveSystemService(serviceCtx, executable), hostruntimecmd.RemoveUserSupervisor(serviceCtx), stopForegroundDaemons(serviceCtx))
-					if err == nil {
-						daemonStopConfirmed = true
-					}
-					return err
+					// stopServiceForUninstall already stopped paperboatd's children (or found the service down).
+					daemonStopConfirmed = true
+					return nil
 				}},
 				{name: "remove managed OpenSSH configuration", run: func() error {
+					if rootFixedPathsOnly {
+						return nil
+					}
 					if homeErr != nil {
 						return homeErr
 					}
@@ -138,6 +124,9 @@ func uninstallCommand() *cobra.Command {
 					return err
 				}},
 				{name: "remove managed SSH public identity", run: func() error {
+					if rootFixedPathsOnly {
+						return nil
+					}
 					if homeErr != nil {
 						return homeErr
 					}
@@ -181,12 +170,10 @@ func uninstallCommand() *cobra.Command {
 						return nil
 					}
 					return removeUserStateAfterSystemPurge(daemonStopConfirmed, runtimePurged, func() error {
-						err := purgeUserPaperboatState(command, preservedInboxes)
-						if operator != nil {
-							rootKept = inbox.Settle(rootInboxes) // settled while this process can still read root's home
-							err = errors.Join(err, removeOperatorState(command, *operator, preservedInboxes))
+						if rootFixedPathsOnly {
+							return nil // statedir.Base() went with the system runtime
 						}
-						return err
+						return purgeUserPaperboatState(command, preservedInboxes)
 					})
 				}},
 			})
@@ -203,12 +190,7 @@ func uninstallCommand() *cobra.Command {
 					return uninstallCleanupError{err: uninstallStepFailure{name: uninstallSystemRuntimeStep, err: err}}
 				}
 			}
-			var keptInboxes []string
-			if operator != nil {
-				keptInboxes = append(rootKept, inbox.Settle(operatorInboxes)...)
-			} else {
-				keptInboxes = inbox.Settle(preservedInboxes)
-			}
+			keptInboxes := inbox.Settle(preservedInboxes)
 			if jsonOutput {
 				result := uninstallJSONResult(hostname, removedByName)
 				if len(keptInboxes) > 0 {
@@ -247,12 +229,6 @@ func uninstallCommand() *cobra.Command {
 	command.Flags().String("state-root", "", "additional Paperboat runtime state directory to remove")
 	addYesFlags(command, "remove without asking")
 	command.Flags().Bool("json", false, "print JSON")
-	// What root's uninstall runs as the operator: it prints why the record stays, nothing when it is gone.
-	command.AddCommand(&cobra.Command{Use: operatorServerRecordName, Hidden: true, Args: commandArgs(cobra.NoArgs),
-		RunE: func(command *cobra.Command, _ []string) error {
-			_, err := io.WriteString(command.OutOrStdout(), removeOwnServerRecord(actionContext(command, nil)))
-			return err
-		}})
 	return command
 }
 
@@ -407,12 +383,13 @@ func userPaperboatRemovalPaths(command *cobra.Command) ([]string, error) {
 	}
 	configPath, _ := command.Flags().GetString("config")
 	if configPath != "" {
-		if cfg, err := config.Load(configPath); err == nil && filepath.IsAbs(cfg.Auth.ProfileDir) {
+		// Root (an elevated administrator) never deletes a directory named in a config file the login user writes.
+		if cfg, err := config.Load(configPath); err == nil && filepath.IsAbs(cfg.Auth.ProfileDir) && !statedir.Privileged() {
 			paths = append(paths, cfg.Auth.ProfileDir)
 		}
 		paths = append(paths, configPath)
 	} else if path, err := config.DefaultPath(); err == nil {
-		if cfg, loadErr := config.Load(path); loadErr == nil && filepath.IsAbs(cfg.Auth.ProfileDir) {
+		if cfg, loadErr := config.Load(path); loadErr == nil && filepath.IsAbs(cfg.Auth.ProfileDir) && !statedir.Privileged() {
 			paths = append(paths, cfg.Auth.ProfileDir)
 		}
 		paths = append(paths, filepath.Dir(path))

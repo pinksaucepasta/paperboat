@@ -24,10 +24,13 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 // baseOverride is for tests only (set with SetBaseForTest). Production paths are fixed; no environment variable
-// selects them, so paperboatd never takes its state location from something the login user controls.
+// selects them, so paperboatd never takes its state location from something the login user controls. A test binary
+// (and only a test binary: localtestroot.Root checks testing.Testing) with PAPERBOAT_TEST_LOCAL_ROOT set keeps its
+// state below that root.
 var baseOverride, runOverride string
 
 // SetBaseForTest points Base() and RunDir() at temporary directories and returns a restore function.
@@ -43,6 +46,9 @@ func Base() string {
 	if baseOverride != "" {
 		return baseOverride
 	}
+	if root := localtestroot.Root(); root != "" {
+		return filepath.Join(root, "statedir")
+	}
 	if usermode.Enabled() {
 		return filepath.Join(usermode.RuntimeDir(), "paperboat")
 	}
@@ -53,6 +59,9 @@ func Base() string {
 func RunDir() string {
 	if runOverride != "" {
 		return runOverride
+	}
+	if root := localtestroot.Root(); root != "" {
+		return filepath.Join(root, "statedir-run")
 	}
 	if usermode.Enabled() {
 		return filepath.Join(Base(), "run")

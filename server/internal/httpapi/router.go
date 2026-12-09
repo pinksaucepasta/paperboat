@@ -366,6 +366,10 @@ func NewRouter(opts Options) http.Handler {
 		if opts.MachineEvents != nil {
 			mux.Handle("POST "+MachineEventsPath, opts.MachineEvents)
 		}
+		if opts.Recipes != nil && opts.Enrollment != nil {
+			// Machine identity only (no bearer, no recipe session): the machine reads its own recipe.
+			mux.Handle("POST /v1/machine-recipe", machineRecipe(opts.Recipes, opts.Enrollment))
+		}
 
 		if opts.DiagnosticUploads == nil || opts.DeviceAuth == nil {
 			unavailable := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

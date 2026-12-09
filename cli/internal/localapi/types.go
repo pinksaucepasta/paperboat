@@ -317,6 +317,8 @@ type Peer struct {
 	// SID is set only for Windows named-pipe peers. Windows authorization never
 	// relies on the Unix UID/GID fields.
 	SID string `json:"sid,omitempty"`
+	// Admin is set for a Windows peer whose token is an elevated member of Administrators.
+	Admin bool `json:"admin,omitempty"`
 }
 
 // NoPathCode is a machine's health item while this computer recently failed to reach it on any path.
@@ -575,4 +577,34 @@ func safeValue(value string) bool {
 
 func safeText(value string) bool {
 	return value != "" && len(value) <= 512 && !strings.ContainsAny(value, "\x00\r\n")
+}
+
+// LocalBusy is the answer to GET /v1/local/busy on the work socket: paperboatd's updater waits while it is busy.
+type LocalBusy struct {
+	Busy   bool   `json:"busy"`
+	Reason string `json:"reason"`
+}
+
+// The reasons LocalBusy names.
+const (
+	BusySSHStream    = "ssh stream"
+	BusyFileTransfer = "file transfer"
+)
+
+// RecipeEnrollRequest is POST /v1/local/recipe/enroll (contract A7): paperboatd, as root, hands the host child a
+// recipe token; the host child enrolls this machine as the login user and answers who it is now.
+type RecipeEnrollRequest struct {
+	Token string `json:"token"`
+}
+
+// RecipeEnrollResult is what recipeenv.Bind writes into root/recipe-binding.json with the recipe key.
+type RecipeEnrollResult struct {
+	MachineID         string `json:"machine_id"`
+	IdentityPublicKey string `json:"identity_public_key"`
+	TokenID           string `json:"token_id"`
+}
+
+// Valid reports a complete answer.
+func (r RecipeEnrollResult) Valid() bool {
+	return safeValue(r.MachineID) && r.IdentityPublicKey != "" && len(r.IdentityPublicKey) <= 4096 && safeValue(r.TokenID)
 }

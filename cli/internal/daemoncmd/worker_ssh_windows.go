@@ -4,11 +4,10 @@ package daemoncmd
 
 import (
 	"context"
-	"os"
+	"errors"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
@@ -41,19 +40,7 @@ func peerDiagnostics(ctx context.Context, process, item string) (procdiag.Answer
 	return hostdproto.Diagnostics(ctx, client, process, item)
 }
 
-func installedHostdClient(timeout time.Duration) (*hostdproto.Client, error) {
-	sid, err := localdaemon.CurrentUserSID()
-	if err != nil {
-		return nil, err
-	}
-	installed, err := hostinstall.LoadWindowsRuntimeConfig()
-	if err != nil {
-		return nil, err
-	}
-	token, err := os.ReadFile(hostinstall.WindowsHostdTokenPath())
-	if err != nil {
-		return nil, err
-	}
-	defer clear(token)
-	return hostdproto.NewClient(installed.HostdSocket, token, timeout, sid)
+func installedHostdClient(time.Duration) (*hostdproto.Client, error) {
+	// TODO(l9-p3): the hostd token client is gone with the PaperboatHostd service; the host child serves the work pipe.
+	return nil, errors.New("the Paperboat hostd service was removed")
 }

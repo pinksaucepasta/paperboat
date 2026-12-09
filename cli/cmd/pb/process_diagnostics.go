@@ -19,7 +19,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
@@ -273,15 +272,6 @@ func foregroundDiagnosticsDirectory(command *cobra.Command, args []string) strin
 }
 
 func processDiagnosticsDirectory(ctx context.Context, command *cobra.Command) (string, error) {
-	if command != nil && command.Name() == "__runtime-updated" {
-		if root := os.Getenv("PAPERBOAT_UPDATE_STATE_ROOT"); filepath.IsAbs(root) && filepath.Clean(root) == root {
-			return filepath.Join(root, "diagnostics"), nil
-		}
-	}
-	// Root `machine-guard install|uninstall` under sudo keeps the user's HOME, whose diagnostics directory root refuses.
-	if command != nil && (command.Name() == "run" || hostDependenciesOf(ctx).euid() == 0) && command.Parent() != nil && command.Parent().Name() == "machine-guard" && machineguard.DefaultStateDir != "" {
-		return filepath.Join(machineguard.DefaultStateDir, "diagnostics"), nil
-	}
 	paths, err := hostDependenciesOf(ctx).daemonPaths()
 	if err != nil {
 		return "", err

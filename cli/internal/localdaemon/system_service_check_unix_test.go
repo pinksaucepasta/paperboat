@@ -16,11 +16,8 @@ import (
 // Non-root commands write no unit file: the privileged install step owns the daemon unit. They only check it.
 func TestInstallSystemServiceOnlyChecksTheUnit(t *testing.T) {
 	root := t.TempDir()
-	original, originalHome, originalDisabled := inspectSystemService, daemonContainerHome, daemonServiceDisabled
-	t.Cleanup(func() {
-		inspectSystemService, daemonContainerHome, daemonServiceDisabled = original, originalHome, originalDisabled
-	})
-	daemonContainerHome = func() string { return "" } // CI containers have no systemd
+	original, originalDisabled := inspectSystemService, daemonServiceDisabled
+	t.Cleanup(func() { inspectSystemService, daemonServiceDisabled = original, originalDisabled })
 	originalRestart, restarts := restartBoundDaemon, 0
 	t.Cleanup(func() { restartBoundDaemon = originalRestart })
 	restartBoundDaemon = func(context.Context) error { restarts++; return nil }
@@ -49,13 +46,10 @@ func TestInstallSystemServiceOnlyChecksTheUnit(t *testing.T) {
 }
 
 // pb uninstall must stop the system daemon before it frees the daemon's addresses (a running daemon holds its
-// socket), while pb service uninstall, which leaves the unit installed, stops nothing.
+// socket).
 func TestRemoveSystemServiceStopsTheDaemonBeforeFreeingItsAddresses(t *testing.T) {
-	originalHome, originalStop, originalCleanup := daemonContainerHome, stopSystemDaemon, cleanupDaemonAddresses
-	t.Cleanup(func() {
-		daemonContainerHome, stopSystemDaemon, cleanupDaemonAddresses = originalHome, originalStop, originalCleanup
-	})
-	daemonContainerHome = func() string { return "" }
+	originalStop, originalCleanup := stopSystemDaemon, cleanupDaemonAddresses
+	t.Cleanup(func() { stopSystemDaemon, cleanupDaemonAddresses = originalStop, originalCleanup })
 	var calls []string
 	var stopErr error
 	stopSystemDaemon = func(context.Context, string) error { calls = append(calls, "stop"); return stopErr }
@@ -66,9 +60,5 @@ func TestRemoveSystemServiceStopsTheDaemonBeforeFreeingItsAddresses(t *testing.T
 	calls, stopErr = nil, errors.New("not permitted")
 	if err := RemoveSystemService(context.Background(), "/usr/local/bin/pb"); !errors.Is(err, stopErr) || strings.Join(calls, ",") != "stop" {
 		t.Fatalf("a daemon that was not stopped: calls = %v, err = %v", calls, err)
-	}
-	calls = nil
-	if err := UninstallSystemService(context.Background(), "/usr/local/bin/pb"); err != nil || len(calls) != 0 {
-		t.Fatalf("pb service uninstall: calls = %v, err = %v", calls, err)
 	}
 }

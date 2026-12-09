@@ -45,17 +45,11 @@ func (systemServiceMissingError) Error() string {
 	return "the Paperboat local daemon service is not installed; run sudo pb install (or pb doctor --repair) to install it"
 }
 
-// InstallSystemService checks the local daemon unit the privileged install step wrote (as the operator
-// account, beside hostd). It writes no unit file: an installed unit is left as it is. Without systemd (a
-// container) no unit can be registered, so this account writes the declaration and starts the daemon from it.
+// InstallSystemService checks the local daemon unit the privileged install step wrote. It writes no unit file. A
+// container runs the same `pb daemon` with no unit (no container-only branch here any more: one-service design).
+// TODO(l9-p4): the remaining CLI-side unit control (start/stop/inspect, used by wait_command, local_access_apply,
+// config_service_other and doctor_dependencies) goes once those callers ask paperboatd (adminapi) at integration.
 func InstallSystemService(ctx context.Context, executable, configPath, serverURL string) error {
-	if daemonContainerHome() != "" {
-		config, err := containerServiceConfig(executable, configPath, serverURL)
-		if err != nil {
-			return err
-		}
-		return installService(ctx, config)
-	}
 	state, err := inspectSystemService(ctx, executable)
 	if err != nil {
 		return err
@@ -69,12 +63,8 @@ func InstallSystemService(ctx context.Context, executable, configPath, serverURL
 // ReplaceSystemService checks the unit is installed and not disabled by the owner; the returned rollback has
 // nothing to undo. A named version means the privileged install-supplied step already restarted the unit on it. With
 // none this binds a new enrollment (pairing): the daemon is restarted so it starts from the credentials just written.
-// Without systemd it replaces this account's own declaration and process.
 func ReplaceSystemService(ctx context.Context, executable, configPath, serverURL, version string) (func(context.Context) error, error) {
 	noop := func(context.Context) error { return nil }
-	if daemonContainerHome() != "" {
-		return replaceContainerService(ctx, executable, configPath, serverURL, version)
-	}
 	if err := InstallSystemService(ctx, executable, configPath, serverURL); err != nil {
 		return noop, err
 	}
@@ -87,20 +77,11 @@ func ReplaceSystemService(ctx context.Context, executable, configPath, serverURL
 	return noop, nil
 }
 
-// inspectSystemService, restartBoundDaemon, daemonContainerHome and daemonServiceDisabled are replaced in tests.
+// inspectSystemService, restartBoundDaemon and daemonServiceDisabled are replaced in tests.
 var (
 	inspectSystemService = InspectSystemService
 	restartBoundDaemon   = RestartCurrentUserForUpdate
 )
-
-// daemonContainerHome is the operator's home on a Linux host without systemd, "" elsewhere.
-var daemonContainerHome = func() string {
-	home, err := os.UserHomeDir()
-	if err != nil || containerRoot(home) == "" {
-		return ""
-	}
-	return home
-}
 
 // daemonServiceDisabled reports the owner's `launchctl disable` of the daemon.
 var daemonServiceDisabled = func(ctx context.Context) bool {
@@ -108,64 +89,10 @@ var daemonServiceDisabled = func(ctx context.Context) bool {
 	return ok && launchd.Disabled(ctx)
 }
 
-func containerServiceConfig(executable, configPath, serverURL string) (serviceConfig, error) {
-	resolved, err := endpointbinary.Daemon(executable)
-	if err != nil {
-		return serviceConfig{}, err
-	}
-	config, err := currentUserServiceConfig(executable)
-	if err != nil {
-		return serviceConfig{}, err
-	}
-	config.Executable, config.ConfigPath, config.ServerURL = resolved, configPath, serverURL
-	// A container with no systemd: pb login may start this daemon before the foreground supervisor holds its
-	// lock, so the daemon is told it runs in container mode.
-	config.Environment[usermode.Env] = "1"
-	return config, nil
-}
-
-// replaceContainerService retains the previous declaration until the supplied binary passes readiness.
-func replaceContainerService(ctx context.Context, executable, configPath, serverURL, version string) (func(context.Context) error, error) {
-	config, err := containerServiceConfig(executable, configPath, serverURL)
-	if err != nil {
-		return nil, err
-	}
-	if err := refuseOtherProfile(config); err != nil {
-		return nil, err
-	}
-	installer, err := newServiceInstaller(config)
-	if err != nil {
-		return nil, err
-	}
-	// Supplied-install validation already activated this version. Preserve that process while still activating
-	// any changed service declaration.
-	replace := installer.Replace
-	if version != "" {
-		probe, probeErr := ProbeCurrentUserForUpdate(ctx)
-		if probeErr == nil && probe.Running && probe.Version == version && probe.State != "starting" && probe.State != "stopping" {
-			replace = installer.Reconcile
-		}
-	}
-	var restore func(context.Context) error
-	err = handOverVaultCustody(ctx, currentUserDaemonClient, func() (replaceErr error) {
-		restore, replaceErr = replace(ctx)
-		return replaceErr
-	})
-	return restore, err
-}
-
 // RemoveSystemService stops the system daemon and frees its addresses; the privileged uninstall step that follows
-// removes the units. The stop comes first because a running daemon still holds its socket. Without systemd this account's own daemon is stopped and its declarations removed here.
+// removes the units. The stop comes first because a running daemon still holds its socket.
 func RemoveSystemService(ctx context.Context, executable string) error {
-	if daemonContainerHome() != "" {
-		config, err := currentUserServiceConfig(executable)
-		if err != nil {
-			return err
-		}
-		if err := removeService(ctx, config); err != nil {
-			return err
-		}
-	} else if err := stopSystemDaemon(ctx, executable); err != nil {
+	if err := stopSystemDaemon(ctx, executable); err != nil {
 		return err
 	}
 	return cleanupDaemonAddresses(ctx)

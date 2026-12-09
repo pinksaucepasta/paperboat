@@ -37,10 +37,11 @@ func recipeWantsMachineEnv(spec json.RawMessage) bool {
 	return r.Env.Shell == nil || *r.Env.Shell
 }
 
-// runSystemEnvironmentHook handles `pb env hook --install|--uninstall --system`. The daemon of a recipe
-// machine runs --install at start, on every recipe change and every few minutes: it reads the recipe's
-// values (with the recipe key) and rewrites every file and the service manager, unsetting removed
-// names. A machine not paired from a recipe, or a recipe that declines, gets everything removed.
+// runSystemEnvironmentHook handles `pb env hook --install|--uninstall --system`. The host child of a recipe
+// machine (the login user) runs --install at start, on every recipe change and every few minutes: it
+// reads the recipe's values (with the user's recipe key) and rewrites the user's own startup files. A
+// machine not paired from a recipe, or a recipe that declines, gets everything removed. The machine-wide
+// scope is paperboatd's (recipeenv); --install as root changes nothing.
 func runSystemEnvironmentHook(command *cobra.Command, install bool) error {
 	env := envHookSystemEnv()
 	manager := envHookSystemManager(env)
@@ -52,6 +53,13 @@ func runSystemEnvironmentHook(command *cobra.Command, install bool) error {
 			return fmt.Errorf("remove this user's own recipe ENV (root installed it machine-wide): %w", err)
 		}
 		_, err := fmt.Fprintln(out, "Machine-wide recipe ENV is managed by an administrator; this user's own copy is removed.")
+		return err
+	}
+	if install && env.MachineWide() {
+		// Only paperboatd writes the machine scope, from root's recipe binding (hostruntime/recipeenv). A
+		// root pb (the host child when the login user is root, or sudo) never reads the user's recipe key
+		// into /etc, the service manager or HKLM.
+		_, err := fmt.Fprintln(out, "Machine-wide recipe ENV is applied by the Paperboat service from the recipe binding (an administrator runs pb pair pbr_…); nothing changed.")
 		return err
 	}
 	if install {

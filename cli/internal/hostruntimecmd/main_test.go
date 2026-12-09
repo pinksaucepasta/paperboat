@@ -107,7 +107,7 @@ func TestHelpDoesNotExposeStandaloneRuntimeCommands(t *testing.T) {
 	if code := run([]string{"help"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("code=%d stderr=%q", code, stderr.String())
 	}
-	if strings.Contains(stdout.String(), "bootstrap") || strings.Contains(stdout.String(), "preview create") || !strings.Contains(stdout.String(), "pb daemon __runtime-host") {
+	if strings.Contains(stdout.String(), "bootstrap") || strings.Contains(stdout.String(), "preview create") || !strings.Contains(stdout.String(), "pb daemon __host") {
 		t.Fatalf("help=%q", stdout.String())
 	}
 }
@@ -201,7 +201,7 @@ func TestServiceRefusalExitStatusPreservesIndependentFailures(t *testing.T) {
 // generic sentence in the journal, so the cause needed strace to find.
 func TestServiceFailuresLogTheirCauseAndInteractiveOnesDoNot(t *testing.T) {
 	failure := runtimeFailure("hostd lifecycle socket could not bind", syscall.EADDRINUSE)
-	for _, operation := range []string{"hostd", "worker", "session-owner", "carrier", "updated"} {
+	for _, operation := range []string{"worker"} {
 		var output bytes.Buffer
 		if code := finishRuntimeCommand(context.Background(), operation, &output, failure, 1); code != 1 {
 			t.Fatalf("%s exit %d", operation, code)

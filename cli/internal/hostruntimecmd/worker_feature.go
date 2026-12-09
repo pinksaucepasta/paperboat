@@ -1,22 +1,15 @@
-//go:build darwin || linux || windows
+//go:build linux || darwin
 
 package hostruntimecmd
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/freeze"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/carriercontrol"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
 	"os"
-	"sync"
 	"time"
-
-	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
 
 type workerFeature interface {
@@ -64,43 +57,9 @@ func newWorkerFeature(ctx context.Context, endpoint string, token []byte, worker
 	if err != nil {
 		return nil, err
 	}
-	dispatch, err := featureNativeDispatch(ctx, bridge)
-	if err != nil {
-		return nil, err
-	}
-	var reconcileSSH func(context.Context, bool) error
-	var carrierEvents func(context.Context, bool, bool) error
-	if dispatch != nil {
-		ssh := &carrierSSH{
-			read:   hostinstall.ReadCarrierConfig,
-			paired: func(config hostinstall.CarrierConfig) bool { return carrierPairedWithHostd(config, endpoint) },
-			apply: func(ctx context.Context, config hostinstall.CarrierConfig, enabled bool) error {
-				return applyFeatureCarrierSSH(ctx, config, worker, epoch, enabled)
-			},
-		}
-		reconcileSSH = ssh.reconcile
-		carrierEvents = func(ctx context.Context, refresh, healthy bool) error {
-			config, err := hostinstall.ReadCarrierConfig(ctx)
-			if err != nil {
-				return err
-			}
-			if !carrierPairedWithHostd(config, endpoint) {
-				return carriercontrol.ErrFenced
-			}
-			client, err := featureCarrierClient(ctx, config, worker, epoch)
-			if err != nil {
-				return err
-			}
-			if err := client.EventsHealth(ctx, healthy); err != nil {
-				return err
-			}
-			if refresh {
-				return client.RefreshNetwork(ctx)
-			}
-			return nil
-		}
-	}
-	host, err := hostruntime.NewProductionFeatureHost(ctx, version, os.Getenv, sessions, executions, dispatch, reconcileSSH, epoch, carrierEvents)
+	// The worker holds the machine's one connection itself (one-service design): no separate carrier process, no
+	// dispatch to one, no carrier generations.
+	host, err := hostruntime.NewProductionFeatureHost(ctx, version, os.Getenv, sessions, executions, nil, nil, epoch, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -118,126 +77,6 @@ func newWorkerFeature(ctx context.Context, endpoint string, token []byte, worker
 	}
 	success = true
 	return &activeFeature{host: host, bridge: bridge}, nil
-}
-
-// carrierSSHPairWait bounds how long a worker waits for the carrier of its hostd generation to serve.
-var carrierSSHPairWait = 2 * time.Minute
-
-// carrierSSH applies the worker's managed-SSH state to the carrier serving its hostd generation. In a Windows update
-// the new hostd's worker starts while the previous generation's carrier still serves the network, and that carrier
-// fences every worker but its own hostd's: that is the update in progress, not a failure. The wanted state is then
-// kept and applied in the background once the active carrier pairs with this hostd, polling with backoff (50 ms
-// doubling to 1 s) for at most carrierSSHPairWait, also when applying it fails; nothing is reported as an error meanwhile. It never waits in
-// reconcile itself: the first reconcile runs inside worker startup, which a handover bounds to seconds.
-type carrierSSH struct {
-	read   func(context.Context) (hostinstall.CarrierConfig, error)
-	paired func(hostinstall.CarrierConfig) bool
-	apply  func(context.Context, hostinstall.CarrierConfig, bool) error
-
-	mu      sync.Mutex
-	wanted  *bool // a state still to apply once the carrier pairs
-	waiting bool
-}
-
-func (c *carrierSSH) reconcile(ctx context.Context, enabled bool) error {
-	config, err := c.read(ctx)
-	if err != nil {
-		return err
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.paired(config) {
-		c.wanted = nil
-		return c.apply(ctx, config, enabled)
-	}
-	c.wanted = &enabled
-	if !c.waiting {
-		c.waiting = true
-		go c.applyWhenPaired(context.WithoutCancel(ctx))
-	}
-	return nil
-}
-
-func (c *carrierSSH) applyWhenPaired(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, carrierSSHPairWait)
-	defer cancel()
-	for delay := 50 * time.Millisecond; ; delay = min(2*delay, time.Second) {
-		select {
-		case <-ctx.Done():
-			c.mu.Lock()
-			c.waiting = false
-			c.mu.Unlock()
-			diagnosticlog.TryWarn("managed SSH state not applied: the carrier of this hostd generation did not start serving")
-			return
-		case <-time.After(delay):
-		}
-		config, err := c.read(ctx)
-		if err != nil || !c.paired(config) {
-			continue
-		}
-		c.mu.Lock()
-		var applyErr error
-		if c.wanted != nil {
-			applyErr = c.apply(ctx, config, *c.wanted)
-		}
-		if applyErr == nil {
-			c.wanted, c.waiting = nil, false
-		}
-		c.mu.Unlock()
-		if applyErr == nil {
-			return
-		}
-		// The caller was already told "applied" and does not ask again: keep the state and try again within the bound.
-		diagnosticlog.TryWarn("managed SSH state could not be applied to the carrier", "error", applyErr)
-	}
-}
-
-func applyFeatureCarrierSSH(ctx context.Context, config hostinstall.CarrierConfig, worker string, epoch uint64, enabled bool) error {
-	bound, err := featureCarrierClient(ctx, config, worker, epoch)
-	if err != nil {
-		return err
-	}
-	if enabled {
-		return bound.EnableSSH(ctx)
-	}
-	return bound.DisableSSH(ctx)
-}
-
-func featureCarrierClient(ctx context.Context, config hostinstall.CarrierConfig, worker string, epoch uint64) (*carriercontrol.Client, error) {
-	capability, err := hostinstall.ReadCarrierCapability(ctx, config)
-	if err != nil {
-		return nil, err
-	}
-	defer clear(capability)
-	client, err := carriercontrol.NewClient(config.ControlEndpoint, capability, config.Source.SHA256, config.OwnerSID)
-	if err != nil {
-		return nil, err
-	}
-	return client.BindWorker(worker, epoch)
-}
-
-func featureNativeDispatch(ctx context.Context, bridge *workloadbridge.Client) (*server.NativeDispatchConfig, error) {
-	_, err := os.Lstat(hostinstall.CarrierConfigPath())
-	if errors.Is(err, os.ErrNotExist) {
-		// The working native owner remains until initial carrier cutover. An
-		// existing malformed declaration must never reactivate that owner.
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	config, err := hostinstall.ReadCarrierConfig(ctx)
-	if err != nil {
-		return nil, err
-	}
-	capability, err := hostinstall.ReadCarrierCapability(ctx, config)
-	if err != nil {
-		return nil, err
-	}
-	defer clear(capability)
-	// The bridge is bound to this worker's epoch at its own hostd, so a worker
-	// that hostd fenced refuses whatever the carrier last saw as active.
-	return &server.NativeDispatchConfig{Token: base64.RawURLEncoding.EncodeToString(capability), HandshakeTimeout: 15 * time.Second, Fence: bridge.AcquireAdmission}, nil
 }
 
 // workerHealthRetry is the pause before the one retry of a failed feature health check. A single failed call (a

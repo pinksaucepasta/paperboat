@@ -9,24 +9,6 @@ import (
 	hostservice "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
 
-// CreateSystemService is pb service install. Linux and macOS install the unit the way a
-// command that finds no daemon does; Windows needs administrator rights to register its service.
-func CreateSystemService(ctx context.Context, executable, configPath, serverURL string) error {
-	return InstallSystemService(ctx, executable, configPath, serverURL)
-}
-
-// UninstallKeepsSystemService reports that UninstallSystemService leaves the unit installed: with systemd or
-// launchd only root's uninstall removes it.
-func UninstallKeepsSystemService() bool { return daemonContainerHome() == "" }
-
-// UninstallSystemService is pb service uninstall: where the unit stays installed, the daemon keeps running too.
-func UninstallSystemService(ctx context.Context, executable string) error {
-	if UninstallKeepsSystemService() {
-		return nil
-	}
-	return RemoveSystemService(ctx, executable)
-}
-
 // systemDaemonBinary is what the declaration written by root's install step runs, whichever copy of pb asks.
 // On macOS that declaration is root's (uid 0).
 func systemDaemonBinary() string {

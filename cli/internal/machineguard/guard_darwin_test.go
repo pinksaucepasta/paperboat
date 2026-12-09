@@ -22,20 +22,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
-func TestDarwinGuardSocketChild(t *testing.T) {
-	if os.Geteuid() == 0 || len(os.Args) < 2 {
-		t.Skip("dedicated socket child only")
-	}
-	address := os.Args[len(os.Args)-1]
-	loopbackCIDR := os.Args[len(os.Args)-2]
-	if !strings.HasPrefix(address, "127.100.") {
-		t.Skip("dedicated socket child only")
-	}
-	if err := ServeSocketChild(context.Background(), address, loopbackCIDR); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // TestDarwinGuardProgramBind is the other user's program: it binds 0.0.0.0 on the port, says "bound" and holds the
 // socket until its stdin closes.
 func TestDarwinGuardProgramBind(t *testing.T) {
@@ -124,10 +110,6 @@ func TestDarwinGuardKernel(t *testing.T) {
 	}
 	darwinAnchor = "com.apple/000.paperboat-review-guard"
 	darwinPrefix = "{ 127.100.253.68 127.100.253.69 }"
-	darwinBrokerIdentity = func(context.Context) (uint32, uint32, error) { return 70, 70, nil }
-	darwinSocketCommand = func(ctx context.Context, address, loopbackCIDR string) (*exec.Cmd, error) {
-		return exec.CommandContext(ctx, os.Args[0], "-test.run=^TestDarwinGuardSocketChild$", "--", loopbackCIDR, address), nil
-	}
 	existing, checkErr := exec.Command("/sbin/pfctl", "-a", darwinAnchor, "-sr").Output()
 	if checkErr != nil || strings.TrimSpace(string(existing)) != "" {
 		t.Fatal("test anchor already exists or cannot be inspected", checkErr)

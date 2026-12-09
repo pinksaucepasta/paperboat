@@ -16,11 +16,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/availability"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	hostruntimeservice "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"golang.org/x/sys/windows"
@@ -128,7 +127,7 @@ func initializeProductionManagedSSH(ctx context.Context, host *managedssh.Host, 
 	if err != nil {
 		return nil, err
 	}
-	sshStateRoot := filepath.Join(hostinstall.WindowsProgramDataRoot(), "ssh")
+	sshStateRoot := filepath.Join(statedir.Base(), "ssh")
 	hostKeyDir := filepath.Join(sshStateRoot, "hostkeys")
 	// Re-read on every change: pb doctor --repair recreates deleted host keys while hostd keeps running, and the
 	// server must learn the new key (Unix does the same with its /etc/ssh watch).
@@ -188,14 +187,14 @@ func validateMachineWorkspace(path string) error {
 }
 
 func newProductionAvailabilityHostClient(timeout time.Duration) (*availability.HostClient, error) {
-	return availability.NewHostClient(hostservice.DefaultSocketPath(), timeout)
+	return availability.NewHostClient(statedir.AdminPipe, timeout)
 }
 
 func cleanupProductionManagedSSH(ctx context.Context, _ runtimeidentity.Registration) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	_, err := reconcilePlatformAuthorizedKeys(filepath.Join(hostinstall.WindowsProgramDataRoot(), "ssh"), 0, nil, "", nil)
+	_, err := reconcilePlatformAuthorizedKeys(filepath.Join(statedir.Base(), "ssh"), 0, nil, "", nil)
 	return err
 }
 

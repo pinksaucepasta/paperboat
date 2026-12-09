@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"net/http"
@@ -303,6 +304,8 @@ func commandFailureMessage(err error, failure commandFailure) string {
 func typedCommandOwnerMessage(owner error, failure commandFailure) string {
 	const generic = "Paperboat could not finish the command. Check the current state before retrying; run `pb doctor` if this continues."
 	switch owner := owner.(type) {
+	case *adminclient.Refusal: // the service's or the escalation's own sentence
+		return owner.Error()
 	case usageError:
 		return owner.Error()
 	case unsupportedJSONOutputError:

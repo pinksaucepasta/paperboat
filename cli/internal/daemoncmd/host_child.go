@@ -1,0 +1,423 @@
+package daemoncmd
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimeentry"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/spf13/cobra"
+)
+
+// The host child (pb daemon __host) is one process tree running as the login user (ARCH-SIMPLIFY 1.2): today's local
+// daemon (the work socket), hostd with its worker (the worker is a same-user child process and holds the machine's
+// one connection), and config sync. paperboatd starts it with a fresh environment and restarts it when it exits; any
+// part failing ends the whole child so the restart brings every part back together. It keeps state only under
+// statedir.UserDir().
+
+// hostChildStopLimit bounds how long the parts get to stop after the first one ended or a stop signal arrived.
+const hostChildStopLimit = 60 * time.Second
+
+// hostChildEnrollmentPoll is how often a part that needs an enrolled machine checks for the enrollment.
+var hostChildEnrollmentPoll = 5 * time.Second
+
+func hostChildCommand() *cobra.Command {
+	command := &cobra.Command{
+		Use:           "__host",
+		Hidden:        true,
+		Args:          commandArgs(cobra.NoArgs),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(command *cobra.Command, _ []string) error {
+			return runHostChild(command)
+		},
+	}
+	// The worker: hostd starts it as its own same-user child (pb daemon __host worker …) with the capability token
+	// on an inherited descriptor.
+	command.AddCommand(&cobra.Command{
+		Use: "worker", Hidden: true, DisableFlagParsing: true, SilenceUsage: true, SilenceErrors: true,
+		RunE: func(command *cobra.Command, args []string) error {
+			code := hostruntimecmd.Execute(command.Context(), append([]string{"worker"}, args...), command.InOrStdin(), command.OutOrStdout(), command.ErrOrStderr())
+			if code != 0 {
+				return exitCodeError{code: code}
+			}
+			return nil
+		},
+	})
+	return command
+}
+
+// sessionsChildCommand is pb daemon __sessions: the session owner of this build for the login user. paperboatd runs
+// it at every start, detached; a second copy for the same version exits 3. --stop ends every owner of the account.
+func sessionsChildCommand() *cobra.Command {
+	command := &cobra.Command{
+		Use:           "__sessions",
+		Hidden:        true,
+		Args:          commandArgs(cobra.NoArgs),
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(command *cobra.Command, _ []string) error {
+			if stop, _ := command.Flags().GetBool("stop"); stop {
+				return hostruntimecmd.StopSessionsChildren(command.Context())
+			}
+			err := hostruntimecmd.RunSessionsChild(command.Context())
+			if errors.Is(err, sessionowner.ErrSessionsRunning) {
+				return exitCodeError{code: hostruntimecmd.SessionsRunningExitCode}
+			}
+			if err != nil && command.Context().Err() == nil {
+				return err
+			}
+			return nil
+		},
+	}
+	command.Flags().Bool("stop", false, "end every sessions process of this account")
+	return command
+}
+
+// hostChildEndpoint is hostd's private socket and capability token inside this host child. The token exists only in
+// this process's memory (and on the worker's inherited descriptor); there is no token file.
+var hostChildEndpoint struct {
+	sync.Mutex
+	socket string
+	token  []byte
+}
+
+func currentHostChildHostd() (string, []byte, error) {
+	hostChildEndpoint.Lock()
+	defer hostChildEndpoint.Unlock()
+	if hostChildEndpoint.socket == "" {
+		return "", nil, os.ErrNotExist
+	}
+	return hostChildEndpoint.socket, append([]byte(nil), hostChildEndpoint.token...), nil
+}
+
+// hostChildLayout is where the host child keeps its parts' state, all under statedir.RuntimeDir().
+type hostChildLayout struct {
+	runtime     string // the runtime state root: identity, hostd, sessions
+	hostdDir    string
+	hostdSocket string
+	work        localapi.Paths
+}
+
+func currentHostChildLayout() (hostChildLayout, error) {
+	runtime := statedir.RuntimeDir()
+	hostdDir := filepath.Join(runtime, "hostd")
+	work, err := localapi.CurrentPaths(max(os.Geteuid(), 0)) // Windows reports -1; its work pipe ignores the uid
+	if err != nil {
+		return hostChildLayout{}, fmt.Errorf("resolving the work socket failed: %w", err)
+	}
+	return hostChildLayout{runtime: runtime, hostdDir: hostdDir, hostdSocket: filepath.Join(hostdDir, "hostd.sock"), work: work}, nil
+}
+
+// prepare creates the host child's own directories (owner-only). RunDir()/user, the work socket's directory, is
+// paperboatd's to create for the login user; in user mode the host child is that user and creates it itself.
+func (l hostChildLayout) prepare() error {
+	for _, dir := range []string{l.runtime, l.hostdDir, l.work.StateRoot, l.work.RuntimeRoot} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("creating %s failed: %w", dir, err)
+		}
+	}
+	return nil
+}
+
+func runHostChild(command *cobra.Command) error {
+	ctx := command.Context()
+	layout, err := currentHostChildLayout()
+	if err != nil {
+		return err
+	}
+	if err := layout.prepare(); err != nil {
+		return err
+	}
+	// Variables of the removed per-generation services must not steer a part.
+	for _, key := range []string{"PAPERBOAT_HOSTD_SOCKET", "PAPERBOAT_HOSTD_TOKEN_FILE", "PAPERBOAT_HOSTD_HANDOVER_SOCKET", "PAPERBOAT_HOSTD_FENCE_FILE", "PAPERBOAT_SESSION_OWNER_CATALOG", "PAPERBOAT_UPDATED_SOCKET"} {
+		_ = os.Unsetenv(key)
+	}
+	executable, err := cliExecutable()
+	if err != nil {
+		return err
+	}
+	token := make([]byte, 32)
+	if _, err := rand.Read(token); err != nil {
+		return fmt.Errorf("creating the hostd capability failed: %w", err)
+	}
+	hostChildEndpoint.Lock()
+	hostChildEndpoint.socket, hostChildEndpoint.token = layout.hostdSocket, token
+	hostChildEndpoint.Unlock()
+	defer func() {
+		hostChildEndpoint.Lock()
+		clear(hostChildEndpoint.token)
+		hostChildEndpoint.socket, hostChildEndpoint.token = "", nil
+		hostChildEndpoint.Unlock()
+	}()
+	// The host child starts its own version's sessions owner when it is missing (a crash); paperboatd starts it too.
+	hostruntime.StartSessionsOwner = func(ctx context.Context) error { return startSessionsDetached(ctx, executable) }
+	// An enrollment credential comes only on stdin from paperboatd (contract A4), never in the environment or a file.
+	credential := readEnrollmentCredential(command.InOrStdin(), enrollmentReadLimit)
+	enrolled := func(ctx context.Context) error {
+		if credential != "" {
+			if _, err := configuredMachineID(); errors.Is(err, os.ErrNotExist) {
+				if err := enrollHostChild(ctx, command, layout.runtime, credential); err != nil {
+					return err
+				}
+			}
+		}
+		return waitHostChildEnrolled(ctx, configuredMachineID)
+	}
+	components := []hostComponent{
+		{name: "local daemon", run: func(ctx context.Context) error { return runLocalDaemonService(ctx, command) }},
+		{name: "hostd", run: func(ctx context.Context) error {
+			if err := enrolled(ctx); err != nil {
+				return err
+			}
+			return hostruntimecmd.RunHostChildHostd(ctx, command.OutOrStdout(), hostruntimecmd.HostChildHostd{Socket: layout.hostdSocket, StateDir: layout.hostdDir, Executable: executable, Token: token})
+		}},
+		{name: "config sync", run: func(ctx context.Context) error {
+			if err := enrolled(ctx); err != nil {
+				return err
+			}
+			return runHostChildConfigSync(ctx, layout.runtime)
+		}},
+	}
+	// The supervisor pipe (contract A1): "ready" once the work socket listens, and the whole child ends when
+	// paperboatd is gone (EOF). Run by hand (no pipe) the child just runs.
+	if pipe := supervisorPipe(); pipe != nil {
+		components = append(components, hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
+			return runSupervisorPipe(ctx, pipe, func(ctx context.Context) error { return waitWorkSocketListening(ctx, layout.work.SocketPath) })
+		}})
+	}
+	return runHostComponents(ctx, hostChildStopLimit, components)
+}
+
+// errSupervisorGone ends the host child when paperboatd closed its end of the supervisor pipe.
+var errSupervisorGone = errors.New("paperboatd closed the supervisor pipe")
+
+// runSupervisorPipe writes "ready\n" once listening returns, then waits for EOF on the pipe; it returns
+// errSupervisorGone at EOF, or ctx's error when the host child stops for another reason.
+func runSupervisorPipe(ctx context.Context, pipe io.ReadWriteCloser, listening func(context.Context) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	closed := make(chan struct{})
+	go func() {
+		defer safego.Report()
+		select {
+		case <-ctx.Done():
+			_ = pipe.Close() // unblocks the read below
+		case <-closed:
+		}
+	}()
+	readyErr := make(chan error, 1)
+	go func() {
+		defer safego.Report()
+		if err := listening(ctx); err != nil {
+			readyErr <- err
+			return
+		}
+		_, err := io.WriteString(pipe, "ready\n")
+		readyErr <- err
+	}()
+	_, readErr := io.Copy(io.Discard, pipe)
+	close(closed)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if readErr != nil && !errors.Is(readErr, os.ErrClosed) {
+		return fmt.Errorf("reading the supervisor pipe failed: %w", readErr)
+	}
+	return errSupervisorGone
+}
+
+// waitWorkSocketListening returns once the work socket accepts a connection.
+func waitWorkSocketListening(ctx context.Context, address string) error {
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		dialCtx, cancel := context.WithTimeout(ctx, time.Second)
+		conn, err := dialWorkSocket(dialCtx, address)
+		cancel()
+		if err == nil {
+			_ = conn.Close()
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+// enrollmentReadLimit bounds the wait for paperboatd's stdin: it writes the credential and closes stdin at once, or
+// gives no stdin at all.
+const enrollmentReadLimit = 5 * time.Second
+
+// readEnrollmentCredential reads the enrollment credential paperboatd wrote to stdin (at most 4 KiB, until EOF).
+func readEnrollmentCredential(stdin io.Reader, limit time.Duration) string {
+	if stdin == nil {
+		return ""
+	}
+	result := make(chan string, 1)
+	go func() {
+		defer safego.Report()
+		data, _ := io.ReadAll(io.LimitReader(stdin, 4<<10))
+		result <- strings.TrimSpace(string(data))
+	}()
+	select {
+	case credential := <-result:
+		return credential
+	case <-time.After(limit):
+		return ""
+	}
+}
+
+// enrollHostChild enrolls this machine as the login user with paperboatd's credential (no service install).
+func enrollHostChild(ctx context.Context, command *cobra.Command, runtimeRoot, credential string) error {
+	controlURL := strings.TrimSpace(os.Getenv("PAPERBOAT_CONTROL_URL"))
+	if controlURL == "" {
+		controlURL = buildinfo.DefaultServerURL
+	}
+	code := hostruntimecmd.Execute(ctx, []string{"bootstrap", "--enroll-only", "--server", controlURL, "--enrollment-token", credential, "--state-root", runtimeRoot}, strings.NewReader(""), command.OutOrStdout(), command.ErrOrStderr())
+	if code != 0 {
+		return exitCodeError{code: code} // the enrollment printed and reported its own reason
+	}
+	return nil
+}
+
+// waitHostChildEnrolled returns once this computer is enrolled (a machine id is recorded). Before that only the local
+// daemon runs: it serves the work socket so pb pair and pb login work.
+func waitHostChildEnrolled(ctx context.Context, machineID func() (string, error)) error {
+	ticker := time.NewTicker(hostChildEnrollmentPoll)
+	defer ticker.Stop()
+	for {
+		_, err := machineID()
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+// runHostChildConfigSync is the config sync part (was the __runtime-config service), in process.
+func runHostChildConfigSync(ctx context.Context, runtimeRoot string) error {
+	store, err := identity.Open(identity.Config{StateRoot: runtimeRoot})
+	if err != nil {
+		return fmt.Errorf("open machine identity: %w", err)
+	}
+	registration, err := store.Registration()
+	if err != nil {
+		return fmt.Errorf("load machine registration: %w", err)
+	}
+	homeRoot, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	hosts := []string{"github.com"}
+	if raw := strings.TrimSpace(os.Getenv("PAPERBOAT_CONFIG_REPOSITORY_HOSTS")); raw != "" {
+		hosts = strings.Split(raw, ",")
+	}
+	return hostruntimeentry.RunConfigWorker(ctx, hostruntimeentry.ConfigWorkerConfig{
+		ControlURL: registration.ServerURL, StateRoot: runtimeRoot, HomeRoot: filepath.Clean(homeRoot), RepositoryHosts: hosts,
+	})
+}
+
+// hostComponent is one part of the host child.
+type hostComponent struct {
+	name string
+	run  func(context.Context) error
+}
+
+// hostComponentError names the part whose end stopped the host child.
+type hostComponentError struct {
+	name string
+	err  error
+}
+
+func (e *hostComponentError) Error() string {
+	if e.err == nil {
+		return "the host child's " + e.name + " stopped"
+	}
+	return "the host child's " + e.name + " failed: " + e.err.Error()
+}
+func (e *hostComponentError) Unwrap() error { return e.err }
+
+// runHostComponents runs every part until ctx ends or the first part returns; then it stops the others and waits
+// for them, at most stopLimit. A stop by ctx returns nil (a clean stop); a part that ended by itself returns its
+// error (or a hostComponentError for a part that returned nil), so the host child exits non-zero and paperboatd
+// restarts it.
+func runHostComponents(ctx context.Context, stopLimit time.Duration, components []hostComponent) error {
+	if len(components) == 0 {
+		return errors.New("the host child has no parts")
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type result struct {
+		name string
+		err  error
+	}
+	results := make(chan result, len(components))
+	for _, component := range components {
+		go func() {
+			defer safego.Report()
+			results <- result{name: component.name, err: component.run(runCtx)}
+		}()
+	}
+	var first *hostComponentError
+	remaining := len(components)
+	select {
+	case r := <-results:
+		remaining--
+		if ctx.Err() == nil {
+			first = &hostComponentError{name: r.name, err: r.err}
+		}
+	case <-ctx.Done():
+	}
+	cancel()
+	timer := time.NewTimer(stopLimit)
+	defer timer.Stop()
+	var stopErrs []error
+	var stuck []string
+	for remaining > 0 {
+		select {
+		case r := <-results:
+			remaining--
+			if r.err != nil && !errors.Is(r.err, context.Canceled) {
+				stopErrs = append(stopErrs, &hostComponentError{name: r.name, err: r.err})
+			}
+		case <-timer.C:
+			stuck = append(stuck, fmt.Sprintf("%d part(s)", remaining))
+			remaining = 0
+		}
+	}
+	if len(stuck) > 0 {
+		stopErrs = append(stopErrs, fmt.Errorf("the host child's parts did not stop within %s: %s", stopLimit, strings.Join(stuck, ", ")))
+	}
+	if first != nil {
+		return errors.Join(append([]error{first}, stopErrs...)...)
+	}
+	if ctx.Err() != nil && len(stuck) == 0 {
+		return nil // a stop signal: the parts' own stop errors are not failures of a stopped child
+	}
+	return errors.Join(stopErrs...)
+}

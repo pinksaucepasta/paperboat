@@ -60,12 +60,8 @@ func (e serviceUsageError) Error() string { return e.message }
 const usage = `pb daemon internal host runtime.
 
 Usage:
-  pb daemon __runtime-hostd
-  pb daemon __runtime-worker
-  pb daemon __runtime-session-owner
-  pb daemon __runtime-updated
-  pb daemon __runtime-activate
-  pb daemon __runtime-local-daemon
+  pb daemon __host
+  pb daemon __sessions
 
 This entry point is managed by Paperboat services and is not a user command.`
 
@@ -131,49 +127,11 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		}
 		return 0
 	}
-	if args[0] == "hostd" {
-		if err := runHostd(ctx, args[1:], stdout); err != nil {
-			if isHostdOwnerSwitch(err) {
-				// The owner asked for the other mode: a restart, not a failure to report.
-				_, _ = fmt.Fprintf(stderr, "pb: %v\n", err)
-				return service.WorkloadRestartExitCode
-			}
-			return finishRuntimeCommand(ctx, args[0], stderr, err, 1)
-		}
-		return 0
-	}
-	if args[0] == "session-owner" {
-		if err := runSessionOwner(ctx, args[1:], stdout, stderr); err != nil {
-			return finishRuntimeCommand(ctx, args[0], stderr, err, 1)
-		}
-		return 0
-	}
-	if args[0] == "carrier" {
-		if err := runCarrier(ctx, args[1:], stdout, stderr); err != nil {
-			return finishRuntimeCommand(ctx, args[0], stderr, err, 1)
-		}
-		return 0
-	}
 	if args[0] == "worker" {
 		if err := runWorker(ctx, args[1:], stdin, stdout, stderr); err != nil {
 			return finishRuntimeCommand(ctx, args[0], stderr, err, 1)
 		}
 		return 0
-	}
-	if args[0] == "updated" {
-		if err := runUpdated(ctx, args[1:], stdout, stderr); err != nil {
-			return finishRuntimeCommand(ctx, args[0], stderr, err, 1)
-		}
-		return 0
-	}
-	if args[0] == "activate" {
-		if err := runActivator(ctx, args[1:], stdout, stderr); err != nil {
-			return finishRuntimeCommand(ctx, args[0], stderr, err, 1)
-		}
-		return 0
-	}
-	if args[0] == "local-daemon-service" {
-		return executeLocalDaemonService(ctx, args[1:], stdout, stderr)
 	}
 
 	return finishRuntimeCommand(ctx, "command", stderr, runtimeFailure("unknown command"), 2)
@@ -273,10 +231,8 @@ func finishRuntimeCommand(ctx context.Context, operation string, output io.Write
 	switch operation {
 	case "bootstrap":
 		operation = "pair"
-	case "hostd", "worker", "session-owner", "run", "local-daemon-service":
+	case "worker", "run":
 		operation = "daemon"
-	case "updated", "activate":
-		operation = "update"
 	case "purge":
 		operation = "uninstall"
 	default:
@@ -351,7 +307,7 @@ func serviceFailureExitCode(err error) int {
 // longRunningRuntimeService reports the commands that systemd or launchd starts.
 func longRunningRuntimeService(operation string) bool {
 	switch operation {
-	case "hostd", "worker", "session-owner", "carrier", "updated":
+	case "worker":
 		return true
 	}
 	return false
