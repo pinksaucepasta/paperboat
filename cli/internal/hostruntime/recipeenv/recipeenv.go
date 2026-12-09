@@ -1,23 +1,27 @@
-// Package recipeenv is paperboatd's machine-wide recipe ENV (ARCH-SIMPLIFY 1.6, L9 contract P8).
+// Package recipeenv is paperboatd's machine-wide recipe ENV (ARCH-SIMPLIFY 1.6; L9 contract P8, amendment A7/B8).
 //
-// An administrator binds the machine to a recipe (`sudo pb pair pbr_…` -> admin op recipe-bind -> Bind):
-// paperboatd writes root/recipe-binding.json (token id, recipe private key, machine key) and the host child
-// enrolls the machine. paperboatd then fetches this machine's recipe itself, over its own TLS client, with a
-// machine proof it signs from the identity in statedir.RuntimeDir() (POST /v1/machine-recipe), at start, on
-// a recipe event and every 5 minutes. It applies the values with the systemenv backends only when the
-// answer's token id equals the binding's and its machine id equals the machine the proof was signed for.
+// An administrator binds the machine to a recipe (`sudo pb pair pbr_…` -> admin op recipe-bind -> Bind): paperboatd
+// asks the host child to enroll the machine from the token (work socket POST /v1/local/recipe/enroll, answering
+// machine id, identity public key and token id) and writes those plus the recipe key into root/recipe-binding.json.
+// root/ is the only source of the recipe key; root never reads the user/ copy or any file inside user/.
 //
-// Trust: the binding comes only from root (the login user cannot write root/); the identity files are only
-// read (never created or rewritten) with owner and link checks, and select whose recipe is asked; the
-// server-asserted token id is compared with the root-held binding (HPKE base mode has no sender
-// authentication, so a wrap that opens proves nothing). A failed fetch, decrypt or check changes nothing;
-// only the exact final answers (404 not_recipe_machine, 404 recipe_revoked, 401 machine_not_active) remove
-// the ENV. A local user can therefore delay or force a removal (like an outage), never add a value.
+// paperboatd then fetches this machine's recipe itself over its own TLS client (POST /v1/machine-recipe) at start, on
+// a recipe event and every 5 minutes. The machine proof comes from `pb daemon __userdir machine-proof`, run as the
+// login user (UserSideMachineProof); paperboatd checks that the proof is signed by the bound identity key and covers
+// exactly its request before sending it. Values are applied with the systemenv backends only when the answer's token
+// id and machine id equal the binding's.
+//
+// Trust: the binding comes only from root; the login user can only withhold a proof (like an outage). HPKE base mode
+// has no sender authentication, so a vault that opens proves nothing: the server-asserted token id and machine id are
+// compared with the root-held binding. A failed fetch, decrypt or check changes nothing; only the exact final answers
+// (404 not_recipe_machine, 404 recipe_revoked, 401 machine_not_active) remove the ENV, and only what
+// root/systemenv-applied.json records paperboatd applied.
 package recipeenv
 
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
@@ -30,7 +34,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
@@ -38,7 +41,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
@@ -50,14 +52,20 @@ import (
 // Path is the control-plane route paperboatd reads its machine's recipe from.
 const Path = "/v1/machine-recipe"
 
+// requestBody is the fixed body of every machine-recipe request; the proof covers its hash.
+var requestBody = []byte("{}")
+
 const (
 	// DefaultInterval re-reads the recipe when no event arrives (a vault value edit moves no recipe topic).
 	DefaultInterval = 5 * time.Minute
 	maxToken        = 4 << 10
-	maxBinding      = 4 << 10
+	maxBinding      = 8 << 10
 	maxApplied      = 64 << 10
 	maxResponse     = 1 << 20
-	maxIdentity     = 32 << 10
+	maxProofOutput  = 64 << 10
+	maxCredential   = 8 << 10
+	maxProof        = 8 << 10
+	maxMachineID    = 128
 	maxNames        = 256
 	maxValue        = 32 << 10
 	maxTotal        = 256 << 10
@@ -73,20 +81,27 @@ var (
 	ErrInvalidToken = errors.New("that is not a recipe token (pbr_…)")
 )
 
+// Enrollment is the host child's answer to POST /v1/local/recipe/enroll (P3).
+type Enrollment struct {
+	MachineID         string `json:"machine_id"`
+	IdentityPublicKey string `json:"identity_public_key"` // ed25519, base64 (URL or standard, padded or not)
+	TokenID           string `json:"token_id"`
+}
+
 // Deps is what paperboatd gives Run. ControlURL comes from root/install.json only.
 type Deps struct {
 	ControlURL string
-	// OwnerUID is the login user's uid (install record); the identity files must be owned by it. -1 skips
-	// the owner check (Windows: the user/ ACL is set by the installer).
-	OwnerUID int
 	// Transport is the TLS transport; nil is a fresh transport without a proxy.
 	Transport http.RoundTripper
-	// Events wakes a refresh (the recipe machine-events topic, forwarded by the host child or paperboatd's
-	// own event wait). Optional.
+	// Events wakes a refresh (the recipe machine-events topic). Optional.
 	Events <-chan struct{}
-	// Enroll has the host child pair this machine from the token with exactly this key file (same machine
-	// key as the binding, so both follow a rotate). Provided by paperboatd (P2/P6 + P3).
-	Enroll func(ctx context.Context, token string, key recipekey.File) error
+	// Enroll calls the host child's work socket POST /v1/local/recipe/enroll {token} (P2 wires, P3 serves). key is
+	// the binding's key file (recipe key + machine key); the wiring may hand the machine key to the host child so
+	// the user copy follows a rotate with the same key.
+	Enroll func(ctx context.Context, token string, key recipekey.File) (Enrollment, error)
+	// MachineProof runs `pb daemon __userdir machine-proof` as the login user with digest on stdin and returns its
+	// stdout (P2 wires it to supervisor.Platform.RunUserDir; the helper calls UserSideMachineProof).
+	MachineProof func(ctx context.Context, digest []byte) ([]byte, error)
 	// Interval overrides DefaultInterval (tests).
 	Interval time.Duration
 
@@ -96,6 +111,19 @@ type Deps struct {
 	Now        func() time.Time
 	Privileged func() bool
 	Log        func(msg string, args ...any)
+}
+
+// Binding is root/recipe-binding.json.
+type Binding struct {
+	TokenID           string `json:"token_id"`
+	PrivateKey        []byte `json:"private_key"`
+	Machine           []byte `json:"machine_key"`
+	MachineID         string `json:"machine_id"`
+	IdentityPublicKey []byte `json:"identity_public_key"`
+}
+
+func (b Binding) keyFile() recipekey.File {
+	return recipekey.File{TokenID: b.TokenID, PrivateKey: b.PrivateKey, Machine: b.Machine}
 }
 
 // Applied is root/systemenv-applied.json: what paperboatd applied, so Remove removes exactly that.
@@ -190,11 +218,14 @@ func (s *Service) Run(ctx context.Context) error {
 	}
 }
 
-// Bind validates the token, writes the binding (root only, 0600) and has the host child enroll.
+// Bind validates the token, has the host child enroll the machine from it, then writes the binding (root only,
+// 0600): the enrolled machine id and identity key, the token id and the recipe key. Nothing is written when the
+// enrollment fails or answers for another token.
 func (s *Service) Bind(ctx context.Context, token string) error {
 	if !s.deps.Privileged() {
 		return ErrUnavailable
 	}
+	token = strings.TrimSpace(token)
 	if len(token) > maxToken {
 		return ErrInvalidToken
 	}
@@ -202,20 +233,28 @@ func (s *Service) Bind(ctx context.Context, token string) error {
 	if err != nil {
 		return ErrInvalidToken
 	}
+	if s.deps.Enroll == nil {
+		return ErrNotRunning
+	}
 	key, err := recipekey.New(parsed)
 	if err != nil {
 		return err
 	}
+	enrolled, err := s.deps.Enroll(ctx, token, key)
+	if err != nil {
+		return fmt.Errorf("pair this machine from the recipe: %w", err)
+	}
+	identityKey, err := decodePublicKey(enrolled.IdentityPublicKey)
+	if err != nil || enrolled.TokenID != parsed.ID || !validMachineID(enrolled.MachineID) {
+		return errors.New("pairing from the recipe answered for another recipe or without a machine; the binding was not written")
+	}
+	binding := Binding{TokenID: key.TokenID, PrivateKey: key.PrivateKey, Machine: key.Machine, MachineID: enrolled.MachineID, IdentityPublicKey: identityKey}
 	s.mu.Lock()
-	err = saveBinding(key)
+	err = saveBinding(binding)
+	s.lastHash = ""
 	s.mu.Unlock()
 	if err != nil {
 		return fmt.Errorf("save the recipe binding: %w", err)
-	}
-	if s.deps.Enroll != nil {
-		if err := s.deps.Enroll(ctx, strings.TrimSpace(token), key); err != nil {
-			return fmt.Errorf("pair this machine from the recipe: %w", err)
-		}
 	}
 	s.Poke()
 	return nil
@@ -259,7 +298,7 @@ func (s *Service) Refresh(ctx context.Context) {
 		}
 		return
 	}
-	answer, final, err := s.fetch(ctx)
+	answer, final, err := s.fetch(ctx, binding)
 	switch {
 	case final != "":
 		if err := s.removeApplied(final); err != nil {
@@ -272,29 +311,29 @@ func (s *Service) Refresh(ctx context.Context) {
 		}
 		return
 	}
-	if answer.TokenID != binding.TokenID || answer.MachineID == "" || answer.MachineID != answer.signedFor {
+	if answer.TokenID != binding.TokenID || answer.MachineID != binding.MachineID {
 		s.deps.Log("recipe ENV: the answer is for another recipe or machine; nothing changed")
 		return
 	}
 	if len(answer.MachineKey) > 0 {
-		rotated, changed, err := recipekey.RotatedKey(binding, answer.MachineKey)
+		rotated, changed, err := recipekey.RotatedKey(binding.keyFile(), answer.MachineKey)
 		if err != nil {
 			s.deps.Log("recipe ENV: the rotated recipe key does not open with the bound machine key; nothing changed", "error", err)
 			return
 		}
 		if changed {
-			if err := saveBinding(rotated); err != nil {
+			binding.PrivateKey = rotated.PrivateKey
+			if err := saveBinding(binding); err != nil {
 				s.deps.Log("recipe ENV: saving the rotated recipe key failed; nothing changed", "error", err)
 				return
 			}
-			binding = rotated
 		}
 	}
 	vaults := make([]recipekey.Vault, 0, len(answer.Vaults))
 	for _, v := range answer.Vaults {
 		vaults = append(vaults, recipekey.Vault{Name: v.Name, KeyEpoch: v.KeyEpoch, Envelope: v.Envelope, Wrapped: v.Wrapped})
 	}
-	values, err := recipekey.Open(binding, vaults, func(name, value string) bool {
+	values, err := recipekey.Open(binding.keyFile(), vaults, func(name, value string) bool {
 		return envname.Valid(name) && !strings.ContainsRune(value, 0)
 	})
 	if err != nil {
@@ -390,33 +429,34 @@ type machineRecipe struct {
 	MachineKey []byte          `json:"machine_key,omitempty"`
 	TokenID    string          `json:"token_id"`
 	MachineID  string          `json:"machine_id"`
-
-	signedFor string // the machine id of the identity the request was signed with
 }
 
 // fetch reads the recipe. final is set (and the ENV must go) only on the exact final answers.
-func (s *Service) fetch(ctx context.Context) (machineRecipe, string, error) {
+func (s *Service) fetch(ctx context.Context, binding Binding) (machineRecipe, string, error) {
 	endpoint, err := endpointURL(s.deps.ControlURL)
 	if err != nil {
 		return machineRecipe{}, "", err
 	}
-	keyDocument, err := readUserFile(filepath.Join(statedir.RuntimeDir(), enrollment.IdentityKeyFile), 4096, s.deps.OwnerUID)
-	if err != nil {
-		return machineRecipe{}, "", fmt.Errorf("read the machine identity: %w", err)
-	}
-	runtimeDocument, err := readUserFile(filepath.Join(statedir.RuntimeDir(), enrollment.RuntimeIdentityFile), maxIdentity, s.deps.OwnerUID)
-	if err != nil {
-		return machineRecipe{}, "", fmt.Errorf("read the machine identity: %w", err)
+	if s.deps.MachineProof == nil {
+		return machineRecipe{}, "", errors.New("no machine proof helper")
 	}
 	operation, err := operationID()
 	if err != nil {
 		return machineRecipe{}, "", err
 	}
-	body := []byte("{}")
-	signed, err := enrollment.SignFromDocuments(keyDocument, runtimeDocument, s.deps.Now(), operation, http.MethodPost, Path, body)
+	digest, err := json.Marshal(proofRequest{OperationID: operation, Method: http.MethodPost, Path: Path, BodySHA256: bodyHash(requestBody)})
 	if err != nil {
-		return machineRecipe{}, "", fmt.Errorf("sign the machine recipe request: %w", err)
+		return machineRecipe{}, "", err
 	}
+	output, err := s.deps.MachineProof(ctx, digest)
+	if err != nil {
+		return machineRecipe{}, "", fmt.Errorf("the login user's machine proof: %w", err)
+	}
+	signed, err := checkProofOutput(output, binding.IdentityPublicKey, operation, s.deps.Now())
+	if err != nil {
+		return machineRecipe{}, "", fmt.Errorf("the login user's machine proof: %w", err)
+	}
+	body := requestBody
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
@@ -460,7 +500,6 @@ func (s *Service) fetch(ctx context.Context) (machineRecipe, string, error) {
 	if decoder.More() {
 		return machineRecipe{}, "", errors.New("the machine recipe answer is invalid: trailing data")
 	}
-	answer.signedFor = signed.MachineID
 	return answer, "", nil
 }
 
@@ -575,23 +614,23 @@ func sortedNames(values map[string]string) []string {
 }
 
 // loadBinding reads root/recipe-binding.json with statedir's trusted-file checks. ok is false when absent.
-func loadBinding() (recipekey.File, bool, error) {
+func loadBinding() (Binding, bool, error) {
 	data, err := statedir.ReadRootFile(statedir.RecipeBindingFile(), maxBinding)
 	if errors.Is(err, os.ErrNotExist) {
-		return recipekey.File{}, false, nil
+		return Binding{}, false, nil
 	}
 	if err != nil {
-		return recipekey.File{}, false, err
+		return Binding{}, false, err
 	}
-	f, err := recipekey.Parse(data)
-	if err != nil {
-		return recipekey.File{}, false, err
+	var b Binding
+	if err := json.Unmarshal(data, &b); err != nil || !recipe.ValidID(b.TokenID) || len(b.PrivateKey) != 32 || len(b.Machine) != 32 || !validMachineID(b.MachineID) || len(b.IdentityPublicKey) != ed25519.PublicKeySize {
+		return Binding{}, false, errors.New("the recipe binding is damaged; an administrator runs pb pair pbr_… again")
 	}
-	return f, true, nil
+	return b, true, nil
 }
 
-func saveBinding(f recipekey.File) error {
-	data, err := json.Marshal(f)
+func saveBinding(b Binding) error {
+	data, err := json.Marshal(b)
 	if err != nil {
 		return err
 	}

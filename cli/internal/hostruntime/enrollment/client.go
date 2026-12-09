@@ -102,13 +102,7 @@ func (s ProofSource) proof(operationID, method, path string, body []byte, allowE
 	if err != nil {
 		return nil, unavailableEnrollment(err)
 	}
-	return signHelperProof(store.Current(), value, now, operationID, method, path, body)
-}
-
-// signHelperProof is the detached proof the server checks for machine requests (VerifyMachineRequest):
-// the runtime identity's helper claims over the method, path and body hash, signed by the identity key.
-func signHelperProof(key identity.Key, value RuntimeIdentity, now time.Time, operationID, method, path string, body []byte) ([]byte, error) {
-	if key.ID != value.KeyID {
+	if store.Current().ID != value.KeyID {
 		return nil, ErrInvalid
 	}
 	bodyHash := sha256.Sum256(body)
@@ -127,6 +121,7 @@ func signHelperProof(key identity.Key, value RuntimeIdentity, now time.Time, ope
 	if err != nil {
 		return nil, err
 	}
+	key := store.Current()
 	return json.Marshal(struct {
 		Algorithm string `json:"alg"`
 		Payload   string `json:"payload"`

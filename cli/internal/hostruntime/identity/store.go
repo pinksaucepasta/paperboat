@@ -164,12 +164,6 @@ func (s *Store) load() (Key, error) {
 	if err != nil {
 		return Key{}, err
 	}
-	return ParseKeyDocument(encoded)
-}
-
-// ParseKeyDocument parses the bytes of machine-identity.json. The root service (recipe ENV) reads the file
-// itself with its own owner and link checks and must never create or rewrite it, so it cannot use Open.
-func ParseKeyDocument(encoded []byte) (Key, error) {
 	if len(encoded) > 4096 {
 		return Key{}, ErrInvalidStore
 	}
