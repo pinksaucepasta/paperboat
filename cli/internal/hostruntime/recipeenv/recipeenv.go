@@ -88,6 +88,9 @@ type Enrollment struct {
 	MachineID         string `json:"machine_id"`
 	IdentityPublicKey string `json:"identity_public_key"` // ed25519, base64 (URL or standard, padded or not)
 	TokenID           string `json:"token_id"`
+	// MachinePublicKey is the public half of the recipe machine key the host child saved and reported to the server
+	// (X25519, base64). It must equal MachinePublic() of the key root sent, or the binding is refused (L9 D2).
+	MachinePublicKey string `json:"machine_public_key"`
 }
 
 // Deps is what paperboatd gives Run. ControlURL comes from root/install.json only.
@@ -97,9 +100,10 @@ type Deps struct {
 	Transport http.RoundTripper
 	// Events wakes a refresh (the recipe machine-events topic). Optional.
 	Events <-chan struct{}
-	// Enroll calls the host child's work socket POST /v1/local/recipe/enroll {token} (P2 wires, P3 serves). key is
-	// the binding's key file (recipe key + machine key); the wiring may hand the machine key to the host child so
-	// the user copy follows a rotate with the same key.
+	// Enroll calls the host child's work socket POST /v1/local/recipe/enroll with {token, machine_key} (P2 wires, P3
+	// serves; L9 D2). key is root's key file from recipekey.New: the host child saves key.Machine as is and reports
+	// its public half; it never generates its own. The body carries a token and a private key: never log it, keep
+	// the work socket's body limit, and on Windows verify the pipe server's owner is the install SID before sending.
 	Enroll func(ctx context.Context, token string, key recipekey.File) (Enrollment, error)
 	// MachineProof runs `pb daemon __userdir machine-proof` as the login user with digest on stdin and returns its
 	// stdout (P2 wires it to supervisor.Platform.RunUserDir; the helper calls UserSideMachineProof).
@@ -249,6 +253,13 @@ func (s *Service) Bind(ctx context.Context, token string) error {
 	identityKey, err := decodePublicKey(enrolled.IdentityPublicKey)
 	if err != nil || enrolled.TokenID != parsed.ID || !validMachineID(enrolled.MachineID) {
 		return errors.New("pairing from the recipe answered for another recipe or without a machine; the binding was not written")
+	}
+	machinePublic, err := key.MachinePublic()
+	if err != nil {
+		return err
+	}
+	if reported, err := decodeKey32(enrolled.MachinePublicKey); err != nil || !bytes.Equal(reported, machinePublic) {
+		return errors.New("pairing from the recipe reported another recipe machine key; the binding was not written")
 	}
 	binding := Binding{TokenID: key.TokenID, PrivateKey: key.PrivateKey, Machine: key.Machine, MachineID: enrolled.MachineID, IdentityPublicKey: identityKey}
 	s.mu.Lock()

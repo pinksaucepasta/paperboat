@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
@@ -56,11 +57,17 @@ func listenProtected(ctx context.Context, address, loopbackCIDR string) (net.Lis
 	if err = darwinEnsureAlias(ctx, host); err != nil {
 		return nil, err
 	}
+	// Close-on-exec under ForkLock (macOS has no SOCK_CLOEXEC): a guard socket is never inherited by the host or
+	// sessions child, whose login-user process would otherwise hold a uid-0 socket the pf rules pass (L9 D1).
+	syscall.ForkLock.RLock()
 	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM, unix.IPPROTO_TCP)
+	if err == nil {
+		unix.CloseOnExec(fd)
+	}
+	syscall.ForkLock.RUnlock()
 	if err != nil {
 		return nil, err
 	}
-	unix.CloseOnExec(fd)
 	return bindDarwinSocket(ctx, fd, address, loopbackCIDR)
 }
 
@@ -205,4 +212,16 @@ func darwinRun(ctx context.Context, input string, program string, args ...string
 
 func darwinWrite(path string, data []byte, mode os.FileMode) error {
 	return atomicfile.Write(path, data, atomicfile.CurrentOwnerOptions(mode))
+}
+
+// closeAfterRules: pf passes guard traffic to sockets of uid 0, so a lease's rules are withdrawn before its socket
+// closes (L9 D1): no rule ever names a port whose guard socket is gone.
+var closeAfterRules = true
+
+// FailClosed loads the anchor with only the block lines for the loopback prefixes (no rdr, no pass). paperboatd
+// calls it before any guard socket is bound, after every orderly stop, and right before it execs itself in place
+// for an update or rollback (L9 D1). The anchor is never left empty: the lo0 aliases stay, and an empty anchor would
+// let 127.100.x.y:P reach any user's wildcard listener on P.
+func FailClosed(ctx context.Context) error {
+	return applyPolicy(ctx, Config{StateDir: DefaultStateDir, LoopbackCIDR: machineloopback.DefaultCIDR}, nil)
 }
