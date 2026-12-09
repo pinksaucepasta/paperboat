@@ -36,6 +36,7 @@ import {
   type MobileModifiers,
 } from "@/lib/terminal/mobile-keys"
 import { HeldInput, holdsInput } from "@/lib/terminal/held-input"
+import { attachOutcome, terminalText } from "@/lib/terminal/reattach"
 import { createLivenessProbe } from "@/lib/terminal/liveness-probe"
 import { endedMessage, nextReconnectDelay, reconnectWait, terminalCloseCodes, ticketCloseCode, workerCloseCode } from "@/lib/terminal/close-codes"
 import { paletteSequence, type TerminalTheme } from "@/lib/terminal/themes"
@@ -181,6 +182,8 @@ export function useTerminalConnection({
   // Checkpoints the machine sent again on one connection after the edge dropped output the page could
   // not keep up with: a repaint, not a reconnect.
   const [resyncs, setResyncs] = useState(0)
+  // Reattaches that fell back to a fresh screen with the replay gap marker (output compacted past the page's cursor).
+  const [gaps, setGaps] = useState(0)
   const attachedConnectionRef = useRef("")
   // The last typed close ("<code> <close number> <transport cause>"), for checks and bug reports.
   const [lastClose, setLastClose] = useState("")
@@ -681,6 +684,8 @@ export function useTerminalConnection({
           if (roleRef.current !== "viewer" && phaseRef.current === "attached") fit()
         })
         observer.observe(host)
+        // E2E hook (a function, never serialized or sent): scrollback + screen as plain text.
+        Object.assign(host, { paperboatTerminalText: () => (coreRef.current ? terminalText(coreRef.current) : "") })
         window.addEventListener("focus", onActive)
         window.addEventListener("offline", onOffline)
         window.addEventListener("online", onOnline)
@@ -710,6 +715,7 @@ export function useTerminalConnection({
       // Held keys belong to this session only.
       heldInput.take()
       observer?.disconnect()
+      delete (host as { paperboatTerminalText?: unknown }).paperboatTerminalText
       probe.clear()
       probeRef.current = null
       window.removeEventListener("focus", onActive)
@@ -821,11 +827,11 @@ export function useTerminalConnection({
       }
       if (event.type === "attached") {
         const core = coreRef.current
+        const outcome = attachOutcome(event)
         if (
           !terminal ||
           !core ||
-          !(event.screen instanceof Uint8Array) ||
-          !event.screen_sequence ||
+          !(outcome.keepScreen || (event.screen instanceof Uint8Array && event.screen_sequence)) ||
           !event.columns ||
           !event.rows
         ) {
@@ -837,6 +843,8 @@ export function useTerminalConnection({
         setRecording(validRecording(event.recording))
         const resync = attachedConnectionRef.current === connectionID
         if (resync) setResyncs((count) => count + 1)
+        if (outcome.replay) setReplays((count) => count + 1)
+        if (outcome.gap) setGaps((count) => count + 1)
         attachedConnectionRef.current = connectionID
         setPhaseValue("attached")
         setConnectedEdge(ticketEdgeRef.current)
@@ -853,28 +861,31 @@ export function useTerminalConnection({
           mobileModifiersRef.current = noMobileModifiers
           setMobileModifiers(noMobileModifiers)
         }
-        const screenSequence = normalizeSequence(event.screen_sequence)
-        try {
-          // The host's screen is authoritative on every attach: it replaces the whole terminal, so partial
-          // escape sequences, scrollback and the cells of the old screen cannot leak across attachments.
-          const fresh = newCoreRef.current?.()
-          if (!fresh) throw new Error("terminal renderer is not ready")
-          fresh.init(event.columns, event.rows)
-          terminal.bridge = fresh
-          core.dispose()
-          coreRef.current = fresh
-          // The renderer still holds the rows it drew for the old screen and reuses them by position: a resize
-          // makes it rebuild every row (the terminal is empty here).
-          terminal.resize(event.columns, event.rows)
-          writeTerminal(paletteSequence(themeRef.current))
-          writeTerminal(event.screen)
-          displaySequenceRef.current = screenSequence
-          ackSequenceRef.current = screenSequence
-        } catch {
-          setPhaseValue("transport-error")
-          setError("The terminal screen could not be restored. Reconnect and try again.")
-          apiRef.current?.leave(connectionID)
-          return
+        // A resumed reattach keeps the screen: the host replays what the page missed as output, from its sequence.
+        if (!outcome.keepScreen) {
+          const screenSequence = normalizeSequence(event.screen_sequence ?? "")
+          try {
+            // The host's screen is authoritative on every attach: it replaces the whole terminal, so partial
+            // escape sequences, scrollback and the cells of the old screen cannot leak across attachments.
+            const fresh = newCoreRef.current?.()
+            if (!fresh) throw new Error("terminal renderer is not ready")
+            fresh.init(event.columns, event.rows)
+            terminal.bridge = fresh
+            core.dispose()
+            coreRef.current = fresh
+            // The renderer still holds the rows it drew for the old screen and reuses them by position: a resize
+            // makes it rebuild every row (the terminal is empty here).
+            terminal.resize(event.columns, event.rows)
+            writeTerminal(paletteSequence(themeRef.current))
+            writeTerminal(event.screen as Uint8Array)
+            displaySequenceRef.current = screenSequence
+            ackSequenceRef.current = screenSequence
+          } catch {
+            setPhaseValue("transport-error")
+            setError("The terminal screen could not be restored. Reconnect and try again.")
+            apiRef.current?.leave(connectionID)
+            return
+          }
         }
         // Keys typed while the terminal was connecting go out once, in order, now that it is attached.
         const cut = heldInput.cut
@@ -1115,6 +1126,7 @@ export function useTerminalConnection({
     reconnects,
     replays,
     resyncs,
+    gaps,
     lastClose,
     error,
     notice,

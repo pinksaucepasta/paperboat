@@ -25,6 +25,10 @@ export type BrowserTerminalEvent = {
   channel?: number
   screen?: Uint8Array
   screen_sequence?: string
+  /** `attached` events: the host replays from the page's sequence; keep the screen. */
+  resumed?: boolean
+  /** `attached` events: the reattach fell back past compacted output to a fresh screen with the gap marker. */
+  gap?: boolean
   capability?: string
   payload?: unknown
   /** `attached` events: the session's live recording (shared/recording State), or null. */
