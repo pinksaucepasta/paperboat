@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -127,5 +128,37 @@ func TestRollbackStillChecksTheExactStateOfOtherRoles(t *testing.T) {
 	running.Running = true
 	if restoredAs(updater, disabled, running) {
 		t.Fatal("a disabled updater left running matched its stopped baseline")
+	}
+}
+
+// An enabled updater that stops after the restore (or that the restore found already matching the stopped baseline)
+// is started again before the rollback ends, and one that will not start fails the rollback loudly: taking its run
+// state from the service manager must never report a rollback finished while the updater is down.
+func TestRollbackProvesAnEnabledUpdaterRunsEvenWhenItsBaselineSaidStopped(t *testing.T) {
+	updater, control := restoreTestComponent(t, UpdaterKind, true)
+	baseline := NativeComponentStatus{ID: UpdaterKind, Installed: true, Enabled: true, Running: false, Definition: []byte("old updater")}
+	if err := updater.Restore(context.Background(), baseline); err != nil {
+		t.Fatal(err)
+	}
+	_ = control.Stop(context.Background(), "")
+	journal := lifecycleJournal{Operation: lifecycleReplace, Order: []string{UpdaterKind}, Before: []NativeComponentStatus{baseline}}
+	components := map[string]TransactionalComponent{UpdaterKind: updater}
+	manager := &LifecycleManager{}
+	if err := manager.keepRestoredRunning(context.Background(), journal, components, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := control.snapshot(); !got.Running {
+		t.Fatalf("updater left down after the rollback: %+v", got)
+	}
+	_ = control.Stop(context.Background(), "")
+	control.startErr = errors.New("will not start")
+	if err := manager.keepRestoredRunning(context.Background(), journal, components, ""); !errors.Is(err, ErrLifecycleUncertain) {
+		t.Fatalf("an updater that will not start: err = %v", err)
+	}
+	disabled := baseline
+	disabled.Enabled = false
+	journal.Before = []NativeComponentStatus{disabled}
+	if err := manager.keepRestoredRunning(context.Background(), journal, components, ""); err != nil {
+		t.Fatalf("a disabled updater must stay stopped: %v", err)
 	}
 }
