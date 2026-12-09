@@ -3,7 +3,7 @@
 import { PauseIcon, PlayIcon } from "@phosphor-icons/react"
 import { WTerm } from "@wterm/dom"
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { ApiError } from "@/lib/api"
+import { ApiError, useMachines } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import { subscribeVaultLock, vaultUnlocked } from "@/lib/envvault/crypto"
 import { playerClock, recordingMessage, type Cast } from "@/lib/recordings"
@@ -43,10 +43,29 @@ export function RecordingPlayer({ id }: { id: string }) {
             {load.total ? `Loading the recording… ${formatBytes(load.received)} of ${formatBytes(load.total)}` : "Opening the recording…"}
           </p>
         ) : (
-          <Player cast={load.cast} />
+          <>
+            {load.cast.exec && <ExecHeader exec={load.cast.exec} machineId={load.machineId} />}
+            <Player cast={load.cast} />
+          </>
         )}
       </main>
     </>
+  )
+}
+
+/** A `pb exec` recording: the command it ran (plain text, from the decrypted header), on which machine, as whom. */
+function ExecHeader({ exec, machineId }: { exec: NonNullable<Cast["exec"]>; machineId: string }) {
+  const machine = useMachines().data?.find((entry) => entry.id === machineId)
+  return (
+    <div className="flex flex-col gap-1" data-recording-exec>
+      <p className="font-mono text-sm break-all" data-recording-command="open">
+        {exec.command}
+      </p>
+      <p className="text-sm text-muted-foreground">
+        {machine?.alias ?? machineId}
+        {exec.runAs && ` as ${exec.runAs}`}
+      </p>
+    </div>
   )
 }
 

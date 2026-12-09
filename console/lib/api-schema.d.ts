@@ -9862,6 +9862,22 @@ export interface components {
              * @description How many of the recording's leading segments are in the team bucket (0 without one).
              */
             archived_segments: number;
+            /**
+             * @description What was recorded: a terminal session, or a pb exec run (session_id is then its operation id).
+             * @enum {string}
+             */
+            kind: "terminal" | "exec";
+            /**
+             * Format: int64
+             * @description The recording key generation its segments and command_sealed are sealed to.
+             */
+            key_generation: number;
+            /** @description Exec recordings: the command line, HPKE-sealed to the recording key (shared/recording SealCommand), standard base64; opened only in the viewer's vault. Null for terminals. */
+            command_sealed: string | null;
+            /** @description Exec recordings: the OS user the command ran as. Null for terminals. */
+            run_as: string | null;
+            /** @description Exec recordings: the command's exit code; null while running, when killed or timed out, and for terminals. */
+            exit_code: number | null;
         };
         RecordingList: {
             recordings: components["schemas"]["Recording"][];
@@ -15899,6 +15915,8 @@ export interface operations {
                 machine?: string;
                 /** @description Only this terminal session's recordings. */
                 session?: string;
+                /** @description Only recordings of this kind. */
+                kind?: "terminal" | "exec";
                 /** @description Defaults to 50. */
                 limit?: number;
                 offset?: number;
