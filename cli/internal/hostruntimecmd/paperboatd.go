@@ -555,7 +555,7 @@ func reportPaperboatdFailure(ctx context.Context, stderr io.Writer, err error) {
 type platformHooks interface {
 	prepareRootSide() error
 	readInstall() (statedir.Install, error)
-	started(ctx context.Context, record statedir.Install) (enrollment []byte, container bool)
+	started(ctx context.Context, record statedir.Install) (enrollment []byte, container bool, err error)
 	output() (stdout, stderr io.Writer)
 }
 
@@ -632,7 +632,9 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 	}
 	d := newPaperboatd(platform, record, stdout, stderr)
 	if hooks != nil {
-		d.enrollment, d.container = hooks.started(ctx, record)
+		if d.enrollment, d.container, err = hooks.started(ctx, record); err != nil {
+			return fail(err)
+		}
 	}
 	admin, err := listenAdmin()
 	if err != nil {

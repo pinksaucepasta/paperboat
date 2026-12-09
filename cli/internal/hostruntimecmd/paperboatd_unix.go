@@ -26,6 +26,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
@@ -688,13 +690,36 @@ func (p *unixPlatform) readInstall() (statedir.Install, error) {
 	return record, nil
 }
 
-// started runs the container's sshd and hands over the container's enrollment credential.
-func (p *unixPlatform) started(ctx context.Context, record statedir.Install) ([]byte, bool) {
+// started runs the container's sshd and hands over the container's enrollment credential. A container start that
+// cannot work is refused here, once, before any child runs (containerStartReady).
+func (p *unixPlatform) started(ctx context.Context, record statedir.Install) ([]byte, bool, error) {
+	if p.container && record.UID == os.Geteuid() {
+		if err := containerStartReady(os.Getenv); err != nil {
+			return nil, true, err
+		}
+	}
 	p.hostEnv = startContainerSSHD(ctx, p.container, p.stderr)
 	if !p.container {
-		return nil, false
+		return nil, false, nil
 	}
-	return enrollmentFromEnvironment(os.Getenv), true
+	return enrollmentFromEnvironment(os.Getenv), true, nil
+}
+
+// containerStartReady is a container's start check (the foreground supervisor's before paperboatd): the runtime
+// state root can be created, and a machine that is not enrolled yet has a token to enroll with. Without it a host
+// child that cannot start was restarted forever. Same account only: paperboatd never opens another user's state (B8).
+func containerStartReady(environ func(string) string) error {
+	root := helperconfig.RuntimeRoot()
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return fmt.Errorf("preparing the runtime state %s failed: %w", root, err)
+	}
+	if _, err := enrollment.LoadRuntimeIdentityForRenewal(root, serverclock.Now().UTC()); err == nil {
+		return nil
+	}
+	if strings.TrimSpace(environ("PAPERBOAT_ENROLLMENT_CREDENTIAL")) == "" {
+		return paperboatdRefusal("this machine is not enrolled: set PAPERBOAT_ENROLLMENT_CREDENTIAL to a token from pb machine add for the first start")
+	}
+	return nil
 }
 
 // listenAdmin opens the admin socket; a variable for tests.
