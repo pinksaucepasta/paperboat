@@ -45,3 +45,12 @@ func stopSessionsProcess(_ context.Context, pid int) error {
 	}
 	return process.Kill()
 }
+
+// currentWindowsSID is this process's user SID (it lived in worker_windows.go, which P6 deleted).
+func currentWindowsSID() (string, error) {
+	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
+	if err != nil || user == nil || user.User.Sid == nil || !user.User.Sid.IsValid() {
+		return "", errors.Join(errors.New("the login user's Windows SID is unavailable"), err)
+	}
+	return user.User.Sid.String(), nil
+}
