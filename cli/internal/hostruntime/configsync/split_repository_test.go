@@ -30,11 +30,11 @@ func TestSplitRepositoryAppliesPullThenPreparesAgainstPushHead(t *testing.T) {
 
 type forcePushPull struct {
 	*observingRepository
-	pending bool
+	pending string
 	err     error
 }
 
-func (r *forcePushPull) ForcePushPendingForOtherHalf(context.Context) (bool, error) {
+func (r *forcePushPull) ForcePushPendingForOtherHalf(context.Context) (string, error) {
 	return r.pending, r.err
 }
 
