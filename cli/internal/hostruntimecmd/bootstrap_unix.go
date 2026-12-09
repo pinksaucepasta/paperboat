@@ -16,7 +16,6 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -28,15 +27,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
@@ -49,7 +44,6 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	legacyToken := flags.String("enrollment-token", "", "dashboard enrollment token (deprecated; use --enrollment-token-file)")
 	tokenFile := flags.String("enrollment-token-file", "", "absolute protected dashboard enrollment token file")
 	name := flags.String("name", "", "User machine name")
-	shell := flags.String("shell", "", "Absolute login shell (default: auto-detect)")
 	stateRoot := flags.String("state-root", "", "Paperboat runtime state directory")
 	// The host child enrolls with the credential paperboatd gave it on stdin (contract A4) and installs nothing:
 	// paperboatd is the one service.
@@ -105,10 +99,6 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	// Root is a supported enrollment account. Dashboard-issued one-shot
 	// commands are intentionally non-interactive, so do not require a
 	// confirmation prompt that would fail when stdin is piped from curl.
-	resolvedShell, err := resolveUserShell(ctx, *shell, os.Getenv)
-	if err != nil {
-		return err
-	}
 	workspace, err := canonicalUserHome()
 	if err != nil {
 		return err
@@ -388,79 +378,6 @@ func canonicalUserHome() (string, error) {
 		return "", errors.New("user home directory must exist")
 	}
 	return home, nil
-}
-
-// resolveUserShell picks the explicit shell, else $SHELL, else the account's login shell from the directory,
-// else /bin/sh. Each source is consulted only when the earlier ones gave nothing usable, so a usable $SHELL never
-// waits on directory services; the directory lookup is bounded by ctx (it hung setup when dscl/getent stalled).
-func resolveUserShell(ctx context.Context, explicit string, getenv func(string) string) (string, error) {
-	explicit = strings.TrimSpace(explicit)
-	if explicit != "" {
-		return validateUserShell(explicit)
-	}
-	sources := []func() string{
-		func() string {
-			if getenv == nil {
-				return ""
-			}
-			return strings.TrimSpace(getenv("SHELL"))
-		},
-		func() string { return loginShellLookup(ctx) },
-		func() string { return "/bin/sh" },
-	}
-	for _, source := range sources {
-		if candidate := source(); candidate != "" {
-			if resolved, err := validateUserShell(candidate); err == nil {
-				return resolved, nil
-			}
-		}
-	}
-	return "", errors.New("could not detect an executable login shell; use --shell")
-}
-
-func validateUserShell(path string) (string, error) {
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return "", errors.New("shell must be an absolute canonical path")
-	}
-	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil || !filepath.IsAbs(resolved) || filepath.Clean(resolved) != resolved {
-		return "", errors.New("shell must be an executable regular file")
-	}
-	info, err := os.Lstat(resolved)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
-		return "", errors.New("shell must be an executable regular file")
-	}
-	return resolved, nil
-}
-
-// loginShellLookup reads the account's login shell from the directory; replaced in tests.
-var loginShellLookup = accountLoginShell
-
-// loginShellTimeout bounds one directory lookup, so a stalled directory service cannot hang setup.
-const loginShellTimeout = 5 * time.Second
-
-func accountLoginShell(ctx context.Context) string {
-	current, err := currentUnixUser()
-	if err != nil || current.Username == "" {
-		return ""
-	}
-	ctx, cancel := context.WithTimeout(ctx, loginShellTimeout)
-	defer cancel()
-	if runtime.GOOS == "darwin" {
-		output, err := exec.CommandContext(ctx, "dscl", ".", "-read", "/Users/"+current.Username, "UserShell").Output()
-		if err == nil {
-			return strings.TrimSpace(strings.TrimPrefix(string(output), "UserShell:"))
-		}
-	}
-	output, err := exec.CommandContext(ctx, "getent", "passwd", current.Username).Output()
-	if err != nil {
-		return ""
-	}
-	fields := strings.Split(strings.TrimSpace(string(output)), ":")
-	if len(fields) != 7 {
-		return ""
-	}
-	return fields[6]
 }
 
 func reportInstallationFailure(ctx context.Context, material bootstrap.Material, stateRoot, stage string) error {
