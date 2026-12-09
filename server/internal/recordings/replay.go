@@ -92,13 +92,20 @@ func (s *Service) List(ctx context.Context, account, workspace string, f Filter)
 // commandKeysTx adds the caller's key copy and the chain down to the oldest key generation of the page's sealed
 // commands, when there is one and the caller holds a copy sealed to their current vault.
 func (s *Service) commandKeysTx(ctx context.Context, tx *db.Tx, account, team string, out *recording.List) error {
-	oldest := int64(0)
+	oldest, ids := int64(0), []string{}
 	for _, r := range out.Recordings {
 		if r.CommandSealed != nil && (oldest == 0 || r.KeyGeneration < oldest) {
 			oldest = r.KeyGeneration
 		}
+		// Team activity metadata holds at most 1 KiB per value: 20 recording ids fit.
+		if r.CommandSealed != nil && len(ids) < 20 {
+			ids = append(ids, r.ID)
+		}
 	}
 	if oldest == 0 {
+		return nil
+	}
+	if !s.auditCommandsTx(ctx, tx, account, team, ids, out) {
 		return nil
 	}
 	key, err := s.viewerKeyTx(ctx, tx, account, team, 0)
@@ -113,6 +120,31 @@ func (s *Service) commandKeysTx(ctx context.Context, tx *db.Tx, account, team st
 		out.Chain, err = chainLinksTx(ctx, tx, team, oldest, key.Generation)
 	}
 	return err
+}
+
+// auditCommandsTx writes, before a page hands out sealed command lines, one recording_commands_listed event (one per
+// viewer, workspace and minute: a reload adds none). When the write fails the page is served without the commands.
+func (s *Service) auditCommandsTx(ctx context.Context, tx *db.Tx, account, team string, ids []string, out *recording.List) bool {
+	count := 0
+	for _, r := range out.Recordings {
+		if r.CommandSealed != nil {
+			count++
+		}
+	}
+	operation := "recording-commands:" + s.now().UTC().Truncate(time.Minute).Format(time.RFC3339)
+	_, err := tx.Exec(ctx, `SAVEPOINT recording_commands_audit`)
+	if err == nil {
+		if err = auditTx(ctx, tx, account, team, "recording_commands_listed", operation, map[string]any{"count": count, "recording_ids": ids}); err != nil {
+			_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT recording_commands_audit`)
+		}
+	}
+	if err == nil {
+		return true
+	}
+	for i := range out.Recordings {
+		out.Recordings[i].CommandSealed = nil
+	}
+	return false
 }
 
 // target is a recording a viewer may replay now.

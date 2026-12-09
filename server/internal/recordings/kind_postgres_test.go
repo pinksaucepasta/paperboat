@@ -25,6 +25,7 @@ func TestPostgresRecordingKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
+	f.s.now = func() time.Time { return now } // one minute: a reload of the list is deduplicated
 	apply := func(event string, r recording.Report) {
 		t.Helper()
 		if err := r.Validate(event, now); err != nil {
@@ -72,10 +73,35 @@ func TestPostgresRecordingKinds(t *testing.T) {
 	if list.TeamID != f.team || list.ViewerKey == nil || list.ViewerKey.Generation != 1 || !bytes.Equal(list.ViewerKey.Sealed, sealed(f.member)) || len(list.Chain) != 0 {
 		t.Fatalf("list key = %+v chain %+v", list.ViewerKey, list.Chain)
 	}
+	// Handing out sealed commands is audited once per viewer, workspace and minute.
+	countListed := func(account string) (n int, metadataOK bool) {
+		t.Helper()
+		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*), coalesce(bool_and(metadata->'count' = '1' AND metadata->'recording_ids' = $3::jsonb), false)
+ FROM paperboat.audit_events WHERE event_type = 'team.recording_commands_listed' AND resource_id = $1 AND actor_user_id = $2`,
+			f.team, account, `["`+execID+`"]`).Scan(&n, &metadataOK); err != nil {
+			t.Fatal(err)
+		}
+		return n, metadataOK
+	}
+	if n, ok := countListed(f.member); n != 1 || !ok {
+		t.Fatalf("listing commands wrote %d audit events (metadata ok %v), want 1", n, ok)
+	}
+	if _, err := f.s.List(f.ctx, f.member, f.team, Filter{}); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := countListed(f.member); n != 1 {
+		t.Fatalf("a reload within the minute wrote %d audit events, want 1", n)
+	}
+	if _, err := f.s.List(f.ctx, f.member, f.team, Filter{Kind: recording.KindTerminal}); err != nil {
+		t.Fatal(err)
+	}
 	// An admin lists every recording but, without recording_view on the machine, gets no sealed command (nor a key).
 	if l, err := f.s.List(f.ctx, f.admin, f.team, Filter{Kind: recording.KindExec}); err != nil || l.Total != 1 || l.Recordings[0].CommandSealed != nil ||
 		l.Recordings[0].RunAs == nil || l.ViewerKey != nil {
 		t.Fatalf("admin without recording_view = %+v, %v", l, err)
+	}
+	if n, _ := countListed(f.admin); n != 0 {
+		t.Fatalf("a page without sealed commands wrote %d audit events", n)
 	}
 	for kind, want := range map[string][]string{recording.KindExec: {execID}, recording.KindTerminal: {namedID, terminalID}} {
 		l, err := f.s.List(f.ctx, f.member, f.team, Filter{Kind: kind})
