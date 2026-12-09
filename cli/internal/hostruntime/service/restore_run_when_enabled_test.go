@@ -89,3 +89,43 @@ func TestHostLifecycleManagerRestoresTheUpdaterRunningWhenEnabled(t *testing.T) 
 		t.Fatal("no updater component")
 	}
 }
+
+// P-19 (G-25 Linux r20 #1): the same baseline, caught between two updater restarts, made the rollback itself fail:
+// Restore started the updater, the check after it compared that with the baseline's "stopped" and called the restore
+// unfinished, so the journal stayed and every later update said "installation not finished; rerun pb install".
+func TestRollbackOfAnUpdaterCapturedBetweenRestartsFinishes(t *testing.T) {
+	updater, control := restoreTestComponent(t, UpdaterKind, true)
+	control.status = NativeControllerStatus{Registered: true}
+	baseline := NativeComponentStatus{ID: UpdaterKind, Installed: true, Enabled: true, Running: false, Definition: []byte("old updater")}
+	manager := &LifecycleManager{components: []TransactionalComponent{updater}}
+	journal := lifecycleJournal{Operation: lifecycleRepair, Order: []string{UpdaterKind}, Before: []NativeComponentStatus{baseline}}
+	if _, err := manager.rollbackKeeping(context.Background(), journal, ""); err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	if got := control.snapshot(); !got.Running || !got.Enabled {
+		t.Fatalf("updater after rollback: %+v", got)
+	}
+}
+
+// A role without RunWhenEnabled is still held to its exact baseline: a restore that leaves it running when the
+// baseline had it stopped is not finished.
+func TestRollbackStillChecksTheExactStateOfOtherRoles(t *testing.T) {
+	hostd, control := restoreTestComponent(t, HostdKind, false)
+	control.status = NativeControllerStatus{Registered: true}
+	baseline := NativeComponentStatus{ID: HostdKind, Installed: true, Enabled: true, Running: false, Definition: []byte("old hostd")}
+	if !restoredAs(hostd, baseline, baseline) {
+		t.Fatal("an exact restore must match")
+	}
+	running := baseline
+	running.Running, running.Ready = true, true
+	if restoredAs(hostd, baseline, running) {
+		t.Fatal("a hostd left running against a stopped baseline matched")
+	}
+	updater, _ := restoreTestComponent(t, UpdaterKind, true)
+	disabled := NativeComponentStatus{ID: UpdaterKind, Installed: true, Definition: []byte("old updater")}
+	running = disabled
+	running.Running = true
+	if restoredAs(updater, disabled, running) {
+		t.Fatal("a disabled updater left running matched its stopped baseline")
+	}
+}

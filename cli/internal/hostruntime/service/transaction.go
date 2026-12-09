@@ -593,7 +593,7 @@ func (m *LifecycleManager) rollbackKeeping(ctx context.Context, journal lifecycl
 			continue
 		}
 		after, err := component.Inspect(ctx)
-		if err != nil || !sameComponentStatus(before, after) {
+		if err != nil || !restoredAs(component, before, after) {
 			joined = errors.Join(joined, fmt.Errorf("restore %s: %w", component.ID(), ErrLifecycleUncertain), err)
 		}
 	}
@@ -673,6 +673,23 @@ func contains(ids []string, id string) bool {
 		}
 	}
 	return false
+}
+
+// runsWhenEnabled is a component Restore starts whenever it is enabled, whatever run state its baseline recorded
+// (NativeTransactionalComponentConfig.RunWhenEnabled: the updater).
+type runsWhenEnabled interface {
+	RunsWhenEnabled() bool
+}
+
+// restoredAs reports whether after is what restoring before leaves. For a component that runs whenever it is enabled
+// the run state is the service manager's, not the baseline's: a baseline caught between two of the updater's restarts
+// recorded it stopped, Restore started it, and comparing the two called every such rollback unfinished, kept the
+// journal and refused each later update until pb install (P-19, G-25 Linux r20 #1).
+func restoredAs(component TransactionalComponent, before, after NativeComponentStatus) bool {
+	if runs, ok := component.(runsWhenEnabled); ok && runs.RunsWhenEnabled() && before.Enabled {
+		before.Running, before.Ready = after.Running, after.Ready
+	}
+	return sameComponentStatus(before, after)
 }
 
 func sameComponentStatus(left, right NativeComponentStatus) bool {
