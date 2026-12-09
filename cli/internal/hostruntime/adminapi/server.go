@@ -248,6 +248,33 @@ func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMes
 			return nil, badRequest("the update channel must be stable or beta")
 		}
 		return nil, sup.SetChannel(ctx, args)
+	case OpKeepAwake:
+		var args KeepAwakeArgs
+		if err := decodeArgs(request.Args, &args); err != nil {
+			return nil, err
+		}
+		if len(args.Reason) > maxKeepAwakeReason {
+			return nil, badRequest("the keep-awake reason is too long")
+		}
+		return nil, sup.KeepAwake(ctx, args)
+	case OpSSHAuthorizedKeys:
+		var args SSHAuthorizedKeysArgs
+		if err := decodeArgs(request.Args, &args); err != nil {
+			return nil, err
+		}
+		if err := args.Validate(); err != nil {
+			return nil, badRequest(err.Error())
+		}
+		return nil, sup.SSHAuthorizedKeys(ctx, args)
+	case OpUpdateSettings:
+		var args UpdateSettingsArgs
+		if err := decodeArgs(request.Args, &args); err != nil {
+			return nil, err
+		}
+		if len(args.LocalTime) > 16 {
+			return nil, badRequest("the maintenance time is not valid")
+		}
+		return nil, sup.UpdateSettings(ctx, args)
 	}
 	return nil, badRequest("unknown admin operation")
 }

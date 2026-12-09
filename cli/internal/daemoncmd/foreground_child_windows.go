@@ -19,7 +19,7 @@ type foregroundChild struct {
 	signals []os.Signal
 }
 
-// run: the foreground service is Linux only; RunForeground says so.
+// run: there is no foreground service on Windows; runPaperboatd says so.
 func (f foregroundChild) run(ctx context.Context) int { return f.service(ctx) }
 
 var foregroundSignals []os.Signal

@@ -108,11 +108,6 @@ func currentBootstrapSID() (string, error) {
 	return user.User.Sid.String(), nil
 }
 
-// ExecuteHostService was the PaperboatHost service (deleted; its keep-awake and SSH-key duties are in paperboatd).
-func ExecuteHostService(ctx context.Context, _ []string, stderr io.Writer) int {
-	return finishRuntimeCommand(ctx, "daemon", stderr, errRemovedWindowsRuntime, 1)
-}
-
 // Bridges for cmd/pb (P4's area) until it calls the admin pipe and hostinstall.InstallService. TODO(l9-p4).
 
 const RecipeNeedsRootMessage = `Installing needs an administrator PowerShell. Start PowerShell with "Run as administrator" (or connect over SSH as an administrator) and run the command again. Recipe installs never show an approval prompt, so they never hang a CI job.`
