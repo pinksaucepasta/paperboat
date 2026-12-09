@@ -16,7 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-type fixture struct {
+type readFixture struct {
 	t                                                  *testing.T
 	store                                              *db.DB
 	suffix                                             string
@@ -24,9 +24,9 @@ type fixture struct {
 	pro, team, teamMachine, ownerMachine, otherMachine string
 }
 
-// newFixture makes a team (owner + one account per role), a paid personal account and three machines: one in the
+// newReadFixture makes a team (owner + one account per role), a paid personal account and three machines: one in the
 // team, one personal to owner, one personal to outsider.
-func newFixture(t *testing.T) *fixture {
+func newReadFixture(t *testing.T) *readFixture {
 	t.Helper()
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -46,7 +46,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	s := fmt.Sprint(time.Now().UnixNano())
-	f := &fixture{t: t, store: store, suffix: s, owner: "fl_owner_" + s, admin: "fl_admin_" + s, auditor: "fl_auditor_" + s, member: "fl_member_" + s,
+	f := &readFixture{t: t, store: store, suffix: s, owner: "fl_owner_" + s, admin: "fl_admin_" + s, auditor: "fl_auditor_" + s, member: "fl_member_" + s,
 		billing: "fl_billing_" + s, outsider: "fl_outsider_" + s, pro: "fl_pro_" + s, team: "fl-team-" + s,
 		teamMachine: "fl_tm_" + s, ownerMachine: "fl_om_" + s, otherMachine: "fl_xm_" + s}
 	for _, u := range []string{f.owner, f.admin, f.auditor, f.member, f.billing, f.outsider, f.pro} {
@@ -72,7 +72,7 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-func (f *fixture) exec(q string, args ...any) {
+func (f *readFixture) exec(q string, args ...any) {
 	f.t.Helper()
 	if _, err := f.store.SQL().ExecContext(f.t.Context(), q, args...); err != nil {
 		f.t.Fatal(err)
@@ -86,7 +86,7 @@ type flow struct {
 	ended                                            bool
 }
 
-func (f *fixture) add(rows ...flow) {
+func (f *readFixture) add(rows ...flow) {
 	f.t.Helper()
 	for _, r := range rows {
 		reason, final := any(nil), r.ended || r.outcome == "denied"
@@ -105,7 +105,7 @@ func (f *fixture) add(rows ...flow) {
 	}
 }
 
-func (f *fixture) reader(edit ...func(*config.Business)) *Reader {
+func (f *readFixture) reader(edit ...func(*config.Business)) *Reader {
 	cfg := config.Default().Business
 	cfg.FlowRetentionFree = 7 * 24 * time.Hour // the default is off (user decision); most tests need a Free window
 	for _, e := range edit {
@@ -114,7 +114,7 @@ func (f *fixture) reader(edit ...func(*config.Business)) *Reader {
 	return NewReader(f.store, cfg)
 }
 
-func (f *fixture) teamScope() workspace.Scope { return workspace.Scope{ID: f.team, TeamID: f.team} }
+func (f *readFixture) teamScope() workspace.Scope { return workspace.Scope{ID: f.team, TeamID: f.team} }
 
 func keys(p Page) []string {
 	var out []string
@@ -127,7 +127,7 @@ func keys(p Page) []string {
 // Readers are the activity log's: personal owner, team owner/admin/auditor; member and billing are refused,
 // and a non-member is refused the team.
 func TestPostgresFlowsReadAuthorization(t *testing.T) {
-	f := newFixture(t)
+	f := newReadFixture(t)
 	f.add(flow{key: "team", ws: "team:" + f.team, machine: f.teamMachine, src: f.member, outcome: "allowed", started: time.Hour, seen: time.Minute},
 		flow{key: "own", ws: "personal:" + f.owner, machine: f.ownerMachine, src: f.owner, outcome: "allowed", started: time.Hour, seen: time.Minute})
 	r := f.reader()
@@ -153,7 +153,7 @@ func TestPostgresFlowsReadAuthorization(t *testing.T) {
 
 // Each plan sees its own flow window (Pro 30, Team 90 days by default, Free 7 here); Free is off by default and a plan with 0 has no flow logs.
 func TestPostgresFlowsRetentionPerPlan(t *testing.T) {
-	f := newFixture(t)
+	f := newReadFixture(t)
 	day := 24 * time.Hour
 	for _, c := range []struct{ ws, machine string }{{"personal:" + f.outsider, f.otherMachine}, {"personal:" + f.pro, f.otherMachine}, {"team:" + f.team, f.teamMachine}} {
 		for _, age := range []time.Duration{3 * day, 20 * day, 60 * day, 120 * day} {
@@ -190,7 +190,7 @@ func TestPostgresFlowsRetentionPerPlan(t *testing.T) {
 
 // Every filter narrows; a cursor walks rows with equal started_at exactly once; dropped sums the window's counters.
 func TestPostgresFlowsFiltersCursorAndDropped(t *testing.T) {
-	f := newFixture(t)
+	f := newReadFixture(t)
 	ws := "team:" + f.team
 	other := "fl_tm2_" + f.suffix
 	f.exec(`INSERT INTO user_machines(id,user_id,owner_team_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$3,$1,'linux','amd64','/workspace','online','occupied',true,1)`, other, f.owner, f.team)
@@ -269,7 +269,7 @@ func TestPostgresFlowsFiltersCursorAndDropped(t *testing.T) {
 
 // Export is Team only, capped by AuditExportMaxRows, quotes formula cells and is audited.
 func TestPostgresFlowsExport(t *testing.T) {
-	f := newFixture(t)
+	f := newReadFixture(t)
 	ws := "team:" + f.team
 	f.add(flow{key: "x1", ws: ws, machine: f.teamMachine, src: f.member, consumer: "private_tcp", target: "=HYPERLINK(1)", outcome: "allowed", started: time.Hour, seen: time.Minute},
 		flow{key: "x2", ws: ws, machine: f.teamMachine, src: f.member, outcome: "denied", started: 2 * time.Hour, seen: 2 * time.Hour},
