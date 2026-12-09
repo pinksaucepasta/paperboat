@@ -739,36 +739,8 @@ func (s *productionNativePeerService) serveStream(ctx context.Context, header st
 	case "terminal", "exec", "config_compare", "recording":
 		return s.config.serve(stream)
 	case "ssh":
-		if s.config.dispatch != nil {
-			target, err := s.config.dispatch.SSHTarget(ctx)
-			if err == nil && s.config.ssh != nil {
-				_, err = s.config.ssh.ReconcileSourceTarget(ctx, target.Generation, target.Port, target.SourceSHA256)
-			}
-			if err != nil {
-				managedssh.RefuseUnserved(stream, managedssh.RefusedUnavailable, err)
-				return err
-			}
-		}
-		if s.config.ssh == nil {
-			managedssh.RefuseUnserved(stream, managedssh.RefusedUnavailable, ErrProductionInvalid)
-			return ErrProductionInvalid
-		}
-		if peer, ok := native.PeerFromContext(ctx); ok {
-			// Every SSH stream is admitted from the host's signed rules (D1); it is offline only while the host
-			// has not heard from Paperboat past its signed network's refresh hint.
-			offline := header.Offline && !s.paperboatAnswering()
-			ctx = managedssh.WithPeer(ctx, managedssh.Peer{AccountID: peer.AccountID, EndpointID: peer.EndpointID, OperationID: header.OperationID, Offline: offline})
-		}
-		if header.LoginUser != "" {
-			ctx = managedssh.WithLoginUser(ctx, header.LoginUser)
-		}
-		target, ok := s.config.ssh.Target()
-		if !ok {
-			s.config.ssh.Refused(ctx, stream, 0, managedssh.RefusedNotSetUp)
-			return managedssh.ErrSSHHostStale
-		}
-		_, err := s.config.ssh.Serve(ctx, target.Generation, stream)
-		if reason := sshDenial(err); reason != "" {
+		reason, err := s.serveSSH(ctx, header, stream)
+		if reason != "" {
 			metered := stream
 			if offline, ok := stream.(*native.OfflineConn); ok {
 				metered = offline.Conn // the offline wrapper sits outside the metered stream
@@ -786,10 +758,47 @@ func (s *productionNativePeerService) serveStream(ctx context.Context, header st
 	}
 }
 
+// serveSSH serves one managed SSH stream; a refusal also returns its flow-log reason (unavailable when this host
+// cannot serve SSH now, else sshDenial's).
+func (s *productionNativePeerService) serveSSH(ctx context.Context, header streamauth.Header, stream net.Conn) (string, error) {
+	if s.config.dispatch != nil {
+		target, err := s.config.dispatch.SSHTarget(ctx)
+		if err == nil && s.config.ssh != nil {
+			_, err = s.config.ssh.ReconcileSourceTarget(ctx, target.Generation, target.Port, target.SourceSHA256)
+		}
+		if err != nil {
+			managedssh.RefuseUnserved(stream, managedssh.RefusedUnavailable, err)
+			return native.DenyUnavailable, err
+		}
+	}
+	if s.config.ssh == nil {
+		managedssh.RefuseUnserved(stream, managedssh.RefusedUnavailable, ErrProductionInvalid)
+		return native.DenyUnavailable, ErrProductionInvalid
+	}
+	if peer, ok := native.PeerFromContext(ctx); ok {
+		// Every SSH stream is admitted from the host's signed rules (D1); it is offline only while the host
+		// has not heard from Paperboat past its signed network's refresh hint.
+		offline := header.Offline && !s.paperboatAnswering()
+		ctx = managedssh.WithPeer(ctx, managedssh.Peer{AccountID: peer.AccountID, EndpointID: peer.EndpointID, OperationID: header.OperationID, Offline: offline})
+	}
+	if header.LoginUser != "" {
+		ctx = managedssh.WithLoginUser(ctx, header.LoginUser)
+	}
+	target, ok := s.config.ssh.Target()
+	if !ok {
+		s.config.ssh.Refused(ctx, stream, 0, managedssh.RefusedNotSetUp)
+		return native.DenyUnavailable, managedssh.ErrSSHHostStale
+	}
+	_, err := s.config.ssh.Serve(ctx, target.Generation, stream)
+	return sshDenial(err), err
+}
+
 // sshDenial is the flow-log reason when managed SSH refused an admitted stream: a login user the machine's Remote
-// Login does not allow, or a peer whose access was revoked. Other failures are not access refusals ("").
+// Login does not allow, a peer whose access was revoked, or SSH not set up here. Other failures are not refusals ("").
 func sshDenial(err error) string {
 	switch {
+	case errors.Is(err, managedssh.ErrSSHHostStale):
+		return native.DenyUnavailable
 	case errors.Is(err, managedssh.ErrSSHLoginNotAllowed):
 		return native.DenyLoginNotAllowed
 	case errors.Is(err, managedssh.ErrSSHAccessRevoked):

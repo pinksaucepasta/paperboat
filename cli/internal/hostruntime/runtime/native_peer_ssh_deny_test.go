@@ -15,7 +15,8 @@ func TestSSHDenialNamesLoginAndRevokedRefusals(t *testing.T) {
 		managedssh.ErrSSHLoginNotAllowed:                             "login_not_allowed",
 		managedssh.ErrSSHAccessRevoked:                               "revoked",
 		errors.Join(errors.New("x"), managedssh.ErrSSHAccessRevoked): "revoked",
-		managedssh.ErrSSHHostStale:                                   "",
+		managedssh.ErrSSHHostStale:                                   "unavailable",
+		managedssh.ErrSSHSessionsOpen:                                "",
 		nil:                                                          "",
 	} {
 		if got := sshDenial(err); got != want {

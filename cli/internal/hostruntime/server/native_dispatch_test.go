@@ -521,3 +521,28 @@ func TestNativeDispatchRefusesWhatMayNotStartOffline(t *testing.T) {
 		t.Fatal("offline terminal never reached the worker")
 	}
 }
+
+// A late header is refused at the worker boundary before any credential check: streamauth.Parse now returns its
+// fields with ErrExpired (for the flow log), and the dispatch handler still answers 400.
+func TestNativeDispatchRefusesAnExpiredHeader(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var checked atomic.Bool
+	handler, err := NewNativeDispatchHandler(NativeDispatchConfig{Token: strings.Repeat("a", 43), MaximumConcurrent: 4, HandshakeTimeout: time.Second,
+		Fence:       func(context.Context) (func(), <-chan struct{}, error) { return func() {}, make(chan struct{}), nil },
+		Authorize:   func(context.Context, streamauth.Header) (string, error) { checked.Store(true); return "access", nil },
+		ServeStream: func(context.Context, streamauth.Header, net.Conn) error { return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := httptest.NewServer(handler)
+	defer func() { worker.Close(); _ = handler.Close(ctx) }()
+	client, err := NewNativeDispatchClient(NativeDispatchClientConfig{Address: strings.TrimPrefix(worker.URL, "http://"), Token: strings.Repeat("a", 43), DialTimeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expired := streamauth.Header{Version: streamauth.Version, OperationID: "op", Consumer: "terminal", StreamID: "stream", Credential: "credential", DeadlineUnix: time.Now().Add(-time.Minute).Unix(), MaximumBytes: 1 << 20}
+	if _, err := client.Authorize(ctx, expired); err == nil || checked.Load() {
+		t.Fatalf("expired header: err %v, credential checked %v", err, checked.Load())
+	}
+}
