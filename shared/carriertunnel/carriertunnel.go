@@ -209,6 +209,8 @@ type conn struct {
 func newConn(ws *websocket.Conn, remote net.Addr) *conn {
 	// NetConn streams each message into Read (it never holds a whole message), so it disables the message size
 	// limit on purpose: a large message from a hostile proxy costs no memory.
+	// A deadline that fires during a Read or Write closes the whole tunnel (unlike TCP), so callers must never use
+	// SetReadDeadline as a poll on this conn.
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &conn{Conn: websocket.NetConn(ctx, ws, websocket.MessageBinary), ws: ws, cancel: cancel, remote: remote}
 	go c.keepalive(ctx)
