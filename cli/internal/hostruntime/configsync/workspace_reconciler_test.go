@@ -527,20 +527,20 @@ func TestForcePushPendingForOtherHalf(t *testing.T) {
 		name       string
 		descriptor RuntimeDescriptor
 		items      []ConflictResolution
-		want       bool
+		want       string
 	}{
-		{"config force push", split, []ConflictResolution{force}, true},
-		{"path keep_local", split, []ConflictResolution{{ID: "k", Path: "a.txt", Scope: "path", Action: "keep_local", ConflictRevision: revision, ExpectedRemoteRevision: "head"}}, false},
-		{"config force pull", split, []ConflictResolution{{ID: "p", Path: ".", Scope: "config", Action: "force_pull", ConflictRevision: revision, ExpectedRemoteRevision: "head"}}, false},
-		{"invalid", split, []ConflictResolution{{ID: "", Path: ".", Scope: "config", Action: "force_push", ConflictRevision: revision, ExpectedRemoteRevision: "head"}}, false},
-		{"not a split", RuntimeDescriptor{Mode: ModePullOnly, PullRepositoryID: "repository"}, []ConflictResolution{force}, false},
+		{"config force push", split, []ConflictResolution{force}, "f"},
+		{"path keep_local", split, []ConflictResolution{{ID: "k", Path: "a.txt", Scope: "path", Action: "keep_local", ConflictRevision: revision, ExpectedRemoteRevision: "head"}}, ""},
+		{"config force pull", split, []ConflictResolution{{ID: "p", Path: ".", Scope: "config", Action: "force_pull", ConflictRevision: revision, ExpectedRemoteRevision: "head"}}, ""},
+		{"invalid", split, []ConflictResolution{{ID: "", Path: ".", Scope: "config", Action: "force_push", ConflictRevision: revision, ExpectedRemoteRevision: "head"}}, ""},
+		{"not a split", RuntimeDescriptor{Mode: ModePullOnly, PullRepositoryID: "repository"}, []ConflictResolution{force}, ""},
 	} {
 		reconciler := &PlaintextWorkspaceReconciler{descriptor: test.descriptor, resolutions: &testResolutionAuthority{items: test.items}}
 		if got, err := reconciler.ForcePushPendingForOtherHalf(context.Background()); err != nil || got != test.want {
 			t.Fatalf("%s: pending=%v err=%v, want %v", test.name, got, err, test.want)
 		}
 	}
-	if got, err := (&PlaintextWorkspaceReconciler{descriptor: split}).ForcePushPendingForOtherHalf(context.Background()); err != nil || got {
+	if got, err := (&PlaintextWorkspaceReconciler{descriptor: split}).ForcePushPendingForOtherHalf(context.Background()); err != nil || got != "" {
 		t.Fatalf("no resolution authority: %v %v", got, err)
 	}
 }

@@ -44,11 +44,11 @@ func (r *forcePushPull) ForcePushPendingForOtherHalf(context.Context) (bool, err
 func TestSplitRepositorySkipsThePullWhileAForcePushIsPending(t *testing.T) {
 	for _, test := range []struct {
 		name    string
-		pending bool
+		pending string
 		want    []string
 	}{
-		{"force push pending", true, []string{"reconcile:push-head"}},
-		{"nothing pending", false, []string{"reconcile:pull-head", "reconcile:push-head"}},
+		{"force push pending", "force", []string{"reconcile:push-head"}},
+		{"nothing pending", "", []string{"reconcile:pull-head", "reconcile:push-head"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			events := []string{}
@@ -62,15 +62,27 @@ func TestSplitRepositorySkipsThePullWhileAForcePushIsPending(t *testing.T) {
 			if !reflect.DeepEqual(events, test.want) {
 				t.Fatalf("events=%v, want %v", events, test.want)
 			}
-			if test.pending && len(pull.committed) != 0 {
+			if test.pending != "" && len(pull.committed) != 0 {
 				t.Fatalf("the skipped pull half committed a baseline: %v", pull.committed)
 			}
 		})
 	}
+	// A push half that never carries the force out stops the pull for a bounded number of passes only.
 	events := []string{}
-	failure := errors.New("pending unavailable")
-	pull := &forcePushPull{observingRepository: &observingRepository{fakeRepository: &fakeRepository{events: &events}}, err: failure}
+	pull := &forcePushPull{observingRepository: &observingRepository{fakeRepository: &fakeRepository{events: &events, prepared: PreparedPublication{ExpectedRemoteRevision: "pull-head", CommitID: "pull-head"}}}, pending: "stuck"}
 	repository := &SplitRepository{Pull: pull, Push: &fakeRepository{events: &events}, pullRemote: RemoteSnapshot{Revision: "pull-head"}}
+	for pass := 0; pass <= forcePushPullSkips; pass++ {
+		if _, err := repository.Reconcile(context.Background(), RemoteSnapshot{Revision: "push-head"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if pulls := len(pull.committed); pulls != 1 {
+		t.Fatalf("after %d passes with a stuck force push the pull ran %d times, want once", forcePushPullSkips+1, pulls)
+	}
+	events = []string{}
+	failure := errors.New("pending unavailable")
+	pull = &forcePushPull{observingRepository: &observingRepository{fakeRepository: &fakeRepository{events: &events}}, err: failure}
+	repository = &SplitRepository{Pull: pull, Push: &fakeRepository{events: &events}, pullRemote: RemoteSnapshot{Revision: "pull-head"}}
 	if _, err := repository.Reconcile(context.Background(), RemoteSnapshot{Revision: "push-head"}); !errors.Is(err, failure) || len(events) != 0 {
 		t.Fatalf("an unreadable resolution list must fail the pass before anything runs: %v %v", err, events)
 	}

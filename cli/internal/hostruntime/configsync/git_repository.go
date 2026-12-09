@@ -166,10 +166,10 @@ func (r *GitRepository) Reconcile(ctx context.Context, remote RemoteSnapshot) (P
 }
 
 // ForcePushPendingForOtherHalf asks the reconciler (see SplitRepository.Reconcile).
-func (r *GitRepository) ForcePushPendingForOtherHalf(ctx context.Context) (bool, error) {
+func (r *GitRepository) ForcePushPendingForOtherHalf(ctx context.Context) (string, error) {
 	source, ok := r.reconciler.(forcePushPendingSource)
 	if !ok {
-		return false, nil
+		return "", nil
 	}
 	return source.ForcePushPendingForOtherHalf(ctx)
 }
