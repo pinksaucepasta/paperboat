@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -24,9 +25,15 @@ import (
 func TestWindowsPairInstallsOnlyTheAccountTheAdministratorConfirmed(t *testing.T) {
 	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
 	elevated, install, load, owner := windowsProcessElevated, windowsInstallService, windowsLoadIdentity, windowsPairingOwner
+	parent, readInstall, server := windowsParentElevated, windowsReadInstall, buildinfo.DefaultServerURL
 	t.Cleanup(func() {
 		windowsProcessElevated, windowsInstallService, windowsLoadIdentity, windowsPairingOwner = elevated, install, load, owner
+		windowsParentElevated, windowsReadInstall, buildinfo.DefaultServerURL = parent, readInstall, server
 	})
+	buildinfo.DefaultServerURL = "https://127.0.0.1:1"
+	windowsReadInstall = func() (statedir.Install, error) { return statedir.Install{}, statedir.ErrNotInstalled }
+	parentElevated := true
+	windowsParentElevated = func() bool { return parentElevated }
 	var steps []string
 	ownerErr := error(nil)
 	windowsProcessElevated = func() bool { return true }
@@ -42,11 +49,12 @@ func TestWindowsPairInstallsOnlyTheAccountTheAdministratorConfirmed(t *testing.T
 		steps = append(steps, "enrolled")
 		return enrollment.RuntimeIdentity{MachineID: "m1"}, nil
 	}
+	serverURL := "https://127.0.0.1:1"
 	pair := func(confirm OwnerConfirmation) (string, error) {
 		steps = nil
 		var console bytes.Buffer
 		confirm.Command, confirm.Out = "pb pair", &console
-		request := windowsPairRequest{ServerURL: "https://127.0.0.1:1", Token: "pbe_token", Confirm: confirm}
+		request := windowsPairRequest{ServerURL: serverURL, Token: "pbe_token", Confirm: confirm}
 		err := runWindowsPairInstall(t.Context(), request, io.Discard, io.Discard)
 		return console.String(), err
 	}
@@ -62,7 +70,7 @@ func TestWindowsPairInstallsOnlyTheAccountTheAdministratorConfirmed(t *testing.T
 		}
 	}
 	console, _ := pair(OwnerConfirmation{Terminal: true, In: strings.NewReader("y\n")}) // the ENV step may stay pending
-	if !strings.Contains(console, "Managed SSH will trust ana@example.test (account user_1) on this machine. Continue? [y/N]") {
+	if !strings.Contains(console, "Managed SSH will trust ana@example.test (account user_1 on 127.0.0.1:1) on this machine. Continue? [y/N]") {
 		t.Fatalf("console showed %q", console)
 	}
 	if got := strings.Join(steps, ", "); got != "owner pbe_token, install pbe_token user_1 ana@example.test, enrolled" {
@@ -71,6 +79,29 @@ func TestWindowsPairInstallsOnlyTheAccountTheAdministratorConfirmed(t *testing.T
 	if _, _ = pair(OwnerConfirmation{Yes: true, Account: "user_1"}); strings.Join(steps, ", ") != "owner pbe_token, install pbe_token user_1 ana@example.test, enrolled" {
 		t.Fatalf("--yes --account user_1 ran %q", steps)
 	}
+	// H1: started through UAC by a standard process (standard parent), --yes --account is ignored: without a console
+	// nothing is installed; a standard pb with --yes refuses before asking UAC at all.
+	parentElevated = false
+	if _, err := pair(OwnerConfirmation{Yes: true, Account: "user_1"}); err == nil || strings.Join(steps, ", ") != "owner pbe_token" {
+		t.Fatalf("--yes from a standard parent: %v, ran %q", err, steps)
+	}
+	windowsProcessElevated = func() bool { return false }
+	if _, err := pair(OwnerConfirmation{Yes: true, Account: "user_1"}); err == nil || !strings.Contains(err.Error(), "elevated terminal") || len(steps) != 0 {
+		t.Fatalf("--yes from a standard pb: %v, ran %q", err, steps)
+	}
+	windowsProcessElevated, parentElevated = func() bool { return true }, true
+	// H2: only this build's server or the installed one; another is refused before anything is asked or written.
+	serverURL = "https://evil.example.test"
+	if _, err := pair(OwnerConfirmation{Yes: true, Account: "user_1"}); err == nil || !strings.Contains(err.Error(), "refuses the server") || len(steps) != 0 {
+		t.Fatalf("a foreign server: %v, ran %q", err, steps)
+	}
+	windowsReadInstall = func() (statedir.Install, error) {
+		return statedir.Install{ControlURL: "https://evil.example.test/"}, nil
+	}
+	if _, _ = pair(OwnerConfirmation{Yes: true, Account: "user_1"}); len(steps) == 0 {
+		t.Fatal("the server root's install record names was refused")
+	}
+	serverURL = "https://127.0.0.1:1"
 	ownerErr = errors.New("the statement is for another install command")
 	if _, err := pair(OwnerConfirmation{Yes: true, Account: "user_1"}); err == nil || strings.Join(steps, ", ") != "owner pbe_token" {
 		t.Fatalf("an unverified owner: %v, ran %q", err, steps)

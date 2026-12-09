@@ -19,9 +19,13 @@ import (
 // id (or --yes named its exact id). bind-owner carries the sign-in's own token for paperboatd to check.
 func TestSSHTrustBindsOnlyTheConfirmedFreshSignInFromAnElevatedTerminal(t *testing.T) {
 	windows, elevated, install, signIn, do := sshTrustWindows, sshTrustElevated, sshTrustInstall, sshTrustSignIn, adminDo
+	parent, console := sshTrustParent, sshTrustConsole
 	t.Cleanup(func() {
 		sshTrustWindows, sshTrustElevated, sshTrustInstall, sshTrustSignIn, adminDo = windows, elevated, install, signIn, do
+		sshTrustParent, sshTrustConsole = parent, console
 	})
+	sshTrustParent = func() bool { return true }
+	sshTrustConsole = func(io.Reader, io.Writer) bool { return false }
 	// What the login user controls points elsewhere: none of it is read.
 	t.Setenv(config.EnvConfigPath, t.TempDir()+"/attacker-config.json")
 	t.Setenv("PAPERBOAT_CONTROL_CA_FILE", t.TempDir()+"/attacker-ca.pem")
@@ -38,13 +42,14 @@ func TestSSHTrustBindsOnlyTheConfirmedFreshSignInFromAnElevatedTerminal(t *testi
 		signIns = append(signIns, controlURL)
 		return trustSession{Me: api.Me{ID: "user_1", Email: "ada@example.test"}, AccessToken: "at_fresh", end: func() { ended = append(ended, "at_fresh") }}, nil
 	}
+	answer := "y\n"
 	run := func(args ...string) (string, error) {
 		command := sshTrustCommand()
 		command.SetArgs(args)
 		var out bytes.Buffer
 		command.SetOut(&out)
 		command.SetErr(&bytes.Buffer{})
-		command.SetIn(strings.NewReader("y\n")) // not a console: a typed answer never counts
+		command.SetIn(strings.NewReader(answer)) // counts only where sshTrustConsole says a person answers
 		err := command.ExecuteContext(t.Context())
 		return out.String(), err
 	}
@@ -76,6 +81,20 @@ func TestSSHTrustBindsOnlyTheConfirmedFreshSignInFromAnElevatedTerminal(t *testi
 	if len(sent) != 1 || sent[0].Op != adminapi.OpBindOwner || json.Unmarshal(sent[0].Args, &args) != nil ||
 		args != (adminapi.BindOwnerArgs{AccountID: "user_1", Email: "ada@example.test", AccessToken: "at_fresh"}) {
 		t.Fatalf("sent %+v", sent)
+	}
+	// H1: started through UAC by a standard process, --yes is ignored and nothing is sent without a console.
+	sent, sshTrustParent = nil, func() bool { return false }
+	if _, err := run("--yes", "--account", "user_1"); err == nil || len(sent) != 0 {
+		t.Fatalf("--yes from a standard parent: %v, sent %+v", err, sent)
+	}
+	// The console question: n binds nothing, y binds the shown account.
+	sshTrustConsole, answer = func(io.Reader, io.Writer) bool { return true }, "n\n"
+	if _, err := run(); err == nil || len(sent) != 0 {
+		t.Fatalf("answered n: %v, sent %+v", err, sent)
+	}
+	answer = "y\n"
+	if _, err := run(); err != nil || len(sent) != 1 || sent[0].Op != adminapi.OpBindOwner {
+		t.Fatalf("answered y: %v, sent %+v", err, sent)
 	}
 	for _, url := range signIns {
 		if url != "https://root.example.test" {
