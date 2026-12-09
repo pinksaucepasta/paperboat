@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
 
@@ -996,6 +997,15 @@ func (s *NetworkService) regionalCandidates(rows []relayNodeRow, accountID, endp
 		}
 		if selfHosted {
 			n.Hosting = peernetwork.HostingSelfHosted
+		}
+		if r.tunnelHost != "" {
+			tunnel, err := carriertunnel.URL(r.tunnelHost, carriertunnel.TargetRelay)
+			n.TunnelURL = tunnel
+			if err != nil { // the relay stays usable without its tunnel
+				n.TunnelURL = ""
+				//paperboat:allow-source-policy sensitive-log owner=peersessions reason=node-id-only-no-secret
+				slog.Warn("regional candidates omit an invalid relay tunnel name", "site", "network.go:regionalCandidates", "node", n.NodeID)
+			}
 		}
 		nodes = append(nodes, n)
 	}
