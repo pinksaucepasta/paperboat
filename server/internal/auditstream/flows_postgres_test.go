@@ -169,6 +169,19 @@ func TestPostgresAuditStreamFlows(t *testing.T) {
 		t.Fatalf("flow delivery moved the audit cursor %d -> %d", auditBefore, auditNow)
 	}
 
+	// Editing the destination with include_flows still on keeps the flow cursor (no replay, no rewind).
+	_, flowKept, _ := cursors()
+	if _, err = s.Configure(ctx, owner, team, "https", Input{URL: "https://siem.example.test/hook", IncludeFlows: true}); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE paperboat.audit_stream_destinations SET url=$2 WHERE team_id=$1`, team, srv.URL)
+	if _, flowEdited, _ := cursors(); flowKept == 0 || flowEdited != flowKept {
+		t.Fatalf("editing with flows on moved the flow cursor %d -> %d", flowKept, flowEdited)
+	}
+	if reqs = take(); len(reqs) != 0 {
+		t.Fatalf("editing replayed %+v", reqs)
+	}
+
 	// A failing flow send fails the tick and backs off; the audit cursor still moves on its success.
 	mu.Lock()
 	failFlows = true

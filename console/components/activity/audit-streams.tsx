@@ -191,6 +191,8 @@ function StreamDialog({
     prefix: stream?.prefix ?? "",
     access_key_id: stream?.access_key_id ?? "",
     secret_access_key: "",
+    // PUT replaces the stream: send the stored value back so a save never turns flow streaming off.
+    include_flows: stream?.include_flows ?? false,
   }
   const [draft, setDraft] = useShellState("activity/audit-streams.tsx:draft", blank)
   const [secret, setSecret] = useState<string>()
@@ -201,12 +203,14 @@ function StreamDialog({
         kind === "https"
           ? {
               url: draft.url.trim(),
+              include_flows: draft.include_flows,
               // An empty name clears the header; an empty value keeps the stored one (PUT semantics).
               header_name: draft.header_name.trim(),
               ...(draft.header_value && { header_value: draft.header_value }),
             }
           : {
               url: draft.url.trim(),
+              include_flows: draft.include_flows,
               region: draft.region.trim(),
               bucket: draft.bucket.trim(),
               prefix: draft.prefix.trim(),
@@ -222,7 +226,7 @@ function StreamDialog({
       else onOpenChange(false)
     },
   })
-  const field = (name: keyof Draft, label: string, props: React.ComponentProps<typeof Input> = {}) => (
+  const field = (name: Exclude<keyof Draft, "include_flows">, label: string, props: React.ComponentProps<typeof Input> = {}) => (
     <Field className="gap-1.5">
       <FieldLabel htmlFor={`stream-${name}`}>{label}</FieldLabel>
       <Input
