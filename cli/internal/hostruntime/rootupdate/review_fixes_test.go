@@ -166,13 +166,15 @@ func TestApplyRefusedWhileConfirmRuns(t *testing.T) {
 		done <- updater.ConfirmOrRollback(context.Background(), func(context.Context) bool { close(entered); <-release; return true })
 	}()
 	<-entered
+	h.source.release.Version = "2026.12.11.1" // newer than the running version, so Now reaches apply
 	_, err := updater.Now(context.Background())
 	close(release)
+	confirmErr := <-done
 	if !errors.Is(err, ErrInProgress) {
 		t.Fatalf("apply during confirm: err = %v", err)
 	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	if confirmErr != nil {
+		t.Fatal(confirmErr)
 	}
 }
 
