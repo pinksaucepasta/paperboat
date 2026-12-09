@@ -333,6 +333,9 @@ type terminalAttachState struct {
 	EarliestSequence uint64
 	LatestSequence   uint64
 	Recording        *wire.State // the session's recording at attach (REC before the first output)
+	// Resumed: the host replays from the requested sequence on this stream; no checkpoint, no shared feed.
+	Resumed bool
+	Gap     bool // this attach fell back to a fresh screen with the replay gap marker
 }
 
 func parseAttachResponse(payload []byte) (terminalAttachState, error) {
@@ -343,6 +346,7 @@ func parseAttachResponse(payload []byte) (terminalAttachState, error) {
 			AttachmentLease uint64 `json:"attachment_lease"`
 			InputSequence   uint64 `json:"input_sequence"`
 			FirstAttachment bool   `json:"first_attachment"`
+			Resumed         bool   `json:"resumed"`
 			Session         struct {
 				Snapshot struct {
 					State      string `json:"state"`
@@ -378,7 +382,7 @@ func parseAttachResponse(payload []byte) (terminalAttachState, error) {
 		FirstAttachment: result.FirstAttachment,
 		State:           result.Session.Snapshot.State, ReplayFrom: result.Session.Replay.FromSequence, ReplayTo: result.Session.Replay.ToSequence,
 		EarliestSequence: result.Session.Snapshot.EarliestSequence, LatestSequence: result.Session.Snapshot.LatestSequence,
-		Recording: result.Session.Snapshot.Recording,
+		Recording: result.Session.Snapshot.Recording, Resumed: result.Resumed,
 	}, nil
 }
 
@@ -411,4 +415,20 @@ func readScreenCheckpoint(stream io.Reader, streamID uint32) ([]byte, uint64, er
 			return checkpoint.data, checkpoint.sequence, nil
 		}
 	}
+}
+
+// skipDelivered drops the part of an output frame at [start, start+len) the page already has (below delivered), as
+// pb connect's SkipDelivered does after a resume. It returns the remaining frame and the new delivered sequence.
+func skipDelivered(delivered, start uint64, data []byte) (uint64, []byte, uint64) {
+	end := start + uint64(len(data))
+	if delivered == 0 {
+		return start, data, 0
+	}
+	if end <= delivered {
+		return delivered, nil, delivered
+	}
+	if start < delivered {
+		data, start = data[delivered-start:], delivered
+	}
+	return start, data, end
 }

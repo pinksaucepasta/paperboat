@@ -245,13 +245,21 @@ func (connection *browserTerminal) connectAndServe() error {
 		connection.inputSequence = attachState.InputSequence
 		connection.resizeSequence = 0
 		connection.attached = true
+		connection.delivered = 0
+		if attachState.Resumed {
+			connection.delivered = attachState.ReplayFrom
+		}
 		connection.mu.Unlock()
+		if attachState.Resumed {
+			return nil // output follows as this stream's replay, from what the page already has
+		}
 		checkpoint, checkpointSequence, err = readScreenCheckpoint(clientTLS, attachState.StreamID)
 		if err != nil {
 			return &terminalConnectError{state: "transport-error", code: "invalid_checkpoint", message: "The machine could not restore the terminal screen.", cause: err}
 		}
 		if gap {
 			checkpoint = append(checkpoint, terminalprotocol.ReplayGapMarker...)
+			attachState.Gap = true
 		}
 		return nil
 	})
@@ -273,10 +281,14 @@ func (connection *browserTerminal) connectAndServe() error {
 	connection.keyEvents = make(chan browserbroadcast.Epoch, 4)
 	connection.mu.Lock()
 	connection.attachState = attachState
+	connection.attachState.Gap = false // a later resync on this connection is not a gap
 	connection.resynced = make(chan uint64, 1)
 	connection.mu.Unlock()
 	go connection.writeLoop(clientTLS, ws)
 	connection.emitAttached(attachState, attachState.InputSequence, checkpoint, checkpointSequence)
+	if attachState.Resumed {
+		return connection.readTerminalStream(clientTLS)
+	}
 	go connection.readBroadcast(ws, peer.Certificate.Claims.QUICPublicKey, attachState.Generation, checkpointSequence)
 	return connection.readTerminalStream(clientTLS)
 }
@@ -299,6 +311,8 @@ func (connection *browserTerminal) emitAttached(attachState terminalAttachState,
 		"screen":            jsByteArray(checkpoint),
 		"screen_sequence":   strconv.FormatUint(checkpointSequence, 10),
 		"recording":         attachState.recordingJSON(),
+		"resumed":           attachState.Resumed,
+		"gap":               attachState.Gap,
 	})
 }
 
@@ -375,6 +389,12 @@ func (connection *browserTerminal) readTerminalStream(stream io.Reader) error {
 				continue
 			}
 			start := connection.replayOffset(frame.StartSequence)
+			connection.mu.Lock()
+			start, frame.Data, connection.delivered = skipDelivered(connection.delivered, start, frame.Data)
+			connection.mu.Unlock()
+			if len(frame.Data) == 0 {
+				continue
+			}
 			connection.emit("output", map[string]any{
 				"stream_id":      frame.StreamID,
 				"channel":        frame.Channel,

@@ -48,10 +48,12 @@ type terminalConfig struct {
 }
 
 type browserTerminal struct {
-	id       string
-	identity *browserIdentity
-	callback js.Value
-	config   terminalConfig
+	// delivered is the sequence a resumed attachment's page already has; replayed output below it is dropped.
+	delivered uint64
+	id        string
+	identity  *browserIdentity
+	callback  js.Value
+	config    terminalConfig
 
 	mu              sync.Mutex
 	websocket       *browserWSConn

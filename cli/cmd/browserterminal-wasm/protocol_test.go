@@ -262,3 +262,34 @@ func TestScreenCheckpointAssemblesFramesAtOneBoundary(t *testing.T) {
 		}
 	}
 }
+
+// A resumed attach is marked by the host and its replay is deduped against what the page already has.
+func TestResumedAttachDedupesReplayAgainstThePage(t *testing.T) {
+	payload := []byte(`{"result":{"stream_id":3,"attachment_id":"att","attachment_lease":1,"resumed":true,"session":{"snapshot":{"generation":1,"dimensions":{"columns":80,"rows":24}},"replay":{"from_sequence":10,"to_sequence":20}}}}`)
+	state, err := parseAttachResponse(payload)
+	if err != nil || !state.Resumed || state.ReplayFrom != 10 {
+		t.Fatalf("resumed attach parsed as %+v err=%v", state, err)
+	}
+	fresh, err := parseAttachResponse(bytes.Replace(payload, []byte(`"resumed":true,`), nil, 1))
+	if err != nil || fresh.Resumed {
+		t.Fatalf("attach without resumed parsed as resumed: %+v err=%v", fresh, err)
+	}
+	delivered := state.ReplayFrom
+	var got []byte
+	for _, frame := range []struct {
+		start uint64
+		data  string
+	}{{6, "ghij"}, {8, "ijKL"}, {12, "MN"}, {12, "MN"}} {
+		start, data, next := skipDelivered(delivered, frame.start, []byte(frame.data))
+		if len(data) > 0 && start != delivered {
+			t.Fatalf("frame at %d kept from %d, page has %d", frame.start, start, delivered)
+		}
+		got, delivered = append(got, data...), next
+	}
+	if string(got) != "KLMN" || delivered != 14 {
+		t.Fatalf("page received %q up to %d, want KLMN up to 14", got, delivered)
+	}
+	if start, data, next := skipDelivered(0, 5, []byte("x")); start != 5 || string(data) != "x" || next != 0 {
+		t.Fatal("a fresh (not resumed) attachment dropped output")
+	}
+}
