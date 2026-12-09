@@ -298,8 +298,13 @@ func (p *windowsPlatform) RunUserDir(ctx context.Context, install statedir.Insta
 	return p.runAsUser(ctx, install, []string{"daemon", "__userdir", op}, stdin, 1<<20, "userdir")
 }
 
-// ParkUserDir moves the old login user's user\ into root\previous-users\ in one rename (set-user only).
-func (p *windowsPlatform) ParkUserDir(from statedir.Install) error {
+// ParkUserDir moves the old login user's user\ into root\previous-users\ in one rename (set-user only). The install
+// record still names the old account while it runs: set-user records the new one afterwards.
+func (p *windowsPlatform) ParkUserDir() error {
+	from, err := statedir.ReadInstall()
+	if err != nil {
+		return err
+	}
 	return hostinstall.ParkWindowsUserDir(from)
 }
 

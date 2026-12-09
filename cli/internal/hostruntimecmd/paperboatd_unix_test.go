@@ -271,7 +271,7 @@ func TestPaperboatdSetUserOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls, _, _ := platform.snapshot()
-	want := []string{"stop-sessions", "park alice", "prepare", "userdir ensure", "start-sessions"}
+	want := []string{"stop-sessions", "park", "prepare", "userdir ensure", "start-sessions"}
 	if strings.Join(calls, ",") != strings.Join(want, ",") {
 		t.Fatalf("set-user ran %q; want %q", calls, want)
 	}
@@ -284,7 +284,7 @@ func TestPaperboatdSetUserOrder(t *testing.T) {
 	if err := d.SetUser(context.Background(), adminapi.SetUserArgs{User: "../etc"}); err == nil {
 		t.Fatal("set-user accepted a path")
 	}
-	// Parking fails: the record goes back to the current account, which keeps its tree and runs again.
+	// Parking fails: the record still names the current account, which gets its directories and sessions back.
 	platform.parkErr = errors.New("rename failed")
 	platform.clearCalls()
 	if err := d.SetUser(context.Background(), adminapi.SetUserArgs{User: current}); err == nil {
@@ -293,8 +293,8 @@ func TestPaperboatdSetUserOrder(t *testing.T) {
 	if read, err := statedir.ReadInstall(); err != nil || read.LoginUser != current || d.LoginUser() != current {
 		t.Fatalf("after a failed park: recorded %+v (%v), running as %s", read, err, d.LoginUser())
 	}
-	if calls, _, _ := platform.snapshot(); strings.Contains(strings.Join(calls, ","), "prepare") {
-		t.Fatalf("a failed park still prepared a new tree: %q", calls)
+	if calls, _, _ := platform.snapshot(); strings.Join(calls, ",") != strings.Join(want, ",") {
+		t.Fatalf("after a failed park ran %q; want %q (the recorded account prepared and started again)", calls, want)
 	}
 }
 

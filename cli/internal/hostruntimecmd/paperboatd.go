@@ -427,24 +427,28 @@ func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) err
 		if err := d.forgetOwner(ctx); err != nil {
 			return err
 		}
-		// Record, then park the old tree; if parking fails the old record goes back, so the record and user/
-		// always name the same account.
-		if err := statedir.WriteInstall(next); err != nil {
-			return err
+		// Move the old trees first, then record the new account: a crash in between leaves the old record and no
+		// user/ (the next start makes a fresh one), never the new record over the old account's tree.
+		changed := d.platform.ParkUserDir()
+		if changed == nil {
+			if changed = statedir.WriteInstall(next); changed == nil {
+				d.mu.Lock()
+				d.record = next
+				d.mu.Unlock()
+			}
 		}
-		if err := d.platform.ParkUserDir(previous); err != nil {
-			return errors.Join(fmt.Errorf("moving %s's Paperboat state aside failed: %w", previous.LoginUser, err), statedir.WriteInstall(previous))
+		if changed != nil {
+			changed = fmt.Errorf("changing the login user from %s to %s failed: %w", previous.LoginUser, next.LoginUser, changed)
 		}
-		d.mu.Lock()
-		d.record = next
-		d.mu.Unlock()
-		if err := d.platform.PrepareDirs(next); err != nil {
-			return err
+		// Whichever account is recorded now gets its directories and sessions back.
+		record := d.current()
+		if err := d.platform.PrepareDirs(record); err != nil {
+			return errors.Join(changed, err)
 		}
-		if _, err := d.platform.RunUserDir(ctx, next, "ensure", nil); err != nil {
-			return err
+		if _, err := d.platform.RunUserDir(ctx, record, "ensure", nil); err != nil {
+			return errors.Join(changed, err)
 		}
-		return d.platform.StartSessions(ctx, next)
+		return errors.Join(changed, d.platform.StartSessions(ctx, record))
 	})
 }
 
@@ -645,9 +649,12 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 		// starting more (a fork bomb). Tests drive paperboatd through fake platforms instead.
 		return fail(paperboatdRefusal("paperboatd does not start its children from a test binary"))
 	}
+	// Everything started from here on (the hooks' container sshd, the children) ends when RunPaperboatd returns.
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
 	d := newPaperboatd(platform, record, stdout, stderr)
 	if hooks != nil {
-		d.enrollment, d.container = hooks.started(ctx, record)
+		d.enrollment, d.container = hooks.started(runCtx, record)
 	}
 	admin, err := listenAdmin()
 	if err != nil {
@@ -655,8 +662,6 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 		fmt.Fprintln(stderr, "paperboatd: opening the admin socket failed; exiting so the service manager retries:", err)
 		return paperboatdExitConfig
 	}
-	runCtx, stop := context.WithCancel(ctx)
-	defer stop()
 	d.stopRun = stop
 	d.run(runCtx, admin)
 	return int(d.exitCode.Load())

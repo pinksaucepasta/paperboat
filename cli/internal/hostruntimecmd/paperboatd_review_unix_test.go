@@ -82,11 +82,12 @@ func TestRunPaperboatdExitsWithoutTheAdminSocket(t *testing.T) {
 	}
 }
 
-// Set-user parks the old account's user/ under root/ (root-only 0700, unreachable for every login user, contents
-// untouched) and the new account gets a fresh, empty 0700 user/ of its own; no inode of the old tree is handed over.
+// Set-user parks the old account's user/ and RunDir()/user in root-only directories (contents untouched) and the
+// new account gets fresh, empty 0700 ones: no inode of the old trees is handed over, and a socket the old account
+// still listens on at the work socket's path is out of reach (it would otherwise get the new account's requests).
 func TestParkUserDirLeavesTheOldTreeUnreachable(t *testing.T) {
 	if os.Geteuid() != 0 {
-		t.Skip("needs root: parked trees live in root's root/")
+		t.Skip("needs root: parked trees live in root-only directories")
 	}
 	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
 	platform := &unixPlatform{root: true, stderr: io.Discard}
@@ -95,34 +96,79 @@ func TestParkUserDirLeavesTheOldTreeUnreachable(t *testing.T) {
 	if err := platform.PrepareDirs(alice); err != nil {
 		t.Fatal(err)
 	}
-	secret := filepath.Join(statedir.UserDir(), "identity")
-	if err := os.WriteFile(secret, []byte("alice's key"), 0o600); err != nil {
+	ownedFile(t, filepath.Join(statedir.UserDir(), "identity"), alice)
+	squat, err := net.Listen("unix", statedir.WorkSocket()) // the old account's own listener, outside any child
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Lchown(secret, alice.UID, alice.GID); err != nil {
+	defer squat.Close()
+	if err := platform.ParkUserDir(); err != nil {
 		t.Fatal(err)
 	}
-	if err := platform.ParkUserDir(alice); err != nil {
-		t.Fatal(err)
+	for _, dir := range userDirs() {
+		if _, err := os.Lstat(dir.path); !os.IsNotExist(err) {
+			t.Fatalf("set-user left %s in place: %v", dir.path, err)
+		}
 	}
 	if err := platform.PrepareDirs(bob); err != nil {
 		t.Fatal(err)
 	}
+	for _, dir := range userDirs() {
+		assertDir(t, dir.path, bob.UID, 0o700)
+		if entries, _ := os.ReadDir(dir.path); len(entries) != 0 {
+			t.Fatalf("the new account's %s is not empty: %v", dir.path, entries)
+		}
+		assertDir(t, dir.parking, 0, 0o700)
+	}
+	if connection, err := net.Dial("unix", statedir.WorkSocket()); err == nil {
+		connection.Close()
+		t.Fatal("the old account's listener still answers at the work socket's path")
+	}
+	parked := filepath.Join(statedir.RootDir(), "parked", "user", "identity")
 	var stat syscall.Stat_t
-	if err := syscall.Lstat(statedir.UserDir(), &stat); err != nil || int(stat.Uid) != bob.UID || stat.Mode&0o777 != 0o700 {
-		t.Fatalf("fresh user/: uid %d mode %o, %v", stat.Uid, stat.Mode&0o777, err)
+	if err := syscall.Lstat(parked, &stat); err != nil || int(stat.Uid) != alice.UID {
+		t.Fatalf("the parked file changed owner or is gone: uid %d, %v", stat.Uid, err)
 	}
+	// Only the latest parked tree is kept: parking bob's replaces alice's.
+	ownedFile(t, filepath.Join(statedir.UserDir(), "bob-identity"), bob)
+	if err := platform.ParkUserDir(); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(statedir.RootDir(), "parked", "user")); len(entries) != 1 || entries[0].Name() != "bob-identity" {
+		t.Fatalf("parked trees: %v, want only bob's", entries)
+	}
+	// A crash between parking and the record write in the old order left user/ owned by alice under bob's record:
+	// PrepareDirs parks it instead of adopting it.
+	if err := os.Mkdir(statedir.UserDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chown(statedir.UserDir(), alice.UID, alice.GID); err != nil {
+		t.Fatal(err)
+	}
+	ownedFile(t, filepath.Join(statedir.UserDir(), "identity"), alice)
+	if err := platform.PrepareDirs(bob); err != nil {
+		t.Fatal(err)
+	}
+	assertDir(t, statedir.UserDir(), bob.UID, 0o700)
 	if entries, _ := os.ReadDir(statedir.UserDir()); len(entries) != 0 {
-		t.Fatalf("the new account's user/ is not empty: %v", entries)
+		t.Fatalf("PrepareDirs adopted another account's tree: %v", entries)
 	}
-	parked, _ := filepath.Glob(filepath.Join(statedir.RootDir(), "previous-users", "*-uid4242", "identity"))
-	if len(parked) != 1 {
-		t.Fatalf("the old tree was not parked: %v", parked)
+}
+
+func ownedFile(t *testing.T, path string, owner statedir.Install) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if err := syscall.Lstat(parked[0], &stat); err != nil || int(stat.Uid) != alice.UID {
-		t.Fatalf("a parked file changed owner: uid %d, %v", stat.Uid, err)
+	if err := os.Lchown(path, owner.UID, owner.GID); err != nil {
+		t.Fatal(err)
 	}
-	if err := syscall.Lstat(filepath.Join(statedir.RootDir(), "previous-users"), &stat); err != nil || stat.Uid != 0 || stat.Mode&0o777 != 0o700 {
-		t.Fatalf("previous-users: uid %d mode %o, %v", stat.Uid, stat.Mode&0o777, err)
+}
+
+func assertDir(t *testing.T, path string, uid int, mode uint32) {
+	t.Helper()
+	var stat syscall.Stat_t
+	if err := syscall.Lstat(path, &stat); err != nil || int(stat.Uid) != uid || uint32(stat.Mode)&0o777 != mode {
+		t.Fatalf("%s: uid %d mode %o (%v), want uid %d mode %o", path, stat.Uid, uint32(stat.Mode)&0o777, err, uid, mode)
 	}
 }
