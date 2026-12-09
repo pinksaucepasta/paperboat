@@ -19,7 +19,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
@@ -259,7 +258,7 @@ func sourceIdentifier(value string, maximum int) string {
 }
 
 // processDiagnosticsDirectory is the user's state directory, except for the
-// root update service and its activation helper, and the root machine guard:
+// root update service and its activation helper:
 // they run under the service manager with no HOME and own their own state root,
 // so their diagnostics live there instead of failing to save at every start.
 // foregroundDiagnosticsDirectory is the container supervisor's own directory, on the state volume because the
@@ -277,10 +276,6 @@ func processDiagnosticsDirectory(ctx context.Context, command *cobra.Command) (s
 		if root := os.Getenv("PAPERBOAT_UPDATE_STATE_ROOT"); filepath.IsAbs(root) && filepath.Clean(root) == root {
 			return filepath.Join(root, "diagnostics"), nil
 		}
-	}
-	// Root `machine-guard install|uninstall` under sudo keeps the user's HOME, whose diagnostics directory root refuses.
-	if command != nil && (command.Name() == "run" || hostDependenciesOf(ctx).euid() == 0) && command.Parent() != nil && command.Parent().Name() == "machine-guard" && machineguard.DefaultStateDir != "" {
-		return filepath.Join(machineguard.DefaultStateDir, "diagnostics"), nil
 	}
 	paths, err := hostDependenciesOf(ctx).daemonPaths()
 	if err != nil {
