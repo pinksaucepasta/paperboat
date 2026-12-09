@@ -15,7 +15,7 @@ it reports becomes one step.
   SSO team   on the smoke's SSO FIXTURE TEAM (E2E_SSO_TEAM, default paperboat-smoke-sso: the WorkOS organization with the
              fixture IdP's SAML connection and verified domain, the SSO and SCIM add-ons), under one cross-copy lock, the
              only steps copies take turns for: the cell's second account joins it, team_business.py --parts identity (SSO
-             and SCIM status, setup links, Require SSO review/confirm, exempt, group-role map), SSO sign-in (JIT on) and
+             and SCIM status, setup links, Require SSO review/confirm, exempt, group-role map and its audit events), SSO sign-in (JIT on) and
              Require SSO (sso_windows.py drives a Windows device, so its sequence runs on a Linux device:
              fixtures/identity.py), then the team is checked as found and the second account leaves it.
   two accounts  team_two_account.py (share/grant/approval/attach/transfer; its `suspension` section writes the server database,
@@ -151,7 +151,8 @@ class SsoTeamRestore:
                  'one pb per computer (F23-01): the operator account and root use it; a second OS user without administrator '
                  'rights is refused with who to ask, with no second install, enrollment or machine record, no hang or crash',
                  'SSO sign-in works for the SSO user, and Require SSO refuses a non-SSO member until exempt or switched off',
-                 'SCIM status, setup and group-role mapping; audit log search and export; the audit stream reaches an HTTPS '
+                 'SCIM status, setup and group-role mapping (one team.directory_group_role audit event per changed mapping, none '
+                 'when unchanged, owner refused with 400); audit log search and export; the audit stream reaches an HTTPS '
                  'receiver and an S3 store',
                  "a team's seats, invoices, cancel, yearly plan, top-up, purchase refund and failed renewal behave as billing_checks.py asserts",
                  'no smoke fixture is left changed: Require SSO off, nobody exempt'],
@@ -253,6 +254,10 @@ def run(t):
             identity_report = smoke_g39.controller(t, 'team_business.py', *identity_arguments(
                 sso_team, api, admin.wrapper(), smoke_g39.ssh_prefix(biz_peer), member.account_id), limit=900)
             t.check(identity_report.lines(), f'team_business.py printed no PASS/FAIL line: {identity_report.detail()}')
+        with t.step('the directory group-role map is audited: one event per change, none when unchanged, owner refused',
+                    independent=True):
+            t.check(admin, 'no owner profile on the SSO team')
+            identity.directory_group_audit(t, admin, owner_token, sso_team)
         with t.step('SSO sign-in: the SSO user signs in and reads the team', independent=True):
             identity.sso_login(t, biz_peer, sso_user, sso_team)
         with t.step('Require SSO refuses a non-SSO member until exempt or switched off', independent=True):

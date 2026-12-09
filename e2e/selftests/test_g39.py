@@ -456,6 +456,44 @@ class Sso(unittest.TestCase):
         self.assertEqual(profile.config, '/work/p/sso-owner/config.json')
 
 
+class DirectoryGroupAudit(unittest.TestCase):
+    """The group-role map audit: a fake team whose PUT writes an event only when the mapping changes, as the server does."""
+
+    def run_audit(self, owner_status=400, writes_unchanged=False):
+        roles, log, puts = {'g1': ''}, [], []
+
+        def put(token, team, group_roles):
+            puts.append(group_roles)
+            (group, role), = group_roles.items()
+            if role == 'owner':
+                return owner_status
+            if roles[group] != role or writes_unchanged:
+                log.append({'id': f'e{len(log)}', 'details': {'group_id': group, 'role': role}})
+            roles[group] = role
+            return 200
+
+        def admin_json(*args, **kwargs):
+            if args[1] == 'scim':
+                return {'directory': {'groups': [{'id': 'g1', 'name': 'eng', 'role': roles['g1']}]}}
+            return {'items': list(log)}
+        admin = SimpleNamespace(json=admin_json)
+        identity.directory_group_audit(Ticket(), admin, 'tok', 'sso-team', put=put)
+        return roles, log, puts
+
+    def test_a_change_writes_one_event_a_repeat_none_and_owner_is_refused_then_the_group_is_restored(self):
+        roles, log, puts = self.run_audit()
+        self.assertEqual(log, [{'id': 'e0', 'details': {'group_id': 'g1', 'role': 'auditor'}},
+                               {'id': 'e1', 'details': {'group_id': 'g1', 'role': ''}}])  # the second is the restore
+        self.assertEqual(puts, [{'g1': 'auditor'}, {'g1': 'auditor'}, {'g1': 'owner'}, {'g1': ''}])
+        self.assertEqual(roles, {'g1': ''})
+
+    def test_an_event_for_an_unchanged_mapping_or_an_accepted_owner_fails_the_step(self):
+        with self.assertRaises(V.CheckFailed):
+            self.run_audit(writes_unchanged=True)
+        with self.assertRaises(V.CheckFailed):
+            self.run_audit(owner_status=200)
+
+
 class TwoAccounts(unittest.TestCase):
     def test_the_table_of_team_two_account_py_is_read_row_by_row(self):
         out = ('PASS  F12-04 share, grant, revoke, unshare (member view exact)  3.2s  \n'

@@ -7,7 +7,10 @@ import json
 import re
 import shlex
 import time
+import urllib.error
+import urllib.request
 
+from e2e.core import config
 from e2e.suites.golden import common
 
 APPROVAL = r'"approval_url"\s*:\s*("(?:[^"\\]|\\.)*")'
@@ -158,3 +161,49 @@ def require_sso(t, device, member, owner_token, team, skip_enforce=False, owner=
     t.check(refused(again), f'the member is not refused again once the exemption is gone: exit {again.code}')
     t.equal(owner.run('team', 'sso', 'enforce', team, 'off').code, 0, 'Require SSO off')
     t.equal(team_get(t, device, team).code, 0, 'the member reads the team once Require SSO is off')
+
+
+def put_directory(token, team, group_roles, opener=urllib.request.urlopen):
+    """PUT the team's directory settings (the CLI refuses `owner` before the server sees it). -> the HTTP status."""
+    request = urllib.request.Request(f'{config.api_url()}/v1/teams/{team}/identity/directory', method='PUT',
+                                     data=json.dumps({'group_roles': group_roles}).encode(),
+                                     headers={'Authorization': f'Bearer {token}', 'Content-Type': 'application/json',
+                                              'User-Agent': 'paperboat-e2e'})
+    try:
+        with opener(request, timeout=60) as response:
+            return response.status
+    except urllib.error.HTTPError as problem:
+        return problem.code
+
+
+def directory_group_audit(t, admin, token, team, put=put_directory):
+    """F19-14 audit of the group-role map, on the SSO team under its lock: one PUT that changes a group's role writes
+    exactly one team.directory_group_role event {group_id, role}, the same PUT again writes none, and `owner` is HTTP 400.
+    The group is put back as found."""
+    groups = (admin.json('team', 'scim', 'status', team, timeout=90).get('directory') or {}).get('groups') or []
+    t.check(groups, f'the directory of {team} has no group to map')
+    group = sorted(groups, key=lambda g: g['name'])[0]
+    original = group.get('role') or ''
+    target = 'auditor' if original != 'auditor' else 'member'
+
+    def events():
+        page = admin.json('team', 'activity', team, '--action', 'team.directory_group_role', '--limit', '200', timeout=90)
+        return {e['id']: e for e in page.get('items') or []}
+
+    def put_and_new(role):
+        before = events()
+        status = put(token, team, {group['id']: role})
+        t.equal(status, 200, f'PUT directory settings {group["name"]} -> {role or "none"} (HTTP status)')
+        after = events()
+        return [e for key, e in after.items() if key not in before]
+    try:
+        made = put_and_new(target)
+        t.equal(len(made), 1, f'one team.directory_group_role event for a changed mapping, got {len(made)}')
+        details = made[0].get('details') or {}
+        t.check(details.get('group_id') == group['id'] and details.get('role') == target,
+                f'the event names the group and role: {details}')
+        again = put_and_new(target)
+        t.equal(len(again), 0, f'an unchanged mapping wrote {len(again)} team.directory_group_role events')
+        t.equal(put(token, team, {group['id']: 'owner'}), 400, 'mapping a group to owner (HTTP status)')
+    finally:
+        put(token, team, {group['id']: original})
