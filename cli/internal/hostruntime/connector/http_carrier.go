@@ -130,6 +130,7 @@ func dialHTTP2(ctx context.Context, endpoint DataCarrierEndpointConfig, tunnel c
 		return nil, DataCarrierIdentity{}, err // the edge answered: the tunnel reaches the same edge
 	}
 	noteTLSInspection(err, endpoint.TLS.ServerName, endpoint.Address, nil)
+	// Set before the tunnel attempt on purpose: if 2 s of direct left it too little time, the retry goes straight to the tunnel with the full 5 s.
 	tunnelFirstUntil.Store(time.Now().Add(preferFallbackFor).UnixNano())
 	link, identity, tunnelErr := dialHTTPCarrier(ctx, endpoint, false, viaTunnel)
 	if tunnelErr != nil {

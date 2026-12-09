@@ -658,11 +658,7 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 		if node.EndpointTCPPort != 0 && contains(node.Transports, "derp_wss") {
 			u := (&url.URL{Scheme: "wss", Host: net.JoinHostPort(node.EndpointHost, strconv.Itoa(int(node.EndpointTCPPort))), Path: "/derp"}).String()
 			wss := derpquic.WSSClientConfig{URL: u, DialAddress: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointTCPPort))), TLS: nodeTLS.Clone(), Proxy: relayWSSProxy, Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco}
-			if tunnelURL := node.TunnelURL; tunnelURL != "" { // checked with the signed set (RegionalCandidates.Check)
-				wss.Tunnel = func(ctx context.Context) (net.Conn, error) {
-					return carriertunnel.Dial(ctx, carriertunnel.DialConfig{URL: tunnelURL, Proxy: relayWSSProxy})
-				}
-			}
+			wss.Tunnel = relayTunnel(node)
 			carrier = derpquic.NewFallbackCarrier(client, derpquic.NewWSSClient(wss), 5*time.Second)
 		}
 		if a.options.TestOnlyDERPCarrier != nil {
@@ -675,3 +671,14 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 // relayWSSProxy gives the relay's WebSocket fallback (the path that works when UDP is blocked) the client's own proxy
 // choice: administrator, environment, then the OS proxy including PAC.
 var relayWSSProxy = httptransport.ProxyFunc(httptransport.DefaultProxySource())
+
+// relayTunnel dials a relay's signed carrier tunnel (checked with the set, RegionalCandidates.Check); nil without one,
+// and nil for an unpinned relay, whose inner TLS would trust the system roots an inspecting proxy satisfies.
+func relayTunnel(node RegionalNode) func(context.Context) (net.Conn, error) {
+	if node.TunnelURL == "" || node.TLSSPKISHA256 == "" {
+		return nil
+	}
+	return func(ctx context.Context) (net.Conn, error) {
+		return carriertunnel.Dial(ctx, carriertunnel.DialConfig{URL: node.TunnelURL, Proxy: relayWSSProxy})
+	}
+}

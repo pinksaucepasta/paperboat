@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
 )
 
 // The private-access documents the server issues and its three consumers (machine CLI, edge, server itself)
@@ -129,8 +131,14 @@ func (a PrivateAccessAdmission) Validate(now time.Time) error {
 	if thumbprint, err := IdentityThumbprint(ed25519.PublicKey(key)); err != nil || thumbprint != a.AccessorThumbprint {
 		return ErrInvalidInput
 	}
-	if len(a.EdgeEndpoints) != 2 {
+	// h2 and h3, then optionally the edge's HTTPS carrier tunnel (for accessors behind TLS-inspecting firewalls).
+	if len(a.EdgeEndpoints) != 2 && len(a.EdgeEndpoints) != 3 {
 		return ErrInvalidInput
+	}
+	if len(a.EdgeEndpoints) == 3 {
+		if _, target, err := carriertunnel.ParseURL(a.EdgeEndpoints[2]); err != nil || target != carriertunnel.TargetEdge {
+			return ErrInvalidInput
+		}
 	}
 	for index, scheme := range []string{"h2", "h3"} {
 		endpoint, err := url.Parse(a.EdgeEndpoints[index])
