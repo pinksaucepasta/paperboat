@@ -338,6 +338,15 @@ Heavy admin work after launch. Backlog from the OSS operator-console comparison:
 
 ## Previews, tunnels and network
 
+### Carrier HTTP/2 fallback without DNS — hardening
+
+Recorded 2026-12-09 (P-18 triage, L4). The edge carrier's HTTP/2 leg (`cli/internal/hostruntime/connector/http_carrier.go`,
+plain `http.Transport`) is the only carrier dial that needs a fresh DNS answer: h3 races the address kept by `dnscap`
+(`shared/quicdial`), the API dials through `shared/httptransport/cached_dial.go`. On a network where DNS is down and UDP
+is blocked, a restarted carrier cannot come back until DNS returns. Give the h2 leg the kept-address race (the edge's
+TLS is pinned, so cache on the pinned handshake as `quicdial.verified` does, not only on WebPKI chains). Not a launch
+blocker: a UDP-blocking network that still resolves names falls back fine (P-18 was the harness killing loopback DNS).
+
 ### Generic UDP support — later
 
 Recorded 2026-09-07 by Codex from the user's direction.

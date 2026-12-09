@@ -429,3 +429,115 @@ func TestBrowserAuthorizationFollowsSuccessorCarrierOnlyForSameAccess(t *testing
 		})
 	}
 }
+
+// slowControlAuthority answers like browserAuthorityTest after delay, honouring the caller's deadline, and records how
+// long each call was allowed to take.
+type slowControlAuthority struct {
+	browserAuthorityTest
+	delay   time.Duration
+	allowed []time.Duration
+}
+
+func (a *slowControlAuthority) wait(ctx context.Context) error {
+	if deadline, ok := ctx.Deadline(); ok {
+		a.allowed = append(a.allowed, time.Until(deadline))
+	} else {
+		a.allowed = append(a.allowed, 0)
+	}
+	select {
+	case <-time.After(a.delay):
+		return nil
+	case <-ctx.Done():
+		return &control.RequestFailure{Path: "/v1/edge/browser-access/test", Category: "transport", Err: control.ErrControlUnavailable, Cause: ctx.Err()}
+	}
+}
+func (a *slowControlAuthority) Begin(ctx context.Context, host, path string) (control.BrowserBegin, error) {
+	if err := a.wait(ctx); err != nil {
+		return control.BrowserBegin{}, err
+	}
+	return a.browserAuthorityTest.Begin(ctx, host, path)
+}
+func (a *slowControlAuthority) Redeem(ctx context.Context, tx, state, handoff, host, origin string) (control.BrowserSession, error) {
+	if err := a.wait(ctx); err != nil {
+		return control.BrowserSession{}, err
+	}
+	return a.browserAuthorityTest.Redeem(ctx, tx, state, handoff, host, origin)
+}
+
+// P-02 (us-west-1 2026-12-08 16:12Z, support_7c043bec): the owner's redeem took ~4 s to reach the server, which then
+// redeemed it in 26 ms, but the edge had already given up at 2 s and shown "could not check your access". A sign-in
+// call to control waits as long as the control client itself (5 s), so a stall past 2 s still signs the owner in.
+func TestBrowserSignInSurvivesAControlStallPastTwoSeconds(t *testing.T) {
+	a := &slowControlAuthority{delay: 2300 * time.Millisecond}
+	b := BrowserAccess{Authority: a}
+	r := httptest.NewRequest("POST", "https://app.example.test"+browserCallbackPath, strings.NewReader("transaction_id=bat_test&handoff=bah_test"))
+	r.Header.Set("Origin", testLoginOrigin)
+	r.Header.Set("Cookie", "__Host-pb-handoff=bat_test.nonce")
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	b.callback(w, r, true)
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/app?q=1" {
+		t.Fatalf("a redeem answered after 2.3 s: status=%d location=%q body=%s", w.Code, w.Header().Get("Location"), w.Body.String())
+	}
+	signedIn := false
+	for _, c := range w.Result().Cookies() {
+		signedIn = signedIn || (c.Name == browserEdgeCookie && c.Value == "session")
+	}
+	if !signedIn {
+		t.Fatal("no edge session cookie after a slow redeem")
+	}
+}
+
+func TestBrowserSignInCallsGetTheControlTimeout(t *testing.T) {
+	floor := browserSignInTimeout - 500*time.Millisecond
+	a := &slowControlAuthority{}
+
+	// begin: the navigation that starts a sign-in
+	navigation := func() *http.Request {
+		r := httptest.NewRequest("GET", "https://app.example.test/app?q=1", nil)
+		r.Header.Set("Sec-Fetch-Mode", "navigate")
+		r.Header.Set("Sec-Fetch-Dest", "document")
+		return r
+	}
+	(&BrowserAccess{Authority: a}).begin(httptest.NewRecorder(), navigation(), "app.example.test")
+
+	// redeem, then the switch-account link a denied account is offered (a second begin)
+	r := httptest.NewRequest("POST", "https://app.example.test"+browserCallbackPath, strings.NewReader("transaction_id=bat_test&handoff=bah_denied"))
+	r.Header.Set("Origin", testLoginOrigin)
+	r.Header.Set("Cookie", "__Host-pb-handoff=bat_test.nonce")
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	(&BrowserAccess{Authority: a}).callback(w, r, true)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("denied callback status=%d", w.Code)
+	}
+	if len(a.allowed) != 3 {
+		t.Fatalf("control calls=%d, want begin, redeem, switch-account begin", len(a.allowed))
+	}
+	for n, allowed := range a.allowed {
+		if allowed < floor || allowed > browserSignInTimeout {
+			t.Fatalf("sign-in call %d may take %v, want about %v", n, allowed, browserSignInTimeout)
+		}
+	}
+
+	// A slow redeem leaves the refusal page's begin only the rest of the callback's budget: the callback asks control
+	// for at most browserSignInTimeout in all (an unrouted name's connection ends at 10 s, serveBrandedPage).
+	slow := &slowControlAuthority{delay: 300 * time.Millisecond}
+	r = httptest.NewRequest("POST", "https://app.example.test"+browserCallbackPath, strings.NewReader("transaction_id=bat_test&handoff=bah_denied"))
+	r.Header.Set("Origin", testLoginOrigin)
+	r.Header.Set("Cookie", "__Host-pb-handoff=bat_test.nonce")
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	(&BrowserAccess{Authority: slow}).callback(httptest.NewRecorder(), r, false)
+	if len(slow.allowed) != 2 || slow.allowed[1] > browserSignInTimeout-250*time.Millisecond {
+		t.Fatalf("refusal page begin may take %v after a 300 ms redeem, want the rest of one %v budget", slow.allowed, browserSignInTimeout)
+	}
+	// The deployment's control_timeout replaces the default.
+	configured := &slowControlAuthority{}
+	(&BrowserAccess{Authority: configured, SignInTimeout: 8 * time.Second}).begin(httptest.NewRecorder(), navigation(), "app.example.test")
+	if len(configured.allowed) != 1 || configured.allowed[0] < 7500*time.Millisecond || configured.allowed[0] > 8*time.Second {
+		t.Fatalf("configured sign-in timeout: allowed %v, want about 8s", configured.allowed)
+	}
+	if browserSignInTimeout < 5*time.Second {
+		t.Fatalf("browserSignInTimeout=%v: a ~4 s stall on the way to the server fails a sign-in it completes", browserSignInTimeout)
+	}
+}

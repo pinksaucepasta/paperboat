@@ -1,7 +1,27 @@
 # Console host proxy (deploy/README.md "Console host"): console and admin units on the pb0 bridge gateway.
+# Keep-alive, front to back (each hop drops an idle connection before the hop behind it does, so no hop writes a request
+# onto a connection the other side has just closed; deploy/test_proxy_keepalive.py):
+#   Cloudflare reuses an idle origin connection for up to 900 s (its Proxy Idle Timeout), so Caddy keeps it longer.
+#   The console and admin apps (Next.js) close an idle connection after 5 s (Keep-Alive: timeout=5), so Caddy drops
+#   its own after 4 s. With Caddy's defaults (300 s and 120 s) both hops raced: a console POST could get a 502.
+{
+	servers {
+		timeouts {
+			idle 16m
+		}
+	}
+}
 {$PAPERBOAT_CONSOLE_HOST} {
-	reverse_proxy 172.18.0.1:3100
+	reverse_proxy 172.18.0.1:3100 {
+		transport http {
+			keepalive 4s
+		}
+	}
 }
 {$PAPERBOAT_ADMIN_HOST} {
-	reverse_proxy 172.18.0.1:3101
+	reverse_proxy 172.18.0.1:3101 {
+		transport http {
+			keepalive 4s
+		}
+	}
 }
