@@ -40,7 +40,7 @@ class SmokePrerequisiteTest(unittest.TestCase):
             # Every tool the gate calls is stubbed here; a missing stub fails every gate assertion at once.
             (root / "tools/check-shared-imports.sh").write_text("#!/bin/sh\nexit 0\n")
             (root / "tools/check-shared-imports.sh").chmod(0o755)
-            for name in ("verify-source-policy.sh", "verify-static-analysis.sh"):
+            for name in ("verify-source-policy.sh", "verify-static-analysis.sh", "verify-go-version.sh", "go-ensure.sh"):
                 (root / "tools" / name).write_text("#!/bin/sh\nexit 0\n")
                 (root / "tools" / name).chmod(0o755)
             (root / "CHECKLIST.md").write_text(checklist)
