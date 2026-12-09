@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Purge is runtime cleanup only: no systemctl, the nft table and orphaned owned trust go, then state.
@@ -45,5 +46,38 @@ func TestPurgeLinuxRemovesRuntimeStateWithoutUnits(t *testing.T) {
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("%s left: %v", path, err)
 		}
+	}
+}
+
+// A guard still serving holds its state lock: the purge refuses before the nft table, trust or socket go.
+func TestPurgeLinuxRefusesWhileTheGuardRuns(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("the guard's state locks need a root-owned state directory")
+	}
+	root := t.TempDir()
+	p := linuxPurge{StateDir: testStateDir(t), RuntimeDir: filepath.Join(root, "run"), TrustDir: filepath.Join(root, "trust")}
+	if err := os.MkdirAll(p.RuntimeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	guard, err := lockState(filepath.Join(p.StateDir, "lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer guard.Close()
+	var calls []string
+	p.Run = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		calls = append(calls, name)
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if err := purgeLinux(ctx, p); err == nil || !strings.Contains(err.Error(), "has not stopped") {
+		t.Fatalf("purge err = %v, want the guard-running refusal", err)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("purge ran %v while the guard serves", calls)
+	}
+	if _, err := os.Stat(p.RuntimeDir); err != nil {
+		t.Fatalf("socket directory removed under a running guard: %v", err)
 	}
 }

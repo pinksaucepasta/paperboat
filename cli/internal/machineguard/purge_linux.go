@@ -48,6 +48,12 @@ func purgeLinux(ctx context.Context, p linuxPurge) error {
 			return lockErr
 		}
 		defer lifecycle.Close()
+		// A guard still serving (paperboatd up) keeps its rules and trust: removing them under it fails open.
+		running, err := lockStoppedGuard(ctx, p.StateDir)
+		if err != nil {
+			return err
+		}
+		defer running.Close()
 		roots, err := uninstallRoots(p.StateDir)
 		if err == nil {
 			err = removeLinuxOwnedTrust(ctx, roots, p.TrustDir, p.Run)

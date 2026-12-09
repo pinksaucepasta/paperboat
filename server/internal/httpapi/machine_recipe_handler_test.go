@@ -42,6 +42,10 @@ var machineRecipeVerifier = machineProofVerifierFunc(func(_ context.Context, ide
 		return controlplane.MachineRequestClaims{}, controlplane.ProofRejection{Reason: "machine_not_active"}
 	case "id:removed-helper":
 		return controlplane.MachineRequestClaims{}, controlplane.ProofRejection{Reason: "machine_not_active; helper proof_signature_invalid"}
+	case "id:helper-removed": // the real fallback shape for paperboatd's helper credential (P8 #7)
+		return controlplane.MachineRequestClaims{}, controlplane.ProofRejection{Reason: "control_credential_invalid; helper machine_not_active"}
+	case "id:helper-replaced":
+		return controlplane.MachineRequestClaims{}, controlplane.ProofRejection{Reason: "control_credential_invalid; helper helper_not_active"}
 	case "id:skew":
 		return controlplane.MachineRequestClaims{}, controlplane.ErrClockSkew
 	}
@@ -140,6 +144,8 @@ func TestMachineRecipeAnswersOnlyTheProvingMachine(t *testing.T) {
 		{"operation mismatch", machineRecipeRequest("m1", "{}", func(r *http.Request) { r.Header.Set("Idempotency-Key", "op-other-12345") }), http.StatusForbidden, "machine_recipe_forbidden"},
 		{"removed machine", machineRecipeRequest("removed", "{}", nil), http.StatusUnauthorized, "machine_not_active"},
 		{"removed machine, helper fallback refused too", machineRecipeRequest("removed-helper", "{}", nil), http.StatusUnauthorized, "machine_not_active"},
+		{"removed machine, helper credential", machineRecipeRequest("helper-removed", "{}", nil), http.StatusUnauthorized, "machine_not_active"},
+		{"live machine, helper replaced", machineRecipeRequest("helper-replaced", "{}", nil), http.StatusUnauthorized, "machine_identity_invalid"},
 		{"clock skew", machineRecipeRequest("skew", "{}", nil), http.StatusBadRequest, "clock_skew"},
 		{"not a recipe machine", machineRecipeRequest("m3", "{}", nil), http.StatusNotFound, "not_recipe_machine"},
 		{"revoked recipe", machineRecipeRequest("m4", "{}", nil), http.StatusNotFound, "recipe_revoked"},

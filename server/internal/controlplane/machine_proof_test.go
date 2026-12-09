@@ -86,3 +86,45 @@ func TestMachineProofVerificationPreservesDatabaseFailures(t *testing.T) {
 		})
 	}
 }
+
+// A helper credential whose helper went with its machine (a revoke removes both in one transaction) answers the exact
+// machine_not_active; a helper alone gone on a live machine answers helper_not_active (P8 #7: paperboatd removes the
+// machine-wide recipe ENV only on the first).
+func TestHelperCredentialSaysWhetherTheMachineOrTheHelperIsGone(t *testing.T) {
+	store := openControlPlaneTestDB(t)
+	now := time.Now().UTC()
+	signer, err := mint.NewEphemeral(time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	environmentID := "env_p8_helper_" + uniqueScope(t)
+	helperCredential, err := signer.SignCredential(mint.CredentialInput{
+		Issuer: "https://api.example.test", Audience: "paperboat-control", Subject: "helper_p8",
+		JTI: "helper_jti_p8", IssuedAt: now, ExpiresAt: now.Add(time.Hour),
+		CredentialClass: "helper_identity", Scopes: []string{"helper:connect", "helper:renew"},
+		EnvironmentID: environmentID, HelperID: "helper_p8_missing", MachineID: "machine_" + environmentID, KeyThumbprint: "sha256:test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewEnrollmentService(store, signer, nil, "https://api.example.test", "")
+	service.clock = func() time.Time { return now }
+	verify := func() string {
+		_, err := service.VerifyMachineRequest(context.Background(), helperCredential, []byte("proof"), "POST", "/v1/machine-recipe", []byte(`{}`))
+		return ProofRejectionReason(err)
+	}
+	if got := verify(); got != "control_credential_invalid; helper machine_not_active" {
+		t.Fatalf("no machine: reason %q", got)
+	}
+	ctx := context.Background()
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users (id,workos_subject,primary_email,status) VALUES ('usr_test','workos_enrollment','enrollment@example.test','active') ON CONFLICT (id) DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_environments (id,workspace_id,owner_user_id) VALUES ($1,$2,'usr_test') ON CONFLICT (id) DO UPDATE SET owner_user_id='usr_test'`, environmentID, "workspace_test"); err != nil {
+		t.Fatal(err)
+	}
+	seedEnrollmentMachine(t, store, "usr_test", environmentID)
+	if got := verify(); got != "control_credential_invalid; helper helper_not_active" {
+		t.Fatalf("live machine without its helper: reason %q", got)
+	}
+}

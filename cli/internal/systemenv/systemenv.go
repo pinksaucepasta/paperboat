@@ -257,10 +257,11 @@ var windowsReserved = map[string]bool{
 	"PROCESSOR_IDENTIFIER": true, "PROCESSOR_LEVEL": true, "PROCESSOR_REVISION": true, "USERNAME": true,
 	"DRIVERDATA": true, "ALLUSERSPROFILE": true, "COMMONPROGRAMFILES": true, "PUBLIC": true, "SYSTEMDRIVE": true,
 	"PROGRAMW6432": true, "COMMONPROGRAMW6432": true, "USERDOMAIN": true, "COMPUTERNAME": true,
+	"PROCESSOR_ARCHITEW6432": true, "HOMEDRIVE": true, "HOMEPATH": true,
 }
 
-// filter is Filter plus this OS's own reserved names.
-func (e Env) filter(values map[string]string) map[string]string {
+// Filter is the package Filter plus this OS's own reserved names: what Install would set.
+func (e Env) Filter(values map[string]string) map[string]string {
 	out := Filter(values)
 	if e.GOOS == "windows" {
 		for name := range out {
@@ -352,9 +353,9 @@ func (e Env) Render(file File, values map[string]string) string {
 }
 
 // SystemdQuote is one double-quoted word of a systemd setting with C escapes (systemd unquotes and
-// unescapes DefaultEnvironment).
+// unescapes DefaultEnvironment) and %% for % (DefaultEnvironment expands %-specifiers, systemd-system.conf(5)).
 func SystemdQuote(word string) string {
-	return "\"" + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "\t", `\t`).Replace(word) + "\""
+	return "\"" + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "\t", `\t`, "%", "%%").Replace(word) + "\""
 }
 
 // ReadRecord reads the machine record.
@@ -387,7 +388,7 @@ func (e Env) ownRecord() (Record, error) {
 	if record.Schema != RecordSchema {
 		return record, errors.New("invalid machine ENV record")
 	}
-	record.Values = e.filter(record.Values)
+	record.Values = e.Filter(record.Values)
 	return record, nil
 }
 

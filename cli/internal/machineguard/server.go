@@ -81,6 +81,7 @@ type guardServer struct {
 	// for N peers, not N). Until then the new addresses stay denied (fail closed). One flag for the whole guard:
 	// any connection's apply (or, where revocation needs the rules, release) installs every pending lease.
 	policyPending bool
+	trustMu       sync.Mutex // one CA/trust step at a time (start, pb trust)
 }
 
 // applyPolicy installs the whole access policy and shutdownLease ends one listener; tests replace them.
@@ -120,6 +121,8 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 	}
 	defer func() { resultErr = errors.Join(resultErr, lock.Close()) }()
 	g := &guardServer{cfg: cfg, publishCRL: platformPublishCRL, reserved: reservations{Names: map[string]string{}}, leases: map[string]*guardedLease{}, names: map[controlConn]map[string]string{}, connections: map[controlConn]string{}, failures: make(chan error, 1)}
+	running.Store(g)
+	defer running.CompareAndSwap(g, nil)
 	if data, err := os.ReadFile(filepath.Join(cfg.StateDir, "reservations.json")); err == nil {
 		if len(data) > maxJournal || json.Unmarshal(data, &g.reserved) != nil || g.reserved.Names == nil {
 			return errors.New("invalid machine guard reservation journal")

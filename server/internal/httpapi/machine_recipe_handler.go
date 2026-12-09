@@ -87,12 +87,14 @@ func machineRecipe(service machineRecipeReader, identities machineRequestVerifie
 }
 
 // machineNotActive reports a proof refused because the credential's machine is no longer active. That check
-// runs after the server-signed identity verified, so it is never answered for a forged identity; with the helper
-// fallback the reason reads "machine_not_active; helper <reason>".
+// runs after the server-signed identity verified, so it is never answered for a forged identity. A machine-control
+// credential reads "machine_not_active[; helper <reason>]"; a helper credential (what paperboatd's recipe fetch
+// sends) falls back and reads "<control reason>; helper machine_not_active" (controlplane.inactiveHelperReason; a
+// helper replaced on a live machine is helper_not_active and keeps the ENV).
 func machineNotActive(err error) bool {
 	if errors.Is(err, controlplane.ErrClockSkew) {
 		return false
 	}
 	reason := controlplane.ProofRejectionReason(err)
-	return reason == "machine_not_active" || strings.HasPrefix(reason, "machine_not_active; ")
+	return reason == "machine_not_active" || strings.HasPrefix(reason, "machine_not_active; ") || strings.HasSuffix(reason, "; helper machine_not_active")
 }
