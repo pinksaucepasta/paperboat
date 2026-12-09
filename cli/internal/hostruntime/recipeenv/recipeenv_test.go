@@ -102,7 +102,7 @@ func newHarness(t *testing.T) *harness {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"access_token":"at_1","refresh_token":"rt_1","token_type":"Bearer","expires_in":3600,"cli_client_session_id":"cs_1","recipe":{"id":"rcp_1","name":"r"}}`))
+			_, _ = w.Write([]byte(`{"data":{"access_token":"at_1","refresh_token":"rt_1","token_type":"Bearer","expires_in":3600,"cli_client_session_id":"cs_1","recipe":{"id":"rcp_1","name":"r"}}}`))
 			return
 		}
 		h.requests++
