@@ -505,12 +505,8 @@ func actionUpdate(command *cobra.Command, _ []string) error {
 	if err := refuseInvalidGivenServer(command); err != nil {
 		return err
 	}
-	from, _ := command.Flags().GetString("from")
 	force, _ := command.Flags().GetBool("force")
-	if from != "" {
-		return actionUpdateFrom(command, from, force)
-	}
-	approvalID, _ := command.Flags().GetString("approve")
+	approvalID := approval
 	if approvalID != "" && !updateApprovalIDPattern.MatchString(approvalID) {
 		return commandRejection{reason: commandRejectUpdateApprovalID}
 	}
