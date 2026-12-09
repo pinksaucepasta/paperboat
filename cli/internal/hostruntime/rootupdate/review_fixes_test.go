@@ -215,6 +215,7 @@ func TestHostThatFailsAfterReadyRollsBack(t *testing.T) {
 	h.waitExit()
 	next := h.deps
 	next.Version = newVersion
+	next.StabilityWindow = time.Minute // never elapses: only the failing poll ends the window
 	calls := 0
 	ready := func(context.Context) bool { calls++; return calls <= 3 } // ready, then gone inside the window
 	err := New(next).ConfirmOrRollback(context.Background(), ready)
@@ -246,16 +247,14 @@ func TestPausedHostDoesNotFailTheStabilityWindow(t *testing.T) {
 	next := h.deps
 	next.Version = newVersion
 	next.Paused = func() bool { return true }
-	started := time.Now()
-	ready := func(context.Context) bool {
-		d := time.Since(started)
-		return d < 5*time.Millisecond || d > 60*time.Millisecond
-	}
+	calls := 0
+	// Ready, then down on purpose for several polls (longer than the whole window), then ready again.
+	ready := func(context.Context) bool { calls++; return calls == 1 || calls > 8 }
 	if err := New(next).ConfirmOrRollback(context.Background(), ready); err != nil {
 		t.Fatalf("a paused host child rolled the update back: %v", err)
 	}
-	if time.Since(started) < 80*time.Millisecond {
-		t.Fatal("the stability window ran while the host child was paused")
+	if calls <= 8 {
+		t.Fatalf("the stability window ended while the host child was paused (%d polls)", calls)
 	}
 	if got := h.read(h.binary); got != "new binary bytes" {
 		t.Fatalf("binary = %q", got)
@@ -306,6 +305,7 @@ func TestOrderlyStopInsideTheStabilityWindowKeepsTheUpdate(t *testing.T) {
 	if err := New(next).EarlyStart(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	next.StabilityWindow = time.Minute // never elapses: the stop comes at the third poll
 	ctx, cancel := context.WithCancel(context.Background())
 	calls := 0
 	err := New(next).ConfirmOrRollback(ctx, func(context.Context) bool {
@@ -345,4 +345,21 @@ func TestConfirmUsesTheUpdaterRunInstalls(t *testing.T) {
 		t.Fatalf("err = %v (a default updater has no Restart)", err)
 	}
 	h.waitExit()
+}
+
+// A pending record (an unconfirmed update) refuses a new apply: it would replace pending.json and pb.previous under the
+// confirmation, which then deletes the new record and leaves the new version with no rollback. The scheduler defers.
+func TestApplyRefusedWhilePendingAndAutomaticDefers(t *testing.T) {
+	h := setup(t, oldVersion)
+	automaticReady(t, oldVersion)
+	if err := writeJSON(pendingName, validPending(oldVersion, newVersion)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(h.deps).Now(context.Background()); !errors.Is(err, ErrInProgress) {
+		t.Fatalf("Now with a pending update: err = %v", err)
+	}
+	result, err := New(h.deps).automaticCheck(context.Background())
+	if err != nil || !result.Deferred || h.source.fetches() != 0 {
+		t.Fatalf("automatic check with a pending update: %+v, %v, fetches %d", result, err, h.source.fetches())
+	}
 }

@@ -416,6 +416,9 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 		return autoupdate.Result{Version: version, Deferred: true}, nil
 	}
 	outcome, err := u.apply(ctx, source, release)
+	if errors.Is(err, ErrInProgress) {
+		return autoupdate.Result{Version: version, Deferred: true}, nil
+	}
 	if err != nil {
 		return autoupdate.Result{}, err
 	}
@@ -503,6 +506,11 @@ func (u *Updater) apply(ctx context.Context, source Source, release Release) (Ou
 		return Outcome{}, ErrInProgress
 	}
 	defer u.mu.Unlock()
+	// A pending record means this start's confirmation has not finished (or is about to clear a stale one): replacing
+	// pending.json and pb.previous now would be undone by it, leaving the new version with no rollback (P7 review).
+	if _, err := os.Lstat(updatePath(pendingName)); err == nil {
+		return Outcome{}, ErrInProgress
+	}
 	from := u.deps.Version
 	fail := func(err error) (Outcome, error) {
 		u.record(Outcome{Result: "failed", From: from, To: release.Version, Error: err.Error()})
@@ -733,14 +741,20 @@ func (u *Updater) waitReady(ctx context.Context, ready func(context.Context) boo
 		u.deps.Log.Error("no host readiness check was given; the pending update rolls back")
 		return false
 	}
-	deadline := u.deps.Now().Add(u.deps.ReadyLimit)
+	deadline, last := u.deps.Now().Add(u.deps.ReadyLimit), u.deps.Now()
 	for {
+		paused := u.paused()
 		callCtx, cancel := context.WithTimeout(ctx, readyCallTimeout)
 		ok := ready(callCtx)
 		cancel()
 		if ok {
 			return true
 		}
+		now := u.deps.Now()
+		if paused || u.paused() {
+			deadline = deadline.Add(now.Sub(last)) // down on purpose: the limit does not run
+		}
+		last = now
 		if ctx.Err() != nil || !u.deps.Now().Before(deadline) {
 			return false
 		}
@@ -754,6 +768,8 @@ func (u *Updater) waitReady(ctx context.Context, ready func(context.Context) boo
 	}
 }
 
+func (u *Updater) paused() bool { return u.deps.Paused != nil && u.deps.Paused() }
+
 // waitStable reports whether ready keeps answering true for the whole StabilityWindow after the ready line. ready is
 // the host child's current state, so a child that died and was restarted answers false until it is ready again.
 func (u *Updater) waitStable(ctx context.Context, ready func(context.Context) bool) bool {
@@ -766,12 +782,13 @@ func (u *Updater) waitStable(ctx context.Context, ready func(context.Context) bo
 			return false
 		case <-timer.C:
 		}
+		paused := u.paused() // sampled before and after ready: a pause that ends between the two still counts
 		callCtx, cancel := context.WithTimeout(ctx, readyCallTimeout)
 		ok := ready(callCtx)
 		cancel()
 		now := u.deps.Now()
 		if !ok {
-			if u.deps.Paused == nil || !u.deps.Paused() {
+			if !paused && !u.paused() {
 				return false
 			}
 			deadline = deadline.Add(now.Sub(last)) // down on purpose: the window does not run
