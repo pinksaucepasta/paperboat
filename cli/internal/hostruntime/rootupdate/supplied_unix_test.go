@@ -3,10 +3,15 @@
 package rootupdate
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 )
 
 // tempDir is a 0700 folder: t.TempDir makes its own with 0777 minus the umask, which a 0002 umask leaves
@@ -45,6 +50,35 @@ func TestApplySuppliedRefusesAnUntrustedFileOrPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.refuse(open, true, ErrInvalidSupplied)
+}
+
+// A .pb-update name that is a pipe is refused at once: the custody check opens it without blocking and nothing opens
+// it by name before that (an open of a pipe with no writer would hold the update lock forever, as root).
+func TestApplySuppliedRefusesABundlePipeWithoutBlocking(t *testing.T) {
+	h := setup(t, oldVersion)
+	previous := buildinfo.DefaultReleaseURL
+	t.Cleanup(func() { buildinfo.DefaultReleaseURL = previous })
+	buildinfo.DefaultReleaseURL = "https://get.example.test"
+	pipe := filepath.Join(tempDir(t), "release.pb-update")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := New(h.deps).ApplySupplied(context.Background(), pipe, true)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrInvalidSupplied) {
+			t.Fatalf("err = %v, want %v", err, ErrInvalidSupplied)
+		}
+	case <-time.After(10 * time.Second):
+		if writer, err := os.OpenFile(pipe, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			writer.Close() // releases the blocked open
+		}
+		t.Fatal("pb update --from blocked on a pipe")
+	}
 }
 
 // A link is never followed (O_NOFOLLOW), even to a trusted regular file, and a pipe never blocks the open.
