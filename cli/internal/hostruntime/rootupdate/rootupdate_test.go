@@ -271,7 +271,7 @@ func TestRollbackRefusesAlteredPreviousBinary(t *testing.T) {
 	next := h.deps
 	next.Version = newVersion
 	err := New(next).ConfirmOrRollback(context.Background(), func(context.Context) bool { return false })
-	if !errors.Is(err, errRestoreFailed) {
+	if !errors.Is(err, ErrRestoreFailed) {
 		t.Fatalf("err = %v", err)
 	}
 	if got := h.read(h.binary); got != "new binary bytes" {

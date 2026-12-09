@@ -59,13 +59,15 @@ const (
 )
 
 var (
-	ErrUnsupported   = errors.New("unavailable: the service does not run as root")
-	ErrNoSource      = errors.New("unavailable: this build has no official release source")
-	ErrInProgress    = errors.New("an update is already in progress")
-	ErrNotRunning    = errors.New("the updater is not running")
-	ErrRolledBack    = errors.New("the update failed its health check and the previous version was restored")
-	ErrNoRestart     = errors.New("unavailable: the service cannot restart itself")
-	errRestoreFailed = errors.New("the previous version could not be restored")
+	ErrUnsupported = errors.New("unavailable: the service does not run as root")
+	ErrNoSource    = errors.New("unavailable: this build has no official release source")
+	ErrInProgress  = errors.New("an update is already in progress")
+	ErrNotRunning  = errors.New("the updater is not running")
+	ErrRolledBack  = errors.New("the update failed its health check and the previous version was restored")
+	ErrNoRestart   = errors.New("unavailable: the service cannot restart itself")
+	// ErrRestoreFailed: a rollback could not put the previous version back. pending.json is kept and every later
+	// start retries the restore, so the caller must keep serving (log it), never exit on it.
+	ErrRestoreFailed = errors.New("the previous version could not be restored")
 )
 
 // Source discovers and fetches the signed release (TUFSource in production).
@@ -98,6 +100,8 @@ type Deps struct {
 	// Restart replaces the running paperboatd after an update or rollback (supervisor.Platform.Restart: Unix exec
 	// in place, Windows exit for SCM recovery). Required for updating; the updater never exits by itself.
 	Restart func(context.Context) error
+	// BeforeRestart runs right before every Restart (P2 wires the machine guard's fail-closed, Fable D1).
+	BeforeRestart func()
 
 	// Test seams.
 	NewSource func(machineID string) (Source, error)
@@ -205,9 +209,11 @@ func ConfirmOrRollback(ctx context.Context, ready func(context.Context) bool) er
 
 // EarlyStart is called first thing in `pb daemon` (before the install record, sockets or children). It counts the
 // starts of a pending update; at the second start of the same pending version it restores pb.previous, marks the
-// version bad and calls restart. It returns ErrRolledBack after a rollback whose restart returned.
-func EarlyStart(ctx context.Context, restart func(context.Context) error) error {
-	return New(Deps{Restart: restart}).EarlyStart(ctx)
+// version bad and calls restart. Caller contract: exit only on errors.Is(err, ErrRolledBack) (the previous version
+// is installed but the in-place restart returned); log any other error and keep starting: ErrRestoreFailed keeps
+// pending.json so the next start retries, and a refused state directory leaves updates off until it is fixed.
+func EarlyStart(ctx context.Context, restart func(context.Context) error, beforeRestart func()) error {
+	return New(Deps{Restart: restart, BeforeRestart: beforeRestart}).EarlyStart(ctx)
 }
 
 func supported() error {
@@ -227,7 +233,7 @@ func newTUFSource(machineID string) (Source, error) {
 	}
 	tufRoot := updatePath(tufName)
 	for _, dir := range []string{filepath.Join(tufRoot, "index"), filepath.Join(tufRoot, "targets")} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		if err := ensureStateDir(dir); err != nil {
 			return nil, err
 		}
 	}
@@ -274,7 +280,7 @@ func (u *Updater) Run(ctx context.Context) error {
 		u.deps.Log.Info("automatic updates are off on this computer", "reason", err.Error())
 		return nil
 	}
-	if err := os.MkdirAll(statedir.UpdateDir(), 0o700); err != nil {
+	if err := ensureStateDir(statedir.UpdateDir()); err != nil {
 		return err
 	}
 	scheduler, err := autoupdate.New(autoupdate.Config{Check: u.automaticCheck, Now: u.deps.Now, NextCheck: u.nextCheck})
@@ -408,7 +414,7 @@ func (u *Updater) Now(ctx context.Context) (json.RawMessage, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, manualTimeout)
 	defer cancel()
-	if err := os.MkdirAll(statedir.UpdateDir(), 0o700); err != nil {
+	if err := ensureStateDir(statedir.UpdateDir()); err != nil {
 		return nil, err
 	}
 	machineID := u.machineID(ctx)
@@ -490,9 +496,17 @@ func (u *Updater) apply(ctx context.Context, source Source, release Release) (Ou
 	if err := writeJSON(pendingName, pending); err != nil {
 		return fail(err)
 	}
-	if err := swapIn(staged, binary, from); err != nil {
+	if err := swapStaged(staged, binary, from); err != nil {
+		err = fmt.Errorf("replacing %s: %w", binary, err)
+		if !binaryIntact(binary) {
+			// Windows: both moves failed and the path is empty. Put the kept previous version back; if even that
+			// fails, keep pending.json so the record of what happened survives (P7 review).
+			if restoreErr := installBinary(PreviousBinary(), binary, previousLength, previousDigest, release.Version); restoreErr != nil {
+				return fail(errors.Join(err, ErrRestoreFailed, restoreErr))
+			}
+		}
 		_ = removeState(pendingName)
-		return fail(fmt.Errorf("replacing %s: %w", binary, err))
+		return fail(err)
 	}
 	outcome := Outcome{Result: "restarting", From: from, To: release.Version}
 	u.record(outcome)
@@ -502,11 +516,15 @@ func (u *Updater) apply(ctx context.Context, source Source, release Release) (Ou
 	return outcome, nil
 }
 
+// swapStaged is swapIn; tests replace it to fail half-way.
+var swapStaged = swapIn
+
 func (u *Updater) restartSoon() {
 	restart, log := u.deps.Restart, u.deps.Log
 	go func() {
 		timer := time.NewTimer(restartDelay)
 		<-timer.C
+		u.beforeRestart()
 		if err := restart(context.Background()); err != nil {
 			// The new binary is installed and pending.json is written: the next start of paperboatd confirms it.
 			log.Error("restart after the update failed; the new version starts with the next service start", "error", err)
@@ -555,6 +573,13 @@ func (r contextReader) Read(p []byte) (int, error) {
 // ConfirmOrRollback finishes an update recorded in pending.json: success once the host child answers within
 // ReadyLimit, otherwise restore pb.previous, mark the version bad and restart.
 func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Context) bool) error {
+	if u.deps.Supported() != nil {
+		return nil // user mode or no release source: no update can be pending
+	}
+	if err := u.checkExistingStateDir(); err != nil {
+		u.deps.Log.Error("update state refused; updates stay off until it is fixed", "error", err)
+		return err
+	}
 	binary, err := u.binary()
 	if err != nil {
 		return err
@@ -606,6 +631,13 @@ func (u *Updater) confirm(pending Pending, message string) error {
 
 // EarlyStart counts this start of a pending update and rolls back at the second one (see package EarlyStart).
 func (u *Updater) EarlyStart(ctx context.Context) error {
+	if u.deps.Supported() != nil {
+		return nil
+	}
+	if err := u.checkExistingStateDir(); err != nil {
+		u.deps.Log.Error("update state refused; updates stay off until it is fixed", "error", err)
+		return err
+	}
 	pending, err := readPending()
 	if err != nil || pending == nil || pending.To != u.deps.Version {
 		return nil // ConfirmOrRollback reports an unreadable record and clears a stale one
@@ -624,8 +656,24 @@ func (u *Updater) EarlyStart(ctx context.Context) error {
 	return u.rollback(ctx, binary, *pending, fmt.Sprintf("version %s stopped before it was healthy", pending.To))
 }
 
+// checkExistingStateDir proves root/update is the service's own before anything in it is read; a missing one has
+// nothing pending.
+func (u *Updater) checkExistingStateDir() error {
+	if _, err := os.Lstat(statedir.UpdateDir()); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return checkStateChain(statedir.UpdateDir())
+}
+
+func (u *Updater) beforeRestart() {
+	if u.deps.BeforeRestart != nil {
+		u.deps.BeforeRestart()
+	}
+}
+
 func (u *Updater) waitReady(ctx context.Context, ready func(context.Context) bool) bool {
 	if ready == nil {
+		u.deps.Log.Error("no host readiness check was given; the pending update rolls back")
 		return false
 	}
 	deadline := u.deps.Now().Add(u.deps.ReadyLimit)
@@ -657,8 +705,8 @@ func (u *Updater) rollback(ctx context.Context, binary string, pending Pending, 
 	}
 	if err := installBinary(PreviousBinary(), binary, pending.PreviousLength, pending.PreviousSHA256, pending.To); err != nil {
 		// Keep pending: the next start tries again (Starts keeps growing, so it rolls back at once).
-		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Error: reason + "; " + errRestoreFailed.Error() + ": " + err.Error()})
-		return errors.Join(errRestoreFailed, err)
+		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Error: reason + "; " + ErrRestoreFailed.Error() + ": " + err.Error()})
+		return errors.Join(ErrRestoreFailed, err)
 	}
 	if err := removeState(pendingName); err != nil {
 		u.deps.Log.Warn("pending update record not removed", "error", err)
@@ -667,6 +715,7 @@ func (u *Updater) rollback(ctx context.Context, binary string, pending Pending, 
 	if u.deps.Restart == nil {
 		return errors.Join(ErrRolledBack, ErrNoRestart)
 	}
+	u.beforeRestart()
 	if err := u.deps.Restart(ctx); err != nil {
 		return errors.Join(ErrRolledBack, err)
 	}
@@ -713,7 +762,7 @@ func LoadSettings(automaticDefault bool) (autoupdate.Preferences, error) {
 
 // SaveSettings writes root/update/settings.json. Callers are paperboatd's admin handlers only.
 func SaveSettings(settings autoupdate.Preferences) error {
-	if err := os.MkdirAll(statedir.UpdateDir(), 0o700); err != nil {
+	if err := ensureStateDir(statedir.UpdateDir()); err != nil {
 		return err
 	}
 	return autoupdate.SavePreferences(updatePath(settingsName), settings)

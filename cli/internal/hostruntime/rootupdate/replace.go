@@ -80,7 +80,7 @@ func copyVerified(src, dir, prefix string, length int64, digest string) (string,
 // length.
 func savePrevious(binary string) (string, int64, error) {
 	dir := filepath.Dir(PreviousBinary())
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := ensureStateDir(dir); err != nil {
 		return "", 0, err
 	}
 	temp, length, digest, err := copyVerified(binary, dir, ".pb.previous-*", 0, "")
@@ -109,4 +109,11 @@ func syncDir(dir string) error {
 		return err
 	}
 	return nil
+}
+
+// binaryIntact reports whether binary names a regular, non-empty file (a swap that failed half-way on Windows can
+// leave the path empty).
+func binaryIntact(binary string) bool {
+	info, err := os.Lstat(binary)
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
 }
