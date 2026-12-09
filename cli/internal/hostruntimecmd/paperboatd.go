@@ -158,7 +158,10 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 				select {
 				case <-ready:
 					d.mu.Lock()
-					d.enrollment, d.paused = nil, false
+					d.enrollment = nil
+					if !d.stopping[host] {
+						d.paused = false // only a child nobody is stopping ends the deliberate gap
+					}
 					d.mu.Unlock()
 					ready = nil
 				case <-host.Done():
@@ -225,7 +228,11 @@ func (d *paperboatd) hold(ctx context.Context, fn func() error) error {
 	defer d.opMu.Unlock()
 	d.mu.Lock()
 	d.held++
+	// Paused and "being stopped" together, under one lock: a ready line the old child sends now must not end it.
 	d.paused = true
+	if d.host != nil {
+		d.stopping[d.host] = true
+	}
 	d.mu.Unlock()
 	// fn (chown, wipe, record) never runs while the old host child or its processes still hold files in user/.
 	err := d.stopHost(ctx)

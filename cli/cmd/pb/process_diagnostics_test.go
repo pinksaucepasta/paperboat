@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
@@ -58,16 +60,25 @@ func TestElevatedStepsWriteNoDiagnosticsUnderRootsHome(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("sudo re-runs are Unix only")
 	}
-	rootState := t.TempDir()
+	// A root process keeps its disk diagnostics in root/ of the installed machine, never in the login user's state.
+	t.Setenv(usermode.Env, "")
+	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	userState := t.TempDir()
 	ctx := withHostDependencies(t.Context(), func(d *hostDependencies) {
 		d.euid = func() int { return 0 }
-		d.daemonPaths = func() (localapi.Paths, error) { return localapi.Paths{StateRoot: rootState}, nil }
+		d.daemonPaths = func() (localapi.Paths, error) { return localapi.Paths{StateRoot: userState}, nil }
 	})
 	run := func(t *testing.T) []os.DirEntry {
 		var stderr bytes.Buffer
 		_, closeDiagnostics := openProcessDiagnostics(ctx, []string{"--no-customization", "__man-pages", "--directory", t.TempDir()}, &errorreport.Reporter{}, &stderr)
 		closeDiagnostics()
-		entries, _ := os.ReadDir(rootState)
+		if entries, _ := os.ReadDir(userState); len(entries) != 0 {
+			t.Fatalf("a root run wrote into the login user's state: %v", entries)
+		}
+		entries, _ := os.ReadDir(filepath.Join(statedir.RootDir(), "diagnostics"))
 		return entries
 	}
 	t.Setenv("PAPERBOAT_INVOKING_UID", "1000")

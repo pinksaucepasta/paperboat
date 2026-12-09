@@ -18,6 +18,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
@@ -42,7 +44,10 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 		recorder = diagnostics.NewMemoryRecorder()
 	} else {
 		var directory string
-		if directory = foregroundDiagnosticsDirectory(command, args); directory == "" {
+		if _, root, _ := rootDiagnosticsDirectory(ctx); !root {
+			directory = foregroundDiagnosticsDirectory(command, args)
+		}
+		if directory == "" {
 			directory, storageErr = processDiagnosticsDirectory(ctx, command)
 		}
 		if storageErr == nil {
@@ -272,6 +277,9 @@ func foregroundDiagnosticsDirectory(command *cobra.Command, args []string) strin
 }
 
 func processDiagnosticsDirectory(ctx context.Context, command *cobra.Command) (string, error) {
+	if directory, root, err := rootDiagnosticsDirectory(ctx); root {
+		return directory, err
+	}
 	paths, err := hostDependenciesOf(ctx).daemonPaths()
 	if err != nil {
 		return "", err
@@ -297,4 +305,20 @@ func diagnosticsStayInMemory(command *cobra.Command, args []string, goos string)
 		return i >= 0 && i+1 < len(args) && (args[i+1] == "purge" || args[i+1] == elevation.BridgeCommand)
 	}
 	return false
+}
+
+// rootDiagnosticsDirectory is where a root process on Linux or macOS (paperboatd, `sudo pb ...`) keeps its
+// diagnostics: root/diagnostics of an installed machine, never anything under user/ (AMENDMENT 1 B8). A directory
+// root created there (user/runtime/daemon/diagnostics) left the login user unable to create its own state. root
+// reports whether the process is such a root process; before an install there is no root/ and the diagnostics stay
+// in memory.
+func rootDiagnosticsDirectory(ctx context.Context) (directory string, root bool, err error) {
+	if runtime.GOOS == "windows" || hostDependenciesOf(ctx).euid() != 0 || usermode.Enabled() {
+		return "", false, nil
+	}
+	info, err := os.Lstat(statedir.RootDir())
+	if err != nil || !info.IsDir() {
+		return "", true, errors.New("paperboat is not installed: root diagnostics stay in memory")
+	}
+	return filepath.Join(statedir.RootDir(), "diagnostics"), true, nil
 }

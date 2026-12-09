@@ -44,19 +44,19 @@ var (
 		return false
 	}
 	foregroundLookSSHD = func() (string, error) {
-		if path, err := exec.LookPath("sshd"); err == nil {
+		if path, err := systemCommand("sshd"); err == nil {
 			return path, nil
-		}
-		for _, path := range []string{"/usr/sbin/sshd", "/usr/bin/sshd", "/sbin/sshd"} {
-			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
-				return path, nil
-			}
 		}
 		return "", errors.New("sshd is not installed")
 	}
 	foregroundRun = func(ctx context.Context, environment []string, name string, args ...string) error {
-		command := exec.CommandContext(ctx, name, args...)
-		command.Env = append(withoutEnrollment(os.Environ()), environment...)
+		path, err := systemCommand(name)
+		if err != nil {
+			return err
+		}
+		command := exec.CommandContext(ctx, path, args...)
+		command.Env = append(withoutEnrollment(os.Environ()), "PATH="+strings.Join(systemCommandDirs, ":"))
+		command.Env = append(command.Env, environment...)
 		command.Stdin = nil // never wait on a prompt: there is no terminal in a container
 		output, err := command.CombinedOutput()
 		if err != nil {
@@ -282,4 +282,22 @@ func withoutEnrollment(environ []string) []string {
 		}
 	}
 	return kept
+}
+
+// systemCommandDirs is where root's container tools (sshd, ssh-keygen, the package managers, sudo) are found: never
+// the inherited PATH.
+var systemCommandDirs = []string{"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"}
+
+// systemCommand resolves name in systemCommandDirs only.
+func systemCommand(name string) (string, error) {
+	if strings.Contains(name, "/") {
+		return name, nil
+	}
+	for _, directory := range systemCommandDirs {
+		path := filepath.Join(directory, name)
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return path, nil
+		}
+	}
+	return "", fmt.Errorf("%s is not installed in %s", name, strings.Join(systemCommandDirs, ", "))
 }
