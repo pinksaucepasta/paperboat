@@ -1,3 +1,5 @@
+//go:build linux
+
 package hostruntimecmd
 
 import (
@@ -8,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"io"
 	"net"
@@ -80,10 +83,26 @@ type sshdTarget struct {
 
 // foregroundSSHDTarget is root's :22 with the system keys, or the invoking user's own sshd.
 func foregroundSSHDTarget() sshdTarget {
-	if foregroundRootUID == 0 {
+	if sshdEUID() == 0 {
 		return sshdTarget{port: 22, privilege: true}
 	}
-	return sshdTarget{port: usermode.UserSSHPort, keyDir: filepath.Join(foregroundState, "sshd")}
+	return sshdTarget{port: usermode.UserSSHPort, keyDir: filepath.Join(statedir.UserDir(), "sshd")}
+}
+
+// sshdEUID is paperboatd's effective uid; tests replace it.
+var sshdEUID = os.Geteuid
+
+// startContainerSSHD runs sshd in a container (no systemd) and returns what the host child must know about it.
+func startContainerSSHD(ctx context.Context, container bool, stderr io.Writer) map[string]string {
+	if !container || !NoSystemd() {
+		return nil
+	}
+	target := foregroundSSHDTarget()
+	startForegroundSSHD(ctx, target, stderr)
+	if target.keyDir == "" {
+		return nil
+	}
+	return map[string]string{usermode.SSHHostKeyEnv: target.keyDir}
 }
 
 // sshServerInstallCommands is the non-interactive install of openssh-server for this distribution.
@@ -191,7 +210,7 @@ func prepareForegroundSSHD(ctx context.Context, target sshdTarget, stderr io.Wri
 // prepareUserSSHD gives a non-root user's sshd its own host key and config: loopback only (hostd bridges to it),
 // no PAM (it cannot switch users anyway), the same per-user authorized_keys trust hostd writes.
 func prepareUserSSHD(ctx context.Context, target sshdTarget) (string, error) {
-	if err := ensureForegroundDir(target.keyDir, 0o700, foregroundUID, foregroundGID); err != nil {
+	if err := ensurePlainDir(target.keyDir, 0o700, os.Geteuid(), os.Getegid()); err != nil {
 		return "", err
 	}
 	key := filepath.Join(target.keyDir, "ssh_host_ed25519_key")
