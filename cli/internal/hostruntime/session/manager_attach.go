@@ -45,10 +45,13 @@ func (m *Manager) attachParticipantLocked(session *managedSession, participant P
 	}
 	m.pruneParticipantsLocked(session)
 	takeOverSameClientLocked(session, participant)
+	// A browser attaching from 0 reads the shared feed from a checkpoint; a browser reattaching from its last
+	// sequence resumes with its own replay, like a native client (the dispatcher's browserResume decides).
+	controlOnly := participant.Browser && fromSequence == 0
 	if fromSequence == 0 {
 		fromSequence, _, _ = session.history.Bounds()
 	}
-	result, err := m.attachLocked(session, participant.AttachmentID, fromSequence, participant.Browser, controllingOwner(participant))
+	result, err := m.attachLocked(session, participant.AttachmentID, fromSequence, controlOnly, controllingOwner(participant))
 	if err == nil {
 		if session.participants == nil {
 			session.participants = make(map[string]Participant)

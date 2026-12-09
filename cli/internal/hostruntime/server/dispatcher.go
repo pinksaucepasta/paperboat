@@ -717,6 +717,7 @@ func (d *Dispatcher) terminal(ctx context.Context, authorization Authorization, 
 			return domainResult(nil, err)
 		}
 		attachResponse := newTerminalAttachResponse(attachmentID, value)
+		attachResponse.Resumed = browserResume(authorization, request)
 		d.attachedRecording(authorization, request.SessionID, &attachResponse)
 		if attachResponse.InputSequence, err = d.config.Sessions.InputSequence(request.SessionID, authorization.ClientID, attachmentID, value.Snapshot.Generation); err != nil {
 			errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "sessions", "input_sequence", "terminal_session_failed", err)
