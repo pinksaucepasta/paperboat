@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 	"unsafe"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
@@ -55,8 +54,8 @@ func runningImageName() (string, error) {
 	return windows.UTF16ToString(buffer[:n]), nil
 }
 
-// pinExecutable opens path denying writes, renames and deletes, refuses it unless it is the file named image (an NT
-// path, \Device\...), and digests it.
+// pinExecutable opens path denying writes, renames and deletes, refuses it unless it is the same file as image (an NT
+// path, \Device\..., compared by volume and file ID: the mapped name may use 8.3 short names), and digests it.
 func pinExecutable(path, image string) (pinnedExecutable, error) {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
@@ -67,22 +66,28 @@ func pinExecutable(path, image string) (pinnedExecutable, error) {
 		return pinnedExecutable{}, fmt.Errorf("open %s to install it: %w", path, err)
 	}
 	pinned := pinnedExecutable{path: path, handle: handle}
-	buffer := make([]uint16, windows.MAX_LONG_PATH)
-	n, err := windows.GetFinalPathNameByHandle(handle, &buffer[0], uint32(len(buffer)), 0x2) // VOLUME_NAME_NT, as K32GetMappedFileNameW answers
-	if err == nil && (n == 0 || int(n) >= len(buffer)) {
-		err = errors.New("path too long")
-	}
-	if err != nil {
+	if same, err := sameWindowsFile(handle, image); err != nil || !same {
 		pinned.close()
-		return pinnedExecutable{}, fmt.Errorf("resolve %s: %w", path, err)
-	}
-	if opened := windows.UTF16ToString(buffer[:n]); !strings.EqualFold(opened, image) {
-		pinned.close()
-		return pinnedExecutable{}, fmt.Errorf("%s was replaced after this program started; run the pairing command again", path)
+		return pinnedExecutable{}, errors.Join(fmt.Errorf("%s was replaced after this program started; run the pairing command again", path), err)
 	}
 	if pinned.length, pinned.sha256, err = installsource.Digest(path); err != nil {
 		pinned.close()
 		return pinnedExecutable{}, err
 	}
 	return pinned, nil
+}
+
+// sameWindowsFile reports whether handle is the file at the NT path image (same volume serial and file index).
+func sameWindowsFile(handle windows.Handle, image string) (bool, error) {
+	other, err := windows.CreateFile(windows.StringToUTF16Ptr(`\\?\GLOBALROOT`+image), windows.FILE_READ_ATTRIBUTES,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return false, err
+	}
+	defer windows.CloseHandle(other)
+	var a, b windows.ByHandleFileInformation
+	if err := errors.Join(windows.GetFileInformationByHandle(handle, &a), windows.GetFileInformationByHandle(other, &b)); err != nil {
+		return false, err
+	}
+	return a.VolumeSerialNumber == b.VolumeSerialNumber && a.FileIndexHigh == b.FileIndexHigh && a.FileIndexLow == b.FileIndexLow, nil
 }
