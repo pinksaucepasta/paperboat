@@ -39,17 +39,22 @@ type hostdHost interface {
 type hostdHostFactory func(context.Context, string, func(string) string) (hostdHost, error)
 type hostdWorkerFactory func(context.Context, workerStartRequest) (workerProcess, error)
 
-// runHostd starts hostd-owned workloads first, then launches the active
-// runtime artifact as a separately fenced child. No coordination runtime is
-// started in-process here.
-func runHostd(ctx context.Context, args []string, output io.Writer) error {
-	if len(args) != 0 {
-		return errors.New("hostd does not accept arguments")
-	}
+// HostChildHostd is hostd inside pb daemon __host: its private lifecycle socket and state under the login user's
+// runtime directory, the executable the worker runs, and the capability token the host child made in memory for
+// this run (no token file: the worker gets it on an inherited descriptor).
+type HostChildHostd struct {
+	Socket, StateDir, Executable string
+	Token                        []byte
+}
+
+// RunHostChildHostd starts hostd-owned workloads first, then the worker as a same-user child process
+// (pb daemon __host worker). It returns when ctx ends or a part fails; the host child then exits and paperboatd
+// restarts it.
+func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHostd) error {
 	if faulted, err := e2eHostdFault(ctx); faulted {
 		return err
 	}
-	err := runHostdWith(ctx, output,
+	return runHostdWith(ctx, output, config,
 		func(ctx context.Context, version string, environ func(string) string) (hostdHost, error) {
 			return hostruntime.NewProductionOwner(ctx, version, environ)
 		},
@@ -57,33 +62,17 @@ func runHostd(ctx context.Context, args []string, output io.Writer) error {
 			return (nativeWorkerStarter{}).Start(ctx, request)
 		},
 	)
-	if (errors.Is(err, errHostdOwnerStopped) || errors.Is(err, errHostdOwnerStarted)) && ctx.Err() == nil {
-		// Everything of this mode is shut down (worker stopped, goodbye sent, sockets closed): start the other mode
-		// in place, same PID, instead of waiting out the service manager's restart delay (~9 s with systemd). The
-		// nonzero exit stays the fallback when exec fails.
-		return errors.Join(err, reexecHostd())
-	}
-	return err
 }
 
-func reexecHostd() error {
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	return syscall.Exec(executable, os.Args, os.Environ())
-}
-
-func runHostdWith(ctx context.Context, output io.Writer, newHost hostdHostFactory, startWorker hostdWorkerFactory) (resultErr error) {
+func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, newHost hostdHostFactory, startWorker hostdWorkerFactory) (resultErr error) {
 	if newHost == nil || startWorker == nil {
 		return errors.New("hostd requires lifecycle factories")
 	}
-	socket, tokenPath, executable := os.Getenv("PAPERBOAT_HOSTD_SOCKET"), os.Getenv("PAPERBOAT_HOSTD_TOKEN_FILE"), os.Getenv("PAPERBOAT_RUNTIME_CURRENT")
-	if !filepath.IsAbs(socket) || !filepath.IsAbs(tokenPath) || !filepath.IsAbs(executable) {
-		return errors.New("hostd requires fixed socket, token, and active runtime paths")
+	socket, stateDir, executable, token := config.Socket, config.StateDir, config.Executable, config.Token
+	if !filepath.IsAbs(socket) || !filepath.IsAbs(stateDir) || !filepath.IsAbs(executable) || len(token) != 32 {
+		return errors.New("hostd requires fixed socket, state, and active runtime paths and a capability token")
 	}
-	token, err := readWorkerToken(tokenPath)
-	if err != nil {
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return err
 	}
 	notifier, err := service.NewProcessNotifier()
@@ -93,7 +82,6 @@ func runHostdWith(ctx context.Context, output io.Writer, newHost hostdHostFactor
 	if err := notifier.Starting(); err != nil {
 		return err
 	}
-	stateDir := filepath.Join(filepath.Dir(tokenPath), "hostd")
 	ownerPath := filepath.Join(stateDir, hostdproto.OwnerStoppedFile)
 	if hostdproto.OwnerStoppedAt(ownerPath) {
 		return parkHostd(ctx, output, notifier, socket, filepath.Join(stateDir, "fence.json"), ownerPath, token)
@@ -170,7 +158,7 @@ func runHostdWith(ctx context.Context, output io.Writer, newHost hostdHostFactor
 		return err
 	}
 	procdiag.EnableSampling()
-	server, err := hostdproto.NewServer(hostdproto.SocketConfig{MaintenancePending: maintenancePending, VerifyMaintenanceCommitted: verifyCommit, SocketPath: socket, StatePath: filepath.Join(filepath.Dir(tokenPath), "hostd", "fence.json"), UID: os.Geteuid(), GID: os.Getegid(), Token: token, APIMin: 1, APIMax: 1, Workloads: host.WorkloadStatus, OpenSSH: host.OpenSSHStreams, UpdateGate: host.UpdateGate(), WorkerControl: owned, RequestTimeout: 31 * time.Minute, WorkerDiagnostics: workerDiagnosticsOf(host), Owner: ownerSwitch})
+	server, err := hostdproto.NewServer(hostdproto.SocketConfig{MaintenancePending: maintenancePending, VerifyMaintenanceCommitted: verifyCommit, SocketPath: socket, StatePath: filepath.Join(stateDir, "fence.json"), UID: os.Geteuid(), GID: os.Getegid(), Token: token, APIMin: 1, APIMax: 1, Workloads: host.WorkloadStatus, OpenSSH: host.OpenSSHStreams, UpdateGate: host.UpdateGate(), WorkerControl: owned, RequestTimeout: 31 * time.Minute, WorkerDiagnostics: workerDiagnosticsOf(host), Owner: ownerSwitch})
 	if err != nil {
 		return err
 	}

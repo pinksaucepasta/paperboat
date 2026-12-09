@@ -7,7 +7,15 @@ import (
 	"io"
 )
 
-func runHostd(context.Context, []string, io.Writer) error { return errHostRuntimeUnsupported }
+type HostChildHostd struct {
+	Socket, StateDir, Executable string
+	Token                        []byte
+}
+
+func RunHostChildHostd(context.Context, io.Writer, HostChildHostd) error {
+	return errHostRuntimeUnsupported
+}
+func RunSessionsChild(context.Context) error { return errHostRuntimeUnsupported }
 func runWorker(context.Context, []string, io.Reader, io.Writer, io.Writer) error {
 	return errHostRuntimeUnsupported
 }

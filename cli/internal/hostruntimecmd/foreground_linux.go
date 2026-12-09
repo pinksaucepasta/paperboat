@@ -386,7 +386,7 @@ func superviseHostd(ctx context.Context, executable string, account *user.User, 
 }
 
 func superviseHostdOnce(stop context.Context, executable string, account *user.User, environ []string, stdout, stderr io.Writer) (int, bool) {
-	command, err := runtimeCommand(context.Background(), executable, account, environ, stdout, stderr, "daemon", "__runtime-hostd")
+	command, err := runtimeCommand(context.Background(), executable, account, environ, stdout, stderr, "daemon", "__host") // TODO(l9-p2): paperboatd starts the host child
 	if err == nil {
 		err = command.Start()
 	}

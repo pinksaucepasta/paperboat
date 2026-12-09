@@ -664,6 +664,18 @@ func (c *Client) OpenConnections(ctx context.Context) (OpenConnections, error) {
 	return result, nil
 }
 
+// Busy asks the host child whether an SSH stream or a file transfer is in progress (paperboatd's updater waits).
+func (c *Client) Busy(ctx context.Context) (LocalBusy, error) {
+	var result LocalBusy
+	if err := c.getJSON(ctx, "/v1/local/busy", &result); err != nil {
+		return LocalBusy{}, err
+	}
+	if result.Busy != (result.Reason != "") || result.Reason != "" && result.Reason != BusySSHStream && result.Reason != BusyFileTransfer {
+		return LocalBusy{}, ErrInvalidResponse
+	}
+	return result, nil
+}
+
 func (c *Client) PublishTransportObservation(ctx context.Context, observation TransportObservation) error {
 	if observation.Validate() != nil {
 		return ErrInvalidConfig

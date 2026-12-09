@@ -768,7 +768,7 @@ func startWindowsRuntimeWorkerForRelease(ctx context.Context, executable, socket
 	if sidErr != nil || sid == nil || !sid.IsValid() || sid.String() != ownerSID || version == "" || apiMin == 0 || apiMin > apiMax || apiMax > 1024 {
 		return nil, runtimeFailure("Windows runtime worker release parameters are invalid", sidErr)
 	}
-	command := exec.CommandContext(ctx, executable, "daemon", "__runtime-worker", "--socket", socket, "--token-file", tokenPath, "--owner-sid", ownerSID, "--worker-id", workerID, "--version", version, "--api-min", strconv.FormatUint(uint64(apiMin), 10), "--api-max", strconv.FormatUint(uint64(apiMax), 10), "--wait-activation")
+	command := exec.CommandContext(ctx, executable, "daemon", "__host", "worker", "--socket", socket, "--token-file", tokenPath, "--owner-sid", ownerSID, "--worker-id", workerID, "--version", version, "--api-min", strconv.FormatUint(uint64(apiMin), 10), "--api-max", strconv.FormatUint(uint64(apiMax), 10), "--wait-activation")
 	processlaunch.ConfigureBackground(command)
 	control, err := command.StdinPipe()
 	if err != nil {
