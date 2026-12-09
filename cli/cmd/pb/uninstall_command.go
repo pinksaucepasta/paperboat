@@ -418,6 +418,12 @@ func userPaperboatRemovalPaths(command *cobra.Command) ([]string, error) {
 	if root, err := helperconfig.DefaultStateRoot(os.Getenv); err == nil {
 		paths = append(paths, root)
 	}
+	// Everything the writers keep below statedir (config, credentials, runtime state, the local API's diagnostics,
+	// logs) is in statedir.UserDir(); its owned names are ownedpaths' userState. Only when it exists: resolving what
+	// to delete must not create anything.
+	if _, err := os.Lstat(statedir.UserDir()); err == nil {
+		paths = append(paths, statedir.UserDir())
+	}
 	// Linux keeps the daemon's sockets and managed-SSH known_hosts under $XDG_RUNTIME_DIR/paperboat.
 	// Only roots that exist: resolving what to delete must not create anything.
 	for _, path := range localapi.RemovalCandidates(os.Geteuid()) {
