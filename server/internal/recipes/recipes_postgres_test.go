@@ -57,6 +57,7 @@ func newFixture(t *testing.T) *fixture {
 		return nil
 	})
 	f.device = auth.NewDeviceService(store, audit.NewWriter(store), config.Default().CLIAuth, []string{"recipe-test-token-hash-key"})
+	f.device.ConfigureAuthorizationEncryptionKey("recipe-test-recovery-key")
 	f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, f.account)
 	f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,last_seen_at)
 	 VALUES($1,$2,$1,'web','linux','amd64','/w','online','occupied',true,now())`, f.web, f.account)
