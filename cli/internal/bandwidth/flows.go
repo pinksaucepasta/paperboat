@@ -70,6 +70,9 @@ type flowState struct {
 	Dropped int64             `json:"dropped"`
 }
 
+// flowClock is the flow log's time: the server's clock, as the usage counters use (tests replace it).
+var flowClock = func() time.Time { return serverclock.Now().UTC() }
+
 func newFlowID() string {
 	var id [16]byte
 	_, _ = rand.Read(id[:]) // crypto/rand.Read never fails (Go 1.24+)
@@ -126,12 +129,12 @@ func (t *flowTable) remove(e *flowEntry) {
 
 // openFlow starts the flow of a stream Wrap metered; nil when the stream is not logged (over the cap, or a consumer
 // that is never logged). Called once per stream, never on the I/O path.
-func (r *Recorder) openFlow(binding Binding, path Path) *flowEntry {
+func (r *Recorder) openFlow(binding Binding) *flowEntry {
 	consumer := flowConsumer(binding.Consumer)
 	if consumer == "" {
 		return nil
 	}
-	now := serverclock.Now().UTC()
+	now := flowClock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.revision++
@@ -139,7 +142,7 @@ func (r *Recorder) openFlow(binding Binding, path Path) *flowEntry {
 		r.flows.dropped++
 		return nil
 	}
-	e := &flowEntry{flow: nativeflow.Flow{ID: newFlowID(), Outcome: "allowed", Consumer: consumer, Target: flowTarget(binding.Target), PeerAccountID: binding.PeerAccountID, PeerEndpointID: binding.PeerEndpointID, Mode: path.Mode, NodeID: path.NodeID, StartedAt: now, LastSeen: now, Count: 1}}
+	e := &flowEntry{flow: nativeflow.Flow{ID: newFlowID(), Outcome: "allowed", Consumer: consumer, Target: flowTarget(binding.Target), PeerAccountID: binding.PeerAccountID, PeerEndpointID: binding.PeerEndpointID, Mode: "unknown", StartedAt: now, LastSeen: now, Count: 1}}
 	// A stream the host admitted from its own rules names its peer account and has no access session (usage does the same).
 	if binding.PeerAccountID == "" {
 		e.flow.AccessSessionID = binding.AccessSessionID
@@ -148,7 +151,8 @@ func (r *Recorder) openFlow(binding Binding, path Path) *flowEntry {
 	return e
 }
 
-// observeFlowLocked records the last observed path and time of an open flow; add calls it under r.mu.
+// observeFlowLocked records the last observed path and time of an open flow (mode unknown until its first I/O); add
+// calls it under r.mu.
 func observeFlowLocked(e *flowEntry, path Path, now time.Time) {
 	if e == nil || e.gone || e.flow.EndedAt != nil {
 		return
@@ -159,7 +163,7 @@ func observeFlowLocked(e *flowEntry, path Path, now time.Time) {
 // endFlow ends an open flow once. A short flow (opened and ended in one UTC minute, never sent open) joins its
 // minute's bucket, which is delivered after the minute has passed.
 func (r *Recorder) endFlow(e *flowEntry, reason string) {
-	now := serverclock.Now().UTC()
+	now := flowClock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.endFlowLocked(e, reason, now)
@@ -204,7 +208,7 @@ func (r *Recorder) Denied(peerAccountID, peerEndpointID, consumer, target, reaso
 		return
 	}
 	target = flowTarget(target)
-	now := serverclock.Now().UTC()
+	now := flowClock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.revision++
@@ -254,7 +258,7 @@ func (e *flowEntry) readyLocked(f nativeflow.Flow, now time.Time) bool {
 // flowsPending returns up to limit flows to deliver (oldest first) and the dropped count, and remembers them under
 // token for flowsAck. Ended flows older than the delivery window (by last_seen) that never got through are dropped.
 func (r *Recorder) flowsPending(limit int) (flows []nativeflow.Flow, dropped int64, token uint64) {
-	now := serverclock.Now().UTC()
+	now := flowClock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var ready []flowSent
@@ -311,7 +315,7 @@ func (r *Recorder) flowsAck(token uint64, rejected []int) {
 
 // flowsDirty reports whether the flow log has anything to deliver.
 func (r *Recorder) flowsDirty() bool {
-	now := serverclock.Now().UTC()
+	now := flowClock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.flows.dropped > 0 {

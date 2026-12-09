@@ -35,8 +35,7 @@ func (r *Recorder) Wrap(conn net.Conn, binding Binding, observe Observer) net.Co
 		return conn
 	}
 	c := &meteredConn{Conn: conn, recorder: r, binding: binding, observe: observe}
-	path := observe("download")
-	c.flow = r.openFlow(binding, samePath(path, path))
+	c.flow = r.openFlow(binding)
 	if c.flow != nil && binding.Session != nil {
 		c.stop = context.AfterFunc(binding.Session, func() { r.endFlow(c.flow, "closed") })
 	}
