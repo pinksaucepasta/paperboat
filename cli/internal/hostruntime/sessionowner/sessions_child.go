@@ -7,53 +7,147 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/filelock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// SessionsGeneration names the one sessions child (pb daemon __sessions) of the one-service design. It is fixed, not
-// derived from the binary: the sessions child outlives updates and restarts of paperboatd and the host child, and
-// the host child finds it again by this name after its own restart.
-const SessionsGeneration = "5e5510a5000000000000000000000001"
+// One-service design (contract C13): the login user's terminals are held by session owners, one per build version,
+// each a `pb daemon __sessions` process with no service unit. An owner survives restarts of paperboatd and of the
+// host child and updates; the host child reattaches to every owner in the catalog for its terminals and starts new
+// terminals in the owner of its own version. An owner of an older version exits with its last terminal.
 
-// SessionsInstance is the descriptor instance of the sessions child.
+// SessionsInstance is the descriptor instance of every sessions owner.
 const SessionsInstance = "system"
 
-// SessionsCatalogRoot holds the sessions child's descriptor, under the login user's runtime state.
-func SessionsCatalogRoot() string { return filepath.Join(statedir.RuntimeDir(), "sessions") }
+// ErrSessionsRunning is a second `pb daemon __sessions` for a version whose owner already runs (exit code 3).
+var ErrSessionsRunning = errors.New("the Paperboat sessions process for this version is already running")
 
-// SessionsDescriptorPath is the sessions child's descriptor file.
-func SessionsDescriptorPath() string {
-	return filepath.Join(SessionsCatalogRoot(), SessionsGeneration+".json")
+// VersionGeneration is the catalog name of the owner for a build: the first 32 hex digits of its SHA-256.
+func VersionGeneration(sha256 string) (string, error) {
+	if len(sha256) < 32 {
+		return "", ErrInvalid
+	}
+	generation := strings.ToLower(sha256[:32])
+	if !ValidGeneration(generation) {
+		return "", ErrInvalid
+	}
+	return generation, nil
 }
 
-// PublishSessions writes the sessions child's descriptor (owner-only) for the host child to find.
+// SessionsCatalogRoot holds only the owners' descriptors (the catalog reads every entry as one), under the login
+// user's runtime state. Locks, pids and endpoints are in SessionsRunDir.
+func SessionsCatalogRoot() string { return filepath.Join(statedir.RuntimeDir(), "sessions") }
+
+// SessionsRunDir holds the owners' locks, pid files and Unix endpoints.
+func SessionsRunDir() string { return filepath.Join(statedir.RuntimeDir(), "sessions-run") }
+
+func sessionsPath(generation, suffix string) string {
+	return filepath.Join(SessionsRunDir(), generation+suffix)
+}
+
+// SessionsDescriptorPath is the descriptor of the owner for generation.
+func SessionsDescriptorPath(generation string) string {
+	return filepath.Join(SessionsCatalogRoot(), generation+".json")
+}
+
+// LockSessions takes the per-version lock of a sessions owner; ErrSessionsRunning when another process holds it.
+// The kernel releases it when the owner dies.
+func LockSessions(generation string) (release func() error, err error) {
+	if !ValidGeneration(generation) {
+		return nil, ErrInvalid
+	}
+	if err := os.MkdirAll(SessionsRunDir(), 0o700); err != nil {
+		return nil, err
+	}
+	try, cancel := context.WithCancel(context.Background())
+	cancel()
+	release, err = filelock.Lock(try, sessionsPath(generation, ".lock"))
+	if errors.Is(err, context.Canceled) {
+		return nil, ErrSessionsRunning
+	}
+	return release, err
+}
+
+// PublishSessions writes an owner's descriptor (owner-only) and its pid for `__sessions --stop`.
 func PublishSessions(d Descriptor) error {
-	if d.Generation != SessionsGeneration || d.Validate() != nil {
+	if d.Validate() != nil {
 		return ErrInvalid
 	}
-	if err := os.MkdirAll(SessionsCatalogRoot(), 0o700); err != nil {
-		return err
+	for _, dir := range []string{SessionsCatalogRoot(), SessionsRunDir()} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
 	}
 	data, err := json.Marshal(d)
 	if err != nil {
 		return err
 	}
-	return atomicfile.Write(SessionsDescriptorPath(), data, atomicfile.Options{Mode: 0o600})
+	if err := atomicfile.Write(sessionsPath(d.Generation, ".pid"), []byte(strconv.Itoa(os.Getpid())), atomicfile.Options{Mode: 0o600}); err != nil {
+		return err
+	}
+	return atomicfile.Write(SessionsDescriptorPath(d.Generation), data, atomicfile.Options{Mode: 0o600})
 }
 
-// WaitSessions is the start function the host child gives its session connections: paperboatd starts the sessions
-// child (and adopts a running one), so the host child only waits for its endpoint to appear.
+// UnpublishSessions removes an owner's descriptor and pid when it exits.
+func UnpublishSessions(generation string) error {
+	return errors.Join(ignoreMissing(os.Remove(SessionsDescriptorPath(generation))), ignoreMissing(os.Remove(sessionsPath(generation, ".pid"))))
+}
+
+func ignoreMissing(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// RunningSessionsPIDs lists the pids of owners whose lock is held now (a pid file of an owner that died is skipped:
+// its lock is free). It runs as the login user, so the pids can only be signalled within that account.
+func RunningSessionsPIDs() ([]int, error) {
+	entries, err := os.ReadDir(SessionsRunDir())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var pids []int
+	for _, entry := range entries {
+		generation, ok := strings.CutSuffix(entry.Name(), ".pid")
+		if !ok || !ValidGeneration(generation) || entry.IsDir() {
+			continue
+		}
+		release, lockErr := LockSessions(generation)
+		if lockErr == nil {
+			_ = release() // nobody holds it: that owner is gone
+			continue
+		}
+		if !errors.Is(lockErr, ErrSessionsRunning) {
+			continue
+		}
+		raw, readErr := os.ReadFile(sessionsPath(generation, ".pid"))
+		pid, parseErr := strconv.Atoi(strings.TrimSpace(string(raw)))
+		if readErr != nil || parseErr != nil || pid <= 1 {
+			continue
+		}
+		pids = append(pids, pid)
+	}
+	return pids, nil
+}
+
+// WaitSessions waits until the owner for generation has published its descriptor and its endpoint exists.
 func WaitSessions(ctx context.Context, generation string) error {
-	if generation != SessionsGeneration {
+	if !ValidGeneration(generation) {
 		return ErrInvalid
 	}
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		d, err := Read(SessionsDescriptorPath())
+		d, err := Read(SessionsDescriptorPath(generation))
 		if err == nil {
 			if _, statErr := os.Stat(d.Endpoint); statErr == nil {
 				return nil

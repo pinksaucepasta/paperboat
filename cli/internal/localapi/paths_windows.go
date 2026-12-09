@@ -5,7 +5,6 @@ package localapi
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"path/filepath"
 
 	"golang.org/x/sys/windows"

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimeentry"
@@ -58,22 +61,31 @@ func hostChildCommand() *cobra.Command {
 	return command
 }
 
-// sessionsChildCommand is pb daemon __sessions: the one process holding the login user's terminals. paperboatd
-// starts it detached and adopts a running one; it is never stopped by a restart of paperboatd or the host child.
+// sessionsChildCommand is pb daemon __sessions: the session owner of this build for the login user. paperboatd runs
+// it at every start, detached; a second copy for the same version exits 3. --stop ends every owner of the account.
 func sessionsChildCommand() *cobra.Command {
-	return &cobra.Command{
+	command := &cobra.Command{
 		Use:           "__sessions",
 		Hidden:        true,
 		Args:          commandArgs(cobra.NoArgs),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(command *cobra.Command, _ []string) error {
-			if err := hostruntimecmd.RunSessionsChild(command.Context()); err != nil && command.Context().Err() == nil {
+			if stop, _ := command.Flags().GetBool("stop"); stop {
+				return hostruntimecmd.StopSessionsChildren(command.Context())
+			}
+			err := hostruntimecmd.RunSessionsChild(command.Context())
+			if errors.Is(err, sessionowner.ErrSessionsRunning) {
+				return exitCodeError{code: hostruntimecmd.SessionsRunningExitCode}
+			}
+			if err != nil && command.Context().Err() == nil {
 				return err
 			}
 			return nil
 		},
 	}
+	command.Flags().Bool("stop", false, "end every sessions process of this account")
+	return command
 }
 
 // hostChildEndpoint is hostd's private socket and capability token inside this host child. The token exists only in
@@ -158,8 +170,10 @@ func runHostChild(command *cobra.Command) error {
 		hostChildEndpoint.socket, hostChildEndpoint.token = "", nil
 		hostChildEndpoint.Unlock()
 	}()
+	// The host child starts its own version's sessions owner when it is missing (a crash); paperboatd starts it too.
+	hostruntime.StartSessionsOwner = func(ctx context.Context) error { return startSessionsDetached(ctx, executable) }
 	enrolled := func(ctx context.Context) error { return waitHostChildEnrolled(ctx, configuredMachineID) }
-	return runHostComponents(ctx, hostChildStopLimit, []hostComponent{
+	components := []hostComponent{
 		{name: "local daemon", run: func(ctx context.Context) error { return runLocalDaemonService(ctx, command) }},
 		{name: "hostd", run: func(ctx context.Context) error {
 			if err := enrolled(ctx); err != nil {
@@ -173,7 +187,73 @@ func runHostChild(command *cobra.Command) error {
 			}
 			return runHostChildConfigSync(ctx, layout.runtime)
 		}},
-	})
+	}
+	// The supervisor pipe (contract A1): "ready" once the work socket listens, and the whole child ends when
+	// paperboatd is gone (EOF). Run by hand (no pipe) the child just runs.
+	if pipe := supervisorPipe(); pipe != nil {
+		components = append(components, hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
+			return runSupervisorPipe(ctx, pipe, func(ctx context.Context) error { return waitWorkSocketListening(ctx, layout.work.SocketPath) })
+		}})
+	}
+	return runHostComponents(ctx, hostChildStopLimit, components)
+}
+
+// errSupervisorGone ends the host child when paperboatd closed its end of the supervisor pipe.
+var errSupervisorGone = errors.New("paperboatd closed the supervisor pipe")
+
+// runSupervisorPipe writes "ready\n" once listening returns, then waits for EOF on the pipe; it returns
+// errSupervisorGone at EOF, or ctx's error when the host child stops for another reason.
+func runSupervisorPipe(ctx context.Context, pipe io.ReadWriteCloser, listening func(context.Context) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	closed := make(chan struct{})
+	go func() {
+		defer safego.Report()
+		select {
+		case <-ctx.Done():
+			_ = pipe.Close() // unblocks the read below
+		case <-closed:
+		}
+	}()
+	readyErr := make(chan error, 1)
+	go func() {
+		defer safego.Report()
+		if err := listening(ctx); err != nil {
+			readyErr <- err
+			return
+		}
+		_, err := io.WriteString(pipe, "ready\n")
+		readyErr <- err
+	}()
+	_, readErr := io.Copy(io.Discard, pipe)
+	close(closed)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if readErr != nil && !errors.Is(readErr, os.ErrClosed) {
+		return fmt.Errorf("reading the supervisor pipe failed: %w", readErr)
+	}
+	return errSupervisorGone
+}
+
+// waitWorkSocketListening returns once the work socket accepts a connection.
+func waitWorkSocketListening(ctx context.Context, address string) error {
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		dialCtx, cancel := context.WithTimeout(ctx, time.Second)
+		conn, err := dialWorkSocket(dialCtx, address)
+		cancel()
+		if err == nil {
+			_ = conn.Close()
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 // waitHostChildEnrolled returns once this computer is enrolled (a machine id is recorded). Before that only the local

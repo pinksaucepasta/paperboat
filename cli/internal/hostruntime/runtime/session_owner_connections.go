@@ -11,29 +11,54 @@ import (
 	"time"
 
 	runtimeconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 )
 
-func productionSessionOwners(ctx context.Context, cfg runtimeconfig.Config, environ func(string) string) (*sessionowner.Connections, error) {
+// StartSessionsOwner starts `pb daemon __sessions` for this build, detached, as this (login) user. The host child
+// sets it; a second copy exits on its own per-version lock. paperboatd also runs it at every start (contract B10).
+var StartSessionsOwner func(context.Context) error
+
+// sessionsStartLimit bounds the wait for a sessions owner to publish its endpoint.
+const sessionsStartLimit = 30 * time.Second
+
+// productionSessionOwners connects to the login user's session owners (contract C13): the owner of this build holds
+// new terminals; owners of older builds still in the catalog keep theirs until their last one ends.
+func productionSessionOwners(ctx context.Context, cfg runtimeconfig.Config, _ func(string) string) (*sessionowner.Connections, error) {
 	resources := cfg.Resources
 	if resources == (runtimeconfig.ResourceLimits{}) {
 		resources = runtimeconfig.DefaultResources
 	}
-	// One sessions child holds every terminal (pb daemon __sessions, started by paperboatd); it survives restarts and
-	// updates, so it may run an older build than this host child: it is found by its fixed name, not this binary's.
-	catalogRoot := sessionowner.SessionsCatalogRoot()
-	active, err := sessionowner.Read(sessionowner.SessionsDescriptorPath())
+	_, source, err := installsource.Current()
+	if err != nil {
+		return nil, err
+	}
+	generation, err := sessionowner.VersionGeneration(source.SHA256)
+	if err != nil {
+		return nil, err
+	}
+	start := func(ctx context.Context, wanted string) error {
+		if wanted != generation {
+			// An owner of another build is not started again: its build may be gone, and its terminals with it.
+			return sessionowner.ErrInvalid
+		}
+		waitCtx, cancel := context.WithTimeout(ctx, sessionsStartLimit)
+		defer cancel()
+		if StartSessionsOwner != nil {
+			if err := StartSessionsOwner(waitCtx); err != nil {
+				return err
+			}
+		}
+		return sessionowner.WaitSessions(waitCtx, generation)
+	}
+	active, err := sessionowner.Read(sessionowner.SessionsDescriptorPath(generation))
 	if errors.Is(err, fs.ErrNotExist) {
-		// paperboatd starts the sessions child before the host child; wait for it like a restart would.
-		waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		err = sessionowner.WaitSessions(waitCtx, sessionowner.SessionsGeneration)
-		cancel()
-		if err == nil {
-			active, err = sessionowner.Read(sessionowner.SessionsDescriptorPath())
+		if err = start(ctx, generation); err == nil {
+			active, err = sessionowner.Read(sessionowner.SessionsDescriptorPath(generation))
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the Paperboat sessions process is not running: %w", err)
+		return nil, fmt.Errorf("the Paperboat sessions process for this version is not running: %w", err)
 	}
 	if active.RuntimeRoot != cfg.StateRoot {
 		return nil, sessionowner.ErrInvalid
@@ -41,6 +66,7 @@ func productionSessionOwners(ctx context.Context, cfg runtimeconfig.Config, envi
 	if err := validateIndependentAccount(active); err != nil {
 		return nil, err
 	}
+	catalogRoot := sessionowner.SessionsCatalogRoot()
 	catalog := sessionowner.Catalog{Root: catalogRoot, ConfigRoot: filepath.Dir(catalogRoot), User: "enrolled", Group: "enrolled", OwnerSID: active.OwnerSID, Maximum: resources.MaxSessions + 1}
-	return sessionowner.NewConnections(ctx, catalog, active, sessionowner.WaitSessions, resources.MaxSessions)
+	return sessionowner.NewConnections(ctx, catalog, active, start, resources.MaxSessions)
 }
