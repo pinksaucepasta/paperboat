@@ -1,0 +1,71 @@
+package native
+
+import (
+	"errors"
+	"net"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
+	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
+)
+
+// DeniedStream is one refused incoming stream for the host's flow log (shared/nativeflow): the session's verified
+// peer, the consumer ("unknown" when the header named none this host serves), the target only when it decoded as a
+// valid binding or login user, and a nativeflow denied reason.
+type DeniedStream struct{ PeerAccountID, PeerEndpointID, Consumer, Target, Reason string }
+
+// Flow-log reasons a host decides (shared/nativeflow Flow.Reason).
+const (
+	DenyHeaderInvalid   = "header_invalid"
+	DenyDeadlinePassed  = "deadline_passed"
+	DenyCredential      = "credential"
+	DenyScope           = "scope"
+	DenyUnavailable     = "unavailable"
+	DenyLoginNotAllowed = "login_not_allowed"
+	DenyRevoked         = "revoked"
+)
+
+// Deny records a refused stream of this session with what its header proved (a zero header when it did not parse).
+// health_probe opens no stream and is never logged.
+func (s *Session) Deny(header streamauth.Header, reason string) {
+	if s == nil || s.owner == nil || s.owner.denyIncoming == nil || reason == "" || header.Consumer == peerconsumer.HealthProbe {
+		return
+	}
+	consumer := header.Consumer
+	if peerconsumer.NetworkCapability(consumer) == "" {
+		consumer = "unknown"
+	}
+	s.owner.denyIncoming(DeniedStream{PeerAccountID: s.binding.AccountID, PeerEndpointID: s.binding.EndpointID, Consumer: consumer, Target: flowTarget(header), Reason: reason})
+}
+
+// headerDenial is the reason for a header that could not be read or parsed.
+func headerDenial(err error) string {
+	if errors.Is(err, streamauth.ErrExpired) {
+		return DenyDeadlinePassed
+	}
+	return DenyHeaderInvalid
+}
+
+// flowTarget is the private_tcp port, the private_http route id or the ssh login user, and only when it decoded as a
+// valid binding for that consumer (Validate already checked the login user): a refused peer's free-form target never
+// reaches the log.
+func flowTarget(header streamauth.Header) string {
+	switch header.Consumer {
+	case peerconsumer.SSH:
+		return header.LoginUser
+	case peerconsumer.PrivateTCP, peerconsumer.PrivateHTTP:
+		binding, err := nativeprivate.Decode([]byte(header.Target), time.Time{}) // shape only: an expired binding still names its target
+		if err != nil {
+			return ""
+		}
+		if header.Consumer == peerconsumer.PrivateHTTP && binding.Protocol == "http" {
+			return binding.RouteID
+		}
+		if header.Consumer == peerconsumer.PrivateTCP && binding.Protocol == "tcp" {
+			_, port, _ := net.SplitHostPort(binding.TargetAddress)
+			return port
+		}
+	}
+	return ""
+}

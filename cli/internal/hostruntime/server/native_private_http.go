@@ -50,6 +50,7 @@ func ServeNativePrivateHTTP3WithBindingDial(ctx context.Context, session *native
 	var handled atomic.Bool
 	server := &http3.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "native_private_h3", FailuresOnly: true}, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if !handled.CompareAndSwap(false, true) || request.Method != http.MethodConnect || request.Proto != nativeprivate.HTTP3ConnectProtocol || request.Host != "private-http.paperboat" || request.URL.Path != "/" {
+			session.Deny(streamauth.Header{Consumer: "private_http"}, native.DenyHeaderInvalid)
 			http.Error(writer, "invalid private HTTP request", http.StatusBadRequest)
 			return
 		}
@@ -62,6 +63,11 @@ func ServeNativePrivateHTTP3WithBindingDial(ctx context.Context, session *native
 			return accessSessionID, err
 		}
 		if decodeErr != nil || parseErr != nil || header.Consumer != "private_http" {
+			reason := native.DenyHeaderInvalid
+			if decodeErr == nil && errors.Is(parseErr, streamauth.ErrExpired) {
+				reason = native.DenyDeadlinePassed
+			}
+			session.Deny(streamauth.Header{Consumer: "private_http", Target: header.Target}, reason)
 			http.Error(writer, "private HTTP access denied", http.StatusForbidden)
 			return
 		}
@@ -76,21 +82,33 @@ func ServeNativePrivateHTTP3WithBindingDial(ctx context.Context, session *native
 		}
 		binding, bindingErr := nativeprivate.Decode([]byte(header.Target), serverclock.Now().UTC())
 		if bindingErr != nil || binding.Protocol != "http" {
+			reason := native.DenyHeaderInvalid
+			if errors.Is(bindingErr, nativeprivate.ErrExpired) {
+				reason = native.DenyDeadlinePassed
+			}
+			session.Deny(header, reason)
 			recordNativeAdmissionFailure("private_binding", cmp.Or(bindingErr, nativeprivate.ErrInvalid))
 			http.Error(writer, "private HTTP access denied", http.StatusForbidden)
 			return
 		}
 		validUntil, revoked, currentErr := current(request.Context(), binding)
 		if currentErr != nil {
-			if expectedNativePrivateBindingFailure(currentErr) || expectedNativePrivateTermination(currentErr) {
+			if expectedNativePrivateTermination(currentErr) {
 				http.Error(writer, "private HTTP access denied", http.StatusForbidden)
 				return
 			}
+			if expectedNativePrivateBindingFailure(currentErr) {
+				session.Deny(header, native.DenyScope)
+				http.Error(writer, "private HTTP access denied", http.StatusForbidden)
+				return
+			}
+			session.Deny(header, native.DenyUnavailable)
 			reportNativePrivateFailure(request.Context(), "peer_authority", "peer_authority_failed", currentErr, true)
 			http.Error(writer, "private HTTP authority unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		if !validUntil.After(serverclock.Now().UTC()) {
+			session.Deny(header, native.DenyDeadlinePassed)
 			recordNativeAdmissionFailure("private_access", errNativePrivateAccessExpired)
 			http.Error(writer, "private HTTP access denied", http.StatusForbidden)
 			return

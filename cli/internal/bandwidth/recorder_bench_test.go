@@ -12,6 +12,6 @@ func BenchmarkRecorderAdd(b *testing.B) {
 	now := time.Now().UTC()
 	b.ReportAllocs()
 	for b.Loop() {
-		r.add(binding, Path{Mode: "direct"}, 4096, true, now)
+		r.add(binding, Path{Mode: "direct"}, 4096, true, now, nil)
 	}
 }

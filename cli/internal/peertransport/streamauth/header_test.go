@@ -45,8 +45,9 @@ func TestHeaderRejectsExpiredTrailingOtherVersionAndOversizedInput(t *testing.T)
 	header.DeadlineUnix = now.Unix()
 	expired, _ := header.MarshalBinary()
 	// A passed deadline is named apart from a malformed header, so the host logs why it refused (F21-02).
-	if _, err := Parse(expired, now); !errors.Is(err, ErrExpired) {
-		t.Fatalf("expired header error = %v, want ErrExpired", err)
+	// It still says what it was for: the host's flow log names the consumer of a late stream.
+	if parsed, err := Parse(expired, now); !errors.Is(err, ErrExpired) || parsed != header {
+		t.Fatalf("expired header = %+v, %v, want the header and ErrExpired", parsed, err)
 	}
 }
 
