@@ -59,6 +59,10 @@ EXPIRED = 'This recipe token expired'
 FULL = 'already has 1 of 1 machines.'  # the recipe's name comes before it
 NEEDS_ROOT = 'Installing needs root or passwordless sudo'
 LOCKED = 'your ENV keys are locked on this computer. Unlock them with pb env unlock'
+ENV_REMOVED = 'the recipe ENV was removed from this machine'
+UNREADABLE_SECONDS = 480  # one recipe refresh (5 min) + the 2 min confirmation of a bare 401 (L1)
+EXISTS = 'This machine is already registered in Paperboat; a recipe install only adds new machines.'
+SESSION_USED = 'This recipe session already set up another machine; run the recipe install again to start a new one.'
 SET_UP = re.compile(r'Set up (\S+) \((machine_[0-9a-f-]+)\)')
 
 
@@ -309,11 +313,20 @@ class Check:
             need(done.code == 0 and done.out.strip() == expected, 'pb env run printed something else (exit %d): %s' % (done.code, done.err.strip()[-250:] or '<other value>'))
         wait_for('the vault value %s on the %s machine' % (key, device.os), probe, seconds)
 
-    def unreadable(self, device, value, seconds=180):
+    def unreadable(self, device, value, seconds=UNREADABLE_SECONDS):
+        """P-21: the daemon drops the recipe ENV on the server's final answer, up to one recipe refresh (5 min) plus
+        the 2 min confirmation later. printenv (not the printf of print_env_args) tells "unset" (exit 1) from "empty"."""
         def probe():
-            done = device.pb('env', 'run', '--', *device.print_env_args('RCP_SECRET'), timeout=90)
+            args = ['printenv', 'RCP_SECRET'] if device.os != 'windows' else device.print_env_args('RCP_SECRET')
+            done = device.pb('env', 'run', '--', *args, timeout=90)
             need(value not in done.text, 'the removed machine still reads the vault value')
+            need(not done.out.strip(), 'the removed machine still prints a value: %s' % done.tail(120))
+            need(done.code == (0 if device.os == 'windows' else 1), 'pb env run -- printenv RCP_SECRET exited %d, not 1: %s' % (done.code, done.tail(200)))
         wait_for('the vault value gone', probe, seconds)
+
+    def refuse_system_hook(self, device):
+        """P-21: `pb env hook --install --system` on a machine the server no longer lets read its recipe fails and says the ENV is gone."""
+        refused(device.pb('env', 'hook', '--install', '--system', timeout=120), 'pb env hook --install --system on the removed machine', ENV_REMOVED)
 
     def exec_hostname(self, source, name, hostname, seconds=180):
         def probe():
@@ -707,6 +720,8 @@ def check_install(check, platform):
             need(all(m['applied_revision'] >= 1 for m in rows), 'not applied yet')
             need(not any((state or {}).get('error') for m in rows for state in (m.get('apply_state') or {}).values()), 'a section failed: %s' % [m.get('apply_state') for m in rows])
         wait_for('both machines applying the recipe', applied, 180, 10)
+    if platform == 'container':
+        attach_refused(check, recipe, peer, ids)
     names = {}
     with steps.step('reach-allows-exec-both-ways'):
         names['target'], names['peer'] = target.hostname(), peer['device'].hostname()
@@ -742,6 +757,8 @@ def check_install(check, platform):
             need(not host or 'machine:' + host not in policy, 'the policy still tags %s' % host)
     with steps.step('removed-machine-reads-nothing'):
         check.unreadable(target, s.marker)
+    with steps.step('removed-machine-hook-says-env-removed'):
+        check.refuse_system_hook(target)
     with steps.step('removed-machine-rerun-says-why'):
         check.refuse_install(target, recipe['url'], recipe['token'], name, REMOVED)
     with steps.step('uninstall-removes-the-install'):
@@ -753,6 +770,42 @@ def check_install(check, platform):
     if platform in ('macos', 'windows'):
         reverse(check, platform, name, target, recipe['url'])
 
+
+# POST /v1/machines/setup as the recipe session of this machine, for a NEW machine key: the session is bound to this machine
+SETUP_SCRIPT = r'''
+set -u
+command -v curl >/dev/null 2>&1 || { echo "RESULT missing=curl"; exit 0; }
+server=$("$P" config show --json 2>/dev/null | sed -n 's/.*"server_url" *: *"\([^"]*\)".*/\1/p' | head -n 1)
+profile=$(ls -t "$HOME/.config/paperboat/credentials/profiles/"*.json 2>/dev/null | head -n 1)
+ref=$(sed -n 's/.*"access_secret_ref" *: *"\([^"]*\)".*/\1/p' "$profile" 2>/dev/null | head -n 1)
+secret="$HOME/.config/paperboat/credentials/secrets/$ref.secret"
+[ -n "$server" ] && [ -n "$ref" ] && [ -r "$secret" ] || { echo "RESULT no_session"; exit 0; }
+key=$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')
+body=$(printf '{"alias":"rcp-used-%s","platform":"linux","architecture":"amd64","workspace_root":"%s","public_identity_key":"%s"}' "$$" "$HOME" "$key")
+out=$(curl -sS -w ' HTTP=%{http_code}' -X POST "$server/v1/machines/setup" -H "Authorization: Bearer $(cat "$secret")" -H 'Content-Type: application/json' -d "$body" 2>&1)
+echo "RESULT $out"
+'''
+
+
+def attach_refused(check, recipe, peer, ids):
+    """The server's attach check (POST /v1/machines/setup, L1 batch/l1-p06-b): a recipe session adds only new machines (a
+    registered machine is 409 recipe_machine_exists) and sets up one machine only (a second one is 409 recipe_session_used)."""
+    steps, s = check.steps, check.s
+    adopt = {}
+    with steps.step('attach-existing-machine-refused'):
+        name, device = check.bare('adopt')
+        adopt.update(name=name, device=device)
+        ok(device.one_liner(recipe['linux'], 'PB_TOKEN', s.enrollment_token(), name, check.pin), 'the enrollment one-liner')
+        ok(device.pb('logout'), 'pb logout')  # signed out but registered: the recipe install now tries to attach this machine
+        refused(device.one_liner(recipe['linux'], 'PB_RECIPE', recipe['token'], name, check.pin), 'a recipe install on a registered machine', EXISTS)
+        listed = [m['name'] for m in check.shown(check.tag)['machines']]
+        need(name not in listed, 'the recipe took the registered machine %s: %s' % (name, listed))
+    with steps.step('second-machine-for-one-session-refused'):
+        need(peer.get('device') and ids.get(peer.get('name')), 'no recipe machine')
+        done = peer['device'].sh(rd.PB_FIND + SETUP_SCRIPT, timeout=120)
+        flat = ' '.join(done.out.split())
+        need('RESULT' in flat and 'no_session' not in flat and 'missing=' not in flat, 'cannot read the recipe session on the machine: %s' % flat[-200:])
+        need('HTTP=409' in flat and 'recipe_session_used' in flat and SESSION_USED in flat, 'POST /v1/machines/setup, a new machine for a used session: %s' % flat[-300:])
 
 # ------------------------------------------------------------------ F26-05
 APPLY_SOURCE = """// Every section of a recipe in one commented file (PLAN F26).
