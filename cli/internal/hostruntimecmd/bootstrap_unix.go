@@ -260,7 +260,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 // installForPairing installs the one service with this pb when it is not installed yet (the privileged step asks
 // for administrator approval); an installed computer keeps its service.
 func installForPairing(ctx context.Context, serverURL string) error {
-	installed, err := statedir.Installed()
+	installed, err := pairingInstalled()
 	if err != nil || installed {
 		return err
 	}
@@ -293,7 +293,11 @@ func restartEnrolledHost(ctx context.Context) error {
 	}
 }
 
-var adminCall = adminapi.Call
+// Seams: tests never install or call a real service.
+var (
+	adminCall        = adminapi.Call
+	pairingInstalled = statedir.Installed
+)
 
 // bootstrapUpdaterReady verifies that the newly installed managed updater is
 // actually serving its authenticated control socket before enrollment is

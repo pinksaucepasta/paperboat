@@ -15,9 +15,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 )
+
+// No test runs the real privileged install of a pairing.
+func init() { pairingInstalled = func() (bool, error) { return true, nil } }
 
 func TestCanonicalUserHomeAndRemovedWorkspaceOverride(t *testing.T) {
 	home, err := canonicalUserHome()
@@ -136,4 +140,33 @@ func structuralHTTPStatus(err error) int {
 		return status.DiagnosticStatus()
 	}
 	return 0
+}
+
+// After enrollment the pairing restarts paperboatd's host child and waits for host_ready; a refused restart fails.
+func TestRestartEnrolledHostWaitsForHostReady(t *testing.T) {
+	old := adminCall
+	t.Cleanup(func() { adminCall = old })
+	var ops []string
+	statuses := 0
+	adminCall = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
+		ops = append(ops, request.Op)
+		if request.Op == adminapi.OpStatus {
+			statuses++
+			result, _ := json.Marshal(adminapi.Status{HostReady: statuses == 2})
+			return adminapi.Response{OK: true, Result: result}, nil
+		}
+		return adminapi.Response{OK: true}, nil
+	}
+	if err := restartEnrolledHost(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(ops, ",") != adminapi.OpRestartHost+","+adminapi.OpStatus+","+adminapi.OpStatus {
+		t.Fatalf("ops = %v", ops)
+	}
+	adminCall = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		return adminapi.Response{}, &adminapi.Error{Code: adminapi.CodeFailed, Message: "refused"}
+	}
+	if err := restartEnrolledHost(t.Context()); err == nil || !strings.Contains(err.Error(), "restarting the Paperboat host") {
+		t.Fatalf("refused restart: %v", err)
+	}
 }
