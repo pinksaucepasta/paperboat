@@ -73,8 +73,9 @@ func (c CASetClaims) Check(now time.Time) error {
 	}
 	seen := make(map[[32]byte]bool, len(c.Keys))
 	for _, raw := range c.Keys {
+		// Canonical lines only (as the server stores them): no comment or line break reaches authorized_keys.
 		key, err := ParsePublicKey(raw, true)
-		if err != nil || seen[key.Fingerprint] {
+		if err != nil || key.PublicKey != raw || seen[key.Fingerprint] {
 			return ErrInvalidClaims
 		}
 		seen[key.Fingerprint] = true

@@ -157,6 +157,8 @@ func TestSignCASetRefusesInvalidClaims(t *testing.T) {
 		"no keys":         func(c *CASetClaims) { c.Keys = nil },
 		"too many keys":   func(c *CASetClaims) { c.Keys = []string{c.Keys[0], c.Keys[0], c.Keys[0], c.Keys[0]} },
 		"duplicate key":   func(c *CASetClaims) { c.Keys = []string{c.Keys[0], c.Keys[0]} },
+		"key comment":     func(c *CASetClaims) { c.Keys = []string{c.Keys[0] + " ca"} },
+		"key line break":  func(c *CASetClaims) { c.Keys = []string{c.Keys[0] + "\n"} },
 		"rsa key":         func(c *CASetClaims) { c.Keys = []string{"ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQC"} },
 		"other machine":   func(c *CASetClaims) { c.RevokedKeyIDs = []string{"paperboat:u:s:m2"} },
 		"bad revoked id":  func(c *CASetClaims) { c.RevokedKeyIDs = []string{"x:m1"} },
