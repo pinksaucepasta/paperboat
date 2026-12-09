@@ -19,18 +19,18 @@ import (
 
 // enrollBody is P8's exact request JSON (contract A7): the session root started and root's recipe key.
 const enrollBody = `{"session":{"access_token":"at","refresh_token":"rt","token_type":"Bearer","expires_in":600,` +
-	`"cli_client_session_id":"cs_1","scope":"recipe"},"recipe_key":{"token_id":"tok_1","private_key":"cHJpdmF0ZQ==",` +
+	`"cli_client_session_id":"cs_1","scope":"recipe"},"recipe_key":{"token_id":"abcdefgh23","private_key":"BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU=",` +
 	`"machine_key":"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="}}`
 
 var enrollPublic = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{4}, 32))
 
 func enrollHook(t *testing.T) func(context.Context, RecipeEnrollRequest) (RecipeEnrollResult, error) {
 	return func(_ context.Context, request RecipeEnrollRequest) (RecipeEnrollResult, error) {
-		if request.Session.AccessToken != "at" || request.Session.CLIClientSessionID != "cs_1" || request.RecipeKey.TokenID != "tok_1" ||
-			string(request.RecipeKey.PrivateKey) != "private" || !bytes.Equal(request.RecipeKey.Machine, bytes.Repeat([]byte{7}, 32)) {
+		if request.Session.AccessToken != "at" || request.Session.CLIClientSessionID != "cs_1" || request.RecipeKey.TokenID != "abcdefgh23" ||
+			!bytes.Equal(request.RecipeKey.PrivateKey, bytes.Repeat([]byte{5}, 32)) || !bytes.Equal(request.RecipeKey.Machine, bytes.Repeat([]byte{7}, 32)) {
 			t.Error("the request did not arrive as sent")
 		}
-		return RecipeEnrollResult{MachineID: "mach_1", IdentityPublicKey: "pk", TokenID: "tok_1", MachinePublicKey: enrollPublic}, nil
+		return RecipeEnrollResult{MachineID: "mach_1", IdentityPublicKey: "pk", TokenID: "abcdefgh23", MachinePublicKey: enrollPublic}, nil
 	}
 }
 
@@ -61,7 +61,7 @@ func TestRecipeEnrollTakesTheContractJSON(t *testing.T) {
 		t.Fatalf("the contract JSON does not decode: %v", err)
 	}
 	got, err := client.RecipeEnroll(ctx, request)
-	if err != nil || got.MachineID != "mach_1" || got.TokenID != "tok_1" || got.MachinePublicKey != enrollPublic {
+	if err != nil || got.MachineID != "mach_1" || got.TokenID != "abcdefgh23" || got.MachinePublicKey != enrollPublic {
 		t.Fatalf("enroll = %+v, %v", got, err)
 	}
 	request.RecipeKey.Machine = request.RecipeKey.Machine[:31]

@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -22,8 +21,8 @@ import (
 // recipeEnrollLimit bounds one recipe enrollment: the sign-in, then setup with its runtime download.
 const recipeEnrollLimit = 10 * time.Minute
 
-// recipeEnrollment runs one recipe enrollment at a time.
-var recipeEnrollment sync.Mutex
+// recipeEnrollment runs one recipe enrollment at a time; a second waits only as long as its own request may.
+var recipeEnrollment = make(chan struct{}, 1)
 
 // recipeEnrollSteps are the host child's recipe enrollment steps; tests replace them.
 type recipeEnrollSteps struct {
@@ -45,10 +44,12 @@ func hostChildRecipeEnroll(steps recipeEnrollSteps) func(context.Context, locala
 		if request.RecipeKey.TokenID == "" || len(request.RecipeKey.PrivateKey) == 0 {
 			return localapi.RecipeEnrollResult{}, errors.New("the recipe key is incomplete")
 		}
-		recipeEnrollment.Lock()
-		defer recipeEnrollment.Unlock()
-		recipeEnrolling.Store(true)
-		defer recipeEnrolling.Store(false)
+		select {
+		case recipeEnrollment <- struct{}{}:
+			defer func() { <-recipeEnrollment }()
+		case <-ctx.Done():
+			return localapi.RecipeEnrollResult{}, errors.New("another recipe pairing is still running; try again when it ends")
+		}
 		ctx, cancel := context.WithTimeout(ctx, recipeEnrollLimit)
 		defer cancel()
 		cfg, err := steps.loadConfig()
@@ -61,6 +62,9 @@ func hostChildRecipeEnroll(steps recipeEnrollSteps) func(context.Context, locala
 			return localapi.RecipeEnrollResult{}, fmt.Errorf("read this machine's identity: %w", err)
 		}
 		if !enrolled {
+			// Until setup finished, the parts waiting for an enrolled machine keep waiting.
+			recipeEnrolling.Store(true)
+			defer recipeEnrolling.Store(false)
 			if err = steps.signIn(ctx, cfg, request.Session); err != nil {
 				return localapi.RecipeEnrollResult{}, err
 			}
