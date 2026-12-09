@@ -55,4 +55,9 @@ func TestMachineItemsCarryTheirPolicyTagsOnPostgres(t *testing.T) {
 	if one.CAOwnerAccountID != owner || one.CAOwnerEmail != owner+"@example.test" {
 		t.Fatalf("CA owner = %q %q", one.CAOwnerAccountID, one.CAOwnerEmail)
 	}
+	// An owner email that cannot be read (here: the owner is no longer active) leaves it out; the machine still answers.
+	exec(`UPDATE paperboat.users SET status='suspended' WHERE id=$1`, owner)
+	if one, err = service.Get(ctx, owner, "inv_tag_1_"+suffix); err != nil || one.CAOwnerAccountID != owner || one.CAOwnerEmail != "" {
+		t.Fatalf("CA owner without a readable email = %q %q %v", one.CAOwnerAccountID, one.CAOwnerEmail, err)
+	}
 }

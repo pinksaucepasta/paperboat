@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
+	"log/slog"
 	"path"
 	"slices"
 	"strconv"
@@ -220,26 +221,40 @@ func (s *Service) Get(ctx context.Context, userID, userMachineID string) (UserMa
 		return UserMachine{}, err
 	}
 	// The managed SSH CA set of a machine is its enrolling user's (also on a team machine): an elevated pb ssh trust
-	// pins this against the set's owner_account_id.
+	// pins this against the set's owner_account_id. The owner's email is only for those who manage the machine, and an
+	// email that cannot be read is left out rather than failing the machine's answer.
 	item.CAOwnerAccountID = row.UserID
-	if err := s.db.SQL().QueryRowContext(ctx, `SELECT primary_email FROM paperboat.users WHERE id=$1`, row.UserID).Scan(&item.CAOwnerEmail); err != nil {
-		return UserMachine{}, err
+	if item.CanManage {
+		err := s.db.SQL().QueryRowContext(ctx, `SELECT primary_email FROM paperboat.users WHERE id=$1 AND status='active'`, row.UserID).Scan(&item.CAOwnerEmail)
+		if err != nil {
+			item.CAOwnerEmail = ""
+			slog.WarnContext(ctx, "machine CA owner email unavailable", "machine_id", row.ID, "error", err)
+		}
 	}
 	return item, nil
 }
 
-// PairingOwner returns the account a pairing token enrols its machine into, and that account's email. The owner of a
-// token never changes, so a claimed token still answers; a cancelled, revoked or removed one does not.
-func (s *Service) PairingOwner(ctx context.Context, token string) (accountID, email string, err error) {
+// PairingOwner returns the account a pending pairing token enrols its machine into, and that account's email. The
+// elevated installer asks before it hands the token on, so only a pending, unexpired token answers: a claimed or old
+// (possibly leaked) install command reveals nothing.
+func (s *Service) PairingOwner(ctx context.Context, token string) (string, string, error) {
 	hash := enrollmentTokenHash(token)
-	var state string
-	err = s.db.SQL().QueryRowContext(ctx, `SELECT p.bootstrap_owner_account, u.primary_email, p.installation_state
+	var accountID, email, state string
+	var expires time.Time
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT p.bootstrap_owner_account, u.primary_email, p.installation_state, p.expires_at
 	 FROM paperboat.user_machine_pairings p JOIN paperboat.users u ON u.id = p.bootstrap_owner_account
-	 WHERE p.bootstrap_token_hash = $1 AND u.status = 'active'`, hash[:]).Scan(&accountID, &email, &state)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && (state == "cancelled" || state == "revoked" || state == "deleted") {
+	 WHERE p.bootstrap_token_hash = $1 AND u.status = 'active'`, hash[:]).Scan(&accountID, &email, &state, &expires)
+	switch {
+	case errors.Is(err, sql.ErrNoRows), err == nil && (state == "cancelled" || state == "revoked" || state == "deleted"):
 		return "", "", ErrEnrollmentTokenInvalid
+	case err != nil:
+		return "", "", err
+	case state == "expired" || !s.now().UTC().Before(expires):
+		return "", "", ErrEnrollmentTokenExpired
+	case state != "awaiting_bootstrap":
+		return "", "", ErrEnrollmentTokenUsed
 	}
-	return accountID, email, err
+	return accountID, email, nil
 }
 
 // RemovedBy reports whether the machine record was removed or revoked and userID is the account that enrolled it:

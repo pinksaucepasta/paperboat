@@ -34,16 +34,19 @@ var (
 // accepts older metadata). Revocations have no count cap (6475298dd3): the server keeps a key ID only while its
 // certificate is valid.
 type CASetClaims struct {
-	Type              string   `json:"typ"`
-	MachineID         string   `json:"machine_id"`
-	MachineGeneration uint64   `json:"machine_generation"`
-	OwnerAccountID    string   `json:"owner_account_id"`
-	Principal         string   `json:"principal"`
-	Keys              []string `json:"keys"`
-	RevokedKeyIDs     []string `json:"revoked_key_ids"`
-	Version           uint64   `json:"version"`
-	IssuedAt          int64    `json:"iat"`
-	ExpiresAt         int64    `json:"exp"`
+	Type              string `json:"typ"`
+	MachineID         string `json:"machine_id"`
+	MachineGeneration uint64 `json:"machine_generation"`
+	// OwnerAccountID is pinned by the host at trust time. If the machine's owner ever changes, sets for the new owner
+	// are refused until an admin re-trusts the machine; until then the CA lines already written stay as they were
+	// (frozen, never widened), and the certificates they admit are short-lived.
+	OwnerAccountID string   `json:"owner_account_id"`
+	Principal      string   `json:"principal"`
+	Keys           []string `json:"keys"`
+	RevokedKeyIDs  []string `json:"revoked_key_ids"`
+	Version        uint64   `json:"version"`
+	IssuedAt       int64    `json:"iat"`
+	ExpiresAt      int64    `json:"exp"`
 }
 
 // Check validates the claims on their own: shape, bounds and the iat/exp window at now (clockleeway). The signer
