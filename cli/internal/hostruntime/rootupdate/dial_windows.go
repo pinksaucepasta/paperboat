@@ -7,9 +7,14 @@ import (
 	"net"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
-	"github.com/pinksaucepasta/paperboat/cli/internal/winpipe"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windows/pipeauth"
 )
 
+// workPipe is statedir.WorkPipe (a test seam).
+var workPipe = statedir.WorkPipe
+
+// dialWork reaches the host child's work pipe only when the login user owns it and serves it, as paperboatd's other
+// work-pipe clients do (workClient).
 func dialWork(ctx context.Context, owner string) (net.Conn, error) {
-	return winpipe.Dial(ctx, statedir.WorkPipe, owner)
+	return pipeauth.DialServedBy(ctx, workPipe, owner)
 }
