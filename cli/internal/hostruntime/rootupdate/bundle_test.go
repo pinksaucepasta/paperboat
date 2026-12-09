@@ -9,19 +9,16 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
-	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
-	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 )
 
 // bundleFake replaces the signed-proof import: it stages artifact in the destination, as bootstrap does, and answers
-// an index for version, in an active rollout, whose pb target is signed (length, digest) for signed.
+// a valid signed index for version (signedIndex) whose pb target is signed (length, digest) for signed.
 type bundleFake struct {
 	version          string
 	artifact, signed []byte
@@ -43,10 +40,7 @@ func (f *bundleFake) install(t *testing.T) {
 		if err := os.WriteFile(staged, f.artifact, 0o700); err != nil {
 			return bootstrap.VerifiedBundle{}, err
 		}
-		sum := sha256.Sum256(f.signed)
-		index := releaseindex.Index{Version: f.version, Platform: runtime.GOOS, Architecture: runtime.GOARCH, DeploymentPlan: &releasepolicy.Plan{RolloutState: releasepolicy.RolloutStateActive}, Targets: []releaseindex.Target{{
-			Component: "pb", SHA256: hex.EncodeToString(sum[:]), Length: int64(len(f.signed)), Platform: runtime.GOOS, Architecture: runtime.GOARCH,
-		}}}
+		index := signedIndex(t, f.version, f.signed, nil)
 		return bootstrap.VerifiedBundle{Index: index, ArtifactPath: staged}, nil
 	}
 }
@@ -99,16 +93,15 @@ func TestApplySuppliedBundleInstallsTheSignedRelease(t *testing.T) {
 // Nothing installed changes when the proof does not verify, the artifact is not the signed one, or the release is not
 // newer (force installs that one, never the others).
 func TestApplySuppliedBundleRefusesBeforeTouchingTheBinary(t *testing.T) {
-	h := setup(t, oldVersion)
+	h := setup(t, newVersion) // the bundle carries the running release: only force installs it
 	fake := &bundleFake{version: newVersion, artifact: []byte("bundled binary"), signed: []byte("bundled binary")}
 	fake.install(t)
 	fake.proofErr = errors.New("signature threshold not met")
 	h.refuse(bundlePath(t), true, ErrInvalidSupplied)
 	fake.proofErr, fake.artifact = nil, []byte("other bytes!!!")
 	h.refuse(bundlePath(t), true, ErrInvalidRelease)
-	fake.artifact, fake.version = fake.signed, oldVersion
+	fake.artifact = fake.signed
 	h.refuse(bundlePath(t), false, ErrNotNewer)
-	h.reports(oldVersion)
 	if _, err := New(h.deps).ApplySupplied(context.Background(), bundlePath(t), true); err != nil {
 		t.Fatalf("force did not install the same release: %v", err)
 	}

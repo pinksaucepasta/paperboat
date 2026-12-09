@@ -36,8 +36,8 @@ func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) 
 
 // signedBundle exports, with the real bootstrap.ExportUpdateBundle, a .pb-update bundle of release version (pb body for
 // this platform) signed by a throwaway TUF root. It links that root in (tufroot.TrustedRoot, as the e2e suite's builds
-// do) and points the release host at the repository's server. edit changes the signed rollout plan.
-func signedBundle(t *testing.T, version string, body []byte, edit func(*releasepolicy.Plan)) string {
+// do) and points the release host at the repository's server. edit changes the signed index (signedIndex).
+func signedBundle(t *testing.T, version string, body []byte, edit func(*releaseindex.Index)) string {
 	t.Helper()
 	root, files := signedRepository(t, version, body, edit)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -79,7 +79,7 @@ func signedBundle(t *testing.T, version string, body []byte, edit func(*releasep
 
 // signedRepository is a consistent-snapshot TUF repository (one key per role) whose only target is the pb body of
 // version for this platform, carrying its signed release index, as tools/tuf-repository publishes it.
-func signedRepository(t *testing.T, version string, body []byte, edit func(*releasepolicy.Plan)) ([]byte, map[string][]byte) {
+func signedRepository(t *testing.T, version string, body []byte, edit func(*releaseindex.Index)) ([]byte, map[string][]byte) {
 	t.Helper()
 	expires := time.Now().UTC().Add(24 * time.Hour)
 	root := metadata.Root(expires)
@@ -99,38 +99,12 @@ func signedRepository(t *testing.T, version string, body []byte, edit func(*rele
 		}
 		keys[role] = private
 	}
-	platform, architecture := runtime.GOOS, runtime.GOARCH
-	asset := releaseindex.AssetName(platform, architecture)
-	format := map[string]string{"linux": "elf", "darwin": "macho", "windows": "pe"}[platform]
-	sum := sha256.Sum256(body)
-	digest, manifest := hex.EncodeToString(sum[:]), strings.Repeat("b", 64)
-	plan, err := releasepolicy.Default(version, manifest, 1, "routine", "release-"+version, []releasepolicy.PlatformTarget{{Platform: platform, Architecture: architecture}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if edit != nil {
-		edit(&plan)
-	}
-	planDigest, err := plan.PlanSHA256()
-	if err != nil {
-		t.Fatal(err)
-	}
-	download := "https://github.com/example/paperboat/releases/download/" + version + "/" + asset
-	index := releaseindex.Index{
-		Schema: releaseindex.SchemaV1, ReleaseID: "rel_" + version, Version: version, Channel: "stable", Severity: "routine",
-		CreatedAt: time.Now().UTC(), Platform: platform, Architecture: architecture, BinaryFormat: format,
-		Targets:     []releaseindex.Target{{Component: "pb", TargetPath: asset, AssetName: asset, Repository: "example/paperboat", DownloadURL: download, SHA256: digest, Length: int64(len(body)), Platform: platform, Architecture: architecture, BinaryFormat: format}},
-		HostdAPIMin: 1, HostdAPIMax: 2, RuntimeAPIMin: 1, RuntimeAPIMax: 2, RolloutPolicyRevision: plan.PolicyRevision,
-		ManifestSHA256: manifest, DeploymentPlanSHA256: planDigest, DeploymentPlan: &plan,
-	}
-	if platform == "windows" {
-		compatibility := windowsopenssh.CompatibilityMetadata()
-		index.OpenSSHPackageID, index.OpenSSHApprovedVersion = compatibility.PackageID, compatibility.ApprovedVersion
-		index.TestedWindowsBuilds, index.Stability, index.NativeTested = compatibility.TestedWindowsBuilds, "stable", true
-	}
+	index := signedIndex(t, version, body, edit)
+	target := index.Targets[0]
+	asset := target.AssetName
 	custom, err := json.Marshal(map[string]any{"schema": "paperboat.tuf-asset/v1", "kind": "github-release-asset", "version": version,
-		"platform": platform, "architecture": architecture, "format": format, "asset_name": asset, "repository": "example/paperboat",
-		"url": download, "sha256": digest, "length": len(body), "release_index": index})
+		"platform": index.Platform, "architecture": index.Architecture, "format": index.BinaryFormat, "asset_name": asset,
+		"repository": target.Repository, "url": target.DownloadURL, "sha256": target.SHA256, "length": target.Length, "release_index": index})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,9 +143,44 @@ func signedRepository(t *testing.T, version string, body []byte, edit func(*rele
 		"/tuf/metadata/timestamp.json":                                  encoded["timestamp"],
 		"/tuf/metadata/1.snapshot.json":                                 encoded["snapshot"],
 		"/tuf/metadata/1.targets.json":                                  encoded["targets"],
-		"/tuf/targets/" + digest + "." + asset:                          body,
+		"/tuf/targets/" + target.SHA256 + "." + asset:                   body,
 		"/example/paperboat/releases/download/" + version + "/" + asset: body,
 	}
+}
+
+// signedIndex is a valid signed release index of version whose pb target (this platform) is body, in an active
+// rollout; edit changes it before its plan digest is taken.
+func signedIndex(t *testing.T, version string, body []byte, edit func(*releaseindex.Index)) releaseindex.Index {
+	t.Helper()
+	platform, architecture := runtime.GOOS, runtime.GOARCH
+	asset := releaseindex.AssetName(platform, architecture)
+	format := map[string]string{"linux": "elf", "darwin": "macho", "windows": "pe"}[platform]
+	sum := sha256.Sum256(body)
+	digest, manifest := hex.EncodeToString(sum[:]), strings.Repeat("b", 64)
+	plan, err := releasepolicy.Default(version, manifest, 1, "routine", "release-"+version, []releasepolicy.PlatformTarget{{Platform: platform, Architecture: architecture}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	download := "https://github.com/example/paperboat/releases/download/" + version + "/" + asset
+	index := releaseindex.Index{
+		Schema: releaseindex.SchemaV1, ReleaseID: "rel_" + version, Version: version, Channel: "stable", Severity: "routine",
+		CreatedAt: time.Now().UTC(), Platform: platform, Architecture: architecture, BinaryFormat: format,
+		Targets:     []releaseindex.Target{{Component: "pb", TargetPath: asset, AssetName: asset, Repository: "example/paperboat", DownloadURL: download, SHA256: digest, Length: int64(len(body)), Platform: platform, Architecture: architecture, BinaryFormat: format}},
+		HostdAPIMin: 1, HostdAPIMax: 2, RuntimeAPIMin: 1, RuntimeAPIMax: 2, RolloutPolicyRevision: plan.PolicyRevision,
+		ManifestSHA256: manifest, DeploymentPlan: &plan,
+	}
+	if platform == "windows" {
+		compatibility := windowsopenssh.CompatibilityMetadata()
+		index.OpenSSHPackageID, index.OpenSSHApprovedVersion = compatibility.PackageID, compatibility.ApprovedVersion
+		index.TestedWindowsBuilds, index.Stability, index.NativeTested = compatibility.TestedWindowsBuilds, "stable", true
+	}
+	if edit != nil {
+		edit(&index)
+	}
+	if index.DeploymentPlanSHA256, err = index.DeploymentPlan.PlanSHA256(); err != nil {
+		t.Fatal(err)
+	}
+	return index
 }
 
 // The real signed-proof import, of a garbage file and of a valid bundle, leaves the folder that holds the binary as
@@ -208,14 +217,21 @@ func TestApplySuppliedBundleRealImportLeavesTheBinaryFolderAlone(t *testing.T) {
 	h.waitExit()
 }
 
-// A bundle whose own signed rollout is paused or quarantined (or revoked) is refused, even forced, before the binary
-// changes: an offline bundle is no way around a withdrawn release.
+// A bundle whose own signed index withdraws its release (rollout paused or quarantined, release revoked, its version
+// on the revoked list) is refused as withdrawn, even forced, before the binary changes: an offline bundle is no way
+// around a withdrawn release.
 func TestApplySuppliedBundleRefusesAWithdrawnRelease(t *testing.T) {
-	for _, state := range []string{releasepolicy.RolloutStatePaused, releasepolicy.RolloutStateQuarantined} {
-		t.Run(state, func(t *testing.T) {
+	for name, edit := range map[string]func(*releaseindex.Index){
+		"paused": func(index *releaseindex.Index) { index.DeploymentPlan.RolloutState = releasepolicy.RolloutStatePaused },
+		"quarantined": func(index *releaseindex.Index) {
+			index.DeploymentPlan.RolloutState = releasepolicy.RolloutStateQuarantined
+		},
+		"revoked":          func(index *releaseindex.Index) { index.Revoked = true },
+		"revoked versions": func(index *releaseindex.Index) { index.RevokedVersions = []string{index.Version} },
+	} {
+		t.Run(name, func(t *testing.T) {
 			h := setup(t, oldVersion)
-			bundle := signedBundle(t, newVersion, []byte("withdrawn binary"), func(plan *releasepolicy.Plan) { plan.RolloutState = state })
-			h.refuse(bundle, true, ErrReleaseWithdrawn)
+			h.refuse(signedBundle(t, newVersion, []byte("withdrawn binary"), edit), true, ErrReleaseWithdrawn)
 		})
 	}
 }

@@ -28,8 +28,8 @@ var importBundle = bootstrap.ImportUpdateBundle
 // is checked against this machine's own TUF state and floors, under the apply lock, with no network
 // (bootstrap.ImportUpdateBundle binds the artifact to the signed length and digest); the artifact is then staged and
 // verified exactly like a download (stage: length, digest, format, native signature; requireVersion). A release its
-// signed rollout no longer offers (offered: paused, quarantined, revoked) is refused. force installs a release that
-// is not newer; it never skips a check. Recorded as a release (source ""): a rollback marks it bad.
+// signed index withdraws (Index.AvailableForNewInstall: paused, quarantined, revoked) is refused. force installs a
+// release that is not newer; it never skips a check. Recorded as a release (source ""): a rollback marks it bad.
 func (u *Updater) stageBundle(ctx context.Context, path string, force bool, dir string) (candidate, error) {
 	// A supplied build's custody first (openSupplied: clean absolute path, no link, root-held folders, owner, mode),
 	// on a handle opened without blocking: a pipe or device is refused here, and the import that opens the name again
@@ -63,11 +63,15 @@ func (u *Updater) stageBundle(ctx context.Context, path string, force bool, dir 
 		}
 		return candidate{}, fmt.Errorf("%w: its signed proof does not verify: %w", ErrInvalidSupplied, withoutPath(err))
 	}
+	// The signed global stops first (the rule online updates apply), so a withdrawn release is refused as withdrawn.
+	if !verified.Index.AvailableForNewInstall(u.now()) {
+		return candidate{}, ErrReleaseWithdrawn
+	}
 	release, ok := releaseFromIndex(verified.Index)
-	if !ok || validRelease(release) != nil || !activeVersionPermitted(verified.Index, release.Version) {
+	if !ok || validRelease(release) != nil {
 		return candidate{}, ErrInvalidRelease
 	}
-	if !offered(verified.Index, u.now()) {
+	if !activeVersionPermitted(verified.Index, release.Version) {
 		return candidate{}, ErrReleaseWithdrawn
 	}
 	if !force && (release.Version == u.deps.Version || validVersion(u.deps.Version) && compareVersion(release.Version, u.deps.Version) <= 0) {
