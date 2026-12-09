@@ -100,7 +100,7 @@ export const teleport: Product = {
     },
     {
       title: "Recording and sharing on Free",
-      body: "Terminal recordings and live sharing are on every plan. Teleport offers session joining in Enterprise.",
+      body: "Terminal and exec recordings and live sharing are on every plan. Teleport offers session joining in Enterprise.",
     },
     {
       title: "Public previews and tunnels",
@@ -200,7 +200,7 @@ export const teleport: Product = {
   faq: [
     {
       q: "Does Paperboat record sessions like Teleport?",
-      a: "Yes, on every plan. Terminal recordings stay encrypted on the machine and replay in the console or the terminal. Team adds recording by rule and an archive in your own S3 bucket. Teleport also records Kubernetes, desktop and database sessions.",
+      a: "Yes, on every plan. Terminal and exec recordings stay encrypted on the machine and replay in the console or the terminal. Team adds recording by rule and an archive in your own S3 bucket. Teleport also records Kubernetes, desktop and database sessions.",
     },
     {
       q: "Can Paperboat replace Teleport for Kubernetes and databases?",
