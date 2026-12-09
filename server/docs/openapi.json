@@ -17163,7 +17163,9 @@
         "required": [
           "kind",
           "url",
-          "pending"
+          "pending",
+          "include_flows",
+          "flows_pending"
         ],
         "description": "A SIEM destination of the team audit log (PLAN F19-10). Credentials are never returned.",
         "properties": {
@@ -17209,6 +17211,14 @@
             "type": "integer",
             "description": "Events not delivered yet."
           },
+          "include_flows": {
+            "type": "boolean",
+            "description": "Also streams the team's final network flow rows (lines with \"log\":\"flow\")."
+          },
+          "flows_pending": {
+            "type": "integer",
+            "description": "Final flow rows not delivered yet; 0 while include_flows is off."
+          },
           "signing_secret": {
             "type": "string",
             "description": "HTTPS only, returned once when created."
@@ -17248,6 +17258,10 @@
           },
           "secret_access_key": {
             "type": "string"
+          },
+          "include_flows": {
+            "type": "boolean",
+            "description": "Also stream network flows. Turning it on starts at the current end of the flow log (no replay); omitted turns it off."
           }
         }
       },

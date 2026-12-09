@@ -14286,6 +14286,10 @@ export interface components {
             failing_since?: string;
             /** @description Events not delivered yet. */
             pending: number;
+            /** @description Also streams the team's final network flow rows (lines with "log":"flow"). */
+            include_flows: boolean;
+            /** @description Final flow rows not delivered yet; 0 while include_flows is off. */
+            flows_pending: number;
             /** @description HTTPS only, returned once when created. */
             signing_secret?: string;
         };
@@ -14299,6 +14303,8 @@ export interface components {
             prefix?: string;
             access_key_id?: string;
             secret_access_key?: string;
+            /** @description Also stream network flows. Turning it on starts at the current end of the flow log (no replay); omitted turns it off. */
+            include_flows?: boolean;
         };
         AccountDeletionRequest: {
             /** @description The account email, typed to confirm. */
