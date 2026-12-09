@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
@@ -45,7 +46,7 @@ func (a *Authority) applyRegionalCandidates(ctx context.Context, token string, r
 		return regionalRefused("the set is not a bounded signed token")
 	}
 	decode := func(s string) ([]byte, error) {
-		b, e := base64.RawURLEncoding.Strict().DecodeString(s)
+		b, e := base64url.Decode(s)
 		if e != nil || base64.RawURLEncoding.EncodeToString(b) != s {
 			return nil, regionalRefused("the set is not canonical base64")
 		}

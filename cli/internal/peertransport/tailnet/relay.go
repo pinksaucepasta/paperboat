@@ -26,6 +26,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 	"github.com/pinksaucepasta/paperboat/relay/nodetls"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
@@ -200,14 +201,14 @@ func (a *Authority) verifyRelayGrant(ctx context.Context, token string, cfg Netw
 	if len(parts) != 3 || len(token) > MaxConfigurationBytes {
 		return g, nil, ErrAuthority
 	}
-	header, err := base64.RawURLEncoding.Strict().DecodeString(parts[0])
+	header, err := base64url.Decode(parts[0])
 	var h struct {
 		KeyID string `json:"kid"`
 	}
 	if err != nil || json.Unmarshal(header, &h) != nil {
 		return g, nil, ErrAuthority
 	}
-	body, err := base64.RawURLEncoding.Strict().DecodeString(parts[1])
+	body, err := base64url.Decode(parts[1])
 	if err != nil || peernetwork.DecodeSigned(body, &g) != nil {
 		return peernetwork.RelayGrant{}, nil, ErrAuthority
 	}
@@ -273,7 +274,7 @@ func meshControlPeers(g peernetwork.RelayGrant, cfg NetworkConfiguration) []key.
 }
 
 func mustDecodeRelaySignature(s string) []byte {
-	b, _ := base64.RawURLEncoding.Strict().DecodeString(s)
+	b, _ := base64url.Decode(s)
 	return b
 }
 

@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/trustedkeys"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
 )
 
@@ -98,7 +99,7 @@ func approveEndpoint(ctx context.Context, request ApprovalRequest, wantRole endp
 	if selectedRole != wantRole {
 		return Result{}, ErrInvalid
 	}
-	quic, quicErr := base64.RawURLEncoding.Strict().DecodeString(selected.QUICPublicKey)
+	quic, quicErr := base64url.Decode(selected.QUICPublicKey)
 	if quicErr != nil || len(quic) != ed25519.PublicKeySize || base64.RawURLEncoding.EncodeToString(quic) != selected.QUICPublicKey || allZero(quic) {
 		clear(quic)
 		return Result{}, ErrInvalid

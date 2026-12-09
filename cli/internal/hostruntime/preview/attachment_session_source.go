@@ -24,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -363,7 +364,7 @@ func (s *MachineAttachmentSessionSource) AcquirePrivateAccessCarrier(ctx context
 	if s == nil || ctx == nil || admission.AccountID == "" || admission.MachineID == "" || admission.TunnelID == "" || admission.CarrierConnectorID == "" || admission.CarrierSessionID == "" || admission.ProcessGeneration == 0 || admission.ConfigGeneration == 0 || admission.EdgeNodeID == "" || admission.EdgeProcessEpoch == "" || len(admission.EdgeEndpoints) == 0 || !admission.ExpiresAt.After(s.clock().UTC()) {
 		return AttachmentSession{}, ErrMachineAttachmentSessionInvalid
 	}
-	publicKey, decodeErr := base64.RawURLEncoding.Strict().DecodeString(admission.AccessorPublicKey)
+	publicKey, decodeErr := base64url.Decode(admission.AccessorPublicKey)
 	thumbprint, thumbErr := connectorprotocol.IdentityThumbprint(publicKey)
 	if decodeErr != nil || thumbErr != nil || thumbprint != admission.AccessorThumbprint {
 		return AttachmentSession{}, ErrMachineAttachmentSessionInvalid

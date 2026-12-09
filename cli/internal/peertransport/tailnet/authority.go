@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -265,7 +266,7 @@ func publicKey(value string) (key.NodePublic, error) {
 
 func validatePublicKey(value string) (key.NodePublic, error) {
 	var result key.NodePublic
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(value)
+	raw, err := base64url.Decode(value)
 	if err != nil || len(raw) != 32 || base64.RawURLEncoding.EncodeToString(raw) != value {
 		return result, ErrAuthority
 	}
@@ -299,7 +300,7 @@ func (a *Authority) verify(ctx context.Context, token string, now time.Time, res
 		return cfg, "", refused("configuration has %d parts, not 3", len(parts))
 	}
 	decode := func(s string) ([]byte, error) {
-		b, e := base64.RawURLEncoding.Strict().DecodeString(s)
+		b, e := base64url.Decode(s)
 		if e != nil || base64.RawURLEncoding.EncodeToString(b) != s {
 			return nil, ErrAuthority
 		}

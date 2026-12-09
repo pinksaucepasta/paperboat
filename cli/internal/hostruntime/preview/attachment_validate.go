@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 func validateAttachmentTarget(target LeaseTarget) error {
@@ -70,7 +71,7 @@ func validMachineIdentityPublicKey(value string) bool {
 	if value == "" {
 		return false
 	}
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(value)
+	decoded, err := base64url.Decode(value)
 	return err == nil && len(decoded) == ed25519.PublicKeySize && base64.RawURLEncoding.EncodeToString(decoded) == value
 }
 
@@ -79,7 +80,7 @@ func validMachineIdentityThumbprint(value string) bool {
 	if !strings.HasPrefix(value, prefix) || len(value) != len(prefix)+sha256.Size*4/3+1 {
 		return false
 	}
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(strings.TrimPrefix(value, prefix))
+	decoded, err := base64url.Decode(strings.TrimPrefix(value, prefix))
 	return err == nil && len(decoded) == sha256.Size && base64.RawURLEncoding.EncodeToString(decoded) == strings.TrimPrefix(value, prefix)
 }
 

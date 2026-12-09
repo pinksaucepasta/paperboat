@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -75,8 +76,12 @@ func TestPrivateHTTP3RefusalsRecordOneDenial(t *testing.T) {
 		{"request ended", http.MethodConnect, valid, nil, currentReturns(time.Time{}, context.Canceled), http.StatusForbidden, nil},
 	}
 	// The same header bytes spelled non-canonically (a CR/LF, a flipped unused trailing bit) are refused.
-	for _, header := range base64urltest.NonCanonical(valid) {
-		cases = append(cases, refusal{"non-canonical header " + header[len(header)-1:], http.MethodConnect, header, nil, nil, http.StatusForbidden, []string{"private_http/header_invalid"}})
+	headers := base64urltest.NonCanonical(valid)
+	if len(headers) != 2 {
+		t.Fatalf("header has no unused trailing bits: %d variants", len(headers))
+	}
+	for i, header := range headers {
+		cases = append(cases, refusal{"non-canonical header " + strconv.Itoa(i), http.MethodConnect, header, nil, nil, http.StatusForbidden, []string{"private_http/header_invalid"}})
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

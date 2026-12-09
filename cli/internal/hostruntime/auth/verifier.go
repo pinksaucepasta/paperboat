@@ -276,7 +276,7 @@ func validBrowserPublicKeyDigest(value string) bool {
 	if len(value) != 43 {
 		return false
 	}
-	digest, err := base64.RawURLEncoding.Strict().DecodeString(value)
+	digest, err := base64url.Decode(value)
 	return err == nil && len(digest) == 32 && base64.RawURLEncoding.EncodeToString(digest) == value
 }
 

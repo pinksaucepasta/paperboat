@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -415,7 +416,7 @@ func previewLeaseETag(id, etag string) (int64, error) {
 	if len(parts) != 4 || parts[0] != "ptv1" || parts[1] != "preview_lease" {
 		return 0, fmt.Errorf("%w: lease ETag has the wrong resource", ErrPreviewLeaseInvalid)
 	}
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(parts[2])
+	decoded, err := base64url.Decode(parts[2])
 	if err != nil || string(decoded) != id || base64.RawURLEncoding.EncodeToString(decoded) != parts[2] {
 		return 0, fmt.Errorf("%w: lease ETag does not match the resource", ErrPreviewLeaseInvalid)
 	}

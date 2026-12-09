@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/identitybootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/trustedkeys"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
 )
@@ -151,7 +152,7 @@ func resolve(ctx context.Context, request Request, localOnly bool) (Authority, e
 		clear(localState.Raw)
 		return fail(ErrInvalid)
 	}
-	documentRaw, decodeErr := base64.RawURLEncoding.Strict().DecodeString(localDocument.Certificate)
+	documentRaw, decodeErr := base64url.Decode(localDocument.Certificate)
 	localFingerprint := sha256.Sum256(localState.Raw)
 	local, verifyErr := endpointidentity.VerifyWithTrustedKey(localState.Raw, localDocument.KeyID, trusted, endpointidentity.Expected{AccountID: request.AccountID, Role: endpointidentity.RoleCLI, EndpointID: request.CLIClientSessionID, Generation: 1}, request.Now.UTC())
 	valid := decodeErr == nil && base64.RawURLEncoding.EncodeToString(documentRaw) == localDocument.Certificate && bytes.Equal(documentRaw, localState.Raw) && verifyErr == nil &&
@@ -178,7 +179,7 @@ func resolve(ctx context.Context, request Request, localOnly bool) (Authority, e
 		clear(localState.Raw)
 		return fail(ErrInvalid)
 	}
-	machineRaw, decodeErr := base64.RawURLEncoding.Strict().DecodeString(document.Certificate)
+	machineRaw, decodeErr := base64url.Decode(document.Certificate)
 	machineFingerprint := sha256.Sum256(machineRaw)
 	machine, verifyErr := endpointidentity.Verify(machineRaw, machineKey.PublicKey, endpointidentity.Expected{AccountID: request.AccountID, Role: endpointidentity.RoleMachine, EndpointID: request.MachineID, Generation: request.MachineGeneration}, request.Now.UTC())
 	if decodeErr != nil || base64.RawURLEncoding.EncodeToString(machineRaw) != document.Certificate || verifyErr != nil || document.Version != 1 || document.AccountID != request.AccountID || document.KeyID != machineKey.KeyID || document.EndpointID != request.MachineID || document.Role != "machine" || document.Generation != request.MachineGeneration || document.Serial != machine.Claims.Serial || document.IssuedAt != machine.Claims.IssuedAt.Format(time.RFC3339) || document.ExpiresAt != machine.Claims.ExpiresAt.Format(time.RFC3339) || document.CertificateFingerprint != hex.EncodeToString(machineFingerprint[:]) {
