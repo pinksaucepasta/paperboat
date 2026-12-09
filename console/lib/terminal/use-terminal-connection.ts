@@ -224,6 +224,10 @@ export function useTerminalConnection({
   const ackSequenceRef = useRef("0")
   const pendingAckRef = useRef<{ connectionID: string; next: string; sending: boolean } | null>(null)
   const displaySequenceRef = useRef<string | null>(null)
+  // The host's size as of displaySequenceRef (attach screens and size changes in the output), and the end of a
+  // resumed reattach's replay still to come (the page's own fit and size offers wait for it).
+  const hostSizeRef = useRef<{ columns: number; rows: number } | null>(null)
+  const replayEndRef = useRef<string | null>(null)
   const reconnectTimerRef = useRef<number | undefined>(undefined)
   const resizeTimerRef = useRef<number | undefined>(undefined)
   const ticketAbortRef = useRef<AbortController | null>(null)
@@ -261,7 +265,7 @@ export function useTerminalConnection({
   const offerSize = useCallback(() => {
     const browser = apiRef.current
     const terminal = terminalRef.current
-    if (!browser || !terminal || !connectionIDRef.current || phaseRef.current !== "attached" || roleRef.current === "viewer") return
+    if (!browser || !terminal || !connectionIDRef.current || phaseRef.current !== "attached" || roleRef.current === "viewer" || replayEndRef.current !== null) return
     void browser.resize(connectionIDRef.current, terminal.cols, terminal.rows).catch(() => undefined)
   }, [])
 
@@ -495,7 +499,7 @@ export function useTerminalConnection({
       if (receiptInsertion) receiptInsertion.sends.push(sent)
     }
     const fit = () => {
-      if (!terminal || !host.isConnected) return
+      if (!terminal || !host.isConnected || replayEndRef.current !== null) return
       const style = getComputedStyle(host)
       const cellWidth = Number.parseFloat(style.getPropertyValue("--term-cell-width"))
       const rowHeight = Number.parseFloat(style.getPropertyValue("--term-row-height"))
@@ -864,7 +868,7 @@ export function useTerminalConnection({
         const { columns, rows } = event
         try {
           // A resumed reattach keeps the screen: the output it missed follows as output events from its sequence.
-          applyAttachedScreen(event, (screen, sequence) => {
+          replayEndRef.current = applyAttachedScreen(event, hostSizeRef.current ?? { columns, rows }, displaySequenceRef.current, terminal, (screen, sequence) => {
             const screenSequence = normalizeSequence(sequence)
             // The host's screen is authoritative on every attach: it replaces the whole terminal, so partial
             // escape sequences, scrollback and the cells of the old screen cannot leak across attachments.
@@ -877,6 +881,7 @@ export function useTerminalConnection({
             // The renderer still holds the rows it drew for the old screen and reuses them by position: a resize
             // makes it rebuild every row (the terminal is empty here).
             terminal.resize(columns, rows)
+            hostSizeRef.current = { columns, rows }
             writeTerminal(paletteSequence(themeRef.current))
             writeTerminal(screen)
             displaySequenceRef.current = screenSequence
@@ -930,12 +935,20 @@ export function useTerminalConnection({
           if (event.channel === 2) {
             const geometry = /^\x1b\[8;([1-9]\d{0,2});([1-9]\d{0,2})t$/.exec(new TextDecoder().decode(data))
             if (!geometry || Number(geometry[1]) > 200 || Number(geometry[2]) > 500) throw new Error("invalid geometry")
-            terminal?.resize(Number(geometry[2]), Number(geometry[1]))
+            hostSizeRef.current = { columns: Number(geometry[2]), rows: Number(geometry[1]) }
+            terminal?.resize(hostSizeRef.current.columns, hostSizeRef.current.rows)
           } else if (data.byteLength) {
             writeTerminal(data)
           }
           displaySequenceRef.current = next
           acknowledge(connectionID, next)
+          if (replayEndRef.current !== null && compareSequence(next, replayEndRef.current) >= 0) {
+            replayEndRef.current = null // the replay is drawn at the host's size; now the page fits and offers its own
+            if (roleRef.current !== "viewer") {
+              fitRef.current?.()
+              offerSize()
+            }
+          }
         } catch {
           setError("The output could not be displayed. Restoring the current screen.")
           dropConnection(connectionID)
