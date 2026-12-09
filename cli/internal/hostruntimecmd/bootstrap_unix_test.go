@@ -149,7 +149,7 @@ func TestRestartEnrolledHostWaitsForHostReady(t *testing.T) {
 	var ops []string
 	statuses := 0
 	adminCall = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
-		ops = append(ops, request.Op)
+		ops = append(ops, string(request.Op))
 		if request.Op == adminapi.OpStatus {
 			statuses++
 			result, _ := json.Marshal(adminapi.Status{HostReady: statuses == 2})
@@ -160,7 +160,7 @@ func TestRestartEnrolledHostWaitsForHostReady(t *testing.T) {
 	if err := restartEnrolledHost(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(ops, ",") != adminapi.OpRestartHost+","+adminapi.OpStatus+","+adminapi.OpStatus {
+	if strings.Join(ops, ",") != string(adminapi.OpRestartHost+","+adminapi.OpStatus+","+adminapi.OpStatus) {
 		t.Fatalf("ops = %v", ops)
 	}
 	adminCall = func(context.Context, adminapi.Request) (adminapi.Response, error) {
