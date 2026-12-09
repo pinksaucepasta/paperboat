@@ -106,6 +106,26 @@ func TestRollbackOfAnUpdaterCapturedBetweenRestartsFinishes(t *testing.T) {
 	if got := control.snapshot(); !got.Running || !got.Enabled {
 		t.Fatalf("updater after rollback: %+v", got)
 	}
+	// The same rollback with an updater that will not start is not finished (Hydrogen review: an install or repair
+	// rollback has no replacement proof, so the updater's own is the only one).
+	exits := &exitsAtOnceUpdater{fakeTransactionalComponent: newRestoredFake(UpdaterKind, false)}
+	exits.fail["start"] = errors.New("will not start")
+	manager = &LifecycleManager{components: []TransactionalComponent{exits}}
+	baseline.Definition = nil
+	journal.Before = []NativeComponentStatus{baseline}
+	if _, err := manager.rollbackKeeping(context.Background(), journal, ""); !errors.Is(err, ErrLifecycleUncertain) {
+		t.Fatalf("a rollback that left the enabled updater down: err = %v", err)
+	}
+}
+
+// exitsAtOnceUpdater runs whenever it is enabled; its restore starts a process that exits at once.
+type exitsAtOnceUpdater struct{ *fakeTransactionalComponent }
+
+func (*exitsAtOnceUpdater) RunsWhenEnabled() bool { return true }
+
+func (u *exitsAtOnceUpdater) Restore(ctx context.Context, status NativeComponentStatus) error {
+	status.Running, status.Ready = false, false
+	return u.fakeTransactionalComponent.Restore(ctx, status)
 }
 
 // A role without RunWhenEnabled is still held to its exact baseline: a restore that leaves it running when the

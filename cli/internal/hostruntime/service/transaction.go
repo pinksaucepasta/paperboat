@@ -599,8 +599,12 @@ func (m *LifecycleManager) rollbackKeeping(ctx context.Context, journal lifecycl
 	}
 	// Only a restore that finished is proven running: after a failed one (the rollback already fails loudly, or the
 	// recovering process ended with its own service) restarting the other roles would act on a state nobody owns.
-	if journal.Operation == lifecycleReplace && joined == nil {
-		joined = m.keepRestoredRunning(ctx, journal, components, self)
+	if joined == nil {
+		mustRun := mustRunAfterRestore
+		if journal.Operation != lifecycleReplace {
+			mustRun = runsWheneverEnabled // only a replacement hands work over; the updater is proven after every restore
+		}
+		joined = m.keepRestoredRunningWhere(ctx, journal, components, self, mustRun)
 	}
 	return finishSelf, joined
 }
@@ -615,8 +619,13 @@ var (
 // mustRunAfterRestore is a role a finished restore leaves running: one that ran in the baseline, and an enabled role
 // that runs whenever it is enabled even when the baseline caught it between two restarts (the updater).
 func mustRunAfterRestore(component TransactionalComponent, before NativeComponentStatus) bool {
+	return before.Running || runsWheneverEnabled(component, before)
+}
+
+// runsWheneverEnabled is an enabled role that Restore starts whatever its baseline run state (the updater).
+func runsWheneverEnabled(component TransactionalComponent, before NativeComponentStatus) bool {
 	runs, ok := component.(runsWhenEnabled)
-	return before.Running || ok && runs.RunsWhenEnabled() && before.Enabled
+	return ok && runs.RunsWhenEnabled() && before.Enabled
 }
 
 // keepRestoredRunning proves every role that ran before the replacement (or runs whenever it is enabled) still runs
@@ -624,6 +633,11 @@ func mustRunAfterRestore(component TransactionalComponent, before NativeComponen
 // exit right after (G-25: the baseline hostd exited 2.4 s after the rollback saw it running and nothing restarted it);
 // a rollback must then fail loudly, never report the previous state back while that role is down.
 func (m *LifecycleManager) keepRestoredRunning(ctx context.Context, journal lifecycleJournal, components map[string]TransactionalComponent, self string) error {
+	return m.keepRestoredRunningWhere(ctx, journal, components, self, mustRunAfterRestore)
+}
+
+// keepRestoredRunningWhere is keepRestoredRunning for the roles mustRun selects.
+func (m *LifecycleManager) keepRestoredRunningWhere(ctx context.Context, journal lifecycleJournal, components map[string]TransactionalComponent, self string, mustRun func(TransactionalComponent, NativeComponentStatus) bool) error {
 	var down []string
 	for attempt := 0; ; attempt++ {
 		down = down[:0]
@@ -631,7 +645,7 @@ func (m *LifecycleManager) keepRestoredRunning(ctx context.Context, journal life
 		for {
 			for index, id := range journal.Order {
 				component := components[id]
-				if component == nil || id == self || !mustRunAfterRestore(component, journal.Before[index]) || contains(down, id) {
+				if component == nil || id == self || !mustRun(component, journal.Before[index]) || contains(down, id) {
 					continue
 				}
 				if status, err := component.Inspect(ctx); err != nil || !status.Running {
