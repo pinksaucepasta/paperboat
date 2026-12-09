@@ -77,7 +77,7 @@ func (u *Updater) stageSupplied(ctx context.Context, path string, force bool, di
 	if err != nil {
 		return candidate{}, err
 	}
-	version, err := u.verifySupplied(ctx, staged, path, force)
+	version, err := u.verifySupplied(ctx, staged, digest, force)
 	if err != nil {
 		os.Remove(staged)
 		return candidate{}, err
@@ -116,12 +116,12 @@ func copySupplied(ctx context.Context, path, dir string) (string, string, error)
 
 // verifySupplied checks the staged copy only and returns the version it reports: executable format, then the native
 // signature (skipped by force, logged), then the version, then the not-newer rule.
-func (u *Updater) verifySupplied(ctx context.Context, staged, path string, force bool) (string, error) {
+func (u *Updater) verifySupplied(ctx context.Context, staged, digest string, force bool) (string, error) {
 	if err := u.deps.Validate(staged, runtime.GOOS, runtime.GOARCH); err != nil {
 		return "", fmt.Errorf("%w: %w", ErrInvalidSupplied, err)
 	}
 	if force {
-		u.deps.Log.Warn("forced update from a supplied file: its native signature is not checked", "path", path)
+		u.deps.Log.Warn("forced update from a supplied file: its native signature is not checked", "sha256", digest)
 	} else if err := u.deps.Verify(ctx, staged, Release{Platform: runtime.GOOS, Architecture: runtime.GOARCH, AuthenticodeSigned: true}); err != nil {
 		return "", fmt.Errorf("%w: its signature is not valid (force installs an unsigned build): %w", ErrInvalidSupplied, err)
 	}

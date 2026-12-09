@@ -18,7 +18,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
 const (
@@ -73,13 +72,7 @@ type harness struct {
 
 func setup(t *testing.T, version string) *harness {
 	t.Helper()
-	t.Setenv(usermode.Env, "1") // statedir trusts files owned by the test user only in user mode
-	if !usermode.Enabled() {
-		t.Skip("needs a non-root test user")
-	}
-	base := t.TempDir()
-	restore := statedir.SetBaseForTest(base, filepath.Join(base, "run"))
-	t.Cleanup(restore)
+	testRoot(t)
 	if err := os.MkdirAll(statedir.UpdateDir(), 0o700); err != nil {
 		t.Fatal(err)
 	}
