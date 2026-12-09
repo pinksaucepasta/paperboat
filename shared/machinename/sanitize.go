@@ -61,7 +61,7 @@ func Sanitize(value string) string {
 
 // FromHostname is the default machine name a computer's host name gives: its first DNS label, sanitized. A host
 // name is qualified ("Zoes-MacBook.local", "build-7.corp.example"); the domain is not part of the computer's name,
-// as in Tailscale (dnsname.SanitizeHostname keeps the first label). A name the user types keeps every label
+// as a Tailscale node's short MagicDNS name is its first label (dnsname.FirstLabel). A name the user types keeps every label
 // (Sanitize): "Zoë's_Build.local" typed is zoes-build-local. Before this a long macOS host name was cut at 63
 // characters after its ".local" had become "-local", leaving "-l" (G-05, 2026-12-08).
 func FromHostname(host string) string {

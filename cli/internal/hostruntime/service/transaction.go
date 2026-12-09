@@ -638,6 +638,15 @@ func (m *LifecycleManager) keepRestoredRunning(ctx context.Context, journal life
 
 // keepRestoredRunningWhere is keepRestoredRunning for the roles mustRun selects.
 func (m *LifecycleManager) keepRestoredRunningWhere(ctx context.Context, journal lifecycleJournal, components map[string]TransactionalComponent, self string, mustRun func(TransactionalComponent, NativeComponentStatus) bool) error {
+	selected := false
+	for index, id := range journal.Order {
+		if component := components[id]; component != nil && id != self && mustRun(component, journal.Before[index]) {
+			selected = true
+		}
+	}
+	if !selected {
+		return nil // nothing to prove: no settle wait on a rollback that leaves every role stopped
+	}
 	var down []string
 	for attempt := 0; ; attempt++ {
 		down = down[:0]
