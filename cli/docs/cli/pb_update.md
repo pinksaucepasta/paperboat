@@ -19,7 +19,7 @@ pb update [flags]
 ```
       --approve string   install the exact downloaded candidate ID after reviewing it
       --force            install now, allowing interruption of work that cannot be preserved
-      --from string      install an executable, package, or verified offline bundle from a local path or HTTPS URL
+      --from string      install a release file from a local path (the Paperboat service verifies it; needs an administrator)
   -h, --help             help for update
       --json             print JSON
   -y, --yes              install without asking
