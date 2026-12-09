@@ -4016,26 +4016,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/teams/{team_id}/activity": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List recent administrative team activity
-         * @description Rechecks current authorization on every page. Only the active owner or an active admin may read metadata retained for 90 days. Actions omit the stored team. prefix.
-         */
-        get: operations["team_activity"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/teams/{team_id}/actions": {
         parameters: {
             query?: never;
@@ -12080,21 +12060,6 @@ export interface components {
             /** @description The viewer's role in the team. */
             my_role?: string;
         };
-        TeamActivityItem: {
-            id: string;
-            actor_account: string;
-            /** @description Stored team. prefix removed. */
-            action: string;
-            /** Format: date-time */
-            created_at: string;
-            /** @description Allowlisted administrative metadata only; maximum encoded size 4096 bytes. Never contains terminal, file, or ENV contents. */
-            metadata: Record<string, never>;
-        };
-        TeamActivityPage: {
-            items: components["schemas"]["TeamActivityItem"][];
-            /** @description Opaque team-scoped cursor; empty when no later page exists. */
-            next_cursor: string;
-        };
         TeamCreateRequest: {
             operation_id: string;
             team_id: string;
@@ -14061,6 +14026,13 @@ export interface components {
             /** @description personal:<account> or team:<team>. */
             workspace: string;
             action: string;
+            /**
+             * @description Where the action is filed (server/internal/audit/catalog.go); other for a type the catalog does not name.
+             * @enum {string}
+             */
+            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "billing" | "support" | "other";
+            /** @description What happened, as the middle of a sentence: <actor> <phrase> <target>. */
+            phrase: string;
             actor: {
                 /** @enum {string} */
                 kind: "user" | "api_token" | "recipe" | "directory" | "operator" | "system" | "deleted_user";
@@ -14095,6 +14067,8 @@ export interface components {
         ActivityPage: {
             items: components["schemas"]["ActivityEvent"][];
             next_cursor?: string;
+            /** @description How many days this workspace keeps its events on its plan. */
+            retention_days: number;
         };
         ResourceBandwidthPathTotal: {
             /** @enum {string} */
@@ -24848,39 +24822,6 @@ export interface operations {
             412: components["responses"]["Error"];
         };
     };
-    team_activity: {
-        parameters: {
-            query?: {
-                /** @description Opaque cursor returned by the preceding page. */
-                cursor?: string;
-                /** @description Defaults to 50. */
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                team_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Bounded activity page. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["TeamActivityPage"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-        };
-    };
     team_mutate: {
         parameters: {
             query?: never;
@@ -33723,7 +33664,7 @@ export interface operations {
             query?: {
                 workspace?: string;
                 machine_id?: string;
-                area?: string;
+                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "billing" | "support" | "other";
                 q?: string;
                 cursor?: string;
                 limit?: number;
@@ -33762,7 +33703,7 @@ export interface operations {
             query: {
                 workspace?: string;
                 machine_id?: string;
-                area?: string;
+                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "billing" | "support" | "other";
                 q?: string;
                 actor?: string;
                 action?: string;

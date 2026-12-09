@@ -9191,58 +9191,6 @@
           "machine_count"
         ]
       },
-      "TeamActivityItem": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "id",
-          "actor_account",
-          "action",
-          "created_at",
-          "metadata"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "actor_account": {
-            "type": "string"
-          },
-          "action": {
-            "type": "string",
-            "description": "Stored team. prefix removed."
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "metadata": {
-            "type": "object",
-            "description": "Allowlisted administrative metadata only; maximum encoded size 4096 bytes. Never contains terminal, file, or ENV contents."
-          }
-        }
-      },
-      "TeamActivityPage": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "items",
-          "next_cursor"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "maxItems": 200,
-            "items": {
-              "$ref": "#/components/schemas/TeamActivityItem"
-            }
-          },
-          "next_cursor": {
-            "type": "string",
-            "description": "Opaque team-scoped cursor; empty when no later page exists."
-          }
-        }
-      },
       "TeamCreateRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -16374,6 +16322,26 @@
           "action": {
             "type": "string"
           },
+          "area": {
+            "type": "string",
+            "enum": [
+              "account",
+              "machines",
+              "sessions",
+              "network",
+              "files",
+              "environment",
+              "team",
+              "billing",
+              "support",
+              "other"
+            ],
+            "description": "Where the action is filed (server/internal/audit/catalog.go); other for a type the catalog does not name."
+          },
+          "phrase": {
+            "type": "string",
+            "description": "What happened, as the middle of a sentence: <actor> <phrase> <target>."
+          },
           "actor": {
             "type": "object",
             "additionalProperties": false,
@@ -16476,6 +16444,8 @@
           "occurred_at",
           "workspace",
           "action",
+          "area",
+          "phrase",
           "actor",
           "target",
           "result",
@@ -16494,10 +16464,16 @@
           },
           "next_cursor": {
             "type": "string"
+          },
+          "retention_days": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many days this workspace keeps its events on its plan."
           }
         },
         "required": [
-          "items"
+          "items",
+          "retention_days"
         ]
       },
       "ResourceBandwidthPathTotal": {
@@ -40051,89 +40027,6 @@
         ]
       }
     },
-    "/v1/teams/{team_id}/activity": {
-      "get": {
-        "operationId": "team_activity",
-        "summary": "List recent administrative team activity",
-        "description": "Rechecks current authorization on every page. Only the active owner or an active admin may read metadata retained for 90 days. Actions omit the stored team. prefix.",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:read"
-        ],
-        "parameters": [
-          {
-            "name": "team_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "required": false,
-            "description": "Opaque cursor returned by the preceding page.",
-            "schema": {
-              "type": "string",
-              "maxLength": 512
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "description": "Defaults to 50.",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 50
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Bounded activity page.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/TeamActivityPage"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/v1/teams/{team_id}/actions": {
       "post": {
         "operationId": "team_mutate",
@@ -56985,7 +56878,19 @@
             "required": false,
             "schema": {
               "type": "string",
-              "description": "Comma-separated machine, terminal, preview, tunnel, file, environment, config, team, share, account."
+              "enum": [
+                "account",
+                "machines",
+                "sessions",
+                "network",
+                "files",
+                "environment",
+                "team",
+                "billing",
+                "support",
+                "other"
+              ],
+              "description": "One area; other is every action the catalog does not name."
             }
           },
           {
@@ -57033,8 +56938,8 @@
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128,
-              "description": "Exact action or a dotted prefix (team matches team.*)."
+              "maxLength": 2600,
+              "description": "Comma-separated, at most 20: each an exact action or a dotted prefix (team matches team.*)."
             }
           },
           {
@@ -57153,7 +57058,19 @@
             "required": false,
             "schema": {
               "type": "string",
-              "description": "Comma-separated machine, terminal, preview, tunnel, file, environment, config, team, share, account."
+              "enum": [
+                "account",
+                "machines",
+                "sessions",
+                "network",
+                "files",
+                "environment",
+                "team",
+                "billing",
+                "support",
+                "other"
+              ],
+              "description": "One area; other is every action the catalog does not name."
             }
           },
           {
@@ -57181,8 +57098,8 @@
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128,
-              "description": "Exact action or a dotted prefix (team matches team.*)."
+              "maxLength": 2600,
+              "description": "Comma-separated, at most 20: each an exact action or a dotted prefix (team matches team.*)."
             }
           },
           {

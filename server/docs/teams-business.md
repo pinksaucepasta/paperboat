@@ -127,7 +127,9 @@ The same shape in the API, the export and the stream:
 | `id` | Stable event ID. |
 | `occurred_at` | When it happened (UTC, RFC 3339). |
 | `workspace` | `personal:<account>` or `team:<team>`. |
-| `action` | What happened, `<area>.<verb>`, e.g. `team.role`, `user_machine.renamed`, `private_access.denied`. |
+| `action` | What happened, `<namespace>.<verb>`, e.g. `team.role`, `user_machine.renamed`, `private_access.denied`. |
+| `area` | Where the action is filed: `account`, `machines`, `sessions`, `network`, `files`, `environment`, `team`, `billing`, `support`, or `other` for an action the catalog (`server/internal/audit/catalog.go`) does not name. |
+| `phrase` | What happened as the middle of a sentence (`<actor> <phrase> <target>`), from the same catalog. |
 | `actor.kind` | `user`, `api_token` (a user acting through an API token), `recipe` (a machine paired from a recipe acting as its creator), `directory` (directory sync), `operator` (Paperboat staff), `system`. |
 | `actor.id`, `actor.email` | The account and its email when the event happened. |
 | `actor.token_id` | The API token used, when one was. |
@@ -218,9 +220,10 @@ delete one; no event younger than 30 days can be deleted at all.
 ### Search and filter
 
 Query parameters (all optional, each at most once): `actor` (account ID, email or API token ID),
-`action` (exact, or a prefix: `team` matches `team.*`), `target` (resource or machine ID),
+`action` (up to 20, comma-separated; each exact, or a prefix: `team` matches `team.*`), `target` (resource or machine ID),
 `result` (`success`/`denied`), `since` and `until` (RFC 3339), `q` (text in the action, target
-name or actor email), `area`, `machine_id`, `limit` (1–200) and `cursor` (from `next_cursor`).
+name or actor email), `area` (one of the areas above; another value is refused), `machine_id`, `limit` (1–200) and
+`cursor` (from `next_cursor`). Each page also says `retention_days`, how long the workspace keeps its events.
 
 ### Export (Team plan)
 

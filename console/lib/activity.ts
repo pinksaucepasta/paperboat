@@ -23,13 +23,14 @@ export const activityAreas = {
 } as const
 export type ActivityArea = keyof typeof activityAreas
 
+/** The server's area (server/internal/audit/catalog.go) behind each choice. */
 const areaActions: Record<Exclude<ActivityArea, "all">, string> = {
-  machine: "machine",
-  terminal: "terminal",
-  publish: "preview,tunnel,domain",
-  file: "file",
-  environment: "environment,config",
-  team: "team,share",
+  machine: "machines",
+  terminal: "sessions",
+  publish: "network",
+  file: "files",
+  environment: "environment",
+  team: "team",
   account: "account",
 }
 
