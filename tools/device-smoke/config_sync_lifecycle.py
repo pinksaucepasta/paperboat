@@ -307,15 +307,12 @@ class Fixture:
 
 
 def api_token_request(path, method='GET'):
-    secrets = glob.glob(str(CONFIG_DIR / 'credentials/secrets/profile-*-access.secret'))
     if DEVICE:  # DPAPI files, and no config.json until a setting changes
         from bugreport_lifecycle import access_token
         token, server = access_token(), pb_json('config', 'show')['server_url']
-    elif secrets:
-        token = Path(secrets[0]).read_text().strip()
-    else:  # macOS keeps the token in the login keychain
-        from bugreport_lifecycle import keychain_tokens
-        token = next(v for k, v in keychain_tokens().items() if k.startswith('keychain-access'))
+    else:
+        from cli_credential import access_token
+        token = access_token()
     if not DEVICE:
         server = json.loads((CONFIG_DIR / 'config.json').read_text())['server_url']
     request = urllib.request.Request(server + path, method=method, headers={'Authorization': 'Bearer ' + token, 'X-Paperboat-Workspace': 'personal'})

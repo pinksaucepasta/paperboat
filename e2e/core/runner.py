@@ -42,7 +42,7 @@ def plan(tests, ids=None, platforms=None, copies=3, data=None):
     cells = [(tests[test_id], platform, copy)
              for test_id in sorted(ids or tests)
              for platform in tests[test_id].platforms if not platforms or platform in platforms
-             for copy in range(1, copies + 1)]
+             for copy in range(1, plans.copies_of(test_id, copies) + 1)]
     if not cells:
         raise ValueError('the selection has no cells')
     return longest_first(cells, data)

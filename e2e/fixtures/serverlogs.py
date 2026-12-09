@@ -4,6 +4,7 @@ node."""
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import time
 
 from e2e.core import verdict as V
@@ -57,6 +58,14 @@ def _fetch(path, arguments, environment=None):
         data = problem.encode()
     path.write_bytes(data[-LIMIT:])
     return problem, cut_note(data)
+
+
+def server_text(since, until):
+    """(the server log of that window, why it could not be read or None): for a check that counts lines in it."""
+    with tempfile.TemporaryDirectory(prefix='pbe2e-serverlog-') as directory:
+        path = Path(directory) / 'server.log'
+        problem, _ = _fetch(path, ['server-logs', stamp(since - PAD), stamp(until + PAD)])
+        return ('' if problem else path.read_text(errors='replace')), problem
 
 
 def collect(t, directory, since, until, key=''):

@@ -600,6 +600,35 @@ sabotage) and `test_g31k.py` (G-57 registration, step order, claims first, first
 
 
 
+## G-58: the console terminal keeps every line while its edge restarts (one cell per run)
+
+Restarts a **production** edge, under the coordinator's authorization of 2026-12-09: only the edge container the test
+terminal goes through, never a relay, a drain, the database or the server, and once per E2E run: `core/plan.py` marks the
+row `once`, so `e2e plan --copies 3` and `e2e run --copies 3` schedule `G-58 linux #1` only. Not run from a worktree.
+
+    python3 -m e2e run --tests G-58 --platforms linux --copies 1
+
+1. A console terminal on the cell's paired Linux machine (as G-10), attached, echoes. The browser ticket's `edge_node_id`
+   is the session's edge; the controller finds the release region whose edge container carries that node id
+   (`PAPERBOAT_SENTRY_NODE`, the only env line read) on every region of the release config
+   (`E2E_RELEASE_CONFIG`, default `~/.config/paperboat-release/release.json`, shape `deploy/release.example.json`). It
+   refuses (FAIL, nothing restarted) when the ticket names no node, no region runs it, or it is the only edge found.
+2. `for i in $(seq 1 400); do echo "edgeseq-<tag>-$i"; sleep 0.5; done` runs in the shell; the edge's logs
+   (`pbh logs edge --since 30m`) go to `evidence/g58/` first, then `pbh restart edge` on that node, with the page open.
+3. The page is attached again within 120 s; after the printer ends: reconnects and replays grew, `data-terminal-gaps` is
+   0, `el.paperboatTerminalText()` of `.terminal-host` holds `edgeseq-<tag>-1..400` exactly once and in order (the first
+   missing ranges and duplicates are named), a marker typed after the reconnect echoes, no `denied`/`closed`/
+   `transport-error` phase, no 5xx. Only these hooks are read (L7's replay change), so the row fails until that change
+   is deployed.
+4. The edge runs, its `/metrics` says `paperboat_reporting_enabled 1`, and its log since the restart has no control, attach
+   or carrier failure (`deploy/check-edges.sh`'s counts; saved as evidence); every region canary (`history.jsonl` on
+   each vantage host) has a green run started after the restart within 10 min. Red runs in the window are kept in
+   `evidence/g58/canary-blips.json` and noted as caused by this row.
+
+The driver (`browser/g58_edge_term.mjs`) and the body hand over through files in the session's output directory on the
+browser runner: `edge.json` -> `go` -> `printing` -> `restarted` or `abort`. Sabotage `printer-skips` leaves out line 7 and
+must fail. Selftests: `test_g58.py` (refusals, logs before the restart, the exact commands per host, gap reading, one copy).
+
 ## G-19 sweep: every console page loads, throws nothing and does not loop
 
 After its first-session pages, G-19 opens every console route (`browser/sweep.mjs` `ROUTES`: the routes of `console/lib/sections.ts`, the
