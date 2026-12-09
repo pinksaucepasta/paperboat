@@ -48,9 +48,16 @@ func TestEnsureCreatesLayout(t *testing.T) {
 	if err := Ensure(selfRecord()); err != nil {
 		t.Fatal(err)
 	}
+	// Ensure (root's part) leaves user/ empty; UserDirEnsure (the login user's part) fills it.
+	if entries, err := os.ReadDir(UserDir()); err != nil || len(entries) != 0 {
+		t.Fatalf("Ensure wrote inside user/: %v %v", entries, err)
+	}
+	if err := UserDirEnsure(); err != nil {
+		t.Fatal(err)
+	}
 	for path, want := range map[string]os.FileMode{
 		base: 0o755, RootDir(): 0o700, UserDir(): 0o700, ConfigDir(): 0o700, RuntimeDir(): 0o700, LogDir(): 0o700,
-		run: 0o755, filepath.Dir(WorkSocket()): 0o755,
+		run: 0o755, filepath.Dir(WorkSocket()): 0o700,
 	} {
 		if got := mode(t, path); got != want {
 			t.Errorf("%s mode %o, want %o", path, got, want)
@@ -81,6 +88,9 @@ func TestEnsureRefusesLinks(t *testing.T) {
 				t.Fatal(err)
 			}
 			err := Ensure(selfRecord())
+			if err == nil {
+				err = UserDirEnsure()
+			}
 			if err == nil || !strings.Contains(err.Error(), "not a directory") {
 				t.Fatalf("Ensure followed a link at %s: %v", target, err)
 			}
@@ -159,55 +169,109 @@ func TestEnsureOwnershipAsRoot(t *testing.T) {
 	if uid, _ := owner(RootDir()); uid != 5555 {
 		t.Fatalf("foreign root/ was re-owned to %d", uid)
 	}
-	// ChownToUser re-owns what root created under user/, not beyond.
+	// set-user: ChownToUser re-owns the tree by descriptor, never through a link or a hard-linked file.
 	if err := os.Chown(RootDir(), 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteInstall(record); err != nil {
+	outside := filepath.Join(dir, "outside")
+	if err := os.WriteFile(outside, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(ConfigDir(), "credentials", "profile.json")
+	file := filepath.Join(UserDir(), "config", "credentials", "profile.json")
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(file, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := ChownToUser(file); err != nil {
+	if err := os.Symlink(outside, filepath.Join(UserDir(), "config", "link")); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{filepath.Dir(file), file} {
-		if uid, _ := owner(path); uid != 4242 {
-			t.Errorf("%s owned by %d after ChownToUser", path, uid)
+	if err := os.Link(outside, filepath.Join(UserDir(), "config", "hardlink")); err != nil {
+		t.Fatal(err)
+	}
+	next := Install{LoginUser: "other", UID: 4343, GID: 4344}
+	if err := ChownToUser(next); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{UserDir(), filepath.Dir(filepath.Dir(file)), filepath.Dir(file), file, filepath.Dir(WorkSocket())} {
+		if uid, gid := owner(path); uid != 4343 || gid != 4344 {
+			t.Errorf("%s owned by %d:%d after ChownToUser", path, uid, gid)
 		}
 	}
-	if err := ChownToUser(InstallFile()); err == nil {
-		t.Fatal("ChownToUser accepted a path outside user/")
+	if uid, _ := owner(outside); uid != 0 {
+		t.Fatalf("ChownToUser re-owned a file outside user/ through a link (uid %d)", uid)
 	}
 }
 
-func TestUserRelative(t *testing.T) {
-	t.Cleanup(SetBaseForTest("/x/state", "/x/run"))
-	for path, ok := range map[string]bool{
-		"/x/state/user/config/config.json": true,
-		"/x/state/user":                    false,
-		"/x/state/root/install.json":       false,
-		"/x/state/user/../root/a":          false,
-		"relative":                         false,
-	} {
-		if _, err := userRelative(path); (err == nil) != ok {
-			t.Errorf("userRelative(%q) error %v, want ok=%v", path, err, ok)
+func TestUserDirWipeKeepsOnlyWhatIsAsked(t *testing.T) {
+	userModeLayout(t)
+	if err := Ensure(selfRecord()); err != nil {
+		t.Fatal(err)
+	}
+	if err := UserDirEnsure(); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "keep-me")
+	if err := os.WriteFile(outside, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	write := func(rel string) {
+		path := filepath.Join(UserDir(), rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
 		}
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("config/config.json")
+	write("config/credentials/profile.json")
+	write("config/recipe-key.json")
+	write("runtime/machine-identity.json")
+	write("logs/daemon.log")
+	if err := os.Symlink(filepath.Dir(outside), filepath.Join(UserDir(), "runtime", "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := UserDirWipe(SignInPaths()...); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"config/config.json", "config/credentials/profile.json"} {
+		if _, err := os.Stat(filepath.Join(UserDir(), rel)); err != nil {
+			t.Errorf("%s was not kept: %v", rel, err)
+		}
+	}
+	for _, rel := range []string{"config/recipe-key.json", "runtime/machine-identity.json", "logs/daemon.log", "runtime/link"} {
+		if _, err := os.Lstat(filepath.Join(UserDir(), rel)); !os.IsNotExist(err) {
+			t.Errorf("%s survived the wipe: %v", rel, err)
+		}
+	}
+	if _, err := os.Stat(outside); err != nil {
+		t.Fatalf("the wipe followed a link: %v", err)
+	}
+	for _, dir := range []string{ConfigDir(), RuntimeDir(), LogDir()} {
+		if mode(t, dir) != 0o700 {
+			t.Errorf("%s not re-created", dir)
+		}
+	}
+	if err := UserDirWipe(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(UserDir(), "config", "config.json")); !os.IsNotExist(err) {
+		t.Fatal("a full wipe kept the config")
+	}
+	if err := UserDirWipe("../root"); err == nil {
+		t.Fatal("UserDirWipe accepted a kept path outside user/")
 	}
 }
 
-func TestChownToUserNoopWithoutRoot(t *testing.T) {
+func TestBecomeLoginUserWithoutRootDoesNothing(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("checks the non-root path")
 	}
 	t.Cleanup(SetBaseForTest("/nonexistent/state", "/nonexistent/run"))
-	if err := ChownToUser("/somewhere/else"); err != nil {
-		t.Fatalf("ChownToUser without root: %v", err)
+	if err := BecomeLoginUser(); err != nil {
+		t.Fatal(err)
 	}
 }
 
