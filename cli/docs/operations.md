@@ -153,7 +153,9 @@ IDs in one token, verified against the server's JWKS) and refuses an older one t
 service trusts only sets signed for the owner account an administrator confirmed, pinned under its
 administrator-only state: the elevated `pb pair` shows the email and id of the account its install command adds the
 machine to on its server, which must be the build's own or the installed one (`--yes --account <id>` for
-scripts counts only when pb is started from an elevated terminal, never through a UAC prompt), recipe pairing prints the recipe session's account, and
+scripts counts only when pb is started from an elevated terminal, never through a UAC prompt; it trusts whatever
+elevated process started pb: an elevated shell the administrator opened, or, with UAC or Admin Approval Mode off, any
+process, since everything is elevated then), recipe pairing prints the recipe session's account, and
 `pb ssh trust` in an elevated terminal has you sign in afresh and confirm that account. The service itself asks the
 server (its own network settings) and pins only the account that was shown. Until then `pb ssh` to that machine says to run `pb ssh trust`; `pb reset` keeps the account, and
 `pb set --user` or uninstall removes it. A host child that stops sending sets freezes the CA set it last wrote on that
