@@ -84,6 +84,19 @@ func TestAnnounceRefusesPastMachineLimitOnPostgres(t *testing.T) {
 	if e := announce(1); e != nil && !errors.Is(e, machineservices.ErrConflict) {
 		t.Fatalf("refresh machine 1 at the limit: %v", e)
 	}
+	// A machine that went offline is replaced, then comes back: its snapshot outlives its presence (LeaseFor), so the
+	// refusal of its return must end that snapshot, or it is listed beside its replacement, past the limit.
+	exec(`UPDATE paperboat.user_machines SET online=false,state='offline' WHERE id=$1`, fmt.Sprintf("ml-machine-1-%s", suffix))
+	if e := announce(3); e != nil {
+		t.Fatalf("announce the replacement of an offline machine: %v", e)
+	}
+	exec(`UPDATE paperboat.user_machines SET online=true,state='online' WHERE id=$1`, fmt.Sprintf("ml-machine-1-%s", suffix))
+	if e := announce(1); !errors.Is(e, machineservices.ErrLimit) {
+		t.Fatalf("the replaced machine back online: %v, want ErrLimit", e)
+	}
+	if items, e := s.List(ctx, owner); e != nil || len(items) != 2 {
+		t.Fatalf("list after the replaced machine came back: items=%d err=%v, want 2 (the limit)", len(items), e)
+	}
 	// Listing never fails because of the limit, even when more machines hold services (lowered limit).
 	limits.SetForTest(t, limits.Team, func(l *limits.Limits) { l.MachinesPerService = 1 })
 	if items, e := s.List(ctx, owner); e != nil || len(items) != 2 {

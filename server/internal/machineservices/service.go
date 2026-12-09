@@ -446,6 +446,17 @@ func (s *Service) RecordMachineServices(ctx context.Context, environment, machin
 	defer captureServiceRollback(tx, &resultErr)
 	if len(in.Services) > 0 {
 		if e = machineServiceLimitTx(ctx, tx, machine); e != nil {
+			if errors.Is(e, ErrLimit) {
+				// A refused machine's earlier snapshot ends with the refusal. The limit counts online machines only and
+				// a snapshot outlives its machine's presence (LeaseFor): one that went offline, was replaced and came
+				// back would otherwise stay listed beside its replacement, past the limit, until its lease ran out.
+				if _, x := tx.ExecContext(ctx, `UPDATE paperboat.machine_service_snapshots SET expires_at=$2 WHERE machine_id=$1 AND expires_at>$2`, machine, now); x != nil {
+					return policy, x
+				}
+				if x := tx.Commit(); x != nil {
+					return policy, x
+				}
+			}
 			return policy, e
 		}
 	}
