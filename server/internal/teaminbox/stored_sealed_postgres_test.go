@@ -100,6 +100,8 @@ func TestPostgresStoredRequestHoldsNoPlaintextFileMetadata(t *testing.T) {
 	if err != nil || done.Status != "completed" || done.CommittedBytes != 5 {
 		t.Fatalf("stored completion = %+v: %v", done, err)
 	}
+	// The outbox row is due at the database's now(); the fixture clock is truncated to the second before it.
+	f.now = time.Now().UTC().Add(time.Minute)
 	sink := &receiptSink{}
 	worker, err := NewReceiptWorker(f.s, sink, time.Second)
 	if err != nil {
