@@ -231,9 +231,18 @@ func ConfirmOrRollback(ctx context.Context, ready func(context.Context) bool) er
 // waitCurrent is the updater Run installs: paperboatd starts Run and the confirmation side by side, and the confirmation
 // must use Run's updater (its Restart, and the one lock apply shares with it), not a default made a moment too early.
 func waitCurrent(ctx context.Context) *Updater {
-	deadline := time.Now().Add(installWait)
-	for current.Load() == nil && time.Now().Before(deadline) && ctx.Err() == nil {
-		time.Sleep(10 * time.Millisecond)
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	timeout := time.NewTimer(installWait)
+	defer timeout.Stop()
+	for current.Load() == nil {
+		select {
+		case <-ctx.Done():
+			return currentOrDefault()
+		case <-timeout.C:
+			return currentOrDefault()
+		case <-ticker.C:
+		}
 	}
 	return currentOrDefault()
 }
