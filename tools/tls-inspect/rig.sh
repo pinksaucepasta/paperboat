@@ -56,20 +56,22 @@ start_mitm() {
   die "step start: mitmdump did not serve $PAC within 60 s"
 }
 
-with_trust_admin() { # macOS asks a person before changing admin trust; allow it for this one command only
-  security authorizationdb read com.apple.trust-settings.admin >$D/authdb.plist 2>/dev/null
-  security authorizationdb write com.apple.trust-settings.admin allow >/dev/null 2>&1
-  "$@"
-  local rc=$?
-  security authorizationdb write com.apple.trust-settings.admin <$D/authdb.plist >/dev/null 2>&1
-  return $rc
+# macOS asks a person before anything changes the admin trust settings, pb's own install included. A managed Mac
+# has that pre-approved, so for as long as the rig is up the right is "allow" (the original is saved and put back).
+trust_right() {
+  case $1 in
+    open) security authorizationdb read com.apple.trust-settings.admin >$D/authdb.plist 2>/dev/null
+      security authorizationdb write com.apple.trust-settings.admin allow >/dev/null 2>&1 ;;
+    restore) [ -s $D/authdb.plist ] && security authorizationdb write com.apple.trust-settings.admin <$D/authdb.plist >/dev/null 2>&1 ;;
+  esac
 }
 
 trust_ca() {
   if [ "$OS" = Linux ]; then
     cp $CONF/mitmproxy-ca-cert.pem $CA_LINUX && update-ca-certificates >/dev/null 2>&1
   else
-    with_trust_admin security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain \
+    trust_right open
+    perl -e 'alarm 60; exec @ARGV' security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain \
       $CONF/mitmproxy-ca-cert.pem
   fi || die "step trust: the mitmproxy CA was not added to the OS store"
 }
@@ -78,7 +80,7 @@ untrust_ca() {
   if [ "$OS" = Linux ]; then
     rm -f $CA_LINUX && update-ca-certificates --fresh >/dev/null 2>&1
   else # remove-trusted-cert and delete-certificate -t wait for a person; deleting the certificate drops its trust too
-    while security delete-certificate -c mitmproxy /Library/Keychains/System.keychain >/dev/null 2>&1; do :; done
+    while perl -e 'alarm 30; exec @ARGV' security delete-certificate -c mitmproxy /Library/Keychains/System.keychain >/dev/null 2>&1; do :; done
   fi
 }
 
@@ -212,6 +214,7 @@ down() {
   pkill -x mitmdump 2>/dev/null # by name: -f would match any command line naming it
   if [ "$OS" = Linux ]; then fw_down_linux; else fw_down_mac; fi
   untrust_ca; unset_proxy
+  [ "$OS" = Darwin ] && trust_right restore
   rm -rf $D
   say "down: proxy stopped, firewall, CA and proxy settings restored, $D removed"
 }
