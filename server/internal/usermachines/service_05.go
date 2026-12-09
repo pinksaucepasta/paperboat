@@ -219,7 +219,27 @@ func (s *Service) Get(ctx context.Context, userID, userMachineID string) (UserMa
 	if err := s.describeMachineAccess(ctx, userID, &item); err != nil {
 		return UserMachine{}, err
 	}
+	// The managed SSH CA set of a machine is its enrolling user's (also on a team machine): an elevated pb ssh trust
+	// pins this against the set's owner_account_id.
+	item.CAOwnerAccountID = row.UserID
+	if err := s.db.SQL().QueryRowContext(ctx, `SELECT primary_email FROM paperboat.users WHERE id=$1`, row.UserID).Scan(&item.CAOwnerEmail); err != nil {
+		return UserMachine{}, err
+	}
 	return item, nil
+}
+
+// PairingOwner returns the account a pairing token enrols its machine into, and that account's email. The owner of a
+// token never changes, so a claimed token still answers; a cancelled, revoked or removed one does not.
+func (s *Service) PairingOwner(ctx context.Context, token string) (accountID, email string, err error) {
+	hash := enrollmentTokenHash(token)
+	var state string
+	err = s.db.SQL().QueryRowContext(ctx, `SELECT p.bootstrap_owner_account, u.primary_email, p.installation_state
+	 FROM paperboat.user_machine_pairings p JOIN paperboat.users u ON u.id = p.bootstrap_owner_account
+	 WHERE p.bootstrap_token_hash = $1 AND u.status = 'active'`, hash[:]).Scan(&accountID, &email, &state)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (state == "cancelled" || state == "revoked" || state == "deleted") {
+		return "", "", ErrEnrollmentTokenInvalid
+	}
+	return accountID, email, err
 }
 
 // RemovedBy reports whether the machine record was removed or revoked and userID is the account that enrolled it:

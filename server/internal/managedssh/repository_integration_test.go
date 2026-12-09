@@ -94,7 +94,7 @@ func TestSQLRepositoryManagedSSHAuthorityLifecycle(t *testing.T) {
 	}
 	set, err := service.TrustedUserCAs(ctx, UserCAsRequest{ActorUserID: userA, UserMachineID: machineA, MachineGeneration: 1, Now: now})
 	trusted := set.Keys
-	if err != nil || len(trusted) != 1 || set.Principal != "pb:"+machineA || len(set.RevokedKeyIDs) != 0 || set.Version != 1 {
+	if err != nil || len(trusted) != 1 || set.Principal != "pb:"+machineA || len(set.RevokedKeyIDs) != 0 || set.Version != 1 || set.OwnerAccountID != userA {
 		t.Fatalf("trusted=%+v error=%v", set, err)
 	}
 	// The signed set's version moves only when the set changes, and never goes down.

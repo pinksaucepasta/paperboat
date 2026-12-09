@@ -381,6 +381,7 @@ var signInRoutes = map[string]bool{
 var failureLimitedRoutes = map[string]bool{
 	"POST /v1/machines/pairings":              true,
 	"POST /v1/machines/pairings/reset":        true,
+	"POST /v1/machines/pairings/owner":        true,
 	"POST /v1/machines/pairings/installation": true,
 	"POST /v1/helper-enrollments":             true,
 	"POST /v1/helper-identity-renewals":       true,

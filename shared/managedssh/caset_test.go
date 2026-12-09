@@ -24,7 +24,7 @@ func caSetFixture(t *testing.T) CASetClaims {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return CASetClaims{Type: CASetClaimType, MachineID: "m1", MachineGeneration: 3, Principal: "pb:m1",
+	return CASetClaims{Type: CASetClaimType, MachineID: "m1", MachineGeneration: 3, OwnerAccountID: "user_1", Principal: "pb:m1",
 		Keys: []string{strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPublic)))}, RevokedKeyIDs: []string{"paperboat:u:s:m1"},
 		Version: 7, IssuedAt: caSetNow.Unix(), ExpiresAt: caSetNow.Add(MaxCASetLifetime).Unix()}
 }
@@ -71,10 +71,38 @@ func TestCASetCheckRefusesInvalidClaims(t *testing.T) {
 		"bad revoked id":  func(c *CASetClaims) { c.RevokedKeyIDs = []string{"x:m1"} },
 		"zero version":    func(c *CASetClaims) { c.Version = 0 },
 		"zero generation": func(c *CASetClaims) { c.MachineGeneration = 0 },
+		"no owner":        func(c *CASetClaims) { c.OwnerAccountID = "" },
+		"owner newline":   func(c *CASetClaims) { c.OwnerAccountID = "user_1\nuser_2" },
+		"owner too long":  func(c *CASetClaims) { c.OwnerAccountID = strings.Repeat("u", 129) },
 		"long lifetime":   func(c *CASetClaims) { c.ExpiresAt = c.IssuedAt + int64(MaxCASetLifetime/time.Second) + 1 },
 		"exp before iat":  func(c *CASetClaims) { c.ExpiresAt = c.IssuedAt },
 	} {
 		c := claims
+		edit(&c)
+		if err := c.Check(caSetNow); !errors.Is(err, ErrInvalidClaims) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestPairingOwnerCheck(t *testing.T) {
+	good := PairingOwnerClaims{TokenSHA256: strings.Repeat("ab", 32), AccountID: "user_1", Email: "owner@example.test",
+		IssuedAt: caSetNow.Unix(), ExpiresAt: caSetNow.Add(MaxPairingOwnerLifetime).Unix()}
+	if err := good.Check(caSetNow); err != nil {
+		t.Fatal(err)
+	}
+	if err := good.Check(caSetNow.Add(time.Hour)); !errors.Is(err, ErrExpired) {
+		t.Fatalf("expired: %v", err)
+	}
+	for name, edit := range map[string]func(*PairingOwnerClaims){
+		"short hash":    func(c *PairingOwnerClaims) { c.TokenSHA256 = "ab" },
+		"upper hash":    func(c *PairingOwnerClaims) { c.TokenSHA256 = strings.Repeat("AB", 32) },
+		"no account":    func(c *PairingOwnerClaims) { c.AccountID = "" },
+		"no email":      func(c *PairingOwnerClaims) { c.Email = "" },
+		"email newline": func(c *PairingOwnerClaims) { c.Email = "a@b\nc" },
+		"long lifetime": func(c *PairingOwnerClaims) { c.ExpiresAt = c.IssuedAt + int64(MaxPairingOwnerLifetime/time.Second) + 1 },
+	} {
+		c := good
 		edit(&c)
 		if err := c.Check(caSetNow); !errors.Is(err, ErrInvalidClaims) {
 			t.Errorf("%s: %v", name, err)

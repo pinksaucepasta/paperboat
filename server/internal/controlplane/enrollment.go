@@ -163,7 +163,7 @@ func (s *EnrollmentService) Issue(ctx context.Context, actorID, operationKey, en
 		return EnrollmentGrant{}, pendingErr
 	}
 	expiresAt := now.Add(lifetime)
-	credential, err := s.signer.SignCredential(mint.CredentialInput{Issuer: s.issuer, Audience: "paperboat-enrollment", Subject: environmentID, JTI: jti, IssuedAt: now, ExpiresAt: expiresAt, CredentialClass: "helper_enrollment", Scopes: []string{"helper:enroll"}, EnvironmentID: environmentID, EnrollmentID: enrollmentID})
+	credential, err := s.signer.SignCredential(mint.CredentialInput{Issuer: s.issuer, Audience: "paperboat-enrollment", Subject: environmentID, JTI: jti, IssuedAt: now, ExpiresAt: expiresAt, CredentialClass: "helper_enrollment", Scopes: []string{"helper:enroll"}, EnvironmentID: environmentID, AccountID: environment.OwnerUserID.String, EnrollmentID: enrollmentID})
 	if err != nil {
 		return EnrollmentGrant{}, err
 	}

@@ -1731,6 +1731,13 @@ func TestDashboardEnrollmentIsIdempotentSingleClaimAndIssuesMaterial(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The elevated installer learns the token's account before the login user's process sees the token.
+	if account, email, err := service.PairingOwner(ctx, " "+first.BootstrapToken+" "); err != nil || account != userID || email != "enrollment-"+suffix+"@example.test" {
+		t.Fatalf("pairing owner = %q %q %v", account, email, err)
+	}
+	if _, _, err := service.PairingOwner(ctx, "UNKNOWN0000000000000000000"); !errors.Is(err, ErrEnrollmentTokenInvalid) {
+		t.Fatalf("unknown token owner: %v", err)
+	}
 	pairingUUID, err := uuid.Parse(strings.TrimPrefix(first.ID, "pairing_"))
 	if err != nil || pairingUUID.Version() != 4 || first.ID != "pairing_"+pairingUUID.String() {
 		t.Fatalf("invalid pairing identity %q: %v", first.ID, err)
@@ -1748,6 +1755,10 @@ func TestDashboardEnrollmentIsIdempotentSingleClaimAndIssuesMaterial(t *testing.
 	pairing, err := service.CreatePairing(ctx, PairingInput{EnrollmentToken: first.BootstrapToken, Verifier: "verifier-1-" + suffix, Alias: "studio", Platform: "linux", Architecture: "arm64", WorkspaceRoot: "/home/paperboat", RuntimeVersions: json.RawMessage(`{"pb":"test"}`), PublicIdentityKey: integrationPublicIdentityKey})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// A claimed token keeps its owner.
+	if account, _, err := service.PairingOwner(ctx, first.BootstrapToken); err != nil || account != userID {
+		t.Fatalf("claimed token owner = %q %v", account, err)
 	}
 	if pairing.ID != first.ID {
 		t.Fatalf("bootstrap claim changed pairing identity: %q != %q", pairing.ID, first.ID)

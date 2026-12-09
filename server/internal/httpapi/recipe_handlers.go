@@ -365,7 +365,7 @@ func recipeSessionCreate(machines *auth.DeviceService) http.HandlerFunc {
 		}
 		t := out.Tokens
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"access_token": t.AccessToken, "refresh_token": t.RefreshToken, "token_type": t.TokenType,
-			"expires_in": t.ExpiresIn, "scope": t.Scope, "cli_client_session_id": t.CLIClientSessionID,
+			"expires_in": t.ExpiresIn, "scope": t.Scope, "cli_client_session_id": t.CLIClientSessionID, "account_id": out.AccountID,
 			"recipe": map[string]any{"id": out.RecipeID, "name": out.Name, "revision": out.Revision, "workspace": out.Workspace.ID, "recipe": out.Recipe}}})
 	}
 }

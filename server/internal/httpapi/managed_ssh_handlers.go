@@ -208,7 +208,7 @@ func managedSSHUserCAs(service managedSSHService, identities machineRequestVerif
 		if managedSSHError(w, r, err) {
 			return
 		}
-		signed, err := signer.SignManagedSSHCASet(wire.CASetClaims{Type: wire.CASetClaimType, MachineID: claims.MachineID, MachineGeneration: generation, Principal: set.Principal, Keys: set.Keys, RevokedKeyIDs: set.RevokedKeyIDs, Version: set.Version, IssuedAt: now.Unix(), ExpiresAt: now.Add(wire.MaxCASetLifetime).Unix()})
+		signed, err := signer.SignManagedSSHCASet(wire.CASetClaims{Type: wire.CASetClaimType, MachineID: claims.MachineID, MachineGeneration: generation, OwnerAccountID: set.OwnerAccountID, Principal: set.Principal, Keys: set.Keys, RevokedKeyIDs: set.RevokedKeyIDs, Version: set.Version, IssuedAt: now.Unix(), ExpiresAt: now.Add(wire.MaxCASetLifetime).Unix()})
 		if err == nil && len(signed) > wire.MaxCASetTokenBytes {
 			err = fmt.Errorf("the signed managed SSH CA set is %d bytes, over %d", len(signed), wire.MaxCASetTokenBytes)
 		}
