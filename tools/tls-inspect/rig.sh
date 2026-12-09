@@ -67,7 +67,7 @@ with_trust_admin() { # macOS asks a person before changing admin trust; allow it
 
 trust_ca() {
   if [ "$OS" = Linux ]; then
-    cp $CONF/mitmproxy-ca-cert.pem $CA_LINUX && update-ca-certificates >/dev/null
+    cp $CONF/mitmproxy-ca-cert.pem $CA_LINUX && update-ca-certificates >/dev/null 2>&1
   else
     with_trust_admin security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain \
       $CONF/mitmproxy-ca-cert.pem
@@ -77,9 +77,8 @@ trust_ca() {
 untrust_ca() {
   if [ "$OS" = Linux ]; then
     rm -f $CA_LINUX && update-ca-certificates --fresh >/dev/null 2>&1
-  elif [ -s $CONF/mitmproxy-ca-cert.pem ]; then
-    with_trust_admin security remove-trusted-cert -d $CONF/mitmproxy-ca-cert.pem
-    security delete-certificate -c mitmproxy /Library/Keychains/System.keychain >/dev/null 2>&1
+  else # remove-trusted-cert and delete-certificate -t wait for a person; deleting the certificate drops its trust too
+    while security delete-certificate -c mitmproxy /Library/Keychains/System.keychain >/dev/null 2>&1; do :; done
   fi
 }
 
@@ -189,7 +188,7 @@ fw_up_mac() {
     echo "block drop out quick proto udp all label \"pbrig-udp-dropped\""
     echo "block drop quick all label \"pbrig-dropped\""
   } >$D/pf.conf
-  pfctl -f $D/pf.conf 2>&1 | grep -v -e ALTQ -e 'pf.conf' -e '^$' ; pfctl -e 2>/dev/null
+  pfctl -f $D/pf.conf 2>/dev/null; pfctl -e 2>/dev/null
   pfctl -s rules 2>/dev/null | grep -q pbrig-udp-dropped || die "step firewall: pf did not load $D/pf.conf"
   say "firewall: kept destinations: $(paste -sd' ' $D/keep.txt)"
 }
@@ -210,7 +209,7 @@ up() {
 }
 
 down() {
-  pkill -u nobody -f mitmdump 2>/dev/null
+  pkill -x mitmdump 2>/dev/null # by name: -f would match any command line naming it
   if [ "$OS" = Linux ]; then fw_down_linux; else fw_down_mac; fi
   untrust_ca; unset_proxy
   rm -rf $D
@@ -247,7 +246,7 @@ sys.exit(1)'; then say "FAIL a UDP DNS query to 1.1.1.1/8.8.8.8 was answered"; b
 
 status() {
   [ -e $D/mode ] || { say "down"; return 1; }
-  say "mode $(cat $D/mode); mitmdump: $(pgrep -u nobody -f mitmdump | paste -sd' ' -)"
+  say "mode $(cat $D/mode); mitmdump: $(pgrep -x mitmdump | paste -sd' ' -)"
   echo "== CONNECTed hosts (count host:port)"
   awk -F'\t' '$2=="CONNECT"{print $3}' $LOG | sort | uniq -c | sort -rn
   echo "== TLS failures and errors (count kind target)"

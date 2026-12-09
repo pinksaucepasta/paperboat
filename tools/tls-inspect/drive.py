@@ -133,13 +133,20 @@ class Host:
         else:
             self.run('kill "$(cat /tmp/pbrig-web.pid)" 2>/dev/null; rm -rf /tmp/pbrig-web /tmp/pbrig-web.pid')
 
-    def cleanup(self):
+    def uninstall(self):
         if self.pb:
             self.pb_run('uninstall', '--yes', timeout=600)
+
+    def remove_tools(self):
         if self.win:
             self.run(f'Remove-Item -Recurse -Force {self.tools} -ErrorAction SilentlyContinue')
         else:
             self.run(f'rm -rf {self.tools}')
+
+
+def passed(result):
+    code, out = result
+    return code == 0, out
 
 
 def fetch(url, marker, bound=180):
@@ -198,12 +205,12 @@ def mint(env):
 
 def flows(run, rigged, outside, env):
     marker = 'pbrig-marker-' + secrets.token_hex(6)
-    run.flow('rig-verify', lambda: rigged.rig('verify'))
+    run.flow('rig-verify', lambda: passed(rigged.rig('verify')))
     if not run.flow('install', rigged.install):
         return
     if not run.flow('signin', lambda: rigged.pair(mint(env))):
         return
-    run.flow('connect', lambda: rigged.pb_run('ping', outside.name, timeout=240))
+    run.flow('connect', lambda: passed(rigged.pb_run('ping', outside.name, timeout=240)))
     for name, client, target in (('exec', rigged, outside), ('exec-in', outside, rigged)):
         argv = ['cmd', '/c', 'echo', marker] if target.win else ['echo', marker]
 
@@ -264,7 +271,7 @@ def main():
         if not (run.flow('outside-install', outside.install) and
                 run.flow('outside-signin', lambda: outside.pair(mint(env)))):
             return 1
-        if not run.flow('rig-up', lambda: rigged.rig('up ' + args.mode)):
+        if not run.flow('rig-up', lambda: passed(rigged.rig('up ' + args.mode))):
             return 1
         flows(run, rigged, outside, env)
     finally:
@@ -273,9 +280,12 @@ def main():
         code, log = rigged.run('Get-Content C:/pbrig/proxy.log' if rigged.win else 'sudo cat /opt/pbrig/proxy.log')
         (out / 'proxy.log').write_text(log)
         rigged.unserve()
-        rigged.cleanup()  # pb uninstall behind the rig, as a user there would
-        rigged.rig('down')
-        outside.cleanup()
+        rigged.uninstall()  # behind the rig, as a user there would
+        code, down = rigged.rig('down')
+        print(f'drive: rig down: {" ".join(down.split())[-200:]}', flush=True)
+        outside.uninstall()
+        rigged.remove_tools()
+        outside.remove_tools()
         ids = [h.machine_id for h in (rigged, outside) if h.machine_id]
         if ids:
             removed = subprocess.run(['node', str(HERE / 'remove_machines.mjs'), *ids], env=env, capture_output=True,
