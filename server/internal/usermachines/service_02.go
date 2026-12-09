@@ -439,14 +439,10 @@ func enrollmentFailureCode(err error) sql.NullString {
 }
 
 type UserMachine struct {
-	Ownership    string `json:"ownership"`
-	OwnerAccount string `json:"owner_account,omitempty"`
-	// CAOwnerAccountID and CAOwnerEmail are the account the machine's managed SSH CA set belongs to (its
-	// owner_account_id), set on GET /v1/machines/{machine_id} only; the email only for callers who manage the machine.
-	CAOwnerAccountID string   `json:"ca_owner_account_id,omitempty"`
-	CAOwnerEmail     string   `json:"ca_owner_email,omitempty"`
-	OwnerTeamID      string   `json:"owner_team_id,omitempty"`
-	Permissions      []string `json:"permissions"`
+	Ownership    string   `json:"ownership"`
+	OwnerAccount string   `json:"owner_account,omitempty"`
+	OwnerTeamID  string   `json:"owner_team_id,omitempty"`
+	Permissions  []string `json:"permissions"`
 	// Tags are the machine's tags in the selected workspace's policy file (tag:<name>).
 	Tags []string `json:"tags"`
 	// Update is the machine's latest update observation, null before its first report.
