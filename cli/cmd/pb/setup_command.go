@@ -368,6 +368,13 @@ func setupCommand() *cobra.Command {
 				if errors.Is(err, api.ErrUnauthenticated) {
 					return err
 				}
+				// A recipe install only adds new machines: the server's refusal says what to do, and pb pair
+				// undoes its sign-in so a rerun gets the same answer (P06-B B2).
+				var apiErr *api.APIError
+				if errors.As(err, &apiErr) && apiErr.Code == "recipe_machine_exists" {
+					markRecipeMachineExists(command.Context())
+					return err
+				}
 				return setupFailure(err)
 			}
 			var priorRegistration *identity.Registration

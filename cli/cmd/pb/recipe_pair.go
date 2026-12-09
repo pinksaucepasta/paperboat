@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
+	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -106,11 +108,17 @@ func recipePair(c *command.Context, tokenText string, setupArgs []string) error 
 		return fmt.Errorf("check the recipe's account: %w", friendlyCommandError(err))
 	}
 	previous := ""
+	var undo recipePairingUndo
 	if old, e := store.Load(issuer); e == nil {
 		previous = old.CLIClientSessionID
+		if credential, e := store.CredentialFor(issuer); e == nil {
+			undo.profile, undo.credential, undo.hadProfile = old, credential, true
+		}
 	} else if !errors.Is(e, config.ErrNoCredentials) {
 		return e
 	}
+	undo.keyPath = recipekey.Path(cfg.Path())
+	undo.key, undo.keyErr = os.ReadFile(undo.keyPath)
 	if _, err = auth.CompleteLogin(c.Context, auth.LoginCompletion{Store: store, Client: client, Issuer: issuer, Credential: credential, SessionID: t.CLIClientSessionID, ExpectedAccountID: me.ID, PreviousSessionID: &previous, AllowAccountChange: true, ServerAuthorized: true}); err != nil {
 		return fmt.Errorf("save the recipe session; run the same pb pair again: %w", err)
 	}
@@ -130,7 +138,17 @@ func recipePair(c *command.Context, tokenText string, setupArgs []string) error 
 	if path := strings.TrimSpace(c.String("config")); path != "" {
 		args = append([]string{"--config", path}, args...)
 	}
-	if code := deps.runRecipeSetup(c, append(args, setupArgs...)); code != 0 {
+	outcome := &recipeSetupOutcome{}
+	setupContext := *c
+	setupContext.Context = context.WithValue(c.Context, recipeSetupOutcomeKey{}, outcome)
+	if code := deps.runRecipeSetup(&setupContext, append(args, setupArgs...)); code != 0 {
+		if outcome.machineExists {
+			// Refused before anything changed on the server: put the previous sign-in and recipe key back, so
+			// the next run is not "already paired" and gets the same refusal.
+			if err := undo.restore(store, issuer, t.CLIClientSessionID); err != nil {
+				_, _ = fmt.Fprintf(c.ErrWriter, "pb: could not undo the recipe sign-in: %v\n", err)
+			}
+		}
 		return exitCodeError{code: code}
 	}
 	if deps.recipeConfigNeedsService && recipeHasConfig(started.Recipe.Recipe) {
@@ -145,6 +163,47 @@ func recipePair(c *command.Context, tokenText string, setupArgs []string) error 
 		}
 	}
 	return nil
+}
+
+// recipeSetupOutcome is how the setup pb pair runs reports a recipe_machine_exists refusal back to it.
+type recipeSetupOutcome struct{ machineExists bool }
+
+type recipeSetupOutcomeKey struct{}
+
+// markRecipeMachineExists records, for the pb pair that runs this setup, that the server refused to add
+// this already registered machine to the recipe.
+func markRecipeMachineExists(ctx context.Context) {
+	if outcome, ok := ctx.Value(recipeSetupOutcomeKey{}).(*recipeSetupOutcome); ok {
+		outcome.machineExists = true
+	}
+}
+
+// recipePairingUndo is the sign-in and recipe key pb pair replaced, to put back when setup is refused.
+type recipePairingUndo struct {
+	profile    config.Profile
+	credential config.Credential
+	hadProfile bool
+	keyPath    string
+	key        []byte
+	keyErr     error
+}
+
+func (u recipePairingUndo) restore(store config.ProfileStore, issuer, recipeSession string) error {
+	var err error
+	if u.hadProfile {
+		// Switch queues the recipe session for revocation; the restored session must not be revoked.
+		if err = store.Switch(recipeSession, u.profile, u.credential); err == nil {
+			err = store.DiscardRevocation(issuer, u.profile.CLIClientSessionID)
+		}
+	} else {
+		err = store.Delete(issuer)
+	}
+	if u.keyErr == nil {
+		err = errors.Join(err, os.WriteFile(u.keyPath, u.key, 0o600))
+	} else if e := os.Remove(u.keyPath); e != nil && !errors.Is(e, os.ErrNotExist) {
+		err = errors.Join(err, e)
+	}
+	return err
 }
 
 func recipeHasConfig(spec json.RawMessage) bool {

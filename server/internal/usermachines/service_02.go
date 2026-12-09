@@ -173,11 +173,12 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 					return ErrMachineIdentityConflict
 				}
 			}
-			if row.Platform != strings.ToLower(strings.TrimSpace(in.Platform)) || row.Architecture != strings.ToLower(strings.TrimSpace(in.Architecture)) || row.WorkspaceRoot != in.WorkspaceRoot {
-				return ErrInvalidSetup
-			}
+			// Before the platform check: a recipe session learns nothing about a machine that is not its own.
 			if err := refuseRecipeAdoptionTx(ctx, tx, row.ID); err != nil {
 				return err
+			}
+			if row.Platform != strings.ToLower(strings.TrimSpace(in.Platform)) || row.Architecture != strings.ToLower(strings.TrimSpace(in.Architecture)) || row.WorkspaceRoot != in.WorkspaceRoot {
+				return ErrInvalidSetup
 			}
 			if !in.AliasExplicit {
 				// A hostname-derived name never renames a machine that is already set up: it may hold a numbered
@@ -214,6 +215,9 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.setup_resumed", ResourceType: "machine", ResourceID: row.ID, IdempotencyKey: "machine.setup_resumed:" + row.ID + ":" + strconv.FormatInt(row.Version, 10)})
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err := refuseRecipeNewMachineTx(ctx); err != nil {
 			return err
 		}
 		machineID := newID("machine")

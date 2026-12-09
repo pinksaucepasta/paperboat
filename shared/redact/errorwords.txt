@@ -5592,6 +5592,7 @@ recipe_expired
 recipe_full
 recipe_id
 recipe_invalid
+recipe_machine_exists
 recipe_name_taken
 recipe_public_key
 recipe_replaced
