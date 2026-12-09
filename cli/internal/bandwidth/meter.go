@@ -9,6 +9,8 @@ import (
 type Path struct{ Mode, NodeID string }
 type Binding struct {
 	AccessSessionID, StreamID, Consumer, PeerAccountID string
+	// SessionAccountID is the account the native session proved, online or offline: a refused stream's flow names it.
+	SessionAccountID string
 	// PeerEndpointID is the endpoint the native session proved; Target is the stream's validated target for the flow
 	// log (private_tcp port, private_http route id, ssh login user), else empty.
 	PeerEndpointID, Target string

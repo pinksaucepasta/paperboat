@@ -61,6 +61,8 @@ type MeterBinding struct {
 	// PeerAccountID is set for a stream admitted from the host's own rules (an offline header): the server
 	// attributes its usage from the peer's access to the host, as there is no access session.
 	PeerAccountID string
+	// SessionAccountID is the account the session proved, online or offline: the flow log names it on a refusal.
+	SessionAccountID string
 	// PeerEndpointID is the endpoint the session proved; Target is the flow log's target (flowTarget). Session ends
 	// when the native session does.
 	PeerEndpointID, Target string
@@ -82,7 +84,7 @@ func (s *Session) MeterIncoming(conn net.Conn, header streamauth.Header, accessS
 	if header.Offline {
 		peerAccountID = s.binding.AccountID
 	}
-	return s.owner.meterIncoming(conn, MeterBinding{AccessSessionID: accessSessionID, StreamID: header.StreamID, Consumer: header.Consumer, PeerAccountID: peerAccountID, PeerEndpointID: s.binding.EndpointID, Target: flowTarget(header), Session: s.sessionContext(), Reverse: reverse, Path: func(direction string) (string, string) {
+	return s.owner.meterIncoming(conn, MeterBinding{AccessSessionID: accessSessionID, StreamID: header.StreamID, Consumer: header.Consumer, PeerAccountID: peerAccountID, SessionAccountID: s.binding.AccountID, PeerEndpointID: s.binding.EndpointID, Target: flowTarget(header), Session: s.sessionContext(), Reverse: reverse, Path: func(direction string) (string, string) {
 		path, err := s.owner.authority.PeerUsagePathDirection(s.peerID, direction)
 		if err != nil {
 			return "unknown", ""

@@ -205,7 +205,7 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		if _, err := s.Ingest(context.Background(), f.machine, 1, nativeflow.Batch{Flows: make([]nativeflow.Flow, nativeflow.MaxFlows+1)}); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("oversized batch: %v", err)
 		}
-		for _, dropped := range []int64{-1, maxDropped + 1} {
+		for _, dropped := range []int64{-1, nativeflow.MaxDropped + 1} {
 			if _, err := s.Ingest(context.Background(), f.machine, 1, nativeflow.Batch{Dropped: dropped}); !errors.Is(err, ErrInvalid) {
 				t.Fatalf("dropped %d: %v", dropped, err)
 			}

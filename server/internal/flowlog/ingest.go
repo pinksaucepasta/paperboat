@@ -30,8 +30,6 @@ const (
 	// maxOpenFlows bounds a machine's open (non-final) rows, as the host bounds its open flows: an open row's
 	// last_seen moves with every update, so without this a host could keep rows past retention forever.
 	maxOpenFlows = 2048
-	// maxDropped bounds one batch's dropped count (the host counts at most a few thousand per batch).
-	maxDropped = 1 << 20
 	// maxServerDenialsPerHour bounds the server's own refusal rows per machine and workspace: any account that knows a
 	// machine id can be refused once per capability and minute.
 	maxServerDenialsPerHour = 120
@@ -137,7 +135,7 @@ type row struct {
 func (s *Service) Ingest(ctx context.Context, machine string, generation int64, batch nativeflow.Batch) (nativeflow.Receipt, error) {
 	receipt := nativeflow.Receipt{Rejected: []int{}}
 	now := s.now()
-	if machine == "" || generation < 1 || len(batch.Flows) > nativeflow.MaxFlows || batch.Dropped < 0 || batch.Dropped > maxDropped {
+	if machine == "" || generation < 1 || len(batch.Flows) > nativeflow.MaxFlows || batch.Dropped < 0 || batch.Dropped > nativeflow.MaxDropped {
 		return receipt, ErrInvalid
 	}
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {

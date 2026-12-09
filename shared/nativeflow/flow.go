@@ -8,6 +8,7 @@ import "time"
 const Path = "/v1/usage/native-flows" // POST, machine proof over the body (same as /v1/usage/native)
 const MaxFlows = 256                  // per POST
 const MaxTarget = 256
+const MaxDropped = 1 << 20 // per batch: the server refuses a batch with more, so the host sends at most this
 
 type Flow struct {
 	ID              string     `json:"id"`                          // host-generated, 32 lowercase hex (crypto/rand)

@@ -1,12 +1,13 @@
 package bandwidth
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
@@ -16,7 +17,6 @@ import (
 
 // The flow log has its own small state file and its own POST: a flow bug can neither refuse the usage state nor
 // hold back a billing report (L11 DESIGN B3, Fable review 7).
-const flowStateName = "native-flows.json"
 const maxFlowStateBytes = 2 << 20
 
 // maxFlowBatches bounds one upload: the caps hold at most 2048 + 512 pending flows, ten batches of MaxFlows.
@@ -56,17 +56,25 @@ func (r *Recorder) loadFlows() {
 	r.flowsImport(state)
 }
 
-// persistFlows writes the flow log to its own file (0600, atomic). An over-cap log is not written: the last file
-// stays and the in-memory log keeps uploading.
+// persistFlows writes the flow log to its own file (0600, atomic) when it changed since the last write: a failing
+// upload retries every tick and must not rewrite an unchanged file each time. An over-cap log is not written: the
+// last file stays and the in-memory log keeps uploading.
 func (r *Recorder) persistFlows() error {
 	value, err := json.Marshal(r.flowsExport())
 	if err != nil {
 		return err
 	}
+	if bytes.Equal(value, r.flowsSaved) {
+		return nil
+	}
 	if len(value) > maxFlowStateBytes {
 		return errors.New("flow state exceeds storage limit")
 	}
-	return atomicfile.Write(r.flowsPath, value, atomicfile.CurrentOwnerOptions(0o600))
+	if err := atomicfile.Write(r.flowsPath, value, atomicfile.CurrentOwnerOptions(0o600)); err != nil {
+		return err
+	}
+	r.flowsSaved = value
+	return nil
 }
 
 // closeFlows saves the flow log at shutdown. A failure is logged, never returned: the usage state decides shutdown.
@@ -82,10 +90,22 @@ func (r *Recorder) flowsDue(now time.Time) bool {
 	return r.flowsDirty() && (r.flowsSent.IsZero() || now.Sub(r.flowsSent) >= batchInterval)
 }
 
-// flushFlows uploads pending flows in batches of nativeflow.MaxFlows; each receipt drops what the server took or
-// refused. A failed POST keeps everything for the next tick, like the usage report. Only the flush loop calls it.
-func (r *Recorder) flushFlows(ctx context.Context, now time.Time) (err error) {
-	defer func() { err = errors.Join(err, r.persistFlows()) }()
+// flushFlows uploads pending flows and saves what is left. The upload counts as sent only when the save also worked,
+// so a failed save is tried again on the next tick. Only the flush loop calls it.
+func (r *Recorder) flushFlows(ctx context.Context, now time.Time) error {
+	err := r.sendFlows(ctx)
+	if saveErr := r.persistFlows(); saveErr != nil {
+		return errors.Join(err, saveErr)
+	}
+	if err == nil {
+		r.flowsSent = now
+	}
+	return err
+}
+
+// sendFlows uploads pending flows in batches of nativeflow.MaxFlows; each receipt drops what the server took or
+// refused. A failed POST keeps everything for the next tick, like the usage report.
+func (r *Recorder) sendFlows(ctx context.Context) error {
 	for range maxFlowBatches {
 		flows, dropped, token := r.flowsPending(nativeflow.MaxFlows)
 		if len(flows) == 0 && dropped == 0 {
@@ -109,7 +129,6 @@ func (r *Recorder) flushFlows(ctx context.Context, now time.Time) (err error) {
 			break // a dropped-only batch is sent once per upload
 		}
 	}
-	r.flowsSent = now
 	return nil
 }
 
@@ -135,6 +154,8 @@ func stageOf(err error) string {
 	return "diagnostic_storage"
 }
 
+// flowStatePath names the flow log after its recorder's usage file: hostd and the carrier each have their own usage
+// file in one directory, and a shared flow file would let one replace the other's pending rows.
 func flowStatePath(usagePath string) string {
-	return filepath.Join(filepath.Dir(usagePath), flowStateName)
+	return strings.TrimSuffix(usagePath, ".json") + "-flows.json"
 }

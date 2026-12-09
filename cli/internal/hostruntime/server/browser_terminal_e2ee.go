@@ -271,7 +271,9 @@ func (h *BrowserTerminalWebSocketHandler) ServeHTTP(writer http.ResponseWriter, 
 			}
 			return
 		}
-		plaintext = h.config.Bandwidth.Wrap(tlsConnection, bandwidth.Binding{AccessSessionID: bindingID, StreamID: bindingID, Consumer: consumer, Session: request.Context()}, func(string) bandwidth.Path { return bandwidth.Path{Mode: "edge"} })
+		// The authorization's revocation ends the flow revoked.
+		revocable := revocableConn{Conn: tlsConnection, revoked: func() bool { return authorization.Revoked != nil && authorization.Revoked.Load() }}
+		plaintext = h.config.Bandwidth.Wrap(revocable, bandwidth.Binding{AccessSessionID: bindingID, StreamID: bindingID, Consumer: consumer, Session: request.Context()}, func(string) bandwidth.Path { return bandwidth.Path{Mode: "edge"} })
 	}
 	endAuthorize(nil)
 	diagnostics.ReconnectEvent(traced, "redial_step", "serving", nil)
