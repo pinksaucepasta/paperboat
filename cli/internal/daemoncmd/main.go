@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	goruntime "runtime"
 	"strings"
 	"time"
@@ -28,7 +27,6 @@ import (
 	previewruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimeentry"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
@@ -106,6 +104,7 @@ func NewCommand() *cobra.Command {
 	root.AddCommand(hostRuntimeCommand())
 	root.AddCommand(hostChildCommand())
 	root.AddCommand(sessionsChildCommand())
+	root.AddCommand(userDirCommand())
 	root.AddCommand(updatedRuntimeCommand())
 	root.AddCommand(bootstrapRuntimeCommand())
 	root.AddCommand(activatorRuntimeCommand())
