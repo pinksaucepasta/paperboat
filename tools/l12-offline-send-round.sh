@@ -54,6 +54,10 @@ grep -q '57, 58)' "$work/e2e/core/meta.py" || { echo "could not add G-58 to meta
 # the nightly's pool settings, then this build
 . "$HOME/e2e-night-2026-12-08/run-env.sh"
 export E2E_BUILD_SHA=$full E2E_BUILD_SOURCE=${E2E_BUILD_SOURCE:-compile} L12_EVIDENCE_DIR=$out/evidence
+# no static hosts (the shared list's format changes between trees) and no paid overflow runners: pool hosts only
+[ -e "$out/static-hosts.tsv" ] || echo '# none: the round uses pool runners only' > "$out/static-hosts.tsv"
+export E2E_BUILD_HOST=${E2E_BUILD_HOST_L12:-pbvm2,hermes}  # own build hosts first: the linuxpool was full for 17 min (dry run 2)
+export E2E_STATIC_HOSTS=${E2E_STATIC_HOSTS_L12:-$out/static-hosts.tsv} E2E_BLACKSMITH_MAX=${E2E_BLACKSMITH_MAX:-0}
 cd "$work"
 python3 -m e2e list 2>&1 | grep -q 'G-58' || { echo "G-58 does not load in $work (python3 -m e2e list)"; exit 1; }
 "$HOME/bin/pb-rehearsal-ro" sql -c 'select 1' | grep -qx 1 || { echo "the read-only SQL tool does not answer"; exit 1; }
