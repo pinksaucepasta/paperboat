@@ -10,7 +10,16 @@ import (
 )
 
 // tempDir is t.TempDir(): only Windows needs the long form.
-func tempDir(t *testing.T) string { return t.TempDir() }
+// tempDir is a 0700 folder: t.TempDir makes its own with 0777 minus the umask, which a 0002 umask leaves
+// group-writable, and the custody checks refuse such a parent.
+func tempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
 
 // trustOwner: a file the test user creates is already owned by the daemon's owner (user mode).
 func trustOwner(*testing.T, string) {}

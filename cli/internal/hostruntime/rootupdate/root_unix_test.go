@@ -18,6 +18,6 @@ func testRoot(t *testing.T) {
 	if !usermode.Enabled() {
 		t.Skip("needs a non-root test user")
 	}
-	base := t.TempDir()
+	base := tempDir(t)
 	t.Cleanup(statedir.SetBaseForTest(base, filepath.Join(base, "run")))
 }
