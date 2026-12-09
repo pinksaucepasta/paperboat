@@ -78,18 +78,23 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 	// revoked, deleted) between the two reads failed the whole list with 500.
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		ids, total = ids[:0], -1
-		rows, err := tx.Query(ctx, with+`SELECT x.id,x.total FROM (SELECT m.id,lower(m.alias) AS k,count(*) OVER () AS total`+predicate+page,
+		clear(recipes)
+		rows, err := tx.Query(ctx, with+`SELECT x.id,x.total,coalesce((SELECT r.name FROM recipe_machines rm JOIN recipes r ON r.id=rm.recipe_id WHERE rm.machine_id=x.id LIMIT 1),'') FROM (SELECT m.id,lower(m.alias) AS k,count(*) OVER () AS total`+predicate+page,
 			append(args, afterKey, afterID, opts.Limit+1, opts.Offset)...)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id, &total); err != nil {
+			var id, recipe string
+			if err := rows.Scan(&id, &total, &recipe); err != nil {
 				rows.Close()
 				return err
 			}
 			ids = append(ids, id)
+			// The recipe each machine was paired from (the console's Recipe machines tab), read in the page's own query.
+			if recipe != "" {
+				recipes[id] = recipe
+			}
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
@@ -106,23 +111,7 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 		// One query for the rows and one for their access description, not a Get (two queries, ~15 function calls
 		// per machine) for each of up to 200 machines: an account with ~50 machines paid seconds per list.
 		loaded, err = tx.Queries().ListUserMachinesByIDs(ctx, ids)
-		if err != nil {
-			return err
-		}
-		// The recipe each machine was paired from, for the console's Recipe machines tab.
-		rows, err = tx.Query(ctx, `SELECT rm.machine_id,r.name FROM recipe_machines rm JOIN recipes r ON r.id=rm.recipe_id WHERE rm.machine_id=ANY($1)`, ids)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id, name string
-			if err := rows.Scan(&id, &name); err != nil {
-				return err
-			}
-			recipes[id] = name
-		}
-		return rows.Err()
+		return err
 	})
 	if err != nil {
 		return nil, 0, err
