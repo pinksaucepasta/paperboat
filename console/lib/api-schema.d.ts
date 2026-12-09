@@ -2337,7 +2337,7 @@ export interface paths {
         put?: never;
         /**
          * Start GitHub OAuth
-         * @description Optional return_to: a console path (starts with /, not //) added to the result page redirect.
+         * @description Optional return_to: a console path (starts with /, not //) added to the result page redirect. Optional switch_account (boolean): authorize with GitHub's account picker (prompt=select_account) to connect a different GitHub account, or to replace a connection GitHub refuses (reconnect_required).
          */
         post: operations["post_v1_github_oauth_start"];
         delete?: never;
@@ -14745,6 +14745,8 @@ export interface components {
             /** Format: date-time */
             last_validated_at?: string;
             install_required: boolean;
+            /** @description Connected, but GitHub refuses the stored credential (account suspended or deleted, or access revoked on GitHub). Start OAuth again with switch_account to connect any account in its place. */
+            reconnect_required: boolean;
             config_repo_provisioned: boolean;
             config_repo_owner?: string;
             config_repo_name?: string;

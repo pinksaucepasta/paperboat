@@ -31,6 +31,8 @@ func githubOAuthStart(authService *auth.Service, service *pbgithub.Service) http
 	type request struct {
 		RedirectURI string `json:"redirect_uri"`
 		ReturnTo    string `json:"return_to"`
+		// SwitchAccount opens GitHub's account picker: connect another account, or replace one GitHub refuses.
+		SwitchAccount bool `json:"switch_account"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body request
@@ -52,7 +54,7 @@ func githubOAuthStart(authService *auth.Service, service *pbgithub.Service) http
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		url, err := service.ConnectURL(r.Context(), p.User.ID, state, body.RedirectURI)
+		url, err := service.ConnectURL(r.Context(), p.User.ID, state, body.RedirectURI, body.SwitchAccount)
 		if errors.Is(err, pbgithub.ErrClientNotConfigured) {
 			writeError(w, r, http.StatusServiceUnavailable, "provider_unavailable", "GitHub OAuth is not configured.", err)
 			return
