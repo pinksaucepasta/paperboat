@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 	"unicode/utf16"
 	"unsafe"
 
@@ -157,18 +156,17 @@ func setWindowsHandleDACL(handle windows.Handle, sddl string) error {
 	return windows.SetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
 }
 
-// ParkWindowsUserDir (set-user only; paperboatd stopped both children) moves the old login user's user\ into
-// root\previous-users\ with one rename through a handle opened on user\ itself: a reparse point there is refused,
+// ParkWindowsUserDir (set-user only; paperboatd stopped both children) moves the old login user's user\ to
+// root\parked\user with one rename through a handle opened on user\ itself: a reparse point there is refused,
 // nothing inside is opened or changed, and the new login user gets a fresh user\ (PrepareDirs, __userdir ensure).
-// A handle the old account still holds keeps pointing into the parked tree, never into the new one. Windows grants
-// every account "bypass traverse checking", so the old account can still open its own old files by their full path;
-// the new account has no access to them (they carry only the old account's ACEs).
-// shortcut: parked trees stay until uninstall removes the state directory; set-user is a rare administrator step.
-func ParkWindowsUserDir(from statedir.Install) error {
-	parked := filepath.Join(statedir.RootDir(), "previous-users")
-	if err := ensureWindowsDirectoryDACL(parked, windowsRootDACL()); err != nil {
-		return fmt.Errorf("preparing %s: %w", parked, err)
-	}
+// Only the latest parked tree is kept: the one before is deleted by handle, never through a reparse point
+// (removeOwnedTree). Windows has no RunDir()\user to park: its sockets are named pipes, checked by server process.
+// A handle the old account still holds keeps pointing into the parked tree, never into the new one; while one is
+// open on a file inside, NTFS refuses the rename and set-user fails with the old account still recorded. Windows
+// grants every account "bypass traverse checking", so the old account can still open its own parked files by their
+// full path until the next set-user deletes them; the new account has no access to them (only the old account's
+// ACEs).
+func ParkWindowsUserDir() error {
 	user := statedir.UserDir()
 	handle, err := windows.CreateFile(windows.StringToUTF16Ptr(user), windows.DELETE|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
@@ -187,11 +185,14 @@ func ParkWindowsUserDir(from statedir.Install) error {
 	if info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
 		return fmt.Errorf("%s is not a plain directory; it is left in place", user)
 	}
-	owner := "unknown"
-	if validWindowsSID(from.SID) {
-		owner = from.SID
+	parking := filepath.Join(statedir.RootDir(), "parked")
+	if err := removeOwnedTree(parking); err != nil {
+		return fmt.Errorf("removing the previously parked tree in %s: %w", parking, err)
 	}
-	return renameWindowsHandle(handle, filepath.Join(parked, fmt.Sprintf("%d-%s", time.Now().UnixNano(), owner)))
+	if err := ensureWindowsDirectoryDACL(parking, windowsRootDACL()); err != nil {
+		return fmt.Errorf("preparing %s: %w", parking, err)
+	}
+	return renameWindowsHandle(handle, filepath.Join(parking, "user"))
 }
 
 // renameWindowsHandle renames the opened object to target (FileRenameInfo, never replacing an existing name).
