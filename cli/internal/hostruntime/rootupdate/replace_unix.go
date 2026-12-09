@@ -24,19 +24,9 @@ func swapIn(staged, binary, _ string) error {
 	if err := os.Rename(staged, binary); err != nil {
 		return err
 	}
-	return syncDir(filepath.Dir(binary))
-}
-
-// installBinary copies the file at source beside binary, checks the copy's length and digest, and swaps it in.
-func installBinary(source, binary string, length int64, digest, replacedVersion string) error {
-	temp, _, _, err := copyVerified(source, filepath.Dir(binary), stagePattern, length, digest)
-	if err != nil {
-		return err
-	}
-	if err := swapIn(temp, binary, replacedVersion); err != nil {
-		os.Remove(temp)
-		return err
-	}
+	// The rename happened: callers must not treat the swap as failed. A lost rename (crash before the directory is
+	// durable) leaves the old binary, which ConfirmOrRollback handles as "did not start" (P7 review).
+	_ = syncDir(filepath.Dir(binary))
 	return nil
 }
 

@@ -50,19 +50,6 @@ func swapIn(staged, binary, replacedVersion string) error {
 	return nil
 }
 
-// installBinary copies the file at source beside binary, checks the copy's length and digest, and swaps it in.
-func installBinary(source, binary string, length int64, digest, replacedVersion string) error {
-	temp, _, _, err := copyVerified(source, filepath.Dir(binary), stagePattern, length, digest)
-	if err != nil {
-		return err
-	}
-	if err := swapIn(temp, binary, replacedVersion); err != nil {
-		os.Remove(temp)
-		return err
-	}
-	return nil
-}
-
 func moveFile(from, to string, replace bool) error {
 	fromPtr, err := windows.UTF16PtrFromString(from)
 	if err != nil {

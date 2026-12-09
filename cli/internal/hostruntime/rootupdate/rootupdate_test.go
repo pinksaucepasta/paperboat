@@ -284,7 +284,7 @@ func TestRollbackRefusesAlteredPreviousBinary(t *testing.T) {
 
 func TestPendingForOtherVersionIsCleared(t *testing.T) {
 	h := setup(t, oldVersion)
-	if err := writeJSON(pendingName, Pending{From: oldVersion, To: newVersion, At: time.Now()}); err != nil {
+	if err := writeJSON(pendingName, validPending(oldVersion, newVersion)); err != nil {
 		t.Fatal(err)
 	}
 	// Still the old version (the replace never happened, or a rollback finished before clearing).
@@ -501,7 +501,11 @@ func TestAutomaticDefersWhenNotEligibleOrSignedOut(t *testing.T) {
 	if result, err := New(h.deps).automaticCheck(context.Background()); err != nil || !result.Deferred || h.source.fetches() != 0 {
 		t.Fatalf("stopped machine: %+v %v", result, err)
 	}
-	h.deps.Eligible = nil
+	h.deps.Eligible = nil // unwired: never eligible
+	if result, err := New(h.deps).automaticCheck(context.Background()); err != nil || !result.Deferred || h.source.fetches() != 0 {
+		t.Fatalf("no eligibility check: %+v %v", result, err)
+	}
+	h.deps.Eligible = func(context.Context) bool { return true }
 	h.deps.MachineID = func(context.Context) (string, error) { return "", nil }
 	if result, err := New(h.deps).automaticCheck(context.Background()); err != nil || !result.Deferred || h.source.fetches() != 0 {
 		t.Fatalf("signed out: %+v %v", result, err)

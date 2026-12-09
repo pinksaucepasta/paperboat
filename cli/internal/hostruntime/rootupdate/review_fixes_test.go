@@ -2,10 +2,13 @@ package rootupdate
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
@@ -109,5 +112,92 @@ func TestStateChainRefusesAPathOutsideRoot(t *testing.T) {
 	}
 	if err := checkStateChain(statedir.UpdateDir()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func validPending(from, to string) Pending {
+	sum := sha256.Sum256([]byte("old binary"))
+	return Pending{From: from, To: to, At: time.Now(), PreviousSHA256: hex.EncodeToString(sum[:]), PreviousLength: int64(len("old binary"))}
+}
+
+// P7 DeepSeek review: a reboot or service stop while the new version waits for its host child is not an early
+// death. Before, the next start counted 2, rolled back the healthy version and marked it bad.
+func TestOrderlyStopDuringConfirmDoesNotRollBack(t *testing.T) {
+	h := setup(t, oldVersion)
+	if _, err := New(h.deps).Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	next := h.deps
+	next.Version = newVersion
+	next.ReadyLimit = time.Minute
+	for start := 0; start < 3; start++ {
+		if err := New(next).EarlyStart(context.Background()); err != nil {
+			t.Fatalf("start %d: EarlyStart = %v", start, err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		err := New(next).ConfirmOrRollback(ctx, func(context.Context) bool { cancel(); return false })
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("start %d: ConfirmOrRollback = %v", start, err)
+		}
+	}
+	if got := h.read(h.binary); got != "new binary bytes" {
+		t.Fatalf("healthy version rolled back: %q", got)
+	}
+	if bad, _ := isBad(newVersion); bad {
+		t.Fatal("healthy version marked bad")
+	}
+}
+
+// P7 DeepSeek review: `pb update` while this start confirms the previous update must not replace pending.json or
+// pb.previous under it.
+func TestApplyRefusedWhileConfirmRuns(t *testing.T) {
+	h := setup(t, oldVersion)
+	if _, err := New(h.deps).Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	next := h.deps
+	next.Version = newVersion
+	updater := New(next)
+	entered, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- updater.ConfirmOrRollback(context.Background(), func(context.Context) bool { close(entered); <-release; return true })
+	}()
+	<-entered
+	h.source.release.Version = "2026.12.11.1" // newer than the running version, so Now reaches apply
+	_, err := updater.Now(context.Background())
+	close(release)
+	confirmErr := <-done
+	if !errors.Is(err, ErrInProgress) {
+		t.Fatalf("apply during confirm: err = %v", err)
+	}
+	if confirmErr != nil {
+		t.Fatal(confirmErr)
+	}
+}
+
+// P7 DeepSeek review: a pending record without the previous version's digest is never acted on; before, the
+// rollback copied whatever pb.previous held over the installed binary unverified.
+func TestPendingWithoutPreviousDigestIsNeverRestored(t *testing.T) {
+	h := setup(t, newVersion)
+	if err := os.WriteFile(PreviousBinary(), []byte("unverified"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSON(pendingName, Pending{From: oldVersion, To: newVersion, Starts: rollbackStarts}); err != nil {
+		t.Fatal(err)
+	}
+	if err := New(h.deps).EarlyStart(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := New(h.deps).ConfirmOrRollback(context.Background(), func(context.Context) bool { return false }); err == nil {
+		t.Fatal("an incomplete pending record was accepted")
+	}
+	if got := h.read(h.binary); got != "old binary" {
+		t.Fatalf("unverified previous installed: %q", got)
+	}
+	if err := installBinary(PreviousBinary(), h.binary, 0, "", oldVersion); err == nil {
+		t.Fatal("installBinary accepted no length and digest")
 	}
 }
