@@ -64,7 +64,7 @@ func verifiedDial(ctx context.Context, dial func(context.Context, string, string
 		tlsConfig.NextProtos = []string{"h2", "http/1.1"}
 	}
 	conn := tls.Client(raw, tlsConfig)
-	handshakeCtx, cancelHandshake := context.WithTimeout(ctx, handshakeWait)
+	handshakeCtx, cancelHandshake := context.WithTimeout(dialCtx, handshakeWait) // TCP and TLS together stay within wait
 	defer cancelHandshake()
 	if err := conn.HandshakeContext(handshakeCtx); err != nil {
 		_ = raw.Close()

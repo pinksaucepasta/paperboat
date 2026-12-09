@@ -300,3 +300,41 @@ func TestShortBudgetReachesTheLookupPastADeadKeptAddress(t *testing.T) {
 	_ = conn.Close()
 	dialed(t, f, "203.0.113.9", "short.example.com")
 }
+
+// A kept address slow to connect and then silent in TLS still hands over to the lookup within its wait: TCP and the
+// handshake share it (Hydrogen review: each had a wait of its own, so the pair could spend the whole budget).
+func TestKeptDialSharesOneWaitBetweenConnectAndHandshake(t *testing.T) {
+	f, _ := cachedFixture(t)
+	aged(t, "slow.example.com", "203.0.113.8", time.Minute)
+	f.names["slow.example.com"] = "203.0.113.1"
+	blackhole, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blackhole.Close()
+	f.to["203.0.113.8"] = blackhole.Addr().String()
+	started := time.Now()
+	var lookedUp atomic.Int64
+	dial := func(ctx context.Context, network, address string) (net.Conn, error) {
+		if host, _, _ := net.SplitHostPort(address); host == "203.0.113.8" {
+			select { // a slow connect: most of the wait
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(800 * time.Millisecond):
+			}
+		} else {
+			lookedUp.CompareAndSwap(0, int64(time.Since(started)))
+		}
+		return f.dial(ctx, network, address)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second) // wait: 1 s
+	defer cancel()
+	conn, err := CachedDialTLS(dial, &tls.Config{RootCAs: f.roots, MinVersion: tls.VersionTLS12})(ctx, "tcp", "slow.example.com:443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+	if at := time.Duration(lookedUp.Load()); at == 0 || at > 1200*time.Millisecond {
+		t.Fatalf("lookup started after %s, want within the 1 s wait", at)
+	}
+}
