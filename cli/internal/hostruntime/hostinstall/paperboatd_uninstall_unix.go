@@ -148,17 +148,57 @@ var trustedUID = func() int {
 // removeTreeLimit caps one tree's removal; Paperboat's state is small, so only a runaway tree reaches it.
 const removeTreeLimit = 2 * time.Minute
 
-// removeTree removes path without following links and without entering another filesystem (a mount at path or
-// below it, such as one parked under root/parked, stays and is named in the error).
+// removeTree removes path without following links and without entering another filesystem: a mount below path
+// (such as one parked under root/parked) stays and is named in the error. path itself may be a mount point (a
+// container's state volume at /var/lib/paperboat): it is emptied entry by entry, and its busy rmdir is success once
+// it is empty.
 func removeTree(ctx context.Context, path string) error {
 	ctx, cancel := context.WithTimeout(ctx, removeTreeLimit)
 	defer cancel()
-	err := statedir.RemoveTreeOnDevice(ctx, path)
+	err := removeTreeAt(ctx, path)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return fmt.Errorf("removing %s took too long; run the command again: %w", path, err)
 	}
 	return err
 }
+
+func removeTreeAt(ctx context.Context, path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return statedir.RemoveTreeOnDevice(ctx, path) // a link or file: unlinked, never followed
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return fmt.Errorf("list %s: %w", path, err)
+	}
+	// Each entry is checked against path's own device, so a mount below path is refused, never entered.
+	var result error
+	for _, entry := range entries {
+		result = errors.Join(result, statedir.RemoveTreeOnDevice(ctx, filepath.Join(path, entry.Name())))
+	}
+	if result != nil {
+		return result
+	}
+	err = rmdir(path)
+	if errors.Is(err, syscall.EBUSY) {
+		if left, readErr := os.ReadDir(path); readErr == nil && len(left) == 0 {
+			return nil // path is a mount point: emptied, the mount itself stays
+		}
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return &os.PathError{Op: "remove", Path: path, Err: err}
+	}
+	return nil
+}
+
+// rmdir is syscall.Rmdir; tests replace it to act as a mount point.
+var rmdir = syscall.Rmdir
 
 // answeringSockets returns the sockets something still accepts a connection on. A refused or missing socket is
 // silent: a killed process leaves its socket file behind, and that is not a live process.

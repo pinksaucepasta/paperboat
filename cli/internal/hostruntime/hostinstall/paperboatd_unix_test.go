@@ -638,3 +638,33 @@ func TestReadyAcceptsAnOfflineMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The state directory as its own volume (a container's /var/lib/paperboat): its rmdir is busy, so uninstall empties
+// it and leaves the mount point, and that is success.
+func TestRemoveTreeEmptiesAStateDirectoryThatIsAMountPoint(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "base")
+	outside := filepath.Join(t.TempDir(), "keep")
+	if err := os.MkdirAll(filepath.Join(base, "user", "config"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "user", "config", "c"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(outside, []byte("not ours"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Dir(outside), filepath.Join(base, "planted")); err != nil {
+		t.Fatal(err)
+	}
+	rmdir = func(string) error { return syscall.EBUSY }
+	t.Cleanup(func() { rmdir = syscall.Rmdir })
+	if err := removeTree(context.Background(), base); err != nil {
+		t.Fatalf("removeTree = %v, want success once the mount point is empty", err)
+	}
+	if left, err := os.ReadDir(base); err != nil || len(left) != 0 {
+		t.Fatalf("the mount point was not emptied: %v %v", left, err)
+	}
+	if data, err := os.ReadFile(outside); err != nil || string(data) != "not ours" {
+		t.Fatalf("a link inside was followed: %q %v", data, err)
+	}
+}

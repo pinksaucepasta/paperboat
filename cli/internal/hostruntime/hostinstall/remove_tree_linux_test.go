@@ -60,3 +60,36 @@ func TestRemoveTreeOutOfTimeSaysRunAgain(t *testing.T) {
 		t.Fatalf("nothing should have been removed: %v", err)
 	}
 }
+
+// A tmpfs mounted at the state directory itself (a container's volume) is emptied, its mount point stays, and
+// uninstall's removal succeeds.
+func TestRemoveTreeEmptiesATmpfsMountedAtTheStateDirectory(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("mounting a tmpfs needs root; the same logic runs unprivileged in TestRemoveTreeEmptiesAStateDirectoryThatIsAMountPoint")
+	}
+	base := filepath.Join(t.TempDir(), "base")
+	if err := os.Mkdir(base, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mount("tmpfs", base, "tmpfs", 0, "size=1m"); err != nil {
+		t.Skipf("cannot mount a tmpfs here: %v", err)
+	}
+	t.Cleanup(func() { syscall.Unmount(base, syscall.MNT_DETACH) })
+	if err := os.MkdirAll(filepath.Join(base, "user", "runtime"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "user", "runtime", "state"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeTree(context.Background(), base); err != nil {
+		t.Fatalf("removeTree = %v, want success", err)
+	}
+	left, err := os.ReadDir(base)
+	if err != nil || len(left) != 0 {
+		t.Fatalf("the volume was not emptied: %v %v", left, err)
+	}
+	var mounted, parent syscall.Stat_t
+	if syscall.Stat(base, &mounted) != nil || syscall.Stat(filepath.Dir(base), &parent) != nil || mounted.Dev == parent.Dev {
+		t.Fatal("the mount point itself should stay mounted")
+	}
+}
