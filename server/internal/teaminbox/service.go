@@ -110,6 +110,9 @@ type Service struct {
 	now           func() time.Time
 	encryptionKey string
 	smtpFactory   func(SMTPConfig) (ReceiptSender, error)
+	vaultIssuer   string
+	// sharingKeys reads account vault sharing keys; tests replace it instead of building signed vaults.
+	sharingKeys func(context.Context, *db.Tx, []string) (map[string][]byte, error)
 }
 
 func (s *Service) ConfigureEncryptionKey(key string) { s.encryptionKey = key }
@@ -124,7 +127,9 @@ func New(store *db.DB, transfer serverconfig.FileTransferPolicy) (*Service, erro
 	if store == nil || transfer.MaxBatchFiles < 1 {
 		return nil, ErrInvalid
 	}
-	return &Service{db: store, transfer: transfer, now: func() time.Time { return time.Now().UTC() }, smtpFactory: func(config SMTPConfig) (ReceiptSender, error) { return NewSMTPReceiptSender(config) }}, nil
+	s := &Service{db: store, transfer: transfer, now: func() time.Time { return time.Now().UTC() }, smtpFactory: func(config SMTPConfig) (ReceiptSender, error) { return NewSMTPReceiptSender(config) }}
+	s.sharingKeys = s.vaultSharingKeys
+	return s, nil
 }
 
 func (s *Service) SetPolicy(ctx context.Context, account string, policy Policy, expected uint64) (Policy, error) {

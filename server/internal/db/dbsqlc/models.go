@@ -2905,6 +2905,14 @@ type TeamIdentityState struct {
 	RetryAfter      sql.NullTime
 }
 
+type TeamInboxManifestGrant struct {
+	RequestID     string
+	AccountID     string
+	SharingPublic []byte
+	Sealed        []byte
+	CreatedAt     time.Time
+}
+
 type TeamInboxPolicy struct {
 	AccountID    string
 	Acceptance   string

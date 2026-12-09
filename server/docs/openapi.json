@@ -68269,6 +68269,91 @@
         },
         "x-operator-capability": "admin"
       }
+    },
+    "/v1/team-inbox/manifest-grants": {
+      "get": {
+        "operationId": "list_team_inbox_manifest_grants",
+        "summary": "The caller's sealed manifest-key grants for stored Team Inbox requests",
+        "description": "Each grant is the stored request's manifest key sealed by the source machine to the caller's ENV vault sharing key, so an unlocked console can read the file names. Only the caller's own grants for requests it is still sender or recipient of are returned; unknown ids are absent. writer_public is the source machine identity key the grant must verify under.",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "query",
+            "required": true,
+            "description": "Stored request ids, 1 to 200, repeated.",
+            "schema": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "type": "string",
+                "maxLength": 256
+              }
+            },
+            "style": "form",
+            "explode": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "grants"
+                      ],
+                      "properties": {
+                        "grants": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "request_id",
+                              "sealed",
+                              "writer_public"
+                            ],
+                            "properties": {
+                              "request_id": {
+                                "type": "string"
+                              },
+                              "sealed": {
+                                "type": "string",
+                                "contentEncoding": "base64",
+                                "description": "Sealed grant, at most 2048 bytes."
+                              },
+                              "writer_public": {
+                                "type": "string",
+                                "contentEncoding": "base64",
+                                "description": "Source machine Ed25519 identity public key."
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   }
 }
