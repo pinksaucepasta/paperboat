@@ -83,6 +83,28 @@ export function useUrlFilter(key: string, initial: string): [string, (value: str
 }
 
 /**
+ * Several filters kept in the URL together, like `useUrlFilter`: `read` takes them from the query
+ * string, `write` puts them back (leaving other keys alone). Needs `UrlScope`.
+ */
+export function useUrlState<T>(
+  read: (params: URLSearchParams) => T,
+  write: (value: T, params: URLSearchParams) => void,
+): [T, (value: T) => void] {
+  const params = useContext(UrlParams)
+  const [value, setValue] = useState(() => read(new URLSearchParams(params?.toString())))
+  return [
+    value,
+    (next) => {
+      setValue(next)
+      if (!params) return
+      const url = new URL(window.location.href)
+      write(next, url.searchParams)
+      window.history.replaceState(null, "", url)
+    },
+  ]
+}
+
+/**
  * The machine a list is narrowed to: the machine page's own tab, or the machine picked in the
  * section header (`?machine=`). `machine` is undefined while the machines load or for a machine
  * outside this workspace; `scope` still filters by its ID.

@@ -93,7 +93,7 @@
       req.length > 0 && by.length > 0,
       `${req.length} sso_settings required, ${by.length} sso_bypassed`,
     )
-    window.next.router.push("/activity")
+    window.next.router.push("/logs")
     const shown = await until(
       () =>
         /used the team without SSO/.test(text()) &&

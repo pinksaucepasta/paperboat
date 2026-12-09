@@ -173,10 +173,10 @@ def console_previews(m):
 
 
 def console_public(m):
-    """Read-only on the smoke team owner's session: Activity (F15-06), the layout (W-14), every page reading the real
+    """Read-only on the smoke team owner's session: Logs (F15-06: Activity and Network, the old /activity address), the layout (W-14), every page reading the real
     answers (W-08), the Requests menu (W-13, its three sources stubbed in the tab) and the update summary (F14-09)."""
     state = fx().path('SMOKE_OPERATOR_STATE')
-    results = [paste(m, 'check-activity.js', '/activity', state)]
+    results = [paste(m, 'check-activity.js', '/logs', state)]
     results += [node_check(m, name, state=state) for name in ('check-layout.mjs', 'check-answers-readable.mjs', 'check-requests-menu.mjs')]
     results.append(console_rows.script(m, 'update-summary', 'console_updates.mjs', state=state, timeout=900))
     return console_rows.verdict('console-public', [with_verdict_line(r) for r in results])
