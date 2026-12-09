@@ -122,20 +122,29 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 			continue
 		}
 		started := d.now()
-		enrollment := d.enrollment
-		host, err := d.platform.StartHost(ctx, d.record, enrollment)
+		host, err := d.platform.StartHost(ctx, d.record, d.enrollment)
 		if err == nil {
-			d.host, d.enrollment = host, nil // the credential goes to the first child only
+			d.host = host
 		}
 		d.mu.Unlock()
 		if err != nil {
 			fmt.Fprintln(d.stderr, "paperboatd: starting the host child failed:", err)
 		} else {
-			select {
-			case <-host.Done():
-			case <-ctx.Done():
-				d.stopHost(context.WithoutCancel(ctx))
-				return
+			// The enrollment credential is offered until a host child reports ready, then never again.
+			ready := host.Ready()
+			for waiting := true; waiting; {
+				select {
+				case <-ready:
+					d.mu.Lock()
+					d.enrollment = nil
+					d.mu.Unlock()
+					ready = nil
+				case <-host.Done():
+					waiting = false
+				case <-ctx.Done():
+					d.stopHost(context.WithoutCancel(ctx))
+					return
+				}
 			}
 			d.mu.Lock()
 			if d.host == host {

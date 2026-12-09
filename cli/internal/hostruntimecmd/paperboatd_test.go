@@ -261,7 +261,7 @@ func TestPaperboatdRootOnlyOperations(t *testing.T) {
 	}
 }
 
-// The enrollment credential goes to the first host child only, on its stdin (the platform's enrollment argument).
+// The enrollment credential goes to host children on stdin until one reports ready, then never again.
 func TestPaperboatdEnrollmentGoesToTheFirstHostOnly(t *testing.T) {
 	platform := &fakePlatform{}
 	d := testPaperboatd(t, platform)
@@ -272,10 +272,19 @@ func TestPaperboatdEnrollmentGoesToTheFirstHostOnly(t *testing.T) {
 	if err := d.RestartHost(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the second host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 2 })
+	// Not ready yet (it may have died before enrolling): the next child is offered the credential again.
+	_, hosts, _ := platform.snapshot()
+	waitFor(t, "the second host child", func() bool { _, hosts, _ = platform.snapshot(); return len(hosts) == 2 })
+	close(hosts[1].ready)
+	waitFor(t, "the credential dropped", func() bool { d.mu.Lock(); defer d.mu.Unlock(); return d.enrollment == nil })
+	if err := d.RestartHost(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the third host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 3 })
 	platform.mu.Lock()
 	defer platform.mu.Unlock()
-	if string(platform.enrollments[0]) != `{"enrollment_credential":"pbe_x"}` || platform.enrollments[1] != nil {
+	want := `{"enrollment_credential":"pbe_x"}`
+	if string(platform.enrollments[0]) != want || string(platform.enrollments[1]) != want || platform.enrollments[2] != nil {
 		t.Fatalf("enrollments = %q", platform.enrollments)
 	}
 }
