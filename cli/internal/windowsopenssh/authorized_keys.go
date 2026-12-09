@@ -73,22 +73,37 @@ func ReconcileAuthorizedKeysContext(ctx context.Context, stateRoot string, caKey
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
-	// The KRL first, for every CA either key file trusts: the new set and the one still in place. A retiring CA's
-	// revoked certificates stay refused until the new file replaces it, and when that write fails.
-	krl := wire.KRL(appendCABlobs(blobs, existing), revoked, uint64(time.Now().UnixNano()), uint64(time.Now().Unix()))
-	if err := writeManagedFile(revokedKeysFile(stateRoot), krl, managedKeysFileOptions()); err != nil {
-		return false, err
+	// A new or replaced set writes the KRL first, for every CA either key file trusts (the new set and the one still in
+	// place): a retiring CA's revoked certificates stay refused until the new file replaces it, and when that write
+	// fails. Removing every CA writes the CA file first: the distrust never waits on the KRL.
+	writeKRL := func() error {
+		covered := blobs
+		if len(lines) > 0 {
+			covered = appendCABlobs(blobs, existing)
+		}
+		krl := wire.KRL(covered, revoked, uint64(time.Now().UnixNano()), uint64(time.Now().Unix()))
+		return writeManagedFile(revokedKeysFile(stateRoot), krl, managedKeysFileOptions())
 	}
-	if bytes.Equal(existing, body) {
-		return false, nil
+	if len(lines) > 0 {
+		if err := writeKRL(); err != nil {
+			return false, err
+		}
 	}
-	if err := ctx.Err(); err != nil {
-		return false, err
+	changed := !bytes.Equal(existing, body)
+	if changed {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		if err := writeManagedFile(path, body, managedKeysFileOptions()); err != nil {
+			return false, err
+		}
 	}
-	if err := writeManagedFile(path, body, managedKeysFileOptions()); err != nil {
-		return false, err
+	if len(lines) == 0 {
+		if err := writeKRL(); err != nil {
+			return false, err
+		}
 	}
-	return true, nil
+	return changed, nil
 }
 
 // writeManagedFile is atomicfile.Write (a test seam for a failed write).
