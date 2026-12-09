@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"os/user"
@@ -278,6 +281,83 @@ func TestSystemHookRemovesTheEnvOnTheServersFinalAnswer(t *testing.T) {
 			}
 			if got := len(env.Values()) == 0; got != tc.removed {
 				t.Fatalf("values after %s: %v", tc.name, env.Values())
+			}
+		})
+	}
+}
+
+// `pb env run` on a recipe machine (P-21): the server's final refusal of the recipe vault fetch stops it
+// (the command does not run on the local copy, and the copy goes where the daemon would remove it); an
+// outage or a container root without a login of its own still runs on the copy the daemon keeps.
+func TestEnvRunUsesTheRecipeCopyOnlyUntilTheServersFinalAnswer(t *testing.T) {
+	grant := &sessionauth.CredentialFailure{Cause: &api.APIError{Status: http.StatusBadRequest, Code: "invalid_grant"}}
+	// The fetch error as recipeMachineEnvironment returns it, through the hook load pb env run uses.
+	vaultFetch := func(cause error) func(*cobra.Command) ([]string, error) {
+		return func(command *cobra.Command) ([]string, error) {
+			old := recipeVaultEnvironment
+			defer func() { recipeVaultEnvironment = old }()
+			recipeVaultEnvironment = func(context.Context, *cobra.Command) ([]string, error) {
+				return nil, fmt.Errorf("read the recipe's vaults: %w", friendlyCommandError(cause))
+			}
+			return accountValuesForRun(withRecipeVaults(context.Background(), command, envHookResult{values: []string{"OWN=1"}}))
+		}
+	}
+	noLogin := func(*cobra.Command) ([]string, error) {
+		return nil, envCommandError(nil, "Paperboat ENV not loaded: log in first with `pb login`; the command did not run.")
+	}
+	for _, tc := range []struct {
+		name     string
+		load     func(*cobra.Command) ([]string, error)
+		readOnly bool // a plain user reading root's machine-wide copy: it cannot remove it
+		final    bool
+	}{
+		{"revoked session", vaultFetch(errors.Join(api.ErrUnauthenticated, grant)), false, true},
+		{"revoked recipe", vaultFetch(&api.APIError{Status: http.StatusNotFound, Code: "not_found"}), false, true},
+		{"revoked, plain user", vaultFetch(grant), true, true},
+		{"offline", vaultFetch(&net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}), false, false},
+		{"server outage", vaultFetch(&api.APIError{Status: http.StatusServiceUnavailable}), false, false},
+		{"bare 401", vaultFetch(api.ErrUnauthenticated), false, false},
+		{"container root without a login", noLogin, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("PAPERBOAT_CONFIG", filepath.Join(home, "config.json"))
+			env := machineEnvTestEnv(t)
+			noServiceManager(t)
+			if _, err := env.Install(map[string]string{"API_KEY": "recipe"}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if tc.readOnly {
+				reader := env
+				reader.UserHome = home
+				envHookSystemEnv = func() systemenv.Env { return reader }
+			}
+			old := loadAccountEnvironment
+			loadAccountEnvironment = tc.load
+			t.Cleanup(func() { loadAccountEnvironment = old })
+			if !tc.final {
+				command, _ := runTestCommand()
+				got, err := loadEnvironmentForRun(command)
+				if err != nil || strings.Join(got, ",") != "API_KEY=recipe" {
+					t.Fatalf("got %v, %v; want the machine copy", got, err)
+				}
+				return
+			}
+			marker := filepath.Join(home, "ran")
+			root := newRootCommand()
+			root.SetOut(&bytes.Buffer{})
+			root.SetErr(&bytes.Buffer{})
+			root.SetArgs([]string{"env", "run", "--", "touch", marker})
+			err := root.Execute()
+			if err == nil || !strings.Contains(err.Error(), "recipe access ended") || !strings.Contains(err.Error(), "did not run") || !sessionauth.RecipeAccessEnded(err) {
+				t.Fatalf("err = %v", err)
+			}
+			if _, statErr := os.Stat(marker); statErr == nil {
+				t.Fatal("the command ran on the local copy after the server's final answer")
+			}
+			if kept := len(env.Values()) > 0; kept != tc.readOnly {
+				t.Fatalf("values after the final answer: %v (plain user %v)", env.Values(), tc.readOnly)
 			}
 		})
 	}
