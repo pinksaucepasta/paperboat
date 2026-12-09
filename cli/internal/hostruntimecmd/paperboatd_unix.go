@@ -189,7 +189,8 @@ func (p *unixPlatform) command(ctx context.Context, record statedir.Install, ext
 
 // PrepareDirs creates Base, root/ and RunDir() (root's: an existing one owned by another account or a link is
 // refused, never adopted) and creates or fchowns user/ and RunDir()/user to the login user through an fd opened
-// without following links. Nothing inside user/ is touched (AMENDMENT 1 A6, B8).
+// without following links. Nothing inside user/ is touched (AMENDMENT 1 A6, B8). A user/ or RunDir()/user owned by
+// another account (a set-user cut short before the record changed) is parked, never adopted.
 func (p *unixPlatform) PrepareDirs(record statedir.Install) error {
 	if err := p.prepareRootSide(); err != nil {
 		return err
@@ -198,13 +199,34 @@ func (p *unixPlatform) PrepareDirs(record statedir.Install) error {
 	if !p.root {
 		userUID, userGID = os.Geteuid(), os.Getegid()
 	}
-	for _, path := range []string{statedir.UserDir(), filepath.Dir(statedir.WorkSocket())} {
-		if err := ensureDirByFD(path, 0o700, userUID, userGID, true); err != nil {
+	for _, dir := range userDirs() {
+		err := ensureDirByFD(dir.path, 0o700, userUID, userGID, true)
+		if errors.Is(err, errForeignOwner) {
+			if err = p.park(dir); err == nil {
+				err = ensureDirByFD(dir.path, 0o700, userUID, userGID, true)
+			}
+		}
+		if err != nil {
 			return err
 		}
 	}
 	return nil
 }
+
+// userDir is one of the login user's two trees and the root-only 0700 directory it is parked in, on its own
+// filesystem: root/parked for user/, RunDir()/parked for RunDir()/user (a rename between them fails with EXDEV).
+type userDir struct{ path, parking string }
+
+// userDirs lists RunDir()/user first: if user/ cannot move (a mount point), the old account keeps its state.
+func userDirs() []userDir {
+	return []userDir{
+		{filepath.Dir(statedir.WorkSocket()), filepath.Join(statedir.RunDir(), "parked")},
+		{statedir.UserDir(), filepath.Join(statedir.RootDir(), "parked")},
+	}
+}
+
+// errForeignOwner: an existing login-user tree belongs to neither root nor the recorded login user.
+var errForeignOwner = errors.New("it belongs to another account")
 
 // prepareRootSide is PrepareDirs for the directories only paperboatd owns. It runs before anything is read from
 // root/ (the pending update, the install record): a state directory another account created is refused, so it
@@ -246,6 +268,9 @@ func ensureDirByFD(path string, mode os.FileMode, uid, gid int, adopt bool) erro
 	}
 	if !adopt && int(stat.Uid) != uid {
 		return paperboatdRefusal(fmt.Sprintf("unsafe path %s: it belongs to uid %d, not %d; remove it and start again", path, stat.Uid, uid))
+	}
+	if adopt && stat.Uid != 0 && int(stat.Uid) != uid {
+		return fmt.Errorf("%s: %w (uid %d)", path, errForeignOwner, stat.Uid)
 	}
 	if err := errors.Join(unix.Fchown(fd, uid, gid), unix.Fchmod(fd, uint32(mode.Perm()))); err != nil {
 		return fmt.Errorf("securing %s failed: %w", path, err)
@@ -466,23 +491,43 @@ func (b *limitedBuffer) Write(data []byte) (int, error) {
 	return b.Buffer.Write(data)
 }
 
-// ParkUserDir moves user/ into root/previous-users/<time>-uid<uid> with one rename(2): from then on no login user
-// can reach the old tree (root/ is root's 0700), and nothing inside it is opened, changed or handed over.
-// shortcut: parked trees stay until uninstall removes the state directory; set-user is a rare administrator step.
-func (p *unixPlatform) ParkUserDir(from statedir.Install) error {
+// ParkUserDir moves RunDir()/user and user/ out of every login user's reach (set-user): the old account's files,
+// and any socket it still listens on, end up in a root-only directory, and nothing inside them is opened.
+func (p *unixPlatform) ParkUserDir() error {
 	if !p.root {
 		return errUnavailableUserMode
 	}
-	parked := filepath.Join(statedir.RootDir(), "previous-users")
-	if err := ensureDirByFD(parked, 0o700, 0, 0, false); err != nil {
-		return err
-	}
-	target := filepath.Join(parked, fmt.Sprintf("%d-uid%d", time.Now().UnixNano(), from.UID))
-	//paperboat:allow-source-policy atomic-replacement owner=paperboatd reason=set-user-moves-the-old-user-tree-aside
-	if err := os.Rename(statedir.UserDir(), target); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	for _, dir := range userDirs() {
+		if err := p.park(dir); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// park moves dir.path to dir.parking/user with one rename(2), after removing the tree parked there before (only the
+// latest is kept, without crossing into a mount).
+func (p *unixPlatform) park(dir userDir) error {
+	owner, group := 0, 0
+	if !p.root {
+		owner, group = os.Geteuid(), os.Getegid()
+	}
+	if err := ensureDirByFD(dir.parking, 0o700, owner, group, false); err != nil {
+		return err
+	}
+	target := filepath.Join(dir.parking, "user")
+	if err := statedir.RemoveTreeOnDevice(target); err != nil {
+		return fmt.Errorf("removing the previously parked %s failed: %w", target, err)
+	}
+	//paperboat:allow-source-policy atomic-replacement owner=paperboatd reason=set-user-moves-the-old-user-tree-aside
+	err := os.Rename(dir.path, target)
+	switch {
+	case err == nil, errors.Is(err, os.ErrNotExist):
+		return nil
+	case errors.Is(err, unix.EBUSY):
+		return paperboatdRefusal(fmt.Sprintf("%s is a mount point: unmount %s first", dir.path, dir.path))
+	}
+	return fmt.Errorf("moving %s aside failed: %w", dir.path, err)
 }
 
 // KeepAwake keeps the computer awake (on) or lets it sleep with the absorbed host-service applier.

@@ -77,8 +77,8 @@ func (p *fakePlatform) RunUserDir(_ context.Context, _ statedir.Install, op stri
 	p.record("userdir " + op)
 	return nil, nil
 }
-func (p *fakePlatform) ParkUserDir(from statedir.Install) error {
-	p.record("park " + from.LoginUser)
+func (p *fakePlatform) ParkUserDir() error {
+	p.record("park")
 	return p.parkErr
 }
 func (p *fakePlatform) StartHost(_ context.Context, _ statedir.Install, enrollment []byte) (supervisor.HostChild, error) {

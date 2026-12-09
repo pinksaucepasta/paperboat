@@ -79,6 +79,7 @@ type Client struct {
 	http    *http.Client
 	timeout time.Duration
 	socket  string
+	dialer  func(context.Context) (net.Conn, error) // the HTTP transport's dial, also used for streams
 }
 
 type supportReferenceTransport struct{ base http.RoundTripper }
@@ -161,14 +162,14 @@ func newClientWithDial(socketPath string, timeout time.Duration, dial func(conte
 		connection, err := dial(ctx)
 		return connection, localDialFailure(err) // a daemon that is not listening is ErrTransportUnavailable for every request, not only streams
 	}, DisableCompression: true, MaxConnsPerHost: 4, MaxIdleConnsPerHost: 4, IdleConnTimeout: timeout}
-	return &Client{http: &http.Client{Transport: supportReferenceTransport{base: transport}}, timeout: timeout, socket: socketPath}
+	return &Client{http: &http.Client{Transport: supportReferenceTransport{base: transport}}, timeout: timeout, socket: socketPath, dialer: dial}
 }
 
 func (c *Client) dial(ctx context.Context) (net.Conn, error) {
 	if c == nil {
 		return nil, net.ErrClosed
 	}
-	return dialLocal(ctx, c.socket, c.timeout)
+	return c.dialer(ctx)
 }
 
 // OpenPeerStream upgrades one authenticated local Unix HTTP request into a
