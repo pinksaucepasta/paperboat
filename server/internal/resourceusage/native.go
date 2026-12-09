@@ -63,9 +63,9 @@ func validateNativeReport(r NativeReport, now time.Time) error {
 	return nil
 }
 
-// consumerCapability is the access-policy capability a consumer's usage is attributed under: its network scope
+// ConsumerCapability is the access-policy capability a consumer's usage is attributed under: its network scope
 // capability, except that file transfers are the policy's "files".
-func consumerCapability(consumer string) string {
+func ConsumerCapability(consumer string) string {
 	if consumer == peerconsumer.FileTransfer {
 		return "files"
 	}
@@ -105,12 +105,12 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 			var actor sql.NullString
 			var err error
 			if r.PeerAccountID == "" {
-				err = tx.QueryRow(ctx, `SELECT workspace_id,resource_kind,resource_id,resource_name,machine_name,$4=ANY(capabilities),edge_node_id,resource_route_id,actor_account_id FROM native_usage_authorities WHERE access_session_id=$1 AND machine_id=$2 AND installation_generation=$3 AND retain_until>$5 AND admitted_at<=$6 AND expires_at>=$6 AND ($7<>'edge' OR (edge_node_id<>'' AND ($8='' OR edge_node_id=$8))) FOR SHARE`, r.AccessSessionID, machine, generation, consumerCapability(r.Consumer), now, r.IntervalEnd, r.Mode, r.NodeID).Scan(&ws, &kind, &id, &name, &machineName, &allowed, &admittedNode, &resourceRoute, &actor)
+				err = tx.QueryRow(ctx, `SELECT workspace_id,resource_kind,resource_id,resource_name,machine_name,$4=ANY(capabilities),edge_node_id,resource_route_id,actor_account_id FROM native_usage_authorities WHERE access_session_id=$1 AND machine_id=$2 AND installation_generation=$3 AND retain_until>$5 AND admitted_at<=$6 AND expires_at>=$6 AND ($7<>'edge' OR (edge_node_id<>'' AND ($8='' OR edge_node_id=$8))) FOR SHARE`, r.AccessSessionID, machine, generation, ConsumerCapability(r.Consumer), now, r.IntervalEnd, r.Mode, r.NodeID).Scan(&ws, &kind, &id, &name, &machineName, &allowed, &admittedNode, &resourceRoute, &actor)
 			} else {
 				// A host-rules stream is attributed like its audit event: by the access decision online descriptors use
 				// for the peer the host's native session proved, in the workspace that decides it.
 				// shortcut: decided at report time, so bytes reported after the peer lost access are dropped (not charged).
-				err = tx.QueryRow(ctx, `SELECT d.workspace,'machine',m.id,m.alias,m.alias,d.reason IS NULL AND $1=m.id,'','',$4::text FROM user_machines m CROSS JOIN paperboat.machine_access_decision($4,m.id,$5,false,NULL) d WHERE m.id=$2 AND m.installation_generation=$3 AND m.deleted_at IS NULL`, r.AccessSessionID, machine, generation, r.PeerAccountID, consumerCapability(r.Consumer)).Scan(&ws, &kind, &id, &name, &machineName, &allowed, &admittedNode, &resourceRoute, &actor)
+				err = tx.QueryRow(ctx, `SELECT d.workspace,'machine',m.id,m.alias,m.alias,d.reason IS NULL AND $1=m.id,'','',$4::text FROM user_machines m CROSS JOIN paperboat.machine_access_decision($4,m.id,$5,false,NULL) d WHERE m.id=$2 AND m.installation_generation=$3 AND m.deleted_at IS NULL`, r.AccessSessionID, machine, generation, r.PeerAccountID, ConsumerCapability(r.Consumer)).Scan(&ws, &kind, &id, &name, &machineName, &allowed, &admittedNode, &resourceRoute, &actor)
 			}
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err

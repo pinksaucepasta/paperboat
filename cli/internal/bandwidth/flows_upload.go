@@ -84,16 +84,17 @@ func (r *Recorder) closeFlows() {
 	}
 }
 
-// flowsDue reports whether the flush loop sends the flow log now: something changed, and this is the first send
-// or batchInterval has passed since the last one that got through.
+// flowsDue reports whether the flush loop sends the flow log now: the server's Retry-After of a refused upload has
+// passed, something changed, and this is the first send or batchInterval has passed since the last one that got through.
 func (r *Recorder) flowsDue(now time.Time) bool {
-	return r.flowsDirty() && (r.flowsSent.IsZero() || now.Sub(r.flowsSent) >= batchInterval)
+	return !now.Before(r.flowsRetryAt) && r.flowsDirty() && (r.flowsSent.IsZero() || now.Sub(r.flowsSent) >= batchInterval)
 }
 
 // flushFlows uploads pending flows and saves what is left. The upload counts as sent only when the save also worked,
 // so a failed save is tried again on the next tick. Only the flush loop calls it.
 func (r *Recorder) flushFlows(ctx context.Context, now time.Time) error {
 	err := r.sendFlows(ctx)
+	r.flowsRetryAt = time.Now().Add(retryDelay(err)) // from the answer, not the tick: the uploads before it took time
 	if saveErr := r.persistFlows(); saveErr != nil {
 		return errors.Join(err, saveErr)
 	}
