@@ -4,10 +4,11 @@
 // Peer client cache rule: reuse the authority-owned client while its signed peer
 // identity is unchanged; relay/bootstrap hints do not define identity. Authority
 // revocation or identity replacement closes the affected client's flows immediately.
-// A failed pre-application transport (closed socket or lost QUIC handshake) may
-// retire only that exact client, and only after all pending/admitted flows release
-// it. A live flow always keeps its client. Recheck current authority and retry
-// that transport failure once, whether or not retirement was possible. Never retry
+// A failed pre-application transport (closed socket or lost QUIC handshake) keeps
+// the client, its peer and their path; only an unanswered WireGuard handshake is
+// restarted. A detected peer restart retires the idle client (or resets its peer
+// when flows still own it). Recheck current authority and retry the transport
+// failure while the caller's deadline allows. Never retry
 // authority, TLS, overload or caller cancellation; never replay application bytes.
 package native
 
@@ -231,8 +232,7 @@ type Owner struct {
 	closingUntil     time.Time                 // latest end of a closed session's closing period; guarded by mu
 	shared           map[sharedKey]*sharedDial // guarded by mu
 	handshakes       map[string]*peerHandshake
-	restart          restartTracker       // clean closes of peers, the short handshake waits they open, measured handshakes; guarded by mu
-	relayPaths       map[string]time.Time // peer relay paths found by a failed handshake, kept until; guarded by mu
+	restart          restartTracker // clean closes of peers, the short handshake waits they open, measured handshakes; guarded by mu
 	workers          sync.WaitGroup
 }
 
@@ -348,9 +348,6 @@ func (o *Owner) dialOnce(ctx context.Context, descriptor mesh.Addr, peerID strin
 	}
 	o.mu.Unlock()
 	if err != nil {
-		if pathAfter == "peer_relay" && pathBefore != pathAfter {
-			o.keepRelayPath(peerID, started)
-		}
 		// DialPacket releases its failed socket before the shared cache decision.
 		return nil, o.failedPeerDial(ctx, peerID, client, err)
 	}

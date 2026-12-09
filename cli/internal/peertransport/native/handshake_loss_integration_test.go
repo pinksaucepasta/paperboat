@@ -28,7 +28,7 @@ import (
 
 func TestNativeNewHandshakeRecoversPacketLossWithoutClosingAdmittedPeer(t *testing.T) {
 	for _, live := range []bool{false, true} {
-		name := "IdleClientRetired"
+		name := "IdleClientKept"
 		if live {
 			name = "LiveClientReused"
 		}
@@ -315,8 +315,10 @@ func testNativeLostHandshake(t *testing.T, live, restart bool, unconfirmed ...bo
 	}
 	defer second.Close()
 	again, err := sender.Client(address, "machine_test")
-	if err != nil || (again == cached) != live {
-		t.Fatal("lost handshake violated idle retirement/live reuse rule", err)
+	// A failed attempt keeps its client and path for the retry (P-15: rebuilding them per attempt never converged under
+	// load), whether or not a live flow owns it.
+	if err != nil || again != cached {
+		t.Fatal("a lost handshake replaced the warm client", err)
 	}
 	if flows.Load() != lost+1 {
 		t.Fatalf("wanted %d flows including one lost and one replacement; got %d", lost+1, flows.Load())

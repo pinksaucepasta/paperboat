@@ -108,6 +108,10 @@ type locoBackend struct {
 	eps          []netip.AddrPort // our current local UDP endpoints, sorted
 	epsAsOf      time.Time        // AsOf of the engine status eps came from
 	closeOnce    sync.Once
+	// sessionStates is each peer's WireGuard session state as the device last reported it (createEngine); sessionMu
+	// guards it alone, because the device reports under its own locks and the callback must not wait on b.mu.
+	sessionMu     sync.Mutex
+	sessionStates map[key.NodePublic]wgengine.PeerWireGuardState
 }
 
 func (b *locoBackend) derpRegionID() tailcfg.DERPRegionID {
@@ -206,6 +210,19 @@ func (b *locoBackend) resetPeerSession(k key.NodePublic) {
 	b.mu.Lock()
 	b.resetting = key.NodePublic{}
 	b.mu.Unlock()
+}
+
+// noteSessionState records a peer's WireGuard session state; the device calls it on every transition.
+func (b *locoBackend) noteSessionState(peer key.NodePublic, state wgengine.PeerWireGuardState) {
+	b.sessionMu.Lock()
+	defer b.sessionMu.Unlock()
+	mak.Set(&b.sessionStates, peer, state)
+}
+
+func (b *locoBackend) sessionState(peer key.NodePublic) wgengine.PeerWireGuardState {
+	b.sessionMu.Lock()
+	defer b.sessionMu.Unlock()
+	return b.sessionStates[peer]
 }
 
 // forgetPeerPath drops magicsock's endpoint for a client that restarted with the same keys (the disco key derives from
