@@ -3020,7 +3020,7 @@ export interface paths {
         put?: never;
         /**
          * Prepare a file send in one call
-         * @description Takes the destination machine ID, defaults an empty transfer_mode from the sender's account preferences, creates the Team Inbox request, and mints the file-transfer descriptor inline when the request is approved or needs no approval. Pending and stored requests return 202 without a descriptor: pending ones poll GET /v1/team-inbox/requests/{request_id} and then POST /v1/machines/{machine_id}/file-transfer-descriptor. Stored requests use the existing stored upload branch.
+         * @description Takes the destination machine ID, defaults an empty transfer_mode from the sender's account preferences, creates the Team Inbox request, and mints the file-transfer descriptor inline when the request is approved or needs no approval. Pending and stored requests return 202 without a descriptor: pending ones poll GET /v1/team-inbox/requests/{request_id} and then POST /v1/machines/{machine_id}/file-transfer-descriptor. Stored requests use the existing stored upload branch. A live send (no team bucket for files, or the sender's own machine) carries files; a stored send carries sealed_manifest, file_count and total_bytes and no files. Ask GET /v1/team-inbox/send-mode first; a body for the other mode returns 409 send_mode_changed (ask again and retry once).
          */
         post: operations["create_send_prepare"];
         delete?: never;
@@ -3849,6 +3849,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/team-inbox/send-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read whether a send to a machine is stored or live
+         * @description Same authorization and team-bucket rule as POST /v1/team-inbox/requests. stored is true when the destination's team keeps files in its bucket: the sender then seals the file list and sends sealed_manifest, file_count and total_bytes instead of files. The sender's own machines are always live (stored false).
+         */
+        get: operations["get_team_inbox_send_mode"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/team-inbox/requests": {
         parameters: {
             query?: never;
@@ -3864,7 +3884,7 @@ export interface paths {
         put?: never;
         /**
          * Create an exact cross-account Team Inbox request
-         * @description Manifest file count must fit the configured transfer policy; sizes are bounded by transfer mode when the descriptor is issued. Over-limit requests return 413 file_transfer_limit_exceeded with error.details.max_batch_files; reduce the number of files and retry. No approval or payload stream is admitted for an over-limit manifest.
+         * @description Manifest file count must fit the configured transfer policy; sizes are bounded by transfer mode when the descriptor is issued. Over-limit requests return 413 file_transfer_limit_exceeded with error.details.max_batch_files; reduce the number of files and retry. No approval or payload stream is admitted for an over-limit manifest. A live send (no team bucket for files, or the sender's own machine) carries files; a stored send carries sealed_manifest, file_count and total_bytes and no files. Ask GET /v1/team-inbox/send-mode first; a body for the other mode returns 409 send_mode_changed (ask again and retry once).
          */
         post: operations["create_team_inbox_request"];
         delete?: never;
@@ -14785,11 +14805,17 @@ export interface components {
             /** @description Idempotency key: a byte-identical retry returns the same request. */
             operation_id: string;
             batch_id: string;
-            files: {
+            files?: {
                 basename: string;
                 size: number;
                 sha256: string;
             }[];
+            /** @description Stored sends only: nonce(12) || AES-256-GCM of the file list, sealed by the sender (std base64). The server never sees file names, sizes or hashes of a stored send; manifest_digest is hex(sha256(sealed_manifest)). */
+            sealed_manifest?: string;
+            /** @description Stored sends only: number of files in the sealed list. */
+            file_count?: number;
+            /** @description Stored sends only: sum of the plaintext file sizes. */
+            total_bytes?: number;
             /** Format: date-time */
             expires_at: string;
             /** @description automatic or unlimited; empty reads the sender's account preference. */
@@ -14821,11 +14847,16 @@ export interface components {
             status: string;
             source_machine_name: string;
             destination_machine_name: string;
+            /** @description Plaintext file list of a live request; always empty for a stored request. */
             files: {
                 basename: string;
                 size: number;
                 sha256: string;
             }[];
+            /** @description Stored requests only: the sender-sealed file list. Names appear in the recipient's Inbox after delivery. */
+            sealed_manifest?: string;
+            /** @description Stored requests only: number of files. */
+            file_count?: number;
             decision_generation: number;
             /** Format: date-time */
             expires_at: string;
@@ -24529,6 +24560,37 @@ export interface operations {
             409: components["responses"]["Error"];
         };
     };
+    get_team_inbox_send_mode: {
+        parameters: {
+            query: {
+                source_machine_id: string;
+                destination_machine_id: string;
+                /** @description Selected Personal or canonical team workspace. Validated against the current authenticated account; selecting a team does not grant resource access. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Send mode. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            stored: boolean;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
     list_team_inbox_requests: {
         parameters: {
             query?: {
@@ -24583,11 +24645,17 @@ export interface operations {
                     source_machine_id: string;
                     destination_machine_id: string;
                     batch_id: string;
-                    files: {
+                    files?: {
                         basename: string;
                         size: number;
                         sha256: string;
                     }[];
+                    /** @description Stored sends only: nonce(12) || AES-256-GCM of the file list, sealed by the sender (std base64). The server never sees file names, sizes or hashes of a stored send; manifest_digest is hex(sha256(sealed_manifest)). */
+                    sealed_manifest?: string;
+                    /** @description Stored sends only: number of files in the sealed list. */
+                    file_count?: number;
+                    /** @description Stored sends only: sum of the plaintext file sizes. */
+                    total_bytes?: number;
                     /** Format: date-time */
                     expires_at: string;
                 };

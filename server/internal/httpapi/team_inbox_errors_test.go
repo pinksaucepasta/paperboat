@@ -32,4 +32,12 @@ func TestTeamInboxLimitErrorReportsConfiguredBounds(t *testing.T) {
 	if invalid.Code != http.StatusBadRequest {
 		t.Fatal("malformed metadata was misclassified as a size limit")
 	}
+	changed := httptest.NewRecorder()
+	teamInboxError(changed, request, teaminbox.ErrSendModeChanged)
+	if err := json.Unmarshal(changed.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if changed.Code != http.StatusConflict || body.Error.Code != "send_mode_changed" {
+		t.Fatalf("send mode change = %d %q, want 409 send_mode_changed", changed.Code, body.Error.Code)
+	}
 }

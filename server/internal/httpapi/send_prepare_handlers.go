@@ -27,6 +27,9 @@ type sendPrepareRequest struct {
 	OperationID     string           `json:"operation_id"`
 	BatchID         string           `json:"batch_id"`
 	Files           []teaminbox.File `json:"files"`
+	SealedManifest  []byte           `json:"sealed_manifest"`
+	FileCount       int              `json:"file_count"`
+	TotalBytes      int64            `json:"total_bytes"`
 	ExpiresAt       time.Time        `json:"expires_at"`
 	TransferMode    string           `json:"transfer_mode"`
 	DeclaredBytes   int64            `json:"declared_bytes"`
@@ -51,7 +54,7 @@ func sendPrepare(machines *usermachines.Service, inbox *teaminbox.Service, prefs
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "CLI authentication is required.")
 			return
 		}
-		limitEnvironmentJSON(w, r, teaminbox.MaximumManifestBytes)
+		limitEnvironmentJSON(w, r, teaminbox.MaximumRequestBytes)
 		var in sendPrepareRequest
 		if !decodeStrictJSON(w, r, &in) {
 			return
@@ -78,7 +81,8 @@ func sendPrepare(machines *usermachines.Service, inbox *teaminbox.Service, prefs
 		created, err := inbox.Create(r.Context(), teaminbox.RequestInput{
 			RequestID: in.RequestID, OperationID: in.OperationID, SenderAccount: p.User.ID,
 			SourceMachineID: in.SourceMachineID, DestinationMachineID: destinationID,
-			BatchID: in.BatchID, Files: in.Files, ExpiresAt: in.ExpiresAt,
+			BatchID: in.BatchID, Files: in.Files, SealedManifest: in.SealedManifest,
+			FileCount: in.FileCount, TotalBytes: in.TotalBytes, ExpiresAt: in.ExpiresAt,
 		})
 		if err != nil {
 			writePrepareInboxError(w, r, err)
