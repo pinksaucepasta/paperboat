@@ -29,6 +29,8 @@ func (c addressedConn) RemoteAddr() net.Addr { return c.remote }
 // (edge name + pinned chain) refuses another server at a kept address, and live DNS moves the kept address back.
 func TestHTTP2CarrierReachesTheEdgeAtItsKeptAddressWhileDNSIsDown(t *testing.T) {
 	clientTLS, serverTLS, _ := testDataCarrierCertificates(t)
+	// The kept addresses are the process's: a private answer for the name drops this test's entry (dnscap.Verified).
+	t.Cleanup(func() { dnscap.Verified("localhost", &net.TCPAddr{IP: net.IPv4(10, 0, 0, 1), Port: 443}) })
 	identity := testDataCarrierIdentity()
 	serverTLS.NextProtos = []string{"h2"}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
