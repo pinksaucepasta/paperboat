@@ -38,8 +38,11 @@ the machine's own `sshd`.
 ## Keys and sign-in
 
 - Each machine creates its own identity keys. The private keys stay on that machine: in the operating
-  system's credential store, or in files only your user can read on a headless server. They are never
-  sent to Paperboat and never appear in logs, diagnostic bundles or audit records.
+  system's credential store (Secret Service on a Linux desktop, DPAPI on Windows), or in
+  files only your user can read (mode `0600` in a `0700` folder). macOS always uses those files, not the
+  Keychain: the Paperboat service runs as a system job, which has no login Keychain. A headless Linux
+  server uses them too. The keys are never sent to Paperboat and never appear in logs, diagnostic bundles
+  or audit records.
 - Your sign-in and refresh credentials are kept the same way. Sessions are short-lived and each refresh
   replaces the last. No token is ever placed in a URL; the short code `pb login` shows you is only an
   approval handle.
