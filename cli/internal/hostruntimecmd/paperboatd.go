@@ -643,9 +643,12 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 		// starting more (a fork bomb). Tests drive paperboatd through fake platforms instead.
 		return fail(paperboatdRefusal("paperboatd does not start its children from a test binary"))
 	}
+	// Everything started from here on (the hooks' container sshd, the children) ends when RunPaperboatd returns.
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
 	d := newPaperboatd(platform, record, stdout, stderr)
 	if hooks != nil {
-		d.enrollment, d.container = hooks.started(ctx, record)
+		d.enrollment, d.container = hooks.started(runCtx, record)
 	}
 	admin, err := listenAdmin()
 	if err != nil {
@@ -653,8 +656,6 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 		fmt.Fprintln(stderr, "paperboatd: opening the admin socket failed; exiting so the service manager retries:", err)
 		return paperboatdExitConfig
 	}
-	runCtx, stop := context.WithCancel(ctx)
-	defer stop()
 	d.stopRun = stop
 	d.run(runCtx, admin)
 	return int(d.exitCode.Load())

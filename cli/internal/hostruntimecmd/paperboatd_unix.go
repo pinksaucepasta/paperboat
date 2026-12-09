@@ -43,6 +43,7 @@ const (
 	userDirLimit       = 5 * time.Minute
 	userDirOutputLimit = 64 << 10
 	sessionsStopLimit  = 30 * time.Second
+	childWaitDelay     = 5 * time.Second
 )
 
 // PaperboatdOptions are `pb daemon`'s flags.
@@ -184,6 +185,10 @@ func (p *unixPlatform) command(ctx context.Context, record statedir.Install, ext
 	command.Dir = account.Home
 	command.Stdout, command.Stderr = p.stdout, p.stderr
 	command.SysProcAttr = childSysProcAttr(account, p.root)
+	// Cancelling ctx ends the child's whole process group (Setsid makes it the leader), helpers included, and Wait
+	// gives up on output pipes a leftover process still holds.
+	command.Cancel = func() error { return syscall.Kill(-command.Process.Pid, syscall.SIGKILL) }
+	command.WaitDelay = childWaitDelay
 	return command, nil
 }
 
@@ -703,6 +708,8 @@ func RunDaemon(ctx context.Context, options PaperboatdOptions, stdout, stderr io
 }
 
 func newUnixPlatform(executable string, root, container bool, stdout, stderr io.Writer) *unixPlatform {
+	var sinks sync.Mutex // every child copies its output into these from its own goroutine (unless they are files)
+	stdout, stderr = lockedOutput(&sinks, stdout), lockedOutput(&sinks, stderr)
 	platform := &unixPlatform{executable: executable, root: root, container: container, lang: os.Getenv("LANG"), stdout: stdout, stderr: stderr, account: lookupChildAccount}
 	if root {
 		platform.keepAwake = hostservice.NewPlatformApplier(filepath.Join(statedir.RootDir(), "power-baseline.json"))
@@ -756,3 +763,22 @@ func workClient(record statedir.Install) (*localapi.Client, error) {
 }
 
 var _ platformHooks = (*unixPlatform)(nil)
+
+// lockedOutput serializes writes to w with mu; an *os.File is passed through (each child gets the descriptor).
+func lockedOutput(mu *sync.Mutex, w io.Writer) io.Writer {
+	if _, file := w.(*os.File); file || w == nil {
+		return w
+	}
+	return &lockedWriter{mu: mu, w: w}
+}
+
+type lockedWriter struct {
+	mu *sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
