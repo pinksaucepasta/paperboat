@@ -59,7 +59,7 @@ export const features: Feature[] = [
     slug: "recordings",
     icon: "record",
     name: "Recordings",
-    line: "Record a terminal session and play it back later.",
+    line: "Record a terminal or pb exec session and play it back later.",
     command: "pb recordings play rec_abc123",
     group: "Work on your machines",
   },
