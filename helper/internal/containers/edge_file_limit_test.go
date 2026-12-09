@@ -39,4 +39,11 @@ func TestEdgeContainerRaisesFileLimitRelayDoesNot(t *testing.T) {
 	if strings.Contains(lines[0], "nofile") || !strings.Contains(lines[1], "--ulimit nofile=1048576:1048576") {
 		t.Fatalf("relay args %q, edge args %q", lines[0], lines[1])
 	}
+	// The edge splices carrier tunnels to the relay's loopback listener (127.0.0.1:edgeports.RelayTunnel): both
+	// containers must share the host's network, and with it its loopback.
+	for _, line := range lines {
+		if !strings.Contains(line, "--network host ") {
+			t.Fatalf("a container off the host network cannot reach the other's loopback: %q", line)
+		}
+	}
 }
