@@ -3,8 +3,10 @@
 package statedir
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -167,10 +169,11 @@ func ensureDir(parent int, parentPath string, spec dirSpec, rootUID int) (int, e
 	return fd, nil
 }
 
-// RemoveTreeOnDevice removes path and everything below it on path's own filesystem, by directory descriptor and
-// never through a link (a link or hard link is removed, not its target). A directory on another device, a mount
-// such as a login user's FUSE mount, is left in place and named in the error: unmount it first.
-func RemoveTreeOnDevice(path string) error {
+// RemoveTreeOnDevice removes path and everything below it on its parent's filesystem, by directory descriptor and
+// never through a link (a link or hard link is removed, not its target). A mount, at path itself or inside it (a
+// login user's FUSE mount), is left in place and named in the error: unmount it first. It stops when ctx ends, so a
+// caller bounds the work a huge tree can cost.
+func RemoveTreeOnDevice(ctx context.Context, path string) error {
 	path = filepath.Clean(path)
 	parent, err := unix.Open(filepath.Dir(path), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if errors.Is(err, unix.ENOENT) {
@@ -180,20 +183,29 @@ func RemoveTreeOnDevice(path string) error {
 		return &os.PathError{Op: "open", Path: filepath.Dir(path), Err: err}
 	}
 	defer unix.Close(parent)
-	var top unix.Stat_t
+	var top, home unix.Stat_t
+	if err := unix.Fstat(parent, &home); err != nil {
+		return &os.PathError{Op: "stat", Path: filepath.Dir(path), Err: err}
+	}
 	if err := unix.Fstatat(parent, filepath.Base(path), &top, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		if errors.Is(err, unix.ENOENT) {
 			return nil
 		}
 		return &os.PathError{Op: "lstat", Path: path, Err: err}
 	}
-	return removeAt(parent, filepath.Base(path), path, top, uint64(top.Dev), 0)
+	return removeAt(ctx, parent, filepath.Base(path), path, top, uint64(home.Dev), 0)
 }
 
-// removeTreeDepth bounds the walk; Paperboat's state is never this deep.
-const removeTreeDepth = 64
+// removeTreeDepth bounds the walk; removeBatch bounds the names read from one directory at a time.
+const (
+	removeTreeDepth = 64
+	removeBatch     = 1024
+)
 
-func removeAt(dir int, name, path string, listed unix.Stat_t, device uint64, depth int) error {
+func removeAt(ctx context.Context, dir int, name, path string, listed unix.Stat_t, device uint64, depth int) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("removing %s stopped: %w", path, err)
+	}
 	if listed.Mode&unix.S_IFMT != unix.S_IFDIR {
 		return unlinkAt(dir, name, path, 0)
 	}
@@ -220,21 +232,31 @@ func removeAt(dir int, name, path string, listed unix.Stat_t, device uint64, dep
 		return err
 	}
 	file := os.NewFile(uintptr(listing), path)
-	names, err := file.Readdirnames(-1)
-	file.Close()
-	if err != nil {
-		return &os.PathError{Op: "readdir", Path: path, Err: err}
-	}
+	defer file.Close()
 	var result error
-	for _, child := range names {
-		var entry unix.Stat_t
-		if err := unix.Fstatat(fd, child, &entry, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-			if !errors.Is(err, unix.ENOENT) {
-				result = errors.Join(result, &os.PathError{Op: "lstat", Path: filepath.Join(path, child), Err: err})
+	for {
+		names, err := file.Readdirnames(removeBatch)
+		for _, child := range names {
+			var entry unix.Stat_t
+			if err := unix.Fstatat(fd, child, &entry, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+				if !errors.Is(err, unix.ENOENT) {
+					result = errors.Join(result, &os.PathError{Op: "lstat", Path: filepath.Join(path, child), Err: err})
+				}
+				continue
 			}
-			continue
+			if err := removeAt(ctx, fd, child, filepath.Join(path, child), entry, device, depth+1); err != nil {
+				if ctx.Err() != nil {
+					return err
+				}
+				result = errors.Join(result, err)
+			}
 		}
-		result = errors.Join(result, removeAt(fd, child, filepath.Join(path, child), entry, device, depth+1))
+		if errors.Is(err, io.EOF) || err == nil && len(names) == 0 {
+			break
+		}
+		if err != nil {
+			return errors.Join(result, &os.PathError{Op: "readdir", Path: path, Err: err})
+		}
 	}
 	if result != nil {
 		return result
