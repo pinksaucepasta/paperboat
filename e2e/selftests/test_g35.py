@@ -25,10 +25,10 @@ class Row(unittest.TestCase):
     def test_registered_on_the_three_hosts_and_one_container(self):
         test = meta.load('G-35')
         self.assertEqual(tuple(test.platforms), (P.LINUX, P.MACOS, P.WINDOWS, P.DEBIAN))
-        self.assertEqual(len(test.asserts), 9)
+        self.assertEqual(len(test.asserts), 10)
         self.assertEqual(set(test.breaks), {'value-not-changed', 'value-left-behind', 'normal-value-kept',
                                             'scopes-wrong-target', 'vault-wrong-password'})
-        self.assertEqual(sorted(test.needs), ['account:2', 'devices:4', 'team'])
+        self.assertEqual(sorted(test.needs), ['account:2', 'browser', 'devices:4', 'team'])
         self.assertIn('G-35', meta.IDS)
 
     def test_the_row_does_not_stop_a_container_surface_from_being_judged(self):
@@ -61,6 +61,30 @@ class Names(unittest.TestCase):
         self.assertTrue(g35.same('a b\r\n', 'a b'))
         self.assertFalse(g35.same('a  b\n', 'a b'))
         self.assertFalse(g35.same('', 'a b'))
+
+
+class Sources(unittest.TestCase):
+    """GET /machines?source=recipe|direct: the recipe machine only in the first list, carrying the recipe's name."""
+    creator = {'alias': 'creator-1'}
+    target = {'alias': 'g35m-ab12', 'recipe': 'g35r-ab12'}
+
+    def test_a_recipe_machine_in_its_own_list_only_passes(self):
+        self.assertEqual(g35.source_problems([self.target], [self.creator], 'g35m-ab12', 'g35r-ab12'), [])
+
+    def test_a_taken_name_gets_a_number_and_still_passes(self):
+        row = dict(self.target, alias='g35m-ab12-2')
+        self.assertEqual(g35.source_problems([row], [self.creator], 'g35m-ab12', 'g35r-ab12'), [])
+
+    def test_each_wrong_list_is_named(self):
+        self.assertIn('lists 0 machines', g35.source_problems([], [self.creator], 'g35m-ab12', 'g35r-ab12')[0])
+        self.assertIn("recipe 'other'", g35.source_problems([dict(self.target, recipe='other')], [], 'g35m-ab12', 'g35r-ab12')[0])
+        self.assertIn('source=direct lists the recipe machine',
+                      g35.source_problems([self.target], [self.target], 'g35m-ab12', 'g35r-ab12')[0])
+        self.assertTrue(g35.source_problems([self.target], [dict(self.creator, recipe='x')], 'g35m-ab12', 'g35r-ab12'))
+        self.assertEqual(len(g35.source_problems([self.target, self.target], [], 'g35m-ab12', 'g35r-ab12')), 1)
+
+    def test_a_longer_name_is_not_this_machine(self):
+        self.assertTrue(g35.source_problems([dict(self.target, alias='g35m-ab12x')], [], 'g35m-ab12', 'g35r-ab12'))
 
 
 class Commands(unittest.TestCase):
