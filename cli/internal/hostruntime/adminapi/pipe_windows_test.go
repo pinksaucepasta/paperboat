@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
@@ -90,21 +91,30 @@ func TestListenPipeRefusesAHeldName(t *testing.T) {
 // The test process is not SYSTEM, so a client must refuse it as the admin pipe's server before sending a byte.
 func TestVerifyServerProcessRefusesANonSystemServer(t *testing.T) {
 	name := testPipeName(t)
-	// pipeSDDL without the SYSTEM owner, which only SYSTEM may set.
-	listener, err := winio.ListenPipe(name, &winio.PipeConfig{SecurityDescriptor: pipeSDDL[len("O:SYG:SY"):]})
+	// Served by this (non-SYSTEM) test process; it may add instances whether or not it runs elevated.
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := winio.ListenPipe(name, &winio.PipeConfig{SecurityDescriptor: "D:P(A;;GA;;;SY)(A;;GA;;;" + user.User.Sid.String() + ")"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer listener.Close()
+	accepted := make(chan error, 1)
 	go func() {
-		if conn, err := listener.Accept(); err == nil {
+		conn, err := listener.Accept()
+		accepted <- err
+		if err == nil {
 			defer conn.Close()
 			_, _ = conn.Read(make([]byte, 1))
 		}
 	}()
-	conn, err := winio.DialPipeAccessImpLevel(context.Background(), name, clientAccess, winio.PipeImpLevelIdentification)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	conn, err := winio.DialPipeAccessImpLevel(ctx, name, clientAccess, winio.PipeImpLevelIdentification)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("dial: %v (accept: %v)", err, <-accepted)
 	}
 	defer conn.Close()
 	err = verifyServerProcess(conn)

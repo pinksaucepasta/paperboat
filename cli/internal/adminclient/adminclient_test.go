@@ -3,6 +3,7 @@ package adminclient
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -43,7 +44,8 @@ func TestInteractiveAdminRefusalRerunsTheSameCommand(t *testing.T) {
 	if !errors.As(err, &exit) || exit.Code != 3 {
 		t.Fatalf("want RerunExit 3, got %v", err)
 	}
-	if strings.Join(reran, " ") != "/usr/local/bin/pb uninstall --yes" {
+	// filepath.Abs puts a drive letter on Windows.
+	if len(reran) != 3 || !strings.HasSuffix(filepath.ToSlash(reran[0]), "/usr/local/bin/pb") || strings.Join(reran[1:], " ") != "uninstall --yes" {
 		t.Fatalf("rerun argv: %q", reran)
 	}
 }
