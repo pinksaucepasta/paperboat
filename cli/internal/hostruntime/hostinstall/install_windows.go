@@ -3610,7 +3610,13 @@ func stageWindowsBinary(ctx context.Context, source, current, rollback string, i
 // slot: current to rollback, the staged file to current. discard removes a staged file that was not published.
 func prepareStagedWindowsBinary(ctx context.Context, source, current, rollback string, installSource installsource.Source, ownerSID string, expectedTarget *releaseindex.Target) (publish func(context.Context) error, discard func() error, resultErr error) {
 	none := func() error { return nil }
-	if err := ensureWindowsExecutableDirectory(filepath.Dir(current), ""); err != nil {
+	// Only the command slot's directory admits every local user (P-17); a pin's
+	// directory stays enrolled-user only.
+	slotReader := ownerSID
+	if windowsCommandSlot(current) {
+		slotReader = ""
+	}
+	if err := ensureWindowsExecutableDirectory(filepath.Dir(current), slotReader); err != nil {
 		return nil, nil, hostInstallFailure("prepare runtime slot", err)
 	}
 	if err := ensureWindowsExecutableDirectory(filepath.Dir(rollback), ownerSID); err != nil {
@@ -3669,12 +3675,16 @@ func stageWindowsRuntimeFile(ctx context.Context, body []byte, current, rollback
 			resultErr = withCleanup("staged Windows runtime cleanup failed", resultErr, remove())
 		}
 	}()
-	// The slot executable is the machine's pb command: every local user may
-	// read and run it (only SYSTEM and Administrators may change it), so a
-	// second account reaches pb's own "set up for another account" answer
-	// instead of "Access is denied" (P-17). Secrets stay in the owner-only
-	// runtime root.
+	// The command slot is the machine's pb command: every local user may read
+	// and run it (only SYSTEM and Administrators may change it), so a second
+	// account reaches pb's own "set up for another account" answer instead of
+	// "Access is denied" (P-17). A pin (releases\versions\<v>\pb.exe) keeps
+	// the enrolled-user policy session-owner and pin custody require. Secrets
+	// stay in the owner-only runtime root.
 	publicDACL := windowsStableExecutableDACL
+	if ownerSID != "" && !windowsCommandSlot(current) {
+		publicDACL = windowsEnrolledExecutableDACL(ownerSID)
+	}
 	if err := writeStagedWindowsRuntime(temporaryPath, body, "O:SY"+publicDACL); err != nil {
 		if diskspace.IsFull(err) {
 			return nil, nil, hostInstallFailure("staging installation failed: no free disk space", ErrInsufficientSpace, err)
@@ -3999,7 +4009,18 @@ func applyWindowsExecutableACL(path, ownerSID string) error {
 	if err != nil {
 		return err
 	}
-	return applyWindowsOwnedDACL(path, owner, windowsStableExecutableDACL)
+	dacl := windowsEnrolledExecutableDACL(ownerSID)
+	if windowsCommandSlot(path) {
+		dacl = windowsStableExecutableDACL
+	}
+	return applyWindowsOwnedDACL(path, owner, dacl)
+}
+
+// windowsCommandSlot reports whether path is the machine's pb command
+// (service.DefaultLayout's Binary), the one executable every local user may run.
+var windowsCommandSlot = func(path string) bool {
+	layout, err := service.DefaultLayout("windows")
+	return err == nil && layout.Binary != "" && strings.EqualFold(filepath.Clean(path), filepath.Clean(layout.Binary))
 }
 
 // windowsStableExecutableDACL is the protected policy of the machine's pb
