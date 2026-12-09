@@ -184,6 +184,15 @@ func (s *Service) Ingest(ctx context.Context, machine string, generation int64, 
 				receipt.Rejected = append(receipt.Rejected, i)
 				continue
 			}
+			key := "h:" + machine + ":" + f.ID
+			var stored sql.NullString
+			if err := tx.QueryRow(ctx, `SELECT workspace_id FROM flow_events WHERE flow_key=$1`, key).Scan(&stored); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("read flow: %w", err)
+			}
+			exists := stored.Valid
+			if exists {
+				r.workspace = stored.String // an update keeps the row's workspace (upsert never moves it)
+			}
 			keep, seen := kept[r.workspace]
 			if !seen {
 				if keep, err = s.kept(ctx, tx, r.workspace); err != nil {
@@ -193,11 +202,6 @@ func (s *Service) Ingest(ctx context.Context, machine string, generation int64, 
 			}
 			if !keep {
 				continue
-			}
-			key := "h:" + machine + ":" + f.ID
-			var exists bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM flow_events WHERE flow_key=$1)`, key).Scan(&exists); err != nil {
-				return fmt.Errorf("read flow: %w", err)
 			}
 			final := f.EndedAt != nil || f.Outcome == "denied" || f.Count > 1
 			if !exists && (used+inserted >= s.cfg.FlowRowsPerMachineHour || (!final && open >= maxOpenFlows)) {
@@ -253,6 +257,9 @@ func (s *Service) kept(ctx context.Context, tx *db.Tx, workspace string) (bool, 
 // belongs to that account.
 func resolve(ctx context.Context, tx *db.Tx, machine string, generation int64, ownWorkspace string, f nativeflow.Flow, now time.Time) (row, bool, error) {
 	r := row{nodeID: f.NodeID}
+	if f.Mode == "edge" {
+		r.nodeID = "" // an edge node is only ever the access session's (set below), never the host's word
+	}
 	if f.Mode == "relay" && f.NodeID != "" {
 		// As resourceusage.RecordNative: a host cannot disclose a private operator's node by naming it; a node the
 		// server does not know, or the machine may not see, is stored as none.
