@@ -7,6 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
+	"github.com/pinksaucepasta/paperboat/shared/recipe"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"strings"
 	"time"
@@ -603,12 +604,12 @@ type RecipeEnrollRequest = recipeenv.EnrollRequest
 // machine_public_key is the base64 public half of the machine key it stored, which root compares with its own.
 type RecipeEnrollResult = recipeenv.Enrollment
 
-// validRecipeEnrollRequest bounds what the host child accepts: a whole session and a whole key (32-byte X25519
-// machine key).
+// validRecipeEnrollRequest bounds what the host child accepts: a whole Bearer session of at most a day and a key file
+// recipekey.Parse would accept (a token id, 32-byte private and machine keys).
 func validRecipeEnrollRequest(r RecipeEnrollRequest) bool {
 	s, k := r.Session, r.RecipeKey
-	return s.AccessToken != "" && s.RefreshToken != "" && s.CLIClientSessionID != "" && s.TokenType != "" && s.ExpiresIn > 0 &&
-		safeValue(k.TokenID) && len(k.PrivateKey) > 0 && len(k.PrivateKey) <= 1024 && len(k.Machine) == 32
+	return s.AccessToken != "" && s.RefreshToken != "" && s.CLIClientSessionID != "" && s.TokenType == "Bearer" && s.ExpiresIn > 0 && s.ExpiresIn <= 86400 &&
+		recipe.ValidID(k.TokenID) && len(k.PrivateKey) == 32 && len(k.Machine) == 32
 }
 
 // validRecipeEnrollResult reports a complete answer.

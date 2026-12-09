@@ -19,7 +19,7 @@ import (
 // answers without enrolling again.
 func TestHostChildRecipeEnrollSignsInSetsUpAndAnswersOnce(t *testing.T) {
 	session := clientapi.TokenSet{AccessToken: "at", RefreshToken: "rt", TokenType: "Bearer", ExpiresIn: 600, CLIClientSessionID: "cs_1", Scope: "recipe"}
-	key := recipekey.File{TokenID: "tok_1", PrivateKey: []byte("private"), Machine: bytes.Repeat([]byte{9}, 32)}
+	key := recipekey.File{TokenID: "abcdefgh23", PrivateKey: bytes.Repeat([]byte{5}, 32), Machine: bytes.Repeat([]byte{9}, 32)}
 	enrolled, signIns, setups, saves := false, 0, 0, 0
 	public := bytes.Repeat([]byte{4}, 32)
 	steps := recipeEnrollSteps{
@@ -56,7 +56,7 @@ func TestHostChildRecipeEnrollSignsInSetsUpAndAnswersOnce(t *testing.T) {
 	enroll := hostChildRecipeEnroll(steps)
 	for range 2 {
 		got, err := enroll(t.Context(), localapi.RecipeEnrollRequest{Session: session, RecipeKey: key})
-		if err != nil || got.MachineID != "mach_1" || got.IdentityPublicKey != "pk" || got.TokenID != "tok_1" || got.MachinePublicKey != base64.StdEncoding.EncodeToString(public) {
+		if err != nil || got.MachineID != "mach_1" || got.IdentityPublicKey != "pk" || got.TokenID != "abcdefgh23" || got.MachinePublicKey != base64.StdEncoding.EncodeToString(public) {
 			t.Fatalf("enroll = %+v, %v", got, err)
 		}
 	}
