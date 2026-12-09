@@ -113,7 +113,6 @@ func NewCommand() *cobra.Command {
 	root.AddCommand(privilegedHostServiceCommand())
 	root.AddCommand(runDaemonCommand())
 	root.AddCommand(daemonStartCommand())
-	AddMachineGuardCommand(root)
 	if platformUpdateProbeCommand != nil {
 		root.AddCommand(platformUpdateProbeCommand())
 	}

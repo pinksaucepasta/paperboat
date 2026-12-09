@@ -4,4 +4,4 @@ package machineguard
 
 import "context"
 
-func Uninstall(context.Context) (UninstallResult, error) { return UninstallResult{}, ErrUnsupported }
+func Purge(context.Context) error { return ErrUnsupported }

@@ -23,12 +23,34 @@ type Manager interface {
 	Unset(names []string) error
 }
 
+// foreignChecker is a Manager that can tell a name someone else set (the Windows machine environment:
+// Windows' own or an administrator's value). Install never takes such a name over, so a later removal
+// never deletes it.
+type foreignChecker interface {
+	Foreign(name string) bool
+}
+
 // Install writes every file with values and hands them to the service manager; names the last install
 // set that values no longer has are unset everywhere. Safe to run again: unchanged files are not
 // rewritten.
 func (e Env) Install(values map[string]string, manager Manager) ([]string, error) {
-	values = Filter(values)
+	values = e.filter(values)
 	previous, _ := e.ownRecord()
+	var foreign []string
+	if checker, ok := manager.(foreignChecker); ok {
+		// The Windows environment ignores case: a name an earlier install set in other case is still ours.
+		ours := map[string]bool{}
+		for name := range previous.Values {
+			ours[strings.ToUpper(name)] = true
+		}
+		for name := range values {
+			if !ours[strings.ToUpper(name)] && checker.Foreign(name) {
+				delete(values, name)
+				foreign = append(foreign, name)
+			}
+		}
+		sort.Strings(foreign)
+	}
 	files := e.Files()
 	written := make([]string, 0, len(files))
 	var failures []error
@@ -73,6 +95,9 @@ func (e Env) Install(values map[string]string, manager Manager) ([]string, error
 		if err := manager.Set(values); err != nil {
 			failures = append(failures, fmt.Errorf("set the values in the service manager: %w", err))
 		}
+	}
+	if len(foreign) > 0 {
+		failures = append(failures, fmt.Errorf("left %s alone: already set in the machine environment by Windows or an administrator; rename it in the vault", strings.Join(foreign, ", ")))
 	}
 	return written, errors.Join(failures...)
 }
