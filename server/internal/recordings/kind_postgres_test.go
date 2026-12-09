@@ -72,8 +72,10 @@ func TestPostgresRecordingKinds(t *testing.T) {
 	if list.TeamID != f.team || list.ViewerKey == nil || list.ViewerKey.Generation != 1 || !bytes.Equal(list.ViewerKey.Sealed, sealed(f.member)) || len(list.Chain) != 0 {
 		t.Fatalf("list key = %+v chain %+v", list.ViewerKey, list.Chain)
 	}
-	if l, err := f.s.List(f.ctx, f.admin, f.team, Filter{}); err != nil || l.Total != 3 || l.ViewerKey != nil {
-		t.Fatalf("an admin without a copy gets a key: %+v, %v", l, err)
+	// An admin lists every recording but, without recording_view on the machine, gets no sealed command (nor a key).
+	if l, err := f.s.List(f.ctx, f.admin, f.team, Filter{Kind: recording.KindExec}); err != nil || l.Total != 1 || l.Recordings[0].CommandSealed != nil ||
+		l.Recordings[0].RunAs == nil || l.ViewerKey != nil {
+		t.Fatalf("admin without recording_view = %+v, %v", l, err)
 	}
 	for kind, want := range map[string][]string{recording.KindExec: {execID}, recording.KindTerminal: {namedID, terminalID}} {
 		l, err := f.s.List(f.ctx, f.member, f.team, Filter{Kind: kind})

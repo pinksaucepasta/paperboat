@@ -405,7 +405,7 @@
             ],
             "contentEncoding": "base64",
             "maxLength": 2732,
-            "description": "exec only, else null: the command line sealed to the key_generation team recording key. Open it with the list's viewer_key and chain (vault worker op recording-command-open)."
+            "description": "exec only, else null: the command line sealed to the key_generation team recording key; also null when the caller may not replay the recording's machine. Open it with the list's viewer_key and chain (vault worker op recording-command-open)."
           },
           "run_as": {
             "type": [

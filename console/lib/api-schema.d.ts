@@ -9844,7 +9844,7 @@ export interface components {
              * @enum {string}
              */
             kind: "terminal" | "exec";
-            /** @description exec only, else null: the command line sealed to the key_generation team recording key. Open it with the list's viewer_key and chain (vault worker op recording-command-open). */
+            /** @description exec only, else null: the command line sealed to the key_generation team recording key; also null when the caller may not replay the recording's machine. Open it with the list's viewer_key and chain (vault worker op recording-command-open). */
             command_sealed: string | null;
             /** @description exec only, else null: the OS user the command ran as. */
             run_as: string | null;

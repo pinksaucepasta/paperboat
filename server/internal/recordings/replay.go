@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 
 	"time"
 
@@ -45,12 +46,15 @@ func (s *Service) List(ctx context.Context, account, workspace string, f Filter)
 		if err != nil {
 			return err
 		}
-		var machines []string // nil: every machine
-		if role != "owner" && role != "admin" {
-			if machines, err = textColumn(ctx, tx, `SELECT m FROM (SELECT DISTINCT machine_id AS m FROM session_recordings WHERE team_id = $1) d
+		var machines, viewable []string // machines nil: every machine; viewable: where the account may replay (team scope)
+		if !isPersonalScope(team) {
+			if viewable, err = textColumn(ctx, tx, `SELECT m FROM (SELECT DISTINCT machine_id AS m FROM session_recordings WHERE team_id = $1) d
  WHERE NOT isempty(paperboat.workspace_policy_rule_ports($2, $1, m, 'recording_view'))`, team, account); err != nil {
 				return err
 			}
+		}
+		if role != "owner" && role != "admin" {
+			machines = viewable
 		}
 		where := `team_id = $1 AND ($2 = '' OR machine_id = $2) AND ($3 = '' OR session_id = $3) AND ($4::text[] IS NULL OR machine_id = ANY($4))
  AND ($5 = '' OR kind = $5)`
@@ -68,6 +72,10 @@ func (s *Service) List(ctx context.Context, account, workspace string, f Filter)
 			var r recording.Recording
 			if err := rows.Scan(&r.ID, &r.MachineID, &r.MachineName, &r.SessionID, &r.Kind, &r.CommandSealed, &r.RunAs, &r.ExitCode, &r.KeyGeneration, &r.Trigger, &r.StartedBy, &r.Accounts, &r.StartedAt, &r.EndedAt, &r.Bytes, &r.Segments, &r.ArchivedSegments, &r.State); err != nil {
 				return err
+			}
+			// Owners and admins list every recording but open a command only where they may replay (authorizeTx).
+			if !isPersonalScope(team) && !slices.Contains(viewable, r.MachineID) {
+				r.CommandSealed = nil
 			}
 			out.Recordings = append(out.Recordings, r)
 		}
