@@ -46,28 +46,17 @@ func InstallRunningBinary(ctx context.Context, executable string, source install
 	if NoSystemd() {
 		return installBinaryOnly(ctx, executable, os.Stderr)
 	}
-	return installUpdateSource(ctx, executable, source, "", false, false, controlURL)
+	return installService(ctx, executable, source, controlURL)
 }
 
-// InstallUpdateSource installs a supplied executable over the installation. Offline bundles are the updater's
-// (TODO(l9-p7): rootupdate replaces this path).
-func InstallUpdateSource(ctx context.Context, executable string, source installsource.Source, bundlePath string, force bool, controlURL string) (string, error) {
-	return installUpdateSource(ctx, executable, source, bundlePath, force, true, controlURL)
-}
-
-func installUpdateSource(ctx context.Context, executable string, source installsource.Source, bundlePath string, force bool, explicitUpdate bool, controlURL string) (string, error) {
+// installService installs executable as the one Paperboat service. Updates of an installed machine are paperboatd's
+// (rootupdate: `pb update`, `pb update --from`); this is `pb install` only.
+func installService(ctx context.Context, executable string, source installsource.Source, controlURL string) (string, error) {
 	if ctx == nil {
 		return "", hostinstall.ErrInvalidRequest
 	}
 	if ctx.Err() != nil {
 		return "", runtimeFailure("installing the supplied Paperboat executable failed; if administrator access was declined, approve it and rerun `pb install`", runtimeContextFailure(ctx))
-	}
-	if bundlePath != "" {
-		return "", runtimeFailure("offline update bundles are applied by the Paperboat service; run `sudo pb update`", hostinstall.ErrInvalidRequest)
-	}
-	if explicitUpdate {
-		source.Distribution = installsource.Custom
-		source.AutomaticUpdates = false
 	}
 	if err := source.Verify(executable); err != nil {
 		return "", err
@@ -77,7 +66,7 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 		return "", err
 	}
 	installed, _ := InheritedInstallServer()
-	if alreadyCurrent(ctx, source, force, bundlePath, controlURL, installed) {
+	if alreadyCurrent(ctx, source, controlURL, installed) {
 		return service.PaperboatdBinary, nil // the same build runs and is healthy: nothing changes, nothing restarts
 	}
 	request := hostinstall.ServiceRequest{Executable: executable, ControlURL: server, Source: source}

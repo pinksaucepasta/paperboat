@@ -29,12 +29,6 @@ func InstallRunningBinary(ctx context.Context, executable string, source install
 	return installWindows(ctx, executable, source, controlURL)
 }
 
-// InstallUpdateSource refuses: on Windows the Paperboat service installs updates, and the elevated installer copies
-// only the pb.exe it runs from (hostinstall.InstallService).
-func InstallUpdateSource(context.Context, string, installsource.Source, string, bool, string) (string, error) {
-	return "", runtimeFailure("updates on Windows are installed by the Paperboat service; run pb update, or pb update --from <file>", hostinstall.ErrInvalidRequest)
-}
-
 func installWindows(ctx context.Context, executable string, source installsource.Source, controlURL string) (string, error) {
 	if ctx == nil {
 		return "", hostinstall.ErrInvalidRequest
@@ -43,7 +37,7 @@ func installWindows(ctx context.Context, executable string, source installsource
 		return "", err
 	}
 	installed, _ := InheritedInstallServer()
-	if alreadyCurrent(ctx, source, false, "", controlURL, installed) {
+	if alreadyCurrent(ctx, source, controlURL, installed) {
 		return hostinstall.WindowsBinaryPath(), nil // the same build runs and is healthy: nothing changes, nothing restarts
 	}
 	if !windowsProcessElevated() {
