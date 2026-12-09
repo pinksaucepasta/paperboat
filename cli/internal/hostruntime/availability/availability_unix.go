@@ -118,8 +118,7 @@ func (r *Resolver) Resolve(ctx context.Context) (resolution Resolution, resultEr
 }
 
 type HostClient struct {
-	socketPath string
-	timeout    time.Duration
+	timeout time.Duration
 }
 
 type Service struct {

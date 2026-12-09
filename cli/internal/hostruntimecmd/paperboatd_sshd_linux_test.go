@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -110,8 +111,6 @@ func TestStartForegroundSSHDFailureIsReportedNotFatal(t *testing.T) {
 func TestForegroundSSHDUserModeSharesThePath(t *testing.T) {
 	ran := stubForegroundSSHD(t, false, true, "ID=debian\n")
 	target := sshdTarget{port: 22022, keyDir: filepath.Join(t.TempDir(), "sshd")}
-	saveForegroundLayout(t)
-	foregroundUID, foregroundGID = os.Geteuid(), os.Getegid()
 	argv, err := prepareForegroundSSHD(context.Background(), target, &bytes.Buffer{})
 	config := filepath.Join(target.keyDir, "sshd_config")
 	if err != nil || !reflect.DeepEqual(argv, []string{"/usr/sbin/sshd", "-D", "-e", "-f", config}) {
@@ -134,12 +133,15 @@ func TestForegroundSSHDUserModeSharesThePath(t *testing.T) {
 }
 
 func TestForegroundSSHDTargetByMode(t *testing.T) {
-	saveForegroundLayout(t)
+	restore := statedir.SetBaseForTest("/var/lib/paperboat-test", "/run/paperboat-test")
+	saved := sshdEUID
+	t.Cleanup(func() { restore(); sshdEUID = saved })
+	sshdEUID = func() int { return 0 }
 	if target := foregroundSSHDTarget(); target != (sshdTarget{port: 22, privilege: true}) {
 		t.Fatalf("root target = %+v", target)
 	}
-	foregroundRootUID, foregroundState = 1000, "/home/u/.local/state/paperboat-container"
-	if target := foregroundSSHDTarget(); target.port != 22022 || target.privilege || target.keyDir != "/home/u/.local/state/paperboat-container/sshd" {
+	sshdEUID = func() int { return 1000 }
+	if target := foregroundSSHDTarget(); target.port != 22022 || target.privilege || target.keyDir != "/var/lib/paperboat-test/user/sshd" {
 		t.Fatalf("user target = %+v", target)
 	}
 }
