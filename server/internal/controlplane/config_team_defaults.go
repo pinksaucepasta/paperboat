@@ -137,6 +137,14 @@ func (s *ConfigAssignmentService) DeleteTeamDefault(ctx context.Context, userID,
 		}
 		deleted, err := tx.Queries().DeleteTeamConfigDefault(ctx, dbsqlc.DeleteTeamConfigDefaultParams{TeamID: teamID, ExpectedVersion: expectedVersion})
 		if errors.Is(err, sql.ErrNoRows) {
+			// Removing a default that is already gone (a second click, or a page that still showed it) has its
+			// outcome: no default. Only a default that is still there under another version is a conflict, which a
+			// refresh resolves; answering "changed; refresh and retry" for a missing row could never succeed.
+			if _, currentErr := tx.Queries().GetTeamConfigDefault(ctx, teamID); errors.Is(currentErr, sql.ErrNoRows) {
+				return nil
+			} else if currentErr != nil {
+				return currentErr
+			}
 			return ErrAssignmentConflict
 		}
 		if err != nil {
