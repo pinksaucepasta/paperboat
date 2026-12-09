@@ -121,19 +121,20 @@ func TestReconcileAuthorizedKeysRejectsInvalidReplacementWithoutChangingFile(t *
 func TestReconcileAuthorizedKeysNeverTrustsACAWithoutItsRevocations(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "ssh")
 	key := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(testQualificationSigner(t).PublicKey())))
+	failed, failing := errors.New("disk full"), false
+	previous := writeManagedFile
+	t.Cleanup(func() { writeManagedFile = previous })
+	writeManagedFile = func(path string, data []byte, options atomicfile.Options) error {
+		if failing && path == revokedKeysFile(root) {
+			return failed
+		}
+		return previous(path, data, withoutServiceSecurity(options))
+	}
 	if _, err := ReconcileAuthorizedKeys(root, []string{key}, "pb:machine_1", []string{"paperboat:user_a:session_a:machine_1"}); err != nil {
 		t.Fatal(err)
 	}
 	krl, _ := os.ReadFile(revokedKeysFile(root))
-	failed := errors.New("disk full")
-	previous := writeManagedFile
-	t.Cleanup(func() { writeManagedFile = previous })
-	writeManagedFile = func(path string, data []byte, options atomicfile.Options) error {
-		if path == revokedKeysFile(root) {
-			return failed
-		}
-		return previous(path, data, options)
-	}
+	failing = true
 	if _, err := ReconcileAuthorizedKeys(root, nil, "", nil); !errors.Is(err, failed) {
 		t.Fatalf("emptying with a failing KRL write: %v", err)
 	}
