@@ -147,6 +147,8 @@ export const topUp = { size: "100 GB", price: "$5" }
 export const auditRetention = ["–", "90 days", "365 days"] as const
 /** How long the server keeps a Free workspace's events, shown as its activity page (server config business.audit_retention_free). The privacy policy states it. */
 export const freeActivityRetention = "30 days"
+/** Network flow log retention per plan (who connected to which machine, when). Paid plans only (user decision 2026-12-09). */
+export const flowLogRetention = ["–", "30 days", "90 days"] as const
 
 /** SSO and SCIM are paid add-ons on a Team at any size, dollars a month (server config business.sso_addon_cents,
  * scim_addon_cents, sso_scim_addon_cents); a year costs addon_yearly_months months. */

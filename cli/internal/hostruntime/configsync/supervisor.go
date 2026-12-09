@@ -20,7 +20,26 @@ type SupervisorConfig struct {
 	Retry              time.Duration
 	ConfigRevision     func(context.Context) (string, error)
 	ConfigPollInterval time.Duration
+	// Wake ends a parked wait at once: the server moves the machine's config topic when its assignment is created,
+	// changed or consented to. Nil leaves only the fallback timer.
+	Wake <-chan struct{}
+	// StartWake starts what feeds Wake. It is called once, the first time the supervisor parks, so a machine that
+	// never has an assignment holds no extra wait until the server first says so.
+	StartWake func(context.Context) error
+	// WakeHealthy reports whether Wake is being fed (the machine-events wait succeeds). While it is not, a parked wait
+	// lasts Retry, as before: a failing wait loop never makes a machine slower to see its assignment. Nil: healthy
+	// when Wake is set.
+	WakeHealthy func() bool
+	// ParkedRetry is the first fallback wait while parked (no assignment, or a repository the server says is gone);
+	// it doubles up to ParkedRetryMax. Zero picks 2 and 30 minutes.
+	ParkedRetry    time.Duration
+	ParkedRetryMax time.Duration
 }
+
+const (
+	defaultParkedRetry    = 2 * time.Minute
+	defaultParkedRetryMax = 30 * time.Minute
+)
 
 // Supervisor keeps config sync disabled while authorization is unavailable.
 // It is safe to run as a required helper component: lack of
@@ -33,6 +52,11 @@ type Supervisor struct {
 	retry              time.Duration
 	configRevision     func(context.Context) (string, error)
 	configPollInterval time.Duration
+	wake               <-chan struct{}
+	startWake          func(context.Context) error
+	wakeHealthy        func() bool
+	parkedRetry        time.Duration
+	parkedRetryMax     time.Duration
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -56,7 +80,20 @@ func NewSupervisor(config SupervisorConfig) (*Supervisor, error) {
 	if config.ConfigPollInterval < 100*time.Millisecond || config.ConfigPollInterval > time.Minute {
 		return nil, ErrSupervisorInvalid
 	}
-	return &Supervisor{configRevision: config.ConfigRevision, configPollInterval: config.ConfigPollInterval, credentials: config.Credentials, factory: config.Factory, retry: config.Retry}, nil
+	if config.ParkedRetry == 0 {
+		config.ParkedRetry = defaultParkedRetry
+	}
+	if config.ParkedRetryMax == 0 {
+		config.ParkedRetryMax = max(defaultParkedRetryMax, config.ParkedRetry)
+	}
+	if config.ParkedRetry < 0 || config.ParkedRetryMax < config.ParkedRetry {
+		return nil, ErrSupervisorInvalid
+	}
+	return &Supervisor{
+		configRevision: config.ConfigRevision, configPollInterval: config.ConfigPollInterval, credentials: config.Credentials,
+		factory: config.Factory, retry: config.Retry, wake: config.Wake, startWake: config.StartWake, wakeHealthy: config.WakeHealthy,
+		parkedRetry: config.ParkedRetry, parkedRetryMax: config.ParkedRetryMax,
+	}, nil
 }
 
 func (s *Supervisor) Start(ctx context.Context) error {
@@ -106,16 +143,49 @@ func awaitStopped(ctx context.Context, done <-chan error) error {
 	}
 }
 
+// parkedReason names why the supervisor waits for the config topic instead of retrying: no eligible assignment, or
+// a repository the server says is gone. Neither is fixed by asking again every Retry (540 of 572 machines asked for
+// a credential every 30 s and were refused, E2E 2026-12-08); both end with an owner action that moves the topic.
+func parkedReason(err error) bool {
+	return errors.Is(err, ErrNotAssigned) || errors.Is(err, ErrRepositoryUnreachable)
+}
+
 func (s *Supervisor) run(ctx context.Context) error {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	var failures configSyncFailureObservation
+	var wake <-chan struct{} // the config topic, listened to only while parked
+	wakeStarted := false
+	parkedDelay := time.Duration(0)
+	// park waits for the config topic, or for a fallback that doubles while the reason persists.
+	park := func() bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		if !wakeStarted && s.startWake != nil {
+			wakeStarted = true
+			if err := s.startWake(ctx); err != nil {
+				failures.observe(ctx, "component_start", err)
+			}
+		}
+		wake = s.wake
+		if s.wake == nil || (s.wakeHealthy != nil && !s.wakeHealthy()) {
+			timer.Reset(min(s.retry, s.parkedRetry))
+			return true
+		}
+		parkedDelay = min(max(parkedDelay*2, s.parkedRetry), s.parkedRetryMax)
+		timer.Reset(parkedDelay)
+		return true
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-timer.C:
+		case <-wake:
+			timer.Stop()
 		}
+		wake = nil
 
 		configurationRevision := ""
 		if s.configRevision != nil {
@@ -130,6 +200,14 @@ func (s *Supervisor) run(ctx context.Context) error {
 			}
 		}
 		credential, err := s.credentials.Credential(ctx)
+		if errors.Is(err, ErrNotAssigned) {
+			// The expected state of most machines: no failure record, no 30 s retry.
+			s.credentials.InvalidateCredential()
+			if !park() {
+				return nil
+			}
+			continue
+		}
 		if err != nil || !validActivationCredential(credential) {
 			if err != nil {
 				failures.observe(ctx, "control_request", err)
@@ -161,11 +239,20 @@ func (s *Supervisor) run(ctx context.Context) error {
 			shutdownErr := runtime.Shutdown(WithoutFinalFlush(context.WithoutCancel(ctx)))
 			failures.observe(ctx, "component_start", errors.Join(err, shutdownErr))
 			s.credentials.InvalidateCredential()
+			// The engine reported repository_unreachable before failing; restarting it every Retry would only repeat
+			// the refusal (credential, descriptor and repository-access requests each time).
+			if parkedReason(err) {
+				if !park() {
+					return nil
+				}
+				continue
+			}
 			if !resetSupervisorTimer(ctx, timer, s.retry) {
 				return nil
 			}
 			continue
 		}
+		parkedDelay = 0
 		failures.recovered(ctx)
 		s.mu.Lock()
 		if s.cancel != nil {

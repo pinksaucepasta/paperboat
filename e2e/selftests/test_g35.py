@@ -89,13 +89,15 @@ class Commands(unittest.TestCase):
         self.assertIn('printenv G35_X', linux.scripts[0])
         mac = Shell(P.MACOS, 'a value\n')
         self.assertEqual(g35.service_value(mac, 'G35_X', 't1'), 'a value')
-        self.assertIn('launchctl submit', mac.scripts[0])
-        self.assertIn('launchctl remove', mac.scripts[0])
+        self.assertIn('sudo -n launchctl submit', mac.scripts[0])  # root: the system domain the machine-wide values reach
+        self.assertIn('sudo -n launchctl remove', mac.scripts[0])
         windows = Shell(P.WINDOWS, 'a value\r\n')
         self.assertEqual(g35.service_value(windows, 'G35_X', 't1'), 'a value')
         self.assertIn('Register-ScheduledTask', windows.scripts[0])
         self.assertIn('Unregister-ScheduledTask', windows.scripts[0])
         self.assertIn('SYSTEM', windows.scripts[0])
+        self.assertNotIn('$env:TEMP', windows.scripts[0])  # inside the action's literal argument it never expands
+        self.assertIn('C:\\Windows\\Temp\\pbe2e-t1.txt', windows.scripts[0])
 
     def test_job_names_are_per_cell_so_parallel_copies_cannot_collide(self):
         one, two = Shell(P.LINUX), Shell(P.LINUX)

@@ -1053,6 +1053,7 @@ choose_different_domain
 choose_different_hostname
 choose_different_match
 choose_private_or_team
+choose_repository
 chown
 chunks
 ci
@@ -1226,6 +1227,7 @@ config_generation_before_rotation
 config_hash
 config_install
 config_invalid
+config_not_assigned
 config_path
 config_path_invalid
 config_pending
@@ -5359,6 +5361,7 @@ provided
 provided_reference
 provider
 provider_call
+provider_code
 provider_failure
 provider_github
 provider_http_error
@@ -5592,10 +5595,12 @@ recipe_expired
 recipe_full
 recipe_id
 recipe_invalid
+recipe_machine_exists
 recipe_name_taken
 recipe_public_key
 recipe_replaced
 recipe_session_required
+recipe_session_used
 recipe_token_taken
 recipe_wraps
 recipekey
@@ -5617,6 +5622,7 @@ reconciler
 reconciliation
 reconciliation_version
 reconnect
+reconnect_github
 reconnect_machine
 reconnect_transport
 record
@@ -5945,6 +5951,7 @@ repository_name
 repository_path
 repository_read_access_unavailable
 repository_unavailable
+repository_unreachable
 repository_url
 repository_visibility
 reproduction_marker
@@ -6865,7 +6872,9 @@ sso_exempt_limit
 sso_exempt_max
 sso_needs_addon
 sso_not_ready
+sso_organization_conflict
 sso_portal_opened
+sso_provider_rejected
 sso_provider_unavailable
 sso_required
 sso_review_required

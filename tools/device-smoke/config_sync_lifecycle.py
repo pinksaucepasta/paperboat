@@ -307,15 +307,12 @@ class Fixture:
 
 
 def api_token_request(path, method='GET'):
-    secrets = glob.glob(str(CONFIG_DIR / 'credentials/secrets/profile-*-access.secret'))
     if DEVICE:  # DPAPI files, and no config.json until a setting changes
         from bugreport_lifecycle import access_token
         token, server = access_token(), pb_json('config', 'show')['server_url']
-    elif secrets:
-        token = Path(secrets[0]).read_text().strip()
-    else:  # macOS keeps the token in the login keychain
-        from bugreport_lifecycle import keychain_tokens
-        token = next(v for k, v in keychain_tokens().items() if k.startswith('keychain-access'))
+    else:
+        from cli_credential import access_token
+        token = access_token()
     if not DEVICE:
         server = json.loads((CONFIG_DIR / 'config.json').read_text())['server_url']
     request = urllib.request.Request(server + path, method=method, headers={'Authorization': 'Bearer ' + token, 'X-Paperboat-Workspace': 'personal'})
@@ -544,17 +541,27 @@ def main():
               lambda: conflict_flow('machine', 'machine B\n', 'repository B\n', 'machine B\n'))
 
         # ---- F11-04: force, unassign, team default ----
+        # Both sides change while the worker is stopped, as make_conflict does: with it running, a publish can land inside
+        # the edit (on Windows the repository is copied file by file for a minute or more), the repository edit then
+        # follows the published one and sync rightly pulls it over the machine, so force push had nothing to push
+        # (P-11, G-22 windows). The checks are about force winning over a change on the other side.
+        def both_sides(machine_text, repository_text):
+            systemctl('stop', UNIT)
+            try:
+                managed.write_text(machine_text)
+                edit_repository(local_bare, repository_text)
+            finally:
+                systemctl('start', UNIT)
+
         def force_pull():
-            edit_repository(local_bare, 'force pull source\n')
-            managed.write_text('machine side before force pull\n')
+            both_sides('machine side before force pull\n', 'force pull source\n')
             confirmed('config', 'force', 'pull', alias)
             wait('force pull applied', lambda: read(managed) == 'force pull source\n')
             return 'repository won'
         check('F11-04 force pull', force_pull)
 
         def force_push():
-            managed.write_text('force push source\n')
-            edit_repository(local_bare, 'repository side before force push\n')
+            both_sides('force push source\n', 'repository side before force push\n')
             confirmed('config', 'force', 'push', alias)
             wait('force push published', lambda: repository_value(local_bare) == 'force push source\n')
             return 'machine won'

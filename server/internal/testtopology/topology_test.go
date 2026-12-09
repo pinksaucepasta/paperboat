@@ -15,13 +15,13 @@ import (
 	docker "github.com/ory/dockertest/v3/docker"
 )
 
-const topologyGoImage = "golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea"
+const topologyGoImage = "golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f"
 
 const topologyNetToolsImage = "nicolaka/netshoot@sha256:a20c2531bf35436ed3766cd6cfe89d352b050ccc4d7005ce6400adf97503da1b"
 
 func TestSplitDigestImageRequiresExactSHA256(t *testing.T) {
 	repository, tag, err := splitDigestImage(topologyGoImage)
-	if err != nil || repository != "golang:1.27.4-bookworm@sha256" || len(tag) != 64 {
+	if err != nil || repository != "golang:1.27.5-bookworm@sha256" || len(tag) != 64 {
 		t.Fatalf("split = %q %q %v", repository, tag, err)
 	}
 	repository, tag, err = splitDigestImage(topologyNetToolsImage)

@@ -99,7 +99,8 @@
       // The page counts "1 member" / "2 members"; the seat line arrives with the billing query, after the
       // rest of the page. Read the header once it shows what the server says, not when "Danger zone" appears.
       const count = `${active.length} ${active.length === 1 ? "member" : "members"}`
-      const seatLine = billing?.seats_bought ? `${billing.seats_used} of ${billing.seats_bought} seats used` : null
+      const seatCount = (n) => n.toLocaleString("en-US")
+      const seatLine = billing?.seats_bought ? `${seatCount(billing.seats_used)} of ${seatCount(billing.seats_bought)} seats used` : null
       const header =
         (await until(() => {
           const text = main().innerText
@@ -114,12 +115,13 @@
       const owners = active.filter((member) => member.role === "owner")
       pass("owner shown as You with the Owner role", owners.length === 1 && /You[\s\S]*Owner/.test(header))
       pass("the team's billing answers", Boolean(billing?.seats_bought), `seats_bought=${billing?.seats_bought}`)
-      const seats = header.match(/(\d+) of (\d+) seats used/)
+      const seats = header.match(/([\d,]+) of ([\d,]+) seats used/)
+      pass("the seat line names no seat cap", !/seats used \(of/.test(header))
       pass("seats used and bought shown", Boolean(seats) === Boolean(seatLine), seats?.[0] ?? "no seat line")
       if (billing && seats) {
         pass(
           "seats match billing",
-          Number(seats[1]) === billing.seats_used && Number(seats[2]) === billing.seats_bought,
+          Number(seats[1].replaceAll(",", "")) === billing.seats_used && Number(seats[2].replaceAll(",", "")) === billing.seats_bought,
         )
       }
 

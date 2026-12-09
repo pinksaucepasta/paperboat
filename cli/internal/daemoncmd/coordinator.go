@@ -265,7 +265,7 @@ func (c *Coordinator) ApplyMachines(ctx context.Context, machines []api.UserMach
 	}
 	byID := make(map[string]api.MachineServicesMachine, len(services))
 	// A listed service stays forwarded until the next list (topic, nudge or idle refresh) or until
-	// its machine leaves the inventory; the server's short lease is the host's to renew.
+	// its machine leaves the inventory; the server's snapshot lease is the host's to renew.
 	for _, service := range services {
 		if service.ExpiresAt.After(serverclock.Now()) {
 			byID[service.MachineID] = service

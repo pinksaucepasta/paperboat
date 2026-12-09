@@ -3,8 +3,10 @@ package recordingcontrol
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/execprocess"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/offlineaudit"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
@@ -57,9 +59,18 @@ type Sessions interface {
 	RecordingSegment(recordingID string, index uint32) ([]byte, error)
 }
 
+// Executions is the part of the exec service exec recordings use: which runs still go on, and stopping a run's
+// recording in the session owner that runs it.
+type Executions interface {
+	Get(operationID string) (execprocess.ExecutionService, error)
+	StopRecording(operationID string) error
+}
+
 type Config struct {
 	Sessions Sessions
-	Policies *PolicyStore
+	// Executions is nil on a host whose commands are not recorded.
+	Executions Executions
+	Policies   *PolicyStore
 	// Fetch reads the current policy from Paperboat; Events wakes the controller when it changed.
 	Fetch func(context.Context) (wire.Policy, error)
 	// Archive and Put copy closed segments to the team bucket; both nil keeps recordings on this machine only.
@@ -129,6 +140,27 @@ func (c *Controller) StartRecording(sessionID, actorAccountID string) (recording
 	return state, err
 }
 
+// ExecRecording decides whether a pb exec run is recorded: a run by someone a rule records is (trigger rule); --record
+// (manual) asks for it under the same rule as a terminal's manual start. nil and no error: it is not recorded.
+func (c *Controller) ExecRecording(accountID string, manual bool) (*recordings.StartRequest, error) {
+	policy := c.config.Policies.Current()
+	trigger, actor := recordings.TriggerRule, ""
+	switch {
+	case accountID != "" && policy.Usable() && policy.Records(accountID):
+	case !manual:
+		return nil, nil
+	case !policy.Usable():
+		return nil, ErrUnavailable
+	case accountID == "" || policy.ManualStart != wire.ManualStartAnyone && !policy.Admin(accountID):
+		return nil, ErrForbidden
+	default:
+		trigger, actor = recordings.TriggerManual, accountID
+	}
+	request := c.request(trigger, actor, policy)
+	request.Accounts = []string{accountID}
+	return &request, nil
+}
+
 // StopRecording ends a session's recording: a manual one by whoever started it or an admin, one an admin
 // rule started only by an admin (the team owner is an admin).
 func (c *Controller) StopRecording(sessionID, actorAccountID string) (recordings.Meta, error) {
@@ -193,6 +225,42 @@ func (c *Controller) reconcile(policy Policy) {
 			}
 		}
 	}
+	c.reconcileExecs(policy)
+}
+
+// reconcileExecs stops the recordings of running pb exec runs the policy no longer records: every one when the team
+// stopped recording, a rule one when no rule records the account that ran it. A run is never recorded half way.
+func (c *Controller) reconcileExecs(policy Policy) {
+	if c.config.Executions == nil {
+		return
+	}
+	metas, err := c.config.Sessions.Recordings()
+	if err != nil {
+		return
+	}
+	for _, meta := range metas {
+		if meta.Kind != wire.KindExec || meta.EndedAt != nil {
+			continue
+		}
+		recorded := slices.ContainsFunc(meta.Accounts, policy.Records)
+		if !policy.Enabled || meta.Trigger == recordings.TriggerRule && !recorded {
+			if err := c.config.Executions.StopRecording(meta.SessionID); err != nil {
+				diagnosticlog.TryInfo("an exec recording could not be stopped for the policy; the next change retries")
+			}
+		}
+	}
+}
+
+// execEnded reports whether an exec run whose recording is still open is over (or gone with its owner).
+func (c *Controller) execEnded(operationID string) bool {
+	if c.config.Executions == nil {
+		return false
+	}
+	execution, err := c.config.Executions.Get(operationID)
+	if err != nil {
+		return errors.Is(err, execprocess.ErrNotFound)
+	}
+	return execution.Snapshot().Result != nil
 }
 
 // ruleStillRecords: a rule recording goes on while someone attached is still recorded by the policy; with nobody

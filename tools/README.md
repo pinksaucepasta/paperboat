@@ -47,6 +47,7 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 | `ci_gate.py`, `test_ci_gate.py` | the `CI` check of a commit: waits for every CircleCI job | `test.yml` |
 | `ci-test.sh`, `circle-test.sh` | the committed HEAD on CI: the full suite (CircleCI and GitHub) or a narrowed job | manual (AGENTS.md); `.github/tests/test_ci_test.py` |
 | `remote-test.sh` | one module's tests on a spare host | manual (AGENTS.md) |
+| `go-ensure.sh`, `verify-go-version.sh` | the one Go release (`.go-version`): `go-ensure.sh` prints the bin directory of exactly that Go (the one on PATH, else downloaded once into `~/.local/go<version>`, sha256-checked; `--check` fails when PATH's go differs); `verify-go-version.sh` fails when a go.mod, Dockerfile or release doc names another | `remote-test.sh`, `win-test.sh`, `ci-job.sh`, `cli-root-tests.sh`, `nightly.sh`, `skew_run.sh`, `verify-static-analysis.sh`, `gate.sh`, `linuxpool.yml` |
 | `win-test.sh` | cli/shared Go tests on Windows as a normal user's session runs them (unelevated token, elevated pass, ran-check) | `test.yml` (platform job); `win-remote-test.sh` |
 | `win-remote-test.sh` | one module's Windows tests on a Windows test machine, in the console session (not the SSH logon) | manual (device-smoke README) |
 | `push.sh`, `test_push.py` | the shared-branch push path | manual (AGENTS.md); test in `ci-job.sh policy` |

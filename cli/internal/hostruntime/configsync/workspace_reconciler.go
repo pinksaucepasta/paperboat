@@ -69,6 +69,24 @@ func (r *PlaintextWorkspaceReconciler) leavesToOtherDirection(resolution Conflic
 	return false
 }
 
+// ForcePushPendingForOtherHalf names a confirmed force push of the whole configuration that this
+// pull half leaves to its push half (see SplitRepository.Reconcile); "" when there is none.
+func (r *PlaintextWorkspaceReconciler) ForcePushPendingForOtherHalf(ctx context.Context) (string, error) {
+	if r.resolutions == nil {
+		return "", nil
+	}
+	resolutions, err := r.resolutions.Pending(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, resolution := range resolutions {
+		if resolution.Valid() && resolution.Scope == "config" && resolution.Action == "force_push" && r.leavesToOtherDirection(resolution) {
+			return resolution.ID, nil
+		}
+	}
+	return "", nil
+}
+
 // CombineDirectionalDiagnostics reports a bidirectional assignment's two reconcilers as one:
 // a conflict found while pulling is as real as one found while pushing, and a pulled-then-applied
 // revision is what the user sees as the last applied one.

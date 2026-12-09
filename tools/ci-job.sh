@@ -38,10 +38,9 @@ step() { printf '\n=== %s ===\n' "$*"; }
 check() { "$@" || failed=1; }
 in_dir() { (cd "$1" && shift && "$@") || failed=1; } # in_dir DIR cmd...: check, in another directory
 
-install_go() { # CircleCI's machine image has no Go of the repo's version; GitHub's runners get theirs from actions/setup-go
-  [ -n "${CIRCLECI:-}" ] || return 0
-  local v; v=$(awk '$1 == "go" {print $2; exit}' go.work)
-  curl -fsSL "https://go.dev/dl/go$v.linux-amd64.tar.gz" | sudo tar -xz -C /usr/local
+install_go() { # exactly .go-version's Go on every runner: CircleCI's image and Blacksmith's macOS images ship another one (tools/go-ensure.sh)
+  local gobin; gobin=$("$root/tools/go-ensure.sh") || exit 1
+  export PATH=$gobin:$PATH GOTOOLCHAIN=local
   go version
 }
 apt_install() { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends "$@" >/dev/null; }
@@ -250,6 +249,8 @@ smoke_job() {
 policy_job() {
   export PATH=/usr/bin:$PATH
   install_go; apt_install python3-yaml python3-cryptography ripgrep
+  check tools/verify-go-version.sh # .go-version, every go.mod and Dockerfile, and this runner's go agree
+  check tools/go-ensure.sh --check
   check python3 -m unittest discover -s tools -p test_pr_checks.py
   check python3 -m unittest discover -s tools -p test_push.py
   check python3 -m unittest discover -s tools -p test_ci_gate.py
@@ -272,7 +273,10 @@ e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is
   install_go
   start_postgres pg 5432 e2e_test || failed=1
   export PAPERBOAT_TEST_DATABASE_DSN='postgres://postgres:postgres@localhost:5432/e2e_test?sslmode=disable'
-  if [ "$job" = e2e-multi ]; then E2E_STAGES='pair exec multi' check tools/e2e/run.sh; return; fi
+  if [ "$job" = e2e-multi ]; then
+    apt_install postgresql-client # tools/e2e/run.sh's revoke check and failure diagnostics run psql on this machine; the image has none (psql: command not found failed the stage)
+    E2E_STAGES='pair exec multi' check tools/e2e/run.sh; return
+  fi
   echo "127.0.0.1 e2e-server.example.test" | sudo tee -a /etc/hosts >/dev/null # the edge's control client dials the server by name
   sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80 >/dev/null # the edge serves HTTP and HTTPS on 80 and 443
   cd server || exit 2
@@ -309,8 +313,9 @@ skip_audit() { # No silent skips: a Go test that skipped in every step and ran i
   check python3 tools/skip-audit.py tools/skip-allowlist.txt tools/skip-baseline.txt gotest-events/*/*.jsonl
 }
 
-platform_job() { # macOS and Windows: build, vet and test shared or cli; Go comes from actions/setup-go
+platform_job() { # macOS and Windows: build, vet and test shared or cli; Go is .go-version's, from actions/setup-go or tools/go-ensure.sh
   local module=${MODULE:?} packages=${PACKAGES:-./...}
+  install_go
   cd "$root/$module" || exit 2
   if [ "${SHARED_STEPS:-true}" = true ]; then step "go build"; check go build ./...; step "go vet"; check go vet ./...; fi
   step "tests"

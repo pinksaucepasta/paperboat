@@ -41,7 +41,7 @@ const rows: { what: string; tun: string; space: string; us: string; status: Stat
   { what: "Open a web app by name", tun: "Yes, with the VPN's DNS", space: "Yes", us: "https://5432.laptop… or a name you choose", status: "yes" },
   { what: "SSH, scp, rsync and VS Code Remote-SSH", tun: "Yes", space: "Yes", us: "With managed certificates", status: "yes" },
   { what: "Run inside an agent sandbox, container or CI job", tun: "Only with NET_ADMIN and /dev/net/tun", space: "Yes", us: "Yes, as an ordinary process", status: "yes", source: sources.docker },
-  { what: "Run next to a company VPN", tun: "Often conflicts", space: "Yes", us: "Yes (exclude *.pprbt.dev from TLS inspection)", status: "yes" },
+  { what: "Run next to a company VPN", tun: "Often conflicts", space: "Yes", us: "Yes, including firewalls that inspect TLS", status: "yes" },
   { what: "Reach other devices on a machine's LAN", tun: "Yes, through a subnet router", space: "Yes, through a mapping or a proxy", us: "Printers, NAS and servers, without pb on them", status: "planned" },
   { what: "UDP", tun: "Yes", space: "Yes, through a proxy or a mapping", us: "UDP to your machines", status: "planned" },
   { what: "Every app, with no setup at all", tun: "Yes", space: "No, each app has to use a proxy or a mapped address", us: "More apps with no setup", status: "planned" },
@@ -58,7 +58,6 @@ const next = [
   { title: "UDP", body: "Voice, video, games and DNS to your machines, as well as TCP." },
   { title: "Whole networks for your team", body: "Give your team a machine's network, under the same access rules as everything else." },
   { title: "Wake-on-LAN", body: "Wake a sleeping machine from anywhere." },
-  { title: "Firewalls that inspect TLS", body: "Connect from company networks whose firewall opens encrypted traffic." },
   { title: "Self-host everything", body: "Run the whole service on your own servers. Relays and edges can be self-hosted today." },
 ]
 ---
@@ -163,7 +162,6 @@ const next = [
         {
           next.map((item) => (
             <li class="cell">
-              <span class="tag d-mono">PLANNED</span>
               <b>{item.title}</b>
               <p>{item.body}</p>
             </li>
@@ -252,10 +250,10 @@ const next = [
     color: var(--cobalt);
   }
 
-  /* Points: the home page's hairline cells; flex, so the last row stretches and no box is empty. */
+  /* Points: the home page's hairline cells, three across so both lists (3 and 6) fill whole rows. */
   .cells {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1px;
     margin-top: var(--s6);
     background: var(--rule);
@@ -264,8 +262,13 @@ const next = [
     overflow: hidden;
   }
 
+  @media (max-width: 900px) {
+    .cells {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
   .cells > li {
-    flex: 1 1 280px;
     display: flex;
     flex-direction: column;
     padding: var(--s5);
@@ -285,12 +288,6 @@ const next = [
     text-wrap: pretty;
   }
 
-  .tag {
-    margin-bottom: 14px;
-    font-size: var(--text-tiny);
-    letter-spacing: 0.05em;
-    color: var(--fog);
-  }
 
   .src {
     margin-left: 4px;

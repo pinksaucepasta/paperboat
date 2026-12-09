@@ -547,3 +547,151 @@ func TestSupervisorRestartsRuntimeWhenMachineAliasChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type failingStartRuntime struct{ err error }
+
+func (r failingStartRuntime) Start(context.Context) error    { return r.err }
+func (r failingStartRuntime) Shutdown(context.Context) error { return nil }
+
+func expectCall(t *testing.T, calls <-chan struct{}, within time.Duration, what string) {
+	t.Helper()
+	select {
+	case <-calls:
+	case <-time.After(within):
+		t.Fatalf("%s: no call within %s", what, within)
+	}
+}
+
+func expectNoCall(t *testing.T, calls <-chan struct{}, during time.Duration, what string) {
+	t.Helper()
+	select {
+	case <-calls:
+		t.Fatalf("%s: called again within %s", what, during)
+	case <-time.After(during):
+	}
+}
+
+// 540 of 572 machines without a config repository asked for a credential every 30 s (Retry) and were refused. A
+// machine without an assignment now waits for its config topic (or a long fallback) and still starts within moments
+// of an assignment.
+func TestSupervisorWithoutAssignmentWaitsForConfigTopic(t *testing.T) {
+	credentials := &supervisorCredentials{err: controlFailure(ErrNotAssigned, ErrNotAssigned), calls: make(chan struct{}, 8)}
+	wake := make(chan struct{}, 1)
+	var startWakes int
+	var startMu sync.Mutex
+	constructed := make(chan struct{}, 1)
+	supervisor, err := NewSupervisor(SupervisorConfig{
+		Credentials: credentials, Retry: time.Second, ParkedRetry: time.Hour, Wake: wake,
+		StartWake: func(context.Context) error { startMu.Lock(); startWakes++; startMu.Unlock(); return nil },
+		Factory: func(context.Context, Credential) (Runtime, error) {
+			constructed <- struct{}{}
+			return &supervisorRuntime{started: make(chan struct{}), stopped: make(chan struct{})}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := supervisor.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = supervisor.Shutdown(context.Background()) }()
+	expectCall(t, credentials.calls, 2*time.Second, "first credential request")
+	expectNoCall(t, credentials.calls, 1500*time.Millisecond, "no assignment, before a wake (Retry is 1 s)")
+	wake <- struct{}{}
+	expectCall(t, credentials.calls, time.Second, "config topic wake")
+	expectNoCall(t, credentials.calls, 300*time.Millisecond, "after the wake's request")
+	startMu.Lock()
+	if startWakes != 1 {
+		t.Fatalf("StartWake called %d times, want once", startWakes)
+	}
+	startMu.Unlock()
+	credentials.mu.Lock()
+	credentials.err = nil
+	credentials.credential = Credential{Value: "credential", EnvironmentID: "env", MachineID: "machine", AssignmentID: "assignment", WarningRevision: "warning", ExpiresAt: time.Now().Add(time.Hour)}
+	credentials.mu.Unlock()
+	wake <- struct{}{}
+	select {
+	case <-constructed:
+	case <-time.After(time.Second):
+		t.Fatal("an assignment announced by the config topic did not start the runtime")
+	}
+}
+
+// A wake that never comes: the parked fallback still asks again, later each time.
+func TestSupervisorWithoutAssignmentFallsBackWithBackoff(t *testing.T) {
+	credentials := &supervisorCredentials{err: ErrNotAssigned, calls: make(chan struct{}, 8)}
+	supervisor, err := NewSupervisor(SupervisorConfig{
+		Credentials: credentials, Retry: time.Second, ParkedRetry: 100 * time.Millisecond, ParkedRetryMax: 400 * time.Millisecond,
+		Wake: make(chan struct{}),
+		Factory: func(context.Context, Credential) (Runtime, error) {
+			t.Error("no runtime without an assignment")
+			return nil, ErrSupervisorInvalid
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := supervisor.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = supervisor.Shutdown(context.Background()) }()
+	expectCall(t, credentials.calls, time.Second, "first credential request")
+	previous := time.Now()
+	gaps := make([]time.Duration, 0, 3)
+	for range 3 {
+		expectCall(t, credentials.calls, 2*time.Second, "parked fallback")
+		gaps = append(gaps, time.Since(previous))
+		previous = time.Now()
+	}
+	if gaps[0] < 80*time.Millisecond || gaps[2] < 300*time.Millisecond || gaps[2] < gaps[0] {
+		t.Fatalf("parked fallback gaps = %v, want 100 ms doubling to 400 ms", gaps)
+	}
+}
+
+// P-09: a repository the server says is gone fails the runtime start; the supervisor parks instead of rebuilding the
+// runtime (credential, descriptor and repository-access requests) every Retry.
+func TestSupervisorParksOnUnreachableRepository(t *testing.T) {
+	credentials := &supervisorCredentials{credential: Credential{Value: "credential", EnvironmentID: "env", MachineID: "machine", AssignmentID: "assignment", WarningRevision: "warning", ExpiresAt: time.Now().Add(time.Hour)}, calls: make(chan struct{}, 8)}
+	wake := make(chan struct{}, 1)
+	factoryCalls := make(chan struct{}, 8)
+	supervisor, err := NewSupervisor(SupervisorConfig{
+		Credentials: credentials, Retry: time.Second, ParkedRetry: time.Hour, Wake: wake,
+		Factory: func(context.Context, Credential) (Runtime, error) {
+			factoryCalls <- struct{}{}
+			return failingStartRuntime{err: controlFailure(ErrRepositoryUnreachable, ErrRepositoryUnreachable)}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := supervisor.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = supervisor.Shutdown(context.Background()) }()
+	expectCall(t, factoryCalls, 2*time.Second, "first runtime")
+	expectNoCall(t, factoryCalls, 1500*time.Millisecond, "unreachable repository, before a wake (Retry is 1 s)")
+	wake <- struct{}{}
+	expectCall(t, factoryCalls, time.Second, "config topic wake")
+}
+
+// While the machine-events wait fails, nothing would wake a parked supervisor: it asks every Retry, as before.
+func TestSupervisorWithoutAssignmentPollsAtRetryWhileWakeIsUnhealthy(t *testing.T) {
+	credentials := &supervisorCredentials{err: ErrNotAssigned, calls: make(chan struct{}, 8)}
+	supervisor, err := NewSupervisor(SupervisorConfig{
+		Credentials: credentials, Retry: time.Second, ParkedRetry: time.Hour, Wake: make(chan struct{}),
+		WakeHealthy: func() bool { return false },
+		Factory: func(context.Context, Credential) (Runtime, error) {
+			t.Error("no runtime without an assignment")
+			return nil, ErrSupervisorInvalid
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := supervisor.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = supervisor.Shutdown(context.Background()) }()
+	expectCall(t, credentials.calls, time.Second, "first credential request")
+	expectCall(t, credentials.calls, 2*time.Second, "retry while the wake is unhealthy")
+}

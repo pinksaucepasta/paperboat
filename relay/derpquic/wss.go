@@ -2,6 +2,7 @@ package derpquic
 
 import (
 	"context"
+	"crypto/tls"
 	"net/http"
 	"strings"
 	"sync"
@@ -13,6 +14,12 @@ import (
 )
 
 const WSSSubprotocol = "paperboat-derp-v1"
+
+// WSSServerTLS is the relay's WSS TLS, direct and behind the carrier tunnel. TLS 1.3 only: TLS 1.2 sends the client
+// certificate in the clear, and through the tunnel the outer leg (and any TLS inspector on it) would read it.
+func WSSServerTLS(cert tls.Certificate) *tls.Config {
+	return &tls.Config{Certificates: []tls.Certificate{cert}, ClientAuth: tls.RequestClientCert, MinVersion: tls.VersionTLS13}
+}
 
 // WSSHandler accepts the TCP reachability leg into the same authenticated
 // routing, fencing, accounting, and drain owner used by DERP/QUIC.

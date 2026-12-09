@@ -240,21 +240,25 @@ def echo_argv(device, name):
 
 
 def service_value(device, name, tag):
-    """The value a job started by the service manager sees: a systemd user unit, a launchd job, a process started by Windows'
-    Task Scheduler. Empty when none."""
+    """The value a job started by the service manager as root/SYSTEM sees: a system-manager systemd unit, a launchd job in
+    the system domain, a SYSTEM process started by Windows' Task Scheduler. Empty when none."""
     job = f'pbe2e-{tag}'
     if device.is_windows:
-        out = f'$env:TEMP\\{job}.txt'
+        # a fixed absolute path: the action's argument is a literal string, so $env:TEMP in it would never expand (and
+        # SYSTEM's TEMP is not the ssh user's anyway)
+        out = f'C:\\Windows\\Temp\\{job}.txt'
         script = (f"$a = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c echo %{name}%> {out}'; "
                   f"Register-ScheduledTask -TaskName {job} -Action $a -User SYSTEM -RunLevel Highest -Force | Out-Null; "
                   f"Start-ScheduledTask -TaskName {job}; Start-Sleep -Seconds 5; "
                   f"Unregister-ScheduledTask -TaskName {job} -Confirm:$false; "
-                  f"if (Test-Path {out}) {{ Get-Content {out} -Raw; Remove-Item {out} }}")
+                  f"if (Test-Path '{out}') {{ Get-Content '{out}' -Raw; Remove-Item '{out}' }}")
         return device.sh(script, timeout=120).stdout.strip().replace(f'%{name}%', '')
     if device.platform == P.MACOS:
+        # root's job in the system domain, where the machine-wide values are set (a job submitted by the ssh user lands in
+        # its own user domain)
         out = f'/tmp/{job}.txt'
-        script = (f'launchctl submit -l {job} -o {out} -e {out} -- /usr/bin/printenv {name}; sleep 4; '
-                  f'launchctl remove {job} 2>/dev/null; cat {out} 2>/dev/null; rm -f {out}')
+        script = (f'sudo -n launchctl submit -l {job} -o {out} -e {out} -- /usr/bin/printenv {name}; sleep 4; '
+                  f'sudo -n launchctl remove {job} 2>/dev/null; cat {out} 2>/dev/null; sudo -n rm -f {out}')
         return device.sh(script, timeout=90).stdout.rstrip('\n')
     script = f'sudo -n systemd-run --quiet --pipe --wait --collect --unit={job} printenv {name} 2>/dev/null; true'
     return device.sh(script, timeout=90).stdout.rstrip('\n')

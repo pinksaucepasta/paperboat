@@ -5,7 +5,7 @@ import Row from "../../components/Row.astro"
 const faq = [
   {
     q: "What gets recorded?",
-    a: 'Paperboat <a href="/features/terminal/">terminals</a>, whether opened with <code>pb connect</code> or in the web console: everything shown on screen, with its timing.',
+    a: 'Paperboat <a href="/features/terminal/">terminals</a>, whether opened with <code>pb connect</code> or in the web console, and <a href="/features/exec/"><code>pb exec</code></a> commands: everything shown on screen, with its timing. Both follow the same controls, storage and retention.',
   },
   {
     q: "Where are recordings kept?",
@@ -17,7 +17,7 @@ const faq = [
   },
   {
     q: "Can a session be recorded without people knowing?",
-    a: "No. Everyone attached to a recorded session sees a REC mark for as long as it records.",
+    a: "No. Everyone attached to a recorded terminal sees a REC mark for as long as it records. A <code>pb exec</code> command has no screen to mark, so a recorded run is listed in the console and in <code>pb recordings list</code> with its command line, machine and user.",
   },
   {
     q: "Which plans include recordings?",
@@ -42,8 +42,8 @@ const commands: [string, string][] = [
 
 <Feature
   slug="recordings"
-  title="Terminal session recordings | Paperboat"
-  description="Record a terminal session and play it back later, in your terminal or a browser. Kept encrypted on your own machine."
+  title="Terminal and exec session recordings | Paperboat"
+  description="Record a terminal or pb exec session and replay it later, in your terminal or a browser. Kept encrypted on your machine."
   headline="Play back any terminal session"
   faq={faq}
   related={["terminal", "teams", "console"]}

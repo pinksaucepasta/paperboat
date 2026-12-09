@@ -22,6 +22,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	hostconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -737,6 +738,10 @@ func (s *Server) peerStream(writer http.ResponseWriter, request *http.Request, r
 			case "environment_unavailable":
 				code = "environment_unavailable"
 				message = "Managed environment variables could not be delivered on the target. Check ENV delivery and retry."
+			case wire.ErrorUnavailable, wire.ErrorForbidden:
+				if value.Consumer == "exec" {
+					code, message = coded.LocalAPICode(), "the machine refused to record this run; the command did not run"
+				}
 			case "resource_limit":
 				if value.Consumer == "exec" {
 					code = "exec_limit_reached"

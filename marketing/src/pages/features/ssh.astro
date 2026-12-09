@@ -6,7 +6,7 @@ import { localDomain } from "../../site"
 const faq = [
   {
     q: "Do I still need SSH keys?",
-    a: "Not to manage. Your key stays in your computer's keychain, and Paperboat signs short-lived certificates that the machines you may reach accept. You never edit authorized_keys or send a public key to a colleague.",
+    a: "Not to manage. Your key never leaves your computer's secure storage, and Paperboat signs short-lived certificates that the machines you may reach accept. You never edit authorized_keys or send a public key to a colleague.",
   },
   {
     q: "Does VS Code Remote-SSH work?",
@@ -96,13 +96,13 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="keys-title" title="No keys to manage" flip points={["Your key stays in your keychain", "Short-lived certificates, renewed for you", "Host keys checked before anything is sent"]}>
+  <Row id="keys-title" title="No keys to manage" flip points={["Your key stays on your computer", "Short-lived certificates, renewed for you", "Host keys checked before anything is sent"]}>
     <p>You never edit authorized_keys or paste a public key into chat. Access comes from certificates that follow your permissions.</p>
     <Fragment slot="stage">
       <div class="back d-float">
         <div class="fhead"><b>Your SSH key</b><span>managed</span></div>
         <ul class="kv">
-          <li><span>Key kept in</span><code>your keychain</code></li>
+          <li><span>Key kept on</span><code>this computer</code></li>
           <li><span>Certificate</span><code>renewed for you</code></li>
           <li><span>Accepted on</span><code>studio, gpu-box, staging</code></li>
         </ul>

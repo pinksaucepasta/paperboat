@@ -23,7 +23,9 @@ shared) deadcode_packages= ;; # a library: every exported function is a root for
 *) echo "static analysis: no deadcode roots defined for $module" >&2; exit 64 ;;
 esac
 
+tools_dir=$(cd "$(dirname -- "$0")" && pwd)
 cd "$root"
+"$tools_dir/go-ensure.sh" --check # staticcheck built by another Go than CI's reports other findings: fail before it runs
 work=$snapshot
 # Built for this host once: `go run` under another GOOS would build a tool that cannot execute here.
 GOBIN=$work/bin GOTOOLCHAIN=local go install honnef.co/go/tools/cmd/staticcheck@v0.8.2

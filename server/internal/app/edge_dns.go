@@ -62,7 +62,7 @@ func newNodeNames(database *db.DB, cfg config.Config, publisher *tunnelcert.Addr
 	if !cfg.Certificates.ManageEdgeWildcards || cfg.Certificates.DNSZoneID == "" || domain == "" {
 		return nil
 	}
-	return &selfhost.NodeNames{DB: database, Publisher: publisher, Domain: domain, Served: func(ctx context.Context, name string, addresses []string) error {
+	return &selfhost.NodeNames{DB: database, Publisher: publisher, Domain: domain, RuntimeBaseDomain: cfg.RuntimeBaseDomain, Served: func(ctx context.Context, name string, addresses []string) error {
 		return selfhost.AuthoritativeServed(ctx, domain, name, addresses)
 	}}
 }

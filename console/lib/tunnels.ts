@@ -420,6 +420,6 @@ export function addressChangeReason(code: string | undefined): string {
     case "tunnel_deleted":
       return "The tunnel was deleted."
     default:
-      return "Not every Paperboat edge served the new address in time."
+      return "The new address wasn't ready in time. Try again."
   }
 }

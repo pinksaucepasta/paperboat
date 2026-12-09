@@ -30,6 +30,12 @@ var (
 	ErrLeaseLost            = errors.New("config repository lease is lost")
 	ErrOperationConflict    = errors.New("config sync operation conflicts with an earlier request")
 	ErrWritesDisabled       = errors.New("config repository writes are disabled")
+	// ErrNotAssigned: the server knows this machine and it has no eligible configuration assignment (404
+	// config_not_assigned). Not a failure: the supervisor waits for the machine's config topic.
+	ErrNotAssigned = errors.New("this machine has no configuration sync assignment")
+	// ErrRepositoryUnreachable: the server says the repository is gone or the owner's GitHub authorization no longer
+	// reaches it (409 repository_unreachable). Final until the owner reconnects GitHub or picks another repository.
+	ErrRepositoryUnreachable = errors.New("the config repository is gone or GitHub no longer gives access to it; reconnect GitHub in the console or choose another repository")
 )
 
 const maxControlResponseBytes = 64 << 10
@@ -175,7 +181,9 @@ func (c *ControlClient) Credential(ctx context.Context) (result Credential, resu
 	if err != nil {
 		return Credential{}, controlFailure(nil, err)
 	}
-	request, err := c.request(ctx, path, body, identity, "", proof)
+	// 404 config_not_assigned is the normal answer for most machines, on every fallback: not a failure to record.
+	// Any other 404 is still classified ErrControlClientInvalid below, and the supervisor records that one.
+	request, err := c.request(errorreport.WithExpectedStatus(ctx, http.StatusNotFound), path, body, identity, "", proof)
 	if err != nil {
 		return Credential{}, controlFailure(nil, err)
 	}
@@ -200,6 +208,8 @@ func (c *ControlClient) Credential(ctx context.Context) (result Credential, resu
 		classification := error(ErrControlClientInvalid)
 		if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
 			classification = ErrAuthorization
+		} else if response.StatusCode == http.StatusNotFound && controlErrorCode(response.Body) == "config_not_assigned" {
+			classification = ErrNotAssigned
 		}
 		return Credential{}, controlHTTPFailure(response, classification, nil)
 	}
@@ -302,6 +312,9 @@ func (c *ControlClient) repositoryAccess(ctx context.Context, direction string) 
 		if isAuthorizationStatus(response.StatusCode) {
 			c.InvalidateCredential()
 			return RepositoryAccess{}, controlHTTPFailure(response, ErrAuthorization, nil)
+		}
+		if response.StatusCode == http.StatusConflict && controlErrorCode(response.Body) == "repository_unreachable" {
+			return RepositoryAccess{}, controlHTTPFailure(response, ErrRepositoryUnreachable, nil)
 		}
 		return RepositoryAccess{}, controlHTTPFailure(response, ErrControlClientInvalid, nil)
 	}
@@ -803,9 +816,23 @@ func closeControlBody(body io.ReadCloser, previous error) error {
 	return controlFailure(classification, errors.Join(previous, closeErr))
 }
 
+// controlErrorCode is the code of a control-plane error answer ({"error":{"code":...}}), or "" when the body is not
+// one. It reads at most maxControlResponseBytes.
+func controlErrorCode(body io.Reader) string {
+	var envelope struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if decodeBoundedJSON(body, &envelope) != nil {
+		return ""
+	}
+	return envelope.Error.Code
+}
+
 func controlFailureClassification(err error) error {
 	for _, candidate := range []error{
-		ErrAuthorization, ErrLeaseBusy, ErrLeaseLost, ErrOperationConflict, ErrWritesDisabled, ErrControlClientInvalid,
+		ErrAuthorization, ErrLeaseBusy, ErrLeaseLost, ErrOperationConflict, ErrWritesDisabled, ErrNotAssigned, ErrRepositoryUnreachable, ErrControlClientInvalid,
 	} {
 		if errors.Is(err, candidate) {
 			return candidate

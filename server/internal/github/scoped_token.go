@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -17,7 +19,7 @@ import (
 // one repository and one contents permission. Machines only ever receive the
 // narrowed token; the stored user token never leaves the server.
 type RepositoryTokenScoper interface {
-	ScopeRepositoryToken(ctx context.Context, userToken, ownerLogin string, repositoryID int64, contentsPermission string) (string, time.Time, error)
+	ScopeRepositoryToken(ctx context.Context, userToken, ownerLogin, repositoryName string, repositoryID int64, contentsPermission string) (string, time.Time, error)
 }
 
 // HTTPScopedTokens calls POST /applications/{client_id}/token/scoped
@@ -52,8 +54,8 @@ func (h HTTPScopedTokens) httpClient() *http.Client {
 	return serverdiagnostics.DefaultProviderClient("github")
 }
 
-func (h HTTPScopedTokens) ScopeRepositoryToken(ctx context.Context, userToken, ownerLogin string, repositoryID int64, contentsPermission string) (string, time.Time, error) {
-	if (contentsPermission != "read" && contentsPermission != "write") || repositoryID <= 0 || ownerLogin == "" || userToken == "" ||
+func (h HTTPScopedTokens) ScopeRepositoryToken(ctx context.Context, userToken, ownerLogin, repositoryName string, repositoryID int64, contentsPermission string) (string, time.Time, error) {
+	if (contentsPermission != "read" && contentsPermission != "write") || repositoryID <= 0 || ownerLogin == "" || repositoryName == "" || userToken == "" ||
 		strings.TrimSpace(h.ClientID) == "" || strings.TrimSpace(h.ClientSecret) == "" || strings.ContainsAny(h.ClientID, "/?#") {
 		return "", time.Time{}, unavailable("scoped-token request is invalid or the GitHub App client is not configured")
 	}
@@ -69,6 +71,9 @@ func (h HTTPScopedTokens) ScopeRepositoryToken(ctx context.Context, userToken, o
 		Installation struct {
 			Permissions         map[string]string `json:"permissions"`
 			RepositorySelection string            `json:"repository_selection"`
+			Account             *struct {
+				Login string `json:"login"`
+			} `json:"account"`
 		} `json:"installation"`
 	}
 	if err := h.call(ctx, http.MethodPost, "/applications/"+h.ClientID+"/token/scoped", true, "", request, &scoped); err != nil {
@@ -80,18 +85,30 @@ func (h HTTPScopedTokens) ScopeRepositoryToken(ctx context.Context, userToken, o
 	if !permissionsExactly(scoped.Installation.Permissions, contentsPermission) {
 		return "", time.Time{}, unavailable("github scoped token permissions are broader than asked")
 	}
-	// Confirm with the narrowed token itself that it reaches exactly that one repository.
-	var visible struct {
-		TotalCount   int `json:"total_count"`
-		Repositories []struct {
-			ID int64 `json:"id"`
-		} `json:"repositories"`
+	if account := scoped.Installation.Account; account != nil && !strings.EqualFold(account.Login, ownerLogin) {
+		return "", time.Time{}, unavailable("github scoped the token to another account's installation")
 	}
-	if err := h.call(ctx, http.MethodGet, "/user/installations/repositories?per_page=2", false, scoped.Token, nil, &visible); err != nil {
+	// Narrowing to the one repository is GitHub's contract for repository_ids, confirmed above by the answer itself
+	// (repository_selection "selected", exactly the asked permissions, the target account). No listing proves it
+	// further: GET /user/installations/{installation_id}/repositories is documented as what the user reaches through
+	// the installation, not as narrowed to the token's repositories, so "exactly one repository" there would refuse
+	// every installation that covers more than one (and GET /user/installations/repositories, checked before, is not
+	// an endpoint: 404 on every issuance, G-34 since 2026-12-02). What is checked is that the narrowed token itself
+	// reaches the asked repository: GET /repos/{owner}/{repo} with it answers that repository's id. A 404 there is
+	// final: GitHub answers 404 for a private repository the token cannot see, and this token was just scoped to it,
+	// so the App's access does not cover it (reconnect or pick another repository). Other refusals stay retryable.
+	var reached struct {
+		ID int64 `json:"id"`
+	}
+	path := "/repos/" + url.PathEscape(ownerLogin) + "/" + url.PathEscape(repositoryName)
+	if err := h.call(ctx, http.MethodGet, path, false, scoped.Token, nil, &reached); err != nil {
+		if status := githubStatus(0); errors.As(err, &status) && status == http.StatusNotFound {
+			return "", time.Time{}, errors.Join(ErrRepositoryUnreachable, fmt.Errorf("the scoped token does not reach the repository: %w", err))
+		}
 		return "", time.Time{}, fmt.Errorf("%w: checking the scoped token: %w", ErrRepositoryAccessUnavailable, err)
 	}
-	if visible.TotalCount != 1 || len(visible.Repositories) != 1 || visible.Repositories[0].ID != repositoryID {
-		return "", time.Time{}, unavailable(fmt.Sprintf("the scoped token sees %d repositories, not exactly the asked one", visible.TotalCount))
+	if reached.ID != repositoryID {
+		return "", time.Time{}, unavailable("the scoped token reaches another repository than the asked one")
 	}
 	expiresAt := h.now().Add(15 * time.Minute)
 	if scoped.ExpiresAt != nil {
@@ -162,11 +179,16 @@ func (h HTTPScopedTokens) call(ctx context.Context, method, path string, basic b
 		}
 		return nil
 	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusUnprocessableEntity:
-		return fmt.Errorf("%w: github status %d: %s", ErrRepoNotFound, response.StatusCode, githubMessage(limited))
+		return fmt.Errorf("%w: %w: %s", ErrRepoNotFound, githubStatus(response.StatusCode), githubMessage(limited))
 	default:
 		return fmt.Errorf("%w: github status %d: %s", ErrRepositoryAccessUnavailable, response.StatusCode, githubMessage(limited))
 	}
 }
+
+// githubStatus is the HTTP status GitHub refused a call with.
+type githubStatus int
+
+func (s githubStatus) Error() string { return fmt.Sprintf("github status %d", int(s)) }
 
 func unavailable(reason string) error {
 	return fmt.Errorf("%w: %s", ErrRepositoryAccessUnavailable, reason)

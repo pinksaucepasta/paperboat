@@ -77,8 +77,8 @@ func answerDigest(claims peernetwork.Configuration, nodes []relayNodeRow, homeRe
 	h := sha256.New()
 	_ = json.NewEncoder(h).Encode(claims)
 	for _, n := range nodes {
-		fmt.Fprintf(h, "%s\x00%d\x00%s\x00%s\x00%s\x00%d\x00%d\x00%x\x00%t\x00%t\x00%x\x00%x\x00%v\x00%s\x00%s\n", n.id, n.nodeGeneration, n.processEpoch, n.region+"/"+n.failureDomain, n.host, n.tcpPort, n.quicPort, n.pin,
-			n.relay, n.peerRelay, n.peerRelayWG, n.peerRelayDisco, n.peerRelayAddress, n.roles, n.transports)
+		fmt.Fprintf(h, "%s\x00%d\x00%s\x00%s\x00%s\x00%d\x00%d\x00%x\x00%t\x00%t\x00%x\x00%x\x00%v\x00%s\x00%s\x00%s\n", n.id, n.nodeGeneration, n.processEpoch, n.region+"/"+n.failureDomain, n.host, n.tcpPort, n.quicPort, n.pin,
+			n.relay, n.peerRelay, n.peerRelayWG, n.peerRelayDisco, n.peerRelayAddress, n.roles, n.transports, n.tunnelHost)
 	}
 	h.Write([]byte(homeRelay))
 	var out [32]byte

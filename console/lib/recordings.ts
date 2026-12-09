@@ -31,7 +31,7 @@ export const recordingSentences: Record<string, string> = {
   recording_key_unavailable: "There is no recording key yet. It is created when the first recording starts in a web terminal.",
   recording_key_pending:
     "You can replay here, but nobody has given you a copy of the recording key yet. Ask a team member who can replay to open Recordings.",
-  recording_key_conflict: "The recording key or a viewer's vault changed. Reload and try again.",
+  recording_key_conflict: "Something changed while you were here. Reload and try again.",
   recording_not_found: "This recording doesn't exist or isn't shared with you.",
   recording_deleted: "This recording was deleted from its machine.",
   machine_unavailable: "The recording's machine is offline. Replay works again once it's back online.",
@@ -46,14 +46,18 @@ export const recordingMessage = (error: unknown) =>
   (error instanceof ApiError && recordingSentences[error.code]) ||
   (error instanceof Error ? error.message : "Session recordings are unavailable. Try again.")
 
-export const recordingsQuery = (teamId: string, machine: string | undefined, page: number) =>
+/** What a recording holds, as the list names it: a terminal session or a `pb exec` run. */
+export const recordingKinds: Record<Recording["kind"], string> = { terminal: "Terminal", exec: "Command" }
+
+export const recordingsQuery = (teamId: string, machine: string | undefined, page: number, kind?: Recording["kind"]) =>
   queryOptions({
-    queryKey: ["recordings", teamId, machine ?? "", page],
+    queryKey: ["recordings", teamId, machine ?? "", page, kind ?? ""],
     queryFn: ({ signal }) => {
       const params = new URLSearchParams({
         limit: String(recordingPageSize),
         offset: String((page - 1) * recordingPageSize),
         ...(machine && { machine }),
+        ...(kind && { kind }),
       })
       return api<Schemas["RecordingList"]>(`${team(teamId)}/recordings?${params}`, { signal })
     },
@@ -64,6 +68,21 @@ export const recordingsQuery = (teamId: string, machine: string | undefined, pag
 
 /** The workspace id the recording routes take: a team's id, or "personal". */
 export const personalWorkspace = "personal"
+
+/**
+ * Whose recording key a machine records with (server recordings MachinePolicy, paperboat.recording_team): its owning
+ * team's; on your own personal machine shared into a team, that team's (recording_team_id); on your own unshared
+ * personal machine, your personal one. Undefined for anyone else's personal machine: its owner's key is theirs alone,
+ * and a shared machine's team is named only to its owner (a team admin makes that key from Recordings settings).
+ */
+export function recordingWorkspaceFor(
+  machine: Pick<components["schemas"]["Machine"], "owner_team_id" | "owner_account" | "recording_team_id"> | undefined,
+  me: string | undefined,
+): string | undefined {
+  if (machine?.owner_team_id) return machine.owner_team_id
+  if (!machine || !me || machine.owner_account !== me) return undefined
+  return machine.recording_team_id || personalWorkspace
+}
 
 /**
  * What the recording key is sealed under (shared/recording PersonalScope): the team id, or "personal:<account>" in
@@ -89,7 +108,7 @@ export function putManualStart(teamId: string, manual_start: ManualStart) {
 }
 
 // The server's JSON carries bytes as standard base64 (Go encoding/json); the vault worker speaks base64url.
-const byteFields = new Set(["sharing_public_key", "sealed", "sealed_previous", "public_key", "signing_public_key", "rotation_signature", "reset_public_key", "reset_signature", "file"])
+const byteFields = new Set(["sharing_public_key", "sealed", "command_sealed", "sealed_previous", "public_key", "signing_public_key", "rotation_signature", "reset_public_key", "reset_signature", "file"])
 
 /** Rewrites every byte field (by name, at any depth) between standard base64 and unpadded base64url. */
 export function convertBytes<T>(value: T, to: "url" | "std"): T {
@@ -118,6 +137,29 @@ export async function recordingVault<T>(request: VaultRequest): Promise<T> {
   return convertBytes(await vaultCrypto<T>(recordingVaultRequest(request)), "std")
 }
 
+/** The list's key fields that open its rows' sealed commands (absent when the viewer holds no key copy). */
+export type RecordingCommandKeys = Pick<Schemas["RecordingList"], "team_id" | "viewer_key" | "chain">
+
+/**
+ * An exec recording's command line, opened in the vault worker (it is end-to-end encrypted to the recording key) with
+ * the list's key copy and chain, as recording-open does for a replay.
+ */
+export async function openRecordingCommand(
+  recording: Pick<Recording, "id" | "key_generation" | "command_sealed">,
+  keys: RecordingCommandKeys,
+) {
+  const opened = await recordingVault<{ command: string }>({
+    action: "recording-command-open",
+    team_id: keys.team_id,
+    recording_id: recording.id,
+    key_generation: recording.key_generation,
+    viewer_key: keys.viewer_key,
+    chain: keys.chain ?? [],
+    command_sealed: recording.command_sealed,
+  })
+  return opened.command
+}
+
 /** Viewers a copy can be sealed for: they have a vault, and no copy of the current generation yet. */
 export const waitingViewers = (state: RecordingKeyState) =>
   state.viewers.filter((viewer): viewer is Required<RecordingViewer> => Boolean(viewer.sharing_public_key) && !viewer.has_grant)
@@ -140,6 +182,10 @@ export async function createRecordingKey(teamId: string, viewers: Required<Recor
 }
 
 export const recordingNeedsEnv = "Recordings are encrypted with ENV keys. Set up ENV first, then start the recording again."
+
+/** Making a team's first key needs a team owner or admin (security settings); a member's start cannot. */
+export const recordingNeedsAdmin =
+  "This machine records with its team's recording key, and the team has none yet. A team owner or admin creates it by starting a recording in one of their own web terminals on a team machine."
 
 /**
  * Generation 1 is made when the first recording needs it, never by a separate step. Resolves false when the key was
@@ -168,10 +214,22 @@ export async function ensureRecordingKey(teamId: string): Promise<boolean> {
 export async function startRecording(
   control: (action: "record-start") => Promise<string | undefined>,
   teamId: string | undefined,
+  ensure: (teamId: string) => Promise<boolean> = ensureRecordingKey,
 ): Promise<string | undefined> {
   const code = await control("record-start")
   if (code !== "recording_unavailable" || !teamId) return code
-  if (!(await ensureRecordingKey(teamId))) return code
+  let made: boolean
+  try {
+    made = await ensure(teamId)
+  } catch (error) {
+    // A plain member's machine shared into a team: the server refuses them the team's first key (recording_forbidden),
+    // whose own sentence is about replay access.
+    if (error instanceof ApiError && error.code === "recording_forbidden") throw new Error(recordingNeedsAdmin)
+    // A suspended team's key cannot be read: the machine's own refusal says it best, not "this recording doesn't exist".
+    if (error instanceof ApiError && error.code === "recording_not_found") return code
+    throw error
+  }
+  if (!made) return code
   for (let attempt = 0; attempt < 10; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 1000))
     const retried = await control("record-start")
@@ -305,12 +363,26 @@ export function subjectLabel(entry: string) {
 // ---- Asciicast v2 (what a recording decrypts to) ----
 
 export type CastEvent = { time: number; code: "o" | "r" | "m"; data: string }
-export type Cast = { width: number; height: number; started: number; events: CastEvent[]; duration: number }
+/** exec: the header's run details for a `pb exec` recording (kind "exec"); argv is joined with spaces for display. */
+export type Cast = {
+  width: number
+  height: number
+  started: number
+  events: CastEvent[]
+  duration: number
+  exec?: { command: string; runAs?: string }
+}
 
 /** Parses asciicast v2 lines; unknown event codes and blank lines are skipped, a bad line throws. */
 export function parseCast(text: string): Cast {
   const lines = text.split("\n").filter((line) => line.trim())
-  const header = JSON.parse(lines[0] ?? "null") as { version?: number; width?: number; height?: number; timestamp?: number } | null
+  const header = JSON.parse(lines[0] ?? "null") as {
+    version?: number
+    width?: number
+    height?: number
+    timestamp?: number
+    paperboat?: { kind?: unknown; argv?: unknown; run_as?: unknown }
+  } | null
   if (!header || header.version !== 2 || !(Number(header.width) > 0) || !(Number(header.height) > 0))
     throw new Error("The recording's header is invalid.")
   const events: CastEvent[] = []
@@ -325,7 +397,13 @@ export function parseCast(text: string): Cast {
     started: Number(header.timestamp ?? 0) * 1000,
     events,
     duration: events.at(-1)?.time ?? 0,
+    ...(execInfo(header.paperboat) && { exec: execInfo(header.paperboat) }),
   }
+}
+
+function execInfo(info?: { kind?: unknown; argv?: unknown; run_as?: unknown }) {
+  if (info?.kind !== "exec" || !Array.isArray(info.argv) || !info.argv.every((arg) => typeof arg === "string")) return undefined
+  return { command: info.argv.join(" "), ...(typeof info.run_as === "string" && info.run_as && { runAs: info.run_as }) }
 }
 
 /** "1h 02m", "4m 05s", "12s". */

@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
@@ -48,7 +50,16 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := New(store, audit.NewWriter(store), Policy{}, nil)
+	service := New(store, audit.NewWriter(store), Policy{Flows: flowlog.New(store, config.Default().Business)}, nil)
+	t.Cleanup(func() {
+		if _, err := store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.flow_events WHERE dst_machine_id=$1`, machine); err != nil {
+			t.Error(err)
+		}
+	})
+	// P-12: the console picks the recording key from recording_team_id; unshared, the owner's machine records personally.
+	if own, _, err := service.List(ctx, owner, 50, 0); err != nil || len(own) != 1 || own[0].RecordingTeamID != "" {
+		t.Fatalf("unshared personal machine names a recording team: %+v err=%v", own, err)
+	}
 	if _, err = service.CreateTerminalSession(ctx, member, machine, "same-name", "before-share"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unshared session creation: %v", err)
 	}
@@ -67,6 +78,17 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	visible, total, err := service.List(ctx, member, 50, 0)
 	if err != nil || total != 1 || len(visible) != 1 || visible[0].CanManage || len(visible[0].Permissions) != 1 || visible[0].Permissions[0] != "terminal" {
 		t.Fatalf("shared machine visibility/permissions: total=%d count=%d err=%v", total, len(visible), err)
+	}
+	// Shared into the team, it records under the team's policy and key (paperboat.recording_team): the owner's view says
+	// so; a member's never names it (they see the machine through the team, not whose key it uses).
+	if visible[0].RecordingTeamID != "" {
+		t.Fatalf("member sees the recording team of someone else's personal machine: %q", visible[0].RecordingTeamID)
+	}
+	if own, _, err := service.List(ctx, owner, 50, 0); err != nil || len(own) != 1 || own[0].RecordingTeamID != team {
+		t.Fatalf("shared personal machine recording team: %+v err=%v", own, err)
+	}
+	if got, err := service.Get(ctx, owner, machine); err != nil || got.RecordingTeamID != team {
+		t.Fatalf("single machine read recording team: %q err=%v", got.RecordingTeamID, err)
 	}
 	renamed, err := service.Rename(ctx, owner, machine, "shared-host")
 	ownerPermissions := []string{"terminal", "exec", "managed_ssh", "files", "preview_manage", "tunnel_manage", "private_access"}
@@ -187,6 +209,24 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	}
 	if !slices.Equal(events, want) {
 		t.Fatalf("machine access audit:\n got %v\nwant %v", events, want)
+	}
+	// L11: each policy refusal is also one final flow row (same once-a-minute key). The refusal before the share is
+	// logged in the owner's personal workspace, which is on Free: Free keeps no flow logs by default.
+	var flows []string
+	flowRows, err := store.SQL().QueryContext(ctx, `SELECT workspace_id||' '||reason||' '||consumer||' '||src_account_id||' '||path_mode||' '||(final_sequence IS NOT NULL)::text FROM paperboat.flow_events WHERE dst_machine_id=$1 ORDER BY id`, machine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for flowRows.Next() {
+		var flow string
+		if err = flowRows.Scan(&flow); err != nil {
+			t.Fatal(err)
+		}
+		flows = append(flows, flow)
+	}
+	flowRows.Close()
+	if want := []string{"team:" + team + " policy exec " + member + " server true"}; !slices.Equal(flows, want) {
+		t.Fatalf("server refusal flows:\n got %v\nwant %v", flows, want)
 	}
 	decide := func(actor, capability string) string {
 		t.Helper()

@@ -156,7 +156,27 @@ func (e Env) Remove(manager Manager) ([]string, error) {
 	} else if err == nil {
 		removed = append(removed, e.RecordPath())
 	}
+	if err := e.PruneDir(); err != nil {
+		failures = append(failures, fmt.Errorf("remove %s: %w", e.dataDir(), err))
+	}
 	return removed, errors.Join(failures...)
+}
+
+// PruneDir removes the ENV's data directory (/etc/paperboat, ~/.config/paperboat, %ProgramData%\Paperboat) when
+// writing the ENV left it empty, so an uninstall leaves no empty directory behind. A directory that still holds
+// anything (the CLI's own config, a later install's files) is kept: os.Remove never recurses.
+func (e Env) PruneDir() error {
+	if info, err := os.Lstat(e.dataDir()); err != nil || !info.IsDir() {
+		return nil // absent, or a link or file someone else made: never ours to remove
+	}
+	err := os.Remove(e.dataDir())
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if entries, readErr := os.ReadDir(e.dataDir()); readErr == nil && len(entries) > 0 {
+		return nil // not empty: not ours to remove
+	}
+	return err
 }
 
 // Decline removes everything like Remove, then records that the recipe has no machine-wide ENV, so

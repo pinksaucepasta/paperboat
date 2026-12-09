@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version-file: cli/go.mod
+          go-version-file: .go-version
           cache: false # saving here would evict the caches the push and PR checks read
       - env:
           FUZZTIME: ${{ inputs.fuzztime || '60s' }}
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version-file: server/go.mod
+          go-version-file: .go-version
           cache: false
       - env:
           NIGHTLY_OUT: ${{ runner.temp }}/nightly
@@ -71,7 +71,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version-file: ${{ matrix.module }}/go.mod
+          go-version-file: .go-version
           cache: false
       - run: tools/verify-vulnerabilities.sh ${{ matrix.module }}
 

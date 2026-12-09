@@ -973,7 +973,7 @@ func friendlyAPIError(err error) string {
 		return apiErr.Error()
 	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached", "account_deletion_console_only", "transfer_too_large", "team_limit",
 		"invalid_recipe", "invalid_recipe_reach", "unknown_vault", "unknown_repository", "vault_key_missing", "recipe_name_taken", "recipe_token_taken",
-		"confirmation_required", "recipe_invalid", "recipe_expired", "recipe_replaced", "recipe_full", "vault_in_use", "vault_name_taken":
+		"confirmation_required", "recipe_invalid", "recipe_expired", "recipe_replaced", "recipe_full", "recipe_machine_exists", "recipe_session_used", "vault_in_use", "vault_name_taken":
 		// The authored message plus the vetted billing or console link from the response (apiErrorMessageFor).
 		return apiErr.Message
 	case "policy_version_conflict", "policy_changes_unconfirmed", "invalid_policy", "policy_edit_forbidden", "policy_explain_forbidden", "api_token_name_taken", "invalid_api_token_scope", "api_token_invalid", "outside_token_scope", "outside_recipe_reach",
@@ -995,6 +995,11 @@ func friendlyAPIError(err error) string {
 		return offlineMachineError(cmp.Or(apiErr.Machine, "the machine")).Error()
 	case "machine_revoked":
 		return "this machine has been disconnected or revoked; repair or reconnect it in the Paperboat dashboard"
+	case "workspace_unavailable", "invalid_workspace":
+		if apiErr.Workspace == "" {
+			return api.PublicMessage(apiErr.Code)
+		}
+		return fmt.Sprintf("The workspace %q is unavailable: it does not exist or this account is not a member of it. Run `pb switch personal` or choose another workspace.", apiErr.Workspace)
 	}
 	return ""
 }

@@ -31,12 +31,36 @@ class FakeT:
         return text.replace(PASSWORD, '***')
 
 
+class CredentialPolls(unittest.TestCase):
+    LINE = ('2026-12-08T17:10:28.403132000Z time=2026-12-08T17:10:28.402Z level=INFO msg=http_request request_id=r1 '
+            'method=POST path=/v1/config/credentials status=%s duration_ms=35 request_bytes=2 response_bytes=266 '
+            'client_ip=203.0.113.9 claimed_machine_id=%s credential_hash=[redacted] client=paperboat/x code=%s')
+
+    def log(self, *rows):
+        return '\n'.join(self.LINE % row for row in rows) + '\nunrelated line\n'
+
+    def test_only_a_401_of_the_cells_machine_counts(self):
+        log = self.log((401, 'machine_a', 'credential_invalid'), (401, 'machine_a', 'credential_invalid'),
+                       (401, 'machine_b', 'credential_invalid'), (404, 'machine_a', 'config_not_assigned'),
+                       (200, 'machine_a', ''))
+        self.assertEqual(smoke_g34.credential_401s(log, ['machine_a']), 2)
+        self.assertEqual(smoke_g34.credential_401s(log, ['machine_a', 'machine_b']), 3)
+        self.assertEqual(smoke_g34.credential_401s(self.log((404, 'machine_a', 'config_not_assigned')), ['machine_a']), 0)
+        self.assertEqual(smoke_g34.credential_401s('', ['machine_a']), 0)
+
+    def test_an_unreadable_log_is_no_count(self):
+        with mock.patch.object(smoke_g34.serverlogs, 'server_text', return_value=('', 'exit 1: no node')):
+            self.assertEqual(smoke_g34.credential_polls(types.SimpleNamespace(started=1.0), ['machine_a']), (None, 'exit 1: no node'))
+        with mock.patch.object(smoke_g34.serverlogs, 'server_text', return_value=(self.log((401, 'machine_a', 'x')), None)):
+            self.assertEqual(smoke_g34.credential_polls(types.SimpleNamespace(started=1.0), ['machine_a']), (1, None))
+
+
 class Rows(unittest.TestCase):
     def test_the_row_is_registered(self):
         test = meta.load('G-34')
         self.assertEqual(test.id, 'G-34')
         self.assertEqual(tuple(test.platforms), ('linux',))
-        self.assertEqual(len(test.asserts), 7)  # the four private-repository asserts, then the three recipe smoke asserts
+        self.assertEqual(len(test.asserts), 9)  # the six private-repository asserts, then the three recipe smoke asserts
         self.assertEqual(set(test.breaks), {'change-not-pushed', 'other-repo-is-own'})
         self.assertIn('G-34', meta.IDS)
 

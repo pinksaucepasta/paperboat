@@ -94,7 +94,7 @@
       // Choose right after arriving, on the static shell the server page is about to replace (a client navigation shows the
       // shell first): the filter must live through that swap. Export (owner only) shows once the workspace role is known.
       await open(
-        "/activity",
+        "/logs",
         () => /Any time/.test(text()) && [...main().querySelectorAll("button")].some((b) => b.textContent.trim() === "Export"),
       )
       const choose = async (current, wanted) => {

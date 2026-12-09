@@ -220,11 +220,6 @@
   },
   {
    "actor": "user_perf_0001",
-   "path": "/v1/teams/perf-team-001/activity",
-   "max_queries": 8
-  },
-  {
-   "actor": "user_perf_0001",
    "path": "/v1/activity",
    "max_queries": 9
   },

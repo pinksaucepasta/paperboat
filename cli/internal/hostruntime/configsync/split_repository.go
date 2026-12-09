@@ -16,7 +16,17 @@ type SplitRepository struct {
 
 	mu         sync.Mutex
 	pullRemote RemoteSnapshot
+	pullSkips  map[string]int
 }
+
+type forcePushPendingSource interface {
+	ForcePushPendingForOtherHalf(context.Context) (string, error)
+}
+
+// forcePushPullSkips bounds how many passes the pull half sits out for one force push: the push half
+// normally carries it out in the first, and a push half that cannot (a lost acknowledgement, a broken
+// repository) must not stop pulls for good.
+const forcePushPullSkips = 3
 
 func (r *SplitRepository) Fetch(ctx context.Context) (RemoteSnapshot, error) {
 	if r == nil || r.Pull == nil || r.Push == nil {
@@ -51,6 +61,30 @@ func (r *SplitRepository) Reconcile(ctx context.Context, pushRemote RemoteSnapsh
 	r.mu.Unlock()
 	if pullRemote.Revision == "" || pushRemote.Revision == "" {
 		return PreparedPublication{}, ErrRemoteRevisionChanged
+	}
+	// A confirmed force push of the whole configuration publishes the machine's files over the
+	// repository. Pulled first in the same pass, a newer repository version replaced exactly those
+	// files; the push half then found nothing to publish and acknowledged the force, and the
+	// repository never got the machine's content (P-11, G-22 windows). The pull half sits this pass
+	// out, its baseline untouched; the next pass pulls what the push published. At most
+	// forcePushPullSkips passes per force push.
+	if source, ok := r.Pull.(forcePushPendingSource); ok {
+		pending, err := source.ForcePushPendingForOtherHalf(ctx)
+		if err != nil {
+			return PreparedPublication{}, err
+		}
+		r.mu.Lock()
+		skip := pending != "" && r.pullSkips[pending] < forcePushPullSkips
+		if skip {
+			if r.pullSkips == nil {
+				r.pullSkips = map[string]int{}
+			}
+			r.pullSkips[pending]++
+		}
+		r.mu.Unlock()
+		if skip {
+			return r.Push.Reconcile(ctx, pushRemote)
+		}
 	}
 	pulled, err := r.Pull.Reconcile(ctx, pullRemote)
 	if err != nil {

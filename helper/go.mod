@@ -1,6 +1,6 @@
 module github.com/pinksaucepasta/paperboat/helper
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/pinksaucepasta/paperboat/relay v0.20261120.0

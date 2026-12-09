@@ -43,10 +43,14 @@ def needs_review(state):
 
 @golden('G-34', title='recipe machine pulls the account\'s private GitHub config repository; its credential reads no other',
         platforms=(P.LINUX,),
-        asserts=['a machine paired from a recipe whose [config] is the account\'s private GitHub repository gets the '
+        asserts=['the recipe\'s [config] applies on the machine on its own (no hand `pb config sync apply --yes`): '
+                 '`pb config status` is healthy',
+                 'a machine paired from a recipe whose [config] is the account\'s private GitHub repository gets the '
                  'repository\'s files on the machine',
                  '`pb config status` shows the machine healthy (synced) after the pull',
                  'a commit pushed to the repository afterwards arrives on the machine',
+                 'the machine\'s requests for its repository credential are never answered 401 in the server log '
+                 '(when the log is readable)',
                  'the repository credential the machine receives is read-only for the recipe\'s repository and cannot '
                  'read another private repository of the same GitHub account',
                  'recipe-lifecycle: recipe create, list, show, rotate and revoke with a confirmation (the token is shown once)',
@@ -143,6 +147,20 @@ def run(t):
         assert read() == expected, f'file {read()!r}, config state {state.get("state")} {state.get("error_code")}'
         return True
 
+    def applied_on_its_own():
+        """The recipe's [config] was applied by the machine itself (P-20: the daemon reruns `pb config sync apply` with
+        --yes on confirmation_required): `config status` is healthy, or waits for the review it needs, with no error."""
+        state = status()
+        if needs_review(state):
+            creator.pb('config', 'approve', alias, '--json', timeout=90)
+        assert state.get('state') == 'healthy' or needs_review(state), \
+            f'config state {state.get("state")} {state.get("error_code")}'
+        return True
+
+    # no `pb config sync apply --yes` here: it would hide a recipe [config] the daemon never applies (P-20)
+    with t.step('the recipe\'s [config] applies on its own', independent=True):
+        t.wait_until(applied_on_its_own, SYNC_BOUND, 'the recipe\'s config to apply without a hand apply', interval=6)
+
     with t.step('the repository\'s file lands on the machine', independent=True):
         located = common.payload(common.document(target.pb('config', 'sync', 'path', '--json', timeout=60).stdout))
         machine_file = located.get('path') if isinstance(located, dict) else None
@@ -153,6 +171,7 @@ def run(t):
                         'pull': {'repository_id': repository_id}})
         current['paths'] = {tracked: {'local_path': landing, 'kind': 'file'}}
         target.write(machine_file, json.dumps(current).encode())
+        # the recipe's [config] is applied above; this apply takes only the extra `paths` mapping of the hand edit
         common.pb_json(t, target, 'config', 'sync', 'apply', '--yes', '--json', timeout=180)
         t.wait_until(lambda: settled(first), SYNC_BOUND, 'the repository file to reach the machine', interval=6)
 
@@ -185,6 +204,18 @@ def run(t):
         t.check(result.get('other') not in (None, '0'),
                 f'the machine\'s credential READ another private repository of the account ({other}): {result}')
         t.equal(result.get('capability'), 'repository_contents_read', 'the grant capability')
+
+    with t.step('the machine never polls POST /v1/config/credentials with a 401', independent=True):
+        listed = common.pb_json(t, creator, 'machine', 'list', '--all', '--json', timeout=90)
+        ids = [item['id'] for item in (listed.get('machines') or []) if item.get('alias') == alias and item.get('id')]
+        t.check(ids, f'machine {alias} is not in the account\'s machine list')
+        count, problem = smoke_g34.credential_polls(t, ids)
+        if problem:  # the read-only log tool is the controller's own; without it there is nothing to count
+            t.log(f'401 count not checked: the server log was not readable: {t.redact(problem)}')
+            t.note('g34_credential_401s_not_checked', t.redact(problem)[:300])
+        else:
+            t.note('g34_credential_401s', str(count))
+            t.equal(count, 0, f'POST /v1/config/credentials answered 401 for {alias}')
 
     # the recipe smoke checks make their own account and machines, so they run last: nothing after them needs this row's
     with t.setup('the recipe smoke checks run on the controller (their own throwaway account and machines)'):

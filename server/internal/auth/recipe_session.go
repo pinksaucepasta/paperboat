@@ -142,6 +142,13 @@ func RecipeFromContext(ctx context.Context) (string, bool) {
 	return r.id, ok && r.id != ""
 }
 
+// RecipeSessionMachine returns the machine a recipe session is bound to ("" outside a recipe session or
+// before the session's machine is paired).
+func RecipeSessionMachine(ctx context.Context) string {
+	r, _ := ctx.Value(recipeKey{}).(recipeContext)
+	return r.machine
+}
+
 // RecipeReachCheck returns the recipe whose reach must cover an action on machine: none for a
 // request outside a recipe session or one on the session's own machine.
 func RecipeReachCheck(ctx context.Context, machine string) (string, bool) {

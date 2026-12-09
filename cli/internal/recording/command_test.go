@@ -1,0 +1,70 @@
+package recording
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestSealCommandRoundTrip(t *testing.T) {
+	team := teamKey(t)
+	line := CommandLine([]string{"sh", "-c", "echo 'hi' > out.txt", "plain-word_1"})
+	if line != `sh -c 'echo '\''hi'\'' > out.txt' plain-word_1` {
+		t.Fatalf("command line = %q", line)
+	}
+	sealed, err := SealCommand(team.PublicKey().Bytes(), "rec_1", 2, line)
+	if err != nil || len(sealed) > MaxSealedCommand || strings.Contains(string(sealed), "echo") {
+		t.Fatalf("seal: %d bytes, %v", len(sealed), err)
+	}
+	opened, err := OpenCommand(team.Bytes(), "rec_1", 2, sealed)
+	if err != nil || opened != line {
+		t.Fatalf("open = %q, %v", opened, err)
+	}
+	long := CommandLine([]string{strings.Repeat("é", 600)})
+	sealed, err = SealCommand(team.PublicKey().Bytes(), "rec_1", 2, long)
+	if len(long) > MaxCommand || err != nil || len(sealed) > MaxSealedCommand {
+		t.Fatalf("a long command: %d bytes line, %d sealed, %v", len(long), len(sealed), err)
+	}
+	if opened, err := OpenCommand(team.Bytes(), "rec_1", 2, sealed); err != nil || opened != long {
+		t.Fatalf("a long command did not open: %v", err)
+	}
+	if _, err := SealCommand(team.PublicKey().Bytes(), "rec_1", 2, strings.Repeat("a", MaxCommand+1)); err == nil {
+		t.Fatal("a command over the bound was sealed")
+	}
+}
+
+func TestOpenCommandRefusesAnotherRecordingOrGeneration(t *testing.T) {
+	team := teamKey(t)
+	sealed, err := SealCommand(team.PublicKey().Bytes(), "rec_1", 2, "ls -la")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		id         string
+		generation int64
+	}{{"rec_2", 2}, {"rec_1", 3}} {
+		if _, err := OpenCommand(team.Bytes(), c.id, c.generation, sealed); err == nil {
+			t.Fatalf("opened under %s/%d", c.id, c.generation)
+		}
+	}
+	if _, err := OpenCommand(teamKey(t).Bytes(), "rec_1", 2, sealed); err == nil {
+		t.Fatal("another key opened it")
+	}
+}
+
+func TestOpenCommandRefusesTampering(t *testing.T) {
+	team := teamKey(t)
+	sealed, err := SealCommand(team.PublicKey().Bytes(), "rec_1", 2, "ls -la")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []int{0, encapsulatedKey, len(sealed) - 1} {
+		changed := append([]byte(nil), sealed...)
+		changed[at] ^= 1
+		if _, err := OpenCommand(team.Bytes(), "rec_1", 2, changed); err == nil {
+			t.Fatalf("opened with byte %d changed", at)
+		}
+	}
+	if _, err := OpenCommand(team.Bytes(), "rec_1", 2, sealed[:len(sealed)-1]); err == nil {
+		t.Fatal("opened a truncated command")
+	}
+}

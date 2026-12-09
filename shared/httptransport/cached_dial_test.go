@@ -278,3 +278,25 @@ func TestAProxiedTransportKeepsNoAddresses(t *testing.T) {
 		t.Fatal("a direct transport has no cached TLS dial")
 	}
 }
+
+// A kept address that never answers leaves half of a short budget to the lookup (the edge carrier's HTTP/2 leg has
+// about 3 s of a 5 s attempt; a 3 s kept wait left the lookup nothing, so a moved edge was never found).
+func TestShortBudgetReachesTheLookupPastADeadKeptAddress(t *testing.T) {
+	f, _ := cachedFixture(t)
+	aged(t, "short.example.com", "203.0.113.9", time.Minute)
+	f.names["short.example.com"] = "203.0.113.1"
+	blackhole, err := net.Listen("tcp", "127.0.0.1:0") // accepts and never answers TLS
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blackhole.Close()
+	f.to["203.0.113.9"] = blackhole.Addr().String()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	conn, err := CachedDialTLS(f.dial, &tls.Config{RootCAs: f.roots, MinVersion: tls.VersionTLS12})(ctx, "tcp", "short.example.com:443")
+	if err != nil {
+		t.Fatalf("lookup never reached within the budget: %v", err)
+	}
+	_ = conn.Close()
+	dialed(t, f, "203.0.113.9", "short.example.com")
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,6 +29,43 @@ func TestGitHubAppAuthorizationDoesNotRequestClassicOAuthScopes(t *testing.T) {
 	}
 	if missing := missingScopes(nil, service.requiredOAuthScopes()); len(missing) != 0 {
 		t.Fatalf("GitHub App token unexpectedly requires classic scopes: %v", missing)
+	}
+}
+
+// Switching accounts asks GitHub for its account picker; a plain connect does not (it would add a click for everyone).
+func TestSwitchAccountAuthorizationShowsGitHubsAccountPicker(t *testing.T) {
+	cfg := config.Default()
+	cfg.Secrets.GitHubClientID = "client-id"
+	service := NewService(nil, nil, nil, cfg)
+	plain, err := service.OAuthAuthorizeURL("state", "https://app.example.test/github/callback")
+	if err != nil || strings.Contains(plain, "prompt=") {
+		t.Fatalf("plain connect = %q err=%v", plain, err)
+	}
+	switched, err := service.ConnectURL(context.Background(), "user", "state", "https://app.example.test/github/callback", true)
+	if err != nil || !strings.Contains(switched, "prompt=select_account") || !strings.Contains(switched, "state=state") {
+		t.Fatalf("switch account = %q err=%v", switched, err)
+	}
+}
+
+// A suspended account or revoked grant (401/403 on the user's own token) needs a reconnect; rate limits and
+// other failures do not.
+func TestCredentialRefusedOnlyForUnauthorizedOrForbidden(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want bool
+	}{
+		{APIError{StatusCode: http.StatusUnauthorized, Message: "Bad credentials"}, true},
+		{fmt.Errorf("check: %w", APIError{StatusCode: http.StatusForbidden, Message: "Sorry. Your account was suspended."}), true},
+		{APIError{StatusCode: http.StatusForbidden, Message: "Resource protected by organization SAML enforcement."}, false},
+		{APIError{StatusCode: http.StatusForbidden, Message: "You have exceeded a secondary rate limit."}, false},
+		{APIError{StatusCode: http.StatusNotFound}, false},
+		{APIError{StatusCode: http.StatusBadGateway}, false},
+		{errors.New("network down"), false},
+		{nil, false},
+	} {
+		if got := credentialRefused(tc.err); got != tc.want {
+			t.Errorf("credentialRefused(%v) = %t, want %t", tc.err, got, tc.want)
+		}
 	}
 }
 

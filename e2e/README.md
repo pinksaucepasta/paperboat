@@ -196,7 +196,7 @@ browser runner stays a host (slots, below); macOS and Windows machines are hosts
 
 With `E2E_MODAL=1` every machine a row asks for as P.LINUX is a Modal sandbox instead of a pool runner
 (`fixtures/modal_host.py`, `modal_worker.py`); only the browser runner and rows `core/plan.py` marks `real=...` keep pool
-hosts (G-47: a real reboot of a pool runner; G-32: region placement by the server's view of the host's address, not yet proven on a Modal `region` sandbox). The sandbox is a
+hosts (G-47: a real reboot of a reboot host, an Azure VM; G-32: region placement by the server's view of the host's address, not yet proven on a Modal `region` sandbox). The sandbox is a
 `runtime='vm'` one (real kernel: iptables, nft, tc, dockerd) with Ubuntu 24.04, systemd as PID 1 of its own PID namespace,
 user `runner` (sudo -n), sshd, a fresh boot id per boot, and the packages the rows use (`LINUX_PACKAGES`). It is
 a Linux host for the rows: ssh as `runner`, host key pinned at the start (G-13 rotates it on purpose). Measured on one
@@ -496,6 +496,18 @@ sent only to a host this cell claimed. Sleep/wake (PL-08) is recorded as `SKIP` 
 the claimed hosts cannot be put to sleep and woken from the controller. Sabotage switches: `target-offline` (the peer is stopped
 before the restart checks) and `reboot-skipped` (no reboot is sent, so the boot id never changes).
 
+Reboot hosts. A pool runner's GitHub job ends when it reboots, so it never comes back. The static host list
+(`~/.config/paperboat-dev/static-hosts.tsv`, `name ssh-alias linux|macos|windows [reboot]`) marks the hosts that do with a
+fourth field `reboot` (our Azure VMs). A cell of a row with `plan.Row.reboot` (G-47) gets `E2E_REBOOT_HOSTS=1` and is offered
+only the reboot hosts of the pool it claims from (no pool runner, warm host or paid VM); every other cell leaves them alone. A
+pool with no reboot host (macOS: no paid Mac) is claimed as usual for the restart checks, and the reboot that would strand
+the host is never sent: the cell ends SETUP-FAIL naming the reboot as not covered. `e2e run` starts as many reboot hosts of each
+pool as the planned G-47 cells hold (Linux cell 2 Linux; Windows cell 1 Linux + 1 Windows; macOS cell 1 Linux), plus any named
+with `--azure`, waits for ssh, and deallocates exactly the VMs it started when the run ends, on errors, Ctrl-C and SIGTERM too
+(signals are ignored while it deallocates). `<run dir>/azure.json` keeps the VMs started and not yet deallocated: after a hard
+kill, `python3 -m e2e azure stop --run-dir <run dir>`. `python3 -m e2e azure status|start|stop [NAMES]` by hand. Only one run
+should hold the reboot hosts at a time.
+
 ## G-42: accounts: console pages, sign-up, +tag alias refused, deletion
 
 A throwaway account of the row's own signs up through the console (`fresh_account.mjs signup`) and lands signed in. Its address with a
@@ -588,6 +600,35 @@ sabotage) and `test_g31k.py` (G-57 registration, step order, claims first, first
 
 
 
+## G-58: the console terminal keeps every line while its edge restarts (one cell per run)
+
+Restarts a **production** edge, under the coordinator's authorization of 2026-12-09: only the edge container the test
+terminal goes through, never a relay, a drain, the database or the server, and once per E2E run: `core/plan.py` marks the
+row `once`, so `e2e plan --copies 3` and `e2e run --copies 3` schedule `G-58 linux #1` only. Not run from a worktree.
+
+    python3 -m e2e run --tests G-58 --platforms linux --copies 1
+
+1. A console terminal on the cell's paired Linux machine (as G-10), attached, echoes. The browser ticket's `edge_node_id`
+   is the session's edge; the controller finds the release region whose edge container carries that node id
+   (`PAPERBOAT_SENTRY_NODE`, the only env line read) on every region of the release config
+   (`E2E_RELEASE_CONFIG`, default `~/.config/paperboat-release/release.json`, shape `deploy/release.example.json`). It
+   refuses (FAIL, nothing restarted) when the ticket names no node, no region runs it, or it is the only edge found.
+2. `for i in $(seq 1 400); do echo "edgeseq-<tag>-$i"; sleep 0.5; done` runs in the shell; the edge's logs
+   (`pbh logs edge --since 30m`) go to `evidence/g58/` first, then `pbh restart edge` on that node, with the page open.
+3. The page is attached again within 120 s; after the printer ends: reconnects and replays grew, `data-terminal-gaps` is
+   0, `el.paperboatTerminalText()` of `.terminal-host` holds `edgeseq-<tag>-1..400` exactly once and in order (the first
+   missing ranges and duplicates are named), a marker typed after the reconnect echoes, no `denied`/`closed`/
+   `transport-error` phase, no 5xx. Only these hooks are read (L7's replay change), so the row fails until that change
+   is deployed.
+4. The edge runs, its `/metrics` says `paperboat_reporting_enabled 1`, and its log since the restart has no control, attach
+   or carrier failure (`deploy/check-edges.sh`'s counts; saved as evidence); every region canary (`history.jsonl` on
+   each vantage host) has a green run started after the restart within 10 min. Red runs in the window are kept in
+   `evidence/g58/canary-blips.json` and noted as caused by this row.
+
+The driver (`browser/g58_edge_term.mjs`) and the body hand over through files in the session's output directory on the
+browser runner: `edge.json` -> `go` -> `printing` -> `restarted` or `abort`. Sabotage `printer-skips` leaves out line 7 and
+must fail. Selftests: `test_g58.py` (refusals, logs before the restart, the exact commands per host, gap reading, one copy).
+
 ## G-19 sweep: every console page loads, throws nothing and does not loop
 
 After its first-session pages, G-19 opens every console route (`browser/sweep.mjs` `ROUTES`: the routes of `console/lib/sections.ts`, the
@@ -648,15 +689,24 @@ controller they run as subprocesses. A step passes on exit 0, no `FAIL` line or 
 | `pb reset` then `pb pair` (+ the old record checked from the other machine in between), revoke | `reset_lifecycle.py`, `machine_lifecycle.py revoke` | the peer, then the owner's machine |
 | team commands and the refusals of one account alone | `team_commands.py` | the owner's machine, on a team the cell buys (as G-23) |
 | invite/accept/decline/cancel, role, remove, leave, transfer ownership | `teammate_login.py`, `team_lifecycle.py --roles` | the owner's machine; the second account is a profile signed in with its 1-day token |
-| roles, SSO/SCIM status and commands, audit search and export, HTTPS and S3 streaming | `team_business.py --identity-commands` | the controller, against two machines of the smoke team's owner |
+| roles, machine access in the personal log, audit search and export, HTTPS and S3 streaming | `team_business.py --parts business` | the controller, against two machines of the cell's owner, on a second team the cell buys (never shared) |
+| SSO/SCIM status, setup links, Require SSO review/confirm, exempt, group-role map | `team_business.py --parts identity --identity-commands` | the controller, through a profile of the SSO team's owner (1-day token) on the biz peer, under the SSO team lock |
 | share/grant/approval/attach/transfer of a team machine with two accounts (not its suspension section: it writes the server database) | `team_two_account.py` | the controller, against the owner's machine and a fifth machine of the second account |
 | one pb per computer (F23-01): operator and root use it, a second OS user without administrator rights is refused | none (`fixtures/one_pb.py`; G-05 runs it on macOS and G-06 on Windows) | the owner's machine, with a throwaway user |
-| team billing: seats, invoices, cancel, yearly, top-up, refund, failed renewal | `billing_checks.py` through `fixture_checks.py <name>` | the controller (two chains, beside the rest of the row) |
+| team billing: seats, invoices, cancel, yearly, top-up, refund, failed renewal | `billing_checks.py` through `fixture_checks.py <name>` | the controller (two chains, beside the rest of the row); Chromium runs on the cell's browser runner (`remote_chrome.sh`) |
 
 SSO sign-in and Require SSO: `sso_windows.py` needs a Windows device and a controller browser, so the same sequence runs on a Linux device
 (`e2e/fixtures/identity.py`): `pb login` approved in the SSO user's console session, `pb team get` as that user, then a non-SSO member refused
 with `team_sso_required` while Require SSO is on, working when exempt and when it is off. The owner's side is an isolated profile with a 1-day token.
 The Windows run of `sso_windows.py` itself is not part of this row.
+
+The SSO team (`E2E_SSO_TEAM` / `SMOKE_SSO_TEAM`, default `paperboat-smoke-sso`: the operator's team whose WorkOS organization has the fixture
+IdP's SAML connection and the verified domain, with the SSO and SCIM add-ons) is the only fixture the copies share. Its steps run under one
+lock on the controller (`smoke_g39.team_lock`, an flock every cell process takes), so copies run at the same time and take turns only there:
+JIT provisioning on (the API; the SSO user becomes a member by signing in), the cell's second account invited and accepted with
+`pb team accept`, the identity parts, SSO sign-in, Require SSO, the as-found check; a cleanup takes the second account out again and turns
+Require SSO off. The SCIM group-role map needs a directory with a group on that organization (WorkOS: Custom SCIM v2.0, seeded with
+`tools/device-smoke/scim_idp.py`).
 
 The smoke's non-throwaway fixtures are read through settings (environment, else the operator-local `~/.config/paperboat-dev/targets.json` smoke
 values), copied once to the cell's own browser runner and never to a device: `E2E_SMOKE_TEAM` / `PAPERBOAT_SMOKE_TEAM` (the paid team),
@@ -665,9 +715,9 @@ values), copied once to the cell's own browser runner and never to a device: `E2
 `console_session.mjs sso <user> <fixture.json> <out>`; no default), `E2E_S3_IMAGE` / `SMOKE_F19_S3_IMAGE`. The audit stream's S3 store is a versitygw
 container on the host of the smoke owner's first machine (`--network host`, port 7070 on loopback); its keys are `~/.f19-s3ak` and `~/.f19-s3sk` on the
 controller, read by path, registered as secrets and written to 0600 files on that machine only. Cleanup removes the container and the key files,
-turns Require SSO off on the smoke team and removes the staged scripts. The billing checks need `SMOKE_STRIPE_SANDBOX_HOST` and
+turns Require SSO off on the SSO team and removes the staged scripts. The billing checks need `SMOKE_STRIPE_SANDBOX_HOST` and
 `SMOKE_STRIPE_SANDBOX_KEY_FILE` (the host that holds the key; the key is never read here): without them the row is SETUP-FAIL naming both.
-They make their own throwaway accounts and need `SMOKE_FIXTURE_HOST`, node and Chromium on the controller, so the row is an operator row (one cell at a time).
+They make their own throwaway accounts and need `SMOKE_FIXTURE_HOST` and node on the controller; their Chromium runs on the cell's browser runner.
 Sabotage: `foreign-team` (team_commands.py on a team the owner does not own), `sso-not-enforced`, `store-down`.
 Shared-setup rule: the accounts, the two owner machines, the team and the browser runner come from the harness fixtures in `needs`; the smoke
 owner's two machines are paired through `devices.provision`. The team-machine transfer and removal, `pb reset`, the re-pair and the revoke run last. The row needs five Linux machines (`devices:5`). Classification: LAST.

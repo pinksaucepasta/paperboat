@@ -1,6 +1,6 @@
 module github.com/pinksaucepasta/paperboat/cli
 
-go 1.27.4
+go 1.27.5
 
 replace tailscale.com => github.com/pinksaucepasta/tailscale v1.103.0-pre.0.20261201173605-421f03457017
 

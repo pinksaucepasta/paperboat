@@ -60,7 +60,8 @@ class Steps:
         self.rows = []
 
     def add(self, cell, step, ok, detail=''):
-        self.rows.append((cell, step, bool(ok), str(detail)[:300]))
+        # the whole detail goes to the kept log (the evidence); only the printed line and the receipt summary are cut
+        self.rows.append((cell, step, bool(ok), str(detail)[:20000]))
         print('%s %-7s %s | %s' % ('ok ' if ok else 'BAD', cell, step, str(detail)[:200]), flush=True)
         return bool(ok)
 

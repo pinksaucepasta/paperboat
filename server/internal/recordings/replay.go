@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 
 	"time"
 
@@ -20,6 +21,7 @@ import (
 type Filter struct {
 	MachineID string
 	SessionID string
+	Kind      string // recording.KindTerminal, recording.KindExec or "" for both
 	Limit     int
 	Offset    int
 }
@@ -32,7 +34,8 @@ func (s *Service) List(ctx context.Context, account, workspace string, f Filter)
 	if f.Limit == 0 {
 		f.Limit = 50
 	}
-	if f.Limit < 1 || f.Limit > maxListLimit || f.Offset < 0 || len(f.MachineID) > 128 || len(f.SessionID) > 128 {
+	if f.Limit < 1 || f.Limit > maxListLimit || f.Offset < 0 || len(f.MachineID) > 128 || len(f.SessionID) > 128 ||
+		f.Kind != "" && f.Kind != recording.KindTerminal && f.Kind != recording.KindExec {
 		return recording.List{}, ErrInvalid
 	}
 	out := recording.List{Recordings: []recording.Recording{}}
@@ -43,34 +46,105 @@ func (s *Service) List(ctx context.Context, account, workspace string, f Filter)
 		if err != nil {
 			return err
 		}
-		var machines []string // nil: every machine
-		if role != "owner" && role != "admin" {
-			if machines, err = textColumn(ctx, tx, `SELECT m FROM (SELECT DISTINCT machine_id AS m FROM session_recordings WHERE team_id = $1) d
+		var machines, viewable []string // machines nil: every machine; viewable: where the account may replay (team scope)
+		if !isPersonalScope(team) {
+			if viewable, err = textColumn(ctx, tx, `SELECT m FROM (SELECT DISTINCT machine_id AS m FROM session_recordings WHERE team_id = $1) d
  WHERE NOT isempty(paperboat.workspace_policy_rule_ports($2, $1, m, 'recording_view'))`, team, account); err != nil {
 				return err
 			}
 		}
-		where := `team_id = $1 AND ($2 = '' OR machine_id = $2) AND ($3 = '' OR session_id = $3) AND ($4::text[] IS NULL OR machine_id = ANY($4))`
-		args := []any{team, f.MachineID, f.SessionID, machines}
+		if role != "owner" && role != "admin" {
+			machines = viewable
+		}
+		where := `team_id = $1 AND ($2 = '' OR machine_id = $2) AND ($3 = '' OR session_id = $3) AND ($4::text[] IS NULL OR machine_id = ANY($4))
+ AND ($5 = '' OR kind = $5)`
+		args := []any{team, f.MachineID, f.SessionID, machines, f.Kind}
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM session_recordings WHERE `+where, args...).Scan(&out.Total); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id, machine_id, machine_name, session_id, trigger, coalesce(started_by, ''), accounts, started_at, ended_at, bytes, segments, archived_segments, state
- FROM session_recordings WHERE `+where+` ORDER BY started_at DESC, id LIMIT $5 OFFSET $6`, append(args, f.Limit, f.Offset)...)
+		rows, err := tx.Query(ctx, `SELECT id, machine_id, machine_name, session_id, kind, command_sealed, run_as, exit_code, key_generation, trigger, coalesce(started_by, ''), accounts, started_at, ended_at, bytes, segments, archived_segments, state
+ FROM session_recordings WHERE `+where+` ORDER BY started_at DESC, id LIMIT $6 OFFSET $7`, append(args, f.Limit, f.Offset)...)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var r recording.Recording
-			if err := rows.Scan(&r.ID, &r.MachineID, &r.MachineName, &r.SessionID, &r.Trigger, &r.StartedBy, &r.Accounts, &r.StartedAt, &r.EndedAt, &r.Bytes, &r.Segments, &r.ArchivedSegments, &r.State); err != nil {
+			if err := rows.Scan(&r.ID, &r.MachineID, &r.MachineName, &r.SessionID, &r.Kind, &r.CommandSealed, &r.RunAs, &r.ExitCode, &r.KeyGeneration, &r.Trigger, &r.StartedBy, &r.Accounts, &r.StartedAt, &r.EndedAt, &r.Bytes, &r.Segments, &r.ArchivedSegments, &r.State); err != nil {
 				return err
+			}
+			// Owners and admins list every recording but open a command only where they may replay (authorizeTx).
+			// A deleted recording is replayable only from its archive (authorizeTx), so is its command.
+			if !isPersonalScope(team) && !slices.Contains(viewable, r.MachineID) || r.State == recording.StateDeleted && r.ArchivedSegments == 0 {
+				r.CommandSealed = nil
 			}
 			out.Recordings = append(out.Recordings, r)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		return s.commandKeysTx(ctx, tx, account, team, &out)
 	})
 	return out, err
+}
+
+// commandKeysTx adds the caller's key copy and the chain down to the oldest key generation of the page's sealed
+// commands, when there is one and the caller holds a copy sealed to their current vault.
+func (s *Service) commandKeysTx(ctx context.Context, tx *db.Tx, account, team string, out *recording.List) error {
+	oldest, ids := int64(0), []string{}
+	for _, r := range out.Recordings {
+		if r.CommandSealed != nil && (oldest == 0 || r.KeyGeneration < oldest) {
+			oldest = r.KeyGeneration
+		}
+		// Team activity metadata holds at most 1 KiB per value: 20 recording ids fit.
+		if r.CommandSealed != nil && len(ids) < 20 {
+			ids = append(ids, r.ID)
+		}
+	}
+	if oldest == 0 {
+		return nil
+	}
+	if !s.auditCommandsTx(ctx, tx, account, team, ids, out) {
+		return nil
+	}
+	key, err := s.viewerKeyTx(ctx, tx, account, team, 0)
+	if errors.Is(err, ErrKeyPending) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	out.TeamID, out.ViewerKey = team, &key
+	if oldest < key.Generation {
+		out.Chain, err = chainLinksTx(ctx, tx, team, oldest, key.Generation)
+	}
+	return err
+}
+
+// auditCommandsTx writes, before a page hands out sealed command lines, one recording_commands_listed event (one per
+// viewer, workspace and minute: a reload adds none). When the write fails the page is served without the commands.
+func (s *Service) auditCommandsTx(ctx context.Context, tx *db.Tx, account, team string, ids []string, out *recording.List) bool {
+	count := 0
+	for _, r := range out.Recordings {
+		if r.CommandSealed != nil {
+			count++
+		}
+	}
+	operation := "recording-commands:" + s.now().UTC().Truncate(time.Minute).Format(time.RFC3339)
+	_, err := tx.Exec(ctx, `SAVEPOINT recording_commands_audit`)
+	if err == nil {
+		if err = auditTx(ctx, tx, account, team, "recording_commands_listed", operation, map[string]any{"count": count, "recording_ids": ids}); err != nil {
+			_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT recording_commands_audit`)
+		}
+	}
+	if err == nil {
+		return true
+	}
+	for i := range out.Recordings {
+		out.Recordings[i].CommandSealed = nil
+	}
+	return false
 }
 
 // target is a recording a viewer may replay now.
@@ -78,6 +152,10 @@ type target struct {
 	team, machine, session, environment string
 	owner                               string // the machine's account: its transport root signs the machine's certificate
 	keyGeneration                       int64
+	kind                                string
+	commandSealed                       []byte
+	runAs                               *string
+	exitCode                            *int32
 }
 
 // authorizeTx checks, in order: the recording exists, the account is the owner of its personal scope or a member of its team on
@@ -88,7 +166,8 @@ func authorizeTx(ctx context.Context, tx *db.Tx, account, id string, archive boo
 	if !recording.ValidRecordingID(id) {
 		return t, ErrNotFound
 	}
-	err := tx.QueryRow(ctx, `SELECT team_id, machine_id, session_id, key_generation, state FROM session_recordings WHERE id = $1`, id).Scan(&t.team, &t.machine, &t.session, &t.keyGeneration, &state)
+	err := tx.QueryRow(ctx, `SELECT team_id, machine_id, session_id, key_generation, state, kind, command_sealed, run_as, exit_code FROM session_recordings WHERE id = $1`, id).
+		Scan(&t.team, &t.machine, &t.session, &t.keyGeneration, &state, &t.kind, &t.commandSealed, &t.runAs, &t.exitCode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -155,6 +234,7 @@ func (s *Service) Replay(ctx context.Context, account, id string, in recording.R
 			return err
 		}
 		out.MachineID, out.TeamID, out.KeyGeneration = t.machine, t.team, t.keyGeneration
+		out.Kind, out.CommandSealed, out.RunAs, out.ExitCode = t.kind, t.commandSealed, t.runAs, t.exitCode
 		if out.ViewerKey, err = s.viewerKeyTx(ctx, tx, account, t.team, t.keyGeneration); err != nil {
 			return err
 		}
@@ -258,6 +338,15 @@ func (s *Service) viewerKeyTx(ctx context.Context, tx *db.Tx, account, team stri
 
 // chainTx lists the links from generation top down to from+1: each opens the generation below it.
 func chainTx(ctx context.Context, tx *db.Tx, team string, from, top int64) ([]recording.ChainLink, error) {
+	out, err := chainLinksTx(ctx, tx, team, from, top)
+	if err == nil && int64(len(out)) != top-from {
+		return nil, ErrKeyUnavailable // a reset generation carries no bundle: older recordings cannot be opened
+	}
+	return out, err
+}
+
+// chainLinksTx lists the links from generation top down to from+1, stopping at the first one missing or reset.
+func chainLinksTx(ctx context.Context, tx *db.Tx, team string, from, top int64) ([]recording.ChainLink, error) {
 	rows, err := tx.Query(ctx, `SELECT generation, sealed_previous FROM recording_keys WHERE team_id = $1 AND generation > $2 AND generation <= $3 ORDER BY generation DESC`, team, from, top)
 	if err != nil {
 		return nil, err
@@ -269,16 +358,10 @@ func chainTx(ctx context.Context, tx *db.Tx, team string, from, top int64) ([]re
 		if err := rows.Scan(&l.Generation, &l.SealedPrevious); err != nil {
 			return nil, err
 		}
-		if len(l.SealedPrevious) == 0 {
-			return nil, ErrKeyUnavailable // a reset generation carries no bundle: older recordings cannot be opened
+		if l.Generation != top-int64(len(out)) || len(l.SealedPrevious) == 0 {
+			break
 		}
 		out = append(out, l)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if int64(len(out)) != top-from {
-		return nil, ErrKeyUnavailable
-	}
-	return out, nil
+	return out, rows.Err()
 }

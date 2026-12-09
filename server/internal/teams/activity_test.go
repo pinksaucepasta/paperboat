@@ -6,17 +6,6 @@ import (
 	"testing"
 )
 
-func TestActivityCursorBoundToTeam(t *testing.T) {
-	cursor := activityCursor("team_a", 42)
-	if n, err := parseActivityCursor("team_a", cursor); err != nil || n != 42 {
-		t.Fatalf("cursor=%d err=%v", n, err)
-	}
-	for _, bad := range []string{cursor, "!", activityCursor("team_b", 0), strings.Repeat("x", 513)} {
-		if _, err := parseActivityCursor("team_b", bad); !errors.Is(err, ErrInvalid) {
-			t.Fatalf("accepted invalid cursor %q", bad)
-		}
-	}
-}
 func TestActivityMetadataSensitiveFieldsAndBounds(t *testing.T) {
 	good := map[string]any{"target_account": "account_a", "active": true, "generation": uint64(4), "capabilities": []string{"files"}}
 	if _, err := activityMetadata(good, true); err != nil {

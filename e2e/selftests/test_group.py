@@ -289,7 +289,7 @@ class Plan(unittest.TestCase):
         tests = meta.collect()
         groups, own = plan.group_cells(tests, None, None, 3)
         planned = sorted((t.id, g.platform, g.copy) for g in groups for t in g.tests) + sorted((t.id, p, c) for t, p, c in own)
-        wanted = sorted((t.id, p, c) for t in tests.values() for p in t.platforms for c in (1, 2, 3))
+        wanted = sorted((t.id, p, c) for t in tests.values() for p in t.platforms for c in range(1, plan.copies_of(t.id, 3) + 1))
         self.assertEqual(sorted(planned), wanted)
 
     def test_an_unknown_row_or_an_empty_selection_is_an_error(self):

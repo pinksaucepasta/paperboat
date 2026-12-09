@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	"github.com/pinksaucepasta/paperboat/server/internal/helperruntime"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
@@ -248,6 +249,8 @@ type Policy struct {
 	TerminalOperationMaxAge time.Duration
 	// RouteReconnectGrace bounds the wait for a machine's runtime route during a descriptor request (0: the default).
 	RouteReconnectGrace time.Duration
+	// Flows records a policy refusal in the network flow log beside its audit event (nil: not recorded).
+	Flows *flowlog.Service
 }
 type Service struct {
 	inventoryFlights            inventoryFlights

@@ -209,8 +209,8 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 		err = preferenceLoadFailure{cause: err}
 	}
 	if err == nil {
-		if _, _, findErr := root.Find(resolvedArgs); findErr != nil {
-			err = invocationError(findErr)
+		if found, _, findErr := root.Find(resolvedArgs); findErr != nil {
+			err = commandInvocationError(found, findErr)
 		} else {
 			root.SetArgs(resolvedArgs)
 			executed, err = root.ExecuteContextC(preferenceContext)
@@ -413,7 +413,7 @@ recovery instructions before retrying an operation that may have created resourc
 	root.SetVersionTemplate(versionDisplay(buildinfo.Version))
 	root.InitDefaultVersionFlag()
 	root.Flags().Lookup("version").Shorthand = "v"
-	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return invocationError(err) })
+	root.SetFlagErrorFunc(func(command *cobra.Command, err error) error { return commandInvocationError(command, err) })
 	root.PersistentFlags().String("config", "", "path to the CLI config file")
 	root.PersistentFlags().String("server", "", "paperboat-server base URL override")
 	root.PersistentFlags().String("workspace", "", "resource workspace selector: personal or a team slug")
@@ -483,6 +483,7 @@ recovery instructions before retrying an operation that may have created resourc
 	execCommand.Flags().Bool("pty", false, "allocate a remote terminal sized like this one")
 	execCommand.Flags().StringArray("env", nil, "set a remote environment variable NAME=value (repeatable; each name once)")
 	execCommand.Flags().Bool("json", false, "emit paperboat.exec-event/v1 JSON Lines")
+	execCommand.Flags().Bool("record", false, "record this run (team recordings; output only, never input)")
 	root.AddCommand(execCommand)
 	sshCommand := &cobra.Command{Use: "ssh [user@]<machine> [-- <OpenSSH arguments...>]", Short: "Connect to a machine with OpenSSH", Long: "Connect to a machine with OpenSSH over Paperboat.\n\nForwarding follows the machine's sshd: port and agent forwarding work as it allows; pb never requests X11 and does not strip -X/-Y. Windows machines cannot forward an agent (a Microsoft OpenSSH limitation); port forwarding works there.\n\nOn Windows, Git for Windows' own ssh cannot use the Paperboat agent: to run git over ssh to your machines, point Git at the built-in OpenSSH once with `git config --global core.sshCommand C:/Windows/System32/OpenSSH/ssh.exe`. pb ssh doctor says so when it applies.\n\nOn Windows, `pb ssh <machine> -- <ssh options> ...` run from a PowerShell pipeline or background job can hang after the command finishes (a Win32-OpenSSH issue: ssh.exe waits on an open input pipe). Run it from cmd with `<NUL`, or from an interactive console.", Args: commandArgs(cobra.ArbitraryArgs), RunE: actionSSH}
 	sshCommand.Flags().String("user", "", "remote operating-system user")

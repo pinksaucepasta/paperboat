@@ -1,6 +1,6 @@
 module github.com/pinksaucepasta/paperboat/shared
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/getsentry/sentry-go v0.49.0
@@ -16,6 +16,7 @@ require (
 )
 
 require (
+	github.com/coder/websocket v1.8.15 // indirect
 	github.com/xeipuuv/gojsonpointer v0.0.0-20180127040702-4e3ac2762d5f // indirect
 	github.com/xeipuuv/gojsonreference v0.0.0-20180127040603-bd5ef7bd5415 // indirect
 )

@@ -21,11 +21,13 @@ import (
 	"time"
 
 	gh "github.com/google/go-github/v88/github"
+	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
@@ -112,6 +114,9 @@ type Status struct {
 	// InstallRequired: connected, but the GitHub App is not installed on this account, so nothing can be
 	// listed or created there. Connecting again installs it.
 	InstallRequired bool `json:"install_required"`
+	// ReconnectRequired: connected, but GitHub refuses the stored credential (the account was suspended or deleted, or
+	// the grant was revoked on GitHub), so nothing syncs through it. Connecting again, as any account, replaces it.
+	ReconnectRequired bool `json:"reconnect_required"`
 }
 
 func (s Status) normalized() Status {
@@ -171,6 +176,12 @@ func (s *Service) DefaultCallbackURL() string {
 }
 
 func (s *Service) OAuthAuthorizeURL(state, redirectURI string) (string, error) {
+	return s.oauthAuthorizeURL(state, redirectURI, false)
+}
+
+// oauthAuthorizeURL with selectAccount asks GitHub for its account picker (prompt=select_account), so a person signed
+// in to several GitHub accounts, or switching away from a dead one, chooses which account to connect.
+func (s *Service) oauthAuthorizeURL(state, redirectURI string, selectAccount bool) (string, error) {
 	if strings.TrimSpace(s.cfg.Secrets.GitHubClientID) == "" {
 		return "", ErrClientNotConfigured
 	}
@@ -188,13 +199,21 @@ func (s *Service) OAuthAuthorizeURL(state, redirectURI string) (string, error) {
 	if scopes := s.requiredOAuthScopes(); len(scopes) > 0 {
 		q.Set("scope", strings.Join(scopes, " "))
 	}
+	if selectAccount {
+		q.Set("prompt", "select_account")
+	}
 	u.RawQuery = q.Encode()
 	return u.String(), nil
 }
 
 // ConnectURL is where "Connect GitHub" sends the person: GitHub's authorization or, once connected without the
 // App on their account, the App's installation page (which authorizes in the same step and returns the state).
-func (s *Service) ConnectURL(ctx context.Context, userID, state, redirectURI string) (string, error) {
+// switchAccount ("Switch account", or reconnecting a connection GitHub refuses) always authorizes with GitHub's
+// account picker: the App installation page would act for the account already linked.
+func (s *Service) ConnectURL(ctx context.Context, userID, state, redirectURI string, switchAccount bool) (string, error) {
+	if switchAccount {
+		return s.oauthAuthorizeURL(state, redirectURI, true)
+	}
 	status, err := s.Status(ctx, userID)
 	if err != nil {
 		// A broken token is repaired by authorizing again, so only a known missing installation changes the page.
@@ -289,6 +308,9 @@ func (s *Service) completeOAuth(ctx context.Context, userID, code, redirectURI s
 		if _, err := tx.Exec(ctx, `UPDATE paperboat.github_oauth_tokens SET refresh_expires_at=$2 WHERE user_id=$1`, userID, refreshExpiresAt); err != nil {
 			return err
 		}
+		if err := publishOwnerConfigMachines(ctx, tx, userID); err != nil {
+			return err
+		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{
 			ActorUserID: userID, ActorType: audit.ActorUser, EventType: "github.oauth.connected",
 			ResourceType: "user", ResourceID: userID, IdempotencyKey: "github.oauth.connected:" + userID + ":" + ghUser.Login,
@@ -350,6 +372,8 @@ func (s *Service) Status(ctx context.Context, userID string) (Status, error) {
 	status.MissingScopes = missingScopes(connection.Scopes, s.requiredOAuthScopes())
 	if err := s.requireApp(ctx, token, status.Login); errors.Is(err, ErrAppNotInstalled) {
 		status.InstallRequired = true
+	} else if credentialRefused(err) {
+		status.ReconnectRequired = true
 	} else if err != nil {
 		// GitHub being unreachable must not hide the connection; listing repositories reports it.
 		supportreport.ObserveFromContext(ctx, "paperboat-server", "provider_github", "provider_call", "github_connection_unavailable", err)
@@ -480,16 +504,29 @@ func (s *Service) IssueUserRepositoryAccess(ctx context.Context, userID, reposit
 	// Refreshes an expiring user token first.
 	token, _, providerExpiry, err := s.githubTokenWithExpiry(ctx, userID)
 	if err != nil {
+		// No stored connection, a refresh GitHub refused, or a token missing required scopes: only reconnecting helps.
+		if errors.Is(err, ErrNotConnected) || errors.Is(err, ErrMissingScopes) {
+			return RepositoryAccess{}, errors.Join(ErrRepositoryUnreachable, err)
+		}
 		return RepositoryAccess{}, err
 	}
 	repository, err := s.repositoryByID(ctx, token, repositoryID)
 	if err != nil {
+		// GET /repositories/{id} with the owner's current user token answered 404 (normalizeGitHubError maps only 404
+		// to ErrRepoNotFound): the repository was deleted, or neither the user nor the App installation reaches it any
+		// more; GitHub answers 404, not 403, for a private repository the caller cannot see. That is final until the
+		// owner reconnects or picks another repository. A 401/403/5xx here stays retryable: it can be a token that
+		// expired in flight, a rate limit or an outage.
+		if errors.Is(err, ErrRepoNotFound) {
+			return RepositoryAccess{}, errors.Join(ErrRepositoryUnreachable, err)
+		}
 		return RepositoryAccess{}, err
 	}
 	if !repository.Private || repository.CloneURL == "" || repository.DefaultBranch == "" || repository.Owner == "" || repository.Name == "" {
-		return RepositoryAccess{}, ErrRepoNotFound
+		// Made public (config repositories must stay private) or no longer a usable repository.
+		return RepositoryAccess{}, errors.Join(ErrRepositoryUnreachable, ErrRepoNotFound)
 	}
-	scoped, expiresAt, err := scoper.ScopeRepositoryToken(ctx, token, repository.Owner, numericID, contentsPermission)
+	scoped, expiresAt, err := scoper.ScopeRepositoryToken(ctx, token, repository.Owner, repository.Name, numericID, contentsPermission)
 	if err != nil {
 		return RepositoryAccess{}, err
 	}
@@ -606,6 +643,9 @@ func (s *Service) storeRepo(ctx context.Context, userID, idempotencyKey string, 
 		if err := q.MarkGitHubProvisioningSucceeded(ctx, dbsqlc.MarkGitHubProvisioningSucceededParams{UserID: userID, IdempotencyKey: idempotencyKey}); err != nil {
 			return err
 		}
+		if err := publishOwnerConfigMachines(ctx, tx, userID); err != nil {
+			return err
+		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{
 			ActorUserID: userID, ActorType: audit.ActorUser, EventType: "github.config_repo.provisioned",
 			ResourceType: "config_repository", ResourceID: repositoryID,
@@ -613,6 +653,28 @@ func (s *Service) storeRepo(ctx context.Context, userID, idempotencyKey string, 
 			Metadata:       map[string]any{"provider": "github", "private": repo.Private, "default_branch": repo.DefaultBranch},
 		})
 	})
+}
+
+// publishOwnerConfigMachines moves the config topic of every machine whose live assignment syncs with a repository
+// userID connected. A machine told repository_unreachable waits for that topic (parked supervisor, held engine) and
+// "Reconnect GitHub" is what it was told to do: without this it found out only at its next fallback, up to 30 min.
+func publishOwnerConfigMachines(ctx context.Context, tx *db.Tx, userID string) error {
+	rows, err := tx.Query(ctx, `SELECT DISTINCT a.machine_id FROM paperboat.control_config_assignments a
+  JOIN paperboat.control_config_repositories r ON r.id = a.repository_id OR r.id = a.push_repository_id
+  WHERE r.owner_user_id = $1 AND a.revoked_at IS NULL`, userID)
+	if err != nil {
+		return err
+	}
+	machineIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for chunk := range slices.Chunk(machineIDs, 1024) { // machineevents.Publish takes at most 1024 machines per call
+		if err := machineevents.Publish(ctx, tx, chunk, machineevents.TopicConfig); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type HTTPClient struct {
@@ -883,6 +945,18 @@ func (e APIError) DiagnosticStatus() int { return e.StatusCode }
 
 func (e APIError) Unwrap() error { return e.Cause }
 
+// credentialRefused: GitHub refuses the stored user token itself: 401 (bad credentials: revoked grant, deleted
+// account), or a 403 that says the account is suspended. Other 403s (an org's SSO or IP policy, a secondary rate
+// limit go-github did not recognize, a proxy) are not the connection's fault, so they never ask for a reconnect.
+func credentialRefused(err error) bool {
+	var apiErr APIError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	return apiErr.StatusCode == http.StatusUnauthorized ||
+		apiErr.StatusCode == http.StatusForbidden && strings.Contains(strings.ToLower(apiErr.Message), "suspend")
+}
+
 func (e APIError) OAuthCredentialRejected() bool {
 	if e.StatusCode != http.StatusBadRequest && e.StatusCode != http.StatusUnauthorized {
 		return false
@@ -931,9 +1005,14 @@ type FakeClient struct {
 	CreateErr   error
 	// NotInstalled: the App is missing from the account.
 	NotInstalled bool
+	// InstalledErr is what GitHub answers the installation check with (e.g. 403 for a suspended account).
+	InstalledErr error
 }
 
 func (f *FakeClient) AppInstalled(context.Context, string, string) (bool, error) {
+	if f.InstalledErr != nil {
+		return false, f.InstalledErr
+	}
 	return !f.NotInstalled, nil
 }
 
@@ -1048,6 +1127,9 @@ var (
 	ErrIdempotencyKeyRequired      = errors.New("idempotency key is required")
 	ErrRepositoryAccessUnavailable = errors.New("repository-scoped access is unavailable")
 	ErrAppNotInstalled             = errors.New("github app is not installed on the account")
+	// ErrRepositoryUnreachable marks a repository-access refusal no retry can fix: the owner must reconnect GitHub or
+	// pick another repository. See IssueUserRepositoryAccess for exactly which answers carry it.
+	ErrRepositoryUnreachable = errors.New("github repository is gone or the owner's GitHub authorization no longer reaches it")
 )
 
 // AppNotInstalledError is ErrAppNotInstalled with the console page where connecting installs the App.

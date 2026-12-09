@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"io"
 	"sync"
 	"time"
@@ -21,6 +22,7 @@ type remoteRequest struct {
 	TransactionID      string
 	OperationID        string
 	Request            *Request
+	Record             *recordings.StartRequest // start: WithRecording's request, beside the Request
 	From               uint64
 	Data               []byte `json:"-"` // the frame payload
 	Offset             uint64 // stdin byte offset of Data (write_at) or of the end of stdin (close_input_at)
@@ -87,7 +89,7 @@ func (m *RemoteManager) invokeBounded(op string, request remoteRequest) (remoteR
 }
 
 func (m *RemoteManager) Start(ctx context.Context, request Request) (ExecutionService, bool, error) {
-	out, err := m.invoke(ctx, "start", remoteRequest{Request: &request, ManagedEnvironment: LaunchEnvironment(ctx)})
+	out, err := m.invoke(ctx, "start", remoteRequest{Request: &request, ManagedEnvironment: LaunchEnvironment(ctx), Record: RecordingRequest(ctx)})
 	if err != nil {
 		return nil, false, err
 	}
@@ -324,11 +326,17 @@ func (s *RemoteServer) Call(ctx context.Context, op string, body []byte) ([]byte
 		if request.Request == nil {
 			return nil, ErrInvalid
 		}
-		e, replay, err := s.Manager.Start(WithLaunchEnvironment(ctx, request.ManagedEnvironment), *request.Request)
+		e, replay, err := s.Manager.Start(WithRecording(WithLaunchEnvironment(ctx, request.ManagedEnvironment), request.Record), *request.Request)
 		if err != nil {
 			return nil, err
 		}
 		out.Snapshot, out.Replay = e.Snapshot(), replay
+		return out.frame()
+	}
+	if op == "stop_recording" {
+		if err := s.Manager.StopRecording(request.OperationID); err != nil {
+			return nil, err
+		}
 		return out.frame()
 	}
 	if op == "list" {

@@ -642,9 +642,9 @@ func registeredSSHTarget(machine api.UserMachine, generation int64) api.MachineS
 	return api.MachineSSH{}
 }
 
-// hostMachineName is the machine name a hostname gives, sanitized like Tailscale exactly as
-// bootstrap does: "Zoë's_Build.local" becomes zoes-build-local.
-func hostMachineName(host string) string { return machinename.Sanitize(host) }
+// hostMachineName is the machine name a hostname gives, exactly as bootstrap does: its first label, sanitized like
+// Tailscale ("Zoë's_Build.local" becomes zoes-build).
+func hostMachineName(host string) string { return machinename.FromHostname(host) }
 
 // setupSignInFirst runs pb login with this command's global options and output.
 func setupSignInFirst(command *cobra.Command) error {

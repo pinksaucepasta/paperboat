@@ -77,6 +77,9 @@ type HTTPConfig struct {
 	// Requests the server refuses from an unready node (browser access, private access grants,
 	// on-demand certificates) wait for it within their own context.
 	NodeReady <-chan struct{}
+	// CarrierTunnelHost is this node's HTTPS carrier tunnel name ("" when it serves none): runtime and endpoint
+	// admissions may list that tunnel after h2 and h3 (ExpectedRuntimeAdmissionOnNode).
+	CarrierTunnelHost string
 }
 
 type HTTPClient struct {
@@ -94,6 +97,7 @@ type HTTPClient struct {
 	controlFailure func(context.Context, string, error)
 	controlTrace   func(context.Context, string) (string, string, func(string, string))
 	nodeReady      <-chan struct{}
+	tunnelHost     string
 	signerMu       sync.RWMutex
 	signer         DistributionRequestSigner
 	// routesVersion and routesHeld are the last canonical route answer; the server answers
@@ -153,7 +157,7 @@ func NewHTTPClient(config HTTPConfig) (*HTTPClient, error) {
 				tlsConfig.MinVersion = tls.VersionTLS13
 			}
 		}
-		client = &http.Client{Transport: &http.Transport{TLSClientConfig: tlsConfig}}
+		client = &http.Client{Transport: controlTransport(tlsConfig)}
 	} else {
 		cloned := *client
 		client = &cloned
@@ -167,7 +171,29 @@ func NewHTTPClient(config HTTPConfig) (*HTTPClient, error) {
 	ingress.Timeout = max(config.Timeout, connectorprotocol.IngressFetchTimeout)
 	longPoll := *client
 	longPoll.Timeout = 0
-	return &HTTPClient{base: base, credential: config.Credential, client: client, onDemand: &onDemand, ingress: &ingress, longPoll: &longPoll, controlTrace: config.ControlTrace, controlFailure: config.ControlFailure, nodeReady: config.NodeReady}, nil
+	return &HTTPClient{base: base, credential: config.Credential, client: client, onDemand: &onDemand, ingress: &ingress, longPoll: &longPoll, controlTrace: config.ControlTrace, controlFailure: config.ControlFailure, nodeReady: config.NodeReady, tunnelHost: config.CarrierTunnelHost}, nil
+}
+
+// controlIdleConnsPerHost keeps a burst's connections to control for the next burst. The zero http.Transport kept 2
+// (net/http DefaultMaxIdleConnsPerHost), so an edge whose route workers, pulls and sign-ins overlap closed the rest
+// after each burst and dialed again: us-west-1 opened ~32 new TCP+TLS connections a minute to the API in Helsinki
+// (170 ms RTT), so a sign-in redeem often waited for a fresh handshake, and one lost handshake packet costs a 1 s,
+// then 3 s retransmit (P-02, 2026-12-08 16:11Z and 16:12Z: the redeem took ~4 s to reach the server, 26 ms there).
+const controlIdleConnsPerHost = 64
+
+// controlIdleConnTimeout drops an idle connection before the API's proxy does (Caddy closes idle connections after
+// 5 min), so a request is not written onto a connection the proxy has just closed.
+const controlIdleConnTimeout = 90 * time.Second
+
+// controlTransport is the transport of every control request: HTTP/1.1 as before, with idle connections kept warm.
+func controlTransport(tlsConfig *tls.Config) *http.Transport {
+	return &http.Transport{
+		TLSClientConfig:     tlsConfig,
+		MaxIdleConns:        controlIdleConnsPerHost,
+		MaxIdleConnsPerHost: controlIdleConnsPerHost,
+		IdleConnTimeout:     controlIdleConnTimeout,
+		TLSHandshakeTimeout: 10 * time.Second,
+	}
 }
 
 // ErrNodeNotReady means the request was not sent because the edge process is not ready yet.

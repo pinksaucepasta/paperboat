@@ -110,8 +110,8 @@ func TestPostgresAuditStreamDelivery(t *testing.T) {
 	}
 	exec(`UPDATE paperboat.audit_stream_destinations SET url=$2 WHERE team_id=$1`, team, srv.URL)
 	w := audit.NewWriter(store)
-	for i := range 3 {
-		if err = w.Write(ctx, audit.Event{ActorUserID: owner, ActorType: audit.ActorUser, EventType: fmt.Sprintf("team.event_%d", i), ResourceType: "team", ResourceID: team}); err != nil {
+	for _, eventType := range []string{"team.rename", "team.role", "team.invite"} {
+		if err = w.Write(ctx, audit.Event{ActorUserID: owner, ActorType: audit.ActorUser, EventType: eventType, ResourceType: "team", ResourceID: team}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -141,17 +141,17 @@ func TestPostgresAuditStreamDelivery(t *testing.T) {
 	if len(parts) != 2 || parts[1] != hex.EncodeToString(m.Sum(nil)) {
 		t.Fatal("signature does not verify")
 	}
-	if !strings.Contains(string(bodies[0]), `"action":"team.event_0"`) || strings.Index(string(bodies[0]), `"team.event_0"`) > strings.Index(string(bodies[0]), `"team.event_2"`) {
+	if !strings.Contains(string(bodies[0]), `"action":"team.rename"`) || strings.Index(string(bodies[0]), `"team.rename"`) > strings.Index(string(bodies[0]), `"team.invite"`) {
 		t.Fatal("events missing or out of order")
 	}
 	fail = true
 	mu.Unlock()
 
-	if err = w.Write(ctx, audit.Event{ActorUserID: owner, ActorType: audit.ActorUser, EventType: "team.event_late", ResourceType: "team", ResourceID: team}); err != nil {
+	if err = w.Write(ctx, audit.Event{ActorUserID: owner, ActorType: audit.ActorUser, EventType: "team.leave", ResourceType: "team", ResourceID: team}); err != nil {
 		t.Fatal(err)
 	}
 	exec(`ALTER TABLE paperboat.audit_events DISABLE TRIGGER audit_events_append_only`)
-	exec(`UPDATE paperboat.audit_events SET created_at=now()-interval '1 minute' WHERE event_type='team.event_late' AND resource_id=$1`, team)
+	exec(`UPDATE paperboat.audit_events SET created_at=now()-interval '1 minute' WHERE event_type='team.leave' AND resource_id=$1`, team)
 	exec(`ALTER TABLE paperboat.audit_events ENABLE TRIGGER audit_events_append_only`)
 	if err = s.Deliver(ctx); err != nil {
 		t.Fatal(err)

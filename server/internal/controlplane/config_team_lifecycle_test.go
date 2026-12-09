@@ -107,10 +107,25 @@ func TestTeamConfigLifecycleAuthorityCASAndAuditAtomicity(t *testing.T) {
 	if _, err := store.SQL().ExecContext(ctx, fmt.Sprintf(`DROP TRIGGER %s ON paperboat.audit_events`, triggerName)); err != nil {
 		t.Fatal(err)
 	}
+	if err := service.DeleteTeamDefault(teamContext, admin, teamID, 2); !errors.Is(err, ErrAssignmentConflict) {
+		t.Fatalf("delete of a default under another version = %v; want a conflict", err)
+	}
 	if err := service.DeleteTeamDefault(teamContext, admin, teamID, 1); err != nil {
 		t.Fatal(err)
 	}
 	assertConfigAudit(t, store, teamID, "team.config_default_deleted", admin, 1, "")
+	// A repeated remove (double click, or a page still showing the removed default) has its outcome already: it
+	// succeeds without a second audit event, where it used to answer "changed; refresh and retry" forever.
+	if err := service.DeleteTeamDefault(teamContext, admin, teamID, 1); err != nil {
+		t.Fatalf("removing an already removed default = %v; want success", err)
+	}
+	var deletions int
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='team.config_default_deleted'`, teamID).Scan(&deletions); err != nil || deletions != 1 {
+		t.Fatalf("delete audit events = %d err=%v; want 1", deletions, err)
+	}
+	if err := service.DeleteTeamDefault(teamContext, member, teamID, 1); !errors.Is(err, ErrAssignmentForbidden) {
+		t.Fatalf("a member removing the (absent) default = %v; want forbidden", err)
+	}
 }
 
 func TestTeamConfigDefaultDatabaseFailuresAreNotReportedAsForbidden(t *testing.T) {

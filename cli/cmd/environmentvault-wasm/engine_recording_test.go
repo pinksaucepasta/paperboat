@@ -104,6 +104,30 @@ func TestRecordingKeyCreateGrantOpenAndRead(t *testing.T) {
 	if _, err := bob.run(ctx, request{Action: "recording-segment", Handle: handle, File: encoded(file)}); err == nil {
 		t.Fatal("a closed handle read a segment")
 	}
+	// An exec recording's sealed command line opens for a holder only, and only untampered.
+	sealedCommand, err := recording.SealCommand(public, id, 1, "ls -la '/tmp/a b'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := request{Action: "recording-command-open", TeamID: "team-one", RecordingID: id, KeyGeneration: 1, ViewerKey: open.ViewerKey, CommandSealed: encoded(sealedCommand)}
+	out, err = bob.run(ctx, command)
+	if err != nil || out.(map[string]string)["command"] != "ls -la '/tmp/a b'" {
+		t.Fatalf("command = %+v, %v", out, err)
+	}
+	if _, err := carol.run(ctx, command); err == nil {
+		t.Fatal("another viewer's copy opened the command")
+	}
+	sealedCommand[len(sealedCommand)-1] ^= 1
+	tamperedCommand := command
+	tamperedCommand.CommandSealed = encoded(sealedCommand)
+	if _, err := bob.run(ctx, tamperedCommand); err == nil {
+		t.Fatal("a tampered command opened")
+	}
+	otherRecording := command
+	otherRecording.RecordingID = "rec_00000000-0000-4000-8000-000000000002"
+	if _, err := bob.run(ctx, otherRecording); err == nil {
+		t.Fatal("a command opened under another recording's id")
+	}
 	// Locking drops open recordings.
 	out, _ = bob.run(ctx, open)
 	handle = out.(map[string]string)["handle"]
@@ -112,6 +136,9 @@ func TestRecordingKeyCreateGrantOpenAndRead(t *testing.T) {
 	}
 	if _, err := bob.run(ctx, request{Action: "recording-segment", Handle: handle, File: encoded(file)}); err == nil {
 		t.Fatal("a recording stayed open after lock")
+	}
+	if _, err := bob.run(ctx, command); err == nil {
+		t.Fatal("a locked vault opened a command")
 	}
 }
 

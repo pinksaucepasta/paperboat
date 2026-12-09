@@ -93,11 +93,12 @@ jobs:
             - attach_workspace:
                 at: .
       - run: mkdir -p ~/.cache/go-build ~/go/pkg/mod # the cache paths exist for every job, Go or not
-      # Each run saves its own entry; the newest one of the job is restored (CircleCI keeps entries for 15 days).
+      # Each run saves its own entry; the newest one of the job is restored (CircleCI keeps entries for 15 days). The Go release is in the key:
+      # a new release rebuilds every object, so restoring the old release's cache only adds to it (12 GiB grew to 24 GiB and filled the 4 vCPU disk).
       - restore_cache:
           keys:
-            - go-<< parameters.job >>-{{ checksum "go.work.sum" }}-
-            - go-<< parameters.job >>-
+            - go-<< parameters.job >>-{{ checksum ".go-version" }}-{{ checksum "go.work.sum" }}-
+            - go-<< parameters.job >>-{{ checksum ".go-version" }}-
       - run:
           name: tools/ci-job.sh << parameters.job >>
           no_output_timeout: 60m
@@ -107,7 +108,7 @@ jobs:
             mkdir -p /tmp/ci-output /tmp/ci-results
             tools/ci-job.sh << parameters.job >> 2>&1 | tee /tmp/ci-output/ci-job.log
       - save_cache:
-          key: go-<< parameters.job >>-{{ checksum "go.work.sum" }}-{{ epoch }}
+          key: go-<< parameters.job >>-{{ checksum ".go-version" }}-{{ checksum "go.work.sum" }}-{{ epoch }}
           paths:
             - ~/.cache/go-build
             - ~/go/pkg/mod

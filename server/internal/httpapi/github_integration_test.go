@@ -338,6 +338,43 @@ func TestGitHubConnectWithoutAppSendsToInstall(t *testing.T) {
 	}
 }
 
+// A connection GitHub refuses (suspended account, revoked grant) shows as needing a reconnect, still connected so it
+// can be replaced; "Switch account" and "Reconnect" authorize with GitHub's account picker, never the install page.
+func TestGitHubRefusedConnectionAsksToReconnectAndSwitchShowsAccountPicker(t *testing.T) {
+	_, router, fake := newGitHubIntegrationRouter(t, []string{"repo"}, func(cfg *config.Config) {
+		cfg.GitHub.AppID, cfg.GitHub.AppSlug = "123", "paperboat-test"
+	})
+	cookies := loginCookies(t, router, "workos_github_switch:github-switch@example.com:GitHub Switch")
+	csrf := csrfCookie(t, cookies)
+	connectGitHub(t, router, cookies, csrf)
+	serve := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		addCookies(req, cookies)
+		req.Header.Set(auth.CSRFHeaderName, csrf)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+	if status := serve(http.MethodGet, "/v1/github/status", ""); !strings.Contains(status.Body.String(), `"reconnect_required":false`) {
+		t.Fatalf("healthy status = %d %s", status.Code, status.Body.String())
+	}
+	fake.InstalledErr = pbgithub.APIError{StatusCode: http.StatusForbidden, Message: "Sorry. Your account was suspended."}
+	status := serve(http.MethodGet, "/v1/github/status", "")
+	if status.Code != http.StatusOK || !strings.Contains(status.Body.String(), `"reconnect_required":true`) || !strings.Contains(status.Body.String(), `"connected":true`) {
+		t.Fatalf("refused connection status = %d %s", status.Code, status.Body.String())
+	}
+	fake.InstalledErr, fake.NotInstalled = nil, true // even where a plain connect would send to the install page
+	start := serve(http.MethodPost, "/v1/github/oauth/start", `{"return_to":"/config","switch_account":true}`)
+	destination := jsonField(t, start.Body.Bytes(), "authorization_url")
+	if start.Code != http.StatusOK || !strings.HasPrefix(destination, "https://github.com/login/oauth/authorize?") || !strings.Contains(destination, "prompt=select_account") {
+		t.Fatalf("switch account start = %d %s", start.Code, destination)
+	}
+	plain := jsonField(t, serve(http.MethodPost, "/v1/github/oauth/start", `{"return_to":"/config"}`).Body.Bytes(), "authorization_url")
+	if strings.Contains(plain, "prompt=") {
+		t.Fatalf("plain connect asked for the account picker: %s", plain)
+	}
+}
+
 func newGitHubIntegrationRouter(t *testing.T, tokenScopes []string, configure ...func(*config.Config)) (*db.DB, http.Handler, *pbgithub.FakeClient) {
 	t.Helper()
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")

@@ -13,7 +13,7 @@ report=$report_dir/report.json
 postgres_samples=$report_dir/postgres-resources.tsv
 postgres_sampler_pid=
 postgres_image="postgres:17.5-bookworm@sha256:fbcea1bd13b6a882cd6caa6b58db3ae5c102efe50ec625b3e2a5cbc50db5bfe4"
-go_image="golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea"
+go_image="golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f"
 
 cleanup() {
 	status=$?

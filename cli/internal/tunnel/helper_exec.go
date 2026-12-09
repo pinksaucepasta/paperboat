@@ -11,7 +11,10 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
@@ -29,6 +32,8 @@ type ExecRequest struct {
 	// InputOffset is the stdin byte offset of the first byte this connection will write: a reattaching sender resends
 	// its journal from there and the execution drops what it already received.
 	InputOffset uint64
+	// Record asks the machine to record the run (pb exec --record).
+	Record bool
 }
 
 type ExecResult struct {
@@ -49,6 +54,8 @@ type ExecEvent struct {
 	// Warnings are launch notices from the target (for example
 	// "environment_pending": managed ENV was not applied). The command ran.
 	Warnings []string
+	// Recording (started) names the run's recording while the machine records it.
+	Recording *wire.State
 }
 
 type RemoteExecError struct {
@@ -143,11 +150,15 @@ func (c *helperExecConn) initialize(ctx context.Context) error {
 	if c.request.FromSequence > 0 {
 		action = "attach"
 	}
-	payload, err := json.Marshal(map[string]any{
+	fields := map[string]any{
 		"action": action, "operation_id": c.request.OperationID, "argv": c.request.Argv, "cwd": c.request.CWD,
 		"environment": c.request.Environment, "timeout_ms": c.request.Timeout.Milliseconds(), "pty": c.request.PTY,
 		"columns": c.request.Columns, "rows": c.request.Rows, "from_sequence": c.request.FromSequence,
-	})
+	}
+	if c.request.Record && action == "start" {
+		fields["record"] = true
+	}
+	payload, err := json.Marshal(fields)
 	if err != nil {
 		return err
 	}
@@ -164,6 +175,7 @@ func (c *helperExecConn) initialize(ctx context.Context) error {
 				State       string      `json:"state"`
 				Result      *ExecResult `json:"result"`
 				ErrorCode   string      `json:"error_code"`
+				Recording   *wire.State `json:"recording"`
 			} `json:"snapshot"`
 			LaunchWarnings []string `json:"launch_warnings"`
 		} `json:"result"`
@@ -173,7 +185,11 @@ func (c *helperExecConn) initialize(ctx context.Context) error {
 	}
 	c.message = &initialOutputConnection{helperMessageConnection: c.message, frames: initial.frames}
 	c.streamID = response.Result.StreamID
-	c.emit(ExecEvent{OperationID: c.request.OperationID, State: "started", Warnings: response.Result.LaunchWarnings})
+	started := ExecEvent{OperationID: c.request.OperationID, State: "started", Warnings: response.Result.LaunchWarnings}
+	if snapshot := response.Result.Snapshot.Recording; snapshot != nil && snapshot.Valid() {
+		started.Recording = snapshot
+	}
+	c.emit(started)
 	c.readLoopDone = make(chan struct{})
 	go c.readLoop()
 	return nil
@@ -183,9 +199,19 @@ func helperRequestSyncOperation(ctx context.Context, message helperMessageConnec
 	requestID := helperID("request")
 	frame := helperFrame{Type: "request", RequestID: requestID, Version: helperProtocolVersion, OperationID: operationID, Capability: capability, DeadlineMS: uint32(helperRequestTimeout / time.Millisecond), Payload: payload}
 	if err := writeHelperFrame(ctx, message, frame); err != nil {
+		// A stream refused before this write (its admission resolved first) never carried the request either.
+		if err = native.TypedAdmissionRefusal(err); errors.Is(err, tailnet.ErrAdmission) {
+			return helperFrame{}, &errNotAdmitted{cause: err}
+		}
 		return helperFrame{}, err
 	}
 	response, err := awaitHelperResponse(ctx, message, requestID, initial)
+	var refused *errNotAdmitted
+	if errors.As(err, &refused) {
+		// The host refused the stream before reading the request (P-25): definitely not started. Wrapped as uncertain,
+		// the code lookups (errors.As LocalAPICode, execStartUncertain) found the inner marker and retried for 40 s.
+		return helperFrame{}, err
+	}
 	if err != nil {
 		return helperFrame{}, &ExecStartUncertainError{Cause: err}
 	}

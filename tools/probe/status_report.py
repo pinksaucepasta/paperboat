@@ -5,8 +5,8 @@ A vantage point checks its own internet first and again after any failure; if th
 so a broken probe host can never make a service look down. Config (JSON, path in STATUS_PROBE_CONFIG; never committed):
   url        the Worker's /api/probe endpoint        vantage   this host's name in status/config/components.json
   key_file   file holding the vantage's signing key  net_urls  two or more URLs that must answer for "my internet works"
-  checks     [{unit, kind: http|relay|tuf|tcp, url|host+port, expect?, redirect? (a 3xx is healthy), resolve_all? (every DNS address),
-              pin? (sha256//<base64 public key hash> for one check)}]
+  checks     [{unit, kind: http|relay|tuf|tcp|carrier_tunnel, url|host+port, expect?, redirect? (a 3xx is healthy), resolve_all? (every DNS address),
+              pin? (sha256//<base64 public key hash> for one check)}]; a carrier_tunnel url is the server-advertised tunnel URL, copied, never built
   nodes_url  the Worker's /api/probe/nodes: the managed edge and relay nodes to check (the server's inventory, relayed and signed like a report);
              edge_check_url  a public tunnel URL fetched through each edge node's address, edge_expect (optional) a string its body must hold
   relay_set_cmd  a shell command that prints this host's canary machine's relay file (the signed candidate set its daemon keeps); relay checks
@@ -100,6 +100,45 @@ def cert_valid_now(host, port, now=None):
     return when["notBefore"] <= t <= when["notAfter"]
 
 
+TUNNEL_PATH, TUNNEL_PROTOCOL = "/_paperboat/carrier-tunnel", "paperboat-carrier-tunnel-v1"  # shared/carriertunnel Path, Subprotocol
+_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+TUNNEL_URL = re.compile(rf"wss://({_LABEL}(?:\.{_LABEL})+)(?::443)?{TUNNEL_PATH}\?to=(edge|relay)")
+
+
+def parse_tunnel_url(raw):
+    """(host, target) of a carrier tunnel URL, as strict as the client's carriertunnel.ParseURL: wss, a lowercase DNS name (never an
+    address), port empty or 443, the exact path, a query of exactly to=edge|relay; anything else raises ValueError."""
+    m = TUNNEL_URL.fullmatch(raw) if isinstance(raw, str) and len(raw) <= 512 else None
+    if not m or len(m[1]) > 253 or not re.search(r"[a-z]", m[1].rsplit(".", 1)[1]):
+        raise ValueError("tunnel URL is not exactly wss://<host>/_paperboat/carrier-tunnel?to=<edge|relay>")
+    return m[1], m[2]
+
+
+def tunnel_answer(host, target, origin=False, context=None, address=None):
+    """The HTTP status of one tunnel upgrade at host:443, TLS verified under the public roots with SNI = host, the way clients dial it.
+    A 101 must echo the tunnel subprotocol and the accept key, else ValueError. The socket closes at once: nothing goes through."""
+    context = context or ssl.create_default_context()
+    context.set_alpn_protocols(["http/1.1"])
+    key = base64.b64encode(os.urandom(16)).decode()
+    request = (f"GET {TUNNEL_PATH}?to={target} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+               f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: {TUNNEL_PROTOCOL}\r\n"
+               + (f"Origin: https://{host}\r\n" if origin else "") + "User-Agent: paperboat-status-probe/1\r\n\r\n")
+    head = b""
+    with socket.create_connection(address or (host, 443), timeout=5) as raw, context.wrap_socket(raw, server_hostname=host) as tls:
+        tls.settimeout(CHECK_TIMEOUT)
+        tls.sendall(request.encode())
+        while b"\r\n\r\n" not in head and len(head) < 16384 and (chunk := tls.recv(4096)):
+            head += chunk
+    lines = head.split(b"\r\n\r\n", 1)[0].decode(errors="replace").split("\r\n")
+    words = lines[0].split()
+    status = int(words[1]) if len(words) > 1 and words[1].isdigit() else 0
+    fields = {k.strip().lower(): v.strip() for k, _, v in (line.partition(":") for line in lines[1:])}
+    accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+    if status == 101 and (fields.get("sec-websocket-protocol") != TUNNEL_PROTOCOL or fields.get("sec-websocket-accept") != accept):
+        raise ValueError("the tunnel upgrade did not answer with the tunnel subprotocol")
+    return status
+
+
 def one(check):
     """One check -> (ok, ms, error)."""
     kind, start = check["kind"], time.monotonic()
@@ -109,6 +148,11 @@ def one(check):
         if kind == "tcp":
             socket.create_connection((check["host"], int(check["port"])), timeout=5).close()
             return True, round((time.monotonic() - start) * 1000), ""
+        if kind == "carrier_tunnel":  # the TLS-inspection fallback on the edge's 443: it upgrades a client and refuses any browser (Origin)
+            host, target = parse_tunnel_url(check["url"])
+            up, browser = tunnel_answer(host, target), tunnel_answer(host, target, origin=True)
+            ok = up == 101 and browser == 403
+            return ok, round((time.monotonic() - start) * 1000), "" if ok else f"tunnel answered {up}, with an Origin {browser}"
         code, seconds, body = curl(check["url"], check.get("resolve"), check.get("pin"), kind == "relay")
         ms = round(seconds * 1000)
         if kind == "relay":  # a relay's TLS port answers an unauthenticated GET with 401; 503 means full or draining

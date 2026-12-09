@@ -76,3 +76,23 @@ class Receipts(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RebootHosts(unittest.TestCase):
+    def test_only_a_reboot_tagged_host_is_rebooted(self):
+        from types import SimpleNamespace
+        from e2e.suites.golden import g47_restart_reboot as g47
+        azure = SimpleNamespace(host=SimpleNamespace(claimed_as='az-win-1'))
+        runner = SimpleNamespace(host=SimpleNamespace(claimed_as='macpool-7'))
+        self.assertTrue(g47.survives_reboot(azure, tagged=['az-win-1']))
+        self.assertFalse(g47.survives_reboot(runner, tagged=['az-win-1']))
+        self.assertFalse(g47.survives_reboot(SimpleNamespace(), tagged=['az-win-1']))
+
+    def test_a_reboot_that_would_strand_the_host_is_setup_fail_naming_it(self):
+        from unittest import mock
+        from e2e.core import verdict as V
+        from e2e.suites.golden import g47_restart_reboot as g47
+        t = mock.MagicMock()
+        with self.assertRaisesRegex(V.SetupError, 'not covered: the macos reboot'):
+            g47.report_not_covered(t, ['the macos reboot (subject-macpool-7 is no reboot host)'])
+        g47.report_not_covered(t, [])  # nothing missing: no error

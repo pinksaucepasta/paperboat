@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	authpkg "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/clientauthority"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
@@ -44,6 +45,7 @@ type PeerTerminalConfig struct {
 type PeerTerminalTunnel struct {
 	config         PeerTerminalConfig
 	authorities    *clientauthority.Cache
+	offlineAsk     offlineCredentialAsk // one Credential call shared by offline dials (dialCredential)
 	nativeMu       sync.Mutex
 	nativeRuntime  *cliNativeRuntime
 	nativeClosed   bool
@@ -201,7 +203,7 @@ func (t *PeerTerminalTunnel) dial(ctx context.Context, info resolver.ConnectInfo
 	if t == nil || ctx == nil || info.TargetKind != "machine" || info.MachineID == "" || info.MachineGeneration == 0 || info.Terminal == nil || info.Terminal.EnvironmentID == "" || info.Terminal.Auth.ResourceID == "" && !info.Terminal.Auth.Offline || consumer == "" || (application.helper == nil) == (application.raw == nil) || application.raw != nil && application.stream == "" || application.helper != nil && application.stream != "" {
 		return nil, ErrPeerTerminalInvalid
 	}
-	credential, err := dialCredential(t.config.Auth, info.Terminal.Auth.Offline)
+	credential, err := dialCredential(ctx, t.config.Auth, info.Terminal.Auth.Offline, &t.offlineAsk)
 	if err != nil {
 		return nil, err
 	}
@@ -210,6 +212,12 @@ func (t *PeerTerminalTunnel) dial(ctx context.Context, info resolver.ConnectInfo
 		return nil, err
 	}
 	client := api.New(t.config.Issuer, credential, t.config.HTTPClient)
+	if credential.AccessToken == "" {
+		// An offline dial going on without a token: the identity cache's background refresh (clientauthority
+		// refreshLocal) asks the source when it sends, so it carries the refreshed token or is not sent at all. Sent
+		// with no token it was answered 401, which the cache takes as a revocation and drops a good identity.
+		client.SetCredentialSource(t.config.Auth)
+	}
 	authorityEnd := diagnostics.ReconnectStep(ctx, "local_authority")
 	authority, err := t.authorities.ResolveLocal(ctx, clientauthority.Request{Store: t.config.Store, Client: client, Issuer: t.config.Issuer, AccountID: profile.Account.ID, CLIClientSessionID: profile.CLIClientSessionID, Now: t.config.Now().UTC()})
 	authorityEnd(err)
@@ -247,12 +255,87 @@ func (t *PeerTerminalTunnel) dial(ctx context.Context, info resolver.ConnectInfo
 // host admits it from its own signed rules) and the cached local identity answers while Paperboat is unreachable
 // (clientauthority.Cache.ResolveLocal, F21-11), so an access token that expired during the outage, whose refresh
 // cannot reach Paperboat, does not stop it. Any other credential failure (signed out, refused) still does.
-func dialCredential(auth config.AuthSource, offline bool) (config.Credential, error) {
-	credential, err := auth.Credential()
-	if err != nil && offline && api.Unreachable(err) {
-		return config.Credential{}, nil
+//
+// An offline dial never waits out a refresh it does not need: the saved token is used while it is still valid
+// (StoredCredential), and an expired one gets offlineCredentialWait to refresh before the dial goes on without one, as
+// if Paperboat were unreachable (dial then lets its API client ask the source per request, so a background identity
+// refresh never goes out unauthenticated). P-23 (G-46 r24, support_b718d84a): late in an API outage a Mac's token
+// entered its 60 s refresh window; the next pb exec waited 28.6 s in Credential's blocked refresh, its 10 s open had
+// long ended, and the user got "service is not ready yet" though the peer, the relay and the token were all still good.
+func dialCredential(ctx context.Context, auth config.AuthSource, offline bool, ask *offlineCredentialAsk) (config.Credential, error) {
+	if !offline {
+		return auth.Credential()
 	}
-	return credential, err
+	if stored, ok := auth.(storedCredentialSource); ok {
+		credential, err := stored.StoredCredential()
+		if err == nil {
+			return credential, nil
+		}
+		var signedOut *authpkg.SignedOutError
+		if errors.As(err, &signedOut) || errors.Is(err, context.Canceled) {
+			return config.Credential{}, err
+		}
+	}
+	if ask == nil {
+		ask = &offlineCredentialAsk{}
+	}
+	call := ask.start(auth)
+	wait := time.NewTimer(offlineCredentialWait)
+	defer wait.Stop()
+	select {
+	case <-call.done:
+		if call.err != nil && api.Unreachable(call.err) {
+			return config.Credential{}, nil
+		}
+		return call.credential, call.err
+	case <-wait.C:
+		// The refresh is still waiting on Paperboat (or on another caller's refresh): it finishes in the background and
+		// saves what it gets; this dial goes on offline.
+		return config.Credential{}, nil
+	case <-ctx.Done():
+		return config.Credential{}, contextOperationError(ctx)
+	}
+}
+
+// offlineCredentialWait bounds the refresh of an expired token in an offline dial, well inside the 10 s stream open
+// (localdaemon peerStreamOpenTimeout) and the 15 s pb ssh setup. A refresh that reaches Paperboat takes well under 1 s.
+var offlineCredentialWait = 3 * time.Second
+
+// storedCredentialSource reads the saved credential without refreshing it (auth.Source.StoredCredential).
+type storedCredentialSource interface {
+	StoredCredential() (config.Credential, error)
+}
+
+// offlineCredentialAsk runs at most one Credential call for the offline dials of a tunnel: a dial that stops waiting
+// leaves its call running (Credential takes no context), and the next dials join it instead of queueing more callers
+// behind the same refresh.
+type offlineCredentialAsk struct {
+	mu   sync.Mutex
+	call *credentialCall
+}
+
+type credentialCall struct {
+	done       chan struct{}
+	credential config.Credential
+	err        error
+}
+
+func (a *offlineCredentialAsk) start(auth config.AuthSource) *credentialCall {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.call != nil {
+		return a.call
+	}
+	call := &credentialCall{done: make(chan struct{})}
+	a.call = call
+	go func() {
+		call.credential, call.err = auth.Credential()
+		a.mu.Lock()
+		a.call = nil
+		a.mu.Unlock()
+		close(call.done)
+	}()
+	return call
 }
 
 // Reuse signed, live peer authority like Tailscale's cached netmap. The new

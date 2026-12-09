@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 
+	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -20,6 +21,9 @@ import (
 
 // envHookSystemEnv is where the machine-wide ENV lives; tests swap it for a temp root.
 var envHookSystemEnv = func() systemenv.Env { return systemenv.Host(runtime.GOOS) }
+
+// readRecipeMachineEnvironment reads the recipe's values from the server; tests swap it.
+var readRecipeMachineEnvironment = recipeMachineEnvironment
 
 // envHookSystemManager is the OS service manager; tests swap it.
 var envHookSystemManager = func(env systemenv.Env) systemenv.Manager { return systemenv.HostManager(env) }
@@ -64,7 +68,15 @@ func runSystemEnvironmentHook(command *cobra.Command, install bool) error {
 		return err
 	}
 	if install {
-		values, spec, isRecipe, err := recipeMachineEnvironment(command.Context(), command)
+		values, spec, isRecipe, err := readRecipeMachineEnvironment(command.Context(), command)
+		if err != nil && sessionauth.RecipeAccessEnded(err) {
+			// The server said, finally, that this machine may no longer read the recipe (revoked, machine
+			// removed): its values go too (P-21). `pb daemon --foreground` containers have only this refresh.
+			if _, removeErr := env.Decline(manager); removeErr != nil {
+				return errors.Join(err, fmt.Errorf("remove the recipe ENV this machine may no longer read: %w", removeErr))
+			}
+			return fmt.Errorf("%w; the recipe ENV was removed from this machine", err)
+		}
 		if err != nil {
 			return err // keep what is installed: a server outage never wipes the values
 		}
@@ -75,7 +87,7 @@ func runSystemEnvironmentHook(command *cobra.Command, install bool) error {
 			if err != nil {
 				return fmt.Errorf("install the recipe ENV: %w; %s", err, installFix(env))
 			}
-			_, err = fmt.Fprintf(out, "Machine-wide recipe ENV (%d values) in %s.\n", len(values), strings.Join(written, ", "))
+			_, err = fmt.Fprintf(out, "%s (%d values) in %s. It reaches %s.%s\n", recipeEnvScopeName(env), len(values), strings.Join(written, ", "), env.Reach(), machineWideHint(env))
 			return err
 		}
 	}
@@ -95,13 +107,37 @@ func runSystemEnvironmentHook(command *cobra.Command, install bool) error {
 	return err
 }
 
-// systemEnvironmentHookStatus is the machine-wide line of `pb env hook --status`.
+// recipeEnvScopeName names the scope of the recipe ENV in pb's messages: machine-wide (root or an
+// administrator installed it) or this user's only (the daemon runs as the signed-in user, P-06).
+func recipeEnvScopeName(env systemenv.Env) string {
+	if env.MachineWide() {
+		return "Machine-wide recipe ENV"
+	}
+	return "Recipe ENV for this user only"
+}
+
+// machineWideHint says how to reach what a user-scope install does not.
+func machineWideHint(env systemenv.Env) string {
+	if env.MachineWide() {
+		return ""
+	}
+	return " Services and other users get it only from a machine-wide install (the recipe install run as root or an administrator)."
+}
+
+// systemEnvironmentHookStatus is the recipe ENV line of `pb env hook --status`: its scope and what it reaches.
 func systemEnvironmentHookStatus(env systemenv.Env) string {
 	record, err := env.ReadRecord()
 	if err != nil {
-		return "Machine-wide recipe ENV: not installed."
+		return recipeEnvScopeName(env) + ": not installed."
 	}
-	return fmt.Sprintf("Machine-wide recipe ENV: %d values in %s, the service manager and pb exec/ssh. Running services see changes after they restart.", len(record.Values), strings.Join(record.Files, ", "))
+	if len(record.Values) == 0 && len(record.Files) == 0 {
+		return recipeEnvScopeName(env) + ": off (the recipe declines it, has no vault values, or this machine may no longer read it)."
+	}
+	restart := ""
+	if env.MachineWide() {
+		restart = " Running services see changes after they restart."
+	}
+	return fmt.Sprintf("%s: %d values in %s; it reaches %s.%s%s", recipeEnvScopeName(env), len(record.Values), strings.Join(record.Files, ", "), env.Reach(), restart, machineWideHint(env))
 }
 
 // installFix says what to do when the install fails: the machine-wide copy needs root or an

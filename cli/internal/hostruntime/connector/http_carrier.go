@@ -3,8 +3,13 @@ package connector
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/dnscap"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/quicdial"
 	"github.com/pinksaucepasta/paperboat/shared/quicend"
 	"io"
@@ -38,6 +43,7 @@ func (e *HTTPCarrierFailure) DiagnosticStatus() int { return e.Status }
 // NewHTTPNetworkDialer carries the existing bounded yamux carrier through a
 // full-duplex HTTP CONNECT over explicit HTTP3 and HTTP2 transports.
 func NewHTTPNetworkDialer(config NetworkDialerConfig) DataCarrierDialer {
+	var tunnelFirstUntil atomic.Int64 // unix ns: until then HTTP/2 goes through the tunnel first
 	return func(ctx context.Context, request DataCarrierDialRequest) (DataCarrierDialResult, error) {
 		var endpoint DataCarrierEndpointConfig
 		var h3 bool
@@ -54,7 +60,14 @@ func NewHTTPNetworkDialer(config NetworkDialerConfig) DataCarrierDialer {
 		if h3 {
 			attemptCtx, cancelAttempt = context.WithTimeout(ctx, 2*time.Second)
 		}
-		link, identity, err := dialHTTPCarrier(attemptCtx, endpoint, h3)
+		var link io.ReadWriteCloser
+		var identity DataCarrierIdentity
+		var err error
+		if h3 {
+			link, identity, err = dialHTTPCarrier(attemptCtx, endpoint, true, nil)
+		} else {
+			link, identity, err = dialHTTP2(attemptCtx, endpoint, config.Tunnel, &tunnelFirstUntil)
+		}
 		cancelAttempt()
 		if h3 && errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 			return DataCarrierDialResult{}, &TransportDialError{Transport: request.Transport, Err: ErrHTTP3Unavailable, Fallback: true}
@@ -82,6 +95,76 @@ func http3FailureFallsBack(ctx context.Context, err error) bool {
 	return err != nil && ctx.Err() == nil && !errors.Is(err, ErrInvalidDataCarrierEndpoint) && !errors.Is(err, ErrDataCarrierAdmission)
 }
 
+// tunnelDirectTimeout bounds the direct HTTP/2 attempt when the edge offers its HTTPS tunnel, so a firewall that
+// drops the carrier port leaves the tunnel time within the pool's attempt, as HTTP/3 gets 2 s before HTTP/2.
+const tunnelDirectTimeout = 2 * time.Second
+
+// errHTTP2DirectUnavailable is a direct HTTP/2 attempt that ran out of tunnelDirectTimeout.
+var errHTTP2DirectUnavailable = errors.New("direct HTTP/2 connector establishment timed out")
+
+// dialHTTP2 dials the HTTP/2 carrier directly and, when tunnel.URL is set and the direct dial failed on the network
+// or TLS handshake, through the edge's HTTPS tunnel: the same pinned mTLS config, CONNECT and yamux run over the
+// tunnel's byte stream, so the tunnel carries no trust. A tunnel that worked (or a direct path that just failed) is
+// tried first for preferFallbackFor, like the pool's HTTP/3 to HTTP/2 memory; a tunnel failure clears that.
+func dialHTTP2(ctx context.Context, endpoint DataCarrierEndpointConfig, tunnel carriertunnel.DialConfig, tunnelFirstUntil *atomic.Int64) (io.ReadWriteCloser, DataCarrierIdentity, error) {
+	if tunnel.URL == "" {
+		return dialHTTPCarrier(ctx, endpoint, false, nil)
+	}
+	viaTunnel := func(ctx context.Context, _, _ string) (net.Conn, error) { return carriertunnel.Dial(ctx, tunnel) }
+	if time.Now().UnixNano() < tunnelFirstUntil.Load() {
+		link, identity, err := dialHTTPCarrier(ctx, endpoint, false, viaTunnel)
+		if err != nil {
+			tunnelFirstUntil.Store(0)
+		}
+		return link, identity, err
+	}
+	directCtx, cancel := context.WithTimeout(ctx, tunnelDirectTimeout)
+	link, identity, err := dialHTTPCarrier(directCtx, endpoint, false, nil)
+	cancel()
+	if err == nil || ctx.Err() != nil {
+		return link, identity, err
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		err = errHTTP2DirectUnavailable
+	} else if failure := (*HTTPCarrierFailure)(nil); !errors.As(err, &failure) || failure.Stage != "round_trip" {
+		return nil, DataCarrierIdentity{}, err // the edge answered: the tunnel reaches the same edge
+	}
+	noteTLSInspection(err, endpoint.TLS.ServerName, endpoint.Address, nil)
+	tunnelFirstUntil.Store(time.Now().Add(preferFallbackFor).UnixNano())
+	link, identity, tunnelErr := dialHTTPCarrier(ctx, endpoint, false, viaTunnel)
+	if tunnelErr != nil {
+		return nil, DataCarrierIdentity{}, errors.Join(tunnelErr, err)
+	}
+	return link, identity, nil
+}
+
+// tlsInspectionLast is the unix ns of the last "TLS inspection detected" line: one per preferFallbackFor per process.
+var tlsInspectionLast atomic.Int64
+
+// noteTLSInspection logs when the direct pinned handshake failed on a certificate that verifies under roots (nil:
+// the system roots): a company firewall re-signing TLS. It changes nothing about trust; the tunnel keeps the pin.
+func noteTLSInspection(err error, serverName, address string, roots *x509.CertPool) bool {
+	var verification *tls.CertificateVerificationError
+	if !errors.As(err, &verification) || len(verification.UnverifiedCertificates) == 0 {
+		return false
+	}
+	if serverName == "" {
+		serverName, _, _ = net.SplitHostPort(address)
+	}
+	intermediates := x509.NewCertPool()
+	for _, certificate := range verification.UnverifiedCertificates[1:] {
+		intermediates.AddCert(certificate)
+	}
+	if _, verifyErr := verification.UnverifiedCertificates[0].Verify(x509.VerifyOptions{DNSName: serverName, Roots: roots, Intermediates: intermediates}); verifyErr != nil {
+		return false
+	}
+	now, last := time.Now().UnixNano(), tlsInspectionLast.Load()
+	if now-last >= int64(preferFallbackFor) && tlsInspectionLast.CompareAndSwap(last, now) {
+		diagnosticlog.TryWarn("TLS inspection detected; using the HTTPS tunnel", "edge", serverName)
+	}
+	return true
+}
+
 // http3PeerError says who ended an HTTP/3 stream or connection that failed with err.
 func http3PeerError(err error) (remote, ok bool) {
 	var failure *http3.Error
@@ -91,7 +174,8 @@ func http3PeerError(err error) (remote, ok bool) {
 	return failure.Remote, true
 }
 
-func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3 bool) (io.ReadWriteCloser, DataCarrierIdentity, error) {
+// dialHTTPCarrier opens the carrier CONNECT; dial, when set, replaces the HTTP/2 transport's TCP dial (the tunnel).
+func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3 bool, dial func(context.Context, string, string) (net.Conn, error)) (io.ReadWriteCloser, DataCarrierIdentity, error) {
 	if ctx == nil {
 		return nil, DataCarrierIdentity{}, ErrInvalidDataCarrierEndpoint
 	}
@@ -124,7 +208,12 @@ func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3
 		tlsConfig.NextProtos = []string{"h2"}
 		protocols := new(http.Protocols)
 		protocols.SetHTTP2(true)
-		rt := &http.Transport{TLSClientConfig: tlsConfig, Protocols: protocols}
+		rt := &http.Transport{TLSClientConfig: tlsConfig, Protocols: protocols, DialContext: dial}
+		if dial == nil {
+			// The address the edge last verified at, so the fallback for a network without UDP also works while DNS is
+			// down. Through the tunnel, the tunnel's own dial does that and net/http runs the pinned TLS over it.
+			rt.DialTLSContext = httptransport.CachedDialTLS(carrierDial, tlsConfig)
+		}
 		transport = carrierRoundTripper{RoundTripper: rt, close: func() error { rt.CloseIdleConnections(); return nil }}
 	}
 	requestCtx, cancel := context.WithCancel(httptrace.WithClientTrace(context.WithoutCancel(ctx), &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
@@ -192,6 +281,11 @@ func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3
 		link.remote = *address
 	}
 	return link, identity, nil
+}
+
+// carrierDial opens the TCP connection under the HTTP/2 leg, with a resolver of its own (dnscap.New); tests replace it.
+var carrierDial = func(ctx context.Context, network, address string) (net.Conn, error) {
+	return (&net.Dialer{Resolver: dnscap.New()}).DialContext(ctx, network, address)
 }
 
 type carrierRoundTripper struct {

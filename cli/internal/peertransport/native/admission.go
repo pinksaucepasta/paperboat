@@ -58,6 +58,22 @@ func (e *AdmissionRefusal) DiagnosticStatus() int {
 func (e *AdmissionRefusal) Unwrap() error        { return e.Err }
 func (e *AdmissionRefusal) Is(target error) bool { return target == tailnet.ErrAdmission }
 
+// TypedAdmissionRefusal returns err as an *AdmissionRefusal when it is the host's refusal reset of the stream
+// (AdmissionDenied or AdmissionUnavailable, sent only by rejectAuthorizedStream before the host reads past the header),
+// and err unchanged otherwise. A refusal can reach a reader as the bare reset (P-25: a policy-denied exec read
+// "stream canceled by remote with error code 20547" in place of its welcome and was reported as possibly started).
+func TypedAdmissionRefusal(err error) error {
+	var refusal *AdmissionRefusal
+	if errors.As(err, &refusal) {
+		return err
+	}
+	var reset *quic.StreamError
+	if errors.As(err, &reset) && reset.Remote && (reset.ErrorCode == AdmissionDenied || reset.ErrorCode == AdmissionUnavailable) {
+		return &AdmissionRefusal{Code: reset.ErrorCode, Err: err}
+	}
+	return err
+}
+
 // AdmissionRetryInterval bounds retries inside one application admission.
 const AdmissionRetryInterval = 100 * time.Millisecond
 
@@ -111,10 +127,7 @@ func (s *Session) admit(
 		}
 		end := diagnostics.ReconnectStep(ctx, "admission_ack")
 		err := readAdmissionAck(ctx, connection)
-		var reset *quic.StreamError
-		if errors.As(err, &reset) && reset.Remote && (reset.ErrorCode == AdmissionDenied || reset.ErrorCode == AdmissionUnavailable) {
-			err = &AdmissionRefusal{Code: reset.ErrorCode, Err: err}
-		}
+		err = TypedAdmissionRefusal(err)
 		end(err)
 		if err == nil {
 			return connection, nil

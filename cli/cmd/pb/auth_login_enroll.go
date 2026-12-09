@@ -61,7 +61,7 @@ func loginDeviceName() string {
 	if err != nil || strings.TrimSpace(name) == "" {
 		return ""
 	}
-	return machinename.Sanitize(name)
+	return machinename.FromHostname(name)
 }
 
 func workspaceLabel(id string) string {

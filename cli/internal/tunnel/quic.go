@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -170,6 +171,9 @@ func (e *errNotAdmitted) Unwrap() error { return e.cause }
 func (c *pipelinedWelcome) ReadMessage(ctx context.Context) (helperMessageType, []byte, error) {
 	c.once.Do(func() {
 		_, c.err = readNativeWelcome(ctx, c.helperMessageConnection, c.helloID)
+		// The host's refusal reset can arrive bare (P-25): it is a refusal all the same, sent before the host read the
+		// request, so the command never ran.
+		c.err = native.TypedAdmissionRefusal(c.err)
 		var remote *helperRemoteError
 		if errors.Is(c.err, tailnet.ErrAdmission) || errors.As(c.err, &remote) {
 			c.err = &errNotAdmitted{cause: c.err}

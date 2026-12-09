@@ -338,8 +338,9 @@ function TeamDefaultRow({
         {choose}
       </div>
     )
+  const { version } = query.data
   const using = adoptedTeam === team.id
-  const stale = using && adoptedVersion !== query.data.version
+  const stale = using && adoptedVersion !== version
   return (
     <div className="flex min-h-14 items-center justify-between gap-4 border-b border-divider text-sm">
       <div className="flex min-w-0 flex-col">
@@ -372,7 +373,7 @@ function TeamDefaultRow({
           description="Every machine of yours syncs from this repository, one way, replacing its current config setup."
           action="Use default"
           pending="Applying…"
-          mutation={{ mutationFn: () => adoptTeamDefault(team.id, query.data.version), onSuccess: refresh }}
+          mutation={{ mutationFn: () => adoptTeamDefault(team.id, version), onSuccess: refresh }}
         />
       )}
       {clearing && (
@@ -383,7 +384,7 @@ function TeamDefaultRow({
           description="Machines already using it keep their current config setup."
           action="Remove default"
           pending="Removing…"
-          mutation={{ mutationFn: () => clearTeamConfigDefault(team.id, query.data.version), onSuccess: refresh }}
+          mutation={{ mutationFn: () => clearTeamConfigDefault(team.id, version), onSuccess: refresh }}
         />
       )}
     </div>

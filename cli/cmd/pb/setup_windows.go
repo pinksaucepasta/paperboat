@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -31,8 +32,17 @@ func runSetupOpenSSH(ctx context.Context, step func(context.Context) error) erro
 	bounded, cancel := context.WithTimeout(ctx, timingsOf(ctx).setupOpenSSH)
 	defer cancel()
 	if err := step(bounded); err != nil {
-		return fmt.Errorf("set up managed SSH: %w; make sure the network allows downloading Microsoft OpenSSH (winget or "+
-			"Microsoft's installer from GitHub), then run the command again", err)
+		// Only a package this machine could not download is a network matter; an
+		// ownership or other refusal said "check the network" too (P-08).
+		var remote *elevation.RemoteError
+		if (errors.As(err, &remote) && remote.Code == elevation.CodeOpenSSHUnobtainable) || errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("set up managed SSH: %w; make sure the network allows downloading Microsoft OpenSSH (winget or "+
+				"Microsoft's installer from GitHub), then run the command again", err)
+		}
+		if errors.Is(err, context.Canceled) {
+			return fmt.Errorf("set up managed SSH: %w", err)
+		}
+		return fmt.Errorf("set up managed SSH: %w; run `pb doctor --repair`, then run the command again", err)
 	}
 	return nil
 }

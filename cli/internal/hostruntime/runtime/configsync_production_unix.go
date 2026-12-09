@@ -122,14 +122,29 @@ func newProductionConfigSync(config productionConfigSyncConfig) (*configsync.Sup
 	loadMachine := func() (configsync.SourceConfig, error) {
 		return configsync.LoadSourceConfig(machinePath, configsync.DefaultSourceConfigLimits())
 	}
-	// Only a machine with a config assignment holds a wait open: the hub starts with the first runtime.
-	var wake <-chan struct{}
+	// The hub starts with the first runtime, or the first time the server says the machine has no assignment (or its
+	// repository is gone): the supervisor then waits for the config topic, which the server moves when an assignment
+	// is created, changed or consented to, instead of asking for a credential every 30 s. One held wait (~55 s) per
+	// such machine replaces two refused credential requests a minute.
+	// The supervisor and the engine each hold their own subscription: a subscription's wake is one buffered token, and
+	// with one shared channel whichever read first took it from the other (an engine holding a gone repository could
+	// eat the wake meant for the supervisor's restart onto the new assignment).
+	var wake, engineWake <-chan struct{}
+	var wakeHealthy func() bool
 	var startEvents sync.Once
+	startWake := func(ctx context.Context) (err error) {
+		startEvents.Do(func() { err = config.Events.Start(ctx) })
+		return err
+	}
 	if config.Events != nil {
 		wake = config.Events.Subscribe(machineevents.TopicConfig).Changed()
+		engineWake = config.Events.Subscribe(machineevents.TopicConfig).Changed()
+		wakeHealthy = config.Events.Healthy
+	} else {
+		startWake = nil
 	}
 	return configsync.NewSupervisor(configsync.SupervisorConfig{
-		Credentials: client,
+		Credentials: client, Wake: wake, StartWake: startWake, WakeHealthy: wakeHealthy,
 		ConfigRevision: func(ctx context.Context) (string, error) {
 			if err := ctx.Err(); err != nil {
 				return "", err
@@ -195,17 +210,20 @@ func newProductionConfigSync(config productionConfigSyncConfig) (*configsync.Sup
 			if err != nil {
 				return nil, err
 			}
-			if config.Events != nil {
-				var startErr error
-				startEvents.Do(func() { startErr = config.Events.Start(ctx) })
-				if startErr != nil {
-					return nil, startErr
+			if startWake != nil {
+				if err := startWake(ctx); err != nil {
+					return nil, err
 				}
+			}
+			// A wake from before this runtime is stale: Start syncs at once anyway.
+			select {
+			case <-engineWake:
+			default:
 			}
 			return configsync.NewEngine(configsync.EngineConfig{
 				HomeRoot: config.HomeRoot, Descriptor: descriptor, Syncer: publisher, Statuses: client,
 				Diagnostics: reconciler, Manifest: reconciler,
-				StatusPath: filepath.Join(assignmentRoot, "status.json"), Wake: wake,
+				StatusPath: filepath.Join(assignmentRoot, "status.json"), Wake: engineWake,
 			})
 		},
 	})

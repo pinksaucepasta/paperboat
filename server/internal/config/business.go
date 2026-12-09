@@ -32,6 +32,15 @@ type Business struct {
 	AuditStreamMaxBackoff  time.Duration `json:"audit_stream_max_backoff"`
 	AuditStreamAlertAfter  time.Duration `json:"audit_stream_alert_after"`
 
+	// FlowRetention* is how long each plan keeps network flow logs; 0 turns flow logs off for that plan (nothing is
+	// stored). A plan never keeps flows longer than its audit events. FlowRowsPerMachineHour caps the rows one machine
+	// adds per hour; past it rows are counted as not logged. Worst case at the cap: 1000 rows/h x 720 h = 720k rows,
+	// about 300 MB per machine-month; a typical machine writes orders of magnitude fewer.
+	FlowRetentionFree      time.Duration `json:"flow_retention_free"`
+	FlowRetentionPro       time.Duration `json:"flow_retention_pro"`
+	FlowRetentionTeam      time.Duration `json:"flow_retention_team"`
+	FlowRowsPerMachineHour int           `json:"flow_rows_per_machine_hour"`
+
 	// StripeTax turns on Stripe Tax calculation; the user flips it once tax registrations exist.
 	StripeTax bool `json:"stripe_tax"`
 }
@@ -62,6 +71,8 @@ func defaultBusiness() Business {
 		AuditExportMaxRows:    1_000_000,
 		AuditStreamBatchBytes: 1 << 20, AuditStreamBatchWindow: 5 * time.Second,
 		AuditStreamMaxBackoff: time.Hour, AuditStreamAlertAfter: time.Hour,
+		FlowRetentionFree: 0, FlowRetentionPro: 30 * day, FlowRetentionTeam: 90 * day,
+		FlowRowsPerMachineHour: 1000,
 	}
 }
 
@@ -88,6 +99,15 @@ func (b Business) validate() error {
 	}
 	if b.AuditExportMaxRows < 1 || b.AuditStreamBatchBytes < 1<<10 || b.AuditStreamBatchWindow < time.Second || b.AuditStreamMaxBackoff < time.Minute || b.AuditStreamAlertAfter < time.Minute {
 		errs = append(errs, errors.New("business audit export and stream bounds are too small"))
+	}
+	for _, r := range [][2]time.Duration{{b.FlowRetentionFree, b.AuditRetentionFree}, {b.FlowRetentionPro, b.AuditRetentionPro}, {b.FlowRetentionTeam, b.AuditRetentionTeam}} {
+		if r[0] != 0 && (r[0] < time.Hour || r[0] > r[1]) {
+			errs = append(errs, errors.New("business flow retention must be 0 (off) or between 1h and the same plan's audit retention"))
+			break
+		}
+	}
+	if b.FlowRowsPerMachineHour < 1 {
+		errs = append(errs, errors.New("business flow rows per machine and hour must be positive"))
 	}
 	return errors.Join(errs...)
 }

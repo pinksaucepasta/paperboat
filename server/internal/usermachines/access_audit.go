@@ -102,9 +102,13 @@ func (s *Service) recordAccessDenied(ctx context.Context, q *dbsqlc.Queries, in 
 		window := strconv.FormatInt(time.Now().Unix()/int64(accessDeniedWindow/time.Second), 10)
 		write, cancel := context.WithTimeout(context.WithoutCancel(ctx), accessAuditTimeout)
 		defer cancel()
+		key := in.UserID + ":" + in.Capability + ":" + reason + ":" + window
 		err = s.audit.Write(write, audit.Event{ActorUserID: in.UserID, ActorType: audit.ActorUser, EventType: accessDeniedEvent,
 			ResourceType: accessResource, ResourceID: in.ID, Result: audit.ResultDenied, Reason: reason,
-			IdempotencyKey: in.UserID + ":" + in.Capability + ":" + reason + ":" + window, Metadata: metadata})
+			IdempotencyKey: key, Metadata: metadata})
+		if s.policy.Flows != nil {
+			err = errors.Join(err, s.policy.Flows.RecordServerDenied(write, in.ID, in.UserID, in.Capability, reason, decision.Workspace, key))
+		}
 	}
 	if err != nil {
 		supportreport.CaptureFromContext(ctx, "paperboat-server", "http_machines", "service_error", "machine_access_denied_audit_failed", err)

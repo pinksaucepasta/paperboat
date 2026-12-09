@@ -60,7 +60,7 @@ func TestRecipePairRefusesBadInputAtOnce(t *testing.T) {
 }
 
 func TestHostMachineNameSanitizesLikeBootstrap(t *testing.T) {
-	for host, want := range map[string]string{"Manageds-Virtual-Machine.local": "manageds-virtual-machine-local", "rcp-l": "rcp-l", " macmini.lan ": "macmini-lan", "Zoë's_Build.local": "zoes-build-local"} {
+	for host, want := range map[string]string{"Manageds-Virtual-Machine.local": "manageds-virtual-machine", "rcp-l": "rcp-l", " macmini.lan ": "macmini", "Zoë's_Build.local": "zoes-build", "sjc20-bb714-d7aaf5ec-baae-493b-8fb5-238722e7a289-5A0ECA9C0E13.local": "sjc20-bb714-d7aaf5ec-baae-493b-8fb5-238722e7a289-5a0eca9c0e13"} {
 		if got := hostMachineName(host); got != want {
 			t.Fatalf("%q -> %q, want %q", host, got, want)
 		}
