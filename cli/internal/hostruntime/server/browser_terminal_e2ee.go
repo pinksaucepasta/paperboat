@@ -271,7 +271,7 @@ func (h *BrowserTerminalWebSocketHandler) ServeHTTP(writer http.ResponseWriter, 
 			}
 			return
 		}
-		plaintext = h.config.Bandwidth.Wrap(tlsConnection, bandwidth.Binding{AccessSessionID: bindingID, StreamID: bindingID, Consumer: consumer}, func(string) bandwidth.Path { return bandwidth.Path{Mode: "edge"} })
+		plaintext = h.config.Bandwidth.Wrap(tlsConnection, bandwidth.Binding{AccessSessionID: bindingID, StreamID: bindingID, Consumer: consumer, Session: request.Context()}, func(string) bandwidth.Path { return bandwidth.Path{Mode: "edge"} })
 	}
 	endAuthorize(nil)
 	diagnostics.ReconnectEvent(traced, "redial_step", "serving", nil)
