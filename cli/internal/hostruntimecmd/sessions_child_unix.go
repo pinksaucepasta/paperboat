@@ -12,14 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
-
-// sessionsEndpoint is under RunDir()/user, the login user's short socket directory: a socket path under the
-// runtime state directory is over the 100-byte limit on macOS (/Library/Application Support/...).
-func sessionsEndpoint(generation string) string {
-	return filepath.Join(statedir.RunDir(), "user", "sessions", generation+".sock")
-}
 
 // prepareSessionsEndpoint makes the sockets' directory owner-only (0700) whatever the umask or an earlier run left;
 // hostdproto's Listen makes the socket itself 0600.

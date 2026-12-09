@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
@@ -13,7 +14,7 @@ import (
 // base (macOS: /Library/Application Support/Paperboat, run /var/run/paperboat).
 func TestSessionsEndpointFitsTheSocketPathLimit(t *testing.T) {
 	t.Cleanup(statedir.SetBaseForTest("/Library/Application Support/Paperboat", "/var/run/paperboat"))
-	if endpoint := sessionsEndpoint(strings.Repeat("a", 32)); len(endpoint) > 100 {
+	if endpoint := sessionowner.SessionsEndpoint(strings.Repeat("a", 32)); len(endpoint) > 100 {
 		t.Fatalf("%s is %d bytes", endpoint, len(endpoint))
 	}
 }

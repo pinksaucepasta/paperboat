@@ -85,7 +85,7 @@ func sessionsDescriptor() (sessionowner.Descriptor, error) {
 	return sessionowner.Descriptor{
 		Schema: sessionowner.Schema, Generation: generation, Instance: sessionowner.SessionsInstance,
 		Source: source, Executable: filepath.Clean(executable), RuntimeRoot: statedir.RuntimeDir(),
-		Endpoint: sessionsEndpoint(generation), UID: account.uid, GID: account.gid, OwnerSID: account.sid,
+		Endpoint: sessionowner.SessionsEndpoint(generation), UID: account.uid, GID: account.gid, OwnerSID: account.sid,
 		Workspace: account.home, Shell: account.shell,
 	}, nil
 }

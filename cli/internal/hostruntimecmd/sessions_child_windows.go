@@ -13,10 +13,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 )
 
-func sessionsEndpoint(generation string) string {
-	return `\\.\pipe\PaperboatSessionOwner-` + sessionowner.SessionsInstance + "-" + generation
-}
-
 func prepareSessionsEndpoint(d sessionowner.Descriptor) error {
 	return sessionowner.PrepareNativeEndpoint(d)
 }
