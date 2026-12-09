@@ -14,6 +14,7 @@ import (
 	receiver "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -37,7 +38,7 @@ func Pull(ctx context.Context, c PullConfig) error {
 	if ctx == nil || c.Receiver == nil || c.URLs == nil || !validContext(c.RequestID, c.ManifestDigest) || c.MachineID == "" || c.SourceMachineID == "" || c.SenderAccount == "" {
 		return ErrInvalid
 	}
-	files, err := OpenManifest(c.RequestID, c.ManifestDigest, c.SealedManifest, c.Key)
+	files, err := storedmanifest.OpenManifest(c.RequestID, c.ManifestDigest, c.SealedManifest, c.Key)
 	if err != nil {
 		return err
 	}

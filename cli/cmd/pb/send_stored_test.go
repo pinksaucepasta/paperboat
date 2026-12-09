@@ -18,15 +18,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
-	"github.com/pinksaucepasta/paperboat/cli/internal/storedfiles"
+	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
-	"github.com/spf13/cobra"
 )
 
 // The command must reach the stored flow for an offline machine, seal the key to
@@ -46,6 +47,13 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 	secondKey, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
+	}
+	viewerVault, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var grants struct {
+		Grants []api.StoredManifestGrant `json:"grants"`
 	}
 	var mu sync.Mutex
 	var request api.TeamInboxRequest
@@ -114,6 +122,15 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 				return
 			}
 			writeAPIData(t, w, map[string]bool{"stored": true})
+		case strings.HasSuffix(r.URL.Path, "/stored/viewers"):
+			writeAPIData(t, w, map[string]any{"viewers": []api.StoredManifestViewer{{AccountID: "account_recipient", SharingPublicKey: viewerVault.PublicKey().Bytes()}}})
+		case strings.HasSuffix(r.URL.Path, "/stored/manifest-grants"):
+			if len(metadata.Parts) == 0 || json.NewDecoder(r.Body).Decode(&grants) != nil {
+				t.Error("manifest grant came before the stored metadata or was malformed")
+				w.WriteHeader(400)
+				return
+			}
+			writeAPIData(t, w, map[string]int{"granted": len(grants.Grants)})
 		case strings.HasSuffix(r.URL.Path, "/stored/upload-urls"):
 			writeAPIData(t, w, wire.URLs{URLs: []teambucket.Authority{{URL: bucket.URL + "/encrypted", Headers: map[string]string{"X-Signed-Upload": "required"}}}})
 		case strings.HasSuffix(r.URL.Path, "/stored/uploaded"):
@@ -192,9 +209,20 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 			clear(opened)
 		}
 	}
-	files, err := storedfiles.OpenManifest(request.RequestID, request.ManifestDigest, request.SealedManifest, firstOpened)
+	files, err := storedmanifest.OpenManifest(request.RequestID, request.ManifestDigest, request.SealedManifest, firstOpened)
 	if err != nil || len(files) != 1 || files[0].Basename != "offline.bin" || files[0].Size != int64(len(plaintext)) {
 		t.Fatalf("recipient cannot open the sealed file list: %+v, %v", files, err)
+	}
+	// The viewer's vault gets Km only: it opens the names, never the content key.
+	if len(grants.Grants) != 1 || grants.Grants[0].AccountID != "account_recipient" {
+		t.Fatalf("manifest grant missing for the vault viewer: %+v", grants.Grants)
+	}
+	km, err := environmente2ee.OpenStoredManifestGrant(t.Context(), grants.Grants[0].Sealed, state.Current().Public(), viewerVault.Bytes(), request.RequestID, request.ManifestDigest, "account_recipient")
+	if err != nil || bytes.Equal(km, firstOpened) {
+		t.Fatalf("vault viewer grant: %v (content key leaked: %t)", err, bytes.Equal(km, firstOpened))
+	}
+	if named, err := storedmanifest.OpenManifestWithKey(request.RequestID, request.ManifestDigest, request.SealedManifest, km); err != nil || len(named) != 1 || named[0].Basename != "offline.bin" {
+		t.Fatalf("vault viewer cannot read the names: %+v, %v", named, err)
 	}
 	var result struct {
 		OK   bool `json:"ok"`
@@ -229,6 +257,8 @@ func TestStoredSendUploadErrorKeepsSignedAddressPrivate(t *testing.T) {
 			writeAPIData(t, w, map[string]any{"recipients": []wire.Recipient{{MachineID: "machine_destination", HostPublic: host.PublicKey().Bytes()}}})
 		case strings.HasSuffix(r.URL.Path, "/metadata"):
 			writeAPIData(t, w, map[string]bool{"stored": true})
+		case strings.HasSuffix(r.URL.Path, "/viewers"):
+			writeAPIData(t, w, map[string]any{"viewers": []api.StoredManifestViewer{}})
 		case strings.HasSuffix(r.URL.Path, "/upload-urls"):
 			writeAPIData(t, w, wire.URLs{URLs: []teambucket.Authority{{URL: bucket.URL + "/ciphertext?upload-secret=private"}}})
 		default:

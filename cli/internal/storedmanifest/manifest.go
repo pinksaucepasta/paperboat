@@ -1,27 +1,38 @@
-package storedfiles
+// Package storedmanifest seals a stored request's file list. It has no host
+// dependencies, so the browser ENV vault worker opens it with the same code.
+package storedmanifest
 
 import (
 	"bytes"
+	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
+// ErrInvalid is storedfiles.ErrInvalid: one value for every stored-transfer refusal.
+var ErrInvalid = errors.New("stored file metadata or ciphertext is invalid")
+
 const manifestKeyInfo = "paperboat.files.stored-manifest-key/1"
 
-// manifestCipher derives Km from the content key K, so a viewer granted only Km
+// ManifestKey derives Km from the content key K, so a viewer granted only Km
 // can read file names but never the file contents.
-func manifestCipher(key []byte) (cipher.AEAD, error) {
+func ManifestKey(key []byte) ([]byte, error) {
 	if len(key) != 32 {
 		return nil, ErrInvalid
 	}
-	derived, err := hkdf.Key(sha256.New, key, nil, manifestKeyInfo, 32)
+	return hkdf.Key(sha256.New, key, nil, manifestKeyInfo, 32)
+}
+
+func manifestCipher(key []byte) (cipher.AEAD, error) {
+	derived, err := ManifestKey(key)
 	if err != nil {
 		return nil, err
 	}
@@ -65,10 +76,20 @@ func SealManifest(id string, files []wire.File, key []byte) (sealed []byte, mani
 // OpenManifest checks the ciphertext against the digest the key seal binds before
 // decrypting, then decodes strictly (only padding may follow the list).
 func OpenManifest(id, manifestDigest string, sealed, key []byte) ([]wire.File, error) {
+	derived, err := ManifestKey(key)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(derived)
+	return OpenManifestWithKey(id, manifestDigest, sealed, derived)
+}
+
+// OpenManifestWithKey is OpenManifest for a viewer that holds only Km (a vault grant), not K.
+func OpenManifestWithKey(id, manifestDigest string, sealed, manifestKey []byte) ([]wire.File, error) {
 	if !validContext(id, manifestDigest) || len(sealed) > wire.MaxSealedManifestBytes || digest(sealed) != manifestDigest {
 		return nil, ErrInvalid
 	}
-	aead, err := manifestCipher(key)
+	aead, err := newCipher(manifestKey)
 	if err != nil {
 		return nil, err
 	}
@@ -104,4 +125,25 @@ func validFiles(files []wire.File) error {
 		}
 	}
 	return nil
+}
+
+func newCipher(key []byte) (cipher.AEAD, error) {
+	if len(key) != 32 {
+		return nil, ErrInvalid
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+func digest(data []byte) string {
+	hash := sha256.Sum256(data)
+	return hex.EncodeToString(hash[:])
+}
+
+func validContext(id, manifest string) bool {
+	hash, err := hex.DecodeString(manifest)
+	return id != "" && len(id) <= 256 && err == nil && len(hash) == 32 && hex.EncodeToString(hash) == manifest
 }

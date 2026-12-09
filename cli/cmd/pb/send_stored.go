@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/externalhttp"
 	"net/http"
 	"net/url"
 	"os"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/externalhttp"
+	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
+
+	"github.com/spf13/cobra"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
@@ -19,7 +23,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedfiles"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
-	"github.com/spf13/cobra"
 )
 
 type sendModeAnswer struct {
@@ -93,7 +96,7 @@ func sealSendManifest(request *api.SendPrepareRequest, files []api.TeamInboxFile
 		manifest[i] = wire.File(file)
 		request.TotalBytes += file.Size
 	}
-	sealed, manifestDigest, err := storedfiles.SealManifest(request.RequestID, manifest, key)
+	sealed, manifestDigest, err := storedmanifest.SealManifest(request.RequestID, manifest, key)
 	if err != nil {
 		clear(key)
 		return nil, "", fmt.Errorf("seal the stored file list: %w", err)
@@ -141,6 +144,10 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 	metadata.Parts = prepared.Parts
 	if err := client.PutStoredFile(ctx, request.RequestID, metadata); err != nil {
 		return friendlyCommandError(err)
+	}
+	// The names are a console convenience: a failed grant leaves "Encrypted file" there, never the transfer.
+	if err := grantStoredManifest(ctx, client, request, key, signer.Sign, metadata.WriterPublic); err != nil {
+		fmt.Fprintf(command.ErrOrStderr(), "note: the console will show these files as encrypted (%v)\n", friendlyCommandError(err))
 	}
 	bucket := &http.Client{Transport: externalhttp.Transport(), CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("bucket redirects are refused") }}
 	put := recordingcontrol.PutObject(bucket)
@@ -194,4 +201,33 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 	}
 	_, err = fmt.Fprintf(command.OutOrStdout(), "Files are waiting for %s to accept (%s). You can disconnect now.\n", destination, request.RequestID)
 	return err
+}
+
+// grantStoredManifest seals the manifest key Km (never the content key) to the
+// vault of each account that may see the request, so an unlocked console shows
+// the file names. Accounts without a vault get nothing and see "Encrypted file".
+func grantStoredManifest(ctx context.Context, client *api.Client, request api.TeamInboxRequest, key []byte, sign func([]byte) []byte, writer []byte) error {
+	viewers, err := client.StoredManifestViewers(ctx, request.RequestID)
+	if err != nil || len(viewers) == 0 {
+		return err
+	}
+	if len(viewers) > 2 {
+		return errors.New("the server listed more than the sender and the recipient")
+	}
+	km, err := storedmanifest.ManifestKey(key)
+	if err != nil {
+		return err
+	}
+	defer clear(km)
+	grants := make([]api.StoredManifestGrant, 0, len(viewers))
+	for _, viewer := range viewers {
+		claims := environmente2ee.StoredManifestGrantClaims{RequestID: request.RequestID, ManifestDigest: request.ManifestDigest,
+			AccountID: viewer.AccountID, SharingPublic: viewer.SharingPublicKey, WriterPublic: writer}
+		sealed, err := environmente2ee.SealStoredManifestGrant(ctx, claims, km, sign)
+		if err != nil {
+			return fmt.Errorf("seal the file names for a viewer: %w", err)
+		}
+		grants = append(grants, api.StoredManifestGrant{AccountID: viewer.AccountID, SharingPublicKey: viewer.SharingPublicKey, Sealed: sealed})
+	}
+	return client.PutStoredManifestGrants(ctx, request.RequestID, grants)
 }

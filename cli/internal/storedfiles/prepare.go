@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/diskspace"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	receiver "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
+	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -26,7 +27,7 @@ import (
 // PartPlainBytes leaves room for AES-GCM's nonce and tag inside the bucket limit.
 const PartPlainBytes = teambucket.MaxObjectBytes - 12 - 16
 
-var ErrInvalid = errors.New("stored file metadata or ciphertext is invalid")
+var ErrInvalid = storedmanifest.ErrInvalid
 
 // Prepared holds only ciphertext, in a private temporary directory. Close removes
 // it on every sender exit, including an interrupted upload.
