@@ -6,6 +6,7 @@ import {
   exportHref,
   flowParams,
   pathText,
+  protocols,
   rangeWindow,
   readLogFilters,
   reasonText,
@@ -14,6 +15,7 @@ import {
   writeLogFilters,
   type ActivityEvent,
 } from "@/lib/logs"
+import openapi from "../../server/docs/openapi.json"
 
 const read = (query: string) => readLogFilters(new URLSearchParams(query))
 
@@ -93,4 +95,9 @@ test("a relayed or edge path names its node; a direct one does not", () => {
   expect(pathText({ mode: "relay", node_id: "eu-1" })).toBe("Relay via eu-1")
   expect(pathText({ mode: "direct", node_id: "" })).toBe("Direct")
   expect(pathText({ mode: "unknown", node_id: "" })).toBe("")
+})
+
+test("the protocol list is the server's flow consumer set", () => {
+  const consumers = openapi.components.schemas.Flow.properties.protocol.enum
+  expect(Object.keys(protocols).filter((p) => p !== "all").sort()).toEqual([...consumers].sort())
 })

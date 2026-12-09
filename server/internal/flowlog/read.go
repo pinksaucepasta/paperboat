@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 )
 
 // ErrInvalid and ErrExportNeedsTeam are the activity log's: both views share one Logs place and its errors.
@@ -27,8 +28,11 @@ var (
 
 const MaxLimit = 200
 
-// Consumers is the closed set of flow_events.consumer.
-var Consumers = []string{"terminal", "exec", "ssh", "file_transfer", "private_tcp", "private_http", "inspector", "recording", "config_compare", "unknown"}
+// Consumers is the closed set of flow_events.consumer, for ingest and the read filter: every logged peer consumer
+// (peerconsumer.HealthProbe is not logged) and "unknown". Migration 556's CHECK holds the same set
+// (TestPostgresFlowsConsumersMatchCheck).
+var Consumers = []string{peerconsumer.Terminal, peerconsumer.Exec, peerconsumer.SSH, peerconsumer.FileTransfer, peerconsumer.PrivateTCP,
+	peerconsumer.PrivateHTTP, peerconsumer.Inspector, peerconsumer.Recording, peerconsumer.ConfigCompare, "unknown"}
 
 // Query filters the flow log. Every filter is optional; Since/Until bound started_at.
 type Query struct {

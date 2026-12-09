@@ -46,7 +46,7 @@ func TestUsageNativeAcceptsLargeBatchPastSizeGate(t *testing.T) {
 	}
 	r := httptest.NewRequest("POST", "/v1/usage/native", bytes.NewReader(body))
 	w := httptest.NewRecorder()
-	resourceUsageNative(nil, nil)(w, r)
+	resourceUsageNative(nil, nil, nil)(w, r)
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("largest valid batch status %d body %s; want 401 from machine proof, not a size refusal", w.Code, w.Body.String())
 	}
@@ -67,7 +67,7 @@ func TestUsageNativeBoundsPreAuthBodyRead(t *testing.T) {
 	r := httptest.NewRequest("POST", "/v1/usage/native", nil)
 	r.Body = body
 	w := httptest.NewRecorder()
-	resourceUsageNative(nil, nil)(w, r)
+	resourceUsageNative(nil, nil, nil)(w, r)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("oversized unauthenticated body status %d, want 400", w.Code)
 	}
@@ -84,7 +84,7 @@ func TestUsageNativeReadFailureReportsOriginalCauseSafely(t *testing.T) {
 	request.Body = failingUsageBody{err: err}
 	request = request.WithContext(diagnostics.WithCorrelationID(request.Context(), "correlation_usage_body_01"))
 	response := httptest.NewRecorder()
-	resourceUsageNative(nil, nil)(response, request)
+	resourceUsageNative(nil, nil, nil)(response, request)
 	if response.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 	}
@@ -114,7 +114,7 @@ func TestUsageNativeReadFailureReportsOriginalCauseSafely(t *testing.T) {
 	canceledRequest, canceledLogs, _ := diagnosticRequest("/v1/usage/native")
 	canceledRequest.Method = http.MethodPost
 	canceledRequest.Body = failingUsageBody{err: context.Canceled}
-	resourceUsageNative(nil, nil)(httptest.NewRecorder(), canceledRequest)
+	resourceUsageNative(nil, nil, nil)(httptest.NewRecorder(), canceledRequest)
 	if canceledLogs.Len() != 0 {
 		t.Fatalf("pure request cancellation emitted an operational fault: %s", canceledLogs.String())
 	}

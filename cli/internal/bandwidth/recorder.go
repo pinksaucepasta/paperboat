@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"sort"
 	"sync"
@@ -58,6 +59,8 @@ type Recorder struct {
 	// successful report, sent at reported.
 	revision, delivered uint64
 	reported            time.Time
+	// usageRetryAt is when the server's Retry-After on a refused report ends; the periodic flush waits for it.
+	usageRetryAt time.Time
 	// ids memoizes key for the current minute: add runs on every metered read and write, and key
 	// encodes and hashes the counter's identity. Cleared when the minute changes, so it stays small.
 	ids       map[counterIdentity]string
@@ -67,6 +70,7 @@ type Recorder struct {
 	// one failed (logged once), flowsSaved the bytes last written. Only the flush loop (then Close) uses the last three.
 	flowsPath    string
 	flowsSent    time.Time
+	flowsRetryAt time.Time
 	flowsFailing bool
 	flowsSaved   []byte
 }
@@ -155,6 +159,9 @@ func Open(path string, sink Sink, observeError func(error)) (*Recorder, error) {
 func (r *Recorder) idle(now time.Time) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if now.Before(r.usageRetryAt) {
+		return true
+	}
 	if r.reported.IsZero() {
 		return false
 	}
@@ -277,7 +284,7 @@ func (r *Recorder) flush(ctx context.Context, cleanShutdown bool) error {
 	sort.Strings(keys)
 	if len(keys) == 0 {
 		if err := r.sink.ReportNativeUsage(ctx, []api.NativeUsageReport{}, snapshot.UnrecordedBytes, snapshot.ExpiredBytes, snapshot.Incomplete); err != nil {
-			return recorderFailure{"control_request", err}
+			return r.usageRefused(err)
 		}
 		r.markReported(revision)
 		return nil
@@ -289,7 +296,7 @@ func (r *Recorder) flush(ctx context.Context, cleanShutdown bool) error {
 			batch = append(batch, snapshot.Counters[id].Report)
 		}
 		if err := r.sink.ReportNativeUsage(ctx, batch, snapshot.UnrecordedBytes, snapshot.ExpiredBytes, snapshot.Incomplete); err != nil {
-			return recorderFailure{"control_request", err}
+			return r.usageRefused(err)
 		}
 		r.mu.Lock()
 		for i, id := range keys[:count] {
@@ -309,6 +316,27 @@ func (r *Recorder) flush(ctx context.Context, cleanShutdown bool) error {
 	}
 	r.markReported(revision)
 	return nil
+}
+
+// usageRefused keeps the server's Retry-After of a refused report, so the periodic flush waits it out instead of
+// retrying on every tick, and returns the delivery failure.
+func (r *Recorder) usageRefused(err error) error {
+	if wait := retryDelay(err); wait > 0 {
+		r.mu.Lock()
+		r.usageRetryAt = time.Now().Add(wait)
+		r.mu.Unlock()
+	}
+	return recorderFailure{"control_request", err}
+}
+
+// retryDelay is the Retry-After of a 429 or 503 answer, capped at batchInterval so a wrong header never holds a
+// report back longer than normal batching; 0 for any other failure (the next tick retries).
+func retryDelay(err error) time.Duration {
+	var refused *api.APIError
+	if !errors.As(err, &refused) || refused.Status != http.StatusTooManyRequests && refused.Status != http.StatusServiceUnavailable {
+		return 0
+	}
+	return min(refused.RetryAfter, batchInterval)
 }
 
 // markReported records a successful report covering additions up to revision.

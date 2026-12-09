@@ -10,10 +10,10 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/peersessions"
@@ -154,9 +154,7 @@ func verifyMachinePeerNetwork(w http.ResponseWriter, r *http.Request, v machineE
 		return controlplane.MachineRequestClaims{}, nil, false
 	}
 	sum := sha256.Sum256([]byte(strings.TrimSpace(credential)))
-	if allowed, wait := limiter.Allow(hex.EncodeToString(sum[:])); !allowed {
-		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
-		writeError(w, r, http.StatusTooManyRequests, "rate_limited", "Peer network requests are sent too often. Retry after the delay.")
+	if machineLimited(w, r, limiter, hex.EncodeToString(sum[:]), "Peer network requests are sent too often. Retry after the delay.") {
 		return controlplane.MachineRequestClaims{}, nil, false
 	}
 	claims, e2 := v.VerifyMachineRequest(r.Context(), strings.TrimSpace(credential), proof, r.Method, r.URL.Path, raw)
@@ -170,6 +168,19 @@ func verifyMachinePeerNetwork(w http.ResponseWriter, r *http.Request, v machineE
 		return controlplane.MachineRequestClaims{}, nil, false
 	}
 	return claims, raw, true
+}
+
+// machineLimited takes one token from limiter for key (one machine: its verified id, or its credential's hash) and
+// answers 429 rate_limited with Retry-After when none is left. Each machine has its own bucket, so a looping machine
+// never limits another.
+func machineLimited(w http.ResponseWriter, r *http.Request, limiter *ratelimit.Limiter, key, message string) bool {
+	allowed, wait := limiter.Allow(key)
+	if allowed {
+		return false
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
+	writeError(w, r, http.StatusTooManyRequests, "rate_limited", message)
+	return true
 }
 
 func machinePeerNetwork(s peerNetworkService, v machineEndpointProofVerifier, register bool, limiter *ratelimit.Limiter) http.HandlerFunc {
