@@ -99,7 +99,8 @@ func validHostname(s string) bool {
 func Host(nodeLabel, runtimeBaseDomain string) (string, error) {
 	nodeLabel = strings.ToLower(nodeLabel)
 	runtimeBaseDomain = strings.ToLower(strings.TrimSuffix(runtimeBaseDomain, "."))
-	if !validLabel(nodeLabel) || !validHostname(runtimeBaseDomain) {
+	// machine-* names belong to machines' runtime hosts under the same domain; a tunnel must never take one.
+	if !validLabel(nodeLabel) || strings.HasPrefix(nodeLabel, "machine-") || !validHostname(runtimeBaseDomain) {
 		return "", ErrHost
 	}
 	host := nodeLabel + "." + runtimeBaseDomain
@@ -209,6 +210,8 @@ type conn struct {
 func newConn(ws *websocket.Conn, remote net.Addr) *conn {
 	// NetConn streams each message into Read (it never holds a whole message), so it disables the message size
 	// limit on purpose: a large message from a hostile proxy costs no memory.
+	// A deadline that fires during a Read or Write closes the whole tunnel (unlike TCP), so callers must never use
+	// SetReadDeadline as a poll on this conn.
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &conn{Conn: websocket.NetConn(ctx, ws, websocket.MessageBinary), ws: ws, cancel: cancel, remote: remote}
 	go c.keepalive(ctx)
@@ -271,6 +274,10 @@ const (
 	DefaultMaxTotal      = 16384
 )
 
+// openRate bounds how fast one address opens tunnels (the edge's WebSocket upgrade rate), so a few addresses that
+// re-open tunnels cannot keep the total cap full.
+var openRate = addrlimit.Rate{PerSecond: 20, Burst: 40}
+
 // Handler is the edge's tunnel endpoint.
 type Handler struct {
 	host    string
@@ -306,7 +313,7 @@ func NewHandler(c HandlerConfig) (*Handler, error) {
 	if refused == nil {
 		refused = func(string) {}
 	}
-	return &Handler{host: host, targets: targets, perAddr: addrlimit.NewInFlight(perAddress), max: int64(total), refused: refused}, nil
+	return &Handler{host: host, targets: targets, perAddr: addrlimit.New(openRate, openRate, perAddress), max: int64(total), refused: refused}, nil
 }
 
 // Match reports whether r is addressed to the tunnel: the exact host (any port) and the exact path.

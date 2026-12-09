@@ -29,7 +29,7 @@ func TestHostAndURL(t *testing.T) {
 	if err != nil || host != testHost {
 		t.Fatalf("Host = %q, %v", host, err)
 	}
-	for _, bad := range [][2]string{{"", "runtime.example.test"}, {"a.b", "runtime.example.test"}, {"-a", "runtime.example.test"}, {"a", "test"}, {"a", "runtime..test"}, {"a_b", "runtime.example.test"}} {
+	for _, bad := range [][2]string{{"", "runtime.example.test"}, {"a.b", "runtime.example.test"}, {"-a", "runtime.example.test"}, {"a", "test"}, {"a", "runtime..test"}, {"a_b", "runtime.example.test"}, {"machine-1", "runtime.example.test"}} {
 		if _, err := Host(bad[0], bad[1]); err == nil {
 			t.Fatalf("Host(%q, %q) accepted", bad[0], bad[1])
 		}
@@ -272,6 +272,29 @@ func TestTunnelCaps(t *testing.T) {
 	defer one.Close()
 	if _, err := g.dial(ctx, TargetEdge); err == nil || !strings.Contains(err.Error(), "HTTP 503") {
 		t.Fatalf("second tunnel over the per-address cap: %v", err)
+	}
+}
+
+func TestTunnelOpenRate(t *testing.T) {
+	var refused atomic.Int32
+	f := newFixture(t, HandlerConfig{Targets: map[Target]func(context.Context, net.Conn){TargetEdge: echo(nil)}, Refused: func(r string) {
+		if r == "address" {
+			refused.Add(1)
+		}
+	}})
+	now := time.Unix(1_700_000_000, 0)
+	f.handler.perAddr.SetClock(func() time.Time { return now }) // no refill while the burst is spent
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for i := 0; i < int(openRate.Burst); i++ {
+		c, err := f.dial(ctx, TargetEdge)
+		if err != nil {
+			t.Fatalf("open %d within the burst: %v", i, err)
+		}
+		c.Close()
+	}
+	if _, err := f.dial(ctx, TargetEdge); err == nil || !strings.Contains(err.Error(), "HTTP 503") || refused.Load() != 1 {
+		t.Fatalf("open past the burst: %v (address refusals %d)", err, refused.Load())
 	}
 }
 
