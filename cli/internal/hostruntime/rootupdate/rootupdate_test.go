@@ -101,6 +101,7 @@ func setup(t *testing.T, version string) *harness {
 		CheckBinary:  func(string) error { return nil },
 		BusyLimit:    50 * time.Millisecond, BusyPoll: 5 * time.Millisecond,
 		ReadyLimit: 50 * time.Millisecond, ReadyPoll: 5 * time.Millisecond,
+		StabilityWindow: 40 * time.Millisecond, StabilityPoll: 5 * time.Millisecond,
 		AutomaticDefault: true,
 	}
 	return h

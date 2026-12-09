@@ -10,8 +10,9 @@
 //     so a container's PID 1 survives; Windows: exit for SCM recovery);
 //   - EarlyStart, first thing in `pb daemon`, counts starts of a pending update: a second start restores
 //     pb.previous before anything else (a binary that dies early is not restarted forever);
-//   - ConfirmOrRollback waits for the host child's ready line; if it does not come, it restores pb.previous, marks
-//     the version bad (never installed again automatically) and restarts.
+//   - ConfirmOrRollback waits for the host child's ready line and for it to stay ready for the stability window; if
+//     either fails, it restores pb.previous, marks the version bad (never installed again automatically) and restarts.
+//     Every update (automatic, `pb update`, a supplied build) confirms through this one function.
 //
 // No caller can supply a path, URL or version: the release source is the binary's own build
 // (buildinfo.ReleaseRepository) and the installed binary is the running executable. The sessions child is never
@@ -50,9 +51,14 @@ const (
 	defaultBusyPoll   = 30 * time.Second
 	defaultReadyLimit = 90 * time.Second
 	defaultReadyPoll  = 2 * time.Second
-	manualTimeout     = 15 * time.Minute
-	restartDelay      = time.Second // lets the admin answer to OpUpdateNow reach the CLI before the restart
-	readyCallTimeout  = 10 * time.Second
+	// defaultStabilityWindow: after the host child says ready it must stay ready this long before the update is
+	// confirmed, so a candidate that fails seconds after ready rolls back too (the automatic path and a supplied
+	// build go through the same ConfirmOrRollback).
+	defaultStabilityWindow = time.Minute
+	defaultStabilityPoll   = 250 * time.Millisecond
+	manualTimeout          = 15 * time.Minute
+	restartDelay           = time.Second // lets the admin answer to OpUpdateNow reach the CLI before the restart
+	readyCallTimeout       = 10 * time.Second
 	// rollbackStarts: the start of a pending update at which EarlyStart restores the previous binary (the first
 	// start is the new binary's own; a second one means it stopped before ConfirmOrRollback finished).
 	rollbackStarts = 2
@@ -115,6 +121,10 @@ type Deps struct {
 	BusyPoll    time.Duration
 	ReadyLimit  time.Duration
 	ReadyPoll   time.Duration
+	// StabilityWindow and StabilityPoll: how long, and how often checked, the host child must stay ready after its
+	// ready line before ConfirmOrRollback confirms the update.
+	StabilityWindow time.Duration
+	StabilityPoll   time.Duration
 	// Supported overrides the root / release-source check (tests).
 	Supported func() error
 }
@@ -165,6 +175,12 @@ func New(deps Deps) *Updater {
 	}
 	if deps.ReadyPoll <= 0 {
 		deps.ReadyPoll = defaultReadyPoll
+	}
+	if deps.StabilityWindow <= 0 {
+		deps.StabilityWindow = defaultStabilityWindow
+	}
+	if deps.StabilityPoll <= 0 {
+		deps.StabilityPoll = defaultStabilityPoll
 	}
 	if deps.Supported == nil {
 		deps.Supported = supported
@@ -616,8 +632,12 @@ func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Cont
 	if _, err := os.Lstat(statedir.OfflineFile()); err == nil {
 		return u.confirm(*pending, "confirmed while offline")
 	}
+	reason := "the host process did not become ready within " + u.deps.ReadyLimit.String()
 	if u.waitReady(ctx, ready) {
-		return u.confirm(*pending, "update confirmed")
+		if u.waitStable(ctx, ready) {
+			return u.confirm(*pending, "update confirmed")
+		}
+		reason = "the host process stopped within " + u.deps.StabilityWindow.String() + " of becoming ready"
 	}
 	if ctx.Err() != nil {
 		// An orderly stop (reboot, service stop) is not an early death: clear this start's count so the next start
@@ -628,7 +648,7 @@ func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Cont
 		}
 		return ctx.Err()
 	}
-	return u.rollback(ctx, binary, *pending, "the host process did not become ready within "+u.deps.ReadyLimit.String())
+	return u.rollback(ctx, binary, *pending, reason)
 }
 
 func (u *Updater) confirm(pending Pending, message string) error {
@@ -704,6 +724,30 @@ func (u *Updater) waitReady(ctx context.Context, ready func(context.Context) boo
 			timer.Stop()
 			return false
 		case <-timer.C:
+		}
+	}
+}
+
+// waitStable reports whether ready keeps answering true for the whole StabilityWindow after the ready line. ready is
+// the host child's current state, so a child that died and was restarted answers false until it is ready again.
+func (u *Updater) waitStable(ctx context.Context, ready func(context.Context) bool) bool {
+	deadline := u.deps.Now().Add(u.deps.StabilityWindow)
+	for {
+		timer := time.NewTimer(u.deps.StabilityPoll)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return false
+		case <-timer.C:
+		}
+		callCtx, cancel := context.WithTimeout(ctx, readyCallTimeout)
+		ok := ready(callCtx)
+		cancel()
+		if !ok {
+			return false
+		}
+		if !u.deps.Now().Before(deadline) {
+			return true
 		}
 	}
 }

@@ -201,3 +201,30 @@ func TestPendingWithoutPreviousDigestIsNeverRestored(t *testing.T) {
 		t.Fatal("installBinary accepted no length and digest")
 	}
 }
+
+// A candidate whose host child says ready and fails a moment later must roll back like one that never got ready.
+// Before the stability window it was confirmed at its ready line and pending.json cleared.
+func TestHostThatFailsAfterReadyRollsBack(t *testing.T) {
+	h := setup(t, oldVersion)
+	if _, err := New(h.deps).Now(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	next := h.deps
+	next.Version = newVersion
+	started := time.Now()
+	ready := func(context.Context) bool { return time.Since(started) < 15*time.Millisecond }
+	err := New(next).ConfirmOrRollback(context.Background(), ready)
+	if !errors.Is(err, ErrRolledBack) {
+		t.Fatalf("err = %v", err)
+	}
+	if got := h.read(h.binary); got != "old binary" {
+		t.Fatalf("binary = %q", got)
+	}
+	if bad, _ := isBad(newVersion); !bad || exists(updatePath(pendingName)) {
+		t.Fatalf("bad %v, pending left %v", bad, exists(updatePath(pendingName)))
+	}
+	if last, _ := readLast(); last == nil || last.Result != "rolled_back" {
+		t.Fatalf("last = %+v", last)
+	}
+}
