@@ -111,7 +111,7 @@ func TestTeamMachineHTTPExactResourceAndActor(t *testing.T) {
 	}
 }
 
-type activityTeamHTTPStub struct {
+type membersTeamHTTPStub struct {
 	teamAPI
 	calls               int
 	actor, team, cursor string
@@ -119,16 +119,16 @@ type activityTeamHTTPStub struct {
 	err                 error
 }
 
-func (s *activityTeamHTTPStub) Activity(_ context.Context, actor, team, cursor string, limit int) (teams.ActivityPage, error) {
+func (s *membersTeamHTTPStub) Members(_ context.Context, actor, team, cursor string, limit int) (teams.Page[teams.Member], error) {
 	s.calls++
 	s.actor = actor
 	s.team = team
 	s.cursor = cursor
 	s.limit = limit
-	return teams.ActivityPage{Items: []teams.ActivityItem{}}, s.err
+	return teams.Page[teams.Member]{Items: []teams.Member{}}, s.err
 }
-func TestTeamActivityHTTP(t *testing.T) {
-	s := &activityTeamHTTPStub{}
+func TestTeamMembersHTTP(t *testing.T) {
+	s := &membersTeamHTTPStub{}
 	mux := http.NewServeMux()
 	pass := func(h http.Handler) http.Handler { return h }
 	registerTeamRoutes(mux, s, pass, pass)
@@ -142,7 +142,7 @@ func TestTeamActivityHTTP(t *testing.T) {
 		{"?limit=0", true, nil, 400}, {"?limit=2&cursor=bound", true, nil, 200}, {"", true, teams.ErrInvalid, 400},
 		{"", true, teams.ErrForbidden, 403}, {"", true, teams.ErrNotFound, 404}, {"", true, teams.ErrConflict, 409},
 	} {
-		r := httptest.NewRequest(http.MethodGet, "/v1/teams/team_a/activity"+tc.query, nil)
+		r := httptest.NewRequest(http.MethodGet, "/v1/teams/team_a/members"+tc.query, nil)
 		if tc.authenticated {
 			r = r.WithContext(context.WithValue(r.Context(), authContextKey{}, principal{User: auth.User{ID: "current_actor"}}))
 		}
@@ -164,12 +164,12 @@ func TestTeamActivityHTTP(t *testing.T) {
 	}
 }
 
-func TestTeamActivityHTTPDoesNotMapJoinedOperationalFailureToNotFound(t *testing.T) {
-	s := &activityTeamHTTPStub{err: errors.Join(teams.ErrNotFound, syscall.EIO, errors.New("TEAM_DATABASE_SECRET"))}
+func TestTeamMembersHTTPDoesNotMapJoinedOperationalFailureToNotFound(t *testing.T) {
+	s := &membersTeamHTTPStub{err: errors.Join(teams.ErrNotFound, syscall.EIO, errors.New("TEAM_DATABASE_SECRET"))}
 	mux := http.NewServeMux()
 	pass := func(h http.Handler) http.Handler { return h }
 	registerTeamRoutes(mux, s, pass, pass)
-	request, logs, reference := diagnosticRequest("/v1/teams/team_a/activity")
+	request, logs, reference := diagnosticRequest("/v1/teams/team_a/members")
 	request = request.WithContext(context.WithValue(request.Context(), authContextKey{}, principal{User: auth.User{ID: "current_actor"}}))
 	response := httptest.NewRecorder()
 	mux.ServeHTTP(response, request)

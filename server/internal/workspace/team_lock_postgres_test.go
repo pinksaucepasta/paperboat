@@ -78,7 +78,6 @@ func TestWorkspaceAndTeamReadsDoNotWaitForTheTeamLockOnPostgres(t *testing.T) {
 		"workspace.List": func(ctx context.Context) error { _, err := workspaces.List(ctx, owner); return err },
 		"teams.Get":      func(ctx context.Context) error { _, err := teamService.Get(ctx, owner, team); return err },
 		"teams.List":     func(ctx context.Context) error { _, err := teamService.List(ctx, owner); return err },
-		"teams.Activity": func(ctx context.Context) error { _, err := teamService.Activity(ctx, owner, team, "", 0); return err },
 	}
 	for name, read := range reads {
 		readCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
