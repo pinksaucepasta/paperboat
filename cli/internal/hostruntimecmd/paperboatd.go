@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -91,6 +92,8 @@ type paperboatd struct {
 	removeRecipe func(context.Context) error
 	// trust re-runs the in-process guard's browser trust (machineguard.Trust; a test seam).
 	trust func(context.Context) error
+	// applySupplied installs an administrator's release file (rootupdate.ApplySupplied; a test seam).
+	applySupplied func(ctx context.Context, path string, force bool) (json.RawMessage, error)
 
 	// stopRun ends run (a rollback whose restart returned); exitCode is RunPaperboatd's status then.
 	stopRun  func()
@@ -102,7 +105,7 @@ func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout
 		platform: platform, record: record, stdout: stdout, stderr: stderr,
 		backoffMin: time.Second, backoffMax: 30 * time.Second, now: time.Now,
 		stopping: map[supervisor.HostChild]bool{}, wake: make(chan struct{}, 1), serve: adminapi.Serve,
-		removeRecipe: recipeenv.Remove, trust: machineguard.Trust,
+		removeRecipe: recipeenv.Remove, trust: machineguard.Trust, applySupplied: rootupdate.ApplySupplied,
 	}
 }
 
@@ -504,6 +507,18 @@ func (d *paperboatd) Trust(ctx context.Context) error {
 		return fmt.Errorf("%w: %w", adminapi.ErrTrustPending, err)
 	}
 	return err
+}
+
+// UpdateFrom is OpUpdateFrom (administrator): rootupdate opens the named release file without following links and
+// verifies it exactly as a downloaded release before installing it.
+func (d *paperboatd) UpdateFrom(ctx context.Context, args adminapi.UpdateFromArgs) (json.RawMessage, error) {
+	if !d.platform.Root() {
+		return nil, errUnavailableUserMode
+	}
+	if !filepath.IsAbs(args.Path) || filepath.Clean(args.Path) != args.Path || len(args.Path) > 4096 {
+		return nil, paperboatdRefusal("name the release file by its absolute path")
+	}
+	return d.applySupplied(ctx, args.Path, args.Force)
 }
 
 // UpdateSettings is OpUpdateSettings: automatic updates on or off and the maintenance time, in root/update.

@@ -37,3 +37,9 @@ func LoadSettings(automaticDefault bool) (autoupdate.Preferences, error) {
 	return autoupdate.DefaultPreferences(automaticDefault), nil
 }
 func SaveSettings(settings autoupdate.Preferences) error { return nil }
+
+// ApplySupplied mirrors P7's coming update-from entry (L9 brief): verify and install the release file an
+// administrator named, exactly as a downloaded release.
+func ApplySupplied(ctx context.Context, path string, force bool) (json.RawMessage, error) {
+	return nil, errors.New("rootupdate.ApplySupplied: TODO(l9-p7)")
+}

@@ -2,11 +2,13 @@ package hostruntimecmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -484,5 +486,31 @@ func TestPaperboatdTrust(t *testing.T) {
 	result = errors.New("keychain failed")
 	if err := d.Trust(context.Background()); err == nil || errors.Is(err, adminapi.ErrTrustPending) {
 		t.Fatalf("failed trust = %v", err)
+	}
+}
+
+// UpdateFrom (administrator) passes an absolute, clean release path and force to rootupdate; anything else is
+// refused before rootupdate opens a file; user mode has no updater.
+func TestPaperboatdUpdateFrom(t *testing.T) {
+	d := testPaperboatd(t, &fakePlatform{root: true})
+	var gotPath string
+	var gotForce bool
+	d.applySupplied = func(_ context.Context, path string, force bool) (json.RawMessage, error) {
+		gotPath, gotForce = path, force
+		return json.RawMessage(`{"changed":true}`), nil
+	}
+	release := filepath.Join(t.TempDir(), "pb")
+	if answer, err := d.UpdateFrom(context.Background(), adminapi.UpdateFromArgs{Path: release, Force: true}); err != nil || gotPath != release || !gotForce || string(answer) != `{"changed":true}` {
+		t.Fatalf("update-from: %s, %v (path %q force %v)", answer, err, gotPath, gotForce)
+	}
+	for _, path := range []string{"pb", "", release + "/../pb"} {
+		gotPath = ""
+		if _, err := d.UpdateFrom(context.Background(), adminapi.UpdateFromArgs{Path: path}); err == nil || gotPath != "" {
+			t.Fatalf("update-from %q was not refused before rootupdate (%v)", path, err)
+		}
+	}
+	user := testPaperboatd(t, &fakePlatform{root: false})
+	if _, err := user.UpdateFrom(context.Background(), adminapi.UpdateFromArgs{Path: release}); !errors.Is(err, errUnavailableUserMode) {
+		t.Fatalf("update-from in user mode: %v", err)
 	}
 }

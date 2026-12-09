@@ -64,3 +64,9 @@ func ListenPipe() (net.Listener, error) { return nil, errors.New("adminapi.Liste
 
 // ErrTrustPending mirrors P4 173f545546: the browser certificate trust waits for the person at the computer.
 var ErrTrustPending = errors.New("browser certificate trust is waiting for approval at this computer")
+
+// UpdateFromArgs mirrors P4: an administrator names a local release file by absolute path (L9: plus Force).
+type UpdateFromArgs struct {
+	Path  string `json:"path"`
+	Force bool   `json:"force,omitempty"`
+}
