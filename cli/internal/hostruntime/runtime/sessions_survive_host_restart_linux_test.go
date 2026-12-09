@@ -50,8 +50,16 @@ func TestTerminalsSurviveAHostChildRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := sessionowner.WaitSessions(ctx, generation); err != nil {
-		t.Fatalf("the sessions process did not start: %v", err)
+	waited := make(chan error, 1)
+	go func() { waited <- sessionowner.WaitSessions(ctx, generation) }()
+	select {
+	case err := <-waited:
+		if err != nil {
+			t.Fatalf("the sessions process did not start: %v", err)
+		}
+	case err := <-sessionsDone:
+		sessionsDone <- err
+		t.Fatalf("the sessions process ended at start: %v", err)
 	}
 	cfg := runtimeconfig.Config{StateRoot: statedir.RuntimeDir()}
 	hostChild := func() (*sessionowner.Connections, *session.RemoteManager) {
