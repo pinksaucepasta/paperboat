@@ -10,12 +10,9 @@ import (
 	"crypto/x509/pkix"
 	"math/big"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
-
-	"golang.org/x/sys/windows"
 )
 
 func selfSignedRootDER(t *testing.T, commonName string) []byte {

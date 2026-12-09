@@ -3,7 +3,6 @@
 package machineguard
 
 import (
-	"context"
 	"fmt"
 	"net"
 	"strings"
