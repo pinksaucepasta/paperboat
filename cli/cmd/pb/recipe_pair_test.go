@@ -1,145 +1,43 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/command"
-	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
-	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
-// pb pair pbr_… starts a recipe session (only the token id and auth leave the computer), saves it as
-// this computer's sign-in, then runs the normal setup; the token itself is never saved (F26-02).
-func TestRecipePairStartsARecipeSessionThenSetup(t *testing.T) {
-	token, err := recipe.NewToken("")
-	if err != nil {
-		t.Fatal(err)
+// pb pair pbr_… sends exactly the token to paperboatd's recipe-bind and starts no session itself.
+func TestRecipePairBindsThroughTheService(t *testing.T) {
+	token, _ := recipe.NewToken("")
+	original := adminDo
+	t.Cleanup(func() { adminDo = original })
+	var got adminapi.Request
+	adminDo = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
+		got = request
+		return adminapi.Response{OK: true}, nil
 	}
-	removed := false
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/v1/auth/recipe-sessions":
-			var body struct {
-				TokenID string `json:"token_id"`
-				Auth    []byte `json:"auth"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			if r.Header.Get("Authorization") != "" || body.TokenID != token.ID || !bytes.Equal(body.Auth, token.Auth()) {
-				t.Errorf("session request %q %+v", r.Header.Get("Authorization"), body)
-			}
-			writeAPIData(t, w, map[string]any{"access_token": "rcp-access", "refresh_token": "rcp-refresh", "token_type": "Bearer", "expires_in": 3600, "cli_client_session_id": "cls_recipe",
-				"recipe": map[string]any{"id": "rcp_1", "name": "ci", "revision": 1, "workspace": "personal", "recipe": map[string]any{"config": map[string]any{"repository": "dotfiles"}}}})
-		case "/v1/me":
-			if removed {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusUnauthorized)
-				_, _ = w.Write([]byte(`{"ok":false,"error":{"code":"unauthenticated","message":"x"}}`))
-				return
-			}
-			writeAPIData(t, w, map[string]string{"id": "usr_recipe", "email": "ana@example.test", "status": "active"})
-		case "/v1/e2ee/bootstrap":
-			acceptBrowserPeerEnrollment(t, w, r, "usr_recipe", "cls_recipe")
-		case "/v1/machines":
-			writeAPIData(t, w, map[string]any{"items": []any{}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 0, "next_offset": nil}})
-		case "/v1/teams":
-			writeAPIData(t, w, []any{})
-		default:
-			t.Errorf("unexpected endpoint %s", r.URL.Path)
-			w.WriteHeader(404)
-		}
+		t.Errorf("unexpected request %s", r.URL.Path)
 	}))
 	defer srv.Close()
-	machineID := ""
-	var setupArgs []string
-	serviceFor := ""
-	// The headless machine has no OS credential store; Windows: the elevated pairing adds the config service the
-	// daemon's unelevated [config] apply needs.
-	ctx := withAuthDependencies(t.Context(), func(d *authDependencies) {
-		d.httpClient = srv.Client
-		d.credentialStoreAvailable = func() bool { return false }
-		d.localMachineID = func(*config.Config) (string, error) { return machineID, nil }
-		d.runRecipeSetup = func(_ *command.Context, args []string) int { setupArgs, machineID = args, "machine_1"; return 0 }
-		d.recipeConfigNeedsService = true
-		d.recipeConfigService = func(_ context.Context, id string, install bool) error {
-			if install {
-				serviceFor = id
-			}
-			return nil
-		}
-		d.recipeInstallPreflight = func(context.Context) error { return nil }
-	})
 	path, _ := browserLoginFixture(t, srv.URL)
-	// A headless machine or container has no OS credential store: the recipe session goes to owner-only
-	// files, as a browser sign-in does (F26-02 on rcp-l, 2026-11-16: "OS credential store unavailable").
-	headless, _ := config.Load(path)
-	headless.Auth.AllowFileFallback = false
-	if err := headless.Save(); err != nil {
+	t.Setenv("PB_RECIPE", "")
+	if _, err := runBrowserLogin(t, context.Background(), path, "pair", token.String()); err != nil {
 		t.Fatal(err)
 	}
-
-	t.Setenv("PB_RECIPE", "")
-	out, err := runBrowserLogin(t, ctx, path, "pair", token.String(), "--name", "runner-1")
-	if err != nil || !strings.Contains(out, "Pairing this machine from recipe ci") {
-		t.Fatalf("pair: %v %s", err, out)
-	}
-	if strings.Join(setupArgs, " ") != "--config "+path+" setup --name runner-1" {
-		t.Fatalf("setup args = %v", setupArgs)
-	}
-	if serviceFor != "machine_1" {
-		t.Fatalf("config service installed for %q, want the paired machine", serviceFor)
-	}
-	saved, _ := config.Load(path)
-	store, _ := config.ProfileStoreFor(saved)
-	if !saved.Auth.AllowFileFallback {
-		t.Fatal("a headless pairing did not switch to owner-only files")
-	}
-	profile, err := store.Load(srv.URL)
-	if err != nil || profile.CLIClientSessionID != "cls_recipe" || profile.Account.ID != "usr_recipe" {
-		t.Fatalf("profile %+v %v", profile, err)
-	}
-	cfg, _ := config.Load(path)
-	if saved, ok, err := recipekey.Load(cfg.Path()); err != nil || !ok || saved.TokenID != token.ID || !bytes.Equal(saved.PrivateKey, token.PrivateKey()) {
-		t.Fatalf("recipe key %v %v", ok, err)
-	}
-	secret := token.String()[len(recipe.TokenPrefix)+11:]
-	_ = filepath.WalkDir(filepath.Dir(path), func(p string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			if b, _ := os.ReadFile(p); strings.Contains(string(b), secret) {
-				t.Errorf("the recipe token was saved in %s", p)
-			}
-		}
-		return nil
-	})
-
-	// Run again on the paired machine: nothing to do, no session, no setup.
-	setupArgs = nil
-	t.Setenv("PB_RECIPE", token.String())
-	out, err = runBrowserLogin(t, ctx, path, "pair")
-	if err != nil || !strings.Contains(out, "already paired") || setupArgs != nil {
-		t.Fatalf("rerun: %v %s %v", err, out, setupArgs)
-	}
-
-	// The machine was removed since (recipe revoked, lifetime): not "already paired", but how to start over.
-	removed = true
-	out, err = runBrowserLogin(t, ctx, path, "pair")
-	if err == nil || !strings.Contains(userFacingError(err), "This machine was removed from Paperboat") || setupArgs != nil {
-		t.Fatalf("removed rerun: %v %s", err, out)
+	var args adminapi.RecipeBindArgs
+	if got.Op != adminapi.OpRecipeBind || json.Unmarshal(got.Args, &args) != nil || args.Token != token.String() {
+		t.Fatalf("sent %+v", got)
 	}
 }
 
-// A malformed token is refused before any request; a recipe token and an enrollment token together are refused.
 func TestRecipePairRefusesBadInputAtOnce(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("unexpected request %s", r.URL.Path)
@@ -183,28 +81,5 @@ func TestRecipePairNamesAReplacedToken(t *testing.T) {
 	got := commandFailureMessage(err, classifyCommandFailure(err))
 	if !strings.Contains(got, "token was replaced") || !strings.Contains(got, "pb recipe rotate ci") {
 		t.Fatalf("message = %q", got)
-	}
-}
-
-// Without root or passwordless sudo a recipe install stops before the recipe session exists, so a
-// failing CI job does not use up a max_machines slot on every retry (F26 device check, rcp-l8).
-func TestRecipePairChecksRootBeforeTheSession(t *testing.T) {
-	token, _ := recipe.NewToken("")
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Errorf("unexpected request %s", r.URL.Path)
-	}))
-	defer srv.Close()
-	// The identity is unreadable too (a standard Windows user): the refusal still names the rights.
-	ctx := withAuthDependencies(t.Context(), func(d *authDependencies) {
-		d.httpClient = srv.Client
-		d.localMachineID = func(*config.Config) (string, error) { return "", errors.New("chmod runtime: Access is denied") }
-		d.recipeInstallPreflight = func(context.Context) error { return errors.New("no root") }
-	})
-	path, _ := browserLoginFixture(t, srv.URL)
-	t.Setenv("PB_RECIPE", "")
-	_, err := runBrowserLogin(t, ctx, path, "pair", token.String())
-	var refusal usageError
-	if !errors.As(err, &refusal) || refusal.publicMessage != hostruntimecmd.RecipeNeedsRootMessage || os.Getenv("PB_RECIPE") != token.String() {
-		t.Fatalf("err=%v", err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/spf13/cobra"
@@ -84,14 +85,11 @@ func runDaemonStart(command *cobra.Command) error {
 	if !hasServiceManager() {
 		return runDetachedDaemonStart(command)
 	}
-	service := serviceStartCommand()
-	service.SetContext(command.Context())
-	service.SetOut(command.ErrOrStderr())
-	service.SetErr(command.ErrOrStderr())
-	if service.Flags().Lookup("json") == nil {
-		service.Flags().Bool("json", false, "")
-	}
-	if err := service.RunE(service, nil); err != nil {
+	// With a service manager paperboatd runs already: going online starts the host child (pb service start).
+	onlineCtx, cancel := context.WithTimeout(command.Context(), serviceTimeout)
+	_, err := adminDo(onlineCtx, adminapi.Request{Op: adminapi.OpOnline})
+	cancel()
+	if err != nil {
 		return err
 	}
 	configPath, _ := command.Flags().GetString("config")

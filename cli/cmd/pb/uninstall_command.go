@@ -18,14 +18,12 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	service "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/ownedpaths"
 	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
@@ -46,6 +44,12 @@ func uninstallCommand() *cobra.Command {
 			if err := confirmRemoval(command, "Remove Paperboat from this computer?", "pb uninstall"); err != nil {
 				return err
 			}
+			// Fable D15: paperboatd stops both children and stops restarting them (an administrator operation, so
+			// the login user's pb re-runs itself with sudo/UAC here); then this root CLI removes the installation.
+			// A service that is already down is fine for root.
+			if err := stopServiceForUninstall(command.Context()); err != nil {
+				return err
+			}
 			jsonWriter := command.OutOrStdout()
 			if jsonOutput {
 				command.SetOut(io.Discard)
@@ -61,7 +65,6 @@ func uninstallCommand() *cobra.Command {
 			rootInboxes, inboxErr := uninstallInboxPaths(command)
 			preservedInboxes := append([]string(nil), rootInboxes...)
 			foreign := foreignPathsOf(command, preservedInboxes)
-			executable, executableErr := os.Executable()
 			home, homeErr := os.UserHomeDir()
 			// A container whose main process is pb: refuse before anything is removed.
 			if err := refuseForegroundDaemonAsPID1(); err != nil {
@@ -94,19 +97,9 @@ func uninstallCommand() *cobra.Command {
 				}},
 				{name: "resolve Paperboat Inbox preservation", run: func() error { return inboxErr }},
 				{name: "stop local daemon", privileged: true, run: func() error {
-					if executableErr != nil {
-						return executableErr
-					}
-					serviceCtx, cancelService := context.WithTimeout(context.WithoutCancel(command.Context()), daemoncmd.ServiceElevationTimeout())
-					defer cancelService()
-					// A host without systemd also runs the detached supervisor with hostd and the session owner under it;
-					// they hold the user's state until they are stopped.
-					// A foreground daemon started in a terminal is recorded nowhere: stop it too, or it rewrites its state.
-					err := errors.Join(localdaemon.RemoveSystemService(serviceCtx, executable), hostruntimecmd.RemoveUserSupervisor(serviceCtx), stopForegroundDaemons(serviceCtx))
-					if err == nil {
-						daemonStopConfirmed = true
-					}
-					return err
+					// stopServiceForUninstall already stopped paperboatd's children (or found the service down).
+					daemonStopConfirmed = true
+					return nil
 				}},
 				{name: "remove managed OpenSSH configuration", run: func() error {
 					if homeErr != nil {

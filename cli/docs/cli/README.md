@@ -196,13 +196,11 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb send destination set](pb_send_destination_set.md) | Set the default transfer destination |
 | [pb send list](pb_send_list.md) | List file transfers |
 | [pb send status](pb_send_status.md) | Inspect a file transfer |
-| [pb service](pb_service.md) | Manage the Paperboat background daemon service |
-| [pb service install](pb_service_install.md) | Install the Paperboat daemon system service (runs as the operator account) |
-| [pb service restart](pb_service_restart.md) | Restart the Paperboat daemon system service |
-| [pb service start](pb_service_start.md) | Start Paperboat on this machine (undoes pb service stop) |
-| [pb service status](pb_service_status.md) | Show whether Paperboat's background and host services are running |
-| [pb service stop](pb_service_stop.md) | Stop Paperboat on this machine; it goes offline until pb service start |
-| [pb service uninstall](pb_service_uninstall.md) | Uninstall the Paperboat daemon system service |
+| [pb service](pb_service.md) | Take this machine online or offline, or show the Paperboat service's state |
+| [pb service restart](pb_service_restart.md) | Restart Paperboat's connection and terminals host on this machine |
+| [pb service start](pb_service_start.md) | Bring this machine online (undoes pb service stop) |
+| [pb service status](pb_service_status.md) | Show whether Paperboat is running and online on this machine |
+| [pb service stop](pb_service_stop.md) | Take this machine offline until pb service start; the service keeps running |
 | [pb session](pb_session.md) | Manage environment terminal sessions |
 | [pb session attach](pb_session_attach.md) | Choose and attach to a durable terminal session |
 | [pb session close](pb_session_close.md) | Close one or all terminal sessions |
@@ -215,6 +213,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb session share](pb_session_share.md) | Grant a team or teammate viewer or interactive access |
 | [pb session shared](pb_session_shared.md) | List owned and explicitly shared terminal sessions |
 | [pb session unshare](pb_session_unshare.md) | End sharing while preserving the owner's terminal |
+| [pb set](pb_set.md) | Change which account uses Paperboat on this computer (administrator) |
 | [pb setup](pb_setup.md) | Set up this machine for Paperboat |
 | [pb sftp](pb_sftp.md) | Run sftp with Paperboat machine resolution |
 | [pb ssh](pb_ssh.md) | Connect to a machine with OpenSSH |
