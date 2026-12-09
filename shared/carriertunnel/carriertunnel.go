@@ -43,10 +43,6 @@ const (
 	TargetRelay Target = "relay"
 )
 
-// readLimit bounds one WebSocket message. Each side writes what it read in one call (at most splice buffer
-// size, or one TLS flight), well under this.
-const readLimit = 1 << 17
-
 // pingEvery keeps idle tunnels alive through proxies that time out quiet CONNECTs, and finds dead ones.
 const (
 	pingEvery   = 30 * time.Second
@@ -211,7 +207,8 @@ type conn struct {
 }
 
 func newConn(ws *websocket.Conn, remote net.Addr) *conn {
-	ws.SetReadLimit(readLimit)
+	// NetConn streams each message into Read (it never holds a whole message), so it disables the message size
+	// limit on purpose: a large message from a hostile proxy costs no memory.
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &conn{Conn: websocket.NetConn(ctx, ws, websocket.MessageBinary), ws: ws, cancel: cancel, remote: remote}
 	go c.keepalive(ctx)
