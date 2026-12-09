@@ -53,8 +53,17 @@ func TestSnapshotIncludesOwnedListenerAndExcludesNoncanonicalLoopback(t *testing
 			ownedFound = ownedFound || service.Port == ownedPort && service.Loopback == "127.0.0.1"
 			noncanonicalFound = noncanonicalFound || noncanonicalPort != 0 && service.Port == noncanonicalPort
 		}
-		if noncanonicalFound {
+		if noncanonicalFound && canonicalPortFree(noncanonicalPort) {
 			t.Fatalf("noncanonical 127.0.0.2 listener %d was advertised as canonical loopback", noncanonicalPort)
+		}
+		if noncanonicalFound {
+			// Another process took this port on the canonical loopback after the pick: the 127.0.0.2 listener is
+			// still not the one advertised, so move it to a port nobody holds and look again.
+			noncanonical.Close()
+			noncanonical, _ = listenNoncanonicalOnFreeCanonicalPort(t)
+			noncanonicalPort = uint16(noncanonical.Addr().(*net.TCPAddr).Port)
+			defer noncanonical.Close()
+			ownedFound = false // this snapshot did not test the new listener
 		}
 		if ownedFound {
 			return
@@ -71,34 +80,35 @@ func TestSnapshotIncludesOwnedListenerAndExcludesNoncanonicalLoopback(t *testing
 // only (Service has no address), so that other listener would look like the noncanonical one advertised.
 func listenNoncanonicalOnFreeCanonicalPort(t *testing.T) (net.Listener, error) {
 	t.Helper()
-	canonical := []string{"127.0.0.1"}
-	if probe, err := net.Listen("tcp6", "[::1]:0"); err == nil {
-		probe.Close()
-		canonical = append(canonical, "::1")
-	}
-	var last error
 	for range 50 {
 		listener, err := net.Listen("tcp4", "127.0.0.2:0")
 		if err != nil {
 			return nil, err
 		}
-		port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
-		free := true
-		for _, host := range canonical {
-			probe, err := net.Listen("tcp", net.JoinHostPort(host, port))
-			if err != nil {
-				free, last = false, err
-				break
-			}
-			probe.Close()
-		}
-		if free {
+		if canonicalPortFree(uint16(listener.Addr().(*net.TCPAddr).Port)) {
 			return listener, nil
 		}
 		listener.Close()
 	}
-	t.Fatalf("no 127.0.0.2 port free on the canonical loopback in 50 tries: %v", last)
+	t.Fatal("no 127.0.0.2 port free on the canonical loopback in 50 tries")
 	return nil, nil
+}
+
+// canonicalPortFree says whether nothing listens on port at 127.0.0.1 or, when the OS has it, ::1.
+func canonicalPortFree(port uint16) bool {
+	hosts := []string{"127.0.0.1"}
+	if probe, err := net.Listen("tcp6", "[::1]:0"); err == nil {
+		probe.Close()
+		hosts = append(hosts, "::1")
+	}
+	for _, host := range hosts {
+		probe, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(int(port))))
+		if err != nil {
+			return false
+		}
+		probe.Close()
+	}
+	return true
 }
 
 func listenTCP4(t *testing.T, address string) net.Listener {
