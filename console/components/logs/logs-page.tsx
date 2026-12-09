@@ -93,6 +93,8 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
       const url = new URL(location.href)
       url.searchParams.delete("machine")
       history.replaceState(null, "", url)
+      // A workspace switch is an external event: there is no render-time value to derive this from.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setCrossed({ from: picked, id: null })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
