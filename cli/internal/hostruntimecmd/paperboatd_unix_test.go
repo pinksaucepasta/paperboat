@@ -10,12 +10,15 @@ import (
 	"net"
 	"os"
 	"os/user"
+	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
@@ -324,5 +327,26 @@ func TestPrepareRootSideRefusesAForeignStateDir(t *testing.T) {
 	}
 	if err := platform.prepareRootSide(); err == nil || !strings.Contains(err.Error(), "belongs to uid 4242") {
 		t.Fatalf("a root/ owned by uid 4242: %v", err)
+	}
+}
+
+// A container start that cannot work is refused before any child (exit 78 from RunPaperboatd), not retried forever:
+// a runtime state root that cannot be created, or no enrolled machine and no enrollment token.
+func TestContainerStartReadyRefusesAStartThatCannotWork(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root takes no state location from the environment")
+	}
+	home := t.TempDir()
+	t.Setenv(helperconfig.RuntimeRootEnv, filepath.Join(home, strings.Repeat("x", 300)))
+	if err := containerStartReady(func(string) string { return "pbe_token" }); !errors.Is(err, syscall.ENAMETOOLONG) {
+		t.Fatalf("unpreparable state root: %v", err)
+	}
+	t.Setenv(helperconfig.RuntimeRootEnv, filepath.Join(home, "runtime"))
+	var refusal paperboatdRefusal
+	if err := containerStartReady(func(string) string { return "" }); !errors.As(err, &refusal) || !strings.Contains(err.Error(), "PAPERBOAT_ENROLLMENT_CREDENTIAL") {
+		t.Fatalf("not enrolled, no token: %v", err)
+	}
+	if err := containerStartReady(func(string) string { return "pbe_token" }); err != nil {
+		t.Fatalf("not enrolled, with a token: %v", err)
 	}
 }
