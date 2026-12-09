@@ -77,6 +77,9 @@ func TestEventCatalogDocumented(t *testing.T) {
 // and checked by audit.Writer under test.
 var literalEventType = regexp.MustCompile(`(?:EventType:\s*|eventType\s*:?=\s*|event\s*:?=\s*|[A-Za-z]*Event\s*=\s*)"([a-z_]+\.[a-z_.-]+)"`)
 
+// operatorinfra writes "operator.infrastructure." + the kind its mutate call names (exact kinds only; "region." + action is a family).
+var infraMutateKind = regexp.MustCompile(`s\.mutate\(ctx, actor, key, "([a-z_-]+\.[a-z_-]+)"`)
+
 // SQL writers: string literals inside INSERT INTO audit_events statements (migrations' trigger functions, queries
 // and raw INSERTs in Go).
 var (
@@ -103,6 +106,11 @@ func TestCatalogCoversSource(t *testing.T) {
 		if isGo {
 			for _, m := range literalEventType.FindAllStringSubmatch(string(raw), -1) {
 				found = append(found, m[1])
+			}
+		}
+		if isGo {
+			for _, m := range infraMutateKind.FindAllStringSubmatch(string(raw), -1) {
+				found = append(found, "operator.infrastructure."+m[1])
 			}
 		}
 		for _, insert := range sqlAuditInsert.FindAllString(string(raw), -1) {

@@ -331,6 +331,7 @@ func init() {
 			"operator.infrastructure.region.enable":             "enabled a region",
 			"operator.infrastructure.region.disable":            "disabled a region",
 			"operator.infrastructure.region.replace":            "replaced a region",
+			"operator.infrastructure.region.delete":             "deleted a region",
 			"operator.infrastructure.node.verify-ingress":       "checked the ingress of a node",
 			"operator.infrastructure.node.site":                 "moved a node to a site",
 			"operator.infrastructure.node.drain":                "drained a node",
