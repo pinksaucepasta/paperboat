@@ -604,7 +604,8 @@ func (h unixHost) installLink() (undo func(context.Context) error, _ error) {
 	return func(context.Context) error {
 		switch {
 		case aside != "":
-			return os.Rename(aside, h.link) // source-policy: restore the previous pb on a failed install
+			//paperboat:allow-source-policy atomic-replacement owner=hostinstall reason=install-rollback-restores-previous-file
+			return os.Rename(aside, h.link)
 		case previousTarget != "":
 			return replaceLink(h.link, previousTarget)
 		}
@@ -619,7 +620,8 @@ func replaceLink(path, target string) error {
 	if err := os.Symlink(target, temporary); err != nil {
 		return err
 	}
-	if err := os.Rename(temporary, path); err != nil { // source-policy: atomic link swap
+	//paperboat:allow-source-policy atomic-replacement owner=hostinstall reason=atomic-command-link-swap
+	if err := os.Rename(temporary, path); err != nil {
 		_ = os.Remove(temporary)
 		return err
 	}
