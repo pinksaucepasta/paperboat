@@ -6,7 +6,7 @@ package hostinstall
 // failing functions so the callers in other parts' areas still compile until those parts delete them:
 //   - carrier (CarrierConfig, ReadCarrier*, LockCarrier, CarrierOpenSSH, ...): TODO(l9-p3) one carrier in __host
 //   - updater (PreparedUpdate*, RecoverInterrupted, PendingInstalledSource, LoadEnrolledOwner, HealMachineGuard,
-//     ReconcileInstalledCarrier, InstalledSessionOwner*, MaintenanceBusyTimeoutError): TODO(l9-p7) rootupdate
+//     ReconcileInstalledCarrier, InstalledSessionOwner*): TODO(l9-p7) rootupdate
 //   - foreground supervisor (Request, ForegroundSessionOwner, PruneForegroundSessionOwnerPins): TODO(l9-p2)
 // Every function returns errLegacyRemoved. The integrator deletes this file once those callers are gone.
 
@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -102,12 +101,6 @@ type PreparedUpdateHooks struct {
 	// the target version when it builds the hooks.
 	Bind func(Request) (stage, validate func(context.Context) error)
 }
-
-// MaintenanceBusyTimeoutError means running work did not finish within the wait before an update.
-type MaintenanceBusyTimeoutError struct{ Cause error }
-
-func (e *MaintenanceBusyTimeoutError) Error() string { return hostdproto.ErrMaintenanceBusy.Error() }
-func (e *MaintenanceBusyTimeoutError) Unwrap() error { return e.Cause }
 
 var ErrRecoveryBusy = errors.New("another Paperboat process is undoing the interrupted installation; retry shortly")
 

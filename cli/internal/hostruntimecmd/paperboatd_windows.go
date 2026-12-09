@@ -34,6 +34,7 @@ import (
 // RunPaperboatdWindowsService is `pb.exe daemon` started by the service manager as the Paperboat service: P2's
 // shared RunPaperboatd with the Windows platform. The service reports running once the admin pipe listens
 // (listenAdmin), so a paperboatd that fails before that is a failed start, not a started-then-stopped service.
+// daemoncmd's `pb daemon` calls it when the service manager started it (paperboatd_command_windows.go).
 func RunPaperboatdWindowsService() error {
 	return service.RunWindowsSystemServiceWithReady(hostinstall.WindowsServiceName, func(ctx context.Context, ready func() error) error {
 		platform, err := newWindowsPlatform()
@@ -336,4 +337,9 @@ func (p *windowsPlatform) ReconcileSSHAuthorizedKeys(ctx context.Context, args a
 		return false, err
 	}
 	return p.authorizedKeys.ReconcileAuthorizedKeys(ctx, args.Keys, args.Principal, args.RevokedKeyIDs)
+}
+
+// runProduction is `pb daemon __runtime-host`, the Linux and macOS runtime entry. Windows runs the Paperboat service.
+func runProduction(context.Context, io.Writer) error {
+	return runtimeFailure("pb daemon __runtime-host is not used on Windows; Paperboat runs as the Paperboat service")
 }

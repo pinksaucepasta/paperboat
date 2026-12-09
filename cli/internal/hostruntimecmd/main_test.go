@@ -168,7 +168,6 @@ func TestServiceRefusalExitStatusPreservesIndependentFailures(t *testing.T) {
 		exit    int
 	}{
 		{"pre-stop refusal", hostdproto.ErrMaintenanceBusy, 75},
-		{"pre-stop wait ran out", &hostinstall.MaintenanceBusyTimeoutError{Cause: context.DeadlineExceeded}, 75},
 		{"pre-stop verification", hostinstall.ErrUpdateVerificationFailed, 76},
 		{"rollback of an install that already committed", hostinstall.ErrNoPendingInstallation, 80},
 		{"cold carrier refusal", hostinstall.ErrLegacyCarrierRunning, 77},

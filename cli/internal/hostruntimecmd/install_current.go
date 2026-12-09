@@ -35,3 +35,15 @@ func sameServer(selected, installed string) bool {
 	normalized, err := config.NormalizeServerURL(installed)
 	return err == nil && normalized == selected
 }
+
+// installServer is --server, else the configured server.
+func installServer(selected string) (string, error) {
+	if selected != "" {
+		return selected, nil
+	}
+	cfg, err := config.Load("")
+	if err != nil {
+		return "", err
+	}
+	return cfg.ServerURL, nil
+}

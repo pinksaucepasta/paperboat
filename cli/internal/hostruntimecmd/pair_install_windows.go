@@ -12,9 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"os/user"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -47,8 +44,8 @@ var (
 )
 
 // windowsInstallRequestFor builds the elevated install request for the account that ran pb. The login user is
-// the elevating user itself: UAC keeps the account (an administrator approving for a standard user is refused by
-// the SID check in InstallService's caller).
+// the elevating user itself: UAC keeps the account (windowsInstallAccount refuses an installation made for another
+// account).
 func windowsInstallRequestFor(request windowsPairRequest, account, sid, home string) (hostinstall.InstallRequest, error) {
 	if request.Token == "" {
 		return hostinstall.InstallRequest{}, errors.New("pairing needs an enrollment token: run the command from Add machine again")
@@ -69,19 +66,11 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 		fmt.Fprintln(stderr, "Requesting administrator approval to install Paperboat")
 		return windowsRequireAdmin(ctx)
 	}
-	account, err := user.Current()
-	if err != nil || account.Username == "" {
-		return errors.New("could not resolve the Windows account")
-	}
-	sid, err := currentBootstrapSID()
+	account, sid, home, err := windowsInstallAccount()
 	if err != nil {
 		return err
 	}
-	home, err := os.UserHomeDir()
-	if err != nil || !filepath.IsAbs(home) {
-		return runtimeFailure("could not resolve the Windows home directory", err)
-	}
-	install, err := windowsInstallRequestFor(request, account.Username, sid, home)
+	install, err := windowsInstallRequestFor(request, account, sid, home)
 	if err != nil {
 		return err
 	}

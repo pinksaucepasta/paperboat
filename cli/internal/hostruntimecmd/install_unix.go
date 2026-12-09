@@ -25,7 +25,6 @@ import (
 	"time"
 
 	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
-	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
@@ -112,18 +111,6 @@ func installUpdateSource(ctx context.Context, executable string, source installs
 		return "", err
 	}
 	return service.PaperboatdBinary, nil
-}
-
-// installServer is --server, else the configured server.
-func installServer(selected string) (string, error) {
-	if selected != "" {
-		return selected, nil
-	}
-	cfg, err := config.Load("")
-	if err != nil {
-		return "", err
-	}
-	return cfg.ServerURL, nil
 }
 
 // installServiceAsRoot is the root step: the one-unit install, then the manuals (best effort, as before).
