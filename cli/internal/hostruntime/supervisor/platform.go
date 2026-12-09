@@ -46,6 +46,8 @@ type Platform interface {
 	// 0700; only the latest parked tree is kept). PrepareDirs and `__userdir ensure` then make fresh ones for the new
 	// login user; nothing of the old account's inodes, and no socket it listens on, is ever handed over.
 	ParkUserDir() error
+	// RestoreUserDir puts back what ParkUserDir moved (set-user, when the new record could not be written).
+	RestoreUserDir() error
 	// KeepAwake applies or clears the keep-awake policy (absorbed host-service appliers).
 	KeepAwake(ctx context.Context, on bool) error
 	// Restart replaces the running paperboatd after an update or rollback: Unix syscall.Exec in place (PID 1 in a

@@ -145,10 +145,15 @@ var trustedUID = func() int {
 	return 0
 }
 
+// removeTreeBound caps one tree removal (a state volume with a huge tree must not hang pb uninstall).
+const removeTreeBound = 5 * time.Minute
+
 // removeTree removes path without following links and without entering another filesystem (a mount under
 // root/parked stays, named in the error).
 func removeTree(path string) error {
-	err := statedir.RemoveTreeOnDevice(path)
+	ctx, cancel := context.WithTimeout(context.Background(), removeTreeBound)
+	defer cancel()
+	err := statedir.RemoveTreeOnDevice(ctx, path)
 	if errors.Is(err, syscall.EBUSY) {
 		// A mount point (a container's state volume): its contents are gone, the mount itself stays.
 		if entries, readErr := os.ReadDir(path); readErr == nil && len(entries) == 0 {

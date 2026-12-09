@@ -78,6 +78,8 @@ func (p *fakePlatform) RunUserDir(_ context.Context, _ statedir.Install, op stri
 	p.record("userdir " + op)
 	return nil, nil
 }
+func (p *fakePlatform) RestoreUserDir() error { p.record("restore"); return nil }
+
 func (p *fakePlatform) ParkUserDir() error {
 	p.record("park")
 	return p.parkErr

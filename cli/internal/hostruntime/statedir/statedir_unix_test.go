@@ -3,6 +3,7 @@
 package statedir
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -188,7 +189,7 @@ func TestEnsureOwnershipAsRoot(t *testing.T) {
 	if err := os.Link(outside, filepath.Join(UserDir(), "config", "hardlink")); err != nil {
 		t.Fatal(err)
 	}
-	if err := RemoveTreeOnDevice(UserDir()); err != nil {
+	if err := RemoveTreeOnDevice(context.Background(), UserDir()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(UserDir()); !os.IsNotExist(err) {

@@ -3,6 +3,7 @@
 package hostruntimecmd
 
 import (
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -57,15 +58,42 @@ func TestParkingNeverCrossesAMount(t *testing.T) {
 	if err := platform.ParkUserDir(); err != nil {
 		t.Fatal(err)
 	}
-	moved := filepath.Join(statedir.RootDir(), "parked", "user", "mnt")
-	t.Cleanup(func() { _ = unix.Unmount(moved, unix.MNT_DETACH) })
+	t.Cleanup(func() {
+		moved, _ := filepath.Glob(filepath.Join(statedir.RootDir(), "parked", "*", "mnt"))
+		for _, path := range moved {
+			_ = unix.Unmount(path, unix.MNT_DETACH)
+		}
+	})
 	if err := platform.PrepareDirs(alice); err != nil {
 		t.Fatal(err)
 	}
-	if err := platform.ParkUserDir(); err == nil || !strings.Contains(err.Error(), "unmount it first") {
-		t.Fatalf("dropping a parked tree with a mount inside: %v", err)
+	if err := platform.ParkUserDir(); err != nil {
+		t.Fatalf("a parked tree with a mount inside blocked set-user: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(moved, "theirs")); err != nil {
-		t.Fatalf("a file on the mounted filesystem was removed: %v", err)
+	if kept, _ := filepath.Glob(filepath.Join(statedir.RootDir(), "parked", "old-*", "mnt", "theirs")); len(kept) != 1 {
+		t.Fatalf("the mounted filesystem's file is not kept aside: %v", kept)
+	}
+	// A mount at the top entry itself is never emptied either.
+	top := filepath.Join(t.TempDir(), "top")
+	if err := os.Mkdir(top, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	mount(top)
+	if err := os.WriteFile(filepath.Join(top, "theirs"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := statedir.RemoveTreeOnDevice(context.Background(), top); err == nil || !strings.Contains(err.Error(), "unmount it first") {
+		t.Fatalf("removing a mount point: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(top, "theirs")); err != nil {
+		t.Fatalf("a file on a mounted top entry was removed: %v", err)
+	}
+	// root/ on another filesystem than user/: set-user names the cause instead of a bare EXDEV.
+	if err := platform.PrepareDirs(alice); err != nil {
+		t.Fatal(err)
+	}
+	mount(filepath.Join(statedir.RootDir(), "parked"))
+	if err := platform.ParkUserDir(); err == nil || !strings.Contains(err.Error(), "different filesystems") {
+		t.Fatalf("parking across filesystems: %v", err)
 	}
 }

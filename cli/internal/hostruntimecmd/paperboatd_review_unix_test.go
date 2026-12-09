@@ -110,6 +110,16 @@ func TestParkUserDirLeavesTheOldTreeUnreachable(t *testing.T) {
 			t.Fatalf("set-user left %s in place: %v", dir.path, err)
 		}
 	}
+	// The new record could not be written: the trees go back, and the retry parks them again, never deleting them.
+	if err := platform.RestoreUserDir(); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(statedir.UserDir(), "identity")); err != nil || string(data) != "secret" {
+		t.Fatalf("alice's identity after the restore: %q, %v", data, err)
+	}
+	if err := platform.ParkUserDir(); err != nil {
+		t.Fatal(err)
+	}
 	if err := platform.PrepareDirs(bob); err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +146,33 @@ func TestParkUserDirLeavesTheOldTreeUnreachable(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(filepath.Join(statedir.RootDir(), "parked", "user")); len(entries) != 1 || entries[0].Name() != "bob-identity" {
 		t.Fatalf("parked trees: %v, want only bob's", entries)
+	}
+	if old, _ := filepath.Glob(filepath.Join(statedir.RootDir(), "parked", "old-*")); len(old) != 0 {
+		t.Fatalf("earlier parked trees left: %v", old)
+	}
+	// A parked tree the old account made too deep to remove (or keeps growing) never blocks the next set-user: it
+	// is moved aside and left for later.
+	if err := platform.PrepareDirs(bob); err != nil {
+		t.Fatal(err)
+	}
+	deep := statedir.UserDir()
+	for range 70 {
+		deep = filepath.Join(deep, "d")
+	}
+	if err := os.MkdirAll(deep, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := platform.ParkUserDir(); err != nil {
+		t.Fatal(err)
+	}
+	if err := platform.PrepareDirs(bob); err != nil {
+		t.Fatal(err)
+	}
+	if err := platform.ParkUserDir(); err != nil {
+		t.Fatalf("a deep parked tree blocked set-user: %v", err)
+	}
+	if old, _ := filepath.Glob(filepath.Join(statedir.RootDir(), "parked", "old-*")); len(old) != 1 {
+		t.Fatalf("the deep tree should stay aside as old-*: %v", old)
 	}
 	// A crash between parking and the record write in the old order left user/ owned by alice under bob's record:
 	// PrepareDirs parks it instead of adopting it.

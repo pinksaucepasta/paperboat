@@ -268,34 +268,42 @@ func TestPaperboatdSetUserOrder(t *testing.T) {
 	if os.Geteuid() == 0 {
 		current = "nobody" // root is never the login user
 	}
-	if err := d.SetUser(context.Background(), adminapi.SetUserArgs{User: current}); err != nil {
-		t.Fatal(err)
-	}
-	calls, _, _ := platform.snapshot()
+	d.record.UID = 4242 // never the test's own account, so set-user to it is a change
+	previous := d.LoginUser()
 	want := []string{"stop-sessions", "park", "prepare", "userdir ensure", "start-sessions"}
-	if strings.Join(calls, ",") != strings.Join(want, ",") {
-		t.Fatalf("set-user ran %q; want %q", calls, want)
+	run := func(name string, wantCalls []string, wantErr bool) {
+		t.Helper()
+		platform.clearCalls()
+		if err := d.SetUser(context.Background(), adminapi.SetUserArgs{User: current}); (err != nil) != wantErr {
+			t.Fatalf("%s: set-user error = %v", name, err)
+		}
+		if calls, _, _ := platform.snapshot(); strings.Join(calls, ",") != strings.Join(wantCalls, ",") {
+			t.Fatalf("%s: set-user ran %q; want %q", name, calls, wantCalls)
+		}
 	}
+	// Parking fails: the record still names the previous account, which gets its directories and sessions back.
+	platform.parkErr = errors.New("rename failed")
+	run("park fails", want, true)
+	platform.parkErr = nil
+	// The new record cannot be written (a full disk): the parked trees go back before the old account restarts,
+	// so a retry never parks over them.
+	d.writeInstall = func(statedir.Install) error { return errors.New("no space left on device") }
+	run("record fails", []string{"stop-sessions", "park", "restore", "prepare", "userdir ensure", "start-sessions"}, true)
+	if d.LoginUser() != previous {
+		t.Fatalf("after failures the login user is %s, want %s", d.LoginUser(), previous)
+	}
+	d.writeInstall = statedir.WriteInstall
+	run("success", want, false)
 	if d.LoginUser() != current {
 		t.Fatalf("login user = %s, want %s", d.LoginUser(), current)
 	}
 	if read, err := statedir.ReadInstall(); err != nil || read.LoginUser != current {
 		t.Fatalf("recorded %+v, %v", read, err)
 	}
+	// The recorded account again: refused before anything stops (it would park its own state).
+	run("same account", nil, true)
 	if err := d.SetUser(context.Background(), adminapi.SetUserArgs{User: "../etc"}); err == nil {
 		t.Fatal("set-user accepted a path")
-	}
-	// Parking fails: the record still names the current account, which gets its directories and sessions back.
-	platform.parkErr = errors.New("rename failed")
-	platform.clearCalls()
-	if err := d.SetUser(context.Background(), adminapi.SetUserArgs{User: current}); err == nil {
-		t.Fatal("set-user succeeded although its state could not be moved aside")
-	}
-	if read, err := statedir.ReadInstall(); err != nil || read.LoginUser != current || d.LoginUser() != current {
-		t.Fatalf("after a failed park: recorded %+v (%v), running as %s", read, err, d.LoginUser())
-	}
-	if calls, _, _ := platform.snapshot(); strings.Join(calls, ",") != strings.Join(want, ",") {
-		t.Fatalf("after a failed park ran %q; want %q (the recorded account prepared and started again)", calls, want)
 	}
 }
 
