@@ -1,0 +1,270 @@
+package rootupdate
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const devVersion = "dev-ab12cd3"
+
+// suppliedFile writes a candidate build owned by the test user (the daemon's own owner in user mode).
+func suppliedFile(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "pb-supplied")
+	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	trustOwner(t, path)
+	return path
+}
+
+// reports makes the staged candidate report version.
+func (h *harness) reports(version string) {
+	h.deps.VersionOf = func(context.Context, string) (string, error) { return version, nil }
+}
+
+// refuse applies the supplied file and requires err and an installed binary, update directory and installed
+// directory that are exactly as before.
+func (h *harness) refuse(path string, force bool, want error) {
+	h.t.Helper()
+	if _, err := New(h.deps).ApplySupplied(context.Background(), path, force); !errors.Is(err, want) {
+		h.t.Fatalf("err = %v, want %v", err, want)
+	}
+	if got := h.read(h.binary); got != "old binary" {
+		h.t.Fatalf("installed binary changed: %q", got)
+	}
+	if exists(PreviousBinary()) || exists(updatePath(pendingName)) {
+		h.t.Fatal("previous copy or pending record written for a refused build")
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(h.binary)); len(entries) != 1 {
+		h.t.Fatalf("staging left in the install directory: %v", entries)
+	}
+	if last, _ := readLast(); last == nil || last.Result != "failed" {
+		h.t.Fatalf("last = %+v", last)
+	}
+}
+
+func TestApplySuppliedReplacesBinaryKeepsPreviousRecordsPendingAndRestarts(t *testing.T) {
+	h := setup(t, oldVersion)
+	h.reports(devVersion)
+	path := suppliedFile(t, "supplied binary")
+	raw, err := New(h.deps).ApplySupplied(context.Background(), path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var outcome Outcome
+	if err := json.Unmarshal(raw, &outcome); err != nil || outcome.Result != "restarting" || outcome.From != oldVersion || outcome.To != devVersion {
+		t.Fatalf("outcome %s, %v", raw, err)
+	}
+	if got := h.read(h.binary); got != "supplied binary" {
+		t.Fatalf("installed binary = %q", got)
+	}
+	if got := h.read(PreviousBinary()); got != "old binary" {
+		t.Fatalf("pb.previous = %q", got)
+	}
+	sum := sha256.Sum256([]byte("supplied binary"))
+	pending, err := readPending()
+	if err != nil || pending == nil || pending.From != oldVersion || pending.To != devVersion || pending.SHA256 != hex.EncodeToString(sum[:]) || pending.PreviousLength != int64(len("old binary")) {
+		t.Fatalf("pending = %+v, %v", pending, err)
+	}
+	if got := h.read(path); got != "supplied binary" || h.source.fetches() != 0 {
+		t.Fatalf("supplied file %q, %d downloads", got, h.source.fetches())
+	}
+	h.waitExit()
+}
+
+func TestApplySuppliedRefusesAFileThatIsNotATrustedRegularFile(t *testing.T) {
+	h := setup(t, oldVersion)
+	h.reports(devVersion)
+	h.refuse(t.TempDir(), false, ErrInvalidSupplied) // a directory
+	h.refuse("pb-relative", false, ErrInvalidSupplied)
+	h.refuse(filepath.Join(t.TempDir(), "missing"), false, ErrInvalidSupplied)
+	empty := suppliedFile(t, "")
+	h.refuse(empty, false, ErrInvalidSupplied)
+	big := suppliedFile(t, "x")
+	if err := os.Truncate(big, maxBinaryBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	h.refuse(big, false, ErrInvalidSupplied)
+}
+
+func TestApplySuppliedRefusesABuildThatFailsTheFormatCheck(t *testing.T) {
+	h := setup(t, oldVersion)
+	h.reports(devVersion)
+	h.deps.Validate = func(string, string, string) error { return errors.New("not an ELF for this platform") }
+	path := suppliedFile(t, "supplied binary")
+	h.refuse(path, false, ErrInvalidSupplied)
+	h.refuse(path, true, ErrInvalidSupplied) // force never skips the format check
+}
+
+func TestApplySuppliedRefusesABuildWhoseVersionCannotBeRead(t *testing.T) {
+	h := setup(t, oldVersion)
+	broken := errors.New("did not start")
+	h.deps.VersionOf = func(context.Context, string) (string, error) { return "", broken }
+	path := suppliedFile(t, "supplied binary")
+	h.refuse(path, true, broken)
+	h.reports("../etc/passwd")
+	h.refuse(path, true, ErrInvalidSupplied) // not a label, with or without force
+}
+
+func TestApplySuppliedForceSkipsOnlyTheNativeSignatureAndLogsIt(t *testing.T) {
+	h := setup(t, oldVersion)
+	h.reports(devVersion)
+	var log bytes.Buffer
+	h.deps.Log = slog.New(slog.NewTextHandler(&log, nil))
+	verified := 0
+	h.deps.Verify = func(context.Context, string, Release) error { verified++; return errors.New("unsigned") }
+	path := suppliedFile(t, "supplied binary")
+	h.refuse(path, false, ErrInvalidSupplied)
+	if verified != 1 || strings.Contains(log.String(), "forced") {
+		t.Fatalf("verified %d times, log %q", verified, log.String())
+	}
+	if _, err := New(h.deps).ApplySupplied(context.Background(), path, true); err != nil {
+		t.Fatal(err)
+	}
+	if verified != 1 || h.read(h.binary) != "supplied binary" {
+		t.Fatalf("force ran the signature check (%d) or did not install", verified)
+	}
+	if line := log.String(); !strings.Contains(line, "forced update") || !strings.Contains(line, path) {
+		t.Fatalf("the forced use is not logged with its path: %q", line)
+	}
+	h.waitExit()
+}
+
+func TestApplySuppliedRefusesTheRunningOrAnOlderReleaseUnlessForced(t *testing.T) {
+	for name, tc := range map[string]struct{ running, reported string }{
+		"same release":  {oldVersion, oldVersion},
+		"older release": {oldVersion, "2026.12.8.1"},
+		"same label":    {"dev-aaa1111", "dev-aaa1111"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := setup(t, tc.running)
+			h.reports(tc.reported)
+			path := suppliedFile(t, "supplied binary")
+			h.refuse(path, false, ErrNotNewer)
+			if _, err := New(h.deps).ApplySupplied(context.Background(), path, true); err != nil {
+				t.Fatal(err)
+			}
+			if h.read(h.binary) != "supplied binary" {
+				t.Fatal("forced build not installed")
+			}
+			h.waitExit()
+		})
+	}
+}
+
+func TestApplySuppliedAcceptsABuildLabelOverAnotherLabel(t *testing.T) {
+	h := setup(t, "dev-aaa1111")
+	h.reports(devVersion)
+	if _, err := New(h.deps).ApplySupplied(context.Background(), suppliedFile(t, "supplied binary"), false); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := readPending(); err != nil || pending == nil || pending.From != "dev-aaa1111" || pending.To != devVersion {
+		t.Fatalf("pending = %+v, %v", pending, err)
+	}
+	h.waitExit()
+}
+
+func TestPendingKeepsBuildLabelsAndRefusesUnsafeOnes(t *testing.T) {
+	setup(t, oldVersion) // the update directory
+	for to, ok := range map[string]bool{devVersion: true, "2026.12.10.1": true, "../x": false, "a/b": false, "": false, "-x": false, strings.Repeat("a", 65): false} {
+		if err := writeJSON(pendingName, validPending(devVersion, to)); err != nil {
+			t.Fatal(err)
+		}
+		if pending, err := readPending(); (err == nil) != ok || ok && pending.To != to || ok && pending.From != devVersion {
+			t.Fatalf("to %q: %+v, %v (want ok=%v)", to, pending, err, ok)
+		}
+	}
+}
+
+// A supplied build goes through the same stability window: ready, then gone inside the window, rolls back and the
+// label is kept in bad.json.
+func TestSuppliedBuildThatFailsAfterReadyRollsBack(t *testing.T) {
+	h := setup(t, oldVersion)
+	h.reports(devVersion)
+	if _, err := New(h.deps).ApplySupplied(context.Background(), suppliedFile(t, "supplied binary"), false); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	next := h.deps
+	next.Version = devVersion
+	next.StabilityWindow = time.Minute // never elapses: only the failing poll ends the window
+	calls := 0
+	ready := func(context.Context) bool { calls++; return calls <= 3 }
+	if err := New(next).ConfirmOrRollback(context.Background(), ready); !errors.Is(err, ErrRolledBack) {
+		t.Fatalf("err = %v", err)
+	}
+	if last, _ := readLast(); last == nil || last.Result != "rolled_back" || last.To != devVersion || !strings.Contains(last.Error, "stopped within") {
+		t.Fatalf("last = %+v", last)
+	}
+	if got := h.read(h.binary); got != "old binary" {
+		t.Fatalf("binary = %q", got)
+	}
+	if bad := mustReadBad(t); len(bad.Versions) != 1 || bad.Versions[0] != devVersion || exists(updatePath(pendingName)) {
+		t.Fatalf("bad %v, pending left %v", bad.Versions, exists(updatePath(pendingName)))
+	}
+}
+
+func TestSuppliedBuildThatStaysReadyIsConfirmed(t *testing.T) {
+	h := setup(t, oldVersion)
+	h.reports(devVersion)
+	if _, err := New(h.deps).ApplySupplied(context.Background(), suppliedFile(t, "supplied binary"), false); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExit()
+	next := h.deps
+	next.Version = devVersion
+	if err := New(next).ConfirmOrRollback(context.Background(), func(context.Context) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	if last, _ := readLast(); last == nil || last.Result != "updated" || last.To != devVersion || exists(updatePath(pendingName)) {
+		t.Fatalf("last = %+v", last)
+	}
+}
+
+func TestApplySuppliedRefusedWhileAnUpdateIsPending(t *testing.T) {
+	h := setup(t, oldVersion)
+	h.reports(devVersion)
+	if err := writeJSON(pendingName, validPending(oldVersion, newVersion)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(h.deps).ApplySupplied(context.Background(), suppliedFile(t, "supplied binary"), true); !errors.Is(err, ErrInProgress) {
+		t.Fatalf("err = %v", err)
+	}
+	if got := h.read(h.binary); got != "old binary" || exists(PreviousBinary()) {
+		t.Fatalf("installed %q, previous kept %v", got, exists(PreviousBinary()))
+	}
+}
+
+func TestApplySuppliedUnsupportedAndWithoutRestart(t *testing.T) {
+	h := setup(t, oldVersion)
+	h.reports(devVersion)
+	path := suppliedFile(t, "supplied binary")
+	unsupported := errors.New("unsupported")
+	h.deps.Supported = func() error { return unsupported }
+	if _, err := New(h.deps).ApplySupplied(context.Background(), path, true); !errors.Is(err, unsupported) {
+		t.Fatalf("err = %v", err)
+	}
+	h.deps.Supported = func() error { return nil }
+	h.deps.Restart = nil
+	h.refuse(path, true, ErrNoRestart)
+}
+
+func mustReadBad(t *testing.T) Bad {
+	t.Helper()
+	bad, err := readBad()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bad
+}
