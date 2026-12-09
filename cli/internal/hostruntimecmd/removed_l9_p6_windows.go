@@ -15,10 +15,8 @@ import (
 	"os"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
-	"golang.org/x/sys/windows"
 )
 
 var errRemovedWindowsRuntime = errors.New("this part of the old Windows runtime was removed; Paperboat runs as one service (paperboatd)")
@@ -41,24 +39,12 @@ func executeLocalDaemonService(ctx context.Context, _ []string, _ io.Writer, std
 	return finishRuntimeCommand(ctx, "daemon", stderr, errRemovedWindowsRuntime, 1)
 }
 
-// runServiceCommand was the elevated side of the old install/repair requests.
-// TODO(l9-p6): the elevated pairing/install request calls hostinstall.InstallService (wired with P4's escalation).
-func runServiceCommand(context.Context, []string, io.Reader, io.Writer, io.Writer) error {
-	return errRemovedWindowsRuntime
-}
-
-// runBootstrap is Windows pairing. TODO(l9-p6): rebuild on the one-service install (hostinstall.InstallService, the
-// enrollment credential to the host child on stdin, amendment A4); the old flow installed the deleted services.
-func runBootstrap(context.Context, []string, io.Reader, io.Writer, io.Writer) error {
-	return errRemovedWindowsRuntime
-}
-
-// runPurgeCommand removes Paperboat from this computer (elevated): the one-service uninstall.
-func runPurgeCommand(ctx context.Context, args []string, _ io.Reader, _, stderr io.Writer) error {
+// runPurgeCommand removes Paperboat from this computer: the one-service uninstall, elevated when needed.
+func runPurgeCommand(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(args) != 0 {
 		return runtimeFailure("purge does not accept arguments")
 	}
-	return hostinstall.Uninstall(ctx)
+	return runServiceCommand(ctx, []string{"purge"}, stdin, stdout, stderr)
 }
 
 // runDoctor prints paperboatd's status. TODO(l9-p6): the full Windows doctor checks on the one-service layout.
@@ -99,25 +85,12 @@ func stageWindowsElevationExecutable(sourcePath string) (string, func() error, e
 	return path, cleanup, nil
 }
 
-func currentBootstrapSID() (string, error) {
-	token := windows.GetCurrentThreadEffectiveToken()
-	user, err := token.GetTokenUser()
-	if err != nil || user == nil || user.User.Sid == nil || !user.User.Sid.IsValid() {
-		return "", runtimeFailure("could not resolve the Windows account", err)
-	}
-	return user.User.Sid.String(), nil
-}
-
 // ExecuteHostService was the PaperboatHost service (deleted; its keep-awake and SSH-key duties are in paperboatd).
 func ExecuteHostService(ctx context.Context, _ []string, stderr io.Writer) int {
 	return finishRuntimeCommand(ctx, "daemon", stderr, errRemovedWindowsRuntime, 1)
 }
 
 // Bridges for cmd/pb (P4's area) until it calls the admin pipe and hostinstall.InstallService. TODO(l9-p4).
-
-const RecipeNeedsRootMessage = `Installing needs an administrator PowerShell. Start PowerShell with "Run as administrator" (or connect over SSH as an administrator) and run the command again. Recipe installs never show an approval prompt, so they never hang a CI job.`
-
-func RecipeInstallPreflight(context.Context) error { return nil }
 
 // EnrolledInstallation reports whether Paperboat is installed (the install record exists).
 func EnrolledInstallation() (bool, error) {

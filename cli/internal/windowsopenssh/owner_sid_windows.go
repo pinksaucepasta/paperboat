@@ -18,7 +18,14 @@ func validOwnerSID(owner string) bool {
 // The managed sshd_config: SYSTEM and Administrators full, the owner reads it,
 // nothing inherited from the folder.
 func serviceConfigFileOptions(owner string) atomicfile.Options {
-	return atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, SecurityDescriptor: "O:SY" + generationFileDACL(owner)}
+	return atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, SecurityDescriptor: "O:SY" + configFileDACL(owner)}
+}
+
+func configFileDACL(owner string) string {
+	if owner == "S-1-5-18" {
+		return "D:P(A;;FA;;;SY)(A;;FA;;;BA)"
+	}
+	return "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;" + owner + ")"
 }
 
 // Paperboat's key file: SYSTEM and Administrators only, the rule Win32-OpenSSH

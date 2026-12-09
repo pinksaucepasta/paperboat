@@ -12,10 +12,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
@@ -24,9 +27,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
-// RunPaperboatdWindowsService is `pb.exe daemon` started by the service manager as the Paperboat service.
+// RunPaperboatdWindowsService is `pb.exe daemon` started by the service manager as the Paperboat service: P2's
+// shared RunPaperboatd with the Windows platform. The service reports running once the admin pipe listens
+// (listenAdmin), so a paperboatd that fails before that is a failed start, not a started-then-stopped service.
 // TODO(l9-p6): daemoncmd's `pb daemon` must call this when svc.IsWindowsService() (main.go is P3's; L9 wires it).
 func RunPaperboatdWindowsService() error {
 	return service.RunWindowsSystemServiceWithReady(hostinstall.WindowsServiceName, func(ctx context.Context, ready func() error) error {
@@ -34,9 +42,9 @@ func RunPaperboatdWindowsService() error {
 		if err != nil {
 			return err
 		}
-		if err := ready(); err != nil {
-			return err
-		}
+		defer platform.closeLog()
+		windowsServiceReady.Store(&ready)
+		defer windowsServiceReady.Store(nil)
 		if code := RunPaperboatd(ctx, platform); code != 0 {
 			return fmt.Errorf("paperboatd exited with code %d", code)
 		}
@@ -44,16 +52,119 @@ func RunPaperboatdWindowsService() error {
 	})
 }
 
+// windowsServiceReady is the service manager's ready callback while the service runs.
+var windowsServiceReady atomic.Pointer[func() error]
+
+// listenAdmin is paperboatd's admin pipe (P4's ListenPipe); the service reports running right after it listens.
+func listenAdmin() (net.Listener, error) {
+	listener, err := adminapi.ListenPipe()
+	if ready := windowsServiceReady.Load(); ready != nil {
+		err = errors.Join(err, (*ready)())
+	}
+	return listener, err
+}
+
+// The platformHooks of P2's RunPaperboatd: the installer wrote the record, the enrollment and the state ACLs.
+func (p *windowsPlatform) prepareRootSide() error                 { return nil }
+func (p *windowsPlatform) readInstall() (statedir.Install, error) { return statedir.ReadInstall() }
+func (p *windowsPlatform) output() (io.Writer, io.Writer)         { return p.log, p.log }
+
+// started hands the installer's one-shot enrollment (root\enrollment.json) to the first host child (A4).
+func (p *windowsPlatform) started(_ context.Context, _ statedir.Install) ([]byte, bool) {
+	enrollment, err := hostinstall.TakeWindowsEnrollment()
+	if err != nil {
+		fmt.Fprintln(p.log, "paperboatd: the enrollment handed over by the installer is unusable:", err)
+	}
+	return enrollment, false
+}
+
+// openPaperboatdLog is root\logs\paperboatd.log, cut when it passes 4 MiB. It is opened before PrepareDirs, so it
+// is used only when root\logs already is a plain directory SYSTEM or Administrators own (the installer made it).
+func openPaperboatdLog() (io.Writer, func()) {
+	if hostinstall.CheckWindowsRootDir(filepath.Join(statedir.RootDir(), "logs")) != nil {
+		return io.Discard, func() {}
+	}
+	path := windowsChildLog("paperboatd")
+	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Size() > 4<<20 {
+		_ = os.Truncate(path, 0)
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return io.Discard, func() {}
+	}
+	return file, func() { _ = file.Close() }
+}
+
+// accountRecord is the install record for another login user (set-user): the account's SID and profile.
+func accountRecord(name string, current statedir.Install) (statedir.Install, error) {
+	next, err := lookupWindowsUser(name)
+	if err != nil {
+		return statedir.Install{}, err
+	}
+	current.LoginUser, current.UID, current.GID, current.SID, current.Home = next.LoginUser, -1, -1, next.SID, next.Home
+	return current, nil
+}
+
+// There is no foreground (container) supervisor on Windows.
+func foregroundRunning() bool        { return false }
+func foregroundSupervisorSeen() bool { return false }
+
+// lookupWindowsUser resolves a local or domain account to its SID and profile directory.
+func lookupWindowsUser(name string) (statedir.Install, error) {
+	if name == "" || len(name) > 256 || strings.ContainsAny(name, "\x00\r\n") {
+		return statedir.Install{}, errors.New("name a Windows account")
+	}
+	sid, _, accountType, err := windows.LookupSID("", name)
+	if err != nil {
+		return statedir.Install{}, fmt.Errorf("no Windows account named %s", name)
+	}
+	if accountType != windows.SidTypeUser {
+		return statedir.Install{}, fmt.Errorf("%s is not a user account", name)
+	}
+	account, domain, _, err := sid.LookupAccount("")
+	if err != nil {
+		return statedir.Install{}, err
+	}
+	home, err := windowsProfilePath(sid.String())
+	if err != nil {
+		return statedir.Install{}, fmt.Errorf("%s has no profile on this computer yet; sign in to it once, then try again", name)
+	}
+	login := account
+	if domain != "" {
+		login = domain + `\` + account
+	}
+	return statedir.Install{LoginUser: login, UID: -1, GID: -1, SID: sid.String(), Home: home}, nil
+}
+
+func windowsProfilePath(sid string) (string, error) {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\`+sid, registry.QUERY_VALUE)
+	if err != nil {
+		return "", err
+	}
+	defer key.Close()
+	value, _, err := key.GetStringValue("ProfileImagePath")
+	if err != nil {
+		return "", err
+	}
+	expanded, err := registry.ExpandString(value)
+	if err != nil || !filepath.IsAbs(expanded) {
+		return "", errors.New("invalid profile path")
+	}
+	return filepath.Clean(expanded), nil
+}
+
 type windowsPlatform struct {
 	executable     string
+	log            io.Writer
+	closeLog       func()
 	keepAwakeMu    sync.Mutex
 	keepAwake      hostservice.Applier
 	authorizedKeys *hostservice.WindowsAuthorizedKeys
 }
 
 var (
-	_ supervisor.Platform        = (*windowsPlatform)(nil)
-	_ adminapi.SSHKeysReconciler = (*windowsPlatform)(nil)
+	_ supervisor.Platform = (*windowsPlatform)(nil)
+	_ supervisor.SSHKeys  = (*windowsPlatform)(nil)
 )
 
 func newWindowsPlatform() (*windowsPlatform, error) {
@@ -61,14 +172,21 @@ func newWindowsPlatform() (*windowsPlatform, error) {
 	if err != nil {
 		return nil, err
 	}
+	log, closeLog := openPaperboatdLog()
 	return &windowsPlatform{
 		executable:     hostinstall.WindowsBinaryPath(),
+		log:            log,
+		closeLog:       closeLog,
 		keepAwake:      hostservice.NewPlatformApplier(filepath.Join(statedir.RootDir(), "lid-policy.json")),
 		authorizedKeys: keys,
 	}, nil
 }
 
-func (p *windowsPlatform) Root() bool { return true }
+// Root: paperboatd runs as LocalSystem; anything else (a user running `pb daemon` by hand) gets no root operations.
+func (p *windowsPlatform) Root() bool {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	return err == nil && user.User.Sid.IsWellKnown(windows.WinLocalSystemSid)
+}
 
 // PrepareDirs creates Base, root\, run\ and user\ and sets their DACLs by handle (nothing inside user\ is opened).
 func (p *windowsPlatform) PrepareDirs(install statedir.Install) error {
@@ -111,13 +229,8 @@ func requireSID(install statedir.Install) error {
 	return nil
 }
 
-func ensureLogDir() error { return os.MkdirAll(filepath.Join(statedir.RootDir(), "logs"), 0o700) }
-
 func (p *windowsPlatform) StartHost(ctx context.Context, install statedir.Install, enrollment []byte) (supervisor.HostChild, error) {
 	if err := requireSID(install); err != nil {
-		return nil, err
-	}
-	if err := ensureLogDir(); err != nil {
 		return nil, err
 	}
 	return service.StartUserChild(windowsHostChildSpec(p.executable, install, enrollment))
@@ -129,11 +242,11 @@ func (p *windowsPlatform) StartSessions(ctx context.Context, install statedir.In
 	if err := requireSID(install); err != nil {
 		return err
 	}
-	if err := ensureLogDir(); err != nil {
-		return err
-	}
 	child, err := service.StartUserChild(windowsSessionsChildSpec(p.executable, install))
 	if err != nil {
+		if child != nil {
+			_ = child.Release()
+		}
 		return err
 	}
 	return child.Release()
@@ -142,9 +255,6 @@ func (p *windowsPlatform) StartSessions(ctx context.Context, install statedir.In
 // runAsUser runs pb.exe with args as the login user in a kill-on-close job and waits (bounded by ctx).
 func (p *windowsPlatform) runAsUser(ctx context.Context, install statedir.Install, args []string, stdin []byte, capture int, log string) ([]byte, error) {
 	if err := requireSID(install); err != nil {
-		return nil, err
-	}
-	if err := ensureLogDir(); err != nil {
 		return nil, err
 	}
 	if stdin == nil {
@@ -220,11 +330,45 @@ func (p *windowsPlatform) Restart(ctx context.Context) error {
 	return nil
 }
 
-// ReconcileSSHAuthorizedKeys writes PaperboatSshd's authorized keys (a SYSTEM/Administrators-only file, as sshd
-// requires) on the host child's request (adminapi.OpSSHAuthorizedKeys, proposed).
+// maxSSHKeyBytes bounds one key (L9: <= 64 keys, each <= 8 KiB, must parse; windowsopenssh parses and allows
+// managedssh.MaxUserCAs).
+const (
+	maxSSHKeys     = 64
+	maxSSHKeyBytes = 8 << 10
+	maxSSHRevoked  = 4096
+)
+
+// ReconcileSSHAuthorizedKeys writes PaperboatSshd's authorized keys and revocation list (SYSTEM/Administrators-only
+// files, as sshd requires) for the host child (admin op "ssh-authorized-keys", supervisor.SSHKeys). The login user
+// sends it, so every key is bounded and must parse here, before SYSTEM writes anything.
 func (p *windowsPlatform) ReconcileSSHAuthorizedKeys(ctx context.Context, args adminapi.SSHAuthorizedKeysArgs) (bool, error) {
-	if err := args.Validate(); err != nil {
+	if err := validWindowsSSHKeys(args); err != nil {
 		return false, err
 	}
 	return p.authorizedKeys.ReconcileAuthorizedKeys(ctx, args.Keys, args.Principal, args.Revoked)
+}
+
+var errInvalidSSHKeys = errors.New("invalid authorized keys request")
+
+func validWindowsSSHKeys(args adminapi.SSHAuthorizedKeysArgs) error {
+	if err := args.Validate(); err != nil {
+		return err
+	}
+	if len(args.Keys) > maxSSHKeys || len(args.Revoked) > maxSSHRevoked || args.Principal == "" || len(args.Principal) > 256 || strings.ContainsAny(args.Principal, "\x00\r\n\t ,") {
+		return errInvalidSSHKeys
+	}
+	for _, key := range args.Keys {
+		if len(key) > maxSSHKeyBytes {
+			return errInvalidSSHKeys
+		}
+		if _, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(key)); err != nil || len(strings.TrimSpace(string(rest))) != 0 {
+			return errInvalidSSHKeys
+		}
+	}
+	for _, id := range args.Revoked {
+		if id == "" || len(id) > 256 || strings.ContainsAny(id, "\x00\r\n") {
+			return errInvalidSSHKeys
+		}
+	}
+	return nil
 }

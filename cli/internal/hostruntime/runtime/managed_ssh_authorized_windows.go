@@ -39,15 +39,8 @@ func (adminSSHKeysClient) ReconcileAuthorizedKeys(ctx context.Context, keys []st
 	if !response.OK {
 		return false, errors.New(response.Error)
 	}
-	var result struct {
-		Changed bool `json:"changed"`
-	}
-	if len(response.Result) > 0 {
-		if err := json.Unmarshal(response.Result, &result); err != nil {
-			return false, err
-		}
-	}
-	return result.Changed, nil
+	// The service reports no "changed" bit; a reconcile that succeeded counts as applied.
+	return true, nil
 }
 
 func reconcilePlatformAuthorizedKeys(stateRoot string, _ uint32, keys []string, principal string, revoked []string) (bool, error) {
