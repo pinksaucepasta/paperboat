@@ -111,6 +111,8 @@ ROWS = {
     'G-54': shared('pair', 'reads the CLI against the reference pages and runs refusals; the offline machine step restores the target in cleanup', box="reads the CLI against the reference pages and runs refusals"),
     'G-58': own('restarts the edge container the browser terminal goes through on the real stack; needs account, a paired machine and a browser like G-10',
                 once='restarts a production edge: the coordinator authorized one restart per E2E run, not one per copy'),
+    'G-59': own('runs mitmproxy, OS proxy and firewall drop rig on a fresh host with a Linux outside peer',
+                real='its firewall rig uses iptables/pf/Windows Firewall and mitmproxy on a whole host, never a packed container'),
     'G-57': own('buys its own paid team (Stripe sandbox) for the team bucket, then cancels the plan at once: the plan loss ends the account fixture, split from G-31 so G-31 stays under 30 minutes', box="the owner machine does plain pb operations; the bucket is on its own fixture host"),
 }
 

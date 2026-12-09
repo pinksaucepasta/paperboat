@@ -14,10 +14,10 @@ export const RESTORED = ["/access", "/recipes"]
 // <machine> becomes the paired machine's id. Mirrors console/lib/sections.ts (sections, machineTabs) plus the settings
 // and account pages of console/app.
 export const ROUTES = [
-  "/", "/terminals", "/files", "/previews", "/tunnels", "/environment", "/config", "/network", "/usage", "/activity",
+  "/", "/terminals", "/files", "/previews", "/tunnels", "/environment", "/config", "/network", "/usage", "/logs",
   "/settings/api-tokens", "/team", "/billing", ...RESTORED,
   "/settings/api-tokens/new", "/account", "/account/delete",
-  ...["", "terminals", "previews", "tunnels", "files", "environment", "config", "usage", "activity", "recordings"].map((tab) => `/machines/<machine>${tab ? "/" + tab : ""}`),
+  ...["", "terminals", "previews", "tunnels", "files", "environment", "config", "usage", "logs", "recordings"].map((tab) => `/machines/<machine>${tab ? "/" + tab : ""}`),
 ]
 
 // Pages that send a sign-in older than five minutes to sign-in on purpose (delete-account.tsx, server accountdeletion
@@ -51,9 +51,9 @@ export const NOT_SWEPT = {
 // source = the file with the refetchInterval, pages = the routes that mount it ("all": every console page; [] = only a
 // dialog or a state a first session does not reach), n = queries of that path with their own interval.
 const tab = (...names) => names.map((name) => `/machines/<machine>${name ? "/" + name : ""}`)
-const machineTabs = tab("", "terminals", "previews", "tunnels", "files", "environment", "config", "usage", "activity", "recordings")
+const machineTabs = tab("", "terminals", "previews", "tunnels", "files", "environment", "config", "usage", "logs", "recordings")
 const poll = (path, every, source, pages = [], n = 1) => ({ path: `/api/v1/${path}`, every, source, pages, n })
-const pickers = ["/terminals", "/previews", "/tunnels", "/files", "/environment", "/config", "/usage", "/activity"] // machine picker
+const pickers = ["/terminals", "/previews", "/tunnels", "/files", "/environment", "/config", "/usage", "/logs"] // machine picker
 export const POLLS = [
   poll("team-inbox/requests", 30, "lib/requests.ts", "all"),
   poll("team-invitations", 30, "lib/requests.ts", "all"),

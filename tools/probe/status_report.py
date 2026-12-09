@@ -13,7 +13,7 @@ so a broken probe host can never make a service look down. Config (JSON, path in
              trust the key the SIGNED set names for that relay, the way clients do, so a certificate rotation follows the set, never this config  steps     {probe.sh step name: unit} for canary steps run on this host
 Used by canary.py (build host, with its steps) and status_run.py (database test host and staging).
 """
-import base64, hashlib, hmac, json, os, re, socket, ssl, subprocess, sys, time, urllib.request
+import base64, hashlib, hmac, ipaddress, json, os, re, socket, ssl, subprocess, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -151,8 +151,16 @@ def one(check):
         if kind == "carrier_tunnel":  # the TLS-inspection fallback on the edge's 443: it upgrades a client and refuses any browser (Origin)
             host, target = parse_tunnel_url(check["url"])
             up, browser = tunnel_answer(host, target), tunnel_answer(host, target, origin=True)
-            ok = up == 101 and browser == 403
-            return ok, round((time.monotonic() - start) * 1000), "" if ok else f"tunnel answered {up}, with an Origin {browser}"
+            if up != 101 or browser != 403:
+                return False, round((time.monotonic() - start) * 1000), f"tunnel answered {up}, with an Origin {browser}"
+            unknown = tunnel_answer(host, "unknown")
+            if unknown != 404:
+                return False, round((time.monotonic() - start) * 1000), f"unknown tunnel target answered {unknown}"
+            if check.get("also_relay"):
+                relay_up = tunnel_answer(host, "relay")
+                if relay_up != 101:
+                    return False, round((time.monotonic() - start) * 1000), f"relay tunnel answered {relay_up}"
+            return True, round((time.monotonic() - start) * 1000), ""
         code, seconds, body = curl(check["url"], check.get("resolve"), check.get("pin"), kind == "relay")
         ms = round(seconds * 1000)
         if kind == "relay":  # a relay's TLS port answers an unauthenticated GET with 401; 503 means full or draining
@@ -171,7 +179,12 @@ def one(check):
         # 2xx is a pass; a 3xx only for a check that says a redirect is the healthy answer (curl does not follow it)
         good = 200 <= code < (400 if check.get("redirect") else 300)
         ok = good and check.get("expect", "") in body
-        return ok, ms, "" if ok else f"status {code}" if not good else "unexpected content"
+        if not ok:
+            return False, ms, f"status {code}" if not good else "unexpected content"
+        if check.get("carrier_tunnel"):
+            t_ok, t_ms, t_err = one({"kind": "carrier_tunnel", **check["carrier_tunnel"]})
+            return t_ok, ms + t_ms, t_err
+        return True, ms, ""
     except (RuntimeError, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         return False, round((time.monotonic() - start) * 1000), str(error)[:150]
 
@@ -231,15 +244,50 @@ def write_cache(path, nodes):
             pass
 
 
+def _is_ip(host):
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+def tunnel_host_for(node_host, runtime_base_domain):
+    """shared/carriertunnel.Host(first label of node_host, runtime_base_domain), or None if node_host is an IP or machine-*."""
+    domain = (runtime_base_domain or "").strip(".").lower()
+    if not domain or _is_ip(node_host):
+        return None
+    label = node_host.split(".", 1)[0].lower()
+    if not label or label.startswith("machine-"):
+        return None
+    host = f"{label}.{domain}"
+    try:
+        parse_tunnel_url(f"wss://{host}{TUNNEL_PATH}?to=edge")
+    except ValueError:
+        return None
+    return host
+
+
 def node_checks(nodes, cfg):
     """One check per managed node role, with the unit ids the Worker derives (status/lib/nodes.ts nodeUnitId): a relay's TLS port must
-    answer like a relay, an edge must serve the configured public tunnel when asked at that edge's address."""
+    answer like a relay, an edge must serve the configured public tunnel when asked at that edge's address (and its 443 carrier tunnel
+    when runtime_base_domain is configured)."""
     out = []
+    relay_ids = {n["id"] for n in nodes if n.get("role") == "relay"}
+    domain = cfg.get("runtime_base_domain")
     for n in nodes:
         if n["role"] == "relay":
             out.append({"unit": f"relay:{n['id']}", "kind": "relay", "url": f"https://{n['host']}:{n['tcp_port']}/"})
-        elif n["role"] == "edge" and cfg.get("edge_check_url"):
-            out.append({"unit": f"edge:{n['id']}", "kind": "http", "url": cfg["edge_check_url"], "connect_host": n["host"], "expect": cfg.get("edge_expect", "")})
+        elif n["role"] == "edge":
+            tunnel_host = tunnel_host_for(n["host"], domain)
+            tunnel = {"url": f"wss://{tunnel_host}{TUNNEL_PATH}?to=edge", "also_relay": n["id"] in relay_ids} if tunnel_host else None
+            if cfg.get("edge_check_url"):
+                check = {"unit": f"edge:{n['id']}", "kind": "http", "url": cfg["edge_check_url"], "connect_host": n["host"], "expect": cfg.get("edge_expect", "")}
+                if tunnel:
+                    check["carrier_tunnel"] = tunnel
+                out.append(check)
+            elif tunnel:
+                out.append({"unit": f"edge:{n['id']}", "kind": "carrier_tunnel", **tunnel})
     return out
 
 

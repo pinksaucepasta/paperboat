@@ -236,7 +236,7 @@ class WindowsDevice(Device):
             self.installed()
         return result
 
-    def pair(self, name, token, timeout=600):
+    def pair(self, name, token, timeout=600, env=None):
         """The token file pb accepts on Windows: owned by this account, only it and SYSTEM, full control, not inherited."""
         if not NAME.fullmatch(name):
             raise ValueError(f'bad machine name {name!r}')
@@ -249,7 +249,7 @@ class WindowsDevice(Device):
                        '$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, "FullControl", "Allow")) }; '
                        '[IO.File]::SetAccessControl($f, $acl); $f', timeout=90, input=token).ok().stdout.strip()
         try:
-            done = self.pb('pair', '--enrollment-token-file', path, '--name', name, '--json', timeout=timeout)
+            done = self.pb('pair', '--enrollment-token-file', path, '--name', name, '--json', timeout=timeout, env=env)
         finally:
             self.sh(f'Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath {ps_quote(path)}')
         if done.code == 0:
