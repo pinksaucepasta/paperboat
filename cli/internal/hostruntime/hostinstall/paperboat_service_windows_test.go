@@ -3,8 +3,10 @@
 package hostinstall
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,7 +15,6 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc/mgr"
@@ -170,7 +171,7 @@ func TestInstallRequestValidation(t *testing.T) {
 		"system":                func(r *InstallRequest) { r.UserSID = "S-1-5-18" },
 		"local service":         func(r *InstallRequest) { r.UserSID = "S-1-5-19" },
 		"admins group":          func(r *InstallRequest) { r.UserSID = "S-1-5-32-544" },
-		"source without digest": func(r *InstallRequest) { r.Source = `C:\Users\ana\Downloads\pb.exe` },
+		"digest without length": func(r *InstallRequest) { r.SourceSHA256 = strings.Repeat("a", 64) },
 	} {
 		request := good
 		mutate(&request)
@@ -299,7 +300,11 @@ func TestInstalledBinaryAdmitsEveryLocalUserToReadAndRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := dir + `\pb.exe`
-	if err := installWindowsBinary(source, target, 0, ""); err != nil {
+	staged, err := stageWindowsBinary(pinTestFile(t, source), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := commitWindowsBinary(staged, target); err != nil {
 		t.Fatal(err)
 	}
 	descriptor, err := windows.GetNamedSecurityInfo(target, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
@@ -329,28 +334,87 @@ func TestInstalledBinaryAdmitsEveryLocalUserToReadAndRun(t *testing.T) {
 	}
 }
 
-// A pb.exe swapped in after the caller verified it (its folder is the user's) is refused: the staged copy in the
-// protected bin folder must match the verified digest, and target is never replaced.
-func TestInstallWindowsBinaryRefusesASwappedSource(t *testing.T) {
+// pinTestFile pins a file that is not the running image, as pinExecutable does after its identity check.
+func pinTestFile(t *testing.T, path string) pinnedExecutable {
+	t.Helper()
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned := pinnedExecutable{path: path, file: file}
+	t.Cleanup(pinned.close)
+	if pinned.length, pinned.sha256, err = pinned.copyTo(io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	return pinned
+}
+
+// The staged copy must hash to the pinned digest: a mismatch stages nothing and never touches target.
+func TestStageWindowsBinaryRefusesBytesThatAreNotThePinnedDigest(t *testing.T) {
 	dir := t.TempDir()
 	source, target := filepath.Join(dir, "source.exe"), filepath.Join(dir, "bin", "pb.exe")
 	if err := os.WriteFile(source, []byte("MZ verified"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	length, sum, err := installsource.Digest(source)
+	pinned := pinTestFile(t, source)
+	pinned.sha256 = strings.Repeat("0", 64)
+	if staged, err := stageWindowsBinary(pinned, target); err == nil {
+		t.Fatalf("bytes that are not the pinned digest were staged at %s", staged)
+	}
+	for _, path := range []string{target, target + ".new"} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s was written: %v", path, err)
+		}
+	}
+}
+
+// Nothing is opened by path after the pin: a junction in the pinned path repointed to another folder afterwards does
+// not change what is staged.
+func TestStageWindowsBinaryCopiesThePinnedFileNotThePath(t *testing.T) {
+	dir := t.TempDir()
+	verified, other, link := filepath.Join(dir, "verified"), filepath.Join(dir, "other"), filepath.Join(dir, "link")
+	for folder, content := range map[string]string{verified: "MZ verified", other: "MZ swapped!"} {
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, "pb.exe"), []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	junction := func(target string) {
+		t.Helper()
+		if output, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+			t.Fatalf("mklink: %v %s", err, output)
+		}
+	}
+	junction(verified)
+	pinned := pinTestFile(t, filepath.Join(link, "pb.exe"))
+	if err := os.Remove(link); err != nil { // removes the junction itself, not its target
+		t.Fatal(err)
+	}
+	junction(other)
+	target := filepath.Join(dir, "bin", "pb.exe")
+	staged, err := stageWindowsBinary(pinned, target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(source, []byte("MZ swapped!"), 0o755); err != nil { // same length, other bytes
+	if got, err := os.ReadFile(staged); err != nil || string(got) != "MZ verified" {
+		t.Fatalf("staged %q (%v), want the pinned file's bytes", got, err)
+	}
+}
+
+// InstallService installs only the pinned image it runs from, and refuses before touching the service when that
+// image is not the one the caller verified (pb install / pb login pass their digest).
+func TestInstallServiceRefusesAnImageThatIsNotTheVerifiedOne(t *testing.T) {
+	if allowed, err := checkAdministrator(); err != nil {
 		t.Fatal(err)
+	} else if !allowed {
+		t.Skip("elevated Windows runner required")
 	}
-	if err := installWindowsBinary(source, target, length, sum); err == nil {
-		t.Fatal("a swapped source was installed")
-	}
-	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("target was written: %v", err)
-	}
-	if _, err := os.Stat(target + ".new"); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the staged copy was left behind: %v", err)
+	request := InstallRequest{User: "ana", UserSID: testSID, ControlURL: "https://control.example",
+		SourceLength: 1, SourceSHA256: strings.Repeat("0", 64)}
+	err := InstallService(context.Background(), request)
+	if err == nil || !strings.Contains(err.Error(), "changed after pb verified it") {
+		t.Fatalf("InstallService with another digest = %v", err)
 	}
 }

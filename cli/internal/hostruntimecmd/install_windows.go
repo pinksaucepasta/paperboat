@@ -2,7 +2,7 @@
 
 package hostruntimecmd
 
-// `pb install` and `pb update` with a supplied executable on Windows: the one-service install
+// `pb install` (and pb login's install) on Windows: the one-service install
 // (hostinstall.InstallService) in an elevated pb. An unelevated pb re-runs itself through UAC, as pairing does.
 
 import (
@@ -26,20 +26,16 @@ var windowsReadInstall = statedir.ReadInstall
 // InstallRunningBinary installs this executable. controlURL is the selected server (pb --server); empty uses the
 // configured one.
 func InstallRunningBinary(ctx context.Context, executable string, source installsource.Source, controlURL string) (string, error) {
-	return installWindows(ctx, executable, source, false, controlURL)
+	return installWindows(ctx, executable, source, controlURL)
 }
 
-// InstallUpdateSource installs a supplied executable over the installation. Offline bundles are the updater's.
-func InstallUpdateSource(ctx context.Context, executable string, source installsource.Source, bundlePath string, force bool, controlURL string) (string, error) {
-	if bundlePath != "" {
-		return "", runtimeFailure("offline update bundles are applied by the Paperboat service; run pb update without --bundle", hostinstall.ErrInvalidRequest)
-	}
-	source.Distribution = installsource.Custom
-	source.AutomaticUpdates = false
-	return installWindows(ctx, executable, source, force, controlURL)
+// InstallUpdateSource refuses: on Windows the Paperboat service installs updates, and the elevated installer copies
+// only the pb.exe it runs from (hostinstall.InstallService).
+func InstallUpdateSource(context.Context, string, installsource.Source, string, bool, string) (string, error) {
+	return "", runtimeFailure("updates on Windows are installed by the Paperboat service; run pb update, or pb update --from <file>", hostinstall.ErrInvalidRequest)
 }
 
-func installWindows(ctx context.Context, executable string, source installsource.Source, force bool, controlURL string) (string, error) {
+func installWindows(ctx context.Context, executable string, source installsource.Source, controlURL string) (string, error) {
 	if ctx == nil {
 		return "", hostinstall.ErrInvalidRequest
 	}
@@ -47,7 +43,7 @@ func installWindows(ctx context.Context, executable string, source installsource
 		return "", err
 	}
 	installed, _ := InheritedInstallServer()
-	if alreadyCurrent(ctx, source, force, "", controlURL, installed) {
+	if alreadyCurrent(ctx, source, false, "", controlURL, installed) {
 		return hostinstall.WindowsBinaryPath(), nil // the same build runs and is healthy: nothing changes, nothing restarts
 	}
 	if !windowsProcessElevated() {
@@ -69,7 +65,7 @@ func installWindows(ctx context.Context, executable string, source installsource
 		return "", err
 	}
 	request := hostinstall.InstallRequest{User: account, UserSID: sid, Home: home, ControlURL: strings.TrimRight(server, "/"),
-		Source: executable, SourceLength: source.Length, SourceSHA256: source.SHA256}
+		SourceLength: source.Length, SourceSHA256: source.SHA256}
 	step := newPairStep(os.Stderr, "Installing the Paperboat service...")
 	step.spin()
 	err = windowsInstallService(ctx, request)

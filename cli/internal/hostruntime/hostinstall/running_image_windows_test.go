@@ -31,6 +31,7 @@ func TestPinRunningImageRefusesASwappedExecutable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Logf("pinned %s, mapped image %s, TEMP %s", pinned.path, image, os.Getenv("TEMP")) // 8.3 names show here
 	swapped := filepath.Join(t.TempDir(), "pb.exe")
 	if err := os.WriteFile(swapped, []byte("MZ swapped"), 0o755); err != nil {
 		t.Fatal(err)

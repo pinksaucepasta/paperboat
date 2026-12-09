@@ -3,8 +3,11 @@
 package hostinstall
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"unsafe"
 
@@ -14,19 +17,20 @@ import (
 
 var procGetMappedFileName = windows.NewLazySystemDLL("kernel32.dll").NewProc("K32GetMappedFileNameW")
 
-// pinnedExecutable is an executable held open so it cannot be written, renamed or deleted, with its digest.
+// pinnedExecutable is an executable held open so it cannot be written, renamed or deleted, with its digest. Its bytes
+// are read only through file: reopening path could reach another file (a junction in it repointed meanwhile).
 type pinnedExecutable struct {
 	path   string
+	file   *os.File
 	length int64
 	sha256 string
-	handle windows.Handle
 }
 
-func (p pinnedExecutable) close() { _ = windows.CloseHandle(p.handle) }
+func (p pinnedExecutable) close() { _ = p.file.Close() }
 
-// pinRunningImage pins this process's own pb.exe to install it (pairing): the file at its path must be the image this
-// elevated process was started from, not one swapped in there afterwards (the user's folder). The caller keeps it
-// pinned until the staged copy is verified against the digest.
+// pinRunningImage pins this process's own pb.exe to install it: the file at its path must be the image this elevated
+// process was started from, not one swapped in there afterwards (the user's folder). The caller keeps it pinned until
+// the staged copy is verified.
 func pinRunningImage() (pinnedExecutable, error) {
 	path, err := os.Executable()
 	if err != nil {
@@ -55,7 +59,7 @@ func runningImageName() (string, error) {
 }
 
 // pinExecutable opens path denying writes, renames and deletes, refuses it unless it is the same file as image (an NT
-// path, \Device\..., compared by volume and file ID: the mapped name may use 8.3 short names), and digests it.
+// path, \Device\..., compared by file ID: the mapped name may use 8.3 short names), and digests it through the handle.
 func pinExecutable(path, image string) (pinnedExecutable, error) {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
@@ -65,19 +69,47 @@ func pinExecutable(path, image string) (pinnedExecutable, error) {
 	if err != nil {
 		return pinnedExecutable{}, fmt.Errorf("open %s to install it: %w", path, err)
 	}
-	pinned := pinnedExecutable{path: path, handle: handle}
+	pinned := pinnedExecutable{path: path, file: os.NewFile(uintptr(handle), path)}
 	if same, err := sameWindowsFile(handle, image); err != nil || !same {
 		pinned.close()
-		return pinnedExecutable{}, errors.Join(fmt.Errorf("%s was replaced after this program started; run the pairing command again", path), err)
+		return pinnedExecutable{}, errors.Join(fmt.Errorf("%s was replaced after this program started; run the command again", path), err)
 	}
-	if pinned.length, pinned.sha256, err = installsource.Digest(path); err != nil {
+	if pinned.length, pinned.sha256, err = pinned.copyTo(io.Discard); err != nil {
 		pinned.close()
 		return pinnedExecutable{}, err
 	}
 	return pinned, nil
 }
 
-// sameWindowsFile reports whether handle is the file at the NT path image (same volume serial and file index).
+// copyTo writes the pinned bytes to w from the start and returns their length and SHA-256.
+func (p pinnedExecutable) copyTo(w io.Writer) (int64, string, error) {
+	if _, err := p.file.Seek(0, io.SeekStart); err != nil {
+		return 0, "", err
+	}
+	hash := sha256.New()
+	n, err := io.Copy(io.MultiWriter(w, hash), io.LimitReader(p.file, installsource.MaxBytes+1))
+	if err != nil {
+		return 0, "", fmt.Errorf("read %s: %w", p.path, err)
+	}
+	if n < 1 || n > installsource.MaxBytes {
+		return 0, "", installsource.ErrInvalid
+	}
+	return n, hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+// fileIDInfo is FILE_ID_INFO: the volume serial and 128-bit file ID that name one file (ReFS IDs need all 128 bits).
+type fileIDInfo struct {
+	VolumeSerialNumber uint64
+	FileID             [16]byte
+}
+
+func windowsFileID(handle windows.Handle) (fileIDInfo, error) {
+	var info fileIDInfo
+	err := windows.GetFileInformationByHandleEx(handle, windows.FileIdInfo, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
+	return info, err
+}
+
+// sameWindowsFile reports whether handle is the file at the NT path image (same FILE_ID_INFO).
 func sameWindowsFile(handle windows.Handle, image string) (bool, error) {
 	other, err := windows.CreateFile(windows.StringToUTF16Ptr(`\\?\GLOBALROOT`+image), windows.FILE_READ_ATTRIBUTES,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
@@ -85,9 +117,10 @@ func sameWindowsFile(handle windows.Handle, image string) (bool, error) {
 		return false, err
 	}
 	defer windows.CloseHandle(other)
-	var a, b windows.ByHandleFileInformation
-	if err := errors.Join(windows.GetFileInformationByHandle(handle, &a), windows.GetFileInformationByHandle(other, &b)); err != nil {
+	a, errA := windowsFileID(handle)
+	b, errB := windowsFileID(other)
+	if err := errors.Join(errA, errB); err != nil {
 		return false, err
 	}
-	return a.VolumeSerialNumber == b.VolumeSerialNumber && a.FileIndexHigh == b.FileIndexHigh && a.FileIndexLow == b.FileIndexLow, nil
+	return a == b, nil
 }

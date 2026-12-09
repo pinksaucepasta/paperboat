@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,7 +19,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"golang.org/x/sys/windows"
@@ -101,10 +99,9 @@ type InstallRequest struct {
 	UserSID    string
 	Home       string
 	ControlURL string
-	// Source is the pb.exe to install (the running binary, pinned, when empty), SourceLength and SourceSHA256 its verified
-	// digest (installsource.Source): the staged copy must match it, so a file swapped in after the caller verified
-	// it is never installed. A Source needs its digest.
-	Source       string
+	// The installer copies only the pb.exe it runs from, pinned. SourceLength and SourceSHA256, when set, are the
+	// digest the caller verified of it (installsource.Source): the pinned file must match, so a file swapped in
+	// after the caller verified it is never installed.
 	SourceLength int64
 	SourceSHA256 string
 	// EnrollmentCredential is the one-shot dashboard enrollment token of a pairing. The installer hands it to
@@ -131,7 +128,7 @@ func validateInstallRequest(request InstallRequest) error {
 	if len(request.EnrollmentCredential) > maxWindowsEnrollment || strings.ContainsAny(request.EnrollmentCredential, "\x00\r\n\t ") || len(request.MachineID) > 256 || strings.ContainsAny(request.MachineID, "\x00\r\n") {
 		return fmt.Errorf("%w: the enrollment token is invalid", ErrInvalidRequest)
 	}
-	if request.Source != "" && (request.SourceLength < 1 || len(request.SourceSHA256) != 64) {
+	if request.SourceSHA256 != "" && (request.SourceLength < 1 || len(request.SourceSHA256) != 64) {
 		return fmt.Errorf("%w: the executable to install has no verified digest", ErrInvalidRequest)
 	}
 	if request.Home != "" && (!filepath.IsAbs(request.Home) || strings.ContainsAny(request.Home, "\x00\r\n")) {
@@ -162,29 +159,33 @@ func InstallService(ctx context.Context, request InstallRequest) error {
 	if err := validateInstallRequest(request); err != nil {
 		return err
 	}
-	source, length, sum := request.Source, request.SourceLength, request.SourceSHA256
-	if source == "" {
-		image, err := pinRunningImage()
-		if err != nil {
-			return err
-		}
-		defer image.close()
-		source, length, sum = image.path, image.length, image.sha256
+	image, err := pinRunningImage()
+	if err != nil {
+		return err
+	}
+	defer image.close()
+	if request.SourceSHA256 != "" && (image.length != request.SourceLength || image.sha256 != request.SourceSHA256) {
+		return fmt.Errorf("%s changed after pb verified it; run the command again", image.path)
 	}
 	manager, err := mgr.Connect()
 	if err != nil {
 		return fmt.Errorf("opening the Windows service manager: %w", err)
 	}
 	defer manager.Disconnect()
-	// Replacing the binary of a running service: stop it first (an install over an install).
-	if err := stopWindowsServiceIfRunning(ctx, manager, WindowsServiceName); err != nil {
-		return err
-	}
 	if err := prepareWindowsBinaryDir(); err != nil {
 		return err
 	}
-	if err := installWindowsBinary(source, WindowsBinaryPath(), length, sum); err != nil {
+	staged, err := stageWindowsBinary(image, WindowsBinaryPath())
+	if err != nil {
 		return fmt.Errorf("installing pb.exe: %w", err)
+	}
+	// Replacing the binary of a running service (an install over an install): stopped only once the new one is
+	// staged and verified, so a failed copy leaves it running.
+	if err := stopWindowsServiceIfRunning(ctx, manager, WindowsServiceName); err != nil {
+		return errors.Join(err, removeStaged(staged))
+	}
+	if err := commitWindowsBinary(staged, WindowsBinaryPath()); err != nil {
+		return fmt.Errorf("installing pb.exe: %w", errors.Join(err, removeStaged(staged)))
 	}
 	// The directories are protected (and their owners checked) before the record is written into them.
 	record := installRecord(request, time.Now())
@@ -211,39 +212,49 @@ func InstallService(ctx context.Context, request InstallRequest) error {
 	return waitWindowsHostReady(ctx, windowsReadyTimeout)
 }
 
-// installWindowsBinary copies source to target through a staged file beside target (in the protected bin folder).
-// With a digest, the staged copy must match it before it replaces target.
-func installWindowsBinary(source, target string, length int64, sha256 string) error {
-	if strings.EqualFold(filepath.Clean(source), filepath.Clean(target)) {
-		return nil
+// stageWindowsBinary copies the pinned pb.exe to target+".new" (in the protected bin folder) and returns that path,
+// or "" when the pinned file is target itself. The copy's bytes must hash to the pinned digest.
+func stageWindowsBinary(source pinnedExecutable, target string) (string, error) {
+	if strings.EqualFold(filepath.Clean(source.path), filepath.Clean(target)) {
+		return "", nil
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		return err
+		return "", err
 	}
-	in, err := os.Open(source)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
 	staged := target + ".new"
 	_ = os.Remove(staged)
 	out, err := os.OpenFile(staged, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o755)
 	if err != nil {
+		return "", err
+	}
+	length, sum, err := source.copyTo(out)
+	if err == nil && (length != source.length || sum != source.sha256) {
+		err = fmt.Errorf("the copied pb.exe is not the verified one (was %s changed during the install?)", source.path)
+	}
+	if err == nil {
+		err = out.Sync()
+	}
+	if err = errors.Join(err, out.Close()); err != nil {
+		return "", errors.Join(err, os.Remove(staged))
+	}
+	return staged, nil
+}
+
+// removeStaged deletes a staged copy that will not be installed.
+func removeStaged(staged string) error {
+	if staged == "" {
+		return nil
+	}
+	if err := os.Remove(staged); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if _, err := io.Copy(out, in); err != nil {
-		return errors.Join(err, out.Close(), os.Remove(staged))
-	}
-	if err := out.Sync(); err != nil {
-		return errors.Join(err, out.Close(), os.Remove(staged))
-	}
-	if err := out.Close(); err != nil {
-		return errors.Join(err, os.Remove(staged))
-	}
-	if sha256 != "" {
-		if err := installsource.VerifyDigest(staged, length, sha256); err != nil {
-			return errors.Join(fmt.Errorf("the copied pb.exe is not the verified one (was %s replaced during the install?): %w", source, err), os.Remove(staged))
-		}
+	return nil
+}
+
+// commitWindowsBinary moves the staged copy over target ("" leaves target as it is) and takes its ownership.
+func commitWindowsBinary(staged, target string) error {
+	if staged == "" {
+		return nil
 	}
 	if err := windows.MoveFileEx(windows.StringToUTF16Ptr(staged), windows.StringToUTF16Ptr(target), windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH); err != nil {
 		return err
