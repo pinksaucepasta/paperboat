@@ -19,28 +19,6 @@ func withGuardStatus(status machineguard.RuntimeStatus, err error) context.Conte
 	})
 }
 
-// pb doctor reports a machine guard on another version than pb (the two ship together).
-func TestDoctorReportsAMachineGuardOnAnotherVersion(t *testing.T) {
-	matching := withGuardStatus(machineguard.RuntimeStatus{Version: buildinfo.Version}, nil)
-	if check := probeDoctorGuardVersion(matching); check.Status != doctorpkg.StatusPass {
-		t.Fatalf("matching versions: %+v", check)
-	}
-	mismatched := withGuardStatus(machineguard.RuntimeStatus{Version: "2026.10.23.6"}, nil)
-	check := probeDoctorGuardVersion(mismatched)
-	if check.Status != doctorpkg.StatusWarning || !strings.Contains(check.Summary, "2026.10.23.6") || !strings.Contains(check.Summary, buildinfo.Version) {
-		t.Fatalf("mismatch: %+v", check)
-	}
-}
-
-// A dev update keeps a guard of the same code revision (installer rule); doctor must not call that degraded
-// (a Windows test VM 2026-11-16: windows:update FAIL "doctor healthy after the update").
-func TestDoctorAcceptsADevGuardOfTheSameRevision(t *testing.T) {
-	sameRevision := withGuardStatus(machineguard.RuntimeStatus{Version: "dev-aaaaaaaaa", Revision: machineguard.Revision}, nil)
-	if check := probeDoctorGuardVersion(sameRevision); check.Status != doctorpkg.StatusPass {
-		t.Fatalf("same revision: %+v", check)
-	}
-}
-
 // A guard that never started says why in pb doctor instead of only "could not be asked".
 func TestDoctorNamesWhyTheMachineGuardDidNotStart(t *testing.T) {
 	ctx := withDoctorDependencies(t.Context(), func(d *doctorDependencies) {

@@ -29,6 +29,18 @@ func RunInProcess(ctx context.Context, cfg Config) error {
 	if err := failClosed(ctx); err != nil {
 		return fmt.Errorf("machine guard: load the fail-closed rules: %w", err)
 	}
+	if cfg.BrowserDomain == "" && cfg.ControlURL != "" {
+		// A restart reuses the recorded domain: no network call before the socket opens.
+		domains, err := loadBrowserDomains(cfg.StateDir)
+		if err == nil && domains.Default == "" {
+			discoverCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			cfg.BrowserDomain, err = discoverDomain(discoverCtx, cfg.ControlURL)
+			cancel()
+		}
+		if err != nil {
+			return fmt.Errorf("machine guard: local access domain: %w", err)
+		}
+	}
 	err := serveInProcess(ctx, cfg)
 	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
@@ -39,4 +51,5 @@ func RunInProcess(ctx context.Context, cfg Config) error {
 var (
 	serveInProcess = Serve
 	failClosed     = FailClosed
+	discoverDomain = DiscoverBrowserDomain
 )
