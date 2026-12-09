@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 )
 
@@ -20,7 +20,7 @@ type WindowsAuthorizedKeys struct {
 }
 
 func NewWindowsAuthorizedKeys() (*WindowsAuthorizedKeys, error) {
-	return newWindowsAuthorizedKeys(filepath.Join(hostinstall.WindowsProgramDataRoot(), "ssh"))
+	return newWindowsAuthorizedKeys(filepath.Join(statedir.Base(), "ssh"))
 }
 
 func newWindowsAuthorizedKeys(stateRoot string) (*WindowsAuthorizedKeys, error) {

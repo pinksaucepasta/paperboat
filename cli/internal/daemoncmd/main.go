@@ -106,7 +106,6 @@ func NewCommand() *cobra.Command {
 	root.AddCommand(sessionsChildCommand())
 	root.AddCommand(userDirCommand())
 	root.AddCommand(bootstrapRuntimeCommand())
-	root.AddCommand(activatorRuntimeCommand())
 	root.AddCommand(windowsSSHDServiceCommand())
 	root.AddCommand(windowsSSHGenerationCommand())
 	root.AddCommand(consoleModeQueryCommand())
@@ -220,16 +219,6 @@ func withServerFlag(command *cobra.Command, args []string) []string {
 func bootstrapRuntimeCommand() *cobra.Command {
 	return &cobra.Command{Use: "__runtime-bootstrap", Hidden: true, DisableFlagParsing: true, RunE: func(command *cobra.Command, args []string) error {
 		code := hostruntimecmd.Execute(command.Context(), append([]string{"bootstrap"}, withServerFlag(command, args)...), command.InOrStdin(), command.OutOrStdout(), command.ErrOrStderr())
-		if code != 0 {
-			return exitCodeError{code: code}
-		}
-		return nil
-	}, SilenceUsage: true, SilenceErrors: true}
-}
-
-func activatorRuntimeCommand() *cobra.Command {
-	return &cobra.Command{Use: "__runtime-activate", Hidden: true, DisableFlagParsing: true, RunE: func(command *cobra.Command, args []string) error {
-		code := hostruntimecmd.Execute(command.Context(), append([]string{"activate"}, args...), command.InOrStdin(), command.OutOrStdout(), command.ErrOrStderr())
 		if code != 0 {
 			return exitCodeError{code: code}
 		}

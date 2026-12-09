@@ -6,69 +6,26 @@ import (
 	"context"
 	"errors"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
-	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
-// requireSystemService is never reached on Windows: manageWindowsConfigService handles every change.
+// Config sync runs inside the host child (P3); there is no PaperboatRuntimeConfig service any more (P6).
+// TODO(l9-p4): drop the config-service actions and doctor row from cmd/pb.
+
 func requireSystemService(context.Context) error { return nil }
 
-// manageWindowsConfigService uses the same protected elevation bridge as install.
-func manageWindowsConfigService(ctx context.Context, stateRoot string, install bool) (bool, error) {
-	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
-	if err != nil {
-		return true, err
-	}
-	owner := user.User.Sid.String()
-	config, err := hostinstall.LoadWindowsRuntimeConfig()
-	if err != nil {
-		return true, err
-	}
-	if stateRoot != config.StateRoot || !ownerSIDMatches(config.OwnerSID) {
-		return true, errors.New("Paperboat Windows config sync must be managed by the enrolled owner")
-	}
-	definition, err := hostinstall.WindowsConfigServiceDefinition(owner)
-	if err != nil {
-		return true, err
-	}
-	if install && windowsConfigServiceStatus() == "active" {
-		// Re-applies run unelevated from the daemon; a running service needs nothing.
-		return true, nil
-	}
-	if elevation.IsCurrentProcessElevated() {
-		// The bridge cannot break away from an OpenSSH session's job; an
-		// elevated pb needs no bridge.
-		return true, hostinstall.ManageWindowsConfigService(ctx, owner, install)
-	}
-	action := elevation.ActionConfigRemove
-	if install {
-		action = elevation.ActionConfigInstall
-	}
-	return true, elevation.RunRuntimeService(ctx, definition.Executable, action, nil)
-}
-
-func ownerSIDMatches(ownerSID string) bool {
-	want, err := windows.StringToSid(ownerSID)
-	if err != nil || want == nil || !want.IsValid() {
-		return false
-	}
-	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
-	return err == nil && user != nil && user.User.Sid != nil && user.User.Sid.Equals(want)
-}
+func manageWindowsConfigService(context.Context, string, bool) (bool, error) { return false, nil }
 
 func windowsConfigServiceStatus() string {
-	// Status queries must work in the enrolled user's non-elevated terminal.
-	// mgr.Connect/OpenService request ALL_ACCESS even for a read-only query.
 	handle, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
 		return "unavailable"
 	}
 	manager := &mgr.Mgr{Handle: handle}
 	defer manager.Disconnect()
-	return windowsServiceState(manager, "PaperboatRuntimeConfig")
+	return windowsServiceState(manager, "Paperboat")
 }
 
 // windowsServiceState is not_installed, installed_inactive, active, invalid or unavailable for serviceName,
