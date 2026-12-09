@@ -114,6 +114,16 @@ func TestPostgresRecordingKinds(t *testing.T) {
 		t.Fatalf("page of generation 2 = %+v, %v", l, err)
 	}
 
+	// A deleted recording never archived lists no command (it cannot be replayed); an archived one keeps it.
+	apply(recording.KindDeleted, recording.Report{RecordingID: laterID, Reason: recording.ReasonRetention})
+	if l, err := f.s.List(f.ctx, f.member, f.team, Filter{Kind: recording.KindExec, Limit: 1}); err != nil || l.Recordings[0].ID != laterID ||
+		l.Recordings[0].State != recording.StateDeleted || l.Recordings[0].CommandSealed != nil {
+		t.Fatalf("deleted exec = %+v, %v", l, err)
+	}
+	var stored bool
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT command_sealed IS NULL FROM paperboat.session_recordings WHERE id=$1`, laterID).Scan(&stored); err != nil || !stored {
+		t.Fatalf("a deleted, unarchived recording kept its sealed command: %v", err)
+	}
 	out, err := f.s.Replay(f.ctx, f.member, execID, f.native())
 	if err != nil {
 		t.Fatal(err)

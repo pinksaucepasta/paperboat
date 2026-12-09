@@ -48,7 +48,8 @@ func ApplyReportTx(ctx context.Context, tx *db.Tx, machineID, event string, r re
  WHERE id = $1 AND machine_id = $2 AND state = 'recording'`, r.RecordingID, machineID, r.EndedAt, r.Reason, r.Bytes, r.Segments, nonNil(r.Accounts), r.ExitCode)
 		return err
 	case recording.KindDeleted:
-		_, err := tx.Exec(ctx, `UPDATE session_recordings SET state = 'deleted', deleted_at = now() WHERE id = $1 AND machine_id = $2 AND state <> 'deleted'`, r.RecordingID, machineID)
+		_, err := tx.Exec(ctx, `UPDATE session_recordings SET state = 'deleted', deleted_at = now(),
+ command_sealed = CASE WHEN archived_segments > 0 THEN command_sealed END WHERE id = $1 AND machine_id = $2 AND state <> 'deleted'`, r.RecordingID, machineID)
 		return err
 	}
 	return recording.ErrInvalidReport

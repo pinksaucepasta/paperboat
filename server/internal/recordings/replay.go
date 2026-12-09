@@ -74,7 +74,8 @@ func (s *Service) List(ctx context.Context, account, workspace string, f Filter)
 				return err
 			}
 			// Owners and admins list every recording but open a command only where they may replay (authorizeTx).
-			if !isPersonalScope(team) && !slices.Contains(viewable, r.MachineID) {
+			// A deleted recording is replayable only from its archive (authorizeTx), so is its command.
+			if !isPersonalScope(team) && !slices.Contains(viewable, r.MachineID) || r.State == recording.StateDeleted && r.ArchivedSegments == 0 {
 				r.CommandSealed = nil
 			}
 			out.Recordings = append(out.Recordings, r)
