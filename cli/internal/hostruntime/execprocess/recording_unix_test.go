@@ -14,7 +14,7 @@ import (
 
 func TestRecordedPTYExecHasItsSizeAndKeepsLineEnds(t *testing.T) {
 	manager, service, team, root := recordedManager(t)
-	execution, _, err := manager.Start(WithRecording(context.Background(), recordRequest(team)), Request{OperationID: "op_pty", Argv: []string{"/bin/sh", "-c", "printf 'tty\\n'; exit 0"}, CWD: root, PTY: true, Dimensions: pty.Dimensions{Columns: 100, Rows: 30}})
+	execution, _, err := manager.Start(WithRecording(context.Background(), recordRequest(team)), Request{OperationID: "operation_pty", Argv: []string{"/bin/sh", "-c", "printf 'tty\\n'; exit 0"}, CWD: root, PTY: true, Dimensions: pty.Dimensions{Columns: 100, Rows: 30}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestRecordedPTYExecHasItsSizeAndKeepsLineEnds(t *testing.T) {
 
 func TestStoppedExecRecordingLeavesTheCommandRunning(t *testing.T) {
 	manager, service, team, root := recordedManager(t)
-	execution, _, err := manager.Start(WithRecording(context.Background(), recordRequest(team)), Request{OperationID: "op_long", Argv: []string{"/bin/sh", "-c", "echo before; read line; echo after"}, CWD: root})
+	execution, _, err := manager.Start(WithRecording(context.Background(), recordRequest(team)), Request{OperationID: "operation_long", Argv: []string{"/bin/sh", "-c", "echo before; read line; echo after"}, CWD: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestStoppedExecRecordingLeavesTheCommandRunning(t *testing.T) {
 	for execution.Snapshot().State != StateRunning && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if err := manager.StopRecording("op_long"); err != nil {
+	if err := manager.StopRecording("operation_long"); err != nil {
 		t.Fatal(err)
 	}
 	meta := onlyRecording(t, service)
@@ -49,9 +49,7 @@ func TestStoppedExecRecordingLeavesTheCommandRunning(t *testing.T) {
 	if state := execution.Snapshot().State; state != StateRunning {
 		t.Fatalf("the command is %s", state)
 	}
-	if _, err := execution.Write([]byte("go\n")); err != nil {
-		t.Fatal(err)
-	}
+	writeInput(t, execution, "go\n")
 	waitCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if snapshot, err := execution.Wait(waitCtx); err != nil || snapshot.Result == nil || snapshot.Result.Code != 0 {
@@ -60,7 +58,7 @@ func TestStoppedExecRecordingLeavesTheCommandRunning(t *testing.T) {
 	if text := replayExec(t, service, team, onlyRecording(t, service)); strings.Contains(text, "after") || strings.Contains(text, "exited") {
 		t.Fatalf("recorded after its stop:\n%s", text)
 	}
-	if err := manager.StopRecording("op_long"); err != recordings.ErrNotRecording {
+	if err := manager.StopRecording("operation_long"); err != recordings.ErrNotRecording {
 		t.Fatalf("second stop: %v", err)
 	}
 }

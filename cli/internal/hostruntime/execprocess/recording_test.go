@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ecdh"
 	"crypto/rand"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -83,6 +84,29 @@ func replayExec(t *testing.T, service *recordings.Service, team *ecdh.PrivateKey
 	return out.String()
 }
 
+// writeInput and closeInput retry until the process exists: it starts asynchronously.
+func writeInput(t *testing.T, execution ExecutionService, data string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for _, err := execution.Write([]byte(data)); err != nil; _, err = execution.Write([]byte(data)) {
+		if !errors.Is(err, ErrInvalid) || time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func closeInput(t *testing.T, execution ExecutionService) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for err := execution.CloseInput(); err != nil; err = execution.CloseInput() {
+		if !errors.Is(err, ErrInvalid) || time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func onlyRecording(t *testing.T, service *recordings.Service) recordings.Meta {
 	t.Helper()
 	metas, err := service.List()
@@ -94,7 +118,7 @@ func onlyRecording(t *testing.T, service *recordings.Service) recordings.Meta {
 
 func TestRecordedExecHoldsOutputAndExitNeverInput(t *testing.T) {
 	manager, service, team, root := recordedManager(t)
-	request := Request{OperationID: "op_recorded", Argv: stdinOutputExitArgv(), CWD: root}
+	request := Request{OperationID: "operation_recorded", Argv: stdinOutputExitArgv(), CWD: root}
 	ctx := WithRecording(context.Background(), recordRequest(team))
 	execution, replay, err := manager.Start(ctx, request)
 	if err != nil || replay {
@@ -104,12 +128,8 @@ func TestRecordedExecHoldsOutputAndExitNeverInput(t *testing.T) {
 	if state == nil || state.Trigger != wire.TriggerManual || state.StartedBy != "acct_a" || !state.Valid() {
 		t.Fatalf("snapshot recording %+v", state)
 	}
-	if _, err := execution.Write([]byte("SECRET-INPUT\n")); err != nil {
-		t.Fatal(err)
-	}
-	if err := execution.CloseInput(); err != nil {
-		t.Fatal(err)
-	}
+	writeInput(t, execution, "SECRET-INPUT\n")
+	closeInput(t, execution)
 	waitCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	snapshot, err := execution.Wait(waitCtx)
@@ -136,11 +156,11 @@ func TestRecordedExecHoldsOutputAndExitNeverInput(t *testing.T) {
 
 func TestUnrecordedExecMakesNoRecording(t *testing.T) {
 	manager, service, _, root := recordedManager(t)
-	execution, _, err := manager.Start(context.Background(), Request{OperationID: "op_plain", Argv: stdinOutputExitArgv(), CWD: root})
+	execution, _, err := manager.Start(context.Background(), Request{OperationID: "operation_plain", Argv: stdinOutputExitArgv(), CWD: root})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = execution.CloseInput()
+	closeInput(t, execution)
 	waitCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if snapshot, err := execution.Wait(waitCtx); err != nil || snapshot.Recording != nil {
@@ -159,7 +179,7 @@ func TestAskedRecordingThatCannotStartDoesNotRunTheCommand(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		argv = []string{filepath.Join(os.Getenv("WINDIR"), "System32", "cmd.exe"), "/c", "type nul > " + marker}
 	}
-	execution, _, err := manager.Start(WithRecording(context.Background(), request), Request{OperationID: "op_bad", Argv: argv, CWD: root})
+	execution, _, err := manager.Start(WithRecording(context.Background(), request), Request{OperationID: "operation_bad", Argv: argv, CWD: root})
 	if err != nil {
 		t.Fatal(err)
 	}
