@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
@@ -115,28 +114,6 @@ func TestUpdateOnAFullDiskNamesTheDiskAndNothingChanged(t *testing.T) {
 	result := classifyCLIJSONError(err)
 	if result.Code != "insufficient_disk_space" || result.StateChanged != false || result.Retryable || !strings.Contains(result.Recovery, "Free disk space") {
 		t.Fatalf("json = %+v", result)
-	}
-}
-
-// F14-03 (Windows device, full system disk): the copy of the update into the temporary directory failed with the
-// disk-full error and was reported as "the update cannot be read".
-func TestUpdateStagingOnAFullDiskIsReportedAsDiskFullNotUnreadable(t *testing.T) {
-	staging := &os.PathError{Op: "write", Path: "input", Err: syscall.ENOSPC}
-	err := stagingFailure(fmt.Errorf("manual input could not be staged: %w", staging), errors.New("unreadable"))
-	failure := classifyCommandFailure(err)
-	message := commandFailureMessage(err, failure)
-	if !strings.Contains(message, "not enough free disk space") || strings.Contains(message, "cannot be read") {
-		t.Fatalf("message = %q", message)
-	}
-	if result := classifyCLIJSONError(err); result.Code != "insufficient_disk_space" || result.StateChanged != false {
-		t.Fatalf("json = %+v", result)
-	}
-	mkdir := stagingFailure(&os.PathError{Op: "mkdir", Path: "/tmp/paperboat-update-1", Err: syscall.ENOSPC}, errors.New("unreadable"))
-	if mkdir != hostinstall.ErrInsufficientSpace {
-		t.Fatalf("a full disk while creating the staging directory was reported as %v", mkdir)
-	}
-	if other := stagingFailure(errors.New("not an executable"), errors.New("unreadable")); other.Error() != "unreadable" {
-		t.Fatal("an unrelated failure was taken for a full disk")
 	}
 }
 

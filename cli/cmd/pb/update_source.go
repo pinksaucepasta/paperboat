@@ -14,11 +14,9 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
-	"github.com/pinksaucepasta/paperboat/cli/internal/diskspace"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
@@ -26,54 +24,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/liveconnections"
 	"github.com/spf13/cobra"
 )
-
-// The protected installer authenticates bundles against its own retained TUF
-// state. Staging here grants neither official provenance nor rollback permission.
-func actionUpdateFrom(command *cobra.Command, input string, force bool) (resultErr error) {
-	approval, _ := command.Flags().GetString("approve")
-	if approval != "" {
-		return commandRejection{reason: commandRejectUpdateFlags}
-	}
-	ctx, cancel := context.WithTimeout(command.Context(), 15*time.Minute)
-	defer cancel()
-	directory, err := os.MkdirTemp("", "paperboat-update-")
-	if err != nil {
-		return stagingFailure(err, err)
-	}
-	startStagedCleanup(directory) // removes it after pb exits once no step still reads it (L46)
-	defer func() {
-		// A root step still finishing in the background (an install or rollback past pb's bound) reads the staged
-		// update after pb exits: removing it made that step fail before it restored anything (device check 11-27).
-		// startStagedCleanup's helper removes it once that step ended.
-		// A Ctrl-C likewise: on macOS it ends sudo, not the root child still reading it.
-		if !stillFinishing(resultErr) && command.Context().Err() == nil {
-			_ = os.RemoveAll(directory)
-		}
-	}()
-	staged, err := installsource.StageInput(ctx, input, directory, nil)
-	if err != nil {
-		return stagingFailure(err, commandRejection{reason: commandRejectUpdateSource, detail: err.Error()})
-	}
-	return installStaged(command, ctx, staged.Path, force)
-}
-
-// installStaged installs the staged update; tests replace it.
-var installStaged = installStagedUpdateSource
-
-// stillFinishing reports a failure whose privileged step is still running in the background.
-func stillFinishing(err error) bool {
-	var failure *hostruntimecmd.CommandFailure
-	return errors.As(err, &failure) && failure.StillFinishing()
-}
-
-// stagingFailure says "disk full" when the copy of the update into the temporary directory (or creating that directory)
-// ran out of space (F14-03), instead of telling the user the file cannot be read; any other failure is otherwise.
-func stagingFailure(err, otherwise error) error {
-	if diskspace.IsFull(err) {
-		return hostinstall.ErrInsufficientSpace
-	}
-	return otherwise
-}
 
 // updateOpenConnectionsFromFile keeps an installation from a file from silently ending open SSH
 // connections and access forwards, as the signed updater does: replacing the daemon closes them.
