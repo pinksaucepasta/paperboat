@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -192,5 +193,17 @@ func TestVerifyCASetRefusesUnknownClaimsAndHeader(t *testing.T) {
 	}
 	if _, err := Verify(context.Background(), sign(good, body), keys, caSetOptions()); err != nil {
 		t.Fatalf("hand-signed control: %v", err)
+	}
+}
+
+func TestVerifyCASetHasNoRevocationCountCap(t *testing.T) {
+	claims, private, keys := caSetFixture(t)
+	claims.RevokedKeyIDs = make([]string, 5000)
+	for n := range claims.RevokedKeyIDs {
+		claims.RevokedKeyIDs[n] = fmt.Sprintf("paperboat:user_%d:session_%d:m1", n, n)
+	}
+	got, err := Verify(context.Background(), signCASet(t, claims, private), keys, caSetOptions())
+	if err != nil || len(got.RevokedKeyIDs) != 5000 {
+		t.Fatalf("5000 revocations: %d, %v", len(got.RevokedKeyIDs), err)
 	}
 }

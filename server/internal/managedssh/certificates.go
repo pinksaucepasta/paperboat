@@ -65,11 +65,12 @@ type CertificateAuthorization struct {
 }
 
 // TrustedUserCASet is what a host trusts: the CA keys, the principal a certificate must carry, and the key IDs of
-// still-valid certificates it must refuse.
+// still-valid certificates it must refuse. Version grows with every change of keys or revocations, never goes down.
 type TrustedUserCASet struct {
 	Keys          []string
 	Principal     string
 	RevokedKeyIDs []string
+	Version       uint64
 }
 
 // MachinePrincipal is the principal a machine's CA line requires (`cert-authority,principals=`): a certificate for
@@ -171,11 +172,11 @@ func (s *Service) TrustedUserCAs(ctx context.Context, request UserCAsRequest) (T
 	if err != nil {
 		return TrustedUserCASet{}, err
 	}
-	cas, revoked, err := s.repository.UserCAs(ctx, request, candidate)
+	cas, revoked, version, err := s.repository.UserCAs(ctx, request, candidate)
 	if err != nil {
 		return TrustedUserCASet{}, err
 	}
-	set := TrustedUserCASet{Keys: make([]string, len(cas)), Principal: MachinePrincipal(request.UserMachineID), RevokedKeyIDs: revoked}
+	set := TrustedUserCASet{Keys: make([]string, len(cas)), Principal: MachinePrincipal(request.UserMachineID), RevokedKeyIDs: revoked, Version: version}
 	for index, ca := range cas {
 		set.Keys[index] = ca.PublicKey
 	}

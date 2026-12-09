@@ -94,8 +94,12 @@ func TestSQLRepositoryManagedSSHAuthorityLifecycle(t *testing.T) {
 	}
 	set, err := service.TrustedUserCAs(ctx, UserCAsRequest{ActorUserID: userA, UserMachineID: machineA, MachineGeneration: 1, Now: now})
 	trusted := set.Keys
-	if err != nil || len(trusted) != 1 || set.Principal != "pb:"+machineA || len(set.RevokedKeyIDs) != 0 {
+	if err != nil || len(trusted) != 1 || set.Principal != "pb:"+machineA || len(set.RevokedKeyIDs) != 0 || set.Version != 1 {
 		t.Fatalf("trusted=%+v error=%v", set, err)
+	}
+	// The signed set's version moves only when the set changes, and never goes down.
+	if again, err := service.TrustedUserCAs(ctx, UserCAsRequest{ActorUserID: userA, UserMachineID: machineA, MachineGeneration: 1, Now: now.Add(time.Minute)}); err != nil || again.Version != set.Version {
+		t.Fatalf("unchanged set moved version %d -> %d: %v", set.Version, again.Version, err)
 	}
 	issuedCertificate := func(value Certificate) *ssh.Certificate {
 		parsed, _, _, _, err := ssh.ParseAuthorizedKey([]byte(value.Certificate))
@@ -132,7 +136,7 @@ func TestSQLRepositoryManagedSSHAuthorityLifecycle(t *testing.T) {
 		}
 	}
 	rotated, err := service.TrustedUserCAs(ctx, UserCAsRequest{ActorUserID: userA, UserMachineID: machineA, MachineGeneration: 1, Now: now})
-	if err != nil || len(rotated.Keys) != 2 || slices.Contains(rotated.Keys, trusted[0]) {
+	if err != nil || len(rotated.Keys) != 2 || slices.Contains(rotated.Keys, trusted[0]) || rotated.Version <= set.Version {
 		t.Fatalf("after a full rotation the first CA is still trusted: %v %v", rotated, err)
 	}
 	// Revoking session A stops issuing to it and lists only A's key ID for the machine; session B of the same machine
@@ -159,6 +163,9 @@ func TestSQLRepositoryManagedSSHAuthorityLifecycle(t *testing.T) {
 	if err != nil || revoked.Principal != set.Principal || len(revoked.RevokedKeyIDs) != 1 || revoked.RevokedKeyIDs[0] != issuedCertificate(held).KeyId {
 		t.Fatalf("revoked list=%v principal %q -> %q err=%v", revoked.RevokedKeyIDs, set.Principal, revoked.Principal, err)
 	}
+	if revoked.Version <= rotated.Version {
+		t.Fatalf("revoking a key ID kept version %d (was %d)", revoked.Version, rotated.Version)
+	}
 	if slices.Contains(revoked.RevokedKeyIDs, issuedCertificate(kept).KeyId) || checkCertificate(issuedCertificate(kept), revoked.Principal, revoked.Keys, now, "127.0.0.1") != nil {
 		t.Fatal("session B's certificate stopped working when session A was revoked")
 	}
@@ -172,8 +179,8 @@ func TestSQLRepositoryManagedSSHAuthorityLifecycle(t *testing.T) {
 	}
 	// Expired holders are dropped at the next fetch: the list empties once the revoked certificates expired.
 	expired, err := service.TrustedUserCAs(ctx, UserCAsRequest{ActorUserID: userA, UserMachineID: machineA, MachineGeneration: 1, Now: now.Add(testCertificates.Validity + time.Second)})
-	if err != nil || len(expired.RevokedKeyIDs) != 0 {
-		t.Fatalf("revoked list after the certificates expired=%v err=%v", expired.RevokedKeyIDs, err)
+	if err != nil || len(expired.RevokedKeyIDs) != 0 || expired.Version <= many.Version || many.Version <= revoked.Version {
+		t.Fatalf("revoked list after the certificates expired=%v versions %d, %d err=%v", expired.RevokedKeyIDs, many.Version, expired.Version, err)
 	}
 
 	hostOne, hostTwo := publicLine(t, "ed25519"), publicLine(t, "ed25519")

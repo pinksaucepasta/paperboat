@@ -20,9 +20,9 @@ const (
 	CASetClaimType = "ssh_ca_set"
 	// MaxCASetLifetime bounds exp-iat. exp only gates accepting a new set: a host keeps its last written one offline.
 	MaxCASetLifetime = 7 * 24 * time.Hour
-	// MaxRevokedKeyIDs bounds one set's revocations; the server keeps a key ID only while its certificate is valid.
-	MaxRevokedKeyIDs   = 1024
-	MaxCASetTokenBytes = 1 << 20
+	// MaxCASetTokenBytes bounds a token read from anywhere. Revocations have no count cap (6475298dd3): the server
+	// keeps a key ID only while its certificate is valid, so 16 MiB holds about 100k of them.
+	MaxCASetTokenBytes = 16 << 20
 	maxKeyIDBytes      = 128
 )
 
@@ -67,7 +67,7 @@ type VerifyOptions struct {
 func (c CASetClaims) Check(now time.Time) error {
 	if c.Type != CASetClaimType || c.MachineID == "" || c.MachineGeneration == 0 || c.Version == 0 ||
 		c.Principal != "pb:"+c.MachineID || !ValidCAPrincipal(c.Principal) ||
-		len(c.Keys) == 0 || len(c.Keys) > MaxUserCAs || len(c.RevokedKeyIDs) > MaxRevokedKeyIDs ||
+		len(c.Keys) == 0 || len(c.Keys) > MaxUserCAs ||
 		c.IssuedAt <= 0 || c.ExpiresAt <= c.IssuedAt || c.ExpiresAt-c.IssuedAt > int64(MaxCASetLifetime/time.Second) {
 		return ErrInvalidClaims
 	}

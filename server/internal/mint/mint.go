@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/jwks"
+	"github.com/pinksaucepasta/paperboat/shared/managedssh"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
@@ -97,6 +98,19 @@ func (p *Provider) SignRelayGrant(g peernetwork.RelayGrant) (string, error) {
 		return "", fmt.Errorf("relay grant claims are invalid: %w", err)
 	}
 	return p.signClaims(peernetwork.RelayGrantType, g)
+}
+
+// SignSSHCASet signs a machine's managed SSH CA set with the active key. Its own typ and shared check
+// (managedssh.Sign) keep it from being minted as, or confused with, any other token.
+func (p *Provider) SignSSHCASet(c managedssh.CASetClaims) (string, error) {
+	if p == nil {
+		return "", errors.New("managed SSH CA set signer is not configured")
+	}
+	p.mu.RLock()
+	id := p.activeID
+	privateKey := append(ed25519.PrivateKey(nil), p.keys[id]...)
+	p.mu.RUnlock()
+	return managedssh.Sign(id, privateKey, c)
 }
 
 func validBrowserKeyDigest(value string) bool {
