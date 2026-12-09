@@ -53,8 +53,8 @@ type Outcome struct {
 	Error  string    `json:"error,omitempty"`
 }
 
-// State is OpUpdateState's result.
-type State struct {
+// Status is OpUpdateState's result.
+type Status struct {
 	Version   string   `json:"version"`
 	Previous  string   `json:"previous,omitempty"` // version kept in pb.previous, if known
 	Pending   *Pending `json:"pending,omitempty"`

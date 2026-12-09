@@ -519,7 +519,7 @@ func TestAutomaticOffOnlyChecks(t *testing.T) {
 		t.Fatalf("result %+v %v", result, err)
 	}
 	raw, _ := updater.State()
-	var state State
+	var state Status
 	if err := json.Unmarshal(raw, &state); err != nil || state.Available != newVersion || state.Automatic {
 		t.Fatalf("state %s %v", raw, err)
 	}

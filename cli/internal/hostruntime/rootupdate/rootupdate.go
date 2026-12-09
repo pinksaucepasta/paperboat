@@ -675,7 +675,7 @@ func (u *Updater) rollback(ctx context.Context, binary string, pending Pending, 
 
 // State is OpUpdateState's result.
 func (u *Updater) State() (json.RawMessage, error) {
-	state := State{Version: u.deps.Version, Supported: true}
+	state := Status{Version: u.deps.Version, Supported: true}
 	if err := u.deps.Supported(); err != nil {
 		state.Supported, state.Reason = false, err.Error()
 	}
