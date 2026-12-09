@@ -61,7 +61,8 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
   ELSE (SELECT json_agg(capability) FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access']) capability WHERE
    CASE WHEN own.clean THEN true WHEN NOT $3::boolean THEN machine_capability_allowed($1,m.id,capability)
         ELSE m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND NOT machine_policy_denies($1,m.id,capability) END) END,'[]'::json),
- coalesce(l.address_slot, 0), EXISTS(SELECT 1 FROM paperboat.peer_network_identities n JOIN paperboat.peer_endpoint_certificates c ON c.fingerprint=n.quic_certificate_fingerprint AND c.revoked_at IS NULL AND c.expires_at>now() WHERE n.machine_id=m.id AND n.machine_generation=m.installation_generation AND n.revoked_at IS NULL)
+ coalesce(l.address_slot, 0),
+ CASE WHEN m.owner_team_id IS NULL AND m.user_id=$1 THEN paperboat.recording_team(m.id) END, EXISTS(SELECT 1 FROM paperboat.peer_network_identities n JOIN paperboat.peer_endpoint_certificates c ON c.fingerprint=n.quic_certificate_fingerprint AND c.revoked_at IS NULL AND c.expires_at>now() WHERE n.machine_id=m.id AND n.machine_generation=m.installation_generation AND n.revoked_at IS NULL)
  FROM user_machines m LEFT JOIN paperboat.control_sync_leases l ON l.account_id=$1 AND l.machine_id=m.id
  CROSS JOIN LATERAL (SELECT m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL
   AND NOT EXISTS(SELECT 1 FROM workspace_policies w JOIN workspace_policy_rules r ON r.policy_id=w.id AND r.deny WHERE w.owner_account=$1) AS clean) own
@@ -75,12 +76,14 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
 		var manage, shared bool
 		var permissions []byte
 		var slot int
+		var recordingTeam sql.NullString
 		var machineApproved bool
-		if err := rows.Scan(&id, &manage, &shared, &permissions, &slot, &machineApproved); err != nil {
+		if err := rows.Scan(&id, &manage, &shared, &permissions, &slot, &recordingTeam, &machineApproved); err != nil {
 			return errors.Join(err, rows.Close())
 		}
 		machine := byID[id]
 		machine.CanManage, machine.Shared = manage, shared
+		machine.RecordingTeamID = recordingTeam.String
 		machine.NetworkApproved = machineApproved
 		if slot > 0 {
 			machine.AssignedIP = machineaddress.FromSlot(slot).String()

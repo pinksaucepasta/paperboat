@@ -166,6 +166,28 @@ func TestPostgresTeamSSOAndDirectorySync(t *testing.T) {
 	if role, _ := heldInvitation(); role != "billing" {
 		t.Fatalf("bob held invitation role after mapping = %s", role)
 	}
+	// Every changed group mapping is its own audit event naming the group and role; an unchanged one is not,
+	// and owner can never be mapped.
+	if _, err = s.UpdateDirectory(ctx, owner, team, DirectorySettings{GroupRoles: map[string]string{"g_fin": "billing", "g_admins": ""}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.UpdateDirectory(ctx, owner, team, DirectorySettings{GroupRoles: map[string]string{"g_fin": "owner"}}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("owner mapping err=%v", err)
+	}
+	groupEvents := func(group, role string) int {
+		t.Helper()
+		var n int
+		if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='team.directory_group_role' AND actor_user_id=$2 AND metadata->>'group_id'=$3 AND metadata->>'role'=$4`, team, owner, group, role).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if a, f, r := groupEvents("g_admins", "admin"), groupEvents("g_fin", "billing"), groupEvents("g_admins", ""); a != 1 || f != 1 || r != 1 {
+		t.Fatalf("group role audit admins=%d fin=%d removed=%d", a, f, r)
+	}
+	if _, err = s.UpdateDirectory(ctx, owner, team, DirectorySettings{GroupRoles: map[string]string{"g_admins": "admin"}}); err != nil {
+		t.Fatal(err)
+	}
 	if len(seats.calls) != 1 || seats.calls[0] != 3 {
 		t.Fatalf("seat purchases = %v", seats.calls)
 	}

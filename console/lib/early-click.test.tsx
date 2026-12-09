@@ -29,6 +29,7 @@ test("Connect GitHub is in the server's HTML, disabled and busy until React atta
   client.setQueryData(githubStatusQuery.queryKey, {
     connected: false,
     install_required: false,
+    reconnect_required: false,
     config_repo_provisioned: false,
     scopes: [],
     missing_scopes: [],

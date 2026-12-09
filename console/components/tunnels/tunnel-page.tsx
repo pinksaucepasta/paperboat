@@ -281,7 +281,7 @@ function AddressValue({ tunnel }: { tunnel: Tunnel }) {
           <CircleNotchIcon className="size-3.5 shrink-0 animate-spin" aria-hidden />
           <span className="min-w-0 break-words">
             Moving to <span className="font-mono text-code">{change.hostname}</span>… The current address keeps working
-            until every edge serves the new one.
+            until the new one is ready.
           </span>
         </p>
       )}

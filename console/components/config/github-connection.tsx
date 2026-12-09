@@ -20,7 +20,10 @@ export function GitHubConnection() {
   const queryClient = useQueryClient()
   const status = useApiQuery(githubStatusQuery)
   const [disconnecting, setDisconnecting] = useShellState("config/github-connection.tsx:disconnecting", false)
+  const [switching, setSwitching] = useShellState("config/github-connection.tsx:switching", false)
   const connect = useGitHubConnect("/config")
+  // Busy from the click until the browser has left for GitHub (success only starts the navigation).
+  const leaving = connect.isPending || connect.isSuccess
   if (!githubLive) return null
   if (status.isPending)
     return (
@@ -54,15 +57,28 @@ export function GitHubConnection() {
       action={
         <div className="flex gap-2">
           {data.connected && (
-            <Button variant="outline" size="lg" onClick={() => setDisconnecting(true)}>
+            <Button variant="outline" size="lg" disabled={leaving} onClick={() => setDisconnecting(true)}>
               Disconnect
             </Button>
           )}
-          {(!data.connected || data.install_required) && (
-            <Button size="lg" disabled={connect.isPending} onClick={() => connect.mutate()}>
-              <GithubLogoIcon data-icon="inline-start" weight="fill" />
-              {connect.isPending ? "Opening GitHub…" : "Connect GitHub"}
+          {/* Switching goes through GitHub's account picker; it needs no disconnect (config sync may block that). */}
+          {data.connected && !data.reconnect_required && (
+            <Button variant="outline" size="lg" disabled={leaving} onClick={() => setSwitching(true)}>
+              {leaving && connect.variables === true ? "Opening GitHub…" : "Switch account"}
             </Button>
+          )}
+          {data.reconnect_required ? (
+            <Button size="lg" disabled={leaving} onClick={() => connect.mutate(true)}>
+              <GithubLogoIcon data-icon="inline-start" weight="fill" />
+              {leaving ? "Opening GitHub…" : "Reconnect GitHub"}
+            </Button>
+          ) : (
+            (!data.connected || data.install_required) && (
+              <Button size="lg" disabled={leaving} onClick={() => connect.mutate()}>
+                <GithubLogoIcon data-icon="inline-start" weight="fill" />
+                {leaving && connect.variables !== true ? "Opening GitHub…" : "Connect GitHub"}
+              </Button>
+            )
           )}
         </div>
       }
@@ -85,6 +101,12 @@ export function GitHubConnection() {
           <span className="text-muted-foreground">Connect GitHub to pick your private repositories.</span>
         )}
       </div>
+      {data.reconnect_required && (
+        <p className="py-2 text-sm text-destructive" data-github-broken>
+          GitHub no longer accepts this connection: the account may be suspended, or its access was removed. Reconnect
+          with the GitHub account you want to use.
+        </p>
+      )}
       {data.install_required && (
         <p className="py-2 text-sm text-destructive">
           The Paperboat app isn’t installed on this GitHub account. Connect GitHub to install it.
@@ -100,6 +122,17 @@ export function GitHubConnection() {
           <ErrorMessage error={connect.error} />
         </p>
       )}
+      <ConfirmAction
+        open={switching}
+        onOpenChange={setSwitching}
+        title="Switch GitHub account?"
+        description={`GitHub asks which account to connect. Machines syncing from repositories only ${data.login ?? "this account"} can reach stop syncing until you set them up from the new account.`}
+        action="Continue to GitHub"
+        pending="Opening GitHub…"
+        mutation={{
+          mutationFn: () => connect.mutateAsync(true),
+        }}
+      />
       <ConfirmAction
         open={disconnecting}
         onOpenChange={setDisconnecting}

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
-import { convertBytes, editRecordingRules, formatClock, formatDuration, parseCast, playerClock, recordingNeedsEnv, recordingRules, recordingsQuery, recordingScope, recordsSessions, SegmentFramer, startRecording, toBase64 } from "@/lib/recordings"
+import { convertBytes, editRecordingRules, formatClock, formatDuration, parseCast, playerClock, recordingNeedsAdmin, recordingNeedsEnv, recordingRules, recordingScope, recordingsQuery, recordingWorkspaceFor, recordsSessions, SegmentFramer, startRecording, toBase64 } from "@/lib/recordings"
+import { ApiError } from "@/lib/api"
 
 const policy = `{
   "tags": { "tag:prod": [] },
@@ -158,4 +159,30 @@ test("the recordings query asks the server for one kind and keys it apart", asyn
     "/api/v1/teams/t1/recordings?limit=50&offset=50&machine=m1&kind=exec",
   ])
   expect(recordingsQuery("t1", "m1", 2).queryKey).not.toEqual(recordingsQuery("t1", "m1", 2, "exec").queryKey)
+})
+
+// P-12: the machine records under recording_team (server MachinePolicy); the console must make or use that same key.
+test("a personal machine shared into a team records with the team's key, not a personal one", () => {
+  expect(recordingWorkspaceFor({ owner_account: "acct-me", recording_team_id: "team-1" }, "acct-me")).toBe("team-1")
+  expect(recordingWorkspaceFor({ owner_account: "acct-me" }, "acct-me")).toBe("personal")
+  expect(recordingWorkspaceFor({ owner_team_id: "team-2" }, "acct-me")).toBe("team-2")
+  // Someone else's personal machine: only its owner can make that key.
+  expect(recordingWorkspaceFor({ owner_account: "acct-other" }, "acct-me")).toBeUndefined()
+  expect(recordingWorkspaceFor({ owner_account: "acct-me", recording_team_id: "team-1" }, undefined)).toBeUndefined()
+  expect(recordingWorkspaceFor(undefined, "acct-me")).toBeUndefined()
+})
+
+test("a member who cannot make the team's first key is told who can", async () => {
+  // The server refuses a plain member the team's first key (security admins only): recording_forbidden.
+  const refused = async () => {
+    throw new ApiError(403, "recording_forbidden", "The team's policy does not let you do this.")
+  }
+  await expect(startRecording(async () => "recording_unavailable", "team-1", refused)).rejects.toThrow(recordingNeedsAdmin)
+})
+
+test("a team whose key cannot be read (suspended) answers with the machine's refusal", async () => {
+  const gone = async () => {
+    throw new ApiError(404, "recording_not_found", "The recording or team is unavailable.")
+  }
+  expect(await startRecording(async () => "recording_unavailable", "team-1", gone)).toBe("recording_unavailable")
 })

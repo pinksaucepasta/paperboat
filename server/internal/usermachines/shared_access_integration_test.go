@@ -56,6 +56,10 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	// P-12: the console picks the recording key from recording_team_id; unshared, the owner's machine records personally.
+	if own, _, err := service.List(ctx, owner, 50, 0); err != nil || len(own) != 1 || own[0].RecordingTeamID != "" {
+		t.Fatalf("unshared personal machine names a recording team: %+v err=%v", own, err)
+	}
 	if _, err = service.CreateTerminalSession(ctx, member, machine, "same-name", "before-share"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unshared session creation: %v", err)
 	}
@@ -74,6 +78,17 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	visible, total, err := service.List(ctx, member, 50, 0)
 	if err != nil || total != 1 || len(visible) != 1 || visible[0].CanManage || len(visible[0].Permissions) != 1 || visible[0].Permissions[0] != "terminal" {
 		t.Fatalf("shared machine visibility/permissions: total=%d count=%d err=%v", total, len(visible), err)
+	}
+	// Shared into the team, it records under the team's policy and key (paperboat.recording_team): the owner's view says
+	// so; a member's never names it (they see the machine through the team, not whose key it uses).
+	if visible[0].RecordingTeamID != "" {
+		t.Fatalf("member sees the recording team of someone else's personal machine: %q", visible[0].RecordingTeamID)
+	}
+	if own, _, err := service.List(ctx, owner, 50, 0); err != nil || len(own) != 1 || own[0].RecordingTeamID != team {
+		t.Fatalf("shared personal machine recording team: %+v err=%v", own, err)
+	}
+	if got, err := service.Get(ctx, owner, machine); err != nil || got.RecordingTeamID != team {
+		t.Fatalf("single machine read recording team: %q err=%v", got.RecordingTeamID, err)
 	}
 	renamed, err := service.Rename(ctx, owner, machine, "shared-host")
 	ownerPermissions := []string{"terminal", "exec", "managed_ssh", "files", "preview_manage", "tunnel_manage", "private_access"}

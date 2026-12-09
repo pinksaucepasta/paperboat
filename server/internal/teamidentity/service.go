@@ -458,14 +458,25 @@ func (s *Service) UpdateDirectory(ctx context.Context, account, team string, in 
 			if len(group) == 0 || len(group) > 128 {
 				return ErrInvalid
 			}
+			if role != "" && !teams.AssignableRole(role) {
+				return ErrInvalid
+			}
+			// Each mapping that changes is its own audit event (group and the role it now gives, "" for none), so the
+			// activity log says who changed which group's role; directory_settings alone named only mapped_only.
+			var previous string
+			if err := tx.QueryRow(ctx, `SELECT role FROM team_directory_group_roles WHERE team_id=$1 AND group_id=$2`, team, group).Scan(&previous); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if previous != role {
+				if err := teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory_group_role", map[string]any{"group_id": group, "role": role}); err != nil {
+					return err
+				}
+			}
 			if role == "" {
 				if _, err = tx.Exec(ctx, `DELETE FROM team_directory_group_roles WHERE team_id=$1 AND group_id=$2`, team, group); err != nil {
 					return err
 				}
 				continue
-			}
-			if !teams.AssignableRole(role) {
-				return ErrInvalid
 			}
 			if _, err = tx.Exec(ctx, `INSERT INTO team_directory_group_roles(team_id,group_id,role) VALUES($1,$2,$3) ON CONFLICT(team_id,group_id) DO UPDATE SET role=EXCLUDED.role`, team, group, role); err != nil {
 				return err

@@ -49,7 +49,10 @@ export function MachineConfigSync() {
 export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const { scope, machine } = useListScope(tabMachine)
   // Your GitHub account and repositories belong to Personal; a team shows its own default instead.
-  const personal = useWorkspace()?.kind !== "team"
+  const workspace = useWorkspace()
+  const personal = workspace?.kind !== "team"
+  // A team's owners and admins pick its default from their own repositories, so they see their GitHub account here too.
+  const teamAdmin = workspace?.kind === "team" && (workspace.role === "owner" || workspace.role === "admin")
   const [search, setSearch] = useShellState("config/config-sync.tsx:search", "")
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(`${q}|${scope ?? ""}`)
@@ -82,12 +85,8 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   }
   return (
     <div className="flex flex-col gap-10">
-      {personal && (
-        <>
-          <GitHubConnection />
-          <ConfigRepositories />
-        </>
-      )}
+      {(personal || teamAdmin) && <GitHubConnection />}
+      {personal && <ConfigRepositories />}
       <TeamConfigDefaults />
       {status.isPending || status.data.total || q || idle.data?.total ? (
         <AllMachines

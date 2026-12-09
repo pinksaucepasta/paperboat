@@ -1,7 +1,7 @@
 "use client"
 
 import { queryOptions } from "@tanstack/react-query"
-import { api, apiAction, type Data, type Schemas } from "@/lib/api"
+import { api, apiAction, ApiError, type Data, type Schemas } from "@/lib/api"
 import { cursorPage } from "@/lib/cursor-pages"
 import { queryKeys } from "@/lib/query-keys"
 
@@ -267,13 +267,26 @@ export const disconnectRepository = (id: string) =>
 /** A team's default repository (admins set it) and this account's adoption of it. */
 export type TeamConfigDefault = Schemas["ConfigTeamDefault"]
 export type ConfigAdoption = Schemas["ConfigTeamDefaultAdoption"]
+/**
+ * The team's default, or null when it has none (the server answers 404 then, as for a team you may not read). Null is
+ * data, not an error: a refetch after Remove must replace the old default, and a failed query keeps its last data, so
+ * the removed default stayed on screen and every further Remove was refused.
+ */
+export async function readTeamConfigDefault(teamId: string, signal?: AbortSignal): Promise<TeamConfigDefault | null> {
+  try {
+    return await api<TeamConfigDefault>(
+      `teams/${encodeURIComponent(teamId)}/config-default?workspace=${encodeURIComponent(teamId)}`,
+      { signal },
+    )
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null
+    throw error
+  }
+}
 export const teamConfigDefaultQuery = (teamId: string) =>
   queryOptions({
     queryKey: ["config-sync", "team-default", teamId] as const,
-    queryFn: ({ signal }) =>
-      api<TeamConfigDefault>(`teams/${encodeURIComponent(teamId)}/config-default?workspace=${encodeURIComponent(teamId)}`, {
-        signal,
-      }),
+    queryFn: ({ signal }) => readTeamConfigDefault(teamId, signal),
     retry: false,
   })
 export const setTeamConfigDefault = (teamId: string, repositoryId: string, expectedVersion: number) =>

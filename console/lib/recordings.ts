@@ -31,7 +31,7 @@ export const recordingSentences: Record<string, string> = {
   recording_key_unavailable: "There is no recording key yet. It is created when the first recording starts in a web terminal.",
   recording_key_pending:
     "You can replay here, but nobody has given you a copy of the recording key yet. Ask a team member who can replay to open Recordings.",
-  recording_key_conflict: "The recording key or a viewer's vault changed. Reload and try again.",
+  recording_key_conflict: "Something changed while you were here. Reload and try again.",
   recording_not_found: "This recording doesn't exist or isn't shared with you.",
   recording_deleted: "This recording was deleted from its machine.",
   machine_unavailable: "The recording's machine is offline. Replay works again once it's back online.",
@@ -68,6 +68,21 @@ export const recordingsQuery = (teamId: string, machine: string | undefined, pag
 
 /** The workspace id the recording routes take: a team's id, or "personal". */
 export const personalWorkspace = "personal"
+
+/**
+ * Whose recording key a machine records with (server recordings MachinePolicy, paperboat.recording_team): its owning
+ * team's; on your own personal machine shared into a team, that team's (recording_team_id); on your own unshared
+ * personal machine, your personal one. Undefined for anyone else's personal machine: its owner's key is theirs alone,
+ * and a shared machine's team is named only to its owner (a team admin makes that key from Recordings settings).
+ */
+export function recordingWorkspaceFor(
+  machine: Pick<components["schemas"]["Machine"], "owner_team_id" | "owner_account" | "recording_team_id"> | undefined,
+  me: string | undefined,
+): string | undefined {
+  if (machine?.owner_team_id) return machine.owner_team_id
+  if (!machine || !me || machine.owner_account !== me) return undefined
+  return machine.recording_team_id || personalWorkspace
+}
 
 /**
  * What the recording key is sealed under (shared/recording PersonalScope): the team id, or "personal:<account>" in
@@ -156,6 +171,10 @@ export async function createRecordingKey(teamId: string, viewers: Required<Recor
 
 export const recordingNeedsEnv = "Recordings are encrypted with ENV keys. Set up ENV first, then start the recording again."
 
+/** Making a team's first key needs a team owner or admin (security settings); a member's start cannot. */
+export const recordingNeedsAdmin =
+  "This machine records with its team's recording key, and the team has none yet. A team owner or admin creates it by starting a recording in one of their own web terminals on a team machine."
+
 /**
  * Generation 1 is made when the first recording needs it, never by a separate step. Resolves false when the key was
  * already there, true when it was just made. Two browsers at once: the server keeps one generation 1 and refuses the
@@ -183,10 +202,22 @@ export async function ensureRecordingKey(teamId: string): Promise<boolean> {
 export async function startRecording(
   control: (action: "record-start") => Promise<string | undefined>,
   teamId: string | undefined,
+  ensure: (teamId: string) => Promise<boolean> = ensureRecordingKey,
 ): Promise<string | undefined> {
   const code = await control("record-start")
   if (code !== "recording_unavailable" || !teamId) return code
-  if (!(await ensureRecordingKey(teamId))) return code
+  let made: boolean
+  try {
+    made = await ensure(teamId)
+  } catch (error) {
+    // A plain member's machine shared into a team: the server refuses them the team's first key (recording_forbidden),
+    // whose own sentence is about replay access.
+    if (error instanceof ApiError && error.code === "recording_forbidden") throw new Error(recordingNeedsAdmin)
+    // A suspended team's key cannot be read: the machine's own refusal says it best, not "this recording doesn't exist".
+    if (error instanceof ApiError && error.code === "recording_not_found") return code
+    throw error
+  }
+  if (!made) return code
   for (let attempt = 0; attempt < 10; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 1000))
     const retried = await control("record-start")
