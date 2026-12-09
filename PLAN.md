@@ -526,7 +526,7 @@ team-default-*); console Config sync.
 ### F14. Updates
 
 **What:** keep every machine current without breaking work in progress.
-**Surfaces:** `pb update`, `--force`, `--from`, `pb update check/download/status/settings/bundle`;
+**Surfaces:** `pb update`, `--force`, `--from`, `pb update check/status/settings/bundle`;
 automatic updates (default on, 04:00 local, configurable); minimum supported version;
 console update summary.
 **Known:** Windows supplied update times out in native service installation (start
@@ -545,7 +545,7 @@ simplify while fixing. **Highest-risk feature.**
 - F14-06: Automatic update at a configured time on L, M, W; `pb update settings` changes and disables it.
 - F14-07: Minimum supported version blocks an old official build with a clear message; custom builds unaffected.
 - F14-08: `pb update bundle` + `--from <file.pb-update>` installs offline on L, M, W.
-- F14-09: `pb update check/download/status` accurate; console update summary accurate per workspace.
+- F14-09: `pb update check/status` accurate; console update summary accurate per workspace.
 
 ### F15. Diagnostics, support and CLI settings
 

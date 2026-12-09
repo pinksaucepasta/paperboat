@@ -10,7 +10,7 @@
 #            then the revoked machine checks it lost access at once and does not hammer the server (verify).
 #   history  the target is the PREVIOUS official release (asset of that release, installed and paired fresh; the Latest when
 #            PREVIOUS is empty), the peer the official Latest; real history on the target (background preview, tunnel, a held
-#            terminal, a transfer in flight), then `pb update download` + `--approve` of the Latest while all of it runs:
+#            terminal, a transfer in flight), then `pb update` (paperboatd installs the Latest now) while all of it runs:
 #            transfer byte-identical, preview and tunnel on the same URLs, the same shell answers (update_survival.py --terminal).
 #            With a fourth argument, a local build file, the update goes to that build instead (`pb update --from FILE`, the dev-target form
 #            used while no newer official release exists).
@@ -175,8 +175,7 @@ if [ -n "$DEVFILE" ]; then
   $CT_DOCKER cp $DEVFILE $T:$CT_HOME/final-pb && $X $T chmod 755 $CT_HOME/final-pb
   UPDATE="--from $CT_HOME/final-pb"
 else
-  $X $T bash -c "/usr/local/bin/pb update check --json >/dev/null && /usr/local/bin/pb update download --json >/dev/null" || true
-  UPDATE="--approve"
+  UPDATE="--official"
 fi
 if echo x | $X $T bash -c "cd ~/ds && python3 update_survival.py $ALIAS $ALIAS-p --terminal --mib 400 $UPDATE"; then echo HISTORY_OK; else echo HISTORY_FAILED; fi
 echo "FINAL_$T=$($X $T /usr/local/bin/pb --version | sed -n 's/.*Version //p' | head -1)"

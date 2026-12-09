@@ -1,5 +1,5 @@
 # F14-05/08/09 on an official Windows install, run elevated on the machine after the published one-liner:
-# status, check, download, settings, bundle, tampered bundle refused, offline reinstall from the bundle.
+# status, check, settings, bundle, tampered bundle refused, offline reinstall from the bundle.
 # Mirrors update_checks in official_update.py (Unix). Prints one JSON line; exits 1 on FAIL.
 param([Parameter(Mandatory)][string]$ExpectRelease)
 $ErrorActionPreference = 'Stop'
@@ -39,9 +39,6 @@ try {
     $steps.Add('status')
     PbJson update check --json | Out-Null
     $steps.Add('check')
-    $out = Pb update download --json
-    if ($script:rc -ne 0) { throw "update download failed: $($out.Trim())" }
-    $steps.Add('download')
     if ($null -eq (PbJson update settings --json).automatic_updates) { throw 'update settings missing' }
     $steps.Add('settings')
     $bundle = Join-Path $dir 'official.pb-update'
