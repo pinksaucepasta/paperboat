@@ -6866,6 +6866,7 @@ sso_exempt_limit
 sso_exempt_max
 sso_needs_addon
 sso_not_ready
+sso_organization_conflict
 sso_portal_opened
 sso_provider_rejected
 sso_provider_unavailable

@@ -292,6 +292,16 @@ class BrowserHost:
             raise RuntimeError(f'could not remove {self.root} on {self.alias}: {err.strip()[-200:]}')
 
 
+def chromium_on(host):
+    """The pinned Playwright's Chromium on the cell's browser runner (for remote_chrome.sh: a controller-side Playwright
+    script whose browser runs there)."""
+    path = host.must('ls -d "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1',
+                     'find the browser runner\'s Chromium').strip()
+    if not re.fullmatch(r'/[A-Za-z0-9/._-]+', path):
+        raise V.SetupError(f'browser runner {host.alias}: no usable Chromium path ({path!r})')
+    return path
+
+
 def host_for(t):
     """The cell's browser runner, claimed on first use."""
     with _HOSTS_LOCK:

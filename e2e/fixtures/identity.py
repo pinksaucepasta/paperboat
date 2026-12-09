@@ -6,6 +6,7 @@ once it is off again. The owner's side is an isolated profile signed in with a 1
 import json
 import re
 import shlex
+import time
 
 from e2e.suites.golden import common
 
@@ -51,6 +52,54 @@ class Profile:
         return self.device.sh(f'env {self.environment} {shlex.quote(self.pb)} --config {shlex.quote(self.config)} '
                               f'{words}', timeout=timeout, input=input)
 
+    def json(self, *args, timeout=120):
+        done = self.run(*args, '--json', timeout=timeout)
+        try:
+            value = json.loads(done.stdout)
+        except ValueError:
+            return {}
+        return value.get('data', value) if isinstance(value, dict) else value
+
+    def wrapper(self):
+        """A pb stand-in in the profile: an executable that runs pb in this profile, for a script that takes --pb."""
+        path = f'{self.root}/pb'
+        self.device.write(path, (f'#!/bin/sh\nexec env {self.environment} {shlex.quote(self.pb)} '
+                                 f'--config {shlex.quote(self.config)} "$@"\n').encode())
+        self.device.sh(f'chmod 700 {shlex.quote(path)}', timeout=60).ok()
+        return path
+
+
+def admin_profile(t, device, token, name='sso-admin'):
+    """A profile on `device` signed in with a 1-day API token of the SSO team's owner (the operator)."""
+    admin = Profile(t, device, name)
+    admin.create()
+    signed = admin.run('login', '--api-token', '-', input=token + '\n')
+    t.check(signed.code == 0, f'the owner profile signs in with its token (exit {signed.code}; {signed.stderr[-200:]})')
+    return admin
+
+
+def join_team(t, admin, team, member, member_device, cleanup=True):
+    """The cell's `member` account joins the fixture team: invited by the owner (`admin`), accepted with `pb team accept`
+    on its own machine. -> leave(), which takes it out again (or cancels the invitation); registered as a cleanup unless
+    `cleanup` is False (the caller runs it, e.g. under the team's lock)."""
+    generation = admin.json('team', 'get', team, timeout=90).get('generation')
+    invite = admin.json('team', 'invite', team, member.email, '--generation', str(generation), timeout=90)
+    invitation = invite.get('invitation_id') if isinstance(invite, dict) else None
+    t.check(invitation, f'pb team invite {team} gave no invitation id: {invite}')
+
+    def leave():
+        state = admin.json('team', 'get', team, timeout=90)
+        if any(m.get('account_id') == member.account_id and m.get('active') for m in state.get('members', [])):
+            admin.run('team', 'remove', team, member.account_id, '--generation', str(state.get('generation')), '--json',
+                      timeout=90)
+        else:
+            admin.run('team', 'cancel-invite', team, invitation, '--generation', str(state.get('generation')), timeout=90)
+    if cleanup:
+        t.cleanup(leave, f'{member.role} leaves {team}')
+    accepted = member_device.pb('team', 'accept', invitation, timeout=90)
+    t.check(accepted.code == 0, f'pb team accept on {member_device.label}: exit {accepted.code} {accepted.stderr[-200:]}')
+    return leave
+
 
 def refused(result):
     return result.code == 1 and REFUSED in f'{result.stdout}{result.stderr}'
@@ -60,31 +109,39 @@ def team_get(t, device, team):
     return device.pb('team', 'get', team, '--json', timeout=90)
 
 
-def sso_login(t, device, sso_user, team):
-    """F19-03: the SSO user signs in; the exit code is read from the process itself."""
+def sso_login(t, device, sso_user, team, jit_wait=90):
+    """F19-03: the SSO user signs in; the exit code is read from the process itself. With JIT on, the sign-in queues the
+    user's membership, so the team read is retried for `jit_wait` seconds."""
     done = login_as(t, device, sso_user)
     t.equal(done.code, 0, 'pb login as the SSO user: exit code')
     status = common.pb_json(t, device, 'auth', 'status', '--json')
     t.check(status.get('signed_in') is True, f'auth status after the SSO login: {status}')
+    deadline = time.monotonic() + jit_wait
     got = team_get(t, device, team)
+    while got.code != 0 and time.monotonic() < deadline:
+        time.sleep(5)
+        got = team_get(t, device, team)
     t.equal(got.code, 0, f'pb team get as the SSO user (exit; {got.stderr[-200:]})')
 
 
-def require_sso(t, device, member, owner_token, team, skip_enforce=False):
+def require_sso(t, device, member, owner_token, team, skip_enforce=False, owner=None, restore_cleanup=True):
     """F19-04: Require SSO on the shared team turns a non-SSO member away, an exemption lets them in, and the team is
-    left as it was (Require SSO off, nobody exempt)."""
+    left as it was (Require SSO off, nobody exempt). `owner`: a profile signed in as the team's owner already (else one
+    is made from owner_token)."""
     done = login_as(t, device, member)
     t.equal(done.code, 0, 'pb login as the non-SSO member: exit code')
     member_id = common.pb_json(t, device, 'auth', 'status', '--json')['account']['id']
-    owner = Profile(t, device, 'sso-owner')
-    owner.create()
-    signed = owner.run('login', '--api-token', '-', input=owner_token + '\n')
-    t.equal(signed.code, 0, f'the owner profile signs in with its token (exit; {signed.stderr[-200:]})')
+    if owner is None:
+        owner = Profile(t, device, 'sso-owner')
+        owner.create()
+        signed = owner.run('login', '--api-token', '-', input=owner_token + '\n')
+        t.equal(signed.code, 0, f'the owner profile signs in with its token (exit; {signed.stderr[-200:]})')
 
     def restore():
         owner.run('team', 'sso', 'exempt', team, member_id, '--remove')
         owner.run('team', 'sso', 'enforce', team, 'off')
-    t.cleanup(restore, f'Require SSO off and {member_id} not exempt on {team}')
+    if restore_cleanup:  # else the caller restores the team (under its lock)
+        t.cleanup(restore, f'Require SSO off and {member_id} not exempt on {team}')
     t.equal(team_get(t, device, team).code, 0, 'the member reads the team before Require SSO')
     if not skip_enforce:  # sabotage: Require SSO is never turned on, so the refusal below must fail the step
         review = owner.run('team', 'sso', 'enforce', team, 'on')

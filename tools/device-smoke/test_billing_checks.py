@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import contextlib
+import io
 import unittest
 
 import billing_checks as b
@@ -77,6 +79,19 @@ class Receipt(unittest.TestCase):
         self.assertIn('2/3 steps failed', detail)
         self.assertIn('F13-04C two', detail)
         self.assertIn('F13-04B three', detail)
+
+    def test_the_kept_log_has_the_whole_error_text(self):
+        """2026-12-08 G-51: the usage step's error was cut at 300 characters before it reached the evidence."""
+        steps, kept = b.Steps(), {}
+        long = 'x' * 1000 + ' THE-END'
+        with contextlib.redirect_stdout(io.StringIO()):
+            steps.add('F13-04T', 'usage', False, long)
+        keep, fixture_checks.keep = fixture_checks.keep, lambda check, text: kept.setdefault('text', text) and 'LOG'
+        try:
+            steps.result('billing-usage', 'x')
+        finally:
+            fixture_checks.keep = keep
+        self.assertIn('THE-END', kept['text'])
 
     def test_no_step_is_not_a_pass(self):
         keep, fixture_checks.keep = fixture_checks.keep, lambda check, text: 'LOG'

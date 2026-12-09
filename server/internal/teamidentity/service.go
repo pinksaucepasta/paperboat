@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
@@ -31,6 +32,8 @@ var (
 	ErrNeedsSCIMAddon    = errors.New("directory sync needs the SCIM add-on")
 	ErrNotReady          = errors.New("connect an identity provider and verify a domain before requiring SSO")
 	ErrExemptLimit       = errors.New("too many SSO-exempt members")
+	// ErrOrganizationTaken: the provider returned an organization another team is linked to.
+	ErrOrganizationTaken = errors.New("the SSO organization for this team is linked to another team")
 )
 
 // ReviewRequired is returned when turning on Require SSO would lock members out; the caller
@@ -257,13 +260,36 @@ func (s *Service) PortalLink(ctx context.Context, account, team, intent string) 
 		if err != nil {
 			return "", err
 		}
-		if _, err = s.db.SQL().ExecContext(ctx, `UPDATE paperboat.teams SET workos_organization_id=coalesce(workos_organization_id,$2) WHERE team_id=$1`, team, org); err != nil {
-			return "", err
+		// CreateOrganization may return an existing organization (same external id). Never link an
+		// organization that another team holds, deleted teams included, nor link a team deleted meanwhile.
+		err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			if err := teams.LockFor(ctx, tx, team); err != nil {
+				return err
+			}
+			var holder string
+			err := tx.QueryRow(ctx, `SELECT team_id FROM teams WHERE workos_organization_id=$1 AND team_id<>$2 LIMIT 1`, org, team).Scan(&holder)
+			if err == nil {
+				return ErrOrganizationTaken
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			tag, err := tx.Exec(ctx, `UPDATE teams SET workos_organization_id=coalesce(workos_organization_id,$2) WHERE team_id=$1 AND deleted_at IS NULL`, team, org)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return ErrNotFound
+			}
+			if _, err = tx.Exec(ctx, `INSERT INTO team_identity_state(team_id) VALUES($1) ON CONFLICT DO NOTHING`, team); err != nil {
+				return err
+			}
+			return tx.QueryRow(ctx, `SELECT workos_organization_id FROM teams WHERE team_id=$1`, team).Scan(&t.organization)
+		})
+		if isUniqueViolation(err) { // another team linked it between the check and the update
+			return "", ErrOrganizationTaken
 		}
-		if _, err = s.db.SQL().ExecContext(ctx, `INSERT INTO paperboat.team_identity_state(team_id) VALUES($1) ON CONFLICT DO NOTHING`, team); err != nil {
-			return "", err
-		}
-		if err = s.db.SQL().QueryRowContext(ctx, `SELECT workos_organization_id FROM paperboat.teams WHERE team_id=$1`, team).Scan(&t.organization); err != nil {
+		if err != nil {
 			return "", err
 		}
 	}
@@ -463,4 +489,9 @@ func (s *Service) record(ctx context.Context, account, team, action string, meta
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, action, metadata)
 	})
+}
+
+func isUniqueViolation(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "23505"
 }

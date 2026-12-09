@@ -43,6 +43,7 @@ class Row:
     group: str = ''   # SHARED and LAST rows: the cell they share (names below); OWN rows have none
     box: str = ''     # why the row's checks are the same on a fresh Docker container as on a Linux host ('' = not eligible)
     real: str = ''    # why the row keeps real Linux hosts when E2E_MODAL=1 makes every other Linux machine a Modal sandbox
+    reboot: str = ''  # why the row needs hosts that come back after a reboot (fixtures/pool.py reboot hosts)
 
 
 def shared(group, why, box='', real=''):
@@ -53,8 +54,8 @@ def last(group, order, why, box='', real=''):
     return Row(LAST, why, order, group, box, real)
 
 
-def own(why, box='', real=''):
-    return Row(OWN, why, 0, '', box, real)
+def own(why, box='', real='', reboot=''):
+    return Row(OWN, why, 0, '', box, real, reboot)
 
 
 ROWS = {
@@ -95,13 +96,14 @@ ROWS = {
     'G-35': own('recipe env vault on a fresh target machine that ends uninstalled'),
     'G-36': last('team', 35, 'buys the cell team (shared with G-15) and member, shares the machine into it, sets a deny rule and tokens; the smoke restores the policy, the token holder ends signed out, the share is removed', box="private local access, policy and tokens on the daemon; no service manager involved"),
     'G-37': last('presence', 5, 'buys its own team for session sharing, revokes and pauses machines and services of its own throwaway containers, starts docker containers on the client host', real="its ssh checks run docker on the client host, which does not work inside a packed machine (overlayfs: invalid argument)"),
-    'G-39': own('buys its own team, signs a second account in, enrolls containers and changes the smoke\'s paid team (Require SSO): its README says OWN', real="its audit stream check runs an S3 store in docker on its host, which does not work inside a packed machine (overlayfs: invalid argument)"),
+    'G-39': own('buys its own teams, signs a second account in, enrolls containers and changes the smoke\'s SSO team (Require SSO, under a cross-copy lock): its README says OWN', real="its audit stream check runs an S3 store in docker on its host, which does not work inside a packed machine (overlayfs: invalid argument)"),
     'G-40': shared('pair', 'exec --timeout, Ctrl-C, a 30-minute command, pb ping and pb wait on the paired machines; its remote processes end with the row', box="exec timeout, Ctrl-C, long command, ping and wait are the daemon"),
     'G-42': own('signs a throwaway account up and deletes it; the shared account is only read'),
     'G-44': shared('pair', 'generates and sources completion scripts, reads machine names; installs only a missing bash-completion package', box="completion scripts and machine names"),
     'G-45': own('cuts the network of its two machines (the client for a 5 minute blip and a refused-relay window, the target for UDP): its README says OWN', real="its refused-relay window cuts by systemd unit, which net_blip.py refuses inside a container"),
     'G-46': own('cuts the API addresses on its own hosts and drives its own paired containers', real="builds and runs docker containers on its Linux host, which does not work inside a packed machine (overlayfs: invalid argument)"),
-    'G-47': own('restarts the daemon and reboots its own claimed hosts (sudo -n systemctl reboot / shutdown -r now, Windows reboot); sleep/wake is a recorded SKIP; a rebooted host is no fixture for another row', real="a real reboot: on a Modal Linux host `systemctl reboot` neither changed the boot id nor brought ssh back within 185 s (measured 2026-12-03); the harness cannot reboot a sandbox's kernel"),
+    'G-47': own('restarts the daemon and reboots its own claimed hosts (sudo -n systemctl reboot / shutdown -r now, Windows reboot); sleep/wake is a recorded SKIP; a rebooted host is no fixture for another row', real="a real reboot: on a Modal Linux host `systemctl reboot` neither changed the boot id nor brought ssh back within 185 s (measured 2026-12-03); the harness cannot reboot a sandbox's kernel",
+                 reboot='a rebooted pool runner never comes back (its GitHub job ends); Azure VMs tagged reboot do (Linux 3/3 on 2026-12-08)'),
     'G-48': own('plan limits on a throwaway account of its own: refuses oversized transfers and bursts that block sign-in from the host network for about a minute; free_plan.py refuses an account that bought seats', real="its sign-in burst gets the egress address refused for about a minute, which every container on the host shares"),
     'G-51': own('buys, cancels and removes seats on throwaway accounts of its own with fixture containers on the Linux host', real="its fixture machines are docker containers on its host, which does not work inside a packed machine (overlayfs: invalid argument)"),
     'G-52': last('pair', 25, 'logout, pb switch, an interrupted pb setup and pb reset then pb pair: signs the shared machine out and re-pairs it (proven enrolled in cleanup), so G-13 stays the last of the cell'),
@@ -120,11 +122,13 @@ def machine_kind(ids):
 
 
 def cell_env(ids):
-    """What the runner tells a cell about its machines. E2E_PACK=0: every Linux machine is a whole host, as before."""
+    """What the runner tells a cell about its machines. E2E_PACK=0: every Linux machine is a whole host, as before.
+    E2E_REBOOT_HOSTS=1: a row of the cell reboots its hosts, so it claims only reboot hosts (fixtures/pool.py)."""
     kind = machine_kind(ids)
+    reboot = {'E2E_REBOOT_HOSTS': '1'} if any(ROWS.get(i, Row('', '')).reboot for i in ids) else {}
     if kind == 'real' or not packs():
-        return dict(real_env(ids), E2E_MACHINES='')
-    return {'E2E_MACHINES': kind}
+        return dict(real_env(ids), E2E_MACHINES='', **reboot)
+    return {'E2E_MACHINES': kind, **reboot}
 
 
 def packs():

@@ -88,7 +88,8 @@ EOF
 )
 detail=$(grep -E "^CASE " <<<"$res" | tr '\n' ' ')
 ok=1
-grep -qE "CASE sshd_stopped \[[^]]*pb: (the machine's SSH server closed|SSH is not set up|Paperboat on the machine could not connect to its SSH server)" <<<"$res" || ok=0
+# P-13: a stopped sshd is always "could not connect to its SSH server" (the host waits for its refusal line).
+grep -qE "CASE sshd_stopped \[[^]]*pb: Paperboat on the machine could not connect to its SSH server; check that Remote Login or sshd is running there" <<<"$res" || ok=0
 grep -qE "CASE machine_offline \[[^]]*pb: Paperboat could not (reach |open the SSH connection to )" <<<"$res" || ok=0
 grep -qE "CASE service_stopped \[[^]]*pb: this computer.s Paperboat service is not running" <<<"$res" || ok=0
 [ "$ok" = 1 ] && finish PASS "$detail"
