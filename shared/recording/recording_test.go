@@ -108,10 +108,12 @@ func TestReportValidatesPerKind(t *testing.T) {
 		{KindStarted, Report{RecordingID: id, SessionID: "sess_1", Trigger: TriggerManual, ActorAccountID: "user_1", KeyGeneration: 1, StartedAt: now}},
 		{KindStopped, Report{RecordingID: id, Reason: ReasonStopped, ActorAccountID: "user_1", EndedAt: now, Bytes: 10, Segments: 1}},
 		{KindStopped, Report{RecordingID: id, Reason: ReasonSessionEnded, EndedAt: now}},
+		{KindStarted, Report{RecordingID: id, SessionID: "sess_1", Kind: KindTerminal, Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStarted, Report{RecordingID: id, SessionID: "op_12345678", Kind: KindExec, CommandSealed: make([]byte, MaxCommandSealedBytes), RunAs: strings.Repeat("é", MaxRunAsBytes/2), Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStarted, Report{RecordingID: id, SessionID: "op_12345678", Kind: KindExec, Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStopped, Report{RecordingID: id, Kind: KindExec, ExitCode: new(int32(-1073741819)), Reason: ReasonSessionEnded, EndedAt: now}},
+		{KindStopped, Report{RecordingID: id, ExitCode: new(int32(0)), Reason: ReasonSessionEnded, EndedAt: now}}, // the server keeps it on exec rows only
 		{KindDeleted, Report{RecordingID: id, Reason: ReasonRetention}},
-		{KindStarted, Report{RecordingID: id, SessionID: "op_1", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now, Kind: SessionExec, CommandSealed: []byte{1}, RunAs: "deploy"}},
-		{KindStarted, Report{RecordingID: id, SessionID: "sess_1", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now, Kind: SessionTerminal}},
-		{KindStopped, Report{RecordingID: id, Reason: ReasonSessionEnded, EndedAt: now, ExitCode: new(int)}},
 	}
 	for i, c := range ok {
 		if err := c.r.Validate(c.kind, now); err != nil {
@@ -131,13 +133,21 @@ func TestReportValidatesPerKind(t *testing.T) {
 		{KindDeleted, Report{RecordingID: id, Reason: ReasonError}},
 		{KindStarted, Report{RecordingID: id, SessionID: "s", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now, Accounts: make([]string, MaxAccounts+1)}},
 		{"recording_other", Report{RecordingID: id}},
-		{KindStarted, Report{RecordingID: id, SessionID: "s", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now, Kind: "shell"}},
-		{KindStarted, Report{RecordingID: id, SessionID: "s", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now, Kind: SessionExec}},
-		{KindStarted, Report{RecordingID: id, SessionID: "s", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now, Kind: SessionExec, CommandSealed: make([]byte, MaxSealedCommand+1)}},
-		{KindStarted, Report{RecordingID: id, SessionID: "s", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now, Kind: SessionTerminal, RunAs: "root"}},
-		{KindStarted, Report{RecordingID: id, SessionID: "s", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now, Kind: SessionExec, CommandSealed: []byte{1}, RunAs: strings.Repeat("u", MaxRunAs+1)}},
-		{KindStopped, Report{RecordingID: id, Reason: ReasonSessionEnded, EndedAt: now, Kind: SessionExec}},
-		{KindDeleted, Report{RecordingID: id, Reason: ReasonQuota, ExitCode: new(int)}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", Kind: "ssh", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", Kind: "Exec", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", CommandSealed: []byte{1}, Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", Kind: KindTerminal, RunAs: "root", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", Kind: KindExec, ExitCode: new(int32(0)), Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStopped, Report{RecordingID: id, Kind: KindExec, RunAs: "root", Reason: ReasonSessionEnded, EndedAt: now}},
+		{KindStopped, Report{RecordingID: id, Kind: KindExec, CommandSealed: []byte{1}, Reason: ReasonSessionEnded, EndedAt: now}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", Kind: KindExec, RunAs: "ro\u202eot", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", Kind: KindExec, CommandSealed: []byte{}, Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", Kind: KindExec, CommandSealed: make([]byte, MaxCommandSealedBytes+1), Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", Kind: KindExec, RunAs: strings.Repeat("u", MaxRunAsBytes+1), Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", Kind: KindExec, RunAs: "ro\x1b[2Jot", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", Kind: KindExec, RunAs: "a\tb", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", Kind: KindExec, RunAs: "a\u0085b", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
+		{KindStarted, Report{RecordingID: id, SessionID: "s", Kind: KindExec, RunAs: "\xff", Trigger: TriggerRule, KeyGeneration: 1, StartedAt: now}},
 	}
 	for i, c := range bad {
 		if c.r.Validate(c.kind, now) == nil {

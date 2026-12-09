@@ -9857,7 +9857,27 @@ export interface components {
             id: string;
             machine_id: string;
             machine_name: string;
+            /** @description The terminal session, or for kind exec the exec operation id. */
             session_id: string;
+            /**
+             * @description terminal: an interactive terminal session; exec: one pb exec run.
+             * @enum {string}
+             */
+            kind: "terminal" | "exec";
+            /** @description exec only, else null: the command line sealed to the key_generation team recording key; also null when the caller may not replay the recording's machine. Open it with the list's viewer_key and chain (vault worker op recording-command-open). */
+            command_sealed: string | null;
+            /** @description exec only, else null: the OS user the command ran as. */
+            run_as: string | null;
+            /**
+             * Format: int32
+             * @description exec only, else null; null while running or when the host reported none. A Windows exit code as its int32 bits.
+             */
+            exit_code: number | null;
+            /**
+             * Format: int64
+             * @description The team recording key generation the recording is sealed to.
+             */
+            key_generation: number;
             /** @enum {string} */
             trigger: "rule" | "manual";
             /** @description Account that started a manual recording; absent for rule recordings. */
@@ -9882,22 +9902,6 @@ export interface components {
              * @description How many of the recording's leading segments are in the team bucket (0 without one).
              */
             archived_segments: number;
-            /**
-             * @description What was recorded: a terminal session, or a pb exec run (session_id is then its operation id).
-             * @enum {string}
-             */
-            kind: "terminal" | "exec";
-            /**
-             * Format: int64
-             * @description The recording key generation its segments and command_sealed are sealed to.
-             */
-            key_generation: number;
-            /** @description Exec recordings: the command line, HPKE-sealed to the recording key (shared/recording SealCommand), standard base64; opened only in the viewer's vault. Null for terminals. */
-            command_sealed: string | null;
-            /** @description Exec recordings: the OS user the command ran as. Null for terminals. */
-            run_as: string | null;
-            /** @description Exec recordings: the command's exit code; null while running, when killed or timed out, and for terminals. */
-            exit_code: number | null;
         };
         RecordingList: {
             recordings: components["schemas"]["Recording"][];
@@ -9906,6 +9910,12 @@ export interface components {
              * @description Matching recordings across all pages.
              */
             total: number;
+            /** @description With viewer_key: the scope the key copy and chain are bound to (as RecordingReplay.team_id). */
+            team_id?: string;
+            /** @description The caller's copy of the team's current recording key, present when a listed recording has a sealed command and the caller holds a copy sealed to their current vault. */
+            viewer_key?: components["schemas"]["RecordingSealedKey"];
+            /** @description With viewer_key: the links from viewer_key.generation down to the oldest key generation of the page's sealed commands, stopping at a reset. */
+            chain?: components["schemas"]["RecordingChainLink"][];
         };
         /** @description Either one client field (the CLI names its client session, and the peer network admits it to the machine for capability recording; a browser sends its E2E public key hash and gets a browser ticket and stream URL), or source "bucket" alone to replay the archive in the team bucket, which needs no machine. */
         RecordingReplayRequest: {
@@ -9931,6 +9941,20 @@ export interface components {
              * @description The recording's key generation.
              */
             key_generation: number;
+            /**
+             * @description As Recording.kind.
+             * @enum {string}
+             */
+            kind: "terminal" | "exec";
+            /** @description As Recording.command_sealed; opens with viewer_key and chain. */
+            command_sealed: string | null;
+            /** @description As Recording.run_as. */
+            run_as: string | null;
+            /**
+             * Format: int32
+             * @description As Recording.exit_code.
+             */
+            exit_code: number | null;
             viewer_key: components["schemas"]["RecordingSealedKey"];
             /** @description From viewer_key.generation down to key_generation+1; empty when they match. */
             chain: components["schemas"]["RecordingChainLink"][];
@@ -15976,7 +16000,7 @@ export interface operations {
             query?: {
                 /** @description Only this machine's recordings. */
                 machine?: string;
-                /** @description Only this terminal session's recordings. */
+                /** @description Only this terminal session's (or exec operation's) recordings. */
                 session?: string;
                 /** @description Only recordings of this kind. */
                 kind?: "terminal" | "exec";

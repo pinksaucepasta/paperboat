@@ -358,18 +358,18 @@
           "machine_id",
           "machine_name",
           "session_id",
+          "kind",
+          "command_sealed",
+          "run_as",
+          "exit_code",
+          "key_generation",
           "trigger",
           "accounts",
           "started_at",
           "bytes",
           "segments",
           "state",
-          "archived_segments",
-          "kind",
-          "key_generation",
-          "command_sealed",
-          "run_as",
-          "exit_code"
+          "archived_segments"
         ],
         "properties": {
           "id": {
@@ -387,7 +387,47 @@
           "session_id": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 128
+            "maxLength": 128,
+            "description": "The terminal session, or for kind exec the exec operation id."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "terminal",
+              "exec"
+            ],
+            "description": "terminal: an interactive terminal session; exec: one pb exec run."
+          },
+          "command_sealed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "contentEncoding": "base64",
+            "maxLength": 2732,
+            "description": "exec only, else null: the command line sealed to the key_generation team recording key; also null when the caller may not replay the recording's machine. Open it with the list's viewer_key and chain (vault worker op recording-command-open)."
+          },
+          "run_as": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128,
+            "description": "exec only, else null: the OS user the command ran as."
+          },
+          "exit_code": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "exec only, else null; null while running or when the host reported none. A Windows exit code as its int32 bits."
+          },
+          "key_generation": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "The team recording key generation the recording is sealed to."
           },
           "trigger": {
             "type": "string",
@@ -444,44 +484,6 @@
             "format": "int64",
             "minimum": 0,
             "description": "How many of the recording's leading segments are in the team bucket (0 without one)."
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "terminal",
-              "exec"
-            ],
-            "description": "What was recorded: a terminal session, or a pb exec run (session_id is then its operation id)."
-          },
-          "key_generation": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1,
-            "description": "The recording key generation its segments and command_sealed are sealed to."
-          },
-          "command_sealed": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "contentEncoding": "base64",
-            "maxLength": 4096,
-            "description": "Exec recordings: the command line, HPKE-sealed to the recording key (shared/recording SealCommand), standard base64; opened only in the viewer's vault. Null for terminals."
-          },
-          "run_as": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 256,
-            "description": "Exec recordings: the OS user the command ran as. Null for terminals."
-          },
-          "exit_code": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "Exec recordings: the command's exit code; null while running, when killed or timed out, and for terminals."
           }
         },
         "description": "One recording index row. Content stays encrypted on its machine."
@@ -505,6 +507,23 @@
             "format": "int64",
             "minimum": 0,
             "description": "Matching recordings across all pages."
+          },
+          "team_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "With viewer_key: the scope the key copy and chain are bound to (as RecordingReplay.team_id)."
+          },
+          "viewer_key": {
+            "$ref": "#/components/schemas/RecordingSealedKey",
+            "description": "The caller's copy of the team's current recording key, present when a listed recording has a sealed command and the caller holds a copy sealed to their current vault."
+          },
+          "chain": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordingChainLink"
+            },
+            "description": "With viewer_key: the links from viewer_key.generation down to the oldest key generation of the page's sealed commands, stopping at a reset."
           }
         }
       },
@@ -538,7 +557,11 @@
           "team_id",
           "key_generation",
           "viewer_key",
-          "chain"
+          "chain",
+          "kind",
+          "command_sealed",
+          "run_as",
+          "exit_code"
         ],
         "properties": {
           "ticket": {
@@ -566,6 +589,39 @@
             "format": "int64",
             "minimum": 1,
             "description": "The recording's key generation."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "terminal",
+              "exec"
+            ],
+            "description": "As Recording.kind."
+          },
+          "command_sealed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "contentEncoding": "base64",
+            "maxLength": 2732,
+            "description": "As Recording.command_sealed; opens with viewer_key and chain."
+          },
+          "run_as": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128,
+            "description": "As Recording.run_as."
+          },
+          "exit_code": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "As Recording.exit_code."
           },
           "viewer_key": {
             "$ref": "#/components/schemas/RecordingSealedKey"
@@ -23154,7 +23210,7 @@
             "name": "session",
             "in": "query",
             "required": false,
-            "description": "Only this terminal session's recordings.",
+            "description": "Only this terminal session's (or exec operation's) recordings.",
             "schema": {
               "type": "string",
               "maxLength": 128

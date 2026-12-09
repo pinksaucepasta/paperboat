@@ -93,7 +93,7 @@ export function putManualStart(teamId: string, manual_start: ManualStart) {
 }
 
 // The server's JSON carries bytes as standard base64 (Go encoding/json); the vault worker speaks base64url.
-const byteFields = new Set(["sharing_public_key", "sealed", "sealed_previous", "public_key", "signing_public_key", "rotation_signature", "reset_public_key", "reset_signature", "file", "command_sealed"])
+const byteFields = new Set(["sharing_public_key", "sealed", "command_sealed", "sealed_previous", "public_key", "signing_public_key", "rotation_signature", "reset_public_key", "reset_signature", "file"])
 
 /** Rewrites every byte field (by name, at any depth) between standard base64 and unpadded base64url. */
 export function convertBytes<T>(value: T, to: "url" | "std"): T {
@@ -122,12 +122,24 @@ export async function recordingVault<T>(request: VaultRequest): Promise<T> {
   return convertBytes(await vaultCrypto<T>(recordingVaultRequest(request)), "std")
 }
 
-/** An exec recording's command line, opened in the vault worker (it is end-to-end encrypted to the recording key). */
-export async function openRecordingCommand(recording: Pick<Recording, "id" | "key_generation" | "command_sealed">) {
+/** The list's key fields that open its rows' sealed commands (absent when the viewer holds no key copy). */
+export type RecordingCommandKeys = Pick<Schemas["RecordingList"], "team_id" | "viewer_key" | "chain">
+
+/**
+ * An exec recording's command line, opened in the vault worker (it is end-to-end encrypted to the recording key) with
+ * the list's key copy and chain, as recording-open does for a replay.
+ */
+export async function openRecordingCommand(
+  recording: Pick<Recording, "id" | "key_generation" | "command_sealed">,
+  keys: RecordingCommandKeys,
+) {
   const opened = await recordingVault<{ command: string }>({
     action: "recording-command-open",
+    team_id: keys.team_id,
     recording_id: recording.id,
     key_generation: recording.key_generation,
+    viewer_key: keys.viewer_key,
+    chain: keys.chain ?? [],
     command_sealed: recording.command_sealed,
   })
   return opened.command

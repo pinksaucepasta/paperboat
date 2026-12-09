@@ -12,6 +12,7 @@ import {
   recordingsQuery,
   recordingSentences,
   type Recording,
+  type RecordingCommandKeys,
 } from "@/lib/recordings"
 import { teamQuery } from "@/lib/teams"
 import { usePageParam } from "@/lib/use-page-param"
@@ -128,7 +129,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
         ) : (
           <tbody className="divide-y divide-divider border-b border-divider">
             {rows.map((recording) => (
-              <Row key={recording.id} recording={recording} showMachine={!scope} emails={personal ? undefined : emails} />
+              <Row key={recording.id} recording={recording} keys={query.data} showMachine={!scope} emails={personal ? undefined : emails} />
             ))}
           </tbody>
         )}
@@ -155,7 +156,17 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
 }
 
 /** emails is undefined in the personal workspace, where every recording is yours. */
-function Row({ recording, showMachine, emails }: { recording: Recording; showMachine: boolean; emails?: Map<string, string> }) {
+function Row({
+  recording,
+  keys,
+  showMachine,
+  emails,
+}: {
+  recording: Recording
+  keys?: RecordingCommandKeys
+  showMachine: boolean
+  emails?: Map<string, string>
+}) {
   const { dateTime, now } = useTimeFormat(60_000)
   const live = recording.state === "recording"
   const deleted = recording.state === "deleted"
@@ -193,7 +204,7 @@ function Row({ recording, showMachine, emails }: { recording: Recording; showMac
         {!showMachine && recording.run_as && ` as ${recording.run_as}`}
         {recording.exit_code != null && ` · exit ${recording.exit_code}`}
         {/* relative: above the row's link, so the full command shows on hover */}
-        <RecordingCommand recording={recording} className="relative text-xs" />
+        <RecordingCommand recording={recording} keys={keys} className="relative text-xs" />
       </td>
       <td className="hidden text-muted-foreground sm:table-cell">{dateTime(recording.started_at)}</td>
       <td className="hidden text-muted-foreground md:table-cell">

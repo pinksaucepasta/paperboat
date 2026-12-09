@@ -40,7 +40,7 @@ type ExecRecording struct {
 // StartExec records a command from its first output on; the caller decided it is recorded and starts the command
 // only after this returns. A command is recorded at most once.
 func (s *Service) StartExec(exec Exec, request StartRequest) (*ExecRecording, error) {
-	p, err := s.prepare(Meta{SessionID: exec.OperationID, Kind: wire.SessionExec, RunAs: runAs()}, &exec, request)
+	p, err := s.prepare(Meta{SessionID: exec.OperationID, Kind: wire.KindExec, RunAs: runAs()}, &exec, request)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +119,7 @@ var runAs = sync.OnceValue(func() string {
 		return ""
 	}
 	name := strings.ToValidUTF8(current.Username, "?")
-	for len(name) > wire.MaxRunAs {
+	for len(name) > wire.MaxRunAsBytes {
 		_, size := utf8.DecodeLastRuneInString(name)
 		name = name[:len(name)-size]
 	}

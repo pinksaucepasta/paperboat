@@ -68,14 +68,18 @@ func eventID(recordingID, kind string) string {
 func started(meta recordings.Meta) wire.Report {
 	kind := meta.Kind
 	if kind == "" {
-		kind = wire.SessionTerminal
+		kind = wire.KindTerminal
 	}
 	return wire.Report{RecordingID: meta.ID, SessionID: meta.SessionID, Trigger: meta.Trigger, ActorAccountID: meta.StartedBy, KeyGeneration: meta.KeyGeneration, Accounts: meta.Accounts, StartedAt: meta.StartedAt,
 		Kind: kind, CommandSealed: meta.CommandSealed, RunAs: meta.RunAs}
 }
 
 func stopped(meta recordings.Meta) wire.Report {
-	report := wire.Report{RecordingID: meta.ID, Reason: meta.EndReason, Accounts: meta.Accounts, Bytes: meta.Bytes, Segments: int64(meta.Segments), ExitCode: meta.ExitCode}
+	report := wire.Report{RecordingID: meta.ID, Reason: meta.EndReason, Accounts: meta.Accounts, Bytes: meta.Bytes, Segments: int64(meta.Segments)}
+	if meta.ExitCode != nil {
+		code := int32(*meta.ExitCode) // a Windows code above MaxInt32 keeps its bits, as the wire documents
+		report.ExitCode = &code
+	}
 	if meta.EndReason == recordings.ReasonStopped {
 		report.ActorAccountID = meta.StoppedBy
 	}
@@ -108,7 +112,7 @@ func (c *Controller) report() {
 	present := make(map[string]bool, len(metas))
 	for _, meta := range metas {
 		present[meta.ID] = true
-		if meta.EndedAt == nil && meta.Kind == wire.SessionExec {
+		if meta.EndedAt == nil && meta.Kind == wire.KindExec {
 			if c.execEnded(meta.SessionID) {
 				if closed, err := c.config.Sessions.CloseInterruptedRecording(meta.ID); err == nil {
 					meta = closed

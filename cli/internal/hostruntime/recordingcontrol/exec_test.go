@@ -82,8 +82,8 @@ func TestPolicyOffStopsRunningExecRecordings(t *testing.T) {
 	first := newKey(t, "team_1", 1, nil)
 	now := time.Now().UTC()
 	sessions := &fakeSessions{snapshots: map[string]session.Snapshot{}, metas: []recordings.Meta{
-		{ID: "rec_00000000-0000-4000-8000-000000000011", SessionID: "op_rule", Kind: wire.SessionExec, Trigger: recordings.TriggerRule, Accounts: []string{"watched"}, KeyGeneration: 1, StartedAt: now},
-		{ID: "rec_00000000-0000-4000-8000-000000000012", SessionID: "op_manual", Kind: wire.SessionExec, Trigger: recordings.TriggerManual, StartedBy: "dev", Accounts: []string{"dev"}, KeyGeneration: 1, StartedAt: now},
+		{ID: "rec_00000000-0000-4000-8000-000000000011", SessionID: "op_rule", Kind: wire.KindExec, Trigger: recordings.TriggerRule, Accounts: []string{"watched"}, KeyGeneration: 1, StartedAt: now},
+		{ID: "rec_00000000-0000-4000-8000-000000000012", SessionID: "op_manual", Kind: wire.KindExec, Trigger: recordings.TriggerManual, StartedBy: "dev", Accounts: []string{"dev"}, KeyGeneration: 1, StartedAt: now},
 	}}
 	policy := policyWith(1, first.key)
 	controller, _ := testController(t, policy, sessions)
@@ -113,9 +113,9 @@ func TestExecRecordingReportsCarryKindCommandRunAsAndExit(t *testing.T) {
 	now := time.Now().UTC()
 	exit := 4
 	sessions := &fakeSessions{snapshots: map[string]session.Snapshot{}, metas: []recordings.Meta{
-		{ID: "rec_00000000-0000-4000-8000-000000000021", SessionID: "op_done", Kind: wire.SessionExec, CommandSealed: []byte{1, 2}, RunAs: "deploy", Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now, EndedAt: &now, EndReason: recordings.ReasonSessionEnded, ExitCode: &exit},
-		{ID: "rec_00000000-0000-4000-8000-000000000022", SessionID: "op_live", Kind: wire.SessionExec, CommandSealed: []byte{3}, Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
-		{ID: "rec_00000000-0000-4000-8000-000000000023", SessionID: "op_gone", Kind: wire.SessionExec, CommandSealed: []byte{4}, Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
+		{ID: "rec_00000000-0000-4000-8000-000000000021", SessionID: "op_done", Kind: wire.KindExec, CommandSealed: []byte{1, 2}, RunAs: "deploy", Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now, EndedAt: &now, EndReason: recordings.ReasonSessionEnded, ExitCode: &exit},
+		{ID: "rec_00000000-0000-4000-8000-000000000022", SessionID: "op_live", Kind: wire.KindExec, CommandSealed: []byte{3}, Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
+		{ID: "rec_00000000-0000-4000-8000-000000000023", SessionID: "op_gone", Kind: wire.KindExec, CommandSealed: []byte{4}, Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
 		{ID: "rec_00000000-0000-4000-8000-000000000024", SessionID: "sess", Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
 	}}
 	controller, queue := testController(t, policyWith(1, first.key), sessions)
@@ -133,7 +133,7 @@ func TestExecRecordingReportsCarryKindCommandRunAsAndExit(t *testing.T) {
 		byRecording[event.Recording.RecordingID][event.Kind] = *event.Recording
 	}
 	done := byRecording[sessions.metas[0].ID]
-	if s := done[wire.KindStarted]; s.Kind != wire.SessionExec || string(s.CommandSealed) != "\x01\x02" || s.RunAs != "deploy" || s.SessionID != "op_done" {
+	if s := done[wire.KindStarted]; s.Kind != wire.KindExec || string(s.CommandSealed) != "\x01\x02" || s.RunAs != "deploy" || s.SessionID != "op_done" {
 		t.Fatalf("started %+v", s)
 	}
 	if s := done[wire.KindStopped]; s.ExitCode == nil || *s.ExitCode != 4 {
@@ -145,7 +145,7 @@ func TestExecRecordingReportsCarryKindCommandRunAsAndExit(t *testing.T) {
 	if _, stopped := byRecording[sessions.metas[2].ID][wire.KindStopped]; !stopped {
 		t.Fatal("a recording whose run is gone was not closed")
 	}
-	if s := byRecording[sessions.metas[3].ID][wire.KindStarted]; s.Kind != wire.SessionTerminal || s.RunAs != "" || s.CommandSealed != nil {
+	if s := byRecording[sessions.metas[3].ID][wire.KindStarted]; s.Kind != wire.KindTerminal || s.RunAs != "" || s.CommandSealed != nil {
 		t.Fatalf("terminal started %+v", s)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 
 	"github.com/pinksaucepasta/paperboat/shared/recording"
@@ -31,6 +32,15 @@ func (c *Client) ListRecordings(ctx context.Context, teamID, machineID string, m
 			return recording.List{}, err
 		}
 		out.Total = page.Total
+		if out.ViewerKey == nil {
+			out.TeamID, out.ViewerKey = page.TeamID, page.ViewerKey
+		}
+		// Later pages reach older generations: keep every link once (links are found by generation).
+		for _, link := range page.Chain {
+			if !slices.ContainsFunc(out.Chain, func(l recording.ChainLink) bool { return l.Generation == link.Generation }) {
+				out.Chain = append(out.Chain, link)
+			}
+		}
 		before := len(out.Recordings)
 		for _, r := range page.Recordings {
 			if !seen[r.ID] && len(out.Recordings) < maxItems {

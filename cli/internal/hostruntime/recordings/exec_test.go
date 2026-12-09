@@ -41,7 +41,7 @@ func TestExecRecordingHoldsOutputCRLFAndTheEnd(t *testing.T) {
 	code := 3
 	r.End(now, "exited 3", &code)
 	meta := execMeta(t, s, r.State().ID)
-	if meta.EndedAt == nil || meta.Kind != wire.SessionExec || meta.SessionID != "op_1" || meta.ExitCode == nil || *meta.ExitCode != 3 || meta.RunAs == "" {
+	if meta.EndedAt == nil || meta.Kind != wire.KindExec || meta.SessionID != "op_1" || meta.ExitCode == nil || *meta.ExitCode != 3 || meta.RunAs == "" {
 		t.Fatalf("index entry %+v", meta)
 	}
 	command, err := recording.OpenCommand(team.Bytes(), meta.ID, 1, meta.CommandSealed)
@@ -51,7 +51,7 @@ func TestExecRecordingHoldsOutputCRLFAndTheEnd(t *testing.T) {
 	text, last := replay(t, s, team, meta)
 	lines := strings.Split(strings.TrimSpace(text), "\n")
 	var header recording.Header
-	if json.Unmarshal([]byte(lines[0]), &header) != nil || header.Width != 120 || header.Height != 40 || header.Paperboat.Kind != wire.SessionExec ||
+	if json.Unmarshal([]byte(lines[0]), &header) != nil || header.Width != 120 || header.Height != 40 || header.Paperboat.Kind != wire.KindExec ||
 		strings.Join(header.Paperboat.Argv, " ") != "sh -c echo it's" || header.Paperboat.CWD != "/srv" || header.Paperboat.Session != "op_1" {
 		t.Fatalf("header %s", lines[0])
 	}
