@@ -76,3 +76,12 @@ func TestExecRecordRefusalExits125WithItsWording(t *testing.T) {
 		}
 	}
 }
+
+// A Windows exit code past MaxInt32 travels as its int32 bits; the list prints the code Windows reported.
+func TestRecordingListPrintsWindowsExitCodesUnsigned(t *testing.T) {
+	for code, want := range map[int32]string{0: "exit 0", 3: "exit 3", -1073741819: "exit 3221225477"} {
+		if got := execColumns(wire.Recording{ExitCode: &code}, "", false); !strings.Contains(got, want) {
+			t.Errorf("exit %d printed %q, want %q", code, got, want)
+		}
+	}
+}
