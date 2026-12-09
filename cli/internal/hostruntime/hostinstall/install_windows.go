@@ -890,7 +890,9 @@ func installUnboundWindowsBinary(ctx context.Context, request Request) (resultEr
 	if err := ensureWindowsMachineState(request.OwnerSID); err != nil {
 		return hostInstallFailure("prepare awaiting-enrollment runtime root", err)
 	}
-	if err := ensureWindowsExecutableDirectory(filepath.Dir(layout.Binary), request.OwnerSID); err != nil {
+	// The command directory is readable by every local user, so another account
+	// can start pb and be told who set this computer up (P-17).
+	if err := ensureWindowsExecutableDirectory(filepath.Dir(layout.Binary), ""); err != nil {
 		return hostInstallFailure("prepare awaiting-enrollment binary directory", err)
 	}
 	if err := ensureWindowsExecutableDirectory(layout.ReleasesRoot, request.OwnerSID); err != nil {
@@ -2270,8 +2272,7 @@ func purgeWindows(ctx context.Context, ownerSID string, preserveCLI bool) (resul
 				if err != nil {
 					return err
 				}
-				dacl := "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;" + ownerSID + ")"
-				if err := validateWindowsRuntimeSecurity(layout.Binary, trustedOwner, dacl, "retained reset CLI"); err != nil {
+				if err := validateWindowsRuntimeExecutableSecurity(layout.Binary, trustedOwner, ownerSID, "retained reset CLI"); err != nil {
 					return err
 				}
 				if err := secureWindowsFile(layout.Binary, ""); err != nil {
@@ -3555,7 +3556,7 @@ func stageWindowsBinary(ctx context.Context, source, current, rollback string, i
 // slot: current to rollback, the staged file to current. discard removes a staged file that was not published.
 func prepareStagedWindowsBinary(ctx context.Context, source, current, rollback string, installSource installsource.Source, ownerSID string, expectedTarget *releaseindex.Target) (publish func(context.Context) error, discard func() error, resultErr error) {
 	none := func() error { return nil }
-	if err := ensureWindowsExecutableDirectory(filepath.Dir(current), ownerSID); err != nil {
+	if err := ensureWindowsExecutableDirectory(filepath.Dir(current), ""); err != nil {
 		return nil, nil, hostInstallFailure("prepare runtime slot", err)
 	}
 	if err := ensureWindowsExecutableDirectory(filepath.Dir(rollback), ownerSID); err != nil {
@@ -3614,10 +3615,12 @@ func stageWindowsRuntimeFile(ctx context.Context, body []byte, current, rollback
 			resultErr = withCleanup("staged Windows runtime cleanup failed", resultErr, remove())
 		}
 	}()
-	publicDACL := "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)"
-	if ownerSID != "" {
-		publicDACL = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;" + ownerSID + ")"
-	}
+	// The slot executable is the machine's pb command: every local user may
+	// read and run it (only SYSTEM and Administrators may change it), so a
+	// second account reaches pb's own "set up for another account" answer
+	// instead of "Access is denied" (P-17). Secrets stay in the owner-only
+	// runtime root.
+	publicDACL := windowsStableExecutableDACL
 	if err := writeStagedWindowsRuntime(temporaryPath, body, "O:SY"+publicDACL); err != nil {
 		if diskspace.IsFull(err) {
 			return nil, nil, hostInstallFailure("staging installation failed: no free disk space", ErrInsufficientSpace, err)
@@ -3942,7 +3945,30 @@ func applyWindowsExecutableACL(path, ownerSID string) error {
 	if err != nil {
 		return err
 	}
-	return applyWindowsOwnedDACL(path, owner, "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;"+ownerSID+")")
+	return applyWindowsOwnedDACL(path, owner, windowsStableExecutableDACL)
+}
+
+// windowsStableExecutableDACL is the protected policy of the machine's pb
+// command: SYSTEM and Administrators own it, every local user may read and run
+// it. It holds no secret; the operator gate inside pb refuses other accounts.
+const windowsStableExecutableDACL = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)"
+
+// windowsEnrolledExecutableDACL is the protected policy of an executable only
+// the enrolled user may read and run (native pins, and command slots written
+// before P-17).
+func windowsEnrolledExecutableDACL(ownerSID string) string {
+	return "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;" + ownerSID + ")"
+}
+
+// validateWindowsRuntimeExecutableSecurity accepts a SYSTEM-owned executable
+// whose protected DACL is either read-only policy: Users (the command slot) or
+// the enrolled user (pins and slots written before P-17). Both deny writes to
+// everyone but SYSTEM and Administrators; anything else fails closed.
+func validateWindowsRuntimeExecutableSecurity(path string, owner *windows.SID, ownerSID, stage string) error {
+	if validateWindowsRuntimeSecurity(path, owner, windowsStableExecutableDACL, stage) == nil {
+		return nil
+	}
+	return validateWindowsRuntimeSecurity(path, owner, windowsEnrolledExecutableDACL(ownerSID), stage)
 }
 
 func verifyWindowsSource(ctx context.Context, path string, source installsource.Source, ownerSID string) error {
@@ -3953,8 +3979,7 @@ func verifyWindowsSource(ctx context.Context, path string, source installsource.
 	if err != nil {
 		return err
 	}
-	dacl := "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;" + ownerSID + ")"
-	if err := validateWindowsRuntimeSecurity(path, trustedOwner, dacl, "retained runtime source"); err != nil {
+	if err := validateWindowsRuntimeExecutableSecurity(path, trustedOwner, ownerSID, "retained runtime source"); err != nil {
 		return err
 	}
 	if err := source.Verify(path); err != nil {
