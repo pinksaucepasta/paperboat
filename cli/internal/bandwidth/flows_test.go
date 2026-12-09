@@ -81,6 +81,7 @@ func TestFlowEndsRevokedAndWithItsSession(t *testing.T) {
 	revoked := r.Wrap(echoConn{revoked: true}, Binding{AccessSessionID: "a", StreamID: "s", Consumer: "terminal"}, relay)
 	session, end := context.WithCancel(context.Background())
 	orphan := r.Wrap(echoConn{}, Binding{AccessSessionID: "b", StreamID: "s", Consumer: "terminal", Session: session}, relay)
+	_ = r.Wrap(echoConn{revoked: true}, Binding{AccessSessionID: "c", StreamID: "s", Consumer: "terminal", Session: session}, relay)
 	advance(time.Minute)
 	_ = revoked.Close()
 	end() // the native session closed; the handler never closed its stream
@@ -91,11 +92,11 @@ func TestFlowEndsRevokedAndWithItsSession(t *testing.T) {
 		for _, f := range flows {
 			reasons[f.AccessSessionID] = f.CloseReason
 		}
-		if reasons["a"] == "revoked" && reasons["b"] == "closed" {
+		if reasons["a"] == "revoked" && reasons["b"] == "closed" && reasons["c"] == "revoked" {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("close reasons %v, want a revoked and b closed", reasons)
+			t.Fatalf("close reasons %v, want a and c revoked, b closed", reasons)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -286,11 +287,12 @@ func TestFlowPersistenceRoundTripEndsOpenFlows(t *testing.T) {
 	if err := json.Unmarshal(raw, &state); err != nil {
 		t.Fatal(err)
 	}
+	state.Flows = append(state.Flows, nativeflow.Flow{ID: "x", Outcome: "maybe", Count: 2}) // not a row this log wrote
 	reopened := newTestRecorder(t, &testSink{})
 	reopened.flowsImport(state)
 	flows, dropped, _ := pending(t, reopened)
-	if len(flows) != 2 || dropped != 4 {
-		t.Fatalf("imported %+v dropped %d", flows, dropped)
+	if len(flows) != 2 || dropped != 6 {
+		t.Fatalf("imported %+v dropped %d, want 2 flows and 4+2 dropped", flows, dropped)
 	}
 	for _, f := range flows {
 		if f.Outcome != "allowed" {

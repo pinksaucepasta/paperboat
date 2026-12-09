@@ -426,6 +426,11 @@ func (r *Recorder) flowsImport(s flowState) {
 	r.revision++
 	r.flows.dropped += max(s.Dropped, 0)
 	for _, f := range s.Flows {
+		if f.Outcome != "allowed" && f.Outcome != "denied" || f.ID == "" {
+			r.flows.dropped += int64(max(f.Count, 1)) // not a row this log wrote: the server would refuse it
+			continue
+		}
+		f.Count = max(f.Count, 1)
 		if f.EndedAt == nil {
 			end := f.LastSeen
 			f.EndedAt, f.CloseReason = &end, "host_restarted"

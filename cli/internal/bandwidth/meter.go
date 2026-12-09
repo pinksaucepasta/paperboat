@@ -35,7 +35,7 @@ func (r *Recorder) Wrap(conn net.Conn, binding Binding, observe Observer) net.Co
 	c := &meteredConn{Conn: conn, recorder: r, binding: binding, observe: observe}
 	c.flow = r.openFlow(binding)
 	if c.flow != nil && binding.Session != nil {
-		c.stop = context.AfterFunc(binding.Session, func() { r.endFlow(c.flow, "closed") })
+		c.stop = context.AfterFunc(binding.Session, func() { r.endFlow(c.flow, c.closeReason()) })
 	}
 	return c
 }
@@ -92,12 +92,17 @@ func (c *meteredConn) count(n int64, upload bool) {
 	}
 }
 
-// Close ends the stream's flow: revoked when its signed scope was withdrawn under it, else closed.
-func (c *meteredConn) Close() error {
-	reason := "closed"
+// closeReason is revoked when the stream's signed scope was withdrawn under it, else closed.
+func (c *meteredConn) closeReason() string {
 	if scoped, ok := c.Conn.(interface{ Revoked() bool }); ok && scoped.Revoked() {
-		reason = "revoked"
+		return "revoked"
 	}
+	return "closed"
+}
+
+// Close ends the stream's flow.
+func (c *meteredConn) Close() error {
+	reason := c.closeReason()
 	err := c.Conn.Close()
 	if c.flow != nil {
 		if c.stop != nil {
