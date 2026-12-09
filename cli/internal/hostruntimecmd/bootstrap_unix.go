@@ -73,12 +73,11 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		// name was supplied so a non-interactive curl|bash command never blocks
 		// or fails on an empty stdin stream.
 		if detected, detectErr := os.Hostname(); detectErr == nil {
-			detected = strings.TrimSpace(detected)
-			*name = detected
+			// The host name's first label, as Tailscale: "Zoë's_Build.local" pairs as zoes-build.
+			*name = machinename.FromHostname(detected)
 		}
 	}
-	// Any hostname or typed name becomes a valid machine name (Tailscale rules):
-	// "Zoë's_Build.local" pairs as zoes-build-local. The server echoes the final name.
+	// A typed name becomes a valid machine name too (Tailscale rules). The server echoes the final name.
 	*name = machinename.Sanitize(*name)
 	account, err := currentUnixUser()
 	if err != nil || account.Username == "" {

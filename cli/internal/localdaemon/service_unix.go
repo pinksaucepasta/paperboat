@@ -66,6 +66,26 @@ func InstallSystemService(ctx context.Context, executable, configPath, serverURL
 	return nil
 }
 
+// StartStoppedSystemService starts the installed local daemon unit that is not running (the owner's pb service stop,
+// a systemctl stop), as pb service start does. A missing unit is ErrSystemServiceMissing; a running one is left
+// alone. Without systemd InstallSystemService already started the daemon, so there is nothing to do.
+func StartStoppedSystemService(ctx context.Context, executable string) error {
+	if daemonContainerHome() != "" {
+		return nil
+	}
+	state, err := inspectSystemService(ctx, executable)
+	if err != nil {
+		return err
+	}
+	if !state.Installed {
+		return ErrSystemServiceMissing
+	}
+	if state.Running {
+		return nil
+	}
+	return startSystemService(ctx, executable)
+}
+
 // ReplaceSystemService checks the unit is installed and not disabled by the owner; the returned rollback has
 // nothing to undo. A named version means the privileged install-supplied step already restarted the unit on it. With
 // none this binds a new enrollment (pairing): the daemon is restarted so it starts from the credentials just written.
@@ -87,9 +107,10 @@ func ReplaceSystemService(ctx context.Context, executable, configPath, serverURL
 	return noop, nil
 }
 
-// inspectSystemService, restartBoundDaemon, daemonContainerHome and daemonServiceDisabled are replaced in tests.
+// inspectSystemService, startSystemService, restartBoundDaemon, daemonContainerHome and daemonServiceDisabled are replaced in tests.
 var (
 	inspectSystemService = InspectSystemService
+	startSystemService   = StartSystemService
 	restartBoundDaemon   = RestartCurrentUserForUpdate
 )
 

@@ -232,8 +232,8 @@ func doctorCommandV1() *cobra.Command {
 			startedService := false
 			switch {
 			case repair:
-				// Linux and macOS own no privileged dependency: localDaemonSnapshot reinstalls and restarts a local
-				// service that does not answer. Windows first repairs a paired installation's services.
+				// Linux and macOS repair a host service that does not serve; Windows a paired installation's services.
+				// Then a local service that does not answer is started.
 				_, probeErr := readDoctorSnapshot(command)
 				_, wasDown := doctorServiceDown(probeErr)
 				if ownerStopped {
@@ -245,7 +245,15 @@ func doctorCommandV1() *cobra.Command {
 				if err := doctorDependenciesOf(command.Context()).privilegedRepair(command.Context()); err != nil {
 					return commandPreparationFailure{step: prepareDoctorRepair, cause: err}
 				}
-				_, snapshot, err = localDaemonSnapshot(command, installDependenciesOf(command.Context()).installService)
+				// After pb service stop (or systemctl stop) the unit is installed but stopped: start it, as pb service
+				// start does. Checking the installation alone left it stopped (G-27 Linux and macOS, 2026-12-08).
+				install, startDaemon := installDependenciesOf(command.Context()).installService, doctorDependenciesOf(command.Context()).startStoppedDaemon
+				_, snapshot, err = localDaemonSnapshot(command, func(ctx context.Context, executable, configPath, server string) error {
+					if err := install(ctx, executable, configPath, server); err != nil {
+						return err
+					}
+					return startDaemon(ctx)
+				})
 				startedService = wasDown && err == nil
 			case ownerStopped:
 			default:

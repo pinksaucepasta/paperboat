@@ -76,6 +76,9 @@ func NewNativeTransactionalComponent(config NativeTransactionalComponentConfig) 
 
 func (c *NativeTransactionalComponent) ID() string { return c.id }
 
+// RunsWhenEnabled reports a component Restore starts whenever it is enabled (RunWhenEnabled).
+func (c *NativeTransactionalComponent) RunsWhenEnabled() bool { return c != nil && c.runWhenEnabled }
+
 func (c *NativeTransactionalComponent) Inspect(ctx context.Context) (NativeComponentStatus, error) {
 	if c == nil || ctx == nil {
 		return NativeComponentStatus{}, ErrLifecycleInvalid

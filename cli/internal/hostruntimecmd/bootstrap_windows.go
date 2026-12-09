@@ -77,7 +77,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		// One-shot installers must never pause for input. Windows' computer
 		// name is the default alias when the dashboard leaves it blank.
 		if detected, detectErr := os.Hostname(); detectErr == nil {
-			*name = strings.TrimSpace(detected)
+			*name = machinename.FromHostname(detected)
 		}
 	}
 	// Any hostname or typed name becomes a valid machine name (Tailscale rules).

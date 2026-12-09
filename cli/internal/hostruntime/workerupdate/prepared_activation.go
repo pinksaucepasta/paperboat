@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow"
 )
@@ -73,12 +74,9 @@ func (m *Manager) applyPrepared(ctx context.Context, journal updateflow.Journal,
 		if parked {
 			return nil
 		}
-		status, err := m.config.Hostd.Active(validateCtx)
+		status, err := m.awaitCandidateActive(validateCtx, signed)
 		if err != nil {
 			return err
-		}
-		if !m.validActiveRuntime(status, signed) {
-			return ErrInvalidRelease
 		}
 		observation := journal
 		observation.WorkerID, observation.WorkerEpoch = status.WorkerID, status.Epoch
@@ -121,6 +119,54 @@ func (m *Manager) applyPrepared(ctx context.Context, journal updateflow.Journal,
 	return m.finishCommitted(ctx, journal, signed, payload, committed, parked)
 }
 
+// Bounds on waiting for the candidate's hostd generation to answer the worker status; tests shorten them. The wait
+// matches the installer's own candidate hostd wait (hostinstall candidateHostdStartWait).
+var (
+	candidateActiveWait = 45 * time.Second
+	candidateActivePoll = 200 * time.Millisecond
+)
+
+// awaitCandidateActive reads hostd's worker status until the given release's generation answers it (the candidate
+// after a cutover, the previous version after a rollback). Validation starts
+// right after the network moves, while the listener handover may still be under way: the previous generation then
+// holds the hostd socket and answers with its own worker, and the socket can refuse for an instant as it changes
+// hands. One read in that window called a healthy candidate invalid and rolled it back as health_failed (G-25 macOS
+// full2 #2, 2026-12-08: 1 s after the network moved it saw the previous version). A candidate generation that is
+// active but has not sent its first heartbeat yet (a relaunched hostd still starting its worker) is waited for too, as
+// the Windows activation does (updated validWindowsRuntimeStatus); at the bound such a status is taken as before and
+// the health monitor judges it. Only a candidate that does not answer within the bound fails, with the last error or
+// ErrInvalidRelease. The bound covers a read in flight: a socket that accepts and stalls cannot stretch it.
+func (m *Manager) awaitCandidateActive(ctx context.Context, signed Release) (hostdproto.Status, error) {
+	waitCtx, cancel := context.WithTimeout(ctx, candidateActiveWait)
+	defer cancel()
+	var starting *hostdproto.Status
+	for {
+		status, err := m.config.Hostd.Active(waitCtx)
+		if err == nil && m.validActiveRuntime(status, signed) {
+			if status.LastHeartbeatUnixMilli > 0 {
+				return status, nil
+			}
+			starting = &status
+		}
+		if err == nil {
+			err = ErrInvalidRelease
+		}
+		if waitCtx.Err() != nil || ctx.Err() != nil {
+			if starting != nil && ctx.Err() == nil {
+				return *starting, nil
+			}
+			if ctx.Err() != nil {
+				return status, errors.Join(err, ctx.Err())
+			}
+			return status, err
+		}
+		select {
+		case <-waitCtx.Done():
+		case <-time.After(candidateActivePoll):
+		}
+	}
+}
+
 // finishRestored ends an attempt whose native owner restored the previous installation: hostd
 // releases the candidate's gate and the journal goes idle with the failure, so no helper start
 // retries it. Any other committed source leaves the journal for native recovery.
@@ -136,8 +182,9 @@ func (m *Manager) finishRestored(ctx context.Context, journal updateflow.Journal
 	if prepared && m.config.Gate != nil {
 		recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseDuration(signed.RollbackTimeout, m.config.RollbackTimeout))
 		defer cancel()
-		status, statusErr := m.config.Hostd.Active(recoveryCtx)
-		if statusErr != nil || !m.validActiveRuntime(status, m.active) {
+		// The restored generation's worker may still be coming back (the mirror of the forward handover).
+		status, statusErr := m.awaitCandidateActive(recoveryCtx, m.active)
+		if statusErr != nil {
 			return result, errors.Join(cause, statusErr, ErrBlocked)
 		}
 		request := GateRequest{TransactionID: journal.TransactionID, Previous: signed, Candidate: m.active, Worker: status}
