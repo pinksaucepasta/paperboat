@@ -39,11 +39,12 @@ def ps_quote(text):
 class Host:
     def __init__(self, alias, rigged):
         self.alias, self.rigged = alias, rigged
-        # `ver` answers only in a Windows shell, `uname -s` only in a POSIX one
+        # `ver` answers in cmd; `uname -s` in a POSIX shell, Git Bash on Windows included
         probe = subprocess.run(['ssh', '-o', 'BatchMode=yes', alias, 'uname -s || ver'], capture_output=True, text=True,
                                timeout=90)
-        words = probe.stdout.split()
-        self.os = 'linux' if 'Linux' in words else 'macos' if 'Darwin' in words else 'windows' if 'Windows' in words else ''
+        said = probe.stdout
+        self.os = ('linux' if 'Linux' in said else 'macos' if 'Darwin' in said else
+                   'windows' if re.search('Windows|MSYS|MINGW|CYGWIN', said) else '')  # pool Windows hosts: Git Bash
         if not self.os:
             raise SystemExit(f'drive: {alias} did not say its OS over ssh: {(probe.stdout + probe.stderr).strip()[-300:]}')
         self.win = self.os == 'windows'

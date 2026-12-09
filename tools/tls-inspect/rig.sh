@@ -224,12 +224,13 @@ verify() { # exit 0 only when the rig holds: direct and UDP fail, the proxy work
 import socket, sys
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(3)
 query = bytes.fromhex("abcd01000001000000000000076578616d706c6503636f6d0000010001")
-for server in ("1.1.1.1", "8.8.8.8"):
+for server in sys.argv[1:]:
     try:
         s.sendto(query, (server, 53)); s.recvfrom(512); sys.exit(0)
     except OSError:
         pass
-sys.exit(1)'; then say "FAIL a UDP DNS query to 1.1.1.1/8.8.8.8 was answered"; bad=1
+sys.exit(1)' $(printf '%s\n' 1.1.1.1 9.9.9.9 | grep -vxF "$(resolvers)"); then
+    say "FAIL a UDP DNS query to a public resolver that is not the system's was answered"; bad=1
   else say "ok   UDP to the internet is blocked"; fi
   code=$(as_user curl -sS -m 30 -x $PROXY -o /dev/null -w '%{http_code}' https://example.com 2>&1)
   if [ "$code" = 200 ]; then say "ok   https://example.com via the proxy, OS-trusted mitmproxy CA"

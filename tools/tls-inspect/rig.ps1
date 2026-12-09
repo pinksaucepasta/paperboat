@@ -72,7 +72,8 @@ function Clear-Proxy {
 }
 
 function Set-Firewall {
-    Get-NetFirewallProfile | Select-Object Name, Enabled, DefaultOutboundAction, LogAllowed, LogBlocked |
+    Get-NetFirewallProfile | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Enabled = "$($_.Enabled)"
+            DefaultOutboundAction = "$($_.DefaultOutboundAction)"; LogAllowed = "$($_.LogAllowed)"; LogBlocked = "$($_.LogBlocked)" } } |
         ConvertTo-Json | Set-Content "$D\firewall.was.json"
     $rule = @{ Group = 'pbrig'; Direction = 'Outbound'; Action = 'Allow' }
     New-NetFirewallRule @rule -DisplayName 'pbrig: mitmdump' -Program $Mitm | Out-Null
@@ -91,14 +92,14 @@ function Set-Firewall {
 }
 
 function Clear-Firewall {
-    Remove-NetFirewallRule -Group pbrig -ErrorAction SilentlyContinue
+    # the profiles first: removing an allow rule while outbound still blocks cuts the connections it allowed (the tunnel)
     if (Test-Path "$D\firewall.was.json") {
         foreach ($p in Get-Content "$D\firewall.was.json" | ConvertFrom-Json) {
-            # ConvertTo-Json writes the enums as numbers: GpoBoolean 1 = True; Action 0 NotConfigured, 2 Allow, 4 Block
-            Set-NetFirewallProfile -Name $p.Name -Enabled ([string]$p.Enabled) -DefaultOutboundAction ([int]$p.DefaultOutboundAction) `
-                -LogAllowed ([string]$p.LogAllowed) -LogBlocked ([string]$p.LogBlocked)
+            Set-NetFirewallProfile -Name $p.Name -Enabled $p.Enabled -DefaultOutboundAction $p.DefaultOutboundAction `
+                -LogAllowed $p.LogAllowed -LogBlocked $p.LogBlocked
         }
     }
+    Remove-NetFirewallRule -Group pbrig -ErrorAction SilentlyContinue
 }
 
 function Up($mode) {
@@ -131,10 +132,11 @@ function Test-Rig {
     $udp.Client.ReceiveTimeout = 3000
     $query = [byte[]] -split ('abcd01000001000000000000076578616d706c6503636f6d0000010001' -replace '..', '0x$& ')
     $answered = $false
-    foreach ($server in '1.1.1.1', '8.8.8.8') {
+    $system = Get-DnsClientServerAddress | ForEach-Object ServerAddresses  # DNS to these is allowed on purpose
+    foreach ($server in @('1.1.1.1', '9.9.9.9') | Where-Object { $_ -notin $system }) {
         try { [void]$udp.Send($query, $query.Length, $server, 53); $from = $null; [void]$udp.Receive([ref]$from); $answered = $true } catch {}
     }
-    if ($answered) { Say 'FAIL a UDP DNS query to 1.1.1.1/8.8.8.8 was answered'; $bad = 1 } else { Say 'ok   UDP to the internet is blocked' }
+    if ($answered) { Say 'FAIL a UDP DNS query to a public resolver that is not the system''s was answered'; $bad = 1 } else { Say 'ok   UDP to the internet is blocked' }
     try {
         $request = [Net.HttpWebRequest]::Create('https://example.com')
         $request.Proxy = New-Object Net.WebProxy($Proxy)
@@ -161,7 +163,8 @@ function Show-Status {
     '== firewall (default outbound action per profile; enabled outbound Allow rules for any program outside pbrig)'
     Get-NetFirewallProfile | ForEach-Object { "  $($_.Name): $($_.DefaultOutboundAction)" }
     Get-NetFirewallRule -Direction Outbound -Action Allow -Enabled True | Where-Object Group -ne 'pbrig' |
-        Where-Object { ($_ | Get-NetFirewallApplicationFilter).Program -eq 'Any' -and ($_ | Get-NetFirewallServiceFilter).Service -eq 'Any' } |
+        Where-Object { -not $_.Owner -and ($_ | Get-NetFirewallApplicationFilter).Program -eq 'Any' -and
+                       ($_ | Get-NetFirewallServiceFilter).Service -eq 'Any' } |
         ForEach-Object { "  allow-any: $($_.DisplayName)" }
     $fw = "$env:SystemRoot\System32\LogFiles\Firewall\pfirewall.log"
     $sent = Get-Content $fw -ErrorAction SilentlyContinue | Where-Object { $_ -match ' SEND' } | ForEach-Object { , ($_ -split ' ') }
