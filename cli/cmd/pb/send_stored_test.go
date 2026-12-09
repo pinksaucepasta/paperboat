@@ -52,6 +52,8 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 	var metadata wire.Metadata
 	var uploaded []byte
 	acknowledged := false
+	modeCalls := 0
+	var prepareBodies []string
 	bucket := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -82,17 +84,25 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 		case r.URL.Path == "/v1/machines":
 			machine := api.UserMachine{ID: "machine_destination", Alias: "offline-recipient", Platform: "linux", State: "offline", Online: false, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true, Observed: false}}}
 			writeAPIData(t, w, api.UserMachinePage{Items: []api.UserMachine{machine}, Pagination: api.Pagination{Limit: 200, Total: 1}})
+		case r.URL.Path == "/v1/team-inbox/send-mode":
+			// The first answer is stale: the team gained a bucket before the prepare call.
+			modeCalls++
+			writeAPIData(t, w, map[string]bool{"stored": modeCalls > 1})
 		case r.URL.Path == "/v1/sends/prepare":
-			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-				t.Error(err)
+			body, err := io.ReadAll(r.Body)
+			if err != nil || json.Unmarshal(body, &request) != nil {
+				t.Errorf("prepare body: %v", err)
 				w.WriteHeader(400)
 				return
 			}
-			files := make([]wire.File, len(request.Files))
-			for i, file := range request.Files {
-				files[i] = wire.File{Basename: file.Basename, Size: file.Size, SHA256: file.SHA256}
+			prepareBodies = append(prepareBodies, string(body))
+			if len(request.Files) > 0 {
+				w.WriteHeader(http.StatusConflict)
+				_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "send_mode_changed"}})
+				return
 			}
-			request.ManifestDigest = storedfiles.ManifestDigest(files)
+			sum := sha256.Sum256(request.SealedManifest)
+			request.ManifestDigest = hex.EncodeToString(sum[:])
 			request.Status, request.TeamID, request.Stored = "pending", "team_1", true
 			writeAPIData(t, w, api.SendPrepareResponse{Request: request})
 		case strings.HasSuffix(r.URL.Path, "/stored/recipients"):
@@ -160,6 +170,12 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 	if !bytes.Equal(metadata.WriterPublic, state.Current().Public()) || len(metadata.SealedKeys) != 2 {
 		t.Fatal("file key was not signed by this machine and sealed to both recipient machines")
 	}
+	if modeCalls != 2 || len(prepareBodies) != 2 || !strings.Contains(prepareBodies[0], "offline.bin") {
+		t.Fatalf("a changed send mode was not asked again and retried once: %d mode calls, %d prepares", modeCalls, len(prepareBodies))
+	}
+	if stored := prepareBodies[1]; strings.Contains(stored, `"files"`) || strings.Contains(stored, "offline.bin") || request.FileCount != 1 || request.TotalBytes != int64(len(plaintext)) {
+		t.Fatalf("stored prepare leaked the file list or lost the totals: %s", stored)
+	}
 	var firstOpened []byte
 	for machine, key := range map[string]*ecdh.PrivateKey{"machine_destination": firstKey, "machine_other": secondKey} {
 		opened, err := environmente2ee.OpenStoredFileKey(t.Context(), metadata.SealedKeys[machine], state.Current().Public(), key.Bytes(), request.RequestID, request.ManifestDigest, machine)
@@ -175,6 +191,10 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 			}
 			clear(opened)
 		}
+	}
+	files, err := storedfiles.OpenManifest(request.RequestID, request.ManifestDigest, request.SealedManifest, firstOpened)
+	if err != nil || len(files) != 1 || files[0].Basename != "offline.bin" || files[0].Size != int64(len(plaintext)) {
+		t.Fatalf("recipient cannot open the sealed file list: %+v, %v", files, err)
 	}
 	var result struct {
 		OK   bool `json:"ok"`
@@ -219,10 +239,9 @@ func TestStoredSendUploadErrorKeepsSignedAddressPrivate(t *testing.T) {
 	defer backend.Close()
 	content := []byte("file bytes")
 	hash := sha256.Sum256(content)
-	files := []wire.File{{Basename: "file.bin", Size: int64(len(content)), SHA256: hex.EncodeToString(hash[:])}}
-	request := api.TeamInboxRequest{RequestID: "request_1", ManifestDigest: storedfiles.ManifestDigest(files), Stored: true}
+	request := api.TeamInboxRequest{RequestID: "request_1", ManifestDigest: strings.Repeat("ab", 32), Stored: true}
 	client := api.New(backend.URL, config.Credential{AccessToken: "test-access", ExpiresAt: time.Now().Add(time.Hour)}, backend.Client())
-	err = sendStoredFiles(t.Context(), &cobra.Command{}, client, request, []filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: hash, Reader: bytes.NewReader(content)}}, "recipient", true)
+	err = sendStoredFiles(t.Context(), &cobra.Command{}, client, request, []filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: hash, Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), "recipient", true)
 	if err == nil || !strings.Contains(err.Error(), "upload stored file part 1") || strings.Contains(err.Error(), "upload-secret") || strings.Contains(err.Error(), bucket.URL) {
 		t.Fatalf("upload error lost the step or exposed the signed address: %v", err)
 	}

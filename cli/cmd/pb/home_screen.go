@@ -264,7 +264,7 @@ func actionHomeInbox(command *cobra.Command) error {
 		}
 		items := make([]selector.Item, len(pending))
 		for i, request := range pending {
-			items[i] = selector.Item{ID: request.RequestID, Title: fmt.Sprintf("%d file(s) from %s", len(request.Files), request.SenderAccount), Description: "Expires " + relativeTimestamp(request.ExpiresAt)}
+			items[i] = selector.Item{ID: request.RequestID, Title: fmt.Sprintf("%d file(s) from %s", teamInboxFileCount(request), request.SenderAccount), Description: "Expires " + relativeTimestamp(request.ExpiresAt)}
 		}
 		selection, selectErr := selector.ChooseWithAction(selector.Options{Title: "Team Inbox", Subtitle: "Files teammates want to send you", Items: items, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
 		if selectErr != nil {
@@ -277,11 +277,15 @@ func actionHomeInbox(command *cobra.Command) error {
 			lines[i] = fmt.Sprintf("%s — %d bytes — SHA-256 %s", file.Basename, file.Size, file.SHA256)
 			total += file.Size
 		}
+		approveText := fmt.Sprintf("Accept exactly these %d file(s), %d bytes", len(request.Files), total)
+		if summary, sealed := sealedFilesSummary(request); sealed {
+			lines, approveText = []string{summary}, "Accept "+summary
+		}
 		var action selector.Item
 		var actionErr error
 		for {
 			action, actionErr = chooseHomeAction(command, "File request from "+request.SenderAccount, []selector.Item{
-				{ID: "approve", Title: "Approve", Description: fmt.Sprintf("Accept exactly these %d file(s), %d bytes", len(request.Files), total)},
+				{ID: "approve", Title: "Approve", Description: approveText},
 				{ID: "decline", Title: "Decline", Description: "No file bytes will be accepted"},
 				{ID: "details", Title: "Details", Description: "Names, sizes and SHA-256 hashes"},
 			})

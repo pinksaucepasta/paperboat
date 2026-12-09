@@ -121,7 +121,7 @@ func (c *storedFileControl) pull(ctx context.Context) error {
 			continue
 		}
 		err = storedfiles.Pull(ctx, storedfiles.PullConfig{RequestID: d.RequestID, ManifestDigest: d.ManifestDigest, MachineID: c.machine,
-			SourceMachineID: d.SourceMachineID, SenderAccount: d.SenderAccount, Files: d.Files, Metadata: d.Metadata, Key: key, Receiver: c.receiver, Client: c.bucket,
+			SourceMachineID: d.SourceMachineID, SenderAccount: d.SenderAccount, SealedManifest: d.SealedManifest, Metadata: d.Metadata, Key: key, Receiver: c.receiver, Client: c.bucket,
 			URLs: func(ctx context.Context, first, count int) ([]teambucket.Authority, error) {
 				op, err := c.operationID()
 				if err != nil {

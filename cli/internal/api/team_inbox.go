@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"time"
@@ -25,9 +26,13 @@ type TeamInboxRequest struct {
 	BatchID              string          `json:"batch_id"`
 	ManifestDigest       string          `json:"manifest_digest"`
 	Files                []TeamInboxFile `json:"files"`
-	Status               string          `json:"status"`
-	DecisionGeneration   uint64          `json:"decision_generation"`
-	ExpiresAt            time.Time       `json:"expires_at"`
+	// A stored request carries only the sealed manifest, the count and the plaintext total; Files is empty.
+	SealedManifest     []byte    `json:"sealed_manifest,omitempty"`
+	FileCount          int       `json:"file_count,omitempty"`
+	TotalBytes         int64     `json:"total_bytes,omitempty"`
+	Status             string    `json:"status"`
+	DecisionGeneration uint64    `json:"decision_generation"`
+	ExpiresAt          time.Time `json:"expires_at"`
 }
 
 type TeamInboxPolicy struct {
@@ -50,8 +55,32 @@ func (c *Client) SetTeamInboxPolicy(ctx context.Context, policy TeamInboxPolicy)
 
 func (c *Client) CreateTeamInboxRequest(ctx context.Context, request TeamInboxRequest, operationID string) (TeamInboxRequest, error) {
 	var out TeamInboxRequest
-	err := c.do(ctx, http.MethodPost, "/v1/team-inbox/requests", map[string]any{"request_id": request.RequestID, "operation_id": operationID, "source_machine_id": request.SourceMachineID, "destination_machine_id": request.DestinationMachineID, "batch_id": request.BatchID, "files": request.Files, "expires_at": request.ExpiresAt}, &out)
+	body := map[string]any{"request_id": request.RequestID, "operation_id": operationID, "source_machine_id": request.SourceMachineID, "destination_machine_id": request.DestinationMachineID, "batch_id": request.BatchID, "expires_at": request.ExpiresAt}
+	addTeamInboxFiles(body, request.Files, request.SealedManifest, request.FileCount, request.TotalBytes)
+	err := c.do(ctx, http.MethodPost, "/v1/team-inbox/requests", body, &out)
 	return out, err
+}
+
+// addTeamInboxFiles sends either the plaintext list (live) or only the sealed manifest and its totals (stored).
+func addTeamInboxFiles(body map[string]any, files []TeamInboxFile, sealed []byte, count int, total int64) {
+	if sealed == nil {
+		body["files"] = files
+		return
+	}
+	body["sealed_manifest"], body["file_count"], body["total_bytes"] = sealed, count, total
+}
+
+// TeamInboxSendMode reports whether a send from source to destination is stored in the recipient team's bucket,
+// so the sender seals the file list before the request exists.
+func (c *Client) TeamInboxSendMode(ctx context.Context, source, destination string) (bool, error) {
+	var out struct {
+		Stored *bool `json:"stored"`
+	}
+	err := c.do(ctx, http.MethodGet, "/v1/team-inbox/send-mode?"+url.Values{"source_machine_id": {source}, "destination_machine_id": {destination}}.Encode(), nil, &out)
+	if err == nil && out.Stored == nil {
+		err = errors.New("the server's send mode answer has no stored field; retry")
+	}
+	return err == nil && *out.Stored, err
 }
 
 // TeamInboxRequestsPage reads at most maxItems requests and the server's total (PQ-04).

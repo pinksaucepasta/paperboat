@@ -22,7 +22,7 @@ type URLFetcher func(context.Context, int, int) ([]teambucket.Authority, error)
 
 type PullConfig struct {
 	RequestID, ManifestDigest, MachineID, SourceMachineID, SenderAccount string
-	Files                                                                []wire.File
+	SealedManifest                                                       []byte
 	Metadata                                                             wire.Metadata
 	Key                                                                  []byte
 	Receiver                                                             *receiver.Service
@@ -37,17 +37,18 @@ func Pull(ctx context.Context, c PullConfig) error {
 	if ctx == nil || c.Receiver == nil || c.URLs == nil || !validContext(c.RequestID, c.ManifestDigest) || c.MachineID == "" || c.SourceMachineID == "" || c.SenderAccount == "" {
 		return ErrInvalid
 	}
-	if ManifestDigest(c.Files) != c.ManifestDigest {
-		return ErrInvalid
+	files, err := OpenManifest(c.RequestID, c.ManifestDigest, c.SealedManifest, c.Key)
+	if err != nil {
+		return err
 	}
 	aead, err := newCipher(c.Key)
 	if err != nil {
 		return err
 	}
-	if err := validateParts(c.Files, c.Metadata.Parts, aead); err != nil {
+	if err := validateParts(files, c.Metadata.Parts, aead); err != nil {
 		return err
 	}
-	transfers, err := prepareReceiver(ctx, c)
+	transfers, err := prepareReceiver(ctx, c, files)
 	if err != nil {
 		return err
 	}
@@ -123,12 +124,12 @@ func validateParts(files []wire.File, parts []wire.Part, aead cipher.AEAD) error
 	return nil
 }
 
-func prepareReceiver(ctx context.Context, c PullConfig) ([]store.FileTransfer, error) {
+func prepareReceiver(ctx context.Context, c PullConfig, manifest []wire.File) ([]store.FileTransfer, error) {
 	batch := "stored:" + c.RequestID
 	transfers, err := c.Receiver.Batch(ctx, batch)
 	if errors.Is(err, store.ErrNotFound) {
-		files := make([]receiver.File, len(c.Files))
-		for i, file := range c.Files {
+		files := make([]receiver.File, len(manifest))
+		for i, file := range manifest {
 			files[i] = receiver.File{Basename: file.Basename, Size: file.Size, SHA256: file.SHA256}
 		}
 		return c.Receiver.Create(ctx, receiver.CreateRequest{BatchID: batch, SourceMachineID: c.SourceMachineID, DestinationMachineID: c.MachineID, InitiatingUserID: c.SenderAccount, Files: files})
@@ -136,13 +137,13 @@ func prepareReceiver(ctx context.Context, c PullConfig) ([]store.FileTransfer, e
 	if err != nil {
 		return nil, err
 	}
-	if len(transfers) != len(c.Files) {
+	if len(transfers) != len(manifest) {
 		return nil, ErrInvalid
 	}
 	// The store returns a stable ID order, which need not match manifest order.
 	ordered := make([]store.FileTransfer, len(transfers))
 	used := make([]bool, len(transfers))
-	for i, file := range c.Files {
+	for i, file := range manifest {
 		found := false
 		for j, transfer := range transfers {
 			if !used[j] && transfer.Basename == file.Basename && transfer.Size == file.Size && transfer.SHA256 == file.SHA256 && transfer.SourceMachineID == c.SourceMachineID && transfer.DestinationMachineID == c.MachineID && transfer.InitiatingUserID == c.SenderAccount {
