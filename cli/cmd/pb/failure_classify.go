@@ -35,6 +35,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 )
@@ -272,6 +273,8 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 				set(commandDeadline, current)
 			case "exec_canceled", "canceled":
 				set(commandCanceled, current)
+			case wire.ErrorUnavailable:
+				set(commandRejected, current) // --record asked for a recording the machine could not start
 			case "environment_unavailable", "exec_result_unavailable", "exec_failed", "exec_start_failed", "exec_start_uncertain", "exec_cancel_failed", "exec_wait_failed", "exec_already_running", "failed":
 				set(commandOperational, current)
 			default:
