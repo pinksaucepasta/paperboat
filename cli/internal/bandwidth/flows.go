@@ -372,7 +372,7 @@ func (r *Recorder) flowsPending(limit int) (flows []nativeflow.Flow, dropped int
 func (r *Recorder) flowsAck(token uint64, rejected []int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if token != r.flows.token || r.flows.sent == nil {
+	if token != r.flows.token { // a batch of only the dropped count is acknowledged too; a repeat ack subtracts 0
 		return
 	}
 	for i, s := range r.flows.sent {

@@ -375,3 +375,19 @@ func TestFlowMarkDeniedAfterOfferedLogsOwnRow(t *testing.T) {
 		t.Fatalf("flows %+v", flows)
 	}
 }
+
+// A batch that carries only the dropped count (no flows ready) resets it once the server accepts it.
+func TestFlowDroppedOnlyBatchAcknowledged(t *testing.T) {
+	setFlowClock(t, minuteStart)
+	r := newTestRecorder(t, &testSink{})
+	r.flows.dropped = 3
+	flows, dropped, token := pending(t, r)
+	if len(flows) != 0 || dropped != 3 || !r.flowsDirty() {
+		t.Fatalf("flows %+v dropped %d dirty %v", flows, dropped, r.flowsDirty())
+	}
+	r.flowsAck(token, nil)
+	r.flowsAck(token, nil) // a repeated receipt changes nothing
+	if _, dropped, _ := pending(t, r); dropped != 0 || r.flowsDirty() {
+		t.Fatalf("dropped %d after an accepted dropped-only batch, want 0", dropped)
+	}
+}
