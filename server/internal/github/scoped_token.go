@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
+	"net/url"
 	"strings"
 	"time"
 
@@ -18,7 +18,7 @@ import (
 // one repository and one contents permission. Machines only ever receive the
 // narrowed token; the stored user token never leaves the server.
 type RepositoryTokenScoper interface {
-	ScopeRepositoryToken(ctx context.Context, userToken, ownerLogin string, repositoryID int64, contentsPermission string) (string, time.Time, error)
+	ScopeRepositoryToken(ctx context.Context, userToken, ownerLogin, repositoryName string, repositoryID int64, contentsPermission string) (string, time.Time, error)
 }
 
 // HTTPScopedTokens calls POST /applications/{client_id}/token/scoped
@@ -53,8 +53,8 @@ func (h HTTPScopedTokens) httpClient() *http.Client {
 	return serverdiagnostics.DefaultProviderClient("github")
 }
 
-func (h HTTPScopedTokens) ScopeRepositoryToken(ctx context.Context, userToken, ownerLogin string, repositoryID int64, contentsPermission string) (string, time.Time, error) {
-	if (contentsPermission != "read" && contentsPermission != "write") || repositoryID <= 0 || ownerLogin == "" || userToken == "" ||
+func (h HTTPScopedTokens) ScopeRepositoryToken(ctx context.Context, userToken, ownerLogin, repositoryName string, repositoryID int64, contentsPermission string) (string, time.Time, error) {
+	if (contentsPermission != "read" && contentsPermission != "write") || repositoryID <= 0 || ownerLogin == "" || repositoryName == "" || userToken == "" ||
 		strings.TrimSpace(h.ClientID) == "" || strings.TrimSpace(h.ClientSecret) == "" || strings.ContainsAny(h.ClientID, "/?#") {
 		return "", time.Time{}, unavailable("scoped-token request is invalid or the GitHub App client is not configured")
 	}
@@ -70,6 +70,9 @@ func (h HTTPScopedTokens) ScopeRepositoryToken(ctx context.Context, userToken, o
 		Installation struct {
 			Permissions         map[string]string `json:"permissions"`
 			RepositorySelection string            `json:"repository_selection"`
+			Account             *struct {
+				Login string `json:"login"`
+			} `json:"account"`
 		} `json:"installation"`
 	}
 	if err := h.call(ctx, http.MethodPost, "/applications/"+h.ClientID+"/token/scoped", true, "", request, &scoped); err != nil {
@@ -81,25 +84,25 @@ func (h HTTPScopedTokens) ScopeRepositoryToken(ctx context.Context, userToken, o
 	if !permissionsExactly(scoped.Installation.Permissions, contentsPermission) {
 		return "", time.Time{}, unavailable("github scoped token permissions are broader than asked")
 	}
-	// Confirm with the narrowed token itself that it reaches exactly that one repository. Both calls take a user access
-	// token, which the scoped token is: the App installation on the target account (GET /user/installations), then the
-	// repositories this token reaches through it (GET /user/installations/{installation_id}/repositories). There is no
-	// GET /user/installations/repositories: GitHub answered that path 404 on every issuance (G-34 since 2026-12-02).
-	installationID, err := h.scopedInstallation(ctx, scoped.Token, ownerLogin)
-	if err != nil {
-		return "", time.Time{}, err
+	if account := scoped.Installation.Account; account != nil && !strings.EqualFold(account.Login, ownerLogin) {
+		return "", time.Time{}, unavailable("github scoped the token to another account's installation")
 	}
-	var visible struct {
-		TotalCount   int `json:"total_count"`
-		Repositories []struct {
-			ID int64 `json:"id"`
-		} `json:"repositories"`
+	// Narrowing to the one repository is GitHub's contract for repository_ids, confirmed above by the answer itself
+	// (repository_selection "selected", exactly the asked permissions, the target account). No listing proves it
+	// further: GET /user/installations/{installation_id}/repositories is documented as what the user reaches through
+	// the installation, not as narrowed to the token's repositories, so "exactly one repository" there would refuse
+	// every installation that covers more than one (and GET /user/installations/repositories, checked before, is not
+	// an endpoint: 404 on every issuance, G-34 since 2026-12-02). What is checked is that the narrowed token itself
+	// reaches the asked repository: GET /repos/{owner}/{repo} with it answers that repository's id. A refusal here is
+	// retryable: the owner's own token reached the repository just before (IssueUserRepositoryAccess).
+	var reached struct {
+		ID int64 `json:"id"`
 	}
-	if err := h.call(ctx, http.MethodGet, "/user/installations/"+strconv.FormatInt(installationID, 10)+"/repositories?per_page=2", false, scoped.Token, nil, &visible); err != nil {
+	if err := h.call(ctx, http.MethodGet, "/repos/"+url.PathEscape(ownerLogin)+"/"+url.PathEscape(repositoryName), false, scoped.Token, nil, &reached); err != nil {
 		return "", time.Time{}, fmt.Errorf("%w: checking the scoped token: %w", ErrRepositoryAccessUnavailable, err)
 	}
-	if visible.TotalCount != 1 || len(visible.Repositories) != 1 || visible.Repositories[0].ID != repositoryID {
-		return "", time.Time{}, unavailable(fmt.Sprintf("the scoped token sees %d repositories, not exactly the asked one", visible.TotalCount))
+	if reached.ID != repositoryID {
+		return "", time.Time{}, unavailable("the scoped token reaches another repository than the asked one")
 	}
 	expiresAt := h.now().Add(15 * time.Minute)
 	if scoped.ExpiresAt != nil {
@@ -111,35 +114,6 @@ func (h HTTPScopedTokens) ScopeRepositoryToken(ctx context.Context, userToken, o
 		}
 	}
 	return scoped.Token, expiresAt, nil
-}
-
-// scopedInstallation is the ID of the one App installation on ownerLogin's account that the scoped token reaches.
-func (h HTTPScopedTokens) scopedInstallation(ctx context.Context, token, ownerLogin string) (int64, error) {
-	var listed struct {
-		Installations []struct {
-			ID      int64 `json:"id"`
-			Account struct {
-				Login string `json:"login"`
-			} `json:"account"`
-		} `json:"installations"`
-	}
-	if err := h.call(ctx, http.MethodGet, "/user/installations?per_page=100", false, token, nil, &listed); err != nil {
-		return 0, fmt.Errorf("%w: checking the scoped token: %w", ErrRepositoryAccessUnavailable, err)
-	}
-	found := int64(0)
-	for _, installation := range listed.Installations {
-		if installation.ID <= 0 || !strings.EqualFold(installation.Account.Login, ownerLogin) {
-			continue
-		}
-		if found != 0 {
-			return 0, unavailable("the scoped token sees more than one installation on the repository owner")
-		}
-		found = installation.ID
-	}
-	if found == 0 {
-		return 0, unavailable("the scoped token sees no installation on the repository owner")
-	}
-	return found, nil
 }
 
 // permissionsExactly allows contents at the asked level plus metadata:read,

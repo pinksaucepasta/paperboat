@@ -126,7 +126,10 @@ func newProductionConfigSync(config productionConfigSyncConfig) (*configsync.Sup
 	// repository is gone): the supervisor then waits for the config topic, which the server moves when an assignment
 	// is created, changed or consented to, instead of asking for a credential every 30 s. One held wait (~55 s) per
 	// such machine replaces two refused credential requests a minute.
-	var wake <-chan struct{}
+	// The supervisor and the engine each hold their own subscription: a subscription's wake is one buffered token, and
+	// with one shared channel whichever read first took it from the other (an engine holding a gone repository could
+	// eat the wake meant for the supervisor's restart onto the new assignment).
+	var wake, engineWake <-chan struct{}
 	var wakeHealthy func() bool
 	var startEvents sync.Once
 	startWake := func(ctx context.Context) (err error) {
@@ -135,6 +138,7 @@ func newProductionConfigSync(config productionConfigSyncConfig) (*configsync.Sup
 	}
 	if config.Events != nil {
 		wake = config.Events.Subscribe(machineevents.TopicConfig).Changed()
+		engineWake = config.Events.Subscribe(machineevents.TopicConfig).Changed()
 		wakeHealthy = config.Events.Healthy
 	} else {
 		startWake = nil
@@ -211,10 +215,15 @@ func newProductionConfigSync(config productionConfigSyncConfig) (*configsync.Sup
 					return nil, err
 				}
 			}
+			// A wake from before this runtime is stale: Start syncs at once anyway.
+			select {
+			case <-engineWake:
+			default:
+			}
 			return configsync.NewEngine(configsync.EngineConfig{
 				HomeRoot: config.HomeRoot, Descriptor: descriptor, Syncer: publisher, Statuses: client,
 				Diagnostics: reconciler, Manifest: reconciler,
-				StatusPath: filepath.Join(assignmentRoot, "status.json"), Wake: wake,
+				StatusPath: filepath.Join(assignmentRoot, "status.json"), Wake: engineWake,
 			})
 		},
 	})

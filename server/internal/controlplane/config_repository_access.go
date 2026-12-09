@@ -197,7 +197,7 @@ func (s *ConfigRepositoryAccessService) Issue(ctx context.Context, identityToken
 		if issueErr != nil {
 			if errors.Is(issueErr, ErrConfigRepositoryUnreachable) {
 				// No token was issued: the operation records why and the machine is told it is final.
-				markErr := s.markProviderOutcome(ctx, operationID, now, "repository_unreachable")
+				markErr := s.markProviderOutcome(ctx, operationID, now, configRepositoryUnreachableCode)
 				return ConfigRepositoryAccess{}, errors.Join(issueErr, markErr)
 			}
 			markErr := s.markProviderOutcomeUncertain(ctx, operationID, now)
@@ -247,6 +247,9 @@ func (s *ConfigRepositoryAccessService) Issue(ctx context.Context, identityToken
 	return result, err
 }
 
+// configRepositoryUnreachableCode is the last_error_code of an operation the provider answered "gone".
+const configRepositoryUnreachableCode = "repository_unreachable"
+
 func (s *ConfigRepositoryAccessService) markProviderOutcomeUncertain(ctx context.Context, operationID string, now time.Time) error {
 	return s.markProviderOutcome(ctx, operationID, now, "provider_outcome_uncertain")
 }
@@ -271,6 +274,10 @@ func (s *ConfigRepositoryAccessService) markProviderOutcome(ctx context.Context,
 func (s *ConfigRepositoryAccessService) replay(row dbsqlc.ControlConfigRepositoryAccessOperation, requestHash []byte, capability string, now time.Time) (ConfigRepositoryAccess, error) {
 	if !bytes.Equal(row.RequestHash, requestHash) {
 		return ConfigRepositoryAccess{}, ErrConfigRepositoryAccessReplay
+	}
+	// An operation the provider answered "gone" replays as that final answer (409), not as uncertain (503).
+	if row.State == "uncertain" && row.LastErrorCode.Valid && row.LastErrorCode.String == configRepositoryUnreachableCode {
+		return ConfigRepositoryAccess{}, ErrConfigRepositoryUnreachable
 	}
 	if row.State == "pending" || row.State == "uncertain" {
 		return ConfigRepositoryAccess{}, ErrConfigRepositoryAccessUncertain

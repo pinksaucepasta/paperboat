@@ -181,7 +181,9 @@ func (c *ControlClient) Credential(ctx context.Context) (result Credential, resu
 	if err != nil {
 		return Credential{}, controlFailure(nil, err)
 	}
-	request, err := c.request(ctx, path, body, identity, "", proof)
+	// 404 config_not_assigned is the normal answer for most machines, on every fallback: not a failure to record.
+	// Any other 404 is still classified ErrControlClientInvalid below, and the supervisor records that one.
+	request, err := c.request(errorreport.WithExpectedStatus(ctx, http.StatusNotFound), path, body, identity, "", proof)
 	if err != nil {
 		return Credential{}, controlFailure(nil, err)
 	}

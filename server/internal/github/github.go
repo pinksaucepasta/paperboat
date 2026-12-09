@@ -289,6 +289,9 @@ func (s *Service) completeOAuth(ctx context.Context, userID, code, redirectURI s
 		if _, err := tx.Exec(ctx, `UPDATE paperboat.github_oauth_tokens SET refresh_expires_at=$2 WHERE user_id=$1`, userID, refreshExpiresAt); err != nil {
 			return err
 		}
+		if err := publishOwnerConfigMachines(ctx, tx, userID); err != nil {
+			return err
+		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{
 			ActorUserID: userID, ActorType: audit.ActorUser, EventType: "github.oauth.connected",
 			ResourceType: "user", ResourceID: userID, IdempotencyKey: "github.oauth.connected:" + userID + ":" + ghUser.Login,
@@ -502,7 +505,7 @@ func (s *Service) IssueUserRepositoryAccess(ctx context.Context, userID, reposit
 		// Made public (config repositories must stay private) or no longer a usable repository.
 		return RepositoryAccess{}, errors.Join(ErrRepositoryUnreachable, ErrRepoNotFound)
 	}
-	scoped, expiresAt, err := scoper.ScopeRepositoryToken(ctx, token, repository.Owner, numericID, contentsPermission)
+	scoped, expiresAt, err := scoper.ScopeRepositoryToken(ctx, token, repository.Owner, repository.Name, numericID, contentsPermission)
 	if err != nil {
 		return RepositoryAccess{}, err
 	}
@@ -619,6 +622,9 @@ func (s *Service) storeRepo(ctx context.Context, userID, idempotencyKey string, 
 		if err := q.MarkGitHubProvisioningSucceeded(ctx, dbsqlc.MarkGitHubProvisioningSucceededParams{UserID: userID, IdempotencyKey: idempotencyKey}); err != nil {
 			return err
 		}
+		if err := publishOwnerConfigMachines(ctx, tx, userID); err != nil {
+			return err
+		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{
 			ActorUserID: userID, ActorType: audit.ActorUser, EventType: "github.config_repo.provisioned",
 			ResourceType: "config_repository", ResourceID: repositoryID,
@@ -626,6 +632,17 @@ func (s *Service) storeRepo(ctx context.Context, userID, idempotencyKey string, 
 			Metadata:       map[string]any{"provider": "github", "private": repo.Private, "default_branch": repo.DefaultBranch},
 		})
 	})
+}
+
+// publishOwnerConfigMachines moves the config topic of every machine whose live assignment syncs with a repository
+// userID connected. A machine told repository_unreachable waits for that topic (parked supervisor, held engine) and
+// "Reconnect GitHub" is what it was told to do: without this it found out only at its next fallback, up to 30 min.
+func publishOwnerConfigMachines(ctx context.Context, tx *db.Tx, userID string) error {
+	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machine_topic(coalesce((
+  SELECT array_agg(DISTINCT a.machine_id) FROM paperboat.control_config_assignments a
+  JOIN paperboat.control_config_repositories r ON r.id = a.repository_id OR r.id = a.push_repository_id
+  WHERE r.owner_user_id = $1 AND a.revoked_at IS NULL), '{}'::text[]), 'config')`, userID)
+	return err
 }
 
 type HTTPClient struct {

@@ -202,6 +202,29 @@ func TestConfigCustomRepositoryRulesAccessAndRevocation(t *testing.T) {
 		t.Fatalf("malformed provider replay = %v calls=%d", err, malformedCalls)
 	}
 
+	// P-09: the provider says the repository is gone: final 409 (not uncertain 503), and a replay of the same
+	// operation answers the same.
+	goneCalls := 0
+	goneProvider := NewConfigRepositoryAccessService(store, leases, ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string) (ScopedRepositoryCredential, error) {
+		goneCalls++
+		return ScopedRepositoryCredential{}, errors.Join(ErrConfigRepositoryUnreachable, errors.New("github repository not found"))
+	}}, "config-credential-encryption-key")
+	goneProvider.clock = func() time.Time { return now }
+	goneOperation := "provider-gone-" + suffix
+	for attempt := 0; attempt < 2; attempt++ {
+		_, err = goneProvider.Issue(ctx, identity.Credential, providerCredential.Credential, proofFor(goneOperation, "/v1/config/repository-access"), body, "POST", "/v1/config/repository-access", goneOperation, "push")
+		if !errors.Is(err, ErrConfigRepositoryUnreachable) || errors.Is(err, ErrConfigRepositoryAccessUncertain) || goneCalls != 1 {
+			t.Fatalf("gone repository attempt %d = %v calls=%d, want final ErrConfigRepositoryUnreachable", attempt, err, goneCalls)
+		}
+	}
+	var goneState, goneCode string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT state, coalesce(last_error_code,'') FROM paperboat.control_config_repository_access_operations WHERE operation_id=$1`, goneOperation).Scan(&goneState, &goneCode); err != nil {
+		t.Fatal(err)
+	}
+	if goneState != "uncertain" || goneCode != "repository_unreachable" {
+		t.Fatalf("gone repository operation state=%q code=%q", goneState, goneCode)
+	}
+
 	providerFailure := errors.New("provider connection reset")
 	issueCtx, cancelIssue := context.WithCancel(ctx)
 	defer cancelIssue()

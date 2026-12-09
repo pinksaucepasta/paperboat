@@ -43,7 +43,8 @@ func TestConfigCredentialIssueFailureStatus(t *testing.T) {
 	}
 }
 
-// P-09: a deleted or no longer reachable repository is a final 409 on the user read-access answer; only an uncertain
+// P-09: a deleted or no longer reachable repository is a final 409 on the user read-access and the machine
+// repository-access answers; only an uncertain
 // provider outcome stays a retryable 503.
 func TestConfigRepositoryUnreachableIsFinal(t *testing.T) {
 	gone := errors.Join(controlplane.ErrConfigRepositoryUnreachable, errors.New("github repository not found"))
@@ -55,14 +56,19 @@ func TestConfigRepositoryUnreachableIsFinal(t *testing.T) {
 		{gone, http.StatusConflict, "repository_unreachable"},
 		{errors.Join(controlplane.ErrConfigRepositoryAccessUncertain, errors.New("github status 502")), http.StatusServiceUnavailable, "access_uncertain"},
 	} {
-		w := httptest.NewRecorder()
-		writeConfigRepositoryReadAccessError(w, httptest.NewRequest(http.MethodPost, "/v1/config-repositories/r/read-access", nil), tc.err)
-		var body ErrorResponse
-		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-			t.Fatal(err)
-		}
-		if w.Code != tc.status || body.Error.Code != tc.code {
-			t.Fatalf("%v: got %d %q, want %d %q", tc.err, w.Code, body.Error.Code, tc.status, tc.code)
+		for route, write := range map[string]func(http.ResponseWriter, *http.Request, error){
+			"/v1/config-repositories/r/read-access": writeConfigRepositoryReadAccessError,
+			"/v1/config/repository-access":          writeConfigRepositoryAccessIssueError,
+		} {
+			w := httptest.NewRecorder()
+			write(w, httptest.NewRequest(http.MethodPost, route, nil), tc.err)
+			var body ErrorResponse
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != tc.status || body.Error.Code != tc.code {
+				t.Fatalf("%s %v: got %d %q, want %d %q", route, tc.err, w.Code, body.Error.Code, tc.status, tc.code)
+			}
 		}
 	}
 }
