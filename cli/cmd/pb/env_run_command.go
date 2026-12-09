@@ -111,10 +111,12 @@ func loadEnvironmentForRun(command *cobra.Command) ([]string, error) {
 	if !recipeMachineHere(command) {
 		return values, err
 	}
-	if err != nil && !sessionauth.RecipeAccessEnded(err) {
+	var fetched recipeFetchError
+	if err != nil && !sessionauth.RecipeAccessEnded(err) && !errors.As(err, &fetched) {
 		// Whatever the account path answered (pending, offline, no login, or the local runtime's final refusal),
 		// the recipe's own check still runs: only Paperboat's direct answer about the recipe removes the local
-		// copy. A refusal for one workspace, or a forged local answer, never does.
+		// copy. A refusal for one workspace, or a forged local answer, never does. When this load's own recipe
+		// fetch already failed (not finally), asking again would only wait for the same failure.
 		if vaultErr := recheckRecipeAccess(command); sessionauth.RecipeAccessEnded(vaultErr) {
 			err = errors.Join(err, vaultErr)
 		}
@@ -134,9 +136,13 @@ func loadEnvironmentForRun(command *cobra.Command) ([]string, error) {
 	return systemenv.AddMissing(values, machine), nil
 }
 
-// recheckRecipeAccess asks the server for the recipe's vaults, bounded like the account load, for its answer only.
+// recipeRecheckBudget bounds the recipe re-check: an answer about the recipe takes well under a second, and an
+// offline run must not wait the account load's budget twice.
+const recipeRecheckBudget = 3 * time.Second
+
+// recheckRecipeAccess asks the server for the recipe's vaults, for its answer only.
 func recheckRecipeAccess(command *cobra.Command) error {
-	ctx, cancel := context.WithTimeout(command.Context(), envRunBudget)
+	ctx, cancel := context.WithTimeout(command.Context(), recipeRecheckBudget)
 	defer cancel()
 	_, err := recipeVaultEnvironment(ctx, command)
 	return err

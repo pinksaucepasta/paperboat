@@ -97,7 +97,7 @@ func readEnvHookRecord(command *cobra.Command) (envHookRecord, error) {
 	if err != nil {
 		return record, err
 	}
-	data, err := readOwnerOnlyFile(path, 4096)
+	data, err := readRuntimeStateFile(path, 4096)
 	if err != nil {
 		return record, err
 	}
@@ -126,11 +126,16 @@ func withRecipeVaults(ctx context.Context, command *cobra.Command, result envHoo
 	}
 	values, err := withRecipeVaultValues(ctx, command, result.values)
 	if err != nil {
-		return envHookResult{reason: err.Error(), err: err} // pb env run tells a final refusal from an outage (P-21)
+		return envHookResult{reason: err.Error(), err: recipeFetchError{err}} // pb env run tells a final refusal from an outage (P-21)
 	}
 	result.values = values
 	return result
 }
+
+// recipeFetchError marks a failure of this load's own recipe vault fetch, so pb env run does not ask again.
+type recipeFetchError struct{ error }
+
+func (e recipeFetchError) Unwrap() error { return e.error }
 
 // loadEnvironmentNames asks the same runtime for the names only (`pb env names`).
 func loadEnvironmentNames(ctx context.Context, command *cobra.Command, record envHookRecord) envHookResult {
@@ -221,7 +226,7 @@ func workerLocalEndpoint() (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	data, err := readOwnerOnlyFile(filepath.Join(stateRoot, "runtime", "worker-local.json"), 4096)
+	data, err := readRuntimeStateFile(filepath.Join(stateRoot, "runtime", "worker-local.json"), 4096)
 	if err != nil {
 		return "", "", err
 	}
@@ -236,7 +241,7 @@ func workerLocalEndpoint() (string, string, error) {
 	if number, portErr := strconv.Atoi(port); err != nil || host != "127.0.0.1" && host != "::1" || portErr != nil || number < 1 || number > 65535 {
 		return "", "", errors.New("worker-local address is not a loopback address with a port")
 	}
-	token, err := readOwnerOnlyFile(filepath.Join(stateRoot, "runtime", "local-control-token"), 1024)
+	token, err := readRuntimeStateFile(filepath.Join(stateRoot, "runtime", "local-control-token"), 1024)
 	if err != nil || strings.TrimSpace(string(token)) == "" {
 		return "", "", errors.Join(errors.New("worker control token unavailable"), err)
 	}

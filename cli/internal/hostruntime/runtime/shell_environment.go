@@ -136,19 +136,44 @@ func environmentAccessEnded(err error) (string, bool) {
 	if errors.Is(err, enrollment.ErrRenewalRefused) {
 		return envinject.AccessUnauthorized, true
 	}
-	var refusal *api.APIError
-	if !errors.As(err, &refusal) || refusal == nil {
-		return "", false
+	kind := ""
+	walkErrors(err, func(e error) bool { // a final answer anywhere in a joined tree wins over the others
+		refusal, ok := e.(*api.APIError)
+		if !ok || refusal == nil {
+			return false
+		}
+		switch {
+		case refusal.Status == http.StatusForbidden && refusal.Code == "forbidden":
+			kind = envinject.AccessNoAccess
+		case refusal.Status == http.StatusNotFound && refusal.Code == "not_found_or_forbidden":
+			kind = envinject.AccessRemoved
+		case refusal.Status == http.StatusBadRequest && refusal.Code == "invalid_grant":
+			kind = envinject.AccessRevoked
+		}
+		return kind != ""
+	})
+	return kind, kind != ""
+}
+
+// walkErrors visits err and everything it wraps, joined trees included, until visit returns true.
+func walkErrors(err error, visit func(error) bool) bool {
+	if err == nil {
+		return false
 	}
-	switch {
-	case refusal.Status == http.StatusForbidden && refusal.Code == "forbidden":
-		return envinject.AccessNoAccess, true
-	case refusal.Status == http.StatusNotFound && refusal.Code == "not_found_or_forbidden":
-		return envinject.AccessRemoved, true
-	case refusal.Status == http.StatusBadRequest && refusal.Code == "invalid_grant":
-		return envinject.AccessRevoked, true
+	if visit(err) {
+		return true
 	}
-	return "", false
+	switch wrapped := err.(type) {
+	case interface{ Unwrap() []error }:
+		for _, inner := range wrapped.Unwrap() {
+			if walkErrors(inner, visit) {
+				return true
+			}
+		}
+	case interface{ Unwrap() error }:
+		return walkErrors(wrapped.Unwrap(), visit)
+	}
+	return false
 }
 
 // serveNames answers with names only. It is not cached, so turning the setting off applies at the next call.

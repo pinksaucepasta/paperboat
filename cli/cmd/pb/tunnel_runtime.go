@@ -224,7 +224,7 @@ func requestTunnelHostRuntime(ctx context.Context, stateRoot, endpoint string, m
 
 func readTunnelHostRuntimeDescriptor(stateRoot string) (tunnelHostRuntimeDescriptor, error) {
 	var local tunnelHostRuntimeDescriptor
-	data, err := readOwnerOnlyFile(filepath.Join(stateRoot, "runtime", "worker-local.json"), 4096)
+	data, err := readRuntimeStateFile(filepath.Join(stateRoot, "runtime", "worker-local.json"), 4096)
 	if err != nil {
 		return local, err
 	}

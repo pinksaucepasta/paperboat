@@ -5,6 +5,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -186,5 +187,13 @@ func TestEnvironmentAccessEndedIgnoresATypedNilAPIError(t *testing.T) {
 	var refusal *api.APIError
 	if kind, ok := environmentAccessEnded(errors.Join(envinject.ErrNotReady, refusal)); ok {
 		t.Fatalf("typed nil read as final: %s", kind)
+	}
+}
+
+// A final answer anywhere in a joined tree wins over a non-final one found first.
+func TestEnvironmentAccessEndedFindsAFinalAnswerAnywhereInTheTree(t *testing.T) {
+	err := errors.Join(&api.APIError{Status: http.StatusServiceUnavailable, Code: "authorization_unavailable"}, fmt.Errorf("layers: %w", &api.APIError{Status: http.StatusNotFound, Code: "not_found_or_forbidden"}))
+	if kind, ok := environmentAccessEnded(&envinject.DeliveryError{Cause: err}); !ok || kind != envinject.AccessRemoved {
+		t.Fatalf("kind %q %v", kind, ok)
 	}
 }
