@@ -189,3 +189,37 @@ func TestWindowsRuntimeSlotRotationWithoutCurrentKeepsTheRollback(t *testing.T) 
 		t.Fatalf("current %q, rollback %q (%v): want new and previous", newBody, oldBody, err)
 	}
 }
+
+// P-17: only the command slot is staged with the Users policy; a pin keeps the enrolled-user policy that session-owner
+// custody (sessionowner.verifyCatalogExecutable) and pin GC check exactly. The first P-17 change gave pins Users too.
+func TestWindowsStagedRuntimePolicyFollowsTheSlot(t *testing.T) {
+	stubStagedRuntime(t, "", 0)
+	var descriptors []string
+	write := writeStagedWindowsRuntime
+	writeStagedWindowsRuntime = func(path string, body []byte, descriptor string) error {
+		descriptors = append(descriptors, descriptor)
+		return write(path, body, descriptor)
+	}
+	dir := t.TempDir()
+	slot, pin := filepath.Join(dir, "bin", "pb.exe"), filepath.Join(dir, "versions", "1", "pb.exe")
+	previous := windowsCommandSlot
+	windowsCommandSlot = func(path string) bool { return filepath.Clean(path) == slot }
+	t.Cleanup(func() { windowsCommandSlot = previous })
+	owner := "S-1-5-21-101-202-303-1001"
+	for _, current := range []string{slot, pin} {
+		if err := os.MkdirAll(filepath.Dir(current), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		_, discard, err := stageWindowsRuntimeFile(context.Background(), []byte("new"), current, current+".rollback", stagedSource(), owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := discard(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"O:SY" + windowsStableExecutableDACL, "O:SY" + windowsEnrolledExecutableDACL(owner)}
+	if fmt.Sprint(descriptors) != fmt.Sprint(want) {
+		t.Fatalf("staged descriptors %q, want %q", descriptors, want)
+	}
+}

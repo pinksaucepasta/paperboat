@@ -517,3 +517,30 @@ func TestSplitHalvesListASkippedFileOnce(t *testing.T) {
 		t.Fatalf("skipped = %+v, want one entry", combined.Skipped)
 	}
 }
+
+// Only a valid configuration-wide force push that the push half carries out stops a split pull half (P-11).
+func TestForcePushPendingForOtherHalf(t *testing.T) {
+	revision := strings.Repeat("a", 64)
+	force := ConflictResolution{ID: "f", Path: ".", Scope: "config", Action: "force_push", ConflictRevision: revision, ExpectedRemoteRevision: "head"}
+	split := RuntimeDescriptor{Mode: ModePullOnly, PullRepositoryID: "repository", PushRepositoryID: "repository"}
+	for _, test := range []struct {
+		name       string
+		descriptor RuntimeDescriptor
+		items      []ConflictResolution
+		want       string
+	}{
+		{"config force push", split, []ConflictResolution{force}, "f"},
+		{"path keep_local", split, []ConflictResolution{{ID: "k", Path: "a.txt", Scope: "path", Action: "keep_local", ConflictRevision: revision, ExpectedRemoteRevision: "head"}}, ""},
+		{"config force pull", split, []ConflictResolution{{ID: "p", Path: ".", Scope: "config", Action: "force_pull", ConflictRevision: revision, ExpectedRemoteRevision: "head"}}, ""},
+		{"invalid", split, []ConflictResolution{{ID: "", Path: ".", Scope: "config", Action: "force_push", ConflictRevision: revision, ExpectedRemoteRevision: "head"}}, ""},
+		{"not a split", RuntimeDescriptor{Mode: ModePullOnly, PullRepositoryID: "repository"}, []ConflictResolution{force}, ""},
+	} {
+		reconciler := &PlaintextWorkspaceReconciler{descriptor: test.descriptor, resolutions: &testResolutionAuthority{items: test.items}}
+		if got, err := reconciler.ForcePushPendingForOtherHalf(context.Background()); err != nil || got != test.want {
+			t.Fatalf("%s: pending=%v err=%v, want %v", test.name, got, err, test.want)
+		}
+	}
+	if got, err := (&PlaintextWorkspaceReconciler{descriptor: split}).ForcePushPendingForOtherHalf(context.Background()); err != nil || got != "" {
+		t.Fatalf("no resolution authority: %v %v", got, err)
+	}
+}

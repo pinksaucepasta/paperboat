@@ -890,7 +890,9 @@ func installUnboundWindowsBinary(ctx context.Context, request Request) (resultEr
 	if err := ensureWindowsMachineState(request.OwnerSID); err != nil {
 		return hostInstallFailure("prepare awaiting-enrollment runtime root", err)
 	}
-	if err := ensureWindowsExecutableDirectory(filepath.Dir(layout.Binary), request.OwnerSID); err != nil {
+	// The command directory is readable by every local user, so another account
+	// can start pb and be told who set this computer up (P-17).
+	if err := ensureWindowsExecutableDirectory(filepath.Dir(layout.Binary), ""); err != nil {
 		return hostInstallFailure("prepare awaiting-enrollment binary directory", err)
 	}
 	if err := ensureWindowsExecutableDirectory(layout.ReleasesRoot, request.OwnerSID); err != nil {
@@ -1045,19 +1047,73 @@ func windowsOpenSSHConfig(layout service.Layout, ownerSID string) (windowsopenss
 	config.ServiceExecutable = image
 	config.ServiceSID = windowsopenssh.ServiceSID(config.ServiceName)
 	config.StateRoot = filepath.Join(WindowsProgramDataRoot(), "ssh")
-	if existing, imageErr := windowsopenssh.OwnedServiceExecutable(config); imageErr == nil {
-		relative, relativeErr := filepath.Rel(filepath.Join(layout.ReleasesRoot, "versions"), existing)
-		parts := strings.Split(relative, string(filepath.Separator))
-		pinned := relativeErr == nil && len(parts) == 2 && parts[0] != ".." && parts[0] != "." && parts[1] == "pb.exe"
-		if strings.EqualFold(existing, layout.Binary) || pinned {
-			config.ServiceExecutable = existing
-		} else {
-			return windowsopenssh.Config{}, service.ErrInvalidDefinition
-		}
-	} else if !errors.Is(imageErr, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
-		return windowsopenssh.Config{}, imageErr
+	existing, found, err := existingWindowsOpenSSHServiceExecutable(layout, config)
+	if err != nil {
+		return windowsopenssh.Config{}, err
+	}
+	if found {
+		config.ServiceExecutable = existing
 	}
 	return config, nil
+}
+
+// existingWindowsOpenSSHServiceExecutable is the pb image an existing
+// Paperboat-owned managed SSH service already runs. Only the command slot or
+// an installed pin (releases\versions\<version>\pb.exe) is Paperboat's;
+// a service naming any other image is refused. found is false when no service
+// exists.
+func existingWindowsOpenSSHServiceExecutable(layout service.Layout, config windowsopenssh.Config) (string, bool, error) {
+	existing, err := windowsopenssh.OwnedServiceExecutable(config)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if !paperboatWindowsServiceImage(layout, existing) {
+		return "", false, service.ErrInvalidDefinition
+	}
+	return existing, true, nil
+}
+
+// paperboatWindowsServiceImage matches the images update activation owns
+// (updated.windowsOwnedServiceExecutable): the command slot, the rollback
+// slot, or releases\versions\<version>\pb.exe, as a clean absolute path.
+func paperboatWindowsServiceImage(layout service.Layout, image string) bool {
+	if !filepath.IsAbs(image) || filepath.Clean(image) != image {
+		return false
+	}
+	if strings.EqualFold(image, layout.Binary) || layout.BinaryRollback != "" && strings.EqualFold(image, layout.BinaryRollback) {
+		return true
+	}
+	relative, err := filepath.Rel(filepath.Join(layout.ReleasesRoot, "versions"), image)
+	if err != nil {
+		return false
+	}
+	parts := strings.Split(relative, string(filepath.Separator))
+	return len(parts) == 2 && parts[0] != ".." && parts[0] != "." && len(parts[0]) <= 128 &&
+		!strings.ContainsAny(parts[0], `:*?"<>|`+"\x00\r\n") && strings.EqualFold(parts[1], "pb.exe")
+}
+
+// WindowsManagedSSHServiceExecutable is the pb image a rerun of setup, repair
+// or doctor binds the managed SSH service to: the image pb's own existing
+// service already runs (install registers an installed pin), else the command
+// slot. Binding the rerun to the command slot regardless made pb call its own
+// pinned service a conflict (P-08). A service naming another image is an
+// error, so a foreign registration stays refused.
+func WindowsManagedSSHServiceExecutable(config windowsopenssh.Config) (string, error) {
+	layout, err := service.DefaultLayout("windows")
+	if err != nil {
+		return "", err
+	}
+	existing, found, err := existingWindowsOpenSSHServiceExecutable(layout, config)
+	if err != nil {
+		return "", err
+	}
+	if found {
+		return existing, nil
+	}
+	return layout.Binary, nil
 }
 
 func windowsLocalDaemonLockPath(stateRoot string) (string, error) {
@@ -1439,6 +1495,17 @@ func PrepareWindowsSSHGeneration(ctx context.Context, request Request) (windowso
 		return windowsopenssh.GenerationDescriptor{}, err
 	}
 	return windowsopenssh.PrepareGeneration(ctx, windowsopenssh.GenerationRequest{OwnerSID: request.OwnerSID, Source: request.Source, Executable: pinned})
+}
+
+// WindowsSSHGenerationActive reports an enrolled machine whose managed SSH is
+// a generation service (a carrier is present): install and pairing prepare,
+// verify and repair that generation, including a half-prepared one. There the
+// original named PaperboatSshd wrapper must not be installed: a second
+// endpoint whose health check refused it made every rerun of pb setup fail
+// openssh_service_ownership_conflict (P-08). A damaged carrier fails closed,
+// as it does for install.
+func WindowsSSHGenerationActive(ctx context.Context, _ string) (bool, error) {
+	return windowsCarrierPresentForSSH(ctx, systemInstance)
 }
 
 func windowsCarrierPresentForSSH(ctx context.Context, instance string) (bool, error) {
@@ -2270,8 +2337,7 @@ func purgeWindows(ctx context.Context, ownerSID string, preserveCLI bool) (resul
 				if err != nil {
 					return err
 				}
-				dacl := "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;" + ownerSID + ")"
-				if err := validateWindowsRuntimeSecurity(layout.Binary, trustedOwner, dacl, "retained reset CLI"); err != nil {
+				if err := validateWindowsRuntimeExecutableSecurity(layout.Binary, trustedOwner, ownerSID, "retained reset CLI"); err != nil {
 					return err
 				}
 				if err := secureWindowsFile(layout.Binary, ""); err != nil {
@@ -3555,7 +3621,13 @@ func stageWindowsBinary(ctx context.Context, source, current, rollback string, i
 // slot: current to rollback, the staged file to current. discard removes a staged file that was not published.
 func prepareStagedWindowsBinary(ctx context.Context, source, current, rollback string, installSource installsource.Source, ownerSID string, expectedTarget *releaseindex.Target) (publish func(context.Context) error, discard func() error, resultErr error) {
 	none := func() error { return nil }
-	if err := ensureWindowsExecutableDirectory(filepath.Dir(current), ownerSID); err != nil {
+	// Only the command slot's directory admits every local user (P-17); a pin's
+	// directory stays enrolled-user only.
+	slotReader := ownerSID
+	if windowsCommandSlot(current) {
+		slotReader = ""
+	}
+	if err := ensureWindowsExecutableDirectory(filepath.Dir(current), slotReader); err != nil {
 		return nil, nil, hostInstallFailure("prepare runtime slot", err)
 	}
 	if err := ensureWindowsExecutableDirectory(filepath.Dir(rollback), ownerSID); err != nil {
@@ -3614,9 +3686,15 @@ func stageWindowsRuntimeFile(ctx context.Context, body []byte, current, rollback
 			resultErr = withCleanup("staged Windows runtime cleanup failed", resultErr, remove())
 		}
 	}()
-	publicDACL := "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)"
-	if ownerSID != "" {
-		publicDACL = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;" + ownerSID + ")"
+	// The command slot is the machine's pb command: every local user may read
+	// and run it (only SYSTEM and Administrators may change it), so a second
+	// account reaches pb's own "set up for another account" answer instead of
+	// "Access is denied" (P-17). A pin (releases\versions\<v>\pb.exe) keeps
+	// the enrolled-user policy session-owner and pin custody require. Secrets
+	// stay in the owner-only runtime root.
+	publicDACL := windowsStableExecutableDACL
+	if ownerSID != "" && !windowsCommandSlot(current) {
+		publicDACL = windowsEnrolledExecutableDACL(ownerSID)
 	}
 	if err := writeStagedWindowsRuntime(temporaryPath, body, "O:SY"+publicDACL); err != nil {
 		if diskspace.IsFull(err) {
@@ -3942,7 +4020,41 @@ func applyWindowsExecutableACL(path, ownerSID string) error {
 	if err != nil {
 		return err
 	}
-	return applyWindowsOwnedDACL(path, owner, "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;"+ownerSID+")")
+	dacl := windowsEnrolledExecutableDACL(ownerSID)
+	if windowsCommandSlot(path) {
+		dacl = windowsStableExecutableDACL
+	}
+	return applyWindowsOwnedDACL(path, owner, dacl)
+}
+
+// windowsCommandSlot reports whether path is the machine's pb command
+// (service.DefaultLayout's Binary), the one executable every local user may run.
+var windowsCommandSlot = func(path string) bool {
+	layout, err := service.DefaultLayout("windows")
+	return err == nil && layout.Binary != "" && strings.EqualFold(filepath.Clean(path), filepath.Clean(layout.Binary))
+}
+
+// windowsStableExecutableDACL is the protected policy of the machine's pb
+// command: SYSTEM and Administrators own it, every local user may read and run
+// it. It holds no secret; the operator gate inside pb refuses other accounts.
+const windowsStableExecutableDACL = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)"
+
+// windowsEnrolledExecutableDACL is the protected policy of an executable only
+// the enrolled user may read and run (native pins, and command slots written
+// before P-17).
+func windowsEnrolledExecutableDACL(ownerSID string) string {
+	return "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;" + ownerSID + ")"
+}
+
+// validateWindowsRuntimeExecutableSecurity accepts a SYSTEM-owned executable
+// whose protected DACL is either read-only policy: Users (the command slot) or
+// the enrolled user (pins and slots written before P-17). Both deny writes to
+// everyone but SYSTEM and Administrators; anything else fails closed.
+func validateWindowsRuntimeExecutableSecurity(path string, owner *windows.SID, ownerSID, stage string) error {
+	if validateWindowsRuntimeSecurity(path, owner, windowsStableExecutableDACL, stage) == nil {
+		return nil
+	}
+	return validateWindowsRuntimeSecurity(path, owner, windowsEnrolledExecutableDACL(ownerSID), stage)
 }
 
 func verifyWindowsSource(ctx context.Context, path string, source installsource.Source, ownerSID string) error {
@@ -3953,8 +4065,7 @@ func verifyWindowsSource(ctx context.Context, path string, source installsource.
 	if err != nil {
 		return err
 	}
-	dacl := "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;" + ownerSID + ")"
-	if err := validateWindowsRuntimeSecurity(path, trustedOwner, dacl, "retained runtime source"); err != nil {
+	if err := validateWindowsRuntimeExecutableSecurity(path, trustedOwner, ownerSID, "retained runtime source"); err != nil {
 		return err
 	}
 	if err := source.Verify(path); err != nil {

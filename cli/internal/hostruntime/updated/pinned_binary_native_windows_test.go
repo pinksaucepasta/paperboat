@@ -97,12 +97,14 @@ func TestNativeWindowsPinnedBinaryPolicies(t *testing.T) {
 			case "length":
 				candidate.Length++
 			}
-			// The exact former production gate rejects this valid release pin;
-			// it remains correct for the separate canonical binary policy.
-			if tc.name == "release_users_read_execute" {
-				if err := verifyWindowsStableBinary(ctx, path, target, ownerSID); !errors.Is(err, errInvalidWindowsActivation) {
-					t.Fatalf("former canonical gate must reject Users pin: %v", err)
-				}
+			// The command slot takes the same two read-only policies (P-17:
+			// Users read/execute so another account can start pb).
+			stableErr := verifyWindowsStableBinary(ctx, path, candidate, ownerSID)
+			if tc.allowed && stableErr != nil {
+				t.Fatalf("valid command slot rejected: %v", stableErr)
+			}
+			if !tc.allowed && !errors.Is(stableErr, errInvalidWindowsActivation) {
+				t.Fatalf("invalid command slot accepted or wrong rejection: %v", stableErr)
 			}
 			err := verifyWindowsPinnedBinary(ctx, path, candidate, ownerSID)
 			if tc.allowed && err != nil {
