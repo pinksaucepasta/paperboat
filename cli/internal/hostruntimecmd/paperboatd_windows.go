@@ -296,9 +296,9 @@ func (p *windowsPlatform) RunUserDir(ctx context.Context, install statedir.Insta
 	return p.runAsUser(ctx, install, []string{"daemon", "__userdir", op}, stdin, 1<<20, "userdir")
 }
 
-// ChownUserTree gives user\ to another login user (set-user only).
-func (p *windowsPlatform) ChownUserTree(from statedir.Install, to statedir.Install) error {
-	return hostinstall.ChangeWindowsUserTree(from, to)
+// ParkUserDir moves the old login user's user\ into root\previous-users\ in one rename (set-user only).
+func (p *windowsPlatform) ParkUserDir(from statedir.Install) error {
+	return hostinstall.ParkWindowsUserDir(from)
 }
 
 func (p *windowsPlatform) KeepAwake(ctx context.Context, on bool) error {

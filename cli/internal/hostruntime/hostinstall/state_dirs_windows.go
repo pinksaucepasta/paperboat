@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 
@@ -156,25 +157,64 @@ func setWindowsHandleDACL(handle windows.Handle, sddl string) error {
 	return windows.SetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
 }
 
-// ChangeWindowsUserTree gives user\ to another login user (set-user only; paperboatd stopped both children). Every
-// directory is enumerated through its own open handle (FileIdBothDirectoryInfo) and every child is opened relative to
-// that handle (NtCreateFile with RootDirectory) without following a reparse point, so a name swapped while the walk
-// runs cannot redirect it outside user\. Links and junctions are neither followed nor changed, files with more than
-// one hard link are skipped (another name may be outside user\), and each object's DACL is replaced: directories get
-// the inheritable user DACL, files the same ACEs without inheritance flags.
-func ChangeWindowsUserTree(from, to statedir.Install) error {
-	if !validWindowsSID(to.SID) {
-		return fmt.Errorf("%w: the new login user has no valid Windows SID", ErrInvalidRequest)
+// ParkWindowsUserDir (set-user only; paperboatd stopped both children) moves the old login user's user\ into
+// root\previous-users\ with one rename through a handle opened on user\ itself: a reparse point there is refused,
+// nothing inside is opened or changed, and the new login user gets a fresh user\ (PrepareDirs, __userdir ensure).
+// A handle the old account still holds keeps pointing into the parked tree, never into the new one. Windows grants
+// every account "bypass traverse checking", so the old account can still open its own old files by their full path;
+// the new account has no access to them (they carry only the old account's ACEs).
+// shortcut: parked trees stay until uninstall removes the state directory; set-user is a rare administrator step.
+func ParkWindowsUserDir(from statedir.Install) error {
+	parked := filepath.Join(statedir.RootDir(), "previous-users")
+	if err := ensureWindowsDirectoryDACL(parked, windowsRootDACL()); err != nil {
+		return fmt.Errorf("preparing %s: %w", parked, err)
 	}
-	root, err := openWindowsDirectoryNoFollow(statedir.UserDir(), windowsTreeAccess)
+	user := statedir.UserDir()
+	handle, err := windows.CreateFile(windows.StringToUTF16Ptr(user), windows.DELETE|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("opening %s to move it aside: %w", user, err)
+	}
+	defer windows.CloseHandle(handle)
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(handle, &info); err != nil {
+		return err
+	}
+	if info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
+		return fmt.Errorf("%s is not a plain directory; it is left in place", user)
+	}
+	owner := "unknown"
+	if validWindowsSID(from.SID) {
+		owner = from.SID
+	}
+	return renameWindowsHandle(handle, filepath.Join(parked, fmt.Sprintf("%d-%s", time.Now().UnixNano(), owner)))
+}
+
+// renameWindowsHandle renames the opened object to target (FileRenameInfo, never replacing an existing name).
+func renameWindowsHandle(handle windows.Handle, target string) error {
+	// FILE_RENAME_INFO (winbase.h): Flags/ReplaceIfExists, RootDirectory, FileNameLength, FileName[].
+	type fileRenameInfo struct {
+		Flags          uint32
+		RootDirectory  windows.Handle
+		FileNameLength uint32
+		FileName       [1]uint16
+	}
+	name, err := windows.UTF16FromString(target)
 	if err != nil {
 		return err
 	}
-	defer windows.CloseHandle(root)
-	if err := setWindowsHandleDACL(root, windowsUserDACL(to.SID)); err != nil {
-		return err
+	buffer := make([]byte, unsafe.Offsetof(fileRenameInfo{}.FileName)+uintptr(len(name))*2)
+	info := (*fileRenameInfo)(unsafe.Pointer(&buffer[0]))
+	info.FileNameLength = uint32(len(name)-1) * 2
+	copy(unsafe.Slice((*uint16)(unsafe.Pointer(&info.FileName[0])), len(name)), name)
+	if err := windows.SetFileInformationByHandle(handle, windows.FileRenameInfo, &buffer[0], uint32(len(buffer))); err != nil {
+		return fmt.Errorf("moving the old login user's Paperboat state to %s: %w", target, err)
 	}
-	return changeWindowsTree(root, to.SID, 0)
+	return nil
 }
 
 const (
@@ -264,50 +304,4 @@ func openWindowsChild(parent windows.Handle, name string, access uint32) (window
 		return 0, err
 	}
 	return handle, nil
-}
-
-func changeWindowsTree(directory windows.Handle, sid string, depth int) error {
-	if depth > maxWindowsUserTreeDepth {
-		return errors.New("the user directory is nested too deeply")
-	}
-	entries, err := listWindowsDirectory(directory)
-	if err != nil {
-		return err
-	}
-	var result error
-	fileDACL := strings.ReplaceAll(windowsUserDACL(sid), "OICI", "")
-	for _, entry := range entries {
-		if entry.attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-			continue // a link or junction: never followed and never changed (its target may be anywhere)
-		}
-		handle, err := openWindowsChild(directory, entry.name, windowsTreeAccess)
-		if err != nil {
-			result = errors.Join(result, err)
-			continue
-		}
-		result = errors.Join(result, changeWindowsTreeEntry(handle, sid, fileDACL, depth))
-		windows.CloseHandle(handle)
-	}
-	return result
-}
-
-// changeWindowsTreeEntry re-checks the opened object itself (the listing may be stale) before changing it.
-func changeWindowsTreeEntry(handle windows.Handle, sid, fileDACL string, depth int) error {
-	var info windows.ByHandleFileInformation
-	if err := windows.GetFileInformationByHandle(handle, &info); err != nil {
-		return err
-	}
-	switch {
-	case info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0:
-		return nil
-	case info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0:
-		if err := setWindowsHandleDACL(handle, windowsUserDACL(sid)); err != nil {
-			return err
-		}
-		return changeWindowsTree(handle, sid, depth+1)
-	case info.NumberOfLinks > 1:
-		return nil
-	default:
-		return setWindowsHandleDACL(handle, fileDACL)
-	}
 }
