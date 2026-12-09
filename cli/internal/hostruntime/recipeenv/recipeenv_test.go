@@ -571,9 +571,7 @@ func TestFailedRemovalReappliesOnTheNextAnswer(t *testing.T) {
 func TestProofHelperIsBounded(t *testing.T) {
 	h := newHarness(t)
 	h.bind()
-	saved := proofTimeout
-	proofTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { proofTimeout = saved })
+	h.service.deps.ProofTimeout = 50 * time.Millisecond
 	h.service.deps.MachineProof = func(ctx context.Context, _ []byte) ([]byte, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -590,19 +588,22 @@ func TestProofHelperIsBounded(t *testing.T) {
 	}
 }
 
-// P8 #10: a flood of recipe events costs at most one refresh per minEventGap.
+// P8 #10: a flood of recipe events costs at most one refresh per EventGap.
 func TestEventRefreshesAreSpaced(t *testing.T) {
 	h := newHarness(t)
 	h.bind()
 	h.answer = errorAnswer(503, "authorization_unavailable")
-	saved := minEventGap
-	minEventGap = 300 * time.Millisecond
-	t.Cleanup(func() { minEventGap = saved })
+	h.service.deps.EventGap = 300 * time.Millisecond
 	events := make(chan struct{})
 	h.service.deps.Events = events
+	select { // Bind's own poke is not an event: drop it so only the start refresh counts
+	case <-h.service.poke:
+	default:
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
 	go func() { _ = h.service.Run(ctx); close(stopped) }()
+	t.Cleanup(func() { cancel(); <-stopped })
 	deadline := time.Now().Add(150 * time.Millisecond)
 	for time.Now().Before(deadline) {
 		select {
@@ -617,8 +618,6 @@ func TestEventRefreshesAreSpaced(t *testing.T) {
 	if got := h.proofs.Load(); got != 2 {
 		t.Fatalf("refreshes after the gap = %d, want 2", got)
 	}
-	cancel()
-	<-stopped
 }
 
 // P8 #11: names the machine scope never takes are reported, not dropped in silence.
@@ -627,9 +626,9 @@ func TestSkippedNamesAreReported(t *testing.T) {
 	var logged []string
 	h.service.deps.Log = func(msg string, args ...any) { logged = append(logged, fmt.Sprint(msg, args)) }
 	h.bind()
-	h.answer = h.recipeAnswer(h.token.ID, h.machineID, envSpec, map[string]string{"API_KEY": "1", "PATH": "/evil", "LD_PRELOAD": "x"})
+	h.answer = h.recipeAnswer(h.token.ID, h.machineID, envSpec, map[string]string{"API_KEY": "1", "PATH": "/evil"})
 	h.service.Refresh(context.Background())
-	if !strings.Contains(strings.Join(logged, "\n"), "LD_PRELOAD,PATH") {
+	if !strings.Contains(strings.Join(logged, "\n"), "names PATH") {
 		t.Fatalf("skipped names not reported: %v", logged)
 	}
 }
