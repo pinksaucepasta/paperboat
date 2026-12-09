@@ -275,7 +275,9 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		anonymous := deny("", "")
 		member := deny(f.member, f.srcMachine)  // a team member from their own machine: the team's row
 		made := deny(f.member, f.ownerEndpoint) // a host naming the member with another's endpoint: not the team's
-		receipt := ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{own, claimed, stranger, anonymous, member, made}})
+		edge := deny("", "")
+		edge.Mode, edge.NodeID = "edge", "made-up-node" // an edge node the host names is never stored
+		receipt := ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{own, claimed, stranger, anonymous, member, made, edge}})
 		if len(receipt.Rejected) != 0 {
 			t.Fatalf("rejected %v", receipt.Rejected)
 		}
@@ -283,9 +285,9 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 			fl                nativeflow.Flow
 			workspace, source string
 		}{{own, "personal:" + f.owner, f.owner}, {claimed, "personal:" + f.owner, ""}, {stranger, "personal:" + f.owner, ""},
-			{anonymous, "personal:" + f.owner, ""}, {member, "team:" + f.team, f.member}, {made, "personal:" + f.owner, ""}} {
+			{anonymous, "personal:" + f.owner, ""}, {member, "team:" + f.team, f.member}, {made, "personal:" + f.owner, ""}, {edge, "personal:" + f.owner, ""}} {
 			got, _ := f.row(f.machine, c.fl.ID)
-			if got.workspace != c.workspace || got.srcAccount.String != c.source || (c.source == "" && got.srcEmail.Valid) || !got.final.Valid || got.session.Valid || !got.ended.Valid {
+			if got.workspace != c.workspace || got.srcAccount.String != c.source || (c.source == "" && got.srcEmail.Valid) || !got.final.Valid || got.session.Valid || !got.ended.Valid || got.node.Valid {
 				t.Errorf("denied %s/%s = %+v", c.fl.PeerAccountID, c.fl.PeerEndpointID, got)
 			}
 		}
@@ -340,6 +342,18 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		}
 		if outcome.String != "denied" || reason.String != "revoked" || !got.final.Valid || !got.ended.Valid || got.workspace != "team:"+f.team || got.srcAccount.String != f.member {
 			t.Fatalf("refused row = %s/%s %+v", outcome.String, reason.String, got)
+		}
+	})
+
+	t.Run("a refused row stays in its workspace, even where the machine's own keeps no flows", func(t *testing.T) {
+		s := f.service(func(b *config.Business) { b.FlowRetentionPro = 0 }) // the owner's personal workspace logs nothing
+		fl := openFlow(now)
+		fl.AccessSessionID = f.session
+		ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{fl}})
+		fl.Outcome, fl.Reason, fl.EndedAt, fl.CloseReason = "denied", "scope", &fl.LastSeen, "closed" // no peer named
+		ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{fl}})
+		if got, _ := f.row(f.machine, fl.ID); got.workspace != "team:"+f.team || !got.final.Valid {
+			t.Fatalf("refused team row = %+v", got)
 		}
 	})
 

@@ -71,6 +71,9 @@ func TestExecRecordRefusalExits125WithItsWording(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		err := finishExecResult(&stdout, &stderr, "operation_1", jsonOutput, true, 0, &tunnel.RemoteExecError{Code: wire.ErrorUnavailable})
 		var failure execCommandFailure
+		if kind := classifyCommandFailure(err).kind; kind != commandRejected {
+			t.Fatalf("json=%v: a recording that could not start is classified %v, not a refusal", jsonOutput, kind)
+		}
 		if !errors.As(err, &failure) || failure.code != 125 || !jsonOutput && !strings.Contains(stderr.String(), sentence(recordingRefusals[wire.ErrorUnavailable])) {
 			t.Fatalf("json=%v: %v stderr=%q", jsonOutput, err, stderr.String())
 		}
