@@ -286,7 +286,8 @@ export const protocolText = (protocol: string) => protocols[oneOf<Protocol>(prot
 
 /** How a connection travelled; "" when not known. */
 export function pathText(path: Flow["path"]) {
-  const mode = { direct: "Direct", relay: "Relay", edge: "Edge", server: "Refused by the server" }[path.mode]
+  const modes: Record<string, string | undefined> = { direct: "Direct", relay: "Relay", edge: "Edge", server: "Refused by the server" }
+  const mode = modes[path.mode]
   if (!mode) return ""
   return path.node_id && (path.mode === "relay" || path.mode === "edge") ? `${mode} via ${path.node_id}` : mode
 }
