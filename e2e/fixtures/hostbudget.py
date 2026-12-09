@@ -471,7 +471,8 @@ def reserve(t, count, need, purpose, prepare, browser=False, machines=0, weight=
             remaining = count - len(held)
             claims = (take_all(ticket, remaining, need, purpose, rejected, t.log, browser, None if machines else short,
                                machines, weight) if remaining or machines else [])
-            if claims is None and short and time.monotonic() >= paid_again and blacksmith.linux_allowed():
+            if (claims is None and short and time.monotonic() >= paid_again and blacksmith.linux_allowed()
+                    and not pool.reboot_only(LINUX)):  # a paid VM does not come back from a reboot
                 if paid_hosts(t, short[0], need, purpose, prepare, held):
                     continue  # the pool hosts that remain are taken now
                 detail = (t.blacksmith[-1]['detail'] if t.blacksmith else '') or 'the run holds its cap or it is off'

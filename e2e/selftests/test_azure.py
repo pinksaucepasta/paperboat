@@ -44,11 +44,11 @@ class Held(unittest.TestCase):
     def test_starts_what_is_down_and_deallocates_only_that(self):
         with azure.held(['az-win-1', 'az-win-2', 'az-on'], log=lambda text: None, state=self.state) as started:
             self.assertEqual(sorted(started), ['az-win-1', 'az-win-2'])
-            self.assertEqual(json.loads(self.state.read_text()), ['az-win-1', 'az-win-2'])
+            self.assertEqual(json.loads(self.state.read_text()), {'az-win-1': 'rg-az-win-1', 'az-win-2': 'rg-az-win-2'})
         self.assertEqual(sorted(self.fake.acted('start')), ['az-win-1', 'az-win-2'])
         self.assertEqual(sorted(self.fake.acted('deallocate')), ['az-win-1', 'az-win-2'])
         self.assertEqual(self.fake.power['az-on'], azure.RUNNING)  # running before the run: left as found
-        self.assertEqual(json.loads(self.state.read_text()), [])
+        self.assertEqual(json.loads(self.state.read_text()), {})
 
     def test_an_error_or_sigterm_in_the_run_still_deallocates(self):
         with self.assertRaises(RuntimeError):
@@ -88,21 +88,57 @@ class Held(unittest.TestCase):
             with azure.held(['az-win-1'], log=logged.append, state=self.state):
                 pass
         self.assertTrue(any('STILL RUNNING' in line and 'az-win-1' in line for line in logged), logged)
-        self.assertEqual(json.loads(self.state.read_text()), ['az-win-1'])
+        self.assertEqual(json.loads(self.state.read_text()), {'az-win-1': 'rg-az-win-1'})
         self.assertEqual(azure.main('stop', [], str(self.state.parent)), 0)  # the later cleanup command
         self.assertEqual(self.fake.power['az-win-1'], azure.DEALLOCATED)
 
     def test_nothing_named_does_nothing(self):
         with azure.held([], log=lambda text: None, state=self.state) as started:
-            self.assertEqual(started, [])
+            self.assertEqual(started, {})
         self.assertEqual(self.fake.calls, [])
 
 
+    def test_a_failing_vm_list_at_the_end_still_deallocates_from_the_recorded_groups(self):
+        logged = []
+        real = self.fake.__call__
+        calls = {'list': 0}
+
+        def flaky(*arguments, timeout=300):
+            if arguments[1] == 'list':
+                calls['list'] += 1
+                if calls['list'] > 1:
+                    raise V.SetupError('az vm list failed')
+            return real(*arguments, timeout=timeout)
+        with mock.patch.object(azure, 'az', flaky):
+            with azure.held(['az-win-1'], log=logged.append, state=self.state):
+                pass
+        self.assertEqual(self.fake.acted('deallocate'), ['az-win-1'])
+        self.assertTrue(any('could not read the power states back' in line for line in logged), logged)
+
+    def test_signals_are_ignored_while_the_vms_are_deallocated(self):
+        seen = []
+        real = self.fake.__call__
+
+        def watch(*arguments, timeout=300):
+            if arguments[1] == 'deallocate':
+                seen.append((signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)))
+            return real(*arguments, timeout=timeout)
+        before = (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT))
+        with mock.patch.object(azure, 'az', watch):
+            with azure.held(['az-win-1'], log=lambda text: None, state=self.state):
+                pass
+        self.assertEqual(seen, [(signal.SIG_IGN, signal.SIG_IGN)])
+        self.assertEqual((signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)), before)
+
+
 class RunHolds(unittest.TestCase):
-    def test_a_plan_with_the_reboot_row_holds_the_reboot_hosts(self):
+    def test_a_plan_with_the_reboot_row_holds_as_many_reboot_hosts_as_its_cells(self):
         tests = meta.collect()
-        with mock.patch('e2e.fixtures.pool.reboot_hosts', lambda pool=None: ['az-win-1', 'az-r1']):
-            self.assertEqual(azure_names([(tests['G-47'], 'windows', 1)], ['az-x']), ['az-x', 'az-win-1', 'az-r1'])
+        hosts = {'linuxpool': [f'az-l{n}' for n in range(1, 13)], 'winpool': ['az-w1', 'az-w2', 'az-w3']}
+        with mock.patch('e2e.fixtures.pool.reboot_hosts', lambda pool=None: hosts[pool]):
+            g47 = tests['G-47']
+            plan = [(g47, 'linux', 1), (g47, 'linux', 2), (g47, 'windows', 1), (g47, 'macos', 1)]
+            self.assertEqual(azure_names(plan, ['az-x']), ['az-x', 'az-l1', 'az-l2', 'az-l3', 'az-l4', 'az-l5', 'az-l6', 'az-w1'])
             self.assertEqual(azure_names([(tests['G-12'], 'linux', 1)], []), [])
         self.assertTrue(plans.ROWS['G-47'].reboot)
 

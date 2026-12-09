@@ -57,89 +57,101 @@ def answers(name, bound=READY_BOUND, probe=None, sleep=time.sleep, clock=time.mo
         sleep(10)
 
 
-def record(path, names):
+def record(path, groups):
+    """azure.json: {name: resource group} of the VMs a run started and has not deallocated yet."""
     if path:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        Path(path).write_text(json.dumps(sorted(names)) + '\n')
+        Path(path).write_text(json.dumps(dict(sorted(groups.items()))) + '\n')
 
 
 def recorded(path):
     if not path:
-        return []
+        return {}
     try:
-        return json.loads(Path(path).read_text())
+        value = json.loads(Path(path).read_text())
     except (OSError, ValueError):
-        return []
+        return {}
+    return value if isinstance(value, dict) else {}
 
 
 def start(names, log=print, state=None, wait=None, into=None):
-    """Start the deallocated/stopped ones of `names`; -> the names this call started (all of them answer over ssh).
-    `into` gets them before any start, so a caller still knows what to stop when this raises."""
+    """Start the deallocated/stopped ones of `names`; -> {name: group} this call started (all answer over ssh).
+    `into` (a dict) gets them before any start, so a caller still knows what to stop when this raises."""
     wait = wait or answers
     found = vms()
     missing = [name for name in names if name not in found]
     if missing:
         raise V.SetupError(f'no Azure VM named {", ".join(missing)}')
-    todo = [name for name in names if found[name][1] != RUNNING]
-    record(state, set(todo) | set(recorded(state)))  # before the start: a crash right after still knows what to stop
+    todo = {name: found[name][0] for name in names if found[name][1] != RUNNING}
+    record(state, {**recorded(state), **todo})  # before the start: a crash right after still knows what to stop
     if into is not None:
-        into.extend(todo)
+        into.update(todo)
     for name in todo:
         log(f'azure: starting {name} ({found[name][1] or "unknown state"})')
     with futures.ThreadPoolExecutor(max_workers=max(len(todo), 1)) as workers:
-        list(workers.map(lambda name: az('vm', 'start', '-g', found[name][0], '-n', name, timeout=READY_BOUND), todo))
+        list(workers.map(lambda name: az('vm', 'start', '-g', todo[name], '-n', name, timeout=READY_BOUND), todo))
         late = [name for name, ok in zip(todo, workers.map(wait, todo)) if not ok]
     if late:
         raise V.SetupError(f'azure: {", ".join(late)} did not answer over ssh within {READY_BOUND}s of its start')
     return todo
 
 
-def stop(names, log=print, state=None):
-    """Deallocate `names` and check each says so; -> the ones that did not (they still bill)."""
-    if not names:
+def stop(groups, log=print, state=None):
+    """Deallocate {name: resource group} and check each says so; -> the ones that did not (they still bill). The groups
+    come from the start (or azure.json), so a failing `az vm list` cannot skip a deallocate."""
+    if not groups:
         return []
-    found = vms()
-    present = [name for name in names if name in found]
-    with futures.ThreadPoolExecutor(max_workers=len(present) or 1) as workers:
-        def one(name):
-            try:
-                az('vm', 'deallocate', '-g', found[name][0], '-n', name, timeout=STOP_BOUND)
-                return None
-            except (V.SetupError, subprocess.TimeoutExpired) as problem:
-                return f'{name}: {problem}'
-        problems = [problem for problem in workers.map(one, present) if problem]
-    now = vms()
-    left = [name for name in present if now.get(name, ('', DEALLOCATED))[1] != DEALLOCATED]
+
+    def one(name):
+        try:
+            az('vm', 'deallocate', '-g', groups[name], '-n', name, timeout=STOP_BOUND)
+            return None
+        except (V.SetupError, subprocess.TimeoutExpired, OSError) as problem:
+            return f'{name}: {problem}'
+    with futures.ThreadPoolExecutor(max_workers=len(groups)) as workers:
+        problems = [problem for problem in workers.map(one, list(groups)) if problem]
+    try:
+        now = vms()
+        left = [name for name in groups if now.get(name, ('', DEALLOCATED))[1] != DEALLOCATED]
+    except (V.SetupError, subprocess.TimeoutExpired, OSError, ValueError) as problem:
+        problems.append(f'could not read the power states back: {problem}')
+        left = [problem.split(':', 1)[0] for problem in problems if ':' in problem and problem.split(':', 1)[0] in groups]
     for problem in problems:
         log(f'azure: {problem}')
     if left:
-        log(f'azure: STILL RUNNING (bills by the hour, deallocate by hand): {", ".join(left)}')
+        log(f'azure: STILL RUNNING (bills by the hour): {", ".join(left)}; deallocate with `python3 -m e2e azure stop '
+            f'--run-dir <run dir>` or by hand')
     else:
-        log(f'azure: deallocated {", ".join(present)}')
-        record(state, set(recorded(state)) - set(present))
+        log(f'azure: deallocated {", ".join(groups)}')
+    record(state, {name: group for name, group in recorded(state).items() if name in left})
     return left
 
 
 @contextlib.contextmanager
 def held(names, log=print, state=None):
-    """Start `names` for the body; deallocate the ones started here afterwards. SIGTERM ends the body like Ctrl-C."""
+    """Start `names` for the body; deallocate the ones started here afterwards. SIGTERM ends the body like Ctrl-C; while
+    the deallocation runs, SIGTERM and Ctrl-C are ignored so a second one cannot cut it short."""
     names = list(dict.fromkeys(names))
     if not names:
-        yield []
+        yield {}
         return
     previous = signal.getsignal(signal.SIGTERM)
 
     def terminate(*_):
         raise SystemExit(143)
     signal.signal(signal.SIGTERM, terminate)
-    started = []
+    started = {}
     try:
         start(names, log, state, into=started)
         yield started
     finally:
+        interrupt = signal.getsignal(signal.SIGINT)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
         try:
             stop(started, log, state)
         finally:
+            signal.signal(signal.SIGINT, interrupt)
             signal.signal(signal.SIGTERM, previous)
 
 
@@ -154,5 +166,11 @@ def main(command, names, run_dir=''):
     if command == 'start':
         start(names, state=state)
         return 0
-    targets = names or (recorded(state) if state else [])
-    return 1 if stop(targets, state=state) else 0
+    known = recorded(state)
+    if names:
+        found = {name: group for name, (group, _) in vms().items()}
+        missing = [name for name in names if name not in found]
+        if missing:
+            raise V.SetupError(f'no Azure VM named {", ".join(missing)}')
+        known = {name: found[name] for name in names}
+    return 1 if stop(known, state=state) else 0

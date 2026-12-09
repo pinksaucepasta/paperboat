@@ -116,10 +116,27 @@ def run_billing(t, names, env):
     return {name: smoke_g39.controller(t, 'fixture_checks.py', name, limit=BILLING_BOUND, env=env) for name in names}
 
 
-def leave_sso_team_as_found(t, admin, team):
-    """Cleanup: Require SSO off on the SSO team (the owner's profile), whatever the checks that turn it on did before they
-    died. An exemption is removed by the check that made it."""
-    t.cleanup(lambda: admin.run('team', 'sso', 'enforce', team, 'off', timeout=90), f'Require SSO off on {team}')
+class SsoTeamRestore:
+    """Everything a copy changes on the shared SSO team, put back under the team's lock: the second account's exemption
+    and membership, Require SSO off, JIT as it was found. Run at the end of the locked steps and again (it is idempotent)
+    as a cleanup, so a copy that died part-way never leaves the team changed for the others, nor changes it while
+    another copy holds the lock."""
+
+    def __init__(self, t, team):
+        self.t, self.team, self.admin, self.leave, self.member_id, self.jit, self.token = t, team, None, None, '', None, ''
+
+    def __call__(self):
+        if self.admin is None:
+            return
+        admin, team = self.admin, self.team
+        with smoke_g39.team_lock(self.t, team):
+            if self.member_id:
+                admin.run('team', 'sso', 'exempt', team, self.member_id, '--remove', timeout=90)
+            admin.run('team', 'sso', 'enforce', team, 'off', timeout=90)
+            if self.leave:
+                self.leave()
+            if self.jit is not None and self.token:
+                smoke_g39.set_jit(self.t, self.token, team, self.jit)
 
 
 @golden('G-39', title='Machines and teams: reset/rename/revoke/keep-awake, team roles, SSO/SCIM, audit streaming, team billing',
@@ -218,13 +235,18 @@ def run(t):
     # the SSO team: the only steps the copies take turns for. biz-peer is free now (the business parts are done).
     owner_token = smoke_g39.mint_token(t, operator, t.unique('g39sso'))
     identity_report = None
+    restore = SsoTeamRestore(t, sso_team)
+    restore.token = owner_token
+    t.cleanup(restore, f'the SSO team {sso_team} as found: Require SSO off, nobody exempt, JIT as found, member out')
     with smoke_g39.team_lock(t, sso_team):
         admin = None
         with t.step(f'the SSO team is ready: JIT on, the second account joins {sso_team}', independent=True):
             admin = identity.admin_profile(t, biz_peer, owner_token)
-            leave_sso_team_as_found(t, admin, sso_team)
+            restore.admin = admin
+            restore.jit = bool(((admin.json('team', 'sso', 'status', sso_team, timeout=90) or {}).get('sso') or {}).get('jit'))
             t.check(smoke_g39.set_jit(t, owner_token, sso_team), f'JIT provisioning is not on for {sso_team}')
-            identity.join_team(t, admin, sso_team, member, member_machine)
+            restore.member_id = member.account_id
+            restore.leave = identity.join_team(t, admin, sso_team, member, member_machine, cleanup=False)
         with t.step('team_business.py --parts identity ran on the SSO team', independent=True):
             t.check(admin, 'no owner profile on the SSO team')
             api = common.pb_json(t, biz_peer, 'config', 'show', '--json')['server_url']
@@ -235,12 +257,18 @@ def run(t):
             identity.sso_login(t, biz_peer, sso_user, sso_team)
         with t.step('Require SSO refuses a non-SSO member until exempt or switched off', independent=True):
             t.check(admin, 'no owner profile on the SSO team')
-            identity.require_sso(t, biz_peer, member, owner_token, sso_team, skip_enforce=not_enforced, owner=admin)
-        with t.step('the SSO team is as it was found: Require SSO off', independent=True):
-            t.check(admin, 'no owner profile on the SSO team')
-            status = admin.json('team', 'sso', 'status', sso_team, timeout=90)
-            t.equal((status.get('sso') or {}).get('required'), False, 'Require SSO on the SSO team')
-            t.check(not (status.get('sso') or {}).get('exempt'), f'members are still exempt: {status.get("sso")}')
+            identity.require_sso(t, biz_peer, member, owner_token, sso_team, skip_enforce=not_enforced, owner=admin,
+                                 restore_cleanup=False)
+    with t.step('the SSO team is as it was found: Require SSO off, nobody exempt, JIT as found', independent=True):
+        restore()  # takes the lock again
+        t.check(admin, 'no owner profile on the SSO team')
+        status = admin.json('team', 'sso', 'status', sso_team, timeout=90)
+        t.equal((status.get('sso') or {}).get('required'), False, 'Require SSO on the SSO team')
+        t.check(not (status.get('sso') or {}).get('exempt'), f'members are still exempt: {status.get("sso")}')
+        t.equal(bool((status.get('sso') or {}).get('jit')), restore.jit, 'JIT on the SSO team')
+        team_now = admin.json('team', 'get', sso_team, timeout=90)
+        t.check(not any(m.get('account_id') == member.account_id and m.get('active') for m in team_now.get('members', [])),
+                f'the second account is still a member of {sso_team}')
 
     lines = (identity_report.lines() if identity_report else []) + (report.lines() if report else [])
     parts = group_lines(lines)

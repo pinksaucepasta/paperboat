@@ -196,7 +196,7 @@ browser runner stays a host (slots, below); macOS and Windows machines are hosts
 
 With `E2E_MODAL=1` every machine a row asks for as P.LINUX is a Modal sandbox instead of a pool runner
 (`fixtures/modal_host.py`, `modal_worker.py`); only the browser runner and rows `core/plan.py` marks `real=...` keep pool
-hosts (G-47: a real reboot of a pool runner; G-32: region placement by the server's view of the host's address, not yet proven on a Modal `region` sandbox). The sandbox is a
+hosts (G-47: a real reboot of a reboot host, an Azure VM; G-32: region placement by the server's view of the host's address, not yet proven on a Modal `region` sandbox). The sandbox is a
 `runtime='vm'` one (real kernel: iptables, nft, tc, dockerd) with Ubuntu 24.04, systemd as PID 1 of its own PID namespace,
 user `runner` (sudo -n), sshd, a fresh boot id per boot, and the packages the rows use (`LINUX_PACKAGES`). It is
 a Linux host for the rows: ssh as `runner`, host key pinned at the start (G-13 rotates it on purpose). Measured on one
@@ -495,6 +495,18 @@ the boot id must change, the host answers within 6 min, `pb doctor` is healthy w
 sent only to a host this cell claimed. Sleep/wake (PL-08) is recorded as `SKIP` in the result notes with its reason, never PASS:
 the claimed hosts cannot be put to sleep and woken from the controller. Sabotage switches: `target-offline` (the peer is stopped
 before the restart checks) and `reboot-skipped` (no reboot is sent, so the boot id never changes).
+
+Reboot hosts. A pool runner's GitHub job ends when it reboots, so it never comes back. The static host list
+(`~/.config/paperboat-dev/static-hosts.tsv`, `name ssh-alias linux|macos|windows [reboot]`) marks the hosts that do with a
+fourth field `reboot` (our Azure VMs). A cell of a row with `plan.Row.reboot` (G-47) gets `E2E_REBOOT_HOSTS=1` and is offered
+only the reboot hosts of the pool it claims from (no pool runner, warm host or paid VM); every other cell leaves them alone. A
+pool with no reboot host (macOS: no paid Mac) is claimed as usual for the restart checks, and the reboot that would strand
+the host is never sent: the cell ends SETUP-FAIL naming the reboot as not covered. `e2e run` starts as many reboot hosts of each
+pool as the planned G-47 cells hold (Linux cell 2 Linux; Windows cell 1 Linux + 1 Windows; macOS cell 1 Linux), plus any named
+with `--azure`, waits for ssh, and deallocates exactly the VMs it started when the run ends, on errors, Ctrl-C and SIGTERM too
+(signals are ignored while it deallocates). `<run dir>/azure.json` keeps the VMs started and not yet deallocated: after a hard
+kill, `python3 -m e2e azure stop --run-dir <run dir>`. `python3 -m e2e azure status|start|stop [NAMES]` by hand. Only one run
+should hold the reboot hosts at a time.
 
 ## G-42: accounts: console pages, sign-up, +tag alias refused, deletion
 

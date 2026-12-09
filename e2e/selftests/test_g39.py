@@ -557,17 +557,23 @@ class JoinTeam(unittest.TestCase):
         admin = mock.MagicMock()
         state = {'generation': 7, 'members': [{'account_id': 'user_m', 'active': True}]}
         admin.json.side_effect = lambda *a, **k: {'invitation_id': 'inv_1'} if a[1] == 'invite' else state
+        invited = []
+        admin.json.side_effect = lambda *a, **k: (invited.append(a) or {'invitation_id': 'inv_1'}) if a[1] == 'invite' else state
         member = SimpleNamespace(email='m@example.test', account_id='user_m', role='member')
         device = mock.MagicMock(label='member-machine')
         device.pb.return_value = SimpleNamespace(code=0, stderr='')
         leave = identity.join_team(t, admin, 'sso-team', member, device)
         device.pb.assert_called_once_with('team', 'accept', 'inv_1', timeout=90)
+        self.assertEqual(invited, [('team', 'invite', 'sso-team', 'm@example.test', '--generation', '7')])  # pb refuses it without
         self.assertEqual(len(t.cleanups), 1)
         leave()
         admin.run.assert_called_with('team', 'remove', 'sso-team', 'user_m', '--generation', '7', '--json', timeout=90)
         state['members'] = []  # never joined: the invitation is cancelled instead
         leave()
-        admin.run.assert_called_with('team', 'cancel-invite', 'sso-team', 'inv_1', timeout=90)
+        admin.run.assert_called_with('team', 'cancel-invite', 'sso-team', 'inv_1', '--generation', '7', timeout=90)
+        t2 = Ticket()
+        identity.join_team(t2, admin, 'sso-team', member, device, cleanup=False)
+        self.assertEqual(t2.cleanups, [])  # the caller restores the team under its lock
 
     def test_a_failed_accept_fails_the_step_after_the_cleanup_is_registered(self):
         t = Ticket()
@@ -578,3 +584,26 @@ class JoinTeam(unittest.TestCase):
         with self.assertRaisesRegex(V.CheckFailed, 'seat limit'):
             identity.join_team(t, admin, 'sso-team', SimpleNamespace(email='e', account_id='a', role='member'), device)
         self.assertEqual(len(t.cleanups), 1)
+
+
+class Restore(unittest.TestCase):
+    def test_the_sso_team_is_put_back_under_its_lock_and_jit_as_found(self):
+        events = []
+
+        @contextlib.contextmanager
+        def lock(t, team):
+            events.append(('lock', team))
+            yield
+            events.append(('unlock', team))
+        admin = mock.MagicMock()
+        admin.run.side_effect = lambda *a, **k: events.append(a[:4])
+        restore = g39.SsoTeamRestore(mock.MagicMock(), 'sso-team')
+        restore()  # nothing set up yet: nothing to put back, no lock taken
+        self.assertEqual(events, [])
+        restore.admin, restore.member_id, restore.jit, restore.token = admin, 'user_m', False, 'tok'
+        restore.leave = lambda: events.append('leave')
+        with mock.patch.object(S, 'team_lock', lock), \
+                mock.patch.object(S, 'set_jit', side_effect=lambda t, token, team, on: events.append(('jit', on))):
+            restore()
+        self.assertEqual(events, [('lock', 'sso-team'), ('team', 'sso', 'exempt', 'sso-team'), ('team', 'sso', 'enforce', 'sso-team'),
+                                  'leave', ('jit', False), ('unlock', 'sso-team')])

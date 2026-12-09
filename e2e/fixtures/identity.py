@@ -78,10 +78,12 @@ def admin_profile(t, device, token, name='sso-admin'):
     return admin
 
 
-def join_team(t, admin, team, member, member_device):
+def join_team(t, admin, team, member, member_device, cleanup=True):
     """The cell's `member` account joins the fixture team: invited by the owner (`admin`), accepted with `pb team accept`
-    on its own machine. It is removed again by a cleanup, so the fixture's seats and members are as they were."""
-    invite = admin.json('team', 'invite', team, member.email, timeout=90)
+    on its own machine. -> leave(), which takes it out again (or cancels the invitation); registered as a cleanup unless
+    `cleanup` is False (the caller runs it, e.g. under the team's lock)."""
+    generation = admin.json('team', 'get', team, timeout=90).get('generation')
+    invite = admin.json('team', 'invite', team, member.email, '--generation', str(generation), timeout=90)
     invitation = invite.get('invitation_id') if isinstance(invite, dict) else None
     t.check(invitation, f'pb team invite {team} gave no invitation id: {invite}')
 
@@ -91,8 +93,9 @@ def join_team(t, admin, team, member, member_device):
             admin.run('team', 'remove', team, member.account_id, '--generation', str(state.get('generation')), '--json',
                       timeout=90)
         else:
-            admin.run('team', 'cancel-invite', team, invitation, timeout=90)
-    t.cleanup(leave, f'{member.role} leaves {team}')
+            admin.run('team', 'cancel-invite', team, invitation, '--generation', str(state.get('generation')), timeout=90)
+    if cleanup:
+        t.cleanup(leave, f'{member.role} leaves {team}')
     accepted = member_device.pb('team', 'accept', invitation, timeout=90)
     t.check(accepted.code == 0, f'pb team accept on {member_device.label}: exit {accepted.code} {accepted.stderr[-200:]}')
     return leave
@@ -121,7 +124,7 @@ def sso_login(t, device, sso_user, team, jit_wait=90):
     t.equal(got.code, 0, f'pb team get as the SSO user (exit; {got.stderr[-200:]})')
 
 
-def require_sso(t, device, member, owner_token, team, skip_enforce=False, owner=None):
+def require_sso(t, device, member, owner_token, team, skip_enforce=False, owner=None, restore_cleanup=True):
     """F19-04: Require SSO on the shared team turns a non-SSO member away, an exemption lets them in, and the team is
     left as it was (Require SSO off, nobody exempt). `owner`: a profile signed in as the team's owner already (else one
     is made from owner_token)."""
@@ -137,7 +140,8 @@ def require_sso(t, device, member, owner_token, team, skip_enforce=False, owner=
     def restore():
         owner.run('team', 'sso', 'exempt', team, member_id, '--remove')
         owner.run('team', 'sso', 'enforce', team, 'off')
-    t.cleanup(restore, f'Require SSO off and {member_id} not exempt on {team}')
+    if restore_cleanup:  # else the caller restores the team (under its lock)
+        t.cleanup(restore, f'Require SSO off and {member_id} not exempt on {team}')
     t.equal(team_get(t, device, team).code, 0, 'the member reads the team before Require SSO')
     if not skip_enforce:  # sabotage: Require SSO is never turned on, so the refusal below must fail the step
         review = owner.run('team', 'sso', 'enforce', team, 'on')

@@ -5,9 +5,9 @@ claimed host, tunnel_reboot.py (a public tunnel and the machine survive a Window
 reboot of the other host: the boot id changes, the host answers, pb doctor is healthy and exec works again. Sleep/wake is
 recorded as SKIP: no runner here can put a claimed host to sleep and wake it from the controller. Each reboot runs last;
 the row reboots its own claimed hosts only, so it is OWN."""
-from e2e.core import platforms as P
+from e2e.core import platforms as P, verdict as V
 from e2e.core.meta import golden
-from e2e.fixtures import smoke_g47 as smoke
+from e2e.fixtures import pool, smoke_g47 as smoke
 from e2e.suites.golden import common
 
 BOOT_ID = 'sysctl -n kern.boottime 2>/dev/null || cat /proc/sys/kernel/random/boot_id'
@@ -24,6 +24,13 @@ def plain_host(devices):
     """The machine the plain reboot step reboots: the first one that is not Windows (the Windows host reboots inside
     tunnel_reboot.py). A Linux or macOS cell's first machine; a Windows cell's Linux peer."""
     return next(device for device in devices if not device.is_windows)
+
+
+def survives_reboot(device, tagged=None):
+    """True when the machine's host comes back after a reboot: a static host tagged `reboot` (fixtures/pool.py). A pool
+    runner's job ends when it reboots, so it is never rebooted: that reboot is reported as not covered (SETUP-FAIL)."""
+    name = getattr(getattr(device, 'host', None), 'claimed_as', None) or getattr(device, 'claimed_as', None)
+    return bool(name) and name in (pool.reboot_hosts() if tagged is None else tagged)
 
 
 def other(devices, device):
@@ -62,14 +69,21 @@ def run(t):
             if not client.is_windows:
                 t.equal(found.get('enrollment_unchanged'), True, 'enrolled identity unchanged')
 
+    not_covered = []  # reboots of hosts that would not come back: never sent, the cell ends SETUP-FAIL naming them
     windows = next((device for device in devices if device.is_windows), None)
-    if windows is not None:
+    if windows is not None and not survives_reboot(windows):
+        not_covered.append(f'the Windows reboot ({windows.label} is no reboot host)')
+    elif windows is not None:
         with t.step('a public tunnel and the Windows machine survive a reboot (tunnel_reboot.py)'):
             found = smoke.run(t, windows, '', 'tunnel_reboot', [], 'tunnel-reboot', 1500, judged=smoke.outcome)
             t.check(found.get('boot_post') != found.get('boot_pre'), 'the Windows boot time did not change')
             t.check(bool(found.get('tunnel_id')), 'the tunnel id was not reported')
 
     host = plain_host(devices)
+    if not survives_reboot(host):
+        not_covered.append(f'the {host.platform} reboot ({host.label} is no reboot host)')
+        report_not_covered(t, not_covered)
+        return
     with t.step(f'the {host.platform} host reboots and answers again ({host.label})'):
         before = host.sh(BOOT_ID, timeout=30).output.strip()
         t.check(before, 'the boot id could not be read before the reboot')
@@ -90,5 +104,13 @@ def run(t):
                           'exec-ssh-after-restart', 400)
         t.equal(found.get('enrollment_unchanged'), True, 'enrolled identity unchanged by the reboot')
 
+    report_not_covered(t, not_covered)
+
+
+def report_not_covered(t, not_covered):
     t.note('sleep_wake', SLEEP_WAKE_SKIP)
     t.log(SLEEP_WAKE_SKIP)
+    if not_covered:
+        t.note('reboot_not_covered', '; '.join(not_covered))
+        raise V.SetupError('not covered: ' + '; '.join(not_covered) + '. Only static hosts tagged `reboot` (Azure VMs) '
+                           'come back from a reboot; none was claimed for it')

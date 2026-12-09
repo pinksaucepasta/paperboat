@@ -34,11 +34,22 @@ def build_platforms(cells):
     return sorted(platforms)
 
 
+# the reboot hosts one cell of a reboot row holds, by its platform: a Linux cell reboots one of its two Linux hosts; a
+# macOS or Windows cell has a Linux peer (rebooted) and the machine under test (a Windows reboot host; no Mac is one)
+REBOOT_HOSTS = {P.LINUX: {'linuxpool': 2}, P.WINDOWS: {'linuxpool': 1, 'winpool': 1}, P.MACOS: {'linuxpool': 1}}
+
+
 def azure_names(cells, named):
-    """The Azure VMs a run holds: the named ones, plus the reboot hosts when a planned row reboots its hosts."""
+    """The Azure VMs a run holds: the named ones, plus as many reboot hosts of each pool as its planned reboot cells
+    (G-47) hold at once (every copy at the same time)."""
     from e2e.fixtures import pool
-    rebooting = any(plans.ROWS.get(test.id) and plans.ROWS[test.id].reboot for test, _, _ in flat(cells))
-    return list(dict.fromkeys([*named, *(pool.reboot_hosts() if rebooting else [])]))
+    want = {}
+    for test, platform, _ in flat(cells):
+        if plans.ROWS.get(test.id) and plans.ROWS[test.id].reboot:
+            for pool_name, count in REBOOT_HOSTS.get(platform, {'linuxpool': 2}).items():
+                want[pool_name] = want.get(pool_name, 0) + count
+    hosts = [name for pool_name, count in want.items() for name in pool.reboot_hosts(pool_name)[:count]]
+    return list(dict.fromkeys([*named, *hosts]))
 
 
 def main(argv=None):
