@@ -141,3 +141,50 @@ func TestHTTP2CarrierReachesTheEdgeAtItsKeptAddressWhileDNSIsDown(t *testing.T) 
 		t.Fatalf("DNS down with the address the HTTP/3 leg kept: %v", err)
 	}
 }
+
+// The dial's deadline reaches the kept-address dial through the request context (which has none of its own): a kept
+// address that never answers leaves the lookup half of a short attempt instead of all of it.
+func TestHTTP2CarrierShortAttemptReachesTheLookupPastADeadKeptAddress(t *testing.T) {
+	clientTLS, serverTLS, _ := testDataCarrierCertificates(t)
+	t.Cleanup(func() { dnscap.Verified("localhost", &net.TCPAddr{IP: net.IPv4(10, 0, 0, 1), Port: 443}) })
+	identity := testDataCarrierIdentity()
+	serverTLS.NextProtos = []string{"h2"}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}), TLSConfig: serverTLS}
+	go server.Serve(tls.NewListener(listener, serverTLS))
+	defer server.Close()
+
+	const deadIP = "203.0.113.9"
+	previous := carrierDial
+	carrierDial = func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, _, _ := net.SplitHostPort(address)
+		switch host {
+		case deadIP:
+			<-ctx.Done() // a blackholed kept address
+			return nil, ctx.Err()
+		case "localhost":
+			return (&net.Dialer{}).DialContext(ctx, network, listener.Addr().String())
+		}
+		return previous(ctx, network, address)
+	}
+	defer func() { carrierDial = previous }()
+	dnscap.Verified("localhost", &net.TCPAddr{IP: net.ParseIP(deadIP), Port: 443})
+
+	endpoint := DataCarrierEndpointConfig{Address: "localhost:443", TLS: clientTLS, ExpectedIdentity: identity, PeerBinding: func(state tls.ConnectionState) (DataCarrierIdentity, error) {
+		return identity, nil
+	}}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	result, err := NewHTTPNetworkDialer(NetworkDialerConfig{TCPMux: endpoint})(ctx, DataCarrierDialRequest{Transport: HTTP2, Identity: identity})
+	if err != nil {
+		t.Fatalf("a dead kept address must leave time for the lookup: %v", err)
+	}
+	_ = result.Link.Close()
+}

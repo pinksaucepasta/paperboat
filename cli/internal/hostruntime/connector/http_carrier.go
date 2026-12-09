@@ -93,6 +93,15 @@ func http3PeerError(err error) (remote, ok bool) {
 	return failure.Remote, true
 }
 
+// withDialDeadline gives a dial the attempt's deadline. The request context outlives the attempt (WithoutCancel)
+// and so carries no deadline, which the kept-address dials read to leave a lookup half of what is left.
+func withDialDeadline(dialCtx, attempt context.Context) (context.Context, context.CancelFunc) {
+	if deadline, ok := attempt.Deadline(); ok {
+		return context.WithDeadline(dialCtx, deadline)
+	}
+	return dialCtx, func() {}
+}
+
 func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3 bool) (io.ReadWriteCloser, DataCarrierIdentity, error) {
 	if ctx == nil {
 		return nil, DataCarrierIdentity{}, ErrInvalidDataCarrierEndpoint
@@ -112,8 +121,10 @@ func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3
 		tlsConfig.NextProtos = []string{"h3"}
 		quicConfig := defaultQUICConfig()
 		quicConfig.MaxIncomingUniStreams = 3
-		rt := &http3.Transport{TLSClientConfig: tlsConfig, QUICConfig: quicConfig, Dial: func(ctx context.Context, addr string, tlsCfg *tls.Config, cfg *quic.Config) (*quic.Conn, error) {
-			connection, err := quicdial.Dial(ctx, addr, tlsCfg, cfg, true)
+		rt := &http3.Transport{TLSClientConfig: tlsConfig, QUICConfig: quicConfig, Dial: func(dialCtx context.Context, addr string, tlsCfg *tls.Config, cfg *quic.Config) (*quic.Conn, error) {
+			dialCtx, cancelDial := withDialDeadline(dialCtx, ctx)
+			defer cancelDial()
+			connection, err := quicdial.Dial(dialCtx, addr, tlsCfg, cfg, true)
 			if err == nil {
 				address := connection.RemoteAddr()
 				remote.Store(&address)
@@ -127,7 +138,12 @@ func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3
 		protocols := new(http.Protocols)
 		protocols.SetHTTP2(true)
 		// The address the edge last verified at, so the fallback for a network without UDP also works while DNS is down.
-		rt := &http.Transport{TLSClientConfig: tlsConfig, Protocols: protocols, DialTLSContext: httptransport.CachedDialTLS(carrierDial, tlsConfig)}
+		cachedDial := httptransport.CachedDialTLS(carrierDial, tlsConfig)
+		rt := &http.Transport{TLSClientConfig: tlsConfig, Protocols: protocols, DialTLSContext: func(dialCtx context.Context, network, address string) (net.Conn, error) {
+			dialCtx, cancelDial := withDialDeadline(dialCtx, ctx)
+			defer cancelDial()
+			return cachedDial(dialCtx, network, address)
+		}}
 		transport = carrierRoundTripper{RoundTripper: rt, close: func() error { rt.CloseIdleConnections(); return nil }}
 	}
 	requestCtx, cancel := context.WithCancel(httptrace.WithClientTrace(context.WithoutCancel(ctx), &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
