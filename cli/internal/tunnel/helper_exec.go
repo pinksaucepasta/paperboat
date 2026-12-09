@@ -186,6 +186,12 @@ func helperRequestSyncOperation(ctx context.Context, message helperMessageConnec
 		return helperFrame{}, err
 	}
 	response, err := awaitHelperResponse(ctx, message, requestID, initial)
+	var refused *errNotAdmitted
+	if errors.As(err, &refused) {
+		// The host refused the stream before reading the request (P-25): definitely not started. Wrapped as uncertain,
+		// the code lookups (errors.As LocalAPICode, execStartUncertain) found the inner marker and retried for 40 s.
+		return helperFrame{}, err
+	}
 	if err != nil {
 		return helperFrame{}, &ExecStartUncertainError{Cause: err}
 	}
