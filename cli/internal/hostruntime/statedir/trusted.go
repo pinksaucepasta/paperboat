@@ -10,7 +10,7 @@ import (
 )
 
 // readTrusted reads a root-owned file without following a final symlink and with a size limit. The owner and mode
-// checks are in checkTrusted (per platform). W1 (statedir owner) hardens this further; the signature is the contract.
+// checks are in checkTrusted (per platform). P1 (statedir owner) hardens this further; the signature is the contract.
 func readTrusted(path string, limit int64) ([]byte, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
