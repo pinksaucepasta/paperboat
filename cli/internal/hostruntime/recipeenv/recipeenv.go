@@ -24,7 +24,6 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -48,6 +47,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/envname"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
@@ -538,19 +538,9 @@ func endpointURL(controlURL string) (string, error) {
 	return strings.TrimRight(parsed.String(), "/") + Path, nil
 }
 
-func defaultTransport() http.RoundTripper {
-	base, _ := http.DefaultTransport.(*http.Transport)
-	if base == nil {
-		return &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
-	}
-	transport := base.Clone()
-	transport.Proxy = nil // root's request never goes through a proxy the login user could set
-	if transport.TLSClientConfig == nil {
-		transport.TLSClientConfig = &tls.Config{}
-	}
-	transport.TLSClientConfig.MinVersion = tls.VersionTLS12
-	return transport
-}
+// defaultTransport is the shared control-plane transport policy: its proxy comes from the administrator's
+// settings and root's own (service manager) environment, never from the login user.
+func defaultTransport() http.RoundTripper { return httptransport.Default() }
 
 func encodeProof(proof []byte) string { return base64.RawURLEncoding.EncodeToString(proof) }
 
