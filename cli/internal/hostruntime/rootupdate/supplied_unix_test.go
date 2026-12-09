@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// tempDir is t.TempDir() closed to group and others: Go makes it 0777 minus the umask, and a runner umask of 002
-// leaves it group-writable, which checkAncestors rightly refuses.
+// tempDir is a 0700 folder: t.TempDir makes its own with 0777 minus the umask, which a 0002 umask leaves
+// group-writable, and the custody checks refuse such a parent.
 func tempDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
