@@ -1928,7 +1928,7 @@ class TeamFamily(unittest.TestCase):
             stack.enter_context(patch.object(check, 'pbj', lambda *a: {'owner_account': 'account_1'}))
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             self.assertEqual(0, team_business.windows_main(check, SimpleNamespace(
-                team='t', identity_commands=True, member='', alias='', peer_cmd='')))
+                team='t', parts='all', identity_commands=True, member='', alias='', peer_cmd='')))
         self.assertEqual(['roles', 'identity', 'identity_commands', 'search', 'export'], ran)
 
     def two_account(self, replies, *arguments):
