@@ -153,10 +153,7 @@ func verifyMachinePeerNetwork(w http.ResponseWriter, r *http.Request, v machineE
 		writeError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "Machine identity proof was rejected.")
 		return controlplane.MachineRequestClaims{}, nil, false
 	}
-	sum := sha256.Sum256([]byte(strings.TrimSpace(credential)))
-	if allowed, wait := limiter.Allow(hex.EncodeToString(sum[:])); !allowed {
-		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
-		writeError(w, r, http.StatusTooManyRequests, "rate_limited", "Peer network requests are sent too often. Retry after the delay.")
+	if machineCredentialLimited(w, r, limiter, "Peer network requests are sent too often. Retry after the delay.") {
 		return controlplane.MachineRequestClaims{}, nil, false
 	}
 	claims, e2 := v.VerifyMachineRequest(r.Context(), strings.TrimSpace(credential), proof, r.Method, r.URL.Path, raw)
@@ -170,6 +167,21 @@ func verifyMachinePeerNetwork(w http.ResponseWriter, r *http.Request, v machineE
 		return controlplane.MachineRequestClaims{}, nil, false
 	}
 	return claims, raw, true
+}
+
+// machineCredentialLimited takes one token from limiter for the request's machine credential (keyed by its hash),
+// before any proof or database work, and answers 429 rate_limited with Retry-After when none is left. Each machine
+// credential has its own bucket, so a looping machine never limits another.
+func machineCredentialLimited(w http.ResponseWriter, r *http.Request, limiter *ratelimit.Limiter, message string) bool {
+	_, credential, _ := strings.Cut(strings.TrimSpace(r.Header.Get("Authorization")), " ")
+	sum := sha256.Sum256([]byte(strings.TrimSpace(credential)))
+	allowed, wait := limiter.Allow(hex.EncodeToString(sum[:]))
+	if allowed {
+		return false
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
+	writeError(w, r, http.StatusTooManyRequests, "rate_limited", message)
+	return true
 }
 
 func machinePeerNetwork(s peerNetworkService, v machineEndpointProofVerifier, register bool, limiter *ratelimit.Limiter) http.HandlerFunc {

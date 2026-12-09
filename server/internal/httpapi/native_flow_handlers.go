@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 )
 
@@ -21,9 +22,13 @@ const maxNativeFlowBody = nativeflow.MaxFlows * 3 << 10
 
 // resourceUsageNativeFlows accepts a machine's network flow batch (L11 B4) under its machine proof. Flows have their
 // own request and transaction, so a flow bug never blocks the usage reports billing depends on.
-func resourceUsageNativeFlows(identities machineRequestVerifier, flows *flowlog.Service) http.HandlerFunc {
+// limiter bounds uploads per machine credential before the body is read (config MachineUsageUpload*).
+func resourceUsageNativeFlows(identities machineRequestVerifier, flows *flowlog.Service, limiter *ratelimit.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
+		if machineCredentialLimited(w, r, limiter, "Flow reports are sent too often. Retry after the delay.") {
+			return
+		}
 		body, err := io.ReadAll(io.LimitReader(r.Body, maxNativeFlowBody+1))
 		if err != nil {
 			if expectedHTTPErrorOnly(err, context.Canceled) {

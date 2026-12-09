@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
@@ -96,9 +97,13 @@ func resourceUsageGet(service *resourceusage.Service) http.HandlerFunc {
 // validateNativeReport) fit in 2 KiB per report; a larger body is never valid.
 const maxNativeUsageBody = resourceusage.MaxReports * 2 << 10
 
-func resourceUsageNative(identities machineRequestVerifier, service *resourceusage.Service) http.HandlerFunc {
+// limiter bounds uploads per machine credential before the body is read (config MachineUsageUpload*).
+func resourceUsageNative(identities machineRequestVerifier, service *resourceusage.Service, limiter *ratelimit.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
+		if machineCredentialLimited(w, r, limiter, "Bandwidth reports are sent too often. Retry after the delay.") {
+			return
+		}
 		body, err := io.ReadAll(io.LimitReader(r.Body, maxNativeUsageBody+1))
 		if err != nil {
 			if expectedHTTPErrorOnly(err, context.Canceled) {

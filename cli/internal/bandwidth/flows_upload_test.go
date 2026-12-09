@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -222,5 +223,48 @@ func TestUsageReportUnaffectedByFlowFailure(t *testing.T) {
 	r.uploadFlows(context.Background(), time.Now())
 	if err := r.Flush(context.Background()); err != nil || sink.usage != 1 {
 		t.Fatalf("usage flush: %v, reports %d", err, sink.usage)
+	}
+}
+
+// refusingSink answers every upload as the server's per-machine limit does: 429 rate_limited with Retry-After.
+type refusingSink struct{ wait time.Duration }
+
+func (s refusingSink) refusal() error {
+	return &api.APIError{Status: http.StatusTooManyRequests, Code: "rate_limited", RetryAfter: s.wait}
+}
+
+func (s refusingSink) ReportNativeUsage(context.Context, []api.NativeUsageReport, int64, int64, bool) error {
+	return s.refusal()
+}
+
+func (s refusingSink) ReportNativeFlows(context.Context, nativeflow.Batch) (nativeflow.Receipt, error) {
+	return nativeflow.Receipt{}, s.refusal()
+}
+
+// A 429 with Retry-After holds the next usage report and the next flow upload until it has passed, instead of
+// retrying on every 10 s tick; a Retry-After longer than batchInterval holds them only for batchInterval.
+func TestUploadsWaitOutRetryAfter(t *testing.T) {
+	for _, tc := range []struct{ retryAfter, held time.Duration }{{30 * time.Second, 30 * time.Second}, {time.Hour, batchInterval}} {
+		advance := setFlowClock(t, minuteStart)
+		r := openFlowRecorder(t, t.TempDir(), refusingSink{wait: tc.retryAfter})
+		if err := r.Flush(context.Background()); err == nil {
+			t.Fatal("refused report hidden")
+		}
+		if now := time.Now(); !r.idle(now.Add(flushInterval)) || !r.idle(now.Add(tc.held-time.Second)) {
+			t.Fatalf("Retry-After %v: the report was retried before %v", tc.retryAfter, tc.held)
+		}
+		if r.idle(time.Now().Add(tc.held + time.Second)) {
+			t.Fatalf("Retry-After %v: the report was not retried after %v", tc.retryAfter, tc.held)
+		}
+		r.Denied("acct", "ep_1", "exec", "", "scope")
+		advance(2 * time.Minute)
+		now := time.Now()
+		if err := r.flushFlows(context.Background(), now); err == nil {
+			t.Fatal("refused flow upload hidden")
+		}
+		if r.flowsDue(now.Add(flushInterval)) || r.flowsDue(now.Add(tc.held-time.Second)) || !r.flowsDue(now.Add(tc.held)) {
+			t.Fatalf("Retry-After %v: flow upload not held for exactly %v", tc.retryAfter, tc.held)
+		}
+		_ = r.Close(context.Background())
 	}
 }

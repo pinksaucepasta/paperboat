@@ -410,9 +410,10 @@ func NewRouter(opts Options) http.Handler {
 			registerStoredMachineRoutes(mux, opts.RuntimeIdentity, opts.TeamInbox)
 		}
 		if opts.ResourceUsage != nil {
-			mux.HandleFunc("POST /v1/usage/native", resourceUsageNative(opts.RuntimeIdentity, opts.ResourceUsage))
+			limits := opts.Config.RateLimits
+			mux.HandleFunc("POST /v1/usage/native", resourceUsageNative(opts.RuntimeIdentity, opts.ResourceUsage, ratelimit.New(limits.MachineUsageUploadPerMinute, limits.MachineUsageUploadBurst, limits.MaxClients)))
 			if opts.FlowLog != nil {
-				mux.HandleFunc("POST "+nativeflow.Path, resourceUsageNativeFlows(opts.RuntimeIdentity, opts.FlowLog))
+				mux.HandleFunc("POST "+nativeflow.Path, resourceUsageNativeFlows(opts.RuntimeIdentity, opts.FlowLog, ratelimit.New(limits.MachineUsageUploadPerMinute, limits.MachineUsageUploadBurst, limits.MaxClients)))
 			}
 			mux.HandleFunc("POST /v1/machines/{id}/audit-backlog", machineAuditBacklog(opts.RuntimeIdentity, opts.Machines))
 			mux.HandleFunc("POST /v1/machines/{id}/offline-terminal-sessions", machineOfflineTerminalSession(opts.RuntimeIdentity, opts.Machines))

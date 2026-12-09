@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 )
 
@@ -33,7 +34,7 @@ func TestNativeFlowsBodyCap(t *testing.T) {
 		t.Fatalf("largest batch is %d bytes, over the %d byte cap", len(body), maxNativeFlowBody)
 	}
 	w := httptest.NewRecorder()
-	resourceUsageNativeFlows(nil, nil)(w, httptest.NewRequest("POST", nativeflow.Path, bytes.NewReader(body)))
+	resourceUsageNativeFlows(nil, nil, nil)(w, httptest.NewRequest("POST", nativeflow.Path, bytes.NewReader(body)))
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("largest batch status %d body %s; want 401 from machine proof", w.Code, w.Body.String())
 	}
@@ -41,8 +42,40 @@ func TestNativeFlowsBodyCap(t *testing.T) {
 	r := httptest.NewRequest("POST", nativeflow.Path, nil)
 	r.Body = over
 	w = httptest.NewRecorder()
-	resourceUsageNativeFlows(nil, nil)(w, r)
+	resourceUsageNativeFlows(nil, nil, nil)(w, r)
 	if w.Code != http.StatusBadRequest || over.read > maxNativeFlowBody+32<<10 {
 		t.Fatalf("oversized body: status %d, read %d", w.Code, over.read)
+	}
+}
+
+// Both machine upload routes allow their burst per machine credential, then answer 429 rate_limited with
+// Retry-After before the body or proof is read; another machine keeps its own bucket.
+func TestNativeUploadsAreRateLimitedPerMachine(t *testing.T) {
+	const burst = 3
+	routes := map[string]func(*ratelimit.Limiter) http.HandlerFunc{
+		"/v1/usage/native": func(l *ratelimit.Limiter) http.HandlerFunc { return resourceUsageNative(nil, nil, l) },
+		nativeflow.Path:    func(l *ratelimit.Limiter) http.HandlerFunc { return resourceUsageNativeFlows(nil, nil, l) },
+	}
+	for path, handler := range routes {
+		serve := handler(ratelimit.New(60, burst, 1000))
+		request := func(token string) *httptest.ResponseRecorder {
+			r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
+			r.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			serve(w, r)
+			return w
+		}
+		for i := range burst {
+			if w := request("machine-a"); w.Code != http.StatusUnauthorized {
+				t.Fatalf("%s request %d within the limit: status %d, want 401 from machine proof", path, i+1, w.Code)
+			}
+		}
+		limited := request("machine-a")
+		if limited.Code != http.StatusTooManyRequests || limited.Header().Get("Retry-After") == "" || !strings.Contains(limited.Body.String(), `"rate_limited"`) {
+			t.Fatalf("%s request %d: status %d retry-after %q body %s, want 429 rate_limited", path, burst+1, limited.Code, limited.Header().Get("Retry-After"), limited.Body.String())
+		}
+		if w := request("machine-b"); w.Code != http.StatusUnauthorized {
+			t.Fatalf("%s: another machine was limited: status %d", path, w.Code)
+		}
 	}
 }
