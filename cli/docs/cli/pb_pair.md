@@ -30,7 +30,6 @@ pb pair [pbr_…] [flags]
   -h, --help                           help for pair
       --json                           print JSON
       --name string                    machine name
-      --shell string                   absolute login shell
       --state-root string              runtime state directory
 ```
 
