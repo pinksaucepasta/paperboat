@@ -274,7 +274,7 @@ export function TerminalSurface({
 }
 
 function uploadLabel(progress: NonNullable<TerminalConnection["upload"]["progress"]>): string {
-  if (progress.phase === "checking") return "Checking transfer limits"
+  if (progress.phase === "checking") return "Preparing upload"
   if (progress.phase === "hashing") return `Preparing file ${progress.fileNumber} of ${progress.fileCount}`
   if (progress.phase === "uploading") return `Uploading file ${progress.fileNumber} of ${progress.fileCount}`
   if (progress.phase === "finishing") return "Verifying on the machine"

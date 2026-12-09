@@ -143,7 +143,7 @@ function KeySection({
           <Skeleton className="my-0.5 h-4 w-24" />
         ) : state.key ? (
           <span data-recording-key="ready" data-generation={state.key.generation}>
-            Ready <span className="text-muted-foreground">(generation {state.key.generation})</span>
+            Ready
           </span>
         ) : (
           <span data-recording-key="missing">Created on the first recording</span>
@@ -151,18 +151,18 @@ function KeySection({
       </Row>
       {state && !state.key && sealable.length === 0 && (
         <p className="border-b border-divider py-3 text-sm text-muted-foreground">
-          Add a replay rule first. The key is encrypted for each person who can replay when the first recording starts.
+          Add a replay rule first.
         </p>
       )}
       {asked && !unlocked && (
-        <EnvUnlock title="Unlock your vault to change the recording key. It signs the new key in this browser." />
+        <EnvUnlock title="Unlock your vault to change the recording key." />
       )}
       {replacing && state && (
         <ConfirmAction
           open
           onOpenChange={(open) => !open && setReplacing(false)}
           title="Replace the recording key?"
-          description="New recordings are sealed to a new key, made and signed in this browser. Everyone who can replay keeps access and older recordings stay readable. Machines accept the new key only because your current key signed it."
+          description="New recordings use a new key. Everyone who can replay keeps access, and older recordings stay readable."
           action="Replace key"
           pending="Replacing…"
           confirmName={teamId}
@@ -177,7 +177,7 @@ function KeySection({
           open
           onOpenChange={(open) => !open && setResetting(false)}
           title="Reset the recording key?"
-          description="Nobody holds the current recording key, so nobody can replace it. This makes a new key, signed in this browser with your ENV key as the team owner. Recordings made before can never be opened again, by anyone, you included. Everyone who can replay gets a copy of the new key. Machines accept it only because your signature verifies under the key they pinned for this team."
+          description="Nobody has the current recording key any more, so it can't be replaced. This makes a new one. Recordings made before can never be opened again, by anyone, including you. Everyone who can replay gets the new key."
           action="Reset key, discard old recordings"
           pending="Resetting…"
           confirmName={teamId}

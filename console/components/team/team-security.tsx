@@ -53,7 +53,7 @@ export function TeamSecurity({ team, emails }: { team: Team; emails: Map<string,
   const data = identity.data
   const needs = (what: string, addon: string) => (
     <p className="rounded-lg bg-surface px-4 py-3 text-sm text-muted-foreground">
-      {what} needs the {addon} add-on, for a team of any size.{" "}
+      {what} needs the {addon} add-on.{" "}
       <Link href="/billing" className="text-foreground underline underline-offset-4">
         Add it in Billing
       </Link>

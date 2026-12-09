@@ -31,7 +31,7 @@ export const recordingSentences: Record<string, string> = {
   recording_key_unavailable: "There is no recording key yet. It is created when the first recording starts in a web terminal.",
   recording_key_pending:
     "You can replay here, but nobody has given you a copy of the recording key yet. Ask a team member who can replay to open Recordings.",
-  recording_key_conflict: "The recording key or a viewer's vault changed. Reload and try again.",
+  recording_key_conflict: "Something changed while you were here. Reload and try again.",
   recording_not_found: "This recording doesn't exist or isn't shared with you.",
   recording_deleted: "This recording was deleted from its machine.",
   machine_unavailable: "The recording's machine is offline. Replay works again once it's back online.",
