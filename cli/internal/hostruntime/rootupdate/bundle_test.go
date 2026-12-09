@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,8 +72,11 @@ func TestApplySuppliedBundleInstallsTheSignedRelease(t *testing.T) {
 	if err != nil || pending == nil || pending.To != newVersion || pending.Source != "" || pending.SHA256 != hex.EncodeToString(sum[:]) {
 		t.Fatalf("pending = %+v, %v", pending, err)
 	}
-	if entries, _ := os.ReadDir(filepath.Dir(h.binary)); len(entries) != 1 {
-		t.Fatalf("the imported artifact or staging was left beside the binary: %v", entries)
+	entries, _ := os.ReadDir(filepath.Dir(h.binary))
+	for _, entry := range entries { // Windows also keeps the replaced pb.exe aside (pb.old-<version>.exe)
+		if strings.HasPrefix(entry.Name(), ".pb") { // .pb.new-* (staged), .pb-bundle-* (imported)
+			t.Fatalf("the imported artifact or staging was left beside the binary: %v", entries)
+		}
 	}
 	h.waitExit()
 }
@@ -89,6 +93,7 @@ func TestApplySuppliedBundleRefusesBeforeTouchingTheBinary(t *testing.T) {
 	h.refuse(bundlePath(t), true, ErrInvalidRelease)
 	fake.artifact, fake.version = fake.signed, oldVersion
 	h.refuse(bundlePath(t), false, ErrNotNewer)
+	h.reports(oldVersion)
 	if _, err := New(h.deps).ApplySupplied(context.Background(), bundlePath(t), true); err != nil {
 		t.Fatalf("force did not install the same release: %v", err)
 	}
