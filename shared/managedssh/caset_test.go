@@ -110,8 +110,12 @@ func TestVerifyCASetRefusesTamperedClaims(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := Verify(context.Background(), token[:len(token)-2]+"AA", keys, caSetOptions()); err == nil {
-		t.Error("tampered signature verified")
+	parts := strings.Split(token, ".")
+	signature, _ := base64.RawURLEncoding.DecodeString(parts[2])
+	signature[0] ^= 1
+	flipped := parts[0] + "." + parts[1] + "." + base64.RawURLEncoding.EncodeToString(signature)
+	if _, err := Verify(context.Background(), flipped, keys, caSetOptions()); !errors.Is(err, ErrBadSignature) {
+		t.Errorf("tampered signature: %v", err)
 	}
 }
 
