@@ -115,8 +115,8 @@ func (s *Service) issueFileTransferDescriptor(ctx context.Context, userID, sourc
 		if accepted.SourceMachineID != sourceMachineID || accepted.DestinationMachineID != destinationMachineID {
 			return FileTransferDescriptor{}, teaminbox.ErrConflict
 		}
-		// The signed bound is the accepted manifest's total, not a number the sender picks later.
-		if teaminbox.ManifestTotal(accepted.Files) != intent.DeclaredBytes {
+		// The signed bound is the accepted request's total, not a number the sender picks later.
+		if accepted.TotalBytes != intent.DeclaredBytes {
 			return FileTransferDescriptor{}, ErrInvalidTransferIntent
 		}
 		acceptedRequest = &accepted

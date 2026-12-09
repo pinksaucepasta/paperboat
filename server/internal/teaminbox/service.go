@@ -24,7 +24,9 @@ import (
 
 const (
 	MaximumManifestBytes = 16 << 10
-	MaximumLifetime      = 24 * time.Hour
+	// MaximumRequestBytes bounds a create body: a base64 sealed manifest (storedfiles.MaxSealedManifestBytes) and the ids.
+	MaximumRequestBytes = 32 << 10
+	MaximumLifetime     = 24 * time.Hour
 )
 
 var safeID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}$`)
@@ -40,6 +42,9 @@ var (
 	ErrRevoked   = errors.New("team inbox authorization was revoked")
 	ErrLimit     = errors.New("too many pending team inbox requests")
 	ErrOffline   = errors.New("team inbox recipient is offline")
+	// ErrSendModeChanged: a stored send carried plaintext files, or a live one a sealed manifest. The sender asks
+	// SendMode again and retries; the refused body is never stored or echoed.
+	ErrSendModeChanged = errors.New("team inbox send mode changed")
 )
 
 func noRows(err error) bool { return errors.Is(err, sql.ErrNoRows) || errors.Is(err, pgx.ErrNoRows) }
@@ -58,28 +63,35 @@ type RequestInput struct {
 	DestinationMachineID string
 	BatchID              string
 	Files                []File
-	ExpiresAt            time.Time
+	// A stored send carries the sealed file list and its count and total instead of Files.
+	SealedManifest []byte
+	FileCount      int
+	TotalBytes     int64
+	ExpiresAt      time.Time
 }
 
 type Request struct {
-	Stored                 bool      `json:"stored"`
-	StoredUploaded         bool      `json:"stored_uploaded"`
-	RequestID              string    `json:"request_id"`
-	TeamID                 string    `json:"team_id"`
-	SenderAccount          string    `json:"sender_account"`
-	RecipientAccount       string    `json:"recipient_account"`
-	SourceMachineID        string    `json:"source_machine_id"`
-	SourceMachineName      string    `json:"source_machine_name"`
-	DestinationMachineID   string    `json:"destination_machine_id"`
-	DestinationMachineName string    `json:"destination_machine_name"`
-	BatchID                string    `json:"batch_id"`
-	ManifestDigest         string    `json:"manifest_digest"`
-	Files                  []File    `json:"files"`
-	Status                 string    `json:"status"`
-	DecisionGeneration     uint64    `json:"decision_generation"`
-	ExpiresAt              time.Time `json:"expires_at"`
-	ReceiptNotification    string    `json:"receipt_notification,omitempty"`
-	// Transfer progress the sender reports (progress.go); TotalBytes is the manifest's total.
+	Stored                 bool   `json:"stored"`
+	StoredUploaded         bool   `json:"stored_uploaded"`
+	RequestID              string `json:"request_id"`
+	TeamID                 string `json:"team_id"`
+	SenderAccount          string `json:"sender_account"`
+	RecipientAccount       string `json:"recipient_account"`
+	SourceMachineID        string `json:"source_machine_id"`
+	SourceMachineName      string `json:"source_machine_name"`
+	DestinationMachineID   string `json:"destination_machine_id"`
+	DestinationMachineName string `json:"destination_machine_name"`
+	BatchID                string `json:"batch_id"`
+	ManifestDigest         string `json:"manifest_digest"`
+	Files                  []File `json:"files"`
+	// A stored request has no plaintext Files: the sender-sealed list, its count and TotalBytes instead.
+	SealedManifest      []byte    `json:"sealed_manifest,omitempty"`
+	FileCount           int       `json:"file_count,omitempty"`
+	Status              string    `json:"status"`
+	DecisionGeneration  uint64    `json:"decision_generation"`
+	ExpiresAt           time.Time `json:"expires_at"`
+	ReceiptNotification string    `json:"receipt_notification,omitempty"`
+	// Transfer progress the sender reports (progress.go); TotalBytes is the manifest's (or stored row's) total.
 	TransferMode   string `json:"transfer_mode,omitempty"`
 	TransferState  string `json:"transfer_state,omitempty"`
 	PauseReason    string `json:"pause_reason,omitempty"`
@@ -188,7 +200,7 @@ func (s *Service) Inventory(ctx context.Context, account, q, state, owner string
 	if err := tx.QueryRowContext(ctx, "SELECT count(*)"+predicate, args...).Scan(&total); err != nil {
 		return Page{}, 0, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT r.request_id,r.team_id,r.sender_account,r.recipient_account,r.source_machine_id,r.destination_machine_id,r.source_machine_name,r.destination_machine_name,r.batch_id,r.manifest_digest,r.manifest,`+effectiveStatus+`,r.decision_generation,r.expires_at,coalesce(o.status,''),coalesce(r.transfer_mode,''),coalesce(r.transfer_state,''),coalesce(r.pause_reason,''),r.committed_bytes,(r.stored_prefix IS NOT NULL),r.stored_uploaded`+predicate+` ORDER BY r.created_at DESC,r.request_id DESC LIMIT $5 OFFSET $6`, append(args, limit, offset)...)
+	rows, err := tx.QueryContext(ctx, `SELECT r.request_id,r.team_id,r.sender_account,r.recipient_account,r.source_machine_id,r.destination_machine_id,r.source_machine_name,r.destination_machine_name,r.batch_id,r.manifest_digest,`+manifestColumns+`,`+effectiveStatus+`,r.decision_generation,r.expires_at,coalesce(o.status,''),coalesce(r.transfer_mode,''),coalesce(r.transfer_state,''),coalesce(r.pause_reason,''),r.committed_bytes,(r.stored_prefix IS NOT NULL),r.stored_uploaded`+predicate+` ORDER BY r.created_at DESC,r.request_id DESC LIMIT $5 OFFSET $6`, append(args, limit, offset)...)
 	if err != nil {
 		return Page{}, 0, err
 	}
@@ -197,16 +209,32 @@ func (s *Service) Inventory(ctx context.Context, account, q, state, owner string
 	for rows.Next() {
 		var request Request
 		var manifest []byte
-		if err = rows.Scan(&request.RequestID, &request.TeamID, &request.SenderAccount, &request.RecipientAccount, &request.SourceMachineID, &request.DestinationMachineID, &request.SourceMachineName, &request.DestinationMachineName, &request.BatchID, &request.ManifestDigest, &manifest, &request.Status, &request.DecisionGeneration, &request.ExpiresAt, &request.ReceiptNotification, &request.TransferMode, &request.TransferState, &request.PauseReason, &request.CommittedBytes, &request.Stored, &request.StoredUploaded); err != nil {
+		if err = rows.Scan(&request.RequestID, &request.TeamID, &request.SenderAccount, &request.RecipientAccount, &request.SourceMachineID, &request.DestinationMachineID, &request.SourceMachineName, &request.DestinationMachineName, &request.BatchID, &request.ManifestDigest, &manifest, &request.SealedManifest, &request.FileCount, &request.TotalBytes, &request.Status, &request.DecisionGeneration, &request.ExpiresAt, &request.ReceiptNotification, &request.TransferMode, &request.TransferState, &request.PauseReason, &request.CommittedBytes, &request.Stored, &request.StoredUploaded); err != nil {
 			return Page{}, 0, err
 		}
-		if err = json.Unmarshal(manifest, &request.Files); err != nil {
+		if err = request.decodeManifest(manifest); err != nil {
 			return Page{}, 0, err
 		}
-		request.TotalBytes = ManifestTotal(request.Files)
 		out.Requests = append(out.Requests, request)
 	}
 	return out, total, rows.Err()
+}
+
+// manifestColumns is the manifest projection of every request reader; decodeManifest turns it into the response.
+const manifestColumns = `r.manifest,r.sealed_manifest,coalesce(r.file_count,0),coalesce(r.total_bytes,0)`
+
+// decodeManifest fills Files from a live row's plaintext manifest. A stored row has none: files stay empty and the
+// count and total come from the row.
+func (r *Request) decodeManifest(manifest []byte) error {
+	if r.SealedManifest != nil {
+		r.Files = []File{}
+		return nil
+	}
+	if err := json.Unmarshal(manifest, &r.Files); err != nil {
+		return err
+	}
+	r.TotalBytes = ManifestTotal(r.Files)
+	return nil
 }
 
 func (s *Service) Get(ctx context.Context, account, requestID string) (Request, error) {
@@ -215,13 +243,12 @@ func (s *Service) Get(ctx context.Context, account, requestID string) (Request, 
 	}
 	var out Request
 	var manifest []byte
-	err := s.db.SQL().QueryRowContext(ctx, `SELECT r.request_id,r.team_id,r.sender_account,r.recipient_account,r.source_machine_id,r.destination_machine_id,r.source_machine_name,r.destination_machine_name,r.batch_id,r.manifest_digest,r.manifest,`+effectiveStatus+`,r.decision_generation,r.expires_at,coalesce(o.status,''),coalesce(r.transfer_mode,''),coalesce(r.transfer_state,''),coalesce(r.pause_reason,''),r.committed_bytes,(r.stored_prefix IS NOT NULL),r.stored_uploaded FROM paperboat.team_inbox_requests r LEFT JOIN paperboat.team_inbox_receipt_outbox o USING(request_id) WHERE r.request_id=$1 AND (r.sender_account=$2 OR r.recipient_account=$2)`, requestID, account).Scan(&out.RequestID, &out.TeamID, &out.SenderAccount, &out.RecipientAccount, &out.SourceMachineID, &out.DestinationMachineID, &out.SourceMachineName, &out.DestinationMachineName, &out.BatchID, &out.ManifestDigest, &manifest, &out.Status, &out.DecisionGeneration, &out.ExpiresAt, &out.ReceiptNotification, &out.TransferMode, &out.TransferState, &out.PauseReason, &out.CommittedBytes, &out.Stored, &out.StoredUploaded)
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT r.request_id,r.team_id,r.sender_account,r.recipient_account,r.source_machine_id,r.destination_machine_id,r.source_machine_name,r.destination_machine_name,r.batch_id,r.manifest_digest,`+manifestColumns+`,`+effectiveStatus+`,r.decision_generation,r.expires_at,coalesce(o.status,''),coalesce(r.transfer_mode,''),coalesce(r.transfer_state,''),coalesce(r.pause_reason,''),r.committed_bytes,(r.stored_prefix IS NOT NULL),r.stored_uploaded FROM paperboat.team_inbox_requests r LEFT JOIN paperboat.team_inbox_receipt_outbox o USING(request_id) WHERE r.request_id=$1 AND (r.sender_account=$2 OR r.recipient_account=$2)`, requestID, account).Scan(&out.RequestID, &out.TeamID, &out.SenderAccount, &out.RecipientAccount, &out.SourceMachineID, &out.DestinationMachineID, &out.SourceMachineName, &out.DestinationMachineName, &out.BatchID, &out.ManifestDigest, &manifest, &out.SealedManifest, &out.FileCount, &out.TotalBytes, &out.Status, &out.DecisionGeneration, &out.ExpiresAt, &out.ReceiptNotification, &out.TransferMode, &out.TransferState, &out.PauseReason, &out.CommittedBytes, &out.Stored, &out.StoredUploaded)
 	if noRows(err) {
 		return Request{}, ErrNotFound
 	}
 	if err == nil {
-		err = json.Unmarshal(manifest, &out.Files)
-		out.TotalBytes = ManifestTotal(out.Files)
+		err = out.decodeManifest(manifest)
 	}
 	return out, err
 }
@@ -272,6 +299,20 @@ func canonicalFiles(files []File, transfer serverconfig.FileTransferPolicy) ([]b
 	return payload, hex.EncodeToString(digest[:]), nil
 }
 
+// sealedDigest checks a stored send's sealed file list, count and total, and returns the digest the key seals and
+// every part bind. Per-file sizes are sealed, so only the batch's count and total are checked here.
+func sealedDigest(in RequestInput, transfer serverconfig.FileTransferPolicy) (string, error) {
+	if len(in.Files) > 0 || len(in.SealedManifest) <= 28 || len(in.SealedManifest) > storedfiles.MaxSealedManifestBytes ||
+		in.FileCount < 1 || in.TotalBytes < 0 || in.TotalBytes > MaximumFileBytes*MaximumFiles {
+		return "", ErrInvalid
+	}
+	if limit := min(transfer.MaxBatchFiles, storedfiles.MaxFiles); in.FileCount > limit {
+		return "", &ManifestLimitError{MaxBatchFiles: limit}
+	}
+	digest := sha256.Sum256(in.SealedManifest)
+	return hex.EncodeToString(digest[:]), nil
+}
+
 func validInput(in RequestInput, now time.Time) bool {
 	for _, value := range []string{in.RequestID, in.OperationID, in.SenderAccount, in.SourceMachineID, in.DestinationMachineID, in.BatchID} {
 		if !safeID.MatchString(value) {
@@ -302,11 +343,85 @@ const inboxSourceAllowed = `(source.owner_team_id IS NULL AND source.user_id=$3
  OR EXISTS(SELECT 1 FROM team_members tm JOIN teams t ON t.team_id=tm.team_id
   WHERE tm.team_id=source.owner_team_id AND tm.account_id=$3 AND tm.active AND t.deleted_at IS NULL AND NOT t.suspended))`
 
-// Create records the recipient decision before any payload stream can be opened.
+// route is where a send goes: one of the sender's own machines (live, no request), or a teammate's machine,
+// stored in the team bucket when the team keeps files there (storedPrefix set).
+type route struct {
+	own                          bool
+	recipient, team              string
+	storedPrefix                 *string
+	state                        string
+	online, configured, observed bool
+}
+
+// routeTx is the one authorization and send-mode decision Create and SendMode share.
 // Exact machine capability is checked under the same team lock used by Task 39.
+func (s *Service) routeTx(ctx context.Context, tx *db.Tx, sender, source, destination string) (route, error) {
+	var out route
+	err := tx.QueryRow(ctx, `SELECT destination.state,destination.online,
+ destination.configured_capabilities @> ARRAY['file_receive'],destination.observed_capabilities @> ARRAY['file_receive']
+ FROM user_machines source JOIN user_machines destination ON destination.id=$2
+ WHERE source.id=$1 AND `+inboxSourceAllowed+`
+ AND destination.user_id=$3
+ AND (destination.owner_team_id IS NULL
+  OR team_machine_capability_allowed($3,destination.owner_team_id,destination.id,'files'))
+ AND source.revoked_at IS NULL AND source.deleted_at IS NULL
+ AND destination.revoked_at IS NULL AND destination.deleted_at IS NULL`, source, destination, sender).Scan(&out.state, &out.online, &out.configured, &out.observed)
+	if err == nil {
+		out.own = true
+		return out, nil
+	}
+	if !noRows(err) {
+		return route{}, err
+	}
+	err = tx.QueryRow(ctx, `SELECT destination.user_id,b.team_id,destination.state,destination.online,destination.configured_capabilities @> ARRAY['file_receive'],destination.observed_capabilities @> ARRAY['file_receive'] FROM user_machines source JOIN user_machines destination ON destination.id=$2 JOIN team_resource_bindings b ON b.resource_kind='machine' AND b.resource_id=destination.id AND b.active JOIN team_members recipient_member ON recipient_member.team_id=b.team_id AND recipient_member.account_id=destination.user_id AND recipient_member.active WHERE source.id=$1 AND `+inboxSourceAllowed+` AND source.revoked_at IS NULL AND source.deleted_at IS NULL AND destination.user_id<>$3 AND destination.revoked_at IS NULL AND destination.deleted_at IS NULL AND team_machine_capability_allowed($3,b.team_id,destination.id,'files') ORDER BY b.team_id LIMIT 1`, source, destination, sender).Scan(&out.recipient, &out.team, &out.state, &out.online, &out.configured, &out.observed)
+	if noRows(err) {
+		return route{}, ErrForbidden
+	}
+	if err != nil {
+		return route{}, err
+	}
+	if s.buckets != nil {
+		store, bucketErr := s.buckets.StoreFor(ctx, tx, out.team)
+		if bucketErr == nil && store.Config().UseFiles {
+			prefix := store.Config().Prefix
+			out.storedPrefix = &prefix
+		} else if bucketErr != nil && !errors.Is(bucketErr, teambucket.ErrNotFound) {
+			return route{}, bucketErr
+		}
+	}
+	return out, nil
+}
+
+// SendMode reports whether a send from source to destination is stored (the sender seals the file list) or live.
+// Own machines are live. It authorizes exactly like Create.
+func (s *Service) SendMode(ctx context.Context, sender, source, destination string) (bool, error) {
+	for _, value := range []string{sender, source, destination} {
+		if !safeID.MatchString(value) {
+			return false, ErrInvalid
+		}
+	}
+	var stored bool
+	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
+		r, err := s.routeTx(ctx, tx, sender, source, destination)
+		stored = r.storedPrefix != nil
+		return err
+	})
+	return stored, err
+}
+
+// Create records the recipient decision before any payload stream can be opened. A live send carries the plaintext
+// file list; a stored send only the sealed one (the server never holds a stored file's name, size or hash).
 func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) {
 	now := s.now().UTC()
-	manifest, digest, err := canonicalFiles(in.Files, s.transfer)
+	sealed := in.SealedManifest != nil
+	var manifest []byte
+	var digest string
+	var err error
+	if sealed {
+		digest, err = sealedDigest(in, s.transfer)
+	} else {
+		manifest, digest, err = canonicalFiles(in.Files, s.transfer)
+	}
 	if err != nil {
 		return Request{}, err
 	}
@@ -318,48 +433,26 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 		if err := teams.Lock(ctx, tx); err != nil {
 			return err
 		}
-		var destinationState string
-		var online, configured, observed bool
-		ownedErr := tx.QueryRow(ctx, `SELECT destination.state,destination.online,
- destination.configured_capabilities @> ARRAY['file_receive'],destination.observed_capabilities @> ARRAY['file_receive']
- FROM user_machines source JOIN user_machines destination ON destination.id=$2
- WHERE source.id=$1 AND `+inboxSourceAllowed+`
- AND destination.user_id=$3
- AND (destination.owner_team_id IS NULL
-  OR team_machine_capability_allowed($3,destination.owner_team_id,destination.id,'files'))
- AND source.revoked_at IS NULL AND source.deleted_at IS NULL
- AND destination.revoked_at IS NULL AND destination.deleted_at IS NULL`, in.SourceMachineID, in.DestinationMachineID, in.SenderAccount).Scan(&destinationState, &online, &configured, &observed)
-		if ownedErr == nil {
-			if destinationState != "online" || !online || !configured || !observed {
+		r, err := s.routeTx(ctx, tx, in.SenderAccount, in.SourceMachineID, in.DestinationMachineID)
+		if err != nil {
+			return err
+		}
+		if sealed != (r.storedPrefix != nil) {
+			return ErrSendModeChanged
+		}
+		if r.own {
+			if r.state != "online" || !r.online || !r.configured || !r.observed {
 				return ErrOffline
 			}
 			result = Request{RequestID: in.RequestID, SenderAccount: in.SenderAccount, RecipientAccount: in.SenderAccount, SourceMachineID: in.SourceMachineID, DestinationMachineID: in.DestinationMachineID, BatchID: in.BatchID, ManifestDigest: digest, Files: in.Files, Status: "not_required", ExpiresAt: in.ExpiresAt.UTC()}
 			return nil
 		}
-		if !noRows(ownedErr) {
-			return ownedErr
-		}
-		var recipient, team string
-		err := tx.QueryRow(ctx, `SELECT destination.user_id,b.team_id,destination.state,destination.online,destination.configured_capabilities @> ARRAY['file_receive'],destination.observed_capabilities @> ARRAY['file_receive'] FROM user_machines source JOIN user_machines destination ON destination.id=$2 JOIN team_resource_bindings b ON b.resource_kind='machine' AND b.resource_id=destination.id AND b.active JOIN team_members recipient_member ON recipient_member.team_id=b.team_id AND recipient_member.account_id=destination.user_id AND recipient_member.active WHERE source.id=$1 AND `+inboxSourceAllowed+` AND source.revoked_at IS NULL AND source.deleted_at IS NULL AND destination.user_id<>$3 AND destination.revoked_at IS NULL AND destination.deleted_at IS NULL AND team_machine_capability_allowed($3,b.team_id,destination.id,'files') ORDER BY b.team_id LIMIT 1`, in.SourceMachineID, in.DestinationMachineID, in.SenderAccount).Scan(&recipient, &team, &destinationState, &online, &configured, &observed)
-		if noRows(err) {
-			return ErrForbidden
-		}
-		if err != nil {
-			return err
-		}
-		var storedPrefix *string
-		if s.buckets != nil {
-			store, bucketErr := s.buckets.StoreFor(ctx, tx, team)
-			if bucketErr == nil && store.Config().UseFiles {
-				prefix := store.Config().Prefix
-				storedPrefix = &prefix
-			} else if bucketErr != nil && !errors.Is(bucketErr, teambucket.ErrNotFound) {
-				return bucketErr
-			}
-		}
-		if !configured || (storedPrefix == nil && (destinationState != "online" || !online || !observed)) {
+		recipient, team, storedPrefix := r.recipient, r.team, r.storedPrefix
+		if !r.configured || (storedPrefix == nil && (r.state != "online" || !r.online || !r.observed)) {
 			return ErrOffline
 		}
+		var fileCount *int
+		var totalBytes *int64
 		if storedPrefix != nil {
 			if _, err := storedRecipientsTx(ctx, tx, recipient); err != nil {
 				return err
@@ -368,6 +461,7 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 				return ErrInvalid
 			}
 			in.ExpiresAt = now.Add(storedfiles.Lifetime)
+			fileCount, totalBytes = &in.FileCount, &in.TotalBytes
 		}
 		var pending int
 		if err = tx.QueryRow(ctx, `SELECT count(*) FROM team_inbox_requests WHERE recipient_account=$1 AND status='pending' AND expires_at>$2`, recipient, now).Scan(&pending); err != nil {
@@ -392,7 +486,7 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 		if mode == "automatic" && storedPrefix == nil {
 			status = "approved"
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO team_inbox_requests(request_id,operation_id,team_id,sender_account,recipient_account,source_machine_id,destination_machine_id,batch_id,manifest_digest,manifest,status,decision_kind,policy_generation,expires_at,stored_prefix,decided_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$16,CASE WHEN $11::text='approved' THEN $15::timestamptz ELSE NULL END) ON CONFLICT(sender_account,operation_id) DO NOTHING`, in.RequestID, in.OperationID, team, in.SenderAccount, recipient, in.SourceMachineID, in.DestinationMachineID, in.BatchID, digest, manifest, status, mode, generation, in.ExpiresAt.UTC(), now, storedPrefix)
+		_, err = tx.Exec(ctx, `INSERT INTO team_inbox_requests(request_id,operation_id,team_id,sender_account,recipient_account,source_machine_id,destination_machine_id,batch_id,manifest_digest,manifest,status,decision_kind,policy_generation,expires_at,stored_prefix,decided_at,sealed_manifest,file_count,total_bytes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$16,CASE WHEN $11::text='approved' THEN $15::timestamptz ELSE NULL END,$17,$18,$19) ON CONFLICT(sender_account,operation_id) DO NOTHING`, in.RequestID, in.OperationID, team, in.SenderAccount, recipient, in.SourceMachineID, in.DestinationMachineID, in.BatchID, digest, manifest, status, mode, generation, in.ExpiresAt.UTC(), now, storedPrefix, in.SealedManifest, fileCount, totalBytes)
 		if err != nil {
 			return err
 		}
@@ -400,7 +494,8 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 		if err != nil {
 			return err
 		}
-		if result.ManifestDigest != digest || result.BatchID != in.BatchID || result.SourceMachineID != in.SourceMachineID || result.DestinationMachineID != in.DestinationMachineID {
+		if result.ManifestDigest != digest || result.BatchID != in.BatchID || result.SourceMachineID != in.SourceMachineID || result.DestinationMachineID != in.DestinationMachineID ||
+			result.Stored && (result.FileCount != in.FileCount || result.TotalBytes != in.TotalBytes) {
 			return ErrConflict
 		}
 		return auditLifecycleTx(ctx, tx, in.SenderAccount, result, "request", in.OperationID, result.Status)
@@ -411,13 +506,12 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 func readTx(ctx context.Context, tx *db.Tx, requestID, account string) (Request, error) {
 	var out Request
 	var manifest []byte
-	err := tx.QueryRow(ctx, `SELECT request_id,team_id,sender_account,recipient_account,source_machine_id,destination_machine_id,source_machine_name,destination_machine_name,batch_id,manifest_digest,manifest,status,decision_generation,expires_at,coalesce(transfer_mode,''),coalesce(transfer_state,''),coalesce(pause_reason,''),committed_bytes,(stored_prefix IS NOT NULL),stored_uploaded FROM team_inbox_requests WHERE request_id=$1 AND ($2='' OR sender_account=$2 OR recipient_account=$2)`, requestID, account).Scan(&out.RequestID, &out.TeamID, &out.SenderAccount, &out.RecipientAccount, &out.SourceMachineID, &out.DestinationMachineID, &out.SourceMachineName, &out.DestinationMachineName, &out.BatchID, &out.ManifestDigest, &manifest, &out.Status, &out.DecisionGeneration, &out.ExpiresAt, &out.TransferMode, &out.TransferState, &out.PauseReason, &out.CommittedBytes, &out.Stored, &out.StoredUploaded)
+	err := tx.QueryRow(ctx, `SELECT r.request_id,r.team_id,r.sender_account,r.recipient_account,r.source_machine_id,r.destination_machine_id,r.source_machine_name,r.destination_machine_name,r.batch_id,r.manifest_digest,`+manifestColumns+`,r.status,r.decision_generation,r.expires_at,coalesce(r.transfer_mode,''),coalesce(r.transfer_state,''),coalesce(r.pause_reason,''),r.committed_bytes,(r.stored_prefix IS NOT NULL),r.stored_uploaded FROM team_inbox_requests r WHERE r.request_id=$1 AND ($2='' OR r.sender_account=$2 OR r.recipient_account=$2)`, requestID, account).Scan(&out.RequestID, &out.TeamID, &out.SenderAccount, &out.RecipientAccount, &out.SourceMachineID, &out.DestinationMachineID, &out.SourceMachineName, &out.DestinationMachineName, &out.BatchID, &out.ManifestDigest, &manifest, &out.SealedManifest, &out.FileCount, &out.TotalBytes, &out.Status, &out.DecisionGeneration, &out.ExpiresAt, &out.TransferMode, &out.TransferState, &out.PauseReason, &out.CommittedBytes, &out.Stored, &out.StoredUploaded)
 	if noRows(err) {
 		return Request{}, ErrNotFound
 	}
 	if err == nil {
-		err = json.Unmarshal(manifest, &out.Files)
-		out.TotalBytes = ManifestTotal(out.Files)
+		err = out.decodeManifest(manifest)
 	}
 	return out, err
 }

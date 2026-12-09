@@ -43,7 +43,7 @@ func (s *Service) ReportProgress(ctx context.Context, sender, requestID string, 
 SET transfer_mode=$3,transfer_state=$4,pause_reason=$5,committed_bytes=$6,progress_at=$7,updated_at=$7
 WHERE r.request_id=$2 AND r.sender_account=$1 AND r.status IN ('approved','consumed','completed')
   AND (r.transfer_mode IS NULL OR r.transfer_mode=$3) AND r.committed_bytes<=$6
-  AND $6<=(SELECT coalesce(sum((f->>'size')::bigint),0) FROM jsonb_array_elements(r.manifest) f)
+  AND $6<=coalesce(r.total_bytes,(SELECT coalesce(sum((f->>'size')::bigint),0) FROM jsonb_array_elements(r.manifest) f))
   AND NOT (r.transfer_state IS NOT DISTINCT FROM $4 AND r.pause_reason IS NOT DISTINCT FROM $5
        AND r.committed_bytes=$6 AND r.progress_at>$7::timestamptz-$8::interval)`,
 		sender, requestID, p.TransferMode, p.TransferState, reason, p.CommittedBytes, s.now().UTC(), progressMinInterval.String())

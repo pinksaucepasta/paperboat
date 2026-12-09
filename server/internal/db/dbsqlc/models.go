@@ -2959,6 +2959,9 @@ type TeamInboxRequest struct {
 	StoredMachineID        sql.NullString
 	StoredDeletedAt        sql.NullTime
 	StoredUploadUntil      sql.NullTime
+	SealedManifest         []byte
+	FileCount              sql.NullInt32
+	TotalBytes             sql.NullInt64
 }
 
 type TeamInboxSenderPolicy struct {
