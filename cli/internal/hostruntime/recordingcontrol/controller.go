@@ -99,6 +99,9 @@ type Controller struct {
 	// archiveNext is the earliest next archive attempt, archiveFailures the streak behind it (archiveLoop only).
 	archiveNext     time.Time
 	archiveFailures int
+	// execUnanswered is when each open exec recording's session owner first failed to answer, while it keeps failing
+	// (report only, under ledger.mu).
+	execUnanswered map[string]time.Time
 }
 
 func New(config Config) (*Controller, error) {
@@ -112,7 +115,7 @@ func New(config Config) (*Controller, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Controller{config: config, ledger: ledger, kick: make(chan struct{}, 1)}, nil
+	return &Controller{config: config, ledger: ledger, kick: make(chan struct{}, 1), execUnanswered: map[string]time.Time{}}, nil
 }
 
 func (c *Controller) wake() {
@@ -251,16 +254,39 @@ func (c *Controller) reconcileExecs(policy Policy) {
 	}
 }
 
-// execEnded reports whether an exec run whose recording is still open is over (or gone with its owner).
+// execOwnerGrace is how long the session owner running an exec may go unanswering before the exec's open recording
+// is closed as interrupted: a dead owner never answers again (its client stays cached), a slow live one answers
+// within it.
+const execOwnerGrace = 5 * time.Minute
+
+// execEnded reports whether an exec run whose recording is still open is over, or gone with its owner.
 func (c *Controller) execEnded(operationID string) bool {
 	if c.config.Executions == nil {
 		return false
 	}
 	execution, err := c.config.Executions.Get(operationID)
-	if err != nil {
-		return errors.Is(err, execprocess.ErrNotFound)
+	if err == nil || !errors.Is(err, session.ErrOwnerUnavailable) {
+		delete(c.execUnanswered, operationID)
 	}
-	return execution.Snapshot().Result != nil
+	switch {
+	case err == nil:
+		return execution.Snapshot().Result != nil
+	case errors.Is(err, execprocess.ErrNotFound):
+		return true
+	case !errors.Is(err, session.ErrOwnerUnavailable):
+		return false
+	}
+	now := c.config.Now()
+	first, seen := c.execUnanswered[operationID]
+	if !seen {
+		c.execUnanswered[operationID] = now
+		return false
+	}
+	if now.Sub(first) < execOwnerGrace {
+		return false
+	}
+	delete(c.execUnanswered, operationID)
+	return true
 }
 
 // ruleStillRecords: a rule recording goes on while someone attached is still recorded by the policy; with nobody

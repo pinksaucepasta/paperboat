@@ -341,6 +341,57 @@ func TestFlowMarkDeniedTurnsTheSameFlow(t *testing.T) {
 	}
 }
 
+// An online stream's flow carries no peer account (its access session attributes it); refused, it names the account
+// the session proved, so the server can file it in the peer's workspace.
+func TestFlowMarkDeniedNamesTheSessionAccount(t *testing.T) {
+	advance := setFlowClock(t, minuteStart.Add(5*time.Second))
+	r := newTestRecorder(t, &testSink{})
+	online := Binding{AccessSessionID: "as_1", StreamID: "s", Consumer: "ssh", SessionAccountID: "acct", PeerEndpointID: "ep"}
+	conn := r.Wrap(echoConn{}, online, relay)
+	if f := conn.(*meteredConn).flow.flow; f.PeerAccountID != "" || f.AccessSessionID != "as_1" {
+		t.Fatalf("allowed online flow %+v", f)
+	}
+	MarkDenied(conn, "login_not_allowed")
+	_ = conn.Close()
+	// Already offered as allowed: the refusal is its own row, named too.
+	offered := r.Wrap(echoConn{}, online, relay)
+	pending(t, r)
+	MarkDenied(offered, "scope")
+	_ = offered.Close()
+	advance(time.Minute)
+	flows, _, _ := pending(t, r)
+	named := 0
+	for _, f := range flows {
+		if f.Outcome == "denied" && f.PeerAccountID == "acct" {
+			named++
+		}
+	}
+	if named != 2 {
+		t.Fatalf("refused flows %+v, want two denied rows naming acct", flows)
+	}
+}
+
+// Dropped above the server's per-batch limit is sent in parts: a batch carries at most MaxDropped and the receipt
+// takes only what was sent; a persisted count is bounded the same way.
+func TestFlowDroppedClampedToTheServerLimit(t *testing.T) {
+	setFlowClock(t, minuteStart)
+	r := newTestRecorder(t, &testSink{})
+	r.flows.dropped = nativeflow.MaxDropped + 5
+	_, dropped, token := pending(t, r)
+	if dropped != nativeflow.MaxDropped {
+		t.Fatalf("batch dropped %d, want %d", dropped, nativeflow.MaxDropped)
+	}
+	r.flowsAck(token, nil)
+	if _, dropped, _ := pending(t, r); dropped != 5 {
+		t.Fatalf("left %d, want 5", dropped)
+	}
+	fresh := newTestRecorder(t, &testSink{})
+	fresh.flowsImport(flowState{Dropped: 1 << 62})
+	if fresh.flows.dropped != nativeflow.MaxDropped {
+		t.Fatalf("imported dropped %d", fresh.flows.dropped)
+	}
+}
+
 // Once the flow went to the server as allowed its row keeps that outcome, so the refusal becomes its own denied row;
 // an unknown reason is logged as unavailable.
 func TestFlowMarkDeniedAfterOfferedLogsOwnRow(t *testing.T) {

@@ -60,7 +60,7 @@ func TestFlowStatePersistsInItsOwnFile(t *testing.T) {
 	if err := r.Close(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	info, err := os.Stat(filepath.Join(dir, flowStateName))
+	info, err := os.Stat(filepath.Join(dir, "usage-flows.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,6 +77,61 @@ func TestFlowStatePersistsInItsOwnFile(t *testing.T) {
 	if flows, _, _ := pending(t, reopened); len(flows) != 1 || flows[0].Reason != "scope" {
 		t.Fatalf("reopened flows %+v", flows)
 	}
+	// hostd and the carrier keep their usage files side by side: each has its own flow file, never the other's.
+	carrier, err := Open(filepath.Join(dir, "carrier-0-usage.json"), &flowSink{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := carrier.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if flows, _, _ := pending(t, reopened); len(flows) != 1 {
+		t.Fatalf("the carrier's flow file replaced hostd's: %+v", flows)
+	}
+	if body, err := os.ReadFile(filepath.Join(dir, "carrier-0-usage-flows.json")); err != nil || bytes.Contains(body, []byte("scope")) {
+		t.Fatalf("carrier flow file %s, %v", body, err)
+	}
+}
+
+// A failing upload does not rewrite an unchanged flow file every tick, and a failed save is not an upload that got
+// through: the next tick saves again.
+func TestFlowStateWrittenOnlyWhenChanged(t *testing.T) {
+	advance := setFlowClock(t, minuteStart)
+	dir := t.TempDir()
+	sink := &flowSink{fail: true}
+	r := openFlowRecorder(t, dir, sink)
+	defer r.Close(context.Background())
+	r.Denied("acct", "ep", "terminal", "", "scope")
+	advance(time.Minute) // the refusal's minute has passed: it is due
+	path := flowStatePath(filepath.Join(dir, "usage.json"))
+	if err := r.flushFlows(context.Background(), minuteStart); err == nil {
+		t.Fatal("a failed POST reported success")
+	}
+	if err := os.WriteFile(path, []byte("marker"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.flushFlows(context.Background(), minuteStart); err == nil {
+		t.Fatal("a failed POST reported success")
+	}
+	if body, _ := os.ReadFile(path); string(body) != "marker" {
+		t.Fatalf("an unchanged flow log was rewritten: %q", body)
+	}
+	// The save fails (the path is a directory): the upload got through, but flowsSent does not move.
+	sink.mu.Lock()
+	sink.fail = false
+	sink.mu.Unlock()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.flushFlows(context.Background(), minuteStart.Add(time.Minute)); err == nil || !r.flowsSent.IsZero() {
+		t.Fatalf("a failed save: err %v, flowsSent %v", err, r.flowsSent)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // A corrupt or oversized flow file never stops the recorder: it starts with an empty log counted as dropped, and the
@@ -85,7 +140,7 @@ func TestFlowStateUnreadableStartsEmpty(t *testing.T) {
 	for name, body := range map[string][]byte{"corrupt": []byte("{"), "oversized": bytes.Repeat([]byte(" "), maxFlowStateBytes+1)} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, flowStateName), body, 0o600); err != nil {
+			if err := os.WriteFile(flowStatePath(filepath.Join(dir, "usage.json")), body, 0o600); err != nil {
 				t.Fatal(err)
 			}
 			r := openFlowRecorder(t, dir, &flowSink{})
@@ -116,7 +171,7 @@ func TestFlowStateOverCapIsNotWritten(t *testing.T) {
 	if err := r.persistFlows(); err == nil {
 		t.Fatal("an over-cap flow log was written")
 	}
-	if body, _ := os.ReadFile(filepath.Join(dir, flowStateName)); len(body) > maxFlowStateBytes {
+	if body, _ := os.ReadFile(flowStatePath(filepath.Join(dir, "usage.json"))); len(body) > maxFlowStateBytes {
 		t.Fatalf("flow file is %d bytes", len(body))
 	}
 }

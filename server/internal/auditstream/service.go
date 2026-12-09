@@ -79,9 +79,15 @@ type Input struct {
 	IncludeFlows    bool   `json:"include_flows,omitempty"`
 }
 
+// activityLog is the team audit log a stream reads (activity.Service).
+type activityLog interface {
+	Since(ctx context.Context, ws string, after int64, limit int, settle time.Duration) ([]activity.Event, error)
+	Latest(ctx context.Context) (int64, error)
+}
+
 type Service struct {
 	db          *db.DB
-	log         *activity.Service
+	log         activityLog
 	cfg         config.Business
 	key         string
 	mail        config.TransactionalMail
@@ -252,7 +258,10 @@ func (s *Service) Configure(ctx context.Context, account, team, kind string, in 
 		}
 		var flowsLatest int64
 		if in.IncludeFlows {
-			if err = tx.QueryRow(ctx, `SELECT coalesce(max(final_sequence),0) FROM flow_events WHERE workspace_id='team:'||$1`, team).Scan(&flowsLatest); err != nil {
+			// Seeded from settled rows only, as the worker reads them: a row whose sequence was allocated before a
+			// seeded one but committed after it is still unsettled here, so it lies after the cursor and is sent.
+			// The cost is up to settle of rows from just before flows were turned on.
+			if err = tx.QueryRow(ctx, `SELECT coalesce(max(final_sequence),0) FROM flow_events WHERE workspace_id='team:'||$1 AND finalized_at<now()-make_interval(secs=>$2)`, team, settle.Seconds()).Scan(&flowsLatest); err != nil {
 				return err
 			}
 		}

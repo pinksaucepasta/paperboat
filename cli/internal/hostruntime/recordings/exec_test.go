@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
@@ -109,5 +110,49 @@ func TestExecRecordingNeverSharesATerminalSessionID(t *testing.T) {
 	}
 	if text, _ := replay(t, s, team, meta); !strings.Contains(text, "terminal") || strings.Contains(text, "exec") {
 		t.Fatalf("terminal recording:\n%s", text)
+	}
+}
+
+// The host's run_as passes the report's own check, whatever the OS account name holds.
+func TestReportRunAsFitsTheReport(t *testing.T) {
+	long := strings.Repeat("é", wire.MaxRunAsBytes)
+	for name, want := range map[string]string{
+		"deploy":      "deploy",
+		"a\tb":        "a?b",
+		"esc\x1b[31m": "esc?[31m",
+		"bidi‮evil":   "bidi?evil",
+		"bad\xffutf8": "bad?utf8",
+		long:          long[:wire.MaxRunAsBytes],
+		"":            "",
+	} {
+		// What wire.Report.Validate checks of RunAs.
+		got := reportRunAs(name)
+		valid := len(got) <= wire.MaxRunAsBytes && utf8.ValidString(got) && !strings.ContainsFunc(got, wire.Unprintable)
+		if got != want || !valid {
+			t.Errorf("reportRunAs(%q) = %q (valid %v), want %q", name, got, valid, want)
+		}
+	}
+}
+
+// Output that fills the queue never takes the last slots: a resize and the end marker still get in.
+func TestEnqueueKeepsSlotsForControlEvents(t *testing.T) {
+	r := &recorder{service: &Service{config: Config{QueueBytes: 1 << 20}}, events: make(chan event, controlSlots+2)}
+	for range controlSlots + 2 {
+		r.enqueue(event{code: recording.CodeOutput, data: []byte("x")})
+	}
+	if len(r.events) != 2 || r.dropped.Load() != controlSlots {
+		t.Fatalf("output queued %d, dropped %d", len(r.events), r.dropped.Load())
+	}
+	r.enqueue(event{code: recording.CodeResize, data: []byte(recording.ResizeData(80, 24))})
+	r.enqueue(event{code: recording.CodeMarker, data: []byte("exited 0")})
+	if len(r.events) != 4 {
+		t.Fatalf("control events queued %d of 2", len(r.events)-2)
+	}
+	// Past QueueBytes too: output is dropped, a marker is not.
+	full := &recorder{service: &Service{config: Config{QueueBytes: 4}}, events: make(chan event, controlSlots+8)}
+	full.enqueue(event{code: recording.CodeOutput, data: []byte("12345")})
+	full.enqueue(event{code: recording.CodeMarker, data: []byte("exited 0")})
+	if len(full.events) != 1 || (<-full.events).code != recording.CodeMarker {
+		t.Fatal("the end marker was dropped with the output")
 	}
 }

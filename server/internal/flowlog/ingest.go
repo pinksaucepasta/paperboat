@@ -9,8 +9,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
+	"slices"
 	"time"
 	"unicode"
 
@@ -28,8 +30,6 @@ const (
 	// maxOpenFlows bounds a machine's open (non-final) rows, as the host bounds its open flows: an open row's
 	// last_seen moves with every update, so without this a host could keep rows past retention forever.
 	maxOpenFlows = 2048
-	// maxDropped bounds one batch's dropped count (the host counts at most a few thousand per batch).
-	maxDropped = 1 << 20
 	// maxServerDenialsPerHour bounds the server's own refusal rows per machine and workspace: any account that knows a
 	// machine id can be refused once per capability and minute.
 	maxServerDenialsPerHour = 120
@@ -91,7 +91,8 @@ func validFlow(f nativeflow.Flow, now time.Time) bool {
 			return false
 		}
 	case "denied":
-		if !hostReasons[f.Reason] {
+		// A refusal is over when it is reported: it arrives final, so it says when it ended.
+		if !hostReasons[f.Reason] || f.EndedAt == nil {
 			return false
 		}
 	default:
@@ -134,7 +135,7 @@ type row struct {
 func (s *Service) Ingest(ctx context.Context, machine string, generation int64, batch nativeflow.Batch) (nativeflow.Receipt, error) {
 	receipt := nativeflow.Receipt{Rejected: []int{}}
 	now := s.now()
-	if machine == "" || generation < 1 || len(batch.Flows) > nativeflow.MaxFlows || batch.Dropped < 0 || batch.Dropped > maxDropped {
+	if machine == "" || generation < 1 || len(batch.Flows) > nativeflow.MaxFlows || batch.Dropped < 0 || batch.Dropped > nativeflow.MaxDropped {
 		return receipt, ErrInvalid
 	}
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -156,10 +157,19 @@ func (s *Service) Ingest(ctx context.Context, machine string, generation int64, 
 		}
 		hour := now.Truncate(time.Hour)
 		var used, open int
-		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT rows FROM flow_ingest_hours WHERE machine_id=$1 AND hour=$2),0),(SELECT count(*) FROM flow_events WHERE dst_machine_id=$1 AND final_sequence IS NULL)`, machine, hour).Scan(&used, &open); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT sum(rows) FROM flow_ingest_hours WHERE machine_id=$1 AND hour=$2),0),(SELECT count(*) FROM flow_events WHERE dst_machine_id=$1 AND final_sequence IS NULL)`, machine, hour).Scan(&used, &open); err != nil {
 			return fmt.Errorf("read flow hour: %w", err)
 		}
-		inserted, dropped := 0, batch.Dropped
+		// Counted in the workspace each row is (or would have been) logged in; the host's own drops name no flow, so
+		// they are the machine's own workspace's.
+		counts := map[string]*hourCount{ownWorkspace: {dropped: batch.Dropped}}
+		count := func(ws string) *hourCount {
+			if counts[ws] == nil {
+				counts[ws] = &hourCount{}
+			}
+			return counts[ws]
+		}
+		inserted := 0
 		kept := map[string]bool{}
 		for i, f := range batch.Flows {
 			if !validFlow(f, now) {
@@ -191,7 +201,7 @@ func (s *Service) Ingest(ctx context.Context, machine string, generation int64, 
 			}
 			final := f.EndedAt != nil || f.Outcome == "denied" || f.Count > 1
 			if !exists && (used+inserted >= s.cfg.FlowRowsPerMachineHour || (!final && open >= maxOpenFlows)) {
-				dropped++
+				count(r.workspace).dropped++
 				continue
 			}
 			if !exists && !final {
@@ -202,18 +212,29 @@ func (s *Service) Ingest(ctx context.Context, machine string, generation int64, 
 			}
 			if !exists {
 				inserted++
+				count(r.workspace).rows++
 			}
 		}
-		if inserted == 0 && dropped == 0 {
-			return nil
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO flow_ingest_hours(machine_id,hour,rows,dropped) VALUES($1,$2,$3,$4) ON CONFLICT(machine_id,hour) DO UPDATE SET rows=flow_ingest_hours.rows+EXCLUDED.rows,dropped=flow_ingest_hours.dropped+EXCLUDED.dropped`, machine, hour, inserted, dropped)
-		if err != nil {
-			return fmt.Errorf("count flow hour: %w", err)
+		// Sorted: one lock order for a machine's counter rows.
+		for _, ws := range slices.Sorted(maps.Keys(counts)) {
+			c := counts[ws]
+			if c.rows == 0 && c.dropped == 0 {
+				continue
+			}
+			_, err = tx.Exec(ctx, `INSERT INTO flow_ingest_hours(machine_id,workspace_id,hour,rows,dropped) VALUES($1,$2,$3,$4,$5) ON CONFLICT(machine_id,hour,workspace_id) DO UPDATE SET rows=flow_ingest_hours.rows+EXCLUDED.rows,dropped=flow_ingest_hours.dropped+EXCLUDED.dropped`, machine, ws, hour, c.rows, c.dropped)
+			if err != nil {
+				return fmt.Errorf("count flow hour: %w", err)
+			}
 		}
 		return nil
 	})
 	return receipt, err
+}
+
+// hourCount is one workspace's share of a batch in its machine's hourly counter.
+type hourCount struct {
+	rows    int
+	dropped int64
 }
 
 // kept reports whether the workspace's plan keeps flow logs (its FlowRetention is not 0).
@@ -232,7 +253,20 @@ func (s *Service) kept(ctx context.Context, tx *db.Tx, workspace string) (bool, 
 // belongs to that account.
 func resolve(ctx context.Context, tx *db.Tx, machine string, generation int64, ownWorkspace string, f nativeflow.Flow, now time.Time) (row, bool, error) {
 	r := row{nodeID: f.NodeID}
+	if f.Mode == "relay" && f.NodeID != "" {
+		// As resourceusage.RecordNative: a host cannot disclose a private operator's node by naming it; a node the
+		// server does not know, or the machine may not see, is stored as none.
+		var visible bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM control_tunnel_nodes n LEFT JOIN selfhost_installations i ON i.node_id=n.id
+ WHERE n.id=$1 AND (i.id IS NULL OR paperboat.selfhost_scope_visible(i.scope_kind,i.scope_id,(SELECT user_id FROM user_machines WHERE id=$2 AND installation_generation=$3))))`, f.NodeID, machine, generation).Scan(&visible); err != nil {
+			return r, false, fmt.Errorf("read flow node: %w", err)
+		}
+		if !visible {
+			r.nodeID = ""
+		}
+	}
 	cap := capability(f.Consumer)
+	peerWorkspace := "" // a denied row's deciding workspace, used once the peer's endpoint proves the account
 	if f.Outcome == "allowed" {
 		var allowed bool
 		var actor sql.NullString
@@ -267,7 +301,7 @@ func resolve(ctx context.Context, tx *db.Tx, machine string, generation int64, o
 			}
 			// Only a peer the machine's workspaces know (a member it is shared with) moves the row there and is named.
 			if !reason.Valid || reason.String == "policy" || reason.String == "team_sso_required" {
-				r.workspace = workspace
+				peerWorkspace = workspace
 				r.srcAccount = f.PeerAccountID
 			}
 		}
@@ -281,10 +315,14 @@ func resolve(ctx context.Context, tx *db.Tx, machine string, generation int64, o
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return r, false, fmt.Errorf("read flow source: %w", err)
 	}
-	// A denied row names its source only when the host's endpoint belongs to the account it names.
-	if f.Outcome == "denied" && !endpoint.Valid {
-		r.srcAccount = ""
-		return r, true, nil
+	// A denied row names its source, and moves to the peer's workspace, only when the host's endpoint belongs to the
+	// account it names: otherwise a host could fill a team's log with refusals of made-up peers.
+	if f.Outcome == "denied" {
+		if !endpoint.Valid {
+			r.srcAccount = ""
+			return r, true, nil
+		}
+		r.workspace = peerWorkspace
 	}
 	r.srcEmail, r.srcMachine, r.srcMachineName = email.String, srcMachine.String, srcMachineName.String
 	return r, true, nil
@@ -298,7 +336,9 @@ func null(s string) any {
 }
 
 // upsert stores or grows a flow. A row is final once it has ended, or at once for denied and coalesced rows (the
-// host sends those only when their minute has passed); final rows never change.
+// host sends those only when their minute has passed); final rows never change. An open allowed row that comes back
+// denied becomes that denied row (outcome and reason change, its attribution stays) rather than being counted
+// accepted and left open.
 func upsert(ctx context.Context, tx *db.Tx, key, machine, machineName string, r row, f nativeflow.Flow, final bool) error {
 	session := f.AccessSessionID
 	if f.Outcome == "denied" || session == machine {
@@ -312,9 +352,10 @@ ON CONFLICT(flow_key) DO UPDATE SET
  path_mode=CASE WHEN EXCLUDED.last_seen>=f.last_seen THEN EXCLUDED.path_mode ELSE f.path_mode END,
  node_id=CASE WHEN EXCLUDED.last_seen>=f.last_seen THEN EXCLUDED.node_id ELSE f.node_id END,
  ended_at=CASE WHEN EXCLUDED.ended_at IS NOT NULL THEN greatest(EXCLUDED.ended_at,f.started_at) END,close_reason=EXCLUDED.close_reason,
+ outcome=EXCLUDED.outcome,reason=EXCLUDED.reason,
  final_sequence=CASE WHEN $23::boolean THEN nextval('flow_events_final_sequence') END,
  finalized_at=CASE WHEN $23::boolean THEN clock_timestamp() END
-WHERE f.final_sequence IS NULL AND f.outcome=EXCLUDED.outcome`,
+WHERE f.final_sequence IS NULL`,
 		key, r.workspace, machine, machineName, null(r.srcAccount), null(r.srcEmail), null(r.srcMachine), null(r.srcMachineName),
 		null(session), f.Consumer, null(f.Target), f.Mode, null(r.nodeID), f.StartedAt, f.LastSeen, f.EndedAt, null(f.CloseReason),
 		f.UploadBytes, f.DownloadBytes, f.Outcome, null(f.Reason), f.Count, final)
@@ -342,13 +383,17 @@ func (s *Service) RecordServerDenied(ctx context.Context, machine, actor, capabi
 		consumer = "unknown"
 	}
 	digest := sha256.Sum256([]byte(machine + "\x00" + key))
-	_, err := s.db.SQL().ExecContext(ctx, `INSERT INTO flow_events(flow_key,workspace_id,dst_machine_id,dst_machine_name,src_account_id,src_email,consumer,path_mode,started_at,last_seen,ended_at,outcome,reason,final_sequence,finalized_at)
-SELECT $1,w.ws,m.id,left(m.alias,256),$3,(SELECT left(primary_email,320) FROM users WHERE id=$3),$4,'server',now(),now(),now(),'denied',$5,nextval('flow_events_final_sequence'),now()
+	// Past the hourly cap the refusal is not logged but counted, like the host's rows over its caps.
+	_, err := s.db.SQL().ExecContext(ctx, `WITH c AS (SELECT w.ws,m.id,m.alias,(SELECT count(*) FROM flow_events e WHERE e.workspace_id=w.ws AND e.dst_machine_id=m.id AND e.path_mode='server' AND e.started_at>now()-interval '1 hour')<$10 room
 FROM user_machines m CROSS JOIN LATERAL (SELECT coalesce('team:'||m.owner_team_id,'personal:'||m.user_id) own) o
 CROSS JOIN LATERAL (SELECT CASE WHEN $5<>'machine_not_in_workspace' AND ($6=o.own OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND 'team:'||b.team_id=$6)) THEN $6 ELSE o.own END ws) w
-WHERE m.id=$2 AND m.deleted_at IS NULL AND CASE audit_retention_class(w.ws) WHEN 'team' THEN $7::float8 WHEN 'pro' THEN $8::float8 ELSE $9::float8 END>0
- AND (SELECT count(*) FROM flow_events e WHERE e.workspace_id=w.ws AND e.dst_machine_id=m.id AND e.path_mode='server' AND e.started_at>now()-interval '1 hour')<$10
-ON CONFLICT(flow_key) DO NOTHING`, "s:"+hex.EncodeToString(digest[:]), machine, actor, consumer, reason, decided,
+WHERE m.id=$2 AND m.deleted_at IS NULL AND CASE audit_retention_class(w.ws) WHEN 'team' THEN $7::float8 WHEN 'pro' THEN $8::float8 ELSE $9::float8 END>0),
+ins AS (INSERT INTO flow_events(flow_key,workspace_id,dst_machine_id,dst_machine_name,src_account_id,src_email,consumer,path_mode,started_at,last_seen,ended_at,outcome,reason,final_sequence,finalized_at)
+SELECT $1,c.ws,c.id,left(c.alias,256),$3,(SELECT left(primary_email,320) FROM users WHERE id=$3),$4,'server',now(),now(),now(),'denied',$5,nextval('flow_events_final_sequence'),now()
+FROM c WHERE c.room ON CONFLICT(flow_key) DO NOTHING)
+INSERT INTO flow_ingest_hours(machine_id,workspace_id,hour,dropped) SELECT c.id,c.ws,date_trunc('hour',now(),'UTC'),1 FROM c
+WHERE NOT c.room AND NOT EXISTS(SELECT 1 FROM flow_events WHERE flow_key=$1)
+ON CONFLICT(machine_id,hour,workspace_id) DO UPDATE SET dropped=flow_ingest_hours.dropped+1`, "s:"+hex.EncodeToString(digest[:]), machine, actor, consumer, reason, decided,
 		s.cfg.FlowRetentionTeam.Seconds(), s.cfg.FlowRetentionPro.Seconds(), s.cfg.FlowRetentionFree.Seconds(), maxServerDenialsPerHour)
 	if err != nil {
 		return fmt.Errorf("persist server flow refusal: %w", err)

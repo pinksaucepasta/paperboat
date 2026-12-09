@@ -2,6 +2,7 @@ package recordingcontrol
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -14,13 +15,16 @@ import (
 // fakeExecutions is the exec service as the controller sees it: running and finished runs, and stopped recordings.
 type fakeExecutions struct {
 	execprocess.ExecutionService
-	running  map[string]bool
-	finished map[string]bool
-	stopped  []string
+	running    map[string]bool
+	finished   map[string]bool
+	unanswered map[string]bool // the session owner running it does not answer
+	stopped    []string
 }
 
 func (f *fakeExecutions) Get(id string) (execprocess.ExecutionService, error) {
 	switch {
+	case f.unanswered[id]:
+		return nil, fmt.Errorf("exec get: %w", session.ErrOwnerUnavailable)
 	case f.running[id]:
 		return fakeExecution{}, nil
 	case f.finished[id]:
@@ -147,5 +151,57 @@ func TestExecRecordingReportsCarryKindCommandRunAsAndExit(t *testing.T) {
 	}
 	if s := byRecording[sessions.metas[3].ID][wire.KindStarted]; s.Kind != wire.KindTerminal || s.RunAs != "" || s.CommandSealed != nil {
 		t.Fatalf("terminal started %+v", s)
+	}
+}
+
+// An exec whose session owner died stays open while the owner fails to answer: closed as interrupted only once it has
+// not answered for execOwnerGrace, never while it answers (slowly) in between.
+func TestExecRecordingClosedWhenItsOwnerStopsAnswering(t *testing.T) {
+	first := newKey(t, "team_1", 1, nil)
+	start := time.Now().UTC()
+	sessions := &fakeSessions{snapshots: map[string]session.Snapshot{}, metas: []recordings.Meta{
+		{ID: "rec_00000000-0000-4000-8000-000000000031", SessionID: "op_owner", Kind: wire.KindExec, CommandSealed: []byte{1}, Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: start},
+	}}
+	controller, _ := testController(t, policyWith(1, first.key), sessions)
+	executions := &fakeExecutions{running: map[string]bool{"op_owner": true}, unanswered: map[string]bool{"op_owner": true}}
+	controller.config.Executions = executions
+	at := start
+	controller.config.Now = func() time.Time { return at }
+	pass := func(after time.Duration, answering bool) bool {
+		t.Helper()
+		at = start.Add(after)
+		executions.unanswered["op_owner"] = !answering
+		controller.report()
+		return sessions.metas[0].EndedAt != nil
+	}
+	if pass(0, false) || pass(4*time.Minute, false) {
+		t.Fatal("closed before the owner went unanswered for the grace")
+	}
+	if pass(4*time.Minute+30*time.Second, true) || pass(6*time.Minute, false) || pass(10*time.Minute, false) {
+		t.Fatal("a slow owner that answered in between was counted unanswered from its first failure")
+	}
+	if !pass(11*time.Minute, false) {
+		t.Fatal("the recording of an exec whose owner stopped answering was never closed")
+	}
+}
+
+// A started report Paperboat would refuse is not marked sent: nothing about that recording is reported after it.
+func TestSkippedStartedReportIsNotSent(t *testing.T) {
+	first := newKey(t, "team_1", 1, nil)
+	now := time.Now().UTC()
+	sessions := &fakeSessions{snapshots: map[string]session.Snapshot{}, metas: []recordings.Meta{
+		{ID: "rec_00000000-0000-4000-8000-000000000041", SessionID: "op_bad", Kind: wire.KindExec, CommandSealed: []byte{1}, RunAs: "a\tb", Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now, EndedAt: &now, EndReason: recordings.ReasonSessionEnded},
+	}}
+	controller, queue := testController(t, policyWith(1, first.key), sessions)
+	controller.config.Executions = &fakeExecutions{}
+	controller.report()
+	controller.report()
+	if events := queue.Oldest(100); len(events) != 0 || controller.ledger.Sent[sessions.metas[0].ID] != skippedReport {
+		t.Fatalf("queued %d reports, ledger %q", len(events), controller.ledger.Sent[sessions.metas[0].ID])
+	}
+	sessions.metas = nil // pruned: no deleted report for a recording Paperboat never had
+	controller.report()
+	if events := queue.Oldest(100); len(events) != 0 || len(controller.ledger.Sent) != 0 {
+		t.Fatalf("queued %d reports after the prune, ledger %v", len(events), controller.ledger.Sent)
 	}
 }

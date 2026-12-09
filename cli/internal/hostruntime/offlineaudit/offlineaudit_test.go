@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
 type fixedTokens struct{}
@@ -207,5 +209,46 @@ func TestSSHEventsKeepTheirIDsAndUploadAtMostOncePerInterval(t *testing.T) {
 	end := second.Events[0]
 	if len(second.Events) != 3 || end["session_id"] != "session_1" || end["outcome"] != "closed" || end["bytes_in"] != float64(7) || end["bytes_out"] != float64(9) || end["event_id"] == "" || end["event_id"] == "session_1" {
 		t.Fatalf("end on the wire: %v (%d events)", end, len(second.Events))
+	}
+}
+
+// A backlog of large events (exec starts carry a sealed command line) goes up in bodies under the server's 1 MiB
+// bound, never as one 500-event body it refuses on every retry.
+func TestUploaderBatchesStayUnderTheBodyLimit(t *testing.T) {
+	var mu sync.Mutex
+	var sizes []int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var request struct {
+			Events []json.RawMessage `json:"events"`
+		}
+		if len(body) > MaxBody || json.Unmarshal(body, &request) != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		sizes = append(sizes, len(request.Events))
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]int{"accepted": len(request.Events)}})
+	}))
+	defer server.Close()
+	q, err := Open(filepath.Join(t.TempDir(), "offline-audit.json"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed := make([]byte, 2048) // shared/recording.MaxCommandSealedBytes
+	for range MaxBatch {
+		q.events = append(q.events, Event{EventID: "e", Kind: KindRefused, OccurredAt: time.Now(), Recording: &recording.Report{RecordingID: "rec_00000000-0000-4000-8000-000000000001", CommandSealed: sealed}})
+	}
+	uploader := &Uploader{Queue: q, ServerURL: server.URL, MachineID: "machine_1", Client: server.Client(), Tokens: fixedTokens{}, Proofs: &recordingProofs{}, OperationID: func() (string, error) { return "operation_test", nil }}
+	if err := uploader.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, n := range sizes {
+		total += n
+	}
+	if q.Len() != 0 || len(sizes) < 2 || total != MaxBatch {
+		t.Fatalf("batches %v, %d left", sizes, q.Len())
 	}
 }

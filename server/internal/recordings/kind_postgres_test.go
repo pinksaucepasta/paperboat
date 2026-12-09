@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -120,6 +121,29 @@ func TestPostgresRecordingKinds(t *testing.T) {
 	if _, err := f.s.List(f.ctx, f.member, f.team, Filter{Kind: "ssh"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("unknown kind filter = %v", err)
 	}
+
+	// The audit write fails (a new minute, so a new event): the page is served, without sealed commands or the key.
+	refuse := "refuse_listed_" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	for _, q := range []string{
+		`CREATE FUNCTION paperboat.` + refuse + `() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'audit refused'; END $$`,
+		`CREATE TRIGGER ` + refuse + ` BEFORE INSERT ON paperboat.audit_events FOR EACH ROW WHEN (NEW.event_type = 'team.recording_commands_listed' AND NEW.resource_id = '` + f.team + `') EXECUTE FUNCTION paperboat.` + refuse + `()`,
+	} {
+		if _, err := f.store.SQL().ExecContext(f.ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dropRefusal := func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DROP TRIGGER IF EXISTS `+refuse+` ON paperboat.audit_events`)
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DROP FUNCTION IF EXISTS paperboat.`+refuse+`()`)
+	}
+	t.Cleanup(dropRefusal)
+	clock := f.s.now
+	f.s.now = func() time.Time { return clock().Add(time.Minute) }
+	if l, err := f.s.List(f.ctx, f.member, f.team, Filter{Kind: recording.KindExec}); err != nil || l.Total != 1 || l.Recordings[0].CommandSealed != nil || l.ViewerKey != nil {
+		t.Fatalf("list with a failing audit write = %+v, %v", l, err)
+	}
+	dropRefusal()
+	f.s.now = clock
 
 	// After a rotation the list carries the link that opens generation 1's sealed commands.
 	k2, _ := newKey(t, f.team, 2, s1)

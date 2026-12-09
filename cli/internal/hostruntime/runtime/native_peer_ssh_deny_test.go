@@ -5,14 +5,17 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
+	"github.com/pinksaucepasta/paperboat/shared/admission"
 )
 
 // Managed SSH refusals of an admitted stream are typed flow denials; other failures are not access refusals.
@@ -27,6 +30,20 @@ func TestSSHDenialNamesLoginAndRevokedRefusals(t *testing.T) {
 	} {
 		if got := sshDenial(err); got != want {
 			t.Errorf("sshDenial(%v) = %q, want %q", err, got, want)
+		}
+	}
+}
+
+// A stream the worker did not open is refused: its flow is denied, revoked when its authority was withdrawn.
+func TestDispatchDenialReason(t *testing.T) {
+	for err, want := range map[error]string{
+		admission.ErrRevoked:                         "revoked",
+		fmt.Errorf("open: %w", admission.ErrRevoked): "revoked",
+		server.ErrStreamAuthorization:                "unavailable",
+		errors.New("worker down"):                    "unavailable",
+	} {
+		if got := dispatchDenial(err); got != want {
+			t.Errorf("dispatchDenial(%v) = %q, want %q", err, got, want)
 		}
 	}
 }
@@ -46,7 +63,7 @@ func TestNativeOwnerRefusalsReachTheFlowLog(t *testing.T) {
 	if err := recorder.Close(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	saved, err := os.ReadFile(filepath.Join(dir, "native-flows.json"))
+	saved, err := os.ReadFile(filepath.Join(dir, "usage-flows.json"))
 	if err != nil || !strings.Contains(string(saved), `"login_not_allowed"`) || !strings.Contains(string(saved), `"endpoint"`) {
 		t.Fatalf("flow log %s, %v", saved, err)
 	}

@@ -64,7 +64,10 @@ func openFixture(t *testing.T) *fixture {
 			`DELETE FROM paperboat.peer_endpoint_certificates WHERE user_id LIKE 'fl\_%'||$1`,
 			`DELETE FROM paperboat.user_machines WHERE id LIKE 'fl\_%'||$1`,
 			`DELETE FROM paperboat.billing_workspaces WHERE user_id LIKE 'fl\_%'||$1`,
+			`DELETE FROM paperboat.billing_workspaces WHERE team_id LIKE 'fl-team-'||$1`,
 			`DELETE FROM paperboat.team_resource_bindings WHERE team_id LIKE 'fl-team-'||$1`,
+			`DELETE FROM paperboat.team_members WHERE team_id LIKE 'fl-team-'||$1`,
+			`DELETE FROM paperboat.control_tunnel_nodes WHERE id LIKE 'fl\_%'||$1`,
 			`DELETE FROM paperboat.teams WHERE team_id LIKE 'fl-team-'||$1`,
 		} {
 			if _, err := store.SQL().ExecContext(context.Background(), q, s); err != nil {
@@ -78,6 +81,9 @@ func openFixture(t *testing.T) *fixture {
 	// owner is on Pro (paid personal workspace); free is not.
 	f.exec(`INSERT INTO paperboat.billing_workspaces(id,user_id,state,quantity,period_start,period_end) VALUES('personal:'||$1,$1,'active',1,now()-interval '1 day',now()+interval '29 days')`, f.owner)
 	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, f.team, f.owner)
+	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, f.team, f.member)
+	// A paid team: its members' access to the shared machine is decided there.
+	f.exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,quantity,period_start,period_end) VALUES('team:'||$1,$1,'active',2,now()-interval '1 day',now()+interval '30 days')`, f.team)
 	for _, m := range [][2]string{{f.machine, f.owner}, {f.freeMachine, f.free}, {f.srcMachine, f.member}} {
 		f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation,alias) VALUES($1,$2,$1,'linux','amd64','/workspace','online','occupied',true,1,translate($1,'_','-'))`, m[0], m[1])
 	}
@@ -115,6 +121,13 @@ func openFlow(now time.Time) nativeflow.Flow {
 	return nativeflow.Flow{ID: newID(), Outcome: "allowed", Consumer: "terminal", Mode: "direct", StartedAt: now.Add(-time.Minute), LastSeen: now, Count: 1}
 }
 
+// deniedFlow is a host refusal as the host sends it: final, ended at its last sighting.
+func deniedFlow(now time.Time, reason string) nativeflow.Flow {
+	fl := openFlow(now)
+	fl.Outcome, fl.Reason, fl.EndedAt, fl.CloseReason = "denied", reason, &fl.LastSeen, "closed"
+	return fl
+}
+
 type stored struct {
 	workspace                                 string
 	srcAccount, srcEmail, srcMachine, session sql.NullString
@@ -122,13 +135,14 @@ type stored struct {
 	final                                     sql.NullInt64
 	ended                                     sql.NullTime
 	path                                      string
+	node                                      sql.NullString
 }
 
 func (f *fixture) row(machine, id string) (stored, bool) {
 	f.t.Helper()
 	var r stored
-	err := f.store.SQL().QueryRowContext(context.Background(), `SELECT workspace_id,src_account_id,src_email,src_machine_id,access_session_id,bytes_up,bytes_down,final_sequence,ended_at,path_mode FROM paperboat.flow_events WHERE flow_key=$1`, "h:"+machine+":"+id).
-		Scan(&r.workspace, &r.srcAccount, &r.srcEmail, &r.srcMachine, &r.session, &r.up, &r.down, &r.final, &r.ended, &r.path)
+	err := f.store.SQL().QueryRowContext(context.Background(), `SELECT workspace_id,src_account_id,src_email,src_machine_id,access_session_id,bytes_up,bytes_down,final_sequence,ended_at,path_mode,node_id FROM paperboat.flow_events WHERE flow_key=$1`, "h:"+machine+":"+id).
+		Scan(&r.workspace, &r.srcAccount, &r.srcEmail, &r.srcMachine, &r.session, &r.up, &r.down, &r.final, &r.ended, &r.path, &r.node)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, false
 	}
@@ -154,8 +168,7 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 	t.Run("validation rejects by index", func(t *testing.T) {
 		s := f.service(nil)
 		bad := func(edit func(*nativeflow.Flow)) nativeflow.Flow {
-			fl := openFlow(now)
-			fl.Outcome, fl.Reason = "denied", "scope"
+			fl := deniedFlow(now, "scope")
 			edit(&fl)
 			return fl
 		}
@@ -173,11 +186,14 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 			bad(func(fl *nativeflow.Flow) { fl.LastSeen = now.Add(time.Hour) }),
 			bad(func(fl *nativeflow.Flow) { fl.LastSeen = now.Add(-8 * 24 * time.Hour); fl.StartedAt = fl.LastSeen }),
 			bad(func(fl *nativeflow.Flow) { fl.EndedAt = &ended; fl.CloseReason = "closed" }), // ended before start
-			bad(func(fl *nativeflow.Flow) { fl.CloseReason = "closed" }),                      // reason without end
+			bad(func(fl *nativeflow.Flow) { fl.EndedAt = nil }),                               // reason without end
+			bad(func(fl *nativeflow.Flow) { fl.EndedAt, fl.CloseReason = nil, "" }),           // a refusal that never ended
 			bad(func(fl *nativeflow.Flow) { fl.Count = 0 }),
 			bad(func(fl *nativeflow.Flow) { fl.UploadBytes = -1 }),
 			bad(func(fl *nativeflow.Flow) { fl.PeerAccountID = "bad id" }),
-			bad(func(fl *nativeflow.Flow) { fl.Outcome, fl.Reason, fl.Count = "allowed", "", 2 }), // open coalesced row
+			bad(func(fl *nativeflow.Flow) { // open coalesced row
+				fl.Outcome, fl.Reason, fl.Count, fl.EndedAt, fl.CloseReason = "allowed", "", 2, nil, ""
+			}),
 		}}
 		receipt := ingest(t, s, f.machine, batch)
 		if len(receipt.Rejected) != len(batch.Flows)-1 || receipt.Rejected[0] != 1 {
@@ -189,7 +205,7 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		if _, err := s.Ingest(context.Background(), f.machine, 1, nativeflow.Batch{Flows: make([]nativeflow.Flow, nativeflow.MaxFlows+1)}); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("oversized batch: %v", err)
 		}
-		for _, dropped := range []int64{-1, maxDropped + 1} {
+		for _, dropped := range []int64{-1, nativeflow.MaxDropped + 1} {
 			if _, err := s.Ingest(context.Background(), f.machine, 1, nativeflow.Batch{Dropped: dropped}); !errors.Is(err, ErrInvalid) {
 				t.Fatalf("dropped %d: %v", dropped, err)
 			}
@@ -249,24 +265,27 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 	t.Run("denied flow source only when the endpoint is the account's", func(t *testing.T) {
 		s := f.service(nil)
 		deny := func(peer, endpoint string) nativeflow.Flow {
-			fl := openFlow(now)
-			fl.Outcome, fl.Reason, fl.PeerAccountID, fl.PeerEndpointID = "denied", "scope", peer, endpoint
+			fl := deniedFlow(now, "scope")
+			fl.PeerAccountID, fl.PeerEndpointID = peer, endpoint
 			return fl
 		}
 		own := deny(f.owner, f.ownerEndpoint)         // the machine's owner, from their CLI
 		claimed := deny(f.owner, f.srcMachine)        // a host naming the owner with member's endpoint
 		stranger := deny(f.stranger, f.ownerEndpoint) // not a member: the machine's own workspace, no source
 		anonymous := deny("", "")
-		receipt := ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{own, claimed, stranger, anonymous}})
+		member := deny(f.member, f.srcMachine)  // a team member from their own machine: the team's row
+		made := deny(f.member, f.ownerEndpoint) // a host naming the member with another's endpoint: not the team's
+		receipt := ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{own, claimed, stranger, anonymous, member, made}})
 		if len(receipt.Rejected) != 0 {
 			t.Fatalf("rejected %v", receipt.Rejected)
 		}
 		for _, c := range []struct {
-			fl     nativeflow.Flow
-			source string
-		}{{own, f.owner}, {claimed, ""}, {stranger, ""}, {anonymous, ""}} {
+			fl                nativeflow.Flow
+			workspace, source string
+		}{{own, "personal:" + f.owner, f.owner}, {claimed, "personal:" + f.owner, ""}, {stranger, "personal:" + f.owner, ""},
+			{anonymous, "personal:" + f.owner, ""}, {member, "team:" + f.team, f.member}, {made, "personal:" + f.owner, ""}} {
 			got, _ := f.row(f.machine, c.fl.ID)
-			if got.workspace != "personal:"+f.owner || got.srcAccount.String != c.source || (c.source == "" && got.srcEmail.Valid) || !got.final.Valid || got.session.Valid {
+			if got.workspace != c.workspace || got.srcAccount.String != c.source || (c.source == "" && got.srcEmail.Valid) || !got.final.Valid || got.session.Valid || !got.ended.Valid {
 				t.Errorf("denied %s/%s = %+v", c.fl.PeerAccountID, c.fl.PeerEndpointID, got)
 			}
 		}
@@ -280,10 +299,17 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		fl.UploadBytes, fl.DownloadBytes, fl.LastSeen, fl.Mode, fl.NodeID = 5, 30, now, "relay", "node-a"
 		ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{fl}})
 		got, _ := f.row(f.machine, fl.ID)
-		if got.up != 10 || got.down != 30 || got.final.Valid || got.ended.Valid || got.path != "relay" {
-			t.Fatalf("open row = %+v", got)
+		if got.up != 10 || got.down != 30 || got.final.Valid || got.ended.Valid || got.path != "relay" || got.node.Valid {
+			t.Fatalf("open row = %+v (a relay node the server does not know is stored as none)", got)
 		}
-		end := now
+		node := "fl_node_" + f.s
+		f.exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch) VALUES($1,'default','1.0',$1)`, node)
+		fl.NodeID, fl.LastSeen = node, now.Add(time.Second)
+		ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{fl}})
+		if got, _ = f.row(f.machine, fl.ID); got.node.String != node {
+			t.Fatalf("known relay node = %+v", got)
+		}
+		end := fl.LastSeen
 		fl.EndedAt, fl.CloseReason, fl.UploadBytes = &end, "closed", 11
 		ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{fl}})
 		final, _ := f.row(f.machine, fl.ID)
@@ -298,14 +324,57 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("an open allowed row the host refuses becomes that denied row", func(t *testing.T) {
+		s := f.service(nil)
+		fl := openFlow(now)
+		fl.AccessSessionID, fl.PeerEndpointID = f.session, f.srcMachine
+		ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{fl}})
+		fl.Outcome, fl.Reason, fl.EndedAt, fl.CloseReason = "denied", "revoked", &fl.LastSeen, "closed"
+		if r := ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{fl}}); len(r.Rejected) != 0 {
+			t.Fatalf("rejected %v", r.Rejected)
+		}
+		got, _ := f.row(f.machine, fl.ID)
+		var outcome, reason sql.NullString
+		if err := f.store.SQL().QueryRow(`SELECT outcome,reason FROM paperboat.flow_events WHERE flow_key=$1`, "h:"+f.machine+":"+fl.ID).Scan(&outcome, &reason); err != nil {
+			t.Fatal(err)
+		}
+		if outcome.String != "denied" || reason.String != "revoked" || !got.final.Valid || !got.ended.Valid || got.workspace != "team:"+f.team || got.srcAccount.String != f.member {
+			t.Fatalf("refused row = %s/%s %+v", outcome.String, reason.String, got)
+		}
+	})
+
+	t.Run("dropped rows count in the workspace they belong to", func(t *testing.T) {
+		s := f.service(func(b *config.Business) { b.FlowRowsPerMachineHour = 0 })
+		team := openFlow(now)
+		team.AccessSessionID = f.session
+		ingest(t, s, f.machine, nativeflow.Batch{Flows: []nativeflow.Flow{team}, Dropped: 3})
+		got := map[string]int64{}
+		rows, err := f.store.SQL().Query(`SELECT workspace_id,dropped FROM paperboat.flow_ingest_hours WHERE machine_id=$1`, f.machine)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var ws string
+			var n int64
+			if err := rows.Scan(&ws, &n); err != nil {
+				t.Fatal(err)
+			}
+			got[ws] = n
+		}
+		// The team's flow on the owner's personal machine is the team's; the host's own drops are the machine's.
+		if got["team:"+f.team] != 1 || got["personal:"+f.owner] != 3 {
+			t.Fatalf("dropped by workspace = %v", got)
+		}
+		f.exec(`DELETE FROM paperboat.flow_ingest_hours WHERE machine_id=$1`, f.machine)
+	})
+
 	t.Run("hourly cap counts the rows not logged", func(t *testing.T) {
 		// srcMachine is member's, a Free personal workspace: turn Free flow logs on for this case.
 		s := f.service(func(b *config.Business) { b.FlowRowsPerMachineHour, b.FlowRetentionFree = 2, 24*time.Hour })
 		var flows []nativeflow.Flow
 		for range 3 {
-			fl := openFlow(now)
-			fl.Outcome, fl.Reason = "denied", "credential"
-			flows = append(flows, fl)
+			flows = append(flows, deniedFlow(now, "credential"))
 		}
 		// srcMachine has no rows yet this hour.
 		receipt := ingest(t, s, f.srcMachine, nativeflow.Batch{Flows: flows, Dropped: 5})
@@ -329,9 +398,7 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 
 	t.Run("plan with flow logs off stores nothing", func(t *testing.T) {
 		s := f.service(func(b *config.Business) { b.FlowRetentionFree = 0 })
-		freeFlow, proFlow := openFlow(now), openFlow(now)
-		freeFlow.Outcome, freeFlow.Reason = "denied", "scope"
-		proFlow.Outcome, proFlow.Reason = "denied", "scope"
+		freeFlow, proFlow := deniedFlow(now, "scope"), deniedFlow(now, "scope")
 		if r := ingest(t, s, f.freeMachine, nativeflow.Batch{Flows: []nativeflow.Flow{freeFlow}}); len(r.Rejected) != 0 {
 			t.Fatalf("a flow of a plan without flow logs was rejected: %v", r.Rejected)
 		}
@@ -401,6 +468,10 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 			t.Fatal("an open row past the open-row cap was stored")
 		}
 		f.exec(`DELETE FROM paperboat.flow_events WHERE flow_key LIKE 'h:'||$1||':open%'`, f.machine)
+		var before int
+		if err := f.store.SQL().QueryRow(`SELECT count(*) FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server' AND workspace_id='personal:'||$2`, f.machine, f.owner).Scan(&before); err != nil {
+			t.Fatal(err)
+		}
 		for i := range maxServerDenialsPerHour + 5 {
 			if err := s.RecordServerDenied(context.Background(), f.machine, f.stranger, "terminal", "machine_not_in_workspace", "personal:"+f.stranger, fmt.Sprint("probe", i)); err != nil {
 				t.Fatal(err)
@@ -409,6 +480,12 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		var n int
 		if err := f.store.SQL().QueryRow(`SELECT count(*) FROM paperboat.flow_events WHERE dst_machine_id=$1 AND path_mode='server' AND workspace_id='personal:'||$2`, f.machine, f.owner).Scan(&n); err != nil || n != maxServerDenialsPerHour {
 			t.Fatalf("server refusal rows = %d, want %d (%v)", n, maxServerDenialsPerHour, err)
+		}
+		// The refusals past the cap are counted, in the workspace they would have been logged in.
+		var dropped int64
+		want := int64(5 + before)
+		if err := f.store.SQL().QueryRow(`SELECT coalesce(sum(dropped),0) FROM paperboat.flow_ingest_hours WHERE machine_id=$1 AND workspace_id='personal:'||$2`, f.machine, f.owner).Scan(&dropped); err != nil || dropped != want {
+			t.Fatalf("server refusals counted dropped = %d, want %d (%v)", dropped, want, err)
 		}
 	})
 
@@ -423,7 +500,7 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		insert("pro-old", "personal:"+f.owner, 31*day)
 		insert("pro-kept", "personal:"+f.owner, 20*day)
 		insert("free-old", "personal:"+f.free, time.Hour)
-		f.exec(`INSERT INTO paperboat.flow_ingest_hours(machine_id,hour,rows) VALUES($1,date_trunc('hour',now()-interval '100 days'),1)`, f.machine)
+		f.exec(`INSERT INTO paperboat.flow_ingest_hours(machine_id,workspace_id,hour,rows) VALUES($1,'personal:'||$2,date_trunc('hour',now()-interval '100 days'),1)`, f.machine, f.owner)
 		for {
 			n, err := s.Prune(context.Background())
 			if err != nil {

@@ -3,6 +3,8 @@ package recording
 import (
 	"strings"
 	"testing"
+
+	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
 func TestSealCommandRoundTrip(t *testing.T) {
@@ -12,7 +14,7 @@ func TestSealCommandRoundTrip(t *testing.T) {
 		t.Fatalf("command line = %q", line)
 	}
 	sealed, err := SealCommand(team.PublicKey().Bytes(), "rec_1", 2, line)
-	if err != nil || len(sealed) > MaxSealedCommand || strings.Contains(string(sealed), "echo") {
+	if err != nil || len(sealed) > wire.MaxCommandSealedBytes || strings.Contains(string(sealed), "echo") {
 		t.Fatalf("seal: %d bytes, %v", len(sealed), err)
 	}
 	opened, err := OpenCommand(team.Bytes(), "rec_1", 2, sealed)
@@ -21,7 +23,7 @@ func TestSealCommandRoundTrip(t *testing.T) {
 	}
 	long := CommandLine([]string{strings.Repeat("é", 600)})
 	sealed, err = SealCommand(team.PublicKey().Bytes(), "rec_1", 2, long)
-	if len(long) > MaxCommand || err != nil || len(sealed) > MaxSealedCommand {
+	if len(long) > MaxCommand || err != nil || len(sealed) > wire.MaxCommandSealedBytes {
 		t.Fatalf("a long command: %d bytes line, %d sealed, %v", len(long), len(sealed), err)
 	}
 	if opened, err := OpenCommand(team.Bytes(), "rec_1", 2, sealed); err != nil || opened != long {

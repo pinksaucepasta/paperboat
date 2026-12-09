@@ -118,10 +118,21 @@ var runAs = sync.OnceValue(func() string {
 	if err != nil {
 		return ""
 	}
-	name := strings.ToValidUTF8(current.Username, "?")
+	return reportRunAs(current.Username)
+})
+
+// reportRunAs makes an account name fit the report as wire.Report.Validate checks it: valid UTF-8, no control or
+// format characters ('?' each), at most MaxRunAsBytes.
+func reportRunAs(name string) string {
+	name = strings.Map(func(c rune) rune {
+		if wire.Unprintable(c) {
+			return '?'
+		}
+		return c
+	}, strings.ToValidUTF8(name, "?"))
 	for len(name) > wire.MaxRunAsBytes {
 		_, size := utf8.DecodeLastRuneInString(name)
 		name = name[:len(name)-size]
 	}
 	return name
-})
+}

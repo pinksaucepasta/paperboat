@@ -237,10 +237,10 @@ func scan(ctx context.Context, tx *db.Tx, ws string, retention time.Duration, p 
 	return p, rows.Err()
 }
 
-// droppedSQL sums the hourly counters' dropped of the workspace's machines (or the one filtered machine)
-// in the window. $1 workspace, $2 retention seconds, $3 machine, $4 since, $5 until.
-const droppedSQL = `SELECT coalesce(sum(h.dropped),0)::bigint FROM flow_ingest_hours h JOIN user_machines m ON m.id=h.machine_id
- WHERE coalesce('team:'||m.owner_team_id,'personal:'||m.user_id)=$1 AND ($3='' OR h.machine_id=$3)
+// droppedSQL sums the hourly counters' dropped of the workspace (or of its one filtered machine) in the window.
+// $1 workspace, $2 retention seconds, $3 machine, $4 since, $5 until.
+const droppedSQL = `SELECT coalesce(sum(h.dropped),0)::bigint FROM flow_ingest_hours h
+ WHERE h.workspace_id=$1 AND ($3='' OR h.machine_id=$3)
   AND h.hour>=date_trunc('hour',now()-make_interval(secs=>$2))
   AND ($4::timestamptz IS NULL OR h.hour>=date_trunc('hour',$4::timestamptz))
   AND ($5::timestamptz IS NULL OR h.hour<$5)`
