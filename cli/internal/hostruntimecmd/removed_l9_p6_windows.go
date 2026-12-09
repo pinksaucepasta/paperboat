@@ -30,9 +30,6 @@ func runSessionOwner(context.Context, []string, io.Writer, io.Writer) error {
 func runCarrier(context.Context, []string, io.Writer, io.Writer) error {
 	return errRemovedWindowsRuntime
 }
-func runWorker(context.Context, []string, io.Reader, io.Writer, io.Writer) error {
-	return errRemovedWindowsRuntime
-}
 func runUpdated(context.Context, []string, io.Writer, io.Writer) error {
 	return errRemovedWindowsRuntime
 }

@@ -4,43 +4,34 @@ package daemoncmd
 
 import (
 	"context"
-	"errors"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 )
 
-// runLocalDaemon starts the user daemon. On Windows the managed SSH sessions are bridged by the hostd worker, a
-// separate process: the daemon asks its hostd for that count so /v1/connections (and the update guards reading it)
-// includes them, as the Unix updater service does.
-func runLocalDaemon(ctx context.Context, config localdaemon.DaemonConfig) error {
+// runLocalDaemon starts the user daemon; the host child's hooks give it the worker's SSH and file transfer counts.
+func runLocalDaemon(ctx context.Context, hooks localDaemonHooks, config localdaemon.DaemonConfig) error {
 	procdiag.EnableSampling()
-	config.WorkerOpenSSH = workerOpenSSH
 	config.PeerDiagnostics = peerDiagnostics
+	hooks.apply(&config)
 	return localdaemon.Run(ctx, config)
 }
 
-func workerOpenSSH(ctx context.Context) (int, error) {
-	client, err := installedHostdClient(localapi.WorkerOpenSSHTimeout)
-	if err != nil {
-		return 0, err
-	}
-	return client.OpenSSH(ctx)
-}
-
-// peerDiagnostics asks the installed hostd for its own or its worker's diagnostics.
+// peerDiagnostics asks hostd inside this host child for its own or its worker's diagnostics, over its private pipe
+// with the in-memory token.
 func peerDiagnostics(ctx context.Context, process, item string) (procdiag.Answer, error) {
-	client, err := installedHostdClient(peerDiagnosticsTimeout)
+	socket, token, err := currentHostChildHostd()
+	if err != nil {
+		return procdiag.Answer{}, err
+	}
+	sid, err := hostdOwnerSID()
+	if err != nil {
+		return procdiag.Answer{}, err
+	}
+	client, err := hostdproto.NewClient(socket, token, peerDiagnosticsTimeout, sid)
 	if err != nil {
 		return procdiag.Answer{}, err
 	}
 	return hostdproto.Diagnostics(ctx, client, process, item)
-}
-
-func installedHostdClient(time.Duration) (*hostdproto.Client, error) {
-	// TODO(l9-p3): the hostd token client is gone with the PaperboatHostd service; the host child serves the work pipe.
-	return nil, errors.New("the Paperboat hostd service was removed")
 }

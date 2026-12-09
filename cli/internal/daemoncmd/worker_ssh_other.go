@@ -12,9 +12,10 @@ import (
 )
 
 // runLocalDaemon starts the user daemon. The Unix updater service asks the worker for its SSH count itself.
-func runLocalDaemon(ctx context.Context, config localdaemon.DaemonConfig) error {
+func runLocalDaemon(ctx context.Context, hooks localDaemonHooks, config localdaemon.DaemonConfig) error {
 	procdiag.EnableSampling()
 	config.PeerDiagnostics = hostdDiagnostics(runtime.GOOS, config.OwnerUID)
+	hooks.apply(&config)
 	return localdaemon.Run(ctx, config)
 }
 

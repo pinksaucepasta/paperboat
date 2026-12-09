@@ -185,6 +185,8 @@ func runWindowsDaemon(ctx context.Context, config DaemonConfig) (runErr error) {
 		RecordingControl:     RecordingControl,
 		RelayInventory:       config.RelayInventory,
 		WorkerOpenSSH:        config.WorkerOpenSSH,
+		HostFileTransfers:    config.HostFileTransfers,
+		RecipeEnroll:         config.RecipeEnroll,
 		FileTransfers:        config.FileTransfers,
 		VaultCustody:         vaultCustody,
 		RecordCause: func(operation, supportReference string, causeErr error) {

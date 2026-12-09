@@ -261,7 +261,10 @@ func setupCommand() *cobra.Command {
 				operationOut, operationErr = io.Discard, io.Discard
 			}
 			var err error
-			if runtime.GOOS == "windows" {
+			// --enroll-only: the host child adds this machine for a recipe bind (POST /v1/local/recipe/enroll) as the
+			// login user. paperboatd is already the service, so nothing is installed and OpenSSH is its to prepare.
+			enrollOnly, _ := command.Flags().GetBool("enroll-only")
+			if runtime.GOOS == "windows" && !enrollOnly {
 				sshPort, setupErr := installDependenciesOf(command.Context()).setupPrerequisites(command.Context())
 				if setupErr != nil {
 					return fmt.Errorf("prepare Windows OpenSSH: %w", setupErr)
@@ -454,6 +457,9 @@ func setupCommand() *cobra.Command {
 			}
 
 			arguments := []string{"bootstrap", "--server", d.cfg.ServerURL, "--state-root", stateRoot, "--name", strings.TrimSpace(name)}
+			if enrollOnly {
+				arguments = append(arguments, "--enroll-only")
+			}
 			if code := hostruntimecmd.Execute(command.Context(), arguments, command.InOrStdin(), operationOut, operationErr); code != 0 {
 				return setupFailure(exitCodeError{code: code})
 			}
@@ -466,6 +472,8 @@ func setupCommand() *cobra.Command {
 	command.Flags().Uint("ssh-port", 22, "existing loopback sshd port")
 	command.Flags().String("recovery-output", "", "new absolute file for the account recovery key")
 	command.Flags().Bool("json", false, "print JSON")
+	command.Flags().Bool("enroll-only", false, "add this machine without installing the service (pb daemon __host)")
+	_ = command.Flags().MarkHidden("enroll-only")
 	return command
 }
 

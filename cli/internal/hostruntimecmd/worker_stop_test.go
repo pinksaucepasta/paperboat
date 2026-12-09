@@ -69,35 +69,3 @@ func TestWorkerStopKillsAfterGrace(t *testing.T) {
 		t.Fatalf("a worker ignoring its stop was not killed after the grace: %v", elapsed)
 	}
 }
-
-func TestServiceInputCloseStopsOnlyWhenTheServiceAskedForIt(t *testing.T) {
-	reader, writer := io.Pipe()
-	t.Setenv(ServiceStopInputEnv, "")
-	ctx, cancel := stopOnServiceInputClose(t.Context(), reader)
-	defer cancel()
-	_ = writer.Close()
-	select {
-	case <-ctx.Done():
-		t.Fatal("stopped without the service's stop input")
-	case <-time.After(100 * time.Millisecond):
-	}
-
-	reader, writer = io.Pipe()
-	t.Setenv(ServiceStopInputEnv, "1")
-	ctx, cancel = stopOnServiceInputClose(t.Context(), reader)
-	defer cancel()
-	if os.Getenv(ServiceStopInputEnv) != "" {
-		t.Fatal("the stop-input variable would reach this process's children")
-	}
-	select {
-	case <-ctx.Done():
-		t.Fatal("stopped before the stop input closed")
-	case <-time.After(100 * time.Millisecond):
-	}
-	_ = writer.Close()
-	select {
-	case <-ctx.Done():
-	case <-time.After(5 * time.Second):
-		t.Fatal("closing the service's stop input did not stop the workload")
-	}
-}

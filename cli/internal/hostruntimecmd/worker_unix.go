@@ -8,12 +8,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime/pprof"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -39,14 +37,6 @@ type hostdHost interface {
 type hostdHostFactory func(context.Context, string, func(string) string) (hostdHost, error)
 type hostdWorkerFactory func(context.Context, workerStartRequest) (workerProcess, error)
 
-// HostChildHostd is hostd inside pb daemon __host: its private lifecycle socket and state under the login user's
-// runtime directory, the executable the worker runs, and the capability token the host child made in memory for
-// this run (no token file: the worker gets it on an inherited descriptor).
-type HostChildHostd struct {
-	Socket, StateDir, Executable string
-	Token                        []byte
-}
-
 // RunHostChildHostd starts hostd-owned workloads first, then the worker as a same-user child process
 // (pb daemon __host worker). It returns when ctx ends or a part fails; the host child then exits and paperboatd
 // restarts it.
@@ -56,7 +46,14 @@ func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHo
 	}
 	return runHostdWith(ctx, output, config,
 		func(ctx context.Context, version string, environ func(string) string) (hostdHost, error) {
-			return hostruntime.NewProductionOwner(ctx, version, environ)
+			owner, err := hostruntime.NewProductionOwner(ctx, version, environ)
+			if err != nil {
+				return nil, err
+			}
+			if config.Owner != nil {
+				config.Owner(owner)
+			}
+			return owner, nil
 		},
 		func(ctx context.Context, request workerStartRequest) (workerProcess, error) {
 			return (nativeWorkerStarter{}).Start(ctx, request)
@@ -82,32 +79,14 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 	if err := notifier.Starting(); err != nil {
 		return err
 	}
-	ownerPath := filepath.Join(stateDir, hostdproto.OwnerStoppedFile)
-	if hostdproto.OwnerStoppedAt(ownerPath) {
-		return parkHostd(ctx, output, notifier, socket, filepath.Join(stateDir, "fence.json"), ownerPath, token)
-	}
-	// The worker's final observation reads the flag: after `pb service stop` it is the offline goodbye.
-	if err := os.Setenv(hostruntime.OwnerStoppedFileEnv, ownerPath); err != nil {
-		return err
-	}
-	// A stop signal (OS shutdown, uninstall, a service stop) is a goodbye too; a handover is not (its context is
-	// live). The marker is cleared here so a crash never leaves the next generation saying goodbye.
-	goodbyePath := filepath.Join(filepath.Dir(ownerPath), hostdproto.GoodbyeFile)
+	// A stop signal (OS shutdown, uninstall, a service stop) is a goodbye: the worker's final observation says so.
+	// The marker is cleared here so a crash never leaves the next start saying goodbye.
+	goodbyePath := filepath.Join(stateDir, hostdproto.GoodbyeFile)
 	if err := errors.Join(hostdproto.ClearGoodbye(goodbyePath), os.Setenv(hostruntime.GoodbyeFileEnv, goodbyePath)); err != nil {
 		return err
 	}
-	ownerChanged := make(chan struct{}, 1)
-	ownerSwitch := &hostdproto.OwnerSwitch{Path: ownerPath, Changed: func() { signalOwnerChange(ownerChanged) }}
 	listeners := &hostdListeners{socket: socket}
 	defer func() { resultErr = errors.Join(resultErr, listeners.close()) }()
-	handover, err := listeners.dialHandover(ctx, token)
-	if err != nil {
-		return runtimeFailure("hostd could not take over from the running generation", err, notifier.Degraded("hostd handover failed"))
-	}
-	if handover != nil {
-		// Closing before commit leaves the old generation serving.
-		defer handover.Close()
-	}
 	host, err := newHost(ctx, buildinfo.Version, os.Getenv)
 	if err != nil {
 		return runtimeFailure("hostd initialization failed", err, notifier.Degraded("hostd initialization failed"))
@@ -118,14 +97,11 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 	if err := listeners.bindRuntime(host); err != nil {
 		return err
 	}
-	// Workers use this generation's own lifecycle socket, so an old worker still
-	// finishing requests never reaches the new hostd, nor the new worker the old.
-	private := socket + "." + strconv.Itoa(os.Getpid())
-	template := workerStartRequest{Executable: executable, Version: buildinfo.Version, APIMin: 1, APIMax: 1, WorkerID: "runtime-" + strings.ReplaceAll(buildinfo.Version, " ", "-"), UID: os.Geteuid(), GID: os.Getegid(), HostdEndpoint: private, Capability: token, MutationsDisabled: true, Listener: listeners.runtime}
+	template := workerStartRequest{Executable: executable, Version: buildinfo.Version, APIMin: 1, APIMax: 1, WorkerID: "runtime-" + strings.ReplaceAll(buildinfo.Version, " ", "-"), UID: os.Geteuid(), GID: os.Getegid(), HostdEndpoint: socket, Capability: token, MutationsDisabled: true, Listener: listeners.runtime}
 	owned := newOwnedWorkers(ctx, template, startWorker)
 
 	var stopServer context.CancelFunc
-	var serving []chan error
+	var serverDone chan error
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 		defer cancel()
@@ -136,73 +112,46 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 		var serverErr error
 		if stopServer != nil {
 			stopServer()
-			for _, done := range serving {
-				select {
-				case err := <-done:
-					serverErr = errors.Join(serverErr, err)
-				case <-shutdownCtx.Done():
-					serverErr = errors.Join(serverErr, runtimeContextFailure(shutdownCtx))
-				}
+			select {
+			case serverErr = <-serverDone:
+			case <-shutdownCtx.Done():
+				serverErr = runtimeContextFailure(shutdownCtx)
 			}
 		}
-		var stopping error
-		if !errors.Is(resultErr, errHostdOwnerStopped) {
-			// An owner stop re-execs in place (runHostd): systemd must not see the unit deactivating.
-			stopping = notifier.Stopping()
-		}
-		resultErr = withCleanup("hostd failed or its cleanup did not finish", resultErr, workerErr, serverErr, stopping, host.ShutdownHostd(shutdownCtx))
+		resultErr = withCleanup("hostd failed or its cleanup did not finish", resultErr, workerErr, serverErr, notifier.Stopping(), host.ShutdownHostd(shutdownCtx))
 	}()
 
-	maintenancePending, verifyCommit, err := nativeMaintenanceConfig(os.Getenv)
-	if err != nil {
-		return err
-	}
 	procdiag.EnableSampling()
-	server, err := hostdproto.NewServer(hostdproto.SocketConfig{MaintenancePending: maintenancePending, VerifyMaintenanceCommitted: verifyCommit, SocketPath: socket, StatePath: filepath.Join(stateDir, "fence.json"), UID: os.Geteuid(), GID: os.Getegid(), Token: token, APIMin: 1, APIMax: 1, Workloads: host.WorkloadStatus, OpenSSH: host.OpenSSHStreams, UpdateGate: host.UpdateGate(), WorkerControl: owned, RequestTimeout: 31 * time.Minute, WorkerDiagnostics: workerDiagnosticsOf(host), Owner: ownerSwitch})
+	server, err := hostdproto.NewServer(hostdproto.SocketConfig{SocketPath: socket, StatePath: filepath.Join(stateDir, "fence.json"), UID: os.Geteuid(), GID: os.Getegid(), Token: token, APIMin: 1, APIMax: 1, Workloads: host.WorkloadStatus, OpenSSH: host.OpenSSHStreams, UpdateGate: host.UpdateGate(), WorkerControl: owned, RequestTimeout: 31 * time.Minute, WorkerDiagnostics: workerDiagnosticsOf(host)})
 	if err != nil {
 		return err
 	}
-	if maintenancePending {
-		stopCompletion := startMaintenanceCompletion(ctx, server)
-		defer stopCompletion()
-	}
-	if err := listeners.bindPrivate(server, private, handover == nil); err != nil {
+	if err := listeners.bind(server); err != nil {
 		return err
 	}
 	owner, _ := host.(*hostruntime.ProcessOwner)
 	if owner != nil {
-		owner.BindLifecycle(private+".workloads", token, server.Status, server.AcquireActive)
+		owner.BindLifecycle(socket+".workloads", token, server.Status, server.AcquireActive)
 		if err := owner.StartBridge(ctx); err != nil {
 			return err
 		}
+		owner.ServeSharedWorkloads(listeners.workloads)
 	}
 	serverCtx, serverCancel := context.WithCancel(ctx)
 	stopServer = serverCancel
-	serve := func(listener *net.UnixListener) chan error {
-		done := make(chan error, 1)
-		// Closed after the result, so the shutdown wait never blocks on a
-		// result the run loop already took.
-		go func() { defer safego.Report(); defer close(done); done <- server.Serve(serverCtx, listener) }()
-		serving = append(serving, done)
-		return done
-	}
-	serverDone := serve(listeners.private)
-	if handover == nil {
-		listeners.serveFixed(serve, owner)
-	}
+	serverDone = make(chan error, 1)
+	// Closed after the result, so the shutdown wait never blocks on a result the run loop already took.
+	go func() {
+		defer safego.Report()
+		defer close(serverDone)
+		serverDone <- server.Serve(serverCtx, listeners.lifecycle)
+	}()
 	_, err = owned.HandleWorkerControl(ctx, hostdproto.WorkerControlRequest{Operation: "start", WorkerID: template.WorkerID, Executable: executable, Version: template.Version, APIMin: 1, APIMax: 1})
 	if err == nil {
 		_, err = owned.HandleWorkerControl(ctx, hostdproto.WorkerControlRequest{Operation: "ready", WorkerID: template.WorkerID})
 	}
 	if err == nil {
 		_, err = owned.HandleWorkerControl(ctx, hostdproto.WorkerControlRequest{Operation: "activate", WorkerID: template.WorkerID})
-	}
-	if err == nil && handover != nil {
-		// The new worker already serves the shared runtime listener. The fixed
-		// paths move last, so the old generation answers them until now.
-		if err = listeners.commit(handover); err == nil {
-			listeners.serveFixed(serve, owner)
-		}
 	}
 	if err != nil {
 		return err
@@ -213,11 +162,6 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 	if _, err := fmt.Fprintln(output, "pb daemon hostd ready"); err != nil {
 		return runtimeFailure("hostd readiness could not be written", err)
 	}
-	handedOver := make(chan error, 1)
-	go func() {
-		defer safego.Report()
-		handedOver <- hostdproto.ServeHandover(serverCtx, listeners.handover, hostdproto.HandoverConfig{UID: os.Geteuid(), Token: token, Start: listeners.startFiles(), Commit: listeners.commitFiles()})
-	}()
 	watchdogInterval := notifier.WatchdogInterval()
 	var watchdog <-chan time.Time
 	if watchdogInterval > 0 {
@@ -235,26 +179,8 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 				return runtimeFailure("hostd was stopped while it served this machine", errHostdStoppedServing, runtimeShutdownCause(ctx), notifier.Draining())
 			}
 			return runtimeFailure("hostd lifecycle listener stopped", serverErr)
-		case err := <-handedOver:
-			if ctx.Err() != nil {
-				return runtimeFailure("hostd was stopped while it served this machine", errHostdStoppedServing, runtimeShutdownCause(ctx), notifier.Draining())
-			}
-			if err != nil {
-				return runtimeFailure("hostd handover listener stopped", err)
-			}
-			// Teleport's parent Shutdown once the child signalled readiness
-			// (lib/service/signals.go): stop accepting, drain, exit 0.
-			listeners.stopAccepting()
-			drainCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), runtimewire.DrainLimit)
-			defer cancel()
-			return errors.Join(notifier.Draining(), owned.drain(drainCtx))
-		case <-ownerChanged:
-			// `pb service stop`: the nonzero exit restarts hostd parked (parkHostd), serving nothing remote.
-			// No STOPPING=1: hostd re-execs in place (runHostd) and systemd must keep the unit active.
-			return errHostdOwnerStopped
 		case lost := <-owned.lost:
-			// Without its worker the machine is not serving; Restart=always brings
-			// hostd and a fresh worker back instead of waiting for an updater.
+			// Without its worker the machine is not serving; the host child exits and paperboatd starts it again.
 			return errors.Join(lost, notifier.Degraded("runtime worker exited"))
 		case <-ctx.Done():
 			return runtimeFailure("hostd was stopped while it served this machine", errHostdStoppedServing, runtimeShutdownCause(ctx), notifier.Draining())
@@ -424,51 +350,4 @@ func handleStackDumpSignal(sink io.Writer) (stop func()) {
 		}
 	}()
 	return func() { signal.Stop(dump); close(done) }
-}
-
-// parkHostd is hostd stopped by its owner: no host runtime, no worker, no presence. It answers only the owner
-// operations on the lifecycle socket; `pb service start` clears the flag and the nonzero exit restarts hostd
-// serving (systemd Restart=, launchd KeepAlive SuccessfulExit=false).
-func parkHostd(ctx context.Context, output io.Writer, notifier *service.ProcessNotifier, socket, statePath, ownerPath string, token []byte) error {
-	changed := make(chan struct{}, 1)
-	server, err := hostdproto.NewServer(hostdproto.SocketConfig{SocketPath: socket, StatePath: statePath, UID: os.Geteuid(), GID: os.Getegid(), Token: token, APIMin: 1, APIMax: 1,
-		Owner: &hostdproto.OwnerSwitch{Path: ownerPath, Parked: true, Changed: func() { signalOwnerChange(changed) }}})
-	if err != nil {
-		return err
-	}
-	listener, err := server.Listen(socket)
-	if err != nil {
-		return err
-	}
-	serverCtx, cancel := context.WithCancel(ctx)
-	done := make(chan error, 1)
-	go func() { defer safego.Report(); done <- server.Serve(serverCtx, listener) }()
-	defer func() { cancel(); _ = listener.Close(); <-done }()
-	if err := notifier.Ready(); err != nil {
-		return err
-	}
-	if _, err := fmt.Fprintln(output, "pb daemon hostd stopped by owner"); err != nil {
-		return runtimeFailure("hostd readiness could not be written", err)
-	}
-	var watchdog <-chan time.Time
-	if interval := notifier.WatchdogInterval(); interval > 0 {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		watchdog = ticker.C
-	}
-	for {
-		select {
-		case <-changed:
-			return errHostdOwnerStarted
-		case err := <-done:
-			done <- err
-			return runtimeFailure("hostd lifecycle listener stopped", err)
-		case <-ctx.Done():
-			return runtimeFailure("hostd was stopped while parked", errHostdStoppedServing, runtimeShutdownCause(ctx))
-		case <-watchdog:
-			if err := notifier.Watchdog(); err != nil {
-				return err
-			}
-		}
-	}
 }

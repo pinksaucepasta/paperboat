@@ -42,12 +42,13 @@ func productionSessionOwners(ctx context.Context, cfg runtimeconfig.Config, _ fu
 			// An owner of another build is not started again: its build may be gone, and its terminals with it.
 			return sessionowner.ErrInvalid
 		}
+		if StartSessionsOwner == nil {
+			return errors.New("no sessions process starter: hostd runs only inside pb daemon __host")
+		}
 		waitCtx, cancel := context.WithTimeout(ctx, sessionsStartLimit)
 		defer cancel()
-		if StartSessionsOwner != nil {
-			if err := StartSessionsOwner(waitCtx); err != nil {
-				return err
-			}
+		if err := StartSessionsOwner(waitCtx); err != nil {
+			return err
 		}
 		return sessionowner.WaitSessions(waitCtx, generation)
 	}

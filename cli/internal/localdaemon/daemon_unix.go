@@ -41,6 +41,12 @@ type DaemonConfig struct {
 	ProbePeer        func(context.Context, localapi.Peer, localapi.PeerStreamRequest) (localapi.PeerProbeResult, error)
 	InspectorRequest func(context.Context, localapi.Peer, localapi.InspectorRequest) (localapi.InspectorResult, error)
 	RelayInventory   func(context.Context) (localapi.RelayInventory, error)
+	// WorkerOpenSSH counts the managed SSH connections the hostd worker bridges (reported with the open connections).
+	WorkerOpenSSH func(context.Context) (int, error)
+	// HostFileTransfers counts the incoming file transfers the host side serves; RecipeEnroll enrolls this machine
+	// from a recipe token. Both are set by the host child (localapi.ServerConfig).
+	HostFileTransfers func(context.Context) (int, error)
+	RecipeEnroll      func(context.Context, localapi.RecipeEnrollRequest) (localapi.RecipeEnrollResult, error)
 	// NativeTransport reports the native runtime's paths and relay status for pb status (F21-06).
 	NativeTransport         func() tunnel.NativeTransport
 	InvalidatePeerAuthority func(string)
@@ -184,23 +190,27 @@ func Run(ctx context.Context, config DaemonConfig) (runErr error) {
 		RecordCause: func(operation, supportReference string, causeErr error) {
 			_ = causetext.Record(filepath.Join(config.Paths.StateRoot, "diagnostics"), "last-daemon-failure.txt", operation, supportReference, causeErr)
 		},
-		SocketPath:        config.Paths.SocketPath,
-		OwnerUID:          config.OwnerUID,
-		OwnerGID:          config.OwnerGID,
-		Source:            source,
-		Completions:       inventory,
-		Diagnostics:       diagnosticAPI,
-		Observations:      observations,
-		PeerStreams:       peerStreamBroker{open: config.OpenPeerStream, issue: config.IssuePeerStream},
-		SignedOut:         inventory.SignedOut,
-		CredentialsEnded:  config.CredentialsEnded,
-		PeerProbes:        peerProbeBroker{probe: config.ProbePeer},
-		InspectorRequests: inspectorBroker(config.InspectorRequest),
-		RecordingControl:  RecordingControl,
-		RelayInventory:    config.RelayInventory,
-		FileTransfers:     config.FileTransfers,
-		VaultCustody:      vaultCustody,
-		Stale:             lock,
+		SocketPath:           config.Paths.SocketPath,
+		OwnerUID:             config.OwnerUID,
+		OwnerGID:             config.OwnerGID,
+		Source:               source,
+		Completions:          inventory,
+		Diagnostics:          diagnosticAPI,
+		AuthorizeDiagnostics: func(peer localapi.Peer) bool { return peer.UID == config.OwnerUID },
+		Observations:         observations,
+		PeerStreams:          peerStreamBroker{open: config.OpenPeerStream, issue: config.IssuePeerStream},
+		SignedOut:            inventory.SignedOut,
+		CredentialsEnded:     config.CredentialsEnded,
+		PeerProbes:           peerProbeBroker{probe: config.ProbePeer},
+		InspectorRequests:    inspectorBroker(config.InspectorRequest),
+		RecordingControl:     RecordingControl,
+		RelayInventory:       config.RelayInventory,
+		FileTransfers:        config.FileTransfers,
+		WorkerOpenSSH:        config.WorkerOpenSSH,
+		HostFileTransfers:    config.HostFileTransfers,
+		RecipeEnroll:         config.RecipeEnroll,
+		VaultCustody:         vaultCustody,
+		Stale:                lock,
 	})
 	if err != nil {
 		return err

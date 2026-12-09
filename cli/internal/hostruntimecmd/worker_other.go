@@ -7,11 +7,6 @@ import (
 	"io"
 )
 
-type HostChildHostd struct {
-	Socket, StateDir, Executable string
-	Token                        []byte
-}
-
 func RunHostChildHostd(context.Context, io.Writer, HostChildHostd) error {
 	return errHostRuntimeUnsupported
 }

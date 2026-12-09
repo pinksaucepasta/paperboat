@@ -32,6 +32,9 @@ func RunSessionsChild(ctx context.Context) (resultErr error) {
 		return err
 	}
 	defer func() { resultErr = errors.Join(resultErr, release()) }()
+	if err := sessionowner.CollectEndedSessions(); err != nil {
+		return fmt.Errorf("removing ended sessions owners failed: %w", err)
+	}
 	if err := os.MkdirAll(d.RuntimeRoot, 0o700); err != nil {
 		return err
 	}
