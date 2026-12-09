@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow"
 )
@@ -73,12 +74,9 @@ func (m *Manager) applyPrepared(ctx context.Context, journal updateflow.Journal,
 		if parked {
 			return nil
 		}
-		status, err := m.config.Hostd.Active(validateCtx)
+		status, err := m.awaitCandidateActive(validateCtx, signed)
 		if err != nil {
 			return err
-		}
-		if !m.validActiveRuntime(status, signed) {
-			return ErrInvalidRelease
 		}
 		observation := journal
 		observation.WorkerID, observation.WorkerEpoch = status.WorkerID, status.Epoch
@@ -119,6 +117,40 @@ func (m *Manager) applyPrepared(ctx context.Context, journal updateflow.Journal,
 		return m.finishRestored(ctx, journal, signed, committed, prepared, validationStarted, err)
 	}
 	return m.finishCommitted(ctx, journal, signed, payload, committed, parked)
+}
+
+// Bounds on waiting for the candidate's hostd generation to answer the worker status; tests shorten them. The wait
+// matches the installer's own candidate hostd wait (hostinstall candidateHostdStartWait).
+var (
+	candidateActiveWait = 45 * time.Second
+	candidateActivePoll = 200 * time.Millisecond
+)
+
+// awaitCandidateActive reads hostd's worker status until the candidate's generation answers it. Validation starts
+// right after the network moves, while the listener handover may still be under way: the previous generation then
+// holds the hostd socket and answers with its own worker, and the socket can refuse for an instant as it changes
+// hands. One read in that window called a healthy candidate invalid and rolled it back as health_failed (G-25 macOS
+// full2 #2, 2026-12-08: 1 s after the network moved it saw the previous version). Only a candidate that does not
+// answer within the bound fails, with the last error or ErrInvalidRelease.
+func (m *Manager) awaitCandidateActive(ctx context.Context, signed Release) (hostdproto.Status, error) {
+	deadline := time.Now().Add(candidateActiveWait)
+	for {
+		status, err := m.config.Hostd.Active(ctx)
+		if err == nil && m.validActiveRuntime(status, signed) {
+			return status, nil
+		}
+		if err == nil {
+			err = ErrInvalidRelease
+		}
+		if !time.Now().Before(deadline) {
+			return status, err
+		}
+		select {
+		case <-ctx.Done():
+			return status, errors.Join(err, ctx.Err())
+		case <-time.After(candidateActivePoll):
+		}
+	}
 }
 
 // finishRestored ends an attempt whose native owner restored the previous installation: hostd

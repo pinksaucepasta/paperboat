@@ -1,0 +1,8 @@
+package workerupdate
+
+import "time"
+
+func init() {
+	// A candidate that never answers fails after the wait: keep every test's wait short.
+	candidateActiveWait, candidateActivePoll = 300*time.Millisecond, time.Millisecond
+}
