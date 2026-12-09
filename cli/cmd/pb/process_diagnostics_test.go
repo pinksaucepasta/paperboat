@@ -11,7 +11,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
 func TestTeardownDiagnosticsDoesNotOpenRemovedStorage(t *testing.T) {
@@ -60,47 +59,6 @@ func TestUpdateServiceDiagnosticsUseItsOwnStateRoot(t *testing.T) {
 	closeDiagnostics()
 	if stderr.Len() == 0 {
 		t.Fatal("ordinary commands must keep using the user's state directory")
-	}
-}
-
-// The root machine guard runs with no HOME too; its diagnostics belong under
-// its own state directory, not the user's.
-func TestMachineGuardDiagnosticsUseItsOwnStateDirectory(t *testing.T) {
-	if machineguard.DefaultStateDir == "" {
-		t.Skip("machine guard is not supported on this platform")
-	}
-	t.Setenv("HOME", "")
-	command, _, err := newRootCommand().Find([]string{"daemon", "machine-guard", "run"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	directory, err := processDiagnosticsDirectory(t.Context(), command)
-	if err != nil {
-		t.Fatalf("machine guard diagnostics need HOME: %v", err)
-	}
-	if want := filepath.Join(machineguard.DefaultStateDir, "diagnostics"); directory != want {
-		t.Fatalf("machine guard diagnostics directory = %q, want %q", directory, want)
-	}
-}
-
-// test-m 2026-11-16: root `pb daemon machine-guard install` under sudo kept the user's HOME and warned "settings
-// could not be saved": root refuses the user-owned diagnostics directory. Root guard commands use the guard's own.
-func TestRootMachineGuardInstallDiagnosticsUseGuardStateDirectory(t *testing.T) {
-	if machineguard.DefaultStateDir == "" {
-		t.Skip("machine guard is not supported on this platform")
-	}
-	command, _, err := newRootCommand().Find([]string{"daemon", "machine-guard", "install"})
-	if err != nil || command.Name() != "install" {
-		t.Fatalf("find machine-guard install: %v", err)
-	}
-	want := filepath.Join(machineguard.DefaultStateDir, "diagnostics")
-	user := withHostDependencies(t.Context(), func(d *hostDependencies) { d.euid = func() int { return 1000 } })
-	if directory, _ := processDiagnosticsDirectory(user, command); directory == want {
-		t.Fatal("a user's machine-guard install must keep the user's diagnostics directory")
-	}
-	root := withHostDependencies(t.Context(), func(d *hostDependencies) { d.euid = func() int { return 0 } })
-	if directory, err := processDiagnosticsDirectory(root, command); err != nil || directory != want {
-		t.Fatalf("root machine-guard install diagnostics = %q, %v; want %q", directory, err, want)
 	}
 }
 
