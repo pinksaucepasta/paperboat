@@ -19,6 +19,11 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv("NO_PROXY", "127.0.0.1,localhost,::1"); err != nil {
 		panic(err)
 	}
+	// tools/cli-root-tests.sh runs this binary through sudo: the tests are a root login, not `sudo pb` for the caller
+	// (a token file the test writes as root is then not "the caller's own"). A test about sudo sets these itself.
+	for _, name := range []string{"SUDO_UID", "SUDO_GID", "SUDO_USER"} {
+		_ = os.Unsetenv(name)
+	}
 	// A unit test never talks to the host's real pb daemon: on a machine with a live installed daemon, TestENVNotSetUpIsNamedNotAuthentication
 	// read its snapshot (control_plane_unavailable) and named the wrong problem. The daemon's state and socket
 	// directories are private to the test process; tests that need a daemon say where it is in their own context.
