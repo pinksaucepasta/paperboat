@@ -25,7 +25,7 @@ func (m *failingUnset) Unset(ctx context.Context, names []string) error {
 	return m.fakeManager.Unset(ctx, names)
 }
 
-// assertPending checks the pending file (spelled out, not pendingPath) lists names and no value, and that
+// assertPending checks the pending file (spelled out, not PendingPath) lists names and no value, and that
 // neither the record nor Values() still carries secret.
 func assertPending(t *testing.T, e Env, names, secret string) {
 	t.Helper()
@@ -127,4 +127,40 @@ func TestInstallRetriesAnUnsetTheManagerRefused(t *testing.T) {
 		t.Fatalf("unset %v values %v", m.unset, e.Values())
 	}
 	assertNoPending(t, e)
+}
+
+// observingUnset runs during inside each Unset, while the change still holds the lock.
+type observingUnset struct {
+	fakeManager
+	during func()
+}
+
+func (m *observingUnset) Unset(ctx context.Context, names []string) error {
+	m.during()
+	return m.fakeManager.Unset(ctx, names)
+}
+
+// While the service manager unsets (up to the whole budget), the record no longer serves the values:
+// Remove has deleted it, Decline has replaced it.
+func TestTheRecordDropsTheValuesBeforeTheManagerUnsets(t *testing.T) {
+	const secret = "during-s3cret"
+	for name, change := range map[string]func(Env, Manager) ([]string, error){"remove": Env.Remove, "decline": Env.Decline} {
+		e := rootEnv(t.TempDir())
+		if _, err := e.Install(map[string]string{"API_KEY": secret}, &fakeManager{}); err != nil {
+			t.Fatal(err)
+		}
+		m := &observingUnset{}
+		m.during = func() {
+			record, err := os.ReadFile(e.RecordPath())
+			if name == "remove" && !errors.Is(err, fs.ErrNotExist) || strings.Contains(string(record), secret) {
+				t.Errorf("%s: record during the unset %q %v", name, record, err)
+			}
+			if values := strings.Join(e.Values(), ","); strings.Contains(values, secret) {
+				t.Errorf("%s: values served during the unset: %s", name, values)
+			}
+		}
+		if _, err := change(e, m); err != nil || strings.Join(m.unset, ",") != "API_KEY" {
+			t.Fatalf("%s: %v unset %v", name, err, m.unset)
+		}
+	}
 }

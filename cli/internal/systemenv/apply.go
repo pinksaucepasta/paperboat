@@ -204,8 +204,8 @@ func (e Env) Decline(manager Manager) ([]string, error) {
 	return e.locked(func(ctx context.Context) ([]string, error) { return e.remove(ctx, manager, body) })
 }
 
-// remove takes the ENV out of every file and the service manager, then deletes the record or, with
-// record set, replaces it.
+// remove takes the ENV out of every file, deletes the record or, with record set, replaces it, then
+// unsets the names in the service manager.
 func (e Env) remove(ctx context.Context, manager Manager, record []byte) ([]string, error) {
 	previous, _ := e.ownRecord()
 	names := managedNames(previous.Values, e.pendingUnset())
@@ -236,9 +236,8 @@ func (e Env) remove(ctx context.Context, manager Manager, record []byte) ([]stri
 			removed = append(removed, path)
 		}
 	}
-	if manager != nil {
-		e.unsetPending(ctx, manager, names, "unset the values in the service manager", &failures)
-	}
+	// The record and its values go before the manager call: `pb env run` reads it without the lock, and
+	// the call may take the whole budget (or the machine may stop) while the pending file keeps the names.
 	if record != nil {
 		if wrote, err := writeIfChanged(e.RecordPath(), record, e.fileMode()); err != nil {
 			failures = append(failures, fmt.Errorf("record the machine ENV: %w", err))
@@ -249,6 +248,9 @@ func (e Env) remove(ctx context.Context, manager Manager, record []byte) ([]stri
 		failures = append(failures, fmt.Errorf("remove %s: %w", e.RecordPath(), err))
 	} else if err == nil {
 		removed = append(removed, e.RecordPath())
+	}
+	if manager != nil {
+		e.unsetPending(ctx, manager, names, "unset the values in the service manager", &failures)
 	}
 	return removed, errors.Join(failures...)
 }
@@ -266,13 +268,17 @@ func managedNames(values map[string]string, pending []string) []string {
 	return sortedNames(names)
 }
 
-// pendingPath lists, by name only, what the service manager may still hold after a refused or slow
+// PendingPath lists, by name only, what the service manager may still hold after a refused or slow
 // unset. Apart from the record, so no reader of the record mistakes it for an install.
-func (e Env) pendingPath() string { return e.RecordPath() + ".pending" }
+func (e Env) PendingPath() string { return e.RecordPath() + ".pending" }
 
-// pendingUnset reads the pending names; a missing or corrupt file is none (the next write replaces it).
+// pendingUnset reads the pending names; a missing, corrupt or non-regular file (a FIFO would block a root
+// process, a link would redirect it) is none, and the next write replaces it.
 func (e Env) pendingUnset() []string {
-	file, err := os.Open(e.pendingPath())
+	if info, err := os.Lstat(e.PendingPath()); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	file, err := os.Open(e.PendingPath())
 	if err != nil {
 		return nil
 	}
@@ -290,8 +296,11 @@ func (e Env) pendingUnset() []string {
 
 func (e Env) writePending(names []string) error {
 	body, err := json.Marshal(names)
+	if info, statErr := os.Lstat(e.PendingPath()); statErr == nil && !info.Mode().IsRegular() {
+		err = errors.Join(err, os.Remove(e.PendingPath())) // writeIfChanged would read it, atomicfile refuses it
+	}
 	if err == nil {
-		_, err = writeIfChanged(e.pendingPath(), body, e.fileMode())
+		_, err = writeIfChanged(e.PendingPath(), body, e.fileMode())
 	}
 	if err != nil {
 		return fmt.Errorf("note the names to unset: %w", err)
@@ -308,8 +317,8 @@ func (e Env) unsetPending(ctx context.Context, manager Manager, names []string, 
 			return
 		}
 	}
-	if err := os.Remove(e.pendingPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		*failures = append(*failures, fmt.Errorf("remove %s: %w", e.pendingPath(), err))
+	if err := os.Remove(e.PendingPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		*failures = append(*failures, fmt.Errorf("remove %s: %w", e.PendingPath(), err))
 	}
 }
 
@@ -334,7 +343,7 @@ func (e Env) Leftovers() []string {
 			}
 		}
 	}
-	for _, path := range []string{e.RecordPath(), e.pendingPath()} {
+	for _, path := range []string{e.RecordPath(), e.PendingPath()} {
 		if _, err := os.Lstat(path); err == nil {
 			left = append(left, path)
 		}

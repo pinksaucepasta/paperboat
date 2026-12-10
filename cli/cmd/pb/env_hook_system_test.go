@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"net/http"
 	"os"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
+	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/spf13/cobra"
 )
@@ -285,5 +287,41 @@ func TestSystemHookRemovesTheEnvOnTheServersFinalAnswer(t *testing.T) {
 				t.Fatalf("values after %s: %v", tc.name, env.Values())
 			}
 		})
+	}
+}
+
+// unsetRefuser is a service manager that sets but refuses every unset.
+type unsetRefuser struct{}
+
+func (unsetRefuser) Set(context.Context, map[string]string) error { return nil }
+func (unsetRefuser) Unset(context.Context, []string) error        { return errors.New("unset refused") }
+
+// Names the service manager still holds after a refused unset are a doctor warning, both on a live
+// install (its files still there) and on a declined one.
+func TestDoctorSystemEnvHookWarnsWhileNamesAwaitTheirUnset(t *testing.T) {
+	for name, refuse := range map[string]func(systemenv.Env) error{
+		"install dropped a name": func(env systemenv.Env) error {
+			_, err := env.Install(map[string]string{"A": "1"}, unsetRefuser{})
+			return err
+		},
+		"declined": func(env systemenv.Env) error {
+			_, err := env.Decline(unsetRefuser{})
+			return err
+		},
+	} {
+		env := machineEnvTestEnv(t)
+		if _, err := env.Install(map[string]string{"A": "1", "OLD": "x"}, unsetRefuser{}); err != nil {
+			t.Fatal(err)
+		}
+		if check := doctorSystemEnvHookCheck(context.Background(), env); check.Status != doctorpkg.StatusPass {
+			t.Fatalf("%s: healthy install %+v", name, check)
+		}
+		if err := refuse(env); err == nil {
+			t.Fatalf("%s: the unset was not refused", name)
+		}
+		check := doctorSystemEnvHookCheck(context.Background(), env)
+		if check.Status != doctorpkg.StatusWarning || !strings.Contains(check.Summary, "still set in the service manager") || check.Recovery == "" {
+			t.Fatalf("%s: %+v", name, check)
+		}
 	}
 }
