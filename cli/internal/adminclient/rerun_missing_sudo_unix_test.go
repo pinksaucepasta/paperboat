@@ -8,15 +8,14 @@ import (
 	"io/fs"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 )
 
 // golden G-07: a machine without sudo named "/usr/bin/sudo" as a file uninstall could not remove. The re-run under
-// sudo that is not installed is a refusal naming sudo and the exact command an administrator runs, with the missing
-// sudo as its typed cause, never a path error.
+// sudo that is not installed is a refusal saying sudo is not installed and how to run the exact command as root,
+// with the missing sudo as its typed cause, never a path error and never a sudo command that cannot run.
 func TestPurgeWithoutSudoNamesTheMissingSudo(t *testing.T) {
 	t.Setenv("PATH", t.TempDir()) // no sudo anywhere
 	executable := filepath.Join(t.TempDir(), "pb")
@@ -33,8 +32,10 @@ func TestPurgeWithoutSudoNamesTheMissingSudo(t *testing.T) {
 	if !errors.As(err, &refusal) || !errors.Is(err, exec.ErrNotFound) || errors.As(err, &pathErr) {
 		t.Fatalf("want a refusal caused by the missing sudo, got %#v", err)
 	}
-	if message := refusal.Message; !strings.Contains(message, "needs an administrator") || !strings.Contains(message, "sudo -- ") ||
-		!strings.HasSuffix(message, "pb uninstall --yes") || strings.Contains(message, "Could not remove") {
-		t.Fatalf("message %q must name sudo and the exact command", message)
+	command := executable + " uninstall --yes"
+	want := "This needs an administrator, and sudo is not installed on this computer. Run it as root: su -c '" + command +
+		"', or log in as root and run " + command + "."
+	if refusal.Message != want {
+		t.Fatalf("message %q, want %q", refusal.Message, want)
 	}
 }
