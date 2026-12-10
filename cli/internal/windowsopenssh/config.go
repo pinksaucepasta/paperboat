@@ -28,13 +28,9 @@ func WriteServiceConfig(config ServiceConfig) (string, error) {
 	if config.HostKey == "" {
 		config.HostKey = filepath.Join(config.StateRoot, "hostkeys", "ssh_host_ed25519_key")
 	}
-	if config.Port == 0 || !validOwnerSID(config.OwnerSID) || !validManagedUser(config.ManagedUser) {
-		return "", ErrInvalidConfig
-	}
-	for _, path := range []string{config.StateRoot, config.SSHDPath, config.SFTPPath, config.AuthorizedKeys, config.HostKey} {
-		if !filepath.IsAbs(path) || strings.ContainsAny(path, "\"\r\n\x00") {
-			return "", ErrInvalidConfig
-		}
+	path, content, err := renderServiceConfig(config)
+	if err != nil {
+		return "", err
 	}
 	if config.HostKey == filepath.Join(config.StateRoot, "hostkeys", "ssh_host_ed25519_key") {
 		if err := os.MkdirAll(filepath.Join(config.StateRoot, "hostkeys"), 0o700); err != nil {
@@ -43,6 +39,23 @@ func WriteServiceConfig(config ServiceConfig) (string, error) {
 	}
 	if err := os.MkdirAll(filepath.Join(config.StateRoot, "logs"), 0o700); err != nil {
 		return "", operationFailure("could not create the managed OpenSSH log directory", nil, err)
+	}
+	if err := atomicfile.Write(path, content, serviceConfigFileOptions(config.OwnerSID)); err != nil {
+		return "", operationFailure("could not write the managed OpenSSH server configuration", nil, err)
+	}
+	return path, nil
+}
+
+// renderServiceConfig validates config and returns the sshd_config path and the exact bytes WriteServiceConfig writes
+// there, without touching the filesystem.
+func renderServiceConfig(config ServiceConfig) (string, []byte, error) {
+	if config.Port == 0 || !validOwnerSID(config.OwnerSID) || !validManagedUser(config.ManagedUser) {
+		return "", nil, ErrInvalidConfig
+	}
+	for _, path := range []string{config.StateRoot, config.SSHDPath, config.SFTPPath, config.AuthorizedKeys, config.HostKey} {
+		if !filepath.IsAbs(path) || strings.ContainsAny(path, "\"\r\n\x00") {
+			return "", nil, ErrInvalidConfig
+		}
 	}
 	quote := func(value string) string { return `"` + value + `"` }
 	// Win32-OpenSSH matches lowercase names, domain accounts as domain\user;
@@ -84,11 +97,7 @@ func WriteServiceConfig(config ServiceConfig) (string, error) {
 		"Match Group administrators",
 		"    AuthorizedKeysFile " + administratorKeys,
 	}
-	path := filepath.Join(config.StateRoot, "sshd_config")
-	if err := atomicfile.Write(path, []byte(strings.Join(lines, "\n")+"\n"), serviceConfigFileOptions(config.OwnerSID)); err != nil {
-		return "", operationFailure("could not write the managed OpenSSH server configuration", nil, err)
-	}
-	return path, nil
+	return filepath.Join(config.StateRoot, "sshd_config"), []byte(strings.Join(lines, "\n") + "\n"), nil
 }
 
 func validManagedUser(name string) bool {
