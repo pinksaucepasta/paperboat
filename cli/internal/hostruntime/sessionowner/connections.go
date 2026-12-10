@@ -5,11 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
@@ -17,7 +15,7 @@ import (
 )
 
 // Connections owns only private client connections, never shells or stores.
-// Start asks the account's privileged updater to reopen an archived generation.
+// start starts this version's sessions process; another generation is never started again (its build may be gone).
 type Connections struct {
 	mu          sync.Mutex
 	catalogMu   sync.Mutex
@@ -56,8 +54,7 @@ func NewConnections(ctx context.Context, catalog Catalog, active Descriptor, sta
 	}
 	connections.router = router
 	router.archive = connections.archiveMetadata
-	// Installation must prestart the active owner; startup does not depend on
-	// updated becoming ready after hostd and the local daemon.
+	// paperboatd starts this version's sessions process; the host child starts it itself when it is missing.
 	client, err := connectActiveOwner(ctx, active, start)
 	if err != nil {
 		return nil, err
@@ -277,13 +274,12 @@ func (c *Connections) routed(generation string, d Descriptor, client *workloadbr
 	return owner
 }
 
-// activeOwnerGrace is how long hostd waits for an active owner that is still starting (its socket not yet
-// created) before asking updated to start it.
+// activeOwnerGrace is how long the host child waits for its version's sessions process that is still starting (boot,
+// a restart) before it starts one itself.
 var activeOwnerGrace = 5 * time.Second
 
-// connectActiveOwner tolerates a session owner that starts after hostd (boot, `pb service start`): a single
-// connect failed hostd's first start with "control.sock: no such file" and the restart often lost the race again.
-// It waits briefly for the owner, then asks updated to start it and waits again (WaitReady, bounded).
+// connectActiveOwner connects to this version's sessions process (pb daemon __sessions). One that is not answering
+// yet gets activeOwnerGrace, then is started once: start launches it and waits, bounded, for its endpoint.
 func connectActiveOwner(ctx context.Context, active Descriptor, start func(context.Context, string) error) (*workloadbridge.Client, error) {
 	graceCtx, cancel := context.WithTimeout(ctx, activeOwnerGrace)
 	client, err := waitOwner(graceCtx, active)
@@ -291,38 +287,10 @@ func connectActiveOwner(ctx context.Context, active Descriptor, start func(conte
 	if err == nil || ctx.Err() != nil || !errors.Is(err, session.ErrOwnerUnavailable) && !errors.Is(err, context.DeadlineExceeded) {
 		return client, err
 	}
-	if startErr := startOwnerWhenUpdaterUp(ctx, active.Generation, start); startErr != nil {
-		return nil, errors.Join(err, startErr)
+	if startErr := start(ctx, active.Generation); startErr != nil {
+		return nil, fmt.Errorf("%w: %w", ErrSessionsNotStarted, errors.Join(startErr, err))
 	}
 	return waitOwner(ctx, active)
-}
-
-// updaterGrace bounds how long hostd waits for the updater's control socket to appear: at boot and during an
-// update the updater legitimately starts after hostd, and failing at once crash-looped hostd (GO-R).
-var updaterGrace = 30 * time.Second
-
-// startOwnerWhenUpdaterUp asks updated to start the owner, retrying while its control socket is missing or
-// refusing; only an absence that outlasts updaterGrace fails, and it says so.
-func startOwnerWhenUpdaterUp(ctx context.Context, generation string, start func(context.Context, string) error) error {
-	deadline := time.Now().Add(updaterGrace)
-	for {
-		err := start(ctx, generation)
-		if err == nil || !updaterAbsent(err) {
-			return err
-		}
-		if !time.Now().Before(deadline) {
-			return fmt.Errorf("the Paperboat updater was not running after %s (its control socket is missing); check it with pb doctor: %w", updaterGrace, err)
-		}
-		select {
-		case <-ctx.Done():
-			return errors.Join(err, ctx.Err())
-		case <-time.After(250 * time.Millisecond):
-		}
-	}
-}
-
-func updaterAbsent(err error) bool {
-	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED)
 }
 
 var waitOwner = WaitReady

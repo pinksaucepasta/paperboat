@@ -27,6 +27,9 @@ const SessionsInstance = "system"
 // ErrSessionsRunning is a second `pb daemon __sessions` for a version whose owner already runs (exit code 3).
 var ErrSessionsRunning = errors.New("the Paperboat sessions process for this version is already running")
 
+// ErrSessionsNotStarted is a sessions process that could not be started: no terminal or command runs until it does.
+var ErrSessionsNotStarted = errors.New("starting the Paperboat sessions process failed, so terminals and commands are unavailable; run pb service restart, then pb doctor if it persists")
+
 // VersionGeneration is the catalog name of the owner for a build: the first 32 hex digits of its SHA-256.
 func VersionGeneration(sha256 string) (string, error) {
 	if len(sha256) < 32 {
@@ -205,7 +208,7 @@ func WaitSessions(ctx context.Context, generation string) error {
 	for {
 		d, err := Read(SessionsDescriptorPath(generation))
 		if err == nil {
-			if _, statErr := os.Stat(d.Endpoint); statErr == nil {
+			if endpointServing(d.Endpoint) {
 				return nil
 			}
 		} else if !errors.Is(err, fs.ErrNotExist) {
