@@ -964,6 +964,8 @@ func (u *Updater) rollback(ctx context.Context, binary string, pending Pending, 
 		return err
 	}
 	defer func() { _ = release() }() // a failed close still drops the lock with the descriptor
+
+	output := failedVersionOutput(ctx) // read before this rollback's own log lines join it
 	u.deps.Log.Warn("update failed; restoring the previous version", "from", pending.From, "to", pending.To, "reason", reason)
 	if pending.Source != sourceSupplied {
 		if err := markBad(pending.To); err != nil {
@@ -972,13 +974,13 @@ func (u *Updater) rollback(ctx context.Context, binary string, pending Pending, 
 	}
 	if err := installBinary(ctx, PreviousBinary(), binary, pending.PreviousLength, pending.PreviousSHA256, pending.To); err != nil {
 		// Keep pending: the next start tries again (Starts keeps growing, so it rolls back at once).
-		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: reason + "; " + ErrRestoreFailed.Error() + ": " + err.Error()})
+		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: reason + "; " + ErrRestoreFailed.Error() + ": " + err.Error(), Output: output})
 		return errors.Join(ErrRestoreFailed, err)
 	}
 	if err := removeState(pendingName); err != nil {
 		u.deps.Log.Warn("pending update record not removed", "error", err)
 	}
-	u.record(Outcome{Result: "rolled_back", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: reason})
+	u.record(Outcome{Result: "rolled_back", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: reason, Output: output})
 	if u.deps.Restart == nil {
 		return errors.Join(ErrRolledBack, ErrNoRestart)
 	}

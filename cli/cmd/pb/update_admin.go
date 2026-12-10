@@ -80,6 +80,7 @@ type rootUpdateState struct {
 		To     string    `json:"to"`
 		At     time.Time `json:"at"`
 		Error  string    `json:"error"`
+		Output string    `json:"output"`
 	} `json:"last"`
 	Bad               []string   `json:"bad"`
 	Automatic         bool       `json:"automatic"`
@@ -105,7 +106,8 @@ type adminUpdateStatus struct {
 	NextMaintenance   *time.Time             `json:"next_maintenance_at,omitempty"`
 	ActivationPending bool                   `json:"activation_pending"`
 	ActivationFailure string                 `json:"activation_failure,omitempty"`
-	PendingVersion    string                 `json:"pending_version,omitempty"` // the version being confirmed
+	ActivationOutput  string                 `json:"activation_output,omitempty"` // the failed version's last output lines
+	PendingVersion    string                 `json:"pending_version,omitempty"`   // the version being confirmed
 	LastResult        string                 `json:"last_result,omitempty"`
 	LastFrom          string                 `json:"last_from,omitempty"`
 	LastTo            string                 `json:"last_to,omitempty"`
@@ -158,6 +160,7 @@ func adminUpdateStatusOf(state rootUpdateState) adminUpdateStatus {
 			if state.Last.Error != "" {
 				result.ActivationFailure += ": " + state.Last.Error
 			}
+			result.ActivationOutput = state.Last.Output
 		}
 	}
 	return result
@@ -186,6 +189,9 @@ func actionUpdateStatus(command *cobra.Command, _ []string) error {
 	}
 	if result.ActivationFailure != "" {
 		fmt.Fprintf(out, "Last update: %s (run `pb update` to try again)\n", result.ActivationFailure)
+		if output := strings.TrimSpace(result.ActivationOutput); output != "" {
+			fmt.Fprintf(out, "Its last output: %s\n", output[strings.LastIndexByte(output, '\n')+1:])
+		}
 	}
 	if result.LastCheck != nil {
 		fmt.Fprintf(out, "Last check: %s\n", result.LastCheck.Local().Format("Mon, Jan 2 at 15:04 MST"))

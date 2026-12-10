@@ -68,10 +68,8 @@ type ControlResponse struct {
 	Candidate  *workerupdate.PreparedCandidate `json:"candidate,omitempty"`
 	// CandidateRejected reports a downloaded update that no longer verifies for a reason a user must know (an unsafe
 	// file, another target, a signature that did not verify). A replaced or removed payload is not reported.
-	CandidateRejected *CandidateRejection `json:"candidate_rejected,omitempty"`
-	ActivationFailure string              `json:"activation_failure,omitempty"`
-	// ActivationOutput is the last lines the failed candidate wrote (set with ActivationFailure).
-	ActivationOutput  string                             `json:"activation_output,omitempty"`
+	CandidateRejected *CandidateRejection                `json:"candidate_rejected,omitempty"`
+	ActivationFailure string                             `json:"activation_failure,omitempty"`
 	Observation       autoupdate.Observation             `json:"observation"`
 	ErrorCode         string                             `json:"error_code,omitempty"`
 	ErrorMessage      string                             `json:"error_message,omitempty"`
