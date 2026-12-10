@@ -29,6 +29,8 @@ type Fault struct {
 	Errno                                                                 int
 	HTTPStatus                                                            int
 	ErrorMessage                                                          string
+	// PeerResetOnly: every terminal branch of the error is a peer reset or an orderly end of the stream.
+	PeerResetOnly bool
 	// ReadinessProbe names the pairing readiness probe that never came up (ReadinessProbe vocabulary), or "".
 	ReadinessProbe string
 }
@@ -99,6 +101,7 @@ func ProjectFault(ctx context.Context, component, operation, stage, code string,
 	}})
 	f.Cause, f.ErrorType, f.ErrorChain, f.Errno, f.HTTPStatus = p.Cause, p.ErrorType, p.ErrorChain, p.Errno, p.HTTPStatus
 	f.ErrorMessage = reporting.ErrorMessage(err)
+	f.PeerResetOnly = p.PeerResetOnly
 	if p.Rejected {
 		f.Outcome, f.Severity = "rejected", "warning"
 	}
@@ -305,7 +308,7 @@ func (r *Reporter) captureFault(ctx context.Context, f Fault, capture bool) Faul
 // ignoredErrors, Teleport utils/errors.go). Scoped to the peer-stream codes: a reset on a control-plane or local
 // request has another code/operation and stays an exception, as does the intentional private_access_peer_* refusal.
 func ObservedOnlyPeerReset(f Fault) bool {
-	if f.Cause != "connection_reset" && f.Cause != "broken_pipe" {
+	if !f.PeerResetOnly {
 		return false
 	}
 	return f.Code == "private_access_reset" || f.Code == "native_private_failed" || f.Operation == "peer_stream"

@@ -51,6 +51,9 @@ func TestPeerResetsAreObservedNotExceptions(t *testing.T) {
 		{"private access timeout", "local_gateway", "delivery", "private_access_copy_failed", "network_timeout", syscall.ETIMEDOUT, 1},
 		{"peer stream internal", "peer_stream", "delivery", "terminal_session_failed", "internal", errors.New("boom"), 1},
 		{"control request reset", "control_request", "control_request", "control_request_failed", "connection_reset", reset, 1},
+		// Our own failure joined with a reset is not the network's doing: still an exception.
+		{"framing bug joined with a reset", "local_gateway", "delivery", "private_access_reset", "connection_reset", errors.Join(errors.New("frame decode"), reset), 1},
+		{"reset joined with an orderly close", "local_gateway", "delivery", "private_access_reset", "connection_closed", errors.Join(net.ErrClosed, reset), 0},
 		{"peer refusal carrying a reset", "connect", "listener_accept", "private_access_peer_lookup_failed", "connection_reset", reset, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -70,10 +73,10 @@ func TestObservedOnlyPeerResetScope(t *testing.T) {
 		f    Fault
 		want bool
 	}{
-		{Fault{Cause: "connection_reset", Code: "private_access_reset"}, true},
-		{Fault{Cause: "broken_pipe", Operation: "peer_stream", Code: "service_failed"}, true},
-		{Fault{Cause: "connection_reset", Code: "control_request_failed", Operation: "control_request"}, false},
-		{Fault{Cause: "internal", Code: "private_access_reset"}, false},
+		{Fault{PeerResetOnly: true, Code: "private_access_reset"}, true},
+		{Fault{PeerResetOnly: true, Operation: "peer_stream", Code: "service_failed"}, true},
+		{Fault{PeerResetOnly: true, Code: "control_request_failed", Operation: "control_request"}, false},
+		{Fault{Code: "private_access_reset"}, false},
 	} {
 		if got := ObservedOnlyPeerReset(test.f); got != test.want {
 			t.Errorf("ObservedOnlyPeerReset(%+v) = %v, want %v", test.f, got, test.want)
