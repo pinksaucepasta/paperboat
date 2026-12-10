@@ -56,6 +56,7 @@ type Reporter struct {
 	failures                 failureTally
 	errorsLimited            atomic.Uint64
 	flood                    *reporting.FloodGuard
+	sampling                 routineSampler
 }
 
 // DefaultReportingOn is whether a build with an embedded DSN reports when the user made no choice.
@@ -128,7 +129,13 @@ func FromEnvironment() *Reporter {
 		}
 		rate = value
 	}
-	return newSignalReporter(dsn, release, transport, logs, metrics, rate)
+	every, ok := successSampleEvery()
+	if !ok {
+		return &Reporter{}
+	}
+	r := newSignalReporter(dsn, release, transport, logs, metrics, rate)
+	r.sampling.every = every
+	return r
 }
 
 func newReporter(dsn, release string, transport sentry.Transport) *Reporter {
@@ -136,7 +143,7 @@ func newReporter(dsn, release string, transport sentry.Transport) *Reporter {
 }
 
 func newSignalReporter(dsn, release string, transport sentry.Transport, logs, metrics bool, rate float64) *Reporter {
-	r := &Reporter{flood: reporting.NewFloodGuard(""), logs: logs, metrics: metrics, rate: rate, metricSchema: make(map[string]map[string]map[string]bool)}
+	r := &Reporter{flood: reporting.NewFloodGuard(""), logs: logs, metrics: metrics, rate: rate, metricSchema: make(map[string]map[string]map[string]bool), sampling: routineSampler{every: DefaultSuccessSampleEvery}}
 	client, err := sentry.NewClient(sentry.ClientOptions{
 		Dsn: dsn, Release: release, Environment: environment(), Transport: transport,
 		AttachStacktrace: false, EnableTracing: rate > 0, TracesSampleRate: rate, MaxSpans: 64, BeforeSendLog: sanitizeLog, BeforeSendMetric: r.sanitizeMetric, BeforeSendTransaction: sanitizeTransaction, MaxBreadcrumbs: 0,

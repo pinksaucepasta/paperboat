@@ -110,6 +110,11 @@ func (r *Reporter) context(ctx context.Context) context.Context {
 	return sentry.SetHubOnContext(ctx, sentry.NewHub(r.client, sentry.NewScope()))
 }
 func (r *Reporter) Observe(ctx context.Context, component, operation, outcome string, duration time.Duration) {
+	r.observe(ctx, component, operation, outcome, duration, true)
+}
+
+// observe always counts the operation; sendLog false drops only its log (a sampled-out routine success).
+func (r *Reporter) observe(ctx context.Context, component, operation, outcome string, duration time.Duration, sendLog bool) {
 	if !r.beginSubmit(false) {
 		return
 	}
@@ -119,7 +124,7 @@ func (r *Reporter) Observe(ctx context.Context, component, operation, outcome st
 	outcome = Outcome(outcome)
 	ctx = r.context(ctx)
 	attrs := []attribute.Builder{attribute.String("component", component), attribute.String("operation", operation), attribute.String("outcome", outcome)}
-	if r.logs && r.admitSignal(0) {
+	if r.logs && sendLog && r.admitSignal(0) {
 		a := append([]attribute.Builder{}, attrs...)
 		code := operationCode(outcome)
 		if lifecycle, ok := ctx.Value(lifecycleCodeKey{}).(string); ok {
@@ -157,6 +162,12 @@ func (r *Reporter) Observe(ctx context.Context, component, operation, outcome st
 	}
 }
 func (r *Reporter) Start(ctx context.Context, component, operation string) (context.Context, func(string)) {
+	return r.start(ctx, component, operation, false)
+}
+
+// start with routine true is for polls and other transport requests: their successful logs and traces are sampled
+// (see DefaultSuccessSampleEvery). The span is started sampled and dropped at end, because the outcome is only known then.
+func (r *Reporter) start(ctx context.Context, component, operation string, routine bool) (context.Context, func(string)) {
 	if r != nil {
 		processComponent := Component(component)
 		r.component.CompareAndSwap(nil, &processComponent)
@@ -178,10 +189,14 @@ func (r *Reporter) Start(ctx context.Context, component, operation string) (cont
 	ctx = r.context(ctx)
 	var span *sentry.Span
 	if r.rate > 0 && operation != "daemon" && r.admitSignal(2) {
+		var sampled []sentry.SpanOption
+		if routine {
+			sampled = []sentry.SpanOption{sentry.WithSpanSampled(sentry.SampledTrue)}
+		}
 		if sentry.SpanFromContext(ctx) != nil {
-			span = sentry.StartSpan(ctx, "paperboat.operation", sentry.WithDescription(operation))
+			span = sentry.StartSpan(ctx, "paperboat.operation", append(sampled, sentry.WithDescription(operation))...)
 		} else {
-			span = sentry.StartTransaction(ctx, operation, sentry.WithOpName("paperboat.operation"))
+			span = sentry.StartTransaction(ctx, operation, append(sampled, sentry.WithOpName("paperboat.operation"))...)
 		}
 		span.SetTag("component", component)
 		span.SetTag("operation", operation)
@@ -196,15 +211,19 @@ func (r *Reporter) Start(ctx context.Context, component, operation string) (cont
 			return
 		}
 		outcome = Outcome(outcome)
+		keep := !routine || r.sampling.keep(component+"/"+operation, outcome)
 		alreadyObserved, _ := ctx.Value(attemptFaultKey{}).(*attemptFault)
 		if alreadyObserved == nil || !alreadyObserved.observed.Load() {
-			r.Observe(ctx, component, operation, outcome, time.Since(started))
+			r.observe(ctx, component, operation, outcome, time.Since(started), keep)
 		}
 		if span != nil {
 			if !r.beginSubmit(false) {
 				return
 			}
 			defer r.fence.End()
+			if !keep {
+				span.Sampled = sentry.SampledFalse
+			}
 			span.SetTag("outcome", outcome)
 			if outcome == "failed" {
 				span.Status = sentry.SpanStatusInternalError
@@ -308,7 +327,7 @@ func (t ownedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	observed := &attemptFault{}
 	observed.duration.Store(-1)
 	requestContext = context.WithValue(requestContext, attemptFaultKey{}, observed)
-	ctx, end := r.Start(requestContext, component, t.operation)
+	ctx, end := r.start(requestContext, component, t.operation, true)
 	clone = clone.WithContext(ctx)
 	if ref := supportref.FromContext(ctx); ref != "" && clone.Header.Get(supportref.Header) == "" {
 		clone.Header.Set(supportref.Header, ref)
