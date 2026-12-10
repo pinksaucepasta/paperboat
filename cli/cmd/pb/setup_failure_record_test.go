@@ -58,3 +58,16 @@ func TestDoctorJSONCarriesTheLastSetupFailure(t *testing.T) {
 		t.Fatalf("placeholder stage leaked: %s", body)
 	}
 }
+
+// e2e S5 doctor: a failed pb update recorded {update connection_refused} and later successful updates never cleared
+// it, so pb doctor kept reporting it. Every operation whose failure is recorded clears the record when it succeeds.
+func TestEveryRecordedOperationClearsItsFailureOnSuccess(t *testing.T) {
+	for _, operation := range []string{"login", "pair", "setup", "install", "update"} {
+		if !capturesSetupFailure(commandOperational, operation, nil) || !setupOperation(operation) {
+			t.Fatalf("pb %s: recorded %v, cleared on success %v", operation, capturesSetupFailure(commandOperational, operation, nil), setupOperation(operation))
+		}
+	}
+	if setupOperation("status") || setupOperation("command") {
+		t.Fatal("a command that records no failure must not clear another command's record")
+	}
+}

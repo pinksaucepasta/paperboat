@@ -214,7 +214,7 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 	if err == nil {
 		outcome = "success"
-		if executed != nil && (operation == "login" || operation == "pair" || operation == "setup") {
+		if executed != nil && setupOperation(operation) {
 			if directory, dirErr := processDiagnosticsDirectory(ctx, executed); dirErr == nil {
 				clearSetupFailure(directory)
 			}
@@ -951,11 +951,7 @@ func capturesSetupFailure(kind commandFailureKind, operation string, owner error
 	if failure, ok := owner.(*hostruntimecmd.CommandFailure); ok && hostruntimecmd.SudoRefused(failure) {
 		return false
 	}
-	switch operation {
-	case "login", "pair", "setup", "install", "update":
-		return true
-	}
-	return false
+	return setupOperation(operation)
 }
 
 // withGenericCause adds the failed step and cause class (fixed vocabulary from the fault projection, never error

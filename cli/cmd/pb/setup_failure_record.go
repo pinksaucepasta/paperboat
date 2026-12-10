@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,7 +47,13 @@ func recordSetupFailure(directory string, fault errorreport.Fault, now time.Time
 	return atomicfile.Write(filepath.Join(directory, lastSetupFailureFile), body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
 }
 
-// clearSetupFailure removes the record once the same kind of command succeeds.
+// setupOperations are the commands whose failure is recorded (capturesSetupFailure) and whose success clears the
+// record (main): one list, so a recorded failure can never outlive every later success of its command.
+var setupOperations = []string{"login", "pair", "setup", "install", "update"}
+
+func setupOperation(operation string) bool { return slices.Contains(setupOperations, operation) }
+
+// clearSetupFailure removes the record once a setup operation succeeds.
 func clearSetupFailure(directory string) {
 	if directory != "" {
 		_ = os.Remove(filepath.Join(directory, lastSetupFailureFile))
