@@ -14,10 +14,7 @@ import (
 	"strings"
 )
 
-const (
-	CredentialName = "paperboat-environment-host-key"
-	privateKeySize = 32
-)
+const privateKeySize = 32
 
 var (
 	ErrUnavailable    = errors.New("secure environment host key storage is unavailable")
