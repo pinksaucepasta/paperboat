@@ -231,7 +231,7 @@ def one_pb_per_computer(t, account, machine):
     windows = machine.os == 'windows'
     operator = machine.sh('$env:USERNAME' if windows else 'id -un', timeout=60).ok().stdout.strip()
     machines = sorted(str(item.get('id')) for item in account.machines())
-    hostd = machine.hostd_state()['pid']
+    host = machine.host_state()['pid']
     system = sorted(machine.sh(SYSTEM[machine.os], timeout=90).ok().stdout.splitlines())
     commands = refused_commands(t.unique('other'))
     answers, left, made = (windows_second_user if windows else unix_second_user)(t, machine, commands)
@@ -258,7 +258,7 @@ def one_pb_per_computer(t, account, machine):
     if now_listed != machines:
         problems.append(f'the account\'s machines changed: {len(machines)} before, {len(now_listed)} after '
                         f'({sorted(set(now_listed) ^ set(machines))})')
-    now = machine.hostd_state()['pid']
-    if now != hostd:
-        problems.append(f'the operator\'s hostd changed from pid {hostd} to {now}')
+    now = machine.host_state()['pid']
+    if now != host:
+        problems.append(f'the operator\'s host child changed from pid {host} to {now}')
     t.check(not problems, '; '.join(problems))

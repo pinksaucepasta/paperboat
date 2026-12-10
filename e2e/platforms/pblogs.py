@@ -34,8 +34,8 @@ HOMES = '"$HOME" /root /home/* /var/root /Users/*'  # every account's, and sudo'
 # the directories pb keeps logs and diagnostics under, in every account's home and in the system's own places
 HOME_DIRECTORIES = ('.local/state/paperboat', '.local/state/paperboat-container', '.local/share/paperboat',
                     '.config/paperboat', 'Library/Application Support/Paperboat', 'Library/Logs/Paperboat')
-SYSTEM_DIRECTORIES = ('/var/lib/paperboat', '/etc/paperboat', '/var/log/paperboat', '/run/paperboat-hostd',
-                      '/run/paperboat-updated', '/Library/Application Support/Paperboat', '/Library/Logs/Paperboat')
+SYSTEM_DIRECTORIES = ('/var/lib/paperboat', '/etc/paperboat', '/var/log/paperboat', '/run/paperboat',
+                      '/Library/Application Support/Paperboat', '/Library/Logs/Paperboat')
 # log files that lie outside those: launchd's, and a service started without systemd
 LOOSE_LOGS = ('/var/log/*paperboat*.log', '/etc/systemd/system/paperboat*.log')
 HOME_LOOSE_LOGS = ('.config/systemd/user/paperboat*.log',)
@@ -124,7 +124,7 @@ show() {{
 
 
 # the newest file of every directory before any second one, so a cap on files never drops a state directory's latest:
-# the user's daemon writes far more than hostd does
+# the user's daemon writes far more than the host child does
 _NEWEST_OF_EACH_FIRST = r"""awk '{ d = $0; sub(/\/[^\/]*$/, "", d); if (had[d]++) rest = rest $0 "\n"; else print } END { printf "%s", rest }'"""
 
 
@@ -195,7 +195,7 @@ def as_root(script):
     return f'sudo -n sh -c {shlex.quote(script)}'
 
 
-# ---- Windows: pb's services write to %ProgramData%\Paperboat (hostd, session owners), each account's pb under its
+# ---- Windows: the Paperboat service writes to %ProgramData%\Paperboat (paperboatd and its children), each account's pb under its
 # AppData; the ssh account is an administrator, which the service logs need
 _WINDOWS_FILES = r'''
 $limit = [long]@LIMIT@

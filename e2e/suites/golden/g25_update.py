@@ -4,16 +4,16 @@ Only an official install can check for and download updates (a hand-built pb has
 installs the release before the latest with the published installer and updates it to the latest, which has to be a
 release of the build under test (else SETUP-FAIL; E2E_ALLOW_STALE_RELEASE=1 only dry-runs it).
 
-Then the rollbacks: `pb update --from` broken candidates of the build under test, one after the other: hostd exits at
-once, hostd exits 6 s after it started, and hostd stays up naming the old version
+Then the rollbacks: `pb update --from` broken candidates of the build under test, one after the other: the host child
+(`pb daemon __host`) exits at once, exits 6 s after it started, and stays up without ever becoming ready
 (fixtures/broken_candidate.py; E2E_G25_VARIANT=<name> runs that one alone; a bare executable is what --from takes, unsigned, as a custom build) has to fail with
-update_rolled_back and leave the machine on the release it had, its old hostd running and reachable.
+update_rolled_back and leave the machine on the release it had, its old host child running and reachable.
 
 Which pb is judged: `pb update --from` and its rollback are run by the pb already installed (it starts the privileged
 install, rollback and commit steps from its own executable and waits for the new version itself:
 cli/internal/hostruntimecmd install_running_unix.go and _windows.go). Here that is the latest published release.
 E2E_G25_ROLLBACK_ONLY=build judges the build under test instead, published or not: it installs that build (the
-harness's install_build), pairs it, proves hostd and exec work, and runs only the rollback with its four checks. A pass
+harness's install_build), pairs it, proves the host child and exec work, and runs only the rollback with its four checks. A pass
 in that mode says nothing about updating from a release; the result's note g25_mode says which ran.
 
 On Windows the installer is run as the console's Add-machine command runs it, with the enrollment token, so it pairs
@@ -41,8 +41,8 @@ ROLLBACK_ONLY = 'E2E_G25_ROLLBACK_ONLY'
 ROLLBACK_EXEC_BOUND = 30  # from the moment the failed update returns until pb exec works again
 REMOVE_ATTEMPTS, REMOVE_PAUSE = 4, 10
 ROLLED_BACK = 'update_rolled_back'  # pb --json: the new version did not start and the previous one was restored
-WHY = {'hostd-exits': 'hostd exits at once', 'hostd-exits-late': 'hostd exits 6 s after it started',
-       'hostd-old-version': 'hostd names the old version'}
+WHY = {'host-exits': 'host child exits at once', 'host-exits-late': 'host child exits 6 s after it started',
+       'host-never-ready': 'host child never becomes ready'}
 
 
 def update_status(t, device):
@@ -53,13 +53,13 @@ def update_status(t, device):
         platforms=P.HOSTS,
         asserts=['pb update check reports the newer release as available and verified',
                  'pb update download then install succeed', 'pb --version is the new release',
-                 'the daemon and hostd itself are back (one hostd process that stays) and the account sees the machine Online; '
+                 'the daemon and its host child are back (one host child process that stays) and the account sees the machine Online; '
                  'doctor clean at the end (containers: serving again)',
                  'an exec that was running during the update finishes completely, or ends and a new one works within 90 s',
                  'pb update status agrees: current version is the new one and nothing is pending',
-                 'pb update --from a candidate whose hostd exits at once fails and says it rolled back',
-                 'the same for a hostd that exits 6 s after it started, and for one that stays up naming the old version',
-                 'after each, pb exec works within 30 s, hostd itself runs and the version is unchanged'],
+                 'pb update --from a candidate whose host child exits at once fails and says it rolled back',
+                 'the same for a host child that exits 6 s after it started, and for one that stays up without becoming ready',
+                 'after each, pb exec works within 30 s, the host child runs and the version is unchanged'],
         timeout=3600, needs=['account', 'devices:2', 'published-release', 'broken-candidate'],
         breaks={'daemon-stopped-after-update': 'the daemon is stopped right after the update installed'})
 def run(t):
@@ -135,7 +135,7 @@ def run(t):
                 assert data.get('status') in ('running', 'active'), str(data)
                 return True
             t.wait_until(serving, BACK_BOUND, 'pb service status says running again', interval=5)
-        lifecycle.hostd_up(t, device, 'hostd running again after the update', timeout=BACK_BOUND)
+        lifecycle.host_up(t, device, 'host child running again after the update', timeout=BACK_BOUND)
         lifecycle.wait_online(t, account, name, timeout=BACK_BOUND)
 
     with t.step('the running exec survived, or exec reconnects', independent=True):
@@ -181,7 +181,7 @@ def rollback_on_the_build(t, mode):
         common.sign_in(t, peer, account)
     device = t.device('machine')
     name = t.unique('g25')
-    with t.setup('install the build under test on the machine and pair it, hostd running'):
+    with t.setup('install the build under test on the machine and pair it, host child running'):
         t.note('install', 'build')
         if device.os == 'container':
             device.hostname = name
@@ -190,7 +190,7 @@ def rollback_on_the_build(t, mode):
         online = devices.wait_online(t, account, name)
         device.machine_id = device.machine_id or online.get('id', '')
         lifecycle.expect_version(t, device, version)
-        lifecycle.hostd_up(t, device, timeout=BACK_BOUND)
+        lifecycle.host_up(t, device, timeout=BACK_BOUND)
     with t.setup('pb exec works before the broken update'):
         def ready():
             answer = peer.pb('exec', name, '--timeout', '30s', '--', *device.echo('ready'), timeout=60)
@@ -265,11 +265,12 @@ def one_rolls_back(t, peer, device, name, latest, variant, manifest):
         note('rollback_exec_seconds', round(took, 1))
         t.check(took <= ROLLBACK_EXEC_BOUND, f'pb exec first answered {took:.0f} s after the failed update returned')
 
-    with t.step(f'after the failed update ({variant}) the old hostd is running', independent=True):
-        # the hostd-exits candidates cannot stay up, so a process that stays is the previous version's;
-        # hostd-old-version stays up, so for it only the version step below tells which one is installed
-        lifecycle.hostd_up(t, device, 'the old hostd running after the failed update', timeout=ROLLBACK_EXEC_BOUND)
-        note('rollback_hostd_proven_seconds', round(time.monotonic() - returned, 1))
+    with t.step(f'after the failed update ({variant}) the old host child is running', independent=True):
+        # the host-exits candidates cannot stay up, so a process that stays is the previous version's;
+        # host-never-ready stays alive until paperboatd closes its pipe, so for it the version step below tells which
+        # one is installed
+        lifecycle.host_up(t, device, 'the old host child running after the failed update', timeout=ROLLBACK_EXEC_BOUND)
+        note('rollback_host_proven_seconds', round(time.monotonic() - returned, 1))
 
     with t.step(f'after the failed update ({variant}) the version is unchanged', independent=True):
         said = device.pb('--version', timeout=90).ok().stdout
