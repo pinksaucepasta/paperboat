@@ -35,9 +35,13 @@ func (h *harness) reports(version string) {
 }
 
 // refuse applies the supplied file and requires err and an installed binary, update directory and installed
-// directory that are exactly as before.
+// directory that are exactly as before. A not-newer build attempts nothing: the last update's record stays as it was.
 func (h *harness) refuse(path string, force bool, want error) {
 	h.t.Helper()
+	updated := Outcome{Result: "updated", From: "2026.12.8.1", To: h.deps.Version, At: time.Unix(1, 0).UTC()}
+	if err := recordOutcome(updated); err != nil {
+		h.t.Fatal(err)
+	}
 	if _, err := New(h.deps).ApplySupplied(context.Background(), path, force); !errors.Is(err, want) {
 		h.t.Fatalf("err = %v, want %v", err, want)
 	}
@@ -51,6 +55,12 @@ func (h *harness) refuse(path string, force bool, want error) {
 		h.t.Fatalf("staging left in the install directory: %v", entries)
 	}
 	last, _ := readLast()
+	if errors.Is(want, ErrNotNewer) {
+		if last == nil || last.Result != updated.Result || last.From != updated.From || last.To != updated.To || !last.At.Equal(updated.At) {
+			h.t.Fatalf("a not-newer refusal replaced the last update's record: %+v", last)
+		}
+		return
+	}
 	if last == nil || last.Result != "failed" {
 		h.t.Fatalf("last = %+v", last)
 	}
