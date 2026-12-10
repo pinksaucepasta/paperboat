@@ -103,8 +103,7 @@ TestReleaseAllWithdrawsOnlyTheCallersListenersInOnePolicyChange
 # or a winpool machine with no Paperboat installed.
 # Tried and left out (still skip or fail on a plain elevated runner): TestElevatedAdministratorLocalCAState (needs a
 # LocalSystem-protected machine guard directory), TestWindowsRepositoryCredentialExistingForeignOwnerRejected (needs a
-# token whose default owner is not the user), TestWindowsPurgeConvergesWhileAnOldCLIIsRunning (needs no ProgramData
-# tree: another elevated test leaves one).
+# token whose default owner is not the user).
 TestApplyLetsAnyUserConnectToTheGateway
 TestApplyRetiresTheFiltersOfAWithdrawnLease
 TestApplySkipsAnInvalidLeaseAndInstallsTheRest
@@ -200,3 +199,6 @@ TestPrepareDirsParksAUserDirOfAnotherAccount
 TestUpdaterStateWorksWhoeverCreatedIt
 TestParentElevationIsFalseOnceTheElevatedParentExited
 TestAnotherOSUserCannotBindTheOwnerOverThePipe
+TestWindowsPurgeConvergesWhileAnOldCLIIsRunning
+TestTask39CustomNativeInstalledLifecycle
+TestWindowsPublishWithoutCurrentKeepsTheRollbackImage
