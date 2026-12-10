@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
@@ -33,5 +36,31 @@ func TestUpdateAsksTheServiceAndSendsNoSource(t *testing.T) {
 	command.SetArgs([]string{"status", "--json"})
 	if err := command.ExecuteContext(t.Context()); err != nil || len(sent) != 2 || sent[1].Op != adminapi.OpUpdateState {
 		t.Fatalf("status: %v %+v", err, sent)
+	}
+}
+
+// Restores main 15fc66e584 TestUpdateFromSaysWhenItIsAlreadyOnThatVersion: the service answers with its outcome
+// record (no message), and pb says in a sentence that nothing changed, or from which version to which it updates.
+func TestUpdateFromSaysWhenItIsAlreadyOnThatVersion(t *testing.T) {
+	release := filepath.Join(t.TempDir(), "pb")
+	if err := os.WriteFile(release, []byte("release"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	original := adminDo
+	t.Cleanup(func() { adminDo = original })
+	for _, test := range []struct {
+		name, answer, want string
+		args               []string
+	}{
+		{"up to date", `{"result":"up_to_date","from":"2026.10.20.12"}`, "Paperboat is already on 2026.10.20.12.", []string{"--yes"}},
+		{"installing", `{"result":"restarting","from":"2026.10.20.8","to":"2026.10.20.12"}`, "Updating Paperboat from 2026.10.20.8 to 2026.10.20.12", []string{"--yes"}},
+		{"installing a file", `{"result":"restarting","from":"2026.10.20.8","to":"2026.10.20.12"}`, "Updating Paperboat from 2026.10.20.8 to 2026.10.20.12", []string{"--from", release}},
+	} {
+		adminDo = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+			return adminapi.Response{OK: true, Result: []byte(test.answer)}, nil
+		}
+		if code, stdout, stderr := runUpdateCLI(t, test.args...); code != 0 || !strings.Contains(stdout, test.want) || strings.Contains(stdout, "took the update") {
+			t.Errorf("%s: code=%d stdout=%q stderr=%q", test.name, code, stdout, stderr)
+		}
 	}
 }

@@ -44,11 +44,18 @@ func updateResultSentence(op adminapi.Op, raw json.RawMessage) string {
 	var result struct {
 		Message string `json:"message"`
 		Version string `json:"version"`
+		Result  string `json:"result"` // rootupdate.Outcome: what OpUpdateNow / OpUpdateFrom answer
+		From    string `json:"from"`
+		To      string `json:"to"`
 	}
 	_ = json.Unmarshal(raw, &result)
 	switch {
 	case result.Message != "":
 		return result.Message
+	case result.Result == "up_to_date" && result.From != "":
+		return "Paperboat is already on " + result.From + "."
+	case result.Result == "restarting" && result.From != "" && result.To != "":
+		return "Updating Paperboat from " + result.From + " to " + result.To + "; the service restarts now. Run `pb update status` to see the result."
 	case op == adminapi.OpUpdateNow || op == adminapi.OpUpdateFrom:
 		return "Paperboat took the update; run `pb update status` to see the result."
 	case result.Version != "":
