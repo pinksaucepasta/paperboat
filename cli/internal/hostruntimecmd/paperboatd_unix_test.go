@@ -98,6 +98,31 @@ func TestChildEnvironmentIsFresh(t *testing.T) {
 	}
 }
 
+// User mode places state and sockets by XDG_STATE_HOME, XDG_RUNTIME_DIR and TMPDIR (statedir.userBase,
+// usermode.RuntimeDir): a child without them resolved another Base than its paperboatd. A root paperboatd passes none.
+func TestUserModeChildrenKeepTheStateAndRuntimeDirectories(t *testing.T) {
+	values := map[string]string{"XDG_STATE_HOME": "/data/state", "XDG_RUNTIME_DIR": "/data/run", "TMPDIR": "/data/tmp"}
+	for name, value := range values {
+		t.Setenv(name, value)
+	}
+	account := childAccount{Name: "alice", UID: 1000, GID: 1000, Home: "/home/alice", Shell: "/bin/sh"}
+	record := statedir.Install{LoginUser: "alice", ControlURL: "https://control.example"}
+	user := "\n" + strings.Join(childEnvironment(account, record, true, "", nil), "\n") + "\n"
+	root := strings.Join(childEnvironment(account, record, false, "", nil), "\n")
+	for name, value := range values {
+		if !strings.Contains(user, "\n"+name+"="+value+"\n") {
+			t.Fatalf("a user-mode child lacks %s=%s:%s", name, value, user)
+		}
+		if strings.Contains(root, name+"=") {
+			t.Fatalf("a root paperboatd's child got %s:\n%s", name, root)
+		}
+	}
+	t.Setenv("XDG_STATE_HOME", "relative")
+	if strings.Contains(strings.Join(childEnvironment(account, record, true, "", nil), "\n"), "XDG_STATE_HOME=") {
+		t.Fatal("a relative XDG_STATE_HOME was passed on")
+	}
+}
+
 type recordingApplier struct {
 	mu    sync.Mutex
 	modes []string
