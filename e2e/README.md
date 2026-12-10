@@ -72,8 +72,8 @@ still fail a cell. `failed_steps`, and `report.md` line by line, list every fail
 do it immediately before every `uninstall` and `purge` and before a container is removed (diagnostic events, renewal
 lines and renewal records are read last; each directory's newest file comes before any older one): the cleanup check, a row's own uninstall,
 a finished lane's leftovers; G-33 does it before the person's own uninstall. A second removal saves again only if
-something of pb is still there. Linux: Paperboat's system unit journals since the cell started (hostd among
-them) and other accounts'; containers: `docker logs` and the daemon log; macOS and Windows: the service log files. All:
+something of pb is still there. Linux: `paperboatd.service`'s journal since the cell started (the one unit; its host and sessions
+children log into it) and other accounts'; containers: `docker logs` and the daemon log; macOS and Windows: the service log files. All:
 `logs`, `diagnostics`, `renewal-lines` and `renewal-state`. A renewal attempt the build records is a diagnostic event
 from `renewal.go` with `reason`, `after_backoff` and `first_in_process` (a local failure: `error_class`,
 `caller_canceled`; none of it reaches a service log), and a failed renewal request one with operation
@@ -323,10 +323,11 @@ syntax differs: use `device.is_windows`); `echo(text)`, `exit_with(code)`; `work
 `stop_http(port)`; `daemon_stop()`, `daemon_start()`, `daemon_restart()`; `clean_stop(then=None)`, the user's
 `pb service stop` with `then(stopped_at)` run the moment it returns; `install_build(manifest)`,
 `pair(name, token) -> Result`; `collect(directory, since)`; `cleanup()`.
-A row that says a service is running or the daemon is back proves hostd too, with `lifecycle.hostd_up(t, device)`
-(`lifecycle.service_running` includes it): `pb service status` asks the daemon only. It reads `hostd_state()` (systemd
-system unit, launchd system job, the `PaperboatHostd-*` service; containers: the `daemon __runtime-hostd` process) and
-needs the same process 12 s later. Not for states where hostd is not meant to serve: unpaired (`--no-setup`, signed
+A row that says a service is running or the daemon is back proves paperboatd's host child (`pb daemon __host`: hostd, the work socket, config sync) too, with
+`lifecycle.host_up(t, device)` (`lifecycle.service_running` includes it): `pb service status` asks the daemon only. It
+reads `host_state()` (paperboatd.service, the LaunchDaemon `com.pinksaucepasta.paperboatd` or the `Paperboat` service
+running, and one `pb daemon __host` process of it; containers: the `daemon __host` process) and
+needs the same process 12 s later. Not for states where the host child is not meant to run: unpaired (`--no-setup`, signed
 out), stopped by the owner (`pb service stop`) or switched off, a container without `pb daemon --foreground`,
 and a non-root container user who only ran `pb login` (a detached user daemon without the foreground supervisor; not checked).
 `go_offline(timeout=45, then=None)` switches every Paperboat service of the machine off, `come_online()` brings them
@@ -336,9 +337,9 @@ back. `then(stopped_at)` runs the moment the stop command returns. After a clean
 with `kind=`, for a row that measures two stops; `what=` names the stop in the failure). `lifecycle.wait_offline` (120 s) is only
 for an unplanned loss, or to set up a sabotage.
 
-G-25 ends with rollback checks on every platform: `pb update --from` a candidate whose hostd exits at once, one whose
-hostd exits 6 s after it started and one whose hostd stays up naming the old version. A row that declares the
-need `broken-candidate` makes `run` also build them (`E2E_G25_VARIANT=<hostd-exits|hostd-exits-late|hostd-old-version>`
+G-25 ends with rollback checks on every platform: `pb update --from` a candidate whose host child exits at once, one whose
+host child exits 6 s after it started and one whose host child stays up without ever becoming ready. A row that declares the
+need `broken-candidate` makes `run` also build them (`E2E_G25_VARIANT=<host-exits|host-exits-late|host-never-ready>`
 runs one alone; each is built, locked and cached under its own name; `fixtures/broken_candidate.py`: one local commit on the builder on
 top of the commit under test, built by `build_devices.py`), cached apart under `~/e2e-builds/<sha>/sabotage-*` with a
 manifest every other path refuses, exported as `E2E_BUILD_BROKEN`, never published, copied only to that row's machine.
@@ -746,7 +747,7 @@ the device, its approval link is approved as the owner (`approve_cli_login`), an
 The row is LAST: the network cut, the logout and the reset sign the shared machine out or change its setup, so they run after the
 non-destructive checks, and the machine is signed in as the owner again before the row ends (also in cleanup).
 
-Not covered by this row: the `pb setup` options (`--name`, `--ssh-port`, `--recovery-output`, foreground, machine-guard)
+Not covered by this row: the `pb setup` options (`--name`, `--ssh-port`, `--recovery-output`, foreground)
 have no smoke check on main beyond the interrupted and recovered setup above; `auth_lifecycle.py`'s signed-out commands run after its
 logout on the shared machine rather than under a throwaway HOME, because the check's own logout is what makes them signed out.
 

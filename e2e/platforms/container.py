@@ -49,11 +49,11 @@ SUDO_RETRY = 'Run `sudo pb uninstall` to finish removing Paperboat.'  # cli/cmd/
 DAEMON_LOG = '/var/log/pbe2e/daemon.log'
 DAEMON_PID = '/var/log/pbe2e/daemon.pid'
 DAEMON_EXIT = '/var/log/pbe2e/daemon.exit'
-# Made by `pb daemon --foreground` once the machine is enrolled and the session owner serves.
-# Sets $s to the socket `pb daemon --foreground` serves, in the container's own environment (cli foregroundDirs): it
-# is the foreground layout's, never the system install's /run/paperboat-hostd.
-HOSTD_SOCKET = ('s=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/paperboat}; '
-                's=${s:-${XDG_STATE_HOME:-$HOME/.local/state}/paperboat-container/run}/hostd/hostd.sock; ')
+# Made by `pb daemon --foreground` once the machine is enrolled and its host child serves.
+# Sets $s to hostd's socket in the host child (cli statedir.RuntimeDir()/hostd): the foreground daemon runs as root
+# here, so the state is the system layout's.
+HOST_SOCKET_PATH = '/var/lib/paperboat/user/runtime/hostd/hostd.sock'
+HOST_SOCKET = f's={HOST_SOCKET_PATH}; '
 
 # Fixture web server. Debian and Ubuntu images have perl-base; Alpine has busybox nc.
 PERL_SERVER = r'''
@@ -362,7 +362,7 @@ class ContainerDevice(PosixDevice):
             raise V.CheckFailed('pb daemon --foreground is already running in the container')
         # A socket left by an earlier run is not removed (the product must cope); it just does not count as serving.
         identity = 'stat -c "%i:%Y:%Z" "$s" 2>/dev/null'
-        before = self.sh(f'rm -f {DAEMON_EXIT} {DAEMON_PID}; {HOSTD_SOCKET}{identity} || true', timeout=30).ok().stdout.strip()
+        before = self.sh(f'rm -f {DAEMON_EXIT} {DAEMON_PID}; {HOST_SOCKET}{identity} || true', timeout=30).ok().stdout.strip()
         script = (f'{self._prelude()}{credential}'
                   f'{self.pb_path} daemon --foreground >> {DAEMON_LOG} 2>&1 & '
                   f'echo $! > {DAEMON_PID}; wait $!; echo $? > {DAEMON_EXIT}')
@@ -373,7 +373,7 @@ class ContainerDevice(PosixDevice):
             raise V.SetupError(f'docker exec -d failed in {self.container}: {launch.stderr[-500:]}')
         state, code, note = '', 124, f'neither serving nor exited within {timeout}s'
         while time.monotonic() - started < timeout:
-            probe = self.sh(f'{HOSTD_SOCKET}if [ -s {DAEMON_EXIT} ]; then echo "exit $(cat {DAEMON_EXIT})"; '
+            probe = self.sh(f'{HOST_SOCKET}if [ -s {DAEMON_EXIT} ]; then echo "exit $(cat {DAEMON_EXIT})"; '
                             f'elif [ -S "$s" ] && [ "$({identity})" != {shlex.quote(before)} ]; then echo serving; fi',
                             timeout=30)
             state = probe.stdout.strip()
@@ -392,16 +392,16 @@ class ContainerDevice(PosixDevice):
         own command line decides). A pid file naming anything else is dropped."""
         return self.sh(RUNNING_SCRIPT, timeout=30).code == 0
 
-    # `pb daemon --foreground` runs hostd as its own child, `pb daemon __runtime-hostd` (root and --user alike).
-    # argv[1] and argv[2] are compared, so the shell running this script never matches itself.
-    HOSTD = ('for p in /proc/[0-9]*; do [ "$(tr "\\0" "\\n" < "$p/cmdline" 2>/dev/null | sed -n "2,3p" | tr "\\n" " ")" '
-             '= "daemon __runtime-hostd " ] && echo "${p#/proc/}"; done; true')
+    # `pb daemon --foreground` runs paperboatd, whose host child is `pb daemon __host` (its `worker` child has a fourth
+    # argument). argv[1] to argv[3] are compared, so the shell running this script never matches itself.
+    HOST = ('for p in /proc/[0-9]*; do [ "$(tr "\\0" "\\n" < "$p/cmdline" 2>/dev/null | sed -n "2,4p" | tr "\\n" " ")" '
+            '= "daemon __host " ] && echo "${p#/proc/}"; done; true')
 
-    def hostd_state(self):
-        pids = [int(word) for word in self.sh(self.HOSTD, timeout=30).ok().stdout.split() if word.isdigit()]
+    def host_state(self):
+        pids = [int(word) for word in self.sh(self.HOST, timeout=30).ok().stdout.split() if word.isdigit()]
         return {'pid': min(pids, default=0),
-                'detail': f'hostd processes in the container: {pids}' if pids
-                else 'no `pb daemon __runtime-hostd` process in the container'}
+                'detail': f'host child processes in the container: {pids}' if pids
+                else 'no `pb daemon __host` process in the container'}
 
     def daemon_stop(self):
         """What Ctrl+C / SIGTERM does to the foreground daemon."""
@@ -470,10 +470,10 @@ class ContainerDevice(PosixDevice):
         with self.as_user(self.owner):
             self._collect(directory, {
                 'daemon': f'tail -c {LIMIT} {DAEMON_LOG} 2>&1; echo; echo "exit: $(cat {DAEMON_EXIT} 2>/dev/null)"',
-                'diagnostics': 'for f in /var/lib/paperboat/diagnostics/* "$HOME"/.local/state/paperboat*/diagnostics/*; do '
+                'diagnostics': 'for f in /var/lib/paperboat/user/logs/diagnostics/* "$HOME"/.local/state/paperboat*/diagnostics/*; do '
                                '[ -f "$f" ] && { echo "== $f"; tail -c 200000 "$f"; }; done; true',
                 # the foreground daemon's own runtime logs: why it did not come up is only there
-                'runtime': 'find "$HOME/.local/state/paperboat-container" -type f -size -2000k 2>/dev/null | head -60 | '
+                'runtime': 'find /var/lib/paperboat/user/logs /var/lib/paperboat/user/runtime "$HOME/.local/state/paperboat-container" -type f -size -2000k 2>/dev/null | head -60 | '
                            'while read -r f; do case "$f" in *.log|*.ndjson|*.txt) echo "== $f"; tail -c 100000 "$f";; '
                            '*) echo "-- $f";; esac; done; true',
                 'doctor': f'{self.pb_path} doctor --json 2>&1; true',
@@ -481,7 +481,7 @@ class ContainerDevice(PosixDevice):
                 'state': 'cat /etc/os-release; echo; id; echo "HOME=$HOME PATH=$PATH"; '
                          'ps -o pid,ppid,user,args 2>/dev/null || ps 2>/dev/null; '
                          'for p in /proc/[0-9]*; do printf "%s " "${p#/proc/}"; tr "\\0" " " < "$p/cmdline"; echo; done 2>/dev/null; '
-                         'ls -la /var/lib/paperboat /run/paperboat-hostd /usr/local/bin/pb "$HOME/.local/state" '
+                         'ls -la /var/lib/paperboat /run/paperboat /usr/local/bin/pb "$HOME/.local/state" '
                          '"$HOME/.local/state/paperboat-container" "$HOME/.config/paperboat" 2>&1; true',
             })
 

@@ -229,7 +229,7 @@ class StartDevice:
         code, output = self.answers.pop(0)
         return Result(code, output, '', 0.1, 'pb')
 
-    def hostd_state(self):
+    def host_state(self):
         return {'pid': self.pids.pop(0), 'detail': ''}
 
 
@@ -248,13 +248,13 @@ class StartT:
 
 class DaemonStartRow(unittest.TestCase):
     def run_check(self, device):
-        t, saved = StartT(), (lifecycle.wait_online, lifecycle.hostd_up)
+        t, saved = StartT(), (lifecycle.wait_online, lifecycle.host_up)
         lifecycle.wait_online = lambda *args, **kwargs: {}
-        lifecycle.hostd_up = lambda *args, **kwargs: {'pid': 100}
+        lifecycle.host_up = lambda *args, **kwargs: {'pid': 100}
         try:
             daemon_start.check(t, None, device, 'm')
         finally:
-            lifecycle.wait_online, lifecycle.hostd_up = saved
+            lifecycle.wait_online, lifecycle.host_up = saved
         return t.failures
 
     def test_stop_start_then_a_no_op_second_start_passes(self):
@@ -262,9 +262,9 @@ class DaemonStartRow(unittest.TestCase):
         self.assertEqual(self.run_check(device), [])
         self.assertEqual(device.log, ['stop', 'daemon start', 'daemon start'])
 
-    def test_a_second_start_that_replaced_hostd_fails(self):
+    def test_a_second_start_that_replaced_the_host_child_fails(self):
         device = StartDevice([(0, 'Paperboat daemon is running (1s).'), (0, 'The Paperboat daemon is already running.')], [200])
-        self.assertTrue(any('hostd process' in f for f in self.run_check(device)))
+        self.assertTrue(any('host child process' in f for f in self.run_check(device)))
 
     def test_a_start_that_fails_is_reported(self):
         device = StartDevice([(1, 'the Paperboat daemon exited while starting'), (0, 'The Paperboat daemon is already running.')], [100])

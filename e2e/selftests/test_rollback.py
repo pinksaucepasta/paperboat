@@ -20,7 +20,7 @@ from e2e.suites.golden import g25_update as g25
 COMMIT, PATCHED = 'a' * 40, 'b' * 40
 LATEST, BROKEN_VERSION, SHA = '2026.11.30.2', 'dev-bbbbbbbbb', 'c' * 64
 ROLLED_BACK = json.dumps({'schema_version': '1.0', 'ok': False, 'error': {
-    'code': 'update_rolled_back', 'failed_step': 'hostd', 'message': 'the new version did not start'}})
+    'code': 'update_rolled_back', 'failed_step': 'host', 'message': 'the new version did not start'}})
 
 
 def temporary(case):
@@ -41,16 +41,15 @@ def artifacts_in(directory, commit, **extra):
 
 
 class Patch(unittest.TestCase):
-    def test_the_recipe_fits_this_source_and_breaks_only_hostd(self):
+    def test_the_recipe_fits_this_source_and_breaks_only_the_host_child(self):
         source = (Path(config.REPO) / candidate.FILE) if (Path(config.REPO) / candidate.FILE).is_file() \
             else Path(__file__).resolve().parents[2] / candidate.FILE
         text = source.read_text()
         out = candidate.patched(text)
-        self.assertIn(candidate.ANCHOR + candidate.PATCH, out)
-        self.assertEqual(out.replace(candidate.PATCH, ''), text)
-        self.assertIn('args[0] == "hostd"', candidate.PATCH)
-        self.assertIn('return 1', candidate.PATCH)
-        for wrong in (out, text.replace(candidate.ANCHOR, ''), text + candidate.ANCHOR):
+        self.assertIn(candidate.FUNCS[candidate.NAME], out)
+        self.assertIn('the host child exits at once', out)
+        self.assertNotIn(candidate.FUNC_ANCHOR, out)
+        for wrong in (out, text.replace(candidate.FUNC_ANCHOR, ''), text + candidate.FUNC_ANCHOR):
             with self.assertRaises(ValueError):
                 candidate.patched(wrong)
 
@@ -62,7 +61,7 @@ class Patch(unittest.TestCase):
                                   check=True, capture_output=True, text=True, timeout=60).stdout.strip()
         git('init', '--quiet')
         (clone / candidate.FILE).parent.mkdir(parents=True)
-        (clone / candidate.FILE).write_text('package hostruntimecmd\n' + candidate.ANCHOR + '\treturn 0\n}\n')
+        (clone / candidate.FILE).write_text('package hostruntimecmd\n' + candidate.IMPORT_ANCHOR + candidate.FUNC_ANCHOR)
         git('add', '.')
         git('commit', '--quiet', '-m', 'under test')
         under_test = git('rev-parse', 'HEAD')
@@ -71,7 +70,7 @@ class Patch(unittest.TestCase):
         candidate.apply(clone, under_test)
         self.assertEqual(git('rev-parse', 'HEAD^'), under_test)
         self.assertEqual(git('diff', '--name-only', 'HEAD^', 'HEAD'), candidate.FILE)
-        self.assertIn(candidate.PATCH, (clone / candidate.FILE).read_text())
+        self.assertIn(candidate.FUNCS[candidate.NAME], (clone / candidate.FILE).read_text())
 
 
 class Cache(unittest.TestCase):
@@ -237,7 +236,7 @@ class Machine:
     def echo(self, text):
         return ['echo', text]
 
-    def hostd_state(self):
+    def host_state(self):
         pid = self.pids.pop(0) if len(self.pids) > 1 else self.pids[0]
         return {'pid': pid, 'detail': f'pid={pid}'}
 
@@ -278,7 +277,7 @@ class BuildMode(unittest.TestCase):
                 mock.patch.object(g25.devices, 'wait_online', return_value={'id': 'machine_1'}), \
                 mock.patch.object(g25.common, 'sign_in'), \
                 mock.patch.object(g25.lifecycle, 'expect_version', lambda t, d, v: events.append(f'version {v}')), \
-                mock.patch.object(g25.lifecycle, 'hostd_up', lambda t, d, **k: events.append('hostd up')), \
+                mock.patch.object(g25.lifecycle, 'host_up', lambda t, d, **k: events.append('host up')), \
                 mock.patch.object(g25, 'broken_update_rolls_back',
                                   lambda t, p, d, name, version, manifests: events.append(
                                       f'rollback {version} {" ".join(manifests.values())}')):
@@ -287,7 +286,7 @@ class BuildMode(unittest.TestCase):
 
     def test_it_installs_the_build_proves_it_healthy_and_runs_only_the_rollback(self):
         events, t = self.run_row('build')
-        self.assertEqual(events, ['install build-manifest', 'pair', 'version dev-aaaaaaaaa', 'hostd up', 'exec',
+        self.assertEqual(events, ['install build-manifest', 'pair', 'version dev-aaaaaaaaa', 'host up', 'exec',
                                   'rollback dev-aaaaaaaaa ' + ' '.join(f'broken-{n}' for n in candidate.VARIANTS)])
         self.assertIn('NOT run', t.notes['g25_mode'])
 
@@ -299,7 +298,7 @@ class BuildMode(unittest.TestCase):
 
 
 class Step(unittest.TestCase):
-    EXEC, HOSTD, VERSION, UPDATE = 'pb exec works', 'old hostd is running', 'version is unchanged', 'says it rolled back'
+    EXEC, HOST, VERSION, UPDATE = 'pb exec works', 'old host child is running', 'version is unchanged', 'says it rolled back'
 
     def run_step(self, answers_after=0, variants=(candidate.NAME,), **product):
         clock = Clock()
@@ -333,9 +332,9 @@ class Step(unittest.TestCase):
         update = next(args for args in machine.ran if args[:2] == ('update', '--from'))
         self.assertEqual(update[3:], ('--force', '--json'))
         self.assertTrue(update[2].startswith('/tmp/pb-rollback-'))
-        self.assertEqual(t.notes['rollback_update_seconds hostd-exits'], 40)
-        self.assertGreaterEqual(t.notes['rollback_exec_seconds hostd-exits'], 6)
-        self.assertGreaterEqual(t.notes['rollback_hostd_proven_seconds hostd-exits'], 12)
+        self.assertEqual(t.notes['rollback_update_seconds host-exits'], 40)
+        self.assertGreaterEqual(t.notes['rollback_exec_seconds host-exits'], 6)
+        self.assertGreaterEqual(t.notes['rollback_host_proven_seconds host-exits'], 12)
         for _, action in t._cleanups:
             action()
         self.assertEqual(machine.removed, [f'rm -f {update[2]}'])
@@ -355,7 +354,7 @@ class Step(unittest.TestCase):
         _, machine, steps = self.run_step(variants=candidate.VARIANTS, update=(0, '{"ok":true}'))
         self.assertEqual(len(self.updates(machine)), 3)
         self.failed(steps, self.UPDATE, self.UPDATE, self.UPDATE)
-        for step, why in zip(steps, ('exits at once', 'exits 6 s after', 'names the old version')):
+        for step, why in zip(steps, ('exits at once', 'exits 6 s after', 'never becomes ready')):
             self.assertIn(why, step)
 
     def test_a_machine_left_changed_judges_no_further_candidate(self):
@@ -363,10 +362,10 @@ class Step(unittest.TestCase):
             with self.subTest(broken=list(broken)):
                 t, machine, _ = self.run_step(variants=candidate.VARIANTS, **broken)
                 self.assertEqual(len(self.updates(machine)), 1)
-                self.assertIn('hostd-exits-late, hostd-old-version: hostd-exits did not leave',
+                self.assertIn('host-exits-late, host-never-ready: host-exits did not leave',
                               t.notes['rollback_candidates_not_run'])
 
-    def test_success_reported_for_a_dead_hostd_fails(self):
+    def test_success_reported_for_a_dead_host_child_fails(self):
         _, _, steps = self.run_step(update=(0, json.dumps({'ok': True, 'data': {}})))
         self.failed(steps, self.UPDATE)
 
@@ -377,13 +376,13 @@ class Step(unittest.TestCase):
         _, _, steps = self.run_step(update=(1, 'pb: something broke'))
         self.failed(steps, self.UPDATE)
 
-    def test_discoverys_outcome_hostd_down_fails_even_when_the_rest_looks_fine(self):
+    def test_discoverys_outcome_host_child_down_fails_even_when_the_rest_looks_fine(self):
         _, _, steps = self.run_step(pids=[0])
-        self.failed(steps, self.HOSTD)
+        self.failed(steps, self.HOST)
 
-    def test_a_hostd_that_keeps_being_relaunched_fails(self):
+    def test_a_host_child_that_keeps_being_restarted_fails(self):
         _, _, steps = self.run_step(pids=list(range(100, 200)))
-        self.failed(steps, self.HOSTD)
+        self.failed(steps, self.HOST)
 
     def test_exec_later_than_30_s_or_never_fails(self):
         for answers_after in (31, None):
@@ -392,7 +391,7 @@ class Step(unittest.TestCase):
 
     def test_a_changed_version_fails_and_every_other_check_still_runs(self):
         _, _, steps = self.run_step(version=BROKEN_VERSION, pids=[0], answers_after=None, update=(0, '{"ok":true}'))
-        self.failed(steps, self.UPDATE, self.EXEC, self.HOSTD, self.VERSION)
+        self.failed(steps, self.UPDATE, self.EXEC, self.HOST, self.VERSION)
 
     def test_a_copy_that_is_not_the_candidate_is_a_setup_failure(self):
         with self.assertRaisesRegex(V.CheckFailed, 'not a binary of the broken candidate'):

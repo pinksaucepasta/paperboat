@@ -73,7 +73,7 @@ def run(t):
             machine.pb('doctor', '--repair', '--json', timeout=420)
         lifecycle.clean_doctor(t, machine, 'pb doctor after --repair') if machine.os != 'container' else None
         lifecycle.wait_online(t, account, name)
-        lifecycle.hostd_up(t, machine, 'hostd running after the repair')
+        lifecycle.host_up(t, machine, 'host child running after the repair')
 
         def works():
             answer = peer.pb('exec', name, '--timeout', '30s', '--', *machine.echo('repaired'), timeout=60)

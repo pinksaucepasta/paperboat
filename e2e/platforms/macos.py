@@ -25,19 +25,20 @@ class MacDevice(LinuxDevice):
             state['label'] = self.AGENT
         return state
 
-    # hostd is a system-domain job of its own; `launchctl list` prints "PID status label", PID "-" without a process
-    HOSTD = ('jobs=$(sudo -n launchctl list) || exit 1; '
-             'printf "%s\\n" "$jobs" | grep -F com.pinksaucepasta.paperboat; true')
-    HOSTD_LABEL = 'com.pinksaucepasta.paperboat.hostd'
+    # the host child is a process of the paperboatd LaunchDaemon, not a job: `pb daemon __host` (its `worker` child is
+    # longer). `launchctl list` prints "PID status label", PID "-" without a process
+    HOST = ('sudo -n launchctl list | grep -F "' + AGENT + '"; echo; '
+            "ps -axo pid=,command= | awk '$(NF-1)==\"daemon\" && $NF==\"__host\" {print \"host \" $1}'")
 
-    def hostd_state(self):
-        lines = self.sh(self.HOSTD, timeout=60).ok().stdout.splitlines()
-        generation = f'{self.HOSTD_LABEL}.'
-        jobs = [fields for fields in (line.split() for line in lines)
-                if len(fields) == 3 and (fields[2] == self.HOSTD_LABEL or fields[2].startswith(generation))]
-        pid = next((int(fields[0]) for fields in jobs if fields[0].isdigit() and int(fields[0]) > 0), 0)
+    def host_state(self):
+        out = self.sh(self.HOST, timeout=60).ok().stdout
+        jobs = [fields for fields in (line.split() for line in out.split('\n\n')[0].splitlines())
+                if len(fields) == 3 and fields[2] == self.AGENT]
+        hosts = [int(line.split()[1]) for line in out.splitlines() if line.startswith('host ')]
+        daemon = next((int(fields[0]) for fields in jobs if fields[0].isdigit() and int(fields[0]) > 0), 0)
         said = '; '.join(f'{label} pid={at} last exit={status}' for at, status, label in jobs)
-        return {'pid': pid, 'detail': said or f'no {self.HOSTD_LABEL} job is loaded in the system domain'}
+        said = f'{said or "no " + self.AGENT + " job is loaded in the system domain"}; host child pids {hosts}'
+        return {'pid': min(hosts, default=0) if daemon else 0, 'detail': said}
 
     # ---- switched off: launchd jobs, as "domain label plist"
     JOBS = r"""
@@ -91,8 +92,8 @@ true
         self.sh('sudo -n pkill -9 -x pb; sudo -n pkill -9 "^paperboat"; true', timeout=60)
 
     def removal_streams(self, since):
-        """launchd keeps no journal: hostd and the system services write /var/log/<label>.log, the daemon
-        ~/Library/Logs/Paperboat, and both are among the files."""
+        """launchd keeps no journal: paperboatd writes its log file (the LaunchDaemon's StandardOutPath), its host
+        child ~/Library/Logs/Paperboat, and both are among the files."""
         return pblogs.posix_file_streams(lambda script, seconds: self.sh(pblogs.as_root(script), timeout=seconds))
 
     def collect(self, directory, since):
@@ -106,7 +107,7 @@ true
             'diagnostics': pblogs.as_root(pblogs.diagnostics_script()),
             'logs': pblogs.as_root(pblogs.log_files_script()),
             'processes': 'ps -axo pid,ppid,user,lstart,command | grep -iE "paperboat|[ /]pb( |$)" | grep -v grep; true',
-            # every launchd job's state and the files it logs to (daemon, hostd, updated), wherever they are
+            # every launchd job's state and the files it logs to (paperboatd), wherever they are
             'launchd': 'for p in "$HOME"/Library/LaunchAgents/*paperboat* /Library/LaunchAgents/*paperboat* /Library/LaunchDaemons/*paperboat*; do '
                        '[ -e "$p" ] || continue; l=$(basename "$p" .plist); case "$p" in /Library/LaunchDaemons/*) d=system;; *) d=gui/$(id -u);; esac; '
                        'echo "=== $d/$l ($p)"; sudo -n launchctl print "$d/$l" 2>&1 | grep -E "state =|pid =|runs =|last exit|reason|StandardOut|StandardErr|stdout path|stderr path" ; '
