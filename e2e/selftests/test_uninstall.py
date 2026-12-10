@@ -278,7 +278,7 @@ class AsTheTestLeftIt(Cell):
 
     def check_order(self):
         def body(t, device):
-            device._offline = ['system paperboat-hostd.service']  # the test stopped the service
+            device._offline = ['system paperboatd.service']  # the test stopped the service
             device._procs.append(Session(device.sent))
             device.sent.clear()
         with mock.patch.object(self.driver, 'come_online', autospec=True,

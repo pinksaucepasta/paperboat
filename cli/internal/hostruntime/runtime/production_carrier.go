@@ -18,7 +18,6 @@ import (
 // account. It neither boots a feature worker nor owns terminal, exec, or
 // transfer state.
 type ProductionCarrier struct {
-	ssh    *managedssh.Host
 	events *machineevents.Hub
 	// assemble opens the state files and builds the serving parts; it runs
 	// only under the role lock, so one carrier at a time owns that state.
@@ -50,10 +49,6 @@ type CarrierGeneration struct {
 	// an update's candidate is not active until the update marks it.
 	Active func(context.Context) (bool, error)
 }
-
-// carrierRole names the serving role's state files and lock: the files have one
-// writer, the carrier holding the role, and the next carrier resumes them.
-const carrierRole = "carrier-0"
 
 // roleLockWait bounds how long a carrier that is meant to serve waits for the previous one to leave.
 const roleLockWait = 30 * time.Second

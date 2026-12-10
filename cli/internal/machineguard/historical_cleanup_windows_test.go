@@ -46,7 +46,10 @@ func TestWindowsHistoricalCleanupIsScoped(t *testing.T) {
 	if _, err := os.Stat(directory); !os.IsNotExist(err) {
 		t.Fatal("owned key state survived", err)
 	}
-	if err := cleanupHistoricalTrust(t.Context(), Config{StateDir: state}); err != nil {
+	if roots, err = uninstallRoots(state); err != nil {
+		t.Fatal("owned state discovery after cleanup", err)
+	}
+	if err := cleanupWindowsOwnedTrust(t.Context(), roots); err != nil {
 		t.Fatal("cleanup retry", err)
 	}
 }

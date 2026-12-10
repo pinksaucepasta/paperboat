@@ -81,7 +81,7 @@ class Computer:
     def pb(self, *args, **_):
         return result(0, 'ok')
 
-    def hostd_state(self):
+    def host_state(self):
         return {'pid': self.pids.pop(0)}
 
 
@@ -126,14 +126,14 @@ class Check(unittest.TestCase):
                 with self.subTest(os=os, answer=answer):
                     self.assertIn(why, self.failure(Computer(os=os, answer=answer)))
 
-    def test_anything_of_their_own_a_new_record_or_a_restarted_hostd_fails(self):
+    def test_anything_of_their_own_a_new_record_or_a_restarted_host_child_fails(self):
         for os in ('linux', 'macos', 'windows'):
             with self.subTest(os=os):
                 self.assertIn('of their own', self.failure(Computer(os=os, left='/x/runtime/machine-registration.json')))
                 self.assertIn("1 before, 2 after (['m2'])", self.failure(Computer(os=os), added=('m2',)))
                 self.assertIn('install made files', self.failure(Computer(os=os, made=['/h/.local/state/paperboat/x'])))
                 self.assertIn('services changed', self.failure(Computer(os=os, system=('pb 1', 'pb 2'))))
-                self.assertIn('hostd changed from pid 7 to 9', self.failure(Computer(os=os, pids=(7, 9))))
+                self.assertIn('host child changed from pid 7 to 9', self.failure(Computer(os=os, pids=(7, 9))))
 
     def test_root_must_work_on_linux_and_macos(self):
         for os in ('linux', 'macos'):

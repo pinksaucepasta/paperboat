@@ -37,21 +37,22 @@ class ForegroundSocket(unittest.TestCase):
             box = Box({'PATH': '/usr/bin:/bin', **{key: str(root / value) for key, value in env.items()}},
                       root / relative)
             with mock.patch.multiple(container, DAEMON_EXIT=str(root / 'exit'), DAEMON_PID=str(root / 'pid'),
-                                     DAEMON_LOG=str(root / 'log')):
+                                     DAEMON_LOG=str(root / 'log'), HOST_SOCKET=f's={root / "run/hostd.sock"}; '):
                 try:
                     return box.start_daemon(timeout=3).code
                 finally:
                     if box.server:
                         box.server.close()
 
-    def test_serving_is_the_socket_of_the_foreground_layout(self):
-        self.assertEqual(self.start({'HOME': 'h'}, 'h/.local/state/paperboat-container/run/hostd/hostd.sock'), 0)
-        self.assertEqual(self.start({'HOME': 'h', 'XDG_STATE_HOME': 's'},
-                                    's/paperboat-container/run/hostd/hostd.sock'), 0)
-        self.assertEqual(self.start({'HOME': 'h', 'XDG_RUNTIME_DIR': 'r'}, 'r/paperboat/hostd/hostd.sock'), 0)
+    def test_serving_is_the_socket_of_the_host_child(self):
+        self.assertEqual(self.start({'HOME': 'h'}, 'run/hostd.sock'), 0)
 
     def test_a_socket_somewhere_else_is_not_serving(self):
-        self.assertEqual(self.start({'HOME': 'h'}, 'run/paperboat-hostd/hostd.sock'), 124)
+        self.assertEqual(self.start({'HOME': 'h'}, 'run/other.sock'), 124)
+
+    def test_the_socket_is_where_the_host_child_puts_it(self):
+        # cli/internal/daemoncmd/host_child.go: statedir.RuntimeDir() (Base()/user/runtime) + hostd/hostd.sock, system layout
+        self.assertEqual(container.HOST_SOCKET_PATH, '/var/lib/paperboat/user/runtime/hostd/hostd.sock')
 
 
 if __name__ == '__main__':

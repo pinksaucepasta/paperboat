@@ -164,12 +164,7 @@ class LinuxDevice(PosixDevice):
         return done
 
     # ---- switched off
-    # Never stop the machine guard's deny unit: systemd-user-sessions requires it, so stopping it also stops user
-    # sessions, which writes /run/nologin and locks every non-root login (including the harness) out of the host. It
-    # is a oneshot firewall rule with no process; a switched-off machine loses nothing by keeping it.
-    KEEP = 'paperboat-machineguard-deny.service'
-    UNITS = ('sudo -n systemctl list-units "paperboat*" --state=active,activating,reloading,deactivating --no-legend --plain '
-             '| awk \'$1 != "paperboat-machineguard-deny.service" {print "system " $1}\'')
+    UNITS = 'sudo -n systemctl list-units "paperboat*" --state=active,activating,reloading,deactivating --no-legend --plain | awk \'{print "system " $1}\''
     # this host's own processes: pb inside containers on the same runner is not this machine
     PROCESSES = ('mine=$(readlink /proc/self/ns/pid); for p in $(pgrep "^(pb$|paperboat)" 2>/dev/null); do '
                  '[ "$(sudo -n readlink /proc/$p/ns/pid 2>/dev/null)" = "$mine" ] && '
@@ -213,19 +208,19 @@ class LinuxDevice(PosixDevice):
                 '[ "$(sudo -n readlink /proc/$p/ns/pid 2>/dev/null)" = "$mine" ] && sudo -n kill -9 "$p"; done; true',
                 timeout=90).ok()
 
-    # hostd is a system unit of its own: the stable one and one per generation, beside paperboatd.service (the daemon)
-    HOSTD = ('units=$(systemctl list-units --type=service --all --no-legend --plain '
-             '"paperboat-hostd.service" "paperboat-hostd-*.service") || exit 1; for u in $(printf "%s\\n" "$units" | awk \'{print $1}\'); do '
-             'systemctl show "$u" -p Id -p ActiveState -p SubState -p MainPID | tr "\\n" " "; echo; done')
+    # the host child is a process of paperboatd.service, not a unit: `pb daemon __host` (its `worker` child is longer)
+    HOST = ('systemctl show paperboatd.service -p Id -p ActiveState -p SubState -p MainPID | tr "\\n" " "; echo; '
+            'ps -eo pid=,args= | awk \'$(NF-1)=="daemon" && $NF=="__host" {print "host " $1}\'')
 
-    def hostd_state(self):
-        out = self.sh(self.HOSTD, timeout=60).ok().stdout
-        units = [dict(word.split('=', 1) for word in line.split() if '=' in word)
-                 for line in out.splitlines() if line.startswith(('Id=', 'ActiveState=', 'MainPID=', 'SubState='))]
-        live = [int(u.get('MainPID') or 0) for u in units
-                if u.get('ActiveState') == 'active' and u.get('SubState') == 'running']
-        said = '; '.join(f'{u.get("Id")} {u.get("ActiveState")}/{u.get("SubState")} MainPID={u.get("MainPID")}' for u in units)
-        return {'pid': next((pid for pid in live if pid > 0), 0), 'detail': said or 'no paperboat-hostd unit is loaded'}
+    def host_state(self):
+        out = self.sh(self.HOST, timeout=60).ok().stdout
+        lines = out.splitlines()
+        unit = dict(word.split('=', 1) for word in (lines[0].split() if lines else []) if '=' in word)
+        hosts = [int(line.split()[1]) for line in lines[1:] if line.startswith('host ')]
+        running = unit.get('ActiveState') == 'active' and unit.get('SubState') == 'running' and int(unit.get('MainPID') or 0) > 0
+        said = (f'paperboatd.service {unit.get("ActiveState")}/{unit.get("SubState")} MainPID={unit.get("MainPID")}; '
+                f'host child pids {hosts}')
+        return {'pid': min(hosts, default=0) if running else 0, 'detail': said}
 
     def service_manager_state(self):
         """What systemd says about the daemon: dict with ActiveState, SubState, MainPID, FragmentPath."""
@@ -236,7 +231,7 @@ class LinuxDevice(PosixDevice):
     # ---- evidence
     @staticmethod
     def unit_journal_command(since):
-        """Every line of Paperboat's own services (all system units: daemon, hostd, carrier, ...), unfiltered: a keyword
+        """Every line of Paperboat's own services (paperboatd.service: the daemon and its host and sessions children), unfiltered: a keyword
         filter drops the lines that say why something failed."""
         return f'sudo -n journalctl {since} -u "paperboat*" --no-pager -o short-iso'
 
@@ -271,7 +266,7 @@ done
     def collect(self, directory, since):
         window = f'--since=@{int(since)}'
         self._collect(directory, {
-            'journal-system': f'sudo -n journalctl {window} --no-pager -o short-iso 2>&1 | grep -iE "paperboat|pb\\b|hostd|carrier|session-owner|sshd" | tail -c {LIMIT}; true',
+            'journal-system': f'sudo -n journalctl {window} --no-pager -o short-iso 2>&1 | grep -iE "paperboat|pb\\b|sshd" | tail -c {LIMIT}; true',
             'paperboat-units': self.unit_journals(window),
             'logs': pblogs.as_root(pblogs.log_files_script()),
             'renewal-state': pblogs.as_root(pblogs.renewal_state_script()),
@@ -311,9 +306,7 @@ true
                        '--hostname "$(hostname)" --json; fi', timeout=600)
 
     PURGE = r'''
-# the deny unit is disabled but never stopped: stopping it locks every non-root login out of the host (see KEEP)
-for u in $(sudo -n systemctl list-unit-files 'paperboat*' --no-legend 2>/dev/null | awk '{print $1}'); do
-  if [ "$u" = paperboat-machineguard-deny.service ]; then sudo -n systemctl disable "$u"; else sudo -n systemctl disable --now "$u"; fi; done
+for u in $(sudo -n systemctl list-unit-files 'paperboat*' --no-legend 2>/dev/null | awk '{print $1}'); do sudo -n systemctl disable --now "$u"; done
 rm -f "$HOME"/.config/systemd/user/paperboat*; sudo -n rm -f /etc/systemd/system/paperboat*
 sudo -n systemctl daemon-reload
 rm -f "$HOME/.local/bin/pb"; sudo -n rm -f /usr/local/bin/pb

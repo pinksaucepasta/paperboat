@@ -701,13 +701,3 @@ func TestServiceAsksForPolicyOnlyOnChangeWhileEventsAreHealthy(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-
-// unreachableAdmin makes paperboatd's admin socket unreachable for the test.
-func unreachableAdmin(t *testing.T) {
-	t.Helper()
-	saved := callAdmin
-	t.Cleanup(func() { callAdmin = saved })
-	callAdmin = func(context.Context, adminapi.Request) (adminapi.Response, error) {
-		return adminapi.Response{}, adminapi.ErrUnavailable
-	}
-}

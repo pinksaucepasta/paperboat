@@ -117,6 +117,16 @@ type Enrollment struct {
 	MachinePublicKey string `json:"machine_public_key"`
 }
 
+// NotKeptError is an enrollment the host child ended without keeping the recipe session: it failed before signing
+// in with it, or put the previous sign-in back because nothing reached the server (Refused: the server refused to add
+// this machine, recipe_machine_exists for one). Bind then revokes the session. Message is the sentence pb pair shows.
+type NotKeptError struct {
+	Message string
+	Refused bool
+}
+
+func (e *NotKeptError) Error() string { return e.Message }
+
 // Deps is what paperboatd gives Run. ControlURL comes from root/install.json only.
 type Deps struct {
 	ControlURL string
@@ -132,8 +142,9 @@ type Deps struct {
 	// MachineProof runs `pb daemon __userdir machine-proof` as the login user with digest on stdin and returns its
 	// stdout (P2 wires it to supervisor.Platform.RunUserDir; the helper calls UserSideMachineProof).
 	MachineProof func(ctx context.Context, digest []byte) ([]byte, error)
-	// BindOwner records the recipe's account as the machine's owner before the host child enrolls (paperboatd's
-	// bind-owner on Windows; nil where managed SSH needs no owner). The account comes from root's own recipe session.
+	// BindOwner records the recipe's account as the machine's owner once the host child enrolled it (paperboatd's
+	// bind-owner on Windows; nil where managed SSH needs no owner): pinning another account removes the previous one's
+	// managed SSH CAs, so a pairing that fails changes nothing there. The account comes from root's own recipe session.
 	BindOwner func(ctx context.Context, accountID string) error
 	// Interval, EventGap and ProofTimeout override DefaultInterval, DefaultEventGap and DefaultProofTimeout (tests).
 	Interval     time.Duration
@@ -293,13 +304,19 @@ func (s *Service) Bind(ctx context.Context, token string) error {
 	if err != nil {
 		return fmt.Errorf("start pairing from the recipe: %w", err)
 	}
-	if s.deps.BindOwner != nil {
-		if err := s.deps.BindOwner(ctx, session.AccountID); err != nil {
-			return fmt.Errorf("trust the recipe's account for managed SSH: %w", err)
-		}
-	}
 	enrolled, err := s.deps.Enroll(ctx, EnrollRequest{Session: session.TokenSet, RecipeKey: key})
 	if err != nil {
+		var notKept *NotKeptError
+		if !errors.As(err, &notKept) {
+			// The host child may hold the session as this computer's sign-in (setup may have reached the server).
+			return fmt.Errorf("pair this machine from the recipe: %w", err)
+		}
+		if revokeErr := s.revoke(ctx, session.RefreshToken); revokeErr != nil {
+			s.deps.Log("recipe bind: revoking the unused recipe session failed; it expires on its own", "error", revokeErr)
+		}
+		if notKept.Refused {
+			return notKept // the server's own refusal, as pb pair shows it
+		}
 		return fmt.Errorf("pair this machine from the recipe: %w", err)
 	}
 	identityKey, err := decodePublicKey(enrolled.IdentityPublicKey)
@@ -312,6 +329,11 @@ func (s *Service) Bind(ctx context.Context, token string) error {
 	}
 	if reported, err := decodeKey32(enrolled.MachinePublicKey); err != nil || !bytes.Equal(reported, machinePublic) {
 		return errors.New("pairing from the recipe reported another recipe machine key; the binding was not written")
+	}
+	if s.deps.BindOwner != nil {
+		if err := s.deps.BindOwner(ctx, session.AccountID); err != nil {
+			return fmt.Errorf("trust the recipe's account for managed SSH; run the same pb pair again: %w", err)
+		}
 	}
 	binding := Binding{TokenID: key.TokenID, PrivateKey: key.PrivateKey, Machine: key.Machine, MachineID: enrolled.MachineID, IdentityPublicKey: identityKey}
 	s.mu.Lock()
@@ -328,15 +350,14 @@ func (s *Service) Bind(ctx context.Context, token string) error {
 // startSession exchanges the token for a recipe session over root's own TLS client (the token's secret never leaves
 // this process; only its id and derived auth go to the control plane).
 func (s *Service) startSession(ctx context.Context, token recipe.Token) (clientapi.RecipeSession, error) {
-	endpoint, err := endpointURL(s.deps.ControlURL)
+	base, client, err := s.controlClient()
 	if err != nil {
 		return clientapi.RecipeSession{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	host, _ := os.Hostname()
-	client := &http.Client{Transport: s.deps.Transport, Timeout: requestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	started, err := api.StartRecipeSession(ctx, strings.TrimSuffix(endpoint, Path), token, "Recipe on "+firstNonEmpty(host, runtime.GOOS), deviceType(), runtime.GOOS, client)
+	started, err := api.StartRecipeSession(ctx, base, token, "Recipe on "+firstNonEmpty(host, runtime.GOOS), deviceType(), runtime.GOOS, client)
 	if err != nil {
 		return clientapi.RecipeSession{}, err
 	}
@@ -345,6 +366,27 @@ func (s *Service) startSession(ctx context.Context, token recipe.Token) (clienta
 		return clientapi.RecipeSession{}, errors.New("the server returned an invalid session for the recipe")
 	}
 	return started, nil
+}
+
+// revoke ends a recipe session nobody keeps, with its own bound: the pairing's deadline may have run out.
+func (s *Service) revoke(ctx context.Context, refreshToken string) error {
+	base, client, err := s.controlClient()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), requestTimeout)
+	defer cancel()
+	return api.RevokeToken(ctx, base, refreshToken, client)
+}
+
+// controlClient is the control plane's base URL and root's own TLS client for it, which follows no redirect.
+func (s *Service) controlClient() (string, *http.Client, error) {
+	endpoint, err := endpointURL(s.deps.ControlURL)
+	if err != nil {
+		return "", nil, err
+	}
+	client := &http.Client{Transport: s.deps.Transport, Timeout: requestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return strings.TrimSuffix(endpoint, Path), client, nil
 }
 
 // deviceType is how the control plane lists this machine (cmd/pb recipeDeviceType; root has no display).

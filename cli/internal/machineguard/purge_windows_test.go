@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 )
 
 func selfSignedRootDER(t *testing.T, commonName string) []byte {
@@ -72,5 +74,25 @@ func TestRemoveEmptyDirectoryKeepsSharedContent(t *testing.T) {
 	}
 	if err := removeEmptyDirectory(filepath.Join(root, "absent")); err != nil {
 		t.Fatalf("absent directory: %v", err)
+	}
+}
+
+// pb uninstall's guard purge on a computer where everything is already gone succeeds, twice, and changes nothing:
+// WFP filters, LocalMachine roots and state are absent. Elevated only, and never where Paperboat is installed (it
+// would purge that installation's guard).
+func TestPurgeWindowsSucceedsWhenEverythingIsGone(t *testing.T) {
+	if !elevation.IsCurrentProcessElevated() {
+		t.Skip("the purge needs an elevated administrator")
+	}
+	if _, err := os.Lstat(filepath.Dir(DefaultStateDir)); !os.IsNotExist(err) {
+		t.Skipf("Paperboat is installed here (%s): its guard is not this test's to purge", filepath.Dir(DefaultStateDir))
+	}
+	for run := 1; run <= 2; run++ {
+		if err := Purge(t.Context()); err != nil {
+			t.Fatalf("purge %d: %v", run, err)
+		}
+		if _, err := os.Lstat(DefaultStateDir); !os.IsNotExist(err) {
+			t.Fatalf("purge %d left %s: %v", run, DefaultStateDir, err)
+		}
 	}
 }

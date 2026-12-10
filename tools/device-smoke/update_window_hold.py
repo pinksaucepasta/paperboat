@@ -10,8 +10,8 @@ about to be: the row first waits up to --wait-latest for `pb update check` to re
          trigger), the OFFICIAL install stays on A until 1 min before the window. Then a successful same-version
          `pb update --from` makes it custom, and it stays on A past the window too (a supplied build never updates itself).
   missed (AU3) the window is set 2 min ahead and the updater is frozen across it, as on a machine asleep at its window,
-         for at most ~150 s: under the unit's 300 s watchdog, so the same process wakes (its pid is checked; a watchdog
-         restart would only prove the startup catch-up). Windows has no freeze: the service is stopped and started,
+         for at most ~150 s, so the same process wakes (its pid is checked; a restart by the service manager would only
+         prove the startup catch-up). The updater is paperboatd, the one service. Windows has no freeze: the service is stopped and started,
          which proves the catch-up of a cold start (reported as such). B is installed and its activation completes.
 The original settings are restored when the machine is still official (hold leaves a custom install behind); after a
 failure that left it on A, automatic updates stay off (the next run turns them on with its own window).
@@ -57,12 +57,12 @@ def version():
 
 
 def updater_pid():
-    """The main pid of this machine's updater (systemd unit or launchd job)."""
+    """The main pid of this machine's paperboatd, which runs the updater (systemd unit or launchd job)."""
     if shutil.which('systemctl'):
-        out = subprocess.run(['systemctl', 'show', '-p', 'MainPID', '--value', 'paperboat-updated.service'],
+        out = subprocess.run(['systemctl', 'show', '-p', 'MainPID', '--value', 'paperboatd.service'],
                              capture_output=True, text=True, timeout=30).stdout.strip()
     else:
-        out = subprocess.run(['sudo', '-n', 'launchctl', 'print', 'system/com.pinksaucepasta.paperboat.updated'],
+        out = subprocess.run(['sudo', '-n', 'launchctl', 'print', 'system/com.pinksaucepasta.paperboatd'],
                              capture_output=True, text=True, timeout=30).stdout
         out = next((line.split('=', 1)[1].strip() for line in out.splitlines() if line.strip().startswith('pid =')), '')
     assert out.isdigit() and out != '0', 'no running updater'
@@ -70,22 +70,22 @@ def updater_pid():
 
 
 def updater(action, pid=None):
-    """Restart, freeze or wake the signed update service of this machine (sudo on Unix; Windows: the service).
+    """Restart, freeze or wake paperboatd, which runs this machine's signed updates (sudo on Unix; Windows: the Paperboat service).
     freeze returns the frozen pid; wake takes it."""
     device = winhost.device()
     if device:
-        script = {'restart': "Restart-Service -Name 'PaperboatUpdated*' -Force",
-                  'freeze': "Stop-Service -Name 'PaperboatUpdated*' -Force",
+        script = {'restart': "Restart-Service -Name 'Paperboat' -Force",
+                  'freeze': "Stop-Service -Name 'Paperboat' -Force",
                   # a service something else started again while "asleep" would hide the missed window: say so
-                  'wake': "if((Get-Service -Name 'PaperboatUpdated*').Status -ne 'Stopped'){throw 'the updater was started while it should sleep'};"
-                          "Start-Service -Name 'PaperboatUpdated*'"}[action]
+                  'wake': "if((Get-Service -Name 'Paperboat').Status -ne 'Stopped'){throw 'the updater was started while it should sleep'};"
+                          "Start-Service -Name 'Paperboat'"}[action]
         device.ps('updater ' + action, script, timeout=120)
         return None
     if action == 'restart':
         if shutil.which('systemctl'):
-            command = ['sudo', '-n', 'systemctl', 'restart', 'paperboat-updated.service']
+            command = ['sudo', '-n', 'systemctl', 'restart', 'paperboatd.service']
         else:
-            command = ['sudo', '-n', 'launchctl', 'kickstart', '-k', 'system/com.pinksaucepasta.paperboat.updated']
+            command = ['sudo', '-n', 'launchctl', 'kickstart', '-k', 'system/com.pinksaucepasta.paperboatd']
         subprocess.run(command, check=True, capture_output=True, text=True, timeout=120)
         return
     if action == 'freeze':
@@ -152,8 +152,8 @@ def missed(installed, latest, samples):
         if frozen or winhost.device():
             updater('wake', frozen)
     woke = u.clock.now()
-    if frozen:  # the same process woke: a watchdog restart in between would prove only the startup catch-up
-        assert updater_pid() == frozen, 'the updater was restarted while frozen (watchdog?): not a wake from sleep'
+    if frozen:  # the same process woke: a restart in between would prove only the startup catch-up
+        assert updater_pid() == frozen, 'paperboatd was restarted while frozen: not a wake from sleep'
     else:
         samples.append({'at': woke.isoformat(timespec='seconds'), 'phase': 'Windows: cold start of the stopped service'})
     u.wait_until(woke + datetime.timedelta(seconds=u.READY_SECONDS + u.ACTIVATION_SECONDS),

@@ -44,7 +44,6 @@ func cleanupHistoricalTrustExcept(ctx context.Context, cfg Config, activePEM []b
 }
 
 func InstallUserTrust(context.Context, []byte) error { return nil }
-func RemoveUserTrust(context.Context, []byte) error  { return nil }
 func CleanupUserTrust(context.Context) error         { return nil }
 
 func addWindowsRootToStore(certificate *x509.Certificate, storeLocation uintptr, storeName string) error {

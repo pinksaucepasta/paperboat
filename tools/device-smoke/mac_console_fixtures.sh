@@ -9,12 +9,12 @@
 #   files-up [PEER] no PEER: print SELF_ID SELF_ALIAS OFFLINE_ID FILE_NAME FILE_CONTENT FILE_PATH; the fixture file
 #                   stays in ~/.pb-console-fixtures/ (send it from a peer: pb send FILE --to SELF_ALIAS).
 #                   PEER (alias): send the fixture from this Mac to PEER and also print ONLINE_ID=<peer id>.
-#   restart-runtime kickstart the carrier launchd daemon (Linux: systemctl restart "paperboat-carrier-*.service")
+#   restart-runtime kickstart the paperboatd launchd daemon (Linux: systemctl restart paperboatd.service)
 set -uo pipefail
 export PATH="/opt/homebrew/opt/python@3.12/libexec/bin:/opt/homebrew/bin:$PATH"
 PB=/usr/local/bin/pb
 D=$HOME/.pb-console-fixtures; mkdir -p "$D"
-CARRIER_PREFIX=com.pinksaucepasta.paperboat.carrier
+DAEMON_LABEL=com.pinksaucepasta.paperboatd
 PORT_P=8080 PORT_T=45992
 
 jf() { python3 -c 'import json,sys;d=json.loads(sys.stdin.read());d=d.get("data",d);print(eval(sys.argv[1],{},{"d":d}))' "$1"; }
@@ -70,8 +70,7 @@ files-up)
   echo "SELF_ID=$self"; echo "SELF_ALIAS=$alias"; echo "OFFLINE_ID=$off"
   echo "FILE_NAME=$name"; echo "FILE_CONTENT=$content"; echo "FILE_PATH=$D/$name" ;;
 restart-runtime)
-  label=$(sudo -n launchctl list | awk -v p="$CARRIER_PREFIX" 'index($3,p)==1{print $3; exit}')
-  [ -n "$label" ] || { echo "FAIL no carrier launchd daemon ($CARRIER_PREFIX*)" >&2; exit 1; }
-  sudo -n launchctl kickstart -k "system/$label" && echo "RESTARTED=$label" ;;
+  sudo -n launchctl print "system/$DAEMON_LABEL" >/dev/null 2>&1 || { echo "FAIL no paperboatd launchd daemon ($DAEMON_LABEL)" >&2; exit 1; }
+  sudo -n launchctl kickstart -k "system/$DAEMON_LABEL" && echo "RESTARTED=$DAEMON_LABEL" ;;
 *) echo "usage: $0 preview-up|preview-down|tunnel-up|tunnel-down|files-up [PEER]|restart-runtime" >&2; exit 2 ;;
 esac

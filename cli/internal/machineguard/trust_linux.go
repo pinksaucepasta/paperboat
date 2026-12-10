@@ -3,7 +3,6 @@
 package machineguard
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -14,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -176,88 +174,8 @@ func InstallUserTrust(ctx context.Context, certificatePEM []byte) error {
 	return installLinuxUserTrust(ctx, certificatePEM, runNSSCommand)
 }
 
-func RemoveUserTrust(ctx context.Context, certificatePEM []byte) error {
-	return removeLinuxUserTrust(ctx, certificatePEM, runNSSCommand)
-}
-
 func CleanupUserTrust(ctx context.Context) error {
 	return cleanupLinuxUserTrust(ctx, runNSSCommand)
-}
-
-func ensureLocalTrustTools(ctx context.Context) error {
-	if _, err := exec.LookPath("certutil"); err == nil {
-		return nil
-	}
-	if os.Geteuid() != 0 {
-		return errors.New("installing Linux NSS certificate tools requires the privileged Paperboat installer")
-	}
-	distro, likes, err := linuxDistributionIDs()
-	if err != nil {
-		return err
-	}
-	ids := append([]string{distro}, likes...)
-	var command string
-	var args []string
-	for _, id := range ids {
-		switch strings.ToLower(id) {
-		case "debian", "ubuntu", "linuxmint", "pop", "raspbian":
-			command, args = "apt-get", []string{"install", "-y", "--no-upgrade", "--no-install-recommends", "libnss3-tools"}
-		case "fedora", "rhel", "centos", "rocky", "almalinux", "amazon":
-			command, args = "dnf", []string{"install", "-y", "nss-tools"}
-		case "opensuse", "opensuse-leap", "opensuse-tumbleweed", "sles":
-			command, args = "zypper", []string{"--non-interactive", "install", "mozilla-nss-tools"}
-		case "arch", "archlinux", "manjaro":
-			command, args = "pacman", []string{"--noconfirm", "--needed", "-S", "nss"}
-		}
-		if command != "" {
-			break
-		}
-	}
-	if command == "" {
-		return fmt.Errorf("Linux browser trust requires NSS certutil; automatic prerequisite installation is unsupported for distribution %q", distro)
-	}
-	if _, err = exec.LookPath(command); err != nil {
-		return fmt.Errorf("Linux browser trust requires NSS certutil; package manager %q is unavailable", command)
-	}
-	output, err := exec.CommandContext(ctx, command, args...).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("install Linux NSS browser trust tools: %w: %s", err, trimTrustCommandOutput(output))
-	}
-	if _, err = exec.LookPath("certutil"); err != nil {
-		return errors.New("NSS certificate tools installed without the certutil executable")
-	}
-	return nil
-}
-
-func linuxDistributionIDs() (string, []string, error) {
-	file, err := os.Open("/etc/os-release")
-	if err != nil {
-		return "", nil, fmt.Errorf("read Linux distribution metadata for NSS tools: %w", err)
-	}
-	defer file.Close()
-	values := map[string]string{}
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		key, value, ok := strings.Cut(line, "=")
-		if !ok || key != "ID" && key != "ID_LIKE" {
-			continue
-		}
-		value = strings.TrimSpace(value)
-		if unquoted, decodeErr := strconv.Unquote(value); decodeErr == nil {
-			value = unquoted
-		} else {
-			value = strings.Trim(value, "\"'")
-		}
-		values[key] = value
-	}
-	if err = scanner.Err(); err != nil {
-		return "", nil, err
-	}
-	if values["ID"] == "" {
-		return "", nil, errors.New("Linux distribution metadata has no ID")
-	}
-	return values["ID"], strings.Fields(values["ID_LIKE"]), nil
 }
 
 // NSS output consists of public certificate metadata, but its size and runtime

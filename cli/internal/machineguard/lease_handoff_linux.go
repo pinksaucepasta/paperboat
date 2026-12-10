@@ -8,16 +8,18 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/sys/unix"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
-// A replaced guard (every pb update) must not drop the listeners it holds. Each machine lease's listening socket
-// is kept in systemd's descriptor store (FileDescriptorStore in the guard unit): the next guard process inherits
-// it with LISTEN_FDS, and the nft rules stay in the kernel, so connects keep queueing in the socket's backlog
-// while no guard runs. The daemons reconnect and re-acquire; the new guard hands them the inherited socket.
+// A replaced paperboatd (every pb update, every restart) must not drop the listeners its guard holds. Each machine
+// lease's listening socket is kept in systemd's descriptor store (FileDescriptorStoreMax in paperboatd.service): the
+// next paperboatd inherits it with LISTEN_FDS, and the nft rules stay in the kernel, so connects keep queueing in
+// the socket's backlog while no guard runs. The daemons reconnect and re-acquire; the new guard hands them the
+// inherited socket.
 
 // leaseHandoff is true where a replaced guard keeps its leases (Linux under systemd).
 func leaseHandoff() bool { return os.Getenv("NOTIFY_SOCKET") != "" }
@@ -158,10 +160,34 @@ func (g *guardServer) restoreGateway(file *os.File, name string) {
 	g.leases[gatewayRouteKey(key, inheritedGatewayKey)] = &guardedLease{hostname: splitdns.BrowserGatewayHostname, ip: splitdns.BrowserGatewayIP, port: port, uid: "0", listener: &gatewayRoute{gateway: gateway}}
 }
 
-// restoreInherited rebuilds the leases and gateway ports whose sockets the previous guard stored
-// (sd_listen_fds); each has no owner until its daemon re-acquires it.
-func (g *guardServer) restoreInherited() {
+// adopted holds the sockets systemd handed this process (AdoptInherited) until a guard rebuilds them.
+var adopted struct {
+	sync.Mutex
+	files []*os.File
+	names []string
+}
+
+// AdoptInherited takes the sockets the previous paperboatd left in systemd's descriptor store (sd_listen_fds) and
+// makes them close-on-exec. paperboatd calls it before anything else: systemd passes them inheritable, and a child
+// started before the guard runs (the sessions or host child, as the login user) must never hold a protected socket.
+func AdoptInherited() {
 	files, names := inheritedDescriptors()
+	if len(files) == 0 {
+		return
+	}
+	adopted.Lock()
+	defer adopted.Unlock()
+	adopted.files, adopted.names = files, names
+}
+
+// restoreInherited rebuilds the leases and gateway ports whose sockets the previous paperboatd stored; each has
+// no owner until its daemon re-acquires it. Only the first guard of a process gets them.
+func (g *guardServer) restoreInherited() {
+	AdoptInherited() // a no-op once paperboatd took them
+	adopted.Lock()
+	files, names := adopted.files, adopted.names
+	adopted.files, adopted.names = nil, nil
+	adopted.Unlock()
 	g.restoreFrom(files, names)
 }
 

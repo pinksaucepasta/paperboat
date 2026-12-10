@@ -18,21 +18,6 @@ import (
 	"strings"
 )
 
-func cleanupHistoricalTrust(ctx context.Context, cfg Config) error {
-	roots, err := uninstallRoots(cfg.StateDir)
-	if err != nil {
-		return err
-	}
-	if err := cleanupDarwinOwnedTrust(ctx, cfg, roots); err != nil {
-		return err
-	}
-	return removeBrowserDomainSelection(cfg.StateDir)
-}
-
-func cleanupDarwinOwnedTrust(ctx context.Context, cfg Config, roots []ownedRoot) error {
-	return cleanupDarwinTrustEntries(ctx, cfg, roots, roots, true)
-}
-
 func runDarwinTrustRemoval(ctx context.Context, name string, args ...string) ([]byte, error) {
 	if len(args) > 0 && args[0] == "find-certificate" {
 		command := exec.CommandContext(ctx, name, args...)

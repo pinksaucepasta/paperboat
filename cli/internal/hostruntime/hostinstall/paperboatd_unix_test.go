@@ -75,10 +75,11 @@ func testHost(t *testing.T, platform string) (unixHost, *[]string) {
 			commands = append(commands, strings.Join(append([]string{name}, args...), " "))
 			return nil
 		},
-		ready:     func(context.Context) error { return nil },
-		processes: func(context.Context, string, int) ([]int, error) { return nil, nil },
-		signal:    func(int, syscall.Signal) error { return errors.New("no such process") },
-		stopWait:  time.Second,
+		ready:           func(context.Context) error { return nil },
+		launchdDisabled: func(context.Context) bool { return false },
+		processes:       func(context.Context, string, int) ([]int, error) { return nil, nil },
+		signal:          func(int, syscall.Signal) error { return errors.New("no such process") },
+		stopWait:        time.Second,
 	}
 	return h, &commands
 }
@@ -138,6 +139,10 @@ func TestDecodeServiceRequestValidates(t *testing.T) {
 	if _, err := DecodeServiceRequest(strings.NewReader(good)); err != nil {
 		t.Fatal(err)
 	}
+	withPath := strings.Replace(good, `"source":`, `"path":"/home/alice/bin:/usr/bin","source":`, 1)
+	if request, err := DecodeServiceRequest(strings.NewReader(withPath)); err != nil || request.Path != "/home/alice/bin:/usr/bin" {
+		t.Fatalf("request with PATH: %+v %v", request, err)
+	}
 	other := strings.Replace(good, runtime.GOARCH, map[string]string{"amd64": "arm64", "arm64": "amd64"}[runtime.GOARCH], 1)
 	for name, body := range map[string]string{
 		"relative executable": `{"executable":"pb","control_url":"https://x.example"}`,
@@ -147,6 +152,8 @@ func TestDecodeServiceRequestValidates(t *testing.T) {
 		"too large":           `{"executable":"/tmp/pb","control_url":"https://x.example","version":"` + strings.Repeat("a", MaxServiceRequest) + `"}`,
 		"no source":           `{"executable":"/tmp/pb","control_url":"https://pprbt.example"}`,
 		"other architecture":  other,
+		"multi-line PATH":     strings.Replace(good, `"source":`, `"path":"/usr/bin\nX=1","source":`, 1),
+		"PATH too long":       strings.Replace(good, `"source":`, `"path":"/`+strings.Repeat("a", maxRecordedPath)+`","source":`, 1),
 	} {
 		if _, err := DecodeServiceRequest(strings.NewReader(body)); !errors.Is(err, ErrInvalidRequest) {
 			t.Errorf("%s: %v", name, err)
@@ -159,7 +166,7 @@ func TestDecodeServiceRequestValidates(t *testing.T) {
 
 func TestInstallWritesOneUnitTheRecordAndStartsIt(t *testing.T) {
 	h, commands := testHost(t, "linux")
-	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "2026.12.9"}}
+	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "2026.12.9"}, Path: "/home/alice/bin:/usr/bin"}
 	if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +185,7 @@ func TestInstallWritesOneUnitTheRecordAndStartsIt(t *testing.T) {
 	if err := json.Unmarshal(data, &record); err != nil {
 		t.Fatal(err)
 	}
-	if record.LoginUser != "alice" || record.UID != 1000 || record.GID != 1000 || record.Home != "/home/alice" || record.ControlURL != "https://pprbt.example" || record.Version != "2026.12.9" {
+	if record.LoginUser != "alice" || record.UID != 1000 || record.GID != 1000 || record.Home != "/home/alice" || record.ControlURL != "https://pprbt.example" || record.Version != "2026.12.9" || record.Path != "/home/alice/bin:/usr/bin" {
 		t.Fatalf("install record: %+v", record)
 	}
 	if info, err := os.Stat(statedir.InstallFile()); err != nil || info.Mode().Perm() != 0o600 {
@@ -198,17 +205,25 @@ func TestInstallWritesOneUnitTheRecordAndStartsIt(t *testing.T) {
 
 func TestReinstallKeepsTheRecordedLoginUser(t *testing.T) {
 	h, _ := testHost(t, "linux")
-	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
+	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}, Path: "/home/alice/bin"}
 	if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
 		t.Fatal(err)
 	}
-	request.Source.Version = "2"
+	request.Source.Version, request.Path = "2", "/root/bin"
 	if err := h.install(context.Background(), request, LoginUser{Name: "root", UID: 0, GID: 0, Home: "/root"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(statedir.InstallFile())
-	if !strings.Contains(string(data), `"login_user": "alice"`) || !strings.Contains(string(data), `"version": "2"`) {
-		t.Fatalf("reinstall changed the login user or kept the old version: %s", data)
+	if !strings.Contains(string(data), `"login_user": "alice"`) || !strings.Contains(string(data), `"version": "2"`) || !strings.Contains(string(data), `"path": "/home/alice/bin"`) {
+		t.Fatalf("reinstall by another account changed the login user or their PATH, or kept the old version: %s", data)
+	}
+	// The login user's own reinstall records their PATH now.
+	request.Source.Version, request.Path = "3", "/home/alice/.cargo/bin"
+	if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(statedir.InstallFile()); !strings.Contains(string(data), `"path": "/home/alice/.cargo/bin"`) {
+		t.Fatalf("the login user's reinstall kept the old PATH: %s", data)
 	}
 }
 
@@ -269,6 +284,53 @@ func TestDarwinInstallBootstrapsTheLaunchDaemon(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(h.unitPath); !strings.Contains(string(data), "<key>AbandonProcessGroup</key>") {
 		t.Fatalf("plist: %s", data)
+	}
+}
+
+// S10/P1 (e2e update matrix): `pb install` over an installation the owner disabled (systemctl disable, launchctl
+// disable) replaces the binary and restarts paperboatd but leaves it disabled, also when the reinstall fails and the
+// previous service is started again; over an enabled one, and on a first install, it enables as before.
+func TestReinstallKeepsTheOwnersDisable(t *testing.T) {
+	for _, test := range []struct {
+		platform  string
+		disabled  bool
+		ready     bool
+		enables   bool
+		redisable bool
+	}{
+		{"linux", true, true, false, false}, {"linux", true, false, false, false}, {"linux", false, true, true, false},
+		{"darwin", true, true, true, true}, {"darwin", true, false, true, true}, {"darwin", false, true, true, false},
+	} {
+		h, commands := testHost(t, test.platform)
+		request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
+		if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
+			t.Fatal(err)
+		}
+		run := h.run
+		h.run = func(ctx context.Context, name string, args ...string) error {
+			if strings.Join(args, " ") == "is-enabled --quiet paperboatd.service" && test.disabled {
+				return errors.New("exit status 1")
+			}
+			return run(ctx, name, args...)
+		}
+		h.launchdDisabled = func(context.Context) bool { return test.disabled }
+		if !test.ready {
+			h.ready = func(context.Context) error { return errors.New("not ready") }
+			h.readyWait = 50 * time.Millisecond
+		}
+		*commands = nil
+		request.Source.Version = "2"
+		if err := h.install(context.Background(), request, loginAccount, nil); (err == nil) != test.ready {
+			t.Fatalf("%+v: reinstall: %v", test, err)
+		}
+		joined := strings.Join(*commands, "|")
+		restart := map[string]string{"linux": "systemctl restart paperboatd.service", "darwin": "/bin/launchctl bootstrap system " + h.unitPath}[test.platform]
+		enable := map[string]string{"linux": "systemctl enable paperboatd.service", "darwin": "/bin/launchctl enable system/com.pinksaucepasta.paperboatd"}[test.platform]
+		last := (*commands)[len(*commands)-1]
+		if strings.Contains(joined, enable) != test.enables || !strings.Contains(joined, restart) ||
+			(last == "/bin/launchctl disable system/com.pinksaucepasta.paperboatd") != test.redisable {
+			t.Fatalf("%+v: commands %q", test, *commands)
+		}
 	}
 }
 

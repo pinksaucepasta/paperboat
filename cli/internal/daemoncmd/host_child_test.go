@@ -81,6 +81,33 @@ func TestHostChildReportsAPartThatDoesNotStop(t *testing.T) {
 	}
 }
 
+// paperboatd restarting the host child (pb pair, set-user) closes the supervisor pipe: EOF is its designed stop
+// (contract A1), so the child exits cleanly instead of reporting a failure the user sees as "could not finish the
+// command" (container e2e, 2026-12-10). A read that fails is still a failure.
+func TestHostChildSupervisorEOFIsACleanStop(t *testing.T) {
+	hostd := func(ctx context.Context) error { <-ctx.Done(); return errors.New("hostd was stopped while it served") }
+	pipe := func(readErr error) hostComponent {
+		return hostComponent{name: "supervisor pipe", run: func(ctx context.Context) error {
+			return runSupervisorPipe(ctx, readFailingPipe{readErr}, func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() })
+		}}
+	}
+	if err := runHostComponents(t.Context(), time.Second, []hostComponent{{name: "hostd", run: hostd}, pipe(io.EOF)}); err != nil {
+		t.Fatalf("EOF from paperboatd: err = %v, want a clean stop", err)
+	}
+	broken := errors.New("connection reset")
+	err := runHostComponents(t.Context(), time.Second, []hostComponent{{name: "hostd", run: hostd}, pipe(broken)})
+	var ended *hostComponentError
+	if !errors.Is(err, broken) || !errors.As(err, &ended) || ended.name != "supervisor pipe" {
+		t.Fatalf("failed read: err = %v, want the supervisor pipe failure", err)
+	}
+}
+
+type readFailingPipe struct{ err error }
+
+func (p readFailingPipe) Read([]byte) (int, error)  { return 0, p.err }
+func (readFailingPipe) Write(b []byte) (int, error) { return len(b), nil }
+func (readFailingPipe) Close() error                { return nil }
+
 // The supervisor pipe (contract A1): "ready\n" only once the work socket listens; EOF from paperboatd ends the child.
 func TestHostChildSupervisorPipeReadyThenEOF(t *testing.T) {
 	childEnd, parentEnd, err := os.Pipe()

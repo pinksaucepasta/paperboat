@@ -13,6 +13,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 )
 
+// UserUmask does nothing on Windows: there is no umask; a child's files take their folder's inherited ACL.
+func UserUmask() {}
+
 func prepareSessionsEndpoint(d sessionowner.Descriptor) error {
 	return sessionowner.PrepareNativeEndpoint(d)
 }

@@ -12,7 +12,7 @@ from e2e.platforms.macos import MacDevice
 from e2e.platforms.windows import WindowsDevice
 
 WIN_DIR = 'C:\\ProgramData\\Paperboat'
-WIN_LOG = WIN_DIR + '\\PaperboatHostd-u6eb615392139b750057e2e0b-b8e950d46580abf5ecc0ae9dd055f268-startup-error.log'
+WIN_LOG = WIN_DIR + '\\Paperboat-u6eb615392139b750057e2e0b-b8e950d46580abf5ecc0ae9dd055f268-startup-error.log'
 
 
 def answer(stdout, code=0):
@@ -50,15 +50,15 @@ class Windows(unittest.TestCase):
         self.assertEqual(ignored, [WIN_LOG])  # the line `ignored plain log: <path>` is written from it (fixtures/devices.py)
 
     def test_the_same_directory_with_a_state_or_config_file_still_fails(self):
-        for other in ('\\users.db', '\\config.json', '\\state\\instance', '\\hostd.toml'):
+        for other in ('\\users.db', '\\config.json', '\\state\\instance', '\\paperboatd.toml'):
             left, ignored = self.left(f'state {WIN_DIR}\n', WIN_LOG + f'\n{WIN_DIR}{other}\n')
             self.assertEqual(left, [f'state {WIN_DIR}'], other)
             self.assertEqual(ignored, [], other)
 
     def test_a_service_process_or_other_directory_beside_a_log_still_fails(self):
-        probe = f'state {WIN_DIR}\nunit PaperboatHostd Running\nprocess 12 pb\n'
+        probe = f'state {WIN_DIR}\nunit Paperboat Running\nprocess 12 pb\n'
         left, ignored = self.left(probe, WIN_LOG + '\n')
-        self.assertEqual(left, ['unit PaperboatHostd Running', 'process 12 pb'])  # the log directory alone is excused
+        self.assertEqual(left, ['unit Paperboat Running', 'process 12 pb'])  # the log directory alone is excused
         self.assertEqual(ignored, [WIN_LOG])
 
     def test_what_cannot_be_shown_is_not_excused(self):
@@ -73,12 +73,12 @@ class Windows(unittest.TestCase):
 
 class Posix(unittest.TestCase):
     def check(self, cls, state):
-        log = f'{state}/hostd.log'
+        log = f'{state}/paperboatd.log'
         d = device(cls, f'state {state}\n', log + '\n')
         self.assertEqual((d.leftovers(), d.ignored), ([], [log]))
-        d = device(cls, f'state {state}\nunit /etc/systemd/system/paperboat-hostd.service\n', log + '\n')
-        self.assertEqual(d.leftovers(), ['unit /etc/systemd/system/paperboat-hostd.service'])
-        for other in ('state.json', 'identity', 'config.toml', 'hostd.log.d/key'):
+        d = device(cls, f'state {state}\nunit /etc/systemd/system/paperboatd.service\n', log + '\n')
+        self.assertEqual(d.leftovers(), ['unit /etc/systemd/system/paperboatd.service'])
+        for other in ('state.json', 'identity', 'config.toml', 'paperboatd.log.d/key'):
             d = device(cls, f'state {state}\n', f'{log}\n{state}/{other}\n')
             self.assertEqual(d.leftovers(), [f'state {state}'], other)
             self.assertEqual(d.ignored, [], other)
@@ -97,10 +97,10 @@ class Posix(unittest.TestCase):
             self.assertEqual(d.leftovers(), ['state /var/lib/paperboat'])
 
     def test_a_container_with_only_logs_inside(self):
-        d = device(ContainerDevice, 'state /var/lib/paperboat 3 entries\nprocess 7 pb\n', '/var/lib/paperboat/hostd.log\n')
+        d = device(ContainerDevice, 'state /var/lib/paperboat 3 entries\nprocess 7 pb\n', '/var/lib/paperboat/paperboatd.log\n')
         self.assertEqual(d.installed_leftovers(), ['process 7 pb'])
-        self.assertEqual(d.ignored, ['/var/lib/paperboat/hostd.log'])
-        d = device(ContainerDevice, 'state /etc/paperboat 2 entries\n', '/etc/paperboat/hostd.log\n/etc/paperboat/identity\n')
+        self.assertEqual(d.ignored, ['/var/lib/paperboat/paperboatd.log'])
+        d = device(ContainerDevice, 'state /etc/paperboat 2 entries\n', '/etc/paperboat/paperboatd.log\n/etc/paperboat/identity\n')
         self.assertEqual(d.installed_leftovers(), ['state /etc/paperboat 2 entries'])
 
 
@@ -109,7 +109,7 @@ class Names(unittest.TestCase):
         for name in ('/x/a.log', '/x/a.LOG', '/x/a.log.1', '/x/a.log.gz', 'C:\\p\\a-startup-error.log', '/x/crash.dmp'):
             self.assertTrue(base.is_plain_log(name), name)
         for name in ('/x/a.logic', '/x/log', '/x/config.json', '/x/state.db', '/x/identity', '/x/a.log.d/key', 'link:/x/a.log',
-                     '/x/a.log.conf', 'C:\\p\\hostd.toml'):
+                     '/x/a.log.conf', 'C:\\p\\paperboatd.toml'):
             self.assertFalse(base.is_plain_log(name), name)
 
 

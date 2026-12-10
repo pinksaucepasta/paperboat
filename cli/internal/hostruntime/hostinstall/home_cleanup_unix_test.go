@@ -154,3 +154,24 @@ func TestUninstallCleansTheHomeBeforeRemovingTheBinaryAndRemovesOnlyOurManuals(t
 		t.Fatalf("another program's manual was removed: %v", err)
 	}
 }
+
+// The machine guard's local root in the account's browser stores (Linux NSS) goes with the home's other pb files; a
+// failure is reported, never hidden.
+func TestCleanUserHomeRemovesTheBrowserTrust(t *testing.T) {
+	home := shorttemp.Dir(t)
+	t.Setenv("HOME", home)
+	previous := cleanupBrowserTrust
+	t.Cleanup(func() { cleanupBrowserTrust = previous })
+	calls := 0
+	failure := errors.New("certutil: database locked")
+	cleanupBrowserTrust = func(ctx context.Context) error {
+		calls++
+		if _, ok := ctx.Deadline(); !ok {
+			t.Error("browser trust cleanup has no deadline")
+		}
+		return failure
+	}
+	if err := CleanUserHome(); !errors.Is(err, failure) || calls != 1 {
+		t.Fatalf("CleanUserHome = %v after %d trust cleanups", err, calls)
+	}
+}

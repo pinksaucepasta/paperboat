@@ -195,16 +195,13 @@ func (l hostChildLayout) prepare() error {
 
 func runHostChild(command *cobra.Command) error {
 	ctx := command.Context()
+	hostruntimecmd.UserUmask()
 	layout, err := currentHostChildLayout()
 	if err != nil {
 		return err
 	}
 	if err := layout.prepare(); err != nil {
 		return err
-	}
-	// Variables of the removed per-generation services must not steer a part.
-	for _, key := range []string{"PAPERBOAT_HOSTD_SOCKET", "PAPERBOAT_HOSTD_TOKEN_FILE", "PAPERBOAT_HOSTD_HANDOVER_SOCKET", "PAPERBOAT_HOSTD_FENCE_FILE", "PAPERBOAT_SESSION_OWNER_CATALOG", "PAPERBOAT_SUPERVISOR_FD"} {
-		_ = os.Unsetenv(key)
 	}
 	executable, err := cliExecutable()
 	if err != nil {
@@ -511,13 +508,18 @@ func runHostComponents(ctx context.Context, stopLimit time.Duration, components 
 	}
 	var first *hostComponentError
 	remaining := len(components)
+	// A stop signal is ctx, or paperboatd closing the supervisor pipe (contract A1: EOF is its stop, as tailscaled's
+	// Windows subprocess treats stdin EOF), so a restart by paperboatd is not a failure of the child.
+	stopped := false
 	select {
 	case r := <-results:
 		remaining--
-		if ctx.Err() == nil {
+		stopped = ctx.Err() != nil || errors.Is(r.err, errSupervisorGone)
+		if !stopped {
 			first = &hostComponentError{name: r.name, err: r.err}
 		}
 	case <-ctx.Done():
+		stopped = true
 	}
 	cancel()
 	timer := time.NewTimer(stopLimit)
@@ -542,7 +544,7 @@ func runHostComponents(ctx context.Context, stopLimit time.Duration, components 
 	if first != nil {
 		return errors.Join(append([]error{first}, stopErrs...)...)
 	}
-	if ctx.Err() != nil && len(stuck) == 0 {
+	if stopped && len(stuck) == 0 {
 		return nil // a stop signal: the parts' own stop errors are not failures of a stopped child
 	}
 	return errors.Join(stopErrs...)

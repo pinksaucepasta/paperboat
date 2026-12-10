@@ -132,7 +132,7 @@ type workflowAcceptanceHarness struct {
 
 func newWorkflowAcceptanceHarness(t *testing.T) *workflowAcceptanceHarness {
 	t.Helper()
-	h := &workflowAcceptanceHarness{t: t, stateRoot: t.TempDir()}
+	h := &workflowAcceptanceHarness{t: t, stateRoot: commandRuntimeTestRoot(t)}
 	h.server = httptest.NewServer(http.HandlerFunc(h.serveControlPlane))
 	t.Cleanup(h.server.Close)
 

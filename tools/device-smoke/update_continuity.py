@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""F14-02/F14-04: an update refuses while a `pb ssh` connection is open, keeps a held terminal and a running exec, then retires the old session owner.
+"""F14-02/F14-04: an update refuses while a `pb ssh` connection is open, keeps a held terminal and a running exec, then retires the old build's sessions child.
 
 Usage: update_continuity.py TARGET CANDIDATE (sudo password on stdin). CANDIDATE is a different build.
 A shell is held open in a real PTY, an exec is running, `pb update --from CANDIDATE` runs, and
 afterwards the SAME shell answers without user action, the exec finished normally, and the old
-generation's session owner exits once its last session is closed.
+build's sessions child (`pb daemon __sessions`) exits once its last session is closed; the update restarts paperboatd and the child outlives it.
 """
 import argparse
 import json
@@ -42,16 +42,19 @@ def windows_pid(terminal):
 
 
 def owners():
-    if winhost.device():  # each generation's session owner is a Windows service named after it
-        return {s['Name']: [s['Name']] for s in winhost.device().services('PaperboatSessionOwner*') if s['Status'] == 'Running'}
-    # ps, not pgrep -af (macOS pgrep prints no arguments with -a); only this user's owners: another account
-    # on the host keeps its own owner running for good
+    """The login user's sessions children (`pb daemon __sessions`, one per build), keyed by pid. They are processes of
+    paperboatd's service, not units: the old build's one keeps the held terminal across the update."""
+    if winhost.device():
+        return {str(p['ProcessId']): [str(p['ProcessId'])] for p in winhost.device().processes(r'daemon\s+__sessions(\s|$)')
+                if p['Name'].lower() == 'pb.exe'}
+    # ps, not pgrep -af (macOS pgrep prints no arguments with -a); only this user's: another account
+    # on the host keeps its own sessions child running for good
     out = subprocess.run(['ps', '-U', str(os.getuid()), '-o', 'pid=,args='], capture_output=True, text=True).stdout
     found = {}
     for line in out.splitlines():
         parts = line.split()
-        if '__runtime-session-owner' in parts and '--generation' in parts:
-            found.setdefault(parts[parts.index('--generation') + 1], []).append(parts[0])
+        if 'daemon' in parts and parts[parts.index('daemon') + 1:parts.index('daemon') + 2] == ['__sessions'] and '--stop' not in parts:
+            found[parts[0]] = [parts[0]]
     return found
 
 
@@ -130,7 +133,7 @@ def main():
             raise RuntimeError('could not read the held shell identity')
         held = set(owners())
         if not held:
-            raise RuntimeError('no session owner is running for the held terminal')
+            raise RuntimeError('no sessions child is running for the held terminal')
         if args.hold != 'terminal':
             exec_process = winhost.job(PB, ['exec', args.target, '--', *(windows_target.ps_argv(
                 "Start-Sleep %d;[Console]::Out.Write('EXEC_FINISHED')" % args.exec_seconds) if windows else
@@ -162,11 +165,11 @@ def main():
             exec_process = None
         current = owners()
         if not held & set(current):
-            raise RuntimeError('old session owner vanished while its session was still open')
+            raise RuntimeError('the sessions child vanished across the update while its session was still open')
         terminal.send('exit\r')
         terminal.wait_exit(30)
         cleanup(PB, args.target, name)
-        wait(lambda: not held & set(owners()), 180, 'old session owner retirement')
+        wait(lambda: not held & set(owners()), 180, 'old sessions child retirement')
     finally:
         if exec_process is not None:
             exec_process.kill()

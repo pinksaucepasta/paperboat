@@ -349,12 +349,3 @@ func (s *Service) Observation() *Observation {
 func validMode(value string) bool {
 	return value == hostservice.AllowSleep || value == hostservice.KeepAwake
 }
-func validStatus(status, code string) bool {
-	return status == "applied" && code == "" || (status == "unsupported" || status == "error") && code != ""
-}
-func validUpdateHealth(value string) bool {
-	// Update reporting is independent from availability application. A host
-	// service without updater diagnostics must still be able to acknowledge a
-	// successfully applied power policy instead of leaving it pending forever.
-	return value == "unknown" || value == "healthy" || value == "recovery_required"
-}

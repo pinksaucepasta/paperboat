@@ -19,6 +19,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
@@ -71,7 +72,8 @@ func windowsServiceCommandLine(executable string) string {
 	return `"` + executable + `" daemon`
 }
 
-// windowsServiceConfig is the Paperboat service's configuration.
+// windowsServiceConfig is the Paperboat service's configuration. It has its own service SID (unrestricted: LocalSystem
+// keeps its rights), as PaperboatSshd and the earlier Paperboat services did; it starts at boot, not delayed.
 func windowsServiceConfig(executable string) mgr.Config {
 	return mgr.Config{
 		ServiceType:      windows.SERVICE_WIN32_OWN_PROCESS,
@@ -81,17 +83,19 @@ func windowsServiceConfig(executable string) mgr.Config {
 		ServiceStartName: "LocalSystem",
 		DisplayName:      windowsServiceDisplayName,
 		Description:      windowsServiceDescription,
+		SidType:          windows.SERVICE_SID_TYPE_UNRESTRICTED,
 	}
 }
 
-// windowsServiceRecovery restarts paperboatd after every failure; paperboatd exits non-zero to restart itself after
-// an update (rootupdate), so non-crash failures count too.
+// windowsServiceRecovery restarts paperboatd after every failure, backing off to a minute; SCM repeats the last
+// action, so it never gives up. paperboatd exits non-zero to restart itself after an update (rootupdate), so
+// non-crash failures count too. The ladder is tailscaled's (cmd/tailscaled/install_windows.go).
 func windowsServiceRecovery() []mgr.RecoveryAction {
-	return []mgr.RecoveryAction{
-		{Type: mgr.ServiceRestart, Delay: time.Second},
-		{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
-		{Type: mgr.ServiceRestart, Delay: 30 * time.Second},
+	var actions []mgr.RecoveryAction
+	for _, seconds := range []time.Duration{1, 2, 4, 9, 16, 25, 36, 49, 64} {
+		actions = append(actions, mgr.RecoveryAction{Type: mgr.ServiceRestart, Delay: seconds * time.Second})
 	}
+	return actions
 }
 
 // InstallRequest is what the elevated installer knows: the invoking (login) user and the control URL.
@@ -179,6 +183,8 @@ func InstallService(ctx context.Context, request InstallRequest) error {
 		return fmt.Errorf("opening the Windows service manager: %w", err)
 	}
 	defer manager.Disconnect()
+	// Read before registerWindowsService sets automatic start: a reinstall keeps the owner's start type.
+	ownerStart := windowsOwnerStartType(manager, WindowsServiceName)
 	if err := prepareWindowsBinaryDir(); err != nil {
 		return err
 	}
@@ -211,7 +217,7 @@ func InstallService(ctx context.Context, request InstallRequest) error {
 			return fmt.Errorf("handing the enrollment to the Paperboat service: %w", err)
 		}
 	}
-	if err := registerWindowsService(manager, WindowsBinaryPath()); err != nil {
+	if err := registerWindowsService(manager, WindowsServiceName, WindowsBinaryPath()); err != nil {
 		return err
 	}
 	if err := setupWindowsSSHD(ctx, request.UserSID); err != nil {
@@ -220,7 +226,50 @@ func InstallService(ctx context.Context, request InstallRequest) error {
 	if err := startWindowsService(ctx, manager, WindowsServiceName); err != nil {
 		return err
 	}
+	if ownerStart != 0 {
+		if err := setWindowsServiceStartType(manager, WindowsServiceName, ownerStart); err != nil {
+			return fmt.Errorf("keeping the Paperboat service's start type (set it again in services.msc): %w", err)
+		}
+	}
 	return waitWindowsHostReady(ctx, windowsReadyTimeout)
+}
+
+// windowsOwnerStartType is the start type the owner gave an installed Paperboat service instead of automatic (manual:
+// not at boot, as a disabled systemd unit; or disabled), or 0 for a first install or an automatic service. A reinstall
+// starts the service on automatic (SCM refuses to start a disabled one), then puts this back; the running service
+// keeps running. Prior art: teleport lib/autoupdate/agent/process.go (IsEnabled read, never changed by an update).
+func windowsOwnerStartType(manager *mgr.Mgr, name string) uint32 {
+	current, err := manager.OpenService(name)
+	if err != nil {
+		return 0
+	}
+	defer current.Close()
+	config, err := current.Config()
+	if err != nil || config.StartType == mgr.StartAutomatic {
+		return 0
+	}
+	return config.StartType
+}
+
+// ServiceDisabled reports that the owner set the Paperboat service to manual or disabled start: the automatic
+// updater leaves such a machine as it is (as a disabled systemd unit). An unreadable service is not disabled.
+func ServiceDisabled(context.Context) bool {
+	manager, err := mgr.Connect()
+	if err != nil {
+		return false
+	}
+	defer manager.Disconnect()
+	return windowsOwnerStartType(manager, WindowsServiceName) != 0
+}
+
+// setWindowsServiceStartType changes only the service's start type.
+func setWindowsServiceStartType(manager *mgr.Mgr, name string, startType uint32) error {
+	current, err := manager.OpenService(name)
+	if err != nil {
+		return err
+	}
+	defer current.Close()
+	return windows.ChangeServiceConfig(current.Handle, windows.SERVICE_NO_CHANGE, startType, windows.SERVICE_NO_CHANGE, nil, nil, nil, nil, nil, nil, nil)
 }
 
 // stageWindowsBinary copies the pinned pb.exe to target+".new" (in the protected bin folder) and returns that path,
@@ -280,27 +329,31 @@ func commitWindowsBinary(staged, target string) error {
 	return takeOwnershipIfCreated(handle, target, true)
 }
 
-func registerWindowsService(manager *mgr.Mgr, executable string) error {
+// registerWindowsService creates or updates the service name (WindowsServiceName; tests use their own) to exactly
+// windowsServiceConfig, its recovery and its DACL.
+func registerWindowsService(manager *mgr.Mgr, name, executable string) error {
 	config := windowsServiceConfig(executable)
-	service, err := manager.OpenService(WindowsServiceName)
+	current, err := manager.OpenService(name)
 	if err != nil {
-		service, err = manager.CreateService(WindowsServiceName, executable, config, "daemon")
+		current, err = manager.CreateService(name, executable, config, "daemon")
 		if err != nil {
 			return fmt.Errorf("registering the Paperboat service: %w", err)
 		}
 	}
-	defer service.Close()
-	// CreateService quotes only paths with spaces; set the exact, always-quoted command line.
-	if err := service.UpdateConfig(config); err != nil {
+	defer current.Close()
+	// CreateService quotes only paths with spaces; set the exact, always-quoted command line (and the SID type).
+	if err := current.UpdateConfig(config); err != nil {
 		return fmt.Errorf("configuring the Paperboat service: %w", err)
 	}
-	if err := service.SetRecoveryActions(windowsServiceRecovery(), uint32((24 * time.Hour).Seconds())); err != nil {
+	// A short reset period restarts the ladder after a minute of uptime (tailscaled resetPeriodSecs = 60): a day-long
+	// window let crashes spread over a day exhaust it.
+	if err := current.SetRecoveryActions(windowsServiceRecovery(), service.WindowsRecoveryResetSeconds); err != nil {
 		return fmt.Errorf("setting the Paperboat service's recovery: %w", err)
 	}
-	if err := service.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
+	if err := current.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
 		return fmt.Errorf("setting the Paperboat service's recovery: %w", err)
 	}
-	return setWindowsServiceDACL(service.Handle, windowsServiceSDDL)
+	return setWindowsServiceDACL(current.Handle, windowsServiceSDDL)
 }
 
 func setWindowsServiceDACL(handle windows.Handle, sddl string) error {
@@ -356,36 +409,42 @@ func startWindowsService(ctx context.Context, manager *mgr.Mgr, name string) err
 // stopWindowsServiceIfRunning stops the service and waits until it has stopped. stopped is whether it was running (or
 // stopping) when called, so a caller that then fails can start it again.
 func stopWindowsServiceIfRunning(ctx context.Context, manager *mgr.Mgr, name string) (stopped bool, err error) {
-	service, err := manager.OpenService(name)
+	current, err := manager.OpenService(name)
 	if err != nil {
 		return false, nil // not installed
 	}
-	defer service.Close()
-	status, err := service.Query()
+	defer current.Close()
+	status, err := current.Query()
 	if err != nil || status.State == svc.Stopped {
 		return false, err
 	}
-	if status.State != svc.StopPending {
-		if _, err := service.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
-			return false, fmt.Errorf("stopping the %s service: %w", name, err)
-		}
-	}
+	var refusal error
 	deadline := time.Now().Add(60 * time.Second)
-	for time.Now().Before(deadline) {
-		status, err = service.Query()
-		if err != nil {
-			return true, err
-		}
+	for {
 		if status.State == svc.Stopped {
 			return true, nil
+		}
+		if status.State != svc.StopPending {
+			// A service mid-transition (start pending) refuses the stop: it is sent again on the next turn (GO-4J).
+			if _, refusal = current.Control(svc.Stop); refusal != nil && !service.WindowsStopRefusalIsTransient(refusal) {
+				return false, fmt.Errorf("stopping the %s service: %w", name, refusal)
+			}
+		}
+		if !time.Now().Before(deadline) {
+			if refusal != nil {
+				return true, fmt.Errorf("the %s service did not stop: %w", name, refusal)
+			}
+			return true, fmt.Errorf("the %s service did not stop", name)
 		}
 		select {
 		case <-ctx.Done():
 			return true, ctx.Err()
 		case <-time.After(250 * time.Millisecond):
 		}
+		if status, err = current.Query(); err != nil {
+			return true, err
+		}
 	}
-	return true, fmt.Errorf("the %s service did not stop", name)
 }
 
 // restartWindowsService starts the service again, best effort, after an install stopped it and then failed: a stop

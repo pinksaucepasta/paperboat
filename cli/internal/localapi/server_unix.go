@@ -22,6 +22,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	hostconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -957,6 +958,18 @@ func (s *Server) recipeEnroll(writer http.ResponseWriter, request *http.Request,
 	}
 	if err != nil {
 		s.recordCause(request.Context(), "recipe_enroll", err)
+		var notKept *recipeenv.NotKeptError
+		if errors.As(err, &notKept) {
+			status, message := http.StatusServiceUnavailable, strings.Join(strings.Fields(notKept.Message), " ")
+			if notKept.Refused {
+				status = http.StatusConflict
+			}
+			if !safeText(message) {
+				message = "recipe enrollment failed before this computer kept its sign-in"
+			}
+			writeError(writer, status, requestID, RecipeNotKeptCode, message)
+			return
+		}
 		if writeServerRefusal(writer, requestID, err) {
 			return
 		}

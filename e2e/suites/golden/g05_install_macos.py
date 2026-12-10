@@ -27,7 +27,7 @@ SIGN_IN_MODES = ('for b in "$HOME/Library/Application Support/paperboat" "$HOME/
                  'pb doctor is healthy with every check passing', 'the account sees the machine Online',
                  'one pb per computer (F23-01): the operator and root use it; a second OS user without administrator rights '
                  'is refused with who to ask, with no second install, enrollment or machine record, no hang or crash',
-                 'pb daemon start brings a stopped daemon back Online with hostd running, and run again says it already runs and leaves the same hostd process'],
+                 'pb daemon start brings a stopped daemon back Online with its host child running, and run again says it already runs and leaves the same host child process'],
         timeout=1500, needs=['account', 'devices:1'],
         breaks={'service-stopped': 'the daemon service is stopped after setup'})
 def run(t):

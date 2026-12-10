@@ -29,8 +29,6 @@ import (
 
 type hostAuthorizer struct{}
 
-const runtimeTestHostRecipientKeyID = "envk_IwY-MQtEprrsxiSheZeY7fXcsuKArWSF8qsJfiPSteM"
-
 func TestCommandManagedEnvironmentDoesNotMutatePersistedCommand(t *testing.T) {
 	managed := fixedLaunchEnvironment{values: []string{"API_TOKEN=canary-secret", "EMPTY="}}
 	persisted := pty.Command{Path: "/bin/sh", Env: []string{"PATH=/bin", "API_TOKEN=base"}}

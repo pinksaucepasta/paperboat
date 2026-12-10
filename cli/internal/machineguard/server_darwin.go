@@ -144,7 +144,7 @@ func shutdownListener(listener net.Listener) error {
 	return errors.Join(err, shutdownErr, listener.Close())
 }
 
-func notifyReady() error { return nil }
+func NotifyReady() error { return nil }
 
 var darwinAnchor = "com.apple/000.paperboat-machineguard"
 var darwinPrefix = ""

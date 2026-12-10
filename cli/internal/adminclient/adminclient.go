@@ -22,6 +22,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 )
 
 // Refusal is a user-facing sentence: the service refused, is not running, or the caller must re-run the command
@@ -106,7 +107,7 @@ func (e Escalator) Do(ctx context.Context, request adminapi.Request) (adminapi.R
 		return response, e.escalate(ctx, roleErr)
 	}
 	if errors.Is(err, adminapi.ErrUnavailable) {
-		return response, &Refusal{Message: "The Paperboat service is not running on this computer. An administrator can start it with " + serviceStartHint() + ".", Cause: err}
+		return response, &Refusal{Message: "The Paperboat service is not running on this computer. Start it with `" + StartCommand() + "`.", Cause: err}
 	}
 	var apiErr *adminapi.Error
 	if errors.As(err, &apiErr) {
@@ -219,15 +220,16 @@ func windowsQuote(value string) string {
 	return `"` + strings.ReplaceAll(value, `"`, `\"`) + `"`
 }
 
-func serviceStartHint() string {
-	switch runtime.GOOS {
-	case "windows":
-		return "`Start-Service Paperboat` in an administrator PowerShell"
-	case "darwin":
-		return "`sudo launchctl kickstart system/com.pinksaucepasta.paperboatd`"
-	default:
-		return "`sudo systemctl start paperboatd`"
+// systemd reports a Linux service manager; a variable for tests.
+var systemd = func() bool { return systemenv.Host("linux").Systemd() }
+
+// StartCommand starts Paperboat when its service is not running: pb service start also starts a unit an
+// administrator stopped (P-14). Without systemd (a container) there is no unit: pb daemon start runs Paperboat.
+func StartCommand() string {
+	if runtime.GOOS == "linux" && !systemd() {
+		return "pb daemon start"
 	}
+	return "pb service start"
 }
 
 func sentence(message string) string {
@@ -245,6 +247,20 @@ func sentence(message string) string {
 
 func interactiveTerminal() bool {
 	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))
+}
+
+// RunElevated runs pb with args as an administrator (sudo, or UAC) when a person can answer the prompt and returns
+// nil once that run succeeded, so the caller continues; otherwise a *Refusal names the exact command. A failed run
+// already printed its error and comes back as RerunExit.
+func RunElevated(ctx context.Context, args []string) error {
+	e := Default()
+	e.Args = args
+	err := e.escalate(ctx, &adminapi.RoleError{Need: adminapi.RoleAdmin, Message: "this needs an administrator"})
+	var rerun RerunExit
+	if errors.As(err, &rerun) && rerun.Code == 0 {
+		return nil
+	}
+	return err
 }
 
 // RequireAdmin escalates as for a role_required(admin) answer when there was no service to ask (uninstall with

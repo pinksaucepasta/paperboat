@@ -83,3 +83,19 @@ func TestRunInProcessLearnsTheBrowserDomain(t *testing.T) {
 		t.Fatalf("a failed discovery = %v", err)
 	}
 }
+
+// A container without nft or CAP_NET_ADMIN has no fail-closed rules: its guard still serves (Serve's applyRules
+// falls back once). A system guard whose rules fail never serves unprotected.
+func TestRunInProcessFailClosedErrorStopsOnlyASystemGuard(t *testing.T) {
+	restore, restoreFail := serveInProcess, failClosed
+	t.Cleanup(func() { serveInProcess, failClosed = restore, restoreFail })
+	failClosed = func(context.Context) error { return errors.New("nft: not found") }
+	served := 0
+	serveInProcess = func(context.Context, Config) error { served++; return nil }
+	if err := RunInProcess(context.Background(), Config{Container: true, StateDir: t.TempDir()}); err != nil || served != 1 {
+		t.Fatalf("container guard: err=%v served=%d", err, served)
+	}
+	if err := RunInProcess(context.Background(), Config{StateDir: t.TempDir()}); err == nil || served != 1 {
+		t.Fatalf("system guard: err=%v served=%d", err, served)
+	}
+}

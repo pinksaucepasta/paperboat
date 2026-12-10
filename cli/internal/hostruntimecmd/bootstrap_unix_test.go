@@ -142,7 +142,8 @@ func structuralHTTPStatus(err error) int {
 	return 0
 }
 
-// After enrollment the pairing restarts paperboatd's host child and waits for host_ready; a refused restart fails.
+// After enrollment the pairing restarts paperboatd's host child, brings the machine online and waits for host_ready;
+// a refused restart fails.
 func TestRestartEnrolledHostWaitsForHostReady(t *testing.T) {
 	old := adminCall
 	t.Cleanup(func() { adminCall = old })
@@ -160,7 +161,8 @@ func TestRestartEnrolledHostWaitsForHostReady(t *testing.T) {
 	if err := restartEnrolledHost(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(ops, ",") != string(adminapi.OpRestartHost+","+adminapi.OpStatus+","+adminapi.OpStatus) {
+	// OpOnline: a new enrollment ends `pb service stop` (S5: a stopped, revoked machine signs in again).
+	if strings.Join(ops, ",") != string(adminapi.OpRestartHost+","+adminapi.OpOnline+","+adminapi.OpStatus+","+adminapi.OpStatus) {
 		t.Fatalf("ops = %v", ops)
 	}
 	adminCall = func(context.Context, adminapi.Request) (adminapi.Response, error) {

@@ -7,22 +7,10 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 )
-
-func refusingSudo(t *testing.T, diagnostic string) {
-	t.Helper()
-	fake := filepath.Join(t.TempDir(), "sudo")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\necho '"+diagnostic+"' >&2\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	previous, previousRoot := sudoExecutable, runningAsRoot
-	sudoExecutable, runningAsRoot = fake, func() bool { return false }
-	t.Cleanup(func() { sudoExecutable, runningAsRoot = previous, previousRoot })
-}
 
 func requireAdministratorFailure(t *testing.T, err error, step string) {
 	t.Helper()

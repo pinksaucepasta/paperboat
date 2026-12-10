@@ -33,6 +33,10 @@ func (e *NoEligiblePathError) Error() string {
 	return "Waiting for a direct connection or your relay: this machine is not reachable now"
 }
 
+// RecipeNotKeptCode answers a recipe enrollment the host child ended without keeping the recipe session
+// (recipeenv.NotKeptError): 409 when the server refused to add the machine, 503 otherwise. The message is shown as is.
+const RecipeNotKeptCode = "recipe_enroll_not_kept"
+
 // AuthenticationRequiredCode answers a request the daemon cannot serve because this machine is signed out.
 const AuthenticationRequiredCode = "authentication_required"
 

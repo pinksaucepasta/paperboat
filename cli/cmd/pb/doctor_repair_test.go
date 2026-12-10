@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 )
@@ -46,31 +45,17 @@ func TestDoctorRepairFailureNamesTheStepAndNoReportFollows(t *testing.T) {
 	}
 }
 
-// doctor --repair is two admin requests: repair, then online (which also undoes pb service stop).
+// doctor --repair is two admin requests: repair, then online (which also undoes pb service stop). Both go through
+// the starting call, which starts a unit an administrator stopped (P-14; daemoncmd covers the start itself).
 func TestDoctorRepairAsksTheServiceToRepairThenGoOnline(t *testing.T) {
-	original := adminDo
-	t.Cleanup(func() { adminDo = original })
+	original := repairAdminDo
+	t.Cleanup(func() { repairAdminDo = original })
 	var sent []adminapi.Op
-	adminDo = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
+	repairAdminDo = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
 		sent = append(sent, request.Op)
 		return adminapi.Response{OK: true}, nil
 	}
 	if err := platformDoctorRepair(t.Context()); err != nil || len(sent) != 2 || sent[0] != adminapi.OpRepair || sent[1] != adminapi.OpOnline {
 		t.Fatalf("err %v sent %v", err, sent)
-	}
-}
-
-// P-14 (from L6): an administrator stopped the unit itself, so repair cannot start it as the login user; the answer
-// names the exact command instead of timing out.
-func TestDoctorRepairWithTheServiceStoppedNamesTheStartCommand(t *testing.T) {
-	original := adminDo
-	t.Cleanup(func() { adminDo = original })
-	adminDo = adminclient.Escalator{Call: func(context.Context, adminapi.Request) (adminapi.Response, error) {
-		return adminapi.Response{}, adminapi.ErrUnavailable
-	}}.Do
-	err := platformDoctorRepair(t.Context())
-	var refusal *adminclient.Refusal
-	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "not running") || !strings.Contains(refusal.Message, "start") {
-		t.Fatalf("got %v", err)
 	}
 }

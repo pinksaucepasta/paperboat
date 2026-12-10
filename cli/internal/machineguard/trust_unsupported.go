@@ -14,5 +14,4 @@ func cleanupHistoricalTrustExcept(context.Context, Config, []byte) error {
 	return errLocalTrustUnsupported
 }
 func InstallUserTrust(context.Context, []byte) error { return errLocalTrustUnsupported }
-func RemoveUserTrust(context.Context, []byte) error  { return errLocalTrustUnsupported }
 func CleanupUserTrust(context.Context) error         { return errLocalTrustUnsupported }

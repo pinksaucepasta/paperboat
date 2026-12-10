@@ -23,7 +23,6 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -119,7 +118,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		return nil, err
 	}
 	issuer := strings.TrimRight(valueOrRuntime(environ("PAPERBOAT_CONTROL_ISSUER"), controlURL.String()), "/")
-	openControlAddresses(environ, true)
+	openControlAddresses(runtimeConfig.StateRoot)
 	transport, err := productionTransport(environ("PAPERBOAT_CONTROL_CA_FILE"), environ)
 	if err != nil {
 		return nil, err
@@ -760,10 +759,9 @@ func waitEnvironmentBootstrap(ctx context.Context, interval time.Duration) bool 
 	}
 }
 
+// productionEnvironmentKeySource is Windows' ENV host key store (the login user's credential store); Linux and
+// macOS use the identity-wrapped portable store (productionEnvironmentKeySourceForState).
 func productionEnvironmentKeySource(registration runtimeidentity.Registration) environmentkey.Source {
-	if runtime.GOOS == "linux" {
-		return environmentkey.SystemdCredentialSource{Generation: uint64(registration.InstallationGeneration), MachineID: registration.MachineID}
-	}
 	return environmentkey.KeyringSource{Store: clientconfig.KeyringStore{}, MachineID: registration.MachineID, Generation: uint64(registration.InstallationGeneration), NotFound: func(err error) bool { return errors.Is(err, clientconfig.ErrSecretNotFound) }}
 }
 
@@ -975,19 +973,11 @@ func validatedControlURL(raw string) (*url.URL, error) {
 	return parsed, nil
 }
 
-// openControlAddresses loads the control and edge addresses kept in the state root (shared/dnscap). Only the runtime
-// worker, which dials the control plane and every edge, writes them back: dnscap writes its whole map, so the carrier
-// process writing its own (the control address alone) dropped the edges' from the file.
-func openControlAddresses(environ func(string) string, write bool) {
-	stateRoot := environ("PAPERBOAT_RUNTIME_STATE_ROOT")
-	if !filepath.IsAbs(stateRoot) {
-		return
-	}
-	path := filepath.Join(stateRoot, "runtime", "control-addresses.json")
-	if write {
-		dnsfile.Open(path)
-	} else {
-		dnsfile.Load(path)
+// openControlAddresses loads the control and edge addresses kept in the runtime state root (shared/dnscap) and
+// writes them back as they change. Only the runtime worker opens them: it dials the control plane and every edge.
+func openControlAddresses(stateRoot string) {
+	if filepath.IsAbs(stateRoot) {
+		dnsfile.Open(filepath.Join(stateRoot, "runtime", "control-addresses.json"))
 	}
 }
 

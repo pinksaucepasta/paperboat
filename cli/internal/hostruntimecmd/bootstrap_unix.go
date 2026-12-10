@@ -271,12 +271,17 @@ func installForPairing(ctx context.Context, serverURL string) error {
 	return err
 }
 
-// restartEnrolledHost has paperboatd restart its host child and waits until it is ready (its work socket listens).
+// restartEnrolledHost has paperboatd restart its host child, go online, and waits until the host is ready (its work
+// socket listens). A new enrollment ends the owner's `pb service stop`: a stopped machine that was revoked comes back
+// through `pb login`, and its host child must run to serve the new enrollment.
 func restartEnrolledHost(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, daemonBindWindow)
 	defer cancel()
 	if _, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpRestartHost}); err != nil {
 		return runtimeFailure("restarting the Paperboat host on the new enrollment failed; run `pb doctor`", err)
+	}
+	if _, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpOnline}); err != nil {
+		return runtimeFailure("bringing this machine online on the new enrollment failed; run `pb service start`", err)
 	}
 	for {
 		response, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpStatus})

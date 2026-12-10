@@ -243,14 +243,6 @@ func darwinInactiveAddresses() []string {
 	return inactive
 }
 
-// darwinRetireNow retires every inactive address before it returns, for a process that ends and so cannot continue
-// in the background (uninstall).
-func darwinRetireNow(ctx context.Context) error {
-	darwinPlatform.Lock()
-	defer darwinPlatform.Unlock()
-	return darwinRetireAddresses(ctx, darwinInactiveAddresses())
-}
-
 // darwinRetireAddress ends an address with no listener left. It kills only that address's states; never flush other
 // Paperboat machines, normal loopback traffic, or system PF policy.
 func darwinRetireAddress(ctx context.Context, address string) error {

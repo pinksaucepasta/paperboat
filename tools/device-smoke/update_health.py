@@ -3,10 +3,10 @@ component runs the expected version (the coordinator's 11-27 order; the physical
 the guard on .21).
 
 Versions: `pb --version` and `pb update status` (cli_version, runtime_version) name the expected version. Components:
-every running Paperboat service process (systemd units paperboat-* and paperboatd; launchd jobs
-com.pinksaucepasta.paperboat.*; Windows services Paperboat*) runs the same bytes as the installed pb: hostd, updater,
-carrier, session owner, host service, daemon, and on Unix the machine guard (on Windows the guard is a scheduled task:
-doctor's machine_guard_version covers it). The RUNNING image is checked: Linux hashes /proc/PID/exe; macOS hashes the
+every running Paperboat service process (Linux: paperboatd.service; macOS: the com.pinksaucepasta.paperboatd launchd
+job; Windows: the services Paperboat and PaperboatSshd) runs the same bytes as the installed pb. paperboatd is the one
+service: the host, worker, sessions and updater are its processes, and the machine guard runs inside it (doctor's
+machine_guard_version covers it). The RUNNING image is checked: Linux hashes /proc/PID/exe; macOS hashes the
 path only when the running text's inode is still that file's; Windows only when the file is not newer than the
 process. Otherwise the component is STALE (an old process kept running after its file was replaced). A component
 whose hash could not be read is MISSING; both fail the check.
@@ -24,9 +24,6 @@ h() { if command -v sha256sum >/dev/null 2>&1; then sudo -n sha256sum "$1" | cut
 cli=$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "/usr/local/bin/pb")
 echo "cli $(h "$cli")"
 if command -v systemctl >/dev/null 2>&1; then
-  for u in $(systemctl list-units --no-legend --plain --state=running 'paperboat-*' | awk '{print $1}'); do
-    pid=$(systemctl show -p MainPID --value "$u"); [ "${pid:-0}" -gt 0 ] && echo "$u $(h /proc/$pid/exe || true)"
-  done
   pid=$(systemctl show -p MainPID --value paperboatd.service 2>/dev/null)
   if [ "${pid:-0}" -gt 0 ]; then echo "paperboatd $(h /proc/$pid/exe || true)"; else echo "paperboatd MISSING"; fi
 else
@@ -53,8 +50,9 @@ Get-CimInstance Win32_Service -Filter "Name like 'Paperboat%%'" | Where-Object S
   } catch { "$($_.Name) MISSING" } }
 '''
 
-# A component the check must see running (a substring of its unit, label or service name).
-REQUIRED = ('hostd', 'updated', 'carrier')
+# The service the check must see running: its name after the last dot (paperboatd; the label
+# com.pinksaucepasta.paperboatd) or the Windows service Paperboat.
+REQUIRED = ('paperboatd', 'paperboat')
 
 
 def components(run_shell=None):
@@ -98,9 +96,8 @@ def problems(expected, doctor_report, status, version, parts):
     if not cli:
         wrong.append('no hash of the installed pb')
     others = sorted(k for k in parts if k != 'cli')
-    for need in REQUIRED:
-        if not any(need in name.lower() for name in others):
-            wrong.append('no running %s component' % need)
+    if not any(name.lower().rsplit('.', 1)[-1] in REQUIRED for name in others):
+        wrong.append('no running paperboatd service')
     unread = ['%s %s' % (name, parts[name]) for name in others if parts[name] in ('STALE', 'MISSING')]
     if unread:
         wrong.append('not checkable or still the old process: ' + '; '.join(unread))

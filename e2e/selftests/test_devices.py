@@ -327,7 +327,7 @@ class DestructiveGuard(unittest.TestCase):
                 device = driver('x', platform, host)
                 killed = []
                 device._procs = [mock.Mock(kill=lambda: killed.append(1))]
-                device._offline = ['system paperboat-hostd.service']
+                device._offline = ['system paperboatd.service']
                 if hasattr(device, 'created'):
                     device.created = True
                 for method in guard.DESTRUCTIVE:
@@ -717,14 +717,14 @@ class ComingOnline(unittest.TestCase):
             def run(self, command, timeout=60, input=None):
                 if 'list-units' in command:
                     Host.asked += 1
-                    return base.Result(0, 'system paperboat-hostd.service\n' if Host.asked >= active_after else '', '')
+                    return base.Result(0, 'system paperboatd.service\n' if Host.asked >= active_after else '', '')
                 if 'systemctl start' in command and 'status' not in command:
-                    return base.Result(start_code, '', 'Job for paperboat-hostd.service failed')
+                    return base.Result(start_code, '', 'Job for paperboatd.service failed')
                 return base.Result(0, 'unit journal line', '')
         device = LinuxDevice('machine-fake', 'linux', Host())
         device.problems = []
         device.record_problem = lambda what, text: device.problems.append(text)
-        device._offline = ['system paperboat-hostd.service']
+        device._offline = ['system paperboatd.service']
         return device
 
     def test_a_failed_start_is_recorded_even_when_the_service_comes_back(self):

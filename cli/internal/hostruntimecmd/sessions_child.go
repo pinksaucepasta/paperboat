@@ -23,6 +23,7 @@ const SessionsRunningExitCode = 3
 // it survives restarts of both and updates. A second copy for the same version returns
 // sessionowner.ErrSessionsRunning (exit 3) on the per-version lock.
 func RunSessionsChild(ctx context.Context) (resultErr error) {
+	UserUmask()
 	d, err := sessionsDescriptor()
 	if err != nil {
 		return err

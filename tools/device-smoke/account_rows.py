@@ -45,7 +45,7 @@ CHECKS = ('env-vault-reset-locked:container',
           'pair-token-refusals:windows',)
 BUSY = 'another program is using port 80'  # in both of pb doctor's busy-port titles
 DARWIN_ANCHOR = 'com.apple/000.paperboat-machineguard'
-GUARD = 'paperboat-machineguard.service'
+GUARD = 'paperboatd.service'  # the one service: its guard binds the ports the web server must hold first
 # the two lines `pb machine add` prints (one token for both)
 POSIX_ADD = re.compile(r"curl -fsSL (https://[A-Za-z0-9._:/-]+) \| PB_TOKEN='([A-Za-z0-9_.-]+)' sh")
 WINDOWS_ADD = re.compile(r"\$env:PB_TOKEN='([A-Za-z0-9_.-]+)'; irm (https://[A-Za-z0-9._:/-]+) \| iex")

@@ -86,4 +86,13 @@ func TestPurgeDarwinRemovesRuntimeState(t *testing.T) {
 			t.Fatalf("purge touched launchd or accounts: %s", call)
 		}
 	}
+	// pb uninstall run again finds everything gone and succeeds.
+	if err := f.purge(context.Background()); err != nil {
+		t.Fatalf("second purge: %v", err)
+	}
+	for _, path := range []string{f.paths.StateDir, f.paths.SocketDir} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatalf("%s left after the second purge: %v", path, err)
+		}
+	}
 }

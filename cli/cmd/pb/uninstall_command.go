@@ -111,7 +111,15 @@ func uninstallCommand() *cobra.Command {
 				}},
 				{name: "resolve Paperboat Inbox preservation", run: func() error { return inboxErr }},
 				{name: "stop local daemon", privileged: true, run: func() error {
-					// stopServiceForUninstall already stopped paperboatd's children (or found the service down).
+					// stopServiceForUninstall stopped paperboatd's children (or found the service down). Without systemd
+					// paperboatd itself is a `pb daemon --foreground` (pb daemon start, the user supervisor) that OpUninstall
+					// leaves running, possibly from a pb hostinstall does not stop: stop it with its group, or it holds the
+					// sockets the removal proves free and rewrites its state.
+					stopCtx, cancelStop := context.WithTimeout(context.WithoutCancel(command.Context()), uninstallStopTimeout)
+					defer cancelStop()
+					if err := stopForegroundDaemons(stopCtx); err != nil {
+						return err
+					}
 					daemonStopConfirmed = true
 					return nil
 				}},
@@ -136,6 +144,11 @@ func uninstallCommand() *cobra.Command {
 				}},
 				{name: uninstallSystemRuntimeStep, privileged: true, run: func() error {
 					removed, err := purgePlatformRuntime(command)
+					if err == nil {
+						// Without systemd: the detached user supervisor's definition, and what a unit-less one left. After
+						// the purge, which reads the install record this would remove.
+						err = hostruntimecmd.RemoveUserSupervisor(command.Context())
+					}
 					removedByName = removed
 					runtimePurged = err == nil
 					return err

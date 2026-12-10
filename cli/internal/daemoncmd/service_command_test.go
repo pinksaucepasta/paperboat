@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/spf13/cobra"
 )
@@ -96,5 +97,19 @@ func TestStatusStateIsTheMachineEnum(t *testing.T) {
 		if got := StatusState(status); got != want {
 			t.Fatalf("%+v: %q, want %q", status, got, want)
 		}
+	}
+}
+
+// pb service status for a service that does not answer names the command that starts it: pb service start, or pb
+// daemon start without systemd (6822acec7a). Before, it said only "not running".
+func TestServiceStatusNotRunningNamesTheStartCommand(t *testing.T) {
+	command := ServiceCommand()
+	var stdout bytes.Buffer
+	command.SetOut(&stdout)
+	command.SetErr(new(bytes.Buffer))
+	command.SetArgs([]string{"status"})
+	if err := command.ExecuteContext(t.Context()); err != nil || !strings.Contains(stdout.String(), "not-running") ||
+		!strings.Contains(stdout.String(), "`"+adminclient.StartCommand()+"`") {
+		t.Fatalf("err=%v stdout=%q", err, stdout.String())
 	}
 }

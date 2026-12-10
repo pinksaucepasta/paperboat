@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"golang.org/x/sys/unix"
 	"maps"
@@ -54,7 +55,10 @@ func listenProtected(ctx context.Context, address, _ string) (net.Listener, erro
 	listener, err := config.Listen(ctx, "tcp4", address)
 	return listener, classifyProtectedBindError(err)
 }
-func notifyReady() error {
+
+// NotifyReady sends READY=1 to systemd (Type=notify; nothing without NOTIFY_SOCKET): paperboatd once the guard's
+// fail-closed rules are loaded, so units ordered after it (systemd-user-sessions.service) wait for them.
+func NotifyReady() error {
 	notify := os.Getenv("NOTIFY_SOCKET")
 	if notify == "" {
 		return nil
@@ -169,5 +173,12 @@ func retirePlatform(cfg Config) {}
 // retained rule pointing at nothing.
 var closeAfterRules = false
 
-// FailClosed is nothing to do on Linux: the default-deny table stays in the kernel across a stop (L9 D1).
-func FailClosed(context.Context) error { return nil }
+// FailClosed loads the deny-only table when the guard's table is not in the kernel: after a boot, where paperboatd
+// runs it before any login, sshd or child (the old deny unit's RestoreDeny, Before=systemd-user-sessions.service). A
+// table already there is the stopped guard's own, leases included, and stays: it outlives a stop by design (L9 D1).
+func FailClosed(ctx context.Context) error {
+	if exec.CommandContext(ctx, "nft", "list", "table", "inet", guardTable).Run() == nil {
+		return nil
+	}
+	return applyProtection(ctx, Config{LoopbackCIDR: machineloopback.DefaultCIDR}, nil)
+}

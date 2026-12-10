@@ -17,6 +17,7 @@ import (
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 // The runtime worker inherits the host child's environment, which is exactly paperboatd's childEnvironment (runHostChild
@@ -25,10 +26,15 @@ import (
 // which only the removed hostd unit wrote. The machine id is the enrolled identity's, and a registration of another
 // machine is still refused; with its own registration the host builds without any error.
 func TestWorkerBuildsFromTheChildEnvironment(t *testing.T) {
-	account := childAccount{Name: "alice", UID: 1000, GID: 1000, Home: t.TempDir(), Shell: "/bin/sh"}
+	// A short root of its own: the worker's state (and any socket below it) stays under the macOS path limit, and
+	// nothing of an installed machine is read or removed. HOME is the same directory, as the login user's is.
+	root := shorttemp.Dir(t) // symlink-free (macOS /tmp is a link) and short
+	t.Cleanup(statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run")))
+	t.Setenv("HOME", root)
+	account := childAccount{Name: "alice", UID: 1000, GID: 1000, Home: root, Shell: "/bin/sh"}
 	record := statedir.Install{LoginUser: "alice", ControlURL: "https://control.example.test"}
 	values := map[string]string{}
-	for _, entry := range childEnvironment(account, record, false, "", nil) {
+	for _, entry := range (&unixPlatform{root: true}).childEnvironment(account, record, nil) {
 		key, value, _ := strings.Cut(entry, "=")
 		values[key] = value
 	}
@@ -40,9 +46,17 @@ func TestWorkerBuildsFromTheChildEnvironment(t *testing.T) {
 	if err := os.MkdirAll(config.StateRoot, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(config.StateRoot) })
+	if err := os.MkdirAll(filepath.Join(root, "inbox"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The enrolled identity names the machine's own key, so the key store comes first.
+	store, err := runtimeidentity.Open(runtimeidentity.Config{StateRoot: config.StateRoot})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := store.Current()
 	identity, _ := json.Marshal(map[string]any{"version": 1, "helper_id": "hlp_1", "machine_id": "machine_1", "environment_id": "env_1",
-		"credential": strings.Repeat("c", 40), "expires_at": time.Now().Add(time.Hour), "key_id": "key_1"})
+		"credential": strings.Repeat("c", 40), "expires_at": time.Now().Add(time.Hour), "key_id": key.ID})
 	if err := os.WriteFile(filepath.Join(config.StateRoot, "runtime-identity.json"), identity, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -50,20 +64,15 @@ func TestWorkerBuildsFromTheChildEnvironment(t *testing.T) {
 	if _, err := hostruntime.NewProductionHost(context.Background(), "test", environ); !errors.Is(err, hostruntime.ErrProductionInvalid) || !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("from the child environment: %v, want the missing registration", err)
 	}
-	store, err := runtimeidentity.Open(runtimeidentity.Config{StateRoot: config.StateRoot})
-	if err != nil {
-		t.Fatal(err)
-	}
-	key := store.Current()
-	if err := store.SaveRegistration(runtimeidentity.Registration{ServerURL: record.ControlURL, MachineID: "machine_2", EnvironmentID: "env_1",
-		PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: t.TempDir(), InstallationGeneration: 1, UpdatedAt: time.Now()}); err != nil {
+	if err := store.SaveRegistration(runtimeidentity.Registration{AccountID: "acct_1", ServerURL: record.ControlURL, MachineID: "machine_2", EnvironmentID: "env_1",
+		PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: filepath.Join(root, "inbox"), InstallationGeneration: 1, UpdatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := hostruntime.NewProductionHost(context.Background(), "test", environ); !errors.Is(err, hostruntime.ErrProductionInvalid) || errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a registration of another machine: %v, want refused", err)
 	}
-	if err := store.SaveRegistration(runtimeidentity.Registration{ServerURL: record.ControlURL, MachineID: "machine_1", EnvironmentID: "env_1",
-		PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: t.TempDir(), InstallationGeneration: 1, UpdatedAt: time.Now()}); err != nil {
+	if err := store.SaveRegistration(runtimeidentity.Registration{AccountID: "acct_1", ServerURL: record.ControlURL, MachineID: "machine_1", EnvironmentID: "env_1",
+		PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: filepath.Join(root, "inbox"), InstallationGeneration: 1, UpdatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

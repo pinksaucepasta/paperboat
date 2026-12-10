@@ -50,7 +50,7 @@ UNIT_CUT = (not DEVICE and not DARWIN and os.path.isdir('/run/systemd/system')
             and subprocess.run(['systemd-detect-virt', '--quiet', '--container']).returncode != 0)
 CGROUPS = Path('/sys/fs/cgroup')
 CLIENT_CGROUP = 'pbsmoke-client-%d' % os.getpid()
-GUARD_CGROUP = 'system.slice/paperboat-machineguard.service'
+GUARD_CGROUP = 'system.slice/paperboatd.service'
 
 
 def sudo(*args, input=None):

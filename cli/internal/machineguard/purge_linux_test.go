@@ -28,11 +28,13 @@ func TestPurgeLinuxRemovesRuntimeStateWithoutUnits(t *testing.T) {
 		t.Fatal(err)
 	}
 	var calls []string
+	tableGone := false
 	p.Run = func(_ context.Context, name string, args ...string) ([]byte, error) {
 		calls = append(calls, strings.Join(append([]string{name}, args...), " "))
-		if name == "nft" && args[0] == "list" {
-			return nil, nil // the table exists
+		if name == "nft" && args[0] == "list" && tableGone {
+			return nil, errors.New("No such file or directory")
 		}
+		tableGone = tableGone || name == "nft" && args[0] == "delete"
 		return nil, nil
 	}
 	if err := purgeLinux(context.Background(), p); err != nil {
@@ -46,6 +48,14 @@ func TestPurgeLinuxRemovesRuntimeStateWithoutUnits(t *testing.T) {
 		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("%s left: %v", path, err)
 		}
+	}
+	// pb uninstall run again (or after a partial failure) finds everything gone and succeeds without removing more.
+	calls = nil
+	if err := purgeLinux(context.Background(), p); err != nil {
+		t.Fatalf("second purge: %v", err)
+	}
+	if joined := strings.Join(calls, "\n"); strings.Contains(joined, "delete") || strings.Contains(joined, "update-ca-certificates") {
+		t.Fatalf("second purge changed the system: %v", calls)
 	}
 }
 

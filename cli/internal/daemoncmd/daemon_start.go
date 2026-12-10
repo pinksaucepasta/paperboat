@@ -85,9 +85,9 @@ func runDaemonStart(command *cobra.Command) error {
 	if !hasServiceManager() {
 		return runDetachedDaemonStart(command)
 	}
-	// With a service manager paperboatd runs already: going online starts the host child (pb service start).
+	// With a service manager going online starts the host child, and first a stopped unit (pb service start).
 	onlineCtx, cancel := context.WithTimeout(command.Context(), serviceTimeout)
-	_, err := adminDo(onlineCtx, adminapi.Request{Op: adminapi.OpOnline})
+	_, err := AdminDoStarting(onlineCtx, adminapi.Request{Op: adminapi.OpOnline})
 	cancel()
 	if err != nil {
 		return err

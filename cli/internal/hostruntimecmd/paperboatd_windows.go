@@ -71,13 +71,18 @@ func (p *windowsPlatform) output() (io.Writer, io.Writer)         { return p.log
 func (p *windowsPlatform) checkStart(statedir.Install) error { return nil } // the installer prepared everything
 
 // started hands the installer's one-shot enrollment (root\enrollment.json) to the first host child (A4).
-func (p *windowsPlatform) started(_ context.Context, _ statedir.Install) ([]byte, bool) {
+func (p *windowsPlatform) started(_ context.Context, _ statedir.Install) []byte {
 	enrollment, err := hostinstall.TakeWindowsEnrollment()
 	if err != nil {
 		fmt.Fprintln(p.log, "paperboatd: the enrollment handed over by the installer is unusable:", err)
 	}
-	return enrollment, false
+	return enrollment
 }
+
+func (p *windowsPlatform) containerMode() bool { return false }
+
+// RunPaperboatd finds the hooks by a type assertion: a signature drift would silently drop the enrollment.
+var _ platformHooks = (*windowsPlatform)(nil)
 
 // openPaperboatdLog is root\logs\paperboatd.log, cut when it passes 4 MiB. It is opened before PrepareDirs, so it
 // is used only when root\logs already is a plain directory SYSTEM or Administrators own (the installer made it).

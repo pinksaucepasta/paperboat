@@ -95,8 +95,9 @@ type Deps struct {
 	Binary string
 	// MachineID is the machine's ID from the host child's identity; "" when signed out. Used for rollout cohorts.
 	MachineID func(context.Context) (string, error)
-	// Eligible reports a running, signed-in machine (host child running and signed in). The automatic updater acts
-	// only then (user decision 2026-12-07); nil means never. `pb update` (Now) works regardless.
+	// Eligible reports a running, signed-in machine whose service the owner did not disable (host child running and
+	// signed in, paperboatd enabled at boot). The automatic updater acts only then (user decision 2026-12-07); nil
+	// means never. `pb update` (Now) works regardless.
 	Eligible func(context.Context) bool
 	// Busy reports an open SSH stream or file transfer (default HostBusy(LoginUserSID): GET /v1/local/busy).
 	Busy BusyFunc
@@ -382,6 +383,12 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 	if err != nil {
 		return autoupdate.Result{}, err
 	}
+	// The window is decided before the release server is asked: a check that cannot resolve the release (offline)
+	// leaves a due window pending for the retry instead of the next online check recording it as done (e2e S11/P3).
+	due, err := u.startWindow(settings, version)
+	if err != nil {
+		return autoupdate.Result{}, err
+	}
 	source, err := u.deps.NewSource(machineID)
 	if err != nil {
 		return autoupdate.Result{}, err
@@ -392,32 +399,18 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 	}
 	if !found || compareVersion(release.Version, version) <= 0 {
 		u.available.Store("")
-		return autoupdate.Result{Version: version}, nil
+		return autoupdate.Result{Version: version}, u.endWindow(due, settings, version)
 	}
 	u.available.Store(release.Version)
 	pruneBad(release.Version)
-	if !settings.Enabled {
+	if !due { // also automatic updates off: Due is never true then
 		return autoupdate.Result{Version: version}, nil
 	}
 	if bad, err := isBad(release.Version); err != nil {
 		return autoupdate.Result{}, err
 	} else if bad {
 		u.deps.Log.Info("automatic update skipped: this version failed its health check here", "version", release.Version)
-		return autoupdate.Result{Version: version}, nil
-	}
-	maintenancePath := updatePath(maintenanceName)
-	state, err := autoupdate.LoadMaintenanceState(maintenancePath)
-	if err != nil {
-		return autoupdate.Result{}, err
-	}
-	localNow := u.deps.Now().In(time.Local)
-	due, err := settings.Due(maintenancePath, localNow, state, version)
-	if err != nil || !due {
-		return autoupdate.Result{Version: version}, err
-	}
-	// Pending: a window whose install did not finish is retried at the next check.
-	if err := autoupdate.SaveMaintenanceState(maintenancePath, settings, localNow, true, version); err != nil {
-		return autoupdate.Result{}, err
+		return autoupdate.Result{Version: version}, u.endWindow(due, settings, version)
 	}
 	if idle, reason := u.waitIdle(ctx); !idle {
 		u.record(Outcome{Result: "waiting", From: version, To: release.Version, Error: "waited " + u.deps.BusyLimit.String() + " for an open " + reason + " to end"})
@@ -431,6 +424,31 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 		return autoupdate.Result{}, err
 	}
 	return autoupdate.Result{Version: outcome.To, Updated: true}, nil
+}
+
+// startWindow reports whether the maintenance window is due for the running version and, when it is, records it
+// pending: a window whose install did not finish (the release unreachable, busy, a failed apply) is retried at the
+// next check until it installs or endWindow records it run.
+func (u *Updater) startWindow(settings autoupdate.Preferences, version string) (bool, error) {
+	path := updatePath(maintenanceName)
+	state, err := autoupdate.LoadMaintenanceState(path)
+	if err != nil {
+		return false, err
+	}
+	now := u.deps.Now().In(time.Local)
+	if due, err := settings.Due(path, now, state, version); err != nil || !due {
+		return false, err
+	}
+	return true, autoupdate.SaveMaintenanceState(path, settings, now, true, version)
+}
+
+// endWindow records a due window with nothing to install (no newer release, or one that failed here) as run.
+func (u *Updater) endWindow(due bool, settings autoupdate.Preferences, version string) error {
+	if !due {
+		return nil
+	}
+	u.deps.Log.Info("automatic update window recorded without installing", "local_time", settings.LocalTime, "version", version)
+	return autoupdate.SaveMaintenanceState(updatePath(maintenanceName), settings, u.deps.Now().In(time.Local), false, version)
 }
 
 // waitIdle waits while the host child reports busy, at most BusyLimit. A host child that does not answer is not
@@ -927,20 +945,49 @@ func LoadSettings(automaticDefault bool) (autoupdate.Preferences, error) {
 	return autoupdate.LoadPreferences(updatePath(settingsName), automaticDefault)
 }
 
-// SaveSettings writes root/update/settings.json. Callers are paperboatd's admin handlers only.
+// SaveSettings writes root/update/settings.json and anchors the maintenance window to it. Callers are paperboatd's
+// admin handlers only.
 func SaveSettings(settings autoupdate.Preferences) error {
 	if err := ensureStateDir(statedir.UpdateDir()); err != nil {
 		return err
 	}
-	if err := autoupdate.SavePreferences(updatePath(settingsName), settings); err != nil {
+	path := updatePath(settingsName)
+	previous, previousErr := autoupdate.LoadPreferences(path, false) // missing: off, so the first save anchors
+	if err := autoupdate.SavePreferences(path, settings); err != nil {
 		return err
 	}
-	if updater := current.Load(); updater != nil {
-		if scheduler := updater.scheduler.Load(); scheduler != nil {
-			scheduler.Wake() // a new window or switch applies now, not at the next jittered check
-		}
+	updater := currentOrDefault()
+	updater.anchorWindow(previousErr == nil && previous.Enabled && previous.LocalTime == settings.LocalTime, settings)
+	if scheduler := updater.scheduler.Load(); scheduler != nil {
+		scheduler.Wake() // a new window or switch applies now, not at the next jittered check
 	}
 	return nil
+}
+
+// anchorWindow records the window the running version was last kept through when automatic updates are switched on
+// or retimed, or when no record for this version exists, so the next window is the first one due (the time pb update
+// settings reports). Without it the first check that reached the window logic after the window (the release server
+// unreachable at the window, e2e S11/P3; a machine asleep across it, smoke 1127 AU3) found no record, read the
+// version as chosen outside a window and marked the missed window done; and a retime to a time already passed today
+// installed at once. Settings that change neither keep the record, so a missed window stays due. A failure is
+// logged, not returned: settings.json is saved, and the check records the window itself.
+func (u *Updater) anchorWindow(unchanged bool, settings autoupdate.Preferences) {
+	if !settings.Enabled {
+		return
+	}
+	path, version := updatePath(maintenanceName), u.deps.Version
+	state, err := autoupdate.LoadMaintenanceState(path)
+	if err == nil && state.Active == version && state.LocalTime == settings.LocalTime && (unchanged || state.Pending) {
+		return
+	}
+	if err == nil {
+		err = autoupdate.SaveMaintenanceState(path, settings, u.deps.Now().In(time.Local), false, version)
+	}
+	if err != nil {
+		u.deps.Log.Warn("automatic update window not recorded at settings change", "error", err)
+		return
+	}
+	u.deps.Log.Info("automatic update window recorded at settings change", "local_time", settings.LocalTime)
 }
 
 // SetChannel is OpSetChannel. The signed index has one fixed target (stable); any other name is refused.

@@ -49,10 +49,14 @@ var (
 // passes directly. The login user is never part of it: root takes it from sudo (SUDO_UID) or is itself the login
 // user.
 type ServiceRequest struct {
-	Executable string               `json:"executable"`  // the verified pb to copy to the fixed path
-	ControlURL string               `json:"control_url"` // the server this machine uses (https, or http on loopback)
-	Source     installsource.Source `json:"source"`      // what the caller verified: root copies only these bytes
+	Executable string               `json:"executable"`     // the verified pb to copy to the fixed path
+	ControlURL string               `json:"control_url"`    // the server this machine uses (https, or http on loopback)
+	Source     installsource.Source `json:"source"`         // what the caller verified: root copies only these bytes
+	Path       string               `json:"path,omitempty"` // the caller's PATH, for the login user's terminals
 }
+
+// maxRecordedPath bounds the PATH an install records.
+const maxRecordedPath = 8 << 10
 
 // MaxServiceRequest bounds the request body read from stdin.
 const MaxServiceRequest = 16 << 10
@@ -84,6 +88,9 @@ func (r ServiceRequest) validate() error {
 	}
 	if err := ValidControlURL(r.ControlURL); err != nil {
 		return err
+	}
+	if len(r.Path) > maxRecordedPath || strings.ContainsAny(r.Path, "\x00\r\n") {
+		return fmt.Errorf("%w: PATH must be one line of at most %d bytes; shorten it and run pb install again", ErrInvalidRequest, maxRecordedPath)
 	}
 	if err := r.Source.Validate(); err != nil || r.Source.Platform != runtime.GOOS || r.Source.Architecture != runtime.GOARCH {
 		return fmt.Errorf("%w: the source of the executable is not a valid %s/%s build", ErrInvalidRequest, runtime.GOOS, runtime.GOARCH)
@@ -163,8 +170,10 @@ type unixHost struct {
 	run       func(ctx context.Context, name string, args ...string) error
 	ready     func(ctx context.Context) error
 	readyWait time.Duration
-	now       func() time.Time
-	ensure    func(statedir.Install) error
+	// launchdDisabled reads the owner's `launchctl disable` of paperboatd's job (macOS; LaunchdController.Disabled).
+	launchdDisabled func(context.Context) bool
+	now             func() time.Time
+	ensure          func(statedir.Install) error
 	// readExecutable returns the checked bytes of the supplied pb (readSuppliedExecutable).
 	readExecutable func(path string, loginUID int, source installsource.Source) ([]byte, error)
 	// readInstall reads the root-owned record (statedir.ReadInstall checks its owner and mode).
@@ -189,6 +198,7 @@ func defaultUnixHost() unixHost {
 	if h.platform == "darwin" {
 		h.link = service.PaperboatdBinary
 		h.unitPath = service.PaperboatdLaunchdPath
+		h.launchdDisabled = service.LaunchdController{Runner: service.ExecRunner{}, Label: service.PaperboatdLaunchdLabel}.Disabled
 	} else {
 		h.unitPath = service.PaperboatdSystemdPath
 		h.managedUnit = systemdRunning()
@@ -287,10 +297,12 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	}()
 
 	baseExisted, runExisted := exists(statedir.Base()), exists(statedir.RunDir())
+	// A reinstall keeps the owner's choice of whether paperboatd starts at boot; a first install enables it.
+	keepDisabled := exists(h.unitPath) && h.unitDisabled(ctx)
 	if exists(h.unitPath) && exists(h.binary) {
 		// Undone last, after every file is back: the previous installation runs again on its own binary and record.
 		changes = append(changes, installChange{"the previous service", func(ctx context.Context) error {
-			if err := h.startUnit(ctx); err != nil {
+			if err := h.startUnit(ctx, keepDisabled); err != nil {
 				return err
 			}
 			return h.waitReady(ctx)
@@ -341,9 +353,13 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	}
 
 	progress("Recording the login user " + account.Name)
-	record := statedir.Install{LoginUser: account.Name, UID: account.UID, GID: account.GID, Home: account.Home, ControlURL: request.ControlURL, Version: request.Source.Version, Installed: h.now().UTC()}
+	record := statedir.Install{LoginUser: account.Name, UID: account.UID, GID: account.GID, Home: account.Home, ControlURL: request.ControlURL, Path: request.Path, Version: request.Source.Version, Installed: h.now().UTC()}
 	if previous, err := h.readInstall(); err == nil {
-		// A reinstall keeps the recorded login user; `sudo pb set --user` changes it.
+		// A reinstall keeps the recorded login user; `sudo pb set --user` changes it. Another account's PATH is not
+		// the login user's: theirs stays.
+		if previous.UID != account.UID {
+			record.Path = previous.Path
+		}
 		record.LoginUser, record.UID, record.GID, record.Home = previous.LoginUser, previous.UID, previous.GID, previous.Home
 	}
 	// root/ is private from the start (statedir.Ensure keeps it so).
@@ -387,7 +403,7 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	}})
 
 	progress("Starting the Paperboat service")
-	if err := h.startUnit(ctx); err != nil {
+	if err := h.startUnit(ctx, keepDisabled); err != nil {
 		return fmt.Errorf("starting the Paperboat service: %w", err)
 	}
 
@@ -418,22 +434,39 @@ func (h unixHost) unitText() []byte {
 
 func (h unixHost) launchdTarget() string { return "system/" + service.PaperboatdLaunchdLabel }
 
-// startUnit (re)starts the unit on the unit file now in place.
-func (h unixHost) startUnit(ctx context.Context) error {
+// startUnit (re)starts the unit on the unit file now in place. keepDisabled leaves an owner's disable in place: the
+// unit runs now but does not start at boot (systemd restarts a disabled unit; launchd refuses to bootstrap a disabled
+// job, so it is enabled for the bootstrap and disabled again, which keeps the loaded job running).
+func (h unixHost) startUnit(ctx context.Context, keepDisabled bool) error {
 	if h.platform == "darwin" {
 		_ = h.run(ctx, "/bin/launchctl", "bootout", h.launchdTarget()) // not loaded on a first install
 		if err := h.run(ctx, "/bin/launchctl", "enable", h.launchdTarget()); err != nil {
 			return err
 		}
-		return h.run(ctx, "/bin/launchctl", "bootstrap", "system", h.unitPath)
+		if err := h.run(ctx, "/bin/launchctl", "bootstrap", "system", h.unitPath); err != nil || !keepDisabled {
+			return err
+		}
+		return h.run(ctx, "/bin/launchctl", "disable", h.launchdTarget())
 	}
 	if err := h.run(ctx, "systemctl", "daemon-reload"); err != nil {
 		return err
 	}
-	if err := h.run(ctx, "systemctl", "enable", service.PaperboatdSystemdUnit); err != nil {
-		return err
+	if !keepDisabled {
+		if err := h.run(ctx, "systemctl", "enable", service.PaperboatdSystemdUnit); err != nil {
+			return err
+		}
 	}
 	return h.run(ctx, "systemctl", "restart", service.PaperboatdSystemdUnit)
+}
+
+// unitDisabled reports the owner's `systemctl disable` or `launchctl disable` of the installed unit. A systemctl
+// that cannot answer counts as disabled: nothing is enabled behind the owner's back, and the restart reports its own
+// failure.
+func (h unixHost) unitDisabled(ctx context.Context) bool {
+	if h.platform == "darwin" {
+		return h.launchdDisabled(ctx)
+	}
+	return h.run(ctx, "systemctl", "is-enabled", "--quiet", service.PaperboatdSystemdUnit) != nil
 }
 
 // stopUnit stops the unit and keeps it from starting again at boot.

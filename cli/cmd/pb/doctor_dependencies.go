@@ -24,8 +24,7 @@ type doctorDependencies struct {
 	// sshSources checks the host's managed SSH setup: the machine guard's loopback addresses (macOS), the managed
 	// sshd service (Windows).
 	sshSources func() []doctorpkg.Probe
-	// privilegedRepair is what --repair does before the checks: nothing on Linux and macOS, the elevated repair of a
-	// paired installation on Windows.
+	// privilegedRepair is what --repair does before the checks: start paperboatd's stopped unit, then its repair.
 	privilegedRepair func(context.Context) error
 	// ownerStopped reports whether the owner stopped this machine with pb service stop.
 	ownerStopped func(context.Context) bool

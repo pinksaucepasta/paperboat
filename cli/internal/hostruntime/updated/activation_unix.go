@@ -124,15 +124,6 @@ func readUnixHandoff(root string) (*unixActivationHandoff, error) {
 	return &value, nil
 }
 
-// UnixActivationCandidate is the version a queued or running signed activation installs, or "" without one.
-func UnixActivationCandidate(root string) string {
-	handoff, err := readUnixHandoff(root)
-	if err != nil || handoff == nil {
-		return ""
-	}
-	return handoff.Candidate
-}
-
 // UnixActivationActive lets a restarted ordinary updater initialize without
 // refreshing shared TUF state while the recovery helper owns the transaction.
 func UnixActivationActive(root, binary string, loadInstalled func() (installsource.Source, error)) (workerupdate.Release, bool, error) {
@@ -1225,13 +1216,6 @@ func resolveUnixActivationRelease(ctx context.Context, handoff *unixActivationHa
 		return workerupdate.Release{}, ErrCandidateChanged
 	}
 	return release, nil
-}
-
-// ParticipantReady reports whether the enrolled user's daemon (and the updater) came back usable on
-// version, given how it was before the change. A daemon that was already unhealthy for a local reason
-// only has to run the right version; see unixParticipantReady.
-func ParticipantReady(probe UnixParticipantProbe, version string, baseline UnixParticipantProbe, requireInventory bool) error {
-	return unixParticipantReady(probe, version, baseline, requireInventory)
 }
 
 // ParticipantWait is what one probe of a restarted daemon means for an update that waits for it.

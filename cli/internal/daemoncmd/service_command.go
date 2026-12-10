@@ -56,7 +56,11 @@ func serviceOpCommand(action, short string, op adminapi.Op, message string) *cob
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		ctx, cancel := context.WithTimeout(cmd.Context(), serviceTimeout)
 		defer cancel()
-		if _, err := adminDo(ctx, adminapi.Request{Op: op}); err != nil {
+		do := adminDo
+		if op == adminapi.OpOnline {
+			do = AdminDoStarting // an administrator's systemctl/launchctl/SCM stop is undone too (P-14)
+		}
+		if _, err := do(ctx, adminapi.Request{Op: op}); err != nil {
 			return err
 		}
 		return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "action": action, "completed": true}, message)
@@ -72,9 +76,9 @@ func serviceStatusCommand() *cobra.Command {
 		defer cancel()
 		status, err := AdminStatus(ctx)
 		if errors.Is(err, adminapi.ErrUnavailable) {
+			message := "the Paperboat service is not running on this computer; start it with `" + adminclient.StartCommand() + "`"
 			return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "status": "not-running", "running": false,
-				"message": "the Paperboat service is not running on this computer"},
-				"Paperboat service status: not-running (the Paperboat service is not running on this computer)")
+				"message": message}, "Paperboat service status: not-running ("+message+")")
 		}
 		if err != nil {
 			return err

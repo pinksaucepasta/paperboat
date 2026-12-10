@@ -8,7 +8,7 @@ from uninstall_inventory import product_process_count, retained
 
 class UninstallInventory(unittest.TestCase):
     def test_only_processes_in_the_hosts_own_scope_count(self):
-        listing = ['  101 pb', '  102 /usr/local/bin/pb', '  103 paperboat-hostd', '  104 bash', '  105 pb']
+        listing = ['  101 pb', '  102 /usr/local/bin/pb', '  103 paperboatd', '  104 bash', '  105 pb']
         host = {101, 103}  # 102 and 105 run in other containers
         self.assertEqual(product_process_count(listing, lambda pid: pid in host), 2)
         self.assertEqual(product_process_count(listing, lambda pid: True), 4)

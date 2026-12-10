@@ -3,7 +3,7 @@
 
 Every row checks: --help is accurate, the main use gives the right result, --json is valid where the
 command supports it, invalid input and missing state give a short actionable error (no stack trace).
-Rows that change the machine (machine-guard install/uninstall) run with --sudo-password-stdin.
+The machine guard is part of paperboatd (the one service): `pb daemon machine-guard` no longer exists, so its rows C005-C008 are gone.
 Prints one receipt per row; exits 1 if any row failed. Needs the ENV vault unlocked for env rows.
 """
 import argparse
@@ -70,24 +70,7 @@ def sandbox_home():
         yield home, dict(os.environ, HOME=home, XDG_CONFIG_HOME=os.path.join(home, 'config')), Path
 
 
-def sudo(password, *args):
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import terminal_command
-    result = terminal_command.run(['sudo', '-k', '--', str(PB), *args], password=password, timeout=240)
-    return result.returncode, re.sub(r'\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x1b]*\x1b\\', '', result.stdout)
-
-
 DARWIN = platform.system() == 'Darwin'
-
-
-def guard_active():
-    if DEVICE:
-        return any(task['State'] in ('Running', 'Ready') for task in DEVICE.scheduled_tasks('\\Paperboat\\')
-                   if task['TaskName'] == 'MachineGuard')
-    if DARWIN:
-        job = sh('sudo', '-n', 'launchctl', 'print', 'system/io.paperboat.machineguard')[1]
-        return 'state = running' in job and 'deny-only' not in job  # an uninstalled guard keeps its deny-only job
-    return sh('systemctl', 'is-active', 'paperboat-machineguard')[1].strip() == 'active'
 
 
 def process_running(pattern):
@@ -96,16 +79,9 @@ def process_running(pattern):
     return sh('pgrep', '-f', pattern)[0] == 0
 
 
-def guard_denies():
-    """The cached-address protection that survives a guard uninstall."""
-    if DARWIN:
-        return 'block drop quick on ! lo0 inet from any to 127.100.0.0/16' in sh('sudo', '-n', 'pfctl', '-a', 'com.apple/000.paperboat-machineguard', '-s', 'rules')[1]
-    return sh('systemctl', 'is-enabled', 'paperboat-machineguard-deny')[0] == 0
-
-
 def daemon_unit_text():
     if DEVICE:  # the daemon's service command line, e.g. "pb.exe daemon __runtime-local-daemon ..."
-        return ' '.join(item['PathName'] or '' for item in DEVICE.service_paths('PaperboatLocalDaemon*'))
+        return ' '.join(item['PathName'] or '' for item in DEVICE.service_paths('Paperboat'))
     if DARWIN:
         return sh('sudo', '-n', 'launchctl', 'print', 'system/com.pinksaucepasta.paperboatd')[1]
     return sh('systemctl', 'cat', 'paperboatd')[1]
@@ -345,7 +321,7 @@ def rows(args):
     code, o, e = run('service', 'status')
     o += e
     r.expect(code == 0 and 'service status: running' in o, 'service status does not report Paperboat running')
-    r.expect(process_running(r'pb(\.exe)?"? daemon' if DEVICE else r'pb daemon --config'), 'no daemon process is running')
+    r.expect(process_running(r'pb(\.exe)?"? daemon' if DEVICE else r'pb daemon'), 'no daemon process is running')
     out.append(r)
 
     r = Row('C009', 'daemon run'); r.help()
@@ -354,26 +330,6 @@ def rows(args):
     out.append(r)
 
 
-    guard = Row('C005', 'daemon machine-guard'); guard.help(); guard.invalid('bogus')
-    guard.expect(guard_active(), 'machine guard service is not active')
-    out.append(guard)
-    r = Row('C007', 'daemon machine-guard run'); r.help()
-    r.expect(process_running('daemon machine-guard run'), 'machine guard run entrypoint is not running under supervision')
-    out.append(r)
-    install = Row('C006', 'daemon machine-guard install'); install.help()
-    uninstall = Row('C008', 'daemon machine-guard uninstall'); uninstall.help()
-    if args.sudo_password:
-        code, o = sudo(args.sudo_password, 'daemon', 'machine-guard', 'install', '--json')
-        install.expect(code == 0 and '"installed":true' in o.replace(' ', ''), 'install (repeat) did not report installed')
-        install.expect(guard_active(), 'guard not active after install')
-        code, o = sudo(args.sudo_password, 'daemon', 'machine-guard', 'uninstall', '--json')
-        uninstall.expect(code == 0, 'uninstall failed: ' + o[-200:])
-        uninstall.expect(not guard_active(), 'guard still active after uninstall')
-        uninstall.expect(guard_denies(), 'cached-address protection was not retained')
-        code, o = sudo(args.sudo_password, 'daemon', 'machine-guard', 'install', '--json')
-        install.expect(code == 0 and guard_active(), 'reinstall after uninstall failed')
-        install.expect(run('exec', machine, '--', 'true')[0] == 0, 'exec failed after guard reinstall')
-    out += [install, uninstall]
     return out
 
 
@@ -432,14 +388,10 @@ def main():
     parser.add_argument('--offline-alias')
     parser.add_argument('--peer', help='another machine alias to resolve and access')
     parser.add_argument('--only', default='', help='comma list of row ids')
-    parser.add_argument('--sudo-password-stdin', action='store_true')
     parser.add_argument('--require-vault', action='store_true', help='fail, not skip, the ENV rows when the vault is locked')
     args = parser.parse_args()
-    args.sudo_password = sys.stdin.readline().rstrip('\n') if args.sudo_password_stdin else None
     failed = 0
     only = set(filter(None, args.only.split(',')))
-    # the access rows run first: rows() ends by reinstalling the machine guard, and for a few seconds after that install
-    # returns, name lookups still answer "No machine has that name or ID"
     selected = access_rows(args) if only and only <= ACCESS_ROWS else (access_rows(args) + rows(args))
     locked = not args.require_vault and any(r.ident in ENV_VAULT_ROWS and r.failures for r in selected) and vault_locked()
     for row in selected:

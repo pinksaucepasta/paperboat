@@ -114,7 +114,7 @@ func accountRecord(name string, current statedir.Install) (statedir.Install, err
 		return statedir.Install{}, paperboatdRefusal("the account " + name + " has no usable home folder")
 	}
 	next := current
-	next.LoginUser, next.UID, next.GID, next.Home = account.Username, uid, gid, home
+	next.LoginUser, next.UID, next.GID, next.Home, next.Path = account.Username, uid, gid, home, "" // the old user's PATH is not theirs
 	return next, nil
 }
 
@@ -129,46 +129,10 @@ func childSysProcAttr(account childAccount, root bool) *syscall.SysProcAttr {
 	return attr
 }
 
-// defaultChildPath is the PATH every child starts with; the user's shell setup extends it in terminals.
-func defaultChildPath() string {
-	if isDarwin {
-		return "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-	}
-	return "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-}
-
-// childEnvironment is built fresh from the account record: nothing of paperboatd's own environment except LANG,
-// so no root variable (SUDO_*, the unit's credentials, an enrollment credential) reaches the login user.
-func childEnvironment(account childAccount, record statedir.Install, userMode bool, lang string, extra map[string]string) []string {
-	environment := []string{
-		"HOME=" + account.Home, "USER=" + account.Name, "LOGNAME=" + account.Name, "SHELL=" + account.Shell,
-		"PATH=" + defaultChildPath(), ControlURLEnv + "=" + record.ControlURL, LoginUserEnv + "=" + record.LoginUser,
-		SupervisedEnv + "=1",
-	}
-	if lang != "" && !strings.ContainsAny(lang, "\x00\n") {
-		environment = append(environment, "LANG="+lang)
-	}
-	if userMode {
-		environment = append(environment, usermode.Env+"=1") // the child resolves the same statedir.Base
-		// User mode places state and sockets by these (statedir.userBase, usermode.RuntimeDir): a child without them
-		// would split from paperboatd's. Same account, so nothing crosses a privilege boundary.
-		for _, name := range []string{"XDG_STATE_HOME", "XDG_RUNTIME_DIR", "TMPDIR"} {
-			if value := os.Getenv(name); filepath.IsAbs(value) {
-				environment = append(environment, name+"="+value)
-			}
-		}
-	}
-	for key, value := range extra {
-		environment = append(environment, key+"="+value)
-	}
-	return environment
-}
-
 // unixPlatform is supervisor.Platform on Linux and macOS.
 type unixPlatform struct {
 	executable string
 	root       bool
-	lang       string
 	stdout     io.Writer
 	stderr     io.Writer
 	container  bool
@@ -190,7 +154,7 @@ func (p *unixPlatform) command(ctx context.Context, record statedir.Install, ext
 		return nil, err
 	}
 	command := exec.CommandContext(ctx, p.executable, args...)
-	command.Env = childEnvironment(account, record, !p.root, p.lang, extra)
+	command.Env = p.childEnvironment(account, record, extra)
 	command.Dir = account.Home
 	command.Stdout, command.Stderr = p.stdout, p.stderr
 	command.SysProcAttr = childSysProcAttr(account, p.root)
@@ -364,11 +328,7 @@ func (p *unixPlatform) StartHost(ctx context.Context, record statedir.Install, e
 	if err != nil {
 		return nil, err
 	}
-	extra := map[string]string{hostservice.SupervisorFDEnv: strconv.Itoa(hostservice.SupervisorFD)}
-	for key, value := range p.hostEnv {
-		extra[key] = value
-	}
-	command, err := p.command(context.Background(), record, extra, "daemon", "__host")
+	command, err := p.command(context.Background(), record, p.hostEnv, "daemon", "__host")
 	if err != nil {
 		parent.Close()
 		child.Close()
@@ -592,10 +552,19 @@ func (p *unixPlatform) KeepAwake(ctx context.Context, on bool) error {
 }
 
 // Restart replaces this paperboatd in place (same PID: a container's PID 1 survives, AMENDMENT 1 A3). The host
-// child's pipe and the lock are close-on-exec: the child sees EOF and exits; the sessions child stays.
+// child's pipe and the lock are close-on-exec: the child sees EOF and exits; the sessions child stays. Under systemd
+// (paperboatd.service is Type=notify) it exits instead and Restart=always starts the new binary: only a process
+// systemd starts gets the machine guard's sockets back from the descriptor store, an exec'd one would drop them.
 func (p *unixPlatform) Restart(ctx context.Context) error {
+	if os.Getenv("NOTIFY_SOCKET") != "" {
+		exitForRestart(0)
+		return nil // only a test's exitForRestart returns
+	}
 	return syscall.Exec(p.executable, os.Args, os.Environ())
 }
+
+// exitForRestart is os.Exit; tests replace it.
+var exitForRestart = os.Exit
 
 var _ supervisor.Platform = (*unixPlatform)(nil)
 
@@ -753,7 +722,7 @@ func RunDaemon(ctx context.Context, options PaperboatdOptions, stdout, stderr io
 func newUnixPlatform(executable string, root, container bool, stdout, stderr io.Writer) *unixPlatform {
 	var sinks sync.Mutex // every child copies its output into these from its own goroutine (unless they are files)
 	stdout, stderr = lockedOutput(&sinks, stdout), lockedOutput(&sinks, stderr)
-	platform := &unixPlatform{executable: executable, root: root, container: container, lang: os.Getenv("LANG"), stdout: stdout, stderr: stderr, account: lookupChildAccount}
+	platform := &unixPlatform{executable: executable, root: root, container: container, stdout: stdout, stderr: stderr, account: lookupChildAccount}
 	if root {
 		platform.keepAwake = hostservice.NewPlatformApplier(filepath.Join(statedir.RootDir(), "power-baseline.json"))
 	} else {
@@ -784,21 +753,29 @@ func (p *unixPlatform) readInstall() (statedir.Install, error) {
 	return record, nil
 }
 
-// checkStart refuses a container start that cannot work, once, before any child runs (containerStartReady).
+// checkStart refuses, once, before any child runs: a service whose environment file is unsafe, a container start
+// that cannot work (containerStartReady).
 func (p *unixPlatform) checkStart(record statedir.Install) error {
+	if p.root && !p.container {
+		if err := checkServiceEnvironmentFile(serviceEnvironmentFile); err != nil {
+			return err
+		}
+	}
 	if !p.container || record.UID != os.Geteuid() {
 		return nil
 	}
 	return containerStartReady(os.Getenv)
 }
 
+func (p *unixPlatform) containerMode() bool { return p.container }
+
 // started runs the container's sshd and hands over the container's enrollment credential.
-func (p *unixPlatform) started(ctx context.Context, record statedir.Install) ([]byte, bool) {
+func (p *unixPlatform) started(ctx context.Context, record statedir.Install) []byte {
 	p.hostEnv = startContainerSSHD(ctx, p.container, p.stderr)
 	if !p.container {
-		return nil, false
+		return nil
 	}
-	return enrollmentFromEnvironment(os.Getenv), true
+	return enrollmentFromEnvironment(os.Getenv)
 }
 
 // containerStartReady is a container's start check (the foreground supervisor's before paperboatd): the runtime

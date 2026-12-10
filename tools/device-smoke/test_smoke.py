@@ -1191,8 +1191,7 @@ class ScheduledUpdateCheck(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout=json.dumps({'ok': True, 'data': {'overall': 'healthy', 'checks': [
                 {'code': 'machine_guard_version', 'status': 'pass'}]}}))
 
-    HEALTHY = {name: 'a' * 64 for name in ('cli', 'paperboat-hostd-g.service', 'paperboat-updated.service',
-                                            'paperboat-carrier-g.service', 'paperboat-machineguard.service', 'paperboatd')}
+    HEALTHY = {name: 'a' * 64 for name in ('cli', 'paperboatd', 'PaperboatSshd')}
 
     def run_check(self, world, parts=None):
         import update_scheduled
@@ -1208,8 +1207,8 @@ class ScheduledUpdateCheck(unittest.TestCase):
             return json.loads(out.getvalue().strip().splitlines()[-1])
 
     def test_a_component_left_on_the_old_version_fails_the_row(self):
-        stale = dict(self.HEALTHY, **{'paperboat-machineguard.service': 'b' * 64})
-        with self.assertRaisesRegex(AssertionError, 'not on the installed pb.*machineguard'):
+        stale = dict(self.HEALTHY, **{'paperboatd': 'b' * 64})
+        with self.assertRaisesRegex(AssertionError, 'not on the installed pb.*paperboatd'):
             self.run_check(self.World(), parts=stale)
 
     def test_a_transfer_that_stalls_while_the_activation_is_pending_fails_the_row_and_restores_settings(self):
@@ -1660,15 +1659,17 @@ class UpdateSurvivalMarkers(unittest.TestCase):
         self.assertEqual(len(typed), 1)
         for line in typed:
             self.assertNotRegex(line, r"PB_[A-Z]+_%s")
-    def test_owners_reads_session_owner_generations_from_ps_output(self):
+    def test_owners_reads_the_sessions_children_from_ps_output(self):
         import update_continuity
         listing = ("  101 /sbin/launchd\n"
-                   "  202 /p/pins/aa/pb daemon __runtime-session-owner --generation g1\n"
-                   "  203 /p/pins/bb/pb daemon __runtime-session-owner --generation g2\n"
-                   "  204 /p/pins/bb/pb daemon __runtime-carrier --generation g2\n")
-        with patch('update_continuity.subprocess.run', return_value=SimpleNamespace(returncode=0, stdout=listing)) as run:
-            self.assertEqual(update_continuity.owners(), {'g1': ['202'], 'g2': ['203']})
-        self.assertEqual(run.call_args.args[0][:3], ['ps', '-U', str(os.getuid())])  # one account's owners only
+                   "  202 /usr/local/bin/pb daemon __sessions\n"
+                   "  203 /usr/local/bin/pb daemon __sessions --stop\n"
+                   "  204 /usr/local/bin/pb daemon __host\n"
+                   "  205 /p/pins/bb/pb daemon __sessions\n")
+        with patch('update_continuity.winhost.device', return_value=None), \
+                patch('update_continuity.subprocess.run', return_value=SimpleNamespace(returncode=0, stdout=listing)) as run:
+            self.assertEqual(update_continuity.owners(), {'202': ['202'], '205': ['205']})
+        self.assertEqual(run.call_args.args[0][:3], ['ps', '-U', str(os.getuid())])  # one account's children only
 
 class SkewCheckScript(unittest.TestCase):
     def test_a_fresh_runner_a_private_cache_and_a_preflight_that_fails_before_anything_runs(self):

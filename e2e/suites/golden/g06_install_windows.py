@@ -40,7 +40,7 @@ def no_console_window(t, device, executable, arguments):
                  'pb doctor is clean and the account sees the machine Online',
                  'one pb per computer (F23-01): the operator uses it elevated; a second OS user without administrator rights '
                  'is refused with who to ask, with no second install, enrollment or machine record, no hang or crash',
-                 'pb daemon start brings a stopped daemon back Online with hostd running, and run again says it already runs and leaves the same hostd process'],
+                 'pb daemon start brings a stopped daemon back Online with its host child running, and run again says it already runs and leaves the same host child process'],
         timeout=2100, needs=['account', 'devices:1'],
         breaks={'service-stopped': 'the daemon service is stopped after setup'})
 def run(t):
@@ -100,8 +100,8 @@ def run(t):
     with t.step('services running'):
         lifecycle.service_running(t, device)
         services = device.service_manager_state()
-        daemons = {k: v for k, v in services.items() if k.startswith('PaperboatLocalDaemon')}
-        t.check(daemons, f'no PaperboatLocalDaemon service: {sorted(services)}')
+        daemons = {k: v for k, v in services.items() if k == 'Paperboat'}
+        t.check(daemons, f'no Paperboat service: {sorted(services)}')
         stopped = {k: v['state'] for k, v in services.items() if v['state'] != 'Running' and v['start'] == 'Auto'}
         t.check(not stopped, f'automatic Paperboat services that are not running: {stopped}')
         t.check(all(v['start'] == 'Auto' for v in daemons.values()), f'the daemon does not start automatically: {daemons}')

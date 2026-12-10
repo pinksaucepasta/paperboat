@@ -38,7 +38,7 @@ def record_poll(timeline, elapsed, pid, doctor):
 
 
 # Windows forms of the supervisor queries.
-SERVICE_PID = ("(Get-CimInstance Win32_Service|Where-Object{$_.Name -like 'PaperboatLocalDaemon*'}|"
+SERVICE_PID = ("(Get-CimInstance Win32_Service|Where-Object{$_.Name -eq 'Paperboat'}|"
                "Select-Object -First 1).ProcessId")
 BOOT_TIME = "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o')"
 

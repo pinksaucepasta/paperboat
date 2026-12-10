@@ -19,56 +19,95 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
+// SignIn is the recipe sign-in CompleteSignIn saved and the sign-in it replaced, so that a pairing the server refused
+// can put the previous one back (Undo).
+type SignIn struct {
+	store      config.ProfileStore
+	issuer     string
+	session    string
+	accountID  string
+	credential config.Credential
+	// previous is the replaced sign-in; hadPrevious is false when there was none or its credential was unreadable.
+	previous           config.Profile
+	previousCredential config.Credential
+	hadPrevious        bool
+}
+
 // CompleteSignIn saves the recipe session t as the sign-in for cfg.ServerURL in store and saves cfg. Errors name the
 // step and say to pair again.
-func CompleteSignIn(ctx context.Context, cfg *config.Config, store config.ProfileStore, t clientapi.TokenSet, httpClient *http.Client) error {
+func CompleteSignIn(ctx context.Context, cfg *config.Config, store config.ProfileStore, t clientapi.TokenSet, httpClient *http.Client) (*SignIn, error) {
 	issuer := cfg.ServerURL
 	if t.TokenType != "Bearer" || t.AccessToken == "" || t.RefreshToken == "" || t.CLIClientSessionID == "" || t.ExpiresIn <= 0 || t.ExpiresIn > 86400 {
-		return errors.New("the recipe session is invalid; run the same sudo pb pair again")
+		return nil, errors.New("the recipe session is invalid; run the same sudo pb pair again")
 	}
 	credential := config.Credential{AccessToken: t.AccessToken, RefreshToken: t.RefreshToken, TokenType: t.TokenType, ExpiresAt: serverclock.Now().UTC().Add(time.Duration(t.ExpiresIn) * time.Second)}
 	client := api.New(issuer, credential, httpClient)
 	me, err := client.Me(ctx)
 	if err != nil {
-		return fmt.Errorf("check the recipe's account: %w", err)
+		return nil, fmt.Errorf("check the recipe's account: %w", err)
 	}
+	signIn := &SignIn{store: store, issuer: issuer, session: t.CLIClientSessionID, accountID: me.ID, credential: credential}
 	previous := ""
 	if old, e := store.Load(issuer); e == nil {
 		previous = old.CLIClientSessionID
+		if oldCredential, e := store.CredentialFor(issuer); e == nil {
+			signIn.previous, signIn.previousCredential, signIn.hadPrevious = old, oldCredential, true
+		}
 	} else if !errors.Is(e, config.ErrNoCredentials) {
-		return e
+		return nil, e
 	}
 	if _, err = auth.CompleteLogin(ctx, auth.LoginCompletion{Store: store, Client: client, Issuer: issuer, Credential: credential, SessionID: t.CLIClientSessionID, ExpectedAccountID: me.ID, PreviousSessionID: &previous, AllowAccountChange: true, ServerAuthorized: true}); err != nil {
-		return fmt.Errorf("save the recipe session; run the same sudo pb pair again: %w", err)
+		return nil, fmt.Errorf("save the recipe session; run the same sudo pb pair again: %w", err)
 	}
 	if err = cfg.Save(); err != nil {
-		return fmt.Errorf("save the configuration; run the same sudo pb pair again: %w", err)
+		return nil, fmt.Errorf("save the configuration; run the same sudo pb pair again: %w", err)
 	}
-	return nil
+	return signIn, nil
 }
 
-// signOutLimit bounds revoking a failed pairing's session at the server.
-const signOutLimit = 10 * time.Second
+// revokeLimit bounds revoking a refused pairing's session at the server.
+const revokeLimit = 10 * time.Second
 
-// SignOut undoes CompleteSignIn after the pairing failed: it removes the recipe session from store, revokes it at the
-// server and saves cfg (the caller restored what the sign-in changed in it).
-func SignOut(ctx context.Context, cfg *config.Config, store config.ProfileStore, httpClient *http.Client) error {
-	credential, err := store.Remove(cfg.ServerURL)
-	switch {
-	case errors.Is(err, config.ErrNoCredentials):
-		err = nil
-	case err != nil:
-		err = fmt.Errorf("remove the recipe sign-in: %w", err)
-	case credential.RefreshToken != "":
-		// The pairing's own deadline may have run out; the revocation gets its own bound.
-		revokeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), signOutLimit)
-		defer cancel()
-		if err = api.RevokeToken(revokeCtx, cfg.ServerURL, credential.RefreshToken, httpClient); err != nil {
-			err = fmt.Errorf("revoke the recipe session: %w", err)
+// Undo puts back the sign-in CompleteSignIn replaced (or removes the recipe one) after the server refused the pairing,
+// and revokes the recipe session: queued first, then revoked now when the server answers, so a revocation the server
+// misses is retried by the queue. A sign-in that changed since is left alone. Known gap: with no previous sign-in,
+// removing the recipe one also removes this account's peer root.
+func (s *SignIn) Undo(ctx context.Context, httpClient *http.Client) error {
+	if active, err := s.store.Load(s.issuer); err != nil || active.CLIClientSessionID != s.session {
+		return errors.New("the sign-in changed since this pairing started; left it as it is")
+	}
+	var err error
+	if s.hadPrevious {
+		// Switch queues the recipe session for revocation; the restored session must not be revoked.
+		if err = s.store.Switch(s.session, s.previous, s.previousCredential); err != nil {
+			return fmt.Errorf("put the previous sign-in back: %w", err)
+		}
+		err = s.store.DiscardRevocation(s.issuer, s.previous.CLIClientSessionID)
+	} else {
+		if err = s.store.QueueRevocation(s.issuer, s.session, s.credential.RefreshToken, s.accountID); err != nil {
+			return fmt.Errorf("queue the recipe session's revocation: %w", err)
+		}
+		if err = s.store.Delete(s.issuer); err != nil {
+			err = fmt.Errorf("remove the recipe sign-in: %w", err)
 		}
 	}
-	if saveErr := cfg.Save(); saveErr != nil {
-		err = errors.Join(err, fmt.Errorf("save the configuration: %w", saveErr))
+	// The pairing's own deadline may have run out; the revocation gets its own bound.
+	revokeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokeLimit)
+	defer cancel()
+	if api.RevokeToken(revokeCtx, s.issuer, s.credential.RefreshToken, httpClient) != nil {
+		return err // stays queued
+	}
+	records, pendingErr := s.store.PendingRevocations(s.issuer)
+	err = errors.Join(err, pendingErr)
+	for _, record := range records {
+		if record.CLIClientSessionID != s.session {
+			continue
+		}
+		done, markErr := s.store.MarkRevocationSucceeded(record)
+		if markErr == nil {
+			markErr = s.store.CompleteRevocation(done)
+		}
+		err = errors.Join(err, markErr)
 	}
 	return err
 }

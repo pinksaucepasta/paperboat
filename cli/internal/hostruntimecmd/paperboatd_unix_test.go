@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"os/user"
@@ -71,55 +72,122 @@ func TestLookupChildAccountReadsGroups(t *testing.T) {
 	}
 }
 
-// The child's environment is built fresh from the account record: none of paperboatd's own variables (sudo, the
-// enrollment credential, the unit's) reach it.
-func TestChildEnvironmentIsFresh(t *testing.T) {
-	t.Setenv("SUDO_USER", "root")
-	t.Setenv("PAPERBOAT_ENROLLMENT_CREDENTIAL", "pbe_secret")
-	t.Setenv("LD_PRELOAD", "/tmp/evil.so")
-	t.Setenv("PAPERBOAT_NO_PROXY", "api.example.test") // proxy policy stays the administrator's (L10: no exemption of ours)
+// childEnv is p.childEnvironment as a map; a variable set twice fails the test.
+func childEnv(t *testing.T, p *unixPlatform, account childAccount, record statedir.Install, extra map[string]string) map[string]string {
+	t.Helper()
+	values := map[string]string{}
+	for _, entry := range p.childEnvironment(account, record, extra) {
+		key, value, _ := strings.Cut(entry, "=")
+		if _, twice := values[key]; twice {
+			t.Fatalf("%s is set twice", key)
+		}
+		values[key] = value
+	}
+	return values
+}
+
+// The one child environment carries exactly what the children read, and nothing else of paperboatd's: the key set
+// is closed, so a variable a child needs that goes missing (the container e2e: PAPERBOAT_SHELL, the proxy policy)
+// or a root variable that leaks fails here. Readers: HOME/USER/LOGNAME/SHELL/PATH the terminals and exec
+// (process.BaseEnvironment) and the sessions child (sessions_child_unix.go); PAPERBOAT_SHELL the worker's machine
+// shell (runtime/production_unix.go); PAPERBOAT_CONTROL_URL the worker and the host child's enrollment;
+// PAPERBOAT_LOGIN_USER requireLoginUser; PAPERBOAT_SUPERVISED the children's own supervisor check; adminEnvironment
+// the worker's transport (production_unix.go productionTransport) and config sync; user mode's statedir.Base.
+func TestChildEnvironmentCarriesWhatEveryChildReads(t *testing.T) {
+	// A root paperboatd's own environment: the service manager's (administrator settings) plus what must not cross.
+	// The empty login.defs path is made before TMPDIR is pointed at a root-only directory below.
+	emptyLoginDefs := filepath.Join(t.TempDir(), "none")
+	for _, name := range adminEnvironment {
+		t.Setenv(name, "admin-"+name)
+	}
+	t.Setenv("LANG", "en_US.UTF-8")
+	for _, name := range []string{"SUDO_USER", "PAPERBOAT_ENROLLMENT_CREDENTIAL", "PAPERBOAT_ENROLLMENT_CREDENTIAL_ENV", "LD_PRELOAD",
+		"PAPERBOAT_RUNTIME_STATE_ROOT", "CREDENTIALS_DIRECTORY", "NOTIFY_SOCKET", "XDG_STATE_HOME", "XDG_RUNTIME_DIR", "TMPDIR", "SSH_AUTH_SOCK"} {
+		t.Setenv(name, "/root-only/"+name)
+	}
 	account := childAccount{Name: "alice", UID: 1000, GID: 1000, Home: "/home/alice", Shell: "/bin/zsh"}
-	record := statedir.Install{LoginUser: "alice", ControlURL: "https://control.example"}
-	environment := childEnvironment(account, record, false, "en_US.UTF-8", map[string]string{hostservice.SupervisorFDEnv: "3"})
-	joined := strings.Join(environment, "\n")
-	for _, forbidden := range []string{"SUDO_USER", "PAPERBOAT_ENROLLMENT_CREDENTIAL", "LD_PRELOAD", "pbe_secret", "PROXY", usermode.Env} {
-		if strings.Contains(joined, forbidden) {
-			t.Fatalf("environment carries %s:\n%s", forbidden, joined)
-		}
+	t.Setenv("PATH", "/root-only/bin")
+	defer func(previous string) { loginDefsFile = previous }(loginDefsFile)
+	loginDefsFile = emptyLoginDefs // the machine's own login.defs must not change the expected PATH
+	record := statedir.Install{LoginUser: "alice", ControlURL: "https://control.example", Path: "/home/alice/bin"}
+	want := map[string]string{
+		"HOME": "/home/alice", "USER": "alice", "LOGNAME": "alice", "SHELL": "/bin/zsh", "PAPERBOAT_SHELL": "/bin/zsh",
+		"PATH": "/home/alice/bin:" + defaultChildPath(), ControlURLEnv: "https://control.example", LoginUserEnv: "alice", SupervisedEnv: "1",
+		"LANG": "en_US.UTF-8", "PAPERBOAT_EXTRA": "x",
 	}
-	for _, want := range []string{"HOME=/home/alice", "USER=alice", "LOGNAME=alice", "SHELL=/bin/zsh", "PATH=" + defaultChildPath(),
-		"PAPERBOAT_CONTROL_URL=https://control.example", "PAPERBOAT_LOGIN_USER=alice", "LANG=en_US.UTF-8", "PAPERBOAT_SUPERVISOR_FD=3", SupervisedEnv + "=1"} {
-		if !strings.Contains("\n"+joined+"\n", "\n"+want+"\n") {
-			t.Fatalf("environment lacks %s:\n%s", want, joined)
-		}
+	for _, name := range adminEnvironment {
+		want[name] = "admin-" + name
 	}
-	if user := childEnvironment(account, record, true, "", nil); !strings.Contains(strings.Join(user, "\n"), usermode.Env+"=1") {
-		t.Fatal("a user-mode child does not resolve user-mode state")
+	root := &unixPlatform{root: true}
+	if got := childEnv(t, root, account, record, map[string]string{"PAPERBOAT_EXTRA": "x"}); !maps.Equal(got, want) {
+		t.Fatalf("root child environment:\n got %v\nwant %v", got, want)
+	}
+
+	// Unset administrator settings are absent, not empty; a value with a newline or NUL is never passed on.
+	for _, name := range adminEnvironment {
+		t.Setenv(name, "")
+		delete(want, name)
+	}
+	t.Setenv("LANG", "C\nEVIL=1")
+	delete(want, "LANG")
+	delete(want, "PAPERBOAT_EXTRA")
+	if got := childEnv(t, root, account, record, nil); !maps.Equal(got, want) {
+		t.Fatalf("root child environment without administrator settings:\n got %v\nwant %v", got, want)
+	}
+
+	// User mode (the same account): state and sockets are placed by the user-mode flag and these directories, so
+	// the child resolves paperboatd's statedir.Base; a relative one is never passed on.
+	for name, value := range map[string]string{"XDG_STATE_HOME": "/data/state", "XDG_RUNTIME_DIR": "/data/run", "TMPDIR": "relative"} {
+		t.Setenv(name, value)
+	}
+	// Its PATH is its own (a container's is the deployment's), not the record's.
+	want[usermode.Env], want["XDG_STATE_HOME"], want["XDG_RUNTIME_DIR"] = "1", "/data/state", "/data/run"
+	want["PATH"] = "/root-only/bin:" + defaultChildPath()
+	if got := childEnv(t, &unixPlatform{root: false, container: true}, account, record, nil); !maps.Equal(got, want) {
+		t.Fatalf("user-mode child environment:\n got %v\nwant %v", got, want)
 	}
 }
 
-// User mode places state and sockets by XDG_STATE_HOME, XDG_RUNTIME_DIR and TMPDIR (statedir.userBase,
-// usermode.RuntimeDir): a child without them resolved another Base than its paperboatd. A root paperboatd passes none.
-func TestUserModeChildrenKeepTheStateAndRuntimeDirectories(t *testing.T) {
-	values := map[string]string{"XDG_STATE_HOME": "/data/state", "XDG_RUNTIME_DIR": "/data/run", "TMPDIR": "/data/tmp"}
-	for name, value := range values {
-		t.Setenv(name, value)
-	}
-	account := childAccount{Name: "alice", UID: 1000, GID: 1000, Home: "/home/alice", Shell: "/bin/sh"}
-	record := statedir.Install{LoginUser: "alice", ControlURL: "https://control.example"}
-	user := "\n" + strings.Join(childEnvironment(account, record, true, "", nil), "\n") + "\n"
-	root := strings.Join(childEnvironment(account, record, false, "", nil), "\n")
-	for name, value := range values {
-		if !strings.Contains(user, "\n"+name+"="+value+"\n") {
-			t.Fatalf("a user-mode child lacks %s=%s:%s", name, value, user)
-		}
-		if strings.Contains(root, name+"=") {
-			t.Fatalf("a root paperboatd's child got %s:\n%s", name, root)
+// The children's PATH is the recorded one first (absolute entries, cleaned, once each), then the system's preset
+// from login.defs (ENV_SUPATH for root), then every entry of the default still missing, so system commands are
+// found even when pb install ran with a short or odd PATH.
+func TestChildPathKeepsTheRecordedPathOverThePresetAndTheFloor(t *testing.T) {
+	loginDefs := filepath.Join(t.TempDir(), "login.defs")
+	defer func(previous string) { loginDefsFile = previous }(loginDefsFile)
+	loginDefsFile = loginDefs
+	floor := filepath.SplitList(defaultChildPath())
+	for name, c := range map[string]struct{ path, want string }{
+		"empty":              {"", defaultChildPath()},
+		"user entries first": {"/home/alice/.cargo/bin:" + floor[0], "/home/alice/.cargo/bin:" + defaultChildPath()},
+		"relative and dups":  {".:bin::/opt/x/:/opt/x:~/bin", "/opt/x:" + defaultChildPath()},
+	} {
+		if got := childPath(c.path, 1000); got != c.want {
+			t.Errorf("%s: childPath(%q) = %q, want %q", name, c.path, got, c.want)
 		}
 	}
-	t.Setenv("XDG_STATE_HOME", "relative")
-	if strings.Contains(strings.Join(childEnvironment(account, record, true, "", nil), "\n"), "XDG_STATE_HOME=") {
-		t.Fatal("a relative XDG_STATE_HOME was passed on")
+	if err := os.WriteFile(loginDefs, []byte("# ENV_PATH PATH=/commented\nENV_SUPATH\tPATH=/root/preset\nENV_PATH PATH=/usr/games:"+floor[0]+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := childPath("/home/alice/bin", 1000), "/home/alice/bin:/usr/games:"+defaultChildPath(); got != want {
+		t.Fatalf("with ENV_PATH: %q, want %q", got, want)
+	}
+	if got, want := childPath("", 0), "/root/preset:"+defaultChildPath(); got != want {
+		t.Fatalf("root with ENV_SUPATH: %q, want %q", got, want)
+	}
+}
+
+// set-user records another account: the previous login user's PATH is not theirs.
+func TestAccountRecordDropsThePreviousLoginUsersPath(t *testing.T) {
+	current, err := user.Current()
+	if err != nil || current.Uid == "0" {
+		t.Skip("needs a non-root account")
+	}
+	next, err := accountRecord(current.Username, statedir.Install{LoginUser: "alice", ControlURL: "https://control.example", Path: "/home/alice/bin"})
+	if err != nil {
+		t.Skip("account database unavailable:", err)
+	}
+	if next.Path != "" || next.ControlURL != "https://control.example" || next.LoginUser != current.Username {
+		t.Fatalf("set-user record = %+v", next)
 	}
 }
 
@@ -382,5 +450,94 @@ func TestContainerStartReadyRefusesAStartThatCannotWork(t *testing.T) {
 	}
 	if err := containerStartReady(func(string) string { return "pbe_token" }); err != nil {
 		t.Fatalf("not enrolled, with a token: %v", err)
+	}
+}
+
+// paperboatd runs with its unit's UMask 0077; the children that run the user's programs go back to the login umask,
+// so a file made in a terminal or by pb exec is 0644 as over ssh.
+func TestUserUmaskIsTheLoginUmask(t *testing.T) {
+	previous := syscall.Umask(0o077)
+	defer syscall.Umask(previous)
+	UserUmask()
+	if got := syscall.Umask(0o077); got != 0o022 {
+		t.Fatalf("umask %#o, want 022", got)
+	}
+}
+
+// No child ever carries a variable of the scrub list, however paperboatd got it (a prefix entry is tried with a
+// name under it), in root and in user mode.
+func TestChildEnvironmentNeverCarriesTheScrubList(t *testing.T) {
+	var names []string
+	for _, entry := range unsafeEnvironment {
+		if strings.HasSuffix(entry, "_") {
+			entry += "X"
+		}
+		names = append(names, entry)
+		t.Setenv(entry, "/tmp/evil")
+	}
+	t.Setenv("LD_PRELOAD", "/tmp/evil.so")
+	t.Setenv("DYLD_INSERT_LIBRARIES", "/tmp/evil.dylib")
+	t.Setenv("LISTEN_FDS", "3")
+	names = append(names, "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "LISTEN_FDS")
+	account := childAccount{Name: "alice", UID: 1000, GID: 1000, Home: "/home/alice", Shell: "/bin/sh"}
+	record := statedir.Install{LoginUser: "alice", ControlURL: "https://control.example"}
+	for _, platform := range []*unixPlatform{{root: true}, {root: false, container: true}} {
+		got := childEnv(t, platform, account, record, nil)
+		for _, name := range names {
+			if _, ok := got[name]; ok {
+				t.Fatalf("root=%v: the child got %s", platform.root, name)
+			}
+		}
+	}
+}
+
+// The service's environment file: missing is fine, the administrator's settings are, a continued value is part of
+// its line; PATH, a loader or glibc variable, or a file another account could change refuse the start and name
+// the fix.
+func TestServiceEnvironmentFileRefusesWhatWouldActOnRoot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "paperboatd")
+	if err := checkServiceEnvironmentFile(path); err != nil {
+		t.Fatalf("a missing file: %v", err)
+	}
+	good := "# proxy\n; also a comment\nPAPERBOAT_HTTPS_PROXY=http://proxy.example.test:3128\nNO_PROXY=a,\\\nLD_PRELOAD_IS_PART_OF_THE_VALUE\n\n"
+	if err := os.WriteFile(path, []byte(good), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkServiceEnvironmentFile(path); err != nil {
+		t.Fatalf("the administrator's settings: %v", err)
+	}
+	for _, line := range []string{"PATH=/tmp/bin", "LD_PRELOAD=/tmp/x.so", " DYLD_INSERT_LIBRARIES = /tmp/x", "GCONV_PATH=/tmp", "LISTEN_FDS=3"} {
+		if err := os.WriteFile(path, []byte(good+line+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var refusal paperboatdRefusal
+		name, _, _ := strings.Cut(line, "=")
+		if err := checkServiceEnvironmentFile(path); !errors.As(err, &refusal) || !strings.Contains(err.Error(), strings.TrimSpace(name)) || !strings.Contains(err.Error(), path) {
+			t.Fatalf("%q: %v, want a refusal naming it and the file", line, err)
+		}
+	}
+	if err := os.WriteFile(path, []byte(good), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o620); err != nil {
+		t.Fatal(err)
+	}
+	var refusal paperboatdRefusal
+	if err := checkServiceEnvironmentFile(path); !errors.As(err, &refusal) || !strings.Contains(err.Error(), "chmod 600") {
+		t.Fatalf("a group-writable file: %v", err)
+	}
+}
+
+// Under systemd paperboatd restarts by exiting (Restart=always starts the new binary): only a process systemd starts
+// gets the machine guard's sockets back from the descriptor store; exec would drop them.
+func TestRestartUnderSystemdExitsForTheDescriptorStore(t *testing.T) {
+	t.Setenv("NOTIFY_SOCKET", filepath.Join(t.TempDir(), "notify"))
+	var codes []int
+	previous := exitForRestart
+	exitForRestart = func(code int) { codes = append(codes, code) }
+	t.Cleanup(func() { exitForRestart = previous })
+	// An exec of this path would fail with ENOENT instead.
+	if err := (&unixPlatform{executable: filepath.Join(t.TempDir(), "pb")}).Restart(t.Context()); err != nil || len(codes) != 1 || codes[0] != 0 {
+		t.Fatalf("restart under systemd: %v, exits %v", err, codes)
 	}
 }

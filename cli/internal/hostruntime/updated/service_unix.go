@@ -202,10 +202,6 @@ func seedUnixBlockedUpdate(root string, scheduler *autoupdate.Scheduler) error {
 	return scheduler.SeedBlockedActiveTerminalSessions(requiredVersion, nextCheckAt)
 }
 
-func (s *Service) Run(ctx context.Context) error {
-	return s.run(ctx, nil)
-}
-
 // abandonUnavailableCandidate ends a resumed activation whose approved payload no longer exists or was
 // superseded by a newer release. A rolled-back installation consumes it, so retrying on every start would restart-loop the updater
 // for good. The approval is reset to an idle journal that records the failure and the helper is

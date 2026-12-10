@@ -120,6 +120,7 @@ func testPaperboatd(t *testing.T, platform *fakePlatform) *paperboatd {
 	d := newPaperboatd(platform, statedir.Install{LoginUser: "alice", UID: 1000, GID: 1000, Home: "/home/alice"}, io.Discard, io.Discard)
 	d.backoffMin, d.backoffMax = 20*time.Millisecond, 80*time.Millisecond
 	d.removeRecipe = func(context.Context) error { platform.record("recipe-remove"); return nil }
+	d.serviceDisabled = func(context.Context) bool { return false } // never the test host's own service manager
 	return d
 }
 
@@ -395,6 +396,17 @@ func TestPaperboatdRolledBackStopsOnlyOnRollback(t *testing.T) {
 	_ = d.rolledBack(fmt.Errorf("confirm: %w", rootupdate.ErrRolledBack))
 	if !stopped || d.exitCode.Load() != 1 {
 		t.Fatal("a rollback did not stop paperboatd with status 1")
+	}
+}
+
+// S10/P3 (e2e update matrix): a machine whose paperboatd service the owner disabled is not eligible for the automatic
+// updater, and the host is not even asked; `pb update --from` (Now, ApplySupplied) does not read Eligible.
+func TestPaperboatdUpdateEligibleLeavesADisabledService(t *testing.T) {
+	d := testPaperboatd(t, &fakePlatform{root: true})
+	asked := 0
+	d.serviceDisabled = func(context.Context) bool { asked++; return true }
+	if d.updateEligible(context.Background()) || asked != 1 {
+		t.Fatalf("disabled service: eligible %v, probe asked %d times", d.updateEligible(context.Background()), asked)
 	}
 }
 

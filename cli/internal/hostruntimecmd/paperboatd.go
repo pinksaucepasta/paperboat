@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -78,8 +79,10 @@ type paperboatd struct {
 	held     int // >0: an admin operation holds the host child stopped
 	// paused: the host child is down on purpose (rootupdate Deps.Paused). Set before an admin operation stops it,
 	// cleared only when the next host child reports ready or ends by itself, so the gap never counts as a failure.
-	paused     bool
-	retired    bool // uninstall: stop both children and never start them again
+	paused  bool
+	retired bool // uninstall: stop both children and never start them again
+	// stopGuard ends the in-process machine guard and waits for it (uninstall: machineguard.Purge needs it stopped).
+	stopGuard  func()
 	enrollment []byte
 	wake       chan struct{}
 
@@ -92,6 +95,15 @@ type paperboatd struct {
 	removeRecipe func(context.Context) error
 	// trust re-runs the in-process guard's browser trust (machineguard.Trust; a test seam).
 	trust func(context.Context) error
+	// runGuard, failClosed and notifyReady are machineguard.RunInProcess, FailClosed and NotifyReady (test seams).
+	runGuard    func(context.Context, machineguard.Config) error
+	failClosed  func(context.Context) error
+	notifyReady func() error
+	// serviceDisabled reports the owner's disable of paperboatd's own service (hostinstall.ServiceDisabled; a test seam).
+	serviceDisabled func(context.Context) bool
+	// started is the platform's start step that must wait for the machine guard (platformHooks.started: the
+	// container's sshd and enrollment credential); nil without hooks.
+	started func(context.Context)
 	// applySupplied installs an administrator's release file (rootupdate.ApplySupplied; a test seam).
 	applySupplied func(ctx context.Context, path string, force bool) (json.RawMessage, error)
 	// sshKeys serializes OpSSHAuthorizedKeys and owns the server JWKS it verifies CA sets with (paperboatd_sshkeys.go).
@@ -109,7 +121,8 @@ func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout
 		backoffMin: time.Second, backoffMax: 30 * time.Second, now: time.Now,
 		stopping: map[supervisor.HostChild]bool{}, wake: make(chan struct{}, 1), serve: adminapi.Serve,
 		removeRecipe: recipeenv.Remove, trust: machineguard.Trust, applySupplied: rootupdate.ApplySupplied,
-		writeInstall: statedir.WriteInstall,
+		writeInstall: statedir.WriteInstall, runGuard: machineguard.RunInProcess, failClosed: machineguard.FailClosed,
+		notifyReady: machineguard.NotifyReady, serviceDisabled: hostinstall.ServiceDisabled,
 	}
 }
 
@@ -392,15 +405,20 @@ func (d *paperboatd) UpdateState(ctx context.Context) (json.RawMessage, error) {
 	return rootupdate.State()
 }
 
-// Uninstall only stops both children and stops restarting them, then answers; the root CLI removes the unit, the
-// binary and the state (AMENDMENT 1 D15). In user mode (a container run with --user) the daemon's uid is admin.
+// Uninstall only stops both children and the machine guard and stops restarting them, then answers; the root CLI
+// purges the guard's rules and trust and removes the unit, the binary and the state (AMENDMENT 1 D15). In user mode
+// (a container run with --user) the daemon's uid is admin.
 func (d *paperboatd) Uninstall(ctx context.Context) error {
 	d.mu.Lock()
 	d.retired = true
+	stopGuard := d.stopGuard
 	d.mu.Unlock()
 	err := errors.Join(d.stopHost(ctx), d.platform.StopSessions(ctx, d.current()), d.forgetOwner(ctx))
 	if d.platform.Root() {
 		err = errors.Join(err, d.removeRecipe(ctx)) // no machine-wide recipe ENV outlives the install
+	}
+	if stopGuard != nil {
+		stopGuard() // after the children that use it; machineguard.Purge refuses while it serves
 	}
 	return err
 }
@@ -573,12 +591,15 @@ func reportPaperboatdFailure(ctx context.Context, stderr io.Writer, err error) {
 
 // platformHooks are the start steps only some platforms need (Unix: root-side directory checks before anything in
 // root/ is read, the install record created without a service manager, the container's sshd and enrollment
-// credential). Windows (P6) needs none of them: its installer writes the record and the state ACLs.
+// credential; Windows: the installer's enrollment).
 type platformHooks interface {
 	prepareRootSide() error
 	readInstall() (statedir.Install, error)
 	checkStart(record statedir.Install) error // a start that cannot work, refused before any child (and before anything else)
-	started(ctx context.Context, record statedir.Install) (enrollment []byte, container bool)
+	containerMode() bool                      // the machine guard runs in container mode
+	// started runs once the machine guard's rules are loaded (paperboatd.startInOrder): the container's sshd, and the
+	// enrollment credential the first host child gets.
+	started(ctx context.Context, record statedir.Install) (enrollment []byte)
 	output() (stdout, stderr io.Writer)
 }
 
@@ -587,6 +608,8 @@ type platformHooks interface {
 // both children until ctx ends. The return value is the process exit status. It never exits over an update
 // problem: that would only loop under the service manager's restart.
 func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
+	// First, before any command runs: the guard's sockets the previous paperboatd left in systemd's store.
+	machineguard.AdoptInherited()
 	stdout, stderr := io.Writer(os.Stdout), io.Writer(os.Stderr)
 	hooks, _ := platform.(platformHooks)
 	if hooks != nil {
@@ -663,7 +686,13 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 	defer stop()
 	d := newPaperboatd(platform, record, stdout, stderr)
 	if hooks != nil {
-		d.enrollment, d.container = hooks.started(runCtx, record)
+		d.container = hooks.containerMode()
+		d.started = func(ctx context.Context) {
+			enrollment := hooks.started(ctx, record)
+			d.mu.Lock()
+			d.enrollment = enrollment
+			d.mu.Unlock()
+		}
 	}
 	admin, err := listenAdmin()
 	if err != nil {
@@ -708,8 +737,12 @@ func (d *paperboatd) updateMachineID(ctx context.Context) (string, error) {
 	return identity.MachineID, nil
 }
 
-// updateEligible is rootupdate's Eligible: the host child is ready and the computer is signed in.
+// updateEligible is rootupdate's Eligible: the owner did not disable paperboatd's service (start at boot), the host
+// child is ready and the computer is signed in (user decision 2026-12-07; e2e update matrix S10/P3).
 func (d *paperboatd) updateEligible(ctx context.Context) bool {
+	if d.serviceDisabled(ctx) {
+		return false
+	}
 	identity, err := d.hostIdentity(ctx)
 	return err == nil && identity.SignedIn && identity.MachineID != ""
 }
@@ -720,7 +753,7 @@ func (d *paperboatd) runMachineGuard(ctx context.Context) error {
 	wait := d.backoffMin
 	for ctx.Err() == nil {
 		started := d.now()
-		err := machineguard.RunInProcess(ctx, machineguard.Config{Container: d.container, TCPListeners: machineservices.GuardLister(), ControlURL: d.current().ControlURL})
+		err := d.runGuard(ctx, machineguard.Config{Container: d.container, TCPListeners: machineservices.GuardLister(), ControlURL: d.current().ControlURL})
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -770,6 +803,51 @@ func (d *paperboatd) rolledBack(err error) error {
 	return err
 }
 
+// startInOrder starts what can expose or block this machine only once the machine guard protects it (main
+// b9adb6c4c1): the guard's fail-closed rules, then READY to systemd (paperboatd.service is Type=notify and
+// Before=systemd-user-sessions.service, so no login starts before the rules: the old deny unit's guarantee), the
+// guard, then the container's sshd (which may install a package) and enrollment, the login user's state, the
+// sessions child and the host child (enrollment, pairing). A non-root paperboatd (user mode) runs no guard.
+func (d *paperboatd) startInOrder(ctx context.Context, start func(string, func(context.Context) error)) (hostDone <-chan struct{}) {
+	record := d.current()
+	if d.platform.Root() {
+		failCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		// A container without nft or CAP_NET_ADMIN has none; the guard says so once (machineguard applyRules).
+		if err := d.failClosed(failCtx); err != nil && !d.container {
+			fmt.Fprintln(d.stderr, "paperboatd: loading the machine guard's fail-closed rules failed:", err)
+		}
+		cancel()
+		if err := d.notifyReady(); err != nil {
+			fmt.Fprintln(d.stderr, "paperboatd: telling systemd the service started failed:", err)
+		}
+		guardCtx, endGuard := context.WithCancel(ctx)
+		guardDone := make(chan struct{})
+		d.mu.Lock()
+		d.stopGuard = func() { endGuard(); <-guardDone }
+		d.mu.Unlock()
+		start("machine guard", func(context.Context) error {
+			defer close(guardDone)
+			return d.runMachineGuard(guardCtx)
+		})
+	}
+	if d.started != nil {
+		d.started(ctx)
+	}
+	if _, err := d.platform.RunUserDir(ctx, record, "ensure", nil); err != nil {
+		fmt.Fprintln(d.stderr, "paperboatd: preparing the login user's state failed:", err)
+	}
+	if err := d.platform.StartSessions(ctx, record); err != nil {
+		fmt.Fprintln(d.stderr, "paperboatd: starting the sessions child failed:", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		d.acceptEnrollment(ctx)
+		d.superviseHost(ctx)
+	}()
+	return done
+}
+
 // run is paperboatd after its record is read and its directories exist: the admin socket, the sessions child, the
 // host child and the root goroutines, until ctx ends (or the admin socket stops serving: exit 78).
 func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
@@ -797,23 +875,8 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 		return err
 	})
 	record := d.current()
-	root := d.platform.Root()
-	if root {
-		start("machine guard", d.runMachineGuard)
-	}
-	if _, err := d.platform.RunUserDir(ctx, record, "ensure", nil); err != nil {
-		fmt.Fprintln(d.stderr, "paperboatd: preparing the login user's state failed:", err)
-	}
-	if err := d.platform.StartSessions(ctx, record); err != nil {
-		fmt.Fprintln(d.stderr, "paperboatd: starting the sessions child failed:", err)
-	}
-	hostDone := make(chan struct{})
-	go func() {
-		defer close(hostDone)
-		d.acceptEnrollment(ctx)
-		d.superviseHost(ctx)
-	}()
-	if root {
+	hostDone := d.startInOrder(ctx, start)
+	if d.platform.Root() {
 		start("updater", func(ctx context.Context) error {
 			return d.rolledBack(rootupdate.Run(ctx, rootupdate.Deps{
 				Restart:       d.restartSerialized,
