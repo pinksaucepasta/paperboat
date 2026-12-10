@@ -1,4 +1,4 @@
-//go:build darwin || linux
+//go:build darwin || linux || windows
 
 package runtime
 
@@ -13,7 +13,8 @@ import (
 )
 
 // adminUpdateState reads this computer's update state from paperboatd (rootupdate, the one owner of updates) over
-// the admin socket, which every local account may ask for it (adminapi.OpUpdateState, RoleOther).
+// the admin socket (the admin pipe on Windows), which every local account may ask for it (adminapi.OpUpdateState,
+// RoleOther).
 type adminUpdateState struct{}
 
 func (adminUpdateState) UpdateState(ctx context.Context) (rootupdate.Status, error) {
@@ -21,7 +22,7 @@ func (adminUpdateState) UpdateState(ctx context.Context) (rootupdate.Status, err
 	defer cancel()
 	response, err := adminapi.Call(ctx, adminapi.Request{Op: adminapi.OpUpdateState})
 	if errors.Is(err, adminapi.ErrNotRoot) {
-		return rootupdate.Status{Reason: "user mode"}, nil // a paperboatd that is not root installs no updates
+		return rootupdate.Status{Reason: "user mode"}, nil // a paperboatd that is not root (LocalSystem on Windows) installs no updates
 	}
 	if err != nil {
 		return rootupdate.Status{}, err
