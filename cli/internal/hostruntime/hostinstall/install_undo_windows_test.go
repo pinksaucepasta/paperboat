@@ -390,3 +390,30 @@ func TestFailedWindowsInstallRestoresTheExistingPaperboatSshd(t *testing.T) {
 		})
 	}
 }
+
+// A failure between staging pb.exe.new and committing it (here the stop wait's context is already cancelled)
+// undoes the staged copy itself and puts the stopped previous service back. The install root pre-exists from
+// the previous installation, so no root-removal undo is recorded that could mask a missing staged removal.
+func TestFailedWindowsInstallAfterStagingLeavesNoStagedFile(t *testing.T) {
+	manager, _ := sandboxInstall(t)
+	service, previousImage, _ := installPreviousPaperboat(t, manager)
+	binary := WindowsBinaryPath()
+	staged := binary + ".new"
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := InstallService(ctx, sandboxRequest())
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("InstallService = %v; want the cancelled stop wait between staging and commit", err)
+	}
+	if exists(staged) {
+		t.Fatalf("%s is left after a failed install between staging and commit", staged)
+	}
+	if root := filepath.Dir(filepath.Dir(binary)); !exists(root) {
+		t.Fatalf("%s is gone; the pre-existing root should have survived, so the staged assertion above is not masked by root removal", root)
+	}
+	if got, err := os.ReadFile(binary); err != nil || !bytes.Equal(got, previousImage) {
+		t.Fatalf("pb.exe changed although the commit never happened (%v)", err)
+	}
+	waitServiceState(t, service, svc.Running)
+}

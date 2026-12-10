@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -76,8 +77,14 @@ func TestExecutableDirectoryOwnedByAnotherAccountIsRefusedUnchanged(t *testing.T
 	if output, err := exec.Command("cmd", "/c", "mklink", "/J", junction, target).CombinedOutput(); err != nil {
 		t.Fatalf("mklink: %v %s", err, output)
 	}
-	if err := ensureWindowsDirectoryDACL(junction, statedir.WindowsBinaryDACL); err == nil {
+	// The refusal must be openWindowsDirectoryNoFollow's, not a later step's: without that reparse check the
+	// junction is refused only because setting a DACL on a reparse handle fails, which this assertion would miss.
+	junctionErr := ensureWindowsDirectoryDACL(junction, statedir.WindowsBinaryDACL)
+	if junctionErr == nil {
 		t.Fatal("a junction in place of the folder was accepted")
+	}
+	if want := junction + " is not a plain directory"; !strings.Contains(junctionErr.Error(), want) {
+		t.Fatalf("a junction was refused for the wrong reason: %v; want the openWindowsDirectoryNoFollow refusal %q", junctionErr, want)
 	}
 	after, err := windows.GetNamedSecurityInfo(target, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
