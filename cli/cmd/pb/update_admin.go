@@ -178,14 +178,14 @@ func actionUpdateStatus(command *cobra.Command, _ []string) error {
 	case result.BlockedReason != "":
 		fmt.Fprintf(out, "Updates: not available here (%s)\n", result.BlockedReason)
 	case result.ActivationPending:
-		fmt.Fprintln(out, "Update: installed, confirming it is healthy")
+		fmt.Fprintf(out, "Update: %s installed, confirming it is healthy\n", result.PendingVersion)
 	case result.UpdateAvailable:
 		fmt.Fprintf(out, "Update available: %s (run pb update)\n", result.LatestVersion)
 	default:
 		fmt.Fprintln(out, "Up to date")
 	}
 	if result.ActivationFailure != "" {
-		fmt.Fprintf(out, "Last update: %s\n", result.ActivationFailure)
+		fmt.Fprintf(out, "Last update: %s (run `pb update` to try again)\n", result.ActivationFailure)
 	}
 	if result.LastCheck != nil {
 		fmt.Fprintf(out, "Last check: %s\n", result.LastCheck.Local().Format("Mon, Jan 2 at 15:04 MST"))
