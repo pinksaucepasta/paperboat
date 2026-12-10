@@ -361,7 +361,6 @@ func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
 		t.Fatal("an oversized CA set was accepted")
 	}
 	plain := testPaperboatd(t, &fakePlatform{root: true})
-	trustedRootForTest(t) // Windows: root\ laid out as paperboatd's (elevated pass); the update state must be the service's own
 	if err := plain.SSHAuthorizedKeys(context.Background(), args); !errors.Is(err, errNoSSHKeys) {
 		t.Fatalf("a platform without sshd keys: %v", err)
 	}
@@ -375,6 +374,7 @@ func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
 		// the trusted-owner rule accepts only in user mode.
 		t.Setenv(usermode.Env, "1")
 	}
+	trustedRootForTest(t) // Windows: root\ laid out as paperboatd's (elevated pass); the update state must be the service's own
 	if err := plain.UpdateSettings(context.Background(), adminapi.UpdateSettingsArgs{Enabled: &enabled}); err != nil {
 		t.Fatal(err)
 	}
