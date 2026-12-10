@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -205,9 +207,13 @@ func adminUpdateFrom(command *cobra.Command, input string) error {
 	if err != nil {
 		return localArgumentError("pb update --from: " + err.Error())
 	}
-	// A missing file is answered here; the service still opens and checks the file itself.
+	// A missing file is answered here; any other failure (no permission, a bad path) keeps its own cause instead of
+	// reading as a release source that does not exist. The service still opens and checks the file itself.
 	if _, err := os.Stat(path); err != nil {
-		return commandRejection{reason: commandRejectUpdateSource}
+		if errors.Is(err, fs.ErrNotExist) {
+			return commandRejection{reason: commandRejectUpdateSource}
+		}
+		return fmt.Errorf("pb update --from: could not read the release file (%w); give this account access to it or copy it somewhere it can read, then retry", err)
 	}
 	force, _ := command.Flags().GetBool("force")
 	args, _ := json.Marshal(adminapi.UpdateFromArgs{Path: path, Force: force})
