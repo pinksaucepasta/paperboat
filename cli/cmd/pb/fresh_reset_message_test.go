@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/spf13/cobra"
 )
@@ -25,9 +26,10 @@ func TestFailedResetSaysCredentialsWereRetainedOnlyWhenServiceTerminationFailed(
 		{"host child does not stop", &adminapi.Error{Code: adminapi.CodeStateKept, Message: "stopping the host child failed: still running; " + adminapi.ErrStateKept.Error()}, true},
 		{"service fails after the wipe", &adminapi.Error{Code: adminapi.CodeFailed, Message: "starting the sessions child failed"}, false},
 	} {
-		adminDo = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		// The production path: adminclient's Escalator wraps the service's answer (adminapi.Call's *adminapi.Error).
+		adminDo = adminclient.Escalator{Call: func(context.Context, adminapi.Request) (adminapi.Response, error) {
 			return adminapi.Response{Code: tc.answer.Code, Error: tc.answer.Message}, tc.answer
-		}
+		}}.Do
 		command := &cobra.Command{}
 		command.SetContext(context.Background())
 		err := runFreshEnrollmentCleanup(command)

@@ -258,13 +258,18 @@ func runFreshEnrollmentCleanup(command *cobra.Command) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(command.Context()), daemoncmd.ServiceElevationTimeout()+5*time.Minute)
 	defer cancel()
 	_, err := adminDo(ctx, adminapi.Request{Op: adminapi.OpReset})
+	var service *adminapi.Error
 	var refusal *adminclient.Refusal
 	var rerun adminclient.RerunExit
-	if err == nil || errors.As(err, &refusal) || errors.As(err, &rerun) {
+	switch {
+	case err == nil || errors.As(err, &rerun):
 		return err
-	}
-	if errors.Is(err, adminapi.ErrStateKept) {
-		err = errors.Join(errFreshResetStateRetained, err)
+	case errors.As(err, &service): // the reset's own failure; adminclient.Do wraps every service answer in a Refusal
+		if errors.Is(err, adminapi.ErrStateKept) {
+			err = errors.Join(errFreshResetStateRetained, err)
+		}
+	case errors.As(err, &refusal):
+		return err
 	}
 	return freshResetCleanupError{err: err}
 }
