@@ -20,13 +20,6 @@ func Open(path string) {
 	})
 }
 
-// Load loads path without writing to it: for a process that shares the file another process owns and writes.
-func Load(path string) {
-	if filepath.IsAbs(path) {
-		dnscap.Persist(read(path), nil)
-	}
-}
-
 func read(path string) []byte {
 	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Size() <= 16<<10 && trusted(path, info) {
 		body, _ := os.ReadFile(path)
