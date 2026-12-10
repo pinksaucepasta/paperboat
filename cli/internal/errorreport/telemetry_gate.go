@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
 // samplerInterval is how often the sampler ticks; each tick also re-reads the telemetry choice.
@@ -22,6 +24,10 @@ func (r *Reporter) ApplyChoice() {
 	}
 	r.choiceMu.Lock()
 	defer r.choiceMu.Unlock()
+	// An unreadable config reads as "no choice" (on in release builds): keep the last applied state instead.
+	if _, err := config.Load(""); err != nil {
+		return
+	}
 	on, _ := ReportingChoice()
 	r.disabled.Store(!on)
 }

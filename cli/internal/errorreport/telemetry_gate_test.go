@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -137,7 +138,7 @@ func TestSamplerTickPicksUpAChangedChoice(t *testing.T) {
 	samplerInterval = 5 * time.Millisecond
 	t.Cleanup(func() { samplerInterval = old })
 	server, _ := countingServer(t, nil, nil)
-	reporter := newSignalReporter(serverDSN(server), "test-release", sentry.NewHTTPTransport(), false, true, 0)
+	reporter := newSignalReporter(serverDSN(server), "test-release", sentry.NewHTTPTransport(), false, false, 0) // metrics off: the tick still runs
 	defer reporter.Flush(context.Background())
 	waitDisabled := func(want bool) {
 		t.Helper()
@@ -182,5 +183,25 @@ func TestRuntimeChoiceObeysEnvironmentAndBuild(t *testing.T) {
 	reporter.ApplyChoice()
 	if reporter.Enabled() {
 		t.Fatal("config on enabled a build without a reporting address")
+	}
+}
+
+// A config that cannot be read reads as "no choice" (on in release builds); it must not turn a running daemon's
+// telemetry back on.
+func TestUnreadableConfigKeepsTheLastAppliedChoice(t *testing.T) {
+	set := choiceEnv(t)
+	reporter := newSignalReporter("https://public@example.test/1", "test-release", sentry.NewHTTPTransport(), false, false, 0)
+	defer reporter.Flush(context.Background())
+	set("off")
+	reporter.ApplyChoice()
+	if reporter.Enabled() {
+		t.Fatal("telemetry off did not apply")
+	}
+	if err := os.WriteFile(os.Getenv("PAPERBOAT_CONFIG"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reporter.ApplyChoice()
+	if reporter.Enabled() {
+		t.Fatal("a broken config file turned telemetry back on")
 	}
 }

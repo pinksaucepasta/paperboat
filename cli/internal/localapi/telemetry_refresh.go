@@ -11,8 +11,8 @@ import (
 // refreshTelemetry makes the daemon re-read the telemetry choice `pb config set telemetry` just saved. The request
 // carries nothing: the daemon reads its own config, so a caller cannot make it report or stop reporting on its say-so.
 func (s *Server) refreshTelemetry(w http.ResponseWriter, r *http.Request, requestID string, peer Peer) {
-	if !s.ownsPeer(peer) {
-		writeError(w, http.StatusForbidden, requestID, "permission_denied", "telemetry refresh requires the installed owner")
+	if !s.ownsPeer(peer) && !peerIsRoot(peer) { // root: sudo pb config set telemetry
+		writeError(w, http.StatusForbidden, requestID, "permission_denied", "telemetry refresh is for this account and the Paperboat service")
 		return
 	}
 	if r.Method != http.MethodPost || r.URL.RawQuery != "" || r.ContentLength != 0 || r.Header.Get("Content-Type") != "" {

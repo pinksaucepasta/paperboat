@@ -18,7 +18,6 @@ func TestTelemetryRefreshRequiresOwnerAndEmptyMutation(t *testing.T) {
 	if !reporter.Enabled() {
 		t.Fatal("test reporter should start enabled")
 	}
-	set("off")
 	server, err := NewServer(ServerConfig{SocketPath: filepath.Join(localAPITestDir(t), "api.sock"), OwnerUID: os.Geteuid(), OwnerGID: os.Getegid(), Source: &refreshingSnapshotSource{}, Authorize: func(Peer) bool { return true }})
 	if err != nil {
 		t.Fatal(err)
@@ -32,8 +31,12 @@ func TestTelemetryRefreshRequiresOwnerAndEmptyMutation(t *testing.T) {
 		{"read is not mutation", http.MethodGet, "", os.Geteuid(), http.StatusBadRequest, false},
 		{"payload rejected", http.MethodPost, `{"telemetry":"on"}`, os.Geteuid(), http.StatusBadRequest, false},
 		{"owner refresh", http.MethodPost, "", os.Geteuid(), http.StatusNoContent, true},
+		{"root (sudo pb config set telemetry)", http.MethodPost, "", 0, http.StatusNoContent, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			set("on")
+			reporter.ApplyChoice()
+			set("off")
 			request := httptest.NewRequest(tc.method, "/v1/telemetry/refresh", strings.NewReader(tc.body))
 			request = request.WithContext(context.WithValue(request.Context(), peerContextKey{}, Peer{UID: tc.uid}))
 			response := httptest.NewRecorder()
