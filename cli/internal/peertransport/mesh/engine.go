@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/tailscale/wireguard-go/device"
 	"go4.org/netipx"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-assembly
 	"tailscale.com/health"
@@ -716,8 +717,8 @@ func createEngine(logf logger.Logf, lb *locoBackend) (err error) {
 		logf("wgengine.NewUserspaceEngine(tun %q) error: %v", "userspace-networking", err)
 		return err
 	}
-	e.SetPeerSessionStateFunc(func(peer key.NodePublic, state wgengine.PeerWireGuardState) {
-		diagnosticlog.TryInfo("native underlay session", "engine_label", underlayLabel(lb.pub.String()), "peer_label", underlayLabel(peer.String()), "state", int(state), "observed_unix_us", time.Now().UnixMicro())
+	e.SetPeerSessionStateFunc(func(peer key.NodePublic, info device.PeerSessionInfo) {
+		diagnosticlog.TryInfo("native underlay session", "engine_label", underlayLabel(lb.pub.String()), "peer_label", underlayLabel(peer.String()), "state", int(info.State), "observed_unix_us", time.Now().UnixMicro())
 	})
 	sys.Set(e)
 	sys.NetstackRouter.Set(true)
