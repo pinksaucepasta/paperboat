@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -29,11 +30,14 @@ type fakeSource struct {
 	release Release
 	data    []byte
 	found   bool
+	err     error // Resolve's error (the release server unreachable)
 	mu      sync.Mutex
 	fetched int
 }
 
-func (s *fakeSource) Resolve(context.Context) (Release, bool, error) { return s.release, s.found, nil }
+func (s *fakeSource) Resolve(context.Context) (Release, bool, error) {
+	return s.release, s.found, s.err
+}
 func (s *fakeSource) ResolveManual(context.Context) (Release, bool, error) {
 	return s.release, s.found, nil
 }
@@ -518,6 +522,60 @@ func TestAutomaticOffOnlyChecks(t *testing.T) {
 	var state Status
 	if err := json.Unmarshal(raw, &state); err != nil || state.Available != newVersion || state.Automatic {
 		t.Fatalf("state %s %v", raw, err)
+	}
+}
+
+// S11/P3 (e2e update matrix): the release server is unreachable at the maintenance window, either since before it or
+// from a retime a few minutes ahead (pb update settings --time) made while offline. The offline check at the window
+// keeps it due, and the first check once the server answers installs; it used to record the window as done and wait
+// for tomorrow. A retime to a time already passed today still waits for tomorrow.
+func TestAutomaticOfflineWindowInstallsOnceOnline(t *testing.T) {
+	day := func(hour, minute int) time.Time { return time.Date(2026, 12, 10, hour, minute, 0, 0, time.Local) }
+	offline := &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
+	for _, retimed := range []bool{true, false} {
+		h := setup(t, oldVersion)
+		now := day(7, 0)
+		h.deps.Now = func() time.Time { return now }
+		updater := New(h.deps)
+		current.Store(updater)
+		t.Cleanup(func() { current.Store(nil) })
+		window := autoupdate.Preferences{Schema: autoupdate.PreferencesSchema, Enabled: true, LocalTime: "07:19"}
+		h.source.err = offline
+		if retimed {
+			now = day(7, 16)
+			if err := SaveSettings(window); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			if err := autoupdate.SavePreferences(updatePath(settingsName), window); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := updater.automaticCheck(context.Background()); !errors.Is(err, offline) {
+				t.Fatalf("offline check before the window: %v", err)
+			}
+		}
+		now = day(7, 19).Add(30 * time.Second)
+		if result, err := updater.automaticCheck(context.Background()); !errors.Is(err, offline) || result.Updated {
+			t.Fatalf("retimed %v: offline check at the window: %+v, %v", retimed, result, err)
+		}
+		now, h.source.err = day(7, 25), nil
+		if result, err := updater.automaticCheck(context.Background()); err != nil || !result.Updated || result.Version != newVersion {
+			t.Fatalf("retimed %v: first check back online: %+v, %v; want %s installed", retimed, result, err, newVersion)
+		}
+		h.waitExit()
+	}
+
+	h := setup(t, oldVersion)
+	now := day(10, 0)
+	h.deps.Now = func() time.Time { return now }
+	updater := New(h.deps)
+	current.Store(updater)
+	if err := SaveSettings(autoupdate.Preferences{Schema: autoupdate.PreferencesSchema, Enabled: true, LocalTime: "09:00"}); err != nil {
+		t.Fatal(err)
+	}
+	now = day(10, 1)
+	if result, err := updater.automaticCheck(context.Background()); err != nil || result.Updated || h.source.fetches() != 0 {
+		t.Fatalf("retimed to a time passed today: %+v, %v, %d fetches; want no install until tomorrow", result, err, h.source.fetches())
 	}
 }
 
