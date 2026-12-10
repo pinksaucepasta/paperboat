@@ -5,14 +5,16 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
-// fakeInstall: Base() 0755 and user/ 0700, both owned by this test's account (root's when run as root; user mode
-// makes a normal user's own Base() trusted). The caller is that account (self) or the next uid; never privileged.
+// fakeInstall: a system Base() 0755 and user/ 0700, both owned by this test's account, which stands in for root
+// (operatorBaseOwner). The caller is that account (self) or the next uid; never privileged.
 func fakeInstall(t *testing.T, self bool) string {
 	t.Helper()
 	base := filepath.Join(t.TempDir(), "paperboat")
@@ -22,18 +24,53 @@ func fakeInstall(t *testing.T, self bool) string {
 	if err := os.Chmod(base, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(statedir.SetBaseForTest(base, filepath.Join(base, "run")))
-	t.Setenv(usermode.Env, "1")
 	euid := os.Geteuid()
 	if !self {
 		euid++
 	}
-	oldPrivileged, oldEUID, oldName := privileged, operatorEUID, operatorName
-	t.Cleanup(func() { privileged, operatorEUID, operatorName = oldPrivileged, oldEUID, oldName })
+	oldPrivileged, oldBase, oldOwner, oldEUID, oldName := privileged, operatorSystemBase, operatorBaseOwner, operatorEUID, operatorName
+	t.Cleanup(func() {
+		privileged, operatorSystemBase, operatorBaseOwner, operatorEUID, operatorName = oldPrivileged, oldBase, oldOwner, oldEUID, oldName
+	})
 	privileged = func() bool { return false }
+	operatorSystemBase = func() string { return base }
+	operatorBaseOwner = uint32(os.Geteuid())
 	operatorEUID = func() int { return euid }
 	operatorName = func(int) string { return "alice" }
 	return base
+}
+
+// PAPERBOAT_USER_MODE=1 moves statedir.Base() to the caller's own state home, never the system install the gate
+// checks. Mutations: the gate reading statedir.Base(); `pb daemon` (which sets user mode for its children) exempt.
+func TestOperatorGateUserModeStillChecksTheSystemInstall(t *testing.T) {
+	if reflect.ValueOf(operatorSystemBase).Pointer() != reflect.ValueOf(statedir.SystemBase).Pointer() {
+		t.Fatal("the gate does not read statedir.SystemBase") // statedir's TestSystemBaseIgnoresUserMode covers the rest
+	}
+	t.Setenv("XDG_STATE_HOME", t.TempDir()) // an empty user-mode state home
+	t.Setenv(usermode.Env, "1")
+	fakeInstall(t, false)
+	want := adminclient.OtherAccountMessage("alice")
+	for _, args := range [][]string{{"status"}, {"login"}, {"daemon"}, {"daemon", "--foreground"}, {"daemon", "start"}} {
+		if got := gateRefusal(gate(args...)); got != want {
+			t.Fatalf("user mode %v over a system install: refusal %q", args, got)
+		}
+	}
+	if err := gate("daemon", "__host"); err != nil {
+		t.Fatalf("hidden entry point refused: %v", err)
+	}
+}
+
+// Without a system install user mode is the account's own Paperboat (a container run with --user).
+func TestOperatorGateUserModeWithoutSystemInstall(t *testing.T) {
+	t.Setenv(usermode.Env, "1")
+	fakeInstall(t, false)
+	missing := filepath.Join(t.TempDir(), "missing")
+	operatorSystemBase = func() string { return missing }
+	for _, args := range [][]string{{"status"}, {"daemon", "--foreground"}, {"daemon", "start"}} {
+		if err := gate(args...); err != nil {
+			t.Fatalf("user mode %v without a system install: %v", args, err)
+		}
+	}
 }
 
 // Mutations each case catches: user/ missing passed as no install; os.Stat instead of os.Lstat (symlink); no IsDir

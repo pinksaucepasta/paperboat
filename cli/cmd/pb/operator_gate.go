@@ -12,12 +12,17 @@ import (
 )
 
 // operatorGateExempt lists the top-level commands any account may run on a computer with a system install: they
-// need neither the login user's state nor its daemon, or they escalate to an administrator themselves. `daemon`
-// holds the service entry points the service manager and the machine guard start as root or another account.
+// need neither the login user's state nor its daemon, or they escalate to an administrator themselves. `pb daemon`
+// is gated: the service manager starts it as root/SYSTEM, and another account would run its own user-mode instance;
+// its hidden `__*` entry points stay open.
 var operatorGateExempt = map[string]bool{
 	"version": true, "help": true, "doctor": true, "completion": true,
-	"install": true, "uninstall": true, "update": true, "daemon": true,
+	"install": true, "uninstall": true, "update": true,
 }
+
+// operatorSystemBase is the system install's state directory (statedir.SystemBase: PAPERBOAT_USER_MODE cannot move
+// it); a seam for tests.
+var operatorSystemBase = statedir.SystemBase
 
 // operatorGateApplies reports whether command needs the login user's state or daemon. Any Hidden or `__*` command
 // in the chain is an internal entry point (services, helpers, completion) and is exempt.

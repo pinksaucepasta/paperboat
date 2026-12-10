@@ -13,7 +13,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
 // fakeInstall (per OS) lays out Base() and user\ for the login user "alice" and makes this process alice (self) or
@@ -29,20 +28,25 @@ func gateRefusal(err error) string {
 
 func gate(args ...string) error { return enforceOperatorGate(args) }
 
-// Every command line the installer renders for a service (systemd, launchd, the Windows SCM) and the machine guard
-// passes the gate untouched.
+// The hidden entry points the service manager, paperboatd and sshd start (as root/SYSTEM, the login user or sshd's
+// account) pass the gate untouched; each must resolve to itself, not to `pb daemon` with arguments.
 func TestOperatorGateNeverAppliesToServiceCommandLines(t *testing.T) {
 	root := newRootCommand()
 	for _, args := range [][]string{
-		{"daemon"}, {"daemon", "__runtime-hostd"}, {"daemon", "__runtime-host-service"}, {"daemon", "__runtime-config"},
-		{"daemon", "__runtime-updated"}, {"daemon", "__runtime-session-owner"}, {"daemon", "__windows-sshd-service"},
-		{"daemon", "machine-guard"}, {"__runtime-service"}, {"__ssh-proxy"},
+		{"daemon", "__runtime-host"}, {"daemon", "__host"}, {"daemon", "__sessions"}, {"daemon", "__userdir"},
+		{"daemon", "__runtime-bootstrap"}, {"daemon", "__query-console-mode"}, {"daemon", "__windows-sshd-service"},
+		{"__runtime-service"}, {"__ssh-proxy"}, {"__ssh-certificate"},
 	} {
-		if command, _, err := root.Find(args); err == nil && operatorGateApplies(command) {
+		command, _, err := root.Find(args)
+		if err != nil || command.Name() != args[len(args)-1] {
+			t.Fatalf("%v resolves to %v (err %v)", args, command, err)
+		}
+		if operatorGateApplies(command) {
 			t.Fatalf("%v is gated", args)
 		}
 	}
-	for _, args := range [][]string{{"status"}, {"login"}, {"service", "install"}, {"env", "hook"}} {
+	// `pb daemon` itself is gated: the service manager starts it as root/SYSTEM, which the gate admits.
+	for _, args := range [][]string{{"status"}, {"login"}, {"service", "install"}, {"env", "hook"}, {"daemon"}, {"daemon", "start"}} {
 		if command, _, err := root.Find(args); err != nil || !operatorGateApplies(command) {
 			t.Fatalf("%v not gated (err %v)", args, err)
 		}
@@ -53,7 +57,7 @@ func TestOperatorGateRefusesOtherAccountBeforeRunning(t *testing.T) {
 	fakeInstall(t, false)
 	want := adminclient.OtherAccountMessage("alice")
 	for _, args := range [][]string{
-		{"status"}, {"login"}, {"setup"}, {"pair"}, {"service", "install"}, {"install"},
+		{"status"}, {"login"}, {"setup"}, {"pair"}, {"service", "install"}, {"install"}, {"daemon"}, {"daemon", "start"},
 		{"login", "--config", filepath.Join(t.TempDir(), "bob.json")}, // another profile is still another account
 	} {
 		if got := gateRefusal(gate(args...)); got != want {
@@ -72,7 +76,7 @@ func TestOperatorGatePassesOperatorAndExemptCommands(t *testing.T) {
 	fakeInstall(t, false)
 	for _, args := range [][]string{
 		{"version"}, {"doctor"}, {"uninstall"}, {"update"}, {"completion", "bash"}, {"help"}, {"help", "status"},
-		{"status", "--help"}, {"--version"}, {"--json", "--version"}, {"daemon", "__runtime-hostd"},
+		{"status", "--help"}, {"--version"}, {"--json", "--version"}, {"daemon", "__host"},
 	} {
 		if err := gate(args...); err != nil {
 			t.Fatalf("exempt %v: %v", args, err)
@@ -86,8 +90,9 @@ func TestOperatorGatePassesOperatorAndExemptCommands(t *testing.T) {
 
 func TestOperatorGateNoInstallNoGate(t *testing.T) {
 	fakeInstall(t, false)
-	t.Cleanup(statedir.SetBaseForTest(filepath.Join(t.TempDir(), "missing"), filepath.Join(t.TempDir(), "run")))
-	for _, args := range [][]string{{"status"}, {"login"}, {"install"}} {
+	missing := filepath.Join(t.TempDir(), "missing")
+	operatorSystemBase = func() string { return missing } // fakeInstall restores it
+	for _, args := range [][]string{{"status"}, {"login"}, {"install"}, {"daemon"}} {
 		if err := gate(args...); err != nil {
 			t.Fatalf("%v with no install: %v", args, err)
 		}
@@ -118,7 +123,7 @@ func TestOperatorGateInstallLifecycle(t *testing.T) {
 // The gate runs from main for every command, so no command's own pre-run can skip it.
 func TestEarlyOperatorGateCoversEveryVisibleCommand(t *testing.T) {
 	exempt := map[string]bool{"version": true, "help": true, "doctor": true, "completion": true,
-		"install": true, "uninstall": true, "update": true, "daemon": true}
+		"install": true, "uninstall": true, "update": true}
 	if !maps.Equal(operatorGateExempt, exempt) {
 		t.Fatalf("exempt commands changed: %v", operatorGateExempt)
 	}

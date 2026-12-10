@@ -10,27 +10,29 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
-// Seams for tests: the caller's uid and an account's name.
+// Seams for tests: the caller's uid, an account's name, and the owner a system Base() must have (root).
 var (
-	operatorEUID = os.Geteuid
-	operatorName = accountName
+	operatorEUID      = os.Geteuid
+	operatorName      = accountName
+	operatorBaseOwner = uint32(0)
 )
 
-// installedOperator reports whether this account is the install's login user, from the owner of user/: root makes
-// Base() (root-owned, closed to others) and hands user/ to the recorded login user (statedir.Ensure), so any account
-// can read who it is without reading root/. ErrNotInstalled when Base() is absent. In user mode Base() is the
-// caller's own state home (usermode.TrustedOwner), so the caller is the login user and the gate passes.
+// installedOperator reports whether this account is the system install's login user, from the owner of user/: root
+// makes Base() (root-owned, closed to others) and hands user/ to the recorded login user (statedir.Ensure), so any
+// account can read who it is without reading root/. ErrNotInstalled when there is no system Base(): then a user-mode
+// process keeps its own state home, and nothing else is installed. With a system install, user mode is gated too.
 func installedOperator() (self bool, name string, err error) {
-	base, err := os.Lstat(statedir.Base())
+	baseDir := operatorSystemBase()
+	base, err := os.Lstat(baseDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, "", statedir.ErrNotInstalled
 	}
@@ -38,16 +40,17 @@ func installedOperator() (self bool, name string, err error) {
 		return false, "", err
 	}
 	stat, ok := base.Sys().(*syscall.Stat_t)
-	if !ok || !base.IsDir() || !usermode.TrustedOwner(stat.Uid) || base.Mode().Perm()&0o022 != 0 {
-		return false, "", fmt.Errorf("%s is not a directory owned by root and closed to others", statedir.Base())
+	if !ok || !base.IsDir() || stat.Uid != operatorBaseOwner || base.Mode().Perm()&0o022 != 0 {
+		return false, "", fmt.Errorf("%s is not a directory owned by root and closed to others", baseDir)
 	}
-	dir, err := os.Lstat(statedir.UserDir())
+	userDir := filepath.Join(baseDir, "user")
+	dir, err := os.Lstat(userDir)
 	if err != nil {
 		return false, "", err
 	}
 	owner, ok := dir.Sys().(*syscall.Stat_t)
 	if !ok || !dir.IsDir() {
-		return false, "", fmt.Errorf("%s is not a directory (a link or a file is in its place)", statedir.UserDir())
+		return false, "", fmt.Errorf("%s is not a directory (a link or a file is in its place)", userDir)
 	}
 	if int(owner.Uid) == operatorEUID() {
 		return true, "", nil
