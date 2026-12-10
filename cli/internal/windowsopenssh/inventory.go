@@ -141,7 +141,8 @@ func refuseForeignService(inventory InstallationInventory, config Config) error 
 	if !paperboatServiceConflicts(service, config) {
 		return nil
 	}
-	return fmt.Errorf("%w: the %s service runs %q as %q, not Paperboat's %q as LocalSystem; "+
+	// Paths print as %s inside quotes: %q would double every backslash of a Windows path.
+	return fmt.Errorf("%w: the %s service runs \"%s\" as \"%s\", not Paperboat's \"%s\" as LocalSystem; "+
 		"an administrator must delete that service (sc.exe delete %s), then run the command again",
 		ErrServiceOwnership, config.ServiceName, service.PathName, service.StartName, config.ServiceExecutable, config.ServiceName)
 }
