@@ -4,6 +4,7 @@ package rootupdate
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -63,8 +64,15 @@ func TestWindowsSwapChangesNothingWhenTheRunningBinaryCannotMoveAside(t *testing
 		t.Fatal(err)
 	}
 	defer held.Close()
-	if err := swapIn(context.Background(), staged, binary, "2026.12.9.1"); err == nil {
+	err = swapIn(context.Background(), staged, binary, "2026.12.9.1")
+	if err == nil {
 		t.Fatal("a pb.exe that could not be moved aside was replaced")
+	}
+	// The error must be the aside move's own failure. Proceeding past it (the early return removed) reaches the
+	// restore move of an aside that was never created, whose os.ErrNotExist joined into the result gives the
+	// same end state this test asserts below: end state alone cannot tell the two apart.
+	if errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("swapIn = %v; want the aside move's failure, not a proceeded-to-restore ErrNotExist", err)
 	}
 	requireFileBody(t, binary, "old")
 	requireFileBody(t, staged, "new")
