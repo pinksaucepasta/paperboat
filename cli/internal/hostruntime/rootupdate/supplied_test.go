@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/binarytarget"
 )
 
 const devVersion = "dev-ab12cd3"
@@ -457,5 +459,30 @@ func TestRunRemovesStaleSuppliedCopies(t *testing.T) {
 	}
 	if _, err := os.Lstat(stale); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the stale copy is still there: %v", err)
+	}
+}
+
+// Restores main 15fc66e584 TestUpdateFromAFileThatIsNotAPaperboatBuildIsRefusedClearly: a text file, checked by the real
+// format check, is refused as not a pb build, in words that do not leak the operating system's loader error or the path.
+func TestApplySuppliedNamesAFileThatIsNotABuild(t *testing.T) {
+	h := setup(t, oldVersion)
+	h.reports(devVersion)
+	h.deps.Validate = binarytarget.Validate
+	path := suppliedFile(t, "hello\n")
+	_, err := New(h.deps).ApplySupplied(context.Background(), path, false)
+	if !errors.Is(err, ErrInvalidSupplied) || !strings.Contains(err.Error(), "not a valid pb build") ||
+		strings.Contains(err.Error(), "exec format") || strings.Contains(err.Error(), filepath.Dir(path)) {
+		t.Fatalf("a file that is not a build was refused as %v", err)
+	}
+}
+
+// Restores the service half of main 15fc66e584 TestUpdateFromSaysWhenItIsAlreadyOnThatVersion: refusing the running
+// version names both versions and the way to install it anyway.
+func TestApplySuppliedNotNewerNamesBothVersionsAndForce(t *testing.T) {
+	h := setup(t, oldVersion)
+	h.reports(oldVersion)
+	_, err := New(h.deps).ApplySupplied(context.Background(), suppliedFile(t, "supplied binary"), false)
+	if !errors.Is(err, ErrNotNewer) || strings.Count(err.Error(), oldVersion) != 2 || !strings.Contains(err.Error(), "--force") {
+		t.Fatalf("the running version was refused as %v", err)
 	}
 }
