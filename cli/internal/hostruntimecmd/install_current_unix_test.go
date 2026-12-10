@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
@@ -54,5 +55,52 @@ func TestInstallOfTheRunningBuildStartsNoPrivilegedStep(t *testing.T) {
 	ctx = WithCurrentCheck(context.Background(), func(context.Context, installsource.Source) bool { return false })
 	if _, _ = installService(ctx, executable, source, server); !started {
 		t.Fatal("an install of another build did not reach the privileged step")
+	}
+}
+
+// F1-07: a non-admin `pb install` fails in the privileged step. The failure is the only thing the user is told: its
+// authored step and recovery action, never the private reason the step printed (the privileged inventory that
+// followed it, and could bury it under "could not finish the command", is gone).
+func TestFailedPrivilegedInstallKeepsTheAuthoredMessageAndHidesTheReason(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("as root the install runs in process, with no privileged step to fail")
+	}
+	home := shorttemp.Dir(t)
+	t.Setenv("HOME", home)
+	t.Cleanup(statedir.SetBaseForTest(filepath.Join(home, "base"), filepath.Join(home, "run")))
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	executable := filepath.Join(home, "pb")
+	if err := os.WriteFile(executable, data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	source, err := installsource.Inspect(executable, "dev-test", installsource.Custom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := privilegedInstallCommand
+	privilegedInstallCommand = func(ctx context.Context, _ int, _, _ string, _ string, _ ...string) *exec.Cmd {
+		return exec.CommandContext(ctx, "/bin/sh", "-c", "echo PRIVATE-REASON >&2; exit 1")
+	}
+	t.Cleanup(func() { privilegedInstallCommand = previous })
+	ctx := WithCurrentCheck(context.Background(), func(context.Context, installsource.Source) bool { return false })
+	_, failure := installService(ctx, executable, source, "https://control.example.test")
+	if failure == nil {
+		t.Fatal("a failed privileged install reported success")
+	}
+	message := failure.Error()
+	for _, phrase := range []string{"installing the Paperboat service failed", "administrator access", "pb install"} {
+		if !strings.Contains(message, phrase) {
+			t.Fatalf("the failure lost %q: %q", phrase, message)
+		}
+	}
+	if strings.Contains(message, "PRIVATE-REASON") {
+		t.Fatalf("the failure shows the private reason: %q", message)
 	}
 }
