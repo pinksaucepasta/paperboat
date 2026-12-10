@@ -43,7 +43,6 @@ func InstallService(ctx context.Context, serviceName, serviceExecutable, sshdPat
 	defer manager.Disconnect()
 	service, err := manager.OpenService(serviceName)
 	arguments := serviceArguments()
-	restartRequired := false
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		service, err = manager.CreateService(serviceName, serviceExecutable, mgr.Config{
 			DisplayName: "Paperboat OpenSSH Server", Description: "Loopback-only OpenSSH endpoint managed by Paperboat",
@@ -56,16 +55,13 @@ func InstallService(ctx context.Context, serviceName, serviceExecutable, sshdPat
 			service.Close()
 			return configErr
 		}
-		expectedCommand := windows.ComposeCommandLine(append([]string{serviceExecutable}, arguments...))
-		if !samePaperboatServiceCommand(current.BinaryPathName) {
+		// Setup refused any other image before writing (refuseForeignService); this guards every other caller.
+		if !ownedServiceImage(current.BinaryPathName, current.ServiceStartName, serviceExecutable) {
 			service.Close()
 			return ErrServiceOwnership
 		}
-		restartRequired = !sameServiceCommand(current.BinaryPathName, serviceExecutable)
-		current.BinaryPathName = expectedCommand
 		current.StartType = mgr.StartAutomatic
 		current.ErrorControl = mgr.ErrorNormal
-		current.ServiceStartName = "LocalSystem"
 		current.SidType = windows.SERVICE_SID_TYPE_UNRESTRICTED
 		err = service.UpdateConfig(current)
 	}
@@ -80,21 +76,11 @@ func InstallService(ctx context.Context, serviceName, serviceExecutable, sshdPat
 		return err
 	}
 	installed, err := service.Config()
-	if err != nil || !sameServiceCommand(installed.BinaryPathName, serviceExecutable) || !strings.EqualFold(installed.ServiceStartName, "LocalSystem") || installed.StartType != mgr.StartAutomatic && installed.StartType != mgr.StartDisabled || installed.ErrorControl != mgr.ErrorNormal || installed.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
+	if err != nil || !ownedServiceImage(installed.BinaryPathName, installed.ServiceStartName, serviceExecutable) || installed.StartType != mgr.StartAutomatic && installed.StartType != mgr.StartDisabled || installed.ErrorControl != mgr.ErrorNormal || installed.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED {
 		return errors.Join(ErrServiceOwnership, err)
 	}
 	if err := grantServiceOwnerQuery(service.Handle, serviceName, ownerSID); err != nil {
 		return err
-	}
-	if restartRequired {
-		if status, queryErr := service.Query(); queryErr == nil && status.State != svc.Stopped {
-			if _, stopErr := service.Control(svc.Stop); stopErr != nil && !errors.Is(stopErr, windows.ERROR_SERVICE_NOT_ACTIVE) {
-				return stopErr
-			}
-			if err := waitForServiceState(ctx, service, svc.Stopped, 30*time.Second); err != nil {
-				return err
-			}
-		}
 	}
 	if err := service.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 		return err
@@ -140,22 +126,13 @@ func waitForServiceState(ctx context.Context, service *mgr.Service, wanted svc.S
 	}
 }
 
-// serviceArguments is how the managed SSH service starts pb: the installed owner is read from the protected
-// runtime record, never from the command line.
-func serviceArguments() []string { return []string{"daemon", "__windows-sshd-service"} }
-
-func sameServiceCommand(command, serviceExecutable string) bool {
+// ownedServiceImage is the one test of whether a PaperboatSshd registration is Paperboat's: the slot pb.exe
+// (serviceExecutable, exactly as InstallService registers it) with the exact shim arguments, run as LocalSystem. An
+// older pb at the slot passes, since pb update replaces the slot in place; any other path, argument or account does not.
+func ownedServiceImage(command, account, serviceExecutable string) bool {
 	arguments, err := windows.DecomposeCommandLine(command)
-	return err == nil && len(arguments) > 0 && sameWindowsPath(arguments[0], serviceExecutable) && slices.Equal(arguments[1:], serviceArguments())
-}
-
-func samePaperboatServiceCommand(command string) bool {
-	arguments, err := windows.DecomposeCommandLine(command)
-	return err == nil && len(arguments) > 0 && slices.Equal(arguments[1:], serviceArguments())
-}
-
-func sameWindowsPath(first, second string) bool {
-	return strings.EqualFold(filepath.Clean(first), filepath.Clean(second))
+	return err == nil && len(arguments) > 0 && strings.EqualFold(arguments[0], filepath.Clean(serviceExecutable)) &&
+		slices.Equal(arguments[1:], serviceArguments()) && strings.EqualFold(account, "LocalSystem")
 }
 
 // RemoveServiceOwned stops and deletes only a PaperboatSshd registration whose
@@ -186,7 +163,7 @@ func RemoveServiceOwned(ctx context.Context, config Config) error {
 	if err != nil {
 		return err
 	}
-	if !sameServiceCommand(current.BinaryPathName, serviceExecutable) {
+	if !ownedServiceImage(current.BinaryPathName, current.ServiceStartName, serviceExecutable) {
 		return ErrServiceOwnership
 	}
 	status, queryErr := service.Query()

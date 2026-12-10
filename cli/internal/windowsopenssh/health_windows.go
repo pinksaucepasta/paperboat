@@ -65,12 +65,9 @@ func queryLoopbackService(name string) (ServiceRecord, error) {
 	record.Exists = true
 	record.ProcessID = status.ProcessId
 	record.PathName = configuration.BinaryPathName
+	record.StartName = configuration.ServiceStartName
 	if status.State == svc.Running {
 		record.State = "running"
 	}
 	return record, nil
-}
-
-func validLoopbackServiceCommand(config Config, result Result, command string) bool {
-	return sameServiceCommand(command, config.ServiceExecutable)
 }

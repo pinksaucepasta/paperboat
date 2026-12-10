@@ -46,7 +46,7 @@ func ValidateLoopbackHealth(health ServiceHealth, config Config, result Result) 
 	if !health.Service.Exists || !strings.EqualFold(health.Service.Name, config.ServiceName) || !strings.EqualFold(health.Service.State, "running") || health.Service.ProcessID == 0 {
 		return ErrServiceUnhealthy
 	}
-	if !validLoopbackServiceCommand(config, result, health.Service.PathName) {
+	if !ownedServiceImage(health.Service.PathName, health.Service.StartName, config.ServiceExecutable) {
 		return ErrServiceOwnership
 	}
 	seen := map[string]bool{}
