@@ -251,6 +251,17 @@ func windowsOwnerStartType(manager *mgr.Mgr, name string) uint32 {
 	return config.StartType
 }
 
+// ServiceDisabled reports that the owner set the Paperboat service to manual or disabled start: the automatic
+// updater leaves such a machine as it is (as a disabled systemd unit). An unreadable service is not disabled.
+func ServiceDisabled(context.Context) bool {
+	manager, err := mgr.Connect()
+	if err != nil {
+		return false
+	}
+	defer manager.Disconnect()
+	return windowsOwnerStartType(manager, WindowsServiceName) != 0
+}
+
 // setWindowsServiceStartType changes only the service's start type.
 func setWindowsServiceStartType(manager *mgr.Mgr, name string, startType uint32) error {
 	current, err := manager.OpenService(name)
