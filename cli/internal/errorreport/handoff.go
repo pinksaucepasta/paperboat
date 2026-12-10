@@ -27,15 +27,18 @@ const (
 	MaxHandoffBytes = 128 << 10
 	// MaxHandoffEnvelopes bounds the envelopes of one hand-off (one process queues at most queueCapacity).
 	MaxHandoffEnvelopes = 8
-	// handoffQueue, handoffQueueBytes and handoffPerMinute bound what the daemon holds (envelopes queued or being
-	// posted, and their bytes) and forwards for all CLI processes together; past them it refuses and the CLI sends
-	// in-process. A burst of 60 back-to-back commands (2-3 envelopes of ~5 KB each) fits; handoffWorkers post at once
-	// because one poster (~165 ms per POST) drains slower than quick exits arrive.
-	handoffQueue      = 256
-	handoffQueueBytes = 16 * MaxHandoffBytes
-	handoffWorkers    = 4
-	handoffPerMinute  = 120
-	heldReleaseAfter  = 3 * time.Second
+	// handoffQueue and handoffQueueBytes bound what the daemon holds (envelopes queued or being posted, and their
+	// bytes), and handoffEnvelopesPerMinute and handoffBytesPerMinute what it forwards, for all CLI processes together;
+	// past any of them it refuses and the CLI sends in-process. A burst of 60 back-to-back commands (2-3 envelopes of
+	// ~5 KB each, ~180 envelopes) fits all four; handoffWorkers post at once because one poster (~165 ms per POST)
+	// drains slower than quick exits arrive. The rate counts envelopes and bytes, not hand-offs: one hand-off may carry
+	// MaxHandoffEnvelopes envelopes and MaxHandoffBytes bytes.
+	handoffQueue              = 256
+	handoffQueueBytes         = 16 * MaxHandoffBytes
+	handoffWorkers            = 4
+	handoffEnvelopesPerMinute = 600
+	handoffBytesPerMinute     = 4 * handoffQueueBytes
+	heldReleaseAfter          = 3 * time.Second
 )
 
 // ErrHandoffRefused is the daemon's answer to a hand-off it will not forward (reporting off, invalid, busy).
@@ -244,7 +247,11 @@ func (r *Reporter) AcceptHandoff(envelopes [][]byte) error {
 	// (forwardClosed), and a refusal queued none, so the sender's own post never duplicates one.
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.forwardClosed || !admitMinute(&r.handoffWindow, &r.handoffCount, handoffPerMinute, time.Now()) {
+	if startMinute(&r.handoffWindow, time.Now()) {
+		r.handoffEnvelopes, r.handoffBytes = 0, 0
+	}
+	if r.forwardClosed || r.handoffEnvelopes+len(envelopes) > handoffEnvelopesPerMinute ||
+		r.handoffBytes+total > handoffBytesPerMinute {
 		return ErrHandoffRefused
 	}
 	r.forward.once.Do(func() {
@@ -257,6 +264,8 @@ func (r *Reporter) AcceptHandoff(envelopes [][]byte) error {
 	if cap(r.forward.queue)-len(r.forward.queue) < len(envelopes) || r.forward.bytes.Load()+int64(total) > handoffQueueBytes {
 		return ErrHandoffRefused
 	}
+	r.handoffEnvelopes += len(envelopes)
+	r.handoffBytes += total
 	r.forward.bytes.Add(int64(total))
 	for _, envelope := range envelopes {
 		r.forward.pending.Add(1)

@@ -266,8 +266,7 @@ func TestAcceptHandoffRefusesWhatItCouldNotForwardSafely(t *testing.T) {
 	}
 }
 
-// The daemon forwards for every CLI process, so it bounds what it holds and the rate: past either, the sender posts
-// by itself.
+// The daemon forwards for every CLI process, so it bounds what it holds: past it, the sender posts by itself.
 func TestAcceptHandoffIsBounded(t *testing.T) {
 	block := make(chan struct{})
 	stuck := newExporter(t, 0, block)
@@ -278,24 +277,97 @@ func TestAcceptHandoffIsBounded(t *testing.T) {
 	if len(good[0])*(handoffQueue+handoffWorkers+1) > handoffQueueBytes {
 		t.Fatalf("a %d byte envelope would hit the byte cap before the %d slots", len(good[0]), handoffQueue)
 	}
+	// The real budgets stay: 600 envelopes a minute and 8 MiB hold every accept below, so only the queue refuses.
 	daemon := productionReporter(stuck)
-	daemon.handoffWindow, daemon.handoffCount = time.Now(), -1000 // the per-minute limit is checked below
 	accepted := 0
 	for ; accepted < 3*handoffQueue; accepted++ {
 		if daemon.AcceptHandoff(good) != nil {
 			break
 		}
 	}
+	// The refusal by the queue, after the rate check passed, charged nothing.
+	if daemon.handoffEnvelopes != accepted || daemon.handoffBytes != accepted*len(good[0]) {
+		t.Fatalf("charged %d envelopes and %d bytes for %d accepted: a queue refusal was charged",
+			daemon.handoffEnvelopes, daemon.handoffBytes, accepted)
+	}
 	// The workers each hold one envelope off the queue while the backend is stuck.
 	if accepted < handoffQueue || accepted > handoffQueue+handoffWorkers {
 		t.Fatalf("queued %d envelopes behind a stuck backend, bound is %d", accepted, handoffQueue)
 	}
+}
 
+// unlimitedRate gives the daemon this minute's budgets many times over, so only the queue bounds can refuse.
+func unlimitedRate(r *Reporter) {
+	r.handoffWindow, r.handoffEnvelopes, r.handoffBytes = time.Now(), -1<<30, -1<<30
+}
+
+// The rate counts what a hand-off carries, not hand-offs: one carries up to MaxHandoffEnvelopes envelopes, so a
+// hand-off count let through 8 times the envelopes. Past either budget the batch is refused whole and charges nothing.
+func TestAcceptHandoffRateCountsEnvelopesAndBytes(t *testing.T) {
 	fast := newExporter(t, 0, nil)
-	limited := productionReporter(fast)
-	limited.handoffWindow, limited.handoffCount = time.Now(), handoffPerMinute
-	if err := limited.AcceptHandoff(handedEnvelopes(t, fast)[:1]); !errors.Is(err, ErrHandoffRefused) {
-		t.Fatalf("past the per-minute limit: %v", err)
+	good := handedEnvelopes(t, fast)[0]
+	batch := make([][]byte, MaxHandoffEnvelopes)
+	for i := range batch {
+		batch[i] = good
+	}
+	size := MaxHandoffEnvelopes * len(good)
+	fits := handoffEnvelopesPerMinute / MaxHandoffEnvelopes
+	if fits*size >= handoffBytesPerMinute || size > MaxHandoffBytes {
+		t.Fatalf("a %d byte batch would hit the byte budget before the envelope budget", size)
+	}
+	daemon := productionReporter(fast)
+	// Each step re-pins the window to now, so a slow host cannot let a real minute pass between the steps.
+	pin := func() { daemon.handoffWindow = time.Now() }
+	drained := func() {
+		deadline := time.Now().Add(10 * time.Second)
+		for daemon.forward.bytes.Load() != 0 && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+	}
+	for i := 0; i < fits; i++ {
+		pin()
+		if err := daemon.AcceptHandoff(batch); err != nil {
+			t.Fatalf("hand-off %d of %d within the envelope budget was refused: %v", i+1, fits, err)
+		}
+		drained() // the queue bounds are not what this test is about
+	}
+	pin()
+	if err := daemon.AcceptHandoff(batch); !errors.Is(err, ErrHandoffRefused) {
+		t.Fatalf("hand-off %d, past %d envelopes a minute, was accepted: %v", fits+1, handoffEnvelopesPerMinute, err)
+	}
+	if daemon.handoffEnvelopes != fits*MaxHandoffEnvelopes || daemon.handoffBytes != fits*size {
+		t.Fatalf("charged %d envelopes and %d bytes, want %d and %d: the refusal was charged",
+			daemon.handoffEnvelopes, daemon.handoffBytes, fits*MaxHandoffEnvelopes, fits*size)
+	}
+
+	// The bytes budget refuses on its own, while the envelope budget would still let the batch through.
+	pin()
+	daemon.handoffEnvelopes, daemon.handoffBytes = 0, handoffBytesPerMinute-size+1
+	if err := daemon.AcceptHandoff(batch); !errors.Is(err, ErrHandoffRefused) {
+		t.Fatalf("a batch past the bytes budget was accepted: %v", err)
+	}
+	if daemon.handoffEnvelopes != 0 || daemon.handoffBytes != handoffBytesPerMinute-size+1 {
+		t.Fatalf("a refusal by bytes charged %d envelopes, %d bytes", daemon.handoffEnvelopes, daemon.handoffBytes)
+	}
+	pin()
+	daemon.handoffBytes = handoffBytesPerMinute - size
+	if err := daemon.AcceptHandoff(batch); err != nil {
+		t.Fatalf("a batch that fits the bytes budget exactly was refused: %v", err)
+	}
+	drained()
+
+	// A new minute gives back both budgets.
+	daemon.handoffEnvelopes, daemon.handoffBytes = handoffEnvelopesPerMinute, handoffBytesPerMinute
+	daemon.handoffWindow = time.Now().Add(-time.Minute)
+	if err := daemon.AcceptHandoff(batch); err != nil {
+		t.Fatalf("a hand-off in a new minute was refused: %v", err)
+	}
+	if daemon.handoffEnvelopes != MaxHandoffEnvelopes || daemon.handoffBytes != size {
+		t.Fatalf("the new minute charged %d envelopes, %d bytes", daemon.handoffEnvelopes, daemon.handoffBytes)
+	}
+	daemon.Flush(context.Background())
+	if got, want := len(fast.completed()), (fits+2)*MaxHandoffEnvelopes; got != want {
+		t.Fatalf("%d envelopes posted, want %d: a refused batch was queued", got, want)
 	}
 }
 
@@ -334,7 +406,7 @@ func TestAcceptHandoffRefusalQueuesNothing(t *testing.T) {
 	good := handedEnvelopes(t, stuck)[:1] // made for this backend's DSN, or the daemon refuses them all
 	batch := [][]byte{good[0], good[0], good[0]}
 	daemon := productionReporter(stuck)
-	daemon.handoffWindow, daemon.handoffCount = time.Now(), -1000 // the per-minute limit is not what this test is about
+	unlimitedRate(daemon) // the per-minute budgets are TestAcceptHandoffRateCountsEnvelopesAndBytes's
 	accepted, refused := 0, 0
 	for i := 0; i < handoffQueue && refused == 0; i++ {
 		if err := daemon.AcceptHandoff(batch); err == nil {
@@ -386,7 +458,7 @@ func TestAcceptHandoffByteCapRefusesAtomically(t *testing.T) {
 	big := append(append([]byte(nil), good[:bytes.IndexByte(good, '\n')+1]...), fmt.Sprintf("{\"type\":\"event\",\"length\":%d}\n", size)...)
 	big = append(append(big, make([]byte, size)...), '\n')
 	daemon := productionReporter(stuck)
-	daemon.handoffWindow, daemon.handoffCount = time.Now(), -1000
+	unlimitedRate(daemon) // the per-minute budgets are TestAcceptHandoffRateCountsEnvelopesAndBytes's
 	accepted := 0
 	for i := 0; i < 2*handoffQueueBytes/MaxHandoffBytes; i++ {
 		if err := daemon.AcceptHandoff([][]byte{good, big}); err != nil {
@@ -426,7 +498,7 @@ func TestAcceptHandoffConcurrentWithFlushLosesNothing(t *testing.T) {
 	exporter := newExporter(t, 5*time.Millisecond, nil)
 	good := handedEnvelopes(t, exporter)[:1]
 	daemon := productionReporter(exporter)
-	daemon.handoffWindow, daemon.handoffCount = time.Now(), -1000
+	unlimitedRate(daemon) // the per-minute budgets are TestAcceptHandoffRateCountsEnvelopesAndBytes's
 	var accepted atomic.Int64
 	var wg sync.WaitGroup
 	for i := 0; i < 4; i++ {

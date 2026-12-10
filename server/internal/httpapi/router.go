@@ -564,7 +564,9 @@ func NewRouter(opts Options) http.Handler {
 				diagnosticAuth := func(next http.Handler) http.Handler {
 					return requireBearerAuth(opts.DeviceAuth, requireScope("diagnostics:upload", next))
 				}
-				mux.Handle("POST /v1/diagnostic-upload-intents", diagnosticAuth(diagnosticUploadIntentCreate(opts.DiagnosticUploads)))
+				mux.Handle("POST /v1/diagnostic-upload-intents", diagnosticAuth(diagnosticUploadIntentCreate(opts.DiagnosticUploads,
+					ratelimit.NewPerHour(opts.Config.RateLimits.DiagnosticUploadMachinePerHour, opts.Config.RateLimits.DiagnosticUploadMachinePerHour, opts.Config.RateLimits.MaxClients),
+					ratelimit.NewPerHour(opts.Config.RateLimits.DiagnosticUploadAccountPerHour, opts.Config.RateLimits.DiagnosticUploadAccountPerHour, opts.Config.RateLimits.MaxClients))))
 				mux.Handle("POST /v1/diagnostic-upload-intents/{intent_id}/complete", diagnosticAuth(diagnosticUploadIntentComplete(opts.DiagnosticUploads)))
 			}
 			if opts.Routes != nil {
