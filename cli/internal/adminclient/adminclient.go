@@ -158,9 +158,7 @@ func (e Escalator) escalate(ctx context.Context, roleErr *adminapi.RoleError) er
 		defer cancel()
 		code, err := e.Rerun(rerunCtx, executable, e.Args)
 		if errors.Is(err, exec.ErrNotFound) && runtime.GOOS != "windows" {
-			command := shellCommand(executable, e.Args)
-			return &Refusal{Message: "This needs an administrator, and sudo is not installed on this computer. Run it as root: su -c " +
-				shellQuote(command) + ", or log in as root and run " + command + ".", Cause: errors.Join(roleErr, err)}
+			return sudoMissing(executable, e.Args, errors.Join(roleErr, err))
 		}
 		if err != nil {
 			return &Refusal{Message: "This needs an administrator. Run: " + Command(runtime.GOOS, executable, e.Args), Cause: errors.Join(roleErr, err)}
@@ -171,8 +169,23 @@ func (e Escalator) escalate(ctx context.Context, roleErr *adminapi.RoleError) er
 		if err != nil {
 			executable = "pb"
 		}
+		if runtime.GOOS != "windows" {
+			if _, err := lookPath("sudo"); errors.Is(err, exec.ErrNotFound) {
+				return sudoMissing(executable, e.Args, errors.Join(roleErr, err))
+			}
+		}
 		return &Refusal{Message: "This needs an administrator. Run: " + Command(runtime.GOOS, executable, e.Args), Cause: roleErr}
 	}
+}
+
+// lookPath finds sudo for the re-run and for the printed command; a variable so tests never depend on the host's sudo.
+var lookPath = exec.LookPath
+
+// sudoMissing is the refusal on a Unix computer without sudo: the exact command to run as root instead.
+func sudoMissing(executable string, args []string, cause error) *Refusal {
+	command := shellCommand(executable, args)
+	return &Refusal{Message: "This needs an administrator, and sudo is not installed on this computer. Run it as root: su -c " +
+		shellQuote(command) + ", or log in as root and run " + command + ".", Cause: cause}
 }
 
 func (e Escalator) absExecutable() (string, error) {

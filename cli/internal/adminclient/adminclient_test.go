@@ -3,6 +3,7 @@ package adminclient
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -51,7 +52,20 @@ func TestInteractiveAdminRefusalRerunsTheSameCommand(t *testing.T) {
 	}
 }
 
+// withSudo makes lookPath find (or miss) sudo, so no test depends on the host having it.
+func withSudo(t *testing.T, installed bool) {
+	original := lookPath
+	t.Cleanup(func() { lookPath = original })
+	lookPath = func(name string) (string, error) {
+		if installed {
+			return "/usr/bin/" + name, nil
+		}
+		return "", &exec.Error{Name: name, Err: exec.ErrNotFound}
+	}
+}
+
 func TestNonInteractiveAdminRefusalPrintsTheExactCommand(t *testing.T) {
+	withSudo(t, true)
 	var reran []string
 	_, err := escalatorFor(&adminapi.RoleError{Need: adminapi.RoleAdmin}, false, &reran).Do(context.Background(), adminapi.Request{Op: adminapi.OpUninstall})
 	var refusal *Refusal

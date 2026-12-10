@@ -21,6 +21,9 @@ var processIsAdmin = currentProcessIsAdmin
 // the role check itself. A variable for tests.
 var requireAdmin = adminclient.RequireAdmin
 
+// userMode reports a non-root user-mode process (usermode.Enabled). A variable so tests do not depend on the real uid.
+var userMode = usermode.Enabled
+
 // stopServiceForUninstall asks paperboatd to stop its children for an uninstall (OpUninstall, administrator only).
 // A non-administrator is re-run elevated by adminDo's escalation. When paperboatd is not running, an administrator
 // continues with the removal and anyone else is escalated the same way, except in user mode: there the installation
@@ -35,7 +38,7 @@ func stopServiceForUninstall(ctx context.Context) error {
 	if !errors.Is(err, adminapi.ErrUnavailable) {
 		return err
 	}
-	if processIsAdmin() || usermode.Enabled() {
+	if processIsAdmin() || userMode() {
 		return nil
 	}
 	return requireAdmin(ctx)

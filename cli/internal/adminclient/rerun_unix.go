@@ -11,7 +11,7 @@ import (
 
 // rerunElevated runs `sudo -- <abs pb> args...` attached to this terminal and returns its exit code.
 func rerunElevated(ctx context.Context, executable string, args []string) (int, error) {
-	sudo, err := exec.LookPath("sudo")
+	sudo, err := lookPath("sudo")
 	if err != nil {
 		return -1, err
 	}
