@@ -24,8 +24,8 @@ func name() string {
 	return `Global\PaperboatInstall-` + hex.EncodeToString(sum[:8])
 }
 
-// try returns the release function, nil and nil when another process holds the lock, or the error.
-func try() (func() error, error) {
+// tryMachine creates the Global object: the release function, nil and nil when another process holds it, or the error.
+func tryMachine() (func() error, error) {
 	object, err := windows.UTF16PtrFromString(name())
 	if err != nil {
 		return nil, err
