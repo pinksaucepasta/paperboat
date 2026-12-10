@@ -77,7 +77,7 @@ func custody(path string, folder bool, stat unix.Stat_t, want uint32) *CustodyEr
 	default:
 		refused.Type = fs.ModeIrregular
 	}
-	if stat.Mode&unix.S_IFMT == want && !refused.WrongOwner && !refused.OpenToOthers {
+	if uint32(stat.Mode)&unix.S_IFMT == want && !refused.WrongOwner && !refused.OpenToOthers {
 		return nil
 	}
 	return &refused

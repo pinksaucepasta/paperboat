@@ -139,7 +139,7 @@ func TestAutomaticSettingsSaveWaitsForTheSwap(t *testing.T) {
 			t.Cleanup(func() { swapStaged, settingsWait = original, originalWait })
 			settingsWait = tc.wait
 			saved := make(chan error, 1)
-			swapStaged = func(staged, binary, version string) error {
+			swapStaged = func(ctx context.Context, staged, binary, version string) error {
 				start := time.Now()
 				go func() { saved <- saveSettings(autoupdate.DefaultPreferences(false)) }()
 				if tc.wait > time.Second {
@@ -159,7 +159,7 @@ func TestAutomaticSettingsSaveWaitsForTheSwap(t *testing.T) {
 						t.Error("settings save blocked past its bound")
 					}
 				}
-				return original(staged, binary, version)
+				return original(ctx, staged, binary, version)
 			}
 			result, err := New(h.deps).automaticCheck(context.Background())
 			if err != nil || !result.Updated || h.read(h.binary) != "new binary bytes" {
