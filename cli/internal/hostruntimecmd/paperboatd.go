@@ -61,9 +61,13 @@ type HostEnrollment struct {
 // errUnavailableUserMode answers root-only operations when paperboatd is not root.
 var errUnavailableUserMode = errors.New("unavailable: the service does not run as root")
 
+// errPaperboatdRefused marks a start the machine's owner has to fix (an install, a setting, a second start).
+var errPaperboatdRefused = errors.New("paperboatd refused to start")
+
 type paperboatdRefusal string
 
 func (e paperboatdRefusal) Error() string { return string(e) }
+func (paperboatdRefusal) Unwrap() error   { return errPaperboatdRefused }
 
 type paperboatd struct {
 	platform       supervisor.Platform
@@ -590,12 +594,13 @@ func (d *paperboatd) UpdateSettings(ctx context.Context, args adminapi.UpdateSet
 
 var _ adminapi.Supervisor = (*paperboatd)(nil)
 
-// reportPaperboatdFailure prints and reports a failed start; refusals and stops are observed, anything else is
-// sent with a support reference.
-func reportPaperboatdFailure(ctx context.Context, stderr io.Writer, err error) {
+// reportPaperboatdFailure prints and reports a failed start. A refusal, a stop or a full or read-only disk (and
+// whatever else the failing step names as expected) is observed; anything else, or anything joined beside those,
+// is sent with a support reference.
+func reportPaperboatdFailure(ctx context.Context, stderr io.Writer, err error, expected ...error) {
 	message := "paperboatd: " + err.Error()
-	var refusal paperboatdRefusal
-	if ctx.Err() != nil || errors.As(err, &refusal) || runtimeCausesOnly(err, context.Canceled, context.DeadlineExceeded, syscall.EROFS, syscall.ENOSPC, syscall.EDQUOT, os.ErrPermission) {
+	expected = append(expected, errPaperboatdRefused, context.Canceled, context.DeadlineExceeded, syscall.EROFS, syscall.ENOSPC, syscall.EDQUOT)
+	if ctx.Err() != nil || runtimeCausesOnly(err, expected...) {
 		fmt.Fprintln(stderr, message)
 		observeRuntimeFailure(ctx, "daemon", err)
 		return
@@ -630,8 +635,8 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 	if hooks != nil {
 		stdout, stderr = hooks.output()
 	}
-	fail := func(err error) int {
-		reportPaperboatdFailure(ctx, stderr, err)
+	fail := func(err error, expected ...error) int {
+		reportPaperboatdFailure(ctx, stderr, err, expected...)
 		if ctx.Err() != nil {
 			return 0
 		}
@@ -640,7 +645,7 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 	readInstall := statedir.ReadInstall
 	if hooks != nil {
 		if err := hooks.prepareRootSide(); err != nil {
-			return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err))
+			return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err), os.ErrPermission) // state this user may not write
 		}
 		readInstall = hooks.readInstall
 	}
@@ -653,7 +658,7 @@ func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
 	}
 	prepare := func() int {
 		if err := platform.PrepareDirs(record); err != nil {
-			return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err))
+			return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err), os.ErrPermission) // state this user may not write
 		}
 		return 0
 	}
