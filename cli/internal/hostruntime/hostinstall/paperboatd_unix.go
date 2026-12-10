@@ -518,7 +518,9 @@ func (h unixHost) waitReady(ctx context.Context) error {
 }
 
 // replaceFile puts a new file at path through write(target) and returns how to undo it: the previous file is moved
-// aside first and restored by undo; without one, undo removes the new file. Nothing follows a link at path.
+// aside first and restored by undo; without one, undo removes the new file. Nothing follows a link at path. undo
+// changes path only while it still holds the file this install wrote: a file something else put there since (a
+// concurrent update, the owner) stays, and the previous copy is kept for recovery.
 func replaceFile(path string, write func(target string) error) (undo func(context.Context) error, _ error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
@@ -536,7 +538,12 @@ func replaceFile(path string, write func(target string) error) (undo func(contex
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	if err := write(path); err != nil {
+	err := write(path)
+	var written os.FileInfo
+	if err == nil {
+		written, err = os.Lstat(path)
+	}
+	if err != nil {
 		if aside != "" {
 			//paperboat:allow-source-policy atomic-replacement owner=hostinstall reason=install-rollback-restores-previous-file
 			_ = os.Rename(aside, path)
@@ -544,12 +551,24 @@ func replaceFile(path string, write func(target string) error) (undo func(contex
 		return nil, err
 	}
 	return func(context.Context) error {
+		current, err := os.Lstat(path)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err == nil && !os.SameFile(current, written) {
+			if aside != "" {
+				return fmt.Errorf("%s was changed by something else after this install wrote it, so it was left as it is; the previous file is kept at %s", path, aside)
+			}
+			return fmt.Errorf("%s was changed by something else after this install wrote it, so it was left as it is", path)
+		}
 		if aside != "" {
 			//paperboat:allow-source-policy atomic-replacement owner=hostinstall reason=install-rollback-restores-previous-file
 			return os.Rename(aside, path)
 		}
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+		if err == nil {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
 		}
 		return nil
 	}, nil
