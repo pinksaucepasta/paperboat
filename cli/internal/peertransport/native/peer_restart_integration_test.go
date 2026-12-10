@@ -100,9 +100,9 @@ func TestNativeCachedSenderReconnectsAfterPeerEngineRestart(t *testing.T) {
 	dialFailures.Store(0)
 	exchange()
 	_, err = sender.Client(descriptor, "machine_test")
-	// The exchange above is the recovery. Which client carried it is not the contract: a detected restart (the peer's
-	// clean close) retires the idle client, and a failed attempt keeps it and restarts only an unanswered handshake
-	// (package doc). The engine resets the restarted peer's WireGuard state either way (mesh/engine.go resetRestartedPeer).
+	// The exchange above is the recovery: nothing closed a session here, so it is the engine's start id that resets the
+	// restarted peer's WireGuard state (mesh/engine.go resetRestartedPeer), on whichever client carries the dial. The
+	// clean-close rule (an idle client is replaced) is checked in redialAfterPeerClose.
 	if err != nil {
 		t.Fatalf("peer restart left no client (dial failures %d): %v", dialFailures.Load(), err)
 	}
