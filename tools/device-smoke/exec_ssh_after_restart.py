@@ -75,8 +75,7 @@ def attempt(binary, command, target, argv, expected, started, now=time.monotonic
 # step of a caller may reboot the host. head -c 3000 of each diagnostics file is printed by the caller (e2e smoke_g47).
 LEG_LOGS = (
     ('sshd', "sudo -n journalctl -u ssh -u sshd --since @%d --no-pager -o short-iso 2>&1 | tail -c 1200"),
-    ('daemon', "sudo -n journalctl --since @%d --no-pager -o short-iso 2>&1"
-               " | grep -iE 'paperboat|hostd|carrier' | tail -c 1700"),
+    ('daemon', "sudo -n journalctl -u paperboatd.service --since @%d --no-pager -o short-iso 2>&1 | tail -c 1700"),
 )
 
 
