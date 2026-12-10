@@ -24,6 +24,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
@@ -33,6 +34,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/dnsfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	filetransfer "github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
@@ -949,6 +951,10 @@ func capturesSetupFailure(kind commandFailureKind, operation string, owner error
 		return false
 	}
 	if failure, ok := owner.(*hostruntimecmd.CommandFailure); ok && hostruntimecmd.SudoRefused(failure) {
+		return false
+	}
+	// The service not running, or the command needing another account: the refusal says what to do (GO-46).
+	if refusal, ok := owner.(*adminclient.Refusal); ok && (errors.Is(refusal, adminapi.ErrUnavailable) || errors.Is(refusal, adminapi.ErrRoleRequired)) {
 		return false
 	}
 	return setupOperation(operation)
