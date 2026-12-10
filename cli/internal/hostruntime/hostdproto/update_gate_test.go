@@ -76,6 +76,48 @@ func TestUpdateGateCommitRequiresExactTargetAndNoProbeFields(t *testing.T) {
 	}
 }
 
+// Restored from workerupdate TRK28: the tunnel-scope fence (update_gate.go:139) must reject a
+// zero in any single generation field, on the target, the response, and a commit request.
+func TestTRK28ExactGenerationFenceRejectsZeroValues(t *testing.T) {
+	base := updateGateTargetFixture()
+	if base.Scope != UpdateGateScopeTunnel {
+		t.Fatalf("fixture scope = %q, want tunnel", base.Scope)
+	}
+	if err := base.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	request := UpdateGateRequest{Operation: UpdateGateCommit, TransactionID: "transaction_1", Version: "2026.08.31.1", ManifestSHA256: strings.Repeat("a", 64), ExpectedTarget: &base}
+	if err := request.Validate(); err != nil {
+		t.Fatalf("valid signed target rejected: %v", err)
+	}
+	for _, test := range []struct {
+		name   string
+		mutate func(*UpdateGateTargetBinding)
+	}{
+		{name: "process_epoch", mutate: func(target *UpdateGateTargetBinding) { target.ProcessEpoch = 0 }},
+		{name: "session_generation", mutate: func(target *UpdateGateTargetBinding) { target.SessionGeneration = 0 }},
+		{name: "config_generation", mutate: func(target *UpdateGateTargetBinding) { target.ConfigGeneration = 0 }},
+		{name: "route_generation", mutate: func(target *UpdateGateTargetBinding) { target.RouteGeneration = 0 }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			target := base
+			test.mutate(&target)
+			if err := target.Validate(); err == nil {
+				t.Fatal("zero generation accepted by target validation")
+			}
+			if err := (UpdateGateResponse{Target: target}).validate(); err == nil {
+				t.Fatal("zero generation accepted by response validation")
+			}
+			candidate := request
+			wireTarget := target
+			candidate.ExpectedTarget = &wireTarget
+			if err := candidate.Validate(); err == nil {
+				t.Fatal("zero generation accepted by hostd protocol")
+			}
+		})
+	}
+}
+
 func TestUpdateGateStandaloneTargetRejectsFabricatedTunnelState(t *testing.T) {
 	target := UpdateGateTargetBinding{Scope: UpdateGateScopeStandalone, MachineID: "machine_01", FailureDomain: "standalone"}
 	if err := target.Validate(); err != nil {
