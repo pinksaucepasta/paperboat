@@ -20,14 +20,14 @@ func TestServerHeartbeatAfterCountsOnlyANewerHost(t *testing.T) {
 		t.Fatalf("no receipt: online=%t err=%v", online, err)
 	}
 	// The old host's receipt, stamped an hour ahead (a clock stepped back since): generation decides, not time.
-	receipt := serverHeartbeatReceipt{Schema: serverHeartbeatSchema, WorkerGeneration: 3, ReporterVersion: "test", AcceptedAt: time.Now().UTC().Add(time.Hour)}
+	receipt := serverHeartbeatReceipt{Schema: serverHeartbeatSchema, WorkerGeneration: 3, ReporterVersion: buildinfo.Version, AcceptedAt: time.Now().UTC().Add(time.Hour)}
 	if err := writeServerHeartbeatReceipt(ServerHeartbeatReceiptPath(root), receipt); err != nil {
 		t.Fatal(err)
 	}
 	if online, err := ServerHeartbeatAfter(root, 3); online || err != nil {
 		t.Fatalf("the old host's receipt: online=%t err=%v", online, err)
 	}
-	receipt.WorkerGeneration, receipt.AcceptedAt = 4, time.Now().UTC().Add(-time.Hour)
+	receipt.WorkerGeneration, receipt.AcceptedAt = 4, time.Now().UTC().Add(-time.Minute)
 	if err := writeServerHeartbeatReceipt(ServerHeartbeatReceiptPath(root), receipt); err != nil {
 		t.Fatal(err)
 	}
