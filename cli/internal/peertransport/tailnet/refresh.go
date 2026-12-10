@@ -129,8 +129,8 @@ const registerBeforeRestore = 2 * time.Second
 // without a control-plane round trip (P-15 finding 1; Tailscale dials from its cached netmap). Past its lifetime, or
 // with none, Paperboat is asked first, so a peer revoked while this process was down is refused at once; only when
 // Paperboat cannot be reached (no answer within registerBeforeRestore, or a 5xx) is the expired configuration kept,
-// so a restart during an outage keeps its peers (F21-01). An answer refusing this endpoint (4xx) is returned: refused
-// authority is never kept. Run keeps refreshing either way.
+// so a restart during an outage keeps its peers (F21-01). An answer refusing this endpoint (4xx), or a sign-in refused
+// before the request went out, is returned: refused authority is never kept. Run keeps refreshing either way.
 func (a *Authority) RegisterOrRestore(ctx context.Context, client NetworkAPI, rotate bool) error {
 	if ctx == nil || client == nil {
 		return ErrAuthority
@@ -148,12 +148,20 @@ func (a *Authority) RegisterOrRestore(ctx context.Context, client NetworkAPI, ro
 	}
 	err := a.Register(registerCtx, client, rotate)
 	var answered *api.APIError
-	if err == nil || !restored || errors.As(err, &answered) && answered.Status < 500 {
+	if err == nil || !restored || errors.As(err, &answered) && answered.Status < 500 || a.dropped() {
 		return err
 	}
 	diagnosticlog.TryWarn("Paperboat is unreachable; using the last verified peer network configuration", "error", err)
 	a.renewalFailing.Store(true)
 	return nil
+}
+
+// dropped reports whether a refusal answered before the request went out (signed out, renewal refused) dropped the
+// restored configuration; that error is returned as it is, never treated as an outage.
+func (a *Authority) dropped() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.current == nil
 }
 
 // restoredExpired reports whether the configuration in force is past its signed lifetime (or there is none).
