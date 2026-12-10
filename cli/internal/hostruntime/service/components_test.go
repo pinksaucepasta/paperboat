@@ -251,7 +251,7 @@ func TestComponentControllerUsesStableRoleServiceNames(t *testing.T) {
 }
 
 func TestWindowsServiceLabelsNamePaperboat(t *testing.T) {
-	for _, kind := range []string{WorkerKind, HostKind, HostdKind, UpdaterKind, ConfigKind, DaemonKind, CarrierKind, SessionOwnerKind} {
+	for _, kind := range []string{WorkerKind, HostKind, HostdKind, UpdaterKind, ConfigKind, DaemonKind, CarrierKind} {
 		display, description := windowsServiceLabels(kind)
 		if !strings.HasPrefix(display, "Paperboat (") || !strings.HasSuffix(display, ")") || !strings.HasPrefix(description, "Paperboat ") || strings.Contains(display, "pb") {
 			t.Errorf("kind %q: display=%q description=%q", kind, display, description)

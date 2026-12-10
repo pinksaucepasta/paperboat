@@ -2,12 +2,9 @@
 
 package service
 
-func windowsSessionOwnerController() (Controller, error) { return nil, ErrUnsupportedPlatform }
+func windowsController() (Controller, error) { return nil, ErrUnsupportedPlatform }
 
 func windowsConfiguredServiceName(config Config) string {
-	if config.Kind == SessionOwnerKind {
-		return "PaperboatSessionOwner-" + config.Instance + "-" + config.Generation
-	}
 	if config.Kind == CarrierKind && config.Platform == "windows" {
 		if config.Instance == "" {
 			return "PaperboatCarrier-" + config.Generation

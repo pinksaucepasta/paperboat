@@ -118,10 +118,6 @@ func writeSessionsDescriptor(path string, body []byte, d Descriptor) error {
 	})
 }
 
-func setCatalogSecurity(path, sddl string) error {
-	return windowssecurity.WithRestorePrivilege(func() error { return applyCatalogSecurity(path, sddl) })
-}
-
 func applyCatalogSecurity(path, sddl string) error {
 	descriptor, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
@@ -136,74 +132,6 @@ func applyCatalogSecurity(path, sddl string) error {
 		return err
 	}
 	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, owner, nil, dacl, nil)
-}
-func prepareCatalogRoot(path string, d Descriptor) error {
-	if err := checkCatalogRoot(filepath.Dir(path), d.OwnerSID); err != nil {
-		return err
-	}
-	created := false
-	if err := os.Mkdir(path, 0700); err == nil {
-		created = true
-	} else if !errors.Is(err, os.ErrExist) {
-		return err
-	}
-	if !created {
-		return checkCatalogRoot(path, d.OwnerSID)
-	}
-	if err := rejectCatalogReparse(path); err != nil {
-		return err
-	}
-	system, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
-	if err != nil {
-		return err
-	}
-	owner, err := windowssecurity.CheckOwnerMatchesSID(path, system)
-	if err != nil {
-		return err
-	}
-	if !owner {
-		admins, e := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
-		if e != nil {
-			return e
-		}
-		administrative, e := windowssecurity.CheckOwnerMatchesSID(path, admins)
-		if e != nil {
-			return e
-		}
-		if !administrative {
-			return ErrInvalid
-		}
-	}
-	if err := setCatalogSecurity(path, "O:SY"+catalogDirectoryDACL(d.OwnerSID)); err != nil {
-		return err
-	}
-	return checkCatalogRoot(path, d.OwnerSID)
-}
-func writeCatalogDescriptor(path string, body []byte, d Descriptor) error {
-	return windowssecurity.WithRestorePrivilege(func() error {
-		return atomicfile.Write(path, body, atomicfile.Options{Mode: 0644, OwnerUID: -1, OwnerGID: -1, SecurityDescriptor: "O:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;" + d.OwnerSID + ")"})
-	})
-}
-func verifyCatalogExecutable(d Descriptor) error {
-	if err := rejectCatalogReparse(d.Executable); err != nil {
-		return err
-	}
-	system, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
-	if err != nil {
-		return err
-	}
-	owner, err := windowssecurity.CheckOwnerMatchesSID(d.Executable, system)
-	if err != nil {
-		return err
-	}
-	acl, err := windowssecurity.CheckProtectedDACLMatches(d.Executable, "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;"+d.OwnerSID+")")
-	if err != nil {
-		return err
-	}
-	if !owner || !acl {
-		return ErrInvalid
-	}
-	return d.Source.Verify(d.Executable)
 }
 func prepareCatalogCapability(d Descriptor) error {
 	if err := rejectCatalogReparse(d.RuntimeRoot); err != nil {

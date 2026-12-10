@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 )
@@ -43,7 +42,6 @@ var (
 )
 
 type ControlRequest struct {
-	Generation string                  `json:"generation,omitempty"`
 	Schema     string                  `json:"schema"`
 	Operation  string                  `json:"operation"`
 	ApprovalID string                  `json:"approval_id,omitempty"`
@@ -95,12 +93,6 @@ func (r ControlResponse) UpdateHealth() string {
 
 func validControlRequest(request ControlRequest) bool {
 	if request.Schema != "" && request.Schema != ControlProtocolV1 {
-		return false
-	}
-	if request.Operation == "session-owner-start" {
-		return !request.Force && request.ApprovalID == "" && request.Settings == nil && sessionowner.ValidGeneration(request.Generation)
-	}
-	if request.Generation != "" {
 		return false
 	}
 	switch request.Operation {

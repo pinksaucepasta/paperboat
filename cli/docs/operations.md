@@ -274,12 +274,11 @@ Any Linux container can run Paperboat without systemd. `pb daemon --foreground` 
 container's main command, like `tailscaled`: one supervisor that checks the state tree, enrolls
 the machine on its first start and runs `hostd` (which owns terminals, managed SSH, file
 transfers, previews and tunnels) as the user that started it: root in a stock container, uid N
-with `--user N`. There is no separate service account. It provides what a service install
-and systemd give hostd: it publishes the session owner descriptor, starts the session
-owner (`pb daemon __runtime-session-owner`, which owns the terminal PTYs) as a child, and answers
-hostd's start request for it on the control socket with the updater's own code. It never installs
-or changes a service; `SIGTERM` drains hostd, stops the session owner and exits 0, and hostd
-ending by itself exits with its status.
+with `--user N`. There is no separate service account. It runs what the installed service runs:
+the host child (`pb daemon __host`, with hostd) and the sessions process (`pb daemon __sessions`,
+which owns the terminal PTYs) as its children. It never installs or changes a service; `SIGTERM`
+drains hostd, stops the sessions process and exits 0, and hostd ending by itself exits with its
+status.
 
 ```sh
 curl -fsSL <installer URL> | sh          # on a machine without systemd: installs pb, changes nothing else

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 	"time"
 
 	runtimeconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
@@ -68,6 +67,6 @@ func productionSessionOwners(ctx context.Context, cfg runtimeconfig.Config, _ fu
 		return nil, err
 	}
 	catalogRoot := sessionowner.SessionsCatalogRoot()
-	catalog := sessionowner.Catalog{Root: catalogRoot, ConfigRoot: filepath.Dir(catalogRoot), User: "enrolled", Group: "enrolled", OwnerSID: active.OwnerSID, Maximum: resources.MaxSessions + 1}
+	catalog := sessionowner.Catalog{Root: catalogRoot, OwnerSID: active.OwnerSID, Maximum: resources.MaxSessions + 1}
 	return sessionowner.NewConnections(ctx, catalog, active, start, resources.MaxSessions)
 }

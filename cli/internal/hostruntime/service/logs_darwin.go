@@ -117,45 +117,6 @@ func prepareServiceLog(path string, uid, gid int) error {
 	return nil
 }
 
-// RemoveRetiredSessionOwnerLog removes only this generation's native log after
-// its service has been successfully removed. Other service logs are untouched.
-func (i *Installer) RemoveRetiredSessionOwnerLog() error {
-	if i.config.Kind != SessionOwnerKind {
-		return ErrInvalidDefinition
-	}
-	definition, err := i.render()
-	if err != nil {
-		return err
-	}
-	var paths struct {
-		Out string `plist:"StandardOutPath"`
-		Err string `plist:"StandardErrorPath"`
-	}
-	if _, err := plist.Unmarshal(definition, &paths); err != nil {
-		return err
-	}
-	account, err := user.Lookup(i.config.User)
-	if err != nil {
-		return err
-	}
-	uid, err := strconv.Atoi(account.Uid)
-	if err != nil {
-		return err
-	}
-	for _, path := range []string{paths.Out, paths.Err} {
-		if path == "" {
-			continue
-		}
-		if err := removeRetiredServiceLog(path, uid); err != nil {
-			return err
-		}
-		if paths.Out == paths.Err {
-			break
-		}
-	}
-	return nil
-}
-
 func removeRetiredServiceLog(path string, uid int) error {
 	parent, err := unix.Open(filepath.Dir(path), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {

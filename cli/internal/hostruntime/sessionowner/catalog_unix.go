@@ -49,15 +49,6 @@ func checkCatalogRoot(path string, _ string) error {
 	}
 	return nil
 }
-func prepareCatalogRoot(path string, _ Descriptor) error {
-	if err := checkCatalogRoot(filepath.Dir(path), ""); err != nil {
-		return err
-	}
-	if err := os.Mkdir(path, 0755); err != nil && !errors.Is(err, os.ErrExist) {
-		return catalogFailure(err)
-	}
-	return checkCatalogRoot(path, "")
-}
 
 // prepareSessionsCatalog makes the sessions catalog, the login user's own owner-only directory.
 func prepareSessionsCatalog(Descriptor) error { return os.MkdirAll(SessionsCatalogRoot(), 0o700) }
@@ -66,23 +57,6 @@ func writeSessionsDescriptor(path string, body []byte, _ Descriptor) error {
 	return atomicfile.Write(path, body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
 }
 
-func writeCatalogDescriptor(path string, body []byte, _ Descriptor) error {
-	return atomicfile.Write(path, body, atomicfile.Options{Mode: 0644, OwnerUID: usermode.OwnerUID(), OwnerGID: usermode.OwnerGID()})
-}
-func verifyCatalogExecutable(d Descriptor) error {
-	info, err := os.Lstat(d.Executable)
-	if err != nil {
-		return catalogFailure(err)
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || !info.Mode().IsRegular() || !usermode.TrustedOwner(stat.Uid) || info.Mode().Perm()&0022 != 0 || info.Mode().Perm()&0111 == 0 {
-		return ErrInvalid
-	}
-	if err := checkCatalogRoot(filepath.Dir(d.Executable), ""); err != nil {
-		return err
-	}
-	return d.Source.Verify(d.Executable)
-}
 func prepareCatalogCapability(d Descriptor) error {
 	if err := prepareUnixStoreDirectories(d); err != nil {
 		return err

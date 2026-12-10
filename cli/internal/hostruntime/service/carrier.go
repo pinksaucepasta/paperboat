@@ -49,7 +49,7 @@ func LinuxCarrierUnit(generation string) string {
 // CarrierController addresses one native carrier generation of the host. On Linux and
 // macOS each generation has its own unit, so a new carrier serves before the old one retires.
 func CarrierController(platform, generation string, enrolledUID int, runner Runner) (Controller, error) {
-	if enrolledUID < 0 || !validSessionOwnerGeneration(generation) {
+	if enrolledUID < 0 || !validGeneration(generation) {
 		return nil, ErrInvalidDefinition
 	}
 	switch platform {
@@ -64,7 +64,7 @@ func CarrierController(platform, generation string, enrolledUID int, runner Runn
 		}
 		return LaunchdController{Runner: runner, UID: enrolledUID, Label: CarrierLabel + "." + generation}, nil
 	case "windows":
-		return windowsSessionOwnerController()
+		return windowsController()
 	default:
 		return nil, ErrUnsupportedPlatform
 	}
@@ -72,7 +72,7 @@ func CarrierController(platform, generation string, enrolledUID int, runner Runn
 
 // HostdController addresses one hostd generation of the host on Linux and macOS.
 func HostdController(platform, generation string, enrolledUID int, runner Runner) (Controller, error) {
-	if runner == nil || enrolledUID < 0 || !validSessionOwnerGeneration(generation) {
+	if runner == nil || enrolledUID < 0 || !validGeneration(generation) {
 		return nil, ErrInvalidDefinition
 	}
 	switch platform {
@@ -125,7 +125,7 @@ const (
 )
 
 func windowsGenerationServiceName(prefix, generation string) (string, error) {
-	if !validSessionOwnerGeneration(generation) {
+	if !validGeneration(generation) {
 		return "", ErrInvalidDefinition
 	}
 	return prefix + generation, nil
@@ -146,7 +146,7 @@ func windowsNameGeneration(prefix, name string) (string, bool) {
 		return "", false
 	}
 	generation := name[len(prefix):]
-	if !validSessionOwnerGeneration(generation) {
+	if !validGeneration(generation) {
 		return "", false
 	}
 	return generation, true

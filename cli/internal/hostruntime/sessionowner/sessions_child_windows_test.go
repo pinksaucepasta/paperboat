@@ -62,7 +62,7 @@ func TestSessionsPublishedAsTheLoginUserReadBack(t *testing.T) {
 	if err != nil || got != d {
 		t.Fatalf("read back: %+v, %v", got, err)
 	}
-	catalog := Catalog{Root: SessionsCatalogRoot(), ConfigRoot: filepath.Dir(SessionsCatalogRoot()), User: "enrolled", Group: "enrolled", OwnerSID: sid, Maximum: 2}
+	catalog := Catalog{Root: SessionsCatalogRoot(), OwnerSID: sid, Maximum: 2}
 	all, err := catalog.ReadAll(t.Context(), SessionsInstance)
 	if err != nil || len(all) != 1 || all[0] != d {
 		t.Fatalf("catalog: %+v, %v", all, err)
