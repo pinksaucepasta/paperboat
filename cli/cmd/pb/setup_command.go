@@ -30,6 +30,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/recoverykey"
+	"github.com/pinksaucepasta/paperboat/cli/internal/recipeenroll"
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/spf13/cobra"
@@ -378,6 +379,15 @@ func setupCommand() *cobra.Command {
 				if errors.Is(err, api.ErrUnauthenticated) {
 					return err
 				}
+				// A final refusal changed nothing on the server: it is shown as the server said it (recipe_machine_exists:
+				// a recipe install only adds new machines), not as "retry pb setup". Under a recipe pairing the host
+				// child is told so, and puts the previous sign-in back.
+				if setupRefused(err) {
+					if enrollOnly {
+						return enrollRefusal(command.OutOrStdout(), err)
+					}
+					return err
+				}
 				return setupFailure(err)
 			}
 			var priorRegistration *identity.Registration
@@ -484,6 +494,23 @@ func setupCommand() *cobra.Command {
 	command.Flags().Bool("enroll-only", false, "add this machine without installing the service (pb daemon __host)")
 	_ = command.Flags().MarkHidden("enroll-only")
 	return command
+}
+
+// setupRefused reports a final refusal of POST /v1/machines/setup: a 4xx other than timeout and rate limit, after
+// which the server committed nothing.
+func setupRefused(err error) bool {
+	var apiErr *api.APIError
+	return errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status <= 499 && apiErr.Status != http.StatusRequestTimeout && apiErr.Status != http.StatusTooManyRequests
+}
+
+// enrollRefusal ends `pb setup --enroll-only` with the server's refusal in recipeenroll's contract: the sentence pb
+// shows for it as the last stdout line, and exit code SetupRefusedExit.
+func enrollRefusal(stdout io.Writer, refusal error) error {
+	line := recipeenroll.SetupRefusal{Message: commandFailureMessage(refusal, classifyCommandFailure(refusal))}
+	if err := json.NewEncoder(stdout).Encode(line); err != nil {
+		return errors.Join(refusal, fmt.Errorf("report the refusal to the Paperboat service: %w", err))
+	}
+	return exitCodeError{code: recipeenroll.SetupRefusedExit}
 }
 
 // setupFailure keeps the unified machine and its durable setup operation intact.
