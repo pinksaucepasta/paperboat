@@ -27,7 +27,7 @@ func TestRemoveOwnedTreeRefusesARootAnotherAccountOwns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if owner, err := descriptor.Owner(); err != nil {
+	if owner, _, err := descriptor.Owner(); err != nil {
 		t.Fatal(err)
 	} else if statedir.TrustedWindowsOwner(owner) {
 		t.Skip("needs the unelevated pass: an elevated token's folders are owned by Administrators")
