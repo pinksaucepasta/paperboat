@@ -3,7 +3,10 @@ package daemoncmd
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -73,6 +76,28 @@ func TestRunCommandRunsPaperboatd(t *testing.T) {
 	var exit exitCodeError
 	if err := command.ExecuteContext(t.Context()); !errors.As(err, &exit) || exit.code != 7 || calls != 1 {
 		t.Fatalf("pb daemon run = %v after %d paperboatd runs", err, calls)
+	}
+}
+
+// Restored from main's service_command_test.go. `pb daemon run` now delegates to paperboatd
+// (TestRunCommandRunsPaperboatd), so the startup-failure behaviour it once proved end-to-end is
+// asserted at its surviving subject: loadDaemonConfig (main.go:583), reached via the host child
+// (main.go:265). It must keep the typed *json.SyntaxError cause and not leak the config path.
+func TestRunCommandDelegatesToLocalDaemonAndPreservesStartupFailure(t *testing.T) {
+	invalid := filepath.Join(t.TempDir(), "invalid.json")
+	if err := os.WriteFile(invalid, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	command := NewCommand()
+	command.SetOut(&bytes.Buffer{})
+	command.SetErr(&bytes.Buffer{})
+	if err := command.ParseFlags([]string{"--config", invalid, "--server", "https://api.example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := loadDaemonConfig(command)
+	var syntax *json.SyntaxError
+	if !errors.As(err, &syntax) || strings.Contains(err.Error(), invalid) {
+		t.Fatalf("daemon configuration error = %v", err)
 	}
 }
 
