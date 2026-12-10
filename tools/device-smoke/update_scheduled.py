@@ -128,7 +128,7 @@ def transfers(me, peer, phase):
 
 
 def activation_pending():
-    try:  # the daemon and updater restart while the new version activates
+    try:  # paperboatd restarts while the new version activates
         return status()['activation_pending'] is True
     except (RuntimeError, ValueError, p.CommandTimeout):
         return False
@@ -170,7 +170,7 @@ def scheduled_phase(lead, before, latest, me, peer):
     transfers(me, peer, 'during-activation')
 
     def settled():
-        try:  # the daemon and updater restart while the new version activates
+        try:  # paperboatd restarts while the new version activates
             state = status()
             doctor = p.command_result(PB, 'doctor', '--json', timeout=60)
             report = json.loads(doctor.stdout)
@@ -181,7 +181,7 @@ def scheduled_phase(lead, before, latest, me, peer):
         return (state['runtime_version'] == latest and state['activation_pending'] is False
                 and p.doctor_healthy(report) and (not guard or guard[0].get('status') == 'pass'))
     wait_until(clock.now() + datetime.timedelta(seconds=ACTIVATION_SECONDS), settled, 'doctor healthy, activation done and the guard on %s' % latest)
-    # every component (hostd, updater, carrier, guard, daemon; Windows services) on the new version, doctor healthy
+    # the one service (paperboatd; Windows: Paperboat and PaperboatSshd) on the new version, doctor healthy
     update_health.settled(latest, READY_SECONDS, pb=PB, status=status, version=version, clock=clock_seconds)
     transfers(me, peer, 'after-activation')
     next_run = status()['next_maintenance_at']

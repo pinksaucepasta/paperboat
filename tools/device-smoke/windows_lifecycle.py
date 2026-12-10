@@ -85,11 +85,11 @@ class Windows:
             raise RuntimeError(f'{" ".join(args[:2])}: no JSON receipt (rc={code})') from None
 
 
-def service_pid(name_prefix):
-    code, out = powershell_on_device(f"$s = Get-CimInstance Win32_Service | Where-Object {{ $_.Name -like '{name_prefix}*' }} | Select-Object -First 1; "
+def service_pid(name):
+    code, out = powershell_on_device(f"$s = Get-CimInstance Win32_Service | Where-Object {{ $_.Name -eq '{name}' }} | Select-Object -First 1; "
                        "\"$($s.Name) $($s.ProcessId) $($s.State)\"")
-    name, pid, state = (out.split() + ['', '0', ''])[:3]
-    return name, int(pid or 0), state
+    found, pid, state = (out.split() + ['', '0', ''])[:3]
+    return found, int(pid or 0), state
 
 
 def wait_for(predicate, seconds, what):
@@ -195,8 +195,8 @@ def check_pair_firewall_failure(win, args):
                f"if (Test-Path '{NET_SECURITY}.pbtest') {{ Rename-Item -Path '{NET_SECURITY}.pbtest' -NewName NetSecurity }}")
     assert code != 0 and receipt.get('ok') is False, 'pair succeeded although the firewall step could not run'
     assert receipt['error'].get('message'), 'the failed pair gave no message'
-    start_type = powershell_on_device("(Get-Service | Where-Object { $_.Name -like 'PaperboatLocalDaemon*' } | Select-Object -First 1).StartType")[1].strip()
-    assert start_type != 'Disabled', 'the failed pair left the local daemon disabled'
+    start_type = powershell_on_device("(Get-Service | Where-Object { $_.Name -eq 'Paperboat' } | Select-Object -First 1).StartType")[1].strip()
+    assert start_type != 'Disabled', 'the failed pair left the Paperboat service disabled'
     code, receipt = win.json('pair', '--name', args.machine, timeout=420)
     assert code == 0 and receipt.get('ok'), 'the retry without a token failed: ' + json.dumps(receipt.get('error', {}))[:200]
     machine_id = receipt['data']['machine_id']
@@ -214,8 +214,8 @@ def check_update(win, args):
     assert data.get('changed') is True and data.get('version') == args.expect_version, f"update reported {data.get('previous_version')} -> {data.get('version')}"
     check_version(win, args)
     wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), 120, 'doctor healthy after the update')
-    count = "(Get-Service | Where-Object { $_.Name -like 'PaperboatSessionOwner*' -or $_.Name -like 'PaperboatSshd-*' } | Measure-Object).Count"
-    wait_for(lambda: powershell_on_device(count)[1].strip() == '2', 120, 'only the new session-owner and SSH generation left')
+    count = "(Get-Service | Where-Object { $_.Name -like 'Paperboat*' } | Measure-Object).Count"
+    wait_for(lambda: powershell_on_device(count)[1].strip() == '2', 120, 'only the Paperboat and PaperboatSshd services left')
 
 
 def check_update_failures(win, args):
@@ -388,10 +388,10 @@ def check_service(win, args):
 
 def check_crash(win, args):
     """F1-11: kill the daemon service process; the service manager restarts it and doctor is healthy again."""
-    name, pid, _ = service_pid('PaperboatLocalDaemon')
-    assert pid, 'daemon service has no process'
+    name, pid, _ = service_pid('Paperboat')
+    assert pid, 'the Paperboat service has no process'
     powershell_on_device(f'Stop-Process -Id {pid} -Force')
-    wait_for(lambda: service_pid('PaperboatLocalDaemon')[1] not in (0, pid), 120, 'the daemon service to restart under a new process')
+    wait_for(lambda: service_pid('Paperboat')[1] not in (0, pid), 120, 'the Paperboat service to restart under a new process')
     wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), 120, 'doctor healthy after the crash')
 
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # final_console_inspector.sh HOST CONTAINER: the F17 console checks on the live console against a preview served from
 # CONTAINER on Docker host HOST (user pbt, uid 1000): the inspector page (live list, filters, headers, replay, clear),
-# a HOLD-second hold with no reconnect, and a carrier restart with the page open. Each gets its own fresh preview, which
+# a HOLD-second hold with no reconnect, and a paperboatd restart with the page open. Each gets its own fresh preview, which
 # is stopped by exact id afterwards. Needs ORIGIN, STATE, PW_CHROMIUM, PW_MODULE (see console/scripts/run-console-check.mjs).
 set -uo pipefail
 HOST=${1:?docker host} CT=${2:?container}
@@ -37,7 +37,7 @@ stop_preview
 started inspector-hold && step inspector-hold env HOLD=${HOLD:-300} node "$ROOT/console/scripts/check-preview-inspector-hold.mjs" "$ID" "$PHOST"
 stop_preview
 started inspector-restart && step inspector-restart env \
-  RESTART_CMD="ssh $HOST '$DOCKER exec $CT systemctl restart \"paperboat-carrier-*.service\"'" \
+  RESTART_CMD="ssh $HOST '$DOCKER exec $CT systemctl restart paperboatd.service'" \
   STOP_CMD="ssh $HOST \"$DOCKER exec -u $CT_USER -w $CT_HOME -e HOME=$CT_HOME -e XDG_RUNTIME_DIR=$CT_RUNDIR $CT /usr/local/bin/pb preview stop <id> --json\" >/dev/null" \
   node "$ROOT/console/scripts/check-preview-inspector-restart.mjs" "$ID" "$PHOST"
 stop_preview

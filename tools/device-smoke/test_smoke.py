@@ -1191,8 +1191,7 @@ class ScheduledUpdateCheck(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout=json.dumps({'ok': True, 'data': {'overall': 'healthy', 'checks': [
                 {'code': 'machine_guard_version', 'status': 'pass'}]}}))
 
-    HEALTHY = {name: 'a' * 64 for name in ('cli', 'paperboat-hostd-g.service', 'paperboat-updated.service',
-                                            'paperboat-carrier-g.service', 'paperboat-machineguard.service', 'paperboatd')}
+    HEALTHY = {name: 'a' * 64 for name in ('cli', 'paperboatd', 'PaperboatSshd')}
 
     def run_check(self, world, parts=None):
         import update_scheduled
@@ -1208,8 +1207,8 @@ class ScheduledUpdateCheck(unittest.TestCase):
             return json.loads(out.getvalue().strip().splitlines()[-1])
 
     def test_a_component_left_on_the_old_version_fails_the_row(self):
-        stale = dict(self.HEALTHY, **{'paperboat-machineguard.service': 'b' * 64})
-        with self.assertRaisesRegex(AssertionError, 'not on the installed pb.*machineguard'):
+        stale = dict(self.HEALTHY, **{'paperboatd': 'b' * 64})
+        with self.assertRaisesRegex(AssertionError, 'not on the installed pb.*paperboatd'):
             self.run_check(self.World(), parts=stale)
 
     def test_a_transfer_that_stalls_while_the_activation_is_pending_fails_the_row_and_restores_settings(self):

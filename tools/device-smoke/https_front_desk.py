@@ -4,10 +4,10 @@
 
   python3 https_front_desk.py VIEWER [--high-ports]
 
-The host (the machine guard service paperboat-machineguard) runs a web server the way Traefik/Caddy/Coolify do: TLS on 0.0.0.0:443 (self-signed) and a plain 0.0.0.0:80 that
+The host (paperboatd, whose machine guard binds those ports) runs a web server the way Traefik/Caddy/Coolify do: TLS on 0.0.0.0:443 (self-signed) and a plain 0.0.0.0:80 that
 redirects every request to https://<same host>/. Both ports are held, so the machine's own gateway moves to free ports.
 --high-ports (any Unix host, no sudo: macOS too, or a Windows host) serves the same pair on free ports >= 1024
-instead of 80/443 and skips the guard, policy and nft steps. A Windows host stops IIS (W3SVC/WAS) and starts the
+instead of 80/443 and skips the paperboatd stop/start, policy and nft steps. A Windows host stops IIS (W3SVC/WAS) and starts the
 web server on 80/443; own address is checked in both modes. Checked: with the front desk 443/https (default private access lists 80 and 443 whoever owns them, so the root-owned web server needs no `pb tunnel policy allow`) the viewer opens an unmatched name and `443.<host>` over TLS (no redirect loop);
 the host opens its own address; with the front desk 80/http the viewer gets the explanation page (502,
 X-Paperboat-Error: origin_redirect_loop), not a loop; the host's nft table redirects the held ports.
@@ -52,7 +52,7 @@ plain.serve_forever()
 
 
 def guard(action):
-    subprocess.run(['sudo', '-n', 'systemctl', action, 'paperboat-machineguard.service'], check=True)
+    subprocess.run(['sudo', '-n', 'systemctl', action, 'paperboatd.service'], check=True)
 
 
 def windows_holder(stack, device, root, high_ports):
@@ -98,7 +98,7 @@ def main():
         else:
             Path(root, 'holder.py').write_text(HOLDER)
             if linux and not args.high_ports:
-                guard('stop')  # the web server was there first: the guard starts after it and finds both ports taken
+                guard('stop')  # the web server was there first: paperboatd starts after it and finds both ports taken
             holder = subprocess.Popen(([] if args.high_ports else ['sudo', '-n']) + [
                 sys.executable, root + '/holder.py', root + '/c', root + '/k', *(('0', '0') if args.high_ports else ('443', '80'))],
                 stdout=subprocess.PIPE, text=True)
@@ -111,7 +111,7 @@ def main():
             if args.high_ports or target or not linux:
                 return
             guard('start')
-            time.sleep(15)  # the guard moves its gateway when the bind fails
+            time.sleep(15)  # paperboatd moves its gateway when the bind fails
             rules = subprocess.run(['sudo', '-n', 'nft', 'list', 'ruleset'], capture_output=True, text=True).stdout
             assert 'dnat' in rules, 'no nft redirect for the held ports'
         step('web_server_holds_80_443', held)
@@ -140,7 +140,7 @@ def main():
             except subprocess.TimeoutExpired:
                 subprocess.run(['sudo', '-n', 'kill', '-9', str(holder.pid)])
         if linux and not args.high_ports and not target:
-            subprocess.run(['sudo', '-n', 'systemctl', 'restart', 'paperboat-machineguard.service'])
+            subprocess.run(['sudo', '-n', 'systemctl', 'restart', 'paperboatd.service'])
         stack.close()
         shutil.rmtree(root, ignore_errors=True)
     ok = failure is None and registration() == before

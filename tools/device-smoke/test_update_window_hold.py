@@ -70,7 +70,7 @@ def run(machine, scenario, pid='42', health=None):
         machine.health.append(expected)
         if health:
             raise AssertionError(health)
-        return {'version': expected, 'components': ['hostd', 'updated', 'carrier'], 'doctor': 'healthy'}
+        return {'version': expected, 'components': ['paperboatd'], 'doctor': 'healthy'}
     with mock.patch.object(update_scheduled, 'clock', machine), \
             mock.patch.object(h.update_health, 'settled', settled), \
             mock.patch.object(h, 'updater_pid', lambda: pid), \

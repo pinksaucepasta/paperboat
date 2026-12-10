@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Exec to a target whose network blocks UDP: the edge carrier must fall back to HTTP/2 over TCP.
+"""Exec to a target whose network blocks UDP: paperboatd's edge carrier must fall back to HTTP/2 over TCP.
 
 Blocks outbound UDP on the target except DNS and 443 (an office/hotel firewall; the rule),
-restarts its carrier so it dials again, and requires `pb exec <target> -- true` to work within
+restarts paperboatd so it dials again, and requires `pb exec <target> -- true` to work within
 the budget. The block is removed at the end and also by a systemd timer after four minutes, so a
 failed fallback never strands the machine. Needs passwordless sudo and nft on the target (the
 disposable test containers). Prints one JSON receipt; no command output is retained.
@@ -45,7 +45,7 @@ def main():
         raise RuntimeError('target is not reachable before UDP is blocked')
     script = (f'nft delete table inet {TABLE} 2>/dev/null; echo {json.dumps(BLOCK)} | nft -f - && '
               f'systemd-run --quiet --on-active=240 nft delete table inet {TABLE} && '
-              '(systemctl restart "paperboat-carrier-*.service" || true)')
+              '(systemctl restart paperboatd.service || true)')
     # The block cuts the session that applies it; the command's own result is not meaningful.
     pb_exec(args.target, 'sudo', '-n', 'sh', '-c', script)
     started, recovered = time.monotonic(), None

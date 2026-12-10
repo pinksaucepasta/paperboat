@@ -12,7 +12,7 @@ fail() { echo "{\"check\": \"ssh-trust-host\", \"status\": \"FAIL\", \"reason\":
 
 ssh "$host" "$pbt $a /usr/local/bin/pb ssh $peer -- $nop" || fail "pb ssh failed before the key change"
 if [ -n "${ROTATE_CMD:-}" ]; then $ROTATE_CMD || fail "could not rotate the peer's host key"; else
-  ssh "$host" "$CT_DOCKER exec $b sh -c 'rm -f /etc/ssh/ssh_host_ed25519_key /etc/ssh/ssh_host_ed25519_key.pub && ssh-keygen -q -t ed25519 -N \"\" -f /etc/ssh/ssh_host_ed25519_key && (systemctl reload ssh || systemctl reload sshd) && systemctl restart \"paperboat-hostd-*.service\"'"
+  ssh "$host" "$CT_DOCKER exec $b sh -c 'rm -f /etc/ssh/ssh_host_ed25519_key /etc/ssh/ssh_host_ed25519_key.pub && ssh-keygen -q -t ed25519 -N \"\" -f /etc/ssh/ssh_host_ed25519_key && (systemctl reload ssh || systemctl reload sshd) && systemctl restart paperboatd.service'"
 fi
 
 # The restarted host runtime observes the new key; the server holds it as pending until the owner trusts it.

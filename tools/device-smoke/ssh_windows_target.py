@@ -2,7 +2,7 @@
 """The Windows target of the managed-SSH checks: what ssh_mac_rows.py and ssh_trust_host.sh do on the target machine,
 for a paired Windows machine reached with winhost (SMOKE_WINDOWS_SSH, PB_SMOKE_WINDOWS_PB; the login is an administrator's).
 
-The managed sshd is Paperboat's own (services PaperboatSshd-*, loopback only): its sshd_config names the port, the
+The managed sshd is Paperboat's own (service PaperboatSshd, loopback only): its sshd_config names the port, the
 setup user's authorized keys files (Paperboat's and the stock one) and the host key, so everything here is read from the config of the sshd that is running.
 Every change is undone by a process on the machine itself after a fixed time, whatever happens to the controller.
 
@@ -22,7 +22,7 @@ SSHD = r"""
 $p=@(Get-CimInstance Win32_Process -Filter "Name='sshd.exe'"|Where-Object{$_.CommandLine -match ' -D -e -f "?([^"]+sshd_config)"?\s*$'})
 if($p.Count -ne 1){throw "expected one Paperboat-managed sshd, found $($p.Count)"}
 [void]($p[0].CommandLine -match ' -f "?([^"]+sshd_config)"?\s*$');$c=$Matches[1]
-$s=@(Get-CimInstance Win32_Service|Where-Object{$_.ProcessId -eq $p[0].ParentProcessId -and $_.Name -like 'PaperboatSshd-*'})
+$s=@(Get-CimInstance Win32_Service|Where-Object{$_.ProcessId -eq $p[0].ParentProcessId -and $_.Name -eq 'PaperboatSshd'})
 if($s.Count -ne 1){throw 'the managed sshd is not run by a PaperboatSshd service'}
 $effective=& ($p[0].ExecutablePath) -T -f $c -C ('user='+$env:USERNAME+',host=example.test,addr=127.0.0.1')
 if($LASTEXITCODE -ne 0){throw 'could not resolve the managed sshd configuration for its setup user'}
@@ -90,7 +90,7 @@ Write-Warning ('the throwaway SSH profile is still loaded; left in place: '+$e.E
 BLOCK = "[void](New-NetFirewallRule -DisplayName $req.name -Direction Outbound -Action Block -RemoteAddress $req.addresses)"
 UNBLOCK = "Remove-NetFirewallRule -DisplayName $req.name -ErrorAction SilentlyContinue"
 PIDS = ("$all=@(Get-CimInstance Win32_Process);"
-        "$ids=@(Get-CimInstance Win32_Service|Where-Object{$_.Name -like 'PaperboatCarrier*' -and $_.State -eq 'Running' -and $_.ProcessId}|"
+        "$ids=@(Get-CimInstance Win32_Service|Where-Object{$_.Name -eq 'Paperboat' -and $_.State -eq 'Running' -and $_.ProcessId}|"
         "ForEach-Object{[int]$_.ProcessId});$seen=@{};$queue=[Collections.Queue]::new($ids)\n"
         "while($queue.Count){$x=$queue.Dequeue();if($seen[$x]){continue};$seen[$x]=1;"
         "foreach($c in $all|Where-Object{$_.ParentProcessId -eq $x}){$queue.Enqueue([int]$c.ProcessId)}}\n"
@@ -159,7 +159,7 @@ class Target:
         return any(s['Status'] == 'Running' for s in self.device.services(self.sshd['service']))
 
     def daemon_pids(self):
-        """The running carrier service (the peer data path) and its worker: what `docker pause` or SIGSTOP of the daemon freezes elsewhere. Freezing every Paperboat service left the carrier holding its lock after resume (restarts failed with ERROR_LOCK_VIOLATION for minutes)."""
+        """The running Paperboat service (paperboatd, the peer data path) and its child processes: what `docker pause` or SIGSTOP of the daemon freezes elsewhere. PaperboatSshd is left running: freezing every Paperboat service left the carrier holding its lock after resume (restarts failed with ERROR_LOCK_VIOLATION for minutes)."""
         return [str(pid) for pid in json.loads(self.device.ps('Paperboat service processes', PIDS)[1] or '[]')]
 
     def pause(self, pids, seconds=50):
@@ -177,11 +177,10 @@ class Target:
                 pass
 
     def rotate_host_key(self):
-        hostd = [s['Name'] for s in self.device.services('PaperboatHostd*') if s['Status'] == 'Running']
-        if len(hostd) != 1:
-            sys.exit('expected exactly one running host service, found %r' % hostd)
+        if not any(s['Status'] == 'Running' for s in self.device.services('Paperboat')):
+            sys.exit('the Paperboat service is not running')
         self.device.ps('rotate the managed host key', ROTATE, timeout=120, key=self.sshd['host_key'])
-        for name in (self.sshd['service'], hostd[0]):  # sshd serves the new key; the host runtime observes it
+        for name in (self.sshd['service'], 'Paperboat'):  # sshd serves the new key; paperboatd's host child observes it
             self.device.service('restart', name)
 
 
