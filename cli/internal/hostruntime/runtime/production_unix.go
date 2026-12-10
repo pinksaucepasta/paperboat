@@ -166,10 +166,8 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	if err != nil {
 		return nil, err
 	}
-	machineID := environ("PAPERBOAT_MACHINE_ID")
-	if machineID == "" || machineID != identity.MachineID {
-		return nil, ErrProductionInvalid
-	}
+	// The enrolled identity is the one owner of the machine id; the registration below must agree with it.
+	machineID := identity.MachineID
 	identityStore, openErr := runtimeidentity.Open(runtimeidentity.Config{StateRoot: runtimeConfig.StateRoot})
 	if openErr != nil {
 		return nil, openErr

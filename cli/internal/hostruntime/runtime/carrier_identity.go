@@ -48,7 +48,7 @@ func loadCarrierIdentity(ctx context.Context, version string, environ func(strin
 	}
 	transport = &controlbackoff.Transport{Base: transport, Host: controlURL.Host}
 	identity, err := enrollment.LoadRuntimeIdentityForRenewal(config.StateRoot, serverclock.Now().UTC())
-	if err != nil || identity.MachineID != environ("PAPERBOAT_MACHINE_ID") {
+	if err != nil {
 		return nil, errors.Join(ErrProductionInvalid, err)
 	}
 	store, err := runtimeidentity.Open(runtimeidentity.Config{StateRoot: config.StateRoot})
