@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -25,19 +27,24 @@ func (m *failingUnset) Unset(ctx context.Context, names []string) error {
 	return m.fakeManager.Unset(ctx, names)
 }
 
-// assertPending checks the raw pending file (spelled out, not PendingPath): each name maps to the SHA-256 of
-// the value we set and secret itself is in no file and not served by Values().
+// assertPending checks the raw pending file (spelled out, not PendingPath): each name maps to SHA-256 hashes
+// of values we set, the file is pb's alone (0600), and secret itself is in no file and not served by Values().
 func assertPending(t *testing.T, e Env, names, secret string) {
 	t.Helper()
 	data, err := os.ReadFile(e.RecordPath() + ".pending")
-	var got map[string]string
+	var got map[string][]string
 	if err != nil || json.Unmarshal(data, &got) != nil || strings.Join(sortedNames(got), ",") != names || strings.Contains(string(data), secret) {
 		t.Fatalf("pending file %q %v, want names %s", data, err, names)
 	}
-	for name, hash := range got {
-		if len(hash) != 64 {
-			t.Fatalf("pending %s holds %q, not a SHA-256", name, hash)
+	for name, hashes := range got {
+		for _, hash := range hashes {
+			if len(hash) != 64 {
+				t.Fatalf("pending %s holds %q, not a SHA-256", name, hash)
+			}
 		}
+	}
+	if info, err := os.Stat(e.RecordPath() + ".pending"); err != nil || goruntime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("pending file mode %v %v, want 0600", info, err)
 	}
 	if record, err := os.ReadFile(e.RecordPath()); err == nil && strings.Contains(string(record), secret) {
 		t.Fatalf("record kept a revoked value: %s", record)
@@ -172,11 +179,16 @@ func TestTheRecordDropsTheValuesBeforeTheManagerUnsets(t *testing.T) {
 
 // registryManager is the Windows machine environment in memory: it compares before it deletes.
 type registryManager struct {
-	env    map[string]string
-	refuse int
+	env       map[string]string
+	refuse    int
+	refuseSet int
 }
 
 func (m *registryManager) Set(_ context.Context, values map[string]string) error {
+	if m.refuseSet > 0 {
+		m.refuseSet--
+		return errManagerSlow
+	}
 	for name, value := range values {
 		m.env[name] = value
 	}
@@ -190,13 +202,13 @@ func (m *registryManager) Unset(_ context.Context, names []string) error {
 	return nil
 }
 
-func (m *registryManager) UnsetMatching(_ context.Context, hashes map[string]string) error {
+func (m *registryManager) UnsetMatching(_ context.Context, hashes map[string][]string) error {
 	if m.refuse > 0 {
 		m.refuse--
 		return errManagerSlow
 	}
-	for name, hash := range hashes {
-		if value, ok := m.env[name]; ok && valueHash(value) == hash {
+	for name, ours := range hashes {
+		if value, ok := m.env[name]; ok && slices.Contains(ours, valueHash(value)) {
 			delete(m.env, name)
 		}
 	}
@@ -234,18 +246,21 @@ func TestAPendingRetryLeavesAValueAnAdministratorChanged(t *testing.T) {
 	assertNoPending(t, e)
 }
 
-// A pending file with a bad hash or a name Install would not set drops those entries, not the whole file.
+// A pending entry with a bad hash, no hashes, too many or a name Install would not set is dropped, not the
+// whole file.
 func TestPendingEntriesAreValidated(t *testing.T) {
 	e := rootEnv(t.TempDir())
 	good := valueHash("v")
-	body := `{"GOOD":"` + good + `","SHORT":"abc","NOTHEX":"` + strings.Repeat("z", 64) + `","PATH":"` + good + `"}`
+	tooMany, _ := json.Marshal(slices.Repeat([]string{good}, maxPendingHashes+1))
+	body := `{"GOOD":["` + good + `"],"SHORT":["abc"],"NOTHEX":["` + good + `","` + strings.Repeat("z", 64) + `"],` +
+		`"PATH":["` + good + `"],"EMPTY":[],"MANY":` + string(tooMany) + `}`
 	if err := os.MkdirAll(filepath.Dir(e.PendingPath()), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(e.PendingPath(), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.pendingUnset(); len(got) != 1 || got["GOOD"] != good {
+	if got := e.pendingUnset(); len(got) != 1 || strings.Join(got["GOOD"], ",") != good {
 		t.Fatalf("pending %v", got)
 	}
 }
@@ -273,5 +288,81 @@ func TestUninstallPrunesTheDirOnlyOnceThePendingFileIsGone(t *testing.T) {
 	}
 	if _, err := os.Lstat(e.dataDir()); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("%s left after the retry: %v", e.dataDir(), err)
+	}
+}
+
+// Windows: Set fails after a value changed, so the machine environment still holds the old value; the
+// pending file keeps its hash, and a later Remove deletes it instead of taking it for an administrator's.
+func TestRemoveDeletesAnOldValueAFailedSetLeftBehind(t *testing.T) {
+	const v0, v1 = "first-s3cret", "second-s3cret"
+	e := rootEnv(t.TempDir())
+	m := &registryManager{env: map[string]string{}}
+	if _, err := e.Install(map[string]string{"X": v0}, m); err != nil {
+		t.Fatal(err)
+	}
+	m.refuseSet = 1
+	if _, err := e.Install(map[string]string{"X": v1}, m); !errors.Is(err, errManagerSlow) {
+		t.Fatalf("install %v", err)
+	}
+	assertPending(t, e, "X", v0)
+	if m.env["X"] != v0 {
+		t.Fatalf("fake manager %v", m.env)
+	}
+	if _, err := e.Remove(m); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.env["X"]; ok {
+		t.Fatalf("remove left the value a failed Set kept: %v", m.env)
+	}
+	assertNoPending(t, e)
+}
+
+// Once Set goes through, the earlier value's hash leaves the pending file.
+func TestASetThatGoesThroughClearsTheEarlierValue(t *testing.T) {
+	e := rootEnv(t.TempDir())
+	m := &registryManager{env: map[string]string{}}
+	if _, err := e.Install(map[string]string{"X": "v0"}, m); err != nil {
+		t.Fatal(err)
+	}
+	m.refuseSet = 1
+	if _, err := e.Install(map[string]string{"X": "v1"}, m); !errors.Is(err, errManagerSlow) {
+		t.Fatalf("install %v", err)
+	}
+	if _, err := e.Install(map[string]string{"X": "v1"}, m); err != nil || m.env["X"] != "v1" {
+		t.Fatalf("install %v manager %v", err, m.env)
+	}
+	assertNoPending(t, e)
+}
+
+// When the pending file cannot be written, nothing changes: the record keeps its values (so the next change
+// still knows the names) and the manager is not called.
+func TestAnUnwritablePendingFileChangesNothing(t *testing.T) {
+	e := rootEnv(t.TempDir())
+	m := &fakeManager{}
+	if _, err := e.Install(map[string]string{"A": "1", "OLD": "x"}, m); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(e.PendingPath(), "blocker"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(e.RecordPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes := map[string]func() ([]string, error){
+		"install": func() ([]string, error) { return e.Install(map[string]string{"A": "1"}, m) },
+		"remove":  func() ([]string, error) { return e.Remove(m) },
+		"decline": func() ([]string, error) { return e.Decline(m) },
+	}
+	for name, change := range changes {
+		if _, err := change(); err == nil || !strings.Contains(err.Error(), "note the names to unset") {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if after, err := os.ReadFile(e.RecordPath()); err != nil || string(after) != string(before) {
+			t.Fatalf("%s changed the record: %s %v", name, after, err)
+		}
+		if len(m.unset) != 0 {
+			t.Fatalf("%s called the manager: %v", name, m.unset)
+		}
 	}
 }

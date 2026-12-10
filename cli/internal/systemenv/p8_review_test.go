@@ -27,10 +27,10 @@ func TestWindowsReservesSynthesizedNames(t *testing.T) {
 
 type matchingManager struct {
 	fakeManager
-	matching []map[string]string
+	matching []map[string][]string
 }
 
-func (m *matchingManager) UnsetMatching(_ context.Context, hashes map[string]string) error {
+func (m *matchingManager) UnsetMatching(_ context.Context, hashes map[string][]string) error {
 	m.matching = append(m.matching, hashes)
 	return nil
 }
@@ -48,7 +48,7 @@ func TestRemoveHandsOurValuesToAComparingManager(t *testing.T) {
 	if _, err := e.Remove(m); err != nil {
 		t.Fatal(err)
 	}
-	if len(m.matching) != 2 || m.matching[0]["B"] != valueHash("2") || len(m.matching[0]) != 1 || m.matching[1]["A"] != valueHash("1") || len(m.matching[1]) != 1 || len(m.unset) != 0 {
+	if len(m.matching) != 2 || strings.Join(m.matching[0]["B"], ",") != valueHash("2") || len(m.matching[0]) != 1 || strings.Join(m.matching[1]["A"], ",") != valueHash("1") || len(m.matching[1]) != 1 || len(m.unset) != 0 {
 		t.Fatalf("matching unsets %v, plain unsets %v", m.matching, m.unset)
 	}
 }

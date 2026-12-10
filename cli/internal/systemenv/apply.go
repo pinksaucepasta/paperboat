@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -95,13 +97,13 @@ type foreignChecker interface {
 // matchingUnsetter is a Manager that can compare before it deletes (the Windows machine environment): a value an
 // administrator changed after we set it is theirs and stays. systemd and launchd cannot compare.
 type matchingUnsetter interface {
-	// UnsetMatching deletes each name of hashes whose current value still has that SHA-256 (hex).
-	UnsetMatching(ctx context.Context, hashes map[string]string) error
+	// UnsetMatching deletes each name whose current value has one of its SHA-256 (hex) hashes.
+	UnsetMatching(ctx context.Context, hashes map[string][]string) error
 }
 
-// unset takes the names of ours out of the manager; ours holds the SHA-256 of what we set for each (a pending
-// retry has only the hash, so every caller compares by hash).
-func unset(ctx context.Context, manager Manager, ours map[string]string) error {
+// unset takes the names of ours out of the manager; ours holds the SHA-256 of every value we may have set
+// for each (a pending retry has only the hashes, so every caller compares by hash).
+func unset(ctx context.Context, manager Manager, ours map[string][]string) error {
 	if m, ok := manager.(matchingUnsetter); ok {
 		return m.UnsetMatching(ctx, ours)
 	}
@@ -120,7 +122,7 @@ func (e Env) Install(values map[string]string, manager Manager) ([]string, error
 func (e Env) install(ctx context.Context, values map[string]string, manager Manager) ([]string, error) {
 	values = e.Filter(values)
 	previous, _ := e.ownRecord()
-	managed := managedNames(previous.Values, e.pendingUnset())
+	managed := managedHashes(previous.Values, e.pendingUnset())
 	var foreign []string
 	if checker, ok := manager.(foreignChecker); ok {
 		// The Windows environment ignores case: a name an earlier install set in other case is still ours.
@@ -135,6 +137,27 @@ func (e Env) install(ctx context.Context, values map[string]string, manager Mana
 			}
 		}
 		sort.Strings(foreign)
+	}
+	// What the manager may hold that values does not: the names values drops (unset below) and the earlier
+	// values of the names it keeps (until Set returns nil, the manager may still hold one of them).
+	dropped, earlier := map[string][]string{}, map[string][]string{}
+	if manager != nil {
+		for name, hashes := range managed {
+			value, kept := values[name]
+			if !kept {
+				dropped[name] = hashes
+			} else if old := slices.DeleteFunc(slices.Clone(hashes), func(h string) bool { return h == valueHash(value) }); len(old) > 0 {
+				earlier[name] = old
+			}
+		}
+		// Noted before anything changes; when that fails nothing does, so the next change still sees them.
+		pending := maps.Clone(dropped)
+		maps.Copy(pending, earlier)
+		if len(pending) > 0 {
+			if err := e.writePending(pending); err != nil {
+				return nil, err
+			}
+		}
 	}
 	files := e.Files()
 	written := make([]string, 0, len(files))
@@ -154,20 +177,6 @@ func (e Env) install(ctx context.Context, values map[string]string, manager Mana
 			}
 		}
 	}
-	removed := map[string]string{}
-	if manager != nil {
-		for name, hash := range managed {
-			if _, ok := values[name]; !ok {
-				removed[name] = hash
-			}
-		}
-	}
-	// Removed names are noted before the record drops them, so a refused unset is retried next time.
-	if len(removed) > 0 {
-		if err := e.writePending(removed); err != nil {
-			failures = append(failures, err)
-		}
-	}
 	// The record comes before the service manager: Remove unsets only the names the record lists, so a
 	// value the manager got without a record would outlive the uninstall (launchd keeps it until reboot).
 	body, err := json.Marshal(Record{Schema: RecordSchema, Files: written, Values: values})
@@ -179,9 +188,19 @@ func (e Env) install(ctx context.Context, values map[string]string, manager Mana
 		return written, errors.Join(failures...)
 	}
 	if manager != nil {
-		e.unsetPending(ctx, manager, removed, "unset removed names in the service manager", &failures)
+		left := map[string][]string{}
+		if len(dropped) > 0 {
+			if err := unset(ctx, manager, dropped); err != nil {
+				failures = append(failures, fmt.Errorf("unset removed names in the service manager: %w", err))
+				maps.Copy(left, dropped)
+			}
+		}
 		if err := manager.Set(ctx, values); err != nil {
 			failures = append(failures, fmt.Errorf("set the values in the service manager: %w", err))
+			maps.Copy(left, earlier)
+		}
+		if err := e.settlePending(left); err != nil {
+			failures = append(failures, err)
 		}
 	}
 	if len(foreign) > 0 {
@@ -230,13 +249,14 @@ func (e Env) Decline(manager Manager) ([]string, error) {
 // unsets the names in the service manager.
 func (e Env) remove(ctx context.Context, manager Manager, record []byte) ([]string, error) {
 	previous, _ := e.ownRecord()
-	names := managedNames(previous.Values, e.pendingUnset())
-	var failures []error
-	if manager != nil && len(names) > 0 {
-		if err := e.writePending(names); err != nil {
-			failures = append(failures, err)
+	ours := managedHashes(previous.Values, e.pendingUnset())
+	// Noted before anything changes; when that fails nothing does, so the record still lists them next time.
+	if manager != nil && len(ours) > 0 {
+		if err := e.writePending(ours); err != nil {
+			return nil, err
 		}
 	}
+	var failures []error
 	paths := []string{}
 	owned := map[string]bool{}
 	for _, file := range e.Files() {
@@ -272,22 +292,40 @@ func (e Env) remove(ctx context.Context, manager Manager, record []byte) ([]stri
 		removed = append(removed, e.RecordPath())
 	}
 	if manager != nil {
-		e.unsetPending(ctx, manager, names, "unset the values in the service manager", &failures)
+		left := map[string][]string{}
+		if len(ours) > 0 {
+			if err := unset(ctx, manager, ours); err != nil {
+				failures = append(failures, fmt.Errorf("unset the values in the service manager: %w", err))
+				left = ours
+			}
+		}
+		if err := e.settlePending(left); err != nil {
+			failures = append(failures, err)
+		}
 	}
 	return removed, errors.Join(failures...)
 }
 
-// managedNames are the names the service manager may hold, each with the SHA-256 of the value we set: the
-// names an earlier unset did not get through and the record's values (the latest we set wins).
-func managedNames(values map[string]string, pending map[string]string) map[string]string {
-	names := map[string]string{}
-	for name, hash := range pending {
-		names[name] = hash
+// maxPendingHashes bounds the values remembered per name: a manager that keeps failing while the vault keeps
+// changing would otherwise grow the list without end. The newest are kept.
+const maxPendingHashes = 8
+
+// managedHashes are the names the service manager may hold, each with the SHA-256 of every value we may have
+// set there: the pending file's and the record's (newest last).
+func managedHashes(values map[string]string, pending map[string][]string) map[string][]string {
+	out := map[string][]string{}
+	for name, hashes := range pending {
+		out[name] = slices.Clone(hashes)
 	}
 	for name, value := range values {
-		names[name] = valueHash(value)
+		if hash := valueHash(value); !slices.Contains(out[name], hash) {
+			out[name] = append(out[name], hash)
+		}
 	}
-	return names
+	for name, hashes := range out {
+		out[name] = hashes[max(0, len(hashes)-maxPendingHashes):]
+	}
+	return out
 }
 
 func valueHash(value string) string {
@@ -295,15 +333,15 @@ func valueHash(value string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// PendingPath holds what the service manager may still hold after a refused or slow unset: each name with
-// the SHA-256 of the value we set, never the value. Apart from the record, so no reader of the record
-// mistakes it for an install.
+// PendingPath holds what the service manager may still hold after a refused or slow change: each name with
+// the SHA-256 of every value we may have set, never a value. Apart from the record, so no reader of the
+// record mistakes it for an install.
 func (e Env) PendingPath() string { return e.RecordPath() + ".pending" }
 
 // pendingUnset reads the pending names; a missing, corrupt or non-regular file (a FIFO would block a root
 // process, a link would redirect it) is none, and the next write replaces it. An entry with a name Install
-// would not set or a hash that is not SHA-256 hex is dropped.
-func (e Env) pendingUnset() map[string]string {
+// would not set, no hashes, too many, or one that is not SHA-256 hex is dropped.
+func (e Env) pendingUnset() map[string][]string {
 	if info, err := os.Lstat(e.PendingPath()); err != nil || !info.Mode().IsRegular() {
 		return nil
 	}
@@ -312,26 +350,28 @@ func (e Env) pendingUnset() map[string]string {
 		return nil
 	}
 	defer file.Close()
-	var pending map[string]string
+	var pending map[string][]string
 	if json.NewDecoder(io.LimitReader(file, 4<<20)).Decode(&pending) != nil {
 		return nil
 	}
-	pending = e.Filter(pending)
-	for name, hash := range pending {
-		if _, err := hex.DecodeString(hash); err != nil || len(hash) != sha256.Size*2 {
+	for name, hashes := range pending {
+		bad := len(e.Filter(map[string]string{name: ""})) == 0 || len(hashes) == 0 || len(hashes) > maxPendingHashes ||
+			slices.ContainsFunc(hashes, func(h string) bool { _, err := hex.DecodeString(h); return err != nil || len(h) != sha256.Size*2 })
+		if bad {
 			delete(pending, name)
 		}
 	}
 	return pending
 }
 
-func (e Env) writePending(pending map[string]string) error {
+// writePending writes the pending file 0600 in every scope: it is pb's own bookkeeping, no other user reads it.
+func (e Env) writePending(pending map[string][]string) error {
 	body, err := json.Marshal(pending)
 	if info, statErr := os.Lstat(e.PendingPath()); statErr == nil && !info.Mode().IsRegular() {
 		err = errors.Join(err, os.Remove(e.PendingPath())) // writeIfChanged would read it, atomicfile refuses it
 	}
 	if err == nil {
-		_, err = writeIfChanged(e.PendingPath(), body, e.fileMode())
+		_, err = writeIfChanged(e.PendingPath(), body, 0o600)
 	}
 	if err != nil {
 		return fmt.Errorf("note the names to unset: %w", err)
@@ -339,18 +379,15 @@ func (e Env) writePending(pending map[string]string) error {
 	return nil
 }
 
-// unsetPending unsets the names in ours (none: nothing to call) and, once the manager holds none of them,
-// deletes the pending file; a refusal keeps it for the next change.
-func (e Env) unsetPending(ctx context.Context, manager Manager, ours map[string]string, step string, failures *[]error) {
-	if len(ours) > 0 {
-		if err := unset(ctx, manager, ours); err != nil {
-			*failures = append(*failures, fmt.Errorf("%s: %w", step, err))
-			return
-		}
+// settlePending leaves exactly left in the pending file: deleted once the manager may hold nothing more.
+func (e Env) settlePending(left map[string][]string) error {
+	if len(left) > 0 {
+		return e.writePending(left)
 	}
 	if err := os.Remove(e.PendingPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		*failures = append(*failures, fmt.Errorf("remove %s: %w", e.PendingPath(), err))
+		return fmt.Errorf("remove %s: %w", e.PendingPath(), err)
 	}
+	return nil
 }
 
 // PruneDir removes the ENV's data directory (/etc/paperboat, ~/.config/paperboat, %ProgramData%\Paperboat) when

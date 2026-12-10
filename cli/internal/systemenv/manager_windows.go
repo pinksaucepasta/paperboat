@@ -5,6 +5,8 @@ package systemenv
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"time"
 	"unsafe"
 
@@ -70,9 +72,10 @@ func (m machineEnvironment) Set(ctx context.Context, values map[string]string) e
 	return errors.Join(failures...)
 }
 
-// UnsetMatching deletes each name only while its value still has the SHA-256 we stored: a value an
-// administrator changed after we set it is theirs and stays.
-func (m machineEnvironment) UnsetMatching(ctx context.Context, hashes map[string]string) error {
+// UnsetMatching deletes each name only while its value has one of the SHA-256 hashes of the values we set: a
+// value an administrator changed since is theirs and stays. A name that is gone or not a string value (not
+// one we set) is done; any other read error is returned, so the name stays pending for the next change.
+func (m machineEnvironment) UnsetMatching(ctx context.Context, hashes map[string][]string) error {
 	if err := budgetSpent(ctx); err != nil {
 		return err
 	}
@@ -81,13 +84,22 @@ func (m machineEnvironment) UnsetMatching(ctx context.Context, hashes map[string
 		return err
 	}
 	var names []string
+	var failures []error
 	for _, name := range sortedNames(hashes) {
-		if current, _, err := key.GetStringValue(name); err == nil && valueHash(current) == hashes[name] {
+		current, _, err := key.GetStringValue(name)
+		switch {
+		case errors.Is(err, registry.ErrNotExist), errors.Is(err, registry.ErrUnexpectedType):
+		case err != nil:
+			failures = append(failures, fmt.Errorf("read %s from the environment: %w", name, err))
+		case slices.Contains(hashes[name], valueHash(current)):
 			names = append(names, name)
 		}
 	}
 	key.Close()
-	return m.Unset(ctx, names)
+	if len(names) > 0 { // nothing of ours left: no write access, no broadcast
+		failures = append(failures, m.Unset(ctx, names))
+	}
+	return errors.Join(failures...)
 }
 
 func (m machineEnvironment) Unset(ctx context.Context, names []string) error {
