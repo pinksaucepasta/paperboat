@@ -43,10 +43,9 @@ func standaloneGateRequest(operation string, target *hostdproto.UpdateGateTarget
 
 func TestStandaloneUpdateGateCompletesExactLifecycleAndReload(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "gate.json")
-	workloads := hostdproto.WorkloadStatus{Generation: 1}
 	health := http.NewServeMux()
 	registerHostLivenessAndDiagnostics(health, nil, nil, nil, nil, nil)
-	gate, err := newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: statePath, Health: health, Workloads: func() hostdproto.WorkloadStatus { return workloads }})
+	gate, err := newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: statePath, Health: health})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +59,7 @@ func TestStandaloneUpdateGateCompletesExactLifecycleAndReload(t *testing.T) {
 			t.Fatalf("%s: %v", operation, err)
 		}
 	}
-	reloaded, err := newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: statePath, Health: health, Workloads: func() hostdproto.WorkloadStatus { return workloads }, BeginUpdate: func(context.Context, string) error { return errors.New("committed recovery must not drain again") }, EndUpdate: func(string) error { return errors.New("committed recovery must not reopen admission") }})
+	reloaded, err := newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: statePath, Health: health, BeginUpdate: func(context.Context, string) error { return errors.New("committed recovery must not drain again") }, EndUpdate: func(string) error { return errors.New("committed recovery must not reopen admission") }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,35 +97,11 @@ func TestStandaloneUpdateGateCompletesExactLifecycleAndReload(t *testing.T) {
 
 }
 
-func TestStandaloneUpdateGateCompletesWithNoProtectedWorkloads(t *testing.T) {
-	health := http.NewServeMux()
-	registerHostLivenessAndDiagnostics(health, nil, nil, nil, nil, nil)
-	gate, err := newStandaloneUpdateGate(standaloneUpdateGateConfig{
-		MachineID: "machine_01", StatePath: filepath.Join(t.TempDir(), "gate.json"), Health: health,
-		Workloads: func() hostdproto.WorkloadStatus { return hostdproto.WorkloadStatus{} },
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	targetResponse, err := gate.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateTarget, nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	target := targetResponse.Target
-	for _, operation := range []string{hostdproto.UpdateGateCandidate, hostdproto.UpdateGateDrain, hostdproto.UpdateGateStability, hostdproto.UpdateGateCommit} {
-		if _, err := gate.HandleUpdateGate(context.Background(), standaloneGateRequest(operation, &target)); err != nil {
-			t.Fatalf("%s: %v", operation, err)
-		}
-	}
-}
-
 func TestStandaloneUpdateGateDefersTerminalsAndAdmitsTransfersAfterRestart(t *testing.T) {
 	health := http.NewServeMux()
 	registerHostLivenessAndDiagnostics(health, nil, nil, nil, nil, nil)
 	busy, held := true, ""
-	workloads := hostdproto.WorkloadStatus{Generation: 2, Protected: 3}
 	config := standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: filepath.Join(t.TempDir(), "gate.json"), Health: health,
-		Workloads: func() hostdproto.WorkloadStatus { return workloads },
 		BeginUpdate: func(_ context.Context, id string) error {
 			if busy {
 				return execprocess.ErrUpdateInProgress
@@ -171,7 +146,6 @@ func TestStandaloneUpdateGateDefersTerminalsAndAdmitsTransfersAfterRestart(t *te
 	// transfers (canary update 11-26: every send failed for the whole 10-minute window) and still
 	// owns the transaction's stability check and commit.
 	held = ""
-	workloads = hostdproto.WorkloadStatus{Generation: 1}
 	gate, err = newStandaloneUpdateGate(config)
 	if err != nil {
 		t.Fatal(err)
@@ -189,12 +163,11 @@ func TestStandaloneUpdateGateDefersTerminalsAndAdmitsTransfersAfterRestart(t *te
 	}
 }
 
-func TestStandaloneUpdateGateCompletesWithStableProtectedWorkloads(t *testing.T) {
+func TestStandaloneUpdateGateCompletesAfterRestartBetweenDrainAndCommit(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "gate.json")
-	workloads := hostdproto.WorkloadStatus{Generation: 7, Protected: 4}
 	health := http.NewServeMux()
 	registerHostLivenessAndDiagnostics(health, nil, nil, nil, nil, nil)
-	config := standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: statePath, Health: health, Workloads: func() hostdproto.WorkloadStatus { return workloads }}
+	config := standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: statePath, Health: health}
 	gate, err := newStandaloneUpdateGate(config)
 	if err != nil {
 		t.Fatal(err)
@@ -220,20 +193,15 @@ func TestStandaloneUpdateGateCompletesWithStableProtectedWorkloads(t *testing.T)
 	}
 }
 
-func TestStandaloneUpdateGateRollsBackAfterInvalidWorkloadSnapshot(t *testing.T) {
+func TestStandaloneUpdateGateRollsBackAfterFailedDrain(t *testing.T) {
 	health := http.NewServeMux()
 	registerHostLivenessAndDiagnostics(health, nil, nil, nil, nil, nil)
-	valid := false
 	gate, err := newStandaloneUpdateGate(standaloneUpdateGateConfig{
-		MachineID: "machine_01",
-		StatePath: filepath.Join(t.TempDir(), "gate.json"),
-		Health:    health,
-		Workloads: func() hostdproto.WorkloadStatus {
-			if valid {
-				return hostdproto.WorkloadStatus{Generation: 2, Protected: 1}
-			}
-			return hostdproto.WorkloadStatus{Protected: 1}
-		},
+		MachineID:   "machine_01",
+		StatePath:   filepath.Join(t.TempDir(), "gate.json"),
+		Health:      health,
+		BeginUpdate: func(context.Context, string) error { return execprocess.ErrUpdateInProgress },
+		EndUpdate:   func(string) error { return nil },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -246,10 +214,9 @@ func TestStandaloneUpdateGateRollsBackAfterInvalidWorkloadSnapshot(t *testing.T)
 	if _, err := gate.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateCandidate, &target)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gate.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateDrain, &target)); !errors.Is(err, errStandaloneUpdateGate) {
-		t.Fatalf("protected workload drain error=%v", err)
+	if _, err := gate.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateDrain, &target)); !errors.Is(err, execprocess.ErrUpdateInProgress) {
+		t.Fatalf("busy drain error=%v", err)
 	}
-	valid = true
 	if _, err := gate.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateRollback, &target)); err != nil {
 		t.Fatalf("rollback after failed drain: %v", err)
 	}
@@ -327,7 +294,6 @@ func (f *fenceFixture) config(statePath string, lease time.Duration) standaloneU
 	health := http.NewServeMux()
 	registerHostLivenessAndDiagnostics(health, nil, nil, nil, nil, nil)
 	return standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: statePath, Health: health, FenceLease: lease,
-		Workloads: func() hostdproto.WorkloadStatus { return hostdproto.WorkloadStatus{Generation: 1} },
 		BeginUpdate: func(_ context.Context, id string) error {
 			f.mu.Lock()
 			defer f.mu.Unlock()
@@ -487,7 +453,7 @@ func TestStandaloneUpdateGatePurgeUsesBoundedLedger(t *testing.T) {
 	now := time.Now().UTC()
 	health := http.NewServeMux()
 	registerHostLivenessAndDiagnostics(health, nil, nil, nil, nil, nil)
-	gate, err := newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: filepath.Join(t.TempDir(), "gate.json"), Health: health, Workloads: func() hostdproto.WorkloadStatus { return hostdproto.WorkloadStatus{Generation: 1} }, Now: func() time.Time { return now }})
+	gate, err := newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: filepath.Join(t.TempDir(), "gate.json"), Health: health, Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -524,7 +490,7 @@ func TestWorkerUpdateDrainWaitsForCommittedTransferChunk(t *testing.T) {
 	host := &Host{transfers: transfers}
 	health := http.NewServeMux()
 	registerHostLivenessAndDiagnostics(health, nil, nil, nil, nil, nil)
-	gate, err := newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: filepath.Join(root, "gate.json"), Health: health, Workloads: host.WorkloadStatus, BeginUpdate: host.beginTransferUpdate, EndUpdate: host.endTransferUpdate})
+	gate, err := newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: filepath.Join(root, "gate.json"), Health: health, BeginUpdate: host.beginTransferUpdate, EndUpdate: host.endTransferUpdate})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -612,7 +578,7 @@ func transferUpdateBusy(err error) bool {
 func TestStandaloneUpdateGateTargetLookupDoesNotWaitBehindStability(t *testing.T) {
 	health := http.NewServeMux()
 	registerHostLivenessAndDiagnostics(health, nil, nil, nil, nil, nil)
-	gate, err := newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: filepath.Join(t.TempDir(), "gate.json"), Health: health, Workloads: func() hostdproto.WorkloadStatus { return hostdproto.WorkloadStatus{Generation: 1} }})
+	gate, err := newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: "machine_01", StatePath: filepath.Join(t.TempDir(), "gate.json"), Health: health})
 	if err != nil {
 		t.Fatal(err)
 	}

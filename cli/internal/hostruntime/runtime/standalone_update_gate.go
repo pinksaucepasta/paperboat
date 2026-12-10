@@ -27,7 +27,6 @@ type standaloneUpdateGateConfig struct {
 	MachineID   string
 	StatePath   string
 	Health      http.Handler
-	Workloads   func() hostdproto.WorkloadStatus
 	BeginUpdate func(context.Context, string) error
 	EndUpdate   func(string) error
 	Now         func() time.Time
@@ -46,19 +45,17 @@ type standaloneUpdateGate struct {
 }
 
 type standaloneUpdateTransaction struct {
-	Version            string
-	Manifest           string
-	Path               string
-	Status             int
-	Samples            uint16
-	Target             hostdproto.UpdateGateTargetBinding
-	Created            time.Time
-	PolicyBound        bool
-	Drained            bool
-	Committed          bool
-	RolledBack         bool `json:",omitempty"`
-	WorkloadGeneration uint64
-	ProtectedWorkloads uint64
+	Version     string
+	Manifest    string
+	Path        string
+	Status      int
+	Samples     uint16
+	Target      hostdproto.UpdateGateTargetBinding
+	Created     time.Time
+	PolicyBound bool
+	Drained     bool
+	Committed   bool
+	RolledBack  bool `json:",omitempty"`
 }
 
 type standaloneUpdateGateDisk struct {
@@ -67,7 +64,7 @@ type standaloneUpdateGateDisk struct {
 }
 
 func newStandaloneUpdateGate(config standaloneUpdateGateConfig) (*standaloneUpdateGate, error) {
-	if config.MachineID == "" || !filepath.IsAbs(config.StatePath) || config.Health == nil || config.Workloads == nil {
+	if config.MachineID == "" || !filepath.IsAbs(config.StatePath) || config.Health == nil {
 		return nil, errStandaloneUpdateGate
 	}
 	if (config.BeginUpdate == nil) != (config.EndUpdate == nil) {
@@ -178,15 +175,9 @@ func (g *standaloneUpdateGate) HandleUpdateGate(ctx context.Context, request hos
 			}
 			g.holdAdmission(request.TransactionID)
 		}
-		workloads := g.config.Workloads()
-		if workloads.Generation == 0 && workloads.Protected != 0 {
-			return hostdproto.UpdateGateResponse{}, errors.Join(errStandaloneUpdateGate, g.releaseAdmission(request.TransactionID))
-		}
 		// Executable activation restarts hostd. Terminal owners have independent
 		// lifetimes; worker transfer mutations were fenced and drained above.
 		transaction.Drained = true
-		transaction.WorkloadGeneration = workloads.Generation
-		transaction.ProtectedWorkloads = workloads.Protected
 		g.transactions[request.TransactionID] = transaction
 	case hostdproto.UpdateGateStability:
 		if !exists || transaction.RolledBack || !transaction.PolicyBound || (!transaction.Committed && !transaction.Drained) || transaction.Version != request.Version || transaction.Manifest != request.ManifestSHA256 || transaction.Path != request.Path || transaction.Status != request.ExpectedStatus || transaction.Samples != request.Samples || transaction.Target != target {
@@ -393,7 +384,7 @@ func (g *standaloneUpdateGate) load() error {
 	}
 	for id, transaction := range disk.Transactions {
 		request := hostdproto.UpdateGateRequest{Operation: hostdproto.UpdateGateTarget, TransactionID: id, Version: transaction.Version, ManifestSHA256: transaction.Manifest}
-		if request.Validate() != nil || transaction.Target != g.target() || transaction.Target.Validate() != nil || transaction.Created.IsZero() || (transaction.Committed || transaction.RolledBack) && transaction.Drained || transaction.Committed && transaction.RolledBack || transaction.Drained && (!transaction.PolicyBound || transaction.WorkloadGeneration == 0 && transaction.ProtectedWorkloads != 0) || !transaction.Drained && !transaction.Committed && !transaction.RolledBack && (transaction.WorkloadGeneration != 0 || transaction.ProtectedWorkloads != 0) {
+		if request.Validate() != nil || transaction.Target != g.target() || transaction.Target.Validate() != nil || transaction.Created.IsZero() || (transaction.Committed || transaction.RolledBack) && transaction.Drained || transaction.Committed && transaction.RolledBack || transaction.Drained && !transaction.PolicyBound {
 			return errStandaloneUpdateGate
 		}
 	}
