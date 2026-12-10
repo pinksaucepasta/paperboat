@@ -159,7 +159,6 @@ func cleanupHistoricalTrustExcept(ctx context.Context, cfg Config, activePEM []b
 }
 
 func InstallUserTrust(context.Context, []byte) error { return nil }
-func RemoveUserTrust(context.Context, []byte) error  { return nil }
 func CleanupUserTrust(context.Context) error         { return nil }
 
 func writeOwnedTrustState(path string, data []byte, mode os.FileMode) (resultErr error) {

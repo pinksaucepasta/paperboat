@@ -75,18 +75,6 @@ func TestWorkerUpdateSeedsSignedActiveStateBeforeFirstUpdate(t *testing.T) {
 
 }
 
-func retainedFiles(paths fixturePaths) (int, error) {
-	count := 0
-	for _, directory := range []string{filepath.Dir(paths.current), filepath.Dir(paths.rollback), filepath.Dir(paths.staged)} {
-		entries, err := os.ReadDir(directory)
-		if err != nil {
-			return 0, err
-		}
-		count += len(entries)
-	}
-	return count, nil
-}
-
 func TestWorkerUpdateRejectsTamperedArtifactBeforeCandidateStart(t *testing.T) {
 	fixture := newFixture(t)
 	fixture.fetcher.body = []byte("tampered")

@@ -81,14 +81,6 @@ func userSupervisorPath(environ func(string) string) (string, error) {
 	return filepath.Join(filepath.Clean(stateBase), "paperboat-container", "supervisor.service"), nil
 }
 
-// RemoveUserSupervisor stops the detached user supervisor that pb login/pair started for a non-root install without
-// systemd, with the rest of its process group (hostd, its worker, the session owner), and removes its directory.
-// Uninstall never stopped it (golden G-07 userbox: four pb processes and the user's state survived an uninstall
-// that reported success). Nothing to do when it was never set up.
-func RemoveUserSupervisor(ctx context.Context) error {
-	return removeUserSupervisor(ctx, os.Getenv)
-}
-
 func removeUserSupervisor(ctx context.Context, environ func(string) string) error {
 	path, err := userSupervisorPath(environ)
 	if err != nil {

@@ -27,6 +27,7 @@ func requirePrivilege() error {
 	}
 	return nil
 }
+
 func lockState(path string) (io.Closer, error) {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
@@ -41,9 +42,11 @@ func lockState(path string) (io.Closer, error) {
 	}
 	return file, nil
 }
+
 func protectedDirectory(path string, mode os.FileMode) error {
 	return protectedDirectoryPath(path, mode, false)
 }
+
 func protectedDirectoryPath(path string, mode os.FileMode, allowStickyLeaf bool) error {
 	if !filepath.IsAbs(path) {
 		return errors.New("machine guard directory must be absolute")
@@ -118,6 +121,7 @@ func (c *unixControlConn) Identity() (string, error) {
 	uid, err := peerUID(c.UnixConn)
 	return strconv.FormatUint(uint64(uid), 10), err
 }
+
 func (c *unixControlConn) Receive() (request, error) {
 	data, err := readFrame(c.UnixConn)
 	if err != nil {
@@ -134,6 +138,7 @@ func (c *unixControlConn) Receive() (request, error) {
 	}
 	return in, nil
 }
+
 func (c *unixControlConn) Send(out response, listener net.Listener) error {
 	var rights []byte
 	if listener != nil {
@@ -164,6 +169,7 @@ func (c *unixControlConn) Send(out response, listener net.Listener) error {
 	}
 	return writeFrame(c.UnixConn, data)
 }
+
 func listenControl(path string) (controlListener, error) {
 	if err := protectedDirectory(filepath.Dir(path), 0755); err != nil {
 		return nil, err
@@ -202,10 +208,6 @@ func listenControl(path string) (controlListener, error) {
 //paperboat:allow-source-policy atomic-replacement owner=machineguard reason=platform-state-publication
 func replaceStateFile(source, target string) error { return os.Rename(source, target) }
 
-// replaceGuardFile puts an installed guard file in place; only Windows cannot replace a running executable.
-//
-//paperboat:allow-source-policy atomic-replacement owner=machineguard reason=platform-guard-publication
-func replaceGuardFile(source, target string) error { return os.Rename(source, target) }
 func syncDirectory(path string) error {
 	directory, err := os.Open(path)
 	if err != nil {

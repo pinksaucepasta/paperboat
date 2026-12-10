@@ -3,12 +3,8 @@
 package hostservice
 
 import (
-	"errors"
-	"fmt"
 	"net"
 	"os"
-	"strconv"
-	"sync"
 	"syscall"
 )
 
@@ -47,71 +43,4 @@ func socketpair() ([2]int, error) {
 	syscall.CloseOnExec(fds[0])
 	syscall.CloseOnExec(fds[1])
 	return fds, nil
-}
-
-var (
-	childChannelOnce sync.Once
-	childChannel     *net.UnixConn
-	childChannelErr  error
-	childChannelMu   sync.Mutex
-)
-
-// ErrNoSupervisor means this process was not started by paperboatd with a channel (user mode, a test, a manual run).
-var ErrNoSupervisor = errors.New("this process has no channel to the Paperboat service")
-
-// supervisorChannel opens the channel paperboatd gave this host child (fd 3) once.
-func supervisorChannel() (*net.UnixConn, error) {
-	childChannelOnce.Do(func() {
-		if os.Getenv(SupervisorFDEnv) != strconv.Itoa(SupervisorFD) {
-			childChannelErr = ErrNoSupervisor
-			return
-		}
-		file := os.NewFile(SupervisorFD, "paperboatd-channel")
-		connection, err := net.FileConn(file)
-		file.Close()
-		if err != nil {
-			childChannelErr = fmt.Errorf("%w: %v", ErrNoSupervisor, err)
-			return
-		}
-		unix, ok := connection.(*net.UnixConn)
-		if !ok {
-			connection.Close()
-			childChannelErr = ErrNoSupervisor
-			return
-		}
-		childChannel = unix
-	})
-	return childChannel, childChannelErr
-}
-
-// NotifySupervisorReady tells paperboatd the host child's work socket listens (AMENDMENT 1 A1). P3 calls it.
-func NotifySupervisorReady() error {
-	channel, err := supervisorChannel()
-	if err != nil {
-		return err
-	}
-	childChannelMu.Lock()
-	defer childChannelMu.Unlock()
-	_, err = channel.Write([]byte("ready\n"))
-	return err
-}
-
-// SupervisorGone is closed when paperboatd's end of the channel closes (paperboatd stopped this child or died):
-// the host child must then exit (AMENDMENT 1 A1). P3 watches it. Without a channel it never closes.
-func SupervisorGone() <-chan struct{} {
-	gone := make(chan struct{})
-	channel, err := supervisorChannel()
-	if err != nil {
-		return gone
-	}
-	go func() {
-		buffer := make([]byte, 16)
-		for {
-			if _, err := channel.Read(buffer); err != nil {
-				close(gone)
-				return
-			}
-		}
-	}()
-	return gone
 }
