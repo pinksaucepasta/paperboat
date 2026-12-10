@@ -1,15 +1,17 @@
 #!/bin/sh
-# Does a daemon-reload after the machine guard's unit file is gone still leave systemd (PID 1) standing?
+# Does a daemon-reload after paperboatd's unit file is gone still leave systemd (PID 1) standing?
 # systemd 255.4 (Ubuntu 24.04) aborts PID 1 when a unit with stored descriptors has no unit file (systemd #35288):
-# the guard keeps one socket per lease in its descriptor store (FileDescriptorStorePreserve=yes), and three paths
-# delete its unit file and reload. Each runs ITER times in a systemd container with the real guard holding LEASES
-# stored sockets; the check fails when the container's init dies. One container per path, recreated after a crash.
-#   rollback   a fresh `machine-guard install` made to fail after the guard started (systemctl shim): rollback
-#   uninstall  `machine-guard uninstall`
-#   purge      `__runtime-service purge` (the purge's guard step)
+# the machine guard runs inside paperboatd.service and keeps one socket per lease in the unit's descriptor store
+# (FileDescriptorStoreMax), and three paths delete the unit file and reload. Each runs ITER times in a systemd
+# container with the real paperboatd holding LEASES stored sockets; the check fails when the container's init dies.
+# One container per path, recreated after a crash.
+#   rollback   a fresh `pb install` made to fail after paperboatd started (systemctl shim): its rollback
+#   uninstall  `pb uninstall`
+#   purge      `pb __runtime-service uninstall` (the root step of the uninstall, run directly)
 # usage: tools/guard-fdstore-check.sh <pb-linux-binary> <holder.test> [rollback|uninstall|purge|all] [ITER=25] [LEASES=17]
 #   holder.test: (cd cli && go test -c -o holder.test ./internal/machineguard) for the same arch as the container.
-# Needs docker (sudo -n) and the pb-canary image (tools/probe/canary.Dockerfile). Exit 0: init survived every round.
+# The container's user pbt (uid 1000, sudo) is the login user. Needs docker (sudo -n) and the pb-canary image
+# (tools/probe/canary.Dockerfile). Exit 0: init survived every round.
 set -u
 pb=$1 holder=$2 which=${3:-all} iter=${4:-25} leases=${5:-17}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -29,45 +31,48 @@ start() { # name
 	$D rm -f "$1" >/dev/null 2>&1
 	$D run -d --name "$1" --memory 768m --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock pb-canary >/dev/null || return 1
 	for _ in $(seq 40); do $D exec "$1" systemctl is-system-running --wait >/dev/null 2>&1 && break; sleep 2; done
-	$D cp "$pb" "$1:/root/pb" && $D cp "$holder" "$1:/root/holder.test" && $D exec "$1" chmod 755 /root/pb /root/holder.test
+	$D cp "$pb" "$1:/home/pbt/pb" && $D cp "$holder" "$1:/root/holder.test" && $D exec "$1" sh -c 'chown pbt /home/pbt/pb; chmod 755 /home/pbt/pb /root/holder.test'
 	$D exec -i "$1" sh -c 'cat > /root/round.sh' <<'ROUND'
 # one round as root: $1 path, $2 browser domain, $3 leases
 set -u
-path=$1 domain=$2 leases=$3
-pb=/root/pb
-rm -f /run/fdstore-ready /run/fdstore-injected; mkdir -p /root/shim
-cat > /root/shim/systemctl <<'SHIM'
+path=$1 domain=$2 leases=$3 unit=paperboatd.service
+as_pbt() { su -s /bin/sh pbt -c "$1"; }
+rm -f /run/fdstore-ready /run/fdstore-injected /usr/local/sbin/systemctl
+# The install's root step runs `systemctl` by name, first on sudo's secure_path: this shim fails the install after
+# paperboatd started and holds its leases, so the install's own rollback (stop, remove the unit file, daemon-reload) runs.
+cat > /tmp/systemctl.shim <<'SHIM'
 #!/bin/sh
 /usr/bin/systemctl "$@"; rc=$?
-if [ "$rc" = 0 ] && [ "${1:-}" = restart ] && [ "${2:-}" = paperboat-machineguard.service ]; then
+if [ "$rc" = 0 ] && [ "${1:-}" = restart ] && [ "${2:-}" = paperboatd.service ]; then
 	for _ in $(seq 100); do [ -e /run/fdstore-ready ] && break; sleep 0.1; done
-	systemctl show paperboat-machineguard.service -p NFileDescriptorStore --value >/run/fdstore-count
-	touch /run/fdstore-injected; exit 1 # the install fails after the guard started and holds its leases
+	/usr/bin/systemctl show paperboatd.service -p NFileDescriptorStore --value >/run/fdstore-count
+	touch /run/fdstore-injected; exit 1 # the install fails after paperboatd started and holds its leases
 fi
 exit $rc
 SHIM
-chmod 755 /root/shim/systemctl
 hold() {
 	PB_FDSTORE_HARNESS_LEASES=$leases PB_FDSTORE_HARNESS_READY=/run/fdstore-ready PB_FDSTORE_HARNESS_DOMAIN=$domain \
 		/root/holder.test -test.run TestHoldLeasesForFDStoreHarness -test.timeout 5m >/root/holder.log 2>&1 &
 	holder=$!
 }
-waitready() { for _ in $(seq 300); do [ -e /run/fdstore-ready ] && return 0; sleep 0.1; done; echo "guard never held its leases"; tail -n 5 /root/holder.log; return 1; }
+waitready() { for _ in $(seq 300); do [ -e /run/fdstore-ready ] && return 0; sleep 0.1; done; echo "paperboatd's guard never held its leases"; tail -n 5 /root/holder.log; return 1; }
 case $path in
 rollback)
+	install -m 755 /tmp/systemctl.shim /usr/local/sbin/systemctl
 	hold
-	PATH=/root/shim:$PATH $pb daemon machine-guard install --browser-domain "$domain" >/root/op.log 2>&1 && { echo "injected install failure did not fail"; exit 3; }
-	[ -e /run/fdstore-injected ] || { echo "install failed before the guard started:"; tail -n 5 /root/op.log; exit 3; }
-	[ -e /run/fdstore-ready ] || { echo "guard never held its leases"; tail -n 5 /root/holder.log; exit 3; }
+	as_pbt '/home/pbt/pb install' >/root/op.log 2>&1 && { echo "injected install failure did not fail"; exit 3; }
+	rm -f /usr/local/sbin/systemctl
+	[ -e /run/fdstore-injected ] || { echo "install failed before paperboatd started:"; tail -n 5 /root/op.log; exit 3; }
+	[ -e /run/fdstore-ready ] || { echo "paperboatd's guard never held its leases"; tail -n 5 /root/holder.log; exit 3; }
 	[ "$(cat /run/fdstore-count)" -ge "$leases" ] || { echo "descriptor store held $(cat /run/fdstore-count), want $leases"; exit 3; }
 	;;
 uninstall|purge)
-	$pb daemon machine-guard install --browser-domain "$domain" >/root/op.log 2>&1 || { echo "install:"; tail -n 5 /root/op.log; exit 3; }
+	as_pbt '/home/pbt/pb install' >/root/op.log 2>&1 || { echo "install:"; tail -n 5 /root/op.log; exit 3; }
 	hold; waitready || exit 3
-	stored=$(systemctl show paperboat-machineguard.service -p NFileDescriptorStore --value)
+	stored=$(systemctl show $unit -p NFileDescriptorStore --value)
 	[ "$stored" -ge "$leases" ] || { echo "descriptor store held $stored, want $leases"; exit 3; }
-	if [ "$path" = uninstall ]; then $pb daemon machine-guard uninstall >/root/op.log 2>&1
-	else PAPERBOAT_INVOKING_UID=0 $pb __runtime-service purge >/root/op.log 2>&1; fi
+	if [ "$path" = uninstall ]; then as_pbt '/usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)"' >/root/op.log 2>&1
+	else /usr/local/bin/pb __runtime-service uninstall >/root/op.log 2>&1; fi
 	;;
 esac
 kill $holder 2>/dev/null; wait $holder 2>/dev/null
