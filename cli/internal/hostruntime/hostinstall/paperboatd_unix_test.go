@@ -64,13 +64,16 @@ func testHost(t *testing.T, platform string) (unixHost, *[]string) {
 		},
 		// The fake source is a script: readSuppliedExecutable has its own tests.
 		readExecutable: func(path string, _ int, _ installsource.Source) ([]byte, error) { return os.ReadFile(path) },
+		// statedir.ReadInstall without its root-owner check (tests run unprivileged).
 		readInstall: func() (statedir.Install, error) {
-			var record statedir.Install
 			data, err := os.ReadFile(statedir.InstallFile())
-			if err != nil {
-				return record, err
+			if errors.Is(err, os.ErrNotExist) {
+				return statedir.Install{}, statedir.ErrNotInstalled
 			}
-			return record, json.Unmarshal(data, &record)
+			if err != nil {
+				return statedir.Install{}, err
+			}
+			return statedir.DecodeInstall(data)
 		},
 		run: func(_ context.Context, name string, args ...string) error {
 			commands = append(commands, strings.Join(append([]string{name}, args...), " "))

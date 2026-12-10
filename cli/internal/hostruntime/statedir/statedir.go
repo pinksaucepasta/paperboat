@@ -140,6 +140,11 @@ func ReadInstall() (Install, error) {
 	if err != nil {
 		return Install{}, err
 	}
+	return DecodeInstall(data)
+}
+
+// DecodeInstall parses and checks an install record's bytes (ReadInstall after its trusted read).
+func DecodeInstall(data []byte) (Install, error) {
 	var record Install
 	if err := json.Unmarshal(data, &record); err != nil {
 		return Install{}, fmt.Errorf("reading the install record: %w", err)

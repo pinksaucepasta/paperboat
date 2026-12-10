@@ -3,6 +3,7 @@ package hostinstall
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"reflect"
@@ -28,6 +29,20 @@ var ErrNoPendingInstallation = errors.New("the installation already committed, s
 // ErrUpdateNotReady is an installation whose new version did not come up healthy before it was committed. It
 // does not say the previous version is back: a restore step may have failed too (RestoredNotReady).
 var ErrUpdateNotReady = errors.New("the new version did not become ready")
+
+// InstallRecordUnreadableError is an uninstall refused before it changed anything: the install record exists but
+// could not be read or trusted, and it names the login user whose processes and home files uninstall must clean up.
+type InstallRecordUnreadableError struct {
+	Path string
+	Err  error  // not unwrapped: the step is reading, and the remedy is this error's own text
+	sudo string // "sudo " outside user mode, for the commands in the remedy
+}
+
+func (e *InstallRecordUnreadableError) Error() string {
+	return fmt.Sprintf("the install record %s cannot be read (%v), so uninstall removed nothing. If this machine's "+
+		"Paperboat no longer works, remove the record with `%srm -f %s` and run `%spb uninstall` again; files "+
+		"Paperboat made in the login user's home then stay", e.Path, e.Err, e.sudo, e.Path, e.sudo)
+}
 
 // UpdateNotReadyError is ErrUpdateNotReady with the step that failed, as the privileged step reported it
 // ("pb: cause: ..."), so the caller can show it where the step's own output is not visible (--json, an SSH log).
