@@ -404,7 +404,7 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 	}
 	if !found || compareVersion(release.Version, version) <= 0 {
 		u.available.Store("")
-		return autoupdate.Result{Version: version}, u.endWindow(due, settings, version)
+		return autoupdate.Result{Version: version}, u.endWindow(due, "no update available", settings, version)
 	}
 	u.available.Store(release.Version)
 	pruneBad(release.Version)
@@ -415,7 +415,7 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 		return autoupdate.Result{}, err
 	} else if bad {
 		u.deps.Log.Info("automatic update skipped: this version failed its health check here", "version", release.Version)
-		return autoupdate.Result{Version: version}, u.endWindow(due, settings, version)
+		return autoupdate.Result{Version: version}, u.endWindow(due, "the newer version failed its health check here", settings, version)
 	}
 	if idle, reason := u.waitIdle(ctx); !idle {
 		u.record(Outcome{Result: "waiting", From: version, To: release.Version, Error: "waited " + u.deps.BusyLimit.String() + " for an open " + reason + " to end"})
@@ -454,12 +454,13 @@ func (u *Updater) startWindow(settings autoupdate.Preferences, version string) (
 	return true, autoupdate.SaveMaintenanceState(path, settings, now, true, version)
 }
 
-// endWindow records a due window with nothing to install (no newer release, or one that failed here) as run.
-func (u *Updater) endWindow(due bool, settings autoupdate.Preferences, version string) error {
+// endWindow records a due window with nothing to install (no newer release, or one that failed here) as run, and
+// logs why, so a missed update can be explained from the log (smoke 1127 AU3/AU3M).
+func (u *Updater) endWindow(due bool, reason string, settings autoupdate.Preferences, version string) error {
 	if !due {
 		return nil
 	}
-	u.deps.Log.Info("automatic update window recorded without installing", "local_time", settings.LocalTime, "version", version)
+	u.deps.Log.Info("automatic update window recorded without installing", "reason", reason, "local_time", settings.LocalTime, "version", version)
 	return autoupdate.SaveMaintenanceState(updatePath(maintenanceName), settings, u.deps.Now().In(time.Local), false, version)
 }
 
@@ -479,7 +480,7 @@ func (u *Updater) windowStillDue(version string) (bool, error) {
 		return true, nil
 	}
 	u.deps.Log.Info("automatic update cancelled: automatic updates were switched off or retimed while it waited", "enabled", settings.Enabled, "local_time", settings.LocalTime)
-	return false, u.endWindow(true, settings, version)
+	return false, u.endWindow(true, "automatic updates switched off or retimed while it waited", settings, version)
 }
 
 // waitIdle waits while the host child reports busy, at most BusyLimit. A host child that does not answer is not
