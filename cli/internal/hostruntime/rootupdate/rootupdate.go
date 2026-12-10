@@ -735,16 +735,24 @@ func (u *Updater) stage(ctx context.Context, fetch func() (io.ReadCloser, error)
 	if err != nil {
 		return "", err
 	}
-	defer stream.Close()
 	path, written, digest, err := writeTemp(dir, stagePattern, contextReader{ctx: ctx, reader: stream}, release.Length)
-	if err != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		if errors.Is(err, errTooLarge) {
-			return "", ErrInvalidRelease
-		}
-		return "", fmt.Errorf("staging the download in %s: %w", dir, err)
+	// A close failure fails staging even after a good read: the download did not end cleanly.
+	closeErr := stream.Close()
+	if err == nil && closeErr != nil {
+		os.Remove(path)
+	}
+	var closeFailed error
+	if closeErr != nil {
+		closeFailed = stagingError{dir: dir, cause: closeErr}
+	}
+	switch {
+	case err == nil && closeErr == nil:
+	case ctx.Err() != nil:
+		return "", errors.Join(ctx.Err(), closeFailed)
+	case errors.Is(err, errTooLarge):
+		return "", errors.Join(ErrInvalidRelease, closeFailed)
+	default:
+		return "", stagingError{dir: dir, cause: errors.Join(err, closeErr)}
 	}
 	if written != release.Length || !strings.EqualFold(digest, release.SHA256) {
 		os.Remove(path)
@@ -760,6 +768,18 @@ func (u *Updater) stage(ctx context.Context, fetch func() (io.ReadCloser, error)
 	}
 	return path, nil
 }
+
+// stagingError names the failed step and keeps its causes for errors.Is, but not their text: a source's read or
+// close error may carry private detail.
+type stagingError struct {
+	dir   string
+	cause error
+}
+
+func (e stagingError) Error() string {
+	return "staging the download in " + e.dir + " failed; retry the update, and check free space there if it fails again"
+}
+func (e stagingError) Unwrap() error { return e.cause }
 
 type contextReader struct {
 	ctx    context.Context
