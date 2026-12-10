@@ -57,14 +57,15 @@ type Reporter struct {
 	errorsLimited            atomic.Uint64
 	flood                    *reporting.FloodGuard
 	// disabled is the live off switch (see ApplyChoice); choiceMu keeps two re-reads from storing out of order.
-	disabled      atomic.Bool
-	choiceMu      sync.Mutex
-	hold          *exitHold // the SDK's HTTP layer: see FlushHandingOff
-	forward       forwarder // envelopes local CLI processes handed over: see AcceptHandoff
-	handoffWindow time.Time
-	handoffCount  int
-	forwardClosed bool
-	sampling      routineSampler
+	disabled         atomic.Bool
+	choiceMu         sync.Mutex
+	hold             *exitHold // the SDK's HTTP layer: see FlushHandingOff
+	forward          forwarder // envelopes local CLI processes handed over: see AcceptHandoff
+	handoffWindow    time.Time // the minute handoffEnvelopes and handoffBytes count accepted hand-offs in
+	handoffEnvelopes int
+	handoffBytes     int
+	forwardClosed    bool
+	sampling         routineSampler
 }
 
 // DefaultReportingOn is whether a build with an embedded DSN reports when the user made no choice.
@@ -359,14 +360,23 @@ func (r *Reporter) admitLog(now time.Time) bool {
 }
 
 func admitMinute(window *time.Time, count *int, limit int, now time.Time) bool {
-	if window.IsZero() || now.Sub(*window) >= time.Minute {
-		*window, *count = now, 0
+	if startMinute(window, now) {
+		*count = 0
 	}
 	if *count >= limit {
 		return false
 	}
 	*count++
 	return true
+}
+
+// startMinute starts a new window when the last one is a minute old; the caller then zeroes the window's counts.
+func startMinute(window *time.Time, now time.Time) bool {
+	if window.IsZero() || now.Sub(*window) >= time.Minute {
+		*window = now
+		return true
+	}
+	return false
 }
 
 func safeClassification(value string) bool {
