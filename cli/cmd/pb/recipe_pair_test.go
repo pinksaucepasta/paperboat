@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
@@ -38,6 +40,31 @@ func TestRecipePairBindsThroughTheService(t *testing.T) {
 	var args adminapi.RecipeBindArgs
 	if got.Op != adminapi.OpRecipeBind || json.Unmarshal(got.Args, &args) != nil || args.Token != token.String() {
 		t.Fatalf("sent %+v", got)
+	}
+}
+
+// A recipe in a container without systemd pairs like on any Linux host: the token reaches paperboatd's recipe-bind
+// instead of a no_systemd refusal (G-35 under the 12-04 model: Paperboat runs as whoever installs it).
+func TestRecipePairWithoutSystemdBindsThroughTheService(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("systemd exists only on Linux")
+	}
+	old := hostruntimecmd.NoSystemd
+	hostruntimecmd.NoSystemd = func() bool { return true }
+	t.Cleanup(func() { hostruntimecmd.NoSystemd = old })
+	token, _ := recipe.NewToken("")
+	original := adminDo
+	t.Cleanup(func() { adminDo = original })
+	var got adminapi.Request
+	adminDo = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
+		got = request
+		return adminapi.Response{OK: true}, nil
+	}
+	path, _ := browserLoginFixture(t, "https://api.example.test")
+	t.Setenv("PB_RECIPE", "")
+	out, err := runBrowserLogin(t, t.Context(), path, "pair", token.String())
+	if err != nil || got.Op != adminapi.OpRecipeBind || strings.Contains(out, "no_systemd") || strings.Contains(out, "cannot pair") {
+		t.Fatalf("recipe pair without systemd: err=%v sent=%+v out=%q", err, got, out)
 	}
 }
 
