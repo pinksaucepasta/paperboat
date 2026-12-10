@@ -504,7 +504,7 @@ func (h unixHost) waitReady(ctx context.Context) error {
 		}
 		select {
 		case <-waitCtx.Done():
-			return fmt.Errorf("the Paperboat service did not become ready within %s: %w", h.readyWait, last)
+			return fmt.Errorf("the Paperboat service did not become ready within %s; run `pb doctor`: %w", h.readyWait, last)
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
