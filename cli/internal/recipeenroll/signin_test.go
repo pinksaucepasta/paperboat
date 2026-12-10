@@ -37,7 +37,7 @@ func (m *memorySecrets) Get(ref string) (string, error) {
 	defer m.mu.Unlock()
 	value, ok := m.values[ref]
 	if !ok {
-		return "", config.ErrNoCredentials
+		return "", config.ErrSecretNotFound
 	}
 	return value, nil
 }

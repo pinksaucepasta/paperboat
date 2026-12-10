@@ -55,7 +55,8 @@ func TestSetupShowsRecipeMachineExistsRefusal(t *testing.T) {
 		cmd.SetOut(&stdout)
 		cmd.SetErr(io.Discard)
 		cmd.SetArgs(append([]string{"--config", configPath, "setup", "--state-root", stateRoot, "--name", "studio"}, extra...))
-		return stdout.String(), cmd.ExecuteContext(ctx)
+		err := cmd.ExecuteContext(ctx)
+		return stdout.String(), err
 	}
 	_, err := run()
 	message := userFacingError(err)

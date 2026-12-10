@@ -95,6 +95,8 @@ func childEnv(t *testing.T, p *unixPlatform, account childAccount, record stated
 // the worker's transport (production_unix.go productionTransport) and config sync; user mode's statedir.Base.
 func TestChildEnvironmentCarriesWhatEveryChildReads(t *testing.T) {
 	// A root paperboatd's own environment: the service manager's (administrator settings) plus what must not cross.
+	// The empty login.defs path is made before TMPDIR is pointed at a root-only directory below.
+	emptyLoginDefs := filepath.Join(t.TempDir(), "none")
 	for _, name := range adminEnvironment {
 		t.Setenv(name, "admin-"+name)
 	}
@@ -106,7 +108,7 @@ func TestChildEnvironmentCarriesWhatEveryChildReads(t *testing.T) {
 	account := childAccount{Name: "alice", UID: 1000, GID: 1000, Home: "/home/alice", Shell: "/bin/zsh"}
 	t.Setenv("PATH", "/root-only/bin")
 	defer func(previous string) { loginDefsFile = previous }(loginDefsFile)
-	loginDefsFile = filepath.Join(t.TempDir(), "none") // the machine's own login.defs must not change the expected PATH
+	loginDefsFile = emptyLoginDefs // the machine's own login.defs must not change the expected PATH
 	record := statedir.Install{LoginUser: "alice", ControlURL: "https://control.example", Path: "/home/alice/bin"}
 	want := map[string]string{
 		"HOME": "/home/alice", "USER": "alice", "LOGNAME": "alice", "SHELL": "/bin/zsh", "PAPERBOAT_SHELL": "/bin/zsh",
