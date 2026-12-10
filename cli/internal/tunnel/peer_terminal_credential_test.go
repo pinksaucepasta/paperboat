@@ -179,8 +179,8 @@ func TestOfflineDialSharesOneRefreshAndRefusesASignedOutSession(t *testing.T) {
 }
 
 // The runtime build's peer-network requests (RegisterOrRestore, RefreshForAdmission) ask for the account credential
-// too: with a blocked refresh they must give up when their ctx does (RegisterOrRestore's 2 s, then the verified
-// configuration on disk), and a still-valid saved token needs no refresh at all.
+// too: with a blocked refresh they must give up when their ctx does, and a still-valid saved token needs no refresh
+// at all.
 func TestNativeNetworkClientNeverOutlivesItsRequest(t *testing.T) {
 	valid := config.Credential{AccessToken: "access-saved", RefreshToken: "refresh-saved", ExpiresAt: time.Now().Add(30 * time.Second)}
 	a := &blockingAuth{release: make(chan struct{}), stored: &valid}

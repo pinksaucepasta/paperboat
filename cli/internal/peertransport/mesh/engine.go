@@ -622,6 +622,19 @@ func (s *Server) awaitProbe(ctx context.Context, peer key.NodePublic, nonce [meo
 	return nil
 }
 
+// RestartUnansweredHandshake is what a failed dial leaves behind: the peer, its discovery state and learned paths stay,
+// and so does an established WireGuard session (the next flow asks it for a handshake, DialAuthorizedUDP). Only a
+// handshake still unanswered is dropped, so the next flow starts a new one at once: wireguard-go repeats an unanswered
+// initiation only after RekeyTimeout, 5 s (device/timers.go), and a restarted peer took its session with it. Removing the
+// peer instead restarted discovery and WireGuard cold on every attempt, which never converged on a loaded machine.
+func (s *Server) RestartUnansweredHandshake(peer key.NodePublic) {
+	if s.lb == nil || s.lb.sessionState(peer) == device.PeerSessionEstablished {
+		return
+	}
+	diagnosticlog.TryInfo("native underlay session", "stage", "handshake_restarted")
+	s.lb.resetPeerSession(peer)
+}
+
 // InvalidateAuthorizedPeer discards one peer's learned endpoints and requires
 // the next outbound flow to repeat admission. It leaves unrelated peers and
 // the shared engine running.
@@ -718,6 +731,7 @@ func createEngine(logf logger.Logf, lb *locoBackend) (err error) {
 		return err
 	}
 	e.SetPeerSessionStateFunc(func(peer key.NodePublic, info device.PeerSessionInfo) {
+		lb.noteSessionState(peer, info.State)
 		diagnosticlog.TryInfo("native underlay session", "engine_label", underlayLabel(lb.pub.String()), "peer_label", underlayLabel(peer.String()), "state", int(info.State), "observed_unix_us", time.Now().UnixMicro())
 	})
 	sys.Set(e)

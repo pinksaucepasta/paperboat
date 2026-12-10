@@ -1,6 +1,7 @@
 package native
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -123,5 +124,30 @@ func TestRestartTrackerMeasuredOnlyWithinTheMeasurementTTL(t *testing.T) {
 	}
 	if r.measured("here", t0.Add(handshakeTookTTL)) {
 		t.Fatal("a stale measurement still counts")
+	}
+}
+
+// P-15: on a loaded Mac the host answered a dial's first flight 1.35 s late, so every 1 s attempt lost and the CLI's
+// 15 s bound ended the dial. A retry on a path with the normal wait waits retryHandshakeLimit, or less when the dial's
+// deadline is closer; the first attempt and a restart wait (non-zero) keep their short wait.
+func TestRetryAfterAFailedAttemptWaitsLongerForTheHandshake(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	if got := retryHandshake(ctx, 0, 0); got != 0 {
+		t.Fatalf("first attempt wait %s, want the normal 0", got)
+	}
+	if got := retryHandshake(ctx, 0, 1); got != retryHandshakeLimit {
+		t.Fatalf("retry wait %s, want %s", got, retryHandshakeLimit)
+	}
+	near, cancelNear := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancelNear()
+	if got := retryHandshake(near, 0, 2); got < 2*time.Second || got > 3*time.Second {
+		t.Fatalf("retry wait %s, want the time left until the dial's deadline", got)
+	}
+	if got := retryHandshake(ctx, 300*time.Millisecond, 2); got != 300*time.Millisecond {
+		t.Fatalf("restart wait became %s", got)
+	}
+	if got := retryHandshake(context.Background(), 0, 1); got != retryHandshakeLimit {
+		t.Fatalf("unbounded retry wait %s, want %s", got, retryHandshakeLimit)
 	}
 }

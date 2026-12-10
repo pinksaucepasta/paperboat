@@ -120,35 +120,55 @@ func (a *Authority) RestoreOrRegister(ctx context.Context, client NetworkAPI) er
 	return a.Register(ctx, client, false)
 }
 
-// registerBeforeRestore is how long RegisterOrRestore waits for Paperboat before it restores the configuration last
-// verified on this machine; a reachable control plane answers well within it.
+// registerBeforeRestore is how long RegisterOrRestore waits for Paperboat before it keeps an expired configuration
+// restored from this machine; a reachable control plane answers well within it.
 const registerBeforeRestore = 2 * time.Second
 
-// RegisterOrRestore registers and refreshes; when Paperboat cannot be reached (no answer, or a 5xx), it
-// restores the configuration last verified on this machine instead, so a restart during an outage keeps the
-// peers (F21-01). An answer refusing the machine (4xx) is returned: refused authority is never restored.
-// Run keeps refreshing either way.
+// RegisterOrRestore resumes the configuration last verified on this machine. While that configuration is within its
+// signed lifetime it is used at once and Run renews it in the background: the first command after a restart dials
+// without a control-plane round trip (P-15 finding 1; Tailscale dials from its cached netmap). Past its lifetime, or
+// with none, Paperboat is asked first, so a peer revoked while this process was down is refused at once; only when
+// Paperboat cannot be reached (no answer within registerBeforeRestore, or a 5xx) is the expired configuration kept,
+// so a restart during an outage keeps its peers (F21-01). An answer refusing this endpoint (4xx), or a sign-in refused
+// before the request went out, is returned: refused authority is never kept. Run keeps refreshing either way.
 func (a *Authority) RegisterOrRestore(ctx context.Context, client NetworkAPI, rotate bool) error {
-	// With a verified configuration on disk, a control plane that has not answered within registerBeforeRestore is
-	// treated as unreachable: a blackholed one would otherwise hold the first command after every restart for its full
-	// 10-15 s request timeout (first pb exec from a just-restarted machine in an outage failed at the 10 s open limit).
+	if ctx == nil || client == nil {
+		return ErrAuthority
+	}
+	restored := a.Restore(ctx) == nil
+	if restored && !a.restoredExpired() {
+		diagnosticlog.TryInfo("native packet lifecycle", "stage", "restore_ok")
+		return nil
+	}
 	registerCtx := ctx
-	if cached, loadErr := a.options.Store.LoadPeerNetworkConfiguration(a.options.Issuer, a.options.Self.AccountID, a.options.Self.EndpointID, MaxConfigurationBytes); loadErr == nil && cached != "" {
+	if restored {
 		var cancel context.CancelFunc
 		registerCtx, cancel = context.WithTimeout(ctx, registerBeforeRestore)
 		defer cancel()
 	}
 	err := a.Register(registerCtx, client, rotate)
 	var answered *api.APIError
-	if err == nil || errors.As(err, &answered) && answered.Status < 500 {
+	if err == nil || !restored || errors.As(err, &answered) && answered.Status < 500 || a.dropped() {
 		return err
-	}
-	if restoreErr := a.Restore(context.WithoutCancel(ctx)); restoreErr != nil {
-		return errors.Join(err, restoreErr)
 	}
 	diagnosticlog.TryWarn("Paperboat is unreachable; using the last verified peer network configuration", "error", err)
 	a.renewalFailing.Store(true)
 	return nil
+}
+
+// dropped reports whether a refusal answered before the request went out (signed out, renewal refused) dropped the
+// restored configuration; that error is returned as it is, never treated as an outage.
+func (a *Authority) dropped() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.current == nil
+}
+
+// restoredExpired reports whether the configuration in force is past its signed lifetime (or there is none).
+func (a *Authority) restoredExpired() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.current == nil || serverclock.Now().Unix() >= a.current.ExpiresAt
 }
 
 // Refresh renews the signed configuration now. A machine engine waits for a token of the process's renewal

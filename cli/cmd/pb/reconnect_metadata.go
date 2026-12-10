@@ -67,7 +67,7 @@ func retainReconnectMetadata(record slog.Record, fields map[string]string) bool 
 		"resource_present": true, "reason": true, "error_type": true, "capability": true,
 		"peer_found": true, "resource_found": true, "capability_found": true, "direction_found": true,
 		"duration_ms": true, "delta": true, "step": true, "errno": true,
-		"after_backoff": true, "first_in_process": true, "error_class": true, "caller_canceled": true,
+		"after_backoff": true, "first_in_process": true, "error_class": true, "caller_canceled": true, "kind": true,
 	}
 	record.Attrs(func(attr slog.Attr) bool {
 		if !keys[attr.Key] {

@@ -402,9 +402,9 @@ func TestOwnedOpenSSHListsTheSpellingsOfAWindowsUserAndKeepsOthersExact(t *testi
 	// OpenSSH users are case-sensitive and ssh_config(5) patterns have only * ? and !: a Windows target lists the registered
 	// spelling and the lowercase, uppercase and capitalized ones; a Linux or macOS user stays exactly as registered.
 	for _, want := range []string{
-		`Match host win-target.machines.example.test user "Tester,tester,TESTER" exec "`,
-		`Match host runner.machines.example.test user "runneradmin,RUNNERADMIN,Runneradmin" exec "`,
-		`Match host linux.machines.example.test user "Deploy" exec "`,
+		`Match host win-target.machines.example.test user "Tester,tester,TESTER"`,
+		`Match host runner.machines.example.test user "runneradmin,RUNNERADMIN,Runneradmin"`,
+		`Match host linux.machines.example.test user "Deploy"`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("fragment lacks %q:\n%s", want, text)

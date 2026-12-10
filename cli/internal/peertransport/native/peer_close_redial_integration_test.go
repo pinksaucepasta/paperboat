@@ -98,6 +98,10 @@ func redialAfterPeerClose(t *testing.T, anotherFlow, secondSession bool) {
 		defer second.Close()
 		echoOnce(t, ctx, second)
 	}
+	cached, err := sender.Client(descriptor, "machine_test")
+	if err != nil {
+		t.Fatal(err)
+	}
 	// The WireGuard keys must be older than wireguard-go's RekeyTimeout so a lost-key send cannot hide
 	// behind its handshake rate limit, as in production where the keys are minutes old.
 	time.Sleep(5200 * time.Millisecond)
@@ -151,6 +155,16 @@ func redialAfterPeerClose(t *testing.T, anotherFlow, secondSession bool) {
 		t.Fatalf("redial took %v: the first handshake flight went out on the restarted peer's dead WireGuard keys", elapsed)
 	}
 	echoOnce(t, ctx, session)
+	// The package doc's rule for a detected restart (freshClientAfterPeerClose): the peer's clean close retires the idle
+	// client, so the redial runs on a fresh one; a client another flow or session still owns is kept, and only its
+	// peer's WireGuard state is reset.
+	replacement, err := sender.Client(descriptor, "machine_test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if idle := !anotherFlow && !secondSession; (replacement != cached) != idle {
+		t.Fatalf("after the peer's clean close: client replaced %v, want %v (idle %v)", replacement != cached, idle, idle)
+	}
 }
 
 func echoOnce(t *testing.T, ctx context.Context, session *native.Session) {

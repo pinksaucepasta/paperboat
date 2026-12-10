@@ -52,6 +52,12 @@ func TestRestartNeverClaimsAnUnloadedBase(t *testing.T) {
 	if _, err := restarted.Peer("machine_test"); err != nil {
 		t.Fatal("the restarted authority has no configuration:", err)
 	}
+	if err := restarted.Refresh(t.Context(), answer); err != nil { // Run's first renewal on the restored base
+		t.Fatal(err)
+	}
+	if _, err := restarted.Peer("machine_test"); err != nil {
+		t.Fatal("the restarted authority lost its configuration on its first renewal:", err)
+	}
 }
 
 // A configuration dropped (revoked) while the request ran leaves nothing for "unchanged" to keep.

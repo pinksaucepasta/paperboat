@@ -3,6 +3,7 @@ package managedssh
 import (
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,7 +16,8 @@ import (
 //	# BEGIN paperboat-managed-ssh-v1
 //	Host <alias>.<domain>                 one group per machine
 //	    Port <n>
-//	Match host <alias>.<domain> user "<setup user>" exec "<pb> __ssh-certificate --host <alias>.<domain>"
+//	Match host <alias>.<domain> user "<setup user>" !exec "printenv <ready variable>" exec "<pb> __ssh-certificate --host <alias>.<domain>"
+//	Match host <alias>.<domain> user "<setup user>"
 //	    IdentityAgent "<pb agent>"        the managed key is offered only to the user who set pb up
 //	    IdentityFile "<public key file>"
 //	    CertificateFile "<certificate>"   a certificate for this machine, fetched or renewed by the exec above
@@ -38,8 +40,9 @@ type ownedOpenSSH struct {
 	KnownHostsCommand string
 	Agent             string
 	Identity          string
-	// CertificateCommand runs before each managed connection (Match exec, so before OpenSSH loads the certificate
-	// file; a ProxyCommand runs too late) and keeps that machine's certificate file fresh.
+	// CertificateCommand runs before each managed connection of a plain ssh (Match exec, so before OpenSSH loads the
+	// certificate file; a ProxyCommand runs too late) and keeps that machine's certificate file fresh. `pb ssh` fetches
+	// the certificate itself and skips it (certificateHelperSkip).
 	CertificateCommand string
 }
 
@@ -73,6 +76,12 @@ func ManagedIdentityArguments(agent, identity, certificate string) []string {
 	return []string{"-o", "IdentityAgent=" + quoteOpenSSHPath(agent), "-o", "IdentityFile=" + quoteOpenSSHPath(identity), "-o", "CertificateFile=" + quoteOpenSSHPath(certificate)}
 }
 
+// KnownHostsFileArguments make OpenSSH read a connection's host keys from path instead of running the fragment's
+// KnownHostsCommand (one more pb process per connection).
+func KnownHostsFileArguments(path string) []string {
+	return []string{"-o", "KnownHostsCommand=none", "-o", "UserKnownHostsFile=" + quoteOpenSSHPath(path)}
+}
+
 // ManagedCertificatePath is where this computer keeps its managed SSH certificate for one machine alias.
 func ManagedCertificatePath(home, alias string) string {
 	return managedCertificatePathIn(filepath.Join(home, ".ssh"), alias)
@@ -85,6 +94,25 @@ func managedCertificatePathIn(sshDirectory, alias string) string {
 // certificateMatchCommand is the Match exec argument for host; validCertificateCommand keeps it one quoted token.
 func certificateMatchCommand(command, host string) string {
 	return "exec \"" + command + " __ssh-certificate --host " + host + "\""
+}
+
+// certificateHelperSkip is the Match criterion that skips the certificate helper for a connection `pb ssh` started: pb ssh
+// made the certificate file fresh in its own process and set CertificateReadyEnvironment, so OpenSSH starts no second pb
+// (P-15: each helper is a cold pb process). The managed options sit in their own Match group, which applies either way.
+// A plain ssh has no such variable and runs the helper, so its first connection and one after the certificate expired
+// still get a certificate (the daemon renews only certificates in use). Windows has no printenv, and pb ssh there
+// connects to 127.0.0.1, which no `Match host` group matches, so it has no skip.
+func certificateHelperSkip(alias string) string {
+	if runtime.GOOS == "windows" {
+		return ""
+	}
+	return "!exec \"printenv " + CertificateReadyEnvironment(alias) + "\" "
+}
+
+// CertificateReadyEnvironment names the variable `pb ssh` sets for its OpenSSH once alias's certificate file is fresh. It
+// carries the alias so an ssh OpenSSH starts for another machine (ProxyJump) still runs that machine's helper.
+func CertificateReadyEnvironment(alias string) string {
+	return "PAPERBOAT_SSH_CERTIFICATE_READY_" + strings.ReplaceAll(strings.ToLower(alias), "-", "_")
 }
 
 func validCertificateCommand(command string) bool {
@@ -127,7 +155,9 @@ func formatOwnedOpenSSH(domain string, owned ownedOpenSSH) ([]byte, error) {
 			return nil, ErrOpenSSHConfigConflict
 		}
 		seen[host] = struct{}{}
-		fmt.Fprintf(&out, "Host %s\n    Port %d\nMatch host %s user \"%s\" %s\n", host, target.Port, host, matchUserPattern(target), certificateMatchCommand(owned.CertificateCommand, host))
+		users := matchUserPattern(target)
+		fmt.Fprintf(&out, "Host %s\n    Port %d\nMatch host %s user \"%s\" %s%s\n", host, target.Port, host, users, certificateHelperSkip(target.Alias), certificateMatchCommand(owned.CertificateCommand, host))
+		fmt.Fprintf(&out, "Match host %s user \"%s\"\n", host, users)
 		out.WriteString("    IdentityAgent " + quoteOpenSSHPath(owned.Agent) + "\n")
 		out.WriteString("    IdentityFile " + quoteOpenSSHPath(owned.Identity) + "\n")
 		out.WriteString("    CertificateFile " + quoteOpenSSHPath(managedCertificatePathIn(filepath.Dir(owned.Identity), target.Alias)) + "\n")
@@ -147,18 +177,18 @@ func parseOwnedOpenSSH(value []byte, domain string) (ownedOpenSSH, bool) {
 	lines := strings.Split(strings.TrimSuffix(string(value), "\n"), "\n")
 	var owned ownedOpenSSH
 	index := 1
-	for index+9 < len(lines) && strings.HasPrefix(lines[index], "Host ") && lines[index] != "Host *."+domain {
+	for index+10 < len(lines) && strings.HasPrefix(lines[index], "Host ") && lines[index] != "Host *."+domain {
 		host := strings.TrimPrefix(lines[index], "Host ")
 		alias, err := ParseAliasHost(host, domain)
 		port, portErr := strconv.ParseUint(strings.TrimPrefix(lines[index+1], "    Port "), 10, 16)
-		prefix, execPrefix, execSuffix := "Match host "+host+" user \"", "\" exec \"", " __ssh-certificate --host "+host+"\""
+		prefix, execPrefix, execSuffix := "Match host "+host+" user \"", "\" "+certificateHelperSkip(alias)+"exec \"", " __ssh-certificate --host "+host+"\""
 		users, command, execOK := strings.Cut(strings.TrimPrefix(lines[index+2], prefix), execPrefix)
 		if err != nil || portErr != nil || !strings.HasPrefix(lines[index+1], "    Port ") || !strings.HasPrefix(lines[index+2], prefix) || !execOK || !strings.HasSuffix(command, execSuffix) {
 			return ownedOpenSSH{}, false
 		}
 		user, _, anyCase := strings.Cut(users, ",")
-		agent, agentOK := unquoteOpenSSHPath(lines[index+3], "    IdentityAgent ")
-		identity, identityOK := unquoteOpenSSHPath(lines[index+4], "    IdentityFile ")
+		agent, agentOK := unquoteOpenSSHPath(lines[index+4], "    IdentityAgent ")
+		identity, identityOK := unquoteOpenSSHPath(lines[index+5], "    IdentityFile ")
 		if !agentOK || !identityOK {
 			return ownedOpenSSH{}, false
 		}
@@ -166,7 +196,7 @@ func parseOwnedOpenSSH(value []byte, domain string) (ownedOpenSSH, bool) {
 			owned.Agent, owned.Identity, owned.CertificateCommand = agent, identity, strings.TrimSuffix(command, execSuffix)
 		}
 		owned.Targets = append(owned.Targets, OpenSSHAliasTarget{Alias: alias, User: user, Port: uint16(port), AnyCaseUser: anyCase})
-		index += 10
+		index += 11
 	}
 	if index+3 >= len(lines) || lines[index] != "Host *."+domain || !strings.HasPrefix(lines[index+1], "    ProxyCommand ") || !strings.HasPrefix(lines[index+2], "    KnownHostsCommand ") {
 		return ownedOpenSSH{}, false
