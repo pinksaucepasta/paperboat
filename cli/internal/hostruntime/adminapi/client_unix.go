@@ -15,7 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
-// ErrUntrustedServer: the admin socket is not served by root (or, in user mode, by this account). Nothing was sent.
+// ErrUntrustedServer means the admin socket is not served by root (or, in user mode, by this account). Nothing was sent.
 var ErrUntrustedServer = errors.New("refusing the Paperboat admin socket: it is not served by root")
 
 // dialAdmin connects to the admin socket and verifies the server before anything is sent: RunDir and the socket

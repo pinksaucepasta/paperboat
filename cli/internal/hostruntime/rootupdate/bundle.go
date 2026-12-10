@@ -22,7 +22,7 @@ const maxBundleBytes = maxBinaryBytes + 8<<20
 // bundleExtension marks an official offline update bundle (`pb update bundle`).
 const bundleExtension = ".pb-update"
 
-// ErrReleaseWithdrawn: the bundle's own signed rollout no longer offers its release (paused, quarantined or revoked).
+// ErrReleaseWithdrawn means the bundle's own signed rollout no longer offers its release (paused, quarantined or revoked).
 var ErrReleaseWithdrawn = fmt.Errorf("%w: its publisher paused, quarantined or revoked this release, so it will not be installed; a newer release will install normally", ErrInvalidRelease)
 
 // importBundle authenticates a bundle from its own signed proof (bootstrap.ImportUpdateBundle); tests replace it.

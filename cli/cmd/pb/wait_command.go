@@ -146,8 +146,6 @@ func waitForAuthenticatedTransport(ctx context.Context, command *cobra.Command, 
 
 type localDaemonServiceInstaller func(context.Context, string, string, string) error
 
-type localDaemonServiceRemover func(context.Context, string) error
-
 type localDaemonSnapshotClient interface {
 	Snapshot(context.Context) (localapi.Snapshot, error)
 }

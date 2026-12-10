@@ -219,16 +219,6 @@ func (o *ownedWorkers) bindControlPlane(ctx context.Context) error {
 	return o.withActiveListener(func(worker listenerHandover) error { return worker.BindControlPlane(ctx) })
 }
 
-// stopAccepting closes the active worker's loopback listener for the next hostd generation's worker.
-func (o *ownedWorkers) stopAccepting(ctx context.Context) error {
-	return o.withActiveListener(func(worker listenerHandover) error { return worker.StopAccepting(ctx) })
-}
-
-// resumeAccepting gives the listener back to the active worker after a handover that did not complete.
-func (o *ownedWorkers) resumeAccepting(ctx context.Context) error {
-	return o.withActiveListener(func(worker listenerHandover) error { return worker.ResumeAccepting(ctx) })
-}
-
 func (o *ownedWorkers) withActiveListener(step func(listenerHandover) error) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()

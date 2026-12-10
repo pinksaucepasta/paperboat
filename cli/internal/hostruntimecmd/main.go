@@ -138,13 +138,6 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	return finishRuntimeCommand(ctx, "command", stderr, runtimeFailure("unknown command"), 2)
 }
 
-func writeError(w io.Writer, err error) {
-	if err == nil {
-		return
-	}
-	_, _ = fmt.Fprintln(w, "pb: "+commandhint.Rewrite(runtimeFailureMessage(err)))
-}
-
 func runtimeFailureMessage(err error) string {
 	if runtimeCausesOnly(err, hostinstall.ErrLegacyCarrierRunning) {
 		return hostinstall.ErrLegacyCarrierRunning.Error()

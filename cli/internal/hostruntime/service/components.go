@@ -69,13 +69,6 @@ func NewHostdInstaller(config ComponentConfig) (*Installer, error) {
 	return newHostdInstaller(config, false)
 }
 
-// NewHostdInstallerPending is used by privileged installation recovery before
-// the first binary slot exists. It permits only that fixed path to be absent;
-// all identity, declaration, and environment validation remains unchanged.
-func NewHostdInstallerPending(config ComponentConfig) (*Installer, error) {
-	return newHostdInstaller(config, true)
-}
-
 func newHostdInstaller(config ComponentConfig, allowMissingExecutable bool) (*Installer, error) {
 	if err := config.Layout.Validate(); err != nil || !validEnrolledIdentity(config.User, config.Group, config.UID, config.GID) || !filepath.IsAbs(config.HostdTokenFile) {
 		return nil, ErrInvalidDefinition
@@ -112,12 +105,6 @@ func newHostdInstaller(config ComponentConfig, allowMissingExecutable bool) (*In
 // arbitrary path from a caller.
 func NewUpdaterInstaller(config ComponentConfig) (*Installer, error) {
 	return newUpdaterInstaller(config, false)
-}
-
-// NewUpdaterInstallerPending is the pre-stage companion to
-// NewHostdInstallerPending. Ordinary updater construction remains strict.
-func NewUpdaterInstallerPending(config ComponentConfig) (*Installer, error) {
-	return newUpdaterInstaller(config, true)
 }
 
 func newUpdaterInstaller(config ComponentConfig, allowMissingExecutable bool) (*Installer, error) {

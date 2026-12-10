@@ -41,7 +41,7 @@ func BecomeLoginUser() error {
 	if record.UID < 0 || record.GID < 0 {
 		return fmt.Errorf("the install record has no account id for %s", record.LoginUser)
 	}
-	if err := setLoginGroups(supplementaryGroups(record), record.UID); err != nil {
+	if err := setLoginGroups(record); err != nil {
 		return fmt.Errorf("pb could not take the groups of %s: %w", record.LoginUser, err)
 	}
 	if err := syscall.Setgid(record.GID); err != nil {

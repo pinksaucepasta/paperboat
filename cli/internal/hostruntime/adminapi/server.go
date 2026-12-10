@@ -17,7 +17,7 @@ import (
 // reports it with Code "unavailable".
 var ErrNotRoot = errors.New("unavailable: the service does not run as root")
 
-// ErrTrustPending: the browser certificate trust waits for the person at the computer (macOS dialog). The supervisor
+// ErrTrustPending means the browser certificate trust waits for the person at the computer (macOS dialog). The supervisor
 // wraps machineguard.ErrTrustPending in it; the CLI reads CodeTrustPending.
 var ErrTrustPending = errors.New("browser certificate trust is waiting for approval at this computer")
 

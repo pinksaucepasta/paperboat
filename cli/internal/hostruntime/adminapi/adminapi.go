@@ -101,7 +101,7 @@ type SetChannelArgs struct {
 	Channel string `json:"channel"`
 }
 
-// KeepAwakeArgs: Reason is at most 200 bytes.
+// KeepAwakeArgs are the arguments of the keep-awake operation; Reason is at most 200 bytes.
 type KeepAwakeArgs struct {
 	On     bool   `json:"on"`
 	Reason string `json:"reason,omitempty"`

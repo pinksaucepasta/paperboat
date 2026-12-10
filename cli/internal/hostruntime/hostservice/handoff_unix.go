@@ -56,7 +56,7 @@ var (
 	childChannelMu   sync.Mutex
 )
 
-// ErrNoSupervisor: this process was not started by paperboatd with a channel (user mode, a test, a manual run).
+// ErrNoSupervisor means this process was not started by paperboatd with a channel (user mode, a test, a manual run).
 var ErrNoSupervisor = errors.New("this process has no channel to the Paperboat service")
 
 // supervisorChannel opens the channel paperboatd gave this host child (fd 3) once.

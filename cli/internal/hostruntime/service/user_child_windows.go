@@ -67,7 +67,7 @@ type UserChild struct {
 	outputEnd chan struct{}
 }
 
-// ErrUserChildEnvironment: the profile environment is not the login user's (for example LocalSystem's profile).
+// ErrUserChildEnvironment means the profile environment is not the login user's (for example LocalSystem's profile).
 var ErrUserChildEnvironment = errors.New("the login user's environment could not be built")
 
 // userChildCreationFlags: suspended until it is in its job, no window, its own process group.

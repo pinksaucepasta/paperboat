@@ -24,5 +24,5 @@ func checkAdministrator() (bool, error) {
 	return token.IsElevated(), nil
 }
 
-// ErrRemovalAtRestart: Uninstall scheduled files still in use for deletion at the next restart.
+// ErrRemovalAtRestart means Uninstall scheduled files still in use for deletion at the next restart.
 var ErrRemovalAtRestart = errors.New("Paperboat was removed; files that are still in use are deleted when Windows restarts")

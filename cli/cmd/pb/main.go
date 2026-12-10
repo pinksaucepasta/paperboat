@@ -35,7 +35,6 @@ import (
 	filetransfer "github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
@@ -149,9 +148,6 @@ func processComponent(args []string) string {
 }
 
 var errUsage = errors.New("command usage error")
-
-// removeLocalDaemonService removes the local daemon during a fresh reset.
-var removeLocalDaemonService localDaemonServiceRemover = localdaemon.RemoveSystemService
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return runWithReporter(ctx, args, stdout, stderr, nil)
