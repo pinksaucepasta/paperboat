@@ -4,6 +4,7 @@ package systemenv
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -41,7 +42,7 @@ func TestSystemEnvHelperProcess(t *testing.T) {
 // until the test lets it go.
 type barrierManager struct{ dir string }
 
-func (m barrierManager) Set(map[string]string) error {
+func (m barrierManager) Set(context.Context, map[string]string) error {
 	if err := os.WriteFile(filepath.Join(m.dir, "held"), nil, 0o600); err != nil {
 		return err
 	}
@@ -52,7 +53,7 @@ func (m barrierManager) Set(map[string]string) error {
 	}
 	return errors.New("never told to go")
 }
-func (barrierManager) Unset([]string) error { return nil }
+func (barrierManager) Unset(context.Context, []string) error { return nil }
 
 func startHelper(t *testing.T, root, mode string) (*exec.Cmd, *bytes.Buffer) {
 	t.Helper()

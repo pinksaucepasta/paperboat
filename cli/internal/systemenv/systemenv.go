@@ -291,7 +291,7 @@ func Filter(values map[string]string) map[string]string {
 	return out
 }
 
-func sortedNames(values map[string]string) []string {
+func sortedNames[V any](values map[string]V) []string {
 	names := make([]string, 0, len(values))
 	for name := range values {
 		names = append(names, name)

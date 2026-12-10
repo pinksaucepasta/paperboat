@@ -37,7 +37,7 @@ type fakeManager struct {
 	failUnset bool
 }
 
-func (m *fakeManager) Set(values map[string]string) error {
+func (m *fakeManager) Set(_ context.Context, values map[string]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.sets++
@@ -45,7 +45,7 @@ func (m *fakeManager) Set(values map[string]string) error {
 	return nil
 }
 
-func (m *fakeManager) Unset(names []string) error {
+func (m *fakeManager) Unset(_ context.Context, names []string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.failUnset {
