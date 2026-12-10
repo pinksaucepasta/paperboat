@@ -17,6 +17,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -706,7 +707,12 @@ func (c *Client) RecipeEnroll(ctx context.Context, value RecipeEnrollRequest) (R
 	}
 	limited := io.LimitReader(response.Body, maxJSONBytes+1)
 	if response.StatusCode != http.StatusOK {
-		return RecipeEnrollResult{}, decodeRemoteErrorReader(response.StatusCode, limited)
+		err := decodeRemoteErrorReader(response.StatusCode, limited)
+		var remote *RemoteError
+		if errors.As(err, &remote) && remote.Code == RecipeNotKeptCode {
+			return RecipeEnrollResult{}, &recipeenv.NotKeptError{Message: remote.Message, Refused: remote.StatusCode == http.StatusConflict}
+		}
+		return RecipeEnrollResult{}, err
 	}
 	var result RecipeEnrollResult
 	if response.Header.Get("Content-Type") != "application/json" || json.NewDecoder(limited).Decode(&result) != nil || !validRecipeEnrollResult(result) {

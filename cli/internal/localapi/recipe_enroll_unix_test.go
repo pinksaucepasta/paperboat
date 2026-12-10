@@ -4,6 +4,8 @@ package localapi
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -14,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
@@ -51,6 +54,52 @@ func TestRecipeEnrollTakesTheContractJSON(t *testing.T) {
 	request.RecipeKey.Machine = request.RecipeKey.Machine[:31]
 	if _, err := client.RecipeEnroll(ctx, request); err == nil {
 		t.Fatal("a short machine key was accepted")
+	}
+}
+
+// An enrollment the host child ended without keeping the recipe session reaches paperboatd as recipeenv.NotKeptError,
+// the server's refusal marked as such, so recipe-bind revokes the session and pb pair shows the sentence as is. Any
+// other failure stays a plain remote error.
+func TestRecipeEnrollCarriesTheNotKeptAnswer(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("run as a non-root user")
+	}
+	t.Setenv(usermode.Env, "1") // the same user stands in for paperboatd
+	refusal := "This machine is already registered in Paperboat; a recipe install only adds new machines.\nRun `pb uninstall`."
+	var answer error
+	socket := filepath.Join(localAPITestDir(t), "enroll.sock")
+	server, err := NewServer(ServerConfig{SocketPath: socket, OwnerUID: os.Geteuid(), OwnerGID: os.Getegid(),
+		Source: snapshotSourceFunc(func(context.Context) (Snapshot, error) { return validSnapshot(), nil }),
+		RecipeEnroll: func(context.Context, RecipeEnrollRequest) (RecipeEnrollResult, error) {
+			return RecipeEnrollResult{}, answer
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() { _ = server.Run(ctx) }()
+	waitForSocket(t, socket)
+	client, err := NewClient(socket, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var request RecipeEnrollRequest
+	if err := decodeStrictJSON(strings.NewReader(enrollBody), &request); err != nil {
+		t.Fatal(err)
+	}
+	for _, sent := range []*recipeenv.NotKeptError{{Message: refusal, Refused: true}, {Message: "read the recipe key: is a directory"}} {
+		answer = fmt.Errorf("enroll: %w", sent)
+		_, err := client.RecipeEnroll(ctx, request)
+		var got *recipeenv.NotKeptError
+		if !errors.As(err, &got) || got.Refused != sent.Refused || got.Message != strings.Join(strings.Fields(sent.Message), " ") {
+			t.Fatalf("sent %+v, got %v", sent, err)
+		}
+	}
+	answer = errors.New("add this machine (pb setup): exit status 1")
+	if _, err := client.RecipeEnroll(ctx, request); errors.As(err, new(*recipeenv.NotKeptError)) || err == nil {
+		t.Fatalf("a plain failure = %v", err)
 	}
 }
 
