@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -365,4 +366,32 @@ func TestAnUnwritablePendingFileChangesNothing(t *testing.T) {
 			t.Fatalf("%s called the manager: %v", name, m.unset)
 		}
 	}
+}
+
+// Nine rotations whose Set all fail leave the manager holding v0, the last value it took. The bounded hash
+// list keeps that oldest hash, so Remove still deletes v0 and still leaves an administrator's own value.
+func TestRemoveDeletesTheLastValueTheManagerTookAfterManyFailedSets(t *testing.T) {
+	e := rootEnv(t.TempDir())
+	m := &registryManager{env: map[string]string{}}
+	if _, err := e.Install(map[string]string{"X": "v0", "Y": "y0"}, m); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 9; i++ {
+		m.refuseSet = 1
+		v := fmt.Sprintf("v%d", i)
+		if _, err := e.Install(map[string]string{"X": v, "Y": "y0"}, m); !errors.Is(err, errManagerSlow) {
+			t.Fatalf("rotation %s: %v", v, err)
+		}
+	}
+	if m.env["X"] != "v0" {
+		t.Fatalf("fake manager %v", m.env)
+	}
+	m.env["Y"] = "set by an administrator"
+	if _, err := e.Remove(m); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.env["X"]; ok || m.env["Y"] != "set by an administrator" {
+		t.Fatalf("after remove %v", m.env)
+	}
+	assertNoPending(t, e)
 }

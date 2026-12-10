@@ -375,7 +375,7 @@ func TestDoctorSystemEnvHookWarnsWhileNamesAwaitTheirUnset(t *testing.T) {
 			t.Fatalf("%s: the unset was not refused", name)
 		}
 		check := doctorSystemEnvHookCheck(context.Background(), env)
-		if check.Status != doctorpkg.StatusWarning || !strings.Contains(check.Summary, "still set in the service manager") || check.Recovery == "" {
+		if check.Status != doctorpkg.StatusWarning || !strings.Contains(check.Summary, "may still hold an old value in the service manager") || check.Recovery == "" {
 			t.Fatalf("%s: %+v", name, check)
 		}
 	}

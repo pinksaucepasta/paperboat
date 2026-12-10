@@ -216,10 +216,10 @@ func doctorSystemEnvHookCheck(_ context.Context, env systemenv.Env) doctorpkg.Ch
 		check.Recovery = "Run `pb env hook --install --system` to see why, fix it, then restart the Paperboat daemon."
 		return check
 	}
-	if _, err := os.Lstat(env.PendingPath()); err == nil { // an unset the service manager refused or did not finish
+	if _, err := os.Lstat(env.PendingPath()); err == nil { // an unset or Set the service manager refused or did not finish
 		check.Status = doctorpkg.StatusWarning
-		check.Summary = "Machine-wide recipe ENV names removed from the vault are still set in the service manager."
-		check.Recovery = "Run `pb env hook --install --system` again to unset them."
+		check.Summary = "Some machine-wide recipe ENV names may still hold an old value in the service manager."
+		check.Recovery = "Run `pb env hook --install --system` again to finish the change."
 		return check
 	}
 	if record, err := env.ReadRecord(); err == nil && len(record.Values) == 0 && len(record.Files) == 0 {
