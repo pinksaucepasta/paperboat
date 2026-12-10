@@ -61,7 +61,8 @@ func TestTransientPeerEnrollmentFailureKeepsTheCarrierStarting(t *testing.T) {
 		{context.DeadlineExceeded, true},
 		{fmt.Errorf("check machine endpoint approval: %w", &peeridentityenrollment.StatusError{Status: 503}), true},
 		{&clientapi.APIError{Status: 403, Code: "machine_revoked"}, false},
-		{fmt.Errorf("check machine endpoint approval: %w", &peeridentityenrollment.StatusError{Status: 401}), false},
+		{fmt.Errorf("check machine endpoint approval: %w", &peeridentityenrollment.StatusError{Status: 401}), true},
+		{fmt.Errorf("check machine endpoint approval: %w", &peeridentityenrollment.StatusError{Status: 403}), false},
 		{errors.Join(ErrProductionInvalid, errors.New("invalid certificate")), false},
 	} {
 		err := allowPendingPeerEnrollment(t.Context(), scriptedPeerEnrollment{err: test.err})
