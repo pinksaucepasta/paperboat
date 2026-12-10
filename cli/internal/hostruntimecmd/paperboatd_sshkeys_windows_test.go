@@ -4,6 +4,7 @@ package hostruntimecmd
 
 import (
 	"os/user"
+	"path/filepath"
 	"testing"
 
 	"golang.org/x/sys/windows"
@@ -19,7 +20,10 @@ func trustedRootForTest(t *testing.T) {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		t.Skip("needs an elevated process")
 	}
+	// Folders made while Administrators is the default owner: statedir.Ensure refuses ones another account made.
 	windowstest.OwnNewObjectsAsAdministrators(t)
+	dir := t.TempDir()
+	t.Cleanup(statedir.SetBaseForTest(filepath.Join(dir, "state"), filepath.Join(dir, "run")))
 	account, err := user.Current()
 	if err != nil {
 		t.Fatal(err)
