@@ -16,7 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
@@ -412,6 +414,51 @@ func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
 	if saved, err := rootupdate.LoadSettings(true); err != nil || saved.Enabled {
 		t.Fatalf("saved settings = %+v, %v; want automatic updates off", saved, err)
 	}
+}
+
+// With no root/update/settings.json, automatic updates follow the running build: on for an official release, off for a
+// custom build (PLAN F14-06, what pb install prints). `pb update settings --time` on a fresh machine keeps that default,
+// and an owner's saved off stays off on an official build.
+func TestPaperboatdAutomaticUpdatesDefaultByDistribution(t *testing.T) {
+	t.Setenv(usermode.Env, "1") // the test's root/update is this user's: user mode trusts it as the service's own
+	previous := buildinfo.Distribution
+	t.Cleanup(func() { buildinfo.Distribution = previous })
+	fresh := func(t *testing.T, distribution string) *paperboatd {
+		buildinfo.Distribution = distribution
+		d := testPaperboatd(t, &fakePlatform{root: true})
+		trustedRootForTest(t) // Windows: root\ laid out as paperboatd's (elevated pass)
+		return d
+	}
+	for _, tc := range []struct {
+		distribution string
+		want         bool
+	}{{installsource.Official, true}, {installsource.Custom, false}} {
+		t.Run(tc.distribution, func(t *testing.T) {
+			d := fresh(t, tc.distribution)
+			if d.automaticDefault != tc.want {
+				t.Fatalf("automatic default = %t, want %t", d.automaticDefault, tc.want)
+			}
+			if err := d.UpdateSettings(context.Background(), adminapi.UpdateSettingsArgs{LocalTime: "05:00"}); err != nil {
+				t.Fatal(err)
+			}
+			if saved, err := rootupdate.LoadSettings(!tc.want); err != nil || saved.Enabled != tc.want || saved.LocalTime != "05:00" {
+				t.Fatalf("saved settings = %+v, %v; want automatic %t at 05:00", saved, err, tc.want)
+			}
+		})
+	}
+	t.Run("saved off wins", func(t *testing.T) {
+		d := fresh(t, installsource.Official)
+		off := false
+		if err := d.UpdateSettings(context.Background(), adminapi.UpdateSettingsArgs{Enabled: &off}); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.UpdateSettings(context.Background(), adminapi.UpdateSettingsArgs{LocalTime: "06:00"}); err != nil {
+			t.Fatal(err)
+		}
+		if saved, err := rootupdate.LoadSettings(true); err != nil || saved.Enabled || saved.LocalTime != "06:00" {
+			t.Fatalf("saved settings = %+v, %v; want automatic off at 06:00", saved, err)
+		}
+	})
 }
 
 // Only a rollback ends paperboatd (exit 1); any other update error is logged and it keeps serving.

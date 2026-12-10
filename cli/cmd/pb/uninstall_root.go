@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"errors"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
@@ -30,7 +30,24 @@ func purgeMachineGuard(ctx context.Context) error {
 // directory uninstall removes. A failed purge keeps everything, so running pb uninstall again retries it.
 func uninstallGuardFirst(ctx context.Context, purge, uninstall func(context.Context) error) error {
 	if err := purge(ctx); err != nil {
-		return fmt.Errorf("removing the machine guard failed, so nothing else was removed; fix the cause below and run pb uninstall again: %w", err)
+		return guardPurgeFailure{err}
 	}
 	return uninstall(ctx)
 }
+
+// guardPurgeFailure is a failed machine guard purge. The report names the guard's failing step (machine_guard_<step>,
+// from the guard's PurgeStep) and never its text; the user sees the cause.
+type guardPurgeFailure struct{ cause error }
+
+func (e guardPurgeFailure) Error() string {
+	return "removing the machine guard failed, so nothing else was removed; fix the cause below and run pb uninstall again: " + e.cause.Error()
+}
+func (e guardPurgeFailure) Unwrap() error { return e.cause }
+func (e guardPurgeFailure) DiagnosticStage() string {
+	var step interface{ PurgeStep() string }
+	if errors.As(e.cause, &step) && step.PurgeStep() != "" {
+		return "machine_guard_" + step.PurgeStep()
+	}
+	return "machine_guard"
+}
+func (e guardPurgeFailure) DiagnosticCode() string { return "purge_" + e.DiagnosticStage() + "_failed" }

@@ -188,16 +188,15 @@ func openWindowsDirectoryNoFollow(path string, access uint32) (windows.Handle, e
 	return handle, nil
 }
 
+// setWindowsHandleDACL sets the opened directory's own protected DACL. SetKernelObjectSecurity, unlike SetSecurityInfo,
+// never propagates inheritable ACEs to existing children: user\ holds what the login user made there, and a hard link
+// in it to a file outside would otherwise be given user\'s access list (which grants the login user full control).
 func setWindowsHandleDACL(handle windows.Handle, sddl string) error {
 	descriptor, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		return err
 	}
-	dacl, _, err := descriptor.DACL()
-	if err != nil {
-		return err
-	}
-	return windows.SetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
+	return windows.SetKernelObjectSecurity(handle, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, descriptor)
 }
 
 // ParkWindowsUserDir (set-user only; paperboatd stopped both children) moves the old login user's user\ to

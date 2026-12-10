@@ -63,9 +63,10 @@ const MaxServiceRequest = 16 << 10
 
 // DecodeServiceRequest reads and validates one bounded request.
 func DecodeServiceRequest(r io.Reader) (ServiceRequest, error) {
+	// Causes are kept typed but never formatted: a reader's or parser's text may hold the request's bytes.
 	data, err := io.ReadAll(io.LimitReader(r, MaxServiceRequest+1))
 	if err != nil {
-		return ServiceRequest{}, err
+		return ServiceRequest{}, hostInstallFailure("reading the installation request failed", ErrInvalidRequest, err)
 	}
 	if len(data) > MaxServiceRequest {
 		return ServiceRequest{}, fmt.Errorf("%w: request larger than %d bytes", ErrInvalidRequest, MaxServiceRequest)
@@ -74,9 +75,10 @@ func DecodeServiceRequest(r io.Reader) (ServiceRequest, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&request); err != nil {
-		return ServiceRequest{}, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
+		return ServiceRequest{}, hostInstallFailure("decoding the installation request failed", ErrInvalidRequest, err)
 	}
-	if decoder.More() {
+	// Only whitespace may follow: More() reports a stray "}" or "]" as the end of input.
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
 		return ServiceRequest{}, fmt.Errorf("%w: more than one request", ErrInvalidRequest)
 	}
 	return request, request.validate()
@@ -292,6 +294,9 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 		for i := len(changes) - 1; i >= 0; i-- {
 			if err := changes[i].undo(undoCtx); err != nil {
 				resultErr = errors.Join(resultErr, fmt.Errorf("undoing %s: %w", changes[i].what, err))
+				if errors.Is(err, ErrStillAnswering) {
+					return // the service still runs: pb, its unit and its state stay so `sudo pb uninstall` can finish
+				}
 			}
 		}
 	}()
@@ -393,6 +398,10 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	}
 	changes = append(changes, installChange{h.unitPath, func(ctx context.Context) error {
 		stopErr := h.stopUnit(ctx)
+		// As uninstall: what still answers was not stopped, so nothing it runs on is removed.
+		if answering := answeringSockets(ctx, []string{statedir.AdminSocket(), statedir.WorkSocket()}); len(answering) > 0 {
+			return errors.Join(stopErr, fmt.Errorf("%w: %s; pb and its files were kept: run `sudo pb uninstall`", ErrStillAnswering, strings.Join(answering, ", ")))
+		}
 		if err := undo(ctx); err != nil {
 			return errors.Join(stopErr, err)
 		}
@@ -502,7 +511,7 @@ func (h unixHost) waitReady(ctx context.Context) error {
 		}
 		select {
 		case <-waitCtx.Done():
-			return fmt.Errorf("the Paperboat service did not become ready within %s: %w", h.readyWait, last)
+			return fmt.Errorf("the Paperboat service did not become ready within %s; run `pb doctor`: %w", h.readyWait, last)
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
@@ -660,7 +669,7 @@ func (h unixHost) installLink() (undo func(context.Context) error, _ error) {
 
 // replaceLink makes path a symlink to target in one rename.
 func replaceLink(path, target string) error {
-	temporary := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".pb-install-link")
+	temporary := linkTemporary(path)
 	_ = os.Remove(temporary)
 	if err := os.Symlink(target, temporary); err != nil {
 		return err
@@ -671,6 +680,11 @@ func replaceLink(path, target string) error {
 		return err
 	}
 	return nil
+}
+
+// linkTemporary is where replaceLink builds the new link before renaming it over path.
+func linkTemporary(path string) string {
+	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".pb-install-link")
 }
 
 // removeOurLink removes path only while it is a link to target: a pb command someone else put there stays.

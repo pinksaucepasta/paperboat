@@ -15,9 +15,9 @@ import (
 )
 
 // StartStoppedService starts the Paperboat service when SCM has it stopped and waits until paperboatd answers (pb
-// doctor --repair, P-14). A running service is left alone; a missing one is ErrNotInstalled. It asks SCM only for
-// query and start, which interactive users hold (windowsServiceSDDL), so it needs no elevation there; other logons
-// get ErrNotPrivileged.
+// doctor --repair, P-14). A running service is not started again but is waited for; a missing one is
+// ErrNotInstalled. It asks SCM only for query and start, which interactive users hold (windowsServiceSDDL), so it
+// needs no elevation there; other logons get ErrNotPrivileged.
 func StartStoppedService(ctx context.Context) error {
 	manager, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
@@ -44,15 +44,20 @@ func StartStoppedService(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("asking the %s service for its state: %w", WindowsServiceName, err)
 	}
-	if status.State == svc.Running {
-		return nil
-	}
-	if status.State != svc.StartPending {
-		if err := service.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+	return startAndWait(ctx, status.State, service.Start, func(ctx context.Context) error {
+		return waitServiceAnswers(ctx, windowsReadyTimeout)
+	})
+}
+
+// startAndWait starts a service SCM has stopped and then waits until paperboatd answers, also when SCM reports it
+// running or starting: a running service whose paperboatd restarts (after an update or a crash) has no pipe yet.
+func startAndWait(ctx context.Context, state svc.State, start func() error, answers func(context.Context) error) error {
+	if state != svc.Running && state != svc.StartPending {
+		if err := start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 			return fmt.Errorf("starting the %s service: %w", WindowsServiceName, err)
 		}
 	}
-	return waitServiceAnswers(ctx, windowsReadyTimeout)
+	return answers(ctx)
 }
 
 // waitServiceAnswers asks paperboatd for its status until it answers: what follows (repair, online) needs only that.
@@ -66,7 +71,7 @@ func waitServiceAnswers(ctx context.Context, limit time.Duration) error {
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("the Paperboat service did not answer within %s after starting: %w", limit, err)
+			return fmt.Errorf("the Paperboat service did not answer within %s; run `pb doctor`: %w", limit, err)
 		case <-time.After(time.Second):
 		}
 	}

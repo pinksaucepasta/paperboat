@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/spf13/cobra"
@@ -100,6 +101,10 @@ func uninstallRetryHint(err error, steps []string) string {
 	var sudoNeeded *hostruntimecmd.AdministratorRequiredError
 	if errors.As(err, &sudoNeeded) {
 		return "" // its own text says how to get the rights (sudo may not even be installed)
+	}
+	var unreadable *hostinstall.InstallRecordUnreadableError
+	if errors.As(err, &unreadable) {
+		return " Uninstall stopped: " + unreadable.Error() + "." // a plain retry fails the same way; it says the way out
 	}
 	if runtime.GOOS != "windows" && slices.Contains(steps, uninstallSystemRuntimeStep) {
 		return " Run `sudo pb uninstall` to finish removing Paperboat."

@@ -55,8 +55,16 @@ func (h unixHost) uninstall(ctx context.Context) error {
 	var result error
 	record, recordErr := h.readInstall()
 	loginUID := -1
-	if recordErr == nil {
+	switch {
+	case recordErr == nil:
 		loginUID = record.UID
+	case !errors.Is(recordErr, statedir.ErrNotInstalled):
+		// Fail closed: without the record the login user's processes and home are skipped, so remove nothing.
+		sudo := "sudo "
+		if usermode.Enabled() {
+			sudo = ""
+		}
+		return &InstallRecordUnreadableError{Path: statedir.InstallFile(), Err: recordErr, sudo: sudo}
 	}
 	unitExisted := exists(h.unitPath)
 	keepDisabled := unitExisted && h.unitDisabled(ctx) // stopUnit disables: a refusal puts the owner's choice back
@@ -116,6 +124,8 @@ func (h unixHost) uninstall(ctx context.Context) error {
 	}
 	if h.link != "" {
 		result = errors.Join(result, removeOurLink(h.link, h.binary))
+		// An install killed inside replaceLink leaves its temporary link to the binary beside the command.
+		result = errors.Join(result, removeOurLink(linkTemporary(h.link), h.binary))
 	}
 	if h.manDir != "" {
 		// Exactly the pages install wrote (each carries pb's marker); shared directories and other pages stay.

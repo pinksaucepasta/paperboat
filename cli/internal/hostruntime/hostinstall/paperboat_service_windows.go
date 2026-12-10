@@ -626,7 +626,12 @@ func deleteWindowsHandle(handle windows.Handle, path string) error {
 	if windows.MoveFileEx(windows.StringToUTF16Ptr(path), windows.StringToUTF16Ptr(aside), 0) == nil {
 		target = aside
 	}
-	return windows.MoveFileEx(windows.StringToUTF16Ptr(target), nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
+	return deleteWindowsFileAtRestart(windows.StringToUTF16Ptr(target))
+}
+
+// deleteWindowsFileAtRestart registers path for deletion at the next restart (tests record it instead).
+var deleteWindowsFileAtRestart = func(path *uint16) error {
+	return windows.MoveFileEx(path, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
 }
 
 func isReparsePoint(path string) bool {
