@@ -120,6 +120,49 @@ func (a *Authority) RestoreOrRegister(ctx context.Context, client NetworkAPI) er
 	return a.Register(ctx, client, false)
 }
 
+// registerBeforeRestore is how long RegisterOrRestore waits for Paperboat before it keeps an expired configuration
+// restored from this machine; a reachable control plane answers well within it.
+const registerBeforeRestore = 2 * time.Second
+
+// RegisterOrRestore resumes the configuration last verified on this machine. While that configuration is within its
+// signed lifetime it is used at once and Run renews it in the background: the first command after a restart dials
+// without a control-plane round trip (P-15 finding 1; Tailscale dials from its cached netmap). Past its lifetime, or
+// with none, Paperboat is asked first, so a peer revoked while this process was down is refused at once; only when
+// Paperboat cannot be reached (no answer within registerBeforeRestore, or a 5xx) is the expired configuration kept,
+// so a restart during an outage keeps its peers (F21-01). An answer refusing this endpoint (4xx) is returned: refused
+// authority is never kept. Run keeps refreshing either way.
+func (a *Authority) RegisterOrRestore(ctx context.Context, client NetworkAPI, rotate bool) error {
+	if ctx == nil || client == nil {
+		return ErrAuthority
+	}
+	restored := a.Restore(ctx) == nil
+	if restored && !a.restoredExpired() {
+		diagnosticlog.TryInfo("native packet lifecycle", "stage", "restore_ok")
+		return nil
+	}
+	registerCtx := ctx
+	if restored {
+		var cancel context.CancelFunc
+		registerCtx, cancel = context.WithTimeout(ctx, registerBeforeRestore)
+		defer cancel()
+	}
+	err := a.Register(registerCtx, client, rotate)
+	var answered *api.APIError
+	if err == nil || !restored || errors.As(err, &answered) && answered.Status < 500 {
+		return err
+	}
+	diagnosticlog.TryWarn("Paperboat is unreachable; using the last verified peer network configuration", "error", err)
+	a.renewalFailing.Store(true)
+	return nil
+}
+
+// restoredExpired reports whether the configuration in force is past its signed lifetime (or there is none).
+func (a *Authority) restoredExpired() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.current == nil || serverclock.Now().Unix() >= a.current.ExpiresAt
+}
+
 // Refresh renews the signed configuration now. A machine engine waits for a token of the process's renewal
 // budget first (bounded by ctx): per-operation refreshes for new grants bypassed it and ran a host at 15 a
 // minute under inspect load (Linux test machine 2026-10-27).

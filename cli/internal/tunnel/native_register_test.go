@@ -22,8 +22,9 @@ import (
 // N2: the daemon registered its peer identity on its first native operation, so every existing machine
 // had to learn a new peer while the user's first command waited (the first ping from a just-paired
 // machine lost its whole 10 s sample). The daemon now registers when it starts, and every later start (the engine's
-// first use, a restart) resumes that registration from the configuration it verified, as the host does
-// (RestoreOrRegister): the server sees one identity and the first command waits for no control-plane round trip.
+// first use, a restart) resumes that registration from the configuration it verified while that is within its signed
+// lifetime (RegisterOrRestore): the server sees one identity and the first command waits for no control-plane round
+// trip. An expired configuration asks Paperboat first, so a peer revoked while the daemon was down is refused at once.
 // P-15 (finding 1): registering first held every first command after a restart for up to 2 s (15 s with no cached
 // configuration) while Paperboat was slow; Tailscale dials from its cached netmap and syncs control in the background.
 func TestRegistrationAtStartIsTheIdentityTheEngineLaterRegisters(t *testing.T) {
@@ -48,8 +49,8 @@ func TestRegistrationAtStartIsTheIdentityTheEngineLaterRegisters(t *testing.T) {
 	machine.DiscoPublicKey, _ = machineAuthority.DiscoveryPublicKey()
 	var mu sync.Mutex
 	var registrations []api.PeerNetworkRegistration
-	var self tailnet.NetworkBinding // the registered identity the server signs configurations for
-	var down, slow, revoked, denied bool
+	var self tailnet.NetworkBinding             // the registered identity the server signs configurations for
+	var down, slow, revoked, denied, short bool // short: configurations expire a second after they are served
 	networkAPI := connectedNetworkAPI{register: func(request api.PeerNetworkRegistration) (api.PeerNetworkRegistrationResult, error) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -80,6 +81,9 @@ func TestRegistrationAtStartIsTheIdentityTheEngineLaterRegisters(t *testing.T) {
 			return api.PeerNetworkConfigurationResult{}, &api.APIError{Status: 403, Code: "endpoint_revoked"}
 		}
 		cfg := connectedConfiguration(now, issuer, self, machine, "dial")
+		if short {
+			cfg.ExpiresAt = time.Now().Unix() + 1
+		}
 		if revoked {
 			cfg.Generation, cfg.Peers = 2, nil
 		}
@@ -149,6 +153,23 @@ func TestRegistrationAtStartIsTheIdentityTheEngineLaterRegisters(t *testing.T) {
 	setState(true, false, true, false)
 	if _, err := restart().Peer(machineID); !errors.Is(err, tailnet.ErrAdmission) {
 		t.Fatalf("revoked peer after an offline restart = %v, want refused", err)
+	}
+	// Revoked while the daemon was down, with the cached configuration past its lifetime and Paperboat reachable: the
+	// restart asks Paperboat first, so the peer is refused at once, not after the background renewal.
+	setState(false, false, false, false)
+	mu.Lock()
+	short = true
+	mu.Unlock()
+	if err := restart().Refresh(ctx, networkAPI); err != nil { // peer granted again, cached with a 1 s lifetime
+		t.Fatal(err)
+	}
+	mu.Lock()
+	short = false
+	mu.Unlock()
+	time.Sleep(2 * time.Second)
+	setState(false, false, true, false)
+	if _, err := restart().Peer(machineID); !errors.Is(err, tailnet.ErrAdmission) {
+		t.Fatalf("peer revoked while the daemon was down, expired cache = %v, want refused at once", err)
 	}
 	// This endpoint refused (403): the refresh drops the restored authority and its cache, so nothing can be dialed
 	// and no later restart restores it.

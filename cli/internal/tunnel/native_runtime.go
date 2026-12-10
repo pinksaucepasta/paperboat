@@ -842,7 +842,7 @@ func newCLINativeAuthority(ctx context.Context, issuer string, store config.Prof
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	// No key set fetch here: a restart restores the last verified configuration (RestoreOrRegister), and the first
+	// No key set fetch here: a restart restores the last verified configuration (RegisterOrRestore), and the first
 	// answer fetches the keys it names (knowSigningKeys).
 	leaf, err := issueCLILeaf(identity)
 	if err != nil {
@@ -866,12 +866,12 @@ func newCLINativeAuthority(ctx context.Context, issuer string, store config.Prof
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	// Restore first, as the host does: the first command after a restart dials from the configuration verified here,
-	// and Run renews it at once in the background (P-15 finding 1; Tailscale dials from its cached netmap). A
-	// refusal there drops the authority and its cache (rejectRefusedAuthority), and every host enforces revocation
-	// from its own configuration. Without a cache (or with one that no longer matches this identity) it registers.
+	// A configuration verified here and still within its signed lifetime is used at once and Run renews it in the
+	// background; an expired one asks Paperboat first and is kept only when Paperboat cannot be reached
+	// (RegisterOrRestore). A refusal drops the authority and its cache (rejectRefusedAuthority), and every host enforces
+	// revocation from its own configuration.
 	register, cancelRegister := context.WithTimeout(ctx, 15*time.Second)
-	err = authority.RestoreOrRegister(register, networkAPI)
+	err = authority.RegisterOrRestore(register, networkAPI, false)
 	cancelRegister()
 	if err != nil {
 		_ = authority.Close()

@@ -46,7 +46,7 @@ func TestRestartNeverClaimsAnUnloadedBase(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = restarted.Close() })
 	_ = a.Close()
-	if err := restarted.RestoreOrRegister(t.Context(), answer); err != nil {
+	if err := restarted.RegisterOrRestore(t.Context(), answer, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := restarted.Peer("machine_test"); err != nil {
