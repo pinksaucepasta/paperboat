@@ -477,6 +477,29 @@ func TestPaperboatdAutomaticUpdatesDefaultByDistribution(t *testing.T) {
 			if d.automaticDefault != tc.want {
 				t.Fatalf("automatic default = %t, want %t", d.automaticDefault, tc.want)
 			}
+			// The updater run wires must report the same default through State while no settings.json exists:
+			// run's Deps.AutomaticDefault is the only path from this build's distribution to the updater, and
+			// UpdateSettings below would mask a miswired Run with its own saved file.
+			if _, err := os.Lstat(filepath.Join(statedir.UpdateDir(), "settings.json")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("settings.json before the Run-wired updater check: %v; want absent", err)
+			}
+			d.serve = func(ctx context.Context, _ net.Listener, _ adminapi.Supervisor) error { <-ctx.Done(); return nil }
+			d.failClosed = func(context.Context) error { return nil }
+			d.notifyReady = func() error { return nil }
+			d.runGuard = func(ctx context.Context, _ machineguard.Config) error { <-ctx.Done(); return nil }
+			runCtx, cancelRun := context.WithCancel(context.Background())
+			runDone := make(chan struct{})
+			go func() { defer close(runDone); d.run(runCtx, nil) }()
+			cancelRun()
+			<-runDone // run waited for the updater goroutine, which stores its Deps before running: this State is the Run-wired one
+			raw, err := d.UpdateState(context.Background())
+			var state rootupdate.Status
+			if err != nil || json.Unmarshal(raw, &state) != nil {
+				t.Fatalf("Run-wired updater State: %v (%s)", err, raw)
+			}
+			if state.Automatic != tc.want {
+				t.Fatalf("Run-wired updater State().Automatic = %t, want %t (distribution %q, settings.json absent)", state.Automatic, tc.want, tc.distribution)
+			}
 			if err := d.UpdateSettings(context.Background(), adminapi.UpdateSettingsArgs{LocalTime: "05:00"}); err != nil {
 				t.Fatal(err)
 			}
