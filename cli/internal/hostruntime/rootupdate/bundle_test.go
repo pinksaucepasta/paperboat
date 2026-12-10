@@ -145,3 +145,38 @@ func TestBundleMadeForOtherOSReadsTheExecutableMagic(t *testing.T) {
 		t.Errorf("a missing bundle must be left to the signature checks, got (%q,%v)", made, other)
 	}
 }
+
+// A bundle whose reader is stuck keeps its copy in update/supplied: a second request is refused without touching it,
+// and the reader removes the copy itself once its file system answers.
+func TestApplySuppliedBundleLeavesAStuckReadersCopyAlone(t *testing.T) {
+	h := setup(t, oldVersion)
+	fake := &bundleFake{version: newVersion, artifact: []byte("bundled binary"), signed: []byte("bundled binary")}
+	fake.install(t)
+	answer := make(chan struct{})
+	opened := stallSupplied(t, "read", answer)
+	u := New(h.deps)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if _, err := u.ApplySupplied(ctx, bundlePath(t), false); !errors.Is(err, ErrFileSystemTimeout) {
+		t.Fatalf("err = %v, want %v", err, ErrFileSystemTimeout)
+	}
+	copies := updatePath(suppliedName)
+	before, err := os.ReadDir(copies)
+	if err != nil || len(before) != 1 {
+		t.Fatalf("the stuck reader's copy is not in update/supplied: %v, %v", before, err)
+	}
+	if _, err := u.ApplySupplied(context.Background(), bundlePath(t), false); !errors.Is(err, ErrSuppliedStuck) {
+		t.Fatalf("second request while the reader is blocked: err = %v, want %v", err, ErrSuppliedStuck)
+	}
+	if after, err := os.ReadDir(copies); err != nil || len(after) != 1 || after[0].Name() != before[0].Name() {
+		t.Fatalf("the second request touched the stuck reader's copy: %v, %v", after, err)
+	}
+	close(answer)
+	if err := <-opened; err != nil {
+		t.Fatalf("the bundle did not open: %v", err)
+	}
+	waitReaderDone(t, u)
+	if entries, err := os.ReadDir(copies); err != nil || len(entries) != 0 {
+		t.Fatalf("the reader left its copy: %v, %v", entries, err)
+	}
+}

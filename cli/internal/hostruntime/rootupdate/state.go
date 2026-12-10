@@ -26,6 +26,7 @@ const (
 	deferralName    = "deferral.json"
 	cohortName      = "cohort-id"
 	tufName         = "tuf"
+	suppliedName    = "supplied" // private copies of .pb-update files (stageBundle)
 	maxStateBytes   = 64 << 10
 	maxBadVersions  = 64
 )

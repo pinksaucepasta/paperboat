@@ -3,7 +3,6 @@
 package rootupdate
 
 import (
-	"fmt"
 	"os"
 	"slices"
 	"strconv"
@@ -32,7 +31,7 @@ func checkLocalFileSystem(file *os.File) error {
 
 func localFileSystem(kind uint32) error {
 	if name, remote := remoteFileSystems[kind]; remote {
-		return fmt.Errorf("the file is on a %s file system; copy it to a local disk first", name)
+		return remoteFileSystemError(name)
 	}
 	return nil
 }
@@ -40,26 +39,21 @@ func localFileSystem(kind uint32) error {
 // mountInfoPath is the kernel's list of this process's mounts; tests point it elsewhere.
 var mountInfoPath = "/proc/self/mountinfo"
 
-// checkMount refuses path, before anything opens or stats it, when the mount that holds it is a network or
-// user-served file system: the mount whose mount point is the longest prefix of the path's lexical form (the later
-// of two at one point, which shadows the earlier), with its type from mountinfo. Only procfs is read, so no stalled
-// FUSE daemon or share is asked. A mountinfo that cannot be read refuses nothing: the post-open fstatfs and the
-// update's deadline still apply.
-func checkMount(path string) error {
+// systemMounts lists this process's mounts from mountinfo, in mount order. Only procfs is read, so no mounted file
+// system is asked anything. A mountinfo that cannot be read lists none: the post-open fstatfs and the update's
+// deadline still apply.
+func systemMounts() []mount {
 	info, err := os.ReadFile(mountInfoPath)
 	if err != nil {
 		return nil
 	}
-	if kind := mountType(string(info), path); remoteMountType(kind) {
-		return fmt.Errorf("the file is on a %s file system; copy it to a local disk first", kind)
-	}
-	return nil
+	return parseMountInfo(string(info))
 }
 
-// mountType is the file system type of the mount that holds path in mountinfo ("" when no line does); a malformed
+// parseMountInfo reads each line's mount point (escapes undone) and the type after the "-" separator; a malformed
 // line is skipped.
-func mountType(info, path string) string {
-	best, kind := -1, ""
+func parseMountInfo(info string) []mount {
+	var mounts []mount
 	for _, line := range strings.Split(info, "\n") {
 		// id parent major:minor root mount-point options [optional fields...] - type source super-options
 		fields := strings.Fields(line)
@@ -71,14 +65,12 @@ func mountType(info, path string) string {
 			continue
 		}
 		point, ok := unescapeMountField(fields[4])
-		if !ok || !strings.HasPrefix(point, "/") || len(point) < best {
+		if !ok || !strings.HasPrefix(point, "/") {
 			continue
 		}
-		if point == "/" || path == point || strings.HasPrefix(path, point+"/") {
-			best, kind = len(point), fields[separator+1]
-		}
+		mounts = append(mounts, mount{point: point, kind: fields[separator+1]})
 	}
-	return kind
+	return mounts
 }
 
 // unescapeMountField undoes mountinfo's octal escapes (\040 space, \011 tab, \012 newline, \134 backslash).

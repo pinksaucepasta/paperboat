@@ -39,6 +39,18 @@ func (u *Updater) stageBundle(ctx context.Context, path string, force bool, dir 
 	if err != nil {
 		return candidate{}, ErrNoSource
 	}
+	// A supplied build's custody and deadline (snapshotSupplied) give a private local copy in update/supplied, which
+	// nothing else removes: a reader still stuck after an earlier deadline owns its copy there until it returns. The
+	// import and the checks below read only this copy, never the supplied name.
+	copies := updatePath(suppliedName)
+	if err := ensureStateDir(copies); err != nil {
+		return candidate{}, err
+	}
+	copied, _, err := u.snapshotSupplied(ctx, path, copies, maxBundleBytes)
+	if err != nil {
+		return candidate{}, err
+	}
+	defer os.Remove(copied)
 	state := filepath.Join(updatePath(tufName), "index") // the online index's state: one set of floors
 	// The bundle is unpacked in a private folder of the update state, never beside the binary: the import secures its
 	// destination (0700 on Unix, a SYSTEM-only access list on Windows), which would lock users out of pb's folder.
@@ -49,12 +61,6 @@ func (u *Updater) stageBundle(ctx context.Context, path string, force bool, dir 
 		}
 	}
 	defer os.RemoveAll(unpacked)
-	// A supplied build's custody and deadline (snapshotSupplied): the import and the checks below read only this
-	// private local copy, never the supplied name, so no stalled or swapped file system can reach them.
-	copied, _, err := u.snapshotSupplied(ctx, path, unpacked, maxBundleBytes)
-	if err != nil {
-		return candidate{}, err
-	}
 	verified, err := importBundle(ctx, repository, state, copied, unpacked, u.now())
 	if err != nil {
 		if made, other := bundleMadeForOtherOS(copied, runtime.GOOS); other {

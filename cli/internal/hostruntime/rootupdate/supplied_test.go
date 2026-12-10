@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -294,55 +295,136 @@ func mustReadBad(t *testing.T) Bad {
 	return bad
 }
 
-// An open that never answers (a stalled FUSE or network file system) fails the request with ErrFileSystemTimeout by
-// its deadline, and the update lock is free again. While the abandoned reader is still blocked, a second supplied
-// install is refused at once instead of starting another; once the file system answers, the reader closes its handle,
-// removes its copy and clears the way, and the next install proceeds.
-func TestApplySuppliedGivesUpOnAFileSystemThatDoesNotAnswer(t *testing.T) {
-	h := setup(t, oldVersion)
-	path := suppliedFile(t, "supplied binary")
-	answer, opened := make(chan struct{}), make(chan *os.File, 1)
-	previous := openSuppliedFile
-	t.Cleanup(func() { openSuppliedFile = previous })
+// stallSupplied makes the supplied file's open (stall "open") or its first read during the copy (stall "read") wait
+// until answer is closed, as a stalled FUSE or network file system would. Each real open's file and error are sent
+// on the returned channel.
+func stallSupplied(t *testing.T, stall string, answer chan struct{}) <-chan error {
+	t.Helper()
+	opened := make(chan error, 4)
+	open, read := openSuppliedFile, readSupplied
+	t.Cleanup(func() { openSuppliedFile, readSupplied = open, read })
 	openSuppliedFile = func(path string) (*os.File, error) {
-		<-answer
-		file, err := previous(path)
-		opened <- file
+		if stall == "open" {
+			<-answer
+		}
+		file, err := open(path)
+		opened <- err
+		if err == nil {
+			t.Cleanup(func() {
+				if _, err := file.Stat(); err == nil { // os.ErrClosed on Unix, an invalid handle on Windows
+					t.Error("the supplied file's handle was left open")
+				}
+			})
+		}
 		return file, err
 	}
-	u := New(h.deps)
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	started := time.Now()
-	if _, err := u.ApplySupplied(ctx, path, true); !errors.Is(err, ErrFileSystemTimeout) {
-		t.Fatalf("err = %v, want %v", err, ErrFileSystemTimeout)
+	if stall == "read" {
+		readSupplied = func(file *os.File) io.Reader { return stalledReader{answer: answer, file: file} }
 	}
-	if waited := time.Since(started); waited > 5*time.Second {
-		t.Fatalf("the request took %v past its 200 ms deadline", waited)
-	}
-	if !u.mu.TryLock() {
-		t.Fatal("the update lock is still held after the deadline")
-	}
-	u.mu.Unlock()
-	if _, err := u.ApplySupplied(context.Background(), path, true); !errors.Is(err, ErrSuppliedStuck) {
-		t.Fatalf("second request while the reader is blocked: err = %v, want %v", err, ErrSuppliedStuck)
-	}
-	close(answer)
-	file := <-opened
+	return opened
+}
+
+type stalledReader struct {
+	answer chan struct{}
+	file   *os.File
+}
+
+func (r stalledReader) Read(p []byte) (int, error) {
+	<-r.answer
+	return r.file.Read(p)
+}
+
+// waitReaderDone waits for an abandoned reader to return and clear the bound.
+func waitReaderDone(t *testing.T, u *Updater) {
+	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); u.stuckReader.Load(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the abandoned reader did not finish after its file system answered")
 		}
 	}
-	if _, err := file.Stat(); err == nil { // os.ErrClosed on Unix, an invalid handle on Windows
-		t.Fatalf("the abandoned reader left its handle open: %v", err)
+}
+
+// An open or a read that never answers (a stalled FUSE or network file system) fails the request with
+// ErrFileSystemTimeout by its deadline, and the update lock is free again. While the abandoned reader is still
+// blocked, a second supplied install is refused at once instead of starting another; once the file system answers,
+// the reader closes its handle, removes its copy and clears the way, and the next install proceeds.
+func TestApplySuppliedGivesUpOnAFileSystemThatDoesNotAnswer(t *testing.T) {
+	for _, stall := range []string{"open", "read"} {
+		t.Run(stall, func(t *testing.T) {
+			h := setup(t, oldVersion)
+			path := suppliedFile(t, "supplied binary")
+			answer := make(chan struct{})
+			opened := stallSupplied(t, stall, answer)
+			u := New(h.deps)
+			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+			defer cancel()
+			started := time.Now()
+			if _, err := u.ApplySupplied(ctx, path, true); !errors.Is(err, ErrFileSystemTimeout) {
+				t.Fatalf("err = %v, want %v", err, ErrFileSystemTimeout)
+			}
+			if waited := time.Since(started); waited > 5*time.Second {
+				t.Fatalf("the request took %v past its 200 ms deadline", waited)
+			}
+			if !u.mu.TryLock() {
+				t.Fatal("the update lock is still held after the deadline")
+			}
+			u.mu.Unlock()
+			if _, err := u.ApplySupplied(context.Background(), path, true); !errors.Is(err, ErrSuppliedStuck) {
+				t.Fatalf("second request while the reader is blocked: err = %v, want %v", err, ErrSuppliedStuck)
+			}
+			close(answer)
+			if err := <-opened; err != nil {
+				t.Fatalf("the supplied file did not open: %v", err)
+			}
+			waitReaderDone(t, u)
+			if entries, _ := os.ReadDir(filepath.Dir(h.binary)); len(entries) != 1 {
+				t.Fatalf("the abandoned reader left its copy beside the binary: %v", entries)
+			}
+			if _, err := u.ApplySupplied(context.Background(), path, true); err != nil {
+				t.Fatalf("the next request after the file system answered: %v", err)
+			}
+			if err := <-opened; err != nil {
+				t.Fatalf("the next request's open: %v", err)
+			}
+			h.waitExit()
+		})
 	}
-	if entries, _ := os.ReadDir(filepath.Dir(h.binary)); len(entries) != 1 {
-		t.Fatalf("the abandoned reader left its copy beside the binary: %v", entries)
+}
+
+// A caller that cancels (the admin connection closed) gets the cancel, not ErrFileSystemTimeout: the file system did
+// not miss a deadline.
+func TestApplySuppliedReportsACancelAsACancel(t *testing.T) {
+	h := setup(t, oldVersion)
+	path := suppliedFile(t, "supplied binary")
+	answer := make(chan struct{})
+	stallSupplied(t, "open", answer)
+	u := New(h.deps)
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(100*time.Millisecond, cancel)
+	if _, err := u.ApplySupplied(ctx, path, true); !errors.Is(err, context.Canceled) || errors.Is(err, ErrFileSystemTimeout) {
+		t.Fatalf("err = %v, want %v", err, context.Canceled)
 	}
-	openSuppliedFile = previous
-	if _, err := u.ApplySupplied(context.Background(), path, true); err != nil {
-		t.Fatalf("the next request after the file system answered: %v", err)
+	close(answer)
+	waitReaderDone(t, u)
+}
+
+// A copy handed over after the request's context ended is removed and the request fails on the ended context, so
+// nothing downstream reads the copy with a dead context (a bundle would report "signed proof does not verify").
+func TestDeliveredDropsACopyFinishedAfterTheDeadline(t *testing.T) {
+	copy := filepath.Join(tempDir(t), "copy")
+	if err := os.WriteFile(copy, []byte("copied"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	h.waitExit()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
+	defer cancel()
+	<-ctx.Done()
+	if _, _, err := delivered(ctx, snapshot{path: copy, digest: "x"}); !errors.Is(err, ErrFileSystemTimeout) {
+		t.Fatalf("err = %v, want %v", err, ErrFileSystemTimeout)
+	}
+	if _, err := os.Lstat(copy); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the late copy was kept: %v", err)
+	}
+	if path, _, err := delivered(context.Background(), snapshot{path: copy, digest: "x"}); err != nil || path != copy {
+		t.Fatalf("a copy delivered in time: %q, %v", path, err)
+	}
 }

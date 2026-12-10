@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -18,8 +19,12 @@ var (
 	ErrSuppliedStuck = errors.New("an earlier pb update --from is still waiting for its file's file system; copy the file to a local disk and run the command again once that file system answers, or restart the Paperboat service")
 )
 
-// openSuppliedFile is openSupplied; tests replace it.
-var openSuppliedFile = openSupplied
+// openSuppliedFile is openSupplied and readSupplied what the copy reads the opened file through; tests replace them
+// to stall an open or a read.
+var (
+	openSuppliedFile = openSupplied
+	readSupplied     = func(file *os.File) io.Reader { return file }
+)
 
 // snapshot is what copySupplied made: a private copy of the supplied file and its digest, or why it could not.
 type snapshot struct {
@@ -37,7 +42,8 @@ const (
 // snapshotSupplied copies the supplied file at path into a new file in dir (copySupplied: the custody-checked
 // handle, a regular file of 1 byte to limit) before ctx's deadline; everything after works on that local copy. The
 // open, the checks and every read run in one worker goroutine, because Go cannot cancel an open or read blocked in a
-// FUSE or network file system. On the deadline the update returns ErrFileSystemTimeout and its lock is released; the
+// FUSE or network file system. On the deadline the update returns ErrFileSystemTimeout (on a cancel, the context's
+// error) and its lock is released; the
 // worker holds only its own handle and copy, which it closes and removes when the file system finally answers. Until
 // then u.stuckReader refuses further supplied installs (ErrSuppliedStuck): at most one abandoned worker.
 func (u *Updater) snapshotSupplied(ctx context.Context, path, dir string, limit int64) (string, string, error) {
@@ -60,15 +66,36 @@ func (u *Updater) snapshotSupplied(ctx context.Context, path, dir string, limit 
 	select {
 	case result := <-done:
 		u.stuckReader.Store(false)
-		return result.path, result.digest, result.err
+		return delivered(ctx, result)
 	case <-ctx.Done():
 		if state.CompareAndSwap(copyRunning, copyAbandoned) {
-			return "", "", ErrFileSystemTimeout
+			return "", "", endedError(ctx)
 		}
 		result := <-done // delivered just now: the file system did answer
 		u.stuckReader.Store(false)
-		return result.path, result.digest, result.err
+		return delivered(ctx, result)
 	}
+}
+
+// delivered hands over a finished copy unless the request ended meanwhile: a copy completed at the deadline is
+// removed, not passed on to checks that would fail on the ended context with a misleading reason.
+func delivered(ctx context.Context, result snapshot) (string, string, error) {
+	if ctx.Err() != nil {
+		if result.err == nil {
+			os.Remove(result.path)
+		}
+		return "", "", endedError(ctx)
+	}
+	return result.path, result.digest, result.err
+}
+
+// endedError: the update's deadline passing is the file system not answering (ErrFileSystemTimeout); a cancel is the
+// caller's own and is returned as is.
+func endedError(ctx context.Context) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return ErrFileSystemTimeout
+	}
+	return ctx.Err()
 }
 
 // copySupplied copies the file at path into a staging file in dir from the one handle it checked.
@@ -88,7 +115,7 @@ func copySupplied(ctx context.Context, path, dir string, limit int64) (string, s
 	if !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > limit {
 		return "", "", fmt.Errorf("%w: it is not a regular file of 1 byte to %d MiB", ErrInvalidSupplied, limit>>20)
 	}
-	staged, _, digest, err := writeTemp(dir, stagePattern, contextReader{ctx: ctx, reader: file}, limit)
+	staged, _, digest, err := writeTemp(dir, stagePattern, contextReader{ctx: ctx, reader: readSupplied(file)}, limit)
 	switch {
 	case ctx.Err() != nil && err != nil:
 		return "", "", ctx.Err()

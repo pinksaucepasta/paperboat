@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -98,25 +99,98 @@ func TestApplySuppliedRefusesALinkAndAPipe(t *testing.T) {
 	h.refuse(pipe, true, ErrInvalidSupplied)
 }
 
-// A link above the file that an untrusted account owns is refused before the path is resolved; a path without one,
-// or whose links are all trusted, passes.
-func TestCheckLinkOwnersRefusesAnUntrustedLink(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("runs as root: root-owned system links (macOS /var) would count as untrusted")
-	}
-	real := t.TempDir()
-	link := filepath.Join(t.TempDir(), "link")
+// A link above the file that an untrusted account owns is refused as the walk reaches it; a path without one, or
+// whose links are all trusted, passes.
+func TestWalkTrustedRefusesAnUntrustedLink(t *testing.T) {
+	testRoot(t) // user mode: folders the test user owns are trusted
+	real := tempDir(t)
+	link := filepath.Join(tempDir(t), "link")
 	if err := os.Symlink(real, link); err != nil {
 		t.Fatal(err)
 	}
-	notMe := func(uid uint32) bool { return uid != uint32(os.Getuid()) }
-	if err := checkLinkOwners(link, notMe); err == nil {
+	me := uint32(os.Getuid())
+	notMe := func(uid uint32) bool { return uid != me }
+	if _, err := walkTrusted(link, nil, notMe); err == nil {
 		t.Fatal("a link owned by an untrusted account was accepted")
 	}
-	if err := checkLinkOwners(real, notMe); err != nil {
+	if _, err := walkTrusted(real, nil, notMe); err != nil {
 		t.Fatalf("a path without an untrusted link: %v", err)
 	}
-	if err := checkLinkOwners(link, func(uint32) bool { return true }); err != nil {
-		t.Fatalf("a trusted link: %v", err)
+	if got, err := walkTrusted(link, nil, func(uint32) bool { return true }); err != nil || filepath.Base(got) != filepath.Base(real) {
+		t.Fatalf("a trusted link resolves to %q, %v", got, err)
+	}
+}
+
+// recordLstat records every path the custody walk looks at.
+func recordLstat(t *testing.T) *[]string {
+	t.Helper()
+	var seen []string
+	previous := lstat
+	t.Cleanup(func() { lstat = previous })
+	lstat = func(path string) (os.FileInfo, error) {
+		seen = append(seen, path)
+		return os.Lstat(path)
+	}
+	return &seen
+}
+
+// The walk goes from / down and stops at the first folder it does not trust, so nothing below it (another account's
+// folder, link target or mount point, whose FUSE daemon may never answer) is looked at: directly, and through a
+// trusted link that leads there.
+func TestOpenSuppliedNeverLooksBelowAnUntrustedFolder(t *testing.T) {
+	testRoot(t)
+	base := tempDir(t)
+	open := filepath.Join(base, "open")
+	if err := os.MkdirAll(filepath.Join(open, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(open, "sub", "pb"), []byte("supplied binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(open, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(open, link); err != nil {
+		t.Fatal(err)
+	}
+	seen := recordLstat(t)
+	for _, path := range []string{filepath.Join(open, "sub", "pb"), filepath.Join(link, "sub", "pb")} {
+		*seen = nil
+		if file, err := openSupplied(path); err == nil {
+			file.Close()
+			t.Fatalf("%s: opened below a folder others can write", path)
+		}
+		for _, looked := range *seen {
+			if strings.HasPrefix(looked, open+string(filepath.Separator)) {
+				t.Fatalf("%s: looked at %s below the untrusted folder (all: %v)", path, looked, *seen)
+			}
+		}
+	}
+}
+
+// A network or user-served mount on the way is refused before its folder is looked at, also when a local file
+// system is mounted below it; one hidden by a later mount at the same point is not.
+func TestWalkTrustedRefusesARemoteMountOnTheWay(t *testing.T) {
+	testRoot(t)
+	base, err := filepath.EvalSymlinks(tempDir(t)) // mount points are resolved paths (macOS /var is a link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fuse, nested := filepath.Join(base, "a"), filepath.Join(base, "a", "b")
+	if err := os.MkdirAll(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	seen := recordLstat(t)
+	if _, err := walkTrusted(nested, []mount{{base, "ext4"}, {fuse, "fuse.sshfs"}, {nested, "ext4"}}, func(uint32) bool { return true }); err == nil || !strings.Contains(err.Error(), "copy it to a local disk") {
+		t.Fatalf("a local mount inside a FUSE mount: err = %v", err)
+	}
+	for _, looked := range *seen {
+		if looked == fuse || strings.HasPrefix(looked, fuse+string(filepath.Separator)) {
+			t.Fatalf("looked at %s on the FUSE mount", looked)
+		}
+	}
+	if _, err := walkTrusted(nested, []mount{{fuse, "fuse"}, {fuse, "ext4"}}, func(uint32) bool { return true }); err != nil {
+		t.Fatalf("a FUSE mount hidden by a later local mount at the same point: %v", err)
 	}
 }
