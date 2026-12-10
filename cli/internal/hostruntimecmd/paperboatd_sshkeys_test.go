@@ -7,8 +7,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
-	"os/user"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -185,23 +185,37 @@ func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
 // for an administrator again.
 func TestPaperboatdSetUserAndUninstallForgetTheOwner(t *testing.T) {
 	ca := testSSHCA(t)
-	for _, op := range []string{"set-user", "uninstall"} {
+	for _, op := range []string{"set-user", "set-user whose record write fails", "uninstall"} {
 		t.Run(op, func(t *testing.T) {
 			d, platform := sshKeysTestPaperboatd(t)
 			bindTestOwner(t, d, "owner")
 			if err := d.SSHAuthorizedKeys(t.Context(), ownedSet("owner", "m1", 1, 1, []string{ca}, nil)); err != nil {
 				t.Fatal(err)
 			}
-			account, err := user.Current()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if op == "set-user" {
-				// Without root the install record cannot be written: the owner must be gone before that step anyway.
-				name := account.Username[strings.LastIndex(account.Username, `\`)+1:] // Windows: DOMAIN\name
-				_ = d.SetUser(t.Context(), adminapi.SetUserArgs{User: name})
-			} else if err := d.Uninstall(t.Context()); err != nil {
-				t.Fatal(err)
+			if op == "uninstall" {
+				if err := d.Uninstall(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				// The record write is the test's (root or not, it runs the same): when it happens the old owner's CAs
+				// and pin are already gone; when it fails they stay gone (fail closed: nobody is trusted).
+				var writes []string
+				d.writeInstall = func(next statedir.Install) error {
+					_, pinErr := statedir.ReadRootFile(caSetAppliedFile(), 4<<10)
+					writes = append(writes, fmt.Sprintf("%s keys=%v pin=%v", next.LoginUser, platform.keys != nil, !errors.Is(pinErr, os.ErrNotExist)))
+					if op == "set-user whose record write fails" {
+						return errors.New("no space left on device")
+					}
+					return nil
+				}
+				name := otherLoginUserForTest(t)
+				err := d.SetUser(t.Context(), adminapi.SetUserArgs{User: name})
+				if (err != nil) != (op == "set-user whose record write fails") {
+					t.Fatalf("%s: %v", op, err)
+				}
+				if len(writes) != 1 || !strings.HasSuffix(writes[0], " keys=false pin=false") {
+					t.Fatalf("%s: the record was written with %q", op, writes)
+				}
 			}
 			if platform.keys != nil {
 				t.Fatalf("%s kept the CAs %v", op, platform.keys)
