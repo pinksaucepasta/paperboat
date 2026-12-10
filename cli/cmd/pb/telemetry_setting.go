@@ -1,12 +1,29 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
+
+// telemetryNotifyTimeout bounds telling the daemon. Best effort: the choice is saved, a daemon that is not
+// running reads it at its next start, and a running one re-reads it on its next 30 s sampler tick anyway.
+const telemetryNotifyTimeout = 2 * time.Second
+
+func notifyDaemonTelemetry(ctx context.Context) {
+	paths, err := hostDependenciesOf(ctx).daemonPaths()
+	if err != nil {
+		return
+	}
+	if client, err := localapi.NewClient(paths.SocketPath, telemetryNotifyTimeout); err == nil {
+		_ = client.RefreshTelemetry(ctx)
+	}
+}
 
 // telemetryLine is the line `pb status` and `pb doctor` print about automatic crash reports and
 // anonymous failure counts.
@@ -37,8 +54,7 @@ func writeDoctorTelemetry(output io.Writer) {
 	}
 }
 
-// configSetTelemetry stores on, off or default. The daemon reads it when it starts, so the change
-// reaches it on its next restart.
+// configSetTelemetry stores on, off or default; notifyDaemonTelemetry then applies it to the running daemon.
 func configSetTelemetry(cfg *config.Config, value string) error {
 	switch value {
 	case "on", "off":

@@ -355,3 +355,37 @@ func TestWindowsLocalAPIPipeHandsOffReports(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// pb config set telemetry reaches the running daemon's reporter over the named pipe, both ways.
+func TestWindowsClientRefreshTelemetryFlipsTheRunningReporter(t *testing.T) {
+	reporter, set := daemonReporter(t)
+	ownerSID, pipe := testCurrentSID(t), testPipePath(t)
+	server, err := NewServer(ServerConfig{
+		SocketPath: pipe, OwnerSID: ownerSID,
+		Source:    windowsSnapshotSource(func(context.Context) (Snapshot, error) { return windowsValidSnapshot(1), nil }),
+		Authorize: func(peer Peer) bool { return peer.SID == ownerSID },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- server.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	client, err := waitForWindowsClient(pipe, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		value string
+		want  bool
+	}{{"off", false}, {"on", true}} {
+		set(step.value)
+		if err := client.RefreshTelemetry(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if reporter.Enabled() != step.want {
+			t.Fatalf("after %q: enabled=%v, want %v", step.value, reporter.Enabled(), step.want)
+		}
+	}
+}

@@ -319,6 +319,10 @@ func (s *Server) handler() http.Handler {
 			s.refreshInventory(writer, request, requestID, peer)
 			return
 		}
+		if request.URL.Path == "/v1/telemetry/refresh" {
+			s.refreshTelemetry(writer, request, requestID, peer)
+			return
+		}
 		if request.URL.Path == "/v1/watch" {
 			s.watch(writer, request, requestID)
 			return
