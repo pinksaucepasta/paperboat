@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 )
 
@@ -29,7 +30,8 @@ import (
 var ErrLoginUserGone = errors.New("the recorded login user no longer exists")
 
 // CleanUserHome removes what pb created in the calling account's home: the shell hook line (envhook), the SSH config
-// include and pb's managed identity and certificates (managedssh), and the Inbox only when it holds no user file
+// include and pb's managed identity and certificates (managedssh), the local root the machine guard put in the
+// account's browser certificate stores (Linux NSS: Chrome, Firefox), and the Inbox only when it holds no user file
 // (inbox.Settle). It runs as the login user and refuses to run for another account's home. Nothing follows a link:
 // each helper checks the file it edits (owner = the home's owner, no symlink).
 func CleanUserHome() error {
@@ -57,9 +59,18 @@ func CleanUserHome() error {
 	if err := errors.Join(managedssh.UninstallManagedIdentityPublicKey(home, uint32(euid)), managedssh.UninstallManagedCertificates(home, uint32(euid))); err != nil {
 		result = errors.Join(result, fmt.Errorf("SSH identity: %w", err))
 	}
+	// Bounded below cleanHomeAsLoginUser's 30 s for this process; each NSS write needs 10 s of it (nssWriteBudget).
+	trustCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	if err := cleanupBrowserTrust(trustCtx); err != nil {
+		result = errors.Join(result, fmt.Errorf("browser certificate trust: %w", err))
+	}
 	inbox.Settle([]string{filepath.Join(home, "Paperboat", "Inbox")}) // a non-empty Inbox stays: it holds received files
 	return result
 }
+
+// cleanupBrowserTrust is machineguard.CleanupUserTrust (only Linux has per-account stores); tests replace it.
+var cleanupBrowserTrust = machineguard.CleanupUserTrust
 
 // loginIdentity is the login user as the account database knows it now: uid and gid from the root-owned record,
 // supplementary groups and the shell from the database.

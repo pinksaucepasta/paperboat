@@ -11,17 +11,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func cleanupHistoricalTrust(ctx context.Context, cfg Config) error {
-	roots, err := uninstallRoots(cfg.StateDir)
-	if err != nil {
-		return err
-	}
-	if err := cleanupWindowsOwnedTrust(ctx, roots); err != nil {
-		return err
-	}
-	return removeBrowserDomainSelection(cfg.StateDir)
-}
-
 func cleanupWindowsOwnedTrust(ctx context.Context, roots []ownedRoot) error {
 	for _, root := range roots {
 		if err := ctx.Err(); err != nil {

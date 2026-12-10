@@ -78,8 +78,10 @@ type paperboatd struct {
 	held     int // >0: an admin operation holds the host child stopped
 	// paused: the host child is down on purpose (rootupdate Deps.Paused). Set before an admin operation stops it,
 	// cleared only when the next host child reports ready or ends by itself, so the gap never counts as a failure.
-	paused     bool
-	retired    bool // uninstall: stop both children and never start them again
+	paused  bool
+	retired bool // uninstall: stop both children and never start them again
+	// stopGuard ends the in-process machine guard and waits for it (uninstall: machineguard.Purge needs it stopped).
+	stopGuard  func()
 	enrollment []byte
 	wake       chan struct{}
 
@@ -400,15 +402,20 @@ func (d *paperboatd) UpdateState(ctx context.Context) (json.RawMessage, error) {
 	return rootupdate.State()
 }
 
-// Uninstall only stops both children and stops restarting them, then answers; the root CLI removes the unit, the
-// binary and the state (AMENDMENT 1 D15). In user mode (a container run with --user) the daemon's uid is admin.
+// Uninstall only stops both children and the machine guard and stops restarting them, then answers; the root CLI
+// purges the guard's rules and trust and removes the unit, the binary and the state (AMENDMENT 1 D15). In user mode
+// (a container run with --user) the daemon's uid is admin.
 func (d *paperboatd) Uninstall(ctx context.Context) error {
 	d.mu.Lock()
 	d.retired = true
+	stopGuard := d.stopGuard
 	d.mu.Unlock()
 	err := errors.Join(d.stopHost(ctx), d.platform.StopSessions(ctx, d.current()), d.forgetOwner(ctx))
 	if d.platform.Root() {
 		err = errors.Join(err, d.removeRecipe(ctx)) // no machine-wide recipe ENV outlives the install
+	}
+	if stopGuard != nil {
+		stopGuard() // after the children that use it; machineguard.Purge refuses while it serves
 	}
 	return err
 }
@@ -806,7 +813,15 @@ func (d *paperboatd) startInOrder(ctx context.Context, start func(string, func(c
 		if err := d.notifyReady(); err != nil {
 			fmt.Fprintln(d.stderr, "paperboatd: telling systemd the service started failed:", err)
 		}
-		start("machine guard", d.runMachineGuard)
+		guardCtx, endGuard := context.WithCancel(ctx)
+		guardDone := make(chan struct{})
+		d.mu.Lock()
+		d.stopGuard = func() { endGuard(); <-guardDone }
+		d.mu.Unlock()
+		start("machine guard", func(context.Context) error {
+			defer close(guardDone)
+			return d.runMachineGuard(guardCtx)
+		})
 	}
 	if d.started != nil {
 		d.started(ctx)

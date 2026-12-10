@@ -21,8 +21,8 @@ import (
 
 // Purge removes what the machine guard leaves after paperboatd (which runs it in-process, RunInProcess) stopped:
 // owned loopback aliases, the proxy setting it replaced, owned keychain trust, the PF anchor, the control socket
-// directory and its state. `pb uninstall` calls it once paperboatd is down. The guard has no launch job, helper
-// or account of its own.
+// directory and its state. `pb uninstall` calls it once paperboatd stopped the guard (OpUninstall) or is down,
+// before removing the install. The guard has no launch job, helper or account of its own.
 func Purge(ctx context.Context) error {
 	if err := requirePrivilege(); err != nil {
 		return err

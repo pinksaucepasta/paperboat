@@ -85,3 +85,39 @@ func TestPaperboatdStartsNoGuardWhenNotRoot(t *testing.T) {
 		t.Fatalf("a non-root paperboatd ran %q", calls)
 	}
 }
+
+// OpUninstall stops the in-process machine guard (after the children that use it) and answers only once it is
+// down: the root CLI's machineguard.Purge then removes its rules, trust and state, and refuses while a guard serves.
+func TestUninstallStopsTheMachineGuardBeforeAnswering(t *testing.T) {
+	platform := &fakePlatform{root: true}
+	d := testPaperboatd(t, platform)
+	d.failClosed = func(context.Context) error { return nil }
+	d.notifyReady = func() error { return nil }
+	d.runGuard = func(ctx context.Context, _ machineguard.Config) error {
+		<-ctx.Done()
+		platform.record("guard stopped")
+		return nil
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var background sync.WaitGroup
+	start := func(_ string, fn func(context.Context) error) {
+		background.Add(1)
+		go func() { defer background.Done(); _ = fn(ctx) }()
+	}
+	hostDone := d.startInOrder(ctx, start)
+	waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
+	if err := d.Uninstall(ctx); err != nil {
+		t.Fatal(err)
+	}
+	calls, _, _ := platform.snapshot()
+	if stopped := slices.Index(calls, "guard stopped"); stopped < 0 || stopped < slices.Index(calls, "stop-sessions") {
+		t.Fatalf("uninstall answered before the guard stopped after the children: %q", calls)
+	}
+	if err := d.Uninstall(ctx); err != nil { // a retried uninstall finds the guard already down
+		t.Fatal(err)
+	}
+	cancel()
+	<-hostDone
+	background.Wait()
+}

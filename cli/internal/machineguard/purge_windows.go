@@ -25,8 +25,8 @@ const windowsLocalRootSubject = "Paperboat Local Root CA"
 
 // Purge removes what the machine guard leaves after paperboatd (which runs it in-process as SYSTEM, RunInProcess)
 // stopped: owned LocalMachine trust, the local access domain selection, the persistent WFP protection and its
-// state. `pb uninstall` calls it once the Paperboat service is down. The guard has no task, service or payload of
-// its own. Every step runs; failures are joined.
+// state. `pb uninstall` calls it once the service stopped the guard (OpUninstall) or is down, before removing the
+// install. The guard has no task, service or payload of its own. Every step runs; failures are joined.
 func Purge(ctx context.Context) error {
 	if !elevation.IsCurrentProcessElevated() {
 		return errors.New("removing the machine guard requires an elevated administrator")

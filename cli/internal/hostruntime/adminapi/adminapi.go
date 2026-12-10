@@ -40,7 +40,7 @@ const (
 	OpUpdateFrom        Op = "update-from"         // install a release file an administrator names (rootupdate verifies it)
 	OpTrust             Op = "trust"               // re-run the machine guard's browser certificate trust (its own domain; no args)
 	// Administrator (root; SYSTEM or an elevated Administrators member on Windows) only.
-	OpUninstall    Op = "uninstall"     // stop both children and stop restarting them, then answer; the root CLI then runs hostinstall.Uninstall
+	OpUninstall    Op = "uninstall"     // stop both children and the machine guard, then answer; the root CLI then purges the guard and runs hostinstall.Uninstall
 	OpSetUser      Op = "set-user"      // change the login user: stop children, chown user/, record, start
 	OpRecipeBind   Op = "recipe-bind"   // write root/recipe-binding.json from a pbr_ token and enroll
 	OpRecipeRemove Op = "recipe-remove" // remove the binding and the machine-wide ENV it applied

@@ -15,8 +15,9 @@ import (
 
 // Purge removes what the machine guard leaves on the machine after paperboatd (which runs it in-process,
 // RunInProcess) stopped: its owned browser trust, the local access domain selection, the default-deny nft table,
-// the control socket directory and its state. `pb uninstall` calls it once paperboatd is down. There are no guard
-// units to stop: the guard has no service of its own.
+// the control socket directory and its state. `pb uninstall` calls it once paperboatd stopped the guard
+// (OpUninstall) or is down, before removing the install. There are no guard units to stop: the guard has no service
+// of its own.
 func Purge(ctx context.Context) error {
 	if err := requirePrivilege(); err != nil {
 		return err
