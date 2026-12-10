@@ -123,6 +123,7 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 		return err
 	}
 	install.OwnerAccountID, install.OwnerEmail = owner.AccountID, owner.Email
+	since := time.Now() // a heartbeat receipt from an earlier enrollment is older
 	installing := newPairStep(stderr, "Installing the Paperboat service...")
 	installing.spin()
 	err = windowsInstallService(ctx, install)
@@ -137,7 +138,7 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 	}
 	enrolling := newPairStep(stderr, "Enrolling this machine...")
 	enrolling.spin()
-	identity, err := waitWindowsEnrolled(ctx, statedir.RuntimeDir(), windowsEnrollWait, time.Second)
+	identity, err := waitWindowsEnrolled(ctx, statedir.RuntimeDir(), since, windowsEnrollWait, time.Second)
 	enrolling.end(err == nil)
 	if err != nil {
 		return err
@@ -153,20 +154,32 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 	return reportPairEnvironment(stdout, environmentErr, ready)
 }
 
-// waitWindowsEnrolled polls the host child's runtime identity until it exists (the host child enrolled) or the wait
+// waitWindowsEnrolled polls the host child's runtime identity until it exists (the host child enrolled) and, for a
+// machine, until the server accepted a runtime observation after since, which marks it online there; or until the wait
 // ends. It only reads.
-func waitWindowsEnrolled(ctx context.Context, stateRoot string, limit, interval time.Duration) (enrollment.RuntimeIdentity, error) {
+func waitWindowsEnrolled(ctx context.Context, stateRoot string, since time.Time, limit, interval time.Duration) (enrollment.RuntimeIdentity, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var last error
+	enrolled := false
 	for {
 		identity, err := windowsLoadIdentity(stateRoot, time.Now().UTC())
 		if err == nil {
-			return identity, nil
+			enrolled = true
+			online := identity.MachineID == ""
+			if !online {
+				online, err = hostruntime.ServerHeartbeatAcceptedSince(stateRoot, since)
+			}
+			if err == nil && online {
+				return identity, nil
+			}
 		}
 		last = err
 		select {
 		case <-ctx.Done():
+			if enrolled {
+				return enrollment.RuntimeIdentity{}, fmt.Errorf("this machine enrolled, but the Paperboat server has not seen it online within %s. Check its network and run pb doctor: %w", limit, errors.Join(last, ctx.Err()))
+			}
 			return enrollment.RuntimeIdentity{}, fmt.Errorf("Paperboat was installed, but this machine did not finish enrolling within %s. Run pb doctor: %w", limit, last)
 		case <-time.After(interval):
 		}
