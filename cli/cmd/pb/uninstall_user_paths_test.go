@@ -67,6 +67,10 @@ func TestUninstallRemovesTheDaemonRuntimeRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The login user's local API creates its state root; root never creates inside user/, so as root the test makes it.
+	if err := os.MkdirAll(located.StateRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	for _, path := range []string{located.StateRoot, located.SocketPath} {
 		if !strings.HasPrefix(path, statedir.Base()+string(filepath.Separator)) && !strings.HasPrefix(path, statedir.RunDir()+string(filepath.Separator)) {
 			t.Fatalf("the local API keeps %s outside statedir, which uninstall would leave behind", path)

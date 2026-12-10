@@ -13,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/spf13/cobra"
 )
 
@@ -28,7 +29,14 @@ func uninstallRecordCommand(t *testing.T, configPath string) *cobra.Command {
 // computer that was never added makes no call.
 func TestUninstallDisconnectsOwnMachineRecord(t *testing.T) {
 	dir := t.TempDir()
+	// Root never takes a state location from the environment (statedir.UserOverride): it reads statedir's own
+	// runtime root, so that is moved into the test's directory too, and the record is saved where pb reads it.
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", filepath.Join(dir, "identity"))
+	t.Cleanup(statedir.SetBaseForTest(filepath.Join(dir, "base"), filepath.Join(dir, "run")))
+	stateRoot, err := runtimeStateRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
 	var disconnects atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
@@ -49,7 +57,7 @@ func TestUninstallDisconnectsOwnMachineRecord(t *testing.T) {
 	if err := disconnectOwnMachine(actionContext(c, nil)); err != nil || disconnects.Load() != 0 {
 		t.Fatalf("never added: err=%v disconnects=%d", err, disconnects.Load())
 	}
-	store, err := identity.Open(identity.Config{StateRoot: filepath.Join(dir, "identity")})
+	store, err := identity.Open(identity.Config{StateRoot: stateRoot})
 	if err != nil {
 		t.Fatal(err)
 	}
