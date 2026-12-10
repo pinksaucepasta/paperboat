@@ -12,16 +12,22 @@ import (
 )
 
 // supervisorPipe is fd 3 when paperboatd passed one (a pipe or socket); nil otherwise.
-func supervisorPipe() *os.File {
+func supervisorPipe() *os.File { return supervisorFile(3) }
+
+func supervisorFile(fd int) *os.File {
 	var stat syscall.Stat_t
-	if err := syscall.Fstat(3, &stat); err != nil {
+	if err := syscall.Fstat(fd, &stat); err != nil {
 		return nil
 	}
 	if kind := stat.Mode & syscall.S_IFMT; kind != syscall.S_IFIFO && kind != syscall.S_IFSOCK {
 		return nil
 	}
-	syscall.CloseOnExec(3) // the worker and terminals never inherit it
-	return os.NewFile(3, "paperboat-supervisor")
+	syscall.CloseOnExec(fd) // the worker and terminals never inherit it
+	// exec hands it over blocking; non-blocking makes os.NewFile pollable, so Close ends runSupervisorPipe's read.
+	if err := syscall.SetNonblock(fd, true); err != nil {
+		return nil
+	}
+	return os.NewFile(uintptr(fd), "paperboat-supervisor")
 }
 
 func dialWorkSocket(ctx context.Context, address string) (net.Conn, error) {
