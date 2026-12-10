@@ -81,6 +81,9 @@ func (p *windowsPlatform) started(_ context.Context, _ statedir.Install) []byte 
 
 func (p *windowsPlatform) containerMode() bool { return false }
 
+// RunPaperboatd finds the hooks by a type assertion: a signature drift would silently drop the enrollment.
+var _ platformHooks = (*windowsPlatform)(nil)
+
 // openPaperboatdLog is root\logs\paperboatd.log, cut when it passes 4 MiB. It is opened before PrepareDirs, so it
 // is used only when root\logs already is a plain directory SYSTEM or Administrators own (the installer made it).
 func openPaperboatdLog() (io.Writer, func()) {
