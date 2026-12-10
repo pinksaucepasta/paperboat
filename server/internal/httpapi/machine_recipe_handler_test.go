@@ -126,6 +126,10 @@ func TestMachineRecipeAnswersOnlyTheProvingMachine(t *testing.T) {
 	if len(stub.asked) != 2 || stub.asked[0] != "m1" || stub.asked[1] != "m2" {
 		t.Fatalf("asked %v", stub.asked)
 	}
+	// A body field is ignored (receivers ignore unknown fields): the machine still comes from the proof only.
+	if w = serve(machineRecipeRequest("m1", `{"machine_id":"m2"}`, nil)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"token_id":"tok1"`) || strings.Contains(w.Body.String(), "tok2") {
+		t.Fatalf("body with a field: %d %s", w.Code, w.Body)
+	}
 
 	for _, tc := range []struct {
 		name   string
@@ -150,7 +154,6 @@ func TestMachineRecipeAnswersOnlyTheProvingMachine(t *testing.T) {
 		{"not a recipe machine", machineRecipeRequest("m3", "{}", nil), http.StatusNotFound, "not_recipe_machine"},
 		{"revoked recipe", machineRecipeRequest("m4", "{}", nil), http.StatusNotFound, "recipe_revoked"},
 		{"store failure", machineRecipeRequest("m5", "{}", nil), http.StatusInternalServerError, "internal_error"},
-		{"body with a field", machineRecipeRequest("m1", `{"machine_id":"m2"}`, nil), http.StatusBadRequest, "invalid_request"},
 		{"two bodies", machineRecipeRequest("m1", `{}{}`, nil), http.StatusBadRequest, "invalid_request"},
 		{"empty body", machineRecipeRequest("m1", ``, nil), http.StatusBadRequest, "invalid_request"},
 		{"body over 256 KiB", machineRecipeRequest("m1", `{"x":"`+strings.Repeat("a", 256<<10)+`"}`, nil), http.StatusBadRequest, "invalid_request"},
