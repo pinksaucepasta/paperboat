@@ -13,9 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowstest"
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 )
@@ -26,7 +28,10 @@ type installFakes struct {
 	sshdRemovals int // PaperboatSshd service removals
 }
 
-// sandboxInstall points InstallService at scratch Program Files and ProgramData folders and a service name of its
+// sandboxSerial gives each sandbox its own service names: a deleted service's name may stay taken for a while.
+var sandboxSerial int
+
+// sandboxInstall points InstallService at scratch Program Files and ProgramData folders and service names of its
 // own, and replaces the steps that would start a real paperboatd or provision OpenSSH: PaperboatSshd's setup
 // succeeds, a start of Paperboat is counted, and Paperboat is ready. The real SCM registers the test's service.
 func sandboxInstall(t *testing.T) (*mgr.Mgr, *installFakes) {
@@ -39,14 +44,16 @@ func sandboxInstall(t *testing.T) (*mgr.Mgr, *installFakes) {
 	windowstest.OwnNewObjectsAsAdministrators(t)
 	scratch := t.TempDir()
 	t.Cleanup(statedir.SetBaseForTest(filepath.Join(scratch, "ProgramData", "Paperboat"), filepath.Join(scratch, "run")))
-	programFiles, name, start := windowsProgramFiles, paperboatServiceName, startPaperboat
+	programFiles, name, sshdName, start := windowsProgramFiles, paperboatServiceName, sshdServiceName, startPaperboat
 	ready, setup, remove := waitPaperboatReady, setupSSHD, removeSSHDService
 	t.Cleanup(func() {
-		windowsProgramFiles, paperboatServiceName, startPaperboat = programFiles, name, start
+		windowsProgramFiles, paperboatServiceName, sshdServiceName, startPaperboat = programFiles, name, sshdName, start
 		waitPaperboatReady, setupSSHD, removeSSHDService = ready, setup, remove
 	})
 	windowsProgramFiles = func() (string, error) { return filepath.Join(scratch, "Program Files"), nil }
-	paperboatServiceName = fmt.Sprintf("PaperboatInstallTest%d", os.Getpid())
+	sandboxSerial++
+	paperboatServiceName = fmt.Sprintf("PaperboatInstallTest%d-%d", os.Getpid(), sandboxSerial)
+	sshdServiceName = fmt.Sprintf("PaperboatSshdInstallTest%d-%d", os.Getpid(), sandboxSerial)
 	fakes := &installFakes{}
 	startPaperboat = func(context.Context, *mgr.Mgr, string) error { fakes.started++; return nil }
 	waitPaperboatReady = func(context.Context, time.Duration) error { return nil }
@@ -60,14 +67,16 @@ func sandboxInstall(t *testing.T) (*mgr.Mgr, *installFakes) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = manager.Disconnect() })
-	serviceName := paperboatServiceName
+	names := []string{paperboatServiceName, sshdServiceName}
 	t.Cleanup(func() {
-		if service, err := manager.OpenService(serviceName); err == nil {
-			if status, err := service.Control(svc.Stop); err == nil && status.State != svc.Stopped {
-				waitServiceState(t, service, svc.Stopped)
+		for _, name := range names {
+			if service, err := manager.OpenService(name); err == nil {
+				if status, err := service.Control(svc.Stop); err == nil && status.State != svc.Stopped {
+					waitServiceState(t, service, svc.Stopped)
+				}
+				_ = service.Delete()
+				_ = service.Close()
 			}
-			_ = service.Delete()
-			_ = service.Close()
 		}
 	})
 	return manager, fakes
@@ -81,7 +90,7 @@ func sandboxRequest() InstallRequest {
 func requireServiceGone(t *testing.T, manager *mgr.Mgr, name string) {
 	t.Helper()
 	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-		if _, found, err := windowsServiceRegistration(manager, name); err == nil && !found {
+		if _, found, err := readWindowsService(manager, name); err == nil && !found {
 			return
 		}
 	}
@@ -116,10 +125,10 @@ func TestFailedFirstWindowsInstallRemovesWhatItCreated(t *testing.T) {
 	requireServiceGone(t, manager, paperboatServiceName)
 }
 
-// A reinstall whose new Paperboat never becomes ready puts the previous pb.exe, install record and service
-// registration back and starts the previous service, which it had stopped, again on its own image.
-func TestFailedWindowsReinstallRestoresThePreviousServiceAndImage(t *testing.T) {
-	manager, fakes := sandboxInstall(t)
+// installPreviousPaperboat puts a previous installation in the sandbox: a pb.exe that runs as the test service, an
+// install record for another login user, and the Paperboat service on manual start, running that pb.exe.
+func installPreviousPaperboat(t *testing.T, manager *mgr.Mgr) (service *mgr.Service, image []byte, record statedir.Install) {
+	t.Helper()
 	binary := WindowsBinaryPath()
 	if err := prepareWindowsBinaryDir(); err != nil {
 		t.Fatal(err)
@@ -128,37 +137,58 @@ func TestFailedWindowsReinstallRestoresThePreviousServiceAndImage(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	image, err := os.ReadFile(executable)
-	if err != nil {
+	if image, err = os.ReadFile(executable); err != nil {
 		t.Fatal(err)
 	}
 	// Bytes after the PE image do not stop it from running, and tell the previous image from the new one.
-	previousImage := append(image, "previous pb.exe"...)
-	if err := os.WriteFile(binary, previousImage, 0o755); err != nil {
+	image = append(image, "previous pb.exe"...)
+	if err := os.WriteFile(binary, image, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	previousRecord := installRecord(sandboxRequest(), time.Now())
-	previousRecord.LoginUser = `DESKTOP\previous`
-	if err := PrepareWindowsStateDirs(previousRecord); err != nil {
+	record = installRecord(sandboxRequest(), time.Now())
+	record.LoginUser = `DESKTOP\previous`
+	if err := PrepareWindowsStateDirs(record); err != nil {
 		t.Fatal(err)
 	}
-	if err := statedir.WriteInstall(previousRecord); err != nil {
+	if err := statedir.WriteInstall(record); err != nil {
 		t.Fatal(err)
 	}
-	service, err := manager.CreateService(paperboatServiceName, binary,
-		mgr.Config{StartType: mgr.StartManual, DisplayName: paperboatServiceName}, "-test.run=^TestHelperRunsAsTheTestService$")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = service.Close() })
+	service = createTestService(t, manager, paperboatServiceName, binary)
 	if err := startWindowsService(context.Background(), manager, paperboatServiceName); err != nil {
 		t.Fatal(err)
 	}
 	waitServiceState(t, service, svc.Running)
-	notReady := errors.New("paperboatd did not answer")
-	waitPaperboatReady = func(context.Context, time.Duration) error { return notReady }
+	return service, image, record
+}
 
-	err = InstallService(context.Background(), sandboxRequest())
+// createTestService registers name on manual start, running executable as TestHelperRunsAsTheTestService.
+func createTestService(t *testing.T, manager *mgr.Mgr, name, executable string) *mgr.Service {
+	t.Helper()
+	service, err := manager.CreateService(name, executable,
+		mgr.Config{StartType: mgr.StartManual, DisplayName: name}, "-test.run=^TestHelperRunsAsTheTestService$")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = service.Close() })
+	return service
+}
+
+// A reinstall whose new Paperboat never becomes ready puts the previous pb.exe, install record and service
+// registration back and starts the previous service, which it had stopped, again on its own image.
+func TestFailedWindowsReinstallRestoresThePreviousServiceAndImage(t *testing.T) {
+	manager, fakes := sandboxInstall(t)
+	service, previousImage, previousRecord := installPreviousPaperboat(t, manager)
+	binary := WindowsBinaryPath()
+	notReady := errors.New("paperboatd did not answer")
+	readyCalls := 0
+	waitPaperboatReady = func(context.Context, time.Duration) error {
+		if readyCalls++; readyCalls == 1 {
+			return notReady // the new Paperboat; the previous one, started again by the undo, is ready
+		}
+		return nil
+	}
+
+	err := InstallService(context.Background(), sandboxRequest())
 	if !errors.Is(err, notReady) || strings.Contains(err.Error(), "undoing") {
 		t.Fatalf("InstallService = %v; want only the readiness failure", err)
 	}
@@ -171,15 +201,34 @@ func TestFailedWindowsReinstallRestoresThePreviousServiceAndImage(t *testing.T) 
 	if record, err := statedir.ReadInstall(); err != nil || record.LoginUser != previousRecord.LoginUser {
 		t.Fatalf("install record after a failed reinstall = %+v, %v; want the previous one", record, err)
 	}
-	config, found, err := windowsServiceRegistration(manager, paperboatServiceName)
-	if err != nil || !found || !strings.Contains(config.BinaryPathName, "TestHelperRunsAsTheTestService") || config.StartType != mgr.StartManual {
-		t.Fatalf("registration after a failed reinstall = %+v, %v, %v; want the previous one", config, found, err)
+	state, found, err := readWindowsService(manager, paperboatServiceName)
+	if err != nil || !found || !strings.Contains(state.config.BinaryPathName, "TestHelperRunsAsTheTestService") || state.config.StartType != mgr.StartManual {
+		t.Fatalf("registration after a failed reinstall = %+v, %v, %v; want the previous one", state.config, found, err)
 	}
 	waitServiceState(t, service, svc.Running)
 	for _, leftover := range []string{previousCopy(binary), binary + ".new", previousCopy(statedir.InstallFile())} {
 		if exists(leftover) {
 			t.Fatalf("%s is left after a failed reinstall", leftover)
 		}
+	}
+}
+
+// The undo of a failed reinstall waits for the previous Paperboat it started again, as the Unix undo does
+// ("the previous service": startUnit, then waitReady); a previous service that is not ready either is reported
+// beside the install's own failure, never instead of it.
+func TestFailedWindowsReinstallWaitsForThePreviousServiceToBeReady(t *testing.T) {
+	manager, _ := sandboxInstall(t)
+	installPreviousPaperboat(t, manager)
+	notReady := errors.New("paperboatd did not answer")
+	readyCalls := 0
+	waitPaperboatReady = func(context.Context, time.Duration) error { readyCalls++; return notReady }
+
+	err := InstallService(context.Background(), sandboxRequest())
+	if !errors.Is(err, notReady) || !strings.Contains(err.Error(), "undoing the stopped Paperboat service") {
+		t.Fatalf("InstallService = %v; want the readiness failure and the previous service's", err)
+	}
+	if readyCalls != 2 {
+		t.Fatalf("readiness asked %d times; want 2 (the new Paperboat, then the previous one)", readyCalls)
 	}
 }
 
@@ -237,5 +286,102 @@ func TestFailedWindowsInstallKeepsTheManagedSSHHostKeys(t *testing.T) {
 	}
 	if got, err := os.ReadFile(hostKey); err != nil || string(got) != "host key" {
 		t.Fatalf("the managed SSH host key after a failed install = %q, %v; want it kept", got, err)
+	}
+}
+
+// A PaperboatSshd registered before the install, which a failed setup changed in place (registration, recovery,
+// access list, sshd_config, whether it runs), is put back as it was, running or stopped; it is never removed.
+func TestFailedWindowsInstallRestoresTheExistingPaperboatSshd(t *testing.T) {
+	for _, wasRunning := range []bool{true, false} {
+		t.Run(fmt.Sprintf("running=%v", wasRunning), func(t *testing.T) {
+			manager, fakes := sandboxInstall(t)
+			executable, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			sshd := createTestService(t, manager, sshdServiceName, executable)
+			if wasRunning {
+				if err := startWindowsService(context.Background(), manager, sshdServiceName); err != nil {
+					t.Fatal(err)
+				}
+				waitServiceState(t, sshd, svc.Running)
+			}
+			dacl := func() string {
+				descriptor, err := windows.GetSecurityInfo(sshd.Handle, windows.SE_SERVICE, windows.DACL_SECURITY_INFORMATION)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return descriptor.String()
+			}
+			previousDACL := dacl()
+			previous, _, err := readWindowsService(manager, sshdServiceName)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sshdConfig := filepath.Join(windowsSSHDConfig(testSID).StateRoot, "sshd_config")
+			if err := os.MkdirAll(filepath.Dir(sshdConfig), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(sshdConfig, []byte("previous sshd_config\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			sshFailure := errors.New("PaperboatSshd did not answer on its port")
+			setupSSHD = func(ctx context.Context, config windowsopenssh.Config) (windowsopenssh.SetupResult, error) {
+				// What windowsopenssh.Setup changes on an existing PaperboatSshd before its health check fails.
+				changed, err := sshd.Config()
+				if err != nil {
+					return windowsopenssh.SetupResult{}, err
+				}
+				changed.StartType = mgr.StartAutomatic
+				changed.BinaryPathName += " -test.count=1"
+				if err := sshd.UpdateConfig(changed); err != nil {
+					return windowsopenssh.SetupResult{}, err
+				}
+				if err := sshd.SetRecoveryActions(windowsServiceRecovery(), 60); err != nil {
+					return windowsopenssh.SetupResult{}, err
+				}
+				if err := setWindowsServiceDACL(sshd.Handle, windowsServiceSDDL); err != nil {
+					return windowsopenssh.SetupResult{}, err
+				}
+				if err := atomicfile.Write(sshdConfig, []byte("new sshd_config\n"), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}); err != nil {
+					return windowsopenssh.SetupResult{}, err
+				}
+				if wasRunning {
+					_, err = stopWindowsServiceIfRunning(ctx, manager, config.ServiceName)
+				} else {
+					err = startWindowsService(ctx, manager, config.ServiceName)
+				}
+				return windowsopenssh.SetupResult{}, errors.Join(sshFailure, err)
+			}
+
+			err = InstallService(context.Background(), sandboxRequest())
+			if !errors.Is(err, sshFailure) || strings.Contains(err.Error(), "undoing") {
+				t.Fatalf("InstallService = %v; want only the PaperboatSshd failure", err)
+			}
+			if fakes.sshdRemovals != 0 {
+				t.Fatal("a PaperboatSshd that existed before the install was removed")
+			}
+			state, found, err := readWindowsService(manager, sshdServiceName)
+			if err != nil || !found || state.config.StartType != mgr.StartManual || state.config.BinaryPathName != previous.config.BinaryPathName {
+				t.Fatalf("PaperboatSshd registration after the undo = %+v, %v, %v; want the previous one", state.config, found, err)
+			}
+			if len(state.recovery) != 0 {
+				t.Fatalf("PaperboatSshd recovery after the undo = %v; want none, as before", state.recovery)
+			}
+			if got := dacl(); got != previousDACL {
+				t.Fatalf("PaperboatSshd access list after the undo = %s; want %s", got, previousDACL)
+			}
+			if got, err := os.ReadFile(sshdConfig); err != nil || string(got) != "previous sshd_config\n" {
+				t.Fatalf("sshd_config after the undo = %q, %v; want the previous one", got, err)
+			}
+			if exists(previousCopy(sshdConfig)) {
+				t.Fatalf("%s is left after the undo", previousCopy(sshdConfig))
+			}
+			if wasRunning {
+				waitServiceState(t, sshd, svc.Running)
+			} else {
+				waitServiceState(t, sshd, svc.Stopped)
+			}
+		})
 	}
 }
