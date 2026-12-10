@@ -593,12 +593,6 @@ func metadataBundleLimit(name string) int64 {
 	return 0
 }
 
-// FetchCachedVerifiedReleaseIndex authenticates retained receiver metadata with
-// the same TUF verifier and floors, without any network access. Expiry remains
-// enforced; callers use this only for an explicitly offline native operation.
-func FetchCachedVerifiedReleaseIndex(ctx context.Context, repositoryURL, stateDirectory string, now time.Time) (releaseindex.Index, error) {
-	return fetchCachedVerifiedReleaseIndex(ctx, repositoryURL, stateDirectory, now, tufroot.TrustedRoot, runtime.GOOS, runtime.GOARCH)
-}
 func fetchCachedVerifiedReleaseIndex(ctx context.Context, repositoryURL, stateDirectory string, now time.Time, root []byte, platform, architecture string) (releaseindex.Index, error) {
 	unlock, err := lockArtifactState(ctx, stateDirectory)
 	if err != nil {

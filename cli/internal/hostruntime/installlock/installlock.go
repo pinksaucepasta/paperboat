@@ -13,7 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/filelock"
 )
 
-// ErrBusy: another install, uninstall or update holds the lock. Nothing was changed.
+// ErrBusy means another install, uninstall or update holds the lock. Nothing was changed.
 var ErrBusy = errors.New("another Paperboat install or update is running on this computer; wait for it to finish, then run the command again")
 
 const (
