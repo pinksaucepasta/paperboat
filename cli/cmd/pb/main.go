@@ -47,6 +47,9 @@ import (
 )
 
 func main() {
+	if err := enforceOperatorGate(os.Args[1:]); err != nil {
+		os.Exit(reportLoginUserFailure(os.Args[1:], err, os.Stdout, os.Stderr))
+	}
 	// A root CLI continues as the login user before anything reads or writes state (profiles, DNS file, diagnostics,
 	// config), so `sudo pb X` is `pb X`. Admin commands stay root.
 	if err := becomeLoginUserUnlessAdmin(os.Args[1:]); err != nil {
