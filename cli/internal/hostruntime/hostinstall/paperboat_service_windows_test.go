@@ -33,7 +33,8 @@ func TestPaperboatServiceCommandLineIsAlwaysQuoted(t *testing.T) {
 
 func TestPaperboatServiceConfig(t *testing.T) {
 	config := windowsServiceConfig(`C:\Program Files\Paperboat\bin\pb.exe`)
-	if config.ServiceStartName != "LocalSystem" || config.StartType != mgr.StartAutomatic || config.ServiceType != windows.SERVICE_WIN32_OWN_PROCESS {
+	if config.ServiceStartName != "LocalSystem" || config.StartType != mgr.StartAutomatic || config.ServiceType != windows.SERVICE_WIN32_OWN_PROCESS ||
+		config.SidType != windows.SERVICE_SID_TYPE_UNRESTRICTED || config.DelayedAutoStart || config.ErrorControl != mgr.ErrorNormal {
 		t.Fatalf("config = %+v", config)
 	}
 	if config.BinaryPathName != `"C:\Program Files\Paperboat\bin\pb.exe" daemon` {
@@ -44,25 +45,32 @@ func TestPaperboatServiceConfig(t *testing.T) {
 	}
 }
 
+// Every failure restarts paperboatd, the first within a second, backing off to about a minute (SCM repeats the last).
 func TestPaperboatServiceRecoveryRestartsEveryTime(t *testing.T) {
 	actions := windowsServiceRecovery()
-	if len(actions) != 3 {
+	if len(actions) != 9 || actions[0].Delay != time.Second || actions[len(actions)-1].Delay != 64*time.Second {
 		t.Fatalf("actions = %v", actions)
 	}
-	for _, action := range actions {
-		if action.Type != mgr.ServiceRestart || action.Delay <= 0 || action.Delay > time.Minute {
-			t.Fatalf("action = %+v", action)
+	for i, action := range actions {
+		if action.Type != mgr.ServiceRestart || i > 0 && action.Delay <= actions[i-1].Delay {
+			t.Fatalf("action %d = %+v", i, action)
 		}
 	}
 }
 
 func TestPaperboatServiceDACL(t *testing.T) {
-	// Effective rights per account from the parsed DACL (not the SDDL text): SYSTEM and Administrators full;
-	// interactive users query + start only; other local users query only. Nobody else may stop, change or delete it.
 	descriptor, err := windows.SecurityDescriptorFromString(windowsServiceSDDL)
 	if err != nil {
 		t.Fatalf("DACL does not parse: %v", err)
 	}
+	checkPaperboatServiceDACL(t, descriptor)
+}
+
+// checkPaperboatServiceDACL checks the effective rights per account in a service's DACL (not the SDDL text): SYSTEM and
+// Administrators full; interactive users query + start only (pb doctor --repair, pb service start); other local users
+// query only. Nobody else may stop, change or delete it.
+func checkPaperboatServiceDACL(t *testing.T, descriptor *windows.SECURITY_DESCRIPTOR) {
+	t.Helper()
 	dacl, _, err := descriptor.DACL()
 	if err != nil {
 		t.Fatal(err)

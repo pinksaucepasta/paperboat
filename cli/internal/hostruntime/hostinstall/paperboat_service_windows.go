@@ -72,7 +72,8 @@ func windowsServiceCommandLine(executable string) string {
 	return `"` + executable + `" daemon`
 }
 
-// windowsServiceConfig is the Paperboat service's configuration.
+// windowsServiceConfig is the Paperboat service's configuration. It has its own service SID (unrestricted: LocalSystem
+// keeps its rights), as PaperboatSshd and the earlier Paperboat services did; it starts at boot, not delayed.
 func windowsServiceConfig(executable string) mgr.Config {
 	return mgr.Config{
 		ServiceType:      windows.SERVICE_WIN32_OWN_PROCESS,
@@ -82,17 +83,19 @@ func windowsServiceConfig(executable string) mgr.Config {
 		ServiceStartName: "LocalSystem",
 		DisplayName:      windowsServiceDisplayName,
 		Description:      windowsServiceDescription,
+		SidType:          windows.SERVICE_SID_TYPE_UNRESTRICTED,
 	}
 }
 
-// windowsServiceRecovery restarts paperboatd after every failure; paperboatd exits non-zero to restart itself after
-// an update (rootupdate), so non-crash failures count too.
+// windowsServiceRecovery restarts paperboatd after every failure, backing off to a minute; SCM repeats the last
+// action, so it never gives up. paperboatd exits non-zero to restart itself after an update (rootupdate), so
+// non-crash failures count too. The ladder is tailscaled's (cmd/tailscaled/install_windows.go).
 func windowsServiceRecovery() []mgr.RecoveryAction {
-	return []mgr.RecoveryAction{
-		{Type: mgr.ServiceRestart, Delay: time.Second},
-		{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
-		{Type: mgr.ServiceRestart, Delay: 30 * time.Second},
+	var actions []mgr.RecoveryAction
+	for _, seconds := range []time.Duration{1, 2, 4, 9, 16, 25, 36, 49, 64} {
+		actions = append(actions, mgr.RecoveryAction{Type: mgr.ServiceRestart, Delay: seconds * time.Second})
 	}
+	return actions
 }
 
 // InstallRequest is what the elevated installer knows: the invoking (login) user and the control URL.
@@ -212,7 +215,7 @@ func InstallService(ctx context.Context, request InstallRequest) error {
 			return fmt.Errorf("handing the enrollment to the Paperboat service: %w", err)
 		}
 	}
-	if err := registerWindowsService(manager, WindowsBinaryPath()); err != nil {
+	if err := registerWindowsService(manager, WindowsServiceName, WindowsBinaryPath()); err != nil {
 		return err
 	}
 	if err := setupWindowsSSHD(ctx, request.UserSID); err != nil {
@@ -281,27 +284,31 @@ func commitWindowsBinary(staged, target string) error {
 	return takeOwnershipIfCreated(handle, target, true)
 }
 
-func registerWindowsService(manager *mgr.Mgr, executable string) error {
+// registerWindowsService creates or updates the service name (WindowsServiceName; tests use their own) to exactly
+// windowsServiceConfig, its recovery and its DACL.
+func registerWindowsService(manager *mgr.Mgr, name, executable string) error {
 	config := windowsServiceConfig(executable)
-	service, err := manager.OpenService(WindowsServiceName)
+	current, err := manager.OpenService(name)
 	if err != nil {
-		service, err = manager.CreateService(WindowsServiceName, executable, config, "daemon")
+		current, err = manager.CreateService(name, executable, config, "daemon")
 		if err != nil {
 			return fmt.Errorf("registering the Paperboat service: %w", err)
 		}
 	}
-	defer service.Close()
-	// CreateService quotes only paths with spaces; set the exact, always-quoted command line.
-	if err := service.UpdateConfig(config); err != nil {
+	defer current.Close()
+	// CreateService quotes only paths with spaces; set the exact, always-quoted command line (and the SID type).
+	if err := current.UpdateConfig(config); err != nil {
 		return fmt.Errorf("configuring the Paperboat service: %w", err)
 	}
-	if err := service.SetRecoveryActions(windowsServiceRecovery(), uint32((24 * time.Hour).Seconds())); err != nil {
+	// A short reset period restarts the ladder after a minute of uptime (tailscaled resetPeriodSecs = 60): a day-long
+	// window let crashes spread over a day exhaust it.
+	if err := current.SetRecoveryActions(windowsServiceRecovery(), service.WindowsRecoveryResetSeconds); err != nil {
 		return fmt.Errorf("setting the Paperboat service's recovery: %w", err)
 	}
-	if err := service.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
+	if err := current.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
 		return fmt.Errorf("setting the Paperboat service's recovery: %w", err)
 	}
-	return setWindowsServiceDACL(service.Handle, windowsServiceSDDL)
+	return setWindowsServiceDACL(current.Handle, windowsServiceSDDL)
 }
 
 func setWindowsServiceDACL(handle windows.Handle, sddl string) error {
