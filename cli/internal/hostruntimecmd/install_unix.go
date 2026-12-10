@@ -27,6 +27,7 @@ import (
 
 	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -158,10 +159,16 @@ func runPrivilegedInstall(ctx context.Context, request hostinstall.ServiceReques
 	}
 	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		var status error // what the root step's exit status says, which sudo's own refusals never exit with
-		if exitStatus(err) == RollbackIncompleteExitCode {
+		switch exitStatus(err) {
+		case RollbackIncompleteExitCode:
 			status = service.ErrLifecycleRollbackIncomplete
-		} else if refused := sudoRefusal("Installing the Paperboat service", err, reason.String()); refused != nil {
-			return refused
+		case MaintenanceBusyExitCode:
+			status = installlock.ErrBusy
+		}
+		if status == nil {
+			if refused := sudoRefusal("Installing the Paperboat service", err, reason.String()); refused != nil {
+				return refused
+			}
 		}
 		return installFailure("installing the Paperboat service failed; if administrator access was declined, approve it and rerun `pb install`", status, err, stderrReason(reason), runtimeContextFailure(stepCtx))
 	}
@@ -240,7 +247,7 @@ func runPurge(ctx context.Context, args []string, _ io.Reader, _, _ io.Writer) (
 		return nil, runtimeFailure("purge does not accept arguments")
 	}
 	if err := hostinstall.Uninstall(ctx); err != nil {
-		return nil, runtimeFailure("removing Paperboat from this computer did not finish; run `sudo pb uninstall` again", err)
+		return nil, installFailure("removing Paperboat from this computer did not finish; run `sudo pb uninstall` again", err)
 	}
 	return []string{service.PaperboatdServiceBinary(runtime.GOOS), statedir.Base(), statedir.RunDir()}, nil
 }

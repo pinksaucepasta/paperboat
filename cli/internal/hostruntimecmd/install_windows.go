@@ -67,7 +67,7 @@ func installWindows(ctx context.Context, executable string, source installsource
 	err = windowsInstallService(ctx, request)
 	step.end(err == nil)
 	if err != nil {
-		return "", runtimeFailure("installing the Paperboat service failed", err)
+		return "", installFailure("installing the Paperboat service failed", err)
 	}
 	return hostinstall.WindowsBinaryPath(), nil
 }

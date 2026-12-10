@@ -41,6 +41,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/binarytarget"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/nativesignature"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/releaseeligibility"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -609,6 +610,11 @@ func (u *Updater) install(ctx context.Context, to string, stillDue func() (bool,
 	if _, err := os.Lstat(updatePath(pendingName)); err == nil {
 		return Outcome{}, pendingInProgress()
 	}
+	release, err := u.lockInstall(ctx)
+	if err != nil {
+		return Outcome{}, err // nothing was attempted: the last update's record stays
+	}
+	defer func() { _ = release() }() // a failed close still drops the lock with the descriptor
 	from := u.deps.Version
 	var source, digest string // known once the candidate is staged
 	fail := func(err error) (Outcome, error) {
@@ -688,6 +694,22 @@ func pendingInProgress() error {
 		return ErrInProgress
 	}
 	return fmt.Errorf("%w: version %s is installed and being verified; run `pb update status` to follow it, and `pb update` again once it has finished", ErrInProgress, pending.To)
+}
+
+// installLockWait bounds the wait for a pb install or uninstall holding the install lock: one root install step
+// (hostruntimecmd runServiceCommand bounds it at 10 min).
+var installLockWait = 10 * time.Minute
+
+// lockInstall takes the install lock that pb install and pb uninstall hold, so they never replace pb, its record or
+// its service while this update does. A holder is waited for, at most installLockWait, saying once what it waits for.
+func (u *Updater) lockInstall(ctx context.Context) (func() error, error) {
+	if release, err := installlock.Try(); !errors.Is(err, installlock.ErrBusy) {
+		return release, err
+	}
+	u.deps.Log.Info("waiting for another Paperboat install or uninstall that is finishing", "at_most", installLockWait)
+	ctx, cancel := context.WithTimeout(ctx, installLockWait)
+	defer cancel()
+	return installlock.Wait(ctx)
 }
 
 // swapStaged is swapIn; tests replace it to fail half-way.

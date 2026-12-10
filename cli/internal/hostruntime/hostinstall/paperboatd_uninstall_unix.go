@@ -34,6 +34,7 @@ import (
 
 	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
@@ -51,6 +52,13 @@ func Uninstall(ctx context.Context) error {
 }
 
 func (h unixHost) uninstall(ctx context.Context) error {
+	if !usermode.Enabled() { // user mode has no root install or updater to race
+		release, err := installlock.Try()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = release() }()
+	}
 	var result error
 	record, recordErr := h.readInstall()
 	loginUID := -1

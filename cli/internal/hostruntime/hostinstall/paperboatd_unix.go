@@ -33,6 +33,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -274,6 +275,11 @@ func InstallService(ctx context.Context, request ServiceRequest, progress func(s
 }
 
 func (h unixHost) install(ctx context.Context, request ServiceRequest, account LoginUser, progress func(string)) (resultErr error) {
+	release, err := installlock.Try()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = release() }() // after the undo below; a failed close still drops the lock with the descriptor
 	if progress == nil {
 		progress = func(string) {}
 	}

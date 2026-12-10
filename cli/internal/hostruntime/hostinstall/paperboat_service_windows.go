@@ -19,6 +19,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
@@ -187,6 +188,11 @@ func InstallService(ctx context.Context, request InstallRequest) error {
 	if request.SourceSHA256 != "" && (image.length != request.SourceLength || image.sha256 != request.SourceSHA256) {
 		return fmt.Errorf("%s changed after pb verified it; run the command again", image.path)
 	}
+	release, err := installlock.Try()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = release() }() // a failed close still drops the lock with the handle
 	manager, err := mgr.Connect()
 	if err != nil {
 		return fmt.Errorf("opening the Windows service manager: %w", err)
@@ -757,6 +763,11 @@ func Uninstall(ctx context.Context) error {
 	} else if !allowed {
 		return ErrNotPrivileged
 	}
+	release, err := installlock.Try()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = release() }()
 	var result error
 	install, err := statedir.ReadInstall()
 	if err != nil && !errors.Is(err, statedir.ErrNotInstalled) {
