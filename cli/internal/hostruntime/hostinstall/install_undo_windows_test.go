@@ -43,6 +43,11 @@ func sandboxInstall(t *testing.T) (*mgr.Mgr, *installFakes) {
 	}
 	windowstest.OwnNewObjectsAsAdministrators(t)
 	scratch := t.TempDir()
+	// The real C:\Program Files and C:\ProgramData always exist (and are Administrators-owned):
+	// prepareWindowsBinaryDir and PrepareWindowsStateDirs create their first level with a single Mkdir, so the
+	// sandbox must create the parents first, owned as the installer leaves them.
+	makeAdministratorsOwnedTreeRoot(t, filepath.Join(scratch, "Program Files"))
+	makeAdministratorsOwnedTreeRoot(t, filepath.Join(scratch, "ProgramData"))
 	t.Cleanup(statedir.SetBaseForTest(filepath.Join(scratch, "ProgramData", "Paperboat"), filepath.Join(scratch, "run")))
 	programFiles, name, sshdName, start := windowsProgramFiles, paperboatServiceName, sshdServiceName, startPaperboat
 	ready, setup, remove := waitPaperboatReady, setupSSHD, removeSSHDService

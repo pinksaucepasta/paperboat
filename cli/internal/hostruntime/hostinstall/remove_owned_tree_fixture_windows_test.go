@@ -1,0 +1,77 @@
+//go:build windows
+
+package hostinstall
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
+	"golang.org/x/sys/windows"
+)
+
+// Adapted from l9/eG3b-fixtures' remove_owned_tree_fixture_windows_test.go (ef34967104): on a GitHub Windows
+// runner an elevated token's new folders are owned by the runneradmin user SID, not by BUILTIN\Administrators,
+// and the installer's trusted-owner checks (requireTrustedOwner, statedir.TrustedWindowsOwner) rightly refuse
+// them, because an elevated process trusts only SYSTEM and Administrators. Real install roots are
+// Administrators-owned (ensureWindowsDirectoryDACL). This branch predates requireElevatedForOwnedTree, so the
+// elevation check is inlined here; when the branches merge, eG3b's version of this file supersedes this one.
+
+// makeAdministratorsOwnedTreeRoot creates root owned by BUILTIN\Administrators with the protected DACL the
+// installer sets on an install root (windowsRootDACL), so the trusted-owner checks reach the behaviour under test.
+func makeAdministratorsOwnedTreeRoot(t *testing.T, root string) {
+	t.Helper()
+	if allowed, err := checkAdministrator(); err != nil {
+		t.Fatal(err)
+	} else if !allowed {
+		t.Skip("elevated Windows runner required")
+	}
+	if err := os.MkdirAll(filepath.Dir(root), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	administrators, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setTreeFixtureSecurity(t, root, administrators, windowsRootDACL())
+}
+
+// setTreeFixtureSecurity sets path's owner, and its protected DACL when sddl is not empty. Setting an owner
+// other than the caller's needs SeRestorePrivilege held by an elevated token; without it, it is still allowed
+// for a group the caller belongs to, so the plain call is tried first.
+func setTreeFixtureSecurity(t *testing.T, path string, owner *windows.SID, sddl string) {
+	t.Helper()
+	info := windows.SECURITY_INFORMATION(windows.OWNER_SECURITY_INFORMATION)
+	var acl *windows.ACL
+	if sddl != "" {
+		descriptor, err := windows.SecurityDescriptorFromString(sddl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if acl, _, err = descriptor.DACL(); err != nil {
+			t.Fatal(err)
+		}
+		info |= windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION
+	}
+	apply := func() error {
+		return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, info, owner, nil, acl, nil)
+	}
+	if err := apply(); err != nil {
+		if retryErr := windowssecurity.WithRestorePrivilege(apply); retryErr != nil {
+			if allowed, cerr := checkAdministrator(); cerr == nil && !allowed {
+				t.Skipf("fixture: setting the owner of %s needs elevation: %v (with SeRestorePrivilege: %v)", path, err, retryErr)
+			}
+			t.Fatalf("fixture: setting the owner of %s: %v (with SeRestorePrivilege: %v)", path, err, retryErr)
+		}
+	}
+	if !windowssecurity.OwnerMatchesSID(path, owner) {
+		t.Fatalf("fixture: %s is not owned by %s", path, owner)
+	}
+	if sddl != "" && !windowssecurity.ProtectedDACLMatches(path, sddl) {
+		t.Fatalf("fixture: %s does not have the expected protected access list %q", path, sddl)
+	}
+}
