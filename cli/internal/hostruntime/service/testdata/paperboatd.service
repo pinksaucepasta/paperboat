@@ -7,10 +7,13 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 User=root
+EnvironmentFile=-/etc/default/paperboatd
 ExecStart=/usr/local/bin/pb daemon
 KillMode=process
 Restart=always
 RestartSec=2
+UMask=0077
+LimitCORE=0:infinity
 
 [Install]
 WantedBy=multi-user.target

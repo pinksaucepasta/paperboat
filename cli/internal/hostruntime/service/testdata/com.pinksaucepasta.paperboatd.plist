@@ -19,6 +19,13 @@
 	<true/>
 	<key>ProcessType</key>
 	<string>Interactive</string>
+	<key>Umask</key>
+	<integer>63</integer>
+	<key>SoftResourceLimits</key>
+	<dict>
+		<key>Core</key>
+		<integer>0</integer>
+	</dict>
 	<key>StandardOutPath</key>
 	<string>/Library/Application Support/Paperboat/root/paperboatd.log</string>
 	<key>StandardErrorPath</key>

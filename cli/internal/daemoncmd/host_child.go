@@ -195,6 +195,7 @@ func (l hostChildLayout) prepare() error {
 
 func runHostChild(command *cobra.Command) error {
 	ctx := command.Context()
+	hostruntimecmd.UserUmask()
 	layout, err := currentHostChildLayout()
 	if err != nil {
 		return err

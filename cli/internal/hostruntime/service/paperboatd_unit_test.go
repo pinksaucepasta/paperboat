@@ -19,14 +19,17 @@ func TestPaperboatdSystemdUnitGolden(t *testing.T) {
 		t.Fatalf("unit text changed:\n%s\nwant:\n%s", got, want)
 	}
 	text := string(got)
-	for _, line := range []string{"User=root", "ExecStart=/usr/local/bin/pb daemon", "KillMode=process", "Restart=always", "RestartSec=2", "StartLimitIntervalSec=0"} {
+	for _, line := range []string{"User=root", "ExecStart=/usr/local/bin/pb daemon", "KillMode=process", "Restart=always", "RestartSec=2", "StartLimitIntervalSec=0",
+		"EnvironmentFile=-/etc/default/paperboatd", "UMask=0077", "LimitCORE=0:infinity"} {
 		if !strings.Contains(text, "\n"+line+"\n") {
 			t.Errorf("unit lacks %q", line)
 		}
 	}
-	// Terminals start below paperboatd and their users run sudo there.
-	if strings.Contains(text, "NoNewPrivileges") {
-		t.Fatal("the one unit must not set NoNewPrivileges")
+	// Terminals start below paperboatd: their users run sudo, see the machine's /tmp and their own files.
+	for _, directive := range []string{"NoNewPrivileges", "PrivateTmp", "ProtectSystem", "ProtectHome"} {
+		if strings.Contains(text, directive) {
+			t.Fatalf("the one unit must not set %s", directive)
+		}
 	}
 }
 
@@ -49,7 +52,8 @@ func TestPaperboatdLaunchdPlistGolden(t *testing.T) {
 			t.Fatalf("plist is not well-formed XML: %v", err)
 		}
 	}
-	for _, key := range []string{"<key>KeepAlive</key>\n\t<true/>", "<key>AbandonProcessGroup</key>\n\t<true/>", "<key>UserName</key>\n\t<string>root</string>"} {
+	for _, key := range []string{"<key>KeepAlive</key>\n\t<true/>", "<key>AbandonProcessGroup</key>\n\t<true/>", "<key>UserName</key>\n\t<string>root</string>",
+		"<key>Umask</key>\n\t<integer>63</integer>", "<key>SoftResourceLimits</key>\n\t<dict>\n\t\t<key>Core</key>\n\t\t<integer>0</integer>\n\t</dict>"} {
 		if !strings.Contains(string(got), key) {
 			t.Errorf("plist lacks %q", key)
 		}

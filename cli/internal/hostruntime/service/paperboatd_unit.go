@@ -15,6 +15,8 @@ const (
 	PaperboatdSystemdUnit = "paperboatd.service"
 	// PaperboatdSystemdPath is the Linux unit file.
 	PaperboatdSystemdPath = "/etc/systemd/system/paperboatd.service"
+	// PaperboatdEnvironmentFile is the administrator's settings for the service on Linux (optional, root's 0600/0640).
+	PaperboatdEnvironmentFile = "/etc/default/paperboatd"
 	// PaperboatdLaunchdLabel is the macOS LaunchDaemon label (same value as DaemonLabel).
 	PaperboatdLaunchdLabel = "com.pinksaucepasta.paperboatd"
 	// PaperboatdLaunchdPath is the macOS LaunchDaemon property list.
@@ -22,9 +24,14 @@ const (
 )
 
 // PaperboatdSystemdUnitText is the whole systemd unit. KillMode=process: paperboatd stops the host child itself and
-// the sessions child must outlive a restart of the service. No NoNewPrivileges: terminals start below it and their
-// users run sudo there. StartLimitIntervalSec=0: a short crash loop must never leave the unit failed for good (that
-// would also defeat the updater's rollback).
+// the sessions child must outlive a restart of the service. StartLimitIntervalSec=0: a short crash loop must never
+// leave the unit failed for good (that would also defeat the updater's rollback).
+//
+// Hardening: EnvironmentFile is the administrator's (proxy policy, control CA; optional, root's to write).
+// UMask=0077 keeps what paperboatd writes private; the children that run the user's programs set the usual login
+// umask themselves (hostruntimecmd.UserUmask). LimitCORE=0:infinity: no core dump of root's memory, while a user can
+// still allow dumps in a terminal. Not set, because terminals start below paperboatd: NoNewPrivileges (sudo),
+// PrivateTmp (the machine's /tmp, as over ssh), ProtectSystem/ProtectHome (the user's files, package installs).
 func PaperboatdSystemdUnitText() []byte {
 	return []byte(`[Unit]
 Description=Paperboat
@@ -35,10 +42,13 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 User=root
+EnvironmentFile=-` + PaperboatdEnvironmentFile + `
 ExecStart=` + PaperboatdBinary + ` daemon
 KillMode=process
 Restart=always
 RestartSec=2
+UMask=0077
+LimitCORE=0:infinity
 
 [Install]
 WantedBy=multi-user.target
@@ -46,7 +56,8 @@ WantedBy=multi-user.target
 }
 
 // PaperboatdLaunchdPlistText is the whole LaunchDaemon property list. AbandonProcessGroup keeps the sessions child
-// (its own process group) alive when launchd stops or restarts paperboatd. logPath is paperboatd's own log, a fixed
+// (its own process group) alive when launchd stops or restarts paperboatd. Umask 63 (0077) and a Core soft limit of
+// 0 are the systemd unit's UMask and LimitCORE; ProcessType Interactive: terminals run below it. logPath is paperboatd's own log, a fixed
 // root-only path (statedir.RootDir()/paperboatd.log).
 func PaperboatdLaunchdPlistText(logPath string) []byte {
 	return []byte(`<?xml version="1.0" encoding="UTF-8"?>
@@ -70,6 +81,13 @@ func PaperboatdLaunchdPlistText(logPath string) []byte {
 	<true/>
 	<key>ProcessType</key>
 	<string>Interactive</string>
+	<key>Umask</key>
+	<integer>63</integer>
+	<key>SoftResourceLimits</key>
+	<dict>
+		<key>Core</key>
+		<integer>0</integer>
+	</dict>
 	<key>StandardOutPath</key>
 	<string>` + xmlEscape(logPath) + `</string>
 	<key>StandardErrorPath</key>

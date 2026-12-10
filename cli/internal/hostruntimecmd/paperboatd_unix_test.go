@@ -450,3 +450,14 @@ func TestContainerStartReadyRefusesAStartThatCannotWork(t *testing.T) {
 		t.Fatalf("not enrolled, with a token: %v", err)
 	}
 }
+
+// paperboatd runs with its unit's UMask 0077; the children that run the user's programs go back to the login umask,
+// so a file made in a terminal or by pb exec is 0644 as over ssh.
+func TestUserUmaskIsTheLoginUmask(t *testing.T) {
+	previous := syscall.Umask(0o077)
+	defer syscall.Umask(previous)
+	UserUmask()
+	if got := syscall.Umask(0o077); got != 0o022 {
+		t.Fatalf("umask %#o, want 022", got)
+	}
+}

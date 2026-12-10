@@ -232,9 +232,9 @@ unqualified. Compatibility with the verified SSH operations is expected; univers
 native-editor compatibility and full editor recovery are not claimed.
 
 An administrator may set `PAPERBOAT_HTTP_PROXY`, `PAPERBOAT_HTTPS_PROXY`, and
-`PAPERBOAT_NO_PROXY` as proxy policy on the Paperboat service itself: on Linux in a systemd
-drop-in (`sudo systemctl edit paperboatd`, `Environment=...`), in a container with
-`docker run -e`. paperboatd passes exactly these, the standard `HTTP_PROXY`, `HTTPS_PROXY`,
+`PAPERBOAT_NO_PROXY` as proxy policy on the Paperboat service itself: on Linux as `KEY=value`
+lines in `/etc/default/paperboatd` (root's file, read by the unit's `EnvironmentFile`; restart
+with `sudo systemctl restart paperboatd`), in a container with `docker run -e`. paperboatd passes exactly these, the standard `HTTP_PROXY`, `HTTPS_PROXY`,
 `NO_PROXY` (and lowercase forms), `PAPERBOAT_CONTROL_CA_FILE`, `PAPERBOAT_CONTROL_ISSUER` and
 `PAPERBOAT_CONFIG_REPOSITORY_HOSTS` from its own environment to the processes it starts as
 the login user; nothing is taken from the login user's environment, and an unset value is

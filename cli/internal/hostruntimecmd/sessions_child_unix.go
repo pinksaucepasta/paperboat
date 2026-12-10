@@ -14,6 +14,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 )
 
+// UserUmask gives the children that run the user's programs (the sessions child's terminals, the host child's
+// worker and pb exec) the usual login umask, 022 as login.defs and sshd give: paperboatd itself runs with 0077
+// (its unit's UMask), which they would otherwise inherit.
+func UserUmask() { syscall.Umask(0o022) }
+
 // prepareSessionsEndpoint makes the sockets' directory owner-only (0700) whatever the umask or an earlier run left;
 // hostdproto's Listen makes the socket itself 0600.
 func prepareSessionsEndpoint(d sessionowner.Descriptor) error {
