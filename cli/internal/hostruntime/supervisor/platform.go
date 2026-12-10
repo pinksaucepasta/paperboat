@@ -36,6 +36,9 @@ type Platform interface {
 	// restarts; a second copy exits 3 on its own lock (review item 10). paperboatd never reads its catalog,
 	// connects to its socket or signals a pid from a file.
 	StartSessions(ctx context.Context, install statedir.Install) error
+	// RepairManagedSSH restores the platform's own managed sshd (Windows: PaperboatSshd, as SYSTEM) for `pb doctor
+	// --repair`. Linux and macOS use the system sshd and have nothing to repair.
+	RepairManagedSSH(ctx context.Context, install statedir.Install) error
 	// StopSessions runs `pb daemon __sessions --stop` as the login user and waits for it.
 	StopSessions(ctx context.Context, install statedir.Install) error
 	// RunUserDir runs `pb daemon __userdir <op>` (ensure | wipe | machine-proof) as the login user and returns its

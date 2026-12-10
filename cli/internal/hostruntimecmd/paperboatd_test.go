@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -46,14 +47,15 @@ func (h *fakeHost) Stop(context.Context) error {
 }
 
 type fakePlatform struct {
-	mu          sync.Mutex
-	root        bool
-	crash       bool  // every host child exits at once
-	parkErr     error // ParkUserDir's answer
-	calls       []string
-	hosts       []*fakeHost
-	starts      []time.Time
-	enrollments [][]byte
+	mu           sync.Mutex
+	root         bool
+	crash        bool  // every host child exits at once
+	parkErr      error // ParkUserDir's answer
+	repairSSHErr error // RepairManagedSSH's answer
+	calls        []string
+	hosts        []*fakeHost
+	starts       []time.Time
+	enrollments  [][]byte
 }
 
 func (p *fakePlatform) record(call string) {
@@ -69,6 +71,10 @@ func (p *fakePlatform) KeepAwake(context.Context, bool) error { return nil }
 func (p *fakePlatform) StartSessions(context.Context, statedir.Install) error {
 	p.record("start-sessions")
 	return nil
+}
+func (p *fakePlatform) RepairManagedSSH(context.Context, statedir.Install) error {
+	p.record("repair-ssh")
+	return p.repairSSHErr
 }
 func (p *fakePlatform) StopSessions(context.Context, statedir.Install) error {
 	p.record("stop-sessions")
@@ -222,6 +228,30 @@ func TestPaperboatdResetOrder(t *testing.T) {
 	}
 	if calls, _, _ := platform.snapshot(); len(calls) < 4 || calls[3] != "userdir wipe --keep-sign-in" {
 		t.Fatalf("reset keeping the sign-in ran %q", calls)
+	}
+}
+
+// Repair (pb doctor --repair) re-creates the directories, restarts the host child, then repairs the managed sshd
+// outside the hold, so a slow sshd repair never keeps the host child down; an sshd failure is repair's answer.
+func TestPaperboatdRepairAlsoRepairsManagedSSH(t *testing.T) {
+	platform := &fakePlatform{root: true}
+	d := testPaperboatd(t, platform)
+	d.backoffMin = time.Hour // a crash wait would hang the test
+	stop := supervise(t, d)
+	defer stop()
+	waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
+	platform.clearCalls()
+	if err := d.Repair(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	calls, _, _ := platform.snapshot()
+	calls = slices.DeleteFunc(calls, func(call string) bool { return call == "start-host" }) // restarts concurrently
+	if want := []string{"prepare", "userdir ensure", "start-sessions", "repair-ssh"}; !slices.Equal(calls, want) {
+		t.Fatalf("repair ran %q; want %q", calls, want)
+	}
+	platform.repairSSHErr = errors.New("PaperboatSshd could not be repaired")
+	if err := d.Repair(context.Background()); !errors.Is(err, platform.repairSSHErr) {
+		t.Fatalf("a failed sshd repair was not reported: %v", err)
 	}
 }
 
