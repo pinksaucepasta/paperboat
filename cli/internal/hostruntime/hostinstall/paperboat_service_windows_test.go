@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -16,6 +17,7 @@ import (
 	"unsafe"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowstest"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc/mgr"
@@ -430,5 +432,22 @@ func TestInstallServiceRefusesAnImageThatIsNotTheVerifiedOne(t *testing.T) {
 	err := InstallService(context.Background(), request)
 	if err == nil || !strings.Contains(err.Error(), "changed after pb verified it") {
 		t.Fatalf("InstallService with another digest = %v", err)
+	}
+}
+
+// Every kind of PaperboatSshd setup failure names what the user can do, and none falls through to no advice.
+func TestWindowsSSHDAdviceNamesTheRemedyForEachKind(t *testing.T) {
+	for cause, want := range map[error]string{
+		&os.PathError{Op: "open", Path: "sshd.exe", Err: windows.ERROR_SHARING_VIOLATION}: "close the program",
+		windowsopenssh.ErrServiceOwnership:                                                "pb doctor --repair",
+		windowsopenssh.ErrUntrustedBinary:                                                 "remove that installation",
+		windowsopenssh.ErrInstallerUnavailable:                                            "allows the download",
+		context.DeadlineExceeded:                                                          "allows the download",
+		errors.New("anything else"):                                                       "pb doctor --repair",
+	} {
+		advice := windowsSSHDAdvice(fmt.Errorf("wrapped: %w", cause))
+		if !strings.Contains(advice, want) || !strings.HasSuffix(advice, "then run the command again") {
+			t.Errorf("advice for %v = %q; want %q and the retry", cause, advice, want)
+		}
 	}
 }

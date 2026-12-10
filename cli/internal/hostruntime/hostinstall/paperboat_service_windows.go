@@ -617,9 +617,28 @@ func windowsSSHDConfig(userSID string) windowsopenssh.Config {
 
 func setupWindowsSSHD(ctx context.Context, userSID string) error {
 	if _, err := setupSSHD(ctx, windowsSSHDConfig(userSID)); err != nil {
-		return fmt.Errorf("setting up PaperboatSshd: %w", err)
+		return fmt.Errorf("setting up PaperboatSshd: %w; %s", err, windowsSSHDAdvice(err))
 	}
 	return nil
+}
+
+// windowsSSHDAdvice is what the user can do about a failed PaperboatSshd setup, by kind of failure. It names no path
+// or account: the cause before it carries what the setup could tell.
+func windowsSSHDAdvice(err error) string {
+	switch {
+	case errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION):
+		return "close the program that has the OpenSSH files open (an ssh or sftp session, an editor), then run the command again"
+	case errors.Is(err, windowsopenssh.ErrServiceOwnership) || errors.Is(err, windowsopenssh.ErrConflictingInstall) ||
+		errors.Is(err, windowsopenssh.ErrUntrustedBinary) || errors.Is(err, windowsopenssh.ErrVersionMismatch):
+		return "another OpenSSH installation or service is in the way: run `pb doctor --repair` as an administrator, " +
+			"or remove that installation, then run the command again"
+	case errors.Is(err, windowsopenssh.ErrInstallerUnavailable) || errors.Is(err, windowsopenssh.ErrInstallFailed) ||
+		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
+		return "Microsoft OpenSSH could not be set up (through winget or Microsoft's installer from GitHub): make sure " +
+			"the network allows the download, then run the command again"
+	default:
+		return "run `pb doctor --repair` as an administrator, then run the command again"
+	}
 }
 
 // RepairWindowsSSHD is `pb doctor --repair`'s PaperboatSshd step, run by paperboatd as SYSTEM.
