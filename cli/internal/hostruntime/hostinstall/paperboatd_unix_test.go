@@ -439,12 +439,34 @@ func TestUninstallWithAnUnreadableInstallRecordRefusesAndRemovesNothing(t *testi
 }
 
 func uninstallRefusesOverAnUnreadableRecord(t *testing.T, body, userMode, remedy string) {
-	h, commands := testHost(t, "linux")
+	h, commands := testHostUnderASpace(t)
 	installed(t, h)
 	t.Setenv(usermode.Env, userMode)
 	if err := os.WriteFile(statedir.InstallFile(), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	refused := uninstallRefuses(t, h, commands)
+	if want := remedy + "'" + statedir.InstallFile() + "'`"; !strings.Contains(refused.Error(), want) || !strings.Contains(refused.Error(), "removed nothing") {
+		t.Fatalf("the refusal does not name the record and the quoted way out %q: %s", want, refused.Error())
+	}
+	if data, err := os.ReadFile(statedir.InstallFile()); err != nil || string(data) != body {
+		t.Fatalf("the refused uninstall changed the install record: %q %v", data, err)
+	}
+}
+
+// testHostUnderASpace is testHost with the state below a folder whose name has a space, as on macOS
+// (/Library/Application Support/Paperboat): every command a refusal prints must quote its paths.
+func testHostUnderASpace(t *testing.T) (unixHost, *[]string) {
+	h, commands := testHost(t, "linux")
+	root := filepath.Dir(statedir.Base())
+	t.Cleanup(statedir.SetBaseForTest(filepath.Join(root, "Application Support", "base"), statedir.RunDir()))
+	return h, commands
+}
+
+// uninstallRefuses runs uninstall, which must refuse with InstallRecordUnreadableError before any command, login-user
+// step or signal, leaving the binary, the unit and the state and socket folders in place.
+func uninstallRefuses(t *testing.T, h unixHost, commands *[]string) *InstallRecordUnreadableError {
+	t.Helper()
 	*commands = nil
 	var acted []string
 	h.stopSessions = func(context.Context, statedir.Install) error { acted = append(acted, "sessions"); return nil }
@@ -453,23 +475,84 @@ func uninstallRefusesOverAnUnreadableRecord(t *testing.T, body, userMode, remedy
 	h.signal = func(int, syscall.Signal) error { acted = append(acted, "signal"); return nil }
 
 	err := h.uninstall(t.Context())
-	var unreadable *InstallRecordUnreadableError
-	if !errors.As(err, &unreadable) || unreadable.Path != statedir.InstallFile() {
+	var refused *InstallRecordUnreadableError
+	if !errors.As(err, &refused) || refused.Path != statedir.InstallFile() {
 		t.Fatalf("an unreadable install record was reported as %v, not InstallRecordUnreadableError", err)
 	}
-	if message := err.Error(); !strings.Contains(message, remedy+statedir.InstallFile()+"`") || !strings.Contains(message, "removed nothing") {
-		t.Fatalf("the refusal does not name the record and the way out (%q): %s", remedy, message)
+	if !strings.Contains(err.Error(), "`"+refused.Fix+"`") {
+		t.Fatalf("the refusal does not show its fix %q: %s", refused.Fix, err)
 	}
 	if len(*commands) != 0 || len(acted) != 0 {
 		t.Fatalf("a refused uninstall ran commands %q and steps %q", *commands, acted)
 	}
-	for _, path := range []string{h.binary, h.unitPath, statedir.ConfigDir(), statedir.RuntimeDir(), filepath.Dir(statedir.WorkSocket())} {
+	for _, path := range []string{h.binary, h.unitPath, statedir.RootDir(), statedir.ConfigDir(), statedir.RuntimeDir(), filepath.Dir(statedir.WorkSocket())} {
 		if _, err := os.Lstat(path); err != nil {
 			t.Errorf("%s removed by a refused uninstall: %v", path, err)
 		}
 	}
-	if data, err := os.ReadFile(statedir.InstallFile()); err != nil || string(data) != body {
-		t.Fatalf("the refused uninstall changed the install record: %q %v", data, err)
+	return refused
+}
+
+// What is wrong with the record's place gets the one command that clears it, with the real trusted read (owner
+// checks through statedir's seam, so this runs unprivileged): a directory where the record belongs is removed with
+// its contents, a root/ owned by another account or open to others is fixed in place and keeps the record, and a
+// file where root/ belongs is removed.
+func TestUninstallRefusalFixesWhatIsWrongWithTheRecordsPlace(t *testing.T) {
+	quote := func(path string) string { return "'" + path + "'" }
+	for name, test := range map[string]struct {
+		setup func(t *testing.T) (trusted func(uint32) bool)
+		fix   func() string
+		keeps bool
+	}{
+		"directory at the record": {
+			setup: func(t *testing.T) func(uint32) bool {
+				if err := os.Remove(statedir.InstallFile()); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(statedir.InstallFile(), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				return nil
+			},
+			fix: func() string { return "sudo rm -rf " + quote(statedir.InstallFile()) },
+		},
+		"root folder owned by another account": {
+			setup: func(*testing.T) func(uint32) bool { return func(uint32) bool { return false } },
+			fix:   func() string { return "sudo chown root " + quote(statedir.RootDir()) },
+			keeps: true,
+		},
+		"root folder open to others": {
+			setup: func(t *testing.T) func(uint32) bool {
+				if err := os.Chmod(statedir.RootDir(), 0o777); err != nil {
+					t.Fatal(err)
+				}
+				return nil
+			},
+			fix:   func() string { return "sudo chmod go-w " + quote(statedir.RootDir()) },
+			keeps: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if os.Geteuid() != 0 {
+				t.Setenv(usermode.Env, "") // system mode: the fixes use sudo
+			}
+			h, commands := testHostUnderASpace(t)
+			installed(t, h)
+			trusted := test.setup(t)
+			if trusted == nil {
+				trusted = func(uid uint32) bool { return int(uid) == os.Geteuid() }
+			}
+			t.Cleanup(statedir.SetTrustedOwnerForTest(trusted))
+			h.readInstall = statedir.ReadInstall
+			refused := uninstallRefuses(t, h, commands)
+			if refused.Fix != test.fix() || refused.KeepsRecord != test.keeps {
+				t.Fatalf("fix %q (keeps the record: %v), want %q (%v)", refused.Fix, refused.KeepsRecord, test.fix(), test.keeps)
+			}
+			var custody *statedir.CustodyError
+			if !errors.As(refused.Err, &custody) {
+				t.Fatalf("the cause is not a typed custody error: %v", refused.Err)
+			}
+		})
 	}
 }
 
