@@ -274,8 +274,10 @@ func (m *mx) noop(before mxSnap) {
 		if err := m.confirmed(); err != nil {
 			return err
 		}
-		settled, err := m.snapshot() // after the leftovers are gone: the baseline the second upgrade must leave alone
-		if err != nil {
+		// After the leftovers are gone and paperboatd runs again (an activation that restarts the unit leaves MainPID 0
+		// for RestartSec): the baseline the second upgrade must leave alone.
+		var settled mxSnap
+		if err := waitFor(60*time.Second, func() (err error) { settled, err = m.snapshot(); return err }); err != nil {
 			return err
 		}
 		proc, cancel := m.startUpgrade(m.toFile)
@@ -669,10 +671,11 @@ func (m *mx) waitUpdateSettled(limit time.Duration, result string) error {
 	})
 }
 
-// confirmed waits for what pb update --from (P2) installed to be confirmed, so the next --from is not refused as
-// already in progress. The other paths answer only once they are done.
+// confirmed waits for what pb update --from (P2) or the automatic updater (P3) installed to be confirmed: a P2 --from
+// before that is refused as already in progress, and P3's version flips at the swap, before paperboatd restarts onto
+// it. P1 answers only once it is done.
 func (m *mx) confirmed() error {
-	if m.path != "P2" {
+	if m.path == "P1" {
 		return nil
 	}
 	return m.waitUpdateSettled(updateConfirmWait, "updated")

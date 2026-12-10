@@ -596,6 +596,11 @@ func (u *Updater) install(to string, prepare func(binary string) (candidate, err
 		return fail(fmt.Errorf("%w; run the Paperboat installer again as an administrator to make it updatable", err))
 	}
 	next, err := prepare(binary)
+	if errors.Is(err, ErrNotNewer) {
+		// Nothing was attempted (like Now's up_to_date): the last update's record stays, or status would call a
+		// machine that runs its target a failed update.
+		return Outcome{}, err
+	}
 	if err != nil {
 		return fail(err)
 	}
