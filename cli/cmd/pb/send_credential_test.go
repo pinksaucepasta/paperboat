@@ -15,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 )
 
@@ -71,7 +72,7 @@ func TestSendUsesRenewedCredentialWhileWaitingForApproval(t *testing.T) {
 	}))
 	defer backend.Close()
 	writeTestProfile(t, filepath.Dir(configPath), configPath, backend.URL)
-	state, err := identity.Open(identity.Config{StateRoot: os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT")})
+	state, err := identity.Open(identity.Config{StateRoot: helperconfig.RuntimeRoot()})
 	if err != nil {
 		t.Fatal(err)
 	}

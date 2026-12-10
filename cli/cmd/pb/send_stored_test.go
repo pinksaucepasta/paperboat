@@ -24,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
+	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
@@ -144,7 +145,7 @@ func TestSendOfflineStoresCiphertextForEveryRecipientMachine(t *testing.T) {
 	}))
 	defer backend.Close()
 	writeTestProfile(t, filepath.Dir(configPath), configPath, backend.URL)
-	state, err := identity.Open(identity.Config{StateRoot: os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT")})
+	state, err := identity.Open(identity.Config{StateRoot: helperconfig.RuntimeRoot()})
 	if err != nil {
 		t.Fatal(err)
 	}
