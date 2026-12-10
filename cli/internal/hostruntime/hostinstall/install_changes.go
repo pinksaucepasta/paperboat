@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
 
 // installChange is one thing an install changed and how to undo it.
@@ -27,7 +29,8 @@ func undoChanges(ctx context.Context, changes []installChange, limit time.Durati
 	var result error
 	for i := len(changes) - 1; i >= 0; i-- {
 		if err := changes[i].undo(undoCtx); err != nil {
-			result = errors.Join(result, fmt.Errorf("undoing %s: %w", changes[i].what, err))
+			// Tagged: the step exits RollbackIncompleteExitCode, so pb says the restore did not finish.
+			result = errors.Join(result, service.RollbackIncomplete(fmt.Errorf("undoing %s: %w", changes[i].what, err)))
 			if errors.Is(err, ErrStillAnswering) {
 				break
 			}

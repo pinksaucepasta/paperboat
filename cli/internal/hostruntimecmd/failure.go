@@ -11,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
 
 // CommandFailure carries only package-authored public prose; diagnostic causes remain inspectable.
@@ -66,6 +67,15 @@ func runtimeFailure(message string, causes ...error) error {
 		}
 	}
 	return &CommandFailure{message: message, causes: retained}
+}
+
+// installFailure is a failed install step's error. An unfinished restore says so and how to finish it, instead of the
+// step's message (which would send the user to approve administrator access).
+func installFailure(message string, causes ...error) error {
+	if errors.Is(errors.Join(causes...), service.ErrLifecycleRollbackIncomplete) {
+		message = rollbackIncompleteMessage
+	}
+	return runtimeFailure(message, causes...)
 }
 
 func runtimeContextFailure(ctx context.Context) error {

@@ -90,7 +90,7 @@ func installService(ctx context.Context, executable string, source installsource
 		err := installServiceAsRoot(ctx, request)
 		step.end(err == nil)
 		if err != nil {
-			return "", runtimeFailure("installing the Paperboat service failed", err)
+			return "", installFailure("installing the Paperboat service failed", err)
 		}
 		return service.PaperboatdBinary, nil
 	}
@@ -157,10 +157,13 @@ func runPrivilegedInstall(ctx context.Context, request hostinstall.ServiceReques
 		return StillFinishingFailure("pb stopped waiting for the Paperboat service install; the privileged step may still be finishing: run `pb status`, then `pb install` again", stepCtx.Err())
 	}
 	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
-		if refused := sudoRefusal("Installing the Paperboat service", err, reason.String()); refused != nil {
+		var status error // what the root step's exit status says, which sudo's own refusals never exit with
+		if exitStatus(err) == RollbackIncompleteExitCode {
+			status = service.ErrLifecycleRollbackIncomplete
+		} else if refused := sudoRefusal("Installing the Paperboat service", err, reason.String()); refused != nil {
 			return refused
 		}
-		return runtimeFailure("installing the Paperboat service failed; if administrator access was declined, approve it and rerun `pb install`", err, stderrReason(reason), runtimeContextFailure(stepCtx))
+		return installFailure("installing the Paperboat service failed; if administrator access was declined, approve it and rerun `pb install`", status, err, stderrReason(reason), runtimeContextFailure(stepCtx))
 	}
 	return nil
 }
