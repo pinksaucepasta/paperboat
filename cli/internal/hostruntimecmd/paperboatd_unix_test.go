@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"os/user"
@@ -71,55 +72,72 @@ func TestLookupChildAccountReadsGroups(t *testing.T) {
 	}
 }
 
-// The child's environment is built fresh from the account record: none of paperboatd's own variables (sudo, the
-// enrollment credential, the unit's) reach it.
-func TestChildEnvironmentIsFresh(t *testing.T) {
-	t.Setenv("SUDO_USER", "root")
-	t.Setenv("PAPERBOAT_ENROLLMENT_CREDENTIAL", "pbe_secret")
-	t.Setenv("LD_PRELOAD", "/tmp/evil.so")
-	t.Setenv("PAPERBOAT_NO_PROXY", "api.example.test") // proxy policy stays the administrator's (L10: no exemption of ours)
-	account := childAccount{Name: "alice", UID: 1000, GID: 1000, Home: "/home/alice", Shell: "/bin/zsh"}
-	record := statedir.Install{LoginUser: "alice", ControlURL: "https://control.example"}
-	environment := childEnvironment(account, record, false, "en_US.UTF-8", map[string]string{hostservice.SupervisorFDEnv: "3"})
-	joined := strings.Join(environment, "\n")
-	for _, forbidden := range []string{"SUDO_USER", "PAPERBOAT_ENROLLMENT_CREDENTIAL", "LD_PRELOAD", "pbe_secret", "PROXY", usermode.Env} {
-		if strings.Contains(joined, forbidden) {
-			t.Fatalf("environment carries %s:\n%s", forbidden, joined)
+// childEnv is p.childEnvironment as a map; a variable set twice fails the test.
+func childEnv(t *testing.T, p *unixPlatform, account childAccount, record statedir.Install, extra map[string]string) map[string]string {
+	t.Helper()
+	values := map[string]string{}
+	for _, entry := range p.childEnvironment(account, record, extra) {
+		key, value, _ := strings.Cut(entry, "=")
+		if _, twice := values[key]; twice {
+			t.Fatalf("%s is set twice", key)
 		}
+		values[key] = value
 	}
-	for _, want := range []string{"HOME=/home/alice", "USER=alice", "LOGNAME=alice", "SHELL=/bin/zsh", "PATH=" + defaultChildPath(),
-		"PAPERBOAT_CONTROL_URL=https://control.example", "PAPERBOAT_LOGIN_USER=alice", "LANG=en_US.UTF-8", "PAPERBOAT_SUPERVISOR_FD=3", SupervisedEnv + "=1"} {
-		if !strings.Contains("\n"+joined+"\n", "\n"+want+"\n") {
-			t.Fatalf("environment lacks %s:\n%s", want, joined)
-		}
-	}
-	if user := childEnvironment(account, record, true, "", nil); !strings.Contains(strings.Join(user, "\n"), usermode.Env+"=1") {
-		t.Fatal("a user-mode child does not resolve user-mode state")
-	}
+	return values
 }
 
-// User mode places state and sockets by XDG_STATE_HOME, XDG_RUNTIME_DIR and TMPDIR (statedir.userBase,
-// usermode.RuntimeDir): a child without them resolved another Base than its paperboatd. A root paperboatd passes none.
-func TestUserModeChildrenKeepTheStateAndRuntimeDirectories(t *testing.T) {
-	values := map[string]string{"XDG_STATE_HOME": "/data/state", "XDG_RUNTIME_DIR": "/data/run", "TMPDIR": "/data/tmp"}
-	for name, value := range values {
+// The one child environment carries exactly what the children read, and nothing else of paperboatd's: the key set
+// is closed, so a variable a child needs that goes missing (the container e2e: PAPERBOAT_SHELL, the proxy policy)
+// or a root variable that leaks fails here. Readers: HOME/USER/LOGNAME/SHELL/PATH the terminals and exec
+// (process.BaseEnvironment) and the sessions child (sessions_child_unix.go); PAPERBOAT_SHELL the worker's machine
+// shell (runtime/production_unix.go); PAPERBOAT_CONTROL_URL the worker and the host child's enrollment;
+// PAPERBOAT_LOGIN_USER requireLoginUser; PAPERBOAT_SUPERVISED the children's own supervisor check; adminEnvironment
+// the worker's transport (production_unix.go productionTransport) and config sync; user mode's statedir.Base.
+func TestChildEnvironmentCarriesWhatEveryChildReads(t *testing.T) {
+	// A root paperboatd's own environment: the service manager's (administrator settings) plus what must not cross.
+	for _, name := range adminEnvironment {
+		t.Setenv(name, "admin-"+name)
+	}
+	t.Setenv("LANG", "en_US.UTF-8")
+	for _, name := range []string{"SUDO_USER", "PAPERBOAT_ENROLLMENT_CREDENTIAL", "PAPERBOAT_ENROLLMENT_CREDENTIAL_ENV", "LD_PRELOAD",
+		"PAPERBOAT_RUNTIME_STATE_ROOT", "CREDENTIALS_DIRECTORY", "NOTIFY_SOCKET", "XDG_STATE_HOME", "XDG_RUNTIME_DIR", "TMPDIR", "SSH_AUTH_SOCK"} {
+		t.Setenv(name, "/root-only/"+name)
+	}
+	account := childAccount{Name: "alice", UID: 1000, GID: 1000, Home: "/home/alice", Shell: "/bin/zsh"}
+	record := statedir.Install{LoginUser: "alice", ControlURL: "https://control.example"}
+	want := map[string]string{
+		"HOME": "/home/alice", "USER": "alice", "LOGNAME": "alice", "SHELL": "/bin/zsh", "PAPERBOAT_SHELL": "/bin/zsh",
+		"PATH": defaultChildPath(), ControlURLEnv: "https://control.example", LoginUserEnv: "alice", SupervisedEnv: "1",
+		"LANG": "en_US.UTF-8", "PAPERBOAT_EXTRA": "x",
+	}
+	for _, name := range adminEnvironment {
+		want[name] = "admin-" + name
+	}
+	root := &unixPlatform{root: true}
+	if got := childEnv(t, root, account, record, map[string]string{"PAPERBOAT_EXTRA": "x"}); !maps.Equal(got, want) {
+		t.Fatalf("root child environment:\n got %v\nwant %v", got, want)
+	}
+
+	// Unset administrator settings are absent, not empty; a value with a newline or NUL is never passed on.
+	for _, name := range adminEnvironment {
+		t.Setenv(name, "")
+		delete(want, name)
+	}
+	t.Setenv("LANG", "C\nEVIL=1")
+	delete(want, "LANG")
+	delete(want, "PAPERBOAT_EXTRA")
+	if got := childEnv(t, root, account, record, nil); !maps.Equal(got, want) {
+		t.Fatalf("root child environment without administrator settings:\n got %v\nwant %v", got, want)
+	}
+
+	// User mode (the same account): state and sockets are placed by the user-mode flag and these directories, so
+	// the child resolves paperboatd's statedir.Base; a relative one is never passed on.
+	for name, value := range map[string]string{"XDG_STATE_HOME": "/data/state", "XDG_RUNTIME_DIR": "/data/run", "TMPDIR": "relative"} {
 		t.Setenv(name, value)
 	}
-	account := childAccount{Name: "alice", UID: 1000, GID: 1000, Home: "/home/alice", Shell: "/bin/sh"}
-	record := statedir.Install{LoginUser: "alice", ControlURL: "https://control.example"}
-	user := "\n" + strings.Join(childEnvironment(account, record, true, "", nil), "\n") + "\n"
-	root := strings.Join(childEnvironment(account, record, false, "", nil), "\n")
-	for name, value := range values {
-		if !strings.Contains(user, "\n"+name+"="+value+"\n") {
-			t.Fatalf("a user-mode child lacks %s=%s:%s", name, value, user)
-		}
-		if strings.Contains(root, name+"=") {
-			t.Fatalf("a root paperboatd's child got %s:\n%s", name, root)
-		}
-	}
-	t.Setenv("XDG_STATE_HOME", "relative")
-	if strings.Contains(strings.Join(childEnvironment(account, record, true, "", nil), "\n"), "XDG_STATE_HOME=") {
-		t.Fatal("a relative XDG_STATE_HOME was passed on")
+	want[usermode.Env], want["XDG_STATE_HOME"], want["XDG_RUNTIME_DIR"] = "1", "/data/state", "/data/run"
+	if got := childEnv(t, &unixPlatform{root: false, container: true}, account, record, nil); !maps.Equal(got, want) {
+		t.Fatalf("user-mode child environment:\n got %v\nwant %v", got, want)
 	}
 }
 

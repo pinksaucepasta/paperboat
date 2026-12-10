@@ -202,10 +202,6 @@ func runHostChild(command *cobra.Command) error {
 	if err := layout.prepare(); err != nil {
 		return err
 	}
-	// Variables of the removed per-generation services must not steer a part.
-	for _, key := range []string{"PAPERBOAT_HOSTD_SOCKET", "PAPERBOAT_HOSTD_TOKEN_FILE", "PAPERBOAT_HOSTD_HANDOVER_SOCKET", "PAPERBOAT_HOSTD_FENCE_FILE", "PAPERBOAT_SESSION_OWNER_CATALOG", "PAPERBOAT_SUPERVISOR_FD"} {
-		_ = os.Unsetenv(key)
-	}
 	executable, err := cliExecutable()
 	if err != nil {
 		return err

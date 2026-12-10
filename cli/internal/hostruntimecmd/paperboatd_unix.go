@@ -137,18 +137,33 @@ func defaultChildPath() string {
 	return "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 }
 
-// childEnvironment is built fresh from the account record: nothing of paperboatd's own environment except LANG,
-// so no root variable (SUDO_*, the unit's credentials, an enrollment credential) reaches the login user.
-func childEnvironment(account childAccount, record statedir.Install, userMode bool, lang string, extra map[string]string) []string {
+// adminEnvironment is what an administrator sets on the service itself (a systemd drop-in, launchd's
+// EnvironmentVariables, docker run -e) for the children: the proxy policy, the control plane's CA file and issuer,
+// the config repository hosts. paperboatd passes these on from its own environment, which as root is the service
+// manager's, never the login user's. The worker checks each value: an invalid proxy refuses to start it.
+var adminEnvironment = []string{
+	"PAPERBOAT_HTTP_PROXY", "PAPERBOAT_HTTPS_PROXY", "PAPERBOAT_NO_PROXY",
+	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+	"PAPERBOAT_CONTROL_CA_FILE", "PAPERBOAT_CONTROL_ISSUER", "PAPERBOAT_CONFIG_REPOSITORY_HOSTS",
+}
+
+// childEnvironment is the whole environment of every child (host, sessions, userdir; the worker inherits the host
+// child's), built fresh from the account record so no root variable (SUDO_*, the enrollment credential, a state
+// path override) reaches the login user. From paperboatd's own environment it takes only LANG, adminEnvironment and,
+// in user mode, the directories user mode places state by. TestChildEnvironmentCarriesWhatEveryChildReads lists who
+// reads each variable.
+func (p *unixPlatform) childEnvironment(account childAccount, record statedir.Install, extra map[string]string) []string {
 	environment := []string{
 		"HOME=" + account.Home, "USER=" + account.Name, "LOGNAME=" + account.Name, "SHELL=" + account.Shell,
-		"PATH=" + defaultChildPath(), ControlURLEnv + "=" + record.ControlURL, LoginUserEnv + "=" + record.LoginUser,
-		SupervisedEnv + "=1",
+		"PAPERBOAT_SHELL=" + account.Shell, "PATH=" + defaultChildPath(), ControlURLEnv + "=" + record.ControlURL,
+		LoginUserEnv + "=" + record.LoginUser, SupervisedEnv + "=1",
 	}
-	if lang != "" && !strings.ContainsAny(lang, "\x00\n") {
-		environment = append(environment, "LANG="+lang)
+	for _, name := range append([]string{"LANG"}, adminEnvironment...) {
+		if value := os.Getenv(name); value != "" && !strings.ContainsAny(value, "\x00\n") {
+			environment = append(environment, name+"="+value)
+		}
 	}
-	if userMode {
+	if !p.root {
 		environment = append(environment, usermode.Env+"=1") // the child resolves the same statedir.Base
 		// User mode places state and sockets by these (statedir.userBase, usermode.RuntimeDir): a child without them
 		// would split from paperboatd's. Same account, so nothing crosses a privilege boundary.
@@ -168,7 +183,6 @@ func childEnvironment(account childAccount, record statedir.Install, userMode bo
 type unixPlatform struct {
 	executable string
 	root       bool
-	lang       string
 	stdout     io.Writer
 	stderr     io.Writer
 	container  bool
@@ -190,7 +204,7 @@ func (p *unixPlatform) command(ctx context.Context, record statedir.Install, ext
 		return nil, err
 	}
 	command := exec.CommandContext(ctx, p.executable, args...)
-	command.Env = childEnvironment(account, record, !p.root, p.lang, extra)
+	command.Env = p.childEnvironment(account, record, extra)
 	command.Dir = account.Home
 	command.Stdout, command.Stderr = p.stdout, p.stderr
 	command.SysProcAttr = childSysProcAttr(account, p.root)
@@ -364,11 +378,7 @@ func (p *unixPlatform) StartHost(ctx context.Context, record statedir.Install, e
 	if err != nil {
 		return nil, err
 	}
-	extra := map[string]string{hostservice.SupervisorFDEnv: strconv.Itoa(hostservice.SupervisorFD)}
-	for key, value := range p.hostEnv {
-		extra[key] = value
-	}
-	command, err := p.command(context.Background(), record, extra, "daemon", "__host")
+	command, err := p.command(context.Background(), record, p.hostEnv, "daemon", "__host")
 	if err != nil {
 		parent.Close()
 		child.Close()
@@ -753,7 +763,7 @@ func RunDaemon(ctx context.Context, options PaperboatdOptions, stdout, stderr io
 func newUnixPlatform(executable string, root, container bool, stdout, stderr io.Writer) *unixPlatform {
 	var sinks sync.Mutex // every child copies its output into these from its own goroutine (unless they are files)
 	stdout, stderr = lockedOutput(&sinks, stdout), lockedOutput(&sinks, stderr)
-	platform := &unixPlatform{executable: executable, root: root, container: container, lang: os.Getenv("LANG"), stdout: stdout, stderr: stderr, account: lookupChildAccount}
+	platform := &unixPlatform{executable: executable, root: root, container: container, stdout: stdout, stderr: stderr, account: lookupChildAccount}
 	if root {
 		platform.keepAwake = hostservice.NewPlatformApplier(filepath.Join(statedir.RootDir(), "power-baseline.json"))
 	} else {

@@ -34,7 +34,7 @@ func TestWorkerBuildsFromTheChildEnvironment(t *testing.T) {
 	account := childAccount{Name: "alice", UID: 1000, GID: 1000, Home: root, Shell: "/bin/sh"}
 	record := statedir.Install{LoginUser: "alice", ControlURL: "https://control.example.test"}
 	values := map[string]string{}
-	for _, entry := range childEnvironment(account, record, false, "", nil) {
+	for _, entry := range (&unixPlatform{root: true}).childEnvironment(account, record, nil) {
 		key, value, _ := strings.Cut(entry, "=")
 		values[key] = value
 	}
