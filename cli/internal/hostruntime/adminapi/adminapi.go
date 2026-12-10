@@ -128,14 +128,16 @@ type SSHAuthorizedKeysArgs struct {
 	Signed string `json:"signed,omitempty"`
 }
 
-// BindOwnerArgs is pb login's on Windows: the account (id and email) the login user signed in as and that session's
-// access token. Trust is per OS user (Tailscale's model): only the recorded login user (or an administrator) may send
-// it. paperboatd asks the server itself (GET /v1/me with the token, over its own transport) and pins the account only
-// when that answer is this id and email; PaperboatSshd then trusts only CA sets signed for it.
+// BindOwnerArgs is pb login's on Windows: the account (id and email) the login user signed in as, that session's
+// access token and the server it signed in to. Trust is per OS user (Tailscale's model): only the recorded login
+// user's own processes may send it. paperboatd refuses another server than its own before sending the token anywhere,
+// then asks the server itself (GET /v1/me with the token, over its own transport) and pins the account only when that
+// answer is this id and email; PaperboatSshd then trusts only CA sets signed for it.
 type BindOwnerArgs struct {
 	AccountID   string `json:"account_id"`
 	Email       string `json:"email"`
 	AccessToken string `json:"access_token"`
+	Issuer      string `json:"issuer"`
 }
 
 // RecipeBound is OpRecipeBind's result: the account the recipe's session named, which managed SSH now trusts (Windows).

@@ -105,12 +105,16 @@ var installUID = func() (int, error) {
 
 var peerOf = ospeer.Get
 
-func platformConnRole(conn net.Conn) (Role, error) {
+func platformConnPeer(conn net.Conn) (peer, error) {
 	identity, err := peerOf(conn)
 	if err != nil {
-		return RoleOther, err
+		return nil, err
 	}
-	return roleForUID(identity.UID), nil
+	return func() (Role, bool) {
+		recorded, err := installUID()
+		loginUser := err == nil && recorded >= 0 && identity.UID == recorded || usermode.Enabled() && identity.UID == os.Geteuid()
+		return roleForUID(identity.UID), loginUser
+	}, nil
 }
 
 // roleForUID: root = admin; in user mode the service's own account is admin (and so also the user); the recorded

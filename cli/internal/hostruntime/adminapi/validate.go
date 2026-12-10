@@ -41,10 +41,13 @@ func (a BindOwnerArgs) Validate() error {
 		return errors.New("name the Paperboat account that owns this machine")
 	}
 	if a.Email == "" || len(a.Email) > 320 || strings.ContainsAny(a.Email, "\r\n\x00") {
-		return errors.New("name the email of the account the administrator confirmed")
+		return errors.New("name the email of the account that signed in")
 	}
 	if a.AccessToken == "" || len(a.AccessToken) > 4<<10 || strings.ContainsAny(a.AccessToken, " \t\r\n\x00") {
-		return errors.New("bind-owner needs the access token of the administrator's sign-in")
+		return errors.New("bind-owner needs the access token of the login user's sign-in")
+	}
+	if a.Issuer == "" || len(a.Issuer) > 2048 || strings.ContainsAny(a.Issuer, " \t\r\n\x00") {
+		return errors.New("bind-owner needs the server the login user signed in to")
 	}
 	return nil
 }

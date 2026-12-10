@@ -43,8 +43,12 @@ func sshKeysTestPaperboatd(t *testing.T) (*paperboatd, *sshPlatform) {
 	trustedRootForTest(t)
 	d.platform = platform
 	d.sshKeys.keys = authtest.NewKeys()
+	d.record.ControlURL = testControlURL
 	return d, platform
 }
+
+// testControlURL is the test service's own server, the one pb login must have signed in to.
+const testControlURL = "https://control.example.test"
 
 func caSetPin(t *testing.T) auth.CASetRecord {
 	t.Helper()
@@ -72,7 +76,7 @@ func serverSaysAccount(t *testing.T, account string) *[]string {
 func bindTestOwner(t *testing.T, d *paperboatd, account string) {
 	t.Helper()
 	serverSaysAccount(t, account)
-	if err := d.BindOwner(t.Context(), adminapi.BindOwnerArgs{AccountID: account, Email: account + "@example.test", AccessToken: "at_" + account}); err != nil {
+	if err := d.BindOwner(t.Context(), adminapi.BindOwnerArgs{AccountID: account, Email: account + "@example.test", AccessToken: "at_" + account, Issuer: testControlURL}); err != nil {
 		t.Fatalf("bind %s: %v", account, err)
 	}
 }
@@ -84,8 +88,8 @@ func ownedSet(owner, machine string, generation, version uint64, keys, revoked [
 	return adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(claims)}
 }
 
-// SYSTEM writes PaperboatSshd's files (Windows) only from sets the server signed for the account an administrator
-// bound (bind-owner), never older than the last one applied. The login user sends the sets and controls the host child,
+// SYSTEM writes PaperboatSshd's files (Windows) only from sets the server signed for the account pinned by the login
+// user's pb login (bind-owner), never older than the last one applied. The login user sends the sets and controls the host child,
 // so nothing it says changes whose CAs are trusted: not a machine of its own account (exploit A: its CA with
 // principals=pb:B), and not a detour through another machine to bring back an older set (exploit B).
 func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
@@ -107,7 +111,7 @@ func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
 
 	d, platform := sshKeysTestPaperboatd(t)
 	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(good)}); !errors.Is(err, adminapi.ErrOwnerUntrusted) || platform.writes != 0 {
-		t.Fatalf("a set before any administrator trusted an account: %v writes %d", err, platform.writes)
+		t.Fatalf("a set before the login user signed in: %v writes %d", err, platform.writes)
 	}
 	bindTestOwner(t, d, "owner")
 	steps := []struct {
@@ -155,14 +159,15 @@ func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
 	if err := d.SSHAuthorizedKeys(t.Context(), adminapi.SSHAuthorizedKeysArgs{Signed: authtest.SignCASet(older)}); !errors.Is(err, auth.ErrCASetStale) {
 		t.Fatalf("exploit B: the first machine's older set after the detour: %v", err)
 	}
-	// pb reset is the login user's op: the trusted account stays, and another account's set is still refused.
+	// pb reset is the login user's op: the trusted account stays, and another account's set is still refused, as "run
+	// pb login" (the login user signed in as another account and its re-pin failed).
 	if err := d.Reset(t.Context(), adminapi.ResetArgs{}); err != nil {
 		t.Fatal(err)
 	}
 	if after := caSetPin(t); after.OwnerAccountID != "owner" {
 		t.Fatalf("pin after reset %+v", after)
 	}
-	if err := d.SSHAuthorizedKeys(t.Context(), ownedSet("attacker", "m2", 1, 2, []string{attackerCA}, nil)); !errors.Is(err, auth.ErrCASetWrongOwner) {
+	if err := d.SSHAuthorizedKeys(t.Context(), ownedSet("attacker", "m2", 1, 2, []string{attackerCA}, nil)); !errors.Is(err, adminapi.ErrOwnerUntrusted) {
 		t.Fatalf("another account's set after reset: %v", err)
 	}
 	// Binding the same account again keeps its floors; binding another account removes the previous one's CAs first.
@@ -176,13 +181,13 @@ func TestPaperboatdWritesOnlyVerifiedCASets(t *testing.T) {
 	if platform.writes != writes+1 || platform.keys != nil {
 		t.Fatalf("binding another account kept the previous CAs: %d writes keys %v", platform.writes-writes, platform.keys)
 	}
-	if err := d.SSHAuthorizedKeys(t.Context(), ownedSet("owner", "m2", 1, 2, []string{ca}, nil)); !errors.Is(err, auth.ErrCASetWrongOwner) {
+	if err := d.SSHAuthorizedKeys(t.Context(), ownedSet("owner", "m2", 1, 2, []string{ca}, nil)); !errors.Is(err, adminapi.ErrOwnerUntrusted) {
 		t.Fatalf("the previous account's set: %v", err)
 	}
 }
 
 // set-user and uninstall (administrators' ops) remove the trusted account and its CAs, files first; sets then wait
-// for an administrator again.
+// for the login user's pb login again.
 func TestPaperboatdSetUserAndUninstallForgetTheOwner(t *testing.T) {
 	ca := testSSHCA(t)
 	for _, op := range []string{"set-user", "set-user whose record write fails", "uninstall"} {
@@ -234,14 +239,15 @@ func TestPaperboatdBindOwnerChecksItsArguments(t *testing.T) {
 	d, _ := sshKeysTestPaperboatd(t)
 	asked := serverSaysAccount(t, "owner")
 	for _, args := range []adminapi.BindOwnerArgs{
-		{AccountID: "", Email: "a@example.test", AccessToken: "at"},
-		{AccountID: "user 1", Email: "a@example.test", AccessToken: "at"},
-		{AccountID: strings.Repeat("a", 129), Email: "a@example.test", AccessToken: "at"},
-		{AccountID: `a"b`, Email: "a@example.test", AccessToken: "at"},
-		{AccountID: "a\nb", Email: "a@example.test", AccessToken: "at"},
-		{AccountID: "owner", Email: "", AccessToken: "at"},
-		{AccountID: "owner", Email: "owner@example.test", AccessToken: ""},
-		{AccountID: "owner", Email: "owner@example.test", AccessToken: strings.Repeat("a", 4<<10+1)},
+		{AccountID: "", Email: "a@example.test", AccessToken: "at", Issuer: testControlURL},
+		{AccountID: "user 1", Email: "a@example.test", AccessToken: "at", Issuer: testControlURL},
+		{AccountID: strings.Repeat("a", 129), Email: "a@example.test", AccessToken: "at", Issuer: testControlURL},
+		{AccountID: `a"b`, Email: "a@example.test", AccessToken: "at", Issuer: testControlURL},
+		{AccountID: "a\nb", Email: "a@example.test", AccessToken: "at", Issuer: testControlURL},
+		{AccountID: "owner", Email: "", AccessToken: "at", Issuer: testControlURL},
+		{AccountID: "owner", Email: "owner@example.test", AccessToken: "", Issuer: testControlURL},
+		{AccountID: "owner", Email: "owner@example.test", AccessToken: strings.Repeat("a", 4<<10+1), Issuer: testControlURL},
+		{AccountID: "owner", Email: "owner@example.test", AccessToken: "at"},
 	} {
 		if err := d.BindOwner(t.Context(), args); err == nil {
 			t.Errorf("bound %+v", args)
@@ -300,7 +306,7 @@ func TestPaperboatdIgnoresTheLoginUsersIdentityFiles(t *testing.T) {
 	}
 	bindTestOwner(t, d, "owner")
 	writes := platform.writes
-	if err := d.SSHAuthorizedKeys(t.Context(), m2); !errors.Is(err, auth.ErrCASetWrongOwner) || platform.writes != writes {
+	if err := d.SSHAuthorizedKeys(t.Context(), m2); !errors.Is(err, adminapi.ErrOwnerUntrusted) || platform.writes != writes {
 		t.Fatalf("the forged machine's set after the bind: %v writes %d", err, platform.writes-writes)
 	}
 	if err := d.SSHAuthorizedKeys(t.Context(), ownedSet("owner", "m1", 2, 1, []string{ca}, nil)); err != nil {
@@ -316,11 +322,10 @@ func TestPaperboatdIgnoresTheLoginUsersIdentityFiles(t *testing.T) {
 // account, or another email beside it, pins nothing.
 func TestPaperboatdBindOwnerTrustsOnlyTheAccountTheServerNamesForTheSignIn(t *testing.T) {
 	d, _ := sshKeysTestPaperboatd(t)
-	d.record.ControlURL = "https://control.example.test"
 	asked := serverSaysAccount(t, "attacker")
 	for name, args := range map[string]adminapi.BindOwnerArgs{
-		"token of another account": {AccountID: "owner", Email: "owner@example.test", AccessToken: "at_attacker"},
-		"another email was shown":  {AccountID: "attacker", Email: "owner@example.test", AccessToken: "at_attacker"},
+		"token of another account": {AccountID: "owner", Email: "owner@example.test", AccessToken: "at_attacker", Issuer: testControlURL},
+		"another email was shown":  {AccountID: "attacker", Email: "owner@example.test", AccessToken: "at_attacker", Issuer: testControlURL},
 	} {
 		if err := d.BindOwner(t.Context(), args); err == nil || !strings.Contains(err.Error(), "nothing was trusted") {
 			t.Fatalf("%s: %v", name, err)
@@ -332,11 +337,34 @@ func TestPaperboatdBindOwnerTrustsOnlyTheAccountTheServerNamesForTheSignIn(t *te
 	if (*asked)[0] != "https://control.example.test at_attacker" {
 		t.Fatalf("paperboatd asked %q", *asked)
 	}
-	if err := d.BindOwner(t.Context(), adminapi.BindOwnerArgs{AccountID: "attacker", Email: "attacker@example.test", AccessToken: "at_attacker"}); err != nil {
+	if err := d.BindOwner(t.Context(), adminapi.BindOwnerArgs{AccountID: "attacker", Email: "attacker@example.test", AccessToken: "at_attacker", Issuer: testControlURL}); err != nil {
 		t.Fatal(err)
 	}
 	if pin := caSetPin(t); pin.OwnerAccountID != "attacker" {
 		t.Fatalf("pin = %+v", pin)
+	}
+}
+
+// A sign-in to another server never sends its token to this computer's server, and an account the server does not
+// call active pins nothing.
+func TestPaperboatdBindOwnerRefusesAnotherServerAndAnInactiveAccount(t *testing.T) {
+	d, _ := sshKeysTestPaperboatd(t)
+	asked := serverSaysAccount(t, "owner")
+	args := adminapi.BindOwnerArgs{AccountID: "owner", Email: "owner@example.test", AccessToken: "at_owner", Issuer: "https://other.example.test"}
+	if err := d.BindOwner(t.Context(), args); err == nil || !strings.Contains(err.Error(), "follows "+testControlURL) || len(*asked) != 0 {
+		t.Fatalf("another server: %v, asked %q", err, *asked)
+	}
+	previous := paperboatdAccountOf
+	paperboatdAccountOf = func(context.Context, string, string) (clientapi.Me, error) {
+		return clientapi.Me{ID: "owner", Email: "owner@example.test", Status: "suspended"}, nil
+	}
+	defer func() { paperboatdAccountOf = previous }()
+	args.Issuer = testControlURL + "/"
+	if err := d.BindOwner(t.Context(), args); err == nil || !strings.Contains(err.Error(), "nothing was trusted") {
+		t.Fatalf("a suspended account: %v", err)
+	}
+	if _, err := statedir.ReadRootFile(caSetAppliedFile(), 4<<10); err == nil {
+		t.Fatal("a refused bind wrote the pin")
 	}
 }
 
@@ -361,7 +389,6 @@ func TestPaperboatdChecksThePairingOwnerBeforeTheHostChildGetsTheToken(t *testin
 	}
 	start := func(t *testing.T) *paperboatd {
 		d, _ := sshKeysTestPaperboatd(t)
-		d.record.ControlURL = "https://control.example.test"
 		d.enrollment = pairing
 		return d
 	}
@@ -419,7 +446,7 @@ func TestRefusalLogsShareTheSSHKeysLock(t *testing.T) {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			_ = d.BindOwner(t.Context(), adminapi.BindOwnerArgs{AccountID: "owner", Email: "owner@example.test", AccessToken: "at"})
+			_ = d.BindOwner(t.Context(), adminapi.BindOwnerArgs{AccountID: "owner", Email: "owner@example.test", AccessToken: "at", Issuer: testControlURL})
 		}()
 		go func() {
 			defer wg.Done()

@@ -35,8 +35,11 @@ func serveForTest(t *testing.T, role func(net.Conn) (Role, error), sup Superviso
 	if err != nil {
 		t.Fatal(err)
 	}
-	previousRole, previousDial := connRole, dialAdmin
-	connRole = role
+	previousPeer, previousDial := connPeer, dialAdmin
+	connPeer = func(conn net.Conn) (peer, error) {
+		r, err := role(conn)
+		return as(r), err
+	}
 	dialAdmin = func(ctx context.Context) (net.Conn, error) {
 		var dialer net.Dialer
 		return dialer.DialContext(ctx, "unix", path)
@@ -49,7 +52,7 @@ func serveForTest(t *testing.T, role func(net.Conn) (Role, error), sup Superviso
 		if err := <-done; err != nil {
 			t.Errorf("Serve: %v", err)
 		}
-		connRole, dialAdmin = previousRole, previousDial
+		connPeer, dialAdmin = previousPeer, previousDial
 	})
 	return path
 }

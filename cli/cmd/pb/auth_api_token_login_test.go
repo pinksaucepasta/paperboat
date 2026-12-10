@@ -63,7 +63,7 @@ func TestAPITokenLoginStartsATokenSession(t *testing.T) {
 		t.Fatalf("login: %v %s", err, out)
 	}
 	// On Windows the service pins the token's account for managed SSH with the session it issued (bind-owner).
-	if len(*pinned) != 1 || (*pinned)[0] != (adminapi.BindOwnerArgs{AccountID: "usr_token", Email: "agent@example.test", AccessToken: "tok-access"}) {
+	if len(*pinned) != 1 || (*pinned)[0] != (adminapi.BindOwnerArgs{AccountID: "usr_token", Email: "agent@example.test", AccessToken: "tok-access", Issuer: srv.URL}) {
 		t.Fatalf("pinned %+v", *pinned)
 	}
 	if saved, _ := config.Load(path); !saved.Auth.AllowFileFallback {

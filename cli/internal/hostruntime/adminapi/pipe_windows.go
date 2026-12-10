@@ -32,7 +32,7 @@ var pipeSDDL = fmt.Sprintf("O:SYG:SYD:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x%x;;;AU)", 
 // ListenPipe creates statedir.AdminPipe for paperboatd (LocalSystem). winio creates the first instance with
 // FILE_CREATE (the NT form of FILE_FLAG_FIRST_PIPE_INSTANCE): it fails when anyone already holds the name, and the
 // listener keeps that first handle for its lifetime. Every connection's role comes from the client's token
-// (platformConnRole).
+// (platformConnPeer).
 func ListenPipe() (net.Listener, error) { return listenPipe(statedir.AdminPipe) }
 
 func listenPipe(name string) (net.Listener, error) {
@@ -87,12 +87,15 @@ func roleForClient(identity clientIdentity) Role {
 	return RoleOther
 }
 
-func platformConnRole(conn net.Conn) (Role, error) {
+func platformConnPeer(conn net.Conn) (peer, error) {
 	identity, err := pipeClientIdentity(conn)
 	if err != nil {
-		return RoleOther, err
+		return nil, err
 	}
-	return roleForClient(identity), nil
+	return func() (Role, bool) {
+		recorded, err := installSID()
+		return roleForClient(identity), err == nil && recorded != "" && identity.SID == recorded
+	}, nil
 }
 
 var impersonateNamedPipeClient = windows.NewLazySystemDLL("advapi32.dll").NewProc("ImpersonateNamedPipeClient")

@@ -15,7 +15,7 @@ func TestAdministratorOnlyOperationsArePinned(t *testing.T) {
 		}
 		for _, role := range []Role{RoleUser, RoleOther} {
 			sup := &fakeSupervisor{}
-			response := handle(context.Background(), role, Request{Op: op, Args: validArgs(op)}, sup, make(chan struct{}, 1))
+			response := handle(context.Background(), as(role), Request{Op: op, Args: validArgs(op)}, sup, make(chan struct{}, 1))
 			if response.OK || response.Code != CodeRoleRequired || response.RoleRequired != RoleAdmin || len(sup.called()) != 0 {
 				t.Errorf("%s as %s: got %+v calls %v, want role_required (admin) without a call", op, role, response, sup.called())
 			}

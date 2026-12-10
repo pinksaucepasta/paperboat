@@ -69,9 +69,13 @@ func opTimeout(op Op) time.Duration {
 	}
 }
 
-// connRole is the caller's role from kernel credentials (peer_unix.go, pipe_windows.go). Tests replace it with a
-// fake peer. It runs before a single byte of the request is read.
-var connRole = platformConnRole
+// connPeer is the caller from kernel credentials (listen_unix.go, pipe_windows.go). Tests replace it with a fake
+// peer. It runs before a single byte of the request is read.
+var connPeer = platformConnPeer
+
+// peer answers the caller's role and whether it is the recorded login user itself, read from the install record on
+// each call: a request that waited for ops behind set-user is judged against the user set-user recorded.
+type peer func() (role Role, loginUser bool)
 
 // Serve answers admin requests on listener until ctx ends or Accept fails. Every connection carries one request
 // and one response. The caller's role comes from the kernel, never from the request; the role check runs before
@@ -125,10 +129,11 @@ func Serve(ctx context.Context, listener net.Listener, sup Supervisor) error {
 func serveConn(ctx context.Context, conn net.Conn, sup Supervisor, ops chan struct{}) {
 	defer conn.Close()
 	// Identity first: an unverifiable peer is dropped without reading its request.
-	role, err := connRole(conn)
+	who, err := connPeer(conn)
 	if err != nil {
 		return
 	}
+	role, _ := who()
 	// Each role waits for its own slots: only the login user and administrators may send a large request (the signed
 	// CA set), a few at a time and never in each other's way; any other peer, which may open many pipe instances, is
 	// held to the small limit and to a bounded number of connections. A peer that gets no slot in time is told the
@@ -152,7 +157,7 @@ func serveConn(ctx context.Context, conn net.Conn, sup Supervisor, ops chan stru
 	if err != nil {
 		response = Response{Code: CodeBadRequest, Error: err.Error()}
 	} else {
-		response = handle(ctx, role, request, sup, ops)
+		response = handle(ctx, who, request, sup, ops)
 	}
 	_ = conn.SetWriteDeadline(time.Now().Add(writeTimeout))
 	_ = writeMessage(conn, response)
@@ -234,13 +239,12 @@ func concurrent(op Op) bool {
 	return false
 }
 
-func handle(ctx context.Context, role Role, request Request, sup Supervisor, ops chan struct{}) Response {
-	need, known := Required[request.Op]
-	if !known {
+func handle(ctx context.Context, who peer, request Request, sup Supervisor, ops chan struct{}) Response {
+	if _, known := Required[request.Op]; !known {
 		return Response{Code: CodeUnknownOp, Error: "unknown admin operation " + quoteOp(request.Op)}
 	}
-	if !Allowed(request.Op, role) {
-		return Response{Code: CodeRoleRequired, Error: roleMessage(need), RoleRequired: need, LoginUser: sup.LoginUser()}
+	if refused, ok := refusal(who, request.Op, sup); !ok {
+		return refused
 	}
 	opCtx, cancel := context.WithTimeout(ctx, opTimeout(request.Op))
 	defer cancel()
@@ -253,6 +257,10 @@ func handle(ctx context.Context, role Role, request Request, sup Supervisor, ops
 		case ops <- struct{}{}:
 		case <-opCtx.Done():
 			return Response{Code: CodeFailed, Error: "the Paperboat service is busy with another change; retry in a moment"}
+		}
+		if refused, ok := refusal(who, request.Op, sup); !ok {
+			<-ops
+			return refused
 		}
 	}
 	done := make(chan outcome, 1)
@@ -434,6 +442,21 @@ func errorResponse(err error) Response {
 	default:
 		return Response{Code: CodeFailed, Error: err.Error()}
 	}
+}
+
+// refusal checks who may run op now. bind-owner pins the account managed SSH trusts for the login user's sign-in, so
+// only that user's own processes send it (Tailscale's same-SID rule): another administrator is refused too.
+func refusal(who peer, op Op, sup Supervisor) (Response, bool) {
+	role, loginUser := who()
+	need := Required[op]
+	if !Allowed(op, role) {
+		return Response{Code: CodeRoleRequired, Error: roleMessage(need), RoleRequired: need, LoginUser: sup.LoginUser()}, false
+	}
+	if op == OpBindOwner && !loginUser {
+		return Response{Code: CodeRoleRequired, RoleRequired: RoleUser, LoginUser: sup.LoginUser(),
+			Error: "managed SSH follows the sign-in of this computer's Paperboat user: run pb login as that user, not elevated as another"}, false
+	}
+	return Response{}, true
 }
 
 func roleMessage(need Role) string {

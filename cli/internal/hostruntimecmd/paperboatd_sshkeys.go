@@ -11,6 +11,7 @@ import (
 	"time"
 
 	clientapi "github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
@@ -52,8 +53,9 @@ func caSetAppliedFile() string {
 
 // SSHAuthorizedKeys is OpSSHAuthorizedKeys: on Windows PaperboatSshd's authorized keys, which only SYSTEM and
 // Administrators may write (supervisor.SSHKeys). The login user sends the set and also controls the host child, so
-// nothing it says names whose CAs are trusted: only sets the server signed for the owner account an administrator
-// bound in root\ (BindOwner), no older than the last one applied, reach the files. An empty set removes every managed
+// nothing it says names whose CAs are trusted: only sets the server signed for the owner account pinned in root\ (the
+// account paperboatd itself confirmed with the server: BindOwner, pairing, recipe-bind), no older than the last one
+// applied, reach the files. An empty set removes every managed
 // CA (trusting nothing needs no proof).
 func (d *paperboatd) SSHAuthorizedKeys(ctx context.Context, args adminapi.SSHAuthorizedKeysArgs) error {
 	if err := args.Validate(); err != nil {
@@ -86,7 +88,7 @@ func (d *paperboatd) acceptCASet(ctx context.Context, token string) (wire.CASetC
 		return wire.CASetClaims{}, err
 	}
 	if pin.OwnerAccountID == "" {
-		d.logRefusal("refused a managed SSH CA set: no administrator has trusted an account on this computer")
+		d.logRefusal("refused a managed SSH CA set: the login user has not signed in with pb login on this computer")
 		return wire.CASetClaims{}, adminapi.ErrOwnerUntrusted
 	}
 	if d.sshKeys.keys == nil {
@@ -101,6 +103,10 @@ func (d *paperboatd) acceptCASet(ctx context.Context, token string) (wire.CASetC
 		// The sender is the login user's host child: a refusal may be an attack, so the service keeps a record.
 		d.logRefusal(fmt.Sprintf("refused a managed SSH CA set (trusted account %q, last machine %q generation %d version %d): %v",
 			pin.OwnerAccountID, pin.MachineID, pin.Generation, pin.Version, err))
+		if errors.Is(err, auth.ErrCASetWrongOwner) {
+			// The login user now signs in as another account than the pinned one (a re-pin failed): pb login fixes it.
+			return wire.CASetClaims{}, adminapi.ErrOwnerUntrusted
+		}
 		return wire.CASetClaims{}, err
 	}
 	if next, changed := pin.Next(claims); changed {
@@ -121,9 +127,10 @@ var (
 
 const ownerFetchAttempts = 5
 
-// BindOwner is OpBindOwner (the recorded login user or an administrator: pb login on Windows): paperboatd asks the
-// server itself which account the session's token is and pins it only when that is the id and email sent. Another
-// account of the same login user re-pins (its old CAs go first); another OS user never gets here (RoleOther).
+// BindOwner is OpBindOwner (the recorded login user's own process: pb login on Windows): paperboatd asks its own
+// server which account the session's token is and pins it only when that is the id and email sent. A sign-in to
+// another server is refused before the token goes anywhere. Another account of the same login user re-pins (its old
+// CAs go first); another OS user or administrator never gets here (adminapi refusal).
 func (d *paperboatd) BindOwner(ctx context.Context, args adminapi.BindOwnerArgs) error {
 	if err := args.Validate(); err != nil {
 		return paperboatdRefusal(err.Error())
@@ -131,13 +138,21 @@ func (d *paperboatd) BindOwner(ctx context.Context, args adminapi.BindOwnerArgs)
 	if _, ok := d.platform.(supervisor.SSHKeys); !ok {
 		return errNoSSHKeys
 	}
-	me, err := paperboatdAccountOf(ctx, d.current().ControlURL, args.AccessToken)
+	control := d.current().ControlURL
+	own, err := config.NormalizeServerURL(control)
+	if err != nil {
+		return fmt.Errorf("read this computer's Paperboat server: %w", err)
+	}
+	if issuer, err := config.NormalizeServerURL(args.Issuer); err != nil || issuer != own {
+		return paperboatdRefusal(fmt.Sprintf("signed in to another server; managed SSH on this computer follows %s", own))
+	}
+	me, err := paperboatdAccountOf(ctx, control, args.AccessToken)
 	if err != nil {
 		return fmt.Errorf("ask the Paperboat server which account signed in: %w", err)
 	}
 	if me.ID != args.AccountID || me.Email != args.Email || me.Status != "active" {
 		// Account ids only: the service log keeps no email.
-		line := fmt.Sprintf("the sign-in is account %q (%q), not account %q as confirmed, or its email differs; nothing was trusted",
+		line := fmt.Sprintf("the sign-in is account %q (%q), not account %q as pb login sent, or its email differs; nothing was trusted",
 			me.ID, me.Status, args.AccountID)
 		d.sshKeys.mu.Lock() // logRefusal's state is acceptCASet's too
 		d.logRefusal("refused bind-owner: " + line)
@@ -282,7 +297,7 @@ func writeCASetPin(pin auth.CASetRecord) error {
 
 // forgetOwner removes the trusted account (set-user, uninstall: administrators' ops): its CAs leave PaperboatSshd's
 // files first, then the pin, under the lock a concurrent OpSSHAuthorizedKeys takes, so no set can re-write the old
-// account's CAs in between. Sets are refused until an administrator binds an account again; pb reset (the login
+// account's CAs in between. Sets are refused until the (new) login user signs in with pb login; pb reset (the login
 // user's op) never comes here.
 func (d *paperboatd) forgetOwner(ctx context.Context) error {
 	d.sshKeys.mu.Lock()

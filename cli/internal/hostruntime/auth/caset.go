@@ -14,14 +14,14 @@ import (
 var (
 	ErrCASetWrongMachine = errors.New("managed SSH CA set is for another machine or installation")
 	ErrCASetStale        = errors.New("managed SSH CA set is older than the one applied")
-	ErrCASetWrongOwner   = errors.New("managed SSH CA set is for another account than the one an administrator trusted here")
+	ErrCASetWrongOwner   = errors.New("managed SSH CA set is for another account than the one pinned here")
 )
 
 // VerifiedCASet returns the claims of a managed-SSH CA set the server signed (header typ wire.CASetType, kid in the
 // JWKS) when they hold at now (wire.CASetClaims.Check: principal pb:<machine>, key cap, revoked key IDs for this
 // machine, iat/exp) and fit pin. The host child pins its own registration's machine (no owner): the set must be that
-// machine's, at no lower installation generation and no older version. The Windows service pins the owner account an
-// administrator bound: the machine comes from the set itself, held to the same floors while it stays the same machine
+// machine's, at no lower installation generation and no older version. The Windows service pins the owner account it
+// confirmed with the server (pb login, pairing, recipe-bind): the machine comes from the set itself, held to the same floors while it stays the same machine
 // and, when it changes (this computer paired again), issued after the last set applied.
 func VerifiedCASet(ctx context.Context, keys KeySource, token string, pin CASetRecord, now time.Time) (wire.CASetClaims, error) {
 	var claims wire.CASetClaims
