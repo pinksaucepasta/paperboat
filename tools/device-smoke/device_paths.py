@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""F21-49 (rebind), F21-51 (relay paths): the Linux checks rebind.py and relay_paths.py with a Mac or Windows machine as
-the target. TARGET is a hosted runner paired to the production account (macpool / winpool), PEER a Linux container on
---host paired to the same account (tools/probe/canary-setup.sh); both end up in results/<check>-<target kind>-*.json.
+"""F21-49 (rebind), F21-51 (relay paths): those checks with a Mac or Windows machine as the target.
+TARGET is a hosted runner paired to the production account (macpool / winpool), PEER a Linux container on
+--host (or a Linux machine itself, --peer-ssh) paired to the same account (tools/probe/canary-setup.sh);
+both end up in results/<check>-<target kind>-*.json.
 
   device_paths.py rebind     --mac macpool-3 --name relmw-mac  --peer relmw-p1 [--peer-ip-of ...]
   device_paths.py relay      --windows (PB_SMOKE_WINDOWS_PB, SMOKE_WINDOWS_SSH) --name relmw-win --peer relmw-p1 --relay IP --relay IP
@@ -334,13 +335,10 @@ def udp443(args, target, peer):
     return report.finish()
 
 
-from dev_targets import get_setting
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("check", choices=["rebind", "relay", "udp443"])
-    parser.add_argument("--host", default=get_setting("staging_host") or None)
+    parser.add_argument("--host", help="the Docker host running the peer container (not needed with --peer-ssh)")
     parser.add_argument("--mac", help="SSH host of the Mac")
     parser.add_argument("--windows", action="store_true")
     parser.add_argument("--name", required=True, help="the target's machine name")
@@ -355,8 +353,8 @@ def main():
     parser.add_argument("--same-lan", action="store_true", help="the peer is on the target's LAN: also check with no usable relay")
     parser.add_argument("--relay-ports", default="7274,7275", help="the relays' ports, first to last (TCP and UDP)")
     args = parser.parse_args()
-    if not args.host:
-        parser.error("configure staging_host in local development targets or pass --host")
+    if not args.host and not args.peer_ssh:
+        parser.error("pass --host (the Docker host running the peer container) or --peer-ssh")
     target = Mac(args.mac, args.name, args.cut_ip) if args.mac else Windows(args.name)
     peer = Peer(args.peer_ssh or args.host, args.peer, direct=bool(args.peer_ssh), user=args.peer_user)
     if args.check == "relay":

@@ -83,7 +83,6 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 | `probe/` | production canary and console probes | `ci-job.sh policy`, `deploy/*canary*` units |
 | `e2e/` | core end-to-end (`TestE2ECore`) | `ci-job.sh e2e` |
 | `loadtest/` | scale and failover runs | manual; cited by `server/internal/app/load_postgres_test.go` and `device-smoke/perf_budgets.py` |
-| `compat/` | decodes upgrade artifacts with an older release | manual; named by a comment in `server/internal/peersessions/compat_emit_test.go`; its tests are **unreferenced** |
 
 ## Device smoke results
 

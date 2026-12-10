@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F21-162: how long exec stops while `pb install` runs over an existing install (staging containers, never prod).
+"""F21-162: how long exec stops while `pb install` runs over an existing install (throwaway containers, never prod).
 
 rel-sco-a starts one non-retrying `pb exec rel-sco-b -- true` every 0.5 s (each its own process, capped at 12 s, so a slow
 relayed exec does not set the cadence); while it runs, rel-sco-b reinstalls its own pb binary over the install. The dark window is the
@@ -52,12 +52,9 @@ def windows_install(host, pb_new):
     return c.host_run(host, f"powershell -NoProfile -NonInteractive -EncodedCommand {encoded}", 330)
 
 
-from dev_targets import get_setting
-
-
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--host", default=get_setting("staging_host") or None)
+    parser.add_argument("--host", required=True, help="the Docker host running the probe container")
     parser.add_argument("--budget", type=float, default=8.0, help="seconds without a completing exec (Linux baseline 3.7 s)")
     parser.add_argument("--seconds", type=int, default=90)
     parser.add_argument("--target-ssh", help="ssh host of a macOS target that runs ~/pb-new install (default: the rel-sco-b container)")
@@ -65,8 +62,6 @@ def main():
     parser.add_argument("--target-name", default=c.NAMES["b"])
     parser.add_argument("--probe-ct", default=c.NAMES["a"])
     args = parser.parse_args()
-    if not args.host:
-        parser.error("configure staging_host in local development targets or pass --host")
     host = args.host
     probe_ct = args.probe_ct
     probe_script = "/home/pbt/update_probe.py"

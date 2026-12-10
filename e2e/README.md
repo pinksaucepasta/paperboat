@@ -853,6 +853,4 @@ controller (`smokerun.run`, `SMOKE_WINDOWS_SSH`, `PB_SMOKE_WINDOWS_PB`: `winhost
   while `net-blip-refusal.exe` (not `pb.exe`) runs, with the same event counts. The held-terminal drop needs a container peer (`SMOKE_PEER_CUT`) and
   `udp_blocked.py` has no Windows path: both stay Linux steps.
 
-Not wrapped: `rebind.py` and `relay_paths.py` need two containers behind a NAT lab on a shared Docker host (not a cell machine, and their
-cut touches that host's firewall and conntrack), so PL-02's NAT rebinding and PL-03's relay-only paths stay with tools/device-smoke. The
-mid-ssh cut of PL-01 is not in any of the three checks.
+The mid-ssh cut of PL-01 is not in any of the three checks.

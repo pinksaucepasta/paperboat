@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""F21-01 / F21-11 (macOS): the control plane is unreachable and a Mac keeps working. Staging only, never prod.
+"""F21-01 / F21-11 (macOS): the control plane is unreachable and a Mac keeps working. Never prod.
 
 control_outage_windows.py with a Mac as the target: MAC is the SSH host of the Mac (a macpool runner, user with
-passwordless sudo, pb at /usr/local/bin/pb paired to staging as --name), L and R are containers on --host
+passwordless sudo, pb at /usr/local/bin/pb paired as --name), L and R are containers on --host
 (OUTAGE_L / OUTAGE_R, paired by tools/probe/canary-setup.sh). The cut: a pf rule on the Mac that drops TCP to the API
 addresses and port (the SSH that drives the Mac goes to another port), an iptables DROP to the same in the containers;
-the shared staging server is never touched. A root timer on the Mac lifts the rule whatever happens here.
+the shared server is never touched. A root timer on the Mac lifts the rule whatever happens here.
 
   control_outage_mac.py drill  --mac macpool-3 --name relmw-mac --server URL     (as control_outage_windows.py drill)
   control_outage_mac.py revoke ...                                                (as control_outage_windows.py revoke)
@@ -130,13 +130,10 @@ def revoked_before(env, args):
     return w.write(res, "control-outage-revoked-mac", {})
 
 
-from dev_targets import get_setting
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("phase", choices=["drill", "revoke", "revoked"])
-    parser.add_argument("--host", default=get_setting("staging_host") or None)
+    parser.add_argument("--host", required=True, help="the Docker host running the L and R containers")
     parser.add_argument("--server", required=True)
     parser.add_argument("--mac", required=True, help="SSH host of the Mac")
     parser.add_argument("--name", required=True, help="the Mac's machine name")
@@ -144,8 +141,6 @@ def main():
     parser.add_argument("--revoke-wait", type=int, default=180)
     parser.add_argument("--redact", action="append", default=[])
     args = parser.parse_args()
-    if not args.host:
-        parser.error("configure staging_host in local development targets or pass --host")
     w.W = args.name
     env = MacEnv(args)
     sys.exit({"drill": w.drill, "revoke": w.revoke, "revoked": revoked_before}[args.phase](env, args))
