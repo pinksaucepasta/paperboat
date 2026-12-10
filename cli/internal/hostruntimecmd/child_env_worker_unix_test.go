@@ -64,14 +64,14 @@ func TestWorkerBuildsFromTheChildEnvironment(t *testing.T) {
 	if _, err := hostruntime.NewProductionHost(context.Background(), "test", environ); !errors.Is(err, hostruntime.ErrProductionInvalid) || !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("from the child environment: %v, want the missing registration", err)
 	}
-	if err := store.SaveRegistration(runtimeidentity.Registration{ServerURL: record.ControlURL, MachineID: "machine_2", EnvironmentID: "env_1",
+	if err := store.SaveRegistration(runtimeidentity.Registration{AccountID: "acct_1", ServerURL: record.ControlURL, MachineID: "machine_2", EnvironmentID: "env_1",
 		PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: filepath.Join(root, "inbox"), InstallationGeneration: 1, UpdatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := hostruntime.NewProductionHost(context.Background(), "test", environ); !errors.Is(err, hostruntime.ErrProductionInvalid) || errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a registration of another machine: %v, want refused", err)
 	}
-	if err := store.SaveRegistration(runtimeidentity.Registration{ServerURL: record.ControlURL, MachineID: "machine_1", EnvironmentID: "env_1",
+	if err := store.SaveRegistration(runtimeidentity.Registration{AccountID: "acct_1", ServerURL: record.ControlURL, MachineID: "machine_1", EnvironmentID: "env_1",
 		PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: filepath.Join(root, "inbox"), InstallationGeneration: 1, UpdatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
