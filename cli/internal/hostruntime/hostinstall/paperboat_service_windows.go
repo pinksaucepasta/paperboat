@@ -183,6 +183,8 @@ func InstallService(ctx context.Context, request InstallRequest) error {
 		return fmt.Errorf("opening the Windows service manager: %w", err)
 	}
 	defer manager.Disconnect()
+	// Read before registerWindowsService sets automatic start: a reinstall keeps the owner's start type.
+	ownerStart := windowsOwnerStartType(manager, WindowsServiceName)
 	if err := prepareWindowsBinaryDir(); err != nil {
 		return err
 	}
@@ -224,7 +226,39 @@ func InstallService(ctx context.Context, request InstallRequest) error {
 	if err := startWindowsService(ctx, manager, WindowsServiceName); err != nil {
 		return err
 	}
+	if ownerStart != 0 {
+		if err := setWindowsServiceStartType(manager, WindowsServiceName, ownerStart); err != nil {
+			return fmt.Errorf("keeping the Paperboat service's start type (set it again in services.msc): %w", err)
+		}
+	}
 	return waitWindowsHostReady(ctx, windowsReadyTimeout)
+}
+
+// windowsOwnerStartType is the start type the owner gave an installed Paperboat service instead of automatic (manual:
+// not at boot, as a disabled systemd unit; or disabled), or 0 for a first install or an automatic service. A reinstall
+// starts the service on automatic (SCM refuses to start a disabled one), then puts this back; the running service
+// keeps running. Prior art: teleport lib/autoupdate/agent/process.go (IsEnabled read, never changed by an update).
+func windowsOwnerStartType(manager *mgr.Mgr, name string) uint32 {
+	current, err := manager.OpenService(name)
+	if err != nil {
+		return 0
+	}
+	defer current.Close()
+	config, err := current.Config()
+	if err != nil || config.StartType == mgr.StartAutomatic {
+		return 0
+	}
+	return config.StartType
+}
+
+// setWindowsServiceStartType changes only the service's start type.
+func setWindowsServiceStartType(manager *mgr.Mgr, name string, startType uint32) error {
+	current, err := manager.OpenService(name)
+	if err != nil {
+		return err
+	}
+	defer current.Close()
+	return windows.ChangeServiceConfig(current.Handle, windows.SERVICE_NO_CHANGE, startType, windows.SERVICE_NO_CHANGE, nil, nil, nil, nil, nil, nil, nil)
 }
 
 // stageWindowsBinary copies the pinned pb.exe to target+".new" (in the protected bin folder) and returns that path,
