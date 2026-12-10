@@ -49,10 +49,14 @@ var (
 // passes directly. The login user is never part of it: root takes it from sudo (SUDO_UID) or is itself the login
 // user.
 type ServiceRequest struct {
-	Executable string               `json:"executable"`  // the verified pb to copy to the fixed path
-	ControlURL string               `json:"control_url"` // the server this machine uses (https, or http on loopback)
-	Source     installsource.Source `json:"source"`      // what the caller verified: root copies only these bytes
+	Executable string               `json:"executable"`     // the verified pb to copy to the fixed path
+	ControlURL string               `json:"control_url"`    // the server this machine uses (https, or http on loopback)
+	Source     installsource.Source `json:"source"`         // what the caller verified: root copies only these bytes
+	Path       string               `json:"path,omitempty"` // the caller's PATH, for the login user's terminals
 }
+
+// maxRecordedPath bounds the PATH an install records.
+const maxRecordedPath = 8 << 10
 
 // MaxServiceRequest bounds the request body read from stdin.
 const MaxServiceRequest = 16 << 10
@@ -84,6 +88,9 @@ func (r ServiceRequest) validate() error {
 	}
 	if err := ValidControlURL(r.ControlURL); err != nil {
 		return err
+	}
+	if len(r.Path) > maxRecordedPath || strings.ContainsAny(r.Path, "\x00\r\n") {
+		return fmt.Errorf("%w: PATH must be one line of at most %d bytes; shorten it and run pb install again", ErrInvalidRequest, maxRecordedPath)
 	}
 	if err := r.Source.Validate(); err != nil || r.Source.Platform != runtime.GOOS || r.Source.Architecture != runtime.GOARCH {
 		return fmt.Errorf("%w: the source of the executable is not a valid %s/%s build", ErrInvalidRequest, runtime.GOOS, runtime.GOARCH)
@@ -341,9 +348,13 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	}
 
 	progress("Recording the login user " + account.Name)
-	record := statedir.Install{LoginUser: account.Name, UID: account.UID, GID: account.GID, Home: account.Home, ControlURL: request.ControlURL, Version: request.Source.Version, Installed: h.now().UTC()}
+	record := statedir.Install{LoginUser: account.Name, UID: account.UID, GID: account.GID, Home: account.Home, ControlURL: request.ControlURL, Path: request.Path, Version: request.Source.Version, Installed: h.now().UTC()}
 	if previous, err := h.readInstall(); err == nil {
-		// A reinstall keeps the recorded login user; `sudo pb set --user` changes it.
+		// A reinstall keeps the recorded login user; `sudo pb set --user` changes it. Another account's PATH is not
+		// the login user's: theirs stays.
+		if previous.UID != account.UID {
+			record.Path = previous.Path
+		}
 		record.LoginUser, record.UID, record.GID, record.Home = previous.LoginUser, previous.UID, previous.GID, previous.Home
 	}
 	// root/ is private from the start (statedir.Ensure keeps it so).

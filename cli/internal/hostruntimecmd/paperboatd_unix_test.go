@@ -104,10 +104,13 @@ func TestChildEnvironmentCarriesWhatEveryChildReads(t *testing.T) {
 		t.Setenv(name, "/root-only/"+name)
 	}
 	account := childAccount{Name: "alice", UID: 1000, GID: 1000, Home: "/home/alice", Shell: "/bin/zsh"}
-	record := statedir.Install{LoginUser: "alice", ControlURL: "https://control.example"}
+	t.Setenv("PATH", "/root-only/bin")
+	defer func(previous string) { loginDefsFile = previous }(loginDefsFile)
+	loginDefsFile = filepath.Join(t.TempDir(), "none") // the machine's own login.defs must not change the expected PATH
+	record := statedir.Install{LoginUser: "alice", ControlURL: "https://control.example", Path: "/home/alice/bin"}
 	want := map[string]string{
 		"HOME": "/home/alice", "USER": "alice", "LOGNAME": "alice", "SHELL": "/bin/zsh", "PAPERBOAT_SHELL": "/bin/zsh",
-		"PATH": defaultChildPath(), ControlURLEnv: "https://control.example", LoginUserEnv: "alice", SupervisedEnv: "1",
+		"PATH": "/home/alice/bin:" + defaultChildPath(), ControlURLEnv: "https://control.example", LoginUserEnv: "alice", SupervisedEnv: "1",
 		"LANG": "en_US.UTF-8", "PAPERBOAT_EXTRA": "x",
 	}
 	for _, name := range adminEnvironment {
@@ -135,9 +138,54 @@ func TestChildEnvironmentCarriesWhatEveryChildReads(t *testing.T) {
 	for name, value := range map[string]string{"XDG_STATE_HOME": "/data/state", "XDG_RUNTIME_DIR": "/data/run", "TMPDIR": "relative"} {
 		t.Setenv(name, value)
 	}
+	// Its PATH is its own (a container's is the deployment's), not the record's.
 	want[usermode.Env], want["XDG_STATE_HOME"], want["XDG_RUNTIME_DIR"] = "1", "/data/state", "/data/run"
+	want["PATH"] = "/root-only/bin:" + defaultChildPath()
 	if got := childEnv(t, &unixPlatform{root: false, container: true}, account, record, nil); !maps.Equal(got, want) {
 		t.Fatalf("user-mode child environment:\n got %v\nwant %v", got, want)
+	}
+}
+
+// The children's PATH is the recorded one first (absolute entries, cleaned, once each), then the system's preset
+// from login.defs (ENV_SUPATH for root), then every entry of the default still missing, so system commands are
+// found even when pb install ran with a short or odd PATH.
+func TestChildPathKeepsTheRecordedPathOverThePresetAndTheFloor(t *testing.T) {
+	loginDefs := filepath.Join(t.TempDir(), "login.defs")
+	defer func(previous string) { loginDefsFile = previous }(loginDefsFile)
+	loginDefsFile = loginDefs
+	floor := filepath.SplitList(defaultChildPath())
+	for name, c := range map[string]struct{ path, want string }{
+		"empty":              {"", defaultChildPath()},
+		"user entries first": {"/home/alice/.cargo/bin:" + floor[0], "/home/alice/.cargo/bin:" + defaultChildPath()},
+		"relative and dups":  {".:bin::/opt/x/:/opt/x:~/bin", "/opt/x:" + defaultChildPath()},
+	} {
+		if got := childPath(c.path, 1000); got != c.want {
+			t.Errorf("%s: childPath(%q) = %q, want %q", name, c.path, got, c.want)
+		}
+	}
+	if err := os.WriteFile(loginDefs, []byte("# ENV_PATH PATH=/commented\nENV_SUPATH\tPATH=/root/preset\nENV_PATH PATH=/usr/games:"+floor[0]+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := childPath("/home/alice/bin", 1000), "/home/alice/bin:/usr/games:"+defaultChildPath(); got != want {
+		t.Fatalf("with ENV_PATH: %q, want %q", got, want)
+	}
+	if got, want := childPath("", 0), "/root/preset:"+defaultChildPath(); got != want {
+		t.Fatalf("root with ENV_SUPATH: %q, want %q", got, want)
+	}
+}
+
+// set-user records another account: the previous login user's PATH is not theirs.
+func TestAccountRecordDropsThePreviousLoginUsersPath(t *testing.T) {
+	current, err := user.Current()
+	if err != nil || current.Uid == "0" {
+		t.Skip("needs a non-root account")
+	}
+	next, err := accountRecord(current.Username, statedir.Install{LoginUser: "alice", ControlURL: "https://control.example", Path: "/home/alice/bin"})
+	if err != nil {
+		t.Skip("account database unavailable:", err)
+	}
+	if next.Path != "" || next.ControlURL != "https://control.example" || next.LoginUser != current.Username {
+		t.Fatalf("set-user record = %+v", next)
 	}
 }
 

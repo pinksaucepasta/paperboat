@@ -123,6 +123,7 @@ type Install struct {
 	SID        string    `json:"sid,omitempty"` // Windows
 	Home       string    `json:"home"`
 	ControlURL string    `json:"control_url"`
+	Path       string    `json:"path,omitempty"` // Unix: the login user's PATH at pb install; the children's PATH starts with it
 	Version    string    `json:"version"`
 	Installed  time.Time `json:"installed_at"`
 }

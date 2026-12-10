@@ -114,7 +114,7 @@ func accountRecord(name string, current statedir.Install) (statedir.Install, err
 		return statedir.Install{}, paperboatdRefusal("the account " + name + " has no usable home folder")
 	}
 	next := current
-	next.LoginUser, next.UID, next.GID, next.Home = account.Username, uid, gid, home
+	next.LoginUser, next.UID, next.GID, next.Home, next.Path = account.Username, uid, gid, home, "" // the old user's PATH is not theirs
 	return next, nil
 }
 
@@ -129,12 +129,54 @@ func childSysProcAttr(account childAccount, root bool) *syscall.SysProcAttr {
 	return attr
 }
 
-// defaultChildPath is the PATH every child starts with; the user's shell setup extends it in terminals.
+// defaultChildPath is the floor of every child's PATH, so system commands are always found.
 func defaultChildPath() string {
 	if isDarwin {
 		return "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 	}
 	return "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+}
+
+// loginDefsFile is where login(1) and su read the preset PATH; a variable for tests. macOS has none.
+var loginDefsFile = "/etc/login.defs"
+
+// loginDefsPath is the system's preset PATH for uid, as login(1) and su set it: ENV_SUPATH for root, else ENV_PATH,
+// from /etc/login.defs; "" without one.
+func loginDefsPath(uid uint32) string {
+	file, err := os.Open(loginDefsFile)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	data, _ := io.ReadAll(io.LimitReader(file, 64<<10))
+	key := "ENV_PATH"
+	if uid == 0 {
+		key = "ENV_SUPATH"
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if fields := strings.Fields(line); len(fields) == 2 && fields[0] == key {
+			return strings.TrimPrefix(fields[1], "PATH=")
+		}
+	}
+	return ""
+}
+
+// childPath is the children's PATH: the absolute entries of path (the login user's PATH recorded by pb install; a
+// container's or user mode's own), then the system's preset PATH for uid, then each defaultChildPath entry still
+// missing. pb exec resolves its command with it (execprocess lookPath); terminals start the login shell, whose
+// profile extends it.
+func childPath(path string, uid uint32) string {
+	var entries []string
+	seen := map[string]bool{}
+	list := strings.Join([]string{path, loginDefsPath(uid), defaultChildPath()}, string(filepath.ListSeparator))
+	for _, entry := range filepath.SplitList(list) {
+		entry = filepath.Clean(entry)
+		if filepath.IsAbs(entry) && !strings.ContainsAny(entry, "\x00\r\n") && !seen[entry] {
+			seen[entry] = true
+			entries = append(entries, entry)
+		}
+	}
+	return strings.Join(entries, string(filepath.ListSeparator))
 }
 
 // adminEnvironment is what an administrator sets on the service itself (a systemd drop-in, launchd's
@@ -153,9 +195,13 @@ var adminEnvironment = []string{
 // in user mode, the directories user mode places state by. TestChildEnvironmentCarriesWhatEveryChildReads lists who
 // reads each variable.
 func (p *unixPlatform) childEnvironment(account childAccount, record statedir.Install, extra map[string]string) []string {
+	path := record.Path
+	if p.container {
+		path = os.Getenv("PATH") // the deployment's (a container) or the login user's own (user mode)
+	}
 	environment := []string{
 		"HOME=" + account.Home, "USER=" + account.Name, "LOGNAME=" + account.Name, "SHELL=" + account.Shell,
-		"PAPERBOAT_SHELL=" + account.Shell, "PATH=" + defaultChildPath(), ControlURLEnv + "=" + record.ControlURL,
+		"PAPERBOAT_SHELL=" + account.Shell, "PATH=" + childPath(path, account.UID), ControlURLEnv + "=" + record.ControlURL,
 		LoginUserEnv + "=" + record.LoginUser, SupervisedEnv + "=1",
 	}
 	for _, name := range append([]string{"LANG"}, adminEnvironment...) {

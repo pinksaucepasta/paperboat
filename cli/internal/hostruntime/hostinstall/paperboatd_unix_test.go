@@ -138,6 +138,10 @@ func TestDecodeServiceRequestValidates(t *testing.T) {
 	if _, err := DecodeServiceRequest(strings.NewReader(good)); err != nil {
 		t.Fatal(err)
 	}
+	withPath := strings.Replace(good, `"source":`, `"path":"/home/alice/bin:/usr/bin","source":`, 1)
+	if request, err := DecodeServiceRequest(strings.NewReader(withPath)); err != nil || request.Path != "/home/alice/bin:/usr/bin" {
+		t.Fatalf("request with PATH: %+v %v", request, err)
+	}
 	other := strings.Replace(good, runtime.GOARCH, map[string]string{"amd64": "arm64", "arm64": "amd64"}[runtime.GOARCH], 1)
 	for name, body := range map[string]string{
 		"relative executable": `{"executable":"pb","control_url":"https://x.example"}`,
@@ -147,6 +151,8 @@ func TestDecodeServiceRequestValidates(t *testing.T) {
 		"too large":           `{"executable":"/tmp/pb","control_url":"https://x.example","version":"` + strings.Repeat("a", MaxServiceRequest) + `"}`,
 		"no source":           `{"executable":"/tmp/pb","control_url":"https://pprbt.example"}`,
 		"other architecture":  other,
+		"multi-line PATH":     strings.Replace(good, `"source":`, `"path":"/usr/bin\nX=1","source":`, 1),
+		"PATH too long":       strings.Replace(good, `"source":`, `"path":"/`+strings.Repeat("a", maxRecordedPath)+`","source":`, 1),
 	} {
 		if _, err := DecodeServiceRequest(strings.NewReader(body)); !errors.Is(err, ErrInvalidRequest) {
 			t.Errorf("%s: %v", name, err)
@@ -159,7 +165,7 @@ func TestDecodeServiceRequestValidates(t *testing.T) {
 
 func TestInstallWritesOneUnitTheRecordAndStartsIt(t *testing.T) {
 	h, commands := testHost(t, "linux")
-	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "2026.12.9"}}
+	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "2026.12.9"}, Path: "/home/alice/bin:/usr/bin"}
 	if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +184,7 @@ func TestInstallWritesOneUnitTheRecordAndStartsIt(t *testing.T) {
 	if err := json.Unmarshal(data, &record); err != nil {
 		t.Fatal(err)
 	}
-	if record.LoginUser != "alice" || record.UID != 1000 || record.GID != 1000 || record.Home != "/home/alice" || record.ControlURL != "https://pprbt.example" || record.Version != "2026.12.9" {
+	if record.LoginUser != "alice" || record.UID != 1000 || record.GID != 1000 || record.Home != "/home/alice" || record.ControlURL != "https://pprbt.example" || record.Version != "2026.12.9" || record.Path != "/home/alice/bin:/usr/bin" {
 		t.Fatalf("install record: %+v", record)
 	}
 	if info, err := os.Stat(statedir.InstallFile()); err != nil || info.Mode().Perm() != 0o600 {
@@ -198,17 +204,25 @@ func TestInstallWritesOneUnitTheRecordAndStartsIt(t *testing.T) {
 
 func TestReinstallKeepsTheRecordedLoginUser(t *testing.T) {
 	h, _ := testHost(t, "linux")
-	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
+	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}, Path: "/home/alice/bin"}
 	if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
 		t.Fatal(err)
 	}
-	request.Source.Version = "2"
+	request.Source.Version, request.Path = "2", "/root/bin"
 	if err := h.install(context.Background(), request, LoginUser{Name: "root", UID: 0, GID: 0, Home: "/root"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(statedir.InstallFile())
-	if !strings.Contains(string(data), `"login_user": "alice"`) || !strings.Contains(string(data), `"version": "2"`) {
-		t.Fatalf("reinstall changed the login user or kept the old version: %s", data)
+	if !strings.Contains(string(data), `"login_user": "alice"`) || !strings.Contains(string(data), `"version": "2"`) || !strings.Contains(string(data), `"path": "/home/alice/bin"`) {
+		t.Fatalf("reinstall by another account changed the login user or their PATH, or kept the old version: %s", data)
+	}
+	// The login user's own reinstall records their PATH now.
+	request.Source.Version, request.Path = "3", "/home/alice/.cargo/bin"
+	if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(statedir.InstallFile()); !strings.Contains(string(data), `"path": "/home/alice/.cargo/bin"`) {
+		t.Fatalf("the login user's reinstall kept the old PATH: %s", data)
 	}
 }
 
