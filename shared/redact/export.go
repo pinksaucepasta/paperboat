@@ -5,6 +5,9 @@ import "regexp"
 const (
 	ipPlaceholder = "<ip>"
 	idPlaceholder = "<id>"
+	// maxExportAddress is longer than any address with zone-free brackets and a port ("[0000:...:0000]:65535") or
+	// a prefix; a longer run is not one, and trying every end of it would cost quadratic time.
+	maxExportAddress = 80
 )
 
 var (
@@ -31,7 +34,7 @@ func exportAddress(candidate string) string {
 		if start > 0 && candidate[start-1] != ':' {
 			continue
 		}
-		for end := len(candidate); end > start; end-- {
+		for end := min(len(candidate), start+maxExportAddress); end > start; end-- {
 			if end < len(candidate) && candidate[end] != '.' && candidate[end] != ':' {
 				continue
 			}

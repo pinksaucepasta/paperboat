@@ -3,6 +3,7 @@ package redact
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 const exportUUID = "4f1c2a9e-0b7d-4a53-9d0e-2f6b8a1c7e55"
@@ -93,5 +94,22 @@ func TestExportErrorTextStaysWithinTheBound(t *testing.T) {
 		if again := ExportErrorText(got); again != got {
 			t.Errorf("not stable: %q -> %q", got, again)
 		}
+	}
+}
+
+// A long run of address characters costs time in proportion to its length, not its square.
+func TestExportAddressIsLinearOnLongRuns(t *testing.T) {
+	for _, input := range []string{strings.Repeat(":", 4096), strings.Repeat("a:", 2048), strings.Repeat("1.", 2048)} {
+		start := time.Now()
+		// "a:a:a:a:a:a:a:a" and "1.1.1.1" are addresses, so only the time is checked.
+		exportAddress(input)
+		if elapsed := time.Since(start); elapsed > time.Second {
+			t.Errorf("%d bytes took %v", len(input), elapsed)
+		}
+	}
+	// The longest address, a bracketed full IPv6 with a port, is still found.
+	longest := "[0000:0000:0000:0000:0000:0000:0000:0000]:65535"
+	if got := exportAddress(longest); got != "<ip>" {
+		t.Errorf("exportAddress(%q) = %q", longest, got)
 	}
 }
