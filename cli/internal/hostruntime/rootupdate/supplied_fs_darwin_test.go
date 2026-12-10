@@ -32,3 +32,31 @@ func TestLocalFileSystemRefusesNetworkAndUserServedFileSystems(t *testing.T) {
 		t.Fatalf("a file on the test's local disk was refused: %v", err)
 	}
 }
+
+// The real mount table lists /; mount points match case-insensitively (APFS) and through the data volume's
+// firmlinks (/System/Volumes/Data/<x> is also /<x>).
+func TestSystemMountsListsRootAndMatchesLikeAPFS(t *testing.T) {
+	mounts := systemMounts()
+	root := false
+	for _, m := range mounts {
+		root = root || m.point == "/"
+	}
+	if !root {
+		t.Fatalf("/ is not in the mount table: %v", mounts)
+	}
+	for _, tc := range []struct {
+		point, path string
+		same        bool
+	}{
+		{"/Volumes/Fuse", "/volumes/fuse", true}, {"/System/Volumes/Data/Users/bob/mnt", "/Users/bob/mnt", true},
+		{"/system/volumes/data/opt/x", "/opt/x", true}, {"/System/Volumes/Data/Users/bob/mnt", "/System/Volumes/Data/Users/bob/mnt", true},
+		{"/System/Volumes/Data", "/", false}, {"/System/Volumes/DataX/a", "/X/a", false}, {"/Volumes/a", "/Volumes/ab", false},
+	} {
+		if got := samePoint(tc.point, tc.path); got != tc.same {
+			t.Errorf("samePoint(%q, %q) = %v, want %v", tc.point, tc.path, got, tc.same)
+		}
+	}
+	if got := remoteMountAt([]mount{{"/System/Volumes/Data/Users/bob/mnt", "macfuse"}}, "/users/bob/mnt"); got != "macfuse" {
+		t.Fatalf("a FUSE mount reached through the firmlink, in other case: %q", got)
+	}
+}

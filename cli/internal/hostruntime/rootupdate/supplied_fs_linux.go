@@ -103,3 +103,6 @@ func remoteMountType(kind string) bool {
 	}
 	return false
 }
+
+// samePoint: Linux mount points are compared exactly.
+func samePoint(mountPoint, path string) bool { return mountPoint == path }

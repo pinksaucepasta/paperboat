@@ -15,7 +15,8 @@ var (
 	// FUSE or network mount). The update gave up and released its lock; nothing installed changed.
 	ErrFileSystemTimeout = errors.New("the file's file system did not answer in time; copy it to a local disk and run the command again")
 	// ErrSuppliedStuck: a reader of an earlier supplied file is still blocked in its file system, so no other is
-	// started (at most one at a time).
+	// started (at most one at a time). It lasts until that file system answers or the service restarts (walkTrusted's
+	// known limit: a mount made after the mount table was read).
 	ErrSuppliedStuck = errors.New("an earlier pb update --from is still waiting for its file's file system; copy the file to a local disk and run the command again once that file system answers, or restart the Paperboat service")
 )
 
@@ -125,4 +126,24 @@ func copySupplied(ctx context.Context, path, dir string, limit int64) (string, s
 		return "", "", fmt.Errorf("staging the supplied file in %s: %w", dir, err)
 	}
 	return staged, digest, nil
+}
+
+// removeStaleCopies empties update/supplied once at start, before any request can run (Run sets current after it): a
+// copy there is left only by a reader a crash or restart cut short. Best effort; a failure is logged once.
+func (u *Updater) removeStaleCopies() {
+	dir := updatePath(suppliedName)
+	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	err := checkStateChain(dir)
+	if err == nil {
+		var entries []os.DirEntry
+		entries, err = os.ReadDir(dir)
+		for _, entry := range entries {
+			err = errors.Join(err, os.Remove(filepath.Join(dir, entry.Name())))
+		}
+	}
+	if err != nil {
+		u.deps.Log.Warn("leftover copies of supplied update files were not removed", "error", err)
+	}
 }

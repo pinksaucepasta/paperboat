@@ -214,6 +214,7 @@ func currentOrDefault() *Updater {
 // (nil) where updates are not supported (user mode, a build with no release source).
 func Run(ctx context.Context, deps Deps) error {
 	updater := New(deps)
+	updater.removeStaleCopies()
 	current.Store(updater)
 	return updater.Run(ctx)
 }

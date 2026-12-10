@@ -79,6 +79,12 @@ type mount struct{ point, kind string }
 // owned by trustedLink whose target is then walked the same way (at most maxLinks). Before a component is looked at,
 // a network or user-served file system mounted there (mounts) is refused. So the walk never looks below another
 // account's folder, link or mount point, and never asks a stalled FUSE daemon or share anything.
+//
+// Known limit (availability only): the mount table is read once, before the walk. A file system mounted afterwards on
+// a folder the walk then looks at (a login user's FUSE mount on a folder they own in a sticky root folder such as
+// /tmp, or an autofs mount the path itself triggers) is not refused, and its stall blocks the reader. The update's
+// deadline still ends the request, the update lock is released, and further --from installs are refused with
+// ErrSuppliedStuck until that file system answers or the service restarts. Nothing is installed from it.
 func walkTrusted(dir string, mounts []mount, trustedLink func(uint32) bool) (string, error) {
 	info, err := lstat("/")
 	if err != nil {
@@ -154,7 +160,7 @@ func checkFolder(path string, info os.FileInfo) error {
 func remoteMountAt(mounts []mount, point string) string {
 	kind := ""
 	for _, m := range mounts {
-		if m.point == point {
+		if samePoint(m.point, point) {
 			kind = m.kind
 		}
 	}

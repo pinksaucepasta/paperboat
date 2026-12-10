@@ -428,3 +428,24 @@ func TestDeliveredDropsACopyFinishedAfterTheDeadline(t *testing.T) {
 		t.Fatalf("a copy delivered in time: %q, %v", path, err)
 	}
 }
+
+// A copy left in update/supplied by a reader that a crash or restart cut short is removed when the updater starts.
+func TestRunRemovesStaleSuppliedCopies(t *testing.T) {
+	h := setup(t, oldVersion)
+	copies := updatePath(suppliedName)
+	if err := ensureStateDir(copies); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(copies, ".pb.new-123")
+	if err := os.WriteFile(stale, []byte("partial copy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.deps.Supported = func() error { return errors.New("automatic updates are off in this test") } // Run returns at once
+	t.Cleanup(func() { current.Store(nil) })
+	if err := Run(context.Background(), h.deps); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(stale); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the stale copy is still there: %v", err)
+	}
+}
