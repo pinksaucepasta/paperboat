@@ -1,0 +1,54 @@
+//go:build darwin || linux
+
+package hostruntimecmd
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// pb install on a machine without systemd copies the pb and changes nothing else (main 15fc66e584
+// TestInstallBinaryOnlyCopiesThePbAndNothingElse).
+func TestInstallBinaryOnlyCopiesThePbAndNothingElse(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "downloaded")
+	if err := os.WriteFile(source, []byte("pb-binary"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(root, "bin")
+	var stderr bytes.Buffer
+	defer func(previous string) { systemCommandDirectory = previous }(systemCommandDirectory)
+	systemCommandDirectory = directory
+	target, err := installBinaryOnly(t.Context(), source, &stderr)
+	if err != nil || target != filepath.Join(directory, "pb") {
+		t.Fatalf("target = %q, %v", target, err)
+	}
+	if body, _ := os.ReadFile(target); string(body) != "pb-binary" {
+		t.Fatalf("installed %q", body)
+	}
+	if info, _ := os.Stat(target); info.Mode().Perm() != 0o755 {
+		t.Fatalf("mode = %v", info.Mode().Perm())
+	}
+	if entries, _ := os.ReadDir(directory); len(entries) != 1 {
+		t.Fatalf("install left %d entries, want only pb", len(entries))
+	}
+	for _, want := range []string{"no systemd", "pb login, or pb pair with a token, starts Paperboat"} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Fatalf("message %q lacks %q", stderr.String(), want)
+		}
+	}
+	// Running the installed copy again must not replace it (a new file would be a new inode).
+	before, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := installBinaryOnly(t.Context(), target, &stderr); err != nil || again != target {
+		t.Fatalf("reinstall = %q, %v", again, err)
+	}
+	if after, err := os.Stat(target); err != nil || !os.SameFile(before, after) {
+		t.Fatalf("the installed pb was rewritten by its own reinstall: %v", err)
+	}
+}
