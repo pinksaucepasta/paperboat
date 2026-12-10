@@ -577,19 +577,52 @@ func removeOwnedTree(root string) error {
 	if err := requireTrustedOwner(handle, root); err != nil {
 		return err
 	}
-	return errors.Join(removeWindowsChildren(handle, root, 0), deleteWindowsHandle(handle, root))
+	inUse, err := removeWindowsTree(handle, root, 0)
+	// Registered only now that every rename aside is done, so each entry names where it lies at the restart; the
+	// list is post-order (files before their folder), the order Windows needs to empty each folder before it.
+	for _, path := range inUse {
+		if registerErr := deleteWindowsFileAtRestart(windows.StringToUTF16Ptr(path)); registerErr != nil {
+			err = errors.Join(err, fmt.Errorf("registering %s for deletion at the next restart (delete it by hand after one): %w", path, registerErr))
+		}
+	}
+	return err
 }
 
 const windowsRemoveAccess = windows.DELETE | windows.READ_CONTROL | windows.FILE_LIST_DIRECTORY | windows.FILE_READ_ATTRIBUTES | windows.SYNCHRONIZE
 
-func removeWindowsChildren(directory windows.Handle, path string, depth int) error {
+// removeWindowsTree deletes the opened object at path and, for a plain directory, everything under it first. It
+// returns what is still in use, in post-order, by the names it has after its own and its parents' renames aside.
+func removeWindowsTree(handle windows.Handle, path string, depth int) ([]string, error) {
+	var inUse []string
+	var result error
+	var info windows.ByHandleFileInformation
+	err := windows.GetFileInformationByHandle(handle, &info)
+	if err == nil && info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 && info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+		inUse, err = removeWindowsChildren(handle, path, depth)
+	}
+	result = errors.Join(result, err)
+	aside, err := deleteWindowsHandle(handle, path)
+	if err != nil {
+		return inUse, errors.Join(result, err)
+	}
+	if aside == "" {
+		return inUse, result
+	}
+	for i, child := range inUse {
+		inUse[i] = aside + strings.TrimPrefix(child, path)
+	}
+	return append(inUse, aside), result
+}
+
+func removeWindowsChildren(directory windows.Handle, path string, depth int) ([]string, error) {
 	if depth > maxWindowsUserTreeDepth {
-		return fmt.Errorf("%s is nested too deeply", path)
+		return nil, fmt.Errorf("%s is nested too deeply", path)
 	}
 	entries, err := listWindowsDirectory(directory)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var inUse []string
 	var result error
 	for _, entry := range entries {
 		childPath := filepath.Join(path, entry.name)
@@ -598,35 +631,32 @@ func removeWindowsChildren(directory windows.Handle, path string, depth int) err
 			result = errors.Join(result, err)
 			continue
 		}
-		var info windows.ByHandleFileInformation
-		err = windows.GetFileInformationByHandle(child, &info)
-		if err == nil && info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 && info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 {
-			err = removeWindowsChildren(child, childPath, depth+1)
-		}
-		result = errors.Join(result, err, deleteWindowsHandle(child, childPath))
+		childInUse, err := removeWindowsTree(child, childPath, depth+1)
 		windows.CloseHandle(child)
+		inUse = append(inUse, childInUse...)
+		result = errors.Join(result, err)
 	}
-	return result
+	return inUse, result
 }
 
 // deleteWindowsHandle deletes the opened object (POSIX semantics: the name goes at once even while open elsewhere).
-func deleteWindowsHandle(handle windows.Handle, path string) error {
+// What Windows keeps (a running exe can only be renamed, and then its folder is not empty) is moved aside so its
+// name is free for a reinstall, and returned (aside, or path if the rename failed) for deletion at the next restart.
+// Only the administrators-only binary folder holds running images, so this path-based rename cannot be redirected.
+func deleteWindowsHandle(handle windows.Handle, path string) (string, error) {
 	info := struct{ Flags uint32 }{windows.FILE_DISPOSITION_DELETE | windows.FILE_DISPOSITION_POSIX_SEMANTICS | windows.FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE}
 	err := windows.SetFileInformationByHandle(handle, windows.FileDispositionInfoEx, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
 	if err == nil {
-		return nil
+		return "", nil
 	}
 	if !errors.Is(err, windows.ERROR_ACCESS_DENIED) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION) && !errors.Is(err, windows.ERROR_DIR_NOT_EMPTY) {
-		return fmt.Errorf("deleting %s: %w", path, err)
+		return "", fmt.Errorf("deleting %s: %w", path, err)
 	}
-	// In use (a running exe cannot be deleted, only renamed): move it aside and delete it at the next restart. Only
-	// the administrators-only binary folder holds running images, so this path-based step cannot be redirected.
 	aside := path + ".delete-" + fmt.Sprint(time.Now().UnixNano())
-	target := path
-	if windows.MoveFileEx(windows.StringToUTF16Ptr(path), windows.StringToUTF16Ptr(aside), 0) == nil {
-		target = aside
+	if windows.MoveFileEx(windows.StringToUTF16Ptr(path), windows.StringToUTF16Ptr(aside), 0) != nil {
+		return path, nil
 	}
-	return deleteWindowsFileAtRestart(windows.StringToUTF16Ptr(target))
+	return aside, nil
 }
 
 // deleteWindowsFileAtRestart registers path for deletion at the next restart (tests record it instead).
