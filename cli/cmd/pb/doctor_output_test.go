@@ -21,7 +21,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
@@ -69,7 +68,7 @@ func TestDoctorOutputForTheReviewStates(t *testing.T) {
 	paths := passing("transport", "peer_paths", "Paths: studio-2 direct, office-mac relay.")
 	now := time.Date(2026, 11, 30, 12, 4, 31, 0, time.UTC)
 	pending := doctorUpdateActivationPending("2026.12.01.1", now.Add(3*time.Minute), now)
-	rolledBack := doctorUpdateRolledBack("rolled_back", workerupdate.TransactionState{FailedVersion: "2026.12.01.1", FailedStep: "health_check", UpdatedAt: now}, "")
+	rolledBack := doctorUpdateRolledBack("rolled_back", failedUpdate{Version: "2026.12.01.1", Step: "health_check", RolledBackAt: now})
 	rejected := doctorCredentialFailure(doctorpkg.Check{Category: "control", Code: "authentication", Status: doctorpkg.StatusFail, Summary: "Paperboat authentication is unavailable.", Recovery: "Check the credential store."}, api.ErrUnauthenticated)
 	notSetUp := doctorpkg.Check{Category: "local", Code: "local_state", Status: doctorpkg.StatusWarning, Summary: "Local Paperboat runtime state is not fully configured.", Recovery: "Run pb setup.", Fix: "pb setup"}
 	noRelay := healthItemCheck(t, localapi.HealthItem{Code: "relay_failover", Severity: "warning", Title: "No relay is usable: the relays refused admission", Recovery: "Allow UDP and HTTPS to the relays on this network. Direct connections keep working."})

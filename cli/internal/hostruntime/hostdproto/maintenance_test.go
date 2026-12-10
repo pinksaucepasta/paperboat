@@ -20,7 +20,7 @@ func TestOwnerMaintenanceAdmissionCancellationBusyAndExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	release()
-	busy := func() WorkloadStatus { return WorkloadStatus{Generation: 1, Protected: 1} }
+	busy := func() WorkloadStatus { return WorkloadStatus{Protected: 1} }
 	if _, err := c.PrepareMaintenance(context.Background(), false, busy); !errors.Is(err, ErrMaintenanceBusy) {
 		t.Fatal(err)
 	}

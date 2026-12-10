@@ -16,7 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 )
 
-// The signed-metadata (TUF) discovery below moved here unchanged in substance from workerupdate.TUFSource: it
+// The signed-metadata (TUF) discovery below: it
 // trusts only the embedded TUF root and the fixed stable release-index target (bootstrap.FetchVerifiedReleaseIndex,
 // bootstrap.FetchVerifiedReleaseComponent); no current.json, redirect, caller-selected target path, or unsigned
 // server field participates in update selection.

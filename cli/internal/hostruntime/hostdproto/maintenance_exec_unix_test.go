@@ -47,7 +47,7 @@ func TestMaintenanceFencesAdmissionsWhileExecFinishesNaturally(t *testing.T) {
 	result := make(chan error, 1)
 	go func() {
 		_, err := c.PrepareMaintenanceWithDrain(context.Background(), false, func() WorkloadStatus {
-			return WorkloadStatus{Generation: 1, Protected: uint64(len(manager.ActiveSnapshots()))}
+			return WorkloadStatus{Protected: uint64(len(manager.ActiveSnapshots()))}
 		}, func(ctx context.Context) error {
 			close(drainEntered)
 			return manager.WaitIdle(ctx)
@@ -121,7 +121,7 @@ func TestCanceledNativeDrainReopensFenceAndLeavesExecRunning(t *testing.T) {
 
 func TestCanceledSocketMaintenanceReopensAfterPeerDisconnect(t *testing.T) {
 	config := testSocketConfig(t)
-	config.Workloads = func() WorkloadStatus { return WorkloadStatus{Generation: 1} }
+	config.Workloads = func() WorkloadStatus { return WorkloadStatus{} }
 	server, stop, serverDone := startSocketServer(t, config)
 	t.Cleanup(func() { stopSocketServer(t, stop, serverDone) })
 	client := testSocketClient(t, config)

@@ -164,8 +164,7 @@ type Status struct {
 }
 
 type WorkloadStatus struct {
-	Generation uint64
-	Protected  uint64
+	Protected uint64
 }
 
 func (Status) messageType() Type { return TypeStatus }

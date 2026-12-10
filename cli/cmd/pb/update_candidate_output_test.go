@@ -10,17 +10,17 @@ import (
 
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 )
 
 // A rolled-back update names the failed candidate's last output line (G-25: nothing said why it died).
 func TestDoctorRolledBackNamesCandidateOutput(t *testing.T) {
-	state := workerupdate.TransactionState{FailedVersion: "2026.12.01.1", FailedStep: "activation", UpdatedAt: time.Now()}
-	check := doctorUpdateRolledBack("candidate_failed", state, "starting\nfatal: listener handover refused\n")
+	failed := failedUpdate{Version: "2026.12.01.1", Step: "activation", RolledBackAt: time.Now(), Output: "starting\nfatal: listener handover refused\n"}
+	check := doctorUpdateRolledBack("candidate_failed", failed)
 	if !strings.HasSuffix(check.Summary, "Its last output: fatal: listener handover refused") {
 		t.Fatalf("summary = %q", check.Summary)
 	}
-	if plain := doctorUpdateRolledBack("candidate_failed", state, ""); strings.Contains(plain.Summary, "last output") {
+	failed.Output = ""
+	if plain := doctorUpdateRolledBack("candidate_failed", failed); strings.Contains(plain.Summary, "last output") {
 		t.Fatalf("summary without output = %q", plain.Summary)
 	}
 }

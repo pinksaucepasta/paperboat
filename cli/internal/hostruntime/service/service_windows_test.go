@@ -56,65 +56,6 @@ func TestWindowsServiceInstanceNamesAreBoundedAndRoleScoped(t *testing.T) {
 	}
 }
 
-func TestNativeWindowsRebootMetadataValidationIsFailClosed(t *testing.T) {
-	instance := "trk34-reboot-00112233445566778899"
-	// The validator checks that the fixture root and its executable exist, so they are real, under a stand-in
-	// for ProgramData.
-	programData := t.TempDir()
-	root := filepath.Join(programData, "paperboat-trk34-123456")
-	executable := filepath.Join(root, "protected", "bin", "service.test.exe")
-	if err := os.MkdirAll(filepath.Dir(executable), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(executable, []byte("fixture"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	suffix := strings.TrimPrefix(instance, "trk34-reboot-")
-	metadata := nativeWindowsRebootMetadata{
-		Schema:                  nativeWindowsRebootMetadataSchema,
-		Instance:                instance,
-		OwnerSID:                "S-1-5-21-1-2-3-4",
-		ExecutableRoot:          root,
-		Executable:              executable,
-		ConfigRoot:              filepath.Join(root, "config"),
-		StateRoot:               filepath.Join(root, "lifecycle"),
-		HostdName:               windowsServiceName(HostdKind, instance),
-		UpdaterName:             windowsServiceName(UpdaterKind, instance),
-		HostdDefinition:         filepath.Join(windowsServiceDefinitionRoot, windowsServiceName(HostdKind, instance)+".json"),
-		UpdaterDefinition:       filepath.Join(windowsServiceDefinitionRoot, windowsServiceName(UpdaterKind, instance)+".json"),
-		HostdDefinitionSHA256:   strings.Repeat("a", 64),
-		UpdaterDefinitionSHA256: strings.Repeat("b", 64),
-		HostdHealth:             "127.0.0.1:12345",
-		UpdaterHealth:           "127.0.0.1:12346",
-		HostdWorkloadFailure:    filepath.Join(os.TempDir(), nativeWindowsRebootMetadataPrefix+suffix+"-hostd-workload.failure.txt"),
-		UpdaterWorkloadFailure:  filepath.Join(os.TempDir(), nativeWindowsRebootMetadataPrefix+suffix+"-updater-workload.failure.txt"),
-	}
-	if err := validateNativeWindowsRebootMetadataShape(metadata, metadata.metadataPath(), programData); err != nil {
-		t.Fatalf("valid reboot metadata rejected: %v", err)
-	}
-	mutations := []func(*nativeWindowsRebootMetadata){
-		func(candidate *nativeWindowsRebootMetadata) { candidate.Schema = "foreign" },
-		func(candidate *nativeWindowsRebootMetadata) { candidate.Instance = "trk34-reboot-" },
-		func(candidate *nativeWindowsRebootMetadata) {
-			candidate.Executable = filepath.Join(candidate.ExecutableRoot, "foreign.exe")
-		},
-		func(candidate *nativeWindowsRebootMetadata) { candidate.HostdName = "PaperboatHostd-foreign" },
-		func(candidate *nativeWindowsRebootMetadata) { candidate.HostdDefinitionSHA256 = "short" },
-		func(candidate *nativeWindowsRebootMetadata) { candidate.HostdHealth = "192.0.2.1:12345" },
-		func(candidate *nativeWindowsRebootMetadata) {
-			candidate.HostdWorkloadFailure = filepath.Join(`C:\Users\tester`, filepath.Base(candidate.HostdWorkloadFailure))
-		},
-		func(candidate *nativeWindowsRebootMetadata) { candidate.OwnerSID = "not-a-sid" },
-	}
-	for index, mutate := range mutations {
-		candidate := metadata
-		mutate(&candidate)
-		if err := validateNativeWindowsRebootMetadataShape(candidate, candidate.metadataPath(), programData); !errors.Is(err, ErrInvalidDefinition) {
-			t.Fatalf("metadata mutation %d accepted: %v", index, err)
-		}
-	}
-}
-
 func TestWindowsServiceConfigTransitionRestoresOwnedDeclaration(t *testing.T) {
 	layout, err := DefaultLayout("windows")
 	if err != nil {

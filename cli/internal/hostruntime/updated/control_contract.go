@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 )
 
 const ControlProtocolV1 = "paperboat.updated/v1"
@@ -45,8 +43,7 @@ type ControlResponse struct {
 	Pending        bool   `json:"pending,omitempty"`
 	// Activating reports an activation in progress (its handoff exists). Pending alone also covers an install whose
 	// enrollment is not committed, which lasts until the machine is paired again.
-	Activating bool                            `json:"activating,omitempty"`
-	Candidate  *workerupdate.PreparedCandidate `json:"candidate,omitempty"`
+	Activating bool `json:"activating,omitempty"`
 	// CandidateRejected reports a downloaded update that no longer verifies for a reason a user must know (an unsafe
 	// file, another target, a signature that did not verify). A replaced or removed payload is not reported.
 	CandidateRejected *CandidateRejection                `json:"candidate_rejected,omitempty"`
@@ -54,20 +51,9 @@ type ControlResponse struct {
 	Observation       autoupdate.Observation             `json:"observation"`
 	ErrorCode         string                             `json:"error_code,omitempty"`
 	ErrorMessage      string                             `json:"error_message,omitempty"`
-	Transaction       workerupdate.TransactionState      `json:"transaction"`
 	Settings          *autoupdate.Preferences            `json:"settings,omitempty"`
 	NextMaintenanceAt time.Time                          `json:"next_maintenance_at,omitempty"`
 	OwnerMaintenance  *autoupdate.OwnerMaintenanceNotice `json:"owner_maintenance,omitempty"`
-}
-
-// UpdateHealth is the availability value doctor reads: "recovery_required" when the updater errors or its journal
-// shows a rollback that failed, an installed update whose commit never finished, or contradicts itself, otherwise "healthy". A pending activation and a rejected or
-// quarantined candidate leave the running version fine, so they are not faults.
-func (r ControlResponse) UpdateHealth() string {
-	if r.Status != "ok" || r.Transaction.Failure == updateflow.FailureRollback || r.Transaction.Failure == updateflow.FailureContradictoryJournal || r.Transaction.Failure == updateflow.FailureCommit || r.Transaction.Failure == updateflow.FailureRevoked {
-		return "recovery_required"
-	}
-	return "healthy"
 }
 
 func validControlRequest(request ControlRequest) bool {

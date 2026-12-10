@@ -96,10 +96,6 @@ func TestUnifiedRuntimeSupportsStableLifecycle(t *testing.T) {
 	if capability := health.Capabilities["worker_lifecycle"]; capability.State != "ready" {
 		t.Fatalf("machine worker lifecycle health = %#v, want ready", capability)
 	}
-	status := host.WorkloadStatus()
-	if status.Generation == 0 {
-		t.Fatalf("workload status = %#v, want initialized generation", status)
-	}
 	if err := host.ShutdownStable(context.Background()); err != nil {
 		t.Fatalf("shutdown stable machine runtime: %v", err)
 	}

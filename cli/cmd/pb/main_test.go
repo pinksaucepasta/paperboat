@@ -20,8 +20,6 @@ import (
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
@@ -633,10 +631,9 @@ func TestDoctorUpdateActivationPendingSaysFinishing(t *testing.T) {
 
 func TestRolledBackUpdateIsReported(t *testing.T) {
 	at := time.Date(2026, 11, 26, 10, 28, 3, 0, time.UTC)
-	state := workerupdate.TransactionState{Stage: updateflow.StageIdle, ActiveVersion: "2026.11.26.4", Failure: updateflow.FailureCandidate,
-		FailedVersion: "2026.11.26.6", FailedStep: "participant", FailedReason: "daemon_state", UpdatedAt: at}
+	failed := failedUpdate{Version: "2026.11.26.6", Step: "participant", Reason: "daemon_state", RolledBackAt: at}
 	want := "Last update to 2026.11.26.6 failed at participant (daemon_state) and was rolled back at " + at.Local().Format(time.RFC3339) + "; run `pb update` to retry."
-	check := doctorUpdateRolledBack(string(state.Failure), state, "")
+	check := doctorUpdateRolledBack("candidate_failed", failed)
 	if check.Status != doctorpkg.StatusWarning || check.Summary != want || check.Validate() != nil {
 		t.Fatalf("%+v validate=%v", check, check.Validate())
 	}

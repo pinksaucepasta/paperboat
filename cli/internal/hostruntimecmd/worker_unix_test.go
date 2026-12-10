@@ -198,7 +198,7 @@ func (h *runHostdObservationHost) ShutdownHostd(context.Context) error {
 func (h *runHostdObservationHost) OpenSSHStreams(context.Context) (int, error) { return 0, nil }
 
 func (h *runHostdObservationHost) WorkloadStatus() hostdproto.WorkloadStatus {
-	return hostdproto.WorkloadStatus{Generation: 1}
+	return hostdproto.WorkloadStatus{}
 }
 
 func (*runHostdObservationHost) UpdateGate() hostdproto.UpdateGateHandler { return nil }
