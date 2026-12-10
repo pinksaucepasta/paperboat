@@ -22,7 +22,8 @@ func (e *Error) Error() string {
 
 // Is lets callers test errors.Is(err, ErrNotRoot) / statedir.ErrNotInstalled style codes via ErrUnavailable.
 func (e *Error) Is(target error) bool {
-	return target == ErrNotRoot && e.Code == CodeUnavailable || target == ErrOwnerUntrusted && e.Code == CodeOwnerUntrusted
+	return target == ErrNotRoot && e.Code == CodeUnavailable || target == ErrOwnerUntrusted && e.Code == CodeOwnerUntrusted ||
+		target == ErrStateKept && e.Code == CodeStateKept
 }
 
 // callTimeout is the transport bound when ctx has no deadline; the server bounds each operation itself.

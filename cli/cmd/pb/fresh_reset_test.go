@@ -337,7 +337,7 @@ func TestFreshEnrollmentResetReportsOnlyAfterCleanup(t *testing.T) {
 }
 
 // pb reset only asks paperboatd: OpReset, nothing deleted by the CLI. A refusal (other account) is returned as the
-// sentence; any other failure keeps the retained-state marker that login --fresh checks.
+// sentence; any other failure is a freshResetCleanupError (the retained-state marker only for state_kept).
 func TestFreshEnrollmentCleanupIsOneAdminReset(t *testing.T) {
 	original := adminDo
 	t.Cleanup(func() { adminDo = original })
@@ -359,7 +359,7 @@ func TestFreshEnrollmentCleanupIsOneAdminReset(t *testing.T) {
 	failure = errors.New("wipe failed")
 	err := runFreshEnrollmentCleanup(command)
 	var cleanup freshResetCleanupError
-	if !errors.As(err, &cleanup) || !errors.Is(err, errFreshResetStateRetained) {
+	if !errors.As(err, &cleanup) {
 		t.Fatalf("failure: got %#v", err)
 	}
 }

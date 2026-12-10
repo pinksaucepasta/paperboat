@@ -22,17 +22,19 @@ import (
 
 type freshResetCleanupError struct{ err error }
 
-// errFreshResetStateRetained marks a reset that skipped removing user state (Inbox location or service termination unproven).
+// errFreshResetStateRetained marks a reset that failed before user state was removed (paperboatd answered state_kept).
 var errFreshResetStateRetained = errors.New("user state was retained")
 
 func (e freshResetCleanupError) Error() string {
-	steps := uninstallFailureStepNames(e.err)
-	if len(steps) == 0 {
-		return "Paperboat fresh enrollment reset was incomplete. Retry the installer."
+	message := "Paperboat fresh enrollment reset was incomplete."
+	var service *adminapi.Error
+	if steps := uninstallFailureStepNames(e.err); len(steps) > 0 {
+		message += " Failed: " + strings.Join(steps, ", ") + "." + purgeIncompleteDetail(e.err)
+	} else if errors.As(e.err, &service) {
+		message += " The Paperboat service answered: " + service.Error() + "."
 	}
-	message := "Paperboat fresh enrollment reset was incomplete. Failed: " + strings.Join(steps, ", ") + "." + purgeIncompleteDetail(e.err)
-	// Credentials and state are kept exactly when performFreshEnrollmentCleanup skipped the state removal; a later
-	// failed step, such as the SSH configuration, happens after they are gone.
+	// Credentials and state are kept exactly when the reset failed before the wipe; a later failed step, such as
+	// starting the service again, happens after they are gone.
 	if errors.Is(e.err, errFreshResetStateRetained) {
 		return message + " Credentials and state were retained so a retry can find them; retry the installer."
 	}
@@ -250,7 +252,8 @@ func freshResetPreserved(command *cobra.Command) ([]string, error) {
 
 // runFreshEnrollmentCleanup asks paperboatd to reset: it stops the host child, wipes user/ (keeps the install
 // record) and starts it again. The CLI deletes nothing itself (ARCH-SIMPLIFY 1.5). Another account gets the
-// other-account sentence; a service that is not running is said plainly.
+// other-account sentence; a service that is not running is said plainly. Only a failure before the wipe keeps the
+// retained-state marker.
 func runFreshEnrollmentCleanup(command *cobra.Command) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(command.Context()), daemoncmd.ServiceElevationTimeout()+5*time.Minute)
 	defer cancel()
@@ -260,7 +263,10 @@ func runFreshEnrollmentCleanup(command *cobra.Command) error {
 	if err == nil || errors.As(err, &refusal) || errors.As(err, &rerun) {
 		return err
 	}
-	return freshResetCleanupError{err: errors.Join(errFreshResetStateRetained, err)}
+	if errors.Is(err, adminapi.ErrStateKept) {
+		err = errors.Join(errFreshResetStateRetained, err)
+	}
+	return freshResetCleanupError{err: err}
 }
 
 // freshEnrollmentPreserved is what reset keeps until the new pairing works: the note naming the record it
