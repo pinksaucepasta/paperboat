@@ -76,9 +76,9 @@ func serviceStatusCommand() *cobra.Command {
 		defer cancel()
 		status, err := AdminStatus(ctx)
 		if errors.Is(err, adminapi.ErrUnavailable) {
+			message := "the Paperboat service is not running on this computer; start it with `" + adminclient.StartCommand() + "`"
 			return writeDaemonCommandResult(cmd, map[string]any{"service": daemonServiceName, "status": "not-running", "running": false,
-				"message": "the Paperboat service is not running on this computer"},
-				"Paperboat service status: not-running (the Paperboat service is not running on this computer)")
+				"message": message}, "Paperboat service status: not-running ("+message+")")
 		}
 		if err != nil {
 			return err
