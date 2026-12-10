@@ -1,6 +1,7 @@
 package rootupdate
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -50,7 +51,7 @@ var errTooLarge = errors.New("the file is larger than expected")
 
 // installBinary copies the file at source beside binary, checks the copy's exact length and digest (both
 // required: a rollback never installs unverified bytes), and swaps it in.
-func installBinary(source, binary string, length int64, digest, replacedVersion string) error {
+func installBinary(ctx context.Context, source, binary string, length int64, digest, replacedVersion string) error {
 	if length <= 0 || digest == "" {
 		return errors.New("the previous version has no recorded length and digest")
 	}
@@ -58,7 +59,7 @@ func installBinary(source, binary string, length int64, digest, replacedVersion 
 	if err != nil {
 		return err
 	}
-	if err := swapIn(temp, binary, replacedVersion); err != nil {
+	if err := swapIn(ctx, temp, binary, replacedVersion); err != nil {
 		os.Remove(temp)
 		return err
 	}

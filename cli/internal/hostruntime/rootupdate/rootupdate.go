@@ -556,7 +556,7 @@ const sourceSupplied = "supplied"
 
 // apply installs a signed release: stage and verify the download, then install.
 func (u *Updater) apply(ctx context.Context, source Source, release Release) (Outcome, error) {
-	return u.install(release.Version, func(binary string) (candidate, error) {
+	return u.install(ctx, release.Version, func(binary string) (candidate, error) {
 		if err := validRelease(release); err != nil {
 			return candidate{}, err
 		}
@@ -588,7 +588,7 @@ func (u *Updater) requireVersion(ctx context.Context, staged, want string) error
 // install is the one install path of every update (automatic, `pb update`, a supplied build): stage via prepare
 // (nothing installed is touched before the candidate is fully verified), keep the previous binary, record pending,
 // replace the installed binary and schedule the restart. to is the version the outcome names until prepare knows it.
-func (u *Updater) install(to string, prepare func(binary string) (candidate, error)) (Outcome, error) {
+func (u *Updater) install(ctx context.Context, to string, prepare func(binary string) (candidate, error)) (Outcome, error) {
 	if !u.mu.TryLock() {
 		return Outcome{}, ErrInProgress
 	}
@@ -636,12 +636,12 @@ func (u *Updater) install(to string, prepare func(binary string) (candidate, err
 	if err := writeJSON(pendingName, pending); err != nil {
 		return fail(err)
 	}
-	if err := swapStaged(next.staged, binary, from); err != nil {
+	if err := swapStaged(ctx, next.staged, binary, from); err != nil {
 		err = fmt.Errorf("replacing %s: %w", binary, err)
 		if !binaryIntact(binary) {
 			// Windows: both moves failed and the path is empty. Put the kept previous version back; if even that
 			// fails, keep pending.json so the record of what happened survives (P7 review).
-			if restoreErr := installBinary(PreviousBinary(), binary, previousLength, previousDigest, to); restoreErr != nil {
+			if restoreErr := installBinary(context.WithoutCancel(ctx), PreviousBinary(), binary, previousLength, previousDigest, to); restoreErr != nil {
 				return fail(errors.Join(err, ErrRestoreFailed, restoreErr))
 			}
 		}
@@ -905,7 +905,7 @@ func (u *Updater) rollback(ctx context.Context, binary string, pending Pending, 
 			u.deps.Log.Warn("failed version not recorded", "version", pending.To, "error", err)
 		}
 	}
-	if err := installBinary(PreviousBinary(), binary, pending.PreviousLength, pending.PreviousSHA256, pending.To); err != nil {
+	if err := installBinary(ctx, PreviousBinary(), binary, pending.PreviousLength, pending.PreviousSHA256, pending.To); err != nil {
 		// Keep pending: the next start tries again (Starts keeps growing, so it rolls back at once).
 		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: reason + "; " + ErrRestoreFailed.Error() + ": " + err.Error()})
 		return errors.Join(ErrRestoreFailed, err)

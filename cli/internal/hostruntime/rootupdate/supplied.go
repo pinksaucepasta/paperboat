@@ -55,7 +55,7 @@ func (u *Updater) ApplySupplied(ctx context.Context, path string, force bool) (j
 	if err := ensureStateDir(statedir.UpdateDir()); err != nil {
 		return nil, err
 	}
-	outcome, err := u.install("", func(binary string) (candidate, error) {
+	outcome, err := u.install(ctx, "", func(binary string) (candidate, error) {
 		if strings.EqualFold(filepath.Ext(path), bundleExtension) {
 			return u.stageBundle(ctx, path, force, filepath.Dir(binary))
 		}

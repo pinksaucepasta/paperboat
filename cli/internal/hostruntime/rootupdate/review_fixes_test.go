@@ -22,7 +22,7 @@ func TestSwapThatLeavesNoBinaryRestoresThePreviousVersion(t *testing.T) {
 	h := setup(t, oldVersion)
 	original := swapStaged
 	t.Cleanup(func() { swapStaged = original })
-	swapStaged = func(_, binary, _ string) error {
+	swapStaged = func(_ context.Context, _, binary, _ string) error {
 		_ = os.Remove(binary) // moved aside, then neither the new one nor the old one could be moved in
 		return errors.New("the file is locked")
 	}
@@ -42,7 +42,7 @@ func TestSwapThatLeavesNoBinaryKeepsPendingWhenRestoreFails(t *testing.T) {
 	h := setup(t, oldVersion)
 	original := swapStaged
 	t.Cleanup(func() { swapStaged = original })
-	swapStaged = func(_, binary, _ string) error {
+	swapStaged = func(_ context.Context, _, binary, _ string) error {
 		_ = os.Remove(binary)
 		_ = os.Remove(PreviousBinary())
 		return errors.New("the file is locked")
@@ -201,7 +201,7 @@ func TestPendingWithoutPreviousDigestIsNeverRestored(t *testing.T) {
 	if got := h.read(h.binary); got != "old binary" {
 		t.Fatalf("unverified previous installed: %q", got)
 	}
-	if err := installBinary(PreviousBinary(), h.binary, 0, "", oldVersion); err == nil {
+	if err := installBinary(context.Background(), PreviousBinary(), h.binary, 0, "", oldVersion); err == nil {
 		t.Fatal("installBinary accepted no length and digest")
 	}
 }
