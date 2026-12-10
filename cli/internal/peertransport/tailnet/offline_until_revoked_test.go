@@ -188,6 +188,19 @@ func TestRestartWithoutPaperboatRestoresTheLastVerifiedPeers(t *testing.T) {
 		t.Fatal("a machine Paperboat refused restored its old peers")
 	}
 
+	// Signed out before the request went out: the expired cache is dropped and the restart says so, not "unreachable".
+	if err := a.options.Store.SavePeerNetworkConfiguration(a.options.Issuer, cfg.Self.AccountID, cfg.Self.EndpointID, networkToken(t, signer, cfg)); err != nil {
+		t.Fatal(err)
+	}
+	signedOut := networkAPIFunc{register: func(context.Context, api.PeerNetworkRegistration) (api.PeerNetworkRegistrationResult, error) {
+		return api.PeerNetworkRegistrationResult{}, api.ErrUnauthenticated
+	}}
+	if err := restart().RegisterOrRestore(t.Context(), signedOut, false); !errors.Is(err, api.ErrUnauthenticated) {
+		t.Fatalf("a signed-out restart with an expired cache = %v, want the signed-out error", err)
+	}
+	if err := restart().Restore(t.Context()); err == nil {
+		t.Fatal("a signed-out restart kept the cached peers")
+	}
 }
 
 // A control plane that blackholes the request (no refusal, no answer) held the first command after a restart for the
