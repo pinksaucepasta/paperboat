@@ -316,3 +316,48 @@ func noStoppedStatus(t *testing.T, statuses <-chan svc.Status) {
 		}
 	}
 }
+
+// A system service (paperboatd) whose workload does not return after Stop left SCM in StopPending for good: the stop
+// is bounded, and a second Stop ends it at once, both as a clean exit (an error exit would make SCM's recovery start
+// it again under the uninstall that stopped it).
+func TestSystemServiceEntryStopIsBounded(t *testing.T) {
+	previous := systemServiceStopLimit
+	t.Cleanup(func() { systemServiceStopLimit = previous })
+	for _, second := range []bool{false, true} {
+		systemServiceStopLimit = time.Hour
+		if !second {
+			systemServiceStopLimit = 50 * time.Millisecond
+		}
+		release := make(chan struct{})
+		result := make(chan bool, 1)
+		requests := make(chan svc.ChangeRequest)
+		statuses := make(chan svc.Status, 8)
+		entry := &systemServiceEntry{run: func(context.Context, func() error) error { <-release; return nil }}
+		go func() {
+			failed, code := entry.Execute(nil, requests, statuses)
+			result <- failed || code != 0
+		}()
+		if status := <-statuses; status.State != svc.StartPending {
+			t.Fatalf("initial state=%d", status.State)
+		}
+		if status := <-statuses; status.State != svc.Running {
+			t.Fatalf("state=%d want running", status.State)
+		}
+		requests <- svc.ChangeRequest{Cmd: svc.Stop}
+		if status := <-statuses; status.State != svc.StopPending || status.WaitHint == 0 {
+			t.Fatalf("stop status=%+v", status)
+		}
+		if second {
+			requests <- svc.ChangeRequest{Cmd: svc.Stop}
+		}
+		select {
+		case failed := <-result:
+			if failed {
+				t.Fatalf("second=%v: a requested stop ended as a failure", second)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("second=%v: the stop never ended", second)
+		}
+		close(release)
+	}
+}
