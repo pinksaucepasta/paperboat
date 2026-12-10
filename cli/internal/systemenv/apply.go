@@ -307,7 +307,8 @@ func (e Env) remove(ctx context.Context, manager Manager, record []byte) ([]stri
 }
 
 // maxPendingHashes bounds the values remembered per name: a manager that keeps failing while the vault keeps
-// changing would otherwise grow the list without end. The newest are kept.
+// changing would otherwise grow the list without end. The oldest is kept (hashes pile up only while Set
+// fails, so it is the value the manager last took, the likeliest still there) with the newest after it.
 const maxPendingHashes = 8
 
 // managedHashes are the names the service manager may hold, each with the SHA-256 of every value we may have
@@ -323,7 +324,9 @@ func managedHashes(values map[string]string, pending map[string][]string) map[st
 		}
 	}
 	for name, hashes := range out {
-		out[name] = hashes[max(0, len(hashes)-maxPendingHashes):]
+		if len(hashes) > maxPendingHashes {
+			out[name] = append([]string{hashes[0]}, hashes[len(hashes)-maxPendingHashes+1:]...)
+		}
 	}
 	return out
 }
