@@ -716,30 +716,6 @@ func (s *runtimeObservationSender) runtimeDiagnostics(observedAt time.Time, envi
 
 const serverHeartbeatSchema = "paperboat.server-heartbeat/v1"
 
-// ServerHeartbeatReceiptPath is where hostd records the control plane's last accepted runtime observation.
-func ServerHeartbeatReceiptPath(stateRoot string) string {
-	return filepath.Join(stateRoot, "runtime", "server-heartbeat.json")
-}
-
-// ServerHeartbeatAcceptedSince reports whether the control plane accepted a runtime observation of this machine at or
-// after since. The server marks the machine online in that same request (server metering.RecordRuntimeObservation),
-// so true means the server sees it online. No receipt yet is false, not an error.
-func ServerHeartbeatAcceptedSince(stateRoot string, since time.Time) (bool, error) {
-	file, err := os.Open(ServerHeartbeatReceiptPath(stateRoot))
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	defer file.Close()
-	var receipt serverHeartbeatReceipt
-	if err := json.NewDecoder(io.LimitReader(file, 4096)).Decode(&receipt); err != nil {
-		return false, err
-	}
-	return receipt.Schema == serverHeartbeatSchema && !receipt.AcceptedAt.Before(since), nil
-}
-
 type serverHeartbeatReceipt struct {
 	Schema           string    `json:"schema"`
 	WorkerGeneration uint64    `json:"worker_generation"`

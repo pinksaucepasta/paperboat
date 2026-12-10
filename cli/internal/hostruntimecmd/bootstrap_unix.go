@@ -282,26 +282,33 @@ func restartEnrolledHost(ctx context.Context, stateRoot string) error {
 	if _, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpRestartHost}); err != nil {
 		return runtimeFailure("restarting the Paperboat host on the new enrollment failed; run `pb doctor`", err)
 	}
-	// The old host child has ended (its goodbye observation too): a receipt from now on is the new host's.
-	since := time.Now()
+	// The old host child has ended: only a receipt from a newer hostd shows the new host online.
+	// shortcut: should the new host's hostd start before this read (ms of process start vs one file read), pair times
+	// out instead of passing early; read the generation inside paperboatd's restart if that is ever seen.
+	generation, err := hostruntime.WorkerGeneration(stateRoot)
+	if err != nil {
+		return runtimeFailure("reading this machine's host generation failed; run `pb doctor`", err)
+	}
 	if _, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpOnline}); err != nil {
 		return runtimeFailure("bringing this machine online on the new enrollment failed; run `pb service start`", err)
 	}
+	hostReady := false // kept across polls: a status call cut by the deadline must not forget a ready host
 	for {
 		response, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpStatus})
 		var status adminapi.Status
 		if err == nil {
 			err = json.Unmarshal(response.Result, &status)
 		}
-		if err == nil && status.HostReady {
+		hostReady = hostReady || err == nil && status.HostReady
+		if hostReady {
 			var online bool
-			if online, err = hostruntime.ServerHeartbeatAcceptedSince(stateRoot, since); err == nil && online {
+			if online, err = hostruntime.ServerHeartbeatAfter(stateRoot, generation); err == nil && online {
 				return nil
 			}
 		}
 		select {
 		case <-ctx.Done():
-			if status.HostReady {
+			if hostReady {
 				return runtimeFailure("the Paperboat server has not seen this machine online after enrollment; check its network and run `pb doctor`", err, ctx.Err())
 			}
 			return runtimeFailure("the Paperboat host did not become ready after enrollment; run `pb doctor`", err, ctx.Err())

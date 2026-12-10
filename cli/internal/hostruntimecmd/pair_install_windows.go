@@ -123,7 +123,12 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 		return err
 	}
 	install.OwnerAccountID, install.OwnerEmail = owner.AccountID, owner.Email
-	since := time.Now() // a heartbeat receipt from an earlier enrollment is older
+	// A re-pair's old service already runs its hostd: only a receipt from a newer one (after the install restarts the
+	// service) shows the new host online, however late the old host's goodbye receipt lands.
+	generation, err := hostruntime.WorkerGeneration(statedir.RuntimeDir())
+	if err != nil {
+		return fmt.Errorf("read this machine's host generation: %w. Run pb doctor", err)
+	}
 	installing := newPairStep(stderr, "Installing the Paperboat service...")
 	installing.spin()
 	err = windowsInstallService(ctx, install)
@@ -138,7 +143,7 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 	}
 	enrolling := newPairStep(stderr, "Enrolling this machine...")
 	enrolling.spin()
-	identity, err := waitWindowsEnrolled(ctx, statedir.RuntimeDir(), since, windowsEnrollWait, time.Second)
+	identity, err := waitWindowsEnrolled(ctx, statedir.RuntimeDir(), generation, windowsEnrollWait, time.Second)
 	enrolling.end(err == nil)
 	if err != nil {
 		return err
@@ -155,9 +160,9 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 }
 
 // waitWindowsEnrolled polls the host child's runtime identity until it exists (the host child enrolled) and, for a
-// machine, until the server accepted a runtime observation after since, which marks it online there; or until the wait
-// ends. It only reads.
-func waitWindowsEnrolled(ctx context.Context, stateRoot string, since time.Time, limit, interval time.Duration) (enrollment.RuntimeIdentity, error) {
+// machine, until the server accepted a runtime observation from a hostd newer than generation, which marks it online
+// there; or until the wait ends. It only reads.
+func waitWindowsEnrolled(ctx context.Context, stateRoot string, generation uint64, limit, interval time.Duration) (enrollment.RuntimeIdentity, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var last error
@@ -168,7 +173,7 @@ func waitWindowsEnrolled(ctx context.Context, stateRoot string, since time.Time,
 			enrolled = true
 			online := identity.MachineID == ""
 			if !online {
-				online, err = hostruntime.ServerHeartbeatAcceptedSince(stateRoot, since)
+				online, err = hostruntime.ServerHeartbeatAfter(stateRoot, generation)
 			}
 			if err == nil && online {
 				return identity, nil

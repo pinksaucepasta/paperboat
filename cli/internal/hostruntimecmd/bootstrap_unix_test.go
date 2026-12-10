@@ -155,7 +155,7 @@ func TestRestartEnrolledHostWaitsForHostReady(t *testing.T) {
 		if request.Op == adminapi.OpStatus {
 			statuses++
 			if statuses == 1 {
-				writeServerHeartbeat(t, stateRoot, time.Now()) // the server sees it online; the host is not ready yet
+				writeServerHeartbeat(t, stateRoot, 1) // the server sees the new host online; it is not ready yet
 			}
 			result, _ := json.Marshal(adminapi.Status{HostReady: statuses == 2})
 			return adminapi.Response{OK: true, Result: result}, nil
