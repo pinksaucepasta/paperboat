@@ -4,6 +4,7 @@ package selector
 
 import (
 	"bytes"
+	"context"
 	"sync"
 	"testing"
 	"time"
@@ -21,8 +22,11 @@ func TestChooserDrawsThroughItsOutputWrapper(t *testing.T) {
 		}
 		_ = pty.Setsize(slave, &pty.Winsize{Rows: 30, Cols: 100})
 		persistentScreen.Store(persistent)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
 		go func() {
-			_, _ = Choose(Options{Title: "ZZTITLE", Items: []Item{{ID: "one", Title: "ZZONE"}}, Stdin: slave, Output: slave})
+			_, err := Choose(Options{Context: ctx, Title: "ZZTITLE", Items: []Item{{ID: "one", Title: "ZZONE"}}, Stdin: slave, Output: slave})
+			done <- err
 		}()
 		var mu sync.Mutex
 		var out bytes.Buffer
@@ -40,9 +44,15 @@ func TestChooserDrawsThroughItsOutputWrapper(t *testing.T) {
 		}()
 		time.Sleep(3 * time.Second)
 		mu.Lock()
-		defer mu.Unlock()
 		if !bytes.Contains(out.Bytes(), []byte("ZZTITLE")) || !bytes.Contains(out.Bytes(), []byte("ZZONE")) {
 			t.Errorf("persistent=%d: the chooser drew nothing (%d bytes)", persistent, out.Len())
+		}
+		mu.Unlock()
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("chooser did not finish after cancel")
 		}
 		_ = master.Close()
 		_ = slave.Close()
