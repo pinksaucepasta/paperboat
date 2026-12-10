@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 type Paths struct {
@@ -29,7 +30,7 @@ func DNSFile() string {
 
 // CurrentPaths is the work socket layout: the host child's local API state in statedir.RuntimeDir()/daemon and its
 // socket at statedir.WorkSocket() (a directory paperboatd creates for the login user). The directories are created
-// only by a process that is not root (the host child itself, or tests).
+// only by a process that is not root (the host child itself), or by a test binary with its own local root.
 func CurrentPaths(uid int) (Paths, error) {
 	return ResolvePaths(statedir.UserOverride, "", uid)
 }
@@ -45,7 +46,7 @@ func ResolvePaths(environ func(string) string, _ string, uid int) (Paths, error)
 	if len(result.SocketPath) > maxUnixSocketPath {
 		return Paths{}, ErrInvalidConfig
 	}
-	if os.Geteuid() == 0 && !usermode.Enabled() {
+	if os.Geteuid() == 0 && !usermode.Enabled() && localtestroot.Root() == "" {
 		return result, nil
 	}
 	if err := ensureOwnerDirectory(result.StateRoot, uid); err != nil {
