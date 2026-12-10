@@ -4,7 +4,7 @@ package statedir
 
 import (
 	"errors"
-	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -29,7 +29,7 @@ func openTrusted(path string) (*os.File, error) {
 			return nil, &os.PathError{Op: "open", Path: path, Err: os.ErrNotExist}
 		}
 		if errors.Is(err, unix.ELOOP) {
-			return nil, fmt.Errorf("%s is a symbolic link", path)
+			return nil, &CustodyError{Path: path, Type: fs.ModeSymlink}
 		}
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
 	}
@@ -38,13 +38,9 @@ func openTrusted(path string) (*os.File, error) {
 		unix.Close(fd)
 		return nil, &os.PathError{Op: "stat", Path: path, Err: err}
 	}
-	if stat.Mode&unix.S_IFMT != unix.S_IFREG {
+	if refused := custody(path, false, stat, unix.S_IFREG); refused != nil {
 		unix.Close(fd)
-		return nil, fmt.Errorf("%s is not a regular file", path)
-	}
-	if !usermode.TrustedOwner(stat.Uid) || stat.Mode&0o022 != 0 {
-		unix.Close(fd)
-		return nil, fmt.Errorf("%s is not owned by root or is writable by others", path)
+		return nil, refused
 	}
 	// Reads block normally from here on.
 	if err := unix.SetNonblock(fd, false); err != nil {
@@ -62,10 +58,39 @@ func checkTrustedDir(dir string) error {
 		}
 		return &os.PathError{Op: "lstat", Path: dir, Err: err}
 	}
-	if stat.Mode&unix.S_IFMT != unix.S_IFDIR || !usermode.TrustedOwner(stat.Uid) || stat.Mode&0o022 != 0 {
-		return fmt.Errorf("%s is not a directory owned by root and closed to others", dir)
+	if refused := custody(dir, true, stat, unix.S_IFDIR); refused != nil {
+		return refused
 	}
 	return nil
+}
+
+// custody is the CustodyError for stat when it is not of type want, owned by a trusted account and closed to
+// group and others; nil when it is.
+func custody(path string, folder bool, stat unix.Stat_t, want uint32) *CustodyError {
+	refused := CustodyError{Path: path, Folder: folder, WrongOwner: !trustedOwner(stat.Uid), OpenToOthers: stat.Mode&0o022 != 0}
+	switch stat.Mode & unix.S_IFMT {
+	case unix.S_IFREG:
+	case unix.S_IFDIR:
+		refused.Type = fs.ModeDir
+	case unix.S_IFLNK:
+		refused.Type = fs.ModeSymlink
+	default:
+		refused.Type = fs.ModeIrregular
+	}
+	if stat.Mode&unix.S_IFMT == want && !refused.WrongOwner && !refused.OpenToOthers {
+		return nil
+	}
+	return &refused
+}
+
+// trustedOwner is usermode.TrustedOwner; tests replace it (SetTrustedOwnerForTest) to run the checks unprivileged.
+var trustedOwner = usermode.TrustedOwner
+
+// SetTrustedOwnerForTest replaces which owners the trusted reads accept, for tests only.
+func SetTrustedOwnerForTest(trusted func(uid uint32) bool) (restore func()) {
+	old := trustedOwner
+	trustedOwner = trusted
+	return func() { trustedOwner = old }
 }
 
 // rootFileOptions owns root/ files by root:root, or by the process's own account in user mode (a container run

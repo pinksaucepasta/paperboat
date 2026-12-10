@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -37,6 +38,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
+	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 )
 
 // Uninstall removes paperboatd: unit, binary, statedir.Base() and RunDir(). Root only (in user mode: the account
@@ -57,11 +59,7 @@ func (h unixHost) uninstall(ctx context.Context) error {
 		loginUID = record.UID
 	case !errors.Is(recordErr, statedir.ErrNotInstalled):
 		// Fail closed: without the record the login user's processes and home are skipped, so remove nothing.
-		sudo := "sudo "
-		if usermode.Enabled() {
-			sudo = ""
-		}
-		return &InstallRecordUnreadableError{Path: statedir.InstallFile(), Err: recordErr, sudo: sudo}
+		return unreadableRecord(recordErr)
 	}
 	unitExisted := exists(h.unitPath)
 	keepDisabled := unitExisted && h.unitDisabled(ctx) // stopUnit disables: a refusal puts the owner's choice back
@@ -130,6 +128,36 @@ func (h unixHost) uninstall(ctx context.Context) error {
 	}
 	finishReplace(h.binary, h.unitPath, h.link)
 	return result
+}
+
+// unreadableRecord is uninstall's refusal over an install record it cannot use, with the one command that clears
+// the cause: a stray file or link where root/ belongs is removed, a root/ with another owner or open to others is
+// fixed in place, a directory where the record belongs is removed with its contents, anything else at the record
+// (unparseable, invalid, a link, another owner) is removed.
+func unreadableRecord(err error) *InstallRecordUnreadableError {
+	path, sudo, owner := statedir.InstallFile(), "sudo ", "root"
+	if usermode.Enabled() {
+		sudo, owner = "", strconv.Itoa(os.Geteuid())
+	}
+	refusal := &InstallRecordUnreadableError{Path: path, Err: err, Fix: sudo + "rm -f " + systemenv.ShellQuote(path), sudo: sudo}
+	var custody *statedir.CustodyError
+	switch {
+	case !errors.As(err, &custody):
+	case custody.Folder && custody.Type != fs.ModeDir:
+		refusal.Fix = sudo + "rm -f " + systemenv.ShellQuote(custody.Path) // rm never follows a link
+	case custody.Folder:
+		var fixes []string
+		if custody.WrongOwner {
+			fixes = append(fixes, "sudo chown "+owner+" "+systemenv.ShellQuote(custody.Path)) // taking it back needs root
+		}
+		if custody.OpenToOthers {
+			fixes = append(fixes, sudo+"chmod go-w "+systemenv.ShellQuote(custody.Path))
+		}
+		refusal.Fix, refusal.KeepsRecord = strings.Join(fixes, " && "), true
+	case custody.Type == fs.ModeDir:
+		refusal.Fix = sudo + "rm -rf " + systemenv.ShellQuote(path)
+	}
+	return refusal
 }
 
 // removeFixedTree removes a fixed Paperboat path without following links. Below an ancestor another account can

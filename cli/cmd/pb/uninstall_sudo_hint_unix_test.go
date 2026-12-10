@@ -49,13 +49,14 @@ func TestUninstallWithoutSudoNamesTheMissingSudo(t *testing.T) {
 // An unreadable install record makes the root step refuse before removing anything; a plain retry fails the same
 // way, so the message is the refusal's own way out, not "Run `sudo pb uninstall`", and no "Could not remove".
 func TestUninstallShowsTheWayOutOfAnUnreadableInstallRecord(t *testing.T) {
-	refused := &hostinstall.InstallRecordUnreadableError{Path: "/var/lib/paperboat/root/install.json", Err: errors.New("unexpected end of JSON input")}
+	refused := &hostinstall.InstallRecordUnreadableError{Path: "/var/lib/paperboat/root/install.json", Err: errors.New("unexpected end of JSON input"),
+		Fix: "sudo rm -f '/var/lib/paperboat/root/install.json'"}
 	failed := uninstallCleanupError{err: errors.Join(
 		uninstallStepFailure{name: uninstallSystemRuntimeStep, err: refused},
 		uninstallStepFailure{name: "remove installed Paperboat product", err: errors.New("system runtime removal was not confirmed")},
 	)}
 	message := failed.Error()
-	if !strings.Contains(message, "rm -f /var/lib/paperboat/root/install.json`") || !strings.Contains(message, "unexpected end of JSON input") ||
+	if !strings.Contains(message, "`sudo rm -f '/var/lib/paperboat/root/install.json'`") || !strings.Contains(message, "unexpected end of JSON input") ||
 		strings.Contains(message, "to finish removing Paperboat") || strings.Contains(message, "Could not remove") {
 		t.Fatalf("message = %q", message)
 	}
