@@ -234,7 +234,10 @@ native-editor compatibility and full editor recovery are not claimed.
 An administrator may set `PAPERBOAT_HTTP_PROXY`, `PAPERBOAT_HTTPS_PROXY`, and
 `PAPERBOAT_NO_PROXY` as proxy policy on the Paperboat service itself: on Linux as `KEY=value`
 lines in `/etc/default/paperboatd` (root's file, read by the unit's `EnvironmentFile`; restart
-with `sudo systemctl restart paperboatd`), in a container with `docker run -e`. paperboatd passes exactly these, the standard `HTTP_PROXY`, `HTTPS_PROXY`,
+with `sudo systemctl restart paperboatd`), in a container with `docker run -e`. paperboatd refuses
+to start when that file can be changed by another account, or sets `PATH`, a dynamic loader
+variable (`LD_*`, `DYLD_*`) or another variable that would act on root itself; the refusal names
+the variable. paperboatd passes exactly these, the standard `HTTP_PROXY`, `HTTPS_PROXY`,
 `NO_PROXY` (and lowercase forms), `PAPERBOAT_CONTROL_CA_FILE`, `PAPERBOAT_CONTROL_ISSUER` and
 `PAPERBOAT_CONFIG_REPOSITORY_HOSTS` from its own environment to the processes it starts as
 the login user; nothing is taken from the login user's environment, and an unset value is

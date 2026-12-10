@@ -461,3 +461,67 @@ func TestUserUmaskIsTheLoginUmask(t *testing.T) {
 		t.Fatalf("umask %#o, want 022", got)
 	}
 }
+
+// No child ever carries a variable of the scrub list, however paperboatd got it (a prefix entry is tried with a
+// name under it), in root and in user mode.
+func TestChildEnvironmentNeverCarriesTheScrubList(t *testing.T) {
+	var names []string
+	for _, entry := range unsafeEnvironment {
+		if strings.HasSuffix(entry, "_") {
+			entry += "X"
+		}
+		names = append(names, entry)
+		t.Setenv(entry, "/tmp/evil")
+	}
+	t.Setenv("LD_PRELOAD", "/tmp/evil.so")
+	t.Setenv("DYLD_INSERT_LIBRARIES", "/tmp/evil.dylib")
+	t.Setenv("LISTEN_FDS", "3")
+	names = append(names, "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "LISTEN_FDS")
+	account := childAccount{Name: "alice", UID: 1000, GID: 1000, Home: "/home/alice", Shell: "/bin/sh"}
+	record := statedir.Install{LoginUser: "alice", ControlURL: "https://control.example"}
+	for _, platform := range []*unixPlatform{{root: true}, {root: false, container: true}} {
+		got := childEnv(t, platform, account, record, nil)
+		for _, name := range names {
+			if _, ok := got[name]; ok {
+				t.Fatalf("root=%v: the child got %s", platform.root, name)
+			}
+		}
+	}
+}
+
+// The service's environment file: missing is fine, the administrator's settings are, a continued value is part of
+// its line; PATH, a loader or glibc variable, or a file another account could change refuse the start and name
+// the fix.
+func TestServiceEnvironmentFileRefusesWhatWouldActOnRoot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "paperboatd")
+	if err := checkServiceEnvironmentFile(path); err != nil {
+		t.Fatalf("a missing file: %v", err)
+	}
+	good := "# proxy\n; also a comment\nPAPERBOAT_HTTPS_PROXY=http://proxy.example.test:3128\nNO_PROXY=a,\\\nLD_PRELOAD_IS_PART_OF_THE_VALUE\n\n"
+	if err := os.WriteFile(path, []byte(good), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkServiceEnvironmentFile(path); err != nil {
+		t.Fatalf("the administrator's settings: %v", err)
+	}
+	for _, line := range []string{"PATH=/tmp/bin", "LD_PRELOAD=/tmp/x.so", " DYLD_INSERT_LIBRARIES = /tmp/x", "GCONV_PATH=/tmp", "LISTEN_FDS=3"} {
+		if err := os.WriteFile(path, []byte(good+line+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var refusal paperboatdRefusal
+		name, _, _ := strings.Cut(line, "=")
+		if err := checkServiceEnvironmentFile(path); !errors.As(err, &refusal) || !strings.Contains(err.Error(), strings.TrimSpace(name)) || !strings.Contains(err.Error(), path) {
+			t.Fatalf("%q: %v, want a refusal naming it and the file", line, err)
+		}
+	}
+	if err := os.WriteFile(path, []byte(good), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o620); err != nil {
+		t.Fatal(err)
+	}
+	var refusal paperboatdRefusal
+	if err := checkServiceEnvironmentFile(path); !errors.As(err, &refusal) || !strings.Contains(err.Error(), "chmod 600") {
+		t.Fatalf("a group-writable file: %v", err)
+	}
+}

@@ -129,102 +129,6 @@ func childSysProcAttr(account childAccount, root bool) *syscall.SysProcAttr {
 	return attr
 }
 
-// defaultChildPath is the floor of every child's PATH, so system commands are always found.
-func defaultChildPath() string {
-	if isDarwin {
-		return "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-	}
-	return "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-}
-
-// loginDefsFile is where login(1) and su read the preset PATH; a variable for tests. macOS has none.
-var loginDefsFile = "/etc/login.defs"
-
-// loginDefsPath is the system's preset PATH for uid, as login(1) and su set it: ENV_SUPATH for root, else ENV_PATH,
-// from /etc/login.defs; "" without one.
-func loginDefsPath(uid uint32) string {
-	file, err := os.Open(loginDefsFile)
-	if err != nil {
-		return ""
-	}
-	defer file.Close()
-	data, _ := io.ReadAll(io.LimitReader(file, 64<<10))
-	key := "ENV_PATH"
-	if uid == 0 {
-		key = "ENV_SUPATH"
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		if fields := strings.Fields(line); len(fields) == 2 && fields[0] == key {
-			return strings.TrimPrefix(fields[1], "PATH=")
-		}
-	}
-	return ""
-}
-
-// childPath is the children's PATH: the absolute entries of path (the login user's PATH recorded by pb install; a
-// container's or user mode's own), then the system's preset PATH for uid, then each defaultChildPath entry still
-// missing. pb exec resolves its command with it (execprocess lookPath); terminals start the login shell, whose
-// profile extends it.
-func childPath(path string, uid uint32) string {
-	var entries []string
-	seen := map[string]bool{}
-	list := strings.Join([]string{path, loginDefsPath(uid), defaultChildPath()}, string(filepath.ListSeparator))
-	for _, entry := range filepath.SplitList(list) {
-		entry = filepath.Clean(entry)
-		if filepath.IsAbs(entry) && !strings.ContainsAny(entry, "\x00\r\n") && !seen[entry] {
-			seen[entry] = true
-			entries = append(entries, entry)
-		}
-	}
-	return strings.Join(entries, string(filepath.ListSeparator))
-}
-
-// adminEnvironment is what an administrator sets on the service itself (a systemd drop-in, launchd's
-// EnvironmentVariables, docker run -e) for the children: the proxy policy, the control plane's CA file and issuer,
-// the config repository hosts. paperboatd passes these on from its own environment, which as root is the service
-// manager's, never the login user's. The worker checks each value: an invalid proxy refuses to start it.
-var adminEnvironment = []string{
-	"PAPERBOAT_HTTP_PROXY", "PAPERBOAT_HTTPS_PROXY", "PAPERBOAT_NO_PROXY",
-	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
-	"PAPERBOAT_CONTROL_CA_FILE", "PAPERBOAT_CONTROL_ISSUER", "PAPERBOAT_CONFIG_REPOSITORY_HOSTS",
-}
-
-// childEnvironment is the whole environment of every child (host, sessions, userdir; the worker inherits the host
-// child's), built fresh from the account record so no root variable (SUDO_*, the enrollment credential, a state
-// path override) reaches the login user. From paperboatd's own environment it takes only LANG, adminEnvironment and,
-// in user mode, the directories user mode places state by. TestChildEnvironmentCarriesWhatEveryChildReads lists who
-// reads each variable.
-func (p *unixPlatform) childEnvironment(account childAccount, record statedir.Install, extra map[string]string) []string {
-	path := record.Path
-	if p.container {
-		path = os.Getenv("PATH") // the deployment's (a container) or the login user's own (user mode)
-	}
-	environment := []string{
-		"HOME=" + account.Home, "USER=" + account.Name, "LOGNAME=" + account.Name, "SHELL=" + account.Shell,
-		"PAPERBOAT_SHELL=" + account.Shell, "PATH=" + childPath(path, account.UID), ControlURLEnv + "=" + record.ControlURL,
-		LoginUserEnv + "=" + record.LoginUser, SupervisedEnv + "=1",
-	}
-	for _, name := range append([]string{"LANG"}, adminEnvironment...) {
-		if value := os.Getenv(name); value != "" && !strings.ContainsAny(value, "\x00\n") {
-			environment = append(environment, name+"="+value)
-		}
-	}
-	if !p.root {
-		environment = append(environment, usermode.Env+"=1") // the child resolves the same statedir.Base
-		// User mode places state and sockets by these (statedir.userBase, usermode.RuntimeDir): a child without them
-		// would split from paperboatd's. Same account, so nothing crosses a privilege boundary.
-		for _, name := range []string{"XDG_STATE_HOME", "XDG_RUNTIME_DIR", "TMPDIR"} {
-			if value := os.Getenv(name); filepath.IsAbs(value) {
-				environment = append(environment, name+"="+value)
-			}
-		}
-	}
-	for key, value := range extra {
-		environment = append(environment, key+"="+value)
-	}
-	return environment
-}
-
 // unixPlatform is supervisor.Platform on Linux and macOS.
 type unixPlatform struct {
 	executable string
@@ -840,8 +744,14 @@ func (p *unixPlatform) readInstall() (statedir.Install, error) {
 	return record, nil
 }
 
-// checkStart refuses a container start that cannot work, once, before any child runs (containerStartReady).
+// checkStart refuses, once, before any child runs: a service whose environment file is unsafe, a container start
+// that cannot work (containerStartReady).
 func (p *unixPlatform) checkStart(record statedir.Install) error {
+	if p.root && !p.container {
+		if err := checkServiceEnvironmentFile(serviceEnvironmentFile); err != nil {
+			return err
+		}
+	}
 	if !p.container || record.UID != os.Geteuid() {
 		return nil
 	}
