@@ -23,10 +23,7 @@ import (
 func TestAnUpdateWaitsForAnInstallAndIsBounded(t *testing.T) {
 	root := t.TempDir()
 	t.Cleanup(statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run")))
-	release, err := installlock.Try()
-	if errors.Is(err, os.ErrPermission) {
-		t.Skip("this account may not create the install lock (Windows: a Global object needs an elevated process)")
-	}
+	release, err := installlock.Try() // TestMain's file
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,4 +56,31 @@ func TestAnUpdateWaitsForAnInstallAndIsBounded(t *testing.T) {
 		t.Fatalf("the update did not release the install lock: %v", err)
 	}
 	_ = again()
+}
+
+// The start-time rollback (EarlyStart, ConfirmOrRollback) writes pb.previous over pb, which a pb install holding the
+// install lock may be replacing at that moment; and that install waits for this very start to report ready. So the
+// rollback takes the lock without waiting: held, it changes nothing and leaves pending.json for the next start.
+// Mutation that fails it: rollback without installlock.Try (it goes on to restore pb.previous over the binary).
+func TestARollbackDuringAnInstallChangesNothingAndDoesNotWait(t *testing.T) {
+	root := t.TempDir()
+	t.Cleanup(statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run")))
+	binary := filepath.Join(root, "pb")
+	if err := os.WriteFile(binary, []byte("installed by pb install"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	release, err := installlock.Try() // TestMain's file
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	u := &Updater{deps: Deps{Version: "2026.12.10.1", Log: slog.New(slog.DiscardHandler), Now: time.Now}}
+	start := time.Now()
+	err = u.rollback(t.Context(), binary, Pending{From: "2026.12.9.1", To: "2026.12.10.1", Source: sourceSupplied}, "not ready")
+	if !errors.Is(err, installlock.ErrBusy) || time.Since(start) > time.Second {
+		t.Fatalf("a rollback while an install holds the lock = %v after %v, want installlock.ErrBusy at once", err, time.Since(start))
+	}
+	if data, _ := os.ReadFile(binary); string(data) != "installed by pb install" {
+		t.Fatalf("the rollback changed the installed binary: %q", data)
+	}
 }
