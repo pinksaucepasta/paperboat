@@ -23,7 +23,6 @@ github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap TestStage
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap TestTask39PublishNativeFixture
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync TestGitHubProviderAcceptance
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync TestGitHubProviderRejectsProtectedPush
-github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/environmentkey TestSystemdCredentialSourceIntegration
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto TestHandoverHelperOldOwner
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview TestServerIssuedSharedPreviewRuntime
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview TestTask26CrossRepositoryBrowserDaemon
