@@ -88,7 +88,9 @@ func TestWindowsEligibilityNativeProbeCauseAndRecovery(t *testing.T) {
 	checks := []func() error{
 		func() error { return validateRecordPath(store.Path) },
 		func() error { return secureRecordFile(store.Path) },
-		func() error { return validateWindowsObjectSecurity(store.Path, windowsEligibilityRecordDACL) },
+		func() error {
+			return validateWindowsObjectSecurity(store.Path, windowsEligibilityRecordDACL, windows.WinLocalSystemSid)
+		},
 	}
 	for _, check := range checks {
 		err := check()
@@ -103,7 +105,7 @@ func TestWindowsEligibilityNativeProbeCauseAndRecovery(t *testing.T) {
 	if err := validateRecordPath(store.Path); err != nil {
 		t.Fatal("recovered protected record rejected")
 	}
-	if err := validateWindowsObjectSecurity(store.Path, "invalid-native-descriptor"); !errors.Is(err, ErrUnsafePath) {
+	if err := validateWindowsObjectSecurity(store.Path, "invalid-native-descriptor", windows.WinLocalSystemSid); !errors.Is(err, ErrUnsafePath) {
 		t.Fatal("descriptor probe lost policy sentinel")
 	} else {
 		var native syscall.Errno

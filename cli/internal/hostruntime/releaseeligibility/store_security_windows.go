@@ -17,7 +17,10 @@ import (
 // The deferral record is updater-owned state. It is deliberately machine
 // scoped: LocalSystem owns it and only LocalSystem and Administrators receive
 // full control. Both directory and record ACLs are protected from inheritance
-// so an untrusted parent cannot grant access after validation.
+// so an untrusted parent cannot grant access after validation. The directory
+// (root\update) may also be Administrators-owned: the elevated installer
+// creates it before the service first runs, and with this protected list that
+// owner is no more trusted than LocalSystem.
 const (
 	windowsEligibilityDirectoryDACL = "O:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 	windowsEligibilityRecordDACL    = "O:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)"
@@ -73,7 +76,7 @@ func validateParentSecurity(path string, _ os.FileInfo) error {
 	if !real {
 		return ErrUnsafePath
 	}
-	return validateWindowsObjectSecurity(path, windowsEligibilityDirectoryDACL)
+	return validateWindowsObjectSecurity(path, windowsEligibilityDirectoryDACL, windows.WinLocalSystemSid, windows.WinBuiltinAdministratorsSid)
 }
 
 func validateRecordSecurity(path string, info os.FileInfo) error {
@@ -111,7 +114,7 @@ func secureRecordFile(path string) error {
 	}); err != nil {
 		return safeStoreFailure("release eligibility record security could not be applied", ErrUnsafePath, err)
 	}
-	return validateWindowsObjectSecurity(path, windowsEligibilityRecordDACL)
+	return validateWindowsObjectSecurity(path, windowsEligibilityRecordDACL, windows.WinLocalSystemSid)
 }
 
 func windowsRealDirectory(path string) (bool, error) {
@@ -162,19 +165,24 @@ func validateRecordPath(path string) error {
 	if !real {
 		return ErrUnsafePath
 	}
-	return validateWindowsObjectSecurity(path, windowsEligibilityRecordDACL)
+	return validateWindowsObjectSecurity(path, windowsEligibilityRecordDACL, windows.WinLocalSystemSid)
 }
 
-func validateWindowsObjectSecurity(path, expected string) error {
-	system, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
-	if err != nil {
-		return safeStoreFailure("release eligibility system owner is unavailable", ErrUnsafePath, err)
+// validateWindowsObjectSecurity requires one of owners as the owner and exactly the protected expected DACL.
+func validateWindowsObjectSecurity(path, expected string, owners ...windows.WELL_KNOWN_SID_TYPE) error {
+	owned := false
+	for _, known := range owners {
+		sid, err := windows.CreateWellKnownSid(known)
+		if err != nil {
+			return safeStoreFailure("release eligibility system owner is unavailable", ErrUnsafePath, err)
+		}
+		matches, err := windowssecurity.CheckOwnerMatchesSID(path, sid)
+		if err != nil {
+			return safeStoreFailure("release eligibility owner could not be inspected", ErrUnsafePath, err)
+		}
+		owned = owned || matches
 	}
-	owner, err := windowssecurity.CheckOwnerMatchesSID(path, system)
-	if err != nil {
-		return safeStoreFailure("release eligibility owner could not be inspected", ErrUnsafePath, err)
-	}
-	if !owner {
+	if !owned {
 		return ErrUnsafePath
 	}
 	protected, err := windowssecurity.CheckProtectedDACLMatches(path, expected)
