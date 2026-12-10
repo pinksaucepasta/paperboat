@@ -171,7 +171,7 @@ func removeRecipeEnv(home string) error {
 		// removes what it applied, and the next boot applies nothing (P8 #6).
 		err = removeIfExists(statedir.RecipeBindingFile())
 	}
-	_, removeErr := env.Remove(envHookSystemManager(env))
+	_, removeErr := env.Uninstall(envHookSystemManager(env))
 	err = errors.Join(err, removeErr)
 	if env.Home == "" && removeErr == nil {
 		err = errors.Join(err, removeIfExists(statedir.SystemEnvAppliedFile()))
@@ -184,7 +184,7 @@ func removeRecipeEnv(home string) error {
 	if env.Home == "" && home != "" {
 		own := env
 		own.Home = home
-		_, userErr := own.Remove(envHookSystemManager(own))
+		_, userErr := own.Uninstall(envHookSystemManager(own))
 		err = errors.Join(err, userErr)
 	}
 	return err

@@ -1,6 +1,7 @@
 package systemenv
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,9 +11,41 @@ import (
 	goruntime "runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/filelock"
 )
+
+// lockWait bounds how long a change waits for another Paperboat process changing the same ENV (the
+// daemon's refresh, `pb env run`'s decline, an uninstall); a variable so tests can wait less.
+var lockWait = 30 * time.Second
+
+var errBusy = errors.New("another Paperboat process is changing the machine ENV; try again")
+
+// locked runs change holding the cross-process lock of this scope's record, so the files, the record
+// and the service manager change as one step. The kernel drops the lock if the holder dies.
+func (e Env) locked(change func() ([]string, error)) (changed []string, err error) {
+	path := e.lockPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, fmt.Errorf("lock the machine ENV: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), lockWait)
+	defer cancel()
+	release, lockErr := filelock.Lock(ctx, path)
+	if errors.Is(lockErr, context.DeadlineExceeded) {
+		return nil, errBusy
+	}
+	if lockErr != nil {
+		return nil, fmt.Errorf("lock the machine ENV: %w", lockErr)
+	}
+	defer func() {
+		if releaseErr := release(); releaseErr != nil {
+			err = errors.Join(err, fmt.Errorf("unlock the machine ENV: %w", releaseErr))
+		}
+	}()
+	return change()
+}
 
 // Manager hands values to the OS service manager for services started from now on: systemd
 // set-environment (with the drop-in for boots), launchctl setenv (re-applied at boot by the daemon),
@@ -48,10 +81,16 @@ func unset(manager Manager, values map[string]string, names []string) error {
 	return manager.Unset(names)
 }
 
+func (e Env) lockPath() string { return e.RecordPath() + ".lock" }
+
 // Install writes every file with values and hands them to the service manager; names the last install
 // set that values no longer has are unset everywhere. Safe to run again: unchanged files are not
 // rewritten.
 func (e Env) Install(values map[string]string, manager Manager) ([]string, error) {
+	return e.locked(func() ([]string, error) { return e.install(values, manager) })
+}
+
+func (e Env) install(values map[string]string, manager Manager) ([]string, error) {
 	values = e.Filter(values)
 	previous, _ := e.ownRecord()
 	var foreign []string
@@ -91,7 +130,7 @@ func (e Env) Install(values map[string]string, manager Manager) ([]string, error
 	// value the manager got without a record would outlive the uninstall (launchd keeps it until reboot).
 	body, err := json.Marshal(Record{Schema: RecordSchema, Files: written, Values: values})
 	if err == nil {
-		err = writeIfChanged(e.RecordPath(), body, e.fileMode())
+		_, err = writeIfChanged(e.RecordPath(), body, e.fileMode())
 	}
 	if err != nil {
 		failures = append(failures, fmt.Errorf("record the machine ENV: %w", err))
@@ -123,6 +162,41 @@ func (e Env) Install(values map[string]string, manager Manager) ([]string, error
 // Remove takes the ENV out of every file, the service manager and the record; it reports the files it
 // changed.
 func (e Env) Remove(manager Manager) ([]string, error) {
+	return e.locked(func() ([]string, error) { return e.remove(manager, nil) })
+}
+
+// Uninstall removes everything like Remove and then the lock file itself (after releasing it: Windows
+// cannot delete an open file), for `pb uninstall` alone: a process already waiting on the deleted file
+// and one creating a new one would not exclude each other, so every other change keeps the lock file.
+func (e Env) Uninstall(manager Manager) ([]string, error) {
+	removed, err := e.Remove(manager)
+	if errors.Is(err, errBusy) {
+		return removed, err
+	}
+	if lockErr := os.Remove(e.lockPath()); lockErr != nil && !errors.Is(lockErr, fs.ErrNotExist) {
+		err = errors.Join(err, fmt.Errorf("remove %s: %w", e.lockPath(), lockErr))
+	}
+	// Remove pruned the data directory while the lock file was still in it; now it can be empty.
+	if pruneErr := e.PruneDir(); pruneErr != nil {
+		err = errors.Join(err, fmt.Errorf("remove %s: %w", e.dataDir(), pruneErr))
+	}
+	return removed, err
+}
+
+// Decline removes everything like Remove and records that the recipe has no machine-wide ENV, so
+// `pb env run` does not wait for values that will never come. The record is replaced, never missing
+// in between. Uninstall removes the record.
+func (e Env) Decline(manager Manager) ([]string, error) {
+	body, err := json.Marshal(Record{Schema: RecordSchema, Files: []string{}, Values: map[string]string{}})
+	if err != nil {
+		return nil, err
+	}
+	return e.locked(func() ([]string, error) { return e.remove(manager, body) })
+}
+
+// remove takes the ENV out of every file and the service manager, then deletes the record or, with
+// record set, replaces it.
+func (e Env) remove(manager Manager, record []byte) ([]string, error) {
 	previous, _ := e.ownRecord()
 	paths := []string{}
 	owned := map[string]bool{}
@@ -151,7 +225,13 @@ func (e Env) Remove(manager Manager) ([]string, error) {
 			failures = append(failures, fmt.Errorf("unset the values in the service manager: %w", err))
 		}
 	}
-	if err := os.Remove(e.RecordPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if record != nil {
+		if wrote, err := writeIfChanged(e.RecordPath(), record, e.fileMode()); err != nil {
+			failures = append(failures, fmt.Errorf("record the machine ENV: %w", err))
+		} else if wrote {
+			removed = append(removed, e.RecordPath())
+		}
+	} else if err := os.Remove(e.RecordPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		failures = append(failures, fmt.Errorf("remove %s: %w", e.RecordPath(), err))
 	} else if err == nil {
 		removed = append(removed, e.RecordPath())
@@ -177,17 +257,6 @@ func (e Env) PruneDir() error {
 		return nil // not empty: not ours to remove
 	}
 	return err
-}
-
-// Decline removes everything like Remove, then records that the recipe has no machine-wide ENV, so
-// `pb env run` does not wait for values that will never come. Uninstall removes the record.
-func (e Env) Decline(manager Manager) ([]string, error) {
-	removed, err := e.Remove(manager)
-	body, marshalErr := json.Marshal(Record{Schema: RecordSchema, Files: []string{}, Values: map[string]string{}})
-	if marshalErr == nil {
-		marshalErr = writeIfChanged(e.RecordPath(), body, e.fileMode())
-	}
-	return removed, errors.Join(err, marshalErr)
 }
 
 // Leftovers are the files that still carry the hook, and the record; empty after a clean uninstall.
@@ -244,9 +313,11 @@ func (e Env) writeFile(file File, values map[string]string) error {
 		if kept != "" && !strings.HasSuffix(kept, "\n") {
 			kept += "\n"
 		}
-		return writeIfChanged(file.Path, []byte(kept+e.Render(file, values)), modeOr(file.Path, 0o644))
+		_, err = writeIfChanged(file.Path, []byte(kept+e.Render(file, values)), modeOr(file.Path, 0o644))
+		return err
 	}
-	return writeIfChanged(file.Path, []byte(e.Render(file, values)), e.fileMode())
+	_, err := writeIfChanged(file.Path, []byte(e.Render(file, values)), e.fileMode())
+	return err
 }
 
 // fileMode: machine files are readable by every local user (they all get the values); a plain user's
@@ -274,7 +345,8 @@ func writeSharedLine(path, line string, first bool) error {
 	default:
 		next = kept + "\n" + line + "\n"
 	}
-	return writeIfChanged(path, []byte(next), modeOr(path, 0o644))
+	_, err = writeIfChanged(path, []byte(next), modeOr(path, 0o644))
+	return err
 }
 
 func (e Env) removeFile(path string, owned bool) (bool, error) {
@@ -325,14 +397,15 @@ func modeOr(path string, fallback fs.FileMode) fs.FileMode {
 	return fallback
 }
 
-func writeIfChanged(path string, data []byte, mode fs.FileMode) error {
+// writeIfChanged reports whether it wrote: false when path already held data with mode.
+func writeIfChanged(path string, data []byte, mode fs.FileMode) (bool, error) {
 	if old, err := os.ReadFile(path); err == nil && string(old) == string(data) {
 		if info, err := os.Stat(path); err == nil && (goruntime.GOOS == "windows" || info.Mode().Perm() == mode) {
-			return nil
+			return false, nil
 		}
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+		return false, err
 	}
-	return atomicfile.Write(path, data, atomicfile.Options{Mode: mode, OwnerUID: -1, OwnerGID: -1})
+	return true, atomicfile.Write(path, data, atomicfile.Options{Mode: mode, OwnerUID: -1, OwnerGID: -1})
 }
