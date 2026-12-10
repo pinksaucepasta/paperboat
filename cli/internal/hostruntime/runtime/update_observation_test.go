@@ -8,10 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/availability"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 )
 
 func TestRuntimeUpdateObservationUsesPlatformChannelAndFences(t *testing.T) {
@@ -40,19 +39,20 @@ func TestRuntimeUpdateObservationUsesPlatformChannelAndFences(t *testing.T) {
 func TestRuntimeUpdateObservationUsesUpdaterStatus(t *testing.T) {
 	now := time.Now().UTC()
 	sender := &runtimeObservationSender{reporterVersion: "2026.08.20.12", installationGeneration: 4, workerGeneration: 9, osBootID: "boot-1"}
-	response := &updated.ControlResponse{Status: "ok", Version: "2026.08.20.13"}
-	if observation := sender.updateObservationFrom(now, nil, response, nil); observation == nil || observation.State != "healthy" || observation.CurrentVersion != response.Version {
+	status := &rootupdate.Status{Version: "2026.08.20.13"}
+	if observation := sender.updateObservationFrom(now, nil, status, nil); observation == nil || observation.State != "healthy" || observation.CurrentVersion != status.Version {
 		t.Fatalf("healthy updater observation=%+v", observation)
 	}
-	response = &updated.ControlResponse{Status: "ok"}
-	if observation := sender.updateObservationFrom(now, nil, response, nil); observation == nil || observation.CurrentVersion != sender.reporterVersion {
+	if observation := sender.updateObservationFrom(now, nil, &rootupdate.Status{}, nil); observation == nil || observation.CurrentVersion != sender.reporterVersion {
 		t.Fatalf("versionless updater observation=%+v", observation)
 	}
-	response = &updated.ControlResponse{Status: "error", Version: "2026.08.20.13", Observation: autoupdate.Observation{Failure: "activation failed"}}
-	if observation := sender.updateObservationFrom(now, nil, response, nil); observation == nil || observation.State != "failed" || observation.CurrentVersion != response.Version || observation.TargetVersion != response.Version || observation.ErrorCode != "update_failed" {
-		t.Fatalf("failed updater observation=%+v", observation)
+	for _, result := range []string{"failed", "rolled_back"} {
+		status = &rootupdate.Status{Version: "2026.08.20.13", Last: &rootupdate.Outcome{Result: result, To: "2026.08.20.14"}}
+		if observation := sender.updateObservationFrom(now, nil, status, nil); observation == nil || observation.State != "failed" || observation.CurrentVersion != status.Version || observation.TargetVersion != status.Version || observation.ErrorCode != "update_failed" {
+			t.Fatalf("%s update observation=%+v", result, observation)
+		}
 	}
-	if observation := sender.updateObservationFrom(now, nil, nil, updated.ErrUnavailable); observation == nil || observation.State != "failed" || observation.ErrorCode != "updater_unavailable" {
+	if observation := sender.updateObservationFrom(now, nil, nil, adminapi.ErrUnavailable); observation == nil || observation.State != "failed" || observation.ErrorCode != "updater_unavailable" {
 		t.Fatalf("unavailable updater observation=%+v", observation)
 	}
 }
@@ -60,22 +60,19 @@ func TestRuntimeUpdateObservationUsesUpdaterStatus(t *testing.T) {
 func TestRuntimeUpdateObservationReportsCandidateAndActivation(t *testing.T) {
 	now := time.Now().UTC()
 	sender := &runtimeObservationSender{reporterVersion: "2026.11.08.4", installationGeneration: 4, workerGeneration: 9, osBootID: "boot-1"}
-	candidate := &workerupdate.PreparedCandidate{Version: "2026.11.09.0"}
 	for _, tc := range []struct {
 		name, state, target string
-		response            *updated.ControlResponse
+		status              *rootupdate.Status
 	}{
-		{"healthy", "healthy", "", &updated.ControlResponse{Status: "ok", Version: "2026.11.08.4"}},
-		{"deferred", "deferred", "2026.11.09.0", &updated.ControlResponse{Status: "ok", Version: "2026.11.08.4", Candidate: candidate}},
-		{"activating", "activating", "2026.11.09.0", &updated.ControlResponse{Status: "ok", Version: "2026.11.08.4", Candidate: candidate, Pending: true}},
-		// After --approve the staged candidate is consumed: only the journal names the target.
-		{"activating from the journal", "activating", "2026.11.09.0", &updated.ControlResponse{Status: "ok", Version: "2026.11.08.4", Pending: true, Transaction: workerupdate.TransactionState{CandidateVersion: "2026.11.09.0", Approved: true}}},
-		// A candidate that was only downloaded is not activating, even while another installation step is pending.
-		{"downloaded journal candidate while pending", "healthy", "", &updated.ControlResponse{Status: "ok", Version: "2026.11.08.4", Pending: true, Transaction: workerupdate.TransactionState{CandidateVersion: "2026.11.09.0"}}},
-		{"pending without a target", "healthy", "", &updated.ControlResponse{Status: "ok", Version: "2026.11.08.4", Pending: true}},
-		{"journal candidate without a handoff", "healthy", "", &updated.ControlResponse{Status: "ok", Version: "2026.11.08.4", Transaction: workerupdate.TransactionState{CandidateVersion: "2026.11.09.0"}}},
+		{"healthy", "healthy", "", &rootupdate.Status{Version: "2026.11.08.4"}},
+		{"up to date after a check", "healthy", "", &rootupdate.Status{Version: "2026.11.08.4", Last: &rootupdate.Outcome{Result: "up_to_date"}}},
+		{"deferred", "deferred", "2026.11.09.0", &rootupdate.Status{Version: "2026.11.08.4", Available: "2026.11.09.0"}},
+		{"a bad release is not offered", "healthy", "", &rootupdate.Status{Version: "2026.11.08.4", Available: "2026.11.09.0", Bad: []string{"2026.11.09.0"}}},
+		{"activating", "activating", "2026.11.09.0", &rootupdate.Status{Version: "2026.11.08.4", Available: "2026.11.09.0", Pending: &rootupdate.Pending{From: "2026.11.08.4", To: "2026.11.09.0"}}},
+		// The pending update outranks the failure of an earlier one: it is the update in progress.
+		{"activating after an earlier failure", "activating", "2026.11.09.0", &rootupdate.Status{Version: "2026.11.08.4", Pending: &rootupdate.Pending{To: "2026.11.09.0"}, Last: &rootupdate.Outcome{Result: "failed"}}},
 	} {
-		got := sender.updateObservationFrom(now, nil, tc.response, nil)
+		got := sender.updateObservationFrom(now, nil, tc.status, nil)
 		if got == nil || got.State != tc.state || got.TargetVersion != tc.target || got.CurrentVersion != "2026.11.08.4" {
 			t.Fatalf("%s observation=%+v", tc.name, got)
 		}
@@ -110,10 +107,10 @@ func TestRuntimeUpdateObservationSeparatesCustomChannel(t *testing.T) {
 			want = "stable"
 		}
 		for _, scenario := range []struct {
-			status *updated.ControlResponse
+			status *rootupdate.Status
 			err    error
 		}{
-			{}, {err: errors.New("unavailable")}, {status: &updated.ControlResponse{Status: "ok", Version: "2026.08.20.13"}}, {status: &updated.ControlResponse{Status: "error", Version: "2026.08.20.13"}},
+			{}, {err: errors.New("unavailable")}, {status: &rootupdate.Status{Version: "2026.08.20.13"}}, {status: &rootupdate.Status{Version: "2026.08.20.13", Last: &rootupdate.Outcome{Result: "failed"}}},
 		} {
 			observation := sender.updateObservationFrom(time.Now(), nil, scenario.status, scenario.err)
 			if observation == nil || observation.Channel != want {

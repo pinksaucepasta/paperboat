@@ -27,7 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/availability"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -333,9 +333,7 @@ type runtimeObservationSender struct {
 	availability interface {
 		Observation(context.Context) *availability.Observation
 	}
-	updater interface {
-		Status(context.Context) (updated.ControlResponse, error)
-	}
+	updater                updateStateSource
 	layers                 interface{ FlushLayerObservations(context.Context) error }
 	receiptPath            string
 	installationGeneration uint64
@@ -379,10 +377,10 @@ func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Dur
 		shifted.ObservedAt = shifted.ObservedAt.Add(serverclock.Offset())
 		availabilityState = &shifted
 	}
-	var updaterState *updated.ControlResponse
+	var updaterState *rootupdate.Status
 	var updaterErr error
 	if s.updater != nil {
-		status, err := s.updater.Status(ctx)
+		status, err := s.updater.UpdateState(ctx)
 		if err != nil {
 			updaterErr = err
 		} else {
@@ -616,7 +614,7 @@ func (s *runtimeObservationSender) updateObservation(now time.Time, availability
 	return s.updateObservationFrom(now, availabilityState, nil, nil)
 }
 
-func (s *runtimeObservationSender) updateObservationFrom(now time.Time, availabilityState *availability.Observation, updaterState *updated.ControlResponse, updaterErr error) *runtimeUpdateObservation {
+func (s *runtimeObservationSender) updateObservationFrom(now time.Time, availabilityState *availability.Observation, updaterState *rootupdate.Status, updaterErr error) *runtimeUpdateObservation {
 	if s.reporterVersion == "" || s.installationGeneration == 0 || s.workerGeneration == 0 || s.osBootID == "" {
 		return nil
 	}
@@ -635,39 +633,26 @@ func (s *runtimeObservationSender) updateObservationFrom(now time.Time, availabi
 		}
 	}
 	if updaterState != nil {
+		// paperboatd's updater (rootupdate) is authoritative for the installed version.
 		currentVersion := s.reporterVersion
 		if updaterState.Version != "" {
 			currentVersion = updaterState.Version
 		}
-		if updaterState.Observation.Failure != "" || updaterState.Status != "ok" {
-			return &runtimeUpdateObservation{
-				Schema: "paperboat.update-observation/v1", State: "failed", CurrentVersion: currentVersion,
-				TargetVersion: currentVersion, Channel: channel, OperationID: "update-" + strconv.FormatUint(s.workerGeneration, 10) + "-" + strconv.FormatInt(now.UnixNano(), 10),
-				InstallationGeneration: s.installationGeneration, WorkerGeneration: s.workerGeneration, OSBootID: s.osBootID,
-				ErrorCode: "update_failed", ObservedAt: now,
-			}
-		}
-		// The updater owns activation and is authoritative for the installed
-		// version. The runtime process can remain alive across that activation.
-		// A downloaded candidate awaiting approval is "deferred"; a queued activation handoff is "activating". Both
-		// name the candidate version (the server requires a target for every state but idle/healthy).
-		state, target := "healthy", ""
-		if candidate := updaterState.Candidate; candidate != nil && candidate.Version != "" {
-			state, target = "deferred", candidate.Version
-			if updaterState.Pending {
-				state = "activating"
-			}
-		}
-		// An approved activation consumes the staged candidate, so only the journal still names its target.
-		// A candidate that was only downloaded is not activating, whatever else keeps the installation pending.
-		if target == "" && updaterState.Pending && updaterState.Transaction.Approved && updaterState.Transaction.CandidateVersion != "" {
-			state, target = "activating", updaterState.Transaction.CandidateVersion
+		switch last := updaterState.Last; {
+		case updaterState.Pending != nil && updaterState.Pending.To != "":
+			// Installed and restarting into it; confirmed or rolled back at paperboatd's next start.
+			state, target = "activating", updaterState.Pending.To
+		case last != nil && (last.Result == "failed" || last.Result == "rolled_back"):
+			state, target, errorCode = "failed", currentVersion, "update_failed"
+		case updaterState.Available != "" && updaterState.Available != currentVersion && !slices.Contains(updaterState.Bad, updaterState.Available):
+			// A newer signed release waits for the maintenance window or `pb update` (the server requires its target).
+			state, target = "deferred", updaterState.Available
 		}
 		return &runtimeUpdateObservation{
 			Schema: "paperboat.update-observation/v1", State: state, CurrentVersion: currentVersion, TargetVersion: target,
 			Channel: channel, OperationID: "update-" + strconv.FormatUint(s.workerGeneration, 10) + "-" + strconv.FormatInt(now.UnixNano(), 10),
 			InstallationGeneration: s.installationGeneration, WorkerGeneration: s.workerGeneration, OSBootID: s.osBootID,
-			ObservedAt: now,
+			ErrorCode: errorCode, ObservedAt: now,
 		}
 	}
 	if availabilityState != nil {
