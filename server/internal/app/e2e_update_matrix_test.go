@@ -271,6 +271,9 @@ func (m *mx) child(name, key string, fn func(c *mx)) {
 // skipped the install; pb update --from refuses the build that already runs as not newer (rootupdate verifySupplied).
 func (m *mx) noop(before mxSnap) {
 	m.mstep("a second identical upgrade is a no-op", func() error {
+		if err := m.confirmed(); err != nil {
+			return err
+		}
 		settled, err := m.snapshot() // after the leftovers are gone: the baseline the second upgrade must leave alone
 		if err != nil {
 			return err
@@ -634,13 +637,7 @@ wait:
 	_, _ = m.docker(m.name, "pkill", "-9", "-f", pattern) // exit 1: the command had already ended; the rerun below is the check
 	<-done
 	// The rerun starts once paperboatd has confirmed or rolled back what the interrupted upgrade installed.
-	if err := waitFor(updateRolledBackWait, func() error {
-		st, err := m.updateStatus(m.name)
-		if err != nil || st.ActivationPending {
-			return fmt.Errorf("the interrupted upgrade is still being confirmed (%v): %+v", err, st)
-		}
-		return nil
-	}); err != nil {
+	if err := m.waitUpdateSettled(updateRolledBackWait, ""); err != nil {
 		return err
 	}
 	var last error
@@ -654,6 +651,31 @@ wait:
 		m.t.Logf("rerun after the interruption: %v", last)
 	}
 	return last
+}
+
+// updateConfirmWait bounds paperboatd's confirmation of a pb update --from: the host child must stay ready for the
+// 60 s stability window, and until then a second --from is refused as "already in progress" (rootupdate).
+const updateConfirmWait = 150 * time.Second
+
+// waitUpdateSettled waits (bounded) until paperboatd has no activation pending and, when result is set, its last
+// update ended with it.
+func (m *mx) waitUpdateSettled(limit time.Duration, result string) error {
+	return waitFor(limit, func() error {
+		st, err := m.updateStatus(m.name)
+		if err != nil || st.ActivationPending || (result != "" && st.LastResult != result) {
+			return fmt.Errorf("the upgrade is still being confirmed (%v): %+v", err, st)
+		}
+		return nil
+	})
+}
+
+// confirmed waits for what pb update --from (P2) installed to be confirmed, so the next --from is not refused as
+// already in progress. The other paths answer only once they are done.
+func (m *mx) confirmed() error {
+	if m.path != "P2" {
+		return nil
+	}
+	return m.waitUpdateSettled(updateConfirmWait, "updated")
 }
 
 // upgradeTwoAtOnce starts the same upgrade twice together. One must succeed and none may hang.
@@ -860,6 +882,9 @@ func (m *mx) upgradeAfterDowngrade() error {
 			return nil
 		}); err != nil {
 			return err
+		}
+		if err := m.confirmed(); err != nil {
+			return fmt.Errorf("to %s: %w", step.version, err)
 		}
 	}
 	return nil
