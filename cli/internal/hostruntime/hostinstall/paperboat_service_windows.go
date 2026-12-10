@@ -64,10 +64,15 @@ func WindowsBinaryPath() string {
 	return filepath.Join(root, "Paperboat", "bin", "pb.exe")
 }
 
+// installedBinaryPath is where the installer and uninstaller put pb.exe. Production is WindowsBinaryPath; tests
+// point it at a temporary install root so InstallService and Uninstall can run whole, without a machine-wide
+// Program Files folder or a real Paperboat service referring to it.
+var installedBinaryPath = WindowsBinaryPath
+
 // prepareWindowsBinaryDir creates Program Files\Paperboat and its bin\ protected, refusing a folder another account
 // owns or a link in their place.
 func prepareWindowsBinaryDir() error {
-	bin := filepath.Dir(WindowsBinaryPath())
+	bin := filepath.Dir(installedBinaryPath())
 	for _, dir := range []string{filepath.Dir(bin), bin} {
 		if err := ensureWindowsDirectoryDACL(dir, statedir.WindowsBinaryDACL); err != nil {
 			return fmt.Errorf("preparing %s: %w", dir, err)
@@ -217,7 +222,7 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 			resultErr = errors.Join(resultErr, err)
 		}
 	}()
-	name, binary, sshd := paperboatServiceName, WindowsBinaryPath(), windowsSSHDConfig(request.UserSID)
+	name, binary, sshd := paperboatServiceName, installedBinaryPath(), windowsSSHDConfig(request.UserSID)
 	// Read before registerWindowsService sets automatic start: a reinstall keeps the owner's start type.
 	ownerStart := windowsOwnerStartType(manager, name)
 	previous, registered, err := readWindowsService(manager, name)
@@ -614,7 +619,7 @@ func setWindowsServiceDACL(handle windows.Handle, sddl string) error {
 func windowsSSHDConfig(userSID string) windowsopenssh.Config {
 	config := windowsopenssh.DefaultConfig(nil)
 	config.OwnerSID = userSID
-	config.ServiceExecutable = WindowsBinaryPath()
+	config.ServiceExecutable = installedBinaryPath()
 	config.ServiceName = sshdServiceName
 	config.ServiceSID = windowsopenssh.ServiceSID(config.ServiceName)
 	config.StateRoot = filepath.Join(statedir.Base(), "ssh")
@@ -781,7 +786,7 @@ func Uninstall(ctx context.Context) error {
 	defer manager.Disconnect()
 	_, err = stopWindowsServiceIfRunning(ctx, manager, WindowsServiceName)
 	result = errors.Join(result, err)
-	result = errors.Join(result, terminateInstalledProcesses(WindowsBinaryPath()))
+	result = errors.Join(result, terminateInstalledProcesses(installedBinaryPath()))
 	result = errors.Join(result, cleanLoginUserHome(ctx, install))
 	config := windowsSSHDConfig(install.SID)
 	sshdErr := windowsopenssh.RemoveServiceOwned(ctx, config)
@@ -795,7 +800,7 @@ func Uninstall(ctx context.Context) error {
 		// A PaperboatSshd still registered runs this pb.exe: keep the binary rather than leave a broken service.
 		return errors.Join(result, errors.New("pb.exe was kept because PaperboatSshd could not be removed"))
 	}
-	return errors.Join(result, removeOwnedTree(filepath.Dir(filepath.Dir(WindowsBinaryPath()))))
+	return errors.Join(result, removeOwnedTree(filepath.Dir(filepath.Dir(installedBinaryPath()))))
 }
 
 // terminateInstalledProcesses ends every process whose image is the installed pb.exe, except this one.
