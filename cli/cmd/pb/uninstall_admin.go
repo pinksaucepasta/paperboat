@@ -7,6 +7,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
 // uninstallStopTimeout bounds paperboatd stopping both children for an uninstall.
@@ -22,7 +23,8 @@ var requireAdmin = adminclient.RequireAdmin
 
 // stopServiceForUninstall asks paperboatd to stop its children for an uninstall (OpUninstall, administrator only).
 // A non-administrator is re-run elevated by adminDo's escalation. When paperboatd is not running, an administrator
-// continues with the removal and anyone else is escalated the same way.
+// continues with the removal and anyone else is escalated the same way, except in user mode: there the installation
+// is the user's own (hostinstall.Uninstall allows it), so the user removes it without sudo.
 func stopServiceForUninstall(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), uninstallStopTimeout)
 	defer cancel()
@@ -33,7 +35,7 @@ func stopServiceForUninstall(ctx context.Context) error {
 	if !errors.Is(err, adminapi.ErrUnavailable) {
 		return err
 	}
-	if processIsAdmin() {
+	if processIsAdmin() || usermode.Enabled() {
 		return nil
 	}
 	return requireAdmin(ctx)
