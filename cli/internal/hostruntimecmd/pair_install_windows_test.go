@@ -98,8 +98,8 @@ func TestWindowsPairInstallsOnlyTheAccountTheAdministratorConfirmed(t *testing.T
 	windowsReadInstall = func() (statedir.Install, error) {
 		return statedir.Install{ControlURL: "https://evil.example.test/"}, nil
 	}
-	if _, _ = pair(OwnerConfirmation{Yes: true, Account: "user_1"}); len(steps) == 0 {
-		t.Fatal("the server root's install record names was refused")
+	if _, err := pair(OwnerConfirmation{Yes: true, Account: "user_1"}); len(steps) == 0 {
+		t.Fatalf("the server root's install record names was refused: %v", err)
 	}
 	serverURL = "https://127.0.0.1:1"
 	ownerErr = errors.New("the statement is for another install command")
