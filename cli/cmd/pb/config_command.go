@@ -82,6 +82,9 @@ func configSet(c *command.Context) error {
 	if err := cfg.Save(); err != nil {
 		return err
 	}
+	if k := c.Args().First(); k == "telemetry" || k == "error-reporting" {
+		notifyDaemonTelemetry(c.Context)
+	}
 	if c.Bool("json") {
 		return writeCLIJSON(c.Writer, map[string]any{"path": cfg.Path(), "key": c.Args().First(), "updated": true})
 	}

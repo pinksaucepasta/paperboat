@@ -540,6 +540,39 @@ func (c *Client) ReportingDrops(ctx context.Context) (procdiag.Report, error) {
 	return report, nil
 }
 
+// HandOffReports gives the daemon the error-reporting envelopes this process would post at exit. An error means the
+// daemon did not take them; the caller sends them itself. The whole call, dial included, is ReportingHandoffTimeout.
+func (c *Client) HandOffReports(ctx context.Context, envelopes [][]byte) error {
+	handoff := ReportingHandoff{Schema: ReportingHandoffSchemaV1, Envelopes: envelopes}
+	if handoff.Validate() != nil {
+		return ErrInvalidConfig
+	}
+	body, err := json.Marshal(handoff)
+	if err != nil || len(body) > maxHandoffRequestBytes {
+		return ErrInvalidConfig
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, ReportingHandoffTimeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(requestCtx, http.MethodPost, "http://paperboat.local/v1/reporting-handoff", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-Paperboat-Request-ID", localRequestID())
+	response, err := c.http.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.Header.Get("X-Paperboat-Protocol") != ProtocolV1 {
+		return ErrVersionMismatch
+	}
+	if response.StatusCode != http.StatusNoContent {
+		return decodeRemoteError(response)
+	}
+	return nil
+}
+
 // reportingDropsTimeout is above the second the daemon waits for hostd and the worker.
 const reportingDropsTimeout = 3 * time.Second
 

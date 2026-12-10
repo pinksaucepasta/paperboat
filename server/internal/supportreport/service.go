@@ -904,7 +904,7 @@ func sanitize(e *sentry.Event) *sentry.Event {
 		}
 		out.Exception = append(out.Exception, sentry.Exception{Type: e.Tags["error_type"], Value: e.Tags["cause"], Stacktrace: cleanStack(ex.Stacktrace)})
 	}
-	if message := redact.ErrorText(e.Tags["error_message"]); message != "" {
+	if message := redact.ExportErrorText(e.Tags["error_message"]); message != "" {
 		out.Tags["error_message"] = message
 	}
 	if out.Tags["code"] == logCode {

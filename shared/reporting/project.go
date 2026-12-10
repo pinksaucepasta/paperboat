@@ -21,6 +21,9 @@ type Projection struct {
 	HTTPStatus int
 	// Rejected is true when every terminal branch is an expected 4xx rejection.
 	Rejected bool
+	// PeerResetOnly is true when every terminal branch is a peer reset or an ordinary end of the stream
+	// (cancellation, EOF, closed pipe or connection) and at least one is a reset.
+	PeerResetOnly bool
 }
 
 // NodeClassifier names the cause of one error node; rank 0 means it does not know.
@@ -136,6 +139,7 @@ func Project(err error, opts Options) (p Projection) {
 	if nativeErrno != 0 {
 		p.Errno = nativeErrno
 	}
+	p.PeerResetOnly = peerResetOnly(err)
 	return p
 }
 
@@ -294,4 +298,48 @@ func cancellationOnly(err error) bool {
 		}
 	}
 	return true
+}
+
+// peerResetOnly mirrors cancellationOnly: a reset joined with an independent failure of ours (a framing or write
+// bug) is not the network's doing, so every bounded terminal branch must be a reset errno or an orderly end.
+func peerResetOnly(err error) bool {
+	remaining, sawReset := []error{err}, false
+	for visited := 0; len(remaining) > 0; visited++ {
+		if visited >= maxNodes {
+			return false
+		}
+		current := remaining[0]
+		remaining = remaining[1:]
+		if current == nil {
+			return false
+		}
+		value := reflect.ValueOf(current)
+		if value.Kind() == reflect.Pointer && value.IsNil() {
+			return false
+		}
+		if value.Type().Comparable() && (current == context.Canceled || current == io.EOF || current == io.ErrClosedPipe || current == net.ErrClosed) {
+			continue
+		}
+		if hidden, ok := current.(HiddenCauser); ok && hidden.DiagnosticHiddenCause() != nil {
+			remaining = append(remaining, hidden.DiagnosticHiddenCause())
+		}
+		switch wrapped := current.(type) {
+		case interface{ Unwrap() []error }:
+			children := wrapped.Unwrap()
+			if len(children) == 0 || len(children)+len(remaining) > maxNodes-1-visited {
+				return false
+			}
+			remaining = append(remaining, children...)
+		case interface{ Unwrap() error }:
+			remaining = append(remaining, wrapped.Unwrap())
+		case syscall.Errno:
+			if cause := ErrnoCause(wrapped); cause != "connection_reset" && cause != "broken_pipe" {
+				return false
+			}
+			sawReset = true
+		default:
+			return false
+		}
+	}
+	return sawReset
 }
