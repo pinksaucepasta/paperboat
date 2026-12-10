@@ -117,6 +117,7 @@ func requireElevatedForOwnedTree(t *testing.T) {
 func TestUninstallEndsARunningImageBeforeRemovingItsRoot(t *testing.T) {
 	requireElevatedForOwnedTree(t)
 	root := filepath.Join(longPathTempDir(t), "Paperboat")
+	makeAdministratorsOwnedTreeRoot(t, root)
 	image := filepath.Join(root, "bin", "pb.exe")
 	exited, _ := startRunningImage(t, image)
 	registered := recordRestartDeletions(t)
@@ -142,6 +143,7 @@ func TestUninstallEndsARunningImageBeforeRemovingItsRoot(t *testing.T) {
 func TestInstalledImageStillInUseIsDeletedAtRestart(t *testing.T) {
 	requireElevatedForOwnedTree(t)
 	root := filepath.Join(longPathTempDir(t), "Paperboat")
+	makeAdministratorsOwnedTreeRoot(t, root)
 	image := filepath.Join(root, "bin", "pb.exe")
 	_, stop := startRunningImage(t, image)
 	for _, path := range []string{filepath.Join(root, "bin", "note.txt"), filepath.Join(root, "state", "x.json")} {

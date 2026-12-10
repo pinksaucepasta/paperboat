@@ -7,26 +7,22 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"golang.org/x/sys/windows"
 )
 
-// Adapted from l9/eG3b-fixtures' remove_owned_tree_fixture_windows_test.go (ef34967104): on a GitHub Windows
-// runner an elevated token's new folders are owned by the runneradmin user SID, not by BUILTIN\Administrators,
-// and the installer's trusted-owner checks (requireTrustedOwner, statedir.TrustedWindowsOwner) rightly refuse
-// them, because an elevated process trusts only SYSTEM and Administrators. Real install roots are
-// Administrators-owned (ensureWindowsDirectoryDACL). This branch predates requireElevatedForOwnedTree, so the
-// elevation check is inlined here; when the branches merge, eG3b's version of this file supersedes this one.
+// Fixtures for the removeOwnedTree tests. On a GitHub Windows runner an elevated token's new folders are owned by
+// the runneradmin user SID, not by BUILTIN\Administrators, and removeOwnedTree (rightly) refuses a tree the
+// current account owns when elevated. Real install roots are Administrators-owned: ensureWindowsDirectoryDACL
+// gives a folder the installer just created to Administrators and sets its protected DACL. These helpers make a
+// test root the way the installer leaves one, whichever account the test process runs as.
 
 // makeAdministratorsOwnedTreeRoot creates root owned by BUILTIN\Administrators with the protected DACL the
-// installer sets on an install root (windowsRootDACL), so the trusted-owner checks reach the behaviour under test.
+// installer sets on an install root (windowsRootDACL), so removeOwnedTree reaches the behaviour under test.
 func makeAdministratorsOwnedTreeRoot(t *testing.T, root string) {
 	t.Helper()
-	if allowed, err := checkAdministrator(); err != nil {
-		t.Fatal(err)
-	} else if !allowed {
-		t.Skip("elevated Windows runner required")
-	}
+	requireElevatedForOwnedTree(t)
 	if err := os.MkdirAll(filepath.Dir(root), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -38,6 +34,27 @@ func makeAdministratorsOwnedTreeRoot(t *testing.T, root string) {
 		t.Fatal(err)
 	}
 	setTreeFixtureSecurity(t, root, administrators, windowsRootDACL())
+}
+
+// makeForeignOwnedTreeRoot creates root owned by BUILTIN\Users, a real SID TrustedWindowsOwner never trusts,
+// elevated or not, keeping the temp directory's access list so the current account can still open the root and
+// the owner check is what refuses it.
+func makeForeignOwnedTreeRoot(t *testing.T, root string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(root), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	users, err := windows.CreateWellKnownSid(windows.WinBuiltinUsersSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if statedir.TrustedWindowsOwner(users) {
+		t.Fatalf("fixture: %s is a trusted owner", users)
+	}
+	setTreeFixtureSecurity(t, root, users, "")
 }
 
 // setTreeFixtureSecurity sets path's owner, and its protected DACL when sddl is not empty. Setting an owner
