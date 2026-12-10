@@ -17,16 +17,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 func TestAwaitingEnrollmentServesIPCAndTransitions(t *testing.T) {
 	for _, enroll := range []bool{false, true} {
 		t.Run(map[bool]string{false: "cancel", true: "enroll"}[enroll], func(t *testing.T) {
-			root, err := os.MkdirTemp("", "pb-enroll-")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { os.RemoveAll(root) })
+			root := shorttemp.Dir(t) // the local API socket path below it must fit the unix limit
 			t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", filepath.Join(root, "identity"))
 			cfg, err := config.Load(filepath.Join(root, "config.json"))
 			if err != nil {
@@ -88,7 +85,7 @@ func TestAwaitingEnrollmentServesIPCAndTransitions(t *testing.T) {
 }
 
 func TestAwaitingEnrollmentCancellationRetainsStartupFailure(t *testing.T) {
-	root := t.TempDir()
+	root := shorttemp.Dir(t) // the local API socket path below it must fit the unix limit
 	cfg, err := config.Load(filepath.Join(root, "config.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +105,7 @@ func TestAwaitingEnrollmentCancellationRetainsStartupFailure(t *testing.T) {
 }
 
 func TestDaemonReportsCredentialProfileFailureBeforeReadiness(t *testing.T) {
-	root := t.TempDir()
+	root := shorttemp.Dir(t) // the local API socket path below it must fit the unix limit
 	oldConfigHome := xdg.ConfigHome
 	xdg.ConfigHome = filepath.Join(root, "config-home")
 	t.Cleanup(func() { xdg.ConfigHome = oldConfigHome })
