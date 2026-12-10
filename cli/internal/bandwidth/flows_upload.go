@@ -84,7 +84,7 @@ func (r *Recorder) closeFlows() {
 	}
 }
 
-// flowsDue reports whether the flush loop sends the flow log now: the server's Retry-After of a refused upload has
+// flowsDue reports whether the flush loop sends the flow log now: the back-off after a failed upload (retryWait) has
 // passed, something changed, and this is the first send or batchInterval has passed since the last one that got through.
 func (r *Recorder) flowsDue(now time.Time) bool {
 	return !now.Before(r.flowsRetryAt) && r.flowsDirty() && (r.flowsSent.IsZero() || now.Sub(r.flowsSent) >= batchInterval)
@@ -94,7 +94,12 @@ func (r *Recorder) flowsDue(now time.Time) bool {
 // so a failed save is tried again on the next tick. Only the flush loop calls it.
 func (r *Recorder) flushFlows(ctx context.Context, now time.Time) error {
 	err := r.sendFlows(ctx)
-	r.flowsRetryAt = time.Now().Add(retryDelay(err)) // from the answer, not the tick: the uploads before it took time
+	if err != nil {
+		r.flowsFailures++
+		r.flowsRetryAt = time.Now().Add(retryWait(err, r.flowsFailures)) // from the answer, not the tick: the uploads before it took time
+	} else {
+		r.flowsFailures, r.flowsRetryAt = 0, time.Time{}
+	}
 	if saveErr := r.persistFlows(); saveErr != nil {
 		return errors.Join(err, saveErr)
 	}
@@ -105,7 +110,7 @@ func (r *Recorder) flushFlows(ctx context.Context, now time.Time) error {
 }
 
 // sendFlows uploads pending flows in batches of nativeflow.MaxFlows; each receipt drops what the server took or
-// refused. A failed POST keeps everything for the next tick, like the usage report.
+// refused. A failed POST keeps everything for the next try, like the usage report.
 func (r *Recorder) sendFlows(ctx context.Context) error {
 	for range maxFlowBatches {
 		flows, dropped, token := r.flowsPending(nativeflow.MaxFlows)

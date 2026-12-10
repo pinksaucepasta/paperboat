@@ -15,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -59,8 +60,9 @@ type Recorder struct {
 	// successful report, sent at reported.
 	revision, delivered uint64
 	reported            time.Time
-	// usageRetryAt is when the server's Retry-After on a refused report ends; the periodic flush waits for it.
-	usageRetryAt time.Time
+	// usageRetryAt is when the periodic flush may try again after usageFailures failed reports in a row.
+	usageRetryAt  time.Time
+	usageFailures int
 	// ids memoizes key for the current minute: add runs on every metered read and write, and key
 	// encodes and hashes the counter's identity. Cleared when the minute changes, so it stays small.
 	ids       map[counterIdentity]string
@@ -68,11 +70,12 @@ type Recorder struct {
 	flows     flowTable
 	// The flow log's own state file; flowsSent is when an upload last got through, flowsFailing whether the last
 	// one failed (logged once), flowsSaved the bytes last written. Only the flush loop (then Close) uses the last three.
-	flowsPath    string
-	flowsSent    time.Time
-	flowsRetryAt time.Time
-	flowsFailing bool
-	flowsSaved   []byte
+	flowsPath     string
+	flowsSent     time.Time
+	flowsRetryAt  time.Time
+	flowsFailures int
+	flowsFailing  bool
+	flowsSaved    []byte
 }
 
 type counterIdentity struct {
@@ -318,19 +321,28 @@ func (r *Recorder) flush(ctx context.Context, cleanShutdown bool) error {
 	return nil
 }
 
-// usageRefused keeps the server's Retry-After of a refused report, so the periodic flush waits it out instead of
-// retrying on every tick, and returns the delivery failure.
+// usageRefused sets when the periodic flush may try again (see retryWait) and returns the delivery failure.
 func (r *Recorder) usageRefused(err error) error {
-	if wait := retryDelay(err); wait > 0 {
-		r.mu.Lock()
-		r.usageRetryAt = time.Now().Add(wait)
-		r.mu.Unlock()
-	}
+	r.mu.Lock()
+	r.usageFailures++
+	r.usageRetryAt = time.Now().Add(retryWait(err, r.usageFailures))
+	r.mu.Unlock()
 	return recorderFailure{"control_request", err}
 }
 
+// failureWait is the wait after the n-th failed upload in a row: flushInterval doubling to batchInterval, jittered
+// so machines that failed together do not retry together (shared/backoff; tests replace it to drop the jitter).
+var failureWait = func(n int) time.Duration { return backoff.Retry(n, flushInterval, batchInterval) }
+
+// retryWait is how long the usage report or the flow upload stays quiet after its failures-th failure in a row,
+// whatever the failure (a 404 from a server without the route, a 500, a network error): the longer of the server's
+// Retry-After and the back-off, never above batchInterval. The data stays queued; only the retry rate changes.
+func retryWait(err error, failures int) time.Duration {
+	return min(max(retryDelay(err), failureWait(failures)), batchInterval)
+}
+
 // retryDelay is the Retry-After of a 429 or 503 answer, capped at batchInterval so a wrong header never holds a
-// report back longer than normal batching; 0 for any other failure (the next tick retries).
+// report back longer than normal batching; 0 for any other failure.
 func retryDelay(err error) time.Duration {
 	var refused *api.APIError
 	if !errors.As(err, &refused) || refused.Status != http.StatusTooManyRequests && refused.Status != http.StatusServiceUnavailable {
@@ -345,6 +357,7 @@ func (r *Recorder) markReported(revision uint64) {
 	defer r.mu.Unlock()
 	r.delivered = max(r.delivered, revision)
 	r.reported = time.Now()
+	r.usageFailures, r.usageRetryAt = 0, time.Time{}
 }
 
 // CheckpointAndClose stops uploads and durably retains final absolute counters.
