@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
+	"github.com/pinksaucepasta/paperboat/shared/base64url/base64urltest"
 )
 
 type denyingHTTP3Session struct {
@@ -53,7 +55,7 @@ func TestPrivateHTTP3RefusalsRecordOneDenial(t *testing.T) {
 			return until, nil, err
 		}
 	}
-	for _, tc := range []struct {
+	type refusal struct {
 		name         string
 		method       string
 		header       string
@@ -61,7 +63,8 @@ func TestPrivateHTTP3RefusalsRecordOneDenial(t *testing.T) {
 		current      NativePrivateTCPCurrent
 		status       int
 		want         []string
-	}{
+	}
+	cases := []refusal{
 		{"not a CONNECT", http.MethodGet, valid, nil, nil, http.StatusBadRequest, []string{"private_http/header_invalid"}},
 		{"unreadable header", http.MethodConnect, "!!", nil, nil, http.StatusForbidden, []string{"private_http/header_invalid"}},
 		{"late header", http.MethodConnect, privateHTTPHeader(t, "http", time.Now().Add(-time.Minute)), nil, nil, http.StatusForbidden, []string{"private_http/deadline_passed"}},
@@ -71,7 +74,16 @@ func TestPrivateHTTP3RefusalsRecordOneDenial(t *testing.T) {
 		{"route state unavailable", http.MethodConnect, valid, nil, currentReturns(time.Time{}, errors.New("state store down")), http.StatusServiceUnavailable, []string{"private_http/unavailable"}},
 		{"access expired", http.MethodConnect, valid, nil, currentReturns(time.Now().Add(-time.Second), nil), http.StatusForbidden, []string{"private_http/deadline_passed"}},
 		{"request ended", http.MethodConnect, valid, nil, currentReturns(time.Time{}, context.Canceled), http.StatusForbidden, nil},
-	} {
+	}
+	// The same header bytes spelled non-canonically (a CR/LF, a flipped unused trailing bit) are refused.
+	headers := base64urltest.NonCanonical(valid)
+	if len(headers) != 2 {
+		t.Fatalf("header has no unused trailing bits: %d variants", len(headers))
+	}
+	for i, header := range headers {
+		cases = append(cases, refusal{"non-canonical header " + strconv.Itoa(i), http.MethodConnect, header, nil, nil, http.StatusForbidden, []string{"private_http/header_invalid"}})
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			session := &denyingHTTP3Session{authorizeErr: tc.authorizeErr}
 			current := tc.current

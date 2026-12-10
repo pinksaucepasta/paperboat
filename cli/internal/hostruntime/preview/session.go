@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/reattach"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
@@ -1007,7 +1008,7 @@ func leaseGenerationForID(id, etag string) int64 {
 	if len(parts) != 4 || parts[0] != "ptv1" || parts[1] != PreviewLeaseKind {
 		return 0
 	}
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(parts[2])
+	decoded, err := base64url.Decode(parts[2])
 	if err != nil || string(decoded) != id || base64.RawURLEncoding.EncodeToString(decoded) != parts[2] {
 		return 0
 	}

@@ -16,7 +16,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/tls"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
@@ -32,6 +31,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/peerquic"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=native-regional-carrier
 	"tailscale.com/tailcfg"
@@ -502,7 +502,7 @@ func boundTLS(base *tls.Config, peer tailnet.NetworkBinding, server bool) *tls.C
 		if leaf.NotAfter.Sub(leaf.NotBefore) > 24*time.Hour+time.Minute {
 			return ErrInvalid
 		}
-		want, err := base64.RawURLEncoding.Strict().DecodeString(peer.QUICPublicKey)
+		want, err := base64url.Decode(peer.QUICPublicKey)
 		public, ok := leaf.PublicKey.(ed25519.PublicKey)
 		if err != nil || len(want) != ed25519.PublicKeySize || !ok || !bytes.Equal(public, want) {
 			return ErrInvalid

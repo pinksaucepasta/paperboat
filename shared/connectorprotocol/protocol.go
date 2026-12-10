@@ -21,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 const (
@@ -311,7 +313,7 @@ func DecodeProof(signedProof string) ([]byte, error) {
 	if ValidateProof(signedProof) != nil {
 		return nil, ErrAuthenticationFailed
 	}
-	signature, err := base64.RawURLEncoding.Strict().DecodeString(signedProof)
+	signature, err := base64url.Decode(signedProof)
 	if err != nil || len(signature) == 0 || len(signature) > MaxProofBytes {
 		return nil, ErrAuthenticationFailed
 	}

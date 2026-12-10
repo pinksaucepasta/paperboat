@@ -3,7 +3,6 @@ package httpapi
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 func configCredentialIssue(service *controlplane.ConfigCredentialService) http.HandlerFunc {
@@ -27,7 +27,7 @@ func configCredentialIssue(service *controlplane.ConfigCredentialService) http.H
 			writeError(w, r, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
 		}
-		proof, err := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, err := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		if err != nil {
 			writeError(w, r, http.StatusUnauthorized, "credential_invalid", "Credential is invalid.")
 			return

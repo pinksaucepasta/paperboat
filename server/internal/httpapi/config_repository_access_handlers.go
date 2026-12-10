@@ -3,7 +3,6 @@ package httpapi
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 func configRepositoryAccessIssue(service *controlplane.ConfigRepositoryAccessService) http.HandlerFunc {
@@ -30,7 +30,7 @@ func configRepositoryAccessIssue(service *controlplane.ConfigRepositoryAccessSer
 			writeError(w, r, http.StatusBadRequest, "access_invalid", "Repository access request is invalid.")
 			return
 		}
-		proof, proofErr := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, proofErr := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		identity := strings.TrimSpace(r.Header.Get("X-Paperboat-Machine-Identity"))
 		credential, credentialOK := bearerToken(r)
 		if proofErr != nil || identity == "" || !credentialOK {

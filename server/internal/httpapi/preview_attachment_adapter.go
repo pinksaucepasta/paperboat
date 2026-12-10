@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"crypto/subtle"
-	"encoding/base64"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -12,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 // PreviewAttachmentMachineProofVerifier adapts the existing enrollment proof
@@ -44,7 +44,7 @@ func (v *PreviewAttachmentMachineProofVerifier) VerifyMachineRequest(ctx context
 	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || parts[1] == "" || identity == "" || subtle.ConstantTimeCompare([]byte(parts[1]), []byte(identity)) != 1 {
 		return previewattachment.MachineProof{}, previewattachment.ErrUnauthorized
 	}
-	proof, err := base64.RawURLEncoding.Strict().DecodeString(proofValues[0])
+	proof, err := base64url.Decode(proofValues[0])
 	if err != nil || len(proof) == 0 {
 		return previewattachment.MachineProof{}, previewattachment.ErrUnauthorized
 	}

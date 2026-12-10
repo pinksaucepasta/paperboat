@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -13,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	shared "github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
 
@@ -82,7 +82,7 @@ func machineArchive(identities machineRequestVerifier, s *recordings.Service, ac
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
 		body, err := io.ReadAll(io.LimitReader(r.Body, 16<<10+1))
-		proof, perr := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, perr := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		if err != nil || len(body) > 16<<10 || perr != nil || len(proof) == 0 || identities == nil {
 			writeError(w, r, 401, "unauthenticated", "Current signed runtime identity is required.")
 			return

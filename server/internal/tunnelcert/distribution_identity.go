@@ -10,13 +10,14 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 const (
@@ -82,12 +83,12 @@ func (r *SignedDistributionNodeIdentityResolver) ResolveDistributionNode(ctx con
 		return DistributionNodeIdentity{}, ErrDistributionIdentityInvalid
 	}
 	nonce := request.Header.Get(distributionProofNonceHeader)
-	nonceBytes, err := base64.RawURLEncoding.Strict().DecodeString(nonce)
+	nonceBytes, err := base64url.Decode(nonce)
 	if err != nil || len(nonceBytes) != distributionProofNonceBytes {
 		return DistributionNodeIdentity{}, ErrDistributionIdentityInvalid
 	}
 	signatureValue := request.Header.Get(distributionProofSignatureHeader)
-	signature, err := base64.RawURLEncoding.Strict().DecodeString(signatureValue)
+	signature, err := base64url.Decode(signatureValue)
 	if err != nil || len(signature) != ed25519.SignatureSize {
 		return DistributionNodeIdentity{}, ErrDistributionIdentityInvalid
 	}

@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/base64url/base64urltest"
 )
 
 type fetcherFunc func(context.Context) (io.ReadCloser, error)
@@ -105,6 +107,33 @@ func TestJWKSRefreshRotationExpiryAndFailureRetention(t *testing.T) {
 	clock.now = clock.now.Add(DefaultRetainMissing)
 	if _, ok, _ := cache.Lookup(context.Background(), "key-1"); ok {
 		t.Fatal("retired key remained beyond retention")
+	}
+}
+
+// A JWKS key has exactly one accepted spelling: x with a flipped unused trailing bit or a CR/LF is refused.
+func TestJWKSRefusesNonCanonicalKeySpellings(t *testing.T) {
+	key := ed25519.PublicKey(make([]byte, ed25519.PublicKeySize))
+	key[0] = 1
+	canonical := base64.RawURLEncoding.EncodeToString(key)
+	variants := base64urltest.NonCanonical(canonical)
+	if len(variants) != 2 {
+		t.Fatalf("key has no unused trailing bits: %d variants", len(variants))
+	}
+	for _, x := range append([]string{canonical}, variants...) {
+		body := strings.Replace(jwksFor("key-1", key), canonical, strings.ReplaceAll(x, "\n", `\n`), 1)
+		cache, err := NewJWKSCache(JWKSConfig{Clock: &fixedClock{now: time.Now()}, Fetcher: fetcherFunc(func(context.Context) (io.ReadCloser, error) {
+			return io.NopCloser(strings.NewReader(body)), nil
+		})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = cache.Refresh(context.Background())
+		if x == canonical && err != nil {
+			t.Fatalf("canonical key refused: %v", err)
+		}
+		if x != canonical && !errors.Is(err, ErrJWKSInvalid) {
+			t.Fatalf("x spelled %q: err=%v", x, err)
+		}
 	}
 }
 

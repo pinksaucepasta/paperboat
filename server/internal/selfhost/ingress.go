@@ -20,6 +20,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 var ErrIngress = errors.New("public ingress verification failed; check that the installation hostname A/AAAA records point at this server, that HTTPS port 443 is open and that the edge is running with the identity it enrolled with, then retry verify-ingress")
@@ -190,7 +191,7 @@ func verifyIngressAddress(ctx context.Context, transport *http.Transport, host, 
 	if out.NodeID != node || out.Challenge != challenge {
 		return ErrIngress
 	}
-	proof, err := base64.RawURLEncoding.DecodeString(out.Proof)
+	proof, err := base64url.Decode(out.Proof)
 	if err != nil {
 		return err
 	}

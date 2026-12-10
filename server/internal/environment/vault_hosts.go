@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 type VaultHostKeyRequest struct {
@@ -21,7 +22,7 @@ func stringsVaultKeyID(id string) bool {
 	if len(id) != 48 || id[:5] != "envk_" {
 		return false
 	}
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(id[5:])
+	raw, err := base64url.Decode(id[5:])
 	return err == nil && len(raw) == 32
 }
 func vaultHostKeyID(public []byte) string {

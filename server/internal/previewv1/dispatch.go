@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/previewdispatch"
 )
 
@@ -160,7 +161,7 @@ func validDispatchETag(raw, id string, expected int64) bool {
 	if len(parts) != 4 || parts[0] != "ptv1" || parts[1] != Kind {
 		return false
 	}
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(parts[2])
+	decoded, err := base64url.Decode(parts[2])
 	if err != nil || string(decoded) != id || base64.RawURLEncoding.EncodeToString(decoded) != parts[2] || strconv.FormatInt(expected, 10) != parts[3] {
 		return false
 	}

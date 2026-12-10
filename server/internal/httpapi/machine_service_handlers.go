@@ -2,9 +2,9 @@ package httpapi
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"io"
 	"net/http"
@@ -105,7 +105,7 @@ func runtimeMachineServiceAuthorize(identities machineRequestVerifier, s *native
 			machineServiceError(w, r, wire.ErrInvalid)
 			return
 		}
-		proof, e := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, e := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		if e != nil || len(proof) == 0 || identities == nil {
 			writeError(w, r, 401, "unauthenticated", "Current signed runtime identity is required.")
 			return

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/tlscertwire"
 )
@@ -126,10 +127,10 @@ func distributionProofHeaders(proof DistributionRequestProof) (map[string]string
 	if proof.IssuedAt.IsZero() || len(proof.Nonce) == 0 || len(proof.Nonce) > 128 || len(proof.Signature) == 0 || len(proof.Signature) > 256 {
 		return nil, ErrDistributionProofInvalid
 	}
-	if _, err := base64.RawURLEncoding.Strict().DecodeString(proof.Nonce); err != nil {
+	if _, err := base64url.Decode(proof.Nonce); err != nil {
 		return nil, ErrDistributionProofInvalid
 	}
-	signature, err := base64.RawURLEncoding.Strict().DecodeString(proof.Signature)
+	signature, err := base64url.Decode(proof.Signature)
 	if err != nil || len(signature) != ed25519.SignatureSize {
 		return nil, ErrDistributionProofInvalid
 	}

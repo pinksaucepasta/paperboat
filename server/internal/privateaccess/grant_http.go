@@ -3,7 +3,6 @@ package privateaccess
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/canonicaljson"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -95,7 +95,7 @@ func (h *GrantHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	authorization, authErr := singleHeader(r.Header, "Authorization", false)
 	machineIdentity, identityErr := singleHeader(r.Header, "X-Paperboat-Machine-Identity", false)
 	proofText, proofErr := singleHeader(r.Header, "X-Paperboat-Machine-Proof", false)
-	proof, decodeErr := base64.RawURLEncoding.Strict().DecodeString(proofText)
+	proof, decodeErr := base64url.Decode(proofText)
 	if authErr != nil || identityErr != nil || proofErr != nil || decodeErr != nil || !strings.HasPrefix(authorization, "Bearer ") || strings.TrimPrefix(authorization, "Bearer ") != machineIdentity {
 		capturePrivateAccessFailure(r.Context(), http.StatusUnauthorized, "machine_identity_invalid", ErrDenied, false)
 		writeHTTPError(requestContext(r), w, http.StatusUnauthorized, "machine_identity_invalid", "The machine identity could not be verified.", false)

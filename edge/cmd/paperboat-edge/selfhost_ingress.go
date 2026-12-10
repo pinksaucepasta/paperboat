@@ -15,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/config"
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 func installationChallenge(node, host, credential string, next http.Handler) http.Handler {
@@ -33,7 +34,7 @@ func installationChallenge(node, host, credential string, next http.Handler) htt
 			http.Error(w, "invalid challenge", 400)
 			return
 		}
-		raw, err := base64.RawURLEncoding.Strict().DecodeString(values[0])
+		raw, err := base64url.Decode(values[0])
 		if err != nil || len(raw) != 32 {
 			http.Error(w, "invalid challenge", 400)
 			return

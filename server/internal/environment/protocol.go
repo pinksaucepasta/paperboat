@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	wire "github.com/pinksaucepasta/paperboat/shared/peeridentity"
 	"regexp"
 	"slices"
@@ -191,7 +192,7 @@ func DecodeCanonicalBase64URL(value string, max int) ([]byte, error) {
 	if value == "" || strings.Contains(value, "=") || len(value) > (max*4/3)+4 {
 		return nil, ErrProtocolInvalid
 	}
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(value)
+	raw, err := base64url.Decode(value)
 	if err != nil || len(raw) == 0 || len(raw) > max || base64.RawURLEncoding.EncodeToString(raw) != value {
 		return nil, ErrProtocolInvalid
 	}

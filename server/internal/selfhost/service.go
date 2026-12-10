@@ -20,6 +20,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 var (
@@ -94,7 +96,7 @@ func validRegion(v string) bool {
 }
 func digest(v string) []byte { h := sha256.Sum256([]byte(v)); return h[:] }
 func publicKey(v string) (ed25519.PublicKey, error) {
-	b, e := base64.RawURLEncoding.Strict().DecodeString(v)
+	b, e := base64url.Decode(v)
 	if e != nil || len(b) != ed25519.PublicKeySize {
 		return nil, ErrInvalid
 	}

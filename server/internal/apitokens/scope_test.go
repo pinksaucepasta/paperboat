@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/shared/base64url/base64urltest"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
@@ -77,7 +78,12 @@ func TestSecretFormat(t *testing.T) {
 	if len(hash) != 32 || string(hash) != string(hashSecret(secret)) {
 		t.Fatal("hash is not sha256 of the secret")
 	}
-	for _, bad := range []string{"", "pbat_", secret[1:], secret + "A", "pbat_" + strings.Repeat("!", 43), strings.Replace(secret, "pbat_", "pbxx_", 1)} {
+	bads := []string{"", "pbat_", secret[1:], secret + "A", "pbat_" + strings.Repeat("!", 43), strings.Replace(secret, "pbat_", "pbxx_", 1)}
+	// The same 32 bytes spelled with a flipped unused trailing bit or a CR/LF are not the issued secret.
+	for _, body := range base64urltest.NonCanonical(strings.TrimPrefix(secret, SecretPrefix)) {
+		bads = append(bads, SecretPrefix+body)
+	}
+	for _, bad := range bads {
 		if wellFormed(bad) {
 			t.Fatalf("%q is well formed", bad)
 		}

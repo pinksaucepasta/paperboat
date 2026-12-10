@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -711,7 +712,7 @@ func (r *ExpectedAdmissionRegistry) Close() error {
 }
 
 func decodeMachinePublicKey(value, thumbprint string) (ed25519.PublicKey, error) {
-	key, err := base64.RawURLEncoding.Strict().DecodeString(value)
+	key, err := base64url.Decode(value)
 	if err != nil || len(key) != ed25519.PublicKeySize {
 		return nil, fmt.Errorf("%w: machine public key is invalid", ErrAdmissionNotExpected)
 	}

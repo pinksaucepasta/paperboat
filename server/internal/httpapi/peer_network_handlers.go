@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/peersessions"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/capver"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
@@ -48,8 +49,8 @@ type peerNetworkService interface {
 }
 
 func decodePeerNetworkRegister(body peerNetworkRegisterBody) ([]byte, []byte, []byte, bool) {
-	key, e1 := base64.RawURLEncoding.Strict().DecodeString(body.WireGuardPublicKey)
-	disco, e2 := base64.RawURLEncoding.Strict().DecodeString(body.DiscoPublicKey)
+	key, e1 := base64url.Decode(body.WireGuardPublicKey)
+	disco, e2 := base64url.Decode(body.DiscoPublicKey)
 	fingerprint, e3 := hex.DecodeString(body.QUICCertificateFingerprint)
 	return key, disco, fingerprint, e1 == nil && e2 == nil && e3 == nil && len(key) == 32 && len(disco) == 32 && len(fingerprint) == 32 && base64.RawURLEncoding.EncodeToString(key) == body.WireGuardPublicKey && base64.RawURLEncoding.EncodeToString(disco) == body.DiscoPublicKey && hex.EncodeToString(fingerprint) == body.QUICCertificateFingerprint
 }
@@ -147,7 +148,7 @@ func verifyMachinePeerNetwork(w http.ResponseWriter, r *http.Request, v machineE
 		writeError(w, r, http.StatusBadRequest, "invalid_request", "Peer network request is invalid.")
 		return controlplane.MachineRequestClaims{}, nil, false
 	}
-	proof, e1 := base64.RawURLEncoding.Strict().DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+	proof, e1 := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 	scheme, credential, found := strings.Cut(strings.TrimSpace(r.Header.Get("Authorization")), " ")
 	if e1 != nil || len(proof) == 0 || !found || !strings.EqualFold(scheme, "Bearer") {
 		writeError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "Machine identity proof was rejected.")
