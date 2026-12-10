@@ -69,7 +69,9 @@ type harness struct {
 	proofs    atomic.Int64
 	identity  []byte
 	enrollTo  func(Enrollment) Enrollment
-	owners    []string // BindOwner calls, each before the enrollment it precedes
+	owners    []string // BindOwner calls, each with the enrollments made before it
+	enrollErr error    // the host child's answer instead of an enrollment
+	revoked   []string // refresh tokens revoked at the server
 }
 
 const testMachineID = "mach_recipe_test_1"
@@ -104,6 +106,11 @@ func newHarness(t *testing.T) *harness {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"data":{"access_token":"at_1","refresh_token":"rt_1","token_type":"Bearer","expires_in":3600,"cli_client_session_id":"cs_1","account_id":"user_recipe","recipe":{"id":"rcp_1","name":"r"}}}`))
+			return
+		}
+		if r.URL.Path == "/v1/auth/token/revoke" {
+			h.revoked = append(h.revoked, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		h.requests++
@@ -143,13 +150,16 @@ func newHarness(t *testing.T) *harness {
 		Privileged: func() bool { return true },
 		Log:        func(string, ...any) {},
 		BindOwner: func(_ context.Context, account string) error {
-			h.owners = append(h.owners, fmt.Sprintf("%s before enrollment %d", account, len(h.enrolled)))
+			h.owners = append(h.owners, fmt.Sprintf("%s after %d enrollments", account, len(h.enrolled)))
 			return nil
 		},
 		Enroll: func(_ context.Context, request EnrollRequest) (Enrollment, error) {
 			key := request.RecipeKey
 			h.requested = append(h.requested, request)
 			h.enrolled = append(h.enrolled, key)
+			if h.enrollErr != nil {
+				return Enrollment{}, h.enrollErr
+			}
 			public, _ := key.MachinePublic()
 			answer := Enrollment{MachineID: h.machineID, IdentityPublicKey: base64.RawURLEncoding.EncodeToString(h.identity), TokenID: key.TokenID, MachinePublicKey: base64.StdEncoding.EncodeToString(public)}
 			if h.enrollTo != nil {
@@ -251,9 +261,9 @@ func TestBindWritesRootOnlyBindingAndEnrolls(t *testing.T) {
 	if binding.MachineID != testMachineID || string(binding.IdentityPublicKey) != string(h.identity) {
 		t.Fatalf("binding machine = %q key %x", binding.MachineID, binding.IdentityPublicKey)
 	}
-	// The recipe session root started names the owner, trusted before the host child enrolls (Windows managed SSH).
-	if len(h.owners) != 1 || h.owners[0] != "user_recipe before enrollment 0" {
-		t.Fatalf("owner binds: %q", h.owners)
+	// The recipe session root started names the owner, trusted once the host child enrolled (Windows managed SSH).
+	if len(h.owners) != 1 || h.owners[0] != "user_recipe after 1 enrollments" || len(h.revoked) != 0 {
+		t.Fatalf("owner binds: %q, revoked %q", h.owners, h.revoked)
 	}
 	// A binding another account could write is refused (and so applies nothing).
 	if err := os.Chmod(statedir.RecipeBindingFile(), 0o666); err != nil {
@@ -264,12 +274,48 @@ func TestBindWritesRootOnlyBindingAndEnrolls(t *testing.T) {
 	}
 }
 
-// A recipe whose owner cannot be trusted enrolls nothing.
-func TestBindEnrollsNothingWhenTheOwnerIsRefused(t *testing.T) {
+// A recipe whose owner cannot be trusted writes no binding; the enrolled machine keeps its sign-in, so a rerun only
+// trusts the owner and binds.
+func TestBindWritesNothingWhenTheOwnerIsRefused(t *testing.T) {
 	h := newHarness(t)
 	h.service.deps.BindOwner = func(context.Context, string) error { return errors.New("refused") }
-	if err := h.service.Bind(context.Background(), h.token.String()); err == nil || len(h.enrolled) != 0 {
-		t.Fatalf("bind: %v enrolled %d", err, len(h.enrolled))
+	if err := h.service.Bind(context.Background(), h.token.String()); err == nil || len(h.enrolled) != 1 || len(h.revoked) != 0 {
+		t.Fatalf("bind: %v enrolled %d revoked %q", err, len(h.enrolled), h.revoked)
+	}
+	if _, err := os.Lstat(statedir.RecipeBindingFile()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a bind with an untrusted owner wrote the binding: %v", err)
+	}
+}
+
+// An enrollment that failed pins no owner (pinning another account removes the previous one's managed SSH CAs) and
+// writes no binding. A session the host child did not keep is revoked, and the server's refusal reaches pb pair as
+// the server worded it; a failure that may have left the session as this computer's sign-in keeps it.
+func TestBindRevokesTheSessionTheHostChildDidNotKeep(t *testing.T) {
+	refusal := "This machine is already registered in Paperboat; a recipe install only adds new machines. Run `pb uninstall`, then the recipe install again."
+	for _, test := range []struct {
+		name    string
+		err     error
+		revoked int
+		message string
+	}{
+		{"refused", &NotKeptError{Message: refusal, Refused: true}, 1, refusal},
+		{"failed before the sign-in", &NotKeptError{Message: "read the recipe key: is a directory"}, 1, "pair this machine from the recipe: read the recipe key: is a directory"},
+		{"setup failed", errors.New("add this machine (pb setup): exit status 1"), 0, "pair this machine from the recipe: add this machine (pb setup): exit status 1"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.enrollErr = test.err
+			err := h.service.Bind(context.Background(), h.token.String())
+			if err == nil || err.Error() != test.message {
+				t.Fatalf("bind = %v, want %q", err, test.message)
+			}
+			if len(h.owners) != 0 || len(h.revoked) != test.revoked || test.revoked == 1 && h.revoked[0] != "rt_1" {
+				t.Fatalf("owners %q, revoked %q", h.owners, h.revoked)
+			}
+			if _, err := os.Lstat(statedir.RecipeBindingFile()); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("a failed bind wrote the binding: %v", err)
+			}
+		})
 	}
 }
 
