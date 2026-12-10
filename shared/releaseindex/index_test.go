@@ -357,21 +357,59 @@ type indexErrorReader struct{ cause error }
 
 func (r indexErrorReader) Read([]byte) (int, error) { return 0, r.cause }
 
-func TestAuthenticodeMarkIsOnlyValidOnAWindowsTarget(t *testing.T) {
+// windowsFixture is fixture() as a Windows release for architecture; the plan names architecture when the release
+// policy supports it, else windows/amd64 (an unsupported architecture cannot have a plan).
+func windowsFixture(t *testing.T, architecture string) Index {
+	t.Helper()
 	windows := fixture()
-	windows.Platform, windows.Architecture, windows.BinaryFormat = "windows", "amd64", "pe"
-	plan, err := releasepolicy.Default(windows.Version, windows.ManifestSHA256, 1, "routine", "seed", []releasepolicy.PlatformTarget{{Platform: "windows", Architecture: "amd64"}})
+	windows.Platform, windows.Architecture, windows.BinaryFormat = "windows", architecture, "pe"
+	planned := architecture
+	if !releasepolicy.IsPlatform("windows", architecture) {
+		planned = "amd64"
+	}
+	plan, err := releasepolicy.Default(windows.Version, windows.ManifestSHA256, 1, "routine", "seed", []releasepolicy.PlatformTarget{{Platform: "windows", Architecture: planned}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	windows.DeploymentPlan = &plan
 	windows.DeploymentPlanSHA256, _ = plan.PlanSHA256()
+	name := AssetName("windows", architecture)
 	target := &windows.Targets[0]
-	target.Platform, target.Architecture, target.BinaryFormat = "windows", "amd64", "pe"
-	target.TargetPath, target.AssetName = "pb-windows-amd64.exe", "pb-windows-amd64.exe"
-	target.DownloadURL = "https://github.com/example/paperboat-cli/releases/download/" + windows.Version + "/pb-windows-amd64.exe"
+	target.Platform, target.Architecture, target.BinaryFormat = "windows", architecture, "pe"
+	target.TargetPath, target.AssetName = name, name
+	target.DownloadURL = "https://github.com/example/paperboat-cli/releases/download/" + windows.Version + "/" + name
 	windows.Stability, windows.NativeTested, windows.TestedWindowsBuilds = "stable", true, []string{"26100"}
 	windows.OpenSSHPackageID, windows.OpenSSHApprovedVersion = "Microsoft.OpenSSH.Preview", "10.0.0.0"
+	return windows
+}
+
+// TRK28: a Windows update is selected only for amd64 and arm64. Both guards hold it, the index's own platform check
+// and the release policy's supported targets, so each is checked as well as the whole signed index.
+func TestTRK28WindowsArchitectureSelectionAcceptsAMD64AndARM64Only(t *testing.T) {
+	for _, test := range []struct {
+		architecture string
+		valid        bool
+	}{
+		{architecture: "amd64", valid: true},
+		{architecture: "arm64", valid: true},
+		{architecture: "386"},
+		{architecture: "arm"},
+		{architecture: ""},
+	} {
+		if got := validPlatform("windows", test.architecture, "pe"); got != test.valid {
+			t.Errorf("index platform check: architecture %q valid=%t want=%t", test.architecture, got, test.valid)
+		}
+		if got := releasepolicy.IsPlatform("windows", test.architecture); got != test.valid {
+			t.Errorf("release policy: architecture %q valid=%t want=%t", test.architecture, got, test.valid)
+		}
+		if got := windowsFixture(t, test.architecture).Validate(time.Now().UTC()) == nil; got != test.valid {
+			t.Errorf("signed index: architecture %q valid=%t want=%t", test.architecture, got, test.valid)
+		}
+	}
+}
+
+func TestAuthenticodeMarkIsOnlyValidOnAWindowsTarget(t *testing.T) {
+	windows := windowsFixture(t, "amd64")
 	decode := func(index Index) (Index, error) {
 		body, _ := json.Marshal(index)
 		return Decode(strings.NewReader(string(body)), time.Now().UTC())
