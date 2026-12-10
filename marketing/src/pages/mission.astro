@@ -41,7 +41,7 @@ const rows: { what: string; tun: string; space: string; us: string; status: Stat
   { what: "Open a web app by name", tun: "Yes, with the VPN's DNS", space: "Yes", us: "https://5432.laptop… or a name you choose", status: "yes" },
   { what: "SSH, scp, rsync and VS Code Remote-SSH", tun: "Yes", space: "Yes", us: "With managed certificates", status: "yes" },
   { what: "Run inside an agent sandbox, container or CI job", tun: "Only with NET_ADMIN and /dev/net/tun", space: "Yes", us: "Yes, as an ordinary process", status: "yes", source: sources.docker },
-  { what: "Run next to a company VPN", tun: "Often conflicts", space: "Yes", us: "Yes", status: "yes" },
+  { what: "Run next to a company VPN", tun: "Often conflicts", space: "Yes", us: "Yes, including firewalls that inspect TLS", status: "yes" },
   { what: "Reach other devices on a machine's LAN", tun: "Yes, through a subnet router", space: "Yes, through a mapping or a proxy", us: "Printers, NAS and servers, without pb on them", status: "planned" },
   { what: "UDP", tun: "Yes", space: "Yes, through a proxy or a mapping", us: "UDP to your machines", status: "planned" },
   { what: "Every app, with no setup at all", tun: "Yes", space: "No, each app has to use a proxy or a mapped address", us: "More apps with no setup", status: "planned" },
