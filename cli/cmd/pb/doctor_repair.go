@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/spf13/cobra"
@@ -13,13 +14,16 @@ import (
 // online, a little longer than the service's own bound so its answer arrives.
 const doctorRepairTimeout = 6 * time.Minute
 
+// repairAdminDo sends a repair step to paperboatd, starting its stopped unit first; a variable for tests.
+var repairAdminDo = daemoncmd.AdminDoStarting
+
 // platformDoctorRepair asks paperboatd to repair (re-create directories and ownership, restart the host child) and
-// then to go online, which also undoes `pb service stop`. When an administrator stopped the service itself, the
-// answer names the exact command that starts it (P-14: repair cannot start a stopped unit without root).
+// then to go online, which also undoes `pb service stop`. A unit an administrator stopped (systemctl, launchctl, SCM)
+// is started first, with sudo where that needs root (P-14).
 func platformDoctorRepair(ctx context.Context) error {
 	for _, op := range []adminapi.Op{adminapi.OpRepair, adminapi.OpOnline} {
 		opCtx, cancel := context.WithTimeout(ctx, doctorRepairTimeout)
-		_, err := adminDo(opCtx, adminapi.Request{Op: op})
+		_, err := repairAdminDo(opCtx, adminapi.Request{Op: op})
 		cancel()
 		if err != nil {
 			return err

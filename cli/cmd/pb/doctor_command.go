@@ -212,7 +212,7 @@ func doctorCommandV1() *cobra.Command {
 			startedService := false
 			switch {
 			case repair:
-				// paperboatd repairs and restarts the host child (OpRepair, OpOnline); the CLI installs nothing.
+				// paperboatd repairs and restarts the host child (OpRepair, OpOnline), after its stopped unit is started.
 				_, probeErr := readDoctorSnapshot(command)
 				_, wasDown := doctorServiceDown(probeErr)
 				if ownerStopped {

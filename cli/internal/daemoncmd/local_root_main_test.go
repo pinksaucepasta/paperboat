@@ -21,6 +21,7 @@ func TestMain(m *testing.M) {
 		return adminapi.Response{}, adminapi.ErrUnavailable
 	}
 	adminCall, adminDo = offline, offline
+	startStoppedUnit = func(context.Context) error { return nil }
 	// CI runs in containers without systemd; tests choose the container branches themselves.
 	hostruntimecmd.NoSystemd = func() bool { return false }
 	code := m.Run()
