@@ -176,7 +176,7 @@ func (e Env) Uninstall(manager Manager) ([]string, error) {
 	if lockErr := os.Remove(e.lockPath()); lockErr != nil && !errors.Is(lockErr, fs.ErrNotExist) {
 		err = errors.Join(err, fmt.Errorf("remove %s: %w", e.lockPath(), lockErr))
 	}
-	// Remove pruned the data directory while the lock file was still in it; now it can be empty.
+	// The lock file lived in the data directory until now: only here can it be empty.
 	if pruneErr := e.PruneDir(); pruneErr != nil {
 		err = errors.Join(err, fmt.Errorf("remove %s: %w", e.dataDir(), pruneErr))
 	}
@@ -235,9 +235,6 @@ func (e Env) remove(manager Manager, record []byte) ([]string, error) {
 		failures = append(failures, fmt.Errorf("remove %s: %w", e.RecordPath(), err))
 	} else if err == nil {
 		removed = append(removed, e.RecordPath())
-	}
-	if err := e.PruneDir(); err != nil {
-		failures = append(failures, fmt.Errorf("remove %s: %w", e.dataDir(), err))
 	}
 	return removed, errors.Join(failures...)
 }

@@ -254,11 +254,11 @@ func TestPruneDirRemovesOnlyAnEmptyDataDir(t *testing.T) {
 			if _, err := scope.Install(map[string]string{"API_KEY": "v"}, &fakeManager{}); err != nil {
 				t.Fatalf("%s install: %v", goos, err)
 			}
-			if _, err := scope.Remove(&fakeManager{}); err != nil {
-				t.Fatalf("%s remove: %v", goos, err)
+			if _, err := scope.Uninstall(&fakeManager{}); err != nil {
+				t.Fatalf("%s uninstall: %v", goos, err)
 			}
 			if _, err := os.Lstat(scope.dataDir()); !os.IsNotExist(err) {
-				t.Fatalf("%s: %s left after remove (%v)", goos, scope.dataDir(), err)
+				t.Fatalf("%s: %s left after uninstall (%v)", goos, scope.dataDir(), err)
 			}
 			if err := scope.PruneDir(); err != nil {
 				t.Fatalf("%s prune twice: %v", goos, err)
