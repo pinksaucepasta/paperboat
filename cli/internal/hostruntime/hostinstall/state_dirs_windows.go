@@ -239,6 +239,30 @@ func ParkWindowsUserDir() error {
 	return renameWindowsHandle(handle, filepath.Join(parking, "user"))
 }
 
+// RestoreWindowsUserDir undoes ParkWindowsUserDir when set-user could not record the new account: root\parked\user goes
+// back to user\ by the same handle rename (never replacing, a reparse point refused). Nothing parked is not an error.
+func RestoreWindowsUserDir() error {
+	parked := filepath.Join(statedir.RootDir(), "parked", "user")
+	handle, err := windows.CreateFile(windows.StringToUTF16Ptr(parked), windows.DELETE|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("opening %s to put it back: %w", parked, err)
+	}
+	defer windows.CloseHandle(handle)
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(handle, &info); err != nil {
+		return err
+	}
+	if info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
+		return fmt.Errorf("%s is not a plain directory; it is left in place", parked)
+	}
+	return renameWindowsHandle(handle, statedir.UserDir())
+}
+
 // renameWindowsHandle renames the opened object to target (FileRenameInfo, never replacing an existing name).
 func renameWindowsHandle(handle windows.Handle, target string) error {
 	// FILE_RENAME_INFO (winbase.h): Flags/ReplaceIfExists, RootDirectory, FileNameLength, FileName[].

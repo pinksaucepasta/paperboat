@@ -43,6 +43,7 @@ func dialWorkSocket(ctx context.Context, address string) (net.Conn, error) {
 
 // startSessionsDetached runs `pb daemon __sessions` outside this process's job, so it outlives the host child.
 func startSessionsDetached(_ context.Context, executable string) error {
+	// hidden: DETACHED_PROCESS below gives the sessions process no console and no window.
 	command := exec.Command(executable, "daemon", "__sessions")
 	command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_BREAKAWAY_FROM_JOB | windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS}
 	if err := command.Start(); err != nil {

@@ -112,6 +112,7 @@ func runUnelevated(ctx context.Context, executable string, args ...string) error
 	defer token.Close()
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	// hidden: HideWindow in the SysProcAttr on the next line.
 	command := exec.CommandContext(ctx, executable, args...)
 	command.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(token), HideWindow: true}
 	command.WaitDelay = 2 * time.Second

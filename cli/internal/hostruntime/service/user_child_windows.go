@@ -325,6 +325,7 @@ func StartUserChild(spec UserChildSpec) (result *UserChild, resultErr error) {
 	startup.StdInput, startup.StdOutput, startup.StdErr = cio.stdin, cio.stdout, cio.stderr
 	startup.ProcThreadAttributeList = cio.attributes.List()
 	var info windows.ProcessInformation
+	// hidden: userChildCreationFlags sets CREATE_NO_WINDOW.
 	if err := windows.CreateProcessAsUser(primary, nil, &command[0], nil, nil, true, userChildCreationFlags(spec.Breakaway), &block[0], workDir, &startup.StartupInfo, &info); err != nil {
 		if spec.Breakaway && errors.Is(err, windows.ERROR_ACCESS_DENIED) {
 			return nil, errors.Join(errors.New("the Paperboat service runs in a job that does not allow the sessions process to break away"), err)

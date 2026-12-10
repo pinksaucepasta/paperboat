@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/processlaunch"
 )
 
 const versionCheckTimeout = 15 * time.Second
@@ -22,6 +24,7 @@ func readStagedVersion(ctx context.Context, path string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, versionCheckTimeout)
 	defer cancel()
 	command := exec.CommandContext(ctx, path, "--version", "--json")
+	processlaunch.ConfigureBackground(command)
 	command.Env = versionCheckEnv()
 	// The binary's own directory (root-owned, checked by checkBinaryLocation), not the world-writable temp dir.
 	command.Dir = filepath.Dir(path)

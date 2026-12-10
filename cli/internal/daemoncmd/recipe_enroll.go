@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/processlaunch"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipeenroll"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
@@ -134,6 +135,7 @@ func productionRecipeEnrollSteps(loadConfig func() (*config.Config, error), exec
 		saveKey: recipeenroll.SaveKey,
 		setup: func(ctx context.Context) error {
 			setup := exec.CommandContext(ctx, executable, "setup", "--enroll-only", "--state-root", runtimeRoot)
+			processlaunch.ConfigureBackground(setup)
 			setup.Stdout, setup.Stderr = logs, logs
 			if err := setup.Run(); err != nil {
 				return fmt.Errorf("add this machine (pb setup): %w", err)

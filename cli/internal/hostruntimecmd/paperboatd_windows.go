@@ -303,6 +303,11 @@ func (p *windowsPlatform) ParkUserDir() error {
 	return hostinstall.ParkWindowsUserDir()
 }
 
+// RestoreUserDir puts the parked user\ back when set-user could not record the new account.
+func (p *windowsPlatform) RestoreUserDir() error {
+	return hostinstall.RestoreWindowsUserDir()
+}
+
 func (p *windowsPlatform) KeepAwake(ctx context.Context, on bool) error {
 	p.keepAwakeMu.Lock()
 	defer p.keepAwakeMu.Unlock()
