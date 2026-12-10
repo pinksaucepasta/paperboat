@@ -19,7 +19,10 @@ func TestDarwinPurgeSharedManualLifetime(t *testing.T) {
 			section := filepath.Join(h.manDir, "man1")
 			pages := manualPages(t, h.manDir)
 			foreign, link := filepath.Join(section, "pb-foreign.1"), filepath.Join(section, "pb-link.1")
-			if err := os.WriteFile(foreign, []byte("foreign manual\n"), 0o644); err != nil {
+			// >= 32 bytes, so the page reaches the ownership-marker comparison in removeOwned: a shorter page
+			// is skipped on the short read alone and would not notice the marker check being dropped (M7).
+			foreignPage := "foreign manual from another program\n"
+			if err := os.WriteFile(foreign, []byte(foreignPage), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.Symlink(pages[0], link); err != nil {
@@ -36,7 +39,7 @@ func TestDarwinPurgeSharedManualLifetime(t *testing.T) {
 					t.Fatalf("uninstall kept %s: %v", filepath.Base(page), err)
 				}
 			}
-			if data, err := os.ReadFile(foreign); err != nil || string(data) != "foreign manual\n" {
+			if data, err := os.ReadFile(foreign); err != nil || string(data) != foreignPage {
 				t.Fatalf("another program's page was changed: %q %v", data, err)
 			}
 			if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
