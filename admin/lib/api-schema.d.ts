@@ -7400,6 +7400,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/machines/pairings/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Which account a pairing token enrols its machine into, signed
+         * @description For the elevated installer: data.signed is a compact EdDSA JWT (typ paperboat-pairing-owner+jwt, verifiable with /.well-known/jwks.json) with token_sha256 (lowercase hex sha256 of the trimmed token), account_id, email, iat and exp (at most 5 minutes). The installer pins account_id against the managed SSH CA set's owner_account_id. Only a pending, unexpired token answers: invalid, cancelled, revoked or removed (400 enrollment_token_invalid), already claimed (409 enrollment_token_used) and expired (410 enrollment_token_expired) tokens reveal nothing.
+         */
+        post: operations["post_v1_machines_pairings_owner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/activity": {
         parameters: {
             query?: never;
@@ -33944,6 +33964,41 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    post_v1_machines_pairings_owner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Signed pairing owner. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            signed: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     get_v1_activity: {
