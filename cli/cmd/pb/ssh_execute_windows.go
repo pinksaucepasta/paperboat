@@ -167,6 +167,7 @@ func writeWindowsSSHKnownHosts(ctx context.Context, client *api.Client, machine 
 	if err != nil {
 		return "", err
 	}
+	//paperboat:allow-source-policy atomic-replacement owner=managedssh reason=private-known-hosts-removed-after-use
 	file, err := os.CreateTemp("", "paperboat-known-hosts-*")
 	if err != nil {
 		return "", commandPreparationFailure{step: prepareSSHConfiguration, cause: err}
