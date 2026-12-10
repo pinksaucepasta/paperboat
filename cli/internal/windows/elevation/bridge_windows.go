@@ -121,13 +121,6 @@ func RunRuntimeService(ctx context.Context, executable, action string, payload a
 	return runOperation(ctx, executable, OperationRuntimeService, action, payload)
 }
 
-// RunOpenSSH requests a Paperboat-owned OpenSSH operation in the existing
-// __runtime-service elevated target. OpenSSH credentials and host keys are
-// never part of this request.
-func RunOpenSSH(ctx context.Context, executable, action string) error {
-	return runOperation(ctx, executable, OperationOpenSSH, action, nil)
-}
-
 // LaunchDetached starts a pinned executable with a full administrator token
 // and returns after Windows has accepted the process. The child owns its own
 // bounded completion/status protocol; this function deliberately does not
@@ -454,7 +447,7 @@ func Execute(ctx context.Context, requestPath, resultPath, cancelPath string, ha
 		if message := RuntimeStepFailureMessage(operationErr); message != "" && errors.As(operationErr, &named) {
 			result.ErrorCode, result.ErrorMessage = named.ElevationFailureCode(), sanitizeMessage(message, 2048)
 		}
-		if typed, ok := operationErr.(*RemoteError); ok && (typed.Code == "maintenance_busy" || typed.Code == "activation_pending" || typed.Code == "update_verification_failed" || typed.Code == "legacy_carrier_running" || typed.Code == "insufficient_disk_space" || typed.Code == "update_not_ready" || typed.Code == "rollback_incomplete" || typed.Code == CodeOpenSSHUnobtainable) {
+		if typed, ok := operationErr.(*RemoteError); ok && (typed.Code == "maintenance_busy" || typed.Code == "activation_pending" || typed.Code == "update_verification_failed" || typed.Code == "legacy_carrier_running" || typed.Code == "insufficient_disk_space" || typed.Code == "update_not_ready" || typed.Code == "rollback_incomplete") {
 			result.ErrorCode = typed.Code
 		}
 	}

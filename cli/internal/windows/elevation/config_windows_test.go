@@ -31,9 +31,6 @@ func TestBrowserDomainServiceElevationIsAllowlistedAndRequiresPayload(t *testing
 	if !validOperationAction(OperationRuntimeService, ActionBrowserDomain) {
 		t.Fatal("browser-domain action is not allowlisted for runtime-service elevation")
 	}
-	if validOperationAction(OperationOpenSSH, ActionBrowserDomain) {
-		t.Fatal("browser-domain action is allowlisted for OpenSSH elevation")
-	}
 	if !actionNeedsPayload(OperationRuntimeService, ActionBrowserDomain) {
 		t.Fatal("browser-domain action does not require a payload")
 	}

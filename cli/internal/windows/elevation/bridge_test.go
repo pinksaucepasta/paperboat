@@ -34,9 +34,4 @@ func TestOperationDurationIncludesInstallRecoveryAndLocalActivation(t *testing.T
 	if RuntimeInstallRecoveryDuration != 31*time.Minute {
 		t.Fatalf("recovery duration=%s", RuntimeInstallRecoveryDuration)
 	}
-	for _, action := range []string{ActionOpenSSHSetup, ActionOpenSSHRepair, ActionOpenSSHRemove} {
-		if got := operationDuration(OperationOpenSSH, action); got != MaxOperationDuration {
-			t.Fatalf("OpenSSH duration changed: %s", got)
-		}
-	}
 }

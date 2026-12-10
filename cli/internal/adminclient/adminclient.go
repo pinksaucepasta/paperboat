@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -156,6 +157,11 @@ func (e Escalator) escalate(ctx context.Context, roleErr *adminapi.RoleError) er
 		rerunCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rerunTimeout)
 		defer cancel()
 		code, err := e.Rerun(rerunCtx, executable, e.Args)
+		if errors.Is(err, exec.ErrNotFound) && runtime.GOOS != "windows" {
+			command := shellCommand(executable, e.Args)
+			return &Refusal{Message: "This needs an administrator, and sudo is not installed on this computer. Run it as root: su -c " +
+				shellQuote(command) + ", or log in as root and run " + command + ".", Cause: errors.Join(roleErr, err)}
+		}
 		if err != nil {
 			return &Refusal{Message: "This needs an administrator. Run: " + Command(runtime.GOOS, executable, e.Args), Cause: errors.Join(roleErr, err)}
 		}
@@ -183,25 +189,33 @@ func (e Escalator) absExecutable() (string, error) {
 // Command is the exact command to run elevated: `sudo -- /usr/local/bin/pb args...` on Unix (quoted for a POSIX
 // shell); on Windows the program and arguments to run from an administrator terminal.
 func Command(goos, executable string, args []string) string {
-	parts := make([]string, 0, len(args)+3)
+	if goos == "windows" {
+		parts := []string{windowsQuote(executable)}
+		for _, arg := range redacted(args) {
+			parts = append(parts, windowsQuote(arg))
+		}
+		return strings.Join(parts, " ") + " (from a terminal opened with Run as administrator)"
+	}
+	return "sudo -- " + shellCommand(executable, args)
+}
+
+// shellCommand is executable and args quoted for a POSIX shell, a pbr_ token replaced.
+func shellCommand(executable string, args []string) string {
+	parts := []string{shellQuote(executable)}
+	for _, arg := range redacted(args) {
+		parts = append(parts, shellQuote(arg))
+	}
+	return strings.Join(parts, " ")
+}
+
+func redacted(args []string) []string {
 	args = slices.Clone(args)
 	for i, arg := range args {
 		if strings.HasPrefix(arg, "pbr_") {
 			args[i] = "<your pbr_ token>" // a printed secret lands in scrollback and logs
 		}
 	}
-	if goos == "windows" {
-		parts = append(parts, windowsQuote(executable))
-		for _, arg := range args {
-			parts = append(parts, windowsQuote(arg))
-		}
-		return strings.Join(parts, " ") + " (from a terminal opened with Run as administrator)"
-	}
-	parts = append(parts, "sudo", "--", shellQuote(executable))
-	for _, arg := range args {
-		parts = append(parts, shellQuote(arg))
-	}
-	return strings.Join(parts, " ")
+	return args
 }
 
 func shellQuote(value string) string {

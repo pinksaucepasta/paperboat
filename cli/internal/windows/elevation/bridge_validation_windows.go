@@ -24,11 +24,6 @@ func validOperationAction(operation, action string) bool {
 		case ActionInstall, ActionInstallCommit, ActionCommit, ActionUninstall, ActionUninstallPersist, ActionPurge, ActionResetPurge, ActionRepair, ActionStop, ActionConfigInstall, ActionConfigRemove, ActionDaemonInstall, ActionDaemonRemove, ActionDaemonStart, ActionDaemonStop, ActionBrowserDomain:
 			return true
 		}
-	case OperationOpenSSH:
-		switch action {
-		case ActionOpenSSHSetup, ActionOpenSSHRepair, ActionOpenSSHRemove:
-			return true
-		}
 	}
 	return false
 }
