@@ -954,7 +954,16 @@ func (u *Updater) waitStable(ctx context.Context, ready func(context.Context) bo
 // rollback restores pb.previous. A release is marked bad first, so a crash at any later step never retries it. A
 // supplied build is not: bad.json only gates the automatic updater, which never installs supplied bytes, and an
 // unreleased label marked bad would block the real release of that version.
+//
+// It never waits for the install lock: a pb install holding it waits for this very start to report ready. Held, pb
+// install or uninstall is replacing pb right now and supersedes the update; pending.json stays for the next start.
 func (u *Updater) rollback(ctx context.Context, binary string, pending Pending, reason string) error {
+	release, err := installlock.Try()
+	if err != nil {
+		u.deps.Log.Warn("update failed; the previous version is restored at the next start", "to", pending.To, "reason", reason, "error", err)
+		return err
+	}
+	defer func() { _ = release() }() // a failed close still drops the lock with the descriptor
 	u.deps.Log.Warn("update failed; restoring the previous version", "from", pending.From, "to", pending.To, "reason", reason)
 	if pending.Source != sourceSupplied {
 		if err := markBad(pending.To); err != nil {
