@@ -486,3 +486,25 @@ func TestApplySuppliedNotNewerNamesBothVersionsAndForce(t *testing.T) {
 		t.Fatalf("the running version was refused as %v", err)
 	}
 }
+
+// Restores main 15fc66e584 TestUpdateWhileAnActivationFinishesSaysSoAtOnce: an update asked while another one is still
+// being verified is refused at once, naming the version that is finishing and what to run, not a bare refusal.
+func TestUpdateWhileAnActivationFinishesNamesTheVersionAtOnce(t *testing.T) {
+	h := setup(t, oldVersion)
+	h.reports(devVersion)
+	if err := writeJSON(pendingName, validPending(oldVersion, newVersion)); err != nil {
+		t.Fatal(err)
+	}
+	for name, apply := range map[string]func() error{
+		"pb update": func() error { _, err := New(h.deps).Now(context.Background()); return err },
+		"pb update --from": func() error {
+			_, err := New(h.deps).ApplySupplied(context.Background(), suppliedFile(t, "supplied binary"), true)
+			return err
+		},
+	} {
+		err := apply()
+		if !errors.Is(err, ErrInProgress) || !strings.Contains(err.Error(), "version "+newVersion+" is installed and being verified") || !strings.Contains(err.Error(), "pb update status") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}

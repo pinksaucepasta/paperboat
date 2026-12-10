@@ -596,7 +596,7 @@ func (u *Updater) install(ctx context.Context, to string, prepare func(binary st
 	// A pending record means this start's confirmation has not finished (or is about to clear a stale one): replacing
 	// pending.json and pb.previous now would be undone by it, leaving the new version with no rollback (P7 review).
 	if _, err := os.Lstat(updatePath(pendingName)); err == nil {
-		return Outcome{}, ErrInProgress
+		return Outcome{}, pendingInProgress()
 	}
 	from := u.deps.Version
 	var source, digest string // known once the candidate is staged
@@ -654,6 +654,16 @@ func (u *Updater) install(ctx context.Context, to string, prepare func(binary st
 	u.deps.Log.Info("update installed; restarting", "from", from, "to", to)
 	u.restartSoon()
 	return outcome, nil
+}
+
+// pendingInProgress is ErrInProgress for an unconfirmed update: it names the version that is finishing, so `pb update`
+// at once says what to wait for instead of a bare refusal (smoke 11-26: removed machine .8 to .9).
+func pendingInProgress() error {
+	pending, err := readPending()
+	if err != nil || pending == nil {
+		return ErrInProgress
+	}
+	return fmt.Errorf("%w: version %s is installed and being verified; run `pb update status` to follow it, and `pb update` again once it has finished", ErrInProgress, pending.To)
 }
 
 // swapStaged is swapIn; tests replace it to fail half-way.
