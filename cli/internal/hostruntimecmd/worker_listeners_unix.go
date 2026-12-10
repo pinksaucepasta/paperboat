@@ -14,13 +14,12 @@ import (
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 )
 
-// hostdListeners are the sockets hostd serves: its lifecycle socket (the worker and the host child's clients), the
-// workloads socket, and the loopback runtime listener the worker inherits.
+// hostdListeners are the sockets hostd serves: its lifecycle socket (the worker and the host child's clients) and the
+// loopback runtime listener the worker inherits. The workloads socket is the bridge's own (workloadbridge.Server.Run).
 type hostdListeners struct {
 	socket    string
 	runtime   *os.File
 	lifecycle *net.UnixListener
-	workloads *net.UnixListener
 }
 
 // bindRuntime binds the loopback listener the worker inherits.
@@ -41,26 +40,17 @@ func (l *hostdListeners) bindRuntime(host hostdHost) error {
 	return errors.Join(err, listener.Close())
 }
 
-// bind binds the lifecycle and workloads sockets.
+// bind binds the lifecycle socket.
 func (l *hostdListeners) bind(server *hostdproto.Server) (err error) {
-	if l.lifecycle, err = server.Listen(l.socket); err != nil {
-		return err
-	}
-	workloads, err := hostdproto.ListenWorkloads(l.socket + ".workloads")
-	if err != nil {
-		return err
-	}
-	l.workloads = workloads.(*net.UnixListener)
-	return nil
+	l.lifecycle, err = server.Listen(l.socket)
+	return err
 }
 
 func (l *hostdListeners) close() error {
 	var result error
-	for _, listener := range []*net.UnixListener{l.lifecycle, l.workloads} {
-		if listener != nil {
-			if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-				result = errors.Join(result, err)
-			}
+	if l.lifecycle != nil {
+		if err := l.lifecycle.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			result = err
 		}
 	}
 	if l.runtime != nil {

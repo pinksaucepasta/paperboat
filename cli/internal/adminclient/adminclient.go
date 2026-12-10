@@ -124,8 +124,8 @@ const (
 	ActionPrintCommand               // print the exact elevated command
 )
 
-// Decide: the login user (or anyone) asked for an administrator operation -> re-run elevated when a person can
-// answer a prompt, else print the command. A non-login account asked for a login-user operation -> the
+// Decide picks the action for an administrator operation asked by the login user (or anyone): re-run elevated when
+// a person can answer a prompt, else print the command. A non-login account asked for a login-user operation -> the
 // other-account sentence (an administrator can still run it; the sentence says how to hand the computer over).
 func Decide(roleErr *adminapi.RoleError, interactive bool) Action {
 	if roleErr.Need != adminapi.RoleAdmin {

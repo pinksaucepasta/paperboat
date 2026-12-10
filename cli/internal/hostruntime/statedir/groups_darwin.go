@@ -1,27 +1,33 @@
 package statedir
 
 import (
-	"syscall"
-	"unsafe"
+	"fmt"
+	"sync"
 
-	"golang.org/x/sys/unix"
+	"github.com/ebitengine/purego"
 )
 
-// setLoginGroups is libc initgroups(3) without cgo: the kernel's initgroups call (SYS_INITGROUPS) takes at most
-// NGROUPS (16) groups and records uid as the group-membership uid, so membership beyond those 16 is resolved by
-// the system (opendirectoryd), as login and su leave it. setgroups(2) would instead opt the process out of that
-// resolution and cut the user's groups at 16.
-func setLoginGroups(groups []int, uid int) error {
-	const ngroups = 16
-	if len(groups) > ngroups {
-		groups = groups[:ngroups]
+// libcInitgroups is libSystem's initgroups(3), reached with purego (no cgo, as keychain_lock_darwin.go does Security).
+var libcInitgroups = sync.OnceValues(func() (func(string, int32) int32, error) {
+	libc, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if err != nil {
+		return nil, err
 	}
-	list := make([]uint32, len(groups))
-	for i, group := range groups {
-		list[i] = uint32(group)
+	var call func(string, int32) int32
+	purego.RegisterLibFunc(&call, libc, "initgroups")
+	return call, nil
+})
+
+// setLoginGroups is initgroups(3) for the login user: the kernel keeps at most 16 groups in the credential and
+// resolves membership beyond them through the system (opendirectoryd), as login and su leave it. setgroups(2)
+// would instead opt the process out of that resolution and cut the user's groups at 16.
+func setLoginGroups(record Install) error {
+	initgroups, err := libcInitgroups()
+	if err != nil {
+		return err
 	}
-	if _, _, errno := syscall.Syscall(unix.SYS_INITGROUPS, uintptr(len(list)), uintptr(unsafe.Pointer(&list[0])), uintptr(uid)); errno != 0 {
-		return errno
+	if initgroups(record.LoginUser, int32(record.GID)) != 0 {
+		return fmt.Errorf("initgroups(3) refused the groups of %s", record.LoginUser)
 	}
 	return nil
 }

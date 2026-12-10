@@ -29,7 +29,7 @@ const windowsLocalRootSubject = "Paperboat Local Root CA"
 // its own. Every step runs; failures are joined.
 func Purge(ctx context.Context) error {
 	if !elevation.IsCurrentProcessElevated() {
-		return cleanupFailure(CleanupPrecondition, errors.New("removing the machine guard requires an elevated administrator"))
+		return errors.New("removing the machine guard requires an elevated administrator")
 	}
 	var result error
 	stateExists := false
@@ -45,29 +45,29 @@ func Purge(ctx context.Context) error {
 		stateExists = true
 		lifecycle, err := lockGuardLifecycle(DefaultStateDir)
 		if err != nil {
-			return cleanupFailure(CleanupUninstall, err)
+			return err
 		}
 		locks = append(locks, lifecycle)
 		// A guard still serving (the service up) keeps its WFP filters and trust: removing them under it fails open.
 		running, err := lockStoppedGuard(ctx, DefaultStateDir)
 		if err != nil {
-			return cleanupFailure(CleanupUninstall, err)
+			return err
 		}
 		locks = append(locks, running)
-		result = errors.Join(result, cleanupFailure(CleanupUninstall, cleanupGuardState(ctx)))
+		result = errors.Join(result, cleanupGuardState(ctx))
 	} else if !os.IsNotExist(err) {
-		result = errors.Join(result, cleanupFailure(CleanupStateInspect, err))
+		result = errors.Join(result, err)
 	}
-	result = errors.Join(result, cleanupFailure(CleanupWFPRemove, wfp.Remove(ctx)))
-	result = errors.Join(result, cleanupFailure(CleanupCertificatesCleanup, removeGuardRoots(ctx, stateExists)))
+	result = errors.Join(result, wfp.Remove(ctx))
+	result = errors.Join(result, removeGuardRoots(ctx, stateExists))
 	release()
 	// The state holds the root records the steps above read: removed only after they all succeeded.
 	if result == nil {
-		result = errors.Join(result, cleanupFailure(CleanupStateRemove, removeOwnedPath(DefaultStateDir)))
+		result = errors.Join(result, removeOwnedPath(DefaultStateDir))
 	} else {
 		result = errors.Join(result, fmt.Errorf("machine guard state %s retained; fix the errors above and retry", DefaultStateDir))
 	}
-	result = errors.Join(result, cleanupFailure(CleanupStateParentRemove, removeEmptyDirectory(filepath.Dir(DefaultStateDir))))
+	result = errors.Join(result, removeEmptyDirectory(filepath.Dir(DefaultStateDir)))
 	return result
 }
 

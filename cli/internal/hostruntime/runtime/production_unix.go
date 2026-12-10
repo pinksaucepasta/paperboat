@@ -166,10 +166,8 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	if err != nil {
 		return nil, err
 	}
-	machineID := environ("PAPERBOAT_MACHINE_ID")
-	if machineID == "" || machineID != identity.MachineID {
-		return nil, ErrProductionInvalid
-	}
+	// The enrolled identity is the one owner of the machine id; the registration below must agree with it.
+	machineID := identity.MachineID
 	identityStore, openErr := runtimeidentity.Open(runtimeidentity.Config{StateRoot: runtimeConfig.StateRoot})
 	if openErr != nil {
 		return nil, openErr
@@ -290,10 +288,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	var machineServiceObserver *runtimeObservationSender
 	{
 		runtimeEndpoint := controlURL.ResolveReference(&url.URL{Path: "/v1/runtime-observations"}).String()
-		scope := environ("PAPERBOAT_RUNTIME_SERVICE_SCOPE")
-		if scope != "system" && scope != "user" {
-			scope = "unknown"
-		}
+		scope := workerServiceScope()
 		capabilities := []string{"file_receive", "preview_launch", "terminal_host", "session_host", "keep_awake"}
 		// Presence must not queue behind the work-plane token source. Managed
 		// SSH, peer enrollment, and availability all share renewingTokens and a
@@ -308,10 +303,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		if observationTokensErr != nil {
 			return nil, observationTokensErr
 		}
-		updaterClient, updaterErr := newProductionUpdaterClient(environ)
-		if updaterErr != nil {
-			return nil, updaterErr
-		}
+		updaterClient := adminUpdateState{}
 		sender := &runtimeObservationSender{endpoint: runtimeEndpoint, tokens: observationTokens, proofs: enrollment.ProofSource{StateRoot: runtimeConfig.StateRoot}, operationID: operationID, environmentID: identity.EnvironmentID, machineID: machineID, reporterVersion: version, reporterSHA256: executableSHA256(), client: &http.Client{Transport: errorreport.TransportOperation(transport, controlURL.String(), "runtime_observation"), Timeout: 10 * time.Second, CheckRedirect: rejectRuntimePolicyRedirect}, availability: updateHealthAvailability{availabilityService, updaterClient}, receiptPath: filepath.Join(runtimeConfig.StateRoot, "runtime", "server-heartbeat.json"), machineServicesNoticePath: filepath.Join(runtimeConfig.StateRoot, "runtime", MachineServicesNoticeFile), installationGeneration: uint64(machineRegistration.InstallationGeneration), workerGeneration: bootState.Generation, osBootID: bootState.OSBootID, lazyBootID: lazyBootID, lazyStartedAt: lazyStartedAt, serviceScope: scope, transferPolicy: transferPolicy, capabilitiesController: capabilityController, capabilities: capabilities}
 		machineServiceObserver = sender
 		if runtimeLayers != nil {
@@ -1072,4 +1064,13 @@ func safeProductionEnvironmentName(value string) bool {
 		}
 	}
 	return true
+}
+
+// workerServiceScope is the service the worker runs under: paperboatd as the machine service ("system"), or a
+// user-mode paperboatd (a container run with --user), which sets usermode.Env for every child ("user").
+func workerServiceScope() string {
+	if usermode.Enabled() {
+		return "user"
+	}
+	return "system"
 }

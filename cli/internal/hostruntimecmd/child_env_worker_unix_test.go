@@ -1,0 +1,78 @@
+//go:build darwin || linux
+
+package hostruntimecmd
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	runtimeconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+)
+
+// The runtime worker inherits the host child's environment, which is exactly paperboatd's childEnvironment (runHostChild
+// adds nothing the worker reads). The worker's production host must build from it alone: the container e2e restarted
+// the host child in a loop on ca03d3b1c6 because the worker required PAPERBOAT_MACHINE_ID, then PAPERBOAT_UPDATED_SOCKET,
+// which only the removed hostd unit wrote. The machine id is the enrolled identity's, and a registration of another
+// machine is still refused; with its own registration the host builds without any error.
+func TestWorkerBuildsFromTheChildEnvironment(t *testing.T) {
+	account := childAccount{Name: "alice", UID: 1000, GID: 1000, Home: t.TempDir(), Shell: "/bin/sh"}
+	record := statedir.Install{LoginUser: "alice", ControlURL: "https://control.example.test"}
+	values := map[string]string{}
+	for _, entry := range childEnvironment(account, record, false, "", nil) {
+		key, value, _ := strings.Cut(entry, "=")
+		values[key] = value
+	}
+	environ := func(name string) string { return values[name] }
+	config, err := runtimeconfig.FromEnv("test", environ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(config.StateRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(config.StateRoot) })
+	identity, _ := json.Marshal(map[string]any{"version": 1, "helper_id": "hlp_1", "machine_id": "machine_1", "environment_id": "env_1",
+		"credential": strings.Repeat("c", 40), "expires_at": time.Now().Add(time.Hour), "key_id": "key_1"})
+	if err := os.WriteFile(filepath.Join(config.StateRoot, "runtime-identity.json"), identity, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// No registration yet: the worker got past the machine id and stops at the registration.
+	if _, err := hostruntime.NewProductionHost(context.Background(), "test", environ); !errors.Is(err, hostruntime.ErrProductionInvalid) || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("from the child environment: %v, want the missing registration", err)
+	}
+	store, err := runtimeidentity.Open(runtimeidentity.Config{StateRoot: config.StateRoot})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := store.Current()
+	if err := store.SaveRegistration(runtimeidentity.Registration{ServerURL: record.ControlURL, MachineID: "machine_2", EnvironmentID: "env_1",
+		PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: t.TempDir(), InstallationGeneration: 1, UpdatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hostruntime.NewProductionHost(context.Background(), "test", environ); !errors.Is(err, hostruntime.ErrProductionInvalid) || errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a registration of another machine: %v, want refused", err)
+	}
+	if err := store.SaveRegistration(runtimeidentity.Registration{ServerURL: record.ControlURL, MachineID: "machine_1", EnvironmentID: "env_1",
+		PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: t.TempDir(), InstallationGeneration: 1, UpdatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	host, err := hostruntime.NewProductionHost(ctx, "test", environ)
+	if err != nil {
+		t.Fatalf("the worker did not build from the child environment: %v", err)
+	}
+	if err := host.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+}

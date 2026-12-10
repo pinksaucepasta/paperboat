@@ -16,11 +16,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/ospeer"
 )
 
-// ErrUnsafeRunDir: the socket directory is not owned by root (or, in user mode, by this process) or others can
+// ErrUnsafeRunDir means the socket directory is not owned by root (or, in user mode, by this process) or others can
 // write it. paperboatd refuses to serve there: another account could replace the socket.
 var ErrUnsafeRunDir = errors.New("the Paperboat socket directory is not safe (owner or permissions)")
 
-// ErrAlreadyServing: another paperboatd answers on the admin socket.
+// ErrAlreadyServing means another paperboatd answers on the admin socket.
 var ErrAlreadyServing = errors.New("another Paperboat service already serves the admin socket")
 
 // ListenUnix creates statedir.AdminSocket(): RunDir() must be (or is created) owned by root and not writable by

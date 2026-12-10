@@ -8,8 +8,6 @@ import (
 	"strings"
 	"time"
 
-	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
-
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -167,27 +165,4 @@ func (f *failedUpdate) text(failure string) string {
 		step = f.Step + " (" + f.Reason + ")"
 	}
 	return fmt.Sprintf("Last update to %s failed at %s and was rolled back at %s; run `pb update` to retry.", f.Version, step, f.RolledBackAt.Local().Format(time.RFC3339))
-}
-
-// updateHostServiceState runs the doctor's hostd probe within 3 s: "running", "not_running", "unknown" when it could
-// not tell, or "" where this computer has no host service socket to check (Windows, no native installation).
-var updateHostServiceState = func(ctx context.Context) string {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	for _, probe := range doctorHostdProbes() {
-		check := probe.Run(ctx)
-		switch {
-		case ctx.Err() != nil:
-			return "unknown" // the 3 s ran out: a hand-over in progress cannot be told from a stopped service
-		case check.Status == doctorpkg.StatusPass && check.Summary == hostdAnswersSummary:
-			return "running"
-		case check.Status == doctorpkg.StatusPass:
-			return "" // no host service installed
-		case check.Status == doctorpkg.StatusFail:
-			return "not_running"
-		default:
-			return "unknown"
-		}
-	}
-	return ""
 }

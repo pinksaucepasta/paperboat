@@ -116,7 +116,7 @@ func checkProofOutput(output []byte, identityKey []byte, operationID string, now
 	if claims.OperationID != operationID || claims.Method != http.MethodPost || claims.Path != Path || claims.BodySHA256 != bodyHash(requestBody) || !claims.ExpiresAt.After(now) {
 		return signedRequest{}, errors.New("the proof does not cover this request")
 	}
-	return signedRequest{Credential: out.Credential, Proof: out.Proof}, nil
+	return signedRequest(out), nil
 }
 
 func headerSafe(value string) bool {

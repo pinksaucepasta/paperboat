@@ -8,13 +8,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-// deadWriterPoll is how often a running updater looks for state a dead writer left. Each look is a few stats
-// and non-blocking lock attempts; a failing recovery is retried after twice the wait, up to deadWriterMaxWait.
-const (
-	deadWriterPoll    = 30 * time.Second
-	deadWriterMaxWait = 10 * time.Minute
-)
-
 var errDeadWriterRecovered = errors.New("state a dead writer left was recovered; the updater restarts to read the restored installation")
 
 // superviseDeadWriters runs the updater and, beside it, recovers what a killed installer, activation helper or

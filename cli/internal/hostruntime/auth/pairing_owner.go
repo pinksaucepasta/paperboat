@@ -12,7 +12,7 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
 
-// ErrPairingOwnerToken: the server's statement is about another pairing token than the one this process holds.
+// ErrPairingOwnerToken means the server's statement is about another pairing token than the one this process holds.
 var ErrPairingOwnerToken = errors.New("the server's pairing owner statement is for another install command")
 
 // maxPairingOwnerToken bounds the statement (its claims are an account id, an email and a hash).

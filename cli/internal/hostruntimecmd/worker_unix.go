@@ -34,6 +34,12 @@ type hostdHost interface {
 	OpenSSHStreams(context.Context) (int, error)
 }
 
+// hostdBridge is a host that serves the workloads bridge on hostd's workloads socket (hostruntime.ProcessOwner).
+type hostdBridge interface {
+	BindLifecycle(endpoint string, token []byte, fence func() hostdproto.Status, acquire func(string, uint64) (func(), error))
+	StartBridge(context.Context) error
+}
+
 type hostdHostFactory func(context.Context, string, func(string) string) (hostdHost, error)
 type hostdWorkerFactory func(context.Context, workerStartRequest) (workerProcess, error)
 
@@ -126,13 +132,11 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 	if err := listeners.bind(server); err != nil {
 		return err
 	}
-	owner, _ := host.(*hostruntime.ProcessOwner)
-	if owner != nil {
+	if owner, ok := host.(hostdBridge); ok {
 		owner.BindLifecycle(socket+".workloads", token, server.Status, server.AcquireActive)
 		if err := owner.StartBridge(ctx); err != nil {
 			return err
 		}
-		owner.ServeSharedWorkloads(listeners.workloads)
 	}
 	serverCtx, serverCancel := context.WithCancel(ctx)
 	stopServer = serverCancel
