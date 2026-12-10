@@ -383,6 +383,14 @@ func setupWindowsSSHD(ctx context.Context, userSID string) error {
 	return nil
 }
 
+// RepairWindowsSSHD is `pb doctor --repair`'s PaperboatSshd step, run by paperboatd as SYSTEM.
+func RepairWindowsSSHD(ctx context.Context, userSID string) error {
+	if _, err := windowsopenssh.Repair(ctx, windowsSSHDConfig(userSID)); err != nil {
+		return fmt.Errorf("repairing PaperboatSshd: %w", err)
+	}
+	return nil
+}
+
 func startWindowsService(ctx context.Context, manager *mgr.Mgr, name string) error {
 	service, err := manager.OpenService(name)
 	if err != nil {

@@ -23,21 +23,23 @@ func withCurrentCheck(ctx context.Context, current *bool) context.Context {
 // installedCurrent is sameBuildActive; tests replace it.
 var installedCurrent = sameBuildActive
 
-// sameBuildActive: paperboatd runs source's build, healthy, from the installed binary (serviceRunsBuild).
+// sameBuildActive: paperboatd runs source's build, healthy, from the installed binary, with its managed sshd
+// (serviceRunsBuild).
 func sameBuildActive(ctx context.Context, source installsource.Source) bool {
 	return serviceRunsBuild(ctx, source, serviceStatus, func(source installsource.Source) bool {
 		return source.Verify(hostruntimecmd.InstalledBinary()) == nil
-	})
+	}, managedSSHRunning)
 }
 
 // serviceRunsBuild: paperboatd answers on its admin socket, runs source's version with its host child
-// ready (or the machine switched off), and the installed binary is source's bytes. Anything it cannot read means
-// "not current": install as before, so a reinstall still repairs.
-func serviceRunsBuild(ctx context.Context, source installsource.Source, status func(context.Context) (adminapi.Status, error), installed func(installsource.Source) bool) bool {
+// ready (or the machine switched off), the installed binary is source's bytes and the managed sshd, where the
+// platform has one, passes pb doctor's check. Anything it cannot read means "not current": install as before, so a
+// reinstall still repairs (a stopped or missing PaperboatSshd included).
+func serviceRunsBuild(ctx context.Context, source installsource.Source, status func(context.Context) (adminapi.Status, error), installed func(installsource.Source) bool, managedSSH func(context.Context) bool) bool {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	current, err := status(ctx)
-	return err == nil && source.SHA256 != "" && current.Version == source.Version && (current.HostReady || !current.Online) && installed(source)
+	return err == nil && source.SHA256 != "" && current.Version == source.Version && (current.HostReady || !current.Online) && installed(source) && managedSSH(ctx)
 }
 
 // serviceStatus is paperboatd's OpStatus (any local account may read it).

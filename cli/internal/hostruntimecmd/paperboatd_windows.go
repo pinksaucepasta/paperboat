@@ -289,6 +289,15 @@ func (p *windowsPlatform) runAsUser(ctx context.Context, install statedir.Instal
 	return output, errors.Join(outputErr, stopErr)
 }
 
+// RepairManagedSSH restores PaperboatSshd for the recorded login user (windowsopenssh.Repair: Paperboat's own
+// service, config and keys only; a foreign PaperboatSshd is refused).
+func (p *windowsPlatform) RepairManagedSSH(ctx context.Context, install statedir.Install) error {
+	if err := requireSID(install); err != nil {
+		return err
+	}
+	return hostinstall.RepairWindowsSSHD(ctx, install.SID)
+}
+
 func (p *windowsPlatform) StopSessions(ctx context.Context, install statedir.Install) error {
 	_, err := p.runAsUser(ctx, install, []string{"daemon", "__sessions", "--stop"}, nil, 0, "sessions-stop")
 	return err

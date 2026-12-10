@@ -416,6 +416,9 @@ func (p *unixPlatform) StartSessions(ctx context.Context, record statedir.Instal
 	return nil
 }
 
+// RepairManagedSSH: Linux and macOS serve managed SSH from the system sshd; there is no Paperboat sshd to repair.
+func (p *unixPlatform) RepairManagedSSH(context.Context, statedir.Install) error { return nil }
+
 // StopSessions runs `pb daemon __sessions --stop` as the login user and waits for it.
 func (p *unixPlatform) StopSessions(ctx context.Context, record statedir.Install) error {
 	ctx, cancel := context.WithTimeout(ctx, sessionsStopLimit)
