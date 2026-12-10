@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 
@@ -16,6 +17,69 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowstest"
 )
+
+// requireExactBinaryDACL pins the ACE set swapIn's setBinaryDACL installs on a file: SYSTEM and Administrators full
+// control, Users read and run, nothing else, and the DACL protected. It compares parsed ACEs, not SDDL text: on a
+// file Windows drops the OICI flags WindowsBinaryDACL carries for the folder, and serialises the Administrators SID
+// as an alias, so a text match against the folder's string would fail a correct install.
+func requireExactBinaryDACL(t *testing.T, path string) {
+	t.Helper()
+	descriptor, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	control, _, err := descriptor.Control()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if control&windows.SE_DACL_PROTECTED == 0 {
+		t.Fatalf("%s's access list is not protected", path)
+	}
+	dacl, _, err := descriptor.DACL()
+	if err != nil || dacl == nil {
+		t.Fatalf("%s has no access list: %v", path, err)
+	}
+	administrators, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	system, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users, err := windows.CreateWellKnownSid(windows.WinBuiltinUsersSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// SDDL FA is stored in an ACE as the specific file rights 0x1f01ff, not the generic GENERIC_ALL bit.
+	const fullControl = 0x1f01ff
+	want := map[string]uint32{
+		system.String():         fullControl,
+		administrators.String(): fullControl,
+		users.String():          0x1200a9,
+	}
+	if int(dacl.AceCount) != len(want) {
+		t.Fatalf("%s has %d access entries, want exactly %d", path, dacl.AceCount, len(want))
+	}
+	for i := uint32(0); i < uint32(dacl.AceCount); i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
+			t.Fatal(err)
+		}
+		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
+			t.Fatalf("%s has an access entry of type %d", path, ace.Header.AceType)
+		}
+		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+		mask, ok := want[sid.String()]
+		if !ok {
+			t.Fatalf("%s grants %s %#x, which WindowsBinaryDACL does not", path, sid, ace.Mask)
+		}
+		if uint32(ace.Mask) != mask {
+			t.Fatalf("%s grants %s %#x, want %#x", path, sid, ace.Mask, mask)
+		}
+	}
+	windowstest.RequireUsersReadRunNoWrite(t, path)
+}
 
 // Restored from main 15fc66e584 TestNativeWindowsPinnedBinaryPolicies (updated/pinned_binary_native_windows_test.go).
 // Main pinned a staged binary against an owner SID, a set of DACL policies and a digest/length. The tip has no
@@ -41,10 +105,7 @@ func TestNativeWindowsPinnedBinaryPolicies(t *testing.T) {
 		if got, _ := os.ReadFile(binary); string(got) != want {
 			t.Fatalf("pb.exe = %q, want %q", got, want)
 		}
-		if !windowssecurity.ProtectedDACLMatches(binary, statedir.WindowsBinaryDACL) {
-			t.Fatalf("installed pb.exe does not carry exactly the protected WindowsBinaryDACL (%s)", statedir.WindowsBinaryDACL)
-		}
-		windowstest.RequireUsersReadRunNoWrite(t, binary)
+		requireExactBinaryDACL(t, binary)
 	}
 
 	t.Run("valid_policy_and_folder_are_accepted_and_installed_exactly", func(t *testing.T) {
@@ -123,10 +184,7 @@ func TestNativeWindowsPinnedBinaryPolicies(t *testing.T) {
 		if got, _ := os.ReadFile(binary); string(got) != "new binary" {
 			t.Fatalf("pb.exe = %q", got)
 		}
-		if !windowssecurity.ProtectedDACLMatches(binary, statedir.WindowsBinaryDACL) {
-			t.Fatal("the installed pb.exe kept an inherited or unprotected access list instead of exactly WindowsBinaryDACL")
-		}
-		windowstest.RequireUsersReadRunNoWrite(t, binary)
+		requireExactBinaryDACL(t, binary)
 	})
 
 	t.Run("wrong_digest_is_refused_and_changes_nothing", func(t *testing.T) {
