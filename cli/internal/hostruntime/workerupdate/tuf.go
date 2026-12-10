@@ -3,13 +3,9 @@ package workerupdate
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 )
@@ -84,36 +80,6 @@ type TUFSource struct {
 	Deferral      DeferralSource
 }
 
-func (s TUFSource) Resolve(ctx context.Context) (Release, bool, error) {
-	return s.resolve(ctx, false)
-}
-
-// ResolveManual bypasses only the signed cohort delay. It still verifies TUF,
-// revocations, compatibility metadata, and every artifact hash.
-func (s TUFSource) ResolveManual(ctx context.Context) (Release, bool, error) {
-	return s.resolve(ctx, true)
-}
-
-func (s TUFSource) resolve(ctx context.Context, bypassCohort bool) (Release, bool, error) {
-	now := s.now()
-	index, err := bootstrap.FetchVerifiedReleaseIndex(ctx, s.RepositoryURL, filepath.Join(s.StateRoot, "index"), s.HTTP, now)
-	if err != nil {
-		return Release{}, false, err
-	}
-	eligible, err := s.eligible(ctx, index, now, bypassCohort)
-	if err != nil {
-		return Release{}, false, err
-	}
-	if !eligible {
-		return Release{}, false, nil
-	}
-	release, ok := releaseFromIndex(index)
-	if !ok {
-		return Release{}, false, ErrInvalidRelease
-	}
-	return release, true, nil
-}
-
 func (s TUFSource) eligible(ctx context.Context, index releaseindex.Index, now time.Time, bypassCohort bool) (bool, error) {
 	if index.Validate(now) != nil || !releasepolicy.IsIdentifier(s.MachineID) {
 		return false, ErrInvalidRelease
@@ -160,27 +126,6 @@ func (s TUFSource) eligible(ctx context.Context, index releaseindex.Index, now t
 	return index.EligibleFor(releaseindex.EligibilityInput{MachineID: s.MachineID, Platform: index.Platform, Architecture: index.Architecture, FailureDomain: domain, Now: now, BypassCohort: bypassCohort}), nil
 }
 
-// Active resolves signed metadata for the runtime already selected by the
-// stable launcher. A current release that has since been revoked remains
-// identifiable so the resident updater can start and replace it; Resolve and
-// FetchComponent continue to reject it for new activation. An updater never
-// invents metadata for an older or unknown local executable.
-func (s TUFSource) Active(ctx context.Context, version string) (Release, error) {
-	now := s.now()
-	index, err := bootstrap.FetchVerifiedReleaseIndex(ctx, s.RepositoryURL, filepath.Join(s.StateRoot, "index"), s.HTTP, now)
-	if err != nil {
-		return Release{}, err
-	}
-	release, ok := releaseFromIndex(index)
-	if !ok || release.Version != version {
-		if !activeVersionPermitted(index, version) {
-			return Release{}, ErrReleaseRevoked
-		}
-		return Release{}, ErrInvalidRelease
-	}
-	return release, nil
-}
-
 func activeVersionPermitted(index releaseindex.Index, version string) bool {
 	if !validVersion(version) || index.Version == version && index.Revoked || index.MinimumVersion != "" && compareVersion(version, index.MinimumVersion) < 0 {
 		return false
@@ -193,69 +138,8 @@ func activeVersionPermitted(index releaseindex.Index, version string) bool {
 	return true
 }
 
-func (s TUFSource) Fetch(ctx context.Context, release Release) (io.ReadCloser, error) {
-	return s.FetchComponent(ctx, release, "pb")
-}
-
-// AuthorizeRecovery applies the current signed rollback floor and revocation
-// set to a previously authenticated local executable. The index need not
-// still describe that historical target's bytes; Manager verifies the exact
-// digest and length recorded when those local bytes were staged.
-func (s TUFSource) AuthorizeRecovery(ctx context.Context, version, platform, architecture string) error {
-	now := s.now()
-	index, err := bootstrap.FetchVerifiedReleaseIndex(ctx, s.RepositoryURL, filepath.Join(s.StateRoot, "index"), s.HTTP, now)
-	if err != nil {
-		return err
-	}
-	if !recoveryPermitted(index, now, version, platform, architecture) {
-		return ErrReleaseRevoked
-	}
-	return nil
-}
-
-// AuthorizeOfflineRecovery uses the retained authenticated receiver proof and
-// preserves expiry and rollback policy without fetching metadata.
-func (s TUFSource) AuthorizeOfflineRecovery(ctx context.Context, version, platform, architecture string) error {
-	now := s.now()
-	index, err := bootstrap.FetchCachedVerifiedReleaseIndex(ctx, s.RepositoryURL, filepath.Join(s.StateRoot, "index"), now)
-	if err != nil {
-		return err
-	}
-	if !recoveryPermitted(index, now, version, platform, architecture) {
-		return ErrReleaseRevoked
-	}
-	return nil
-}
-
 func recoveryPermitted(index releaseindex.Index, now time.Time, version, platform, architecture string) bool {
 	return index.Validate(now) == nil && activeVersionPermitted(index, version) && index.Platform == platform && index.Architecture == architecture
-}
-
-func (s TUFSource) FetchComponent(ctx context.Context, release Release, component string) (io.ReadCloser, error) {
-	// Windows' SCM activation keeps role-labelled journal entries for
-	// compatibility, but every role is now the same signed pb artifact. Keep
-	// that translation here so callers cannot accidentally fetch a legacy
-	// component target that no longer exists in the signed index.
-	switch component {
-	case "pb", "runtime", "cli", "hostd", "updater", "launcher":
-		component = "pb"
-	default:
-		return nil, ErrInvalidRelease
-	}
-	now := s.now()
-	index, err := bootstrap.FetchVerifiedReleaseIndex(ctx, s.RepositoryURL, filepath.Join(s.StateRoot, "index"), s.HTTP, now)
-	if err != nil {
-		return nil, err
-	}
-	selected, ok := releaseFromIndex(index)
-	if !ok || !activeVersionPermitted(index, release.Version) || !sameReleaseTargets(selected, release) {
-		return nil, ErrInvalidRelease
-	}
-	path, err := bootstrap.FetchVerifiedReleaseComponent(ctx, s.RepositoryURL, filepath.Join(s.StateRoot, "targets"), index, component, s.HTTP, now)
-	if err != nil {
-		return nil, err
-	}
-	return openReadOnly(path)
 }
 
 func (s TUFSource) now() time.Time {
@@ -296,5 +180,3 @@ func sameReleaseTargets(a, b Release) bool {
 		// Hostd/Updater/Launcher are copies of the same pb target, and a release rebuilt from a journal leaves them empty, so they are not compared.
 		a.AuthenticodeSigned == b.AuthenticodeSigned
 }
-
-func openReadOnly(path string) (io.ReadCloser, error) { return os.Open(path) }

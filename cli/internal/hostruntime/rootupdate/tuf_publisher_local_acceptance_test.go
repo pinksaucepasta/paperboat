@@ -1,6 +1,6 @@
 //go:build trk28_local_acceptance
 
-package workerupdate
+package rootupdate
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 )
 
 // TestLocalPublishedTUFSource serves a publisher-created repository through a
-// TLS test origin and exercises the same TUFSource path used by production.
+// TLS test origin and exercises the TUFSource path paperboatd uses (rootupdate).
 // It is opt-in so ordinary tests never depend on a release workstation or
 // local publication artifacts.
 func TestLocalPublishedTUFSource(t *testing.T) {
@@ -54,21 +54,13 @@ func TestLocalPublishedTUFSource(t *testing.T) {
 		StateRoot:     filepath.Join(t.TempDir(), "tuf-state"),
 		MachineID:     "machine_trk28",
 		HTTP:          server.Client(),
-		Deferral: DeferralSourceFunc(func(context.Context) (releasepolicy.Deferral, bool, error) {
-			return releasepolicy.Deferral{}, false, nil
-		}),
-		FailureDomain: FailureDomainSourceFunc(func(_ context.Context, request FailureDomainRequest) (string, error) {
-			if request.MachineID != "machine_trk28" || request.Platform == "" || request.Architecture == "" {
-				return "", ErrFailureDomainUnavailable
-			}
-			return "iad-1", nil
-		}),
+		Deferral:      acceptanceNoDeferral{},
 	}
 	release, found, err := source.ResolveManual(ctx)
 	if err != nil {
 		t.Fatalf("resolve publisher output through TUFSource: %v", err)
 	}
-	if !found || release.Version == "" || release.SHA256 == "" || release.ManifestSHA256 == "" || release.CanaryPath != "/healthz" || release.CanaryStatus != http.StatusOK {
+	if !found || release.Version == "" || release.SHA256 == "" || release.ManifestSHA256 == "" {
 		t.Fatalf("release=%+v found=%v", release, found)
 	}
 	if expected := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_TUF_VERSION")); expected != "" && release.Version != expected {
@@ -98,4 +90,10 @@ func publishedPath(repository string, requestURL *url.URL) (string, error) {
 		return "", os.ErrInvalid
 	}
 	return path, nil
+}
+
+type acceptanceNoDeferral struct{}
+
+func (acceptanceNoDeferral) CurrentDeferral(context.Context) (releasepolicy.Deferral, bool, error) {
+	return releasepolicy.Deferral{}, false, nil
 }
