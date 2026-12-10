@@ -45,7 +45,19 @@ var (
 	windowsLoadIdentity    = enrollment.LoadRuntimeIdentity
 	windowsPairingOwner    = hostruntime.PairingOwner
 	windowsParentElevated  = elevation.IsParentProcessElevated
+	windowsPromptAvailable = elevation.ConsentPromptAvailable
 )
+
+// requestAdministrator re-runs the same command through a UAC prompt; its exit code becomes ours
+// (adminclient.RerunExit). Where no prompt can appear (a hidden window station: an SSH or batch logon) that re-run
+// would wait for an answer nobody can give, so it refuses at once.
+func requestAdministrator(ctx context.Context, stderr io.Writer, command string) error {
+	if !windowsPromptAvailable() {
+		return runtimeFailure("installing Paperboat needs administrator access, and this session cannot show the Windows approval prompt; run `" + command + "` from a terminal opened with Run as administrator")
+	}
+	fmt.Fprintln(stderr, "Requesting administrator approval to install Paperboat")
+	return windowsRequireAdmin(ctx)
+}
 
 // windowsServerAllowed refuses a control URL other than this build's server or the one root's install record already
 // names: the URL decides who answers paperboatd's owner checks and signs the CA sets it trusts, and the arguments of
@@ -86,9 +98,7 @@ func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdo
 			// The re-run's parent is this standard process, so its --yes would be ignored: say so before the prompt.
 			return errors.New("pb pair --yes works only in an elevated terminal (Run as administrator); without --yes, confirm the account in the administrator window")
 		}
-		// The same command again through a UAC prompt; its exit code becomes ours (adminclient.RerunExit).
-		fmt.Fprintln(stderr, "Requesting administrator approval to install Paperboat")
-		return windowsRequireAdmin(ctx)
+		return requestAdministrator(ctx, stderr, "pb pair")
 	}
 	account, sid, home, err := windowsInstallAccount()
 	if err != nil {

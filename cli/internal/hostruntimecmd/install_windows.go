@@ -44,8 +44,7 @@ func installWindows(ctx context.Context, executable string, source installsource
 		return hostinstall.WindowsBinaryPath(), nil // the same build runs and is healthy: nothing changes, nothing restarts
 	}
 	if !windowsProcessElevated() {
-		fmt.Fprintln(os.Stderr, "Requesting administrator approval to install Paperboat")
-		return "", windowsRequireAdmin(ctx) // the same command again through UAC; its exit code becomes ours
+		return "", requestAdministrator(ctx, os.Stderr, "pb install")
 	}
 	server, err := installServer(controlURL)
 	if err != nil {
