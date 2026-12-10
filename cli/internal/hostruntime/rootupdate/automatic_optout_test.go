@@ -3,6 +3,10 @@ package rootupdate
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -76,4 +80,101 @@ func TestManualUpdateIgnoresAutomaticOptOut(t *testing.T) {
 		t.Fatalf("installed binary = %q", got)
 	}
 	h.waitExit()
+}
+
+// fetchHook runs during the download.
+type fetchHook struct {
+	*fakeSource
+	during func()
+}
+
+func (s fetchHook) Fetch(ctx context.Context, release Release) (io.ReadCloser, error) {
+	s.during()
+	return s.fakeSource.Fetch(ctx, release)
+}
+
+// An opt-out saved while the release downloads stops the install: install asks windowStillDue again once the
+// candidate is staged. Mutation: automaticCheck passing a nil stillDue to apply installs, and this fails.
+func TestAutomaticOptOutDuringDownloadInstallsNothing(t *testing.T) {
+	h := setup(t, oldVersion)
+	automaticReady(t, oldVersion)
+	h.deps.NewSource = func(string) (Source, error) {
+		return fetchHook{h.source, func() {
+			if err := SaveSettings(autoupdate.DefaultPreferences(false)); err != nil {
+				t.Error(err)
+			}
+		}}, nil
+	}
+	result, err := New(h.deps).automaticCheck(context.Background())
+	if err != nil || result.Updated || result.Deferred || result.Version != oldVersion || h.source.fetches() != 1 {
+		t.Fatalf("result %+v, %v, fetches %d", result, err, h.source.fetches())
+	}
+	if h.read(h.binary) != "old binary" || exists(updatePath(pendingName)) || exists(PreviousBinary()) {
+		t.Fatal("installed after an opt-out during the download")
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(h.binary)); len(entries) != 1 {
+		t.Fatalf("staged file left: %d entries", len(entries))
+	}
+	if last, _ := readLast(); last != nil {
+		t.Fatalf("a cancelled automatic update recorded %+v", last)
+	}
+	if state, err := autoupdate.LoadMaintenanceState(updatePath(maintenanceName)); err != nil || state.Pending {
+		t.Fatalf("window left pending: %+v, %v", state, err)
+	}
+}
+
+// An opt-out saved between the recheck and the swap waits for the swap (settingsLock): the install completes and the
+// save lands after it, so the next window sees automatic off; past settingsWait the save fails with ErrSettingsBusy
+// and changes nothing. Mutations: no settingsLock in install or SaveSettings => the save finishes during the swap
+// (both cases fail); no timer in lockSettings => "bounded" blocks past its guard.
+func TestAutomaticSettingsSaveWaitsForTheSwap(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		wait time.Duration
+	}{{"waits", 5 * time.Second}, {"bounded", 20 * time.Millisecond}} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := setup(t, oldVersion)
+			automaticReady(t, oldVersion)
+			original, originalWait := swapStaged, settingsWait
+			t.Cleanup(func() { swapStaged, settingsWait = original, originalWait })
+			settingsWait = tc.wait
+			saved := make(chan error, 1)
+			swapStaged = func(staged, binary, version string) error {
+				start := time.Now()
+				go func() { saved <- SaveSettings(autoupdate.DefaultPreferences(false)) }()
+				if tc.wait > time.Second {
+					select {
+					case err := <-saved:
+						t.Errorf("settings saved during the swap: %v", err)
+						saved <- err
+					case <-time.After(100 * time.Millisecond):
+					}
+				} else {
+					select {
+					case err := <-saved:
+						if !errors.Is(err, ErrSettingsBusy) || time.Since(start) > time.Second {
+							t.Errorf("bounded save: %v after %v", err, time.Since(start))
+						}
+					case <-time.After(2 * time.Second):
+						t.Error("settings save blocked past its bound")
+					}
+				}
+				return original(staged, binary, version)
+			}
+			result, err := New(h.deps).automaticCheck(context.Background())
+			if err != nil || !result.Updated || h.read(h.binary) != "new binary bytes" {
+				t.Fatalf("result %+v, %v", result, err)
+			}
+			h.waitExit()
+			if tc.wait > time.Second {
+				if err := <-saved; err != nil {
+					t.Fatalf("save after the swap: %v", err)
+				}
+			}
+			got, err := LoadSettings(true)
+			if err != nil || got.Enabled != (tc.wait < time.Second) {
+				t.Fatalf("settings after the install: %+v, %v", got, err)
+			}
+		})
+	}
 }

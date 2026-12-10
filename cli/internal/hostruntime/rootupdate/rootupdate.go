@@ -71,9 +71,13 @@ var (
 	ErrUnsupported = errors.New("unavailable: the service does not run as root")
 	ErrNoSource    = errors.New("unavailable: this build has no official release source")
 	ErrInProgress  = errors.New("an update is already in progress")
-	ErrNotRunning  = errors.New("the updater is not running")
-	ErrRolledBack  = errors.New("the update failed its health check and the previous version was restored")
-	ErrNoRestart   = errors.New("unavailable: the service cannot restart itself")
+	// ErrSettingsBusy: a settings save waited settingsWait for an automatic install's swap to finish.
+	ErrSettingsBusy = errors.New("an update is being installed right now; run pb update settings again in a minute")
+	// errWindowClosed: automatic updates were switched off or retimed before the swap; nothing was installed.
+	errWindowClosed = errors.New("automatic updates were switched off or retimed")
+	ErrNotRunning   = errors.New("the updater is not running")
+	ErrRolledBack   = errors.New("the update failed its health check and the previous version was restored")
+	ErrNoRestart    = errors.New("unavailable: the service cannot restart itself")
 	// ErrRestoreFailed: a rollback could not put the previous version back. pending.json is kept and every later
 	// start retries the restore, so the caller must keep serving (log it), never exit on it.
 	ErrRestoreFailed = errors.New("the previous version could not be restored")
@@ -419,9 +423,13 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 	if still, err := u.windowStillDue(version); err != nil || !still {
 		return autoupdate.Result{Version: version}, err
 	}
-	outcome, err := u.apply(ctx, source, release)
+	// Checked again after the download, under settingsLock through the swap (install).
+	outcome, err := u.apply(ctx, source, release, func() (bool, error) { return u.windowStillDue(version) })
 	if errors.Is(err, ErrInProgress) {
 		return autoupdate.Result{Version: version, Deferred: true}, nil
+	}
+	if errors.Is(err, errWindowClosed) {
+		return autoupdate.Result{Version: version}, nil
 	}
 	if err != nil {
 		return autoupdate.Result{}, err
@@ -533,7 +541,7 @@ func (u *Updater) Now(ctx context.Context) (json.RawMessage, error) {
 	}
 	u.available.Store(release.Version)
 	pruneBad(release.Version)
-	outcome, err := u.apply(ctx, source, release)
+	outcome, err := u.apply(ctx, source, release, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -554,9 +562,9 @@ type candidate struct{ staged, version, sha256, source string }
 // sourceSupplied marks an update installed from a file the administrator supplied.
 const sourceSupplied = "supplied"
 
-// apply installs a signed release: stage and verify the download, then install.
-func (u *Updater) apply(ctx context.Context, source Source, release Release) (Outcome, error) {
-	return u.install(ctx, release.Version, func(binary string) (candidate, error) {
+// apply installs a signed release: stage and verify the download, then install. stillDue is install's.
+func (u *Updater) apply(ctx context.Context, source Source, release Release, stillDue func() (bool, error)) (Outcome, error) {
+	return u.install(ctx, release.Version, stillDue, func(binary string) (candidate, error) {
 		if err := validRelease(release); err != nil {
 			return candidate{}, err
 		}
@@ -588,7 +596,10 @@ func (u *Updater) requireVersion(ctx context.Context, staged, want string) error
 // install is the one install path of every update (automatic, `pb update`, a supplied build): stage via prepare
 // (nothing installed is touched before the candidate is fully verified), keep the previous binary, record pending,
 // replace the installed binary and schedule the restart. to is the version the outcome names until prepare knows it.
-func (u *Updater) install(ctx context.Context, to string, prepare func(binary string) (candidate, error)) (Outcome, error) {
+// stillDue (automatic updates only; nil for `pb update` and a supplied build) is asked once the candidate is staged,
+// under settingsLock held through the swap: an opt-out saved before it stops the install (errWindowClosed), one
+// saved after waits until the swap is done.
+func (u *Updater) install(ctx context.Context, to string, stillDue func() (bool, error), prepare func(binary string) (candidate, error)) (Outcome, error) {
 	if !u.mu.TryLock() {
 		return Outcome{}, ErrInProgress
 	}
@@ -628,6 +639,19 @@ func (u *Updater) install(ctx context.Context, to string, prepare func(binary st
 	}
 	to, source, digest = next.version, next.source, next.sha256
 	defer os.Remove(next.staged) // a no-op after the swap renamed it
+	if stillDue != nil {
+		if !lockSettings() {
+			return Outcome{}, ErrInProgress // a settings save holds it far past its few file writes: retry next check
+		}
+		defer unlockSettings()
+		still, err := stillDue()
+		if err != nil {
+			return Outcome{}, err
+		}
+		if !still {
+			return Outcome{}, errWindowClosed
+		}
+	}
 	previousDigest, previousLength, err := savePrevious(binary)
 	if err != nil {
 		return fail(fmt.Errorf("keeping the previous version: %w", err))
@@ -985,6 +1009,10 @@ func LoadSettings(automaticDefault bool) (autoupdate.Preferences, error) {
 // SaveSettings writes root/update/settings.json and anchors the maintenance window to it. Callers are paperboatd's
 // admin handlers only.
 func SaveSettings(settings autoupdate.Preferences) error {
+	if !lockSettings() {
+		return fmt.Errorf("saving the update settings: %w", ErrSettingsBusy)
+	}
+	defer unlockSettings()
 	if err := ensureStateDir(statedir.UpdateDir()); err != nil {
 		return err
 	}
@@ -1000,6 +1028,26 @@ func SaveSettings(settings autoupdate.Preferences) error {
 	}
 	return nil
 }
+
+// settingsLock orders a settings save against the end of an automatic install (recheck, then swap): the opt-out is
+// either seen by the recheck or saved after the swap. Held for file writes only, never across the download.
+var settingsLock = make(chan struct{}, 1)
+
+// settingsWait bounds every wait for settingsLock, so a settings save never hangs (a var for tests).
+var settingsWait = 30 * time.Second
+
+func lockSettings() bool {
+	timer := time.NewTimer(settingsWait)
+	defer timer.Stop()
+	select {
+	case settingsLock <- struct{}{}:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+func unlockSettings() { <-settingsLock }
 
 // anchorWindow records the window the running version was last kept through when automatic updates are switched on
 // or retimed, or when no record for this version exists, so the next window is the first one due (the time pb update
