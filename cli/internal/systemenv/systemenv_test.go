@@ -246,3 +246,61 @@ func TestInstallWithoutRecordLeavesServiceManagerAlone(t *testing.T) {
 		t.Fatalf("service manager got %v without a record", m.set)
 	}
 }
+
+// P-07: an uninstall leaves no empty ENV directory (/etc/paperboat on Linux and macOS, ~/.config/paperboat for a
+// plain user, %ProgramData%\Paperboat on Windows), and keeps one that still holds anything.
+func TestPruneDirRemovesOnlyAnEmptyDataDir(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		e := testEnv(t, goos, nil)
+		user := e
+		user.Home = filepath.Join(e.Root, "home", "alice")
+		for _, scope := range []Env{e, user} {
+			if _, err := scope.Install(map[string]string{"API_KEY": "v"}, &fakeManager{}); err != nil {
+				t.Fatalf("%s install: %v", goos, err)
+			}
+			if _, err := scope.Uninstall(&fakeManager{}); err != nil {
+				t.Fatalf("%s uninstall: %v", goos, err)
+			}
+			if _, err := os.Lstat(scope.dataDir()); !os.IsNotExist(err) {
+				t.Fatalf("%s: %s left after uninstall (%v)", goos, scope.dataDir(), err)
+			}
+			if err := scope.PruneDir(); err != nil {
+				t.Fatalf("%s prune twice: %v", goos, err)
+			}
+		}
+		kept := filepath.Join(user.dataDir(), "config.json")
+		if err := os.MkdirAll(user.dataDir(), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(kept, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := user.PruneDir(); err != nil {
+			t.Fatalf("%s prune of a used dir: %v", goos, err)
+		}
+		if _, err := os.Stat(kept); err != nil {
+			t.Fatalf("%s: prune removed a used directory: %v", goos, err)
+		}
+		// A data dir that is a link to the user's own storage is kept, whatever the target holds.
+		if goruntime.GOOS != "windows" {
+			linked := e
+			linked.Home = filepath.Join(e.Root, "home", "bob")
+			target := filepath.Join(e.Root, "elsewhere")
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(linked.dataDir()), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, linked.dataDir()); err != nil {
+				t.Fatal(err)
+			}
+			if err := linked.PruneDir(); err != nil {
+				t.Fatalf("%s prune of a linked dir: %v", goos, err)
+			}
+			if info, err := os.Lstat(linked.dataDir()); err != nil || info.Mode()&os.ModeSymlink == 0 {
+				t.Fatalf("%s: prune removed a linked data dir: %v", goos, err)
+			}
+		}
+	}
+}

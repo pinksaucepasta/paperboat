@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
@@ -125,7 +126,7 @@ func wellFormed(secret string) bool {
 	if !ok || len(body) != base64.RawURLEncoding.EncodedLen(secretBytes) {
 		return false
 	}
-	_, err := base64.RawURLEncoding.DecodeString(body)
+	_, err := base64url.Decode(body)
 	return err == nil
 }
 

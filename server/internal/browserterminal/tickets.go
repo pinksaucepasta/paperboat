@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 var ErrTicketInvalid = errors.New("browser terminal ticket is invalid or expired")
@@ -167,7 +168,7 @@ func (s TicketStore) ResumeEdge(ctx context.Context, value, origin, attachmentID
 }
 
 func ticketHash(value string) ([sha256.Size]byte, bool) {
-	secret, err := base64.RawURLEncoding.Strict().DecodeString(value)
+	secret, err := base64url.Decode(value)
 	if err != nil || len(secret) != 32 || base64.RawURLEncoding.EncodeToString(secret) != value {
 		return [sha256.Size]byte{}, false
 	}
@@ -264,7 +265,7 @@ func (t Ticket) validResource() bool {
 func (t Ticket) terminalLess() bool { return t.Role == RoleInspector || t.Role == RoleRecording }
 
 func validPublicKeySHA256(value string) bool {
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(value)
+	decoded, err := base64url.Decode(value)
 	return err == nil && len(decoded) == sha256.Size && base64.RawURLEncoding.EncodeToString(decoded) == value
 }
 

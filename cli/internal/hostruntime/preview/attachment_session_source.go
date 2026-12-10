@@ -11,6 +11,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"net"
 	"net/url"
@@ -24,6 +26,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -363,7 +366,7 @@ func (s *MachineAttachmentSessionSource) AcquirePrivateAccessCarrier(ctx context
 	if s == nil || ctx == nil || admission.AccountID == "" || admission.MachineID == "" || admission.TunnelID == "" || admission.CarrierConnectorID == "" || admission.CarrierSessionID == "" || admission.ProcessGeneration == 0 || admission.ConfigGeneration == 0 || admission.EdgeNodeID == "" || admission.EdgeProcessEpoch == "" || len(admission.EdgeEndpoints) == 0 || !admission.ExpiresAt.After(s.clock().UTC()) {
 		return AttachmentSession{}, ErrMachineAttachmentSessionInvalid
 	}
-	publicKey, decodeErr := base64.RawURLEncoding.Strict().DecodeString(admission.AccessorPublicKey)
+	publicKey, decodeErr := base64url.Decode(admission.AccessorPublicKey)
 	thumbprint, thumbErr := connectorprotocol.IdentityThumbprint(publicKey)
 	if decodeErr != nil || thumbErr != nil || thumbprint != admission.AccessorThumbprint {
 		return AttachmentSession{}, ErrMachineAttachmentSessionInvalid
@@ -521,7 +524,15 @@ func (s *MachineAttachmentSessionSource) endpointConfigsValues(edgeEndpoints []s
 	var result connector.NetworkDialerConfig
 	var hasHTTP2, hasHTTP3 bool
 	seen := make(map[connector.Transport]struct{}, 2)
+	tunnelURL := ""
 	for _, raw := range edgeEndpoints {
+		if tunnel, err := edgeTunnelEndpoint(raw); tunnel {
+			if err != nil || tunnelURL != "" {
+				return connector.NetworkDialerConfig{}, false, false, fmt.Errorf("%w: invalid or duplicate tunnel endpoint", ErrMachineAttachmentSessionInvalid)
+			}
+			tunnelURL = raw
+			continue
+		}
 		scheme, address, serverName, err := normalizeCarrierEndpoint(raw)
 		if err != nil {
 			return connector.NetworkDialerConfig{}, false, false, fmt.Errorf("%w: edge endpoint: %w", ErrMachineAttachmentSessionInvalid, err)
@@ -555,6 +566,9 @@ func (s *MachineAttachmentSessionSource) endpointConfigsValues(edgeEndpoints []s
 		} else {
 			result.TCPMux, hasHTTP2 = endpoint, true
 		}
+	}
+	if tunnelURL != "" && hasHTTP2 { // the tunnel carries the HTTP/2 carrier: same pinned TLS config as result.TCPMux
+		result.Tunnel = carriertunnel.DialConfig{URL: tunnelURL, Proxy: httptransport.ProxyFunc(httptransport.DefaultProxySource())}
 	}
 	return result, hasHTTP2, hasHTTP3, nil
 }

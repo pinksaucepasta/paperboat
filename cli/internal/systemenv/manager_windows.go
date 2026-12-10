@@ -70,6 +70,26 @@ func (m machineEnvironment) Set(ctx context.Context, values map[string]string) e
 	return errors.Join(failures...)
 }
 
+// UnsetMatching deletes each name only while its value still has the SHA-256 we stored: a value an
+// administrator changed after we set it is theirs and stays.
+func (m machineEnvironment) UnsetMatching(ctx context.Context, hashes map[string]string) error {
+	if err := budgetSpent(ctx); err != nil {
+		return err
+	}
+	key, err := registry.OpenKey(m.root, m.path, registry.QUERY_VALUE)
+	if err != nil {
+		return err
+	}
+	var names []string
+	for _, name := range sortedNames(hashes) {
+		if current, _, err := key.GetStringValue(name); err == nil && valueHash(current) == hashes[name] {
+			names = append(names, name)
+		}
+	}
+	key.Close()
+	return m.Unset(ctx, names)
+}
+
 func (m machineEnvironment) Unset(ctx context.Context, names []string) error {
 	if err := budgetSpent(ctx); err != nil {
 		return err

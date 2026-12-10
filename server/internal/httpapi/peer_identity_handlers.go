@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	wire "github.com/pinksaucepasta/paperboat/shared/peeridentity"
 	"log/slog"
 	"net/http"
@@ -343,7 +344,7 @@ func endpointRole(value string) wire.Role {
 }
 
 func decodeCanonicalBase64URL(value string) ([]byte, error) {
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(value)
+	decoded, err := base64url.Decode(value)
 	if err != nil || base64.RawURLEncoding.EncodeToString(decoded) != value {
 		return nil, errors.New("invalid base64url")
 	}

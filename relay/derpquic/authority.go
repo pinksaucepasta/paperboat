@@ -15,6 +15,7 @@ import (
 
 	"go4.org/mem"
 
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=relay-grant-key-custody
@@ -81,7 +82,7 @@ type Verifier struct {
 
 func ParseKey(s string) (key.NodePublic, error) {
 	var k key.NodePublic
-	b, e := base64.RawURLEncoding.Strict().DecodeString(s)
+	b, e := base64url.Decode(s)
 	if e != nil || len(b) != 32 || base64.RawURLEncoding.EncodeToString(b) != s {
 		return k, ErrAdmission
 	}
@@ -103,9 +104,9 @@ func verifyGrantClaims(token string, keys map[string]ed25519.PublicKey, now time
 	if len(token) > peernetwork.MaxGrantBytes || len(parts) != 3 {
 		return g, ErrAdmission
 	}
-	h, e1 := base64.RawURLEncoding.Strict().DecodeString(parts[0])
-	b, e2 := base64.RawURLEncoding.Strict().DecodeString(parts[1])
-	sig, e3 := base64.RawURLEncoding.Strict().DecodeString(parts[2])
+	h, e1 := base64url.Decode(parts[0])
+	b, e2 := base64url.Decode(parts[1])
+	sig, e3 := base64url.Decode(parts[2])
 	var header struct {
 		Algorithm string `json:"alg"`
 		Type      string `json:"typ"`
@@ -138,7 +139,7 @@ func (v Verifier) Verify(token string, state tls.ConnectionState, now time.Time)
 		return Grant{}, err
 	}
 	leaf := state.PeerCertificates[0]
-	quicPublic, _ := base64.RawURLEncoding.Strict().DecodeString(g.QUICPublicKey)
+	quicPublic, _ := base64url.Decode(g.QUICPublicKey)
 	presented, isEd25519 := leaf.PublicKey.(ed25519.PublicKey)
 	// Each refusal names its check (never the grant's content) for the relay log.
 	switch {

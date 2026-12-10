@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 
 func TestSignatureIsHMACOfTimestampAndBody(t *testing.T) {
@@ -66,11 +68,32 @@ func TestInputValidation(t *testing.T) {
 
 func TestObjectKeysAreStableAndEncodedLikeTheSignature(t *testing.T) {
 	at := time.Date(2026, 10, 23, 9, 0, 0, 0, time.UTC)
-	if k := objectKey("/logs/", "team:acme", at, 10, 42); k != "logs/team-acme/2026/10/23/10-42.ndjson.gz" {
+	if k := objectKey("/logs/", "team:acme", logAudit, at, 10, 42); k != "logs/team-acme/2026/10/23/10-42.ndjson.gz" {
 		t.Fatalf("key = %s", k)
+	}
+	if k := objectKey("", "team:acme", logFlow, at, 7, 9); k != "team-acme/flows/2026/10/23/7-9.ndjson.gz" {
+		t.Fatalf("flow key = %s", k)
 	}
 	u, err := objectURL("https://s3.example.test/", "audit", "a b/c.ndjson.gz")
 	if err != nil || !strings.HasSuffix(u.String(), "/audit/a%20b/c.ndjson.gz") {
 		t.Fatalf("url = %v err=%v", u, err)
+	}
+}
+
+func TestAuditLinesNameTheirLogAndBatchesStopAtTheByteLimit(t *testing.T) {
+	if got := string(auditLine([]byte(`{"id":"1","action":"team.x"}`))); got != `{"log":"audit","id":"1","action":"team.x"}` {
+		t.Fatalf("audit line = %s", got)
+	}
+	s := &Service{cfg: config.Business{AuditStreamBatchBytes: 10}}
+	body, first, last := s.batch([]batchLine{{[]byte("aaaa"), 3}, {[]byte("bbbb"), 5}, {[]byte("cccc"), 8}})
+	if string(body) != "aaaa\nbbbb\n" || first != 3 || last != 5 {
+		t.Fatalf("batch = %q %d-%d", body, first, last)
+	}
+	// One line larger than the limit still goes out alone, so a cursor never sticks.
+	if body, first, last = s.batch([]batchLine{{[]byte("0123456789abc"), 4}}); string(body) != "0123456789abc\n" || first != 4 || last != 4 {
+		t.Fatalf("oversized batch = %q %d-%d", body, first, last)
+	}
+	if body, _, _ = s.batch(nil); body != nil {
+		t.Fatal("empty batch has a body")
 	}
 }

@@ -114,6 +114,9 @@ type Status struct {
 	// InstallRequired: connected, but the GitHub App is not installed on this account, so nothing can be
 	// listed or created there. Connecting again installs it.
 	InstallRequired bool `json:"install_required"`
+	// ReconnectRequired: connected, but GitHub refuses the stored credential (the account was suspended or deleted, or
+	// the grant was revoked on GitHub), so nothing syncs through it. Connecting again, as any account, replaces it.
+	ReconnectRequired bool `json:"reconnect_required"`
 }
 
 func (s Status) normalized() Status {
@@ -173,6 +176,12 @@ func (s *Service) DefaultCallbackURL() string {
 }
 
 func (s *Service) OAuthAuthorizeURL(state, redirectURI string) (string, error) {
+	return s.oauthAuthorizeURL(state, redirectURI, false)
+}
+
+// oauthAuthorizeURL with selectAccount asks GitHub for its account picker (prompt=select_account), so a person signed
+// in to several GitHub accounts, or switching away from a dead one, chooses which account to connect.
+func (s *Service) oauthAuthorizeURL(state, redirectURI string, selectAccount bool) (string, error) {
 	if strings.TrimSpace(s.cfg.Secrets.GitHubClientID) == "" {
 		return "", ErrClientNotConfigured
 	}
@@ -190,13 +199,21 @@ func (s *Service) OAuthAuthorizeURL(state, redirectURI string) (string, error) {
 	if scopes := s.requiredOAuthScopes(); len(scopes) > 0 {
 		q.Set("scope", strings.Join(scopes, " "))
 	}
+	if selectAccount {
+		q.Set("prompt", "select_account")
+	}
 	u.RawQuery = q.Encode()
 	return u.String(), nil
 }
 
 // ConnectURL is where "Connect GitHub" sends the person: GitHub's authorization or, once connected without the
 // App on their account, the App's installation page (which authorizes in the same step and returns the state).
-func (s *Service) ConnectURL(ctx context.Context, userID, state, redirectURI string) (string, error) {
+// switchAccount ("Switch account", or reconnecting a connection GitHub refuses) always authorizes with GitHub's
+// account picker: the App installation page would act for the account already linked.
+func (s *Service) ConnectURL(ctx context.Context, userID, state, redirectURI string, switchAccount bool) (string, error) {
+	if switchAccount {
+		return s.oauthAuthorizeURL(state, redirectURI, true)
+	}
 	status, err := s.Status(ctx, userID)
 	if err != nil {
 		// A broken token is repaired by authorizing again, so only a known missing installation changes the page.
@@ -355,6 +372,8 @@ func (s *Service) Status(ctx context.Context, userID string) (Status, error) {
 	status.MissingScopes = missingScopes(connection.Scopes, s.requiredOAuthScopes())
 	if err := s.requireApp(ctx, token, status.Login); errors.Is(err, ErrAppNotInstalled) {
 		status.InstallRequired = true
+	} else if credentialRefused(err) {
+		status.ReconnectRequired = true
 	} else if err != nil {
 		// GitHub being unreachable must not hide the connection; listing repositories reports it.
 		supportreport.ObserveFromContext(ctx, "paperboat-server", "provider_github", "provider_call", "github_connection_unavailable", err)
@@ -926,6 +945,18 @@ func (e APIError) DiagnosticStatus() int { return e.StatusCode }
 
 func (e APIError) Unwrap() error { return e.Cause }
 
+// credentialRefused: GitHub refuses the stored user token itself: 401 (bad credentials: revoked grant, deleted
+// account), or a 403 that says the account is suspended. Other 403s (an org's SSO or IP policy, a secondary rate
+// limit go-github did not recognize, a proxy) are not the connection's fault, so they never ask for a reconnect.
+func credentialRefused(err error) bool {
+	var apiErr APIError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	return apiErr.StatusCode == http.StatusUnauthorized ||
+		apiErr.StatusCode == http.StatusForbidden && strings.Contains(strings.ToLower(apiErr.Message), "suspend")
+}
+
 func (e APIError) OAuthCredentialRejected() bool {
 	if e.StatusCode != http.StatusBadRequest && e.StatusCode != http.StatusUnauthorized {
 		return false
@@ -974,9 +1005,14 @@ type FakeClient struct {
 	CreateErr   error
 	// NotInstalled: the App is missing from the account.
 	NotInstalled bool
+	// InstalledErr is what GitHub answers the installation check with (e.g. 403 for a suspended account).
+	InstalledErr error
 }
 
 func (f *FakeClient) AppInstalled(context.Context, string, string) (bool, error) {
+	if f.InstalledErr != nil {
+		return false, f.InstalledErr
+	}
 	return !f.NotInstalled, nil
 }
 

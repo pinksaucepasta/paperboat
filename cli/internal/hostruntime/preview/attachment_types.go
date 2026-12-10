@@ -162,7 +162,14 @@ func (a CarrierAdmission) Validate(now time.Time) error {
 	if len(a.EdgeEndpoints) == 0 || len(a.EdgeEndpoints) > 8 {
 		return fmt.Errorf("%w: invalid admission edge endpoints", ErrAttachmentBinding)
 	}
+	tunnels := 0
 	for _, endpoint := range a.EdgeEndpoints {
+		if tunnel, err := edgeTunnelEndpoint(endpoint); tunnel {
+			if tunnels++; err != nil || tunnels > 1 {
+				return fmt.Errorf("%w: invalid or duplicate edge carrier tunnel endpoint", ErrAttachmentBinding)
+			}
+			continue
+		}
 		if err := validateAttachmentEndpoint(endpoint, true); err != nil {
 			return err
 		}

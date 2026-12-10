@@ -104,6 +104,10 @@ func machineSetup(service *usermachines.Service) http.HandlerFunc {
 		case writePlanLimitReached(w, r, err):
 		case errors.As(err, &full):
 			writeErrorDetails(w, r, http.StatusConflict, "recipe_full", "Recipe "+full.Name+" has reached its max_machines. A machine leaves the recipe when it is removed; to allow more, raise max_machines and run pb recipe update.", map[string]any{"recipe": full.Name, "max_machines": full.Max})
+		case errors.Is(err, usermachines.ErrRecipeSessionUsed):
+			writeError(w, r, http.StatusConflict, "recipe_session_used", "This recipe session already set up another machine; run the recipe install again to start a new one.")
+		case errors.Is(err, usermachines.ErrRecipeMachineExists):
+			writeError(w, r, http.StatusConflict, "recipe_machine_exists", "This machine is already registered in Paperboat; a recipe install only adds new machines. Run `pb uninstall`, then the recipe install again.")
 		case errors.Is(err, usermachines.ErrRecipeUnavailable):
 			writeError(w, r, http.StatusUnauthorized, "recipe_invalid", "This recipe token is not valid: the recipe was revoked or the token was mistyped.")
 		case errors.Is(err, usermachines.ErrInvalidSetup):
@@ -352,10 +356,10 @@ func readMachineListQuery(w http.ResponseWriter, r *http.Request) (usermachines.
 		writeError(w, r, 400, "invalid_inventory_query", "Use one valid limit (1–200), an offset or a cursor, and supported inventory filters.")
 		return usermachines.InventoryOptions{}, false
 	}
-	if len(values["platform"]) > 1 || len(values["tag"]) > 1 {
+	if len(values["platform"]) > 1 || len(values["tag"]) > 1 || len(values["source"]) > 1 {
 		return bad()
 	}
-	query, after, ok := readKeysetInventoryQuery(w, r, []string{"online", "offline", "pending"}, "platform", "tag")
+	query, after, ok := readKeysetInventoryQuery(w, r, []string{"online", "offline", "pending"}, "platform", "tag", "source")
 	if !ok {
 		return usermachines.InventoryOptions{}, false
 	}
@@ -369,6 +373,12 @@ func readMachineListQuery(w http.ResponseWriter, r *http.Request) (usermachines.
 		opts.Platform = platform
 	case "macos":
 		opts.Platform = "darwin"
+	default:
+		return bad()
+	}
+	switch source := values.Get("source"); source {
+	case "", "recipe", "direct":
+		opts.Source = source
 	default:
 		return bad()
 	}

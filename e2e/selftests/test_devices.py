@@ -180,9 +180,26 @@ class StaticPool(unittest.TestCase):
                 with mock.patch.object(pool, 'lease_left', lambda name, now=None: None):
                     pool.require_lease(mock.Mock(**{'run.return_value.stdout': ''}), 'az-2', 60)
 
+    def test_reboot_hosts_are_only_for_a_reboot_cell_and_only_its_hosts(self):
+        self.path.write_text(self.OWN + 'az-r1 az-r1 linux reboot\naz-w1 az-w1 windows reboot\n')
+        board = self.BOARD + 'az-r1 up FREE\naz-w1 up FREE\nwinpool-2 up FREE\n'
+        with mock.patch.object(pool, 'run_tool', side_effect=lambda *a, **k: Done(stdout=board)):
+            with mock.patch.dict(os.environ, {'E2E_REBOOT_HOSTS': ''}):  # any other cell leaves them alone
+                self.assertNotIn('az-r1', pool.candidates('linuxpool', 60, {}))
+                self.assertEqual(pool.candidates('winpool', 60, {}), ['winpool-2'])
+            with mock.patch.dict(os.environ, {'E2E_REBOOT_HOSTS': '1'}):
+                self.assertEqual(pool.reboot_hosts(), ['az-r1', 'az-w1'])
+                self.assertEqual(pool.candidates('linuxpool', 60, {}), ['az-r1'])  # no pool runner, no other static host
+                self.assertEqual(pool.candidates('winpool', 60, {}), ['az-w1'])
+                self.assertEqual(pool.candidates('macpool', 60, {}), ['az-mac', 'macpool-5'])  # no reboot Mac: as usual
+                paid = mock.Mock(take=mock.Mock(side_effect=AssertionError('a paid VM does not survive a reboot')))
+                with mock.patch.object(pool, 'try_claim', return_value=None), mock.patch.object(pool.time, 'sleep'):
+                    with self.assertRaisesRegex(V.SetupError, 'no usable winpool runner'):
+                        pool.claim_prepared('winpool', 60, 'p', lambda name: name, wait=0, on_demand=paid)
+
     def test_a_line_that_cannot_be_read_is_setup_error_without_quoting_it(self):
         for line in ('pbvm1 pbvm1', 'pbvm1 pbvm1 debian', 'linuxpool-3 x linux', 'a -oProxyCommand=x linux',
-                     'a b;c linux', 'a b linux extra', 'x y linux\nx z linux'):
+                     'a b;c linux', 'a b linux extra', 'a b linux reboot extra', 'x y linux\nx z linux'):
             self.path.write_text(line + '\n')
             with self.assertRaises(V.SetupError) as caught:
                 pool.static_hosts()
@@ -310,7 +327,7 @@ class DestructiveGuard(unittest.TestCase):
                 device = driver('x', platform, host)
                 killed = []
                 device._procs = [mock.Mock(kill=lambda: killed.append(1))]
-                device._offline = ['system paperboat-hostd.service']
+                device._offline = ['system paperboatd.service']
                 if hasattr(device, 'created'):
                     device.created = True
                 for method in guard.DESTRUCTIVE:
@@ -700,14 +717,14 @@ class ComingOnline(unittest.TestCase):
             def run(self, command, timeout=60, input=None):
                 if 'list-units' in command:
                     Host.asked += 1
-                    return base.Result(0, 'system paperboat-hostd.service\n' if Host.asked >= active_after else '', '')
+                    return base.Result(0, 'system paperboatd.service\n' if Host.asked >= active_after else '', '')
                 if 'systemctl start' in command and 'status' not in command:
-                    return base.Result(start_code, '', 'Job for paperboat-hostd.service failed')
+                    return base.Result(start_code, '', 'Job for paperboatd.service failed')
                 return base.Result(0, 'unit journal line', '')
         device = LinuxDevice('machine-fake', 'linux', Host())
         device.problems = []
         device.record_problem = lambda what, text: device.problems.append(text)
-        device._offline = ['system paperboat-hostd.service']
+        device._offline = ['system paperboatd.service']
         return device
 
     def test_a_failed_start_is_recorded_even_when_the_service_comes_back(self):

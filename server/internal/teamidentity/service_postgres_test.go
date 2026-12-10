@@ -19,16 +19,25 @@ type fakeWorkOS struct {
 	state OrganizationState
 	orgs  int
 	org   string // teams.workos_organization_id is unique across the database: one per test run
+	links int    // portal links generated
+	// onCreate runs inside CreateOrganization (a change made while the provider call is in flight)
+	onCreate func()
 }
 
 func (f *fakeWorkOS) CreateOrganization(context.Context, string, string, string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.orgs++
+	if f.onCreate != nil {
+		f.onCreate()
+	}
 	return f.org, nil
 }
 func (f *fakeWorkOS) DeleteOrganization(context.Context, string) error { return nil }
 func (f *fakeWorkOS) PortalLink(_ context.Context, org, intent, _ string) (string, error) {
+	f.mu.Lock()
+	f.links++
+	f.mu.Unlock()
 	return "https://setup.example.test/" + org + "/" + intent, nil
 }
 func (f *fakeWorkOS) Events(context.Context, string, int) ([]Event, string, error) {
@@ -156,6 +165,28 @@ func TestPostgresTeamSSOAndDirectorySync(t *testing.T) {
 	}
 	if role, _ := heldInvitation(); role != "billing" {
 		t.Fatalf("bob held invitation role after mapping = %s", role)
+	}
+	// Every changed group mapping is its own audit event naming the group and role; an unchanged one is not,
+	// and owner can never be mapped.
+	if _, err = s.UpdateDirectory(ctx, owner, team, DirectorySettings{GroupRoles: map[string]string{"g_fin": "billing", "g_admins": ""}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.UpdateDirectory(ctx, owner, team, DirectorySettings{GroupRoles: map[string]string{"g_fin": "owner"}}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("owner mapping err=%v", err)
+	}
+	groupEvents := func(group, role string) int {
+		t.Helper()
+		var n int
+		if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='team.directory_group_role' AND actor_user_id=$2 AND metadata->>'group_id'=$3 AND metadata->>'role'=$4`, team, owner, group, role).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if a, f, r := groupEvents("g_admins", "admin"), groupEvents("g_fin", "billing"), groupEvents("g_admins", ""); a != 1 || f != 1 || r != 1 {
+		t.Fatalf("group role audit admins=%d fin=%d removed=%d", a, f, r)
+	}
+	if _, err = s.UpdateDirectory(ctx, owner, team, DirectorySettings{GroupRoles: map[string]string{"g_admins": "admin"}}); err != nil {
+		t.Fatal(err)
 	}
 	if len(seats.calls) != 1 || seats.calls[0] != 3 {
 		t.Fatalf("seat purchases = %v", seats.calls)
@@ -352,4 +383,60 @@ func TestPostgresAddonGatesSSOAndDirectorySync(t *testing.T) {
 	// A lapsed plan takes the paid add-on with it.
 	exec(`UPDATE paperboat.billing_workspaces SET addon_until=NULL,state='canceled' WHERE team_id=$1`, team)
 	expect("plan canceled", "sso", ErrNeedsSSOAddon)
+}
+
+// CreateOrganization can return an existing organization (same external id, see
+// TestCreateOrganizationAdoptsExactExternalID). One that another team is linked to, deleted teams
+// included, is never linked again: no portal link, the team stays unlinked.
+func TestPostgresPortalLinkNeverLinksAnotherTeamsOrganization(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	x := fmt.Sprint(time.Now().UnixNano())
+	owner, team, other, deleted := "taken_owner_"+x, "taken-"+x, "holder-"+x, "deleted-"+x
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status,email_verified) VALUES($1,$1,'owner@taken.test','active',true)`, owner)
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Taken team')`, team, owner)
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,display_name,workos_organization_id) VALUES($1,$2,1,'Holder','org_held_'||$3)`, other, owner, x)
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,display_name,workos_organization_id,deleted_at) VALUES($1,$2,1,'Deleted','org_gone_'||$3,now())`, deleted, owner, x)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, owner)
+	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,quantity,addon,period_start,period_end) VALUES('team:'||$1,$1,'active',2,'sso_scim',now()-interval '1 day',now()+interval '30 days')`, team)
+	linked := func() string {
+		t.Helper()
+		var org *string
+		if err := store.SQL().QueryRowContext(ctx, `SELECT workos_organization_id FROM paperboat.teams WHERE team_id=$1`, team).Scan(&org); err != nil {
+			t.Fatal(err)
+		}
+		if org == nil {
+			return ""
+		}
+		return *org
+	}
+	for _, held := range []string{"org_held_" + x, "org_gone_" + x} {
+		fake := &fakeWorkOS{org: held}
+		s := New(store, fake, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{})
+		if link, err := s.PortalLink(ctx, owner, team, "sso"); !errors.Is(err, ErrOrganizationTaken) || link != "" || fake.links != 0 {
+			t.Fatalf("%s: link=%q links=%d err=%v, want ErrOrganizationTaken", held, link, fake.links, err)
+		}
+		if got := linked(); got != "" {
+			t.Fatalf("%s: team linked to %q", held, got)
+		}
+	}
+	// A team deleted while the organization was being created is not linked and gets no link.
+	gone := &fakeWorkOS{org: "org_late_" + x, onCreate: func() { exec(`UPDATE paperboat.teams SET deleted_at=now() WHERE team_id=$1`, team) }}
+	s := New(store, gone, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{})
+	if link, err := s.PortalLink(ctx, owner, team, "sso"); !errors.Is(err, ErrNotFound) || link != "" || gone.links != 0 || linked() != "" {
+		t.Fatalf("deleted meanwhile: link=%q links=%d err=%v linked=%q", link, gone.links, err, linked())
+	}
+	exec(`UPDATE paperboat.teams SET deleted_at=NULL WHERE team_id=$1`, team)
+	// A fresh organization still links and opens the portal.
+	fake := &fakeWorkOS{org: "org_fresh_" + x}
+	s = New(store, fake, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{})
+	if link, err := s.PortalLink(ctx, owner, team, "sso"); err != nil || link == "" || linked() != "org_fresh_"+x {
+		t.Fatalf("fresh org: link=%q err=%v linked=%q", link, err, linked())
+	}
 }

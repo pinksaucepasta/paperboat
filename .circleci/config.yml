@@ -73,7 +73,7 @@ workflows:
   setup:
     when:
       or:
-        - matches: {pattern: "^(main|ci/.*)$", value: << pipeline.git.branch >>}
+        - matches: {pattern: "^(main|batch/.*|ci/.*)$", value: << pipeline.git.branch >>}
         - not:
             equal: ["", << pipeline.parameters.module >>]
     jobs:

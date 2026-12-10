@@ -21,6 +21,10 @@ func TestSnapshotFromWinINET(t *testing.T) {
 		{name: "invalid port is ignored", enabled: true, server: "p.example.test:x"},
 		{name: "remote PAC without proxy refuses", pac: "http://wpad.example.test/proxy.pac", pacOnly: true},
 		{name: "loopback PAC is ours", pac: "http://127.0.0.1:17391/proxy.pac"},
+		{name: "another loopback PAC is the user's (a company's local proxy agent)", pac: "http://127.0.0.1:8899/proxy.pac", pacOnly: true},
+		{name: "our port with another path is the user's", pac: "http://127.0.0.1:17391/other.pac", pacOnly: true},
+		{name: "our URL with userinfo is the user's", pac: "http://user@127.0.0.1:17391/proxy.pac", pacOnly: true},
+		{name: "our URL with a query is the user's", pac: "http://127.0.0.1:17391/proxy.pac?x=1", pacOnly: true},
 		{name: "explicit proxy beats PAC", enabled: true, server: "p.example.test:1", pac: "http://wpad.example.test/proxy.pac", http: "http://p.example.test:1", https: "http://p.example.test:1"},
 	}
 	for _, c := range cases {

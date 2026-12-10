@@ -1,12 +1,9 @@
 package hostinstall
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
-	"io"
+	"fmt"
 	"io/fs"
 	"os"
 	"reflect"
@@ -14,7 +11,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/diskspace"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
 
 // ErrLegacyCarrierRunning is a refusal to perform the first independent
@@ -33,6 +30,20 @@ var ErrNoPendingInstallation = errors.New("the installation already committed, s
 // does not say the previous version is back: a restore step may have failed too (RestoredNotReady).
 var ErrUpdateNotReady = errors.New("the new version did not become ready")
 
+// InstallRecordUnreadableError is an uninstall refused before it changed anything: the install record exists but
+// could not be read or trusted, and it names the login user whose processes and home files uninstall must clean up.
+type InstallRecordUnreadableError struct {
+	Path string
+	Err  error  // not unwrapped: the step is reading, and the remedy is this error's own text
+	sudo string // "sudo " outside user mode, for the commands in the remedy
+}
+
+func (e *InstallRecordUnreadableError) Error() string {
+	return fmt.Sprintf("the install record %s cannot be read (%v), so uninstall removed nothing. If this machine's "+
+		"Paperboat no longer works, remove the record with `%srm -f %s` and run `%spb uninstall` again; files "+
+		"Paperboat made in the login user's home then stay", e.Path, e.Err, e.sudo, e.Path, e.sudo)
+}
+
 // UpdateNotReadyError is ErrUpdateNotReady with the step that failed, as the privileged step reported it
 // ("pb: cause: ..."), so the caller can show it where the step's own output is not visible (--json, an SSH log).
 type UpdateNotReadyError struct{ Step string }
@@ -48,38 +59,11 @@ func (e *UpdateNotReadyError) Error() string {
 	return restored + failedStepMarker + e.Step
 }
 
-// NotReadyFromMessage reads the step back out of an Error() text that crossed a boundary which wrapped it
-// (the Windows elevation bridge prefixes "elevated Windows operation failed (update_not_ready): ").
-func NotReadyFromMessage(message string) *UpdateNotReadyError {
-	_, step, _ := strings.Cut(message, failedStepMarker)
-	return &UpdateNotReadyError{Step: strings.TrimSpace(step)}
-}
-
 func (e *UpdateNotReadyError) Is(target error) bool { return target == ErrUpdateNotReady }
 
 // RestoredNotReady reports a not-ready install whose previous version is back: every restore step finished.
 func RestoredNotReady(err error) bool {
 	return errors.Is(err, ErrUpdateNotReady) && !errors.Is(err, service.ErrLifecycleRollbackIncomplete)
-}
-
-// UpdateNotReady is the rollback of a new version that failed validation; cause is the failed step.
-func UpdateNotReady(cause error) error {
-	return hostInstallFailure("the new version did not become ready; restoring the previous version", ErrUpdateNotReady, cause)
-}
-
-// notReadyIfRolledBack names a replacement whose candidate failed after the services were replaced and whose previous
-// version was then restored (Unix does the same in install_unix.go). A rollback that did not finish keeps its own error,
-// because the previous version is then not known to be running; a full disk keeps its own message.
-func notReadyIfRolledBack(err error, candidateFailed, recovered bool) error {
-	if err == nil || !candidateFailed || !recovered || diskFull(err) {
-		return err
-	}
-	return UpdateNotReady(err)
-}
-
-// diskFull reports a write that failed because the disk or the user's quota is full.
-func diskFull(err error) bool {
-	return diskspace.IsFull(err)
 }
 
 // installFailure keeps diagnostics available to the existing final caller while
@@ -102,53 +86,6 @@ func hostInstallFailure(message string, causes ...error) error {
 		return nil
 	}
 	return &installFailure{message: message, causes: retained}
-}
-
-func decodeInstallJSON(reader io.Reader, target any, maximum int64) error {
-	if reader == nil {
-		return ErrInvalidRequest
-	}
-	body, err := io.ReadAll(io.LimitReader(reader, maximum+1))
-	if err != nil {
-		return hostInstallFailure("reading the installation request failed", ErrInvalidRequest, err)
-	}
-	if int64(len(body)) > maximum {
-		return hostInstallFailure("installation request exceeds its size limit", ErrInvalidRequest)
-	}
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		return hostInstallFailure("decoding the installation request failed", ErrInvalidRequest, err)
-	}
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		if err == nil {
-			return hostInstallFailure("installation request contains multiple values", ErrInvalidRequest)
-		}
-		return hostInstallFailure("finishing the installation request failed", ErrInvalidRequest, err)
-	}
-	return nil
-}
-
-func readInstallFile(path string, maximum int64) (body []byte, resultErr error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, hostInstallFailure("opening installation state failed", err)
-	}
-	defer func() {
-		resultErr = withCleanup("reading or closing installation state failed", resultErr, file.Close())
-		if resultErr != nil {
-			body = nil
-		}
-	}()
-	body, err = io.ReadAll(io.LimitReader(file, maximum+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(body)) > maximum {
-		return nil, ErrInvalidRequest
-	}
-	return body, nil
 }
 
 // A missing object authorizes recovery only when the complete bounded cause
@@ -302,20 +239,6 @@ func failureDetail(err error, depth int, budget *int) string {
 	return prefix + ": " + below
 }
 
-// withCleanup attaches cleanup failures to a primary result without
-// relabeling it. A successful cleanup returns the primary error unchanged;
-// when both fail, the primary stays first so its message is presented.
-func withCleanup(message string, primary error, cleanups ...error) error {
-	cleanup := hostInstallFailure(message, cleanups...)
-	if cleanup == nil {
-		return primary
-	}
-	if primary == nil {
-		return cleanup
-	}
-	return errors.Join(primary, cleanup)
-}
-
 // SuppliedExecutableError names why a binary offered to `pb install` is
 // refused and what to do about it. It is an invalid-request failure.
 type SuppliedExecutableError struct{ Path, Reason, Fix string }
@@ -324,23 +247,3 @@ func (e *SuppliedExecutableError) Error() string {
 	return "the executable " + e.Path + " " + e.Reason + "; " + e.Fix + ", then run `pb install` again"
 }
 func (e *SuppliedExecutableError) Is(target error) bool { return target == ErrInvalidRequest }
-
-var errCandidateReportTooLarge = errors.New("the new version's report is too large")
-
-var errReportTrailing = errors.New("the report holds more than one value")
-
-// decodeBounded decodes the one JSON value in body, which must fit maximum bytes, ignoring unknown fields: the
-// value is another build's output. A value cut at the limit or followed by anything else is refused.
-func decodeBounded(body []byte, maximum int, target any) error {
-	if len(body) > maximum {
-		return errCandidateReportTooLarge
-	}
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	if err := decoder.Decode(target); err != nil {
-		return err
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return errReportTrailing
-	}
-	return nil
-}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"sort"
 	"sync"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/shared/backoff"
+	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
@@ -30,6 +33,7 @@ const batchInterval = 5 * time.Minute
 
 type Sink interface {
 	ReportNativeUsage(context.Context, []api.NativeUsageReport, int64, int64, bool) error
+	ReportNativeFlows(context.Context, nativeflow.Batch) (nativeflow.Receipt, error)
 }
 type counter struct {
 	Report api.NativeUsageReport `json:"report"`
@@ -56,10 +60,22 @@ type Recorder struct {
 	// successful report, sent at reported.
 	revision, delivered uint64
 	reported            time.Time
+	// usageRetryAt is when the periodic flush may try again after usageFailures failed reports in a row.
+	usageRetryAt  time.Time
+	usageFailures int
 	// ids memoizes key for the current minute: add runs on every metered read and write, and key
 	// encodes and hashes the counter's identity. Cleared when the minute changes, so it stays small.
 	ids       map[counterIdentity]string
 	idsMinute time.Time
+	flows     flowTable
+	// The flow log's own state file; flowsSent is when an upload last got through, flowsFailing whether the last
+	// one failed (logged once), flowsSaved the bytes last written. Only the flush loop (then Close) uses the last three.
+	flowsPath     string
+	flowsSent     time.Time
+	flowsRetryAt  time.Time
+	flowsFailures int
+	flowsFailing  bool
+	flowsSaved    []byte
 }
 
 type counterIdentity struct {
@@ -72,7 +88,7 @@ func Open(path string, sink Sink, observeError func(error)) (*Recorder, error) {
 	if sink == nil || path == "" {
 		return nil, errors.New("invalid bandwidth recorder")
 	}
-	r := &Recorder{path: path, sink: sink, observeError: observeError, state: State{Counters: map[string]counter{}}, done: make(chan struct{}), flushPermit: make(chan struct{}, 1)}
+	r := &Recorder{path: path, flowsPath: flowStatePath(path), sink: sink, observeError: observeError, state: State{Counters: map[string]counter{}}, done: make(chan struct{}), flushPermit: make(chan struct{}, 1)}
 	info, err := os.Lstat(path)
 	if err == nil {
 		if !info.Mode().IsRegular() || info.Size() > maxStateBytes {
@@ -110,6 +126,7 @@ func Open(path string, sink Sink, observeError func(error)) (*Recorder, error) {
 		return nil, recorderFailure{"diagnostic_storage", err}
 	}
 	r.state.CleanShutdown = false
+	r.loadFlows()
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
 	go func() {
@@ -122,14 +139,17 @@ func Open(path string, sink Sink, observeError func(error)) (*Recorder, error) {
 			case <-ctx.Done():
 				return
 			case now := <-ticker.C:
-				if r.idle(now) {
-					continue
+				if !r.idle(now) {
+					request, stop := context.WithTimeout(ctx, 5*time.Second)
+					err := r.Flush(request)
+					stop()
+					if ctx.Err() == nil && r.observeError != nil {
+						r.observeError(err)
+					}
 				}
-				request, stop := context.WithTimeout(ctx, 5*time.Second)
-				err := r.Flush(request)
-				stop()
-				if ctx.Err() == nil && r.observeError != nil {
-					r.observeError(err)
+				// After the usage report, on its own request: the flow log never delays billing.
+				if r.flowsDue(now) {
+					r.uploadFlows(ctx, now)
 				}
 			}
 		}
@@ -142,6 +162,9 @@ func Open(path string, sink Sink, observeError func(error)) (*Recorder, error) {
 func (r *Recorder) idle(now time.Time) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if now.Before(r.usageRetryAt) {
+		return true
+	}
 	if r.reported.IsZero() {
 		return false
 	}
@@ -153,10 +176,11 @@ func key(report api.NativeUsageReport) string {
 	return fmt.Sprintf("%x", sha256.Sum256(value))
 }
 
-func (r *Recorder) add(binding Binding, path Path, n int64, upload bool, now time.Time) {
+func (r *Recorder) add(binding Binding, path Path, n int64, upload bool, now time.Time, flow *flowEntry) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.revision++
+	observeFlowLocked(flow, path, now)
 	start := now.Truncate(time.Minute)
 	report := api.NativeUsageReport{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, Mode: path.Mode, NodeID: path.NodeID, IntervalStart: start, IntervalEnd: now, PeerAccountID: binding.PeerAccountID}
 	if !r.idsMinute.Equal(start) {
@@ -263,7 +287,7 @@ func (r *Recorder) flush(ctx context.Context, cleanShutdown bool) error {
 	sort.Strings(keys)
 	if len(keys) == 0 {
 		if err := r.sink.ReportNativeUsage(ctx, []api.NativeUsageReport{}, snapshot.UnrecordedBytes, snapshot.ExpiredBytes, snapshot.Incomplete); err != nil {
-			return recorderFailure{"control_request", err}
+			return r.usageRefused(err)
 		}
 		r.markReported(revision)
 		return nil
@@ -275,7 +299,7 @@ func (r *Recorder) flush(ctx context.Context, cleanShutdown bool) error {
 			batch = append(batch, snapshot.Counters[id].Report)
 		}
 		if err := r.sink.ReportNativeUsage(ctx, batch, snapshot.UnrecordedBytes, snapshot.ExpiredBytes, snapshot.Incomplete); err != nil {
-			return recorderFailure{"control_request", err}
+			return r.usageRefused(err)
 		}
 		r.mu.Lock()
 		for i, id := range keys[:count] {
@@ -297,12 +321,43 @@ func (r *Recorder) flush(ctx context.Context, cleanShutdown bool) error {
 	return nil
 }
 
+// usageRefused sets when the periodic flush may try again (see retryWait) and returns the delivery failure.
+func (r *Recorder) usageRefused(err error) error {
+	r.mu.Lock()
+	r.usageFailures++
+	r.usageRetryAt = time.Now().Add(retryWait(err, r.usageFailures))
+	r.mu.Unlock()
+	return recorderFailure{"control_request", err}
+}
+
+// failureWait is the wait after the n-th failed upload in a row: flushInterval doubling to batchInterval, jittered
+// so machines that failed together do not retry together (shared/backoff; tests replace it to drop the jitter).
+var failureWait = func(n int) time.Duration { return backoff.Retry(n, flushInterval, batchInterval) }
+
+// retryWait is how long the usage report or the flow upload stays quiet after its failures-th failure in a row,
+// whatever the failure (a 404 from a server without the route, a 500, a network error): the longer of the server's
+// Retry-After and the back-off, never above batchInterval. The data stays queued; only the retry rate changes.
+func retryWait(err error, failures int) time.Duration {
+	return min(max(retryDelay(err), failureWait(failures)), batchInterval)
+}
+
+// retryDelay is the Retry-After of a 429 or 503 answer, capped at batchInterval so a wrong header never holds a
+// report back longer than normal batching; 0 for any other failure.
+func retryDelay(err error) time.Duration {
+	var refused *api.APIError
+	if !errors.As(err, &refused) || refused.Status != http.StatusTooManyRequests && refused.Status != http.StatusServiceUnavailable {
+		return 0
+	}
+	return min(refused.RetryAfter, batchInterval)
+}
+
 // markReported records a successful report covering additions up to revision.
 func (r *Recorder) markReported(revision uint64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.delivered = max(r.delivered, revision)
 	r.reported = time.Now()
+	r.usageFailures, r.usageRetryAt = 0, time.Time{}
 }
 
 // CheckpointAndClose stops uploads and durably retains final absolute counters.
@@ -325,6 +380,7 @@ func (r *Recorder) CheckpointAndClose(ctx context.Context) error {
 	r.state.CleanShutdown = true
 	snapshot := r.persistenceSnapshotLocked()
 	r.mu.Unlock()
+	r.closeFlows()
 	if err := r.persist(snapshot); err != nil {
 		return recorderFailure{"diagnostic_storage", err}
 	}
@@ -338,6 +394,7 @@ func (r *Recorder) Close(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	r.closeFlows()
 	return r.flush(ctx, true)
 }
 

@@ -9,16 +9,16 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/google/uuid"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
 	"net/http"
 	"os"
 	"os/user"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
@@ -27,9 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
-	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
-	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
@@ -39,10 +37,8 @@ import (
 func windowsOpenSSHBootstrapConfig(config windowsopenssh.Config, _ string) windowsopenssh.Config {
 	config.ServiceName = windowsopenssh.ServiceName
 	config.ServiceSID = windowsopenssh.ServiceSID(config.ServiceName)
-	config.StateRoot = filepath.Join(hostinstall.WindowsProgramDataRoot(), "ssh")
-	if layout, err := service.DefaultLayout("windows"); err == nil {
-		config.ServiceExecutable = layout.Binary
-	}
+	config.StateRoot = filepath.Join(statedir.Base(), "ssh")
+	config.ServiceExecutable = hostinstall.WindowsBinaryPath()
 	return config
 }
 
@@ -54,6 +50,10 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	tokenFile := flags.String("enrollment-token-file", "", "absolute dashboard enrollment token file")
 	name := flags.String("name", "", "User machine name")
 	stateRoot := flags.String("state-root", "", "Paperboat runtime state directory")
+	yes := flags.Bool("yes", false, "trust the account without asking (needs --account)")
+	confirmAccount := flags.String("account", "", "the account id --yes must match")
+	// The host child enrolls with the credential paperboatd gave it on stdin (AMENDMENT 1 A4) and installs nothing.
+	enrollOnly := flags.Bool("enroll-only", false, "enroll this machine and stop (pb daemon __host)")
 	if flags.Parse(args) != nil || flags.NArg() != 0 {
 		return errors.New("bootstrap accepts flags only")
 	}
@@ -77,18 +77,26 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		// One-shot installers must never pause for input. Windows' computer
 		// name is the default alias when the dashboard leaves it blank.
 		if detected, detectErr := os.Hostname(); detectErr == nil {
-			*name = strings.TrimSpace(detected)
+			*name = machinename.FromHostname(detected)
 		}
 	}
 	// Any hostname or typed name becomes a valid machine name (Tailscale rules).
 	*name = machinename.Sanitize(*name)
+	if !*enrollOnly {
+		// Pairing installs the one service (elevated) and hands it the token; the host child enrolls as this user.
+		if tokenFileErr != nil {
+			return runtimeFailure(tokenFileErr.Error(), tokenFileErr)
+		}
+		confirm := OwnerConfirmation{Command: "pb pair", Yes: *yes, Account: *confirmAccount, In: stdin, Terminal: ConsoleConfirms(stdin, stderr), Out: stderr}
+		return runWindowsPairInstall(ctx, windowsPairRequest{ServerURL: *serverURL, Token: token, TokenFile: *tokenFile, Confirm: confirm}, stdout, stderr)
+	}
 	defaultStateRoot, err := helperconfig.DefaultStateRoot(os.Getenv)
 	if err != nil {
 		return err
 	}
 	if *stateRoot == "" {
 		*stateRoot = defaultStateRoot
-	} else if !strings.EqualFold(filepath.Clean(*stateRoot), defaultStateRoot) {
+	} else if !strings.EqualFold(filepath.Clean(*stateRoot), defaultStateRoot) && !strings.EqualFold(filepath.Clean(*stateRoot), statedir.RuntimeDir()) {
 		return errors.New("custom Windows runtime state roots are not supported")
 	}
 	if !filepath.IsAbs(*stateRoot) || filepath.Clean(*stateRoot) != *stateRoot {
@@ -276,10 +284,10 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	if !shouldInstallBootstrapRuntime(material) {
 		return errors.New("enrollment does not contain a managed runtime identity")
 	}
-	if err := prepareInstalledBootstrapListener(ctx, *stateRoot, &material, &resume, sid); err != nil {
+	if err := prepareBootstrapListener(*stateRoot, &material, &resume, sid); err != nil {
 		return err
 	}
-	artifactPath, err := prepareWindowsBootstrapRuntime(ctx, material.ReuseIdentity, resume.RuntimeEnrolled, func(ctx context.Context) error {
+	_, err = prepareWindowsBootstrapRuntime(ctx, material.ReuseIdentity, resume.RuntimeEnrolled, func(ctx context.Context) error {
 		return ensureWindowsRuntimeEnrollment(ctx, material, *stateRoot)
 	}, func() error {
 		resume.RuntimeEnrolled = true
@@ -302,59 +310,11 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		return err
 	}
 
-	request := hostinstall.Request{Schema: hostinstall.SchemaV1, Platform: runtime.GOOS, User: windowsAccountName(account.Username), Group: "Paperboat", OwnerSID: sid, Executable: artifactPath, Artifact: hostinstall.InstallationTarget(sourceIdentity), Source: sourceIdentity, Home: home, Path: os.Getenv("PATH"), StateRoot: *stateRoot, WorkspaceRoot: home, ControlURL: material.ControlURL, UserMachineID: material.UserMachineID, Shell: filepath.Join(os.Getenv("WINDIR"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), HelperListenAddress: material.HelperListenAddress}
-	if err := hostinstall.ValidateFresh(request); err != nil {
-		return fmt.Errorf("validate Windows host installation request: %w", err)
-	}
-	fmt.Fprintln(stderr, "Requesting administrator approval to install Paperboat Windows services") // the live install step follows at once
-	executable, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("resolve Paperboat executable for administrator approval: %w", err)
-	}
-	// The one-shot installer invokes pb from the active installed slot. Windows
-	// keeps that image open, so the elevated commit process must run from a
-	// separate copy before it rotates the active slot.
-	// The runtime state root is protected for credential custody and may be
-	// unreadable to an elevated administrator token. Stage the elevation copy
-	// in the user's temporary directory instead; it is still removed before
-	// bootstrap returns and never becomes an installed runtime artifact.
-	//paperboat:allow-source-policy atomic-replacement owner=windows-host-bootstrap reason=isolated-elevation-copy
-
-	elevatedPath, cleanup, err := stageWindowsElevationExecutable(executable)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err := cleanup(); err != nil {
-			resultErr = withCleanup("machine setup finished or failed, but removing its temporary executable failed", resultErr, err)
-		}
-	}()
-
-	// A live step (G-33: 36 s with nothing new here). The UAC prompt is its own secure desktop, so the console can
-	// keep spinning; the elevation bridge's own "still working" lines are off while the step reports progress.
-	// When Paperboat installs OpenSSH here, that part is its own labeled step, read from the files it leaves.
-	sshDefaults := windowsopenssh.DefaultConfig(nil)
-	phases := windowsServicePhases(filepath.Join(sshDefaults.InstallRoot, "sshd.exe"), sshDefaults.InstallRoot, sshDefaults.InstallRecordPath)
-	restoreProgress := elevation.SuppressProgress()
-	installErr := runPhasedStep(stderr, phases, 250*time.Millisecond, func() error {
-		return elevation.RunRuntimeService(ctx, elevatedPath, elevation.ActionInstallCommit, request)
-	})
-	restoreProgress()
-	if installErr != nil {
-		return fmt.Errorf("install Paperboat Windows host runtime: %w", installErr)
-	}
-	environment := newPairStep(stderr, "Setting up encrypted environment...")
-	environment.spin()
-	environmentErr := hostruntime.PreparePairEnvironment(ctx, *stateRoot, material.ControlURL, httptransport.Default())
-	environment.endPending(environmentErr != nil) // pending ENV is not a pairing failure
+	// Enrolled as the login user; paperboatd runs the rest. The resume journal is done.
 	if err := bootstrap.ClearResume(*stateRoot); err != nil {
 		return fmt.Errorf("clear completed machine enrollment resume state: %w", err)
 	}
-	ready := "Paperboat Windows machine runtime is installed. It will resume after reboot."
-	if material.Alias != "" {
-		ready = namedReadyMessage(pairedReadyMessage, material.Alias)
-	}
-	return reportPairEnvironment(stdout, environmentErr, ready)
+	return nil
 }
 
 func ensureWindowsRuntimeEnrollment(ctx context.Context, material bootstrap.Material, stateRoot string) error {

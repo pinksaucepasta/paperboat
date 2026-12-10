@@ -26,6 +26,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 	"github.com/pinksaucepasta/paperboat/relay/nodetls"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
+	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
@@ -43,6 +45,9 @@ type relayAuthority struct {
 	mu     sync.Mutex
 	tokens map[string]string
 	grants map[string]peernetwork.RelayGrant
+	// restored grants came from this machine's store (restoreRelays) and were accepted without their signing key, as
+	// the restored configuration is; the key arrives with the first answer. Guarded by mu.
+	restored bool
 	// retained is the previous grant set, still presented to the relay while a configuration that only withdrew peers
 	// is within its withdrawal grace (withdrawal.go): the narrowed grant would make the relay drop the withdrawn pair at
 	// once and eat the closes of its sessions, which the grace keeps the path open for. Cleared when the last withdrawn
@@ -110,6 +115,7 @@ func (a *Authority) applyRelayGrants(ctx context.Context, tokens []string, resto
 		}
 		a.relay.tokens = next
 		a.relay.grants = grants
+		a.relay.restored = restored
 		a.relay.controlPeers = a.relay.controlPeers[:0]
 		for peer := range controlSet {
 			a.relay.controlPeers = append(a.relay.controlPeers, peer)
@@ -200,14 +206,14 @@ func (a *Authority) verifyRelayGrant(ctx context.Context, token string, cfg Netw
 	if len(parts) != 3 || len(token) > MaxConfigurationBytes {
 		return g, nil, ErrAuthority
 	}
-	header, err := base64.RawURLEncoding.Strict().DecodeString(parts[0])
+	header, err := base64url.Decode(parts[0])
 	var h struct {
 		KeyID string `json:"kid"`
 	}
 	if err != nil || json.Unmarshal(header, &h) != nil {
 		return g, nil, ErrAuthority
 	}
-	body, err := base64.RawURLEncoding.Strict().DecodeString(parts[1])
+	body, err := base64url.Decode(parts[1])
 	if err != nil || peernetwork.DecodeSigned(body, &g) != nil {
 		return peernetwork.RelayGrant{}, nil, ErrAuthority
 	}
@@ -273,7 +279,7 @@ func meshControlPeers(g peernetwork.RelayGrant, cfg NetworkConfiguration) []key.
 }
 
 func mustDecodeRelaySignature(s string) []byte {
-	b, _ := base64.RawURLEncoding.Strict().DecodeString(s)
+	b, _ := base64url.Decode(s)
 	return b
 }
 
@@ -507,6 +513,11 @@ func (a *Authority) verifyRelayGrantsLocked(node RegionalNode, cert *x509.Certif
 		}
 		_ = json.Unmarshal(header, &h)
 		pub, found, err := a.options.Keys.Lookup(context.Background(), h.KeyID)
+		if (err != nil || !found) && a.relay.restored {
+			// Checked against this configuration at restore; the relay verifies the signature. Refusing it here left a
+			// CLI restarted from its cache without relays, and its first dial lost its handshake (P-15 staging).
+			continue
+		}
 		if err != nil || !found {
 			return ErrAuthority
 		}
@@ -656,7 +667,9 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 		var carrier magicsock.DERPCarrier = client
 		if node.EndpointTCPPort != 0 && contains(node.Transports, "derp_wss") {
 			u := (&url.URL{Scheme: "wss", Host: net.JoinHostPort(node.EndpointHost, strconv.Itoa(int(node.EndpointTCPPort))), Path: "/derp"}).String()
-			carrier = derpquic.NewFallbackCarrier(client, derpquic.NewWSSClient(derpquic.WSSClientConfig{URL: u, DialAddress: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointTCPPort))), TLS: nodeTLS.Clone(), Proxy: relayWSSProxy, Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco}), 5*time.Second)
+			wss := derpquic.WSSClientConfig{URL: u, DialAddress: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointTCPPort))), TLS: nodeTLS.Clone(), Proxy: relayWSSProxy, Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco}
+			wss.Tunnel = relayTunnel(node)
+			carrier = derpquic.NewFallbackCarrier(client, derpquic.NewWSSClient(wss), 5*time.Second)
 		}
 		if a.options.TestOnlyDERPCarrier != nil {
 			carrier = a.options.TestOnlyDERPCarrier(carrier)
@@ -668,3 +681,14 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 // relayWSSProxy gives the relay's WebSocket fallback (the path that works when UDP is blocked) the client's own proxy
 // choice: administrator, environment, then the OS proxy including PAC.
 var relayWSSProxy = httptransport.ProxyFunc(httptransport.DefaultProxySource())
+
+// relayTunnel dials a relay's signed carrier tunnel (checked with the set, RegionalCandidates.Check); nil without one,
+// and nil for an unpinned relay, whose inner TLS would trust the system roots an inspecting proxy satisfies.
+func relayTunnel(node RegionalNode) func(context.Context) (net.Conn, error) {
+	if node.TunnelURL == "" || node.TLSSPKISHA256 == "" {
+		return nil
+	}
+	return func(ctx context.Context) (net.Conn, error) {
+		return carriertunnel.Dial(ctx, carriertunnel.DialConfig{URL: node.TunnelURL, Proxy: relayWSSProxy})
+	}
+}

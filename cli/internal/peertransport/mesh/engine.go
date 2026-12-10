@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/tailscale/wireguard-go/device"
 	"go4.org/netipx"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-assembly
 	"tailscale.com/health"
@@ -380,7 +381,7 @@ func (s *Server) prepareAuthorizedPeer(ctx context.Context, peer key.NodePublic,
 	if s.lb.directContact(peer) {
 		return s.awaitRelayOrDirect(ctx, peer)
 	}
-	return s.awaitMeow(ctx, peer)
+	return s.awaitMeow(ctx, peer, nil)
 }
 
 // meowed handles a peer's answer to our handshake. Only the first answer that echoes the outstanding handshake's
@@ -471,8 +472,14 @@ var meowNonceRead = rand.Read
 // once a second.
 func meowFanout(attempt int) bool { return attempt > 0 && attempt&(attempt-1) == 0 && attempt <= 16 }
 
-// awaitMeow sends the meow handshake over the peer's relay region until the peer acknowledges it.
-func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic) error {
+// awaitMeow sends the meow handshake over the peer's relay region until the peer acknowledges it. sent, when set, is
+// called once the first handshake has left (or the relay was found unusable, or no new handshake was needed): a hold
+// on its acknowledgment runs from then (awaitRelayOrDirect).
+func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()) error {
+	if sent == nil {
+		sent = func() {}
+	}
+	sent = sync.OnceFunc(sent)
 	s.peerReadyMu.Lock()
 	if s.peerReady == nil {
 		s.peerReady = make(map[key.NodePublic]*meowWait)
@@ -507,6 +514,7 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic) error {
 		w.probeWaiters++
 		nonce, ack := w.probe, w.probeAck
 		s.peerReadyMu.Unlock()
+		sent()
 		defer func() {
 			s.peerReadyMu.Lock()
 			w.probeWaiters--
@@ -536,6 +544,12 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic) error {
 		region := s.lb.peerDERPRegion(peer)
 		lastSendErr = send(region)
 		diagnosticlog.TryInfo("native underlay session", "stage", "meow_send", "failed", lastSendErr != nil)
+		// A connect still in progress (another handshake's) is not an answer about the relay: the hold waits for the
+		// handshake to leave. A failed connect or one in its backoff is: the relay is unusable now and a direct answer
+		// decides after the hold, as before.
+		if !errors.Is(lastSendErr, errRelayConnectBusy) {
+			sent()
+		}
 		if meowFanout(attempt) {
 			// Unanswered where the peer was last known: it may have moved to another relay before its new home
 			// reached us. Ask on every other relay (at most maxRelayRegions); the answer comes back on the peer's
@@ -606,6 +620,19 @@ func (s *Server) awaitProbe(ctx context.Context, peer key.NodePublic, nonce [meo
 	}
 	diagnosticlog.TryInfo("native underlay session", "stage", "meow_probe_unanswered")
 	return nil
+}
+
+// RestartUnansweredHandshake is what a failed dial leaves behind: the peer, its discovery state and learned paths stay,
+// and so does an established WireGuard session (the next flow asks it for a handshake, DialAuthorizedUDP). Only a
+// handshake still unanswered is dropped, so the next flow starts a new one at once: wireguard-go repeats an unanswered
+// initiation only after RekeyTimeout, 5 s (device/timers.go), and a restarted peer took its session with it. Removing the
+// peer instead restarted discovery and WireGuard cold on every attempt, which never converged on a loaded machine.
+func (s *Server) RestartUnansweredHandshake(peer key.NodePublic) {
+	if s.lb == nil || s.lb.sessionState(peer) == device.PeerSessionEstablished {
+		return
+	}
+	diagnosticlog.TryInfo("native underlay session", "stage", "handshake_restarted")
+	s.lb.resetPeerSession(peer)
 }
 
 // InvalidateAuthorizedPeer discards one peer's learned endpoints and requires
@@ -703,8 +730,9 @@ func createEngine(logf logger.Logf, lb *locoBackend) (err error) {
 		logf("wgengine.NewUserspaceEngine(tun %q) error: %v", "userspace-networking", err)
 		return err
 	}
-	e.SetPeerSessionStateFunc(func(peer key.NodePublic, state wgengine.PeerWireGuardState) {
-		diagnosticlog.TryInfo("native underlay session", "engine_label", underlayLabel(lb.pub.String()), "peer_label", underlayLabel(peer.String()), "state", int(state), "observed_unix_us", time.Now().UnixMicro())
+	e.SetPeerSessionStateFunc(func(peer key.NodePublic, info device.PeerSessionInfo) {
+		lb.noteSessionState(peer, info.State)
+		diagnosticlog.TryInfo("native underlay session", "engine_label", underlayLabel(lb.pub.String()), "peer_label", underlayLabel(peer.String()), "state", int(info.State), "observed_unix_us", time.Now().UnixMicro())
 	})
 	sys.Set(e)
 	sys.NetstackRouter.Set(true)

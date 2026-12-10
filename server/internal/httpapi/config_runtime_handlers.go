@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 func configRuntimeGet(service *controlplane.ConfigRuntimeService) http.HandlerFunc {
@@ -26,7 +26,7 @@ func configRuntimeGet(service *controlplane.ConfigRuntimeService) http.HandlerFu
 			writeError(w, r, http.StatusBadRequest, "runtime_invalid", "Configuration runtime request is invalid.")
 			return
 		}
-		proof, proofErr := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, proofErr := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		identity := strings.TrimSpace(r.Header.Get("X-Paperboat-Machine-Identity"))
 		credential, ok := bearerToken(r)
 		if proofErr != nil || identity == "" || !ok {

@@ -76,7 +76,7 @@ func parseScutilProxy(output string) ProxySnapshot {
 	result := ProxySnapshot{
 		NoProxy:            normalizeNativeExceptions(strings.Join(exceptions, ",")),
 		ExcludeSimpleHosts: values["ExcludeSimpleHostnames"] == "1",
-		PACOnly:            (values["ProxyAutoConfigEnable"] == "1" && !loopbackPAC(values["ProxyAutoConfigURLString"])) || values["ProxyAutoDiscoveryEnable"] == "1",
+		PACOnly:            (values["ProxyAutoConfigEnable"] == "1" && !IsOwnPAC(values["ProxyAutoConfigURLString"])) || values["ProxyAutoDiscoveryEnable"] == "1",
 	}
 	if values["HTTPEnable"] == "1" {
 		result.HTTPProxy = nativeProxyURL(values["HTTPProxy"], values["HTTPPort"])
@@ -84,7 +84,7 @@ func parseScutilProxy(output string) ProxySnapshot {
 	if values["HTTPSEnable"] == "1" {
 		result.HTTPSProxy = nativeProxyURL(values["HTTPSProxy"], values["HTTPSPort"])
 	}
-	if result.PACOnly && values["ProxyAutoConfigEnable"] == "1" && !loopbackPAC(values["ProxyAutoConfigURLString"]) {
+	if result.PACOnly && values["ProxyAutoConfigEnable"] == "1" && !IsOwnPAC(values["ProxyAutoConfigURLString"]) {
 		result.PACURL = values["ProxyAutoConfigURLString"]
 	}
 	if result.HTTPProxy != "" || result.HTTPSProxy != "" {
@@ -101,15 +101,20 @@ func withGeneration(result ProxySnapshot) ProxySnapshot {
 	return result
 }
 
-// loopbackPAC reports a PAC served from this computer: Paperboat's own machine guard installs one for private
-// previews (cli/internal/machineguard/preview_pac.go) and it must never make pb refuse its own traffic.
-func loopbackPAC(raw string) bool {
+// Paperboat's own machine guard serves one PAC on loopback for private previews (cli/internal/machineguard
+// PreviewPACPort and previewPACPath, kept equal by TestPreviewPACMatchesTheGuard); it must never make pb refuse its
+// own traffic. Any other PAC, loopback or not, is the user's: a company's local proxy agent
+// may serve its PAC from this computer.
+const (
+	PreviewPACPort = 17391
+	PreviewPACPath = "/proxy.pac"
+)
+
+// IsOwnPAC reports the guard's exact PAC URL. Userinfo, a query or a fragment make it someone else's PAC, even on the
+// guard's port. privateproxyconfig uses it to leave every other enabled PAC in place.
+func IsOwnPAC(raw string) bool {
 	u, err := url.Parse(raw)
-	if err != nil {
-		return false
-	}
-	ip := net.ParseIP(u.Hostname())
-	return u.Hostname() == "localhost" || ip != nil && ip.IsLoopback()
+	return err == nil && *u == url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(PreviewPACPort)), Path: PreviewPACPath}
 }
 
 func normalizeNativeExceptions(value string) string {

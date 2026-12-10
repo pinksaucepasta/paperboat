@@ -347,6 +347,10 @@ func anonymizeAuditTx(ctx context.Context, tx *db.Tx, userID string) error {
 		account_id=CASE WHEN account_id=$1 THEN NULL ELSE account_id END WHERE actor_user_id=$1`, userID); err != nil {
 		return fmt.Errorf("account deletion: anonymize audit events: %w", err)
 	}
+	// Network flow rows in other workspaces name the account as their source: they stay, without it.
+	if _, err := tx.Exec(ctx, `UPDATE flow_events SET src_account_id=NULL, src_email=NULL, src_machine_id=NULL, src_machine_name=NULL WHERE src_account_id=$1`, userID); err != nil {
+		return fmt.Errorf("account deletion: anonymize flow sources: %w", err)
+	}
 	return nil
 }
 

@@ -142,6 +142,7 @@ func apiTokenSignIn(c *command.Context, cfg *config.Config, store config.Profile
 	if err = refreshSignedInDaemon(c.Context, cfg, previous != "" && signInChanged(previousAccount, previous, me.ID, t.CLIClientSessionID)); err != nil {
 		return browserLoginFailure{message: "Signed in with the API token, but the installed daemon could not refresh. Run the same pb login again, or pb doctor to check recovery.", cause: err}
 	}
+	pinServiceOwner(c.Context, c.ErrWriter, store, issuer, config.Account{ID: me.ID, Email: me.Email})
 	if readd != nil && readd.enrollment != nil {
 		if err = deps.pairLoginDevice(c, issuer, readd.enrollment, ""); err != nil {
 			return browserLoginFailure{message: "Signed in with the API token, but this computer could not be added: " + err.Error() + ". Run the same pb login again to retry.", cause: err}

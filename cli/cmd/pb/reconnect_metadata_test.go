@@ -23,3 +23,16 @@ func TestRenewalEventKeepsTheDeltaField(t *testing.T) {
 		t.Fatalf("event with delta field refused: %v", err)
 	}
 }
+
+// A relay connect failure names its error kind: the gate's relay_connect_failed events had no cause.
+func TestRelayConnectFailureKeepsItsKind(t *testing.T) {
+	record := slog.NewRecord(time.Now(), slog.LevelInfo, "native packet lifecycle", reflect.ValueOf((*tailnet.Authority).Refresh).Pointer())
+	record.AddAttrs(slog.String("stage", "relay_connect_failed"), slog.String("kind", "relay_code_7"))
+	fields := map[string]string{}
+	if !retainReconnectMetadata(record, fields) || fields["kind"] != "relay_code_7" {
+		t.Fatalf("retained fields: %v", fields)
+	}
+	if _, err := diagnostics.NewEvent(time.Now(), "terminal", "reconnect_transport", "info", fields); err != nil {
+		t.Fatalf("event with kind field refused: %v", err)
+	}
+}

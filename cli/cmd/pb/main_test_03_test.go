@@ -138,8 +138,7 @@ func TestExecEventNameReportsSignalTerminalEvent(t *testing.T) {
 }
 
 func TestCollectLocalDoctorDoesNotCreateUnconfiguredIdentity(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "missing-state")
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
+	root := testRuntimeRoot(t, filepath.Join(t.TempDir(), "missing-state"))
 	report := collectLocalDoctor(t.Context())
 	if report.SetupState != "not_set_up" || report.IdentityState != "missing" || !slices.Contains(report.RecoveryActions, "run pb setup") {
 		t.Fatalf("report=%+v", report)
@@ -150,8 +149,7 @@ func TestCollectLocalDoctorDoesNotCreateUnconfiguredIdentity(t *testing.T) {
 }
 
 func TestCollectLocalDoctorReportsMachineInboxCredential(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
+	root := testRuntimeRoot(t, t.TempDir())
 	store, err := identity.Open(identity.Config{StateRoot: root})
 	if err != nil {
 		t.Fatal(err)
@@ -180,9 +178,15 @@ func TestCLIExposesDaemonWithNestedRuntimeEntryPoints(t *testing.T) {
 	if err != nil || daemon == root || daemon.Hidden {
 		t.Fatalf("explicit daemon command missing: %v", err)
 	}
-	worker, _, err := root.Find([]string{"daemon", "__runtime-worker"})
-	if err != nil || worker.Parent() != daemon {
-		t.Fatalf("worker is not owned by daemon: %v", err)
+	for _, entry := range []string{"__host", "__sessions", "__userdir"} {
+		found, _, err := root.Find([]string{"daemon", entry})
+		if err != nil || found.Parent() != daemon || found.Name() != entry {
+			t.Fatalf("%s is not owned by daemon: %v", entry, err)
+		}
+	}
+	worker, _, err := root.Find([]string{"daemon", "__host", "worker"})
+	if err != nil || worker.Name() != "worker" || worker.Parent().Name() != "__host" {
+		t.Fatalf("worker is not owned by daemon __host: %v", err)
 	}
 	for _, command := range root.Commands() {
 		if command.Name() == "__local-daemon" || command.Name() == "__windows-sshd-service" || strings.HasPrefix(command.Name(), "__runtime-") && command.Name() != "__runtime-service" {
@@ -276,7 +280,7 @@ func TestTerminalArgsAcceptsOnlyOptionalNewKeyword(t *testing.T) {
 }
 
 func TestConnectWithServerURLUsesBackendResolver(t *testing.T) {
-	dir := t.TempDir()
+	dir := commandRuntimeTestRoot(t) // the local API socket path below it must fit the unix limit
 	stateRoot := filepath.Join(dir, "runtime")
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", stateRoot)
 	identityStore, err := identity.Open(identity.Config{StateRoot: stateRoot})

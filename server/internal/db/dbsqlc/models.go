@@ -201,6 +201,8 @@ type AuditStreamDestination struct {
 	FailingSince    sql.NullTime
 	AlertedAt       sql.NullTime
 	CreatedAt       time.Time
+	IncludeFlows    bool
+	FlowCursor      int64
 }
 
 type AuthRateLimit struct {
@@ -1591,6 +1593,42 @@ type FleetVersionDaily struct {
 	RolledBack int32
 }
 
+type FlowEvent struct {
+	ID              int64
+	FlowKey         string
+	WorkspaceID     string
+	DstMachineID    string
+	DstMachineName  string
+	SrcAccountID    sql.NullString
+	SrcEmail        sql.NullString
+	SrcMachineID    sql.NullString
+	SrcMachineName  sql.NullString
+	AccessSessionID sql.NullString
+	Consumer        string
+	Target          sql.NullString
+	PathMode        string
+	NodeID          sql.NullString
+	StartedAt       time.Time
+	LastSeen        time.Time
+	EndedAt         sql.NullTime
+	CloseReason     sql.NullString
+	BytesUp         int64
+	BytesDown       int64
+	Outcome         string
+	Reason          sql.NullString
+	Count           int32
+	FinalSequence   sql.NullInt64
+	FinalizedAt     sql.NullTime
+}
+
+type FlowIngestHour struct {
+	MachineID   string
+	WorkspaceID string
+	Hour        time.Time
+	Rows        int32
+	Dropped     int64
+}
+
 type GithubNativeLink struct {
 	ID              string
 	UserID          string
@@ -1954,8 +1992,10 @@ type ManagedNodeAuthority struct {
 }
 
 type ManagedSshCaFetch struct {
-	MachineID string
-	FetchedAt time.Time
+	MachineID  string
+	FetchedAt  time.Time
+	SetVersion int64
+	SetDigest  []byte
 }
 
 type ManagedSshCertificateHolder struct {
@@ -2754,6 +2794,10 @@ type SessionRecording struct {
 	State            string
 	DeletedAt        sql.NullTime
 	ArchivedSegments int64
+	Kind             string
+	CommandSealed    []byte
+	RunAs            sql.NullString
+	ExitCode         sql.NullInt32
 }
 
 type Shared443NamesV1 struct {
@@ -2905,6 +2949,14 @@ type TeamIdentityState struct {
 	RetryAfter      sql.NullTime
 }
 
+type TeamInboxManifestGrant struct {
+	RequestID     string
+	AccountID     string
+	SharingPublic []byte
+	Sealed        []byte
+	CreatedAt     time.Time
+}
+
 type TeamInboxPolicy struct {
 	AccountID    string
 	Acceptance   string
@@ -2959,6 +3011,9 @@ type TeamInboxRequest struct {
 	StoredMachineID        sql.NullString
 	StoredDeletedAt        sql.NullTime
 	StoredUploadUntil      sql.NullTime
+	SealedManifest         []byte
+	FileCount              sql.NullInt32
+	TotalBytes             sql.NullInt64
 }
 
 type TeamInboxSenderPolicy struct {

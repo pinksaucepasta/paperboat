@@ -4,52 +4,30 @@ package windowsopenssh
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"strings"
+	"os"
+	"path/filepath"
 	"time"
 
-	"golang.org/x/sys/windows"
+	"github.com/pinksaucepasta/paperboat/cli/internal/filelock"
 )
 
+// lockAuthorizedKeys serializes the writers of the managed key files with a lock on a file inside their own folder,
+// which only SYSTEM and Administrators may create files in: a named kernel object could be created first, and so
+// held, by any local account.
 func lockAuthorizedKeys(ctx context.Context, stateRoot string) (func(), error) {
-	sum := sha256.Sum256([]byte(strings.ToLower(stateRoot)))
-	name, err := windows.UTF16PtrFromString("Local\\PaperboatOpenSSHAuthorizedKeys-" + hex.EncodeToString(sum[:16]))
-	if err != nil {
+	directory := filepath.Join(stateRoot, "authorized_keys")
+	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return nil, err
 	}
-	handle, err := windows.CreateMutex(nil, false, name)
+	lockCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	release, err := filelock.Lock(lockCtx, filepath.Join(directory, ".lock"))
 	if err != nil {
-		return nil, err
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errors.Join(ErrQualificationEnrollment, err)
 	}
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		if err := ctx.Err(); err != nil {
-			windows.CloseHandle(handle)
-			return nil, err
-		}
-		remaining := time.Until(deadline)
-		if remaining <= 0 {
-			windows.CloseHandle(handle)
-			return nil, ErrQualificationEnrollment
-		}
-		wait := min(remaining, 50*time.Millisecond)
-		state, waitErr := windows.WaitForSingleObject(handle, uint32(wait/time.Millisecond))
-		if waitErr != nil {
-			windows.CloseHandle(handle)
-			return nil, errors.Join(ErrQualificationEnrollment, waitErr)
-		}
-		if state == windows.WAIT_OBJECT_0 || state == windows.WAIT_ABANDONED {
-			break
-		}
-		if state != uint32(windows.WAIT_TIMEOUT) {
-			windows.CloseHandle(handle)
-			return nil, ErrQualificationEnrollment
-		}
-	}
-	return func() {
-		_ = windows.ReleaseMutex(handle)
-		_ = windows.CloseHandle(handle)
-	}, nil
+	return func() { _ = release() }, nil
 }

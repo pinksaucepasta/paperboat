@@ -35,6 +35,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
@@ -97,7 +98,7 @@ func sign(key ed25519.PrivateKey, v any) string {
 }
 
 func verify(pub []byte, sig string, v any) bool {
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(sig)
+	raw, err := base64url.Decode(sig)
 	b, _ := json.Marshal(v)
 	return err == nil && len(pub) == ed25519.PublicKeySize && ed25519.Verify(pub, b, raw)
 }
@@ -105,7 +106,7 @@ func verify(pub []byte, sig string, v any) bool {
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
 func unb64(s string, n int) ([]byte, bool) {
-	b, err := base64.RawURLEncoding.Strict().DecodeString(s)
+	b, err := base64url.Decode(s)
 	return b, err == nil && len(b) == n
 }
 

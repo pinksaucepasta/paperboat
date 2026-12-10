@@ -24,9 +24,12 @@ import (
 // complete pull replaces authority; a failed pull preserves admitted carriers until explicit withdrawal.
 // Runtime endpoints authenticate the forwarded helper credential themselves.
 type RuntimeCarrierWorker struct {
-	Reporter           *reporting.Reporter
-	Source             control.RuntimeCarrierSource
-	Expected           *datacarrier.ExpectedAdmissionRegistry
+	Reporter *reporting.Reporter
+	Source   control.RuntimeCarrierSource
+	Expected *datacarrier.ExpectedAdmissionRegistry
+	// CarrierTunnelHost is this node's HTTPS carrier tunnel name ("" when it serves none); an admission may list
+	// that tunnel (and no other) after h2 and h3.
+	CarrierTunnelHost  string
 	Routes             *edgehttp.DataCarrierPreviewRegistry
 	Endpoints          *edgehttp.DataCarrierPreviewRegistry
 	BrowserTerminalHub *edgehttp.BrowserTerminalHub
@@ -540,7 +543,7 @@ func (w *RuntimeCarrierWorker) install() error {
 	expected := make([]datacarrier.ExpectedAdmission, 0, len(w.runtimeSet)+len(w.endpointSet))
 	for _, set := range [][]runtimewire.Admission{w.runtimeSet, w.endpointSet} {
 		for _, value := range set {
-			a, err := control.ExpectedRuntimeAdmission(value, w.Expected.NodeID(), w.Expected.ProcessEpoch(), now)
+			a, err := control.ExpectedRuntimeAdmissionOnNode(value, w.Expected.NodeID(), w.Expected.ProcessEpoch(), w.CarrierTunnelHost, now)
 			if err != nil {
 				return err
 			}

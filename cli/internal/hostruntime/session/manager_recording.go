@@ -104,6 +104,13 @@ func (m *Manager) CloseInterruptedRecording(recordingID string) (recordings.Meta
 		return recordings.Meta{}, err
 	}
 	for _, meta := range metas {
+		if meta.ID == recordingID && meta.Key() != meta.SessionID {
+			// An exec run's: this owner still records it while its recorder is active; the run's end closes it.
+			if m.config.Recordings.Active(meta) {
+				return meta, recordings.ErrRecording
+			}
+			return m.config.Recordings.CloseInterrupted(meta)
+		}
 		if meta.ID == recordingID {
 			if active := m.config.Recordings.State(meta.SessionID); active != nil && active.ID == meta.ID {
 				if live, err := m.get(meta.SessionID); err == nil {

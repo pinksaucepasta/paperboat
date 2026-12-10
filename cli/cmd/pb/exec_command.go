@@ -174,6 +174,11 @@ func actionRemoteExec(c *command.Context, requested string, request tunnel.ExecR
 		if remote, ok := err.(*localapi.RemoteError); ok && localapi.Refusal(remote.Code) {
 			return fail(255, remote.Code, false, false, err)
 		}
+		if remote, ok := err.(*localapi.RemoteError); ok && execRecordingRefusal(remote.Code) {
+			// --record was refused: the command did not run. A refusal, not a usage error: exit 125 and pb recordings
+			// start's wording (execRecordRefusalMessage), no command usage.
+			return fail(125, remote.Code, false, false, remote)
+		}
 		// The connection never opened, so nothing was started on the machine.
 		return fail(255, "transport_unavailable", false, false, withTargetUserMachine(&execNotStartedError{err}, machine))
 	}
@@ -574,7 +579,15 @@ func safeExecError(err error) string {
 	if remote, ok := err.(*localapi.RemoteError); ok && localapi.Refusal(remote.Code) {
 		return remote.Message
 	}
+	if remote, ok := err.(*localapi.RemoteError); ok {
+		if message, refused := execRecordRefusalMessage(remote.Code); refused {
+			return message
+		}
+	}
 	if remote, ok := soleExecRemoteError(err); ok {
+		if message, refused := execRecordRefusalMessage(remote.Code); refused {
+			return message // --record asked for a recording the machine could not start
+		}
 		switch remote.Code {
 		case "environment_unavailable":
 			return "Managed environment variables could not be delivered on the target. Check ENV delivery and retry."

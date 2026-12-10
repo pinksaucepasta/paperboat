@@ -2,6 +2,7 @@ package preview
 
 import (
 	"bytes"
+	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
 
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -15,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 func validateAttachmentTarget(target LeaseTarget) error {
@@ -32,6 +34,19 @@ func validateAttachmentTarget(target LeaseTarget) error {
 	default:
 		return fmt.Errorf("%w: unsupported attachment target scheme", ErrAttachmentBinding)
 	}
+}
+
+// edgeTunnelEndpoint reports whether value is an edge carrier tunnel entry (scheme wss); one that
+// carriertunnel.ParseURL refuses for the edge target is an invalid admission.
+func edgeTunnelEndpoint(value string) (bool, error) {
+	parsed, err := url.Parse(value)
+	if err != nil || !strings.EqualFold(parsed.Scheme, "wss") {
+		return false, nil
+	}
+	if _, target, err := carriertunnel.ParseURL(value); err != nil || target != carriertunnel.TargetEdge {
+		return true, fmt.Errorf("%w: invalid edge carrier tunnel endpoint", ErrAttachmentBinding)
+	}
+	return true, nil
 }
 
 func validateAttachmentEndpoint(value string, edge bool) error {
@@ -70,7 +85,7 @@ func validMachineIdentityPublicKey(value string) bool {
 	if value == "" {
 		return false
 	}
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(value)
+	decoded, err := base64url.Decode(value)
 	return err == nil && len(decoded) == ed25519.PublicKeySize && base64.RawURLEncoding.EncodeToString(decoded) == value
 }
 
@@ -79,7 +94,7 @@ func validMachineIdentityThumbprint(value string) bool {
 	if !strings.HasPrefix(value, prefix) || len(value) != len(prefix)+sha256.Size*4/3+1 {
 		return false
 	}
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(strings.TrimPrefix(value, prefix))
+	decoded, err := base64url.Decode(strings.TrimPrefix(value, prefix))
 	return err == nil && len(decoded) == sha256.Size && base64.RawURLEncoding.EncodeToString(decoded) == strings.TrimPrefix(value, prefix)
 }
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """F21-01 / F21-11: the control plane stops for ten minutes and paired machines keep working.
 
-Runs against the staging stack only (never production): three throwaway containers on HOST paired to the staging
-server, then the server container is stopped for --outage-seconds and started again.
+Runs against a throwaway stack (never production): three throwaway containers on HOST paired to its server,
+then the server container named by --server-container is stopped for --outage-seconds and started again.
 
   control_outage.py setup   --binary PB --token-cmd CMD     create and pair rel-sco-a, -b, -r
   control_outage.py drill   --server-container NAME         stop the server, check, start it, check again
@@ -13,7 +13,7 @@ Checks (every one is a line in the result JSON; the drill exits 1 on any FAIL):
   outage     a long exec each way started before the stop is still running; new exec a->b and b->a, a new
              terminal (`pb connect`) a->b, new `pb ssh` a->b, start from the access rules the host holds at 30 s,
              5 min and the end of the outage;
-             r is still refused; pb status shows "Control plane is unavailable" (the staging stack has no relay, so a
+             r is still refused; pb status shows "Control plane is unavailable" (that stack has no relay, so a
              "No relay is usable" warning is present throughout and is not part of the check)
   recovery   pb status is healthy again, both long execs finished rc 0 with their output, new exec works,
              r is still refused
@@ -144,7 +144,7 @@ def blackholes(containers, api_ip, verb):
 
 
 def cut_control_plane(host, args):
-    """--mode stop stops the staging server container (a window agreed with its owner); --mode blackhole adds a
+    """--mode stop stops the --server-container container (a window agreed with its owner); --mode blackhole adds a
     blackhole route to the API address(es) inside the three containers only, the way ssh_control_outage.sh does: the
     shared server keeps running and nothing else is affected."""
     if args.mode == "stop":
@@ -314,24 +314,23 @@ def cleanup(args):
     host_run(host, "sudo -n docker rm -f " + " ".join(NAMES.values()), 120)
 
 
-from dev_targets import get_setting
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("phase", choices=["setup", "drill", "revoke", "cleanup"])
-    parser.add_argument("--host", default=get_setting("staging_host") or None)
+    parser.add_argument("--host", help="the Docker host that runs the containers (setup only; the other phases read it from the setup state)")
     parser.add_argument("--binary")
     parser.add_argument("--token-cmd")
-    parser.add_argument("--server-container", default="pb-release-staging-server-1")
+    parser.add_argument("--server-container", help="the server container on --host stopped in --mode stop")
     parser.add_argument("--outage-seconds", type=int, default=660)
     parser.add_argument("--mode", choices=["blackhole", "stop"], default="blackhole")
     parser.add_argument("--api-ip", help="the API address(es), comma separated, to cut off in --mode blackhole")
     parser.add_argument("--revoke-wait", type=int, default=180)
     parser.add_argument("--redact", action="append", default=[], help="host names to replace with example.test in the result")
     args = parser.parse_args()
-    if not args.host:
-        parser.error("configure staging_host in local development targets or pass --host")
+    if args.phase == "setup" and not args.host:
+        parser.error("pass --host (the Docker host that runs the containers)")
+    if args.mode == "stop" and not args.server_container:
+        parser.error("--mode stop needs --server-container (the server container on --host)")
     if args.phase == "setup":
         setup(args)
     elif args.phase == "drill":

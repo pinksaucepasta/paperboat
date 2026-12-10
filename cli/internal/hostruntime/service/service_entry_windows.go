@@ -132,13 +132,9 @@ func (s *systemServiceEntry) Execute(_ []string, requests <-chan svc.ChangeReque
 			case svc.Interrogate:
 				statuses <- request.CurrentStatus
 			case svc.Stop, svc.Shutdown:
-				statuses <- svc.Status{State: svc.StopPending, Accepts: accepts}
-				cancel()
-				err := <-done
-				if err != nil && !onlyContextCanceled(err) && !onlyServiceError(err, ErrWindowsServiceHandoff) {
-					return true, 1
-				}
-				return false, 0
+				return stopSystemWorkload(cancel, done, requests, statuses, accepts, func(err error) bool {
+					return onlyContextCanceled(err) || onlyServiceError(err, ErrWindowsServiceHandoff)
+				})
 			}
 		}
 	}
@@ -155,12 +151,41 @@ func (s *systemServiceEntry) Execute(_ []string, requests <-chan svc.ChangeReque
 			case svc.Interrogate:
 				statuses <- request.CurrentStatus
 			case svc.Stop, svc.Shutdown:
-				statuses <- svc.Status{State: svc.StopPending, Accepts: accepts}
-				cancel()
-				err := <-done
-				if err != nil && !onlyContextCanceled(err) {
-					return true, 1
-				}
+				return stopSystemWorkload(cancel, done, requests, statuses, accepts, onlyContextCanceled)
+			}
+		}
+	}
+}
+
+// systemServiceStopLimit bounds a system service's stop; a variable for tests.
+var systemServiceStopLimit = 30 * time.Second
+
+// stopSystemWorkload cancels the workload and waits for it to return, at most systemServiceStopLimit: a workload that
+// does not stop, or a second Stop, ends the service anyway instead of leaving SCM in StopPending. That exit is clean:
+// a stop was asked for, and an error exit would make SCM's recovery start the service again (failure actions run on
+// non-crash failures) under the uninstall or binary replacement that stopped it.
+// Prior art: teleport lib/windowsservice/run_windows.go (30 s terminate timeout), cloudflared
+// cmd/cloudflared/windows_service.go (a second stop returns at once).
+func stopSystemWorkload(cancel context.CancelFunc, done <-chan error, requests <-chan svc.ChangeRequest, statuses chan<- svc.Status,
+	accepts svc.Accepted, clean func(error) bool) (bool, uint32) {
+	statuses <- svc.Status{State: svc.StopPending, Accepts: accepts, WaitHint: uint32(systemServiceStopLimit.Milliseconds())}
+	cancel()
+	limit := time.NewTimer(systemServiceStopLimit)
+	defer limit.Stop()
+	for {
+		select {
+		case err := <-done:
+			if err != nil && !clean(err) {
+				return true, 1
+			}
+			return false, 0
+		case <-limit.C:
+			return false, 0
+		case request := <-requests:
+			switch request.Cmd {
+			case svc.Interrogate:
+				statuses <- request.CurrentStatus
+			case svc.Stop, svc.Shutdown:
 				return false, 0
 			}
 		}

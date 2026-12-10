@@ -59,7 +59,10 @@ export class TerminalOutputFlow {
     if (screen) {
       this.supersede()
       const cells = event.columns * event.rows
-      if (cells > 0) this.limit = Math.min(OUTPUT_LIMIT, Math.max(BATCH_BYTES, SCREENS_PENDING * cells))
+      // A resumed reattach is followed by its replay (at most 64 KiB, the host's initialReplayBytes); merging it
+      // briefly holds two slabs, so it gets twice a batch of room instead of a resync that would discard it.
+      const floor = event.resumed === true ? 2 * BATCH_BYTES : BATCH_BYTES
+      if (cells > 0) this.limit = Math.min(OUTPUT_LIMIT, Math.max(floor, SCREENS_PENDING * cells))
     }
     const previous = this.pending.at(-1)
     // Browser channel 2 carries geometry and must remain a parse barrier.

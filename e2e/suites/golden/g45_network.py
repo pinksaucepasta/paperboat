@@ -10,8 +10,7 @@ blip and the forced relay refusal, the same typed events: the fence is shared Go
 in the result says so on the other platforms (never a silent pass). The Mac's cut is a pf anchor (the helper passes through it with the egid
 `daemon`, tools/device-smoke/network_drop.py); the Windows client is cut by Windows Firewall rules and driven from the controller (winhost.py).
 
-Not wrapped: rebind.py and relay_paths.py need two containers behind a NAT lab on a shared Docker host, not a cell machine, so
-they are left to tools/device-smoke. PL-03's `pb doctor`/`status` relay + region + why is not asserted here.
+PL-03's `pb doctor`/`status` relay + region + why is not asserted here.
 """
 import json
 

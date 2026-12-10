@@ -3,13 +3,13 @@ package httpapi
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"io"
 	"net/http"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 type environmentVaultLayerObservationsAPI interface {
@@ -24,7 +24,7 @@ func registerEnvironmentVaultLayerObservationRoute(mux *http.ServeMux, service e
 		// Each of the <=128 reports is <=4096 bytes. Only machine-control identity
 		// is accepted; CLI helper credentials and human bearer tokens cannot report.
 		v, ok := verifier.(environmentLayerMachineVerifier)
-		proof, proofErr := base64.RawURLEncoding.Strict().DecodeString(strings.TrimSpace(r.Header.Get("X-Paperboat-Machine-Proof")))
+		proof, proofErr := base64url.Decode(strings.TrimSpace(r.Header.Get("X-Paperboat-Machine-Proof")))
 		scheme, token, found := strings.Cut(strings.TrimSpace(r.Header.Get("Authorization")), " ")
 		if !ok || proofErr != nil || len(proof) == 0 || !found || !strings.EqualFold(scheme, "Bearer") || strings.TrimSpace(token) == "" {
 			writeError(w, r, 401, "machine_identity_required", "A signed machine-control request is required.")

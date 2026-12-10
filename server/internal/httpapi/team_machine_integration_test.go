@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/activity"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/billing"
@@ -47,7 +49,7 @@ func TestTeamMachineAuthenticatedHTTPLifecycle(t *testing.T) {
 	cliAuth := auth.NewDeviceService(store, writer, cfg.CLIAuth, []string{"test-cliAuth-hash-key"})
 	cliAuth.ConfigureAuthorizationEncryptionKey("test-device-recovery-key")
 	teamService := teams.NewService(store)
-	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: authService, DeviceAuth: cliAuth, Teams: teamService, WorkspaceBilling: billing.NewWorkspaceService(store, nil, ""), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil)})}
+	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: authService, DeviceAuth: cliAuth, Teams: teamService, WorkspaceBilling: billing.NewWorkspaceService(store, nil, ""), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil), Activity: activity.New(store, cfg.Business)})}
 	suffix := fmt.Sprint(time.Now().UnixNano())
 	ownerEmail, memberEmail := "team-owner-"+suffix+"@example.test", "team-member-"+suffix+"@example.test"
 	ownerCookies := loginCookies(t, router, "workos_owner_"+suffix+":"+ownerEmail+":Owner")
@@ -191,25 +193,25 @@ func TestTeamMachineAuthenticatedHTTPLifecycle(t *testing.T) {
 		t.Fatal("withdrawal removed owner control")
 	}
 
-	var activity teams.ActivityPage
-	activityPath := "/v1/teams/" + teamID + "/activity?limit=2"
+	var page activity.Page
+	activityPath := "/v1/activity?workspace=" + teamID + "&limit=2"
 	call("", http.MethodGet, activityPath, nil, 401, nil)
 	call(memberToken, http.MethodGet, activityPath, nil, 403, nil)
-	call(ownerToken, http.MethodGet, activityPath, nil, 200, &activity)
-	if len(activity.Items) != 2 || activity.NextCursor == "" {
+	call(ownerToken, http.MethodGet, activityPath, nil, 200, &page)
+	if len(page.Items) != 2 || page.NextCursor == "" {
 		t.Fatal("activity pagination missing")
 	}
 	call(ownerToken, http.MethodPost, "/v1/teams/"+teamID+"/actions", teams.MutationRequest{OperationID: "appoint", ExpectedGeneration: team.Generation, Action: "role", AccountID: member, Role: "admin"}, 200, &team)
-	call(memberToken, http.MethodGet, activityPath, nil, 200, &activity)
+	call(memberToken, http.MethodGet, activityPath, nil, 200, &page)
 	call(memberToken, http.MethodPost, "/v1/teams/"+teamID+"/actions", teams.MutationRequest{OperationID: "admin_delete", ExpectedGeneration: team.Generation, Action: "delete", Confirmation: teamID}, 403, nil)
 	call(ownerToken, http.MethodPost, "/v1/teams/"+teamID+"/actions", teams.MutationRequest{OperationID: "demote", ExpectedGeneration: team.Generation, Action: "role", AccountID: member, Role: "member"}, 200, &team)
-	call(memberToken, http.MethodGet, activityPath+"&cursor="+activity.NextCursor, nil, 403, nil)
+	call(memberToken, http.MethodGet, activityPath+"&cursor="+page.NextCursor, nil, 403, nil)
 	call(ownerToken, http.MethodPost, "/v1/teams/"+teamID+"/actions", teams.MutationRequest{OperationID: "owner_leave", ExpectedGeneration: team.Generation, Action: "leave"}, 403, nil)
 	call(ownerToken, http.MethodPost, "/v1/teams/"+teamID+"/actions", teams.MutationRequest{OperationID: "transfer", ExpectedGeneration: team.Generation, Action: "transfer", AccountID: member}, 200, &team)
 	call(ownerToken, http.MethodGet, activityPath, nil, 403, nil)
-	call(memberToken, http.MethodGet, activityPath, nil, 200, &activity)
+	call(memberToken, http.MethodGet, activityPath, nil, 200, &page)
 	call(ownerToken, http.MethodPost, "/v1/teams/"+teamID+"/actions", teams.MutationRequest{OperationID: "leave", ExpectedGeneration: team.Generation, Action: "leave"}, 200, &team)
 	call(ownerToken, http.MethodGet, "/v1/teams/"+teamID, nil, 403, nil)
 	call(memberToken, http.MethodPost, "/v1/teams/"+teamID+"/actions", teams.MutationRequest{OperationID: "delete", ExpectedGeneration: team.Generation, Action: "delete", Confirmation: teamID}, 200, &team)
-	call(memberToken, http.MethodGet, activityPath, nil, 404, nil)
+	call(memberToken, http.MethodGet, activityPath, nil, 403, nil)
 }

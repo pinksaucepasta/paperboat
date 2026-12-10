@@ -251,7 +251,7 @@ export const paperboat = {
     encryption_public: ["TLS at Paperboat's edge, or passed through to you"],
     teams: ["Yes, on Team: five roles"],
     sso: ["SAML, OIDC and SCIM, Team add-ons"],
-    audit_log: ["Pro and Team; Free has an activity page"],
+    audit_log: ["Activity and network flow logs on Pro and Team; Free has an activity page"],
     audit_stream: ["Yes, CSV and JSON export, SIEM and S3, Team"],
     record_archive: ["Yes, by rule, encrypted, on Team"],
     machine_approval: ["Yes, on Team"],

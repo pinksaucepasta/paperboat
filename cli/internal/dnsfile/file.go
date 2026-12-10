@@ -15,11 +15,15 @@ func Open(path string) {
 	if !filepath.IsAbs(path) {
 		return
 	}
-	var body []byte
-	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Size() <= 16<<10 && trusted(path, info) {
-		body, _ = os.ReadFile(path)
-	}
-	dnscap.Persist(body, func(body []byte) {
+	dnscap.Persist(read(path), func(body []byte) {
 		_ = atomicfile.Write(path, body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
 	})
+}
+
+func read(path string) []byte {
+	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Size() <= 16<<10 && trusted(path, info) {
+		body, _ := os.ReadFile(path)
+		return body
+	}
+	return nil
 }

@@ -3,7 +3,6 @@ package teaminbox
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	bucket "github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -129,14 +129,14 @@ func (s *Service) PutStored(ctx context.Context, sender, id string, in wire.Meta
 		if err != nil {
 			return err
 		}
-		if err = validateStored(r.Files, in, recipients); err != nil {
+		if err = validateStored(r.FileCount, r.TotalBytes, in, recipients); err != nil {
 			return err
 		}
 		var public string
 		if err = tx.QueryRow(ctx, `SELECT public_identity_key FROM user_machines WHERE id=$1 AND revoked_at IS NULL AND deleted_at IS NULL`, r.SourceMachineID).Scan(&public); err != nil {
 			return err
 		}
-		decoded, err := base64.RawURLEncoding.Strict().DecodeString(public)
+		decoded, err := base64url.Decode(public)
 		if err != nil || !bytes.Equal(decoded, in.WriterPublic) {
 			return ErrForbidden
 		}
@@ -160,8 +160,10 @@ func (s *Service) PutStored(ctx context.Context, sender, id string, in wire.Meta
 	})
 }
 
-func validateStored(files []File, in wire.Metadata, recipients []wire.Recipient) error {
-	if len(in.WriterPublic) != 32 || len(in.Parts) < 1 || len(in.Parts) > wire.MaxParts || len(in.SealedKeys) != len(recipients) {
+// validateStored checks the parts against the row's file count and total: files 0..count-1 in order, each file's
+// parts contiguous from offset 0, and the plaintext bytes summing to the total. File sizes are sealed.
+func validateStored(count int, total int64, in wire.Metadata, recipients []wire.Recipient) error {
+	if count < 1 || len(in.WriterPublic) != 32 || len(in.Parts) < 1 || len(in.Parts) > wire.MaxParts || len(in.SealedKeys) != len(recipients) {
 		return ErrInvalid
 	}
 	for _, r := range recipients {
@@ -169,24 +171,22 @@ func validateStored(files []File, in wire.Metadata, recipients []wire.Recipient)
 			return ErrInvalid
 		}
 	}
-	offsets := make([]int64, len(files))
-	seen := make([]bool, len(files))
-	last := 0
+	offsets := make([]int64, count)
+	var sum int64
+	last := -1
 	for i, p := range in.Parts {
-		if p.Index != i || p.File < 0 || p.File < last || p.File >= len(files) || p.Offset != offsets[p.File] || p.Bytes < 28 || p.Bytes > bucket.MaxObjectBytes {
+		if p.Index != i || p.File < 0 || p.File != last && p.File != last+1 || p.File >= count || p.Offset != offsets[p.File] || p.Bytes < 28 || p.Bytes > bucket.MaxObjectBytes {
 			return ErrInvalid
 		}
 		if (bucket.Segment{Index: i, Bytes: p.Bytes, SHA256: p.SHA256}).Validate() != nil {
 			return ErrInvalid
 		}
 		offsets[p.File] += p.Bytes - 28
-		seen[p.File] = true
+		sum += p.Bytes - 28
 		last = p.File
 	}
-	for i, f := range files {
-		if !seen[i] || offsets[i] != f.Size {
-			return ErrInvalid
-		}
+	if last != count-1 || sum != total {
+		return ErrInvalid
 	}
 	return nil
 }
@@ -285,7 +285,7 @@ const storedMachineAllowed = `EXISTS(SELECT 1 FROM user_machines m JOIN environm
 func (s *Service) StoredDeliverable(ctx context.Context, machine string) (wire.Page, error) {
 	out := wire.Page{Transfers: []wire.Delivery{}}
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT r.request_id,r.manifest_digest,r.manifest,r.stored_metadata,r.source_machine_id,r.sender_account FROM team_inbox_requests r
+		rows, err := tx.Query(ctx, `SELECT r.request_id,r.manifest_digest,r.sealed_manifest,coalesce(r.file_count,0),coalesce(r.total_bytes,0),r.stored_metadata,r.source_machine_id,r.sender_account FROM team_inbox_requests r
  WHERE r.stored_uploaded AND r.stored_deleted_at IS NULL AND r.expires_at>$2
  AND (r.status='approved' AND r.stored_machine_id=$1 OR r.status='consumed' AND r.stored_machine_id=$1)
  AND `+storedMachineAllowed+` AND `+storedAuthorized+` ORDER BY r.created_at LIMIT 8`, machine, s.now())
@@ -295,11 +295,8 @@ func (s *Service) StoredDeliverable(ctx context.Context, machine string) (wire.P
 		defer rows.Close()
 		for rows.Next() {
 			var d wire.Delivery
-			var files, meta []byte
-			if err := rows.Scan(&d.RequestID, &d.ManifestDigest, &files, &meta, &d.SourceMachineID, &d.SenderAccount); err != nil {
-				return err
-			}
-			if err := json.Unmarshal(files, &d.Files); err != nil {
+			var meta []byte
+			if err := rows.Scan(&d.RequestID, &d.ManifestDigest, &d.SealedManifest, &d.FileCount, &d.TotalBytes, &meta, &d.SourceMachineID, &d.SenderAccount); err != nil {
 				return err
 			}
 			if err := json.Unmarshal(meta, &d.Metadata); err != nil {
@@ -360,7 +357,7 @@ func (s *Service) StoredReceived(ctx context.Context, machine, id, digest string
 	err := s.inStoredTeamTx(ctx, id, func(ctx context.Context, tx *db.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE team_inbox_requests r SET status='completed',completed_at=coalesce(completed_at,$4),updated_at=$4,
  decision_generation=decision_generation+CASE WHEN status='consumed' THEN 1 ELSE 0 END,
- committed_bytes=(SELECT sum((f->>'size')::bigint) FROM jsonb_array_elements(r.manifest) f),transfer_state='done',pause_reason=NULL
+ committed_bytes=r.total_bytes,transfer_state='done',pause_reason=NULL
  WHERE r.request_id=$2 AND r.stored_machine_id=$1 AND r.manifest_digest=$3 AND r.status IN('consumed','completed')
  AND `+storedMachineAllowed+` AND `+storedAuthorized, machine, id, digest, s.now())
 		if err == nil && tag.RowsAffected() == 0 {

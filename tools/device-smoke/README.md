@@ -175,50 +175,6 @@ Linux and macOS and Git bash on Windows. Not automated: a pairing the server ref
 OS can send one).
 
 
-## Staging edge outage (F21-17)
-
-`fixture_checks.py staging-edge-outage` (`smoke.sh` row `staging-edge-outage`, `staging_edge_outage.py`) runs on **staging only**.
-It makes a public tunnel and a public preview on a paired staging fixture, cuts every staging edge off the staging control server
-for 100 s (DROP rules inside the edge's network namespace; a timer on the staging host removes them even if the run dies), and
-requires every URL to keep answering with the marker during the cut and for 60 s after it, then to drop (404) only when deleted.
-It refuses to change anything unless the API host has an `stg` label and is not `SMOKE_OPERATOR_API`, the fixture's pb is signed in
-to it and each edge's own `control_url` is it. One run at a time. It disturbs shared staging: nothing else may use the staging
-edge during the row.
-
-| Setting | Default |
-|---|---|
-| `staging_host` (top level) | none |
-| `SMOKE_STAGING_API` | none, e.g. `https://REGION.stg.DOMAIN:18443` |
-| `SMOKE_STAGING_MACHINE` | `pb-stg-a` (a paired container on `staging_host`) |
-| `SMOKE_STAGING_EDGES` | `pb-stg-edge:18446:stg_managed_edge` (container, public HTTPS port, node id; comma separated; list every running edge). A fourth field, an IPv4 address of the staging host, is for an edge whose port is closed from outside it: the row forwards the port over ssh, so that edge is checked from the staging host only |
-
-Needed beforehand: the staging server, edge and fixture on the build under test (`deploy/staging.py status`, `check`, `edge IMAGE`).
-
-## Staging edge idle limit (F21-37)
-
-`fixture_checks.py staging-edge-idle` (`smoke.sh` row `staging-edge-idle`, `staging_edge_idle.py`) runs on **staging only**.
-With the routes' own idle limit at 90 s and the edges' at 120 s it holds one quiet and one busy (a byte every 10 s) stream on a
-public TCP route, a TLS-passthrough route and a private route (`pb access` on the second fixture) to an origin it starts on the
-first. Quiet streams must close 115-130 s after their last byte with a clean EOF (not a reset, not at 90 s), busy ones must be
-alive at 200 s, and an HTTPS tunnel on the same edge must answer 200 every 30 s. It takes about 5 minutes and deletes what it
-made; the public streams run from the controller straight to the edge's HTTPS and public TCP ports.
-
-The row never restarts an edge. Every ready staging edge needs the limit (each route is on every edge, and `pb access` takes
-whichever the server lists first), so set it before the row and remove it afterwards, from a checkout at current `origin/main`
-(`edge-b` only when that edge runs; `STAGING_EDGE_HOST_WEB=0` while another service holds the staging host's 443 and 80):
-
-```sh
-STAGING_PUBLIC_TCP_IDLE_SECONDS=120 python3 deploy/staging.py edge IMAGE     # and: edge-b IMAGE
-SMOKE_STAGING_EDGES=pb-stg-edge:18446:stg_managed_edge,pb-stg-edge-b:18456:stg_managed_edge_b \
-  python3 tools/device-smoke/fixture_checks.py staging-edge-idle
-python3 deploy/staging.py edge IMAGE                                          # restore; and: edge-b IMAGE
-```
-
-Without the limit the row refuses (a FAIL that names the commands). It also refuses to run from a checkout that lacks any
-`origin/main` commit touching `tools/device-smoke` or `deploy/staging.py`, and changes nothing unless every target is provably
-staging (the guard of `staging-edge-outage`, whose settings and lock it shares). `SMOKE_STAGING_CLIENT` names the second
-fixture (default `pb-stg-b`).
-
 ## Go tests on a Windows test machine
 
 ```sh

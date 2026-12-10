@@ -134,7 +134,7 @@ func TestMissingGuardFailsPrivateAccessWithANamedReason(t *testing.T) {
 		t.Fatalf("missing guard must be a reported failure, not an unsupported skip: %v", err)
 	}
 	summary := "Host component preview_recovery failed to start: " + err.Error()
-	if !strings.Contains(summary, "machine guard") || !strings.Contains(summary, "sudo pb daemon machine-guard install") {
+	if !strings.Contains(summary, "machine guard") || !strings.Contains(summary, "pb service restart") {
 		t.Fatalf("degraded reason does not name the cause and repair: %s", summary)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
+	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"net"
 	"path/filepath"
 	"sync"
@@ -15,6 +16,10 @@ import (
 type hostUsageSink struct {
 	mu      sync.Mutex
 	reports []api.NativeUsageReport
+}
+
+func (*hostUsageSink) ReportNativeFlows(context.Context, nativeflow.Batch) (nativeflow.Receipt, error) {
+	return nativeflow.Receipt{}, nil
 }
 
 func (s *hostUsageSink) ReportNativeUsage(_ context.Context, reports []api.NativeUsageReport, _, _ int64, _ bool) error {

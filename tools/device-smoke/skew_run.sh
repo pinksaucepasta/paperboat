@@ -10,7 +10,8 @@ umask 022
 export GOCACHE=$(mktemp -d "$HOME/pb-skew/gocache.XXXXXX")
 trap 'rm -rf "$GOCACHE"' EXIT
 dest="$HOME/$1" worktree=${1##*/}
-export PATH=$HOME/.local/go1.27.4/bin:$HOME/go-sdk-1.27.4/bin:$PATH GOTOOLCHAIN=local CGO_ENABLED=0
+gobin=$(bash "$dest/head/tools/go-ensure.sh") || exit 1
+export PATH=$gobin:$PATH GOTOOLCHAIN=local CGO_ENABLED=0
 # The previous release's pb, edge, relay and self-host harness, built from its own source.
 b=github.com/pinksaucepasta/paperboat/cli/internal/buildinfo
 cd "$dest/previous-src/cli" && go build -trimpath -ldflags "-X $b.Version=dev-previous -X $b.Commit=$PREV_SHA -X $b.ProtocolVersion=1" -o "$dest/previous/pb" ./cmd/pb

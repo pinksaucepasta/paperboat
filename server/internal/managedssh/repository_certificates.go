@@ -2,6 +2,9 @@ package managedssh
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"strconv"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
@@ -50,16 +53,18 @@ func revokedKeyIDs(ctx context.Context, q *dbsqlc.Queries, machineID string, now
 	return ids, nil
 }
 
-// UserCAs authorizes the machine itself (its owner account and generation) and returns every CA it must trust and
-// the key IDs it must refuse. Holders whose certificates expired are dropped here (the table stays bounded).
-func (r *SQLRepository) UserCAs(ctx context.Context, request UserCAsRequest, candidate NewUserCA) ([]UserCA, []string, error) {
+// UserCAs authorizes the machine itself (its owner account and generation) and returns every CA it must trust, the
+// key IDs it must refuse and the set's version. Holders whose certificates expired are dropped here (the table stays
+// bounded).
+func (r *SQLRepository) UserCAs(ctx context.Context, request UserCAsRequest, candidate NewUserCA) ([]UserCA, []string, uint64, error) {
 	var result []UserCA
 	var revoked []string
+	var version int64
 	// Read committed behind the machine's row lock: the account's first CA is one conditional insert (unique per state,
 	// DO NOTHING), and every other write is this machine's own row, so a fetch that queues behind a config write to
 	// its machine beats a 40001 replay (prod 2026-11-20).
 	err := r.store.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		result, revoked = nil, nil
+		result, revoked, version = nil, nil, 0
 		q := tx.Queries()
 		machine, err := q.ResolveMachineSSHHostKeyAuthorityForUpdate(ctx, dbsqlc.ResolveMachineSSHHostKeyAuthorityForUpdateParams{UserMachineID: request.UserMachineID, UserID: request.ActorUserID, MachineGeneration: int64(request.MachineGeneration)})
 		if err != nil {
@@ -71,18 +76,39 @@ func (r *SQLRepository) UserCAs(ctx context.Context, request UserCAsRequest, can
 		if result, err = listUserCAs(ctx, q, machine.UserID); err != nil {
 			return err
 		}
-		// Break-glass reads this to see which hosts hold the CA set it published (breakglass pickup).
-		if _, err := tx.Exec(ctx, `INSERT INTO paperboat.managed_ssh_ca_fetches (machine_id, fetched_at) VALUES ($1, $2)
-			ON CONFLICT (machine_id) DO UPDATE SET fetched_at = EXCLUDED.fetched_at`, request.UserMachineID, request.Now); err != nil {
-			return err
-		}
 		if err := q.DeleteExpiredManagedSSHCertificateHolders(ctx, dbsqlc.DeleteExpiredManagedSSHCertificateHoldersParams{MachineID: request.UserMachineID, Now: request.Now}); err != nil {
 			return err
 		}
-		revoked, err = revokedKeyIDs(ctx, q, request.UserMachineID, request.Now)
-		return err
+		if revoked, err = revokedKeyIDs(ctx, q, request.UserMachineID, request.Now); err != nil {
+			return err
+		}
+		// Break-glass reads fetched_at to see which hosts hold the CA set it published (breakglass pickup). set_version
+		// grows whenever the set differs from the last one served (never goes down), so a host refuses an older signed set.
+		return tx.QueryRow(ctx, `INSERT INTO paperboat.managed_ssh_ca_fetches AS f (machine_id, fetched_at, set_version, set_digest)
+			VALUES ($1, $2, 1, $3)
+			ON CONFLICT (machine_id) DO UPDATE SET fetched_at = EXCLUDED.fetched_at, set_digest = EXCLUDED.set_digest,
+				set_version = f.set_version + CASE WHEN f.set_digest IS DISTINCT FROM EXCLUDED.set_digest THEN 1 ELSE 0 END
+			RETURNING set_version`, request.UserMachineID, request.Now, caSetDigest(result, revoked)).Scan(&version)
 	})
-	return result, revoked, err
+	return result, revoked, uint64(version), err
+}
+
+// caSetDigest identifies a served set: its CA keys and revoked key IDs, in the order they are served (both queries
+// sort), each length-prefixed.
+func caSetDigest(cas []UserCA, revoked []string) []byte {
+	hash := sha256.New()
+	write := func(value string) {
+		_ = binary.Write(hash, binary.BigEndian, uint32(len(value)))
+		_, _ = hash.Write([]byte(value))
+	}
+	write(strconv.Itoa(len(cas)))
+	for _, ca := range cas {
+		write(ca.PublicKey)
+	}
+	for _, id := range revoked {
+		write(id)
+	}
+	return hash.Sum(nil)
 }
 
 func (r *SQLRepository) RotateUserCA(ctx context.Context, request RotateUserCARequest, candidate NewUserCA) ([]UserCA, error) {

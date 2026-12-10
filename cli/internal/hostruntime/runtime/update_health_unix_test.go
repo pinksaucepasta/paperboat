@@ -8,10 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/availability"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 )
 
 type fixedAvailability struct{ observation *availability.Observation }
@@ -19,31 +18,23 @@ type fixedAvailability struct{ observation *availability.Observation }
 func (f fixedAvailability) Observation() *availability.Observation { return f.observation }
 
 type fixedUpdater struct {
-	response updated.ControlResponse
-	err      error
+	status rootupdate.Status
+	err    error
 }
 
-func (f fixedUpdater) Status(context.Context) (updated.ControlResponse, error) {
-	return f.response, f.err
-}
+func (f fixedUpdater) UpdateState(context.Context) (rootupdate.Status, error) { return f.status, f.err }
 
-// pb doctor reported every unix machine degraded because the root host service always said "unknown".
+// pb doctor reported every unix machine degraded because the availability service always said "unknown".
 func TestUpdateHealthAvailabilityReportsTheUpdatersHealth(t *testing.T) {
-	failed := func(failure updateflow.Failure) updated.ControlResponse {
-		return updated.ControlResponse{Status: "ok", Transaction: workerupdate.TransactionState{Failure: failure}}
-	}
 	for _, tc := range []struct {
 		name, reported, want string
 		updater              fixedUpdater
 	}{
-		{"idle", "unknown", "healthy", fixedUpdater{response: updated.ControlResponse{Status: "ok"}}},
-		{"activation in progress", "unknown", "healthy", fixedUpdater{response: updated.ControlResponse{Status: "ok", Pending: true, Transaction: workerupdate.TransactionState{CandidateVersion: "2026.11.09.0"}}}},
-		{"candidate rejected after a clean rollback", "unknown", "healthy", fixedUpdater{response: updated.ControlResponse{Status: "ok", ActivationFailure: "health_failed", Transaction: workerupdate.TransactionState{Failure: updateflow.FailureHealth, Quarantined: true}}}},
-		{"rollback failed", "unknown", "recovery_required", fixedUpdater{response: failed(updateflow.FailureRollback)}},
-		{"contradictory journal", "unknown", "recovery_required", fixedUpdater{response: failed(updateflow.FailureContradictoryJournal)}},
-		{"updater error status", "unknown", "recovery_required", fixedUpdater{response: updated.ControlResponse{Status: "error"}}},
-		{"updater unreachable", "unknown", "recovery_required", fixedUpdater{err: updated.ErrUnavailable}},
-		{"updater wedged past its own cap", "unknown", "recovery_required", fixedUpdater{err: context.DeadlineExceeded}},
+		{"idle", "unknown", "healthy", fixedUpdater{status: rootupdate.Status{Version: "2026.11.08.4", Supported: true}}},
+		{"restarting into an update", "unknown", "healthy", fixedUpdater{status: rootupdate.Status{Pending: &rootupdate.Pending{To: "2026.11.09.0"}}}},
+		{"an update rolled back", "unknown", "healthy", fixedUpdater{status: rootupdate.Status{Last: &rootupdate.Outcome{Result: "rolled_back"}}}},
+		{"paperboatd unreachable", "unknown", "recovery_required", fixedUpdater{err: adminapi.ErrUnavailable}},
+		{"paperboatd wedged past the probe", "unknown", "recovery_required", fixedUpdater{err: context.DeadlineExceeded}},
 		{"host service value kept", "healthy", "healthy", fixedUpdater{err: errors.New("must not be asked")}},
 	} {
 		source := fixedAvailability{&availability.Observation{UpdateHealth: tc.reported}}
@@ -59,12 +50,12 @@ func TestUpdateHealthAvailabilityReportsTheUpdatersHealth(t *testing.T) {
 
 type blockedUpdater struct{}
 
-func (blockedUpdater) Status(ctx context.Context) (updated.ControlResponse, error) {
+func (blockedUpdater) UpdateState(ctx context.Context) (rootupdate.Status, error) {
 	<-ctx.Done()
-	return updated.ControlResponse{}, ctx.Err()
+	return rootupdate.Status{}, ctx.Err()
 }
 
-// A cancelled send or shutdown waited up to 2 s on a wedged updater socket because the probe ignored the caller's context.
+// A cancelled send or shutdown waited up to 2 s on a wedged updater because the probe ignored the caller's context.
 // The caller ending says nothing about the updater, so the health stays "unknown" rather than "recovery_required".
 func TestUpdateHealthAvailabilityStopsWithTheCallersContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())

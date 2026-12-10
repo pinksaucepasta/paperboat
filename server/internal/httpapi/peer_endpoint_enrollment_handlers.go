@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	wire "github.com/pinksaucepasta/paperboat/shared/peeridentity"
 	"io"
 	"net/http"
@@ -61,7 +62,7 @@ func machineEndpointRequest(service machineEndpointRequester, verifier machineEn
 			return
 		}
 		certificate, certificateErr := decodeCanonicalBase64URL(document.Certificate)
-		proof, proofErr := base64.RawURLEncoding.Strict().DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, proofErr := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		scheme, credential, found := strings.Cut(strings.TrimSpace(r.Header.Get("Authorization")), " ")
 		if len(document.OperationID) < 8 || len(document.OperationID) > 128 || document.Generation == 0 || certificateErr != nil || len(certificate) == 0 || proofErr != nil || len(proof) == 0 || !found || !strings.EqualFold(scheme, "Bearer") || strings.TrimSpace(credential) == "" {
 			writeError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "Machine endpoint identity proof was rejected.")
@@ -174,7 +175,7 @@ func machineEndpointStatus(service machineEndpointStatusReader, verifier machine
 			Generation  uint64 `json:"generation"`
 		}
 		decoder := json.NewDecoder(bytes.NewReader(body))
-		proof, proofErr := base64.RawURLEncoding.Strict().DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, proofErr := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		scheme, credential, found := strings.Cut(strings.TrimSpace(r.Header.Get("Authorization")), " ")
 		if decoder.Decode(&document) != nil || decoder.Decode(&struct{}{}) != io.EOF || len(document.OperationID) < 8 || len(document.OperationID) > 128 || document.Generation == 0 || proofErr != nil || len(proof) == 0 || !found || !strings.EqualFold(scheme, "Bearer") || strings.TrimSpace(credential) == "" {
 			writeError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "Machine endpoint identity proof was rejected.")

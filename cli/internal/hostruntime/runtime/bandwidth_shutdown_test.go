@@ -13,12 +13,17 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
+	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 )
 
 type shutdownUsageSink struct {
 	release chan struct{}
 	mu      sync.Mutex
 	reports []api.NativeUsageReport
+}
+
+func (*shutdownUsageSink) ReportNativeFlows(context.Context, nativeflow.Batch) (nativeflow.Receipt, error) {
+	return nativeflow.Receipt{}, nil
 }
 
 func (s *shutdownUsageSink) ReportNativeUsage(ctx context.Context, reports []api.NativeUsageReport, _ int64, _ int64, _ bool) error {
@@ -90,6 +95,10 @@ func TestCarrierShutdownCheckpointsUsageWithoutWaitingForControlPlane(t *testing
 }
 
 type refusingUsageSink struct{ err error }
+
+func (refusingUsageSink) ReportNativeFlows(context.Context, nativeflow.Batch) (nativeflow.Receipt, error) {
+	return nativeflow.Receipt{}, nil
+}
 
 func (s refusingUsageSink) ReportNativeUsage(context.Context, []api.NativeUsageReport, int64, int64, bool) error {
 	return s.err

@@ -19,6 +19,18 @@ func TestRegionalCandidatesSigningContract(t *testing.T) {
 			c.Nodes = []RegionalNode{{Hosting: HostingSelfHosted, TLSSPKISHA256: strings.Repeat("A", 43)}}
 		}, true},
 		{"bad pin", func(c *RegionalCandidates) { c.Nodes = []RegionalNode{{TLSSPKISHA256: "bad"}} }, false},
+		{"relay tunnel", func(c *RegionalCandidates) {
+			c.Nodes = []RegionalNode{{TunnelURL: "wss://europe-helsinki-1.runtime.example.test/_paperboat/carrier-tunnel?to=relay"}}
+		}, true},
+		{"edge tunnel for a relay", func(c *RegionalCandidates) {
+			c.Nodes = []RegionalNode{{TunnelURL: "wss://europe-helsinki-1.runtime.example.test/_paperboat/carrier-tunnel?to=edge"}}
+		}, false},
+		{"tunnel elsewhere", func(c *RegionalCandidates) {
+			c.Nodes = []RegionalNode{{TunnelURL: "wss://europe-helsinki-1.runtime.example.test:8443/_paperboat/carrier-tunnel?to=relay"}}
+		}, false},
+		{"plain tunnel", func(c *RegionalCandidates) {
+			c.Nodes = []RegionalNode{{TunnelURL: "ws://europe-helsinki-1.runtime.example.test/_paperboat/carrier-tunnel?to=relay"}}
+		}, false},
 		{"unknown hosting", func(c *RegionalCandidates) { c.Nodes = []RegionalNode{{Hosting: "unknown"}} }, false},
 		{"too many nodes", func(c *RegionalCandidates) { c.Nodes = make([]RegionalNode, MaxRegionalCandidates+1) }, false},
 		{"unbounded generation", func(c *RegionalCandidates) { c.Generation = MaxSafeInteger + 1 }, false},

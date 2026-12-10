@@ -5,18 +5,11 @@ package runtime
 import (
 	"context"
 	"errors"
-	"net/http"
-	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
-	clientapi "github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
-	clientconfig "github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/offlineaudit"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
@@ -25,7 +18,6 @@ import (
 // account. It neither boots a feature worker nor owns terminal, exec, or
 // transfer state.
 type ProductionCarrier struct {
-	ssh    *managedssh.Host
 	events *machineevents.Hub
 	// assemble opens the state files and builds the serving parts; it runs
 	// only under the role lock, so one carrier at a time owns that state.
@@ -58,75 +50,8 @@ type CarrierGeneration struct {
 	Active func(context.Context) (bool, error)
 }
 
-// carrierRole names the serving role's state files and lock: the files have one
-// writer, the carrier holding the role, and the next carrier resumes them.
-const carrierRole = "carrier-0"
-
 // roleLockWait bounds how long a carrier that is meant to serve waits for the previous one to leave.
 const roleLockWait = 30 * time.Second
-
-// NewProductionCarrier loads an already enrolled machine identity. Initial
-// enrollment and current SSH target publication remain installer/worker work.
-// The active generation serves at once; any other is standby (an update's
-// candidate) until StartNetwork.
-func NewProductionCarrier(ctx context.Context, version string, environ func(string) string, dispatch *server.NativeDispatchClient, ssh *managedssh.Host, generation CarrierGeneration) (*ProductionCarrier, error) {
-	if ctx == nil || environ == nil || dispatch == nil || ssh == nil {
-		return nil, ErrProductionInvalid
-	}
-	base, err := loadCarrierIdentity(ctx, version, environ)
-	if err != nil {
-		return nil, err
-	}
-	carrier := &ProductionCarrier{ssh: ssh, events: base.events}
-	if generation.Name != "" {
-		active, err := generation.Active(ctx)
-		if err != nil {
-			return nil, err
-		}
-		carrier.standby = !active
-		carrier.roleLock = filepath.Join(base.config.StateRoot, "runtime", carrierRole+".lock")
-	}
-	if err := allowPendingPeerEnrollment(ctx, base.peerEnrollment); err != nil {
-		return nil, err
-	}
-	carrier.assemble = func() (*servingCarrier, error) { return assembleServing(ctx, base, environ, dispatch, ssh) }
-	return carrier, nil
-}
-
-func assembleServing(ctx context.Context, base *carrierIdentity, environ func(string) string, dispatch *server.NativeDispatchClient, ssh *managedssh.Host) (_ *servingCarrier, resultErr error) {
-	config, controlURL, transport := base.config, base.controlURL, base.transport
-	keys, err := productionJWKSCache(controlURL, transport, filepath.Join(config.StateRoot, "authorization", carrierRole+"-jwks.json"))
-	if err != nil {
-		return nil, err
-	}
-	usageControl := clientapi.New(controlURL.String(), clientconfig.Credential{}, &http.Client{Transport: transport, Timeout: 15 * time.Second})
-	usageControl.SetMachineAuth(base.machineIdentity)
-	usage, err := bandwidth.Open(filepath.Join(config.StateRoot, carrierRole+"-bandwidth-usage.json"), usageControl, newBandwidthObservation(ctx))
-	if err != nil {
-		return nil, err
-	}
-	usageService := &hostBandwidthService{recorder: usage}
-	defer func() {
-		if resultErr != nil {
-			resultErr = errors.Join(resultErr, usageService.Shutdown(context.WithoutCancel(ctx)))
-		}
-	}()
-	audit, err := auditCarrierSSH(filepath.Join(config.StateRoot, carrierRole+"-offline-audit.json"), ssh)
-	if err != nil {
-		return nil, errors.Join(ErrProductionInvalid, err)
-	}
-	peer, err := newProductionNativePeerService(productionNativePeerConfig{
-		controlURL: controlURL.String(), issuer: strings.TrimRight(valueOrRuntime(environ("PAPERBOAT_CONTROL_ISSUER"), controlURL.String()), "/"),
-		stateRoot: config.StateRoot, machineID: base.identity.MachineID, generation: uint64(base.generation),
-		transport: transport, identity: base.machineIdentity, keys: keys, dispatch: dispatch, ssh: ssh, usage: usage, offlineAudit: audit,
-		networkEvents: base.events.Subscribe(carrierRenewalTopics...),
-	})
-	if err != nil {
-		return nil, err
-	}
-	group := serviceGroup{&jwksRefreshService{cache: keys}, newPeerEnrollmentRuntimeService(base.peerEnrollment, 2*time.Second), newOfflineAuditService(audit, controlURL, base.identity.MachineID, config.StateRoot, transport, base.tokens, base.operationID, base.events.Recovered())}
-	return &servingCarrier{peer: peer, authorization: group, usage: usageService}, nil
-}
 
 // awaitRoleLock takes the serving role's lock, waiting until ctx ends for the previous holder to leave. Any other
 // failure returns at once: a refused lock file used to be retried silently until the deadline (W21, a Windows test VM).

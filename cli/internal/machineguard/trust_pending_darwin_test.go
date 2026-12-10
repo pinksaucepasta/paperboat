@@ -87,7 +87,7 @@ func TestDarwinGuardStartNeverPrompts(t *testing.T) {
 		return nil, errors.New("exit status 1")
 	}
 	err := ensureDarwinSystemTrust(t.Context(), pemPath, darwinPromptUID(t.Context(), Config{}), runner)
-	if !errors.Is(err, ErrTrustPending) || !strings.Contains(err.Error(), "pb install") {
+	if !errors.Is(err, ErrTrustPending) || !strings.Contains(err.Error(), "pb trust") {
 		t.Fatalf("guard start trust: %v", err)
 	}
 }

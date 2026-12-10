@@ -154,8 +154,9 @@ contains `cli_client_session_id`, `client_id`, `client_label`, `device_type`, `o
 
 Paperboat clients share only a versioned profile contract: issuer/server identity, account
 metadata, client-session id, access expiry, and opaque operating-system credential-store
-references. Access and refresh values live in macOS Keychain, Windows Credential Manager,
-or Linux Secret Service. A plaintext file fallback (`auth.allow_file_fallback`) is off by default; `pb login` turns it
+references. Access and refresh values live in DPAPI-protected files on Windows or Linux Secret Service;
+on macOS they live in owner-only `0600` files under a `0700` directory, never the Keychain, because
+the Paperboat service that shares the sign-in is a system LaunchDaemon with no login Keychain. A plaintext file fallback (`auth.allow_file_fallback`) is off by default; `pb login` turns it
 on when no OS credential store is available and no credentials are saved, and the Account
 settings can toggle it. Fallback files must be owner-owned regular files with mode `0600`. Profiles are namespaced by normalized
 issuer and updated atomically under an inter-process refresh lock.

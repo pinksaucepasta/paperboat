@@ -5361,6 +5361,7 @@ provided
 provided_reference
 provider
 provider_call
+provider_code
 provider_failure
 provider_github
 provider_http_error
@@ -5594,10 +5595,12 @@ recipe_expired
 recipe_full
 recipe_id
 recipe_invalid
+recipe_machine_exists
 recipe_name_taken
 recipe_public_key
 recipe_replaced
 recipe_session_required
+recipe_session_used
 recipe_token_taken
 recipe_wraps
 recipekey
@@ -6869,7 +6872,9 @@ sso_exempt_limit
 sso_exempt_max
 sso_needs_addon
 sso_not_ready
+sso_organization_conflict
 sso_portal_opened
+sso_provider_rejected
 sso_provider_unavailable
 sso_required
 sso_review_required

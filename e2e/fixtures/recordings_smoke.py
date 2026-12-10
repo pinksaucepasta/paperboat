@@ -11,8 +11,9 @@ from e2e.core import config, verdict as V
 # --only value -> the receipt phases that prove the phase ran (recordings_lifecycle.main)
 PHASES = {
     'manual': ('manual_start_stop', 'rec_in_connect', 'cli_list', 'cli_export', 'cli_play'),
+    'exec': ('exec_record', 'exec_list', 'exec_command', 'exec_export', 'exec_play'),
     'second': ('rec_on_attach',),
-    'rule': ('rule_start', 'rule_removed_stops_new_recordings'),
+    'rule': ('rule_start', 'rule_exec_recorded', 'rule_removed_stops_new_recordings'),
     'long': ('cli_export_long',),
 }
 SECONDS = 1500  # the long phase alone takes about 10 minutes on a slow host

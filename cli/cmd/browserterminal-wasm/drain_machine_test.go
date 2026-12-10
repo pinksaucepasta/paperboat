@@ -530,14 +530,23 @@ func (b *drainBrowser) connect(ctx context.Context, from uint64) (uint64, string
 	if err != nil {
 		return from, conn.closed(), err
 	}
-	screen, cursor, err := readScreenCheckpoint(client, state.StreamID)
+	attached, err := readScreenCheckpoint(client, state.StreamID, from)
 	if err != nil {
 		return from, conn.closed(), err
 	}
+	cursor := attached.sequence
 	b.mu.Lock()
 	b.connections++
 	b.mu.Unlock()
-	b.output(screen, true)
+	if attached.resumed { // the page keeps its screen and gets what it missed, as pb connect does
+		for _, frame := range attached.replay {
+			if frame.Channel == protocol.TerminalStdout {
+				b.output(frame.Data, false)
+			}
+		}
+	} else {
+		b.output(attached.screen, true)
+	}
 	b.event("attached (connection %d) at %d", b.snapshot().connections, cursor)
 
 	keys := make(chan browserbroadcast.Epoch, 4)

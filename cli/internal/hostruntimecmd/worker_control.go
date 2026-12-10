@@ -10,7 +10,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 )
@@ -22,7 +21,6 @@ type ownedWorkers struct {
 	ctx      context.Context
 	start    func(context.Context, workerStartRequest) (workerProcess, error)
 	template workerStartRequest
-	paths    []string
 	workers  map[string]*ownedWorker
 	active   string
 	lost     chan error
@@ -35,27 +33,13 @@ type ownedWorker struct {
 }
 
 func newOwnedWorkers(ctx context.Context, template workerStartRequest, start func(context.Context, workerStartRequest) (workerProcess, error)) *ownedWorkers {
-	return &ownedWorkers{ctx: ctx, start: start, template: template, paths: []string{template.Executable, os.Getenv("PAPERBOAT_BINARY_ROLLBACK"), os.Getenv("PAPERBOAT_BINARY_STAGED")}, workers: map[string]*ownedWorker{}, lost: make(chan error, 1)}
+	return &ownedWorkers{ctx: ctx, start: start, template: template, workers: map[string]*ownedWorker{}, lost: make(chan error, 1)}
 }
-func (o *ownedWorkers) validExecutable(path, version string) bool {
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return false
-	}
-	for _, allowed := range o.paths {
-		if allowed != "" && path == allowed {
-			return regularExecutable(path)
-		}
-	}
-	// Windows packages use immutable version slots so committed workers never
-	// lock the next canonical installation. Keep the path shape authoritative.
-	staged := os.Getenv("PAPERBOAT_BINARY_STAGED")
-	if staged != "" && version != "" && filepath.Base(version) == version && !strings.ContainsAny(version, "/\\") {
-		expected := filepath.Join(filepath.Dir(staged), "versions", version, filepath.Base(o.template.Executable))
-		if path == expected {
-			return regularExecutable(path)
-		}
-	}
-	return false
+
+// validExecutable admits only the host child's own pb: an update replaces that binary and restarts paperboatd
+// (rootupdate), so no other slot ever starts a worker.
+func (o *ownedWorkers) validExecutable(path string) bool {
+	return filepath.IsAbs(path) && filepath.Clean(path) == path && path == o.template.Executable && regularExecutable(path)
 }
 func regularExecutable(path string) bool {
 	info, err := os.Lstat(path)
@@ -67,7 +51,7 @@ func (o *ownedWorkers) HandleWorkerControl(ctx context.Context, r hostdproto.Wor
 	out := hostdproto.WorkerControlResponse{Completed: true}
 	switch r.Operation {
 	case "start":
-		if !o.validExecutable(r.Executable, r.Version) {
+		if !o.validExecutable(r.Executable) {
 			return out, hostdproto.ErrInvalidConfig
 		}
 		if existing := o.workers[r.WorkerID]; existing != nil {
@@ -217,16 +201,6 @@ type listenerHandover interface {
 // bindControlPlane has the active worker take its loopback address after its unbound activation.
 func (o *ownedWorkers) bindControlPlane(ctx context.Context) error {
 	return o.withActiveListener(func(worker listenerHandover) error { return worker.BindControlPlane(ctx) })
-}
-
-// stopAccepting closes the active worker's loopback listener for the next hostd generation's worker.
-func (o *ownedWorkers) stopAccepting(ctx context.Context) error {
-	return o.withActiveListener(func(worker listenerHandover) error { return worker.StopAccepting(ctx) })
-}
-
-// resumeAccepting gives the listener back to the active worker after a handover that did not complete.
-func (o *ownedWorkers) resumeAccepting(ctx context.Context) error {
-	return o.withActiveListener(func(worker listenerHandover) error { return worker.ResumeAccepting(ctx) })
 }
 
 func (o *ownedWorkers) withActiveListener(step func(listenerHandover) error) error {

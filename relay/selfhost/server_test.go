@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -137,6 +138,43 @@ func TestActualTLSClaimSingleUseRestartAndRuntimeFiles(t *testing.T) {
 	}
 	if deployment["self_hosted"] != true || deployment["preview_base_domain"] != "" || deployment["public_https_listen_address"] != "127.0.0.1:443" || deployment["carrier_tcp_listen_address"] != "127.0.0.1:7272" {
 		t.Fatal("unconfigured tunnel domains were synthesized")
+	}
+	var relayArgs []string
+	if b, err = os.ReadFile(filepath.Join(dir, "relay", "runtime.args")); err != nil || json.Unmarshal(b, &relayArgs) != nil {
+		t.Fatal("relay runtime arguments unreadable")
+	}
+	if !slices.Contains(relayArgs, "-tunnel-listen") || !slices.Contains(relayArgs, "127.0.0.1:7281") {
+		t.Fatalf("a relay beside an edge has no loopback carrier-tunnel listener: %v", relayArgs)
+	}
+	// An installed node from before the tunnel: `pbh install` restarts `pbh serve`, whose start re-exports the runtime
+	// from the stored claim before any component starts (serve -> applyClaim; the supervisor starts on its notify).
+	if err := writeJSON(filepath.Join(dir, "relay", "runtime.args"), slices.DeleteFunc(slices.Clone(relayArgs), func(v string) bool { return v == "-tunnel-listen" || v == "127.0.0.1:7281" })); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	serveCtx, stopServe := context.WithCancel(context.Background())
+	served, notified := make(chan error, 1), make(chan struct{}, 1)
+	go func() {
+		served <- serve(serveCtx, dir, func(string) (net.Listener, error) { return listener, nil }, func() { notified <- struct{}{} }, nil)
+	}()
+	select {
+	case <-notified:
+	case err := <-served:
+		t.Fatalf("serve ended before starting the runtime: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("serve did not start the runtime")
+	}
+	stopServe()
+	<-served
+	relayArgs = nil
+	if b, err = os.ReadFile(filepath.Join(dir, "relay", "runtime.args")); err != nil || json.Unmarshal(b, &relayArgs) != nil {
+		t.Fatal("relay runtime arguments unreadable after restart")
+	}
+	if !slices.Contains(relayArgs, "-tunnel-listen") {
+		t.Fatalf("a restart of an installed relay+edge node did not re-export the tunnel listener: %v", relayArgs)
 	}
 	server.Config.Handler = Handler(dir, nil, nil) // Rebuild handler with no memory from the first claim.
 	status, again := post(t, client, server.URL+"/v1/selfhost/claim", secret, testClaim(true))

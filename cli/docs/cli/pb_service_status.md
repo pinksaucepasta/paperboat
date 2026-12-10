@@ -1,14 +1,14 @@
 ## pb service status
 
-Show whether Paperboat's background and host services are running
+Show whether Paperboat is running and online on this machine
 
 ### Synopsis
 
-Show whether Paperboat's background and host services are running
+Show whether Paperboat is running and online on this machine
 
-Report whether the daemon system service is installed and running, or "offline (stopped by owner)" after pb service stop. Runtime readiness and account connectivity may require pb status or pb doctor as well.
+Ask the Paperboat service whether it runs, whether this machine is online or "offline (stopped by owner)" after pb service stop, whether its host is ready, and which account uses Paperboat here. Any local account may ask; pb status and pb doctor say more about connectivity.
 
-Service commands manage this machine's background Paperboat daemon through the host operating system. It is a system service that runs pb daemon as the operator account recorded at install; it is not a separate Paperboat binary. Use status to inspect the supervised process and restart after a local configuration change.
+Service commands take this machine online or offline and show the state of the one Paperboat service, paperboatd, which runs as root (LocalSystem on Windows) and starts Paperboat's host as the login user. Use status to inspect it and restart after a local configuration change.
 
 JSON output is supported with --json.
 
@@ -34,5 +34,5 @@ pb service status [flags]
 
 ### SEE ALSO
 
-* [pb service](pb_service.md)	 - Manage the Paperboat background daemon service
+* [pb service](pb_service.md)	 - Take this machine online or offline, or show the Paperboat service's state
 

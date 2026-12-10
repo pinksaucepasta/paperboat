@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
@@ -98,7 +99,8 @@ func recordingHandler(s *recordings.Service, action string) http.HandlerFunc {
 		var err error
 		switch action {
 		case "list":
-			f := recordings.Filter{MachineID: r.URL.Query().Get("machine"), SessionID: r.URL.Query().Get("session")}
+			q := r.URL.Query()
+			f := recordings.Filter{MachineID: q.Get("machine"), SessionID: q.Get("session"), Kind: q.Get("kind")}
 			if f.Limit, err = queryInt(r, "limit", 0); err == nil {
 				f.Offset, err = queryInt(r, "offset", 0)
 			}
@@ -171,7 +173,7 @@ func writeRecordingResult(w http.ResponseWriter, r *http.Request, out any, err e
 func machineRecordingPolicy(identities machineRequestVerifier, s *recordings.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
-		proof, err := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, err := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		if err != nil || len(proof) == 0 || identities == nil {
 			writeError(w, r, 401, "unauthenticated", "Current signed runtime identity is required.")
 			return

@@ -5,7 +5,6 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/tls"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -30,6 +29,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/edge/internal/usage"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
@@ -1664,7 +1664,7 @@ func validateCanonicalAssignment(assignment control.RouteAssignment, nodeID, pro
 		assignment.OriginAddress != "" || assignment.TargetHost != "" || assignment.TargetPort != 0 {
 		return route.ErrInvalid
 	}
-	publicKey, err := base64.RawURLEncoding.Strict().DecodeString(assignment.MachineIdentityPublicKey)
+	publicKey, err := base64url.Decode(assignment.MachineIdentityPublicKey)
 	if err != nil || len(publicKey) != ed25519.PublicKeySize {
 		return route.ErrInvalid
 	}

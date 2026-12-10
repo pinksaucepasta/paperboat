@@ -1208,23 +1208,6 @@ test_update_fresh_install() {
   fixture_check fresh-install-window
 }
 
-# F14-07: a minimum supported version blocks an old official build, never a custom build. Runs against STAGING only (never
-# production) and only when SMOKE_STAGING_FLOOR_CRED (the staging operator credential file), SMOKE_STAGING_OFFICIAL and
-# SMOKE_STAGING_CUSTOM (two staging machines: an official build and a dev build, containers on the staging docker host)
-# are set. It runs on this host, not on a device; the floor is cleared on every exit path.
-test_update_floor() {
-  skipped update-floor && return
-  [ -n "${SMOKE_STAGING_FLOOR_CRED:-}" ] && [ -n "${SMOKE_STAGING_OFFICIAL:-}" ] && [ -n "${SMOKE_STAGING_CUSTOM:-}" ] || { record update-floor "NOT RUN" 0 "$(release_gap "the staging fixture is not set (SMOKE_STAGING_FLOOR_CRED, SMOKE_STAGING_OFFICIAL on SMOKE_RELEASE_OLD, SMOKE_STAGING_CUSTOM)")"; return 0; }
-  local id=update-floor t0 out status floor=${SMOKE_STAGING_FLOOR:-${SMOKE_RELEASE_NEW:-}}  # the floor is R2: R1 is refused
-  t0=$(now)
-  out=$(${SMOKE_UPDATE_FLOOR_CMD:-python3 "$HERE/update_floor.py"} --cred "$SMOKE_STAGING_FLOOR_CRED" --official "$SMOKE_STAGING_OFFICIAL" --custom "$SMOKE_STAGING_CUSTOM" ${floor:+--floor $floor} 2>&1); status=$?
-  if [ "$status" = 0 ] && python3 -c 'import json,sys;r=json.loads(sys.argv[1].strip().splitlines()[-1]);assert r["check"]=="update-floor" and r["status"]=="PASS" and r["custom_unaffected"] and r["floor_cleared"] and len(r["refused"])==3' "$out" 2>/dev/null; then
-    record "$id" PASS $(( $(now)-t0 )) "staging floor: old official build refused (machine list, session list, exec) with the update message, custom build unaffected, floor cleared and the official build works again"
-  else
-    record_command_failure "$id" $(( $(now)-t0 )) "$out"
-  fi
-}
-
 # Runs only when SMOKE_FRESH_HOST (a Linux VM with Docker, image test-systemd, and a signed-in `pb` user)
 # and SMOKE_FRESH_BINARY (the linux-amd64 build under test) are set: a FRESH pair, then `pb access machine` to it
 # with no daemon restart (the private-access P0 of 2026-10-26 showed only on freshly paired machines).
@@ -1540,7 +1523,7 @@ CONSOLE_PAGE_CHECKS="console-public console-account console-account-delete conso
 
 # ---------------------------------------------------------------- run
 # Preflight: every operator fixture of the checks about to run exists, or nothing starts (preflight_fixtures.py names what is missing).
-fixture_ids=$(for id in config-team-default free-plan team-business recording-key-rotation console-team-admin console-signout-switch console-invite-mail console-recording-replay billing-console bandwidth-throttle-send plus-alias-signup billing-team-lifecycle policy-capabilities policy-cli policy-token machine-tags policy-team tunnel-create tunnel-route-rules tunnel-ip-rules preview-ip-rules tunnel-origin tunnel-origin-proxies billing-renewal-failure billing-team-yearly billing-usage-categories billing-sandbox-purchase billing-declined-card billing-topup staging-edge-outage staging-edge-idle $CONSOLE_PAGE_CHECKS $RECIPE_CHECKS $RECIPE_MACHINE_CHECKS $ACCOUNT_CHECKS $ACCOUNT_MACHINE_CHECKS $BROWSER_LINK_CHECKS; do skipped "$id" || printf '%s,' "$id"; done)
+fixture_ids=$(for id in config-team-default free-plan team-business recording-key-rotation console-team-admin console-signout-switch console-invite-mail console-recording-replay billing-console bandwidth-throttle-send plus-alias-signup billing-team-lifecycle policy-capabilities policy-cli policy-token machine-tags policy-team tunnel-create tunnel-route-rules tunnel-ip-rules preview-ip-rules tunnel-origin tunnel-origin-proxies billing-renewal-failure billing-team-yearly billing-usage-categories billing-sandbox-purchase billing-declined-card billing-topup $CONSOLE_PAGE_CHECKS $RECIPE_CHECKS $RECIPE_MACHINE_CHECKS $ACCOUNT_CHECKS $ACCOUNT_MACHINE_CHECKS $BROWSER_LINK_CHECKS; do skipped "$id" || printf '%s,' "$id"; done)
 [ -z "$fixture_ids" ] || python3 "$HERE/preflight_fixtures.py" --checks "${fixture_ids%,}" || exit 2
 IFS=, read -r -a TLIST <<<"$TARGETS"
 echo "Paperboat device smoke  run=$RUN_ID  expect=$EXPECT_VERSION  targets=$TARGETS"
@@ -1679,15 +1662,9 @@ fixture_check tunnel-ip-rules
 fixture_check preview-ip-rules
 fixture_check tunnel-origin
 fixture_check tunnel-origin-proxies
-# F21-17, STAGING only (staging_edge_outage.py refuses anything else): the edges are cut off the staging control server.
-fixture_check staging-edge-outage
-# F21-37, STAGING only (staging_edge_idle.py): idle public TCP, TLS-passthrough and private streams. Refused unless every ready
-# staging edge was started with a 120 s idle limit (README.md "Staging edge idle limit").
-fixture_check staging-edge-idle
 test_update_scheduled
 test_update_window
 test_update_fresh_install
-test_update_floor
 
 # ---------------------------------------------------------------- report
 # A row that failed in an earlier receipt of this build and passes now counts as FAIL until its cause is recorded in

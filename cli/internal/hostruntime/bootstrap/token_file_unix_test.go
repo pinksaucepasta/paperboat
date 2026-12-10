@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -45,5 +46,31 @@ func TestEnrollmentTokenFileAcceptsReadableAndRejectsWritableByOthers(t *testing
 	}
 	if _, err := ReadEnrollmentTokenFile(path); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "other accounts can change it") {
 		t.Fatalf("a group-writable token file: %v", err)
+	}
+}
+
+// Root through sudo reads only the caller's own token file, and never through a link.
+func TestEnrollmentTokenFileUnderSudoMustBeTheCallersAndNoLink(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "enrollment-token")
+	if err := os.WriteFile(path, []byte("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOP"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	original := tokenEUID
+	t.Cleanup(func() { tokenEUID = original })
+	tokenEUID = func() int { return 0 }
+	t.Setenv("SUDO_UID", strconv.Itoa(os.Getuid()+1))
+	if _, err := ReadEnrollmentTokenFile(path); err == nil || !strings.Contains(err.Error(), "your own file") {
+		t.Fatalf("another account's file under sudo: %v", err)
+	}
+	t.Setenv("SUDO_UID", strconv.Itoa(os.Getuid()))
+	if _, err := ReadEnrollmentTokenFile(path); err != nil {
+		t.Fatalf("the caller's own file under sudo: %v", err)
+	}
+	link := filepath.Join(filepath.Dir(path), "link")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadEnrollmentTokenFile(link); err == nil {
+		t.Fatal("a link was followed")
 	}
 }

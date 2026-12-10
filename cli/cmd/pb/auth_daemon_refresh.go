@@ -25,7 +25,7 @@ func refreshSignedInDaemon(ctx context.Context, cfg *config.Config, newSignIn bo
 	ctx, cancel := context.WithTimeout(ctx, signedInDaemonRefreshTimeout)
 	defer cancel()
 	if newSignIn {
-		if err := stopDaemonForNewSignIn(ctx); err != nil {
+		if err := restartDaemonForNewSignIn(ctx, cfg); err != nil {
 			// The sign-in stands; the old identity stays until the daemon restarts.
 			return fmt.Errorf("signed in, but the running daemon could not restart for the new sign-in; run `pb service restart`: %w", err)
 		}

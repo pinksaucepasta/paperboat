@@ -201,3 +201,80 @@ func TestCurrentOwnerIsTheImpersonatedUser(t *testing.T) {
 		t.Fatalf("currentOwner after RevertToSelf = %q, %v", owner, err)
 	}
 }
+
+// paperboatd trusts the work pipe only when both the pipe's owner and the serving process are the login user.
+func TestDialServedByRequiresTheOwnersPipeAndProcess(t *testing.T) {
+	own := "O:" + testUser + "D:P(A;;GA;;;SY)(A;;GA;;;" + testUser + ")"
+	for _, test := range []struct {
+		name, sddl, server string
+		serverErr          error
+		accept             bool
+	}{
+		{"the user's pipe served by the user", own, testUser, nil, true},
+		{"the user's pipe served by another account", own, testOther, nil, false},
+		{"server process unreadable", own, "", errors.New("access denied"), false},
+		{"another account's pipe", "O:" + testOther + "D:P(A;;GA;;;SY)(A;;GA;;;" + testOther + ")", testUser, nil, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			pipe := stubDial(t, test.sddl, nil)
+			original := serverProcessUser
+			t.Cleanup(func() { serverProcessUser = original })
+			serverProcessUser = func(net.Conn) (string, error) { return test.server, test.serverErr }
+			conn, err := DialServedBy(context.Background(), `\\.\pipe\test`, testUser)
+			if (err == nil) != test.accept || pipe.closed == test.accept {
+				t.Fatalf("conn=%v err=%v closed=%v, want accept=%v", conn, err, pipe.closed, test.accept)
+			}
+		})
+	}
+}
+
+// The native server-process lookup names the account of the process that created the pipe instance.
+func TestServerProcessUserNamesTheServingAccount(t *testing.T) {
+	self, err := currentOwner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := `\\.\pipe\paperboat-pipeauth-test-` + strings.ReplaceAll(t.Name(), "/", "-")
+	listener, err := winio.ListenPipe(path, &winio.PipeConfig{SecurityDescriptor: "O:" + self + "D:P(A;;GA;;;" + self + ")"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		if conn, err := listener.Accept(); err == nil {
+			_ = conn.Close()
+		}
+	}()
+	conn, err := DialServedBy(context.Background(), path, self)
+	if err != nil {
+		t.Fatalf("this process's own pipe was refused: %v", err)
+	}
+	defer conn.Close()
+	if user, err := serverProcessUser(conn); err != nil || user != self {
+		t.Fatalf("server process user = %q, %v; want %q", user, err, self)
+	}
+}
+
+// A pipe served below medium integrity (a low or AppContainer process of the same user) is refused.
+func TestMediumOrAboveRefusesLowIntegrity(t *testing.T) {
+	for label, want := range map[windows.WELL_KNOWN_SID_TYPE]bool{
+		windows.WinUntrustedLabelSid: false, windows.WinLowLabelSid: false,
+		windows.WinMediumLabelSid: true, windows.WinHighLabelSid: true, windows.WinSystemLabelSid: true,
+	} {
+		sid, err := windows.CreateWellKnownSid(label)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := mediumOrAbove(&windows.Tokenmandatorylabel{Label: windows.SIDAndAttributes{Sid: sid}}); got != want {
+			t.Fatalf("label %s: mediumOrAbove=%t, want %t", sid, got, want)
+		}
+	}
+	if mediumOrAbove(&windows.Tokenmandatorylabel{}) {
+		t.Fatal("a missing label passed")
+	}
+	if account, err := windows.StringToSid("S-1-5-21-1-2-3-9000"); err != nil {
+		t.Fatal(err)
+	} else if mediumOrAbove(&windows.Tokenmandatorylabel{Label: windows.SIDAndAttributes{Sid: account}}) {
+		t.Fatal("an account SID whose last RID is high passed as an integrity label")
+	}
+}

@@ -1,0 +1,123 @@
+package statedir
+
+import (
+	"os"
+	"os/user"
+	"path/filepath"
+	"testing"
+
+	"golang.org/x/sys/windows"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowstest"
+)
+
+// windowsLayout points statedir at a fresh directory and runs Ensure for the current account (needs elevation:
+// root\ is SYSTEM + Administrators only).
+func windowsLayout(t *testing.T) {
+	t.Helper()
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Skip("needs an elevated process")
+	}
+	windowstest.OwnNewObjectsAsAdministrators(t)
+	dir := t.TempDir()
+	t.Cleanup(SetBaseForTest(filepath.Join(dir, "state"), filepath.Join(dir, "run")))
+	account, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Ensure(Install{LoginUser: account.Username, UID: -1, GID: -1, SID: account.Uid}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func setDACL(t *testing.T, path, sddl string) {
+	t.Helper()
+	descriptor, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dacl, _, err := descriptor.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// WriteInstall works on Windows (no POSIX owner) and its file passes the trusted read.
+func TestInstallRecordRoundTripWindows(t *testing.T) {
+	windowsLayout(t)
+	account, _ := user.Current()
+	if err := WriteInstall(Install{LoginUser: account.Username, UID: -1, GID: -1, SID: account.Uid}); err != nil {
+		t.Fatalf("WriteInstall: %v", err)
+	}
+	record, err := ReadInstall()
+	if err != nil || record.SID != account.Uid {
+		t.Fatalf("ReadInstall = %+v, %v", record, err)
+	}
+	if err := WriteRootFile(filepath.Join(UpdateDir(), "pending.json"), []byte("{}")); err != nil {
+		t.Fatalf("WriteRootFile: %v", err)
+	}
+	if err := CheckAdminOnly(RootDir()); err != nil {
+		t.Fatalf("root\\ is not admin-only: %v", err)
+	}
+}
+
+// A root file that another account may write, a NULL DACL, a link, or a user-writable directory is refused.
+func TestReadRootFileRefusesUntrustedWindows(t *testing.T) {
+	windowsLayout(t)
+	path := filepath.Join(RootDir(), "x.json")
+	write := func() {
+		t.Helper()
+		if err := WriteRootFile(path, []byte("{}")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadRootFile(path, 1<<10); err != nil {
+			t.Fatalf("a fresh root file is refused: %v", err)
+		}
+	}
+	write()
+	setDACL(t, path, "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;BU)")
+	if _, err := ReadRootFile(path, 1<<10); err == nil {
+		t.Error("a root file writable by Users was read")
+	}
+	_ = os.Remove(path)
+	write()
+	setDACL(t, path, "D:NO_ACCESS_CONTROL")
+	if _, err := ReadRootFile(path, 1<<10); err == nil {
+		t.Error("a root file with a NULL DACL was read")
+	}
+	_ = os.Remove(path)
+	write()
+	link := filepath.Join(RootDir(), "link.json")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadRootFile(link, 1<<10); err == nil {
+		t.Error("a link was followed")
+	}
+	setDACL(t, RootDir(), "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;FA;;;BU)")
+	if _, err := ReadRootFile(path, 1<<10); err == nil {
+		t.Error("a file in a Users-writable root\\ was read")
+	}
+}
+
+// An elevated process keeps the ProgramData root whatever PAPERBOAT_USER_MODE and XDG_STATE_HOME say (a user can set
+// both in HKCU\Environment, which a UAC rerun inherits).
+func TestElevatedBaseIgnoresUserModeVariables(t *testing.T) {
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Skip("needs an elevated process")
+	}
+	t.Setenv(localtestroot.EnvName, "") // the real layout, not the test root
+	t.Setenv("PAPERBOAT_USER_MODE", "1")
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if got, want := Base(), platformBase(); got != want {
+		t.Fatalf("Base() = %q, want %q", got, want)
+	}
+	if usermode.Enabled() {
+		t.Fatal("user mode is on in an elevated process")
+	}
+}

@@ -28,7 +28,8 @@ fail with `relay set unreadable`).
 ```
 /etc/paperboat-probe/status.json     status config (tools/probe/status_report.py): vantage, key_file /status/status.key, url, alert_url, checks, steps
                                      (probe.sh step -> status unit), relay_set_cmd 'cat /relays/peer-network-relays-v1-*.json'; edge_check_url and
-                                     the `tunnel_url` check hold this node's tunnel URL
+                                     the `tunnel_url` check hold this node's tunnel URL; runtime_base_domain (set after edge/relay carrier-tunnel
+                                     deploy) enables per-node `carrier_tunnel` checks for anvit/eu-1/us-west-1 (`to=edge`, `Origin` 403, `to=unknown` 404, `to=relay`)
 /etc/paperboat-probe/status.key      the vantage's signing key (mounted at /status/status.key inside the writable /var/lib/paperboat-probe/status,
                                      where status_report.py keeps <key_file>.nodes.json)
 /etc/paperboat-probe/canary.env      pb-canary (mode 0600): RUN_B (ssh prefix below), CANARY_B = this node's machine, CANARY_A = the next in the ring,
@@ -64,7 +65,11 @@ Moving an existing machine: write the probe key into it (`CANARY_PROBE_KEY` step
 4. If the new machine is `canary-t`: transfer it to the team again (`pb team machine transfer-to-team <team> <machine-id> --confirm <machine-id>
    --generation N`) and recreate its exec grant to the canary account (`pb team machine grant <team> <machine-id> --member <member>
    --capability exec --generation N`).
-5. Recreate the controller containers with `docker compose -f tools/probe/anvit/compose.yaml up -d`: `docker restart` does not re-read
+5. Tag the machine's Sentry/GlitchTip reports `canary`: `tools/probe/canary-setup.sh` does it before `pb install`; a machine recreated by
+   other means: `tools/probe/anvit/canary-sentry-env.sh <machine containers>` (machines: `pb-canary-<node>`, `pb-pair-<node>`, anvit also
+   `pb-canary-t`). The controller containers carry `PB_SENTRY_ENVIRONMENT=canary` in `compose.yaml`; the `pb` the probes run on the
+   machines gets it from the machine (`/etc/environment`, ssh commands do not forward the controller's environment).
+6. Recreate the controller containers with `docker compose -f tools/probe/anvit/compose.yaml up -d`: `docker restart` does not re-read
    `env_file`. If only a mounted file changed (`status.json`, a `known_hosts`), add `--force-recreate`.
 
 ## Canary ring

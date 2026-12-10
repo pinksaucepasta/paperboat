@@ -13,7 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
 const cacheVersion = 1
@@ -45,7 +45,7 @@ type cache struct {
 }
 
 func CachePath() (string, error) {
-	return userpaths.Cache("paperboat/file-index.json")
+	return filepath.Join(statedir.CacheDir(), "file-index.json"), nil
 }
 
 func Load(root, cachePath string) ([]string, bool) {

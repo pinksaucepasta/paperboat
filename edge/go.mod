@@ -1,6 +1,6 @@
 module github.com/pinksaucepasta/paperboat/edge
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/libp2p/go-buffer-pool v0.0.2 // indirect

@@ -1,4 +1,4 @@
-GO_VERSION := 1.27.4
+GO_VERSION := $(shell awk '$$1 == "go" { print $$2; exit }' go.mod)
 GO_ROOT := $(shell GOTOOLCHAIN=go$(GO_VERSION) go env GOROOT)
 export PATH := $(GO_ROOT)/bin:$(PATH)
 GO := GOTOOLCHAIN=local go

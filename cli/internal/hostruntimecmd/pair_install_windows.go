@@ -1,0 +1,174 @@
+//go:build windows
+
+package hostruntimecmd
+
+// Windows pairing in the one-service design (CONTRACT P6, AMENDMENT 1 A4): the elevated pb installs the Paperboat
+// service and hands it the enrollment token (hostinstall.InstallService writes root\enrollment.json); paperboatd
+// gives it to the host child on stdin, and the host child enrolls this machine as the login user
+// (`pb daemon bootstrap --enroll-only`). An unelevated pb re-runs itself through UAC (P4's escalation).
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
+	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
+)
+
+type windowsPairRequest struct {
+	ServerURL string
+	Token     string
+	TokenFile string
+	// Confirm is the administrator's approval of the account managed SSH will trust (pb pair --yes --account).
+	Confirm OwnerConfirmation
+}
+
+// windowsEnrollWait bounds the wait for the host child's enrollment after the service started.
+const windowsEnrollWait = 5 * time.Minute
+
+// Test seams.
+var (
+	windowsProcessElevated = elevation.IsCurrentProcessElevated
+	windowsRequireAdmin    = adminclient.RequireAdmin
+	windowsInstallService  = hostinstall.InstallService
+	windowsLoadIdentity    = enrollment.LoadRuntimeIdentity
+	windowsPairingOwner    = hostruntime.PairingOwner
+	windowsParentElevated  = elevation.IsParentProcessElevated
+	windowsPromptAvailable = elevation.ConsentPromptAvailable
+)
+
+// requestAdministrator re-runs the same command through a UAC prompt; its exit code becomes ours
+// (adminclient.RerunExit). Where no prompt can appear (a hidden window station: an SSH or batch logon) that re-run
+// would wait for an answer nobody can give, so it refuses at once.
+func requestAdministrator(ctx context.Context, stderr io.Writer, command string) error {
+	if !windowsPromptAvailable() {
+		return runtimeFailure("installing Paperboat needs administrator access, and this session cannot show the Windows approval prompt; run `" + command + "` from a terminal opened with Run as administrator")
+	}
+	fmt.Fprintln(stderr, "Requesting administrator approval to install Paperboat")
+	return windowsRequireAdmin(ctx)
+}
+
+// windowsServerAllowed refuses a control URL other than this build's server or the one root's install record already
+// names: the URL decides who answers paperboatd's owner checks and signs the CA sets it trusts, and the arguments of
+// an elevated pb come from whoever started it.
+func windowsServerAllowed(controlURL string) error {
+	allowed := []string{buildinfo.DefaultServerURL}
+	if record, err := windowsReadInstall(); err == nil {
+		allowed = append(allowed, record.ControlURL)
+	}
+	for _, server := range allowed {
+		if server != "" && strings.TrimRight(server, "/") == controlURL {
+			return nil
+		}
+	}
+	return fmt.Errorf("pairing refuses the server %s: this Paperboat pairs only with %s or the server it is installed for", controlURL, strings.TrimRight(buildinfo.DefaultServerURL, "/"))
+}
+
+// windowsInstallRequestFor builds the elevated install request for the account that ran pb. The login user is
+// the elevating user itself: UAC keeps the account (windowsInstallAccount refuses an installation made for another
+// account).
+func windowsInstallRequestFor(request windowsPairRequest, account, sid, home string) (hostinstall.InstallRequest, error) {
+	if request.Token == "" {
+		return hostinstall.InstallRequest{}, errors.New("pairing needs an enrollment token: run the command from Add machine again")
+	}
+	controlURL := strings.TrimSpace(request.ServerURL)
+	if controlURL == "" {
+		controlURL = buildinfo.DefaultServerURL
+	}
+	if controlURL == "" {
+		return hostinstall.InstallRequest{}, errors.New("pairing needs the Paperboat server URL (--server)")
+	}
+	return hostinstall.InstallRequest{User: account, UserSID: sid, Home: home, ControlURL: strings.TrimRight(controlURL, "/"), EnrollmentCredential: request.Token}, nil
+}
+
+func runWindowsPairInstall(ctx context.Context, request windowsPairRequest, stdout, stderr io.Writer) error {
+	if !windowsProcessElevated() {
+		if request.Confirm.Yes {
+			// The re-run's parent is this standard process, so its --yes would be ignored: say so before the prompt.
+			return errors.New("pb pair --yes works only in an elevated terminal (Run as administrator); without --yes, confirm the account in the administrator window")
+		}
+		return requestAdministrator(ctx, stderr, "pb pair")
+	}
+	account, sid, home, err := windowsInstallAccount()
+	if err != nil {
+		return err
+	}
+	install, err := windowsInstallRequestFor(request, account, sid, home)
+	if err != nil {
+		return err
+	}
+	if err := windowsServerAllowed(install.ControlURL); err != nil {
+		return err
+	}
+	// The account the token enrols into (the server's signed statement about these exact bytes, read once) is shown
+	// here, in the elevated console, for an administrator to confirm. paperboatd fetches the statement again itself and
+	// uses the token only when it names this id and email: nothing this process was told decides whom SYSTEM trusts.
+	owner, err := windowsPairingOwner(ctx, install.ControlURL, install.EnrollmentCredential)
+	if err != nil {
+		return fmt.Errorf("ask the server which account the install command adds this machine to: %w", err)
+	}
+	request.Confirm.Server, request.Confirm.YesAllowed = install.ControlURL, windowsParentElevated()
+	if err := request.Confirm.Confirm(owner.AccountID, owner.Email); err != nil {
+		return err
+	}
+	install.OwnerAccountID, install.OwnerEmail = owner.AccountID, owner.Email
+	installing := newPairStep(stderr, "Installing the Paperboat service...")
+	installing.spin()
+	err = windowsInstallService(ctx, install)
+	installing.end(err == nil)
+	if err != nil {
+		return fmt.Errorf("install Paperboat: %w", err)
+	}
+	if request.TokenFile != "" {
+		if err := bootstrap.ConsumeEnrollmentTokenFile(request.TokenFile); err != nil {
+			return fmt.Errorf("consume enrollment token file: %w", err)
+		}
+	}
+	enrolling := newPairStep(stderr, "Enrolling this machine...")
+	enrolling.spin()
+	identity, err := waitWindowsEnrolled(ctx, statedir.RuntimeDir(), windowsEnrollWait, time.Second)
+	enrolling.end(err == nil)
+	if err != nil {
+		return err
+	}
+	environment := newPairStep(stderr, "Setting up encrypted environment...")
+	environment.spin()
+	environmentErr := hostruntime.PreparePairEnvironment(ctx, statedir.RuntimeDir(), install.ControlURL, httptransport.Default())
+	environment.endPending(environmentErr != nil) // pending ENV is not a pairing failure
+	ready := "Paperboat is installed on this computer. It starts again after a reboot."
+	if identity.MachineID != "" {
+		ready = pairedReadyMessage
+	}
+	return reportPairEnvironment(stdout, environmentErr, ready)
+}
+
+// waitWindowsEnrolled polls the host child's runtime identity until it exists (the host child enrolled) or the wait
+// ends. It only reads.
+func waitWindowsEnrolled(ctx context.Context, stateRoot string, limit, interval time.Duration) (enrollment.RuntimeIdentity, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	var last error
+	for {
+		identity, err := windowsLoadIdentity(stateRoot, time.Now().UTC())
+		if err == nil {
+			return identity, nil
+		}
+		last = err
+		select {
+		case <-ctx.Done():
+			return enrollment.RuntimeIdentity{}, fmt.Errorf("Paperboat was installed, but this machine did not finish enrolling within %s. Run pb doctor: %w", limit, last)
+		case <-time.After(interval):
+		}
+	}
+}

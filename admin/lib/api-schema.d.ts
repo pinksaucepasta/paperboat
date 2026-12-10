@@ -1646,6 +1646,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/machine-recipe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read this machine's recipe
+         * @description Host-only, for the root host service of a machine paired from a recipe. Authenticated exactly like POST /v1/machine-events/wait: the renewable machine identity and a detached proof over the exact method, path and body; Idempotency-Key binds the proof operation. No bearer or recipe session is accepted. The body is {}. The answer is the recipe of the proving machine only (as GET /v1/recipe-machine: id, name, revision, recipe, vaults, machine_key after a rotate) plus token_id (the recipe's token id) and machine_id, which the host compares with what the elevated recipe install pinned. 404 not_recipe_machine when the machine was not paired from a recipe, 404 recipe_revoked when its recipe was revoked, 401 machine_not_active when the machine was removed. Request body at most 256 KiB.
+         */
+        post: operations["post_v1_machine_recipe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/machines/{machine_id}/events/wait": {
         parameters: {
             query?: never;
@@ -2337,7 +2357,7 @@ export interface paths {
         put?: never;
         /**
          * Start GitHub OAuth
-         * @description Optional return_to: a console path (starts with /, not //) added to the result page redirect.
+         * @description Optional return_to: a console path (starts with /, not //) added to the result page redirect. Optional switch_account (boolean): authorize with GitHub's account picker (prompt=select_account) to connect a different GitHub account, or to replace a connection GitHub refuses (reconnect_required).
          */
         post: operations["post_v1_github_oauth_start"];
         delete?: never;
@@ -3020,7 +3040,7 @@ export interface paths {
         put?: never;
         /**
          * Prepare a file send in one call
-         * @description Takes the destination machine ID, defaults an empty transfer_mode from the sender's account preferences, creates the Team Inbox request, and mints the file-transfer descriptor inline when the request is approved or needs no approval. Pending and stored requests return 202 without a descriptor: pending ones poll GET /v1/team-inbox/requests/{request_id} and then POST /v1/machines/{machine_id}/file-transfer-descriptor. Stored requests use the existing stored upload branch.
+         * @description Takes the destination machine ID, defaults an empty transfer_mode from the sender's account preferences, creates the Team Inbox request, and mints the file-transfer descriptor inline when the request is approved or needs no approval. Pending and stored requests return 202 without a descriptor: pending ones poll GET /v1/team-inbox/requests/{request_id} and then POST /v1/machines/{machine_id}/file-transfer-descriptor. Stored requests use the existing stored upload branch. A live send (no team bucket for files, or the sender's own machine) carries files; a stored send carries sealed_manifest, file_count and total_bytes and no files. Ask GET /v1/team-inbox/send-mode first; a body for the other mode returns 409 send_mode_changed (ask again and retry once).
          */
         post: operations["create_send_prepare"];
         delete?: never;
@@ -3849,6 +3869,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/team-inbox/send-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read whether a send to a machine is stored or live
+         * @description Same authorization and team-bucket rule as POST /v1/team-inbox/requests. stored is true when the destination's team keeps files in its bucket: the sender then seals the file list and sends sealed_manifest, file_count and total_bytes instead of files. The sender's own machines are always live (stored false).
+         */
+        get: operations["get_team_inbox_send_mode"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/team-inbox/requests": {
         parameters: {
             query?: never;
@@ -3864,7 +3904,7 @@ export interface paths {
         put?: never;
         /**
          * Create an exact cross-account Team Inbox request
-         * @description Manifest file count must fit the configured transfer policy; sizes are bounded by transfer mode when the descriptor is issued. Over-limit requests return 413 file_transfer_limit_exceeded with error.details.max_batch_files; reduce the number of files and retry. No approval or payload stream is admitted for an over-limit manifest.
+         * @description Manifest file count must fit the configured transfer policy; sizes are bounded by transfer mode when the descriptor is issued. Over-limit requests return 413 file_transfer_limit_exceeded with error.details.max_batch_files; reduce the number of files and retry. No approval or payload stream is admitted for an over-limit manifest. A live send (no team bucket for files, or the sender's own machine) carries files; a stored send carries sealed_manifest, file_count and total_bytes and no files. Ask GET /v1/team-inbox/send-mode first; a body for the other mode returns 409 send_mode_changed (ask again and retry once).
          */
         post: operations["create_team_inbox_request"];
         delete?: never;
@@ -4008,26 +4048,6 @@ export interface paths {
          * @description Current shared team authority. Roles do not grant resource use or decryption. Mutations require browser CSRF or scoped bearer authentication and exact operation IDs; generation conflicts require refresh.
          */
         get: operations["team_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/teams/{team_id}/activity": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List recent administrative team activity
-         * @description Rechecks current authorization on every page. Only the active owner or an active admin may read metadata retained for 90 days. Actions omit the stored team. prefix.
-         */
-        get: operations["team_activity"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7380,6 +7400,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/machines/pairings/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Which account a pairing token enrols its machine into, signed
+         * @description For the elevated installer: data.signed is a compact EdDSA JWT (typ paperboat-pairing-owner+jwt, verifiable with /.well-known/jwks.json) with token_sha256 (lowercase hex sha256 of the trimmed token), account_id, email, iat and exp (at most 5 minutes). The installer pins account_id against the managed SSH CA set's owner_account_id. Only a pending, unexpired token answers: invalid, cancelled, revoked or removed (400 enrollment_token_invalid), already claimed (409 enrollment_token_used) and expired (410 enrollment_token_expired) tokens reveal nothing.
+         */
+        post: operations["post_v1_machines_pairings_owner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/activity": {
         parameters: {
             query?: never;
@@ -7412,6 +7452,46 @@ export interface paths {
          * @description Team workspaces only; role with audit.read. Streams every matching event (newest first, at most business.audit_export_max_rows) as a CSV file (columns: id, occurred_at, workspace, action, result, reason, actor_kind, actor_id, actor_email, actor_token_id, target_kind, target_id, target_name, machine_id, machine_name, ip, user_agent, request_id, details) or one JSON array of ActivityEvent. The export is recorded as team.activity_exported.
          */
         get: operations["get_v1_activity_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/flows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search the workspace network flow log
+         * @description Cookie session or account:read bearer scope. Readers are the audit log's: the owner of a personal workspace, or a team member whose role holds audit.read (owner, admin, auditor). One row per native stream a destination host admitted or refused, plus the server's policy refusals. Flows are kept per workspace plan (server config business.flow_retention_*: Free 0 = off, Pro 30, Team 90 days); a plan whose flow retention is 0 has no flow logs (409 plan_required). Newest first by started_at with an opaque cursor; authorization is rechecked for each page. dropped counts flows not logged (host and per-machine hourly caps) on the workspace's machines in the window.
+         */
+        get: operations["get_v1_flows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/flows/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export the team network flow log
+         * @description Team workspaces only; role with audit.read. Streams every matching flow (newest first, at most business.audit_export_max_rows) as a CSV file (columns: id, started_at, last_seen, ended_at, duration_ms, open, source_account_id, source_email, source_machine_id, source_machine_name, destination_machine_id, destination_machine_name, destination_target, protocol, path_mode, path_node_id, bytes_up, bytes_down, outcome, reason, count, access_session_id; cells starting with = + - @ are prefixed with an apostrophe) or one JSON array of Flow. The export is recorded as team.flows_exported.
+         */
+        get: operations["get_v1_flows_export"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9753,6 +9833,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/team-inbox/manifest-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's sealed manifest-key grants for stored Team Inbox requests
+         * @description Each grant is the stored request's manifest key sealed by the source machine to the caller's ENV vault sharing key, so an unlocked console can read the file names. Only the caller's own grants for requests it is still sender or recipient of are returned; unknown ids are absent. writer_public is the source machine identity key the grant must verify under.
+         */
+        get: operations["list_team_inbox_manifest_grants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -9837,7 +9937,27 @@ export interface components {
             id: string;
             machine_id: string;
             machine_name: string;
+            /** @description The terminal session, or for kind exec the exec operation id. */
             session_id: string;
+            /**
+             * @description terminal: an interactive terminal session; exec: one pb exec run.
+             * @enum {string}
+             */
+            kind: "terminal" | "exec";
+            /** @description exec only, else null: the command line sealed to the key_generation team recording key; also null when the caller may not replay the recording's machine. Open it with the list's viewer_key and chain (vault worker op recording-command-open). */
+            command_sealed: string | null;
+            /** @description exec only, else null: the OS user the command ran as. */
+            run_as: string | null;
+            /**
+             * Format: int32
+             * @description exec only, else null; null while running or when the host reported none. A Windows exit code as its int32 bits.
+             */
+            exit_code: number | null;
+            /**
+             * Format: int64
+             * @description The team recording key generation the recording is sealed to.
+             */
+            key_generation: number;
             /** @enum {string} */
             trigger: "rule" | "manual";
             /** @description Account that started a manual recording; absent for rule recordings. */
@@ -9870,6 +9990,12 @@ export interface components {
              * @description Matching recordings across all pages.
              */
             total: number;
+            /** @description With viewer_key: the scope the key copy and chain are bound to (as RecordingReplay.team_id). */
+            team_id?: string;
+            /** @description The caller's copy of the team's current recording key, present when a listed recording has a sealed command and the caller holds a copy sealed to their current vault. */
+            viewer_key?: components["schemas"]["RecordingSealedKey"];
+            /** @description With viewer_key: the links from viewer_key.generation down to the oldest key generation of the page's sealed commands, stopping at a reset. */
+            chain?: components["schemas"]["RecordingChainLink"][];
         };
         /** @description Either one client field (the CLI names its client session, and the peer network admits it to the machine for capability recording; a browser sends its E2E public key hash and gets a browser ticket and stream URL), or source "bucket" alone to replay the archive in the team bucket, which needs no machine. */
         RecordingReplayRequest: {
@@ -9895,6 +10021,20 @@ export interface components {
              * @description The recording's key generation.
              */
             key_generation: number;
+            /**
+             * @description As Recording.kind.
+             * @enum {string}
+             */
+            kind: "terminal" | "exec";
+            /** @description As Recording.command_sealed; opens with viewer_key and chain. */
+            command_sealed: string | null;
+            /** @description As Recording.run_as. */
+            run_as: string | null;
+            /**
+             * Format: int32
+             * @description As Recording.exit_code.
+             */
+            exit_code: number | null;
             viewer_key: components["schemas"]["RecordingSealedKey"];
             /** @description From viewer_key.generation down to key_generation+1; empty when they match. */
             chain: components["schemas"]["RecordingChainLink"][];
@@ -12080,21 +12220,6 @@ export interface components {
             /** @description The viewer's role in the team. */
             my_role?: string;
         };
-        TeamActivityItem: {
-            id: string;
-            actor_account: string;
-            /** @description Stored team. prefix removed. */
-            action: string;
-            /** Format: date-time */
-            created_at: string;
-            /** @description Allowlisted administrative metadata only; maximum encoded size 4096 bytes. Never contains terminal, file, or ENV contents. */
-            metadata: Record<string, never>;
-        };
-        TeamActivityPage: {
-            items: components["schemas"]["TeamActivityItem"][];
-            /** @description Opaque team-scoped cursor; empty when no later page exists. */
-            next_cursor: string;
-        };
         TeamCreateRequest: {
             operation_id: string;
             team_id: string;
@@ -13971,6 +14096,8 @@ export interface components {
             ownership: string;
             owner_account?: string;
             owner_team_id?: string;
+            /** @description Present only to the owner of a personal machine shared into a team: the team its terminal recordings use (that team's policy and recording key), the lowest team id when it is shared into several. A team machine records under owner_team_id; an unshared personal machine under its owner's own key. */
+            recording_team_id?: string;
             id: string;
             environment_id: string;
             alias: string;
@@ -14022,6 +14149,8 @@ export interface components {
             update?: components["schemas"]["UpdateObservation"] | null;
             /** @description The machine's tags (tag:<name>) in the selected workspace's policy file; empty when it has none. */
             tags?: string[];
+            /** @description The name of the recipe the machine was paired from. Present only in GET /v1/machines items, and only for a recipe machine. */
+            recipe?: string;
         };
         MeResponse: {
             data: components["schemas"]["Me"];
@@ -14061,6 +14190,13 @@ export interface components {
             /** @description personal:<account> or team:<team>. */
             workspace: string;
             action: string;
+            /**
+             * @description Where the action is filed (server/internal/audit/catalog.go); other for a type the catalog does not name.
+             * @enum {string}
+             */
+            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "billing" | "support" | "other";
+            /** @description What happened, as the middle of a sentence: <actor> <phrase> <target>. */
+            phrase: string;
             actor: {
                 /** @enum {string} */
                 kind: "user" | "api_token" | "recipe" | "directory" | "operator" | "system" | "deleted_user";
@@ -14095,6 +14231,8 @@ export interface components {
         ActivityPage: {
             items: components["schemas"]["ActivityEvent"][];
             next_cursor?: string;
+            /** @description How many days this workspace keeps its events on its plan. */
+            retention_days: number;
         };
         ResourceBandwidthPathTotal: {
             /** @enum {string} */
@@ -14286,6 +14424,10 @@ export interface components {
             failing_since?: string;
             /** @description Events not delivered yet. */
             pending: number;
+            /** @description Also streams the team's final network flow rows (lines with "log":"flow"). */
+            include_flows: boolean;
+            /** @description Final flow rows not delivered yet; 0 while include_flows is off. */
+            flows_pending: number;
             /** @description HTTPS only, returned once when created. */
             signing_secret?: string;
         };
@@ -14299,6 +14441,8 @@ export interface components {
             prefix?: string;
             access_key_id?: string;
             secret_access_key?: string;
+            /** @description Also stream network flows. Turning it on starts at the current end of the flow log (no replay); omitted turns it off. */
+            include_flows?: boolean;
         };
         AccountDeletionRequest: {
             /** @description The account email, typed to confirm. */
@@ -14743,6 +14887,8 @@ export interface components {
             /** Format: date-time */
             last_validated_at?: string;
             install_required: boolean;
+            /** @description Connected, but GitHub refuses the stored credential (account suspended or deleted, or access revoked on GitHub). Start OAuth again with switch_account to connect any account in its place. */
+            reconnect_required: boolean;
             config_repo_provisioned: boolean;
             config_repo_owner?: string;
             config_repo_name?: string;
@@ -14785,11 +14931,17 @@ export interface components {
             /** @description Idempotency key: a byte-identical retry returns the same request. */
             operation_id: string;
             batch_id: string;
-            files: {
+            files?: {
                 basename: string;
                 size: number;
                 sha256: string;
             }[];
+            /** @description Stored sends only: nonce(12) || AES-256-GCM of the file list, sealed by the sender (std base64). The server never sees file names, sizes or hashes of a stored send; manifest_digest is hex(sha256(sealed_manifest)). */
+            sealed_manifest?: string;
+            /** @description Stored sends only: number of files in the sealed list. */
+            file_count?: number;
+            /** @description Stored sends only: sum of the plaintext file sizes. */
+            total_bytes?: number;
             /** Format: date-time */
             expires_at: string;
             /** @description automatic or unlimited; empty reads the sender's account preference. */
@@ -14821,11 +14973,16 @@ export interface components {
             status: string;
             source_machine_name: string;
             destination_machine_name: string;
+            /** @description Plaintext file list of a live request; always empty for a stored request. */
             files: {
                 basename: string;
                 size: number;
                 sha256: string;
             }[];
+            /** @description Stored requests only: the sender-sealed file list. Names appear in the recipient's Inbox after delivery. */
+            sealed_manifest?: string;
+            /** @description Stored requests only: number of files. */
+            file_count?: number;
             decision_generation: number;
             /** Format: date-time */
             expires_at: string;
@@ -15846,6 +16003,49 @@ export interface components {
         SelfhostPortChecks: {
             checks: components["schemas"]["SelfhostPortCheck"][];
         };
+        Flow: {
+            id: string;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            last_seen: string;
+            /** Format: date-time */
+            ended_at: string | null;
+            duration_ms: number;
+            open: boolean;
+            source: {
+                account_id: string;
+                email: string;
+                machine_id: string;
+                machine_name: string;
+            };
+            destination: {
+                machine_id: string;
+                machine_name: string;
+                target: string;
+            };
+            /** @enum {string} */
+            protocol: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
+            path: {
+                /** @enum {string} */
+                mode: "direct" | "relay" | "edge" | "unknown" | "server";
+                node_id: string;
+            };
+            bytes_up: number;
+            bytes_down: number;
+            /** @enum {string} */
+            outcome: "allowed" | "denied";
+            /** @description Denied flows: header_invalid, deadline_passed, credential, scope, unavailable, login_not_allowed, revoked, policy, machine_not_in_workspace, team_sso_required; empty when allowed. */
+            reason: string;
+            count: number;
+            access_session_id: string;
+        };
+        FlowPage: {
+            flows: components["schemas"]["Flow"][];
+            next_cursor?: string;
+            retention_days: number;
+            dropped: number;
+        };
     };
     responses: {
         /** @description Structured API error. */
@@ -15897,8 +16097,10 @@ export interface operations {
             query?: {
                 /** @description Only this machine's recordings. */
                 machine?: string;
-                /** @description Only this terminal session's recordings. */
+                /** @description Only this terminal session's (or exec operation's) recordings. */
                 session?: string;
+                /** @description Only recordings of this kind. */
+                kind?: "terminal" | "exec";
                 /** @description Defaults to 50. */
                 limit?: number;
                 offset?: number;
@@ -19779,6 +19981,42 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    post_v1_machine_recipe: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Durable host identity credential used with the signed machine proof. */
+                "X-Paperboat-Machine-Identity": components["parameters"]["MachineIdentity"];
+                /** @description Strict unpadded base64url proof over the exact request body and idempotency key. */
+                "X-Paperboat-Machine-Proof": components["parameters"]["MachineProof"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The machine's recipe; JSON body as documented in shared/recipe/README.md for GET /v1/recipe-machine, plus token_id and machine_id. */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     post_v1_user_machines_machine_id_events_wait: {
         parameters: {
             query?: {
@@ -21477,6 +21715,8 @@ export interface operations {
                 platform?: "linux" | "macos" | "windows";
                 /** @description A workspace policy tag (tag:prod or prod): machines the selected workspace's policy tags with it. */
                 tag?: string;
+                /** @description recipe lists only machines paired from a recipe, direct only the others; omitted lists both. */
+                source?: "recipe" | "direct";
             };
             header?: never;
             path?: never;
@@ -24530,6 +24770,37 @@ export interface operations {
             409: components["responses"]["Error"];
         };
     };
+    get_team_inbox_send_mode: {
+        parameters: {
+            query: {
+                source_machine_id: string;
+                destination_machine_id: string;
+                /** @description Selected Personal or canonical team workspace. Validated against the current authenticated account; selecting a team does not grant resource access. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Send mode. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            stored: boolean;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
     list_team_inbox_requests: {
         parameters: {
             query?: {
@@ -24584,11 +24855,17 @@ export interface operations {
                     source_machine_id: string;
                     destination_machine_id: string;
                     batch_id: string;
-                    files: {
+                    files?: {
                         basename: string;
                         size: number;
                         sha256: string;
                     }[];
+                    /** @description Stored sends only: nonce(12) || AES-256-GCM of the file list, sealed by the sender (std base64). The server never sees file names, sizes or hashes of a stored send; manifest_digest is hex(sha256(sealed_manifest)). */
+                    sealed_manifest?: string;
+                    /** @description Stored sends only: number of files in the sealed list. */
+                    file_count?: number;
+                    /** @description Stored sends only: sum of the plaintext file sizes. */
+                    total_bytes?: number;
                     /** Format: date-time */
                     expires_at: string;
                 };
@@ -24847,39 +25124,6 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             412: components["responses"]["Error"];
-        };
-    };
-    team_activity: {
-        parameters: {
-            query?: {
-                /** @description Opaque cursor returned by the preceding page. */
-                cursor?: string;
-                /** @description Defaults to 50. */
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                team_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Bounded activity page. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["TeamActivityPage"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
         };
     };
     team_mutate: {
@@ -32476,6 +32720,7 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            429: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };
@@ -33721,12 +33966,47 @@ export interface operations {
             };
         };
     };
+    post_v1_machines_pairings_owner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Signed pairing owner. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            signed: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     get_v1_activity: {
         parameters: {
             query?: {
                 workspace?: string;
                 machine_id?: string;
-                area?: string;
+                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "billing" | "support" | "other";
                 q?: string;
                 cursor?: string;
                 limit?: number;
@@ -33765,7 +34045,7 @@ export interface operations {
             query: {
                 workspace?: string;
                 machine_id?: string;
-                area?: string;
+                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "billing" | "support" | "other";
                 q?: string;
                 actor?: string;
                 action?: string;
@@ -33794,6 +34074,78 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    get_v1_flows: {
+        parameters: {
+            query?: {
+                workspace?: string;
+                machine_id?: string;
+                src_account_id?: string;
+                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
+                outcome?: "allowed" | "denied";
+                since?: string;
+                until?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Flow page; empty flows means no matching flows in the retention window. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FlowPage"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    get_v1_flows_export: {
+        parameters: {
+            query: {
+                workspace?: string;
+                machine_id?: string;
+                src_account_id?: string;
+                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
+                outcome?: "allowed" | "denied";
+                since?: string;
+                until?: string;
+                format: "csv" | "json";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The export file (Content-Disposition attachment). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/json": components["schemas"]["Flow"][];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             500: components["responses"]["Error"];
         };
     };
@@ -39524,6 +39876,41 @@ export interface operations {
             429: components["responses"]["Error"];
             502: components["responses"]["Error"];
             503: components["responses"]["Error"];
+        };
+    };
+    list_team_inbox_manifest_grants: {
+        parameters: {
+            query: {
+                /** @description Stored request ids, 1 to 200, repeated. */
+                request_id: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            grants: {
+                                request_id: string;
+                                /** @description Sealed grant, at most 2048 bytes. */
+                                sealed: string;
+                                /** @description Source machine Ed25519 identity public key. */
+                                writer_public: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
         };
     };
 }

@@ -2,8 +2,11 @@
 
 package hostruntimecmd
 
-import "context"
+import (
+	"context"
+	"io"
+)
 
-// e2eHostdFault is the test-only hostd fault seam. Release and normal builds never carry the pbe2efault tag, so
-// this no-op is what ships.
-func e2eHostdFault(context.Context) (bool, error) { return false, nil }
+// E2EHostChildFault is the test-only host child fault seam. Release and normal builds never carry the pbe2efault tag,
+// so this no-op is what ships.
+func E2EHostChildFault(context.Context, io.Reader) error { return nil }

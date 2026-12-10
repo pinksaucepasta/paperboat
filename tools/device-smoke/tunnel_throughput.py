@@ -2,7 +2,7 @@
 """PR-06: one tunnel stream through the edge sustains >= 150 Mbit/s at 50 ms RTT.
 
 Run on the machine that serves the origin (a disposable container with sudo and tc), the budget's RTT is added with netem on
-this machine's egress (its carrier to the edge), and a second machine of the account downloads the tunnel's URL.
+this machine's egress (paperboatd's carrier to the edge), and a second machine of the account downloads the tunnel's URL.
   tunnel_throughput.py DOWNLOADER [--mib 200] [--rtt-ms 50] [--runs 3] [--budget-mbit 150]
 Creates one tunnel and one 200 MiB file, removes both and the netem rule at the end (and a systemd timer removes the rule
 after ten minutes if this process dies). Prints one JSON receipt (numbers only).
@@ -30,7 +30,7 @@ def sh(*command, timeout=120):
 
 @contextlib.contextmanager
 def netem(rtt_ms):
-    """Delay this machine's egress by rtt_ms: its carrier's data then sees that RTT to the edge (acks come back at once)."""
+    """Delay this machine's egress by rtt_ms: paperboatd's carrier data then sees that RTT to the edge (acks come back at once)."""
     interface = sh('sh', '-c', "ip -o route get 1.1.1.1 | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p'").stdout.strip()
     assert interface, 'no default interface'
     sh('sudo', '-n', 'systemd-run', '--quiet', '--on-active=600', 'tc', 'qdisc', 'del', 'dev', interface, 'root')
@@ -75,9 +75,9 @@ def main():
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             with netem(args.rtt_ms) as interface:
-                # The carrier's stream window grows from the RTT its yamux session measured (pings from session start); a session
-                # that connected before the delay existed keeps measuring ~0 ms for a while, so the carrier is restarted under it.
-                sh('sh', '-c', 'sudo -n systemctl restart "paperboat-carrier-*.service"')
+                # paperboatd's carrier stream window grows from the RTT its yamux session measured (pings from session start); a session
+                # that connected before the delay existed keeps measuring ~0 ms for a while, so paperboatd is restarted under it.
+                sh('sh', '-c', 'sudo -n systemctl restart paperboatd.service')
                 time.sleep(15)
                 ping = sh('sh', '-c', "ping -c 3 -q $(ip route | sed -n 's/default via \\([^ ]*\\).*/\\1/p') | tail -1").stdout.strip()
                 created = run('tunnel', 'create', name, '--port', str(PORT), '--duration', '30m', '--wait', '--timeout', '90s')

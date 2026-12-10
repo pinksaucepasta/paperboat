@@ -87,3 +87,15 @@ func TestVersionNamesTheSourceCommit(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// The carrier-tunnel listener trusts the address its peer names, so it may only listen on loopback.
+func TestRelayRefusesANonLoopbackTunnelListener(t *testing.T) {
+	originalArgs := os.Args
+	t.Cleanup(func() { os.Args = originalArgs })
+	for _, address := range []string{"0.0.0.0:7281", "192.0.2.1:7281", "[::]:7281", "localhost:7281", "127.0.0.1:0"} {
+		os.Args = []string{"paperboat-relay", "-listen", "127.0.0.1:10000", "-wss-listen", "127.0.0.1:10001", "-jwks", "PRIVATE_JWKS", "-tunnel-listen", address}
+		if err := runContext(context.Background()); err == nil || !strings.Contains(err.Error(), "loopback IP:port") {
+			t.Fatalf("-tunnel-listen %s: %v", address, err)
+		}
+	}
+}

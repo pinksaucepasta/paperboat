@@ -75,8 +75,7 @@ def attempt(binary, command, target, argv, expected, started, now=time.monotonic
 # step of a caller may reboot the host. head -c 3000 of each diagnostics file is printed by the caller (e2e smoke_g47).
 LEG_LOGS = (
     ('sshd', "sudo -n journalctl -u ssh -u sshd --since @%d --no-pager -o short-iso 2>&1 | tail -c 1200"),
-    ('daemon', "sudo -n journalctl --since @%d --no-pager -o short-iso 2>&1"
-               " | grep -iE 'paperboat|hostd|carrier' | tail -c 1700"),
+    ('daemon', "sudo -n journalctl -u paperboatd.service --since @%d --no-pager -o short-iso 2>&1 | tail -c 1700"),
 )
 
 
@@ -144,29 +143,62 @@ def restart_local(binary):
 
 # Windows client: ssh + sshpass + powershell cost about 3.6 s a call (measured), most of the 5 s. So every leg's restart and the
 # leg run back to back in ONE script on the device, and each leg is timed there (Stopwatch), as the product sees it.
+# Every attempt keeps its start, length, exit and stderr (a killed pb keeps what it printed before the kill), and every
+# leg keeps the daemon's own connection events of its window: a 5.3 s exec peer (G-47, full2) kept only "no answer".
 DEVICE_LEGS = r'''
 $pb=$req.pb
 function Call($argv,$ms){$p=New-Object Diagnostics.Process;$p.StartInfo.FileName=$pb
 $p.StartInfo.Arguments=(($argv|ForEach-Object{if($_ -match '\s'){'"'+$_+'"'}else{$_}}) -join ' ')
 $p.StartInfo.RedirectStandardOutput=$true;$p.StartInfo.RedirectStandardError=$true;$p.StartInfo.UseShellExecute=$false;$p.StartInfo.CreateNoWindow=$true
 [void]$p.Start();$o=$p.StandardOutput.ReadToEndAsync();$e=$p.StandardError.ReadToEndAsync()
-if(-not $p.WaitForExit([int][math]::Max(1,$ms))){$p.Kill();return @{rc=-1;out='';err='no answer'}};@{rc=$p.ExitCode;out=$o.Result;err=$e.Result}}
-$res=foreach($l in $req.legs){$r=Call @('service','restart') 120000
-if($r.rc){throw ('pb service restart failed: '+$r.rc)}
-$w=[Diagnostics.Stopwatch]::StartNew();$ok=$false;$why='no attempt'
+if(-not $p.WaitForExit([int][math]::Max(1,$ms))){try{$p.Kill()}catch{};[void]$p.WaitForExit(2000)
+$so='';if($e.Wait(2000)){$so=$e.Result};return @{rc=-1;out='';err=('no answer, killed after '+[int]$ms+' ms; stderr before the kill: '+$so.Trim())}}
+@{rc=$p.ExitCode;out=$o.Result;err=$e.Result}}
+$diag=Join-Path $env:LOCALAPPDATA 'Paperboat\state\diagnostics'
+$cats='^(peer_stream|stream_open|peer_connect|transport|terminal|lifecycle)'
+function Events($since){$out=@();foreach($f in @(Get-ChildItem -LiteralPath $diag -Filter 'events-*.ndjson' -ErrorAction SilentlyContinue)){
+$text='';try{$fs=[IO.File]::Open($f.FullName,'Open','Read','ReadWrite,Delete');try{$text=(New-Object IO.StreamReader($fs)).ReadToEnd()}finally{$fs.Dispose()}}catch{continue}
+foreach($line in ($text -split "\r?\n")){if($line -notmatch '"at":"([^"]+)"'){continue};$at=$Matches[1]
+if($at -lt $since -or $line -notmatch ('"category":"'+$cats.Substring(1))){continue};try{$v=$line|ConvertFrom-Json}catch{continue};$d=@()
+foreach($k in 'step','state','duration_ms','component','cause','error_chain','source_file','source_line'){if($v.fields.$k){$d+=($k+'='+$v.fields.$k)}}
+$out+=($at+' '+$v.category+'/'+$v.code+' '+($d -join ' '))}};@($out|Sort-Object|Select-Object -Last 40)}
+$res=foreach($l in $req.legs){$since=[DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss')
+$rw=[Diagnostics.Stopwatch]::StartNew();$r=Call @('service','restart') 120000;$restart=[math]::Round($rw.Elapsed.TotalSeconds,2)
+if($r.rc){throw ('pb service restart failed: '+$r.rc+': '+$r.err.Trim())}
+$w=[Diagnostics.Stopwatch]::StartNew();$ok=$false;$why='no attempt';$tries=@()
 $limit=[double]$l.deadline
-while(-not $ok -and $w.Elapsed.TotalSeconds -lt $limit){$r=Call (@($l.command,$l.target,'--')+@($l.argv)) (($limit-$w.Elapsed.TotalSeconds)*1000)
-$ok=($r.rc -eq 0) -and (($r.out -split "\r?\n") -contains [string]$l.expected);if(-not $ok){$why='exit '+$r.rc+': '+$r.err.Trim();Start-Sleep -Milliseconds 250}}
-[pscustomobject]@{leg=$l.label;ok=$ok;seconds=[math]::Round($w.Elapsed.TotalSeconds,1);limit=$limit;why=$why}}
-[Console]::Out.Write((ConvertTo-Json -InputObject @($res) -Compress))
+while(-not $ok -and $w.Elapsed.TotalSeconds -lt $limit){$at=$w.Elapsed.TotalSeconds
+$r=Call (@($l.command,$l.target,'--')+@($l.argv)) (($limit-$at)*1000)
+$ok=($r.rc -eq 0) -and (($r.out -split "\r?\n") -contains [string]$l.expected)
+$err=[string]$r.err;$err=$err.Trim();if($err.Length -gt 400){$err=$err.Substring(0,400)}
+$tries+=[pscustomobject]@{at=[math]::Round($at,2);s=[math]::Round($w.Elapsed.TotalSeconds-$at,2);rc=$r.rc;ok=$ok;err=$err}
+if(-not $ok){$why='exit '+$r.rc+': '+$err;Start-Sleep -Milliseconds 250}}
+$seconds=[math]::Round($w.Elapsed.TotalSeconds,1)
+if(-not $ok){Start-Sleep -Seconds 3}
+[pscustomobject]@{leg=$l.label;ok=$ok;seconds=$seconds;limit=$limit;why=$why;restart_s=$restart;attempts=@($tries);events=@(Events $since)}}
+[Console]::Out.Write((ConvertTo-Json -InputObject @($res) -Compress -Depth 5))
 '''
 
 
+def leg_detail(r):
+    """The attempts of one Windows leg (start, length, exit, stderr) and its daemon events, one per line."""
+    lines = ['  pb service restart took %.2fs' % r['restart_s']] if r.get('restart_s') is not None else []
+    for t in r.get('attempts') or []:
+        lines.append('  attempt at +%.2fs took %.2fs: exit %s%s' % (t['at'], t['s'], t['rc'], (': ' + t['err']) if t.get('err') else ''))
+    events = r.get('events') or []
+    lines.append('  daemon events: ' + ('none' if not events else ''))
+    lines.extend('    ' + e for e in events)
+    return lines
+
+
 def legs_verdict(results):
-    """One line per leg with its time inside Windows; a RuntimeError naming every leg that missed the deadline or failed."""
+    """One line per leg with its time inside Windows and every attempt behind it; a RuntimeError naming every leg that
+    missed the deadline or failed, with its attempts and daemon events."""
     for r in results:
         print('%s %s %.1fs inside Windows (limit %.0fs)' % ('PASS' if r['ok'] else 'FAIL', r['leg'], r['seconds'], r['limit']))
-    failed = ['%s: %s after %.1fs, over its %.0fs limit' % (r['leg'], r['why'], r['seconds'], r['limit']) for r in results if not r['ok']]
+        print('\n'.join(leg_detail(r)))
+    failed = ['%s: %s after %.1fs, over its %.0fs limit\n%s' % (r['leg'], r['why'], r['seconds'], r['limit'], '\n'.join(leg_detail(r)))
+              for r in results if not r['ok']]
     if failed:
         raise RuntimeError('still failing after the restart: ' + '; '.join(failed))
 
@@ -181,7 +213,7 @@ def windows_legs(binary, own, peer):
     for command, label, target in leg_order(own, peer):
         argv, expected = probe(binary, target, command)
         legs.append({'label': '%s %s' % (command, label), 'command': command, 'target': target, 'argv': argv, 'expected': expected, 'deadline': DEADLINE[command]})
-    out = binary.device.ps('exec-ssh-after-restart', DEVICE_LEGS, timeout=300, pb=binary.exe, legs=legs)[1]
+    out = binary.device.ps('exec-ssh-after-restart', DEVICE_LEGS, timeout=360, pb=binary.exe, legs=legs)[1]
     legs_verdict(json.loads(out))
 
 

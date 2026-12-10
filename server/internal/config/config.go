@@ -229,6 +229,14 @@ type RateLimits struct {
 	// when idle, more right after changes); a looping client gets 429.
 	MachinePeerNetworkConfigPerMinute int `json:"machine_peer_network_config_per_minute"`
 	MachinePeerNetworkConfigBurst     int `json:"machine_peer_network_config_burst"`
+	// MachineUsageUploadPerMinute/Burst: a machine's usage and flow uploads (POST /v1/usage/native and
+	// /v1/usage/native-flows), one bucket per route and verified machine. A healthy host sends each about once per
+	// 5 minutes and retries a failed one every 10 s from each of its two recorders (hostd and carrier: 12 a minute);
+	// a flush after an outage sends one usage request per 64 counters, at most 2 x 8192/64 = 256 for two full
+	// recorders. 30 a minute with a burst of 300 never refuses that, while a looping client gets 429 with Retry-After
+	// (a refused flush keeps what was delivered and resumes after it).
+	MachineUsageUploadPerMinute int `json:"machine_usage_upload_per_minute"`
+	MachineUsageUploadBurst     int `json:"machine_usage_upload_burst"`
 	// PeerNetworkConfigMaxInflight: signed-network configuration requests being built or waiting for their endpoint's
 	// build lock, across all clients. Past it the server answers 503 with a jittered Retry-After, so a restart's
 	// reconnect burst into a cold policy cache is spread out instead of exhausting the database pool.
@@ -676,7 +684,7 @@ func Default() Config {
 			Driver: "postgres",
 			DSN:    "postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable",
 		},
-		RateLimits:        RateLimits{SDKSessionPerMinute: 30, SDKSessionBurst: 10, SDKDescriptorPerMinute: 120, SDKDescriptorBurst: 32, SignInPerMinute: 30, SignInBurst: 10, TokenFailuresPerMinute: 20, TokenFailuresBurst: 10, MachinePeerNetworkConfigPerMinute: 30, MachinePeerNetworkConfigBurst: 20, PeerNetworkConfigMaxInflight: 64, AbuseReportsPerMinute: 5, AbuseReportsBurst: 10, BrowserBeginPerMinute: 60, BrowserBeginBurst: 20, BrowserBeginGlobalPerMinute: 3000, BrowserBeginGlobalBurst: 500, BrowserBeginMaxLive: 20000, TunnelAddressPerMinute: 6, TunnelAddressBurst: 10, SelfhostPortProbePerMinute: 6, SelfhostPortProbeBurst: 12, MaxClients: 100000},
+		RateLimits:        RateLimits{SDKSessionPerMinute: 30, SDKSessionBurst: 10, SDKDescriptorPerMinute: 120, SDKDescriptorBurst: 32, SignInPerMinute: 30, SignInBurst: 10, TokenFailuresPerMinute: 20, TokenFailuresBurst: 10, MachinePeerNetworkConfigPerMinute: 30, MachinePeerNetworkConfigBurst: 20, MachineUsageUploadPerMinute: 30, MachineUsageUploadBurst: 300, PeerNetworkConfigMaxInflight: 64, AbuseReportsPerMinute: 5, AbuseReportsBurst: 10, BrowserBeginPerMinute: 60, BrowserBeginBurst: 20, BrowserBeginGlobalPerMinute: 3000, BrowserBeginGlobalBurst: 500, BrowserBeginMaxLive: 20000, TunnelAddressPerMinute: 6, TunnelAddressBurst: 10, SelfhostPortProbePerMinute: 6, SelfhostPortProbeBurst: 12, MaxClients: 100000},
 		APITokens:         APITokens{MaxLifetimeDays: 365, DefaultLifetimeDays: 90, MaxPerMember: 100, RetrySeconds: 600},
 		Billing:           Billing{FairUse: FairUse{EdgeFreeBytesPerSecond: 64_000, EdgeBytesPerSecond: 125_000, TeamPerSeatBytes: 100_000_000_000, RelayMbitFree: 10, RelayMbitPaid: 100, TerminalMbit: 10}, TopupMaxQuantity: 100, PersonalAllowanceBytes: new(int64(5_000_000_000)), Limits: PlanLimits{SDK: SDKLimits{SessionsPerToken: 10, SessionsPerAccount: 100, OperationsPerToken: 32, OperationsPerAccount: 128}, Machines: PlanLimit{Free: limits.Default(limits.Free).Machines, Pro: limits.Default(limits.Pro).Machines, TeamCeiling: limits.Default(limits.Team).Machines}, Publications: PlanLimit{Free: limits.Default(limits.Free).Publications, Pro: limits.Default(limits.Pro).Publications, TeamCeiling: limits.Default(limits.Team).Publications}, BrowserTerminals: PlanLimit{Free: limits.Default(limits.Free).BrowserTerminals, Pro: limits.Default(limits.Pro).BrowserTerminals, TeamCeiling: limits.Default(limits.Team).BrowserTerminals}, ViewersPerSharedTerminal: limits.Default(limits.Team).ViewersPerSharedTerminal, SelfHostedCeiling: 10000, PublicTCP: PublicTCPLimit{Free: limits.Default(limits.Free).PublicTCP, Pro: limits.Default(limits.Pro).PublicTCP, TeamPerSeat: limits.Default(limits.Team).PublicTCP}}},
 		Business:          defaultBusiness(),
@@ -864,7 +872,7 @@ func (c Config) Validate() error {
 	if t := c.APITokens; t.MaxLifetimeDays < 1 || t.DefaultLifetimeDays < 1 || t.DefaultLifetimeDays > t.MaxLifetimeDays || t.MaxPerMember < 1 || t.RetrySeconds < 60 || t.RetrySeconds > 3600 {
 		errs = append(errs, fmt.Errorf("api_tokens limits must be positive, default_lifetime_days at most max_lifetime_days and retry_seconds between 60 and 3600"))
 	}
-	if l := c.RateLimits; l.SDKSessionPerMinute < 1 || l.SDKSessionBurst < 1 || l.SDKDescriptorPerMinute < 1 || l.SDKDescriptorBurst < 1 || l.SignInPerMinute < 1 || l.SignInBurst < 1 || l.TokenFailuresPerMinute < 1 || l.TokenFailuresBurst < 1 || l.MachinePeerNetworkConfigPerMinute < 1 || l.MachinePeerNetworkConfigBurst < 1 || l.PeerNetworkConfigMaxInflight < 1 || l.AbuseReportsPerMinute < 1 || l.AbuseReportsBurst < 1 || l.BrowserBeginPerMinute < 1 || l.BrowserBeginBurst < 1 || l.BrowserBeginGlobalPerMinute < 1 || l.BrowserBeginGlobalBurst < 1 || l.BrowserBeginMaxLive < 1000 || l.TunnelAddressPerMinute < 1 || l.TunnelAddressBurst < 1 || l.SelfhostPortProbePerMinute < 1 || l.SelfhostPortProbeBurst < 1 || l.MaxClients < 1000 {
+	if l := c.RateLimits; l.SDKSessionPerMinute < 1 || l.SDKSessionBurst < 1 || l.SDKDescriptorPerMinute < 1 || l.SDKDescriptorBurst < 1 || l.SignInPerMinute < 1 || l.SignInBurst < 1 || l.TokenFailuresPerMinute < 1 || l.TokenFailuresBurst < 1 || l.MachinePeerNetworkConfigPerMinute < 1 || l.MachinePeerNetworkConfigBurst < 1 || l.MachineUsageUploadPerMinute < 1 || l.MachineUsageUploadBurst < 1 || l.PeerNetworkConfigMaxInflight < 1 || l.AbuseReportsPerMinute < 1 || l.AbuseReportsBurst < 1 || l.BrowserBeginPerMinute < 1 || l.BrowserBeginBurst < 1 || l.BrowserBeginGlobalPerMinute < 1 || l.BrowserBeginGlobalBurst < 1 || l.BrowserBeginMaxLive < 1000 || l.TunnelAddressPerMinute < 1 || l.TunnelAddressBurst < 1 || l.SelfhostPortProbePerMinute < 1 || l.SelfhostPortProbeBurst < 1 || l.MaxClients < 1000 {
 		errs = append(errs, errors.New("rate_limits must be positive, browser_begin_max_live and max_clients at least 1000"))
 	}
 	if err := c.Business.validate(); err != nil {

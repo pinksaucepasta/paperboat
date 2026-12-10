@@ -25,10 +25,10 @@ class Row(unittest.TestCase):
     def test_registered_on_the_three_hosts_and_one_container(self):
         test = meta.load('G-35')
         self.assertEqual(tuple(test.platforms), (P.LINUX, P.MACOS, P.WINDOWS, P.DEBIAN))
-        self.assertEqual(len(test.asserts), 9)
+        self.assertEqual(len(test.asserts), 10)
         self.assertEqual(set(test.breaks), {'value-not-changed', 'value-left-behind', 'normal-value-kept',
                                             'scopes-wrong-target', 'vault-wrong-password'})
-        self.assertEqual(sorted(test.needs), ['account:2', 'devices:4', 'team'])
+        self.assertEqual(sorted(test.needs), ['account:2', 'browser', 'devices:4', 'team'])
         self.assertIn('G-35', meta.IDS)
 
     def test_the_row_does_not_stop_a_container_surface_from_being_judged(self):
@@ -63,6 +63,30 @@ class Names(unittest.TestCase):
         self.assertFalse(g35.same('', 'a b'))
 
 
+class Sources(unittest.TestCase):
+    """GET /machines?source=recipe|direct: the recipe machine only in the first list, carrying the recipe's name."""
+    creator = {'alias': 'creator-1'}
+    target = {'alias': 'g35m-ab12', 'recipe': 'g35r-ab12'}
+
+    def test_a_recipe_machine_in_its_own_list_only_passes(self):
+        self.assertEqual(g35.source_problems([self.target], [self.creator], 'g35m-ab12', 'g35r-ab12'), [])
+
+    def test_a_taken_name_gets_a_number_and_still_passes(self):
+        row = dict(self.target, alias='g35m-ab12-2')
+        self.assertEqual(g35.source_problems([row], [self.creator], 'g35m-ab12', 'g35r-ab12'), [])
+
+    def test_each_wrong_list_is_named(self):
+        self.assertIn('lists 0 machines', g35.source_problems([], [self.creator], 'g35m-ab12', 'g35r-ab12')[0])
+        self.assertIn("recipe 'other'", g35.source_problems([dict(self.target, recipe='other')], [], 'g35m-ab12', 'g35r-ab12')[0])
+        self.assertIn('source=direct lists the recipe machine',
+                      g35.source_problems([self.target], [self.target], 'g35m-ab12', 'g35r-ab12')[0])
+        self.assertTrue(g35.source_problems([self.target], [dict(self.creator, recipe='x')], 'g35m-ab12', 'g35r-ab12'))
+        self.assertEqual(len(g35.source_problems([self.target, self.target], [], 'g35m-ab12', 'g35r-ab12')), 1)
+
+    def test_a_longer_name_is_not_this_machine(self):
+        self.assertTrue(g35.source_problems([dict(self.target, alias='g35m-ab12x')], [], 'g35m-ab12', 'g35r-ab12'))
+
+
 class Commands(unittest.TestCase):
     def test_each_os_prints_just_the_variable(self):
         self.assertEqual(g35.echo_command(Shell(P.LINUX), 'G35_X'), 'printenv G35_X')
@@ -89,13 +113,15 @@ class Commands(unittest.TestCase):
         self.assertIn('printenv G35_X', linux.scripts[0])
         mac = Shell(P.MACOS, 'a value\n')
         self.assertEqual(g35.service_value(mac, 'G35_X', 't1'), 'a value')
-        self.assertIn('launchctl submit', mac.scripts[0])
-        self.assertIn('launchctl remove', mac.scripts[0])
+        self.assertIn('sudo -n launchctl submit', mac.scripts[0])  # root: the system domain the machine-wide values reach
+        self.assertIn('sudo -n launchctl remove', mac.scripts[0])
         windows = Shell(P.WINDOWS, 'a value\r\n')
         self.assertEqual(g35.service_value(windows, 'G35_X', 't1'), 'a value')
         self.assertIn('Register-ScheduledTask', windows.scripts[0])
         self.assertIn('Unregister-ScheduledTask', windows.scripts[0])
         self.assertIn('SYSTEM', windows.scripts[0])
+        self.assertNotIn('$env:TEMP', windows.scripts[0])  # inside the action's literal argument it never expands
+        self.assertIn('C:\\Windows\\Temp\\pbe2e-t1.txt', windows.scripts[0])
 
     def test_job_names_are_per_cell_so_parallel_copies_cannot_collide(self):
         one, two = Shell(P.LINUX), Shell(P.LINUX)

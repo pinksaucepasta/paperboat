@@ -211,6 +211,7 @@ type stubOwner struct {
 }
 
 func (s stubOwner) ActiveSnapshots() []execprocess.Snapshot { return s.snapshots }
+func (stubOwner) StopRecording(string) error                { return execprocess.ErrNotFound }
 
 func (stubOwner) Get(string) (execprocess.ExecutionService, error) {
 	return nil, execprocess.ErrNotFound

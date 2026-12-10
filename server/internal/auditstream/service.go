@@ -47,10 +47,15 @@ type Destination struct {
 	LastError       string     `json:"last_error,omitempty"`
 	FailingSince    *time.Time `json:"failing_since,omitempty"`
 	Pending         int        `json:"pending"`
+	// IncludeFlows also streams the workspace's final network flow rows ("log":"flow").
+	IncludeFlows bool `json:"include_flows"`
+	// FlowsPending is the final flow rows not delivered yet (0 while flows are off).
+	FlowsPending int `json:"flows_pending"`
 	// SigningSecret is returned once, when an HTTPS destination is created.
 	SigningSecret string `json:"signing_secret,omitempty"`
 	TeamID        string `json:"-"`
 	cursor        int64
+	flowCursor    int64
 	attempts      int
 }
 
@@ -71,11 +76,18 @@ type Input struct {
 	Prefix          string `json:"prefix,omitempty"`
 	AccessKeyID     string `json:"access_key_id,omitempty"`
 	SecretAccessKey string `json:"secret_access_key,omitempty"`
+	IncludeFlows    bool   `json:"include_flows,omitempty"`
+}
+
+// activityLog is the team audit log a stream reads (activity.Service).
+type activityLog interface {
+	Since(ctx context.Context, ws string, after int64, limit int, settle time.Duration) ([]activity.Event, error)
+	Latest(ctx context.Context) (int64, error)
 }
 
 type Service struct {
 	db          *db.DB
-	log         *activity.Service
+	log         activityLog
 	cfg         config.Business
 	key         string
 	mail        config.TransactionalMail
@@ -113,11 +125,11 @@ func authorizeTx(ctx context.Context, tx *db.Tx, account, team string, permissio
 	return teams.SSOGuardTx(ctx, tx, team, account)
 }
 
-const destinationColumns = `kind,url,coalesce(header_name,''),coalesce(region,''),coalesce(bucket,''),coalesce(prefix,''),coalesce(access_key_id,''),last_delivered_at,coalesce(last_error,''),failing_since,cursor_sequence,attempts,team_id`
+const destinationColumns = `kind,url,coalesce(header_name,''),coalesce(region,''),coalesce(bucket,''),coalesce(prefix,''),coalesce(access_key_id,''),last_delivered_at,coalesce(last_error,''),failing_since,cursor_sequence,attempts,team_id,include_flows,flow_cursor`
 
 func scanDestination(row interface{ Scan(...any) error }) (Destination, error) {
 	var d Destination
-	err := row.Scan(&d.Kind, &d.URL, &d.HeaderName, &d.Region, &d.Bucket, &d.Prefix, &d.AccessKeyID, &d.LastDeliveredAt, &d.LastError, &d.FailingSince, &d.cursor, &d.attempts, &d.TeamID)
+	err := row.Scan(&d.Kind, &d.URL, &d.HeaderName, &d.Region, &d.Bucket, &d.Prefix, &d.AccessKeyID, &d.LastDeliveredAt, &d.LastError, &d.FailingSince, &d.cursor, &d.attempts, &d.TeamID, &d.IncludeFlows, &d.flowCursor)
 	return d, err
 }
 
@@ -130,7 +142,8 @@ func (s *Service) List(ctx context.Context, account, team string) ([]Destination
 		if err := authorizeTx(ctx, tx, account, team, teams.PermissionAuditRead); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT `+destinationColumns+`,(SELECT count(*) FROM audit_events e WHERE e.activity_workspace_id='team:'||d.team_id AND e.cursor_sequence>d.cursor_sequence)
+		rows, err := tx.Query(ctx, `SELECT `+destinationColumns+`,(SELECT count(*) FROM audit_events e WHERE e.activity_workspace_id='team:'||d.team_id AND e.cursor_sequence>d.cursor_sequence),
+ CASE WHEN d.include_flows THEN (SELECT count(*) FROM flow_events f WHERE f.workspace_id='team:'||d.team_id AND f.final_sequence>d.flow_cursor) ELSE 0 END
  FROM audit_stream_destinations d WHERE team_id=$1 ORDER BY kind`, team)
 		if err != nil {
 			return err
@@ -138,7 +151,7 @@ func (s *Service) List(ctx context.Context, account, team string) ([]Destination
 		defer rows.Close()
 		for rows.Next() {
 			var d Destination
-			if err := rows.Scan(&d.Kind, &d.URL, &d.HeaderName, &d.Region, &d.Bucket, &d.Prefix, &d.AccessKeyID, &d.LastDeliveredAt, &d.LastError, &d.FailingSince, &d.cursor, &d.attempts, &d.TeamID, &d.Pending); err != nil {
+			if err := rows.Scan(&d.Kind, &d.URL, &d.HeaderName, &d.Region, &d.Bucket, &d.Prefix, &d.AccessKeyID, &d.LastDeliveredAt, &d.LastError, &d.FailingSince, &d.cursor, &d.attempts, &d.TeamID, &d.IncludeFlows, &d.flowCursor, &d.Pending, &d.FlowsPending); err != nil {
 				return err
 			}
 			out = append(out, d)
@@ -187,7 +200,8 @@ func (in Input) validate(kind string, creating bool) bool {
 }
 
 // Configure creates or replaces the team's destination of one kind (audit.stream). A new stream
-// starts at the end of the audit log. An HTTPS destination gets a signing secret, returned once.
+// starts at the end of the audit log; turning include_flows on starts flows at the end of the
+// workspace's flow log (no replay), and leaving it on keeps the flow cursor. An HTTPS destination gets a signing secret, returned once.
 func (s *Service) Configure(ctx context.Context, account, team, kind string, in Input) (Destination, error) {
 	if s.key == "" {
 		return Destination{}, ErrNoKey
@@ -242,11 +256,22 @@ func (s *Service) Configure(ctx context.Context, account, team, kind string, in 
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO audit_stream_destinations(team_id,kind,url,header_name,region,bucket,prefix,access_key_id,secrets,cursor_sequence)
- VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),NULLIF($7,''),NULLIF($8,''),$9,$10)
+		var flowsLatest int64
+		if in.IncludeFlows {
+			// Seeded from settled rows only, as the worker reads them: a row whose sequence was allocated before a
+			// seeded one but committed after it is still unsettled here, so it lies after the cursor and is sent.
+			// The cost is up to settle of rows from just before flows were turned on.
+			if err = tx.QueryRow(ctx, `SELECT coalesce(max(final_sequence),0) FROM flow_events WHERE workspace_id='team:'||$1 AND finalized_at<now()-make_interval(secs=>$2)`, team, settle.Seconds()).Scan(&flowsLatest); err != nil {
+				return err
+			}
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO audit_stream_destinations(team_id,kind,url,header_name,region,bucket,prefix,access_key_id,secrets,cursor_sequence,include_flows,flow_cursor)
+ VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),NULLIF($6,''),NULLIF($7,''),NULLIF($8,''),$9,$10,$11,$12)
  ON CONFLICT(team_id,kind) DO UPDATE SET url=EXCLUDED.url,header_name=EXCLUDED.header_name,region=EXCLUDED.region,bucket=EXCLUDED.bucket,
- prefix=EXCLUDED.prefix,access_key_id=EXCLUDED.access_key_id,secrets=EXCLUDED.secrets,next_attempt_at=now(),attempts=0,last_error=NULL,failing_since=NULL,alerted_at=NULL`,
-			team, kind, in.URL, in.HeaderName, in.Region, in.Bucket, in.Prefix, in.AccessKeyID, sealed, latest); err != nil {
+ prefix=EXCLUDED.prefix,access_key_id=EXCLUDED.access_key_id,secrets=EXCLUDED.secrets,include_flows=EXCLUDED.include_flows,
+ flow_cursor=CASE WHEN audit_stream_destinations.include_flows AND EXCLUDED.include_flows THEN audit_stream_destinations.flow_cursor ELSE EXCLUDED.flow_cursor END,
+ next_attempt_at=now(),attempts=0,last_error=NULL,failing_since=NULL,alerted_at=NULL`,
+			team, kind, in.URL, in.HeaderName, in.Region, in.Bucket, in.Prefix, in.AccessKeyID, sealed, latest, in.IncludeFlows, flowsLatest); err != nil {
 			return err
 		}
 		secret := out.SigningSecret
@@ -292,11 +317,11 @@ func (s *Service) Test(ctx context.Context, account, team, kind string) error {
 		return err
 	}
 	now := s.now()
-	event := map[string]any{"id": "test_" + now.UTC().Format("20060102T150405"), "occurred_at": now.UTC(), "workspace": "team:" + team,
+	event := map[string]any{"log": logAudit, "id": "test_" + now.UTC().Format("20060102T150405"), "occurred_at": now.UTC(), "workspace": "team:" + team,
 		"action": "team.activity_stream_test", "actor": map[string]any{"kind": "user", "id": account}, "target": map[string]any{"kind": "team", "id": team},
 		"result": "success", "details": map[string]any{}}
 	line, _ := json.Marshal(event)
-	return s.send(ctx, d, sec, append(line, '\n'), 0, 0, now)
+	return s.send(ctx, d, sec, append(line, '\n'), logAudit, 0, 0, now)
 }
 
 func (s *Service) loadTx(ctx context.Context, tx *db.Tx, team, kind string) (Destination, Secrets, error) {
@@ -304,7 +329,7 @@ func (s *Service) loadTx(ctx context.Context, tx *db.Tx, team, kind string) (Des
 	var sealed []byte
 	row := tx.QueryRow(ctx, `SELECT `+destinationColumns+`,secrets FROM audit_stream_destinations WHERE team_id=$1 AND kind=$2`, team, kind)
 	var d Destination
-	err := row.Scan(&d.Kind, &d.URL, &d.HeaderName, &d.Region, &d.Bucket, &d.Prefix, &d.AccessKeyID, &d.LastDeliveredAt, &d.LastError, &d.FailingSince, &d.cursor, &d.attempts, &d.TeamID, &sealed)
+	err := row.Scan(&d.Kind, &d.URL, &d.HeaderName, &d.Region, &d.Bucket, &d.Prefix, &d.AccessKeyID, &d.LastDeliveredAt, &d.LastError, &d.FailingSince, &d.cursor, &d.attempts, &d.TeamID, &d.IncludeFlows, &d.flowCursor, &sealed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return d, sec, ErrNotFound
 	}
@@ -318,12 +343,18 @@ func (s *Service) loadTx(ctx context.Context, tx *db.Tx, team, kind string) (Des
 	return d, sec, json.Unmarshal([]byte(plain), &sec)
 }
 
-func (s *Service) send(ctx context.Context, d Destination, sec Secrets, body []byte, first, last int64, now time.Time) error {
+// The two logs a destination carries; every NDJSON line names its log in "log".
+const (
+	logAudit = "audit"
+	logFlow  = "flow"
+)
+
+func (s *Service) send(ctx context.Context, d Destination, sec Secrets, body []byte, log string, first, last int64, now time.Time) error {
 	client := s.client()
 	if d.Kind == "s3" {
-		key := objectKey(d.Prefix, "team:"+d.TeamID, now, first, last)
+		key := objectKey(d.Prefix, "team:"+d.TeamID, log, now, first, last)
 		if first == 0 {
-			key = objectKey(d.Prefix, "team:"+d.TeamID, now, now.Unix(), 0)
+			key = objectKey(d.Prefix, "team:"+d.TeamID, log, now, now.Unix(), 0)
 		}
 		return sendS3(ctx, client, d, sec, body, key, now)
 	}

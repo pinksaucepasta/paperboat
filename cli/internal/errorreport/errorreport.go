@@ -56,6 +56,15 @@ type Reporter struct {
 	failures                 failureTally
 	errorsLimited            atomic.Uint64
 	flood                    *reporting.FloodGuard
+	// disabled is the live off switch (see ApplyChoice); choiceMu keeps two re-reads from storing out of order.
+	disabled      atomic.Bool
+	choiceMu      sync.Mutex
+	hold          *exitHold // the SDK's HTTP layer: see FlushHandingOff
+	forward       forwarder // envelopes local CLI processes handed over: see AcceptHandoff
+	handoffWindow time.Time
+	handoffCount  int
+	forwardClosed bool
+	sampling      routineSampler
 }
 
 // DefaultReportingOn is whether a build with an embedded DSN reports when the user made no choice.
@@ -98,7 +107,8 @@ func ReportingChoice() (on bool, source string) {
 }
 
 func FromEnvironment() *Reporter {
-	if enabled, _ := ReportingChoice(); !enabled {
+	enabled, source := ReportingChoice()
+	if !enabled && source != "config" { // off by pb config set telemetry: built gated, so `telemetry on` works without a restart
 		return &Reporter{}
 	}
 	logs, logsOK := signalFlag("PB_SENTRY_LOGS_ENABLED", true)
@@ -128,7 +138,14 @@ func FromEnvironment() *Reporter {
 		}
 		rate = value
 	}
-	return newSignalReporter(dsn, release, transport, logs, metrics, rate)
+	every, ok := successSampleEvery()
+	if !ok {
+		return &Reporter{}
+	}
+	r := newSignalReporter(dsn, release, transport, logs, metrics, rate)
+	r.disabled.Store(!enabled)
+	r.sampling.every = every
+	return r
 }
 
 func newReporter(dsn, release string, transport sentry.Transport) *Reporter {
@@ -136,7 +153,9 @@ func newReporter(dsn, release string, transport sentry.Transport) *Reporter {
 }
 
 func newSignalReporter(dsn, release string, transport sentry.Transport, logs, metrics bool, rate float64) *Reporter {
-	r := &Reporter{flood: reporting.NewFloodGuard(""), logs: logs, metrics: metrics, rate: rate, metricSchema: make(map[string]map[string]map[string]bool)}
+	r := &Reporter{flood: reporting.NewFloodGuard(""), logs: logs, metrics: metrics, rate: rate, metricSchema: make(map[string]map[string]map[string]bool), sampling: routineSampler{every: DefaultSuccessSampleEvery}}
+	// offGate sits below the hold: held envelopes and the daemon's forwarding go through it too, so nothing leaves while telemetry is off.
+	r.hold = &exitHold{next: offGate{next: sdkHTTPObserver{next: &http.Transport{Proxy: httptransport.ProxyFunc(httptransport.DefaultProxySource())}, failures: &r.httpFailures}, off: &r.disabled}}
 	client, err := sentry.NewClient(sentry.ClientOptions{
 		Dsn: dsn, Release: release, Environment: environment(), Transport: transport,
 		AttachStacktrace: false, EnableTracing: rate > 0, TracesSampleRate: rate, MaxSpans: 64, BeforeSendLog: sanitizeLog, BeforeSendMetric: r.sanitizeMetric, BeforeSendTransaction: sanitizeTransaction, MaxBreadcrumbs: 0,
@@ -149,18 +168,17 @@ func newSignalReporter(dsn, release string, transport sentry.Transport, logs, me
 		},
 		// The client's proxy choice (administrator, environment, OS proxy including PAC), observing only response
 		// status and network failure at the SDK's export boundary.
-		HTTPTransport: sdkHTTPObserver{next: &http.Transport{Proxy: httptransport.ProxyFunc(httptransport.DefaultProxySource())}, failures: &r.httpFailures},
+		HTTPTransport: r.hold,
 		Integrations:  func([]sentry.Integration) []sentry.Integration { return nil },
 	})
 	if err != nil {
 		return &Reporter{}
 	}
 	r.client = client
-	if metrics {
-		r.samplerStop = make(chan struct{})
-		r.samplerDone = make(chan struct{})
-		go r.runMetrics()
-	}
+	// Always run: its tick also re-reads the telemetry choice, which the daemon's other service processes hear only there.
+	r.samplerStop = make(chan struct{})
+	r.samplerDone = make(chan struct{})
+	go r.runMetrics()
 	return r
 }
 
@@ -172,7 +190,10 @@ func (r *Reporter) PersistFloodState(path string) {
 	}
 }
 
-func (r *Reporter) Enabled() bool { return r != nil && r.client != nil && !r.fence.Closed() }
+// Enabled is whether this reporter would send now: it has a client, the choice is on and it is not shutting down.
+func (r *Reporter) Enabled() bool {
+	return r != nil && r.client != nil && !r.disabled.Load() && !r.fence.Closed()
+}
 
 func (r *Reporter) Capture(ctx context.Context, component, classification string) {
 	if !safeComponent(component) || !safeClassification(classification) || !r.beginSubmit(false) {
@@ -203,11 +224,28 @@ func (r *Reporter) Capture(ctx context.Context, component, classification string
 	r.client.CaptureEvent(event, nil, nil)
 }
 
-// Flush stops the metric sampler, then closes the SDK within one shutdown budget (see reporting.Fence).
+// Flush stops the metric sampler, then closes the SDK within one shutdown budget (see reporting.Fence). What a
+// process held for hand-off (HoldForHandoff) is posted here.
 func (r *Reporter) Flush(ctx context.Context) {
 	if r == nil || r.client == nil {
 		return
 	}
+	r.flushHolding(ctx)
+	if r.hold != nil {
+		if held := r.hold.take(true); len(held) > 0 {
+			r.hold.send(ctx, held)
+		}
+		r.hold.wait(ctx) // a release the timer started during the flush
+	}
+}
+
+// flushHolding is the flush itself; a request the process holds is neither sent nor lost by it.
+func (r *Reporter) flushHolding(ctx context.Context) {
+	// Envelopes a local CLI process handed over are sent before this one closes; none is accepted after this.
+	r.mu.Lock()
+	r.forwardClosed = true
+	r.mu.Unlock()
+	r.waitForwards(ctx)
 	r.fence.Close(ctx, flushLimit, r.stopSampler, func(flushCtx context.Context) bool {
 		// Every admitted submission finished before this runs. Sources run outside
 		// the fence, so a stuck registry cannot hold it.
@@ -288,7 +326,7 @@ func (r *Reporter) ErrorsRateLimited() uint64 {
 }
 
 func (r *Reporter) beginSubmit(sampler bool) bool {
-	return r != nil && r.client != nil && r.fence.Begin(sampler)
+	return r != nil && r.client != nil && !r.disabled.Load() && r.fence.Begin(sampler)
 }
 
 func safeRelease(value string) bool {
@@ -399,7 +437,7 @@ func sanitize(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			tags["errno"] = strconv.FormatUint(number, 10)
 		}
 	}
-	if message := redact.ErrorText(event.Tags["error_message"]); message != "" {
+	if message := redact.ExportErrorText(event.Tags["error_message"]); message != "" {
 		tags["error_message"] = message
 	}
 	if value := event.Tags["suppressed_events"]; validErrno(value) {

@@ -18,8 +18,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
@@ -36,6 +38,13 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 	// `sudo pb ...` has no PAPERBOAT_INVOKING_UID and keeps disk diagnostics.
 	elevated := runtime.GOOS != "windows" && hostDependenciesOf(ctx).euid() == 0 && os.Getenv("PAPERBOAT_INVOKING_UID") != ""
 	removesStorage := elevated || findErr == nil && diagnosticsStayInMemory(command, args, runtime.GOOS)
+	// A short-lived pb gives its reports to the daemon at exit and does not wait for the network. Commands that
+	// remove the daemon or run elevated, and the daemon's own processes, send them in-process as before; so does
+	// every pb the daemon does not take them from (not installed, refused, too slow): see FlushHandingOff.
+	handsOff := !removesStorage && processComponent(args) == "pb"
+	if handsOff {
+		reporter.HoldForHandoff()
+	}
 	if removesStorage {
 		// These commands remove the diagnostics directory itself. A disk segment
 		// would lock that directory on Windows or fail to save at exit. The
@@ -43,10 +52,16 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 		recorder = diagnostics.NewMemoryRecorder()
 	} else {
 		var directory string
-		if directory = foregroundDiagnosticsDirectory(command, args); directory == "" {
+		if _, root, _ := rootDiagnosticsDirectory(ctx); !root {
+			directory = foregroundDiagnosticsDirectory(command, args)
+		}
+		if directory == "" {
 			directory, storageErr = processDiagnosticsDirectory(ctx, command)
 		}
-		if storageErr == nil {
+		if storageErr != nil && notInstalled() {
+			// Before `pb install` nobody may create the state directory: no disk diagnostics, and nothing to warn about.
+			storageErr, recorder = nil, diagnostics.NewMemoryRecorder()
+		} else if storageErr == nil {
 			reporter.PersistFloodState(filepath.Join(directory, "sentry-flood.json"))
 			recorder, storageErr = diagnostics.NewRecorder(diagnostics.DiskConfig{Directory: directory, OwnerUID: os.Geteuid()})
 		}
@@ -79,7 +94,11 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 		exportCtx, stopExport := context.WithTimeout(context.Background(), exportShutdownLimit)
 		queueErr := diagnosticlog.Flush(exportCtx)
 		logging.Flush(exportCtx)
-		reporter.Flush(exportCtx)
+		var handOff func(context.Context, [][]byte) error
+		if handsOff {
+			handOff = daemonReportHandOff(ctx)
+		}
+		reporter.FlushHandingOff(exportCtx, handOff)
 		stopExport()
 		// A drained SDK queue is evidence of finished attempts, not receipt.
 		severity := "info"
@@ -99,6 +118,24 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 		reportShutdownSave(stderr, recorder, supportref.FromContext(ctx), queueErr, storageErr, closeErr)
 	}
 }
+
+// daemonReportHandOff gives the exit-time error-reporting envelopes to the local daemon: at most reportHandOffDial to
+// connect and localapi.ReportingHandoffTimeout in all. Any error returns the envelopes to the caller to send itself.
+func daemonReportHandOff(ctx context.Context) func(context.Context, [][]byte) error {
+	return func(handCtx context.Context, envelopes [][]byte) error {
+		paths, err := hostDependenciesOf(ctx).daemonPaths()
+		if err != nil {
+			return err
+		}
+		client, err := localapi.NewClient(paths.SocketPath, reportHandOffDial)
+		if err != nil {
+			return err
+		}
+		return client.HandOffReports(handCtx, envelopes)
+	}
+}
+
+const reportHandOffDial = 100 * time.Millisecond
 
 const (
 	// Longer than the 2 s event transport timeout, so an exception captured at the end of a long command (a 90 s
@@ -182,7 +219,7 @@ func configureProcessLogging(args []string, recorder *diagnostics.Recorder, refe
 // command's terminal stays clean.
 func newProcessDiagnosticHandler(args []string, recorder *diagnostics.Recorder, component, reference string) processDiagnosticHandler {
 	handler := processDiagnosticHandler{recorder: recorder, component: component, reference: reference}
-	if slices.Contains(args, "__runtime-worker") {
+	if i := slices.Index(args, "__host"); i >= 0 && i+1 < len(args) && args[i+1] == "worker" {
 		handler.carrierEvents = os.Stderr
 	}
 	return handler
@@ -273,14 +310,8 @@ func foregroundDiagnosticsDirectory(command *cobra.Command, args []string) strin
 }
 
 func processDiagnosticsDirectory(ctx context.Context, command *cobra.Command) (string, error) {
-	if command != nil && command.Name() == "__runtime-updated" {
-		if root := os.Getenv("PAPERBOAT_UPDATE_STATE_ROOT"); filepath.IsAbs(root) && filepath.Clean(root) == root {
-			return filepath.Join(root, "diagnostics"), nil
-		}
-	}
-	// Root `machine-guard install|uninstall` under sudo keeps the user's HOME, whose diagnostics directory root refuses.
-	if command != nil && (command.Name() == "run" || hostDependenciesOf(ctx).euid() == 0) && command.Parent() != nil && command.Parent().Name() == "machine-guard" && machineguard.DefaultStateDir != "" {
-		return filepath.Join(machineguard.DefaultStateDir, "diagnostics"), nil
+	if directory, root, err := rootDiagnosticsDirectory(ctx); root {
+		return directory, err
 	}
 	paths, err := hostDependenciesOf(ctx).daemonPaths()
 	if err != nil {
@@ -290,7 +321,7 @@ func processDiagnosticsDirectory(ctx context.Context, command *cobra.Command) (s
 }
 
 // diagnosticsStayInMemory names the commands that remove the diagnostics directory itself, and those whose own
-// profile the user's uninstall never sees: the root host service, and the Windows elevated helper (the UAC bridge).
+// profile the user's uninstall never sees: the Windows elevated helper (the UAC bridge).
 func diagnosticsStayInMemory(command *cobra.Command, args []string, goos string) bool {
 	if command == nil {
 		return false
@@ -298,8 +329,6 @@ func diagnosticsStayInMemory(command *cobra.Command, args []string, goos string)
 	switch command.Name() {
 	case "uninstall", "reset", "__remove-staged-update": // the staged-update helper may outlive an uninstall
 		return true
-	case "__runtime-host-service":
-		return true // root, with root's HOME from its unit: started at pairing, stopped (and still recording) by uninstall
 	case "__complete-uninstall":
 		return goos == "windows"
 	case "__runtime-service":
@@ -307,4 +336,30 @@ func diagnosticsStayInMemory(command *cobra.Command, args []string, goos string)
 		return i >= 0 && i+1 < len(args) && (args[i+1] == "purge" || args[i+1] == elevation.BridgeCommand)
 	}
 	return false
+}
+
+// rootDiagnosticsDirectory is where a root process on Linux or macOS (paperboatd, `sudo pb ...`) keeps its
+// diagnostics: root/diagnostics of an installed machine, never anything under user/ (AMENDMENT 1 B8). A directory
+// root created there (user/runtime/daemon/diagnostics) left the login user unable to create its own state. root
+// reports whether the process is such a root process; before an install there is no root/ and the diagnostics stay
+// in memory.
+// notInstalled: a system layout (Linux, macOS; not user mode) with no root/ yet. Before `pb install` no account may
+// create anything in the state directory, so diagnostics stay in memory, without a warning on every command.
+func notInstalled() bool {
+	if runtime.GOOS == "windows" || usermode.Enabled() {
+		return false
+	}
+	info, err := os.Lstat(statedir.RootDir())
+	return err != nil || !info.IsDir()
+}
+
+func rootDiagnosticsDirectory(ctx context.Context) (directory string, root bool, err error) {
+	if runtime.GOOS == "windows" || hostDependenciesOf(ctx).euid() != 0 || usermode.Enabled() {
+		return "", false, nil
+	}
+	info, err := os.Lstat(statedir.RootDir())
+	if err != nil || !info.IsDir() {
+		return "", true, errors.New("paperboat is not installed: root diagnostics stay in memory")
+	}
+	return filepath.Join(statedir.RootDir(), "diagnostics"), true, nil
 }

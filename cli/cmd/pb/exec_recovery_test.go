@@ -21,6 +21,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
@@ -83,7 +84,7 @@ func execCommandBrokerFixture(
 	backend := execRecoveryBackend(t, machine, descriptors)
 	t.Cleanup(backend.Close)
 	writeTestProfile(t, filepath.Dir(configPath), configPath, backend.URL)
-	state, err := identity.Open(identity.Config{StateRoot: os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT")})
+	state, err := identity.Open(identity.Config{StateRoot: helperconfig.RuntimeRoot()})
 	if err != nil {
 		t.Fatal(err)
 	}

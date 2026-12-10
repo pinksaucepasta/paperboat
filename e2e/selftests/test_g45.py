@@ -103,7 +103,6 @@ class Wiring(unittest.TestCase):
         for needed in ('network_drop', 'net_blip', 'udp_blocked', 'session_cleanup', 'terminal_lifecycle', 'winhost',
                        'install_lifecycle'):
             self.assertIn(needed, names)
-        self.assertNotIn('rebind', names)  # not wrapped: it needs a Docker lab
 
     def test_stage_copies_the_refusal_helper_executable(self):
         import base64, io, tarfile, tempfile, pathlib

@@ -110,8 +110,22 @@ func TestExplicitCleanupFollowsATrustedAncestorLink(t *testing.T) {
 	if err := os.Chmod(parent, 0777); err != nil {
 		t.Fatal(err)
 	}
+	// P-10: below a directory another account can change nothing is removed, yet a stopped daemon is no failure.
+	if err := cleanupUnusedAddress(context.Background(), path); err != nil {
+		t.Fatalf("a stopped daemon below an untrusted ancestor failed the cleanup: %v", err)
+	}
+	if _, err := os.Lstat(path + ".lock"); err != nil {
+		t.Fatal("a link another account can replace was followed:", err)
+	}
+	live, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := cleanupUnusedAddress(context.Background(), path); err == nil {
-		t.Fatal("a link another account can replace was followed")
+		t.Fatal("a daemon still answering below an untrusted ancestor passed the cleanup")
+	}
+	if err := live.Close(); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.Chmod(parent, 0700); err != nil {
 		t.Fatal(err)
@@ -230,5 +244,63 @@ func TestDialIsBoundedWithoutACallerDeadline(t *testing.T) {
 	}
 	if elapsed := time.Since(began); elapsed > 5*time.Second {
 		t.Fatalf("Dial took %v", elapsed)
+	}
+}
+
+// P-01/P-10: a killed daemon leaves its socket behind (only a clean Close unlinks it); the cleanup removes a socket
+// nobody answers on, with or without the lock, and still refuses a live daemon's socket and a path that is no socket.
+func TestExplicitCleanupRemovesAKilledDaemonsSocket(t *testing.T) {
+	stale := func(t *testing.T, path string) {
+		t.Helper()
+		listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		listener.SetUnlinkOnClose(false)
+		if err := listener.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(path); err != nil {
+			t.Fatal("stale socket not left behind", err)
+		}
+	}
+	for _, withLock := range []bool{true, false} {
+		path := testSocket(t)
+		stale(t, path)
+		if withLock {
+			if err := os.WriteFile(path+".lock", nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := cleanupUnusedAddress(context.Background(), path); err != nil {
+			t.Fatalf("lock=%v: stale socket refused: %v", withLock, err)
+		}
+		if _, err := os.Lstat(filepath.Dir(path)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("lock=%v: runtime directory retained: %v", withLock, err)
+		}
+	}
+
+	path := testSocket(t)
+	live, err := Listen(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer live.Close()
+	if err := cleanupUnusedAddress(context.Background(), path); err == nil {
+		t.Fatal("a live daemon's socket was cleaned up")
+	}
+	if _, err := os.Lstat(path); err != nil {
+		t.Fatal("live socket removed", err)
+	}
+
+	path = testSocket(t)
+	if err := os.WriteFile(path, []byte("preserve"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cleanupUnusedAddress(context.Background(), path); err == nil {
+		t.Fatal("a non-socket daemon path was accepted")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "preserve" {
+		t.Fatal("non-socket path changed", err)
 	}
 }

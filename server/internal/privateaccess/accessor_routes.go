@@ -3,7 +3,6 @@ package privateaccess
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -49,7 +49,7 @@ func NewAccessorRepository(database *db.DB) (*AccessorRepository, error) {
 }
 
 func admissionFromValues(now time.Time, accountID, resourceKind, resourceID, tunnelName, routeName, operationID, connectorID, carrierSessionID, routeID string, routeGeneration, sessionGeneration, processGeneration, configGeneration, assignmentGeneration int64, edgeNodeID, edgeEpoch, protocol, hostname string, endpoints []string, expiresAt time.Time, tunnelID, carrierConnectorID, assignmentID, configContentHash, matchType, wildcardSuffix, machineID string, installationGeneration int64, publicKey, edgeCarrierServerSPKISHA256, edgeCarrierServerCertificateChainPEM string) (AccessorAdmission, error) {
-	key, err := base64.RawURLEncoding.Strict().DecodeString(publicKey)
+	key, err := base64url.Decode(publicKey)
 	if err != nil {
 		return AccessorAdmission{}, ErrInvalid
 	}
@@ -57,6 +57,7 @@ func admissionFromValues(now time.Time, accountID, resourceKind, resourceID, tun
 	if err != nil {
 		return AccessorAdmission{}, ErrInvalid
 	}
+	// A preview's endpoints are its runtime admission's: h2, h3, then the carrier tunnel (wss) behind TLS-inspecting firewalls.
 	admission := AccessorAdmission{Schema: connectorprotocol.PrivateAccessSchema, Kind: connectorprotocol.PrivateAccessAdmissionKind, AccountID: accountID, MachineID: machineID, InstallationGeneration: uint64(installationGeneration), AccessorPublicKey: publicKey, AccessorThumbprint: thumb, ResourceKind: resourceKind, ResourceID: resourceID, TunnelName: tunnelName, RouteName: routeName, OperationID: operationID, ConnectorID: connectorID, CarrierSessionID: carrierSessionID, RouteID: routeID, RouteGeneration: uint64(routeGeneration), SessionGeneration: uint64(sessionGeneration), ProcessGeneration: uint64(processGeneration), ConfigGeneration: uint64(configGeneration), AssignmentGeneration: uint64(assignmentGeneration), AssignmentID: assignmentID, ConfigContentHash: configContentHash, EdgeNodeID: edgeNodeID, EdgeProcessEpoch: edgeEpoch, Protocol: protocol, Hostname: hostname, MatchType: matchType, WildcardSuffix: wildcardSuffix, EdgeEndpoints: append([]string(nil), endpoints...), ExpiresAt: expiresAt.UTC(), TunnelID: tunnelID, CarrierConnectorID: carrierConnectorID, EdgeCarrierServerSPKISHA256: edgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: edgeCarrierServerCertificateChainPEM}
 	if admission.Validate(now) != nil {
 		return AccessorAdmission{}, ErrInvalid
@@ -170,7 +171,7 @@ func (h *AccessorHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		auth, _ := singleHeader(r.Header, "Authorization", false)
 		identity, _ := singleHeader(r.Header, "X-Paperboat-Machine-Identity", false)
 		proofText, _ := singleHeader(r.Header, "X-Paperboat-Machine-Proof", false)
-		proof, e := base64.RawURLEncoding.Strict().DecodeString(proofText)
+		proof, e := base64url.Decode(proofText)
 		if e != nil || !strings.HasPrefix(auth, "Bearer ") || strings.TrimPrefix(auth, "Bearer ") != identity {
 			capturePrivateAccessFailure(r.Context(), http.StatusUnauthorized, "machine_identity_invalid", ErrDenied, false)
 			writeHTTPError(requestContext(r), w, 401, "machine_identity_invalid", "Machine authentication is required.", false)

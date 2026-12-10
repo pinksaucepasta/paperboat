@@ -35,7 +35,6 @@ import (
 	filetransfer "github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
@@ -46,6 +45,11 @@ import (
 )
 
 func main() {
+	// A root CLI continues as the login user before anything reads or writes state (profiles, DNS file, diagnostics,
+	// config), so `sudo pb X` is `pb X`. Admin commands stay root.
+	if err := becomeLoginUserUnlessAdmin(os.Args[1:]); err != nil {
+		os.Exit(reportLoginUserFailure(os.Args[1:], err, os.Stdout, os.Stderr))
+	}
 	httptransport.UseForDefaultTransport() // plain clients (sign-in among them) use the OS proxy and PAC too
 	startCPUProfile()
 	startProfileDumps()
@@ -76,11 +80,6 @@ func mainExit() (exitCode int) {
 		cancel()
 		<-signalDone
 	}()
-	// The operator gate runs before anything writes per-user state (DNS file, diagnostics) and regardless of any
-	// command's own PersistentPreRunE.
-	if err := earlyOperatorGate(os.Args[1:]); err != nil {
-		return reportOperatorGateRefusal(os.Args[1:], err, os.Stdout, os.Stderr)
-	}
 	dnsfile.Open(localapi.DNSFile())
 	reporter := errorreport.FromEnvironment()
 	restoreReporter := errorreport.Install(reporter)
@@ -150,9 +149,6 @@ func processComponent(args []string) string {
 
 var errUsage = errors.New("command usage error")
 
-// removeLocalDaemonService removes the local daemon during a fresh reset.
-var removeLocalDaemonService localDaemonServiceRemover = localdaemon.RemoveSystemService
-
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return runWithReporter(ctx, args, stdout, stderr, nil)
 }
@@ -209,8 +205,8 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 		err = preferenceLoadFailure{cause: err}
 	}
 	if err == nil {
-		if _, _, findErr := root.Find(resolvedArgs); findErr != nil {
-			err = invocationError(findErr)
+		if found, _, findErr := root.Find(resolvedArgs); findErr != nil {
+			err = commandInvocationError(found, findErr)
 		} else {
 			root.SetArgs(resolvedArgs)
 			executed, err = root.ExecuteContextC(preferenceContext)
@@ -218,7 +214,7 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 	if err == nil {
 		outcome = "success"
-		if executed != nil && (operation == "login" || operation == "pair" || operation == "setup") {
+		if executed != nil && setupOperation(operation) {
 			if directory, dirErr := processDiagnosticsDirectory(ctx, executed); dirErr == nil {
 				clearSetupFailure(directory)
 			}
@@ -413,7 +409,7 @@ recovery instructions before retrying an operation that may have created resourc
 	root.SetVersionTemplate(versionDisplay(buildinfo.Version))
 	root.InitDefaultVersionFlag()
 	root.Flags().Lookup("version").Shorthand = "v"
-	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return invocationError(err) })
+	root.SetFlagErrorFunc(func(command *cobra.Command, err error) error { return commandInvocationError(command, err) })
 	root.PersistentFlags().String("config", "", "path to the CLI config file")
 	root.PersistentFlags().String("server", "", "paperboat-server base URL override")
 	root.PersistentFlags().String("workspace", "", "resource workspace selector: personal or a team slug")
@@ -421,9 +417,6 @@ recovery instructions before retrying an operation that may have created resourc
 	root.PersistentFlags().Bool("no-customization", false, "ignore local shortcuts, command defaults, and TUI preferences")
 	root.SetHelpCommand(newCLIHelpCommand(root))
 	root.PersistentPreRunE = func(command *cobra.Command, args []string) error {
-		if err := enforceOperatorGate(command); err != nil {
-			return err
-		}
 		if err := command.ValidateRequiredFlags(); err != nil {
 			return invocationError(err)
 		}
@@ -443,7 +436,6 @@ recovery instructions before retrying an operation that may have created resourc
 		if err := prepareJSONCommand(command); err != nil {
 			return err
 		}
-		showLocalUpdateNotice(command)
 		applyClientCaps(command)
 		return checkCLIUpdatePolicy(command)
 	}
@@ -486,6 +478,7 @@ recovery instructions before retrying an operation that may have created resourc
 	execCommand.Flags().Bool("pty", false, "allocate a remote terminal sized like this one")
 	execCommand.Flags().StringArray("env", nil, "set a remote environment variable NAME=value (repeatable; each name once)")
 	execCommand.Flags().Bool("json", false, "emit paperboat.exec-event/v1 JSON Lines")
+	execCommand.Flags().Bool("record", false, "record this run (team recordings; output only, never input)")
 	root.AddCommand(execCommand)
 	sshCommand := &cobra.Command{Use: "ssh [user@]<machine> [-- <OpenSSH arguments...>]", Short: "Connect to a machine with OpenSSH", Long: "Connect to a machine with OpenSSH over Paperboat.\n\nForwarding follows the machine's sshd: port and agent forwarding work as it allows; pb never requests X11 and does not strip -X/-Y. Windows machines cannot forward an agent (a Microsoft OpenSSH limitation); port forwarding works there.\n\nOn Windows, Git for Windows' own ssh cannot use the Paperboat agent: to run git over ssh to your machines, point Git at the built-in OpenSSH once with `git config --global core.sshCommand C:/Windows/System32/OpenSSH/ssh.exe`. pb ssh doctor says so when it applies.\n\nOn Windows, `pb ssh <machine> -- <ssh options> ...` run from a PowerShell pipeline or background job can hang after the command finishes (a Win32-OpenSSH issue: ssh.exe waits on an open input pipe). Run it from cmd with `<NUL`, or from an interactive console.", Args: commandArgs(cobra.ArbitraryArgs), RunE: actionSSH}
 	sshCommand.Flags().String("user", "", "remote operating-system user")
@@ -511,11 +504,7 @@ recovery instructions before retrying an operation that may have created resourc
 	sshKnownHostsCommand := &cobra.Command{Use: "__ssh-known-hosts", Hidden: true, Args: commandArgs(cobra.NoArgs), RunE: actionSSHKnownHosts}
 	sshKnownHostsCommand.Flags().String("host", "", "")
 	sshKnownHostsCommand.Flags().String("port", "", "")
-	sshKnownHostsCommand.Flags().Bool("alias-lines", false, "")
 	root.AddCommand(sshKnownHostsCommand)
-	if cleanup := stagedCleanupCobraCommand(); cleanup != nil {
-		root.AddCommand(cleanup)
-	}
 
 	root.AddCommand(environmentsCobraCommand())
 	root.AddCommand(workspaceSwitchCommand())
@@ -562,6 +551,7 @@ recovery instructions before retrying an operation that may have created resourc
 	root.AddCommand(setupCommand())
 	root.AddCommand(updateCommand())
 	root.AddCommand(uninstallCommand())
+	root.AddCommand(setCommand())
 	root.AddCommand(trustCommand())
 	root.AddCommand(freshEnrollmentResetCommand())
 	root.AddCommand(manualInstallCommand())
@@ -960,11 +950,7 @@ func capturesSetupFailure(kind commandFailureKind, operation string, owner error
 	if failure, ok := owner.(*hostruntimecmd.CommandFailure); ok && hostruntimecmd.SudoRefused(failure) {
 		return false
 	}
-	switch operation {
-	case "login", "pair", "setup", "install", "update":
-		return true
-	}
-	return false
+	return setupOperation(operation)
 }
 
 // withGenericCause adds the failed step and cause class (fixed vocabulary from the fault projection, never error

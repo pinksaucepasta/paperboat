@@ -140,7 +140,10 @@ decrypted on your computer with your unlocked ENV vault (pb env unlock).`,
   pb recordings export rec_abc123 -o session.cast`},
 	"pb recordings list": {
 		Long: `List recordings you may replay, one per line: ID, machine, start time, length (or
-"recording" while it runs), trigger and state. Team admins see all of a team's recordings;
+"recording" while it runs), kind (terminal or exec), trigger and state; a pb exec recording also
+shows the OS user, the exit code and the command line. The command line is sealed to the team
+recording key: it shows when your ENV vault is unlocked and holds that key, else "(locked)"
+(--json adds it as "command"). Team admins see all of a team's recordings;
 other members see the ones they may replay. --team defaults to the active workspace (in
 Personal, your own); --machine limits the list to one machine ID. The list stops at --limit
 unless you pass --all.`,

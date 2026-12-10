@@ -19,9 +19,10 @@ import (
 // certificates of machines in use long before (renewManagedSSHCertificates), so connections normally ask nothing.
 const sshCertificateRenewal = time.Hour
 
-// actionSSHCertificate keeps one machine's managed SSH certificate fresh. OpenSSH runs it from the managed
-// fragment's `Match ... exec` before it loads CertificateFile. It always succeeds: a failure is printed and the
-// login then fails with pb's explanation, instead of OpenSSH dropping the managed settings of a false Match.
+// actionSSHCertificate keeps one machine's managed SSH certificate fresh for a plain ssh. OpenSSH runs it from the
+// managed fragment's `Match ... exec` before it loads CertificateFile; `pb ssh` does the same in its own process and
+// skips it (managedssh.CertificateReadyEnvironment). It always succeeds: a failure is printed and the login then fails
+// with pb's explanation.
 func actionSSHCertificate(cobraCommand *cobra.Command, _ []string) error {
 	host, _ := cobraCommand.Flags().GetString("host")
 	ctx := actionContext(cobraCommand, nil)

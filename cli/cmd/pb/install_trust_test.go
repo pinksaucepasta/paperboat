@@ -3,10 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
-	"io"
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
@@ -25,11 +26,17 @@ func TestBrowserTrustPendingMessageNamesTheDomainAndTheRetry(t *testing.T) {
 }
 
 func TestTrustCommandIsIdempotentAndReportsPendingAsAWarning(t *testing.T) {
-	restoreStatus, restoreRetry := installedGuardStatus, retryBrowserTrust
-	t.Cleanup(func() { installedGuardStatus, retryBrowserTrust = restoreStatus, restoreRetry })
+	restoreStatus, restoreAdmin := installedGuardStatus, adminDo
+	t.Cleanup(func() { installedGuardStatus, adminDo = restoreStatus, restoreAdmin })
 	retries := 0
 	var retryErr error
-	retryBrowserTrust = func(context.Context, io.Writer) error { retries++; return retryErr }
+	adminDo = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
+		if request.Op != adminapi.OpTrust || len(request.Args) != 0 {
+			t.Errorf("pb trust sent %+v", request)
+		}
+		retries++
+		return adminapi.Response{}, retryErr
+	}
 	run := func(trusted bool) (string, string, error) {
 		installedGuardStatus = func(context.Context) (machineguard.RuntimeStatus, error) {
 			return machineguard.RuntimeStatus{Ready: true, TrustReady: trusted, DefaultBrowserDomain: "example.test"}, nil
@@ -48,7 +55,7 @@ func TestTrustCommandIsIdempotentAndReportsPendingAsAWarning(t *testing.T) {
 	if out, _, err := run(false); err != nil || out != "Browser HTTPS is set up.\n" || retries != 1 {
 		t.Fatalf("approved: out %q err %v retries %d", out, err, retries)
 	}
-	retryErr = machineguard.ErrTrustPending
+	retryErr = &adminclient.Refusal{Message: "waiting", Cause: &adminapi.Error{Code: adminapi.CodeTrustPending}}
 	if _, errOut, err := run(false); err != nil || !strings.Contains(errOut, "isn't set up: the certificate wasn't approved") || !strings.Contains(errOut, "pb trust") {
 		t.Fatalf("not approved: stderr %q err %v", errOut, err)
 	}

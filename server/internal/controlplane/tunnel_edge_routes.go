@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"database/sql"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 )
@@ -68,7 +68,7 @@ func (s *EdgeService) CanonicalRouteSnapshot(ctx context.Context, nodeID, proces
 	items := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		if row.MachineIdentityThumbprint == "" {
-			key, err := base64.RawURLEncoding.Strict().DecodeString(row.MachineIdentityPublicKey)
+			key, err := base64url.Decode(row.MachineIdentityPublicKey)
 			if err != nil {
 				return nil, fmt.Errorf("engine route %s machine key: %w", row.RouteID, err)
 			}

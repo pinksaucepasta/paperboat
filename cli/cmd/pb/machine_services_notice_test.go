@@ -10,8 +10,7 @@ import (
 )
 
 func TestMachineServicesNoticeWarningLine(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
+	root := testRuntimeRoot(t, t.TempDir())
 	var out bytes.Buffer
 	writeMachineServicesNotice(&out)
 	if out.Len() != 0 {

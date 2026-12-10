@@ -1298,3 +1298,52 @@ func waitCond(t *testing.T, manager *Manager, sessionID, attachmentID, what stri
 		}
 	}
 }
+
+// A browser resume replays only what this session retains and one attachment can hold, and never for a viewer: the
+// caller then sends a screen with the gap marker.
+func TestBrowserReplayAttachmentRefusesWhatItCannotReplayExactly(t *testing.T) {
+	root := t.TempDir()
+	adapter, err := pty.NewAdapter(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := NewManager(ManagerConfig{Launch: func(command pty.Command) (PTYProcess, error) { return adapter.Start(command) }, Random: bytes.NewReader(make([]byte, 128)), HistoryBytes: 8192, AttachmentBytes: 128, TerminationTimeout: 3 * time.Second, TerminationGrace: 100 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shutdownAtEnd(t, manager)
+	created, err := manager.Create(context.Background(), CreateRequest{Name: "replay", Command: shellCommand("/bin/sh", root, "seq 1 3000; read line")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close(context.Background(), created.ID)
+	settled := waitLatest(t, manager, created.ID, 16893) // all of seq 1 3000
+	earliest, latest := settled.EarliestSequence, settled.LatestSequence
+	if latest-earliest <= 64 {
+		t.Fatalf("history kept only [%d,%d)", earliest, latest)
+	}
+	owner := Participant{AttachmentID: "att_owner", AccountID: "acc", ClientID: "cli_owner", Role: "owner", ConnectedAt: time.Now(), Browser: true}
+	viewer := Participant{AttachmentID: "att_viewer", AccountID: "acc_v", ClientID: "cli_viewer", Role: "viewer", ConnectedAt: time.Now(), Browser: true}
+	interactive := Participant{AttachmentID: "att_interactive", AccountID: "acc_i", ClientID: "cli_interactive", Role: "interactive", ConnectedAt: time.Now(), Browser: true}
+	for _, p := range []Participant{owner, viewer, interactive} {
+		if _, err := manager.AttachLiveParticipantAtGeneration(created.ID, p, created.Generation); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var gap *history.GapError
+	if _, _, err := manager.BrowserReplayAttachment(created.ID, owner.AttachmentID, owner.AccountID, owner.ClientID, created.Generation, 1); !errors.As(err, &gap) {
+		t.Fatalf("resume past compaction err=%v, want a gap", err)
+	}
+	if _, _, err := manager.BrowserReplayAttachment(created.ID, owner.AttachmentID, owner.AccountID, owner.ClientID, created.Generation, earliest); !errors.Is(err, ErrResourceLimit) { // more than 128/2 bytes
+		t.Fatalf("resume past one attachment's replay err=%v, want the resource limit", err)
+	}
+	for _, p := range []Participant{viewer, interactive} { // only the owner's page resumes
+		if _, _, err := manager.BrowserReplayAttachment(created.ID, p.AttachmentID, p.AccountID, p.ClientID, created.Generation, latest-10); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("%s resume err=%v", p.Role, err)
+		}
+	}
+	events, boundary, err := manager.BrowserReplayAttachment(created.ID, owner.AttachmentID, owner.AccountID, owner.ClientID, created.Generation, latest-10)
+	if err != nil || boundary < latest || len(events) == 0 || events[0].StartSequence != latest-10 || events[len(events)-1].EndSequence != boundary {
+		t.Fatalf("resume of the last 10 bytes: %d events to %d err=%v", len(events), boundary, err)
+	}
+}

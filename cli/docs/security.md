@@ -38,8 +38,11 @@ the machine's own `sshd`.
 ## Keys and sign-in
 
 - Each machine creates its own identity keys. The private keys stay on that machine: in the operating
-  system's credential store, or in files only your user can read on a headless server. They are never
-  sent to Paperboat and never appear in logs, diagnostic bundles or audit records.
+  system's credential store (Secret Service on a Linux desktop, DPAPI on Windows), or in
+  files only your user can read (mode `0600` in a `0700` folder). A headless Linux server uses those
+  files, and so does macOS, for these keys and the sign-in: the Paperboat service runs as a system job,
+  which has no login Keychain. On macOS the Keychain holds only ENV keys (see ENV values below). The keys
+  are never sent to Paperboat and never appear in logs, diagnostic bundles or audit records.
 - Your sign-in and refresh credentials are kept the same way. Sessions are short-lived and each refresh
   replaces the last. No token is ever placed in a URL; the short code `pb login` shows you is only an
   approval handle.
@@ -52,8 +55,9 @@ the machine's own `sshd`.
 The master password and the optional recovery code unlock your keys on your own devices. Neither is sent
 to Paperboat, so Paperboat cannot decrypt your values and cannot reset your password. A machine that
 should receive a value has its own key and receives only the selected values, encrypted to that key,
-never your personal or team keys. Unlocked keys live in the operating system's credential store; on a
-headless Linux server they are held in memory for 15 minutes after `pb env unlock` and never written to
+never your personal or team keys. Unlocked keys live in the operating system's credential store (on
+macOS, the Keychain holds a small key that wraps an owner-only encrypted file, and a machine's own ENV
+key); on a headless Linux server they are held in memory for 15 minutes after `pb env unlock` and never written to
 disk.
 
 Removing a machine and rotating keys stops it from reading anything new. It cannot make that machine
@@ -78,8 +82,7 @@ terminal or file contents.
 After the first installation, `pb` updates itself from signed (TUF) release metadata. Before anything is
 replaced it checks the signature, the length and SHA-256 of the file, and that the version is not older
 than the one installed. By default updates install at 04:00 local time; `pb update settings` changes that
-or turns automatic updates off, and `pb update check` and `pb update download` let you look at a release
-first. The first installation trusts the installer's HTTPS origin and its pinned hash; see
+or turns automatic updates off, and `pb update check` lets you look at a release first. The first installation trusts the installer's HTTPS origin and its pinned hash; see
 [install.md](install.md).
 
 ## What Paperboat cannot protect

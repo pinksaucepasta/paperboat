@@ -28,10 +28,12 @@ const requests = async () => {
   const body = await res.json()
   return (body.data ?? body).requests ?? []
 }
-const named = (list, name) => list.filter((r) => r.files.some((f) => f.basename === name))
+const named = (list, name) => list.filter((r) => (r.files ?? []).some((f) => f.basename === name))
 const statusOf = async (name) => named(await requests(), name).map((r) => r.status)
 
 const before = await requests()
+// A stored (offline) request lists no names (files: [], sealed_manifest, file_count): its row reads "Encrypted file(s)".
+const stored = before.filter((r) => r.status === "pending" && (r.files ?? []).length === 0 && r.file_count > 0)
 log(named(before, approveFile).some((r) => r.status === "pending"), "the API lists the request to approve as pending", approveFile)
 log(named(before, declineFile).some((r) => r.status === "pending"), "the API lists the request to decline as pending", declineFile)
 
@@ -49,6 +51,10 @@ if (failed) {
   await browser.close()
   console.log(`${failed} failed before any click: create the fixture first (teammate \`pb send\` of both files to the owner's machine)`)
   process.exit(1)
+}
+if (stored.length) {
+  const encrypted = page.locator("div.py-3", { has: page.getByRole("button", { name: "Approve" }) }).filter({ hasText: /encrypted files?/i })
+  log((await encrypted.count()) >= 1, "a stored request's row reads 'Encrypted file(s)' with its size", `${stored.length} stored`)
 }
 const text = (await rowOf(approveFile).innerText().catch(() => "")).replace(/\s+/g, " ")
 log(/A teammate wants to send .* to .* expires/.test(text), "a row names the size, destination machine and expiry", text.slice(0, 120))

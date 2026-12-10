@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -173,7 +175,7 @@ func TestWindowsLocalAPIPipeParitySnapshotWatchAndPeerStream(t *testing.T) {
 
 func TestWindowsPipeContractRejectsInvalidNamesAndUsesExactProtectedDACL(t *testing.T) {
 	ownerSID := testCurrentSID(t)
-	if got, want := pipeSecurityDescriptor(ownerSID), "O:"+ownerSID+"D:P(A;;GWGR;;;SY)(A;;GWGR;;;"+ownerSID+")"; got != want {
+	if got, want := pipeSecurityDescriptor(ownerSID), "O:"+ownerSID+"D:P(A;;GWGR;;;SY)(A;;GWGR;;;BA)(A;;GWGR;;;"+ownerSID+")"; got != want {
 		t.Fatalf("DACL=%q want=%q", got, want)
 	}
 	for _, path := range []string{"", `\\server\pipe\paperboat`, `\\.\pipe\paperboat/other`, `\\.\pipe\bad\nname`} {
@@ -298,4 +300,92 @@ func waitForWindowsClient(path string, timeout time.Duration) (*Client, error) {
 
 func windowsValidSnapshot(generation uint64) Snapshot {
 	return Snapshot{Schema: SnapshotSchemaV1, Generation: generation, ObservedAt: time.Now().UTC(), DaemonState: "ready", DaemonVersion: "dev"}
+}
+
+type windowsHandoffService struct {
+	got chan [][]byte
+}
+
+func (windowsHandoffService) Diagnostics(context.Context) (DiagnosticSnapshot, error) {
+	return DiagnosticSnapshot{}, errors.New("unused")
+}
+func (windowsHandoffService) RecordBugreportMarker(context.Context, string) error { return nil }
+func (windowsHandoffService) CreateBugreport(context.Context) (diagnostics.Bundle, error) {
+	return diagnostics.Bundle{}, errors.New("unused")
+}
+func (s windowsHandoffService) AcceptReports(envelopes [][]byte) error {
+	s.got <- envelopes
+	return nil
+}
+
+// The hand-off is the same HTTP contract on the named pipe: an owner's request reaches the sink, a client-side
+// bound refuses too much before dialling.
+func TestWindowsLocalAPIPipeHandsOffReports(t *testing.T) {
+	ownerSID := testCurrentSID(t)
+	pipe := testPipePath(t)
+	service := windowsHandoffService{got: make(chan [][]byte, 1)}
+	server, err := NewServer(ServerConfig{
+		SocketPath:           pipe,
+		OwnerSID:             ownerSID,
+		Source:               windowsSnapshotSource(func(context.Context) (Snapshot, error) { return windowsValidSnapshot(1), nil }),
+		Authorize:            func(peer Peer) bool { return peer.SID == ownerSID },
+		AuthorizeDiagnostics: func(peer Peer) bool { return peer.SID == ownerSID },
+		Diagnostics:          service,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- server.Run(ctx) }()
+	client, err := waitForWindowsClient(pipe, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.HandOffReports(context.Background(), [][]byte{[]byte("x\n")}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-service.got; len(got) != 1 || string(got[0]) != "x\n" {
+		t.Fatalf("received %q", got)
+	}
+	if err := client.HandOffReports(context.Background(), [][]byte{make([]byte, errorreport.MaxHandoffBytes+1)}); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("oversize hand-off err=%v", err)
+	}
+	cancel()
+	<-done
+}
+
+// pb config set telemetry reaches the running daemon's reporter over the named pipe, both ways.
+func TestWindowsClientRefreshTelemetryFlipsTheRunningReporter(t *testing.T) {
+	reporter, set := daemonReporter(t)
+	ownerSID, pipe := testCurrentSID(t), testPipePath(t)
+	server, err := NewServer(ServerConfig{
+		SocketPath: pipe, OwnerSID: ownerSID,
+		Source:    windowsSnapshotSource(func(context.Context) (Snapshot, error) { return windowsValidSnapshot(1), nil }),
+		Authorize: func(peer Peer) bool { return peer.SID == ownerSID },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- server.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	client, err := waitForWindowsClient(pipe, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		value string
+		want  bool
+	}{{"off", false}, {"on", true}} {
+		set(step.value)
+		if err := client.RefreshTelemetry(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if reporter.Enabled() != step.want {
+			t.Fatalf("after %q: enabled=%v, want %v", step.value, reporter.Enabled(), step.want)
+		}
+	}
 }

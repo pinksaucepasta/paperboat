@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/tailscale/wireguard-go/device"
 	"go4.org/netipx"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-assembly
 	"tailscale.com/disco"
@@ -108,6 +109,10 @@ type locoBackend struct {
 	eps          []netip.AddrPort // our current local UDP endpoints, sorted
 	epsAsOf      time.Time        // AsOf of the engine status eps came from
 	closeOnce    sync.Once
+	// sessionStates is each peer's WireGuard session state as the device last reported it (createEngine); sessionMu
+	// guards it alone, because the device reports under its own locks and the callback must not wait on b.mu.
+	sessionMu     sync.Mutex
+	sessionStates map[key.NodePublic]device.PeerSessionState
 }
 
 func (b *locoBackend) derpRegionID() tailcfg.DERPRegionID {
@@ -206,6 +211,19 @@ func (b *locoBackend) resetPeerSession(k key.NodePublic) {
 	b.mu.Lock()
 	b.resetting = key.NodePublic{}
 	b.mu.Unlock()
+}
+
+// noteSessionState records a peer's WireGuard session state; the device calls it on every transition.
+func (b *locoBackend) noteSessionState(peer key.NodePublic, state device.PeerSessionState) {
+	b.sessionMu.Lock()
+	defer b.sessionMu.Unlock()
+	mak.Set(&b.sessionStates, peer, state)
+}
+
+func (b *locoBackend) sessionState(peer key.NodePublic) device.PeerSessionState {
+	b.sessionMu.Lock()
+	defer b.sessionMu.Unlock()
+	return b.sessionStates[peer]
 }
 
 // forgetPeerPath drops magicsock's endpoint for a client that restarted with the same keys (the disco key derives from

@@ -1,5 +1,6 @@
 """G-34 (recipe machine pulls the account's private GitHub config repository; its credential reads no other): the pure
 parts, the repository writer with a fake git, and the machine-side grant script run for real against fake curl, git and pb."""
+import io
 import json
 import os
 import stat
@@ -7,6 +8,7 @@ import subprocess
 import tempfile
 import types
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -31,12 +33,36 @@ class FakeT:
         return text.replace(PASSWORD, '***')
 
 
+class CredentialPolls(unittest.TestCase):
+    LINE = ('2026-12-08T17:10:28.403132000Z time=2026-12-08T17:10:28.402Z level=INFO msg=http_request request_id=r1 '
+            'method=POST path=/v1/config/credentials status=%s duration_ms=35 request_bytes=2 response_bytes=266 '
+            'client_ip=203.0.113.9 claimed_machine_id=%s credential_hash=[redacted] client=paperboat/x code=%s')
+
+    def log(self, *rows):
+        return '\n'.join(self.LINE % row for row in rows) + '\nunrelated line\n'
+
+    def test_only_a_401_of_the_cells_machine_counts(self):
+        log = self.log((401, 'machine_a', 'credential_invalid'), (401, 'machine_a', 'credential_invalid'),
+                       (401, 'machine_b', 'credential_invalid'), (404, 'machine_a', 'config_not_assigned'),
+                       (200, 'machine_a', ''))
+        self.assertEqual(smoke_g34.credential_401s(log, ['machine_a']), 2)
+        self.assertEqual(smoke_g34.credential_401s(log, ['machine_a', 'machine_b']), 3)
+        self.assertEqual(smoke_g34.credential_401s(self.log((404, 'machine_a', 'config_not_assigned')), ['machine_a']), 0)
+        self.assertEqual(smoke_g34.credential_401s('', ['machine_a']), 0)
+
+    def test_an_unreadable_log_is_no_count(self):
+        with mock.patch.object(smoke_g34.serverlogs, 'server_text', return_value=('', 'exit 1: no node')):
+            self.assertEqual(smoke_g34.credential_polls(types.SimpleNamespace(started=1.0), ['machine_a']), (None, 'exit 1: no node'))
+        with mock.patch.object(smoke_g34.serverlogs, 'server_text', return_value=(self.log((401, 'machine_a', 'x')), None)):
+            self.assertEqual(smoke_g34.credential_polls(types.SimpleNamespace(started=1.0), ['machine_a']), (1, None))
+
+
 class Rows(unittest.TestCase):
     def test_the_row_is_registered(self):
         test = meta.load('G-34')
         self.assertEqual(test.id, 'G-34')
         self.assertEqual(tuple(test.platforms), ('linux',))
-        self.assertEqual(len(test.asserts), 7)  # the four private-repository asserts, then the three recipe smoke asserts
+        self.assertEqual(len(test.asserts), 10)  # the six private-repository asserts, P-09, then the three recipe smoke asserts
         self.assertEqual(set(test.breaks), {'change-not-pushed', 'other-repo-is-own'})
         self.assertIn('G-34', meta.IDS)
 
@@ -245,6 +271,361 @@ class GrantScript(unittest.TestCase):
                 if variable in line:
                     self.assertFalse(line.lstrip().startswith(('echo', 'printf')), line)
         self.assertEqual(subprocess.run(['bash', '-n'], input=text, text=True, capture_output=True).returncode, 0)
+
+
+class FakeOpener:
+    """urlopen: answers (status, body) by "METHOD path" in order; records the requests."""
+
+    def __init__(self, answers):
+        self.answers, self.seen = list(answers), []
+
+    def __call__(self, request, timeout=None):
+        self.seen.append((request.get_method(), request.full_url.split('example.test', 1)[1], request.data,
+                          request.get_header('Authorization')))
+        status, body = self.answers.pop(0)
+        data = json.dumps(body).encode()
+        if status >= 400:
+            raise urllib.error.HTTPError(request.full_url, status, 'x', {}, io.BytesIO(data))
+        return types.SimpleNamespace(status=status, read=lambda: data, __enter__=None)
+
+
+class Opened:
+    def __init__(self, answer):
+        self.answer = answer
+
+    def __enter__(self):
+        return self.answer
+
+    def __exit__(self, *exc):
+        return False
+
+
+def opener(answers):
+    fake = FakeOpener(answers)
+
+    def call(request, timeout=None):
+        got = fake(request, timeout)
+        return Opened(got)
+
+    call.seen = fake.seen
+    return call
+
+
+class ThrowawayRepository(unittest.TestCase):
+    def gh_run(self, code=0, out='owner/e2e-p09-x 4242\n', err=''):
+        calls = []
+
+        def run(argv):
+            calls.append(argv)
+            return code, out, err
+        run.calls = calls
+        return run
+
+    def test_only_a_prefixed_name_can_be_made_or_deleted(self):
+        for name in ('paperboat-config', 'e2e-p08-x', '', 'e2e-p09-a b'):
+            with self.assertRaises(V.SetupError):
+                gh.Throwaway(FakeT(), name, run=self.gh_run(), owner='owner')
+
+    def test_create_makes_a_private_repository_and_returns_its_id(self):
+        run = self.gh_run()
+        repo = gh.Throwaway(FakeT(), 'e2e-p09-x', run=run, owner='owner')
+        self.assertEqual(repo.create(), '4242')
+        self.assertIn('private=true', run.calls[0])
+        self.assertIn('name=e2e-p09-x', run.calls[0])
+
+    def test_a_repository_made_under_another_owner_is_deleted_and_refused(self):
+        run = self.gh_run(out='someone-else/e2e-p09-x 7\n')
+        repo = gh.Throwaway(FakeT(), 'e2e-p09-x', run=run, owner='owner')
+        with self.assertRaises(V.SetupError):
+            repo.create()
+        self.assertEqual(run.calls[-1][:3], ['api', '-X', 'DELETE'])
+
+    def test_delete_is_quiet_when_it_is_gone_and_false_when_it_cannot(self):
+        repo = gh.Throwaway(FakeT(), 'e2e-p09-x', run=self.gh_run(1, '', 'gh: Not Found (HTTP 404)'), owner='owner')
+        self.assertTrue(repo.delete())
+        repo = gh.Throwaway(FakeT(), 'e2e-p09-x', run=self.gh_run(1, '', 'gh: Must have admin rights (HTTP 403)'), owner='owner')
+        self.assertFalse(repo.delete())
+        self.assertEqual(self.gh_run().calls, [])
+
+
+class ConnectCandidate(unittest.TestCase):
+    def setUp(self):
+        patch = mock.patch.object(config, 'api_url', return_value='https://api.example.test')
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_candidate_with_the_id_is_connected_after_paging(self):
+        call = opener([(200, {'data': {'items': [{'external_id': '1', 'provider': 'github'}], 'next_cursor': 'c2'}}),
+                       (200, {'data': {'items': [{'external_id': '42', 'provider': 'github'}], 'next_cursor': ''}}),
+                       (201, {'data': {'id': 'repo_new'}})])
+        self.assertEqual(gh.connect_candidate('TOKEN', '42', 'owner/e2e-p09-x', opener=call), 'repo_new')
+        self.assertEqual([seen[:2] for seen in call.seen], [
+            ('GET', '/v1/config-repositories/candidates?limit=100'),
+            ('GET', '/v1/config-repositories/candidates?limit=100&cursor=c2'),
+            ('POST', '/v1/config-repositories')])
+        self.assertEqual(json.loads(call.seen[2][2]), {'provider': 'github', 'external_ref': '42', 'display_name': 'owner/e2e-p09-x'})
+        self.assertEqual(call.seen[2][3], 'Bearer TOKEN')
+
+    def test_a_repository_the_account_does_not_list_yet_is_none(self):
+        call = opener([(200, {'data': {'items': [{'external_id': '1'}], 'next_cursor': None}})])
+        self.assertIsNone(gh.connect_candidate('TOKEN', '42', 'o/x', opener=call))
+
+    def test_a_refusal_is_a_setup_failure(self):
+        with self.assertRaises(V.SetupError):
+            gh.connect_candidate('TOKEN', '42', 'o/x', opener=opener([(403, {'error': {'code': 'insufficient_scope'}})]))
+
+    def test_disconnect_counts_gone_as_done(self):
+        self.assertTrue(gh.disconnect_repository('T', 'r', opener=opener([(204, {})])))
+        self.assertTrue(gh.disconnect_repository('T', 'r', opener=opener([(404, {})])))
+        self.assertFalse(gh.disconnect_repository('T', 'r', opener=opener([(500, {})])))
+
+
+class UnreachableLog(unittest.TestCase):
+    LINE = ('time=2026-12-08T17:10:28.402Z level=INFO msg=http_request method=POST path=%s status=%s '
+            'claimed_machine_id=%s credential_hash=[redacted] client=paperboat/x code=%s')
+
+    def test_only_the_machines_409_repository_unreachable_on_repository_access_counts(self):
+        log = '\n'.join([self.LINE % ('/v1/config/repository-access', 409, 'm1', 'repository_unreachable')] * 2 + [
+            self.LINE % ('/v1/config/repository-access', 409, 'm2', 'repository_unreachable'),
+            self.LINE % ('/v1/config/repository-access', 503, 'm1', 'access_uncertain'),
+            self.LINE % ('/v1/config/repository-access', 409, 'm1', 'operation_conflict'),
+            self.LINE % ('/v1/config/credentials', 409, 'm1', 'repository_unreachable'), 'noise'])
+        self.assertEqual(smoke_g34.unreachable_409s(log, ['m1']), 2)
+        self.assertEqual(smoke_g34.unreachable_409s(log, ['m1', 'm2']), 3)
+        self.assertEqual(smoke_g34.unreachable_409s('', ['m1']), 0)
+
+
+class World:
+    """The machine, the account's repositories and the server's log as P-09 sees them."""
+
+    def __init__(self, fixture='repo_fixture', throw='repo_throw'):
+        self.fixture, self.throw = fixture, throw
+        self.files = {'/m/cfg': '// recipe\n' + json.dumps({'version': 1, 'pull': {'repository_id': fixture}, 'paths': {}})}
+        self.pull, self.deleted, self.applied, self.answers = fixture, False, [], 1
+        self.validate_text = g34.GONE_MESSAGE
+        self.status_text = 'm1 error\n  ' + g34.GONE_STATUS_LINE + '\n'
+        self.error = {'state': 'error', 'error_code': 'repository_unreachable', 'recovery_actions': list(g34.GONE_ACTIONS)}
+        self.broken_state = False
+
+    def state(self):
+        if self.pull == self.throw and self.deleted and not self.broken_state:
+            return {'alias': 'm1', **self.error}
+        return {'alias': 'm1', 'state': 'healthy'}
+
+
+def result(code=0, out='', err=''):
+    return types.SimpleNamespace(code=code, stdout=out, stderr=err)
+
+
+class Target:
+    def __init__(self, world):
+        self.world = world
+
+    def pb(self, *args, timeout=None, input=None, env=None):
+        w = self.world
+        if args[:3] == ('config', 'sync', 'path'):
+            return result(out=json.dumps({'path': '/m/cfg'}))
+        if args[:3] == ('config', 'sync', 'apply'):
+            w.pull = json.loads(w.files['/m/cfg'].split('\n', 1)[1])['pull']['repository_id']
+            w.applied.append(w.pull)
+            return result(out='{}')
+        if args[:3] == ('config', 'sync', 'validate'):
+            return result(1, '', w.validate_text)
+        raise AssertionError(args)
+
+    def exists(self, path):
+        return path in self.world.files
+
+    def read(self, path):
+        return self.world.files[path].encode()
+
+    def write(self, path, data):
+        self.world.files[path] = '// recipe\n' + data.decode()
+
+
+class Creator:
+    def __init__(self, world):
+        self.world = world
+
+    def pb(self, *args, timeout=None, input=None, env=None):
+        w = self.world
+        if args[:2] == ('machine', 'list'):
+            return result(out=json.dumps({'machines': [{'alias': 'm1', 'id': 'machine_1'}]}))
+        if args[:2] == ('config', 'status') and '--json' in args:
+            return result(out=json.dumps({'environments': [w.state()]}))
+        if args[:2] == ('config', 'status'):
+            return result(out=w.status_text)
+        raise AssertionError(args)
+
+
+class RowT(FakeT):
+    """The cell's context: LIFO cleanups, wait_until that retries a few times without sleeping, recorded pauses."""
+
+    def __init__(self, world, quiet_answers=(1, 1)):
+        super().__init__()
+        self.world, self.pauses, self.logged, self.started = world, [], [], 1.0
+        self.counts = list(quiet_answers)
+
+    def log(self, text):
+        self.logged.append(text)
+
+    def note(self, key, value):
+        self.notes[key] = value
+
+    def unique(self, prefix):
+        return f'{prefix}-x'
+
+    def pause(self, seconds, why):
+        self.pauses.append(seconds)
+
+    def check(self, condition, message):
+        if not condition:
+            raise V.CheckFailed(message)
+
+    def equal(self, got, want, what):
+        self.check(got == want, f'{what}: got {got!r}, want {want!r}')
+
+    def wait_until(self, probe, timeout, what, interval=1.0, error=V.CheckFailed):
+        last = ''
+        for _ in range(3):
+            try:
+                value = probe()
+                if value:
+                    return value
+            except AssertionError as problem:
+                last = str(problem)
+        raise error(f'not within {timeout}s: {what}; last: {last}')
+
+    def run_cleanups(self):
+        errors = []
+        while self.cleanups:
+            action, label = self.cleanups.pop()
+            try:
+                action()
+            except Exception as problem:  # as the cell's runner: one failing cleanup does not stop the others
+                errors.append((label, problem))
+        return errors
+
+
+class RepositoryGone(unittest.TestCase):
+    def setUp(self):
+        self.build(World())
+        patches = [mock.patch.object(gh, 'connect_candidate', side_effect=lambda *args: self.world.throw),
+                   mock.patch.object(gh, 'disconnect_repository', side_effect=lambda token, rid: self.disconnected.append(rid) or True),
+                   mock.patch.object(smoke_g34, 'unreachable_answers', side_effect=self.answers)]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def build(self, world):
+        self.world, self.t = world, RowT(world)
+        self.target, self.creator = Target(world), Creator(world)
+        self.gh_calls, self.disconnected = [], []
+
+        def gh_run(argv):
+            self.gh_calls.append(argv)
+            if argv[:3] == ['api', '-X', 'POST']:
+                return 0, 'owner/e2e-p09-x-x 4242\n', ''
+            self.world.deleted = True
+            return 0, '', ''
+
+        self.throwaway = gh.Throwaway(self.t, 'e2e-p09-x-x', run=gh_run, owner='owner')
+
+    def answers(self, t, ids):
+        self.assertEqual(ids, ['machine_1'])
+        return self.t.counts.pop(0), None
+
+    def run_row(self):
+        gone = g34.gone_fixture(self.t, self.creator, self.target, 'TOKEN', self.world.fixture, self.throwaway)
+        g34.repository_gone(self.t, self.creator, self.target, 'm1', 'TOKEN', self.world.fixture, gone,
+                            lambda: g34.machine_state(json.loads(self.creator.pb('config', 'status', '--json').stdout), 'm1'))
+        return gone
+
+    def test_a_deleted_repository_is_final_named_and_recovered(self):
+        self.run_row()
+        self.assertEqual(self.world.applied, [self.world.throw, self.world.fixture])
+        self.assertEqual(self.t.pauses, [g34.SETTLE_SECONDS, g34.QUIET_SECONDS])
+        self.assertEqual(self.t.notes['p09_409s'], '1 then 1')
+        self.assertEqual(self.t.run_cleanups(), [])
+        self.assertEqual(self.disconnected, [self.world.throw])  # disconnected, then deleted; no second apply
+        self.assertEqual(self.world.applied, [self.world.throw, self.world.fixture])
+        self.assertEqual([call[:3] for call in self.gh_calls], [['api', '-X', 'POST'], ['api', '-X', 'DELETE'],
+                                                                 ['api', '-X', 'DELETE']])
+
+    def test_the_exact_texts_are_the_consoles(self):
+        self.assertEqual(g34.GONE_MESSAGE, 'The config repository is gone, or GitHub no longer gives Paperboat access to it. '
+                         'Reconnect GitHub in the console, or choose another repository with '
+                         '`pb config sync apply --repository <repository>`.')
+        self.assertEqual(g34.GONE_STATUS_LINE, 'Reconnect GitHub in the console, or choose another repository with '
+                         'pb config sync apply --repository.')
+        self.assertEqual(g34.GONE_ACTIONS, ['reconnect_github', 'choose_repository'])
+        for what, attribute in (('validate', 'validate_text'), ('status', 'status_text')):
+            with self.subTest(what):
+                world = World()
+                setattr(world, attribute, 'Something else went wrong.')
+                self.build(world)
+                with self.assertRaisesRegex(V.CheckFailed, 'does not name the way out'):
+                    self.run_row()
+                self.assertEqual(self.t.run_cleanups(), [])
+
+    def test_a_retry_loop_fails_the_quiet_minute(self):
+        self.t.counts = [1, 2]
+        with self.assertRaisesRegex(V.CheckFailed, 'retry loop'):
+            self.run_row()
+
+    def test_a_state_that_changes_in_the_quiet_minute_fails(self):
+        status = g34.machine_state
+        calls = []
+
+        def changing(payload, alias):
+            value = status(payload, alias)
+            calls.append(value)
+            if len(calls) > 1:  # the first read sees the unreachable state; the one after the quiet minute does not
+                return {**value, 'error_code': 'repository_unavailable', 'state': 'offline'}
+            return value
+
+        with mock.patch.object(g34, 'machine_state', side_effect=changing):
+            with self.assertRaisesRegex(V.CheckFailed, 'a minute later'):
+                self.run_row()
+
+    def test_the_server_never_answering_409_fails_when_its_log_is_readable(self):
+        self.t.counts = [0, 0]
+        with self.assertRaisesRegex(V.CheckFailed, 'never answered'):
+            self.run_row()
+
+    def test_an_unreadable_log_is_noted_not_failed(self):
+        with mock.patch.object(smoke_g34, 'unreachable_answers', return_value=(None, 'exit 1: no node')):
+            self.run_row()
+        self.assertIn('p09_409s_not_checked', self.t.notes)
+
+    def test_cleanup_runs_after_a_failure_and_puts_the_machine_back(self):
+        self.world.broken_state = True  # the machine never reports the unreachable state
+        with self.assertRaisesRegex(V.CheckFailed, 'repository_unreachable'):
+            self.run_row()
+        self.assertEqual(self.world.pull, self.world.throw)
+        self.assertEqual(self.t.run_cleanups(), [])
+        self.assertEqual(self.world.pull, self.world.fixture)  # restored first
+        self.assertEqual(self.disconnected, [self.world.throw])
+        self.assertEqual(self.gh_calls[-1][:3], ['api', '-X', 'DELETE'])
+
+    def test_cleanup_still_deletes_when_restoring_the_machine_fails(self):
+        self.world.broken_state = True
+        with self.assertRaises(V.CheckFailed):
+            self.run_row()
+        with mock.patch.object(g34, 'point_machine_at', side_effect=V.CheckFailed('apply failed')):
+            problems = self.t.run_cleanups()
+        self.assertEqual([label for label, _ in problems], ['the machine pulling the fixture repository again'])
+        self.assertEqual(self.disconnected, [self.world.throw])
+        self.assertEqual(self.gh_calls[-1][:3], ['api', '-X', 'DELETE'])
+
+    def test_a_setup_that_cannot_connect_still_deletes_the_repository(self):
+        with mock.patch.object(gh, 'connect_candidate', return_value=None), \
+                mock.patch.object(g34, 'CANDIDATE_BOUND', 1):
+            with self.assertRaises(V.SetupError):
+                g34.gone_fixture(self.t, self.creator, self.target, 'TOKEN', self.world.fixture, self.throwaway)
+        self.assertEqual(self.t.run_cleanups(), [])
+        self.assertEqual(self.gh_calls[-1][:3], ['api', '-X', 'DELETE'])
+        self.assertEqual(self.disconnected, [])
 
 
 class RecipeSmokeWrapper(unittest.TestCase):

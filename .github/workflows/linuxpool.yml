@@ -25,10 +25,11 @@ on:
         options: ["ubuntu-latest", "blacksmith-4vcpu-ubuntu-2404"]
         default: ubuntu-latest
 
-permissions: {} # no checkout, no token use
+permissions: {} # the host job reads only .go-version and tools/go-ensure.sh (sparse checkout, no stored credentials)
 
 jobs:
   host:
+    permissions: {contents: read}
     name: linuxpool-${{ matrix.slot }}
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     timeout-minutes: ${{ fromJSON('{"1":75,"2":135,"3":195,"4":255,"5":315}')[inputs.hours] }} # hours + 15 min, under GitHub's 6 h cap
@@ -47,14 +48,17 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          go-version: 1.27.4
-          cache: false
+          sparse-checkout: |
+            .go-version
+            tools/go-ensure.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: what tools/remote-test.sh expects
         run: |
           set -euo pipefail
-          mkdir -p ~/.local && ln -sfn "$(go env GOROOT)" ~/.local/go1.27.4
+          tools/go-ensure.sh # the repo's Go in ~/.local/go<version>, as every test path finds it
           for tool in gcc rsync psql; do command -v $tool >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq gcc rsync postgresql-client; break; }; done
           (umask 077; echo 'postgres://postgres:postgres@127.0.0.1:5432/lane_test?sslmode=disable' > ~/.pb-test-pg-dsn)
           psql "$(cat ~/.pb-test-pg-dsn)" -qc 'select 1' >/dev/null

@@ -76,8 +76,7 @@ func TestTransferStatusJSONUsesNativeStreamAndClosesLease(t *testing.T) {
 	root := t.TempDir()
 	configPath := filepath.Join(root, "config.json")
 	writeTestProfile(t, root, configPath, backend.URL)
-	runtimeRoot := filepath.Join(root, "runtime")
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", runtimeRoot)
+	runtimeRoot := testRuntimeRoot(t, filepath.Join(root, "runtime"))
 	identityStore, err := identity.Open(identity.Config{StateRoot: runtimeRoot})
 	if err != nil {
 		t.Fatal(err)

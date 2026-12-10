@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 const TerminalCodeAttemptsPerMinute = 120
@@ -247,7 +248,7 @@ func (s *Service) DiscardTerminalGuest(ctx context.Context, sessionID, guestID s
 }
 
 func (s *Service) AuthenticateTerminalGuest(ctx context.Context, sessionID, token string) (TerminalGuestSession, error) {
-	secret, err := base64.RawURLEncoding.Strict().DecodeString(token)
+	secret, err := base64url.Decode(token)
 	if err != nil || len(secret) != 32 || base64.RawURLEncoding.EncodeToString(secret) != token {
 		return TerminalGuestSession{}, ErrTerminalCodeInvalid
 	}

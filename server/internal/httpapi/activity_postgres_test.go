@@ -117,7 +117,7 @@ func TestActivityConnectedWorkspaceHistory(t *testing.T) {
 		t.Fatalf("normal activity code=%d items=%d cursor=%t", code, len(page.Items), page.NextCursor != "")
 	}
 	event := page.Items[0]
-	if event.Action != "machine.setup" || event.Target.Name != "activity-machine" || event.Machine == nil || event.Actor.ID != f.owner || strings.Contains(body, "PRIVATE_ACTIVITY_CANARY") {
+	if event.Action != "machine.setup" || event.Area != "machines" || event.Phrase != "set up the machine" || page.RetentionDays != 30 || event.Target.Name != "activity-machine" || event.Machine == nil || event.Actor.ID != f.owner || strings.Contains(body, "PRIVATE_ACTIVITY_CANARY") {
 		t.Fatal("incorrect or unsafe summary")
 	}
 	code, next, _ := f.get(f.owner, "/v1/activity?workspace=personal&limit=1&cursor="+page.NextCursor)
@@ -131,17 +131,25 @@ func TestActivityConnectedWorkspaceHistory(t *testing.T) {
 	if code, p, _ := f.get(f.other, "/v1/activity?workspace=personal"); code != 200 || len(p.Items) != 0 {
 		t.Fatal("historical scope followed resource transfer")
 	}
-	if code, p, _ := f.get(f.owner, "/v1/activity?workspace=personal&area=machine&q=activity&machine_id="+f.machine); code != 200 || len(p.Items) != 2 || p.Items[0].Target.Name != "activity-machine" {
+	if code, p, _ := f.get(f.owner, "/v1/activity?workspace=personal&area=machines&q=activity&machine_id="+f.machine); code != 200 || len(p.Items) != 2 || p.Items[0].Target.Name != "activity-machine" {
 		t.Fatal("snapshot/filter changed")
 	}
 	f.write("auth.login", "user", f.owner)
 	if code, p, _ := f.get(f.owner, "/v1/activity?workspace=personal&area=account"); code != 200 || len(p.Items) != 1 || p.Items[0].Action != "auth.login" {
 		t.Fatal("account activity filter lost real sign-in action")
 	}
+	// A type the catalog does not name (an old row) is filed under "other", its name as the phrase.
+	f.exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,metadata) VALUES('event_'||gen_random_uuid(),$1,'user','legacy.old_thing','user',$1,'{}')`, f.owner)
+	if code, p, _ := f.get(f.owner, "/v1/activity?workspace=personal&area=other"); code != 200 || len(p.Items) != 1 || p.Items[0].Area != "other" || p.Items[0].Phrase != "legacy old thing" {
+		t.Fatalf("other area = %d %+v", code, p.Items)
+	}
+	if code, p, _ := f.get(f.owner, "/v1/activity?workspace=personal&action=auth.login,machine"); code != 200 || len(p.Items) != 2 || p.Items[0].Action != "auth.login" || p.Items[1].Action != "machine.setup" {
+		t.Fatalf("action list filter = %d %+v", code, p.Items)
+	}
 	f.exec(`INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Activity team')`, f.team, f.owner)
 	f.exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'admin',true)`, f.team, f.owner, f.other)
-	f.write("team.created", "team", f.team)
-	if code, p, _ := f.get(f.other, "/v1/activity?workspace="+f.team); code != 200 || len(p.Items) != 1 || p.Items[0].Target.Name != "Activity team" {
+	f.write("team.create", "team", f.team)
+	if code, p, _ := f.get(f.other, "/v1/activity?workspace="+f.team); code != 200 || len(p.Items) != 1 || p.Items[0].Target.Name != "Activity team" || p.RetentionDays != 365 {
 		t.Fatal("team activity unavailable")
 	}
 	f.exec(`UPDATE team_members SET active=false WHERE team_id=$1 AND account_id=$2`, f.team, f.other)
@@ -151,7 +159,7 @@ func TestActivityConnectedWorkspaceHistory(t *testing.T) {
 	if code, _, _ := f.get("", "/v1/activity?workspace=personal"); code != 401 {
 		t.Fatal("anonymous activity allowed")
 	}
-	for _, q := range []string{"limit=201", "limit=0", "area=unknown", "q=" + strings.Repeat("x", 201), "cursor=invalid", "area=machine&area=team", "unknown=x"} {
+	for _, q := range []string{"limit=201", "limit=0", "area=unknown", "area=machine", "area=machines,team", "action=" + strings.Repeat("a,", 20) + "a", "action=a,,b", "q=" + strings.Repeat("x", 201), "cursor=invalid", "area=machines&area=team", "unknown=x"} {
 		if code, _, _ := f.get(f.owner, "/v1/activity?workspace=personal&"+q); code != 400 {
 			t.Fatalf("invalid query accepted: %s", q)
 		}
@@ -175,10 +183,10 @@ func TestActivityAuditLogFiltersExportAndRoles(t *testing.T) {
 	f.exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'auditor',true)`, f.team, f.owner, f.other)
 	// Written under an API-token session: the event names the token (F19-07 actor.token_id).
 	ctx := audit.WithRecipe(audit.WithClient(t.Context(), audit.Client{IP: "203.0.113.7", UserAgent: "pb/test"}), "recipe_activity_test")
-	if err := f.writer.Write(ctx, audit.Event{ActorUserID: f.owner, ActorType: audit.ActorUser, EventType: "team.sso_required", ResourceType: "team", ResourceID: f.team, Result: audit.ResultDenied, Reason: "team_sso_required"}); err != nil {
+	if err := f.writer.Write(ctx, audit.Event{ActorUserID: f.owner, ActorType: audit.ActorUser, EventType: "team.accept", ResourceType: "team", ResourceID: f.team, Result: audit.ResultDenied, Reason: "team_sso_required"}); err != nil {
 		t.Fatal(err)
 	}
-	f.write("team.renamed", "team", f.team)
+	f.write("team.rename", "team", f.team)
 	code, page, _ := f.get(f.other, "/v1/activity?workspace="+f.team+"&result=denied")
 	if code != 200 || len(page.Items) != 1 {
 		t.Fatalf("auditor denied filter code=%d items=%d", code, len(page.Items))

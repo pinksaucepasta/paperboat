@@ -1,0 +1,394 @@
+//go:build linux || darwin
+
+package hostinstall
+
+// Uninstall for the one service (L9 P5, contract amendment 1 item D15). The root CLI runs Uninstall after paperboatd's
+// OpUninstall stopped both children, and also when paperboatd is already down. The service never removes its own
+// unit: systemd would stop it half way.
+//
+// Order (L2's P-01 property): end every process that could hold a socket FIRST — the unit, the sessions owners that
+// KillMode=process leaves running (`pb daemon __sessions --stop` as the login user, then the unit's cgroup), and any
+// other process still running the installed binary — and only then check the sockets. The check is "does anything
+// answer", never "does the file exist": a killed process's stale socket is removed with its directory.
+//
+// Removal never follows a link: the unit file and the binary are unlinked, and statedir.Base() and RunDir() are
+// removed with statedir.RemoveTreeOnDevice, which walks by directory descriptor (openat with O_NOFOLLOW, unlinkat)
+// and stops at another filesystem, so a link planted inside user/ or RunDir()/user is removed, never followed, and a
+// mount left under root/parked is not entered. Both tops are fixed paths below root-owned directories; below an
+// ancestor another account can change, nothing is removed.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
+)
+
+// ErrStillAnswering means a Paperboat socket still answered after every process was told to stop.
+var ErrStillAnswering = errors.New("a Paperboat process still answers on its socket")
+
+// Uninstall removes paperboatd: unit, binary, statedir.Base() and RunDir(). Root only (in user mode: the account
+// that runs the foreground daemon).
+func Uninstall(ctx context.Context) error {
+	if os.Geteuid() != 0 && !usermode.Enabled() {
+		return ErrNotPrivileged
+	}
+	return newUnixHost().uninstall(ctx)
+}
+
+func (h unixHost) uninstall(ctx context.Context) error {
+	var result error
+	record, recordErr := h.readInstall()
+	loginUID := -1
+	switch {
+	case recordErr == nil:
+		loginUID = record.UID
+	case !errors.Is(recordErr, statedir.ErrNotInstalled):
+		// Fail closed: without the record the login user's processes and home are skipped, so remove nothing.
+		sudo := "sudo "
+		if usermode.Enabled() {
+			sudo = ""
+		}
+		return &InstallRecordUnreadableError{Path: statedir.InstallFile(), Err: recordErr, sudo: sudo}
+	}
+	unitExisted := exists(h.unitPath)
+	keepDisabled := unitExisted && h.unitDisabled(ctx) // stopUnit disables: a refusal puts the owner's choice back
+
+	// 1. Stop everything that could hold a socket.
+	if unitExisted {
+		_ = h.stopUnit(ctx) // already stopped or failed is fine
+	}
+	if recordErr == nil && h.stopSessions != nil {
+		if err := h.stopSessions(ctx, record); err != nil {
+			result = errors.Join(result, fmt.Errorf("stopping the terminal owners: %w", err))
+		}
+	}
+	if h.platform != "darwin" && h.managedUnit {
+		_ = h.run(ctx, "systemctl", "kill", "--kill-whom=all", "--signal=SIGKILL", service.PaperboatdSystemdUnit)
+	}
+	if err := h.stopProcesses(ctx, loginUID); err != nil {
+		result = errors.Join(result, err)
+	}
+
+	// The login user's home, while the binary is still here to run the cleanup as that user.
+	if recordErr == nil && h.cleanHome != nil {
+		if err := h.cleanHome(ctx, record); err != nil {
+			result = errors.Join(result, fmt.Errorf("cleaning the login user's home: %w", err))
+		}
+	}
+
+	// 2. Only now: does anything still answer?
+	if answering := answeringSockets(ctx, []string{statedir.AdminSocket(), statedir.WorkSocket()}); len(answering) > 0 {
+		refused := fmt.Errorf("%w: %s; nothing was removed", ErrStillAnswering, strings.Join(answering, ", "))
+		if unitExisted {
+			// Leave the machine as it was: the service runs again (and starts at boot unless the owner disabled it).
+			if err := h.startUnit(ctx, keepDisabled); err != nil {
+				refused = fmt.Errorf("%w; the Paperboat service is stopped and could not be started again (%v): start it with `sudo pb service start`", refused, err)
+			}
+		}
+		return errors.Join(result, refused)
+	}
+
+	// 3. Remove.
+	if exists(h.unitPath) {
+		if err := os.Remove(h.unitPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			result = errors.Join(result, err)
+		}
+		result = errors.Join(result, h.forgetUnit(ctx))
+	}
+	result = errors.Join(result, removeFixedTree(ctx, statedir.RunDir()))
+	result = errors.Join(result, removeFixedTree(ctx, statedir.Base()))
+	if info, err := os.Lstat(h.binary); err == nil {
+		if info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+			if err := os.Remove(h.binary); err != nil && !errors.Is(err, os.ErrNotExist) {
+				result = errors.Join(result, err)
+			}
+		} else {
+			result = errors.Join(result, fmt.Errorf("%s is not a file; left in place", h.binary))
+		}
+	}
+	if h.link != "" {
+		result = errors.Join(result, removeOurLink(h.link, h.binary))
+		// An install killed inside replaceLink leaves its temporary link to the binary beside the command.
+		result = errors.Join(result, removeOurLink(linkTemporary(h.link), h.binary))
+	}
+	if h.manDir != "" {
+		// Exactly the pages install wrote (each carries pb's marker); shared directories and other pages stay.
+		result = errors.Join(result, documentation.Remove(h.manDir))
+	}
+	finishReplace(h.binary, h.unitPath, h.link)
+	return result
+}
+
+// removeFixedTree removes a fixed Paperboat path without following links. Below an ancestor another account can
+// change it removes nothing (the caller already proved nothing answers).
+func removeFixedTree(ctx context.Context, path string) error {
+	path = filepath.Clean(path)
+	if err := ownerpath.CheckAncestors(path, trustedUID()); err != nil {
+		// P-10: nothing is removed through a path another account controls; nothing answers, so say what stays.
+		fmt.Fprintf(os.Stderr, "Left %s in place: %v. Remove it yourself once you have checked its parent directories.\n", path, err)
+		return nil
+	}
+	return removeTree(ctx, path)
+}
+
+// trustedUID is the account besides root whose directories may be ancestors (user mode: the foreground account).
+// A variable for tests, which run unprivileged in their own temporary directories.
+var trustedUID = func() int {
+	if usermode.Enabled() {
+		return os.Geteuid()
+	}
+	return 0
+}
+
+// removeTreeLimit caps one tree's removal; Paperboat's state is small, so only a runaway tree reaches it.
+const removeTreeLimit = 2 * time.Minute
+
+// removeTree removes path without following links and without entering another filesystem: a mount below path
+// (such as one parked under root/parked) stays and is named in the error. path itself may be a mount point (a
+// container's state volume at /var/lib/paperboat): it is emptied entry by entry, and its busy rmdir is success once
+// it is empty.
+func removeTree(ctx context.Context, path string) error {
+	ctx, cancel := context.WithTimeout(ctx, removeTreeLimit)
+	defer cancel()
+	err := removeTreeAt(ctx, path)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("removing %s took too long; run the command again: %w", path, err)
+	}
+	return err
+}
+
+func removeTreeAt(ctx context.Context, path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return statedir.RemoveTreeOnDevice(ctx, path) // a link or file: unlinked, never followed
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return fmt.Errorf("list %s: %w", path, err)
+	}
+	// Each entry is checked against path's own device, so a mount below path is refused, never entered.
+	var result error
+	for _, entry := range entries {
+		result = errors.Join(result, statedir.RemoveTreeOnDevice(ctx, filepath.Join(path, entry.Name())))
+	}
+	if result != nil {
+		return result
+	}
+	err = rmdir(path)
+	if errors.Is(err, syscall.EBUSY) {
+		if left, readErr := os.ReadDir(path); readErr == nil && len(left) == 0 {
+			return nil // path is a mount point: emptied, the mount itself stays
+		}
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return &os.PathError{Op: "remove", Path: path, Err: err}
+	}
+	return nil
+}
+
+// rmdir is syscall.Rmdir; tests replace it to act as a mount point.
+var rmdir = syscall.Rmdir
+
+// answeringSockets returns the sockets something still accepts a connection on. A refused or missing socket is
+// silent: a killed process leaves its socket file behind, and that is not a live process.
+func answeringSockets(ctx context.Context, sockets []string) []string {
+	var answering []string
+	for _, socket := range sockets {
+		info, err := os.Lstat(socket)
+		if err != nil || info.Mode()&os.ModeSocket == 0 {
+			continue
+		}
+		dialer := net.Dialer{Timeout: 500 * time.Millisecond}
+		conn, err := dialer.DialContext(ctx, "unix", socket)
+		if err == nil {
+			_ = conn.Close()
+			answering = append(answering, socket)
+		}
+	}
+	return answering
+}
+
+// stopSessionsAsLoginUser runs `pb daemon __sessions --stop` as the recorded login user (contract amendment item
+// 10/14). Without a binary or a login account the process sweep ends what remains.
+func stopSessionsAsLoginUser(binary string) func(context.Context, statedir.Install) error {
+	return func(ctx context.Context, record statedir.Install) error {
+		err := runAsLoginUser(ctx, binary, record, 20*time.Second, "daemon", "__sessions", "--stop")
+		if errors.Is(err, ErrLoginUserGone) || !exists(binary) {
+			return nil
+		}
+		return err
+	}
+}
+
+// cleanHomeAsLoginUser runs `pb daemon __userdir home-cleanup` (CleanUserHome) as the recorded login user. A login
+// user that no longer exists has no home to clean: skipped with a note.
+func cleanHomeAsLoginUser(binary string, note func(string)) func(context.Context, statedir.Install) error {
+	return func(ctx context.Context, record statedir.Install) error {
+		err := runAsLoginUser(ctx, binary, record, 30*time.Second, "daemon", "__userdir", "home-cleanup")
+		if errors.Is(err, ErrLoginUserGone) {
+			note("Skipped cleaning the login user's home: " + err.Error())
+			return nil
+		}
+		return err
+	}
+}
+
+// stopProcesses stops every process running the installed binary as root or the login user, except this process
+// and its ancestors (the CLI that ran sudo is one): TERM, then KILL after stopWait. Each wait and the KILL go only to
+// pids a fresh scan still finds running the binary, so a pid reused by another program is never signalled.
+func (h unixHost) stopProcesses(ctx context.Context, loginUID int) error {
+	targets, err := h.processes(ctx, h.binary, loginUID)
+	if err != nil {
+		return err
+	}
+	for _, pid := range targets {
+		_ = h.signal(pid, syscall.SIGTERM)
+	}
+	still := func() ([]int, error) {
+		current, err := h.processes(ctx, h.binary, loginUID)
+		if err != nil {
+			return nil, err
+		}
+		running := map[int]bool{}
+		for _, pid := range current {
+			running[pid] = true
+		}
+		alive := targets[:0]
+		for _, pid := range targets {
+			if running[pid] {
+				alive = append(alive, pid)
+			}
+		}
+		return alive, nil
+	}
+	deadline := time.Now().Add(h.stopWait)
+	for len(targets) > 0 && time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+		if targets, err = still(); err != nil {
+			return err
+		}
+	}
+	for _, pid := range targets {
+		_ = h.signal(pid, syscall.SIGKILL)
+	}
+	return nil
+}
+
+// installedProcesses lists the pids whose executable is binary and whose owner is root or loginUID, without this
+// process and its ancestors. Another account's own pb (a shell, a copy) is not ours to stop.
+func installedProcesses(ctx context.Context, binary string, loginUID int) ([]int, error) {
+	excluded := map[int]bool{}
+	for pid := os.Getpid(); pid > 1 && !excluded[pid]; pid = parentPID(ctx, pid) {
+		excluded[pid] = true
+	}
+	all, err := processExecutables(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var pids []int
+	for pid, process := range all {
+		if strings.TrimSuffix(process.exe, " (deleted)") == binary && (process.uid == 0 || process.uid == loginUID) && !excluded[pid] && pid > 1 {
+			pids = append(pids, pid)
+		}
+	}
+	return pids, nil
+}
+
+type runningProcess struct {
+	exe string
+	uid int
+}
+
+func processExecutables(ctx context.Context) (map[int]runningProcess, error) {
+	result := map[int]runningProcess{}
+	if runtime.GOOS == "linux" {
+		entries, err := os.ReadDir("/proc")
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range entries {
+			pid, err := strconv.Atoi(entry.Name())
+			if err != nil {
+				continue
+			}
+			exe, err := os.Readlink(filepath.Join("/proc", entry.Name(), "exe"))
+			info, statErr := os.Stat(filepath.Join("/proc", entry.Name()))
+			if err != nil || statErr != nil {
+				continue
+			}
+			if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+				result[pid] = runningProcess{exe: exe, uid: int(stat.Uid)}
+			}
+		}
+		return result, nil
+	}
+	// -ww: never cut the path; comm is the executable's full path on macOS.
+	output, err := exec.CommandContext(ctx, "/bin/ps", "-axwwo", "pid=,uid=,comm=").Output()
+	if err != nil {
+		return nil, err
+	}
+	for _, line := range strings.Split(string(output), "\n") {
+		pidText, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
+		uidText, exe, _ := strings.Cut(strings.TrimLeft(rest, " "), " ")
+		pid, pidErr := strconv.Atoi(pidText)
+		uid, uidErr := strconv.Atoi(uidText)
+		if pidErr != nil || uidErr != nil {
+			continue
+		}
+		result[pid] = runningProcess{exe: strings.TrimLeft(exe, " "), uid: uid}
+	}
+	return result, nil
+}
+
+func parentPID(ctx context.Context, pid int) int {
+	if runtime.GOOS == "linux" {
+		data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
+		if err != nil {
+			return 0
+		}
+		// pid (comm) state ppid ...: comm may hold spaces and parentheses; the last ')' ends it.
+		text := string(data)
+		end := strings.LastIndexByte(text, ')')
+		if end < 0 {
+			return 0
+		}
+		fields := strings.Fields(text[end+1:])
+		if len(fields) < 2 {
+			return 0
+		}
+		ppid, _ := strconv.Atoi(fields[1])
+		return ppid
+	}
+	output, err := exec.CommandContext(ctx, "/bin/ps", "-o", "ppid=", "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		return 0
+	}
+	ppid, _ := strconv.Atoi(strings.TrimSpace(string(output)))
+	return ppid
+}

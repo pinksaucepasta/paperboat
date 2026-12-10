@@ -13,8 +13,7 @@ import (
 // `pb config set ssh-target-port` stores the port with the machine registration; config show
 // used to hide it, so the setting looked like it had not been saved.
 func TestConfigShowReportsTheSSHTargetPortThatWasSet(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
+	root := testRuntimeRoot(t, t.TempDir())
 	if port, ok := configuredSSHTargetPort(); ok || port != 0 {
 		t.Fatalf("port %d reported before the machine has one", port)
 	}
@@ -33,8 +32,7 @@ func TestConfigShowReportsTheSSHTargetPortThatWasSet(t *testing.T) {
 
 // A configured port nobody listens on used to leave pb doctor green while every pb ssh to the machine failed.
 func TestDoctorWarnsWhenNothingAnswersOnTheConfiguredSSHPort(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
+	root := testRuntimeRoot(t, t.TempDir())
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

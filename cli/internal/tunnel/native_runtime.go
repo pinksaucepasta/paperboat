@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	authpkg "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	hostauth "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
@@ -41,18 +42,42 @@ type cliNativeNetworkAPI struct {
 	issuer string
 	auth   config.AuthSource
 	http   *http.Client
+	ask    *offlineCredentialAsk // the tunnel's shared Credential call; nil: a call of its own
 }
 
-func (c cliNativeNetworkAPI) client() (*api.Client, error) {
-	credential, err := c.auth.Credential()
-	if err != nil {
-		return nil, err
+// client is the account client for one peer-network request, bounded by the request's ctx. The saved token is used
+// while still valid (StoredCredential); otherwise the shared Credential call is joined until ctx ends. A refresh that
+// cannot reach Paperboat held the runtime build for its full 30 s, and the first offline open after a restart in an
+// outage failed at its 10 s limit (P-23, review of the dial fix).
+func (c cliNativeNetworkAPI) client(ctx context.Context) (*api.Client, error) {
+	if stored, ok := c.auth.(storedCredentialSource); ok {
+		credential, err := stored.StoredCredential()
+		if err == nil {
+			return api.New(c.issuer, credential, c.http), nil
+		}
+		var signedOut *authpkg.SignedOutError
+		if errors.As(err, &signedOut) || errors.Is(err, context.Canceled) {
+			return nil, err
+		}
 	}
-	return api.New(c.issuer, credential, c.http), nil
+	ask := c.ask
+	if ask == nil {
+		ask = &offlineCredentialAsk{}
+	}
+	call := ask.start(c.auth)
+	select {
+	case <-call.done:
+		if call.err != nil {
+			return nil, call.err
+		}
+		return api.New(c.issuer, call.credential, c.http), nil
+	case <-ctx.Done():
+		return nil, contextOperationError(ctx)
+	}
 }
 
 func (c cliNativeNetworkAPI) RegisterPeerNetwork(ctx context.Context, request api.PeerNetworkRegistration) (api.PeerNetworkRegistrationResult, error) {
-	client, err := c.client()
+	client, err := c.client(ctx)
 	if err != nil {
 		return api.PeerNetworkRegistrationResult{}, err
 	}
@@ -60,7 +85,7 @@ func (c cliNativeNetworkAPI) RegisterPeerNetwork(ctx context.Context, request ap
 }
 
 func (c cliNativeNetworkAPI) PeerNetworkConfiguration(ctx context.Context, request api.PeerNetworkConfigurationRequest) (api.PeerNetworkConfigurationResult, error) {
-	client, err := c.client()
+	client, err := c.client(ctx)
 	if err != nil {
 		return api.PeerNetworkConfigurationResult{}, err
 	}
@@ -481,7 +506,7 @@ func (t *PeerTerminalTunnel) acquireNativeRuntime(ctx context.Context, accountID
 		return nil, false, net.ErrClosed
 	}
 	fingerprint := identity.LocalCertificate.Fingerprint()
-	networkAPI := cliNativeNetworkAPI{issuer: t.config.Issuer, auth: t.config.Auth, http: t.config.HTTPClient}
+	networkAPI := cliNativeNetworkAPI{issuer: t.config.Issuer, auth: t.config.Auth, http: t.config.HTTPClient, ask: &t.offlineAsk}
 	if current := t.nativeRuntime; current != nil && current.alive() && current.accountID == accountID && current.endpointID == endpointID && current.identityFingerprint == fingerprint && identity.LocalCertificate.Claims.ExpiresAt.After(serverclock.Now().UTC()) {
 		t.nativeMu.Unlock()
 		diagnosticlog.TryInfo("native cache reuse", "stage", "admission_check", "predicate_present", admitted != nil)
@@ -759,7 +784,7 @@ func (t *PeerTerminalTunnel) RegisterNetwork(ctx context.Context) error {
 		return err
 	}
 	defer identity.Clear()
-	networkAPI := cliNativeNetworkAPI{issuer: t.config.Issuer, auth: t.config.Auth, http: t.config.HTTPClient}
+	networkAPI := cliNativeNetworkAPI{issuer: t.config.Issuer, auth: t.config.Auth, http: t.config.HTTPClient, ask: &t.offlineAsk}
 	authority, _, _, err := newCLINativeAuthority(ctx, t.config.Issuer, t.config.Store, networkAPI, t.config.HTTPClient, t.config.TLS, profile.Account.ID, profile.CLIClientSessionID, identity, t.config.LocalMachineID, t.config.AuthorityHealth)
 	if err != nil {
 		return err
@@ -817,8 +842,8 @@ func newCLINativeAuthority(ctx context.Context, issuer string, store config.Prof
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	// No key set fetch here: a restart while Paperboat is unreachable restores the last verified configuration
-	// (RegisterOrRestore), and the first answer fetches the keys it names (knowSigningKeys).
+	// No key set fetch here: a restart restores the last verified configuration (RegisterOrRestore), and the first
+	// answer fetches the keys it names (knowSigningKeys).
 	leaf, err := issueCLILeaf(identity)
 	if err != nil {
 		return nil, nil, nil, err
@@ -841,6 +866,10 @@ func newCLINativeAuthority(ctx context.Context, issuer string, store config.Prof
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	// A configuration verified here and still within its signed lifetime is used at once and Run renews it in the
+	// background; an expired one asks Paperboat first and is kept only when Paperboat cannot be reached
+	// (RegisterOrRestore). A refusal drops the authority and its cache (rejectRefusedAuthority), and every host enforces
+	// revocation from its own configuration.
 	register, cancelRegister := context.WithTimeout(ctx, 15*time.Second)
 	err = authority.RegisterOrRestore(register, networkAPI, false)
 	cancelRegister()

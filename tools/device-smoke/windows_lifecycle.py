@@ -85,11 +85,11 @@ class Windows:
             raise RuntimeError(f'{" ".join(args[:2])}: no JSON receipt (rc={code})') from None
 
 
-def service_pid(name_prefix):
-    code, out = powershell_on_device(f"$s = Get-CimInstance Win32_Service | Where-Object {{ $_.Name -like '{name_prefix}*' }} | Select-Object -First 1; "
+def service_pid(name):
+    code, out = powershell_on_device(f"$s = Get-CimInstance Win32_Service | Where-Object {{ $_.Name -eq '{name}' }} | Select-Object -First 1; "
                        "\"$($s.Name) $($s.ProcessId) $($s.State)\"")
-    name, pid, state = (out.split() + ['', '0', ''])[:3]
-    return name, int(pid or 0), state
+    found, pid, state = (out.split() + ['', '0', ''])[:3]
+    return found, int(pid or 0), state
 
 
 def wait_for(predicate, seconds, what):
@@ -120,7 +120,8 @@ def enrollment_token_from_add(output):
 
 
 def mint_token(host, alias):
-    """Mint an enrollment token on a paired Linux machine, stage it on the Windows device owner-only; return nothing printed."""
+    """Mint an enrollment token on a paired Linux machine, stage it on the Windows device owner-only; return the minting
+    account's id, which the elevated pb pair confirms with --yes --account (it never prints the token)."""
     code, out = linux(f'{PB_LINUX} machine add --json --name {alias}') if host == 'linux' else (1, '')
     if code:  # say why; a token must never reach the log
         said = re.sub(r'[A-Za-z0-9]{16,}', '<redacted>', out)[-400:]  # tokens are one long alphanumeric run
@@ -133,6 +134,10 @@ def mint_token(host, alias):
         f"icacls '{TOKEN_FILE}' /remove Administrators | Out-Null")
     if code:
         raise RuntimeError('could not stage the enrollment token on the Windows device')
+    code, out = linux(f'{PB_LINUX} auth status --json')
+    if code:
+        raise RuntimeError(f'could not read the minting account on {host} (exit {code})')
+    return json.loads(out)['data']['account']['id']
 
 
 def machine_named(machine_id):
@@ -149,9 +154,9 @@ def check_install_pair(win, args):
     with open(args.windows_install_json, 'w') as saved:
         json.dump(receipt, saved)
     win.pb = receipt['data']['executable']
-    mint_token(args.token_from, args.machine)
+    account = mint_token(args.token_from, args.machine)
     try:
-        code, receipt = win.json('pair', '--enrollment-token-file', TOKEN_FILE, '--name', args.machine, timeout=420)
+        code, receipt = win.json('pair', '--enrollment-token-file', TOKEN_FILE, '--name', args.machine, '--yes', '--account', account, timeout=420)
         assert code == 0 and receipt.get('ok'), 'pair failed: ' + json.dumps(receipt.get('error', {}))[:200]
     finally:
         powershell_on_device(f"Remove-Item -Force '{TOKEN_FILE}' -ErrorAction SilentlyContinue")
@@ -180,18 +185,18 @@ def check_pair_firewall_failure(win, args):
     receipt = json.loads(out[out.index('{'):])
     assert code == 0 and receipt.get('ok'), 'install failed: ' + json.dumps(receipt.get('error', {}))[:200]
     win.pb = receipt['data']['executable']
-    mint_token(args.token_from, args.machine)
+    account = mint_token(args.token_from, args.machine)
     # The firewall cmdlets live in NetSecurity: without it the snapshot fails on every retry like a broken ActiveStore read.
     powershell_on_device(f"Rename-Item -Path '{NET_SECURITY}' -NewName NetSecurity.pbtest")
     try:
-        code, receipt = win.json('pair', '--enrollment-token-file', TOKEN_FILE, '--name', args.machine, timeout=420)
+        code, receipt = win.json('pair', '--enrollment-token-file', TOKEN_FILE, '--name', args.machine, '--yes', '--account', account, timeout=420)
     finally:
         powershell_on_device(f"Remove-Item -Force '{TOKEN_FILE}' -ErrorAction SilentlyContinue; "
                f"if (Test-Path '{NET_SECURITY}.pbtest') {{ Rename-Item -Path '{NET_SECURITY}.pbtest' -NewName NetSecurity }}")
     assert code != 0 and receipt.get('ok') is False, 'pair succeeded although the firewall step could not run'
     assert receipt['error'].get('message'), 'the failed pair gave no message'
-    start_type = powershell_on_device("(Get-Service | Where-Object { $_.Name -like 'PaperboatLocalDaemon*' } | Select-Object -First 1).StartType")[1].strip()
-    assert start_type != 'Disabled', 'the failed pair left the local daemon disabled'
+    start_type = powershell_on_device("(Get-Service | Where-Object { $_.Name -eq 'Paperboat' } | Select-Object -First 1).StartType")[1].strip()
+    assert start_type != 'Disabled', 'the failed pair left the Paperboat service disabled'
     code, receipt = win.json('pair', '--name', args.machine, timeout=420)
     assert code == 0 and receipt.get('ok'), 'the retry without a token failed: ' + json.dumps(receipt.get('error', {}))[:200]
     machine_id = receipt['data']['machine_id']
@@ -209,8 +214,8 @@ def check_update(win, args):
     assert data.get('changed') is True and data.get('version') == args.expect_version, f"update reported {data.get('previous_version')} -> {data.get('version')}"
     check_version(win, args)
     wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), 120, 'doctor healthy after the update')
-    count = "(Get-Service | Where-Object { $_.Name -like 'PaperboatSessionOwner*' -or $_.Name -like 'PaperboatSshd-*' } | Measure-Object).Count"
-    wait_for(lambda: powershell_on_device(count)[1].strip() == '2', 120, 'only the new session-owner and SSH generation left')
+    count = "(Get-Service | Where-Object { $_.Name -like 'Paperboat*' } | Measure-Object).Count"
+    wait_for(lambda: powershell_on_device(count)[1].strip() == '2', 120, 'only the Paperboat and PaperboatSshd services left')
 
 
 def check_update_failures(win, args):
@@ -383,10 +388,10 @@ def check_service(win, args):
 
 def check_crash(win, args):
     """F1-11: kill the daemon service process; the service manager restarts it and doctor is healthy again."""
-    name, pid, _ = service_pid('PaperboatLocalDaemon')
-    assert pid, 'daemon service has no process'
+    name, pid, _ = service_pid('Paperboat')
+    assert pid, 'the Paperboat service has no process'
     powershell_on_device(f'Stop-Process -Id {pid} -Force')
-    wait_for(lambda: service_pid('PaperboatLocalDaemon')[1] not in (0, pid), 120, 'the daemon service to restart under a new process')
+    wait_for(lambda: service_pid('Paperboat')[1] not in (0, pid), 120, 'the Paperboat service to restart under a new process')
     wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), 120, 'doctor healthy after the crash')
 
 
@@ -420,12 +425,12 @@ def check_exec_self(win, args):
 def check_reset_pair(win, args):
     """F1-10: pb reset + pair with a new token on the same machine; the old record is replaced; doctor healthy."""
     old_id = json.loads(powershell_on_device(r"Get-Content -Raw (Join-Path $env:LOCALAPPDATA 'Paperboat\runtime\machine-registration.json')")[1])['machine_id']
-    mint_token(args.token_from, args.machine)
+    account = mint_token(args.token_from, args.machine)
     host = powershell_on_device('hostname')[1].strip()
     try:
         code, receipt = win.json('reset', '--confirmation', 'RESET PAPERBOAT', '--hostname', host, '--enrollment-token-file', TOKEN_FILE, timeout=300)
         assert code == 0 and receipt.get('data', {}).get('reset'), 'reset failed: ' + json.dumps(receipt.get('error', {}))[:160]
-        code, receipt = win.json('pair', '--enrollment-token-file', TOKEN_FILE, '--name', args.machine, timeout=420)
+        code, receipt = win.json('pair', '--enrollment-token-file', TOKEN_FILE, '--name', args.machine, '--yes', '--account', account, timeout=420)
         assert code == 0 and receipt.get('ok'), 'pair failed: ' + json.dumps(receipt.get('error', {}))[:200]
     finally:
         powershell_on_device(f"Remove-Item -Force '{TOKEN_FILE}' -ErrorAction SilentlyContinue")

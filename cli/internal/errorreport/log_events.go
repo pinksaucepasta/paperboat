@@ -64,7 +64,7 @@ func (s logSink) CaptureLog(entry reporting.LogEvent) {
 	if file, function := entry.SourceFile, reporting.SafeSourceFunction(entry.SourceFunction); validSourceFile(file) && function != "" && entry.SourceLine > 0 {
 		tags["source_file"], tags["source_function"], tags["source_line"] = file, function, line
 	}
-	if message := redact.ErrorText(entry.ErrorMessage); message != "" {
+	if message := redact.ExportErrorText(entry.ErrorMessage); message != "" {
 		tags["error_message"] = message
 	}
 	if chain := strings.Join(entry.Projection.ErrorChain, ","); chain != "" && validTypeChain(chain) {

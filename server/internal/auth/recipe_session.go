@@ -44,6 +44,7 @@ type RecipeSessionRequest struct {
 // RecipeSession is a session started from a recipe, with the recipe to apply.
 type RecipeSession struct {
 	Tokens    TokenSet
+	AccountID string
 	RecipeID  string
 	Name      string
 	Revision  int
@@ -101,6 +102,7 @@ func (s *DeviceService) StartRecipeSession(ctx context.Context, in RecipeSession
 		case max > 0 && machines >= max:
 			return &RecipeRefusal{Code: "recipe_full", Name: out.Name, Max: max}
 		}
+		out.AccountID = account
 		out.Workspace = workspace.Scope{ID: "personal"}
 		if teamID != "" {
 			out.Workspace = workspace.Scope{ID: teamID, TeamID: teamID}
@@ -140,6 +142,13 @@ func WithRecipe(ctx context.Context, recipeID, machine string) context.Context {
 func RecipeFromContext(ctx context.Context) (string, bool) {
 	r, ok := ctx.Value(recipeKey{}).(recipeContext)
 	return r.id, ok && r.id != ""
+}
+
+// RecipeSessionMachine returns the machine a recipe session is bound to ("" outside a recipe session or
+// before the session's machine is paired).
+func RecipeSessionMachine(ctx context.Context) string {
+	r, _ := ctx.Value(recipeKey{}).(recipeContext)
+	return r.machine
 }
 
 // RecipeReachCheck returns the recipe whose reach must cover an action on machine: none for a

@@ -81,6 +81,11 @@ const (
 	// Output channel 3 carries a browser screen checkpoint before live PTY
 	// output. It is never part of the PTY output sequence or ACK cursor.
 	TerminalScreenCheckpoint byte = 3
+	// Bits of a checkpoint frame's first byte. CheckpointReplay: no screen; the output frames before it replayed
+	// what a resuming browser missed, up to this boundary. CheckpointGap: a resume whose output is gone; a screen.
+	CheckpointFinal  byte = 1
+	CheckpointReplay byte = 2
+	CheckpointGap    byte = 4
 	// Channel 4 delivers a broadcast epoch key inside authenticated inner TLS.
 	// It does not advance the PTY output cursor.
 	TerminalBroadcastKey byte = 4

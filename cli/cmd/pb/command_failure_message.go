@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"net/http"
@@ -200,8 +201,6 @@ func commandFailureMessage(err error, failure commandFailure) string {
 		return owned.Error()
 	case *recordingReplayFailure:
 		return owned.Error()
-	case updateCompletionFailure:
-		return owned.Error()
 	case *hostruntimecmd.CommandFailure:
 		if owned.StillFinishing() {
 			return owned.Error()
@@ -303,6 +302,8 @@ func commandFailureMessage(err error, failure commandFailure) string {
 func typedCommandOwnerMessage(owner error, failure commandFailure) string {
 	const generic = "Paperboat could not finish the command. Check the current state before retrying; run `pb doctor` if this continues."
 	switch owner := owner.(type) {
+	case *adminclient.Refusal: // the service's or the escalation's own sentence
+		return owner.Error()
 	case usageError:
 		return owner.Error()
 	case unsupportedJSONOutputError:
@@ -332,8 +333,6 @@ func typedCommandOwnerMessage(owner error, failure commandFailure) string {
 		return message
 	case *recordingReplayFailure:
 		return owner.Error()
-	case updateCompletionFailure:
-		return owner.Error()
 	case *envHostRefreshFailure:
 		return owner.Error()
 	case *envCommandFailure:
@@ -345,14 +344,15 @@ func typedCommandOwnerMessage(owner error, failure commandFailure) string {
 		if owner.Code == "environment_unavailable" {
 			return "Managed environment variables could not be delivered on the target. Check ENV delivery and retry."
 		}
+		if message, refused := execRecordRefusalMessage(owner.Code); refused {
+			return message
+		}
 		if owner.Code == "terminal_session_limit_reached" || owner.Code == "exec_limit_reached" || localapi.Refusal(owner.Code) {
 			return owner.Message
 		}
 		return localAPIFailureMessage(owner.Code)
 	case *filetransfer.LimitError:
 		return transferLimitMessage(owner)
-	case updateOpenConnectionsRefusal:
-		return owner.message
 	case destinationStorageFullError, destinationFileTooLargeError, destinationBusyError, destinationGoneError:
 		return owner.Error()
 	case *TunnelCreateExistingError:

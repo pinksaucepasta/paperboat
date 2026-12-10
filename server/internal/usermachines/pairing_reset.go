@@ -6,7 +6,6 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -18,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 var (
@@ -150,11 +150,11 @@ func (s *Service) validatePairingReset(in PairingResetInput) (PairingResetInput,
 	in.Machines = slices.Clone(in.Machines)
 	slices.SortFunc(in.Machines, func(a, b ResetMachine) int { return strings.Compare(a.ID, b.ID) })
 	for i, m := range in.Machines {
-		key, err := base64.RawURLEncoding.Strict().DecodeString(m.PublicIdentityKey)
+		key, err := base64url.Decode(m.PublicIdentityKey)
 		if m.ID == "" || len(m.ID) > 256 || strings.TrimSpace(m.ID) != m.ID || strings.ContainsAny(m.ID, "\x00\r\n") || err != nil || len(key) != 32 || m.InstallationGeneration < 1 || i > 0 && in.Machines[i-1].ID == m.ID {
 			return PairingResetInput{}, ErrPairingResetInvalid
 		}
-		signature, err := base64.RawURLEncoding.Strict().DecodeString(m.IdentitySignature)
+		signature, err := base64url.Decode(m.IdentitySignature)
 		if err != nil || len(signature) != ed25519.SignatureSize {
 			return PairingResetInput{}, ErrPairingResetInvalid
 		}

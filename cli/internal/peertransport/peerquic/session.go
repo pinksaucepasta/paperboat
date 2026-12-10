@@ -42,10 +42,19 @@ type SessionConfig struct {
 	KeepAlivePeriod   time.Duration
 	MaxIdleTimeout    time.Duration
 	InitialPacketSize uint16
-	// HandshakeTimeout is how long a dial waits for the handshake to complete before it gives up (0: one second,
-	// the most any dial waits). A dial right after the peer restarted uses a short one: its first flight may meet
-	// an engine that is not answering yet, and the retry that follows succeeds in milliseconds.
+	// HandshakeTimeout is how long a dial waits in silence for the handshake before it gives up (0: one second). A
+	// dial right after the peer restarted uses a short one: its first flight may meet an engine that is not
+	// answering yet, and the retry that follows succeeds in milliseconds. A retry after a failed attempt waits until
+	// its context's deadline (native retryHandshake): the dial's context always bounds it.
 	HandshakeTimeout time.Duration
+}
+
+// dialHandshake is the dialing side's handshake silence bound: the configured one, else one second.
+func dialHandshake(c SessionConfig) time.Duration {
+	if c.HandshakeTimeout > 0 {
+		return c.HandshakeTimeout
+	}
+	return time.Second
 }
 
 func DevelopmentSessionConfig(class Class) SessionConfig {
@@ -89,7 +98,9 @@ func DialConfigured(ctx context.Context, iceConn net.Conn, tlsConfig *tls.Config
 	if err := validateClientTLS(tlsConfig); err != nil {
 		return nil, err
 	}
-	return dial(ctx, iceConn, tlsConfig, quicConfig(sessionConfig))
+	q := quicConfig(sessionConfig)
+	q.HandshakeIdleTimeout = dialHandshake(sessionConfig)
+	return dial(ctx, iceConn, tlsConfig, q)
 }
 
 // DialProbe creates a probe-only connection with automatic keepalives disabled
@@ -119,7 +130,7 @@ func dialPacket(ctx context.Context, packetConn net.PacketConn, remote net.Addr,
 	// ET ClientConnection.cpp:pollReconnect retries fresh sockets each second.
 	// quic-go connection.go:695 bounds silence only before handshake completion.
 	configured := quicConfig.Clone()
-	if configured.HandshakeIdleTimeout <= 0 || configured.HandshakeIdleTimeout > time.Second {
+	if configured.HandshakeIdleTimeout <= 0 {
 		configured.HandshakeIdleTimeout = time.Second
 	}
 	configured.Tracer = func(_ context.Context, _ bool, id quic.ConnectionID) qlogwriter.Trace {
@@ -225,6 +236,7 @@ func probeConfig(maximumIdle time.Duration) *quic.Config {
 	probeSession := DevelopmentSessionConfig(ClassInteractive)
 	probeSession.MaxIdleTimeout = maximumIdle
 	result := quicConfig(probeSession)
+	result.HandshakeIdleTimeout = dialHandshake(probeSession)
 	result.KeepAlivePeriod = 0
 	result.MaxIncomingStreams = 3
 	return result

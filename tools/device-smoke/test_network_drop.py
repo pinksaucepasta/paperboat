@@ -129,7 +129,7 @@ class UnitCut(unittest.TestCase):
         return calls
 
     def test_the_cut_takes_the_checks_cgroup_and_the_guard_with_the_units_and_proves_itself(self):
-        calls = self.held({network_drop.CLIENT_CGROUP, 'paperboat-machineguard.service'})
+        calls = self.held({network_drop.CLIENT_CGROUP, 'paperboatd.service'})
         block, failsafe = network_drop.cut(480)
         self.assertEqual('cut: sent=0 dropped=12', network_drop.release(block))
         self.assertIsNone(failsafe)  # a systemd timer on the machine, not a child of this process
@@ -210,13 +210,13 @@ class LocalHostCut(unittest.TestCase):
             for name in ('ssh', 'sudo'):
                 (root / name).chmod(0o755)
             env = dict(os.environ, PATH=directory + os.pathsep + os.environ['PATH'], OUT=directory,
-                       PB_CUT_ALSO='pbsmoke-client-1 system.slice/paperboat-machineguard.service')
+                       PB_CUT_ALSO='pbsmoke-client-1 system.slice/paperboatd.service')
             env.pop('PB_CUT_SUDO_FILE', None)
             result = subprocess.run([str(HERE / 'host_cut.sh'), 'local', '1000', 'add', 'all'], capture_output=True, text=True,
                                     env=env, timeout=30)
             self.assertEqual((0, ''), (result.returncode, result.stdout), result.stderr)
             args = (root / 'args').read_text()
-            self.assertIn('PB_CUT_ALSO=pbsmoke-client-1 system.slice/paperboat-machineguard.service', args.splitlines())
+            self.assertIn('PB_CUT_ALSO=pbsmoke-client-1 system.slice/paperboatd.service', args.splitlines())
             for host, bad in (('local', '../x'), ('local', 'a;reboot'), ('far', 'pbsmoke-client-1')):
                 refused = subprocess.run([str(HERE / 'host_cut.sh'), host, '1000', 'add', 'all'], capture_output=True, text=True,
                                          env=dict(env, PB_CUT_ALSO=bad), timeout=30)

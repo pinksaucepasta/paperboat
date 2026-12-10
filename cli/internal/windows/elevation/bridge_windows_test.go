@@ -101,7 +101,7 @@ func TestProtectedBridgeFilesUseCurrentUserACL(t *testing.T) {
 	if err := verifyProtectedDirectory(paths.directory, ownerSID); err != nil {
 		t.Fatalf("request directory ACL: %v", err)
 	}
-	request := Request{Schema: SchemaV1, RequestID: "request-test", OwnerSID: ownerSID, Operation: OperationOpenSSH, Action: ActionOpenSSHSetup, CancelPath: paths.cancel, CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Minute)}
+	request := Request{Schema: SchemaV1, RequestID: "request-test", OwnerSID: ownerSID, Operation: OperationRuntimeService, Action: ActionPurge, CancelPath: paths.cancel, CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Minute)}
 	if err := writeProtectedJSON(paths.request, request, ownerSID); err != nil {
 		t.Fatal(err)
 	}
@@ -177,8 +177,8 @@ func TestOpenBridgeHandlesPreventDirectoryRenameSwap(t *testing.T) {
 		Schema:     SchemaV1,
 		RequestID:  filepath.Base(paths.directory),
 		OwnerSID:   ownerSID,
-		Operation:  OperationOpenSSH,
-		Action:     ActionOpenSSHSetup,
+		Operation:  OperationRuntimeService,
+		Action:     ActionPurge,
 		CancelPath: paths.cancel,
 		CreatedAt:  time.Now().UTC(),
 		ExpiresAt:  time.Now().UTC().Add(time.Minute),
@@ -222,7 +222,7 @@ func TestOpenBridgeDirectoryChainRejectsReparseSwap(t *testing.T) {
 	}
 }
 
-func TestRunOpenSSHMapsUACCancellationToTypedError(t *testing.T) {
+func TestRunRuntimeServiceMapsUACCancellationToTypedError(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +239,7 @@ func TestRunOpenSSHMapsUACCancellationToTypedError(t *testing.T) {
 		shellExecuteExForRun = previous
 		isCurrentProcessElevatedForRun = previousElevated
 	}()
-	err = RunOpenSSH(context.Background(), executable, ActionOpenSSHSetup)
+	err = RunRuntimeService(context.Background(), executable, ActionPurge, nil)
 	if !errors.Is(err, ErrElevationDenied) {
 		t.Fatalf("error = %v, want ErrElevationDenied", err)
 	}
@@ -432,7 +432,7 @@ func TestBridgeRejectsHardLinkedResultPlaceholder(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanup()
-	request := Request{Schema: SchemaV1, RequestID: filepath.Base(paths.directory), OwnerSID: ownerSID, Operation: OperationOpenSSH, Action: ActionOpenSSHSetup, CancelPath: paths.cancel, CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Minute)}
+	request := Request{Schema: SchemaV1, RequestID: filepath.Base(paths.directory), OwnerSID: ownerSID, Operation: OperationRuntimeService, Action: ActionPurge, CancelPath: paths.cancel, CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Minute)}
 	if err := writeProtectedJSON(paths.request, request, ownerSID); err != nil {
 		t.Fatal(err)
 	}
@@ -456,7 +456,7 @@ func TestBridgeRejectsHardLinkedResultSwap(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanup()
-	request := Request{Schema: SchemaV1, RequestID: filepath.Base(paths.directory), OwnerSID: ownerSID, Operation: OperationOpenSSH, Action: ActionOpenSSHSetup, CancelPath: paths.cancel, CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Minute)}
+	request := Request{Schema: SchemaV1, RequestID: filepath.Base(paths.directory), OwnerSID: ownerSID, Operation: OperationRuntimeService, Action: ActionPurge, CancelPath: paths.cancel, CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Minute)}
 	if err := writeProtectedJSON(paths.request, request, ownerSID); err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +507,7 @@ func TestExecuteHonorsProtectedCancellationMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanup()
-	request := Request{Schema: SchemaV1, RequestID: "request-cancel", OwnerSID: ownerSID, Operation: OperationOpenSSH, Action: ActionOpenSSHSetup, CancelPath: paths.cancel, CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Minute)}
+	request := Request{Schema: SchemaV1, RequestID: "request-cancel", OwnerSID: ownerSID, Operation: OperationRuntimeService, Action: ActionPurge, CancelPath: paths.cancel, CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Minute)}
 	if err := writeProtectedJSON(paths.request, request, ownerSID); err != nil {
 		t.Fatal(err)
 	}
@@ -568,7 +568,7 @@ func TestExecutePreservesOperationFailureCode(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer cleanup()
-			request := Request{Schema: SchemaV1, RequestID: "request-failure", OwnerSID: ownerSID, Operation: OperationOpenSSH, Action: ActionOpenSSHSetup, CancelPath: paths.cancel, CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Minute)}
+			request := Request{Schema: SchemaV1, RequestID: "request-failure", OwnerSID: ownerSID, Operation: OperationRuntimeService, Action: ActionPurge, CancelPath: paths.cancel, CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Minute)}
 			if err := writeProtectedJSON(paths.request, request, ownerSID); err != nil {
 				t.Fatal(err)
 			}
@@ -693,7 +693,7 @@ func TestExecuteRejectsRequestNamingAnotherOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanup()
-	request := Request{Schema: SchemaV1, RequestID: "request-other-owner", OwnerSID: other, Operation: OperationOpenSSH, Action: ActionOpenSSHSetup, CancelPath: paths.cancel, CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Minute)}
+	request := Request{Schema: SchemaV1, RequestID: "request-other-owner", OwnerSID: other, Operation: OperationRuntimeService, Action: ActionPurge, CancelPath: paths.cancel, CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Minute)}
 	if err := writeProtectedJSON(paths.request, request, other); err != nil {
 		t.Fatal(err)
 	}

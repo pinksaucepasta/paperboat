@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/spf13/cobra"
 )
@@ -33,9 +32,7 @@ func unsafeCleanupPathTraversal(_ string, info os.FileInfo) (bool, error) {
 	return info.Mode()&os.ModeSymlink != 0, nil
 }
 
-func purgePlatformRuntime(command *cobra.Command) ([]string, error) {
-	return hostruntimecmd.ExecutePurge(command.Context(), command.InOrStdin(), command.OutOrStdout(), command.ErrOrStderr())
-}
+func purgePlatformRuntime(command *cobra.Command) ([]string, error) { return rootUninstall(command) }
 
 func platformUninstallHelperCommand() *cobra.Command {
 	return &cobra.Command{Use: "__complete-uninstall", Hidden: true, RunE: func(*cobra.Command, []string) error {

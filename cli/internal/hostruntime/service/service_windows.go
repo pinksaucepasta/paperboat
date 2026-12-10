@@ -56,8 +56,6 @@ func windowsServiceBaseNameForKind(kind string) string {
 	switch kind {
 	case CarrierKind:
 		return "PaperboatCarrier"
-	case SessionOwnerKind:
-		return "PaperboatSessionOwner"
 	case HostdKind:
 		return "PaperboatHostd"
 	case UpdaterKind:
@@ -78,14 +76,10 @@ func windowsServiceBaseNameForKind(kind string) string {
 func safeWindowsServiceKind(kind, instance string) bool {
 	if kind == CarrierKind {
 		// For a generational role the name suffix is its generation (WindowsCarrierName).
-		return validSessionOwnerGeneration(instance)
+		return validGeneration(instance)
 	}
 	if kind == HostdKind {
-		return validSessionOwnerGeneration(instance)
-	}
-	if kind == SessionOwnerKind {
-		_, _, valid := sessionOwnerNameParts("PaperboatSessionOwner-" + instance)
-		return valid
+		return validGeneration(instance)
 	}
 	if windowsServiceBaseNameForKind(kind) == "" {
 		return false
@@ -121,9 +115,6 @@ func windowsServiceNameFromDefinitionPath(path string) (string, error) {
 // accept arbitrary SCM names, even when they happen to live under the
 // Paperboat declaration directory.
 func windowsServiceBaseNameFromName(name string) string {
-	if _, _, valid := sessionOwnerNameParts(name); valid {
-		return "PaperboatSessionOwner"
-	}
 	for _, base := range []string{
 		"PaperboatCarrier", "PaperboatHostd", "PaperboatUpdated", "PaperboatHost",
 		"PaperboatRuntimeConfig", "PaperboatLocalDaemon", "PaperboatRuntime",
@@ -149,8 +140,6 @@ func windowsServiceKindForBaseName(base string) string {
 	switch base {
 	case "PaperboatCarrier":
 		return CarrierKind
-	case "PaperboatSessionOwner":
-		return SessionOwnerKind
 	case "PaperboatHostd":
 		return HostdKind
 	case "PaperboatUpdated":
@@ -271,7 +260,7 @@ func validateWindowsExecutable(path string, allowMissing bool) error {
 
 func renderWindowsService(config Config) ([]byte, error) {
 	name := windowsConfiguredServiceName(config)
-	if validateCarrierConfig(config) != nil || validateSessionOwnerConfig(config) != nil || name == "" || config.Kind != SessionOwnerKind && config.Kind != CarrierKind && config.Kind != HostdKind && !safeWindowsServiceKind(config.Kind, config.Instance) {
+	if validateCarrierConfig(config) != nil || validateGenerationConfig(config) != nil || name == "" || config.Kind != CarrierKind && config.Kind != HostdKind && !safeWindowsServiceKind(config.Kind, config.Instance) {
 		return nil, ErrInvalidDefinition
 	}
 	displayName, description := windowsServiceLabels(config.Kind)
@@ -281,7 +270,7 @@ func renderWindowsService(config Config) ([]byte, error) {
 		Arguments: append([]string(nil), config.Arguments...), Environment: copyEnvironment(config.Environment),
 		Account: config.User,
 	}
-	if config.Kind == HostdKind || config.Kind == UpdaterKind || config.Kind == DaemonKind || config.Kind == SessionOwnerKind || config.Kind == CarrierKind {
+	if config.Kind == HostdKind || config.Kind == UpdaterKind || config.Kind == DaemonKind || config.Kind == CarrierKind {
 		length, sum, err := installsource.Digest(config.Executable)
 		if err == nil {
 			if length > 256<<20 {
@@ -469,9 +458,6 @@ func windowsServiceConfigurationTrustedForTransition(config mgr.Config, definiti
 }
 
 func windowsServiceInstanceFromName(name string) string {
-	if instance, _, valid := sessionOwnerNameParts(name); valid {
-		return instance
-	}
 	if _, valid := windowsCarrierNameGeneration(name); valid {
 		return ""
 	}
@@ -489,7 +475,6 @@ func windowsServiceRoleArgument(name string) string {
 	base := windowsServiceBaseNameFromName(name)
 	return map[string]string{
 		"PaperboatCarrier":       "__runtime-carrier",
-		"PaperboatSessionOwner":  "__runtime-session-owner",
 		"PaperboatHostd":         "__runtime-hostd",
 		WindowsUpdaterName:       "__runtime-updated",
 		WindowsLocalDaemonName:   "__runtime-local-daemon",
@@ -628,7 +613,7 @@ func windowsServiceManagerConfig(definition windowsServiceDefinition) mgr.Config
 
 func windowsServiceUsesSID(name string) bool {
 	base := windowsServiceBaseNameFromName(name)
-	return base == "PaperboatCarrier" || base == "PaperboatSessionOwner" || base == "PaperboatHostd" || base == "PaperboatUpdated" || base == "PaperboatLocalDaemon" || base == "PaperboatRuntimeConfig"
+	return base == "PaperboatCarrier" || base == "PaperboatHostd" || base == "PaperboatUpdated" || base == "PaperboatLocalDaemon" || base == "PaperboatRuntimeConfig"
 }
 
 func configureWindowsServiceRecovery(service *mgr.Service, name string) error {
@@ -761,51 +746,7 @@ func (WindowsController) Apply(ctx context.Context, definitionPath string, upgra
 	// already registered and still completing its bounded startup. Querying the
 	// authoritative state avoids reporting a failed install when SCM transitions
 	// the same process to Running moments later.
-	// Only session owners: hostd and carrier generations are disabled after the replacement commits (KeepDisabled),
-	// since the install's readiness gates inspect them first.
-	if err := waitWindowsService(operationCtx, service, svc.Running); err != nil || existing {
-		return err
-	}
-	if _, _, owner := sessionOwnerNameParts(definition.Name); !owner {
-		return nil
-	}
-	return KeepWindowsGenerationDisabled(manager, service, definition.Name)
-}
-
-// KeepWindowsGenerationDisabled sets a just created and started generation service (<role>-<instance>-<generation>)
-// Disabled when another generation of the same role and instance is Disabled: the owner's choice outlives an update
-// (update matrix S10). It runs after the start because SCM refuses to start a Disabled service.
-func KeepWindowsGenerationDisabled(manager *mgr.Mgr, created *mgr.Service, name string) error {
-	parts := strings.Split(name, "-")
-	if len(parts) != 3 {
-		return nil
-	}
-	prefix := strings.ToLower(parts[0] + "-" + parts[1] + "-")
-	names, err := manager.ListServices()
-	if err != nil {
-		return err
-	}
-	for _, other := range names {
-		if !strings.HasPrefix(strings.ToLower(other), prefix) || strings.EqualFold(other, name) {
-			continue
-		}
-		sibling, err := manager.OpenService(other)
-		if err != nil {
-			continue
-		}
-		config, err := sibling.Config()
-		_ = sibling.Close()
-		if err != nil || config.StartType != mgr.StartDisabled {
-			continue
-		}
-		current, err := created.Config()
-		if err != nil {
-			return err
-		}
-		current.StartType = mgr.StartDisabled
-		return created.UpdateConfig(current)
-	}
-	return nil
+	return waitWindowsService(operationCtx, service, svc.Running)
 }
 
 func (WindowsController) Remove(ctx context.Context, definitionPath string) (resultErr error) {
@@ -1048,6 +989,7 @@ func stopWindowsService(ctx context.Context, service *mgr.Service) error {
 	}
 	operationCtx, cancel := context.WithTimeout(ctx, windowsServiceOperationTimeout)
 	defer cancel()
+	var refusal error
 	for {
 		status, err := service.Query()
 		if err != nil {
@@ -1057,11 +999,9 @@ func stopWindowsService(ctx context.Context, service *mgr.Service) error {
 			return nil
 		}
 		if status.State != svc.StopPending {
-			_, controlErr := service.Control(svc.Stop)
-			if controlErr != nil && !errors.Is(controlErr, windows.ERROR_SERVICE_NOT_ACTIVE) &&
-				!errors.Is(controlErr, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL) &&
-				!errors.Is(controlErr, windows.ERROR_SERVICE_REQUEST_TIMEOUT) {
-				return controlErr
+			// A service mid-transition refuses the stop: it is sent again on the next turn.
+			if _, refusal = service.Control(svc.Stop); refusal != nil && !WindowsStopRefusalIsTransient(refusal) {
+				return refusal
 			}
 		}
 		timer := time.NewTimer(100 * time.Millisecond)
@@ -1071,10 +1011,19 @@ func stopWindowsService(ctx context.Context, service *mgr.Service) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return operationCtx.Err()
+			// A refusal that outlasts the bound is SCM's real answer, not a transition (GO-4J).
+			return errors.Join(operationCtx.Err(), refusal)
 		case <-timer.C:
 		}
 	}
+}
+
+// WindowsStopRefusalIsTransient reports a Stop refusal the stop loops send again on their next turn: a service
+// mid-transition (start pending, controls not yet accepted) answers 1061, or 1052 ERROR_INVALID_SERVICE_CONTROL
+// (GO-4J, main b5d6167920); one that already stopped answers 1062.
+func WindowsStopRefusalIsTransient(err error) bool {
+	return errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) || errors.Is(err, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL) ||
+		errors.Is(err, windows.ERROR_SERVICE_REQUEST_TIMEOUT) || errors.Is(err, windows.ERROR_INVALID_SERVICE_CONTROL)
 }
 
 func waitWindowsService(ctx context.Context, service *mgr.Service, want svc.State) error {
@@ -1179,12 +1128,7 @@ func windowsServiceArgumentsMatch(name string, arguments []string) bool {
 	instance := windowsServiceInstanceFromName(name)
 	role := windowsServiceRoleArgument(name)
 	var want []string
-	if _, generation, valid := sessionOwnerNameParts(name); valid {
-		want = []string{"daemon", role, "--generation", generation}
-		if instance != "" {
-			want = append(want, "--instance", instance)
-		}
-	} else if generation, valid := windowsCarrierNameGeneration(name); valid {
+	if generation, valid := windowsCarrierNameGeneration(name); valid {
 		want = []string{"daemon", role, "--generation", generation}
 	} else if generation, valid := windowsHostdNameGeneration(name); valid {
 		want = []string{"daemon", role, "--generation", generation}

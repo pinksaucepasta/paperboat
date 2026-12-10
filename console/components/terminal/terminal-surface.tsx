@@ -66,6 +66,7 @@ export function TerminalSurface({
       data-terminal-reconnects={connection.reconnects}
       data-terminal-replays={connection.replays}
       data-terminal-resyncs={connection.resyncs}
+      data-terminal-gaps={connection.gaps}
       data-terminal-close={connection.lastClose || undefined}
     >
       <div className="relative min-h-0 flex-1 px-3 pt-2 pb-1">
@@ -274,7 +275,7 @@ export function TerminalSurface({
 }
 
 function uploadLabel(progress: NonNullable<TerminalConnection["upload"]["progress"]>): string {
-  if (progress.phase === "checking") return "Checking transfer limits"
+  if (progress.phase === "checking") return "Preparing upload"
   if (progress.phase === "hashing") return `Preparing file ${progress.fileNumber} of ${progress.fileCount}`
   if (progress.phase === "uploading") return `Uploading file ${progress.fileNumber} of ${progress.fileCount}`
   if (progress.phase === "finishing") return "Verifying on the machine"

@@ -6,8 +6,11 @@ import "context"
 
 func RunRuntimeService(context.Context, string, string, any) error { return ErrUnsupported }
 
-func RunOpenSSH(context.Context, string, string) error { return ErrUnsupported }
-
 func LaunchDetached(context.Context, string, []string) error { return ErrUnsupported }
 
 func IsCurrentProcessElevated() bool { return false }
+
+func IsParentProcessElevated() bool { return false }
+
+// RerunElevated is Windows only.
+func RerunElevated(context.Context, string, []string) (int, error) { return -1, ErrUnsupported }

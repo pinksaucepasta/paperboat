@@ -54,7 +54,7 @@ func TestCatalogRejectsAccountWritablePublicationRoot(t *testing.T) {
 	if err := os.Chmod(root, 0777); err != nil {
 		t.Fatal(err)
 	}
-	c := Catalog{Root: root, ConfigRoot: root, User: "test", Group: "test", Maximum: 2}
+	c := Catalog{Root: root, Maximum: 2}
 	if _, err := c.ReadAll(context.Background(), "u1"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("untrusted catalog root accepted: %v", err)
 	}

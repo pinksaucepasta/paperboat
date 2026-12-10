@@ -8,6 +8,7 @@ import (
 	"errors"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
 )
 
@@ -22,7 +23,7 @@ func FromAPI(values []api.E2EEKey) ([]endpointidentity.TrustedKey, error) {
 	}
 	decoded := make([]endpointidentity.TrustedKey, 0, len(values))
 	for _, value := range values {
-		public, err := base64.RawURLEncoding.Strict().DecodeString(value.PublicKey)
+		public, err := base64url.Decode(value.PublicKey)
 		if err != nil || len(public) != ed25519.PublicKeySize || base64.RawURLEncoding.EncodeToString(public) != value.PublicKey {
 			clear(public)
 			return nil, ErrInvalid
@@ -58,7 +59,7 @@ func Root(root api.E2EERoot) ([]endpointidentity.TrustedKey, error) {
 	// fields working; these fields are json:"-" and are never accepted on the
 	// wire. Production responses must provide trusted_keys.
 	if len(root.TrustedKeys) == 0 && root.PublicKey != "" {
-		public, err := base64.RawURLEncoding.Strict().DecodeString(root.PublicKey)
+		public, err := base64url.Decode(root.PublicKey)
 		if err != nil || len(public) != ed25519.PublicKeySize {
 			return nil, ErrInvalid
 		}

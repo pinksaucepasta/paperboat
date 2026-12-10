@@ -2,9 +2,12 @@
 
 ## Assets and trust boundaries
 
-- Paperboat access and refresh credentials are high-value assets. They remain in
-  the OS credential store, with owner-only `0600` files used automatically when
-  the credential service is unavailable on a headless system.
+- Paperboat access and refresh credentials are high-value assets. On Linux and
+  Windows they remain in the OS credential store, with owner-only `0600` files used
+  automatically when the credential service is unavailable on a headless system. On
+  macOS they are always owner-only `0600` files in a `0700` directory, never the
+  Keychain: the service that shares the sign-in is a system LaunchDaemon, which has
+  no login Keychain.
 - Machine codes are short-lived approval handles, not credentials. They are shown
   only in the terminal and browser URL; tokens are never placed in URLs.
 - The CLI treats environment descriptors, route URLs, machine paths, and server error
@@ -72,7 +75,7 @@ terminal output, preview bodies, SSH payloads, or file manifests/chunks in plain
 | Threat | CLI control | Residual owner |
 | --- | --- | --- |
 | Machine-code phishing or brute force | Server-authoritative expiry/interval; user sees the complete URL and short code; no token in output | Server/dashboard rate limits and approval UX |
-| Token theft or refresh replay | OS credential store, issuer-namespaced profiles, refresh rotation, durable revoke queue | Server session-family revocation |
+| Token theft or refresh replay | OS credential store (owner-only files on macOS), issuer-namespaced profiles, refresh rotation, durable revoke queue | Server session-family revocation |
 | Malicious route or descriptor | Scheme, issuer, environment, endpoint, scope, generation, and expiry validation; no raw VM/public-TCP fallback | Server route authorization and `paperboat-edge` enforcement |
 | Compromised relay or control plane | Authenticated registered signing keys and endpoint certificates, endpoint-authenticated QUIC handshakes, encrypted stream headers and records, replay/generation fencing | Traffic timing, endpoint addressing, ciphertext length, and authorized routing metadata remain observable |
 | Carrier downgrade | Authentication, authorization, certificate, protocol, revocation, and generation failures are terminal; only availability failures may select the next equally encrypted carrier | A network observer can block preferred carriers and force an allowed encrypted fallback |

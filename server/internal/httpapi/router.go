@@ -6,6 +6,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/health"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
+	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"log/slog"
 	"net"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
@@ -84,6 +86,7 @@ var ErrNotReady = errors.New("server is not ready")
 
 type Options struct {
 	Activity           *activity.Service
+	Flows              *flowlog.Reader
 	TeamIdentity       *teamidentity.Service
 	AuditStreams       *auditstream.Service
 	Recordings         *recordings.Service
@@ -157,6 +160,7 @@ type Options struct {
 	PeerIdentity             *peeridentity.Service
 	PeerNetwork              *peersessions.NetworkService
 	ResourceUsage            *resourceusage.Service
+	FlowLog                  *flowlog.Service
 	NativePrivateAccess      *nativeprivateaccess.Service
 	MachineServices          *machineservices.Service
 	MachineLatency           machineLatencyService
@@ -366,6 +370,10 @@ func NewRouter(opts Options) http.Handler {
 		if opts.MachineEvents != nil {
 			mux.Handle("POST "+MachineEventsPath, opts.MachineEvents)
 		}
+		if opts.Recipes != nil && opts.Enrollment != nil {
+			// Machine identity only (no bearer, no recipe session): the machine reads its own recipe.
+			mux.Handle("POST /v1/machine-recipe", machineRecipe(opts.Recipes, opts.Enrollment))
+		}
 
 		if opts.DiagnosticUploads == nil || opts.DeviceAuth == nil {
 			unavailable := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -397,12 +405,20 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("GET /v1/activity", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("account:read", activityGet(opts.Activity))))
 			mux.Handle("GET /v1/activity/export", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("account:read", activityExport(opts.Activity))))
 		}
+		if opts.Flows != nil {
+			mux.Handle("GET /v1/flows", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("account:read", flowsGet(opts.Flows))))
+			mux.Handle("GET /v1/flows/export", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("account:read", flowsExport(opts.Flows))))
+		}
 
 		if opts.TeamInbox != nil && opts.RuntimeIdentity != nil {
 			registerStoredMachineRoutes(mux, opts.RuntimeIdentity, opts.TeamInbox)
 		}
 		if opts.ResourceUsage != nil {
-			mux.HandleFunc("POST /v1/usage/native", resourceUsageNative(opts.RuntimeIdentity, opts.ResourceUsage))
+			limits := opts.Config.RateLimits
+			mux.HandleFunc("POST /v1/usage/native", resourceUsageNative(opts.RuntimeIdentity, opts.ResourceUsage, ratelimit.New(limits.MachineUsageUploadPerMinute, limits.MachineUsageUploadBurst, limits.MaxClients)))
+			if opts.FlowLog != nil {
+				mux.HandleFunc("POST "+nativeflow.Path, resourceUsageNativeFlows(opts.RuntimeIdentity, opts.FlowLog, ratelimit.New(limits.MachineUsageUploadPerMinute, limits.MachineUsageUploadBurst, limits.MaxClients)))
+			}
 			mux.HandleFunc("POST /v1/machines/{id}/audit-backlog", machineAuditBacklog(opts.RuntimeIdentity, opts.Machines))
 			mux.HandleFunc("POST /v1/machines/{id}/offline-terminal-sessions", machineOfflineTerminalSession(opts.RuntimeIdentity, opts.Machines))
 			if opts.Recordings != nil {
@@ -652,6 +668,7 @@ func NewRouter(opts Options) http.Handler {
 			}
 			mux.HandleFunc("POST /v1/machines/pairings", userMachinePairings(opts.Machines))
 			mux.HandleFunc("POST /v1/machines/pairings/reset", userMachinePairingReset(opts.Machines))
+			mux.HandleFunc("POST /v1/machines/pairings/owner", userMachinePairingOwner(opts.Machines, opts.MintKeys))
 			if opts.DeviceAuth != nil {
 				if opts.NativePrivateAccess != nil {
 					mux.Handle("POST /v1/native-private-access/grants", requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, nativePrivateGrant(opts.NativePrivateAccess)))))
@@ -766,7 +783,7 @@ func NewRouter(opts Options) http.Handler {
 		}
 		if opts.ManagedSSH != nil && opts.RuntimeIdentity != nil {
 			mux.HandleFunc("PUT /v1/machines/{machine_id}/ssh-host-keys", managedSSHHostKeysObserve(opts.ManagedSSH, opts.RuntimeIdentity))
-			mux.HandleFunc("POST /v1/machines/{machine_id}/ssh-user-cas", managedSSHUserCAs(opts.ManagedSSH, opts.RuntimeIdentity))
+			mux.HandleFunc("POST /v1/machines/{machine_id}/ssh-user-cas", managedSSHUserCAs(opts.ManagedSSH, opts.RuntimeIdentity, opts.MintKeys))
 		}
 		if opts.PeerIdentity != nil && opts.RuntimeIdentity != nil {
 			mux.HandleFunc("POST /v1/machine-peer-identity", machineEndpointRequest(opts.PeerIdentity, opts.RuntimeIdentity))

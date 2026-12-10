@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""F21-01 (Windows): the control plane is unreachable and a Windows machine keeps working. Staging only, never prod.
+"""F21-01 (Windows): the control plane is unreachable and a Windows machine keeps working. Never prod.
 
-Machines, all paired to the staging server (--server): win-stg-w is the Windows device (SMOKE_WINDOWS_SSH and
+Machines, all paired to --server: win-stg-w is the Windows device (SMOKE_WINDOWS_SSH and
 PB_SMOKE_WINDOWS_PB), win-stg-l and win-stg-r are containers on --host (tools/probe/canary-setup.sh). The cut is the one
 control_outage.py makes: the Windows machine's pb.exe gets a firewall block to the API addresses (the SSH that drives it is
-another program), the containers an iptables DROP to the API address and port; only the API port is cut because the staging relay
-(the path between the machines) answers on the same address; the shared staging server is never touched.
+another program), the containers an iptables DROP to the API address and port; only the API port is cut because the relay
+(the path between the machines) answers on the same address; the shared server is never touched.
 
   control_outage_windows.py drill  [--outage-seconds 660]   long execs both ways, cut, checks at 30 s / 5 min / end, restore, recovery
   control_outage_windows.py revoked                         after `revoke`: cut again; W still refuses R and L still reaches W
@@ -54,7 +54,7 @@ class Env:
         return c.in_ct(self.host, name, command, timeout)
 
     def win(self, *arguments, timeout=120):
-        # --server: the Windows CLI is signed in to the staging server only through its own flag
+        # --server: the Windows CLI is signed in to the --server value only through its own flag
         done = self.pb.run_remote(["--server", self.server, *arguments], timeout=timeout)
         return done.returncode, done.stdout + done.stderr
 
@@ -283,20 +283,15 @@ def write(res, stem, extra):
     return 0 if all(check["status"] == "PASS" for check in res.checks) else 1
 
 
-from dev_targets import get_setting
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("phase", choices=["drill", "revoke", "revoked"])
-    parser.add_argument("--host", default=get_setting("staging_host") or None)
-    parser.add_argument("--server", required=True, help="the staging API base URL the machines are paired to")
+    parser.add_argument("--host", required=True, help="the Docker host running the L and R containers")
+    parser.add_argument("--server", required=True, help="the API base URL the machines are paired to")
     parser.add_argument("--outage-seconds", type=int, default=660)
     parser.add_argument("--revoke-wait", type=int, default=180)
     parser.add_argument("--redact", action="append", default=[], help="host names to replace with example.test in the result")
     args = parser.parse_args()
-    if not args.host:
-        parser.error("configure staging_host in local development targets or pass --host")
     env = Env(args)
     sys.exit({"drill": drill, "revoke": revoke, "revoked": revoked}[args.phase](env, args))
 

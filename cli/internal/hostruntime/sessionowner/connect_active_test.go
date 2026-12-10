@@ -3,10 +3,7 @@ package sessionowner
 import (
 	"context"
 	"errors"
-	"net"
-	"os"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -54,37 +51,23 @@ func TestActiveOwnerOtherFailuresAreNotRetried(t *testing.T) {
 	}
 }
 
-// GO-R: at boot or mid-update the updater's control socket may not exist yet; hostd waits for it instead of
-// crash-looping, and a persistent absence fails with a message naming the updater.
-func TestActiveOwnerWaitsForAMissingUpdaterSocket(t *testing.T) {
-	oldWait, oldGrace, oldUpdater := waitOwner, activeOwnerGrace, updaterGrace
-	t.Cleanup(func() { waitOwner, activeOwnerGrace, updaterGrace = oldWait, oldGrace, oldUpdater })
-	activeOwnerGrace, updaterGrace = 10*time.Millisecond, 5*time.Second
-	started := false
+// A sessions process that cannot be started is started once (the start waits for it, bounded), and the error
+// names the step and what to do, keeps the start's own cause and still reads as an unavailable owner.
+func TestActiveOwnerThatCannotStartSaysWhatToDo(t *testing.T) {
+	oldWait, oldGrace := waitOwner, activeOwnerGrace
+	t.Cleanup(func() { waitOwner, activeOwnerGrace = oldWait, oldGrace })
+	activeOwnerGrace = 10 * time.Millisecond
 	waitOwner = func(ctx context.Context, d Descriptor) (*workloadbridge.Client, error) {
-		if !started {
-			<-ctx.Done()
-			return nil, errors.Join(ctx.Err(), session.ErrOwnerUnavailable)
-		}
-		return &workloadbridge.Client{}, nil
+		<-ctx.Done()
+		return nil, errors.Join(ctx.Err(), session.ErrOwnerUnavailable)
 	}
 	attempts := 0
-	missing := &net.OpError{Op: "dial", Net: "unix", Err: os.NewSyscallError("connect", syscall.ENOENT)}
-	start := func(context.Context, string) error {
-		attempts++
-		if attempts < 3 {
-			return missing
-		}
-		started = true
-		return nil
+	cause := errors.New("fork/exec /usr/local/libexec/paperboat/pb: no such file or directory")
+	_, err := connectActiveOwner(context.Background(), Descriptor{Generation: "g1"}, func(context.Context, string) error { attempts++; return cause })
+	if attempts != 1 || !errors.Is(err, ErrSessionsNotStarted) || !errors.Is(err, cause) || !errors.Is(err, session.ErrOwnerUnavailable) {
+		t.Fatalf("attempts=%d err=%v", attempts, err)
 	}
-	if client, err := connectActiveOwner(context.Background(), Descriptor{Generation: "g1"}, start); err != nil || client == nil || attempts != 3 {
-		t.Fatalf("client=%v err=%v attempts=%d", client, err, attempts)
-	}
-	updaterGrace = 0
-	started, attempts = false, 0
-	_, err := connectActiveOwner(context.Background(), Descriptor{Generation: "g1"}, func(context.Context, string) error { attempts++; return missing })
-	if err == nil || !strings.Contains(err.Error(), "updater was not running") || attempts != 1 {
-		t.Fatalf("persistent absence: err=%v attempts=%d", err, attempts)
+	if message := err.Error(); !strings.Contains(message, "pb service restart") || strings.Contains(message, "updater") {
+		t.Fatalf("message %q", message)
 	}
 }

@@ -48,15 +48,13 @@ func ownerCatalog(t testing.TB) (context.Context, *Connections, Descriptor, Desc
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalog := Catalog{Root: filepath.Join(root, "catalog"), ConfigRoot: root, User: "root", Group: "root", Maximum: 4, Runner: &absentOwnerRunner{}}
+	catalog := Catalog{Root: filepath.Join(root, "catalog"), Maximum: 4}
 	healthy := Descriptor{Schema: Schema, Generation: generation(1), Instance: "lock-test", Source: source, Executable: pin, RuntimeRoot: runtimeRoot, Endpoint: filepath.Join(root, "a.sock"), UID: 0, GID: os.Getgid(), Workspace: root, Shell: "/bin/sh"}
 	hung := healthy
 	hung.Generation, hung.Endpoint = generation(2), filepath.Join(root, "b.sock")
 	ctx, cancel := context.WithCancel(context.Background())
 	for _, d := range []Descriptor{healthy, hung} {
-		if err := catalog.Publish(ctx, d); err != nil {
-			t.Fatal(err)
-		}
+		publishForTest(t, catalog.Root, d)
 	}
 	listener, err := net.Listen("unix", hung.Endpoint)
 	if err != nil {

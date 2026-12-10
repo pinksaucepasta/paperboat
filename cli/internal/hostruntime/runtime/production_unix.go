@@ -23,7 +23,6 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -119,6 +118,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		return nil, err
 	}
 	issuer := strings.TrimRight(valueOrRuntime(environ("PAPERBOAT_CONTROL_ISSUER"), controlURL.String()), "/")
+	openControlAddresses(runtimeConfig.StateRoot)
 	transport, err := productionTransport(environ("PAPERBOAT_CONTROL_CA_FILE"), environ)
 	if err != nil {
 		return nil, err
@@ -165,10 +165,8 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	if err != nil {
 		return nil, err
 	}
-	machineID := environ("PAPERBOAT_MACHINE_ID")
-	if machineID == "" || machineID != identity.MachineID {
-		return nil, ErrProductionInvalid
-	}
+	// The enrolled identity is the one owner of the machine id; the registration below must agree with it.
+	machineID := identity.MachineID
 	identityStore, openErr := runtimeidentity.Open(runtimeidentity.Config{StateRoot: runtimeConfig.StateRoot})
 	if openErr != nil {
 		return nil, openErr
@@ -289,10 +287,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	var machineServiceObserver *runtimeObservationSender
 	{
 		runtimeEndpoint := controlURL.ResolveReference(&url.URL{Path: "/v1/runtime-observations"}).String()
-		scope := environ("PAPERBOAT_RUNTIME_SERVICE_SCOPE")
-		if scope != "system" && scope != "user" {
-			scope = "unknown"
-		}
+		scope := workerServiceScope()
 		capabilities := []string{"file_receive", "preview_launch", "terminal_host", "session_host", "keep_awake"}
 		// Presence must not queue behind the work-plane token source. Managed
 		// SSH, peer enrollment, and availability all share renewingTokens and a
@@ -307,10 +302,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		if observationTokensErr != nil {
 			return nil, observationTokensErr
 		}
-		updaterClient, updaterErr := newProductionUpdaterClient(environ)
-		if updaterErr != nil {
-			return nil, updaterErr
-		}
+		updaterClient := adminUpdateState{}
 		sender := &runtimeObservationSender{endpoint: runtimeEndpoint, tokens: observationTokens, proofs: enrollment.ProofSource{StateRoot: runtimeConfig.StateRoot}, operationID: operationID, environmentID: identity.EnvironmentID, machineID: machineID, reporterVersion: version, reporterSHA256: executableSHA256(), client: &http.Client{Transport: errorreport.TransportOperation(transport, controlURL.String(), "runtime_observation"), Timeout: 10 * time.Second, CheckRedirect: rejectRuntimePolicyRedirect}, availability: updateHealthAvailability{availabilityService, updaterClient}, receiptPath: filepath.Join(runtimeConfig.StateRoot, "runtime", "server-heartbeat.json"), machineServicesNoticePath: filepath.Join(runtimeConfig.StateRoot, "runtime", MachineServicesNoticeFile), installationGeneration: uint64(machineRegistration.InstallationGeneration), workerGeneration: bootState.Generation, osBootID: bootState.OSBootID, lazyBootID: lazyBootID, lazyStartedAt: lazyStartedAt, serviceScope: scope, transferPolicy: transferPolicy, capabilitiesController: capabilityController, capabilities: capabilities}
 		machineServiceObserver = sender
 		if runtimeLayers != nil {
@@ -372,7 +364,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	if err != nil {
 		return nil, err
 	}
-	managedSSHHost, managedSSHService, err := newProductionManagedSSH(controlURL.String(), transport, machineRegistration, identityStore.Registration, managedSSHIdentity, uint64(bootState.Generation), nativeWorkerEpoch, capabilityController, machineEvents.Subscribe(machineevents.TopicMachineAccess), SSHSessionAudit(offlineAudit))
+	managedSSHHost, managedSSHService, err := newProductionManagedSSH(controlURL.String(), transport, machineRegistration, identityStore.Registration, managedSSHIdentity, newManagedSSHCASets(cache, runtimeConfig.StateRoot), uint64(bootState.Generation), nativeWorkerEpoch, capabilityController, machineEvents.Subscribe(machineevents.TopicMachineAccess), SSHSessionAudit(offlineAudit))
 	if err != nil {
 		return nil, err
 	}
@@ -523,7 +515,7 @@ type managedSSHControlClient interface {
 	ManagedSSHUserCAs(context.Context, string, string, uint64, []byte) (clientapi.ManagedSSHUserCAs, error)
 }
 
-func initializeProductionManagedSSHUnix(ctx context.Context, host *managedssh.Host, controlURL string, transport http.RoundTripper, registration runtimeidentity.Registration, identitySource managedSSHIdentitySource, observationGeneration uint64, workerEpoch uint64, keyEvents *machineevents.Subscription) (Service, error) {
+func initializeProductionManagedSSHUnix(ctx context.Context, host *managedssh.Host, controlURL string, transport http.RoundTripper, registration runtimeidentity.Registration, identitySource managedSSHIdentitySource, caSets *managedSSHCASets, observationGeneration uint64, workerEpoch uint64, keyEvents *machineevents.Subscription) (Service, error) {
 	if registration.MachineID == "" || registration.InstallationGeneration < 1 || registration.SSHPort == 0 || registration.SSHUser == "" || identitySource == nil {
 		return nil, nil
 	}
@@ -555,7 +547,7 @@ func initializeProductionManagedSSHUnix(ctx context.Context, host *managedssh.Ho
 		return nil, errors.Join(ErrManagedSSHUnavailable, errors.New("managed SSH operating-system user identifier is invalid"), err)
 	}
 	reconciler := &managedSSHKeyReconciler{
-		host: host, client: client, identity: identitySource, registration: registration,
+		host: host, client: client, caSets: caSets, identity: identitySource, registration: registration,
 		workerGeneration: observationGeneration, publicKeys: publicKeys, readPublicKeys: readSSHHostPublicKeysUnix, watchHostKeys: watchSSHHostKeys,
 		home: account.HomeDir, ownerUID: uint32(uid), interval: 30 * time.Second, timeout: 10 * time.Second, events: keyEvents,
 	}
@@ -767,10 +759,9 @@ func waitEnvironmentBootstrap(ctx context.Context, interval time.Duration) bool 
 	}
 }
 
+// productionEnvironmentKeySource is Windows' ENV host key store (the login user's credential store); Linux and
+// macOS use the identity-wrapped portable store (productionEnvironmentKeySourceForState).
 func productionEnvironmentKeySource(registration runtimeidentity.Registration) environmentkey.Source {
-	if runtime.GOOS == "linux" {
-		return environmentkey.SystemdCredentialSource{Generation: uint64(registration.InstallationGeneration), MachineID: registration.MachineID}
-	}
 	return environmentkey.KeyringSource{Store: clientconfig.KeyringStore{}, MachineID: registration.MachineID, Generation: uint64(registration.InstallationGeneration), NotFound: func(err error) bool { return errors.Is(err, clientconfig.ErrSecretNotFound) }}
 }
 
@@ -981,6 +972,15 @@ func validatedControlURL(raw string) (*url.URL, error) {
 	parsed.Path = strings.TrimRight(parsed.Path, "/")
 	return parsed, nil
 }
+
+// openControlAddresses loads the control and edge addresses kept in the runtime state root (shared/dnscap) and
+// writes them back as they change. Only the runtime worker opens them: it dials the control plane and every edge.
+func openControlAddresses(stateRoot string) {
+	if filepath.IsAbs(stateRoot) {
+		dnsfile.Open(filepath.Join(stateRoot, "runtime", "control-addresses.json"))
+	}
+}
+
 func productionTransport(caPath string, environ func(string) string) (http.RoundTripper, error) {
 	if environ == nil {
 		return nil, ErrProductionInvalid
@@ -1011,9 +1011,6 @@ func productionTransport(caPath string, environ func(string) string) (http.Round
 	transportConfig.UserAgent = "paperboat/" + buildinfo.Version
 	transportConfig.TLSConfig = tlsConfig
 	transportConfig.CacheDNS = true
-	if stateRoot := environ("PAPERBOAT_RUNTIME_STATE_ROOT"); filepath.IsAbs(stateRoot) {
-		dnsfile.Open(filepath.Join(stateRoot, "runtime", "control-addresses.json"))
-	}
 	administrator := httptransport.ProxySnapshot{
 		HTTPProxy:  strings.TrimSpace(environ("PAPERBOAT_HTTP_PROXY")),
 		HTTPSProxy: strings.TrimSpace(environ("PAPERBOAT_HTTPS_PROXY")),
@@ -1057,4 +1054,13 @@ func safeProductionEnvironmentName(value string) bool {
 		}
 	}
 	return true
+}
+
+// workerServiceScope is the service the worker runs under: paperboatd as the machine service ("system"), or a
+// user-mode paperboatd (a container run with --user), which sets usermode.Env for every child ("user").
+func workerServiceScope() string {
+	if usermode.Enabled() {
+		return "user"
+	}
+	return "system"
 }

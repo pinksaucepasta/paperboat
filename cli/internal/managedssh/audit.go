@@ -42,6 +42,8 @@ const (
 	// Why a session was refused.
 	RefusedNoAccess = "no_access"
 	RefusedNotSetUp = "not_set_up"
+	// RefusedOwnerUntrusted is told to the client (audited as RefusedNotSetUp): no administrator trusted an account here.
+	RefusedOwnerUntrusted = "owner_untrusted"
 	// RefusedLoginNotAllowed is followed by ":" and the OS user the machine's Remote Login does not allow.
 	RefusedLoginNotAllowed = "login_not_allowed"
 
@@ -83,7 +85,7 @@ func (h *Host) Refused(ctx context.Context, stream io.Writer, generation uint64,
 
 // refuse sends the client wire (which may carry detail, such as the user) and audits the bare reason.
 func (h *Host) refuse(ctx context.Context, stream io.Writer, generation uint64, wire, reason string) {
-	streamauth.WriteSSHRefusal(stream, wire)
+	_ = streamauth.WriteSSHRefusal(stream, wire)
 	if h == nil || h.config.Audit == nil {
 		return
 	}

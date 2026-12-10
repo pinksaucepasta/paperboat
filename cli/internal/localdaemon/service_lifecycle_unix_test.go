@@ -5,14 +5,12 @@ package localdaemon
 import (
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	hostservice "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
-	"howett.net/plist"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
 type stoppedLaunchdRunner struct {
@@ -40,60 +38,6 @@ func (r *stoppedLaunchdRunner) Output(ctx context.Context, tool string, args ...
 		return "", err
 	}
 	return "job = {\nstate = running\npid = 123\n}", nil
-}
-
-func TestDarwinStoppedDeclarationCanStartWithoutReinstall(t *testing.T) {
-	runner := &stoppedLaunchdRunner{}
-	config := serviceConfig{Platform: "darwin", Root: shorttemp.Dir(t), Home: shorttemp.Dir(t), Executable: serviceExecutable(t), Username: "test", Group: "staff", UID: os.Geteuid(), Runner: runner}
-	installer, err := newServiceInstaller(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = installer.Install(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	definition, _ := serviceDefinition(config)
-	controller := definition.Controller.(hostservice.NativeLifecycleController)
-	if err = controller.Stop(t.Context(), installer.DefinitionPath()); err != nil {
-		t.Fatal(err)
-	}
-	before, err := os.ReadFile(installer.DefinitionPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if installed, err := darwinServiceInstalled(installer.DefinitionPath(), config.Executable, config.UID); err != nil || !installed {
-		t.Fatalf("stopped installation: %v %v", installed, err)
-	}
-	runner.calls = nil
-	if err = startUserService(t.Context(), controller, installer.DefinitionPath(), "darwin", config.Executable, config.UID); err != nil {
-		t.Fatal(err)
-	}
-	if !runner.registered || !strings.Contains(strings.Join(runner.calls, "\n"), "launchctl bootstrap system") {
-		t.Fatalf("did not bootstrap: %v", runner.calls)
-	}
-	after, _ := os.ReadFile(installer.DefinitionPath())
-	if string(after) != string(before) {
-		t.Fatal("start rewrote declaration")
-	}
-	var changed map[string]any
-	if _, err = plist.Unmarshal(before, &changed); err != nil {
-		t.Fatal(err)
-	}
-	changed["ProgramArguments"] = []string{filepath.Join(config.Home, "foreign"), "daemon"}
-	body, err := plist.Marshal(changed, plist.XMLFormat)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = os.WriteFile(installer.DefinitionPath(), body, 0600); err != nil {
-		t.Fatal(err)
-	}
-	runner.calls = nil
-	if err = startUserService(t.Context(), controller, installer.DefinitionPath(), "darwin", config.Executable, config.UID); err == nil {
-		t.Fatal("foreign executable accepted")
-	}
-	if len(runner.calls) != 0 {
-		t.Fatal("controller called before declaration validation")
-	}
 }
 
 func TestDarwinInstalledDeclarationRejectsUnsafeFiles(t *testing.T) {

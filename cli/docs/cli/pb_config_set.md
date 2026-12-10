@@ -10,7 +10,8 @@ ssh-target-port (1-65535, the port registered for this machine's managed SSH tar
 telemetry (on, off or default; on in release builds). Telemetry sends crash reports and anonymous
 failure counts (fixed failure codes per release and OS; never your email, machine names, paths,
 addresses or content) so failures are fixed without you reporting them. Off sends nothing, for this
-CLI and the daemon (after its next restart); local logs keep working and support is best-effort.
+CLI and the running daemon at once, without a restart (its other service processes within 30 s; they
+drop what they had queued, and turning it back on resumes); local logs keep working and support is best-effort.
 PB_TELEMETRY=0 (or the older PB_SENTRY_ENABLED=false) does the same for one process; the
 environment wins over the config (PB_TELEMETRY first). error-reporting is an alias of telemetry.
 pb status and pb doctor show the current choice. Check the effective value afterwards with pb config show; pb config unset

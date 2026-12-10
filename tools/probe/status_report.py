@@ -5,15 +5,15 @@ A vantage point checks its own internet first and again after any failure; if th
 so a broken probe host can never make a service look down. Config (JSON, path in STATUS_PROBE_CONFIG; never committed):
   url        the Worker's /api/probe endpoint        vantage   this host's name in status/config/components.json
   key_file   file holding the vantage's signing key  net_urls  two or more URLs that must answer for "my internet works"
-  checks     [{unit, kind: http|relay|tuf|tcp, url|host+port, expect?, redirect? (a 3xx is healthy), resolve_all? (every DNS address),
-              pin? (sha256//<base64 public key hash> for one check)}]
+  checks     [{unit, kind: http|relay|tuf|tcp|carrier_tunnel, url|host+port, expect?, redirect? (a 3xx is healthy), resolve_all? (every DNS address),
+              pin? (sha256//<base64 public key hash> for one check)}]; a carrier_tunnel url is the server-advertised tunnel URL, copied, never built
   nodes_url  the Worker's /api/probe/nodes: the managed edge and relay nodes to check (the server's inventory, relayed and signed like a report);
              edge_check_url  a public tunnel URL fetched through each edge node's address, edge_expect (optional) a string its body must hold
   relay_set_cmd  a shell command that prints this host's canary machine's relay file (the signed candidate set its daemon keeps); relay checks
              trust the key the SIGNED set names for that relay, the way clients do, so a certificate rotation follows the set, never this config  steps     {probe.sh step name: unit} for canary steps run on this host
 Used by canary.py (build host, with its steps) and status_run.py (database test host and staging).
 """
-import base64, hashlib, hmac, json, os, re, socket, ssl, subprocess, sys, time, urllib.request
+import base64, hashlib, hmac, ipaddress, json, os, re, socket, ssl, subprocess, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -100,6 +100,45 @@ def cert_valid_now(host, port, now=None):
     return when["notBefore"] <= t <= when["notAfter"]
 
 
+TUNNEL_PATH, TUNNEL_PROTOCOL = "/_paperboat/carrier-tunnel", "paperboat-carrier-tunnel-v1"  # shared/carriertunnel Path, Subprotocol
+_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+TUNNEL_URL = re.compile(rf"wss://({_LABEL}(?:\.{_LABEL})+)(?::443)?{TUNNEL_PATH}\?to=(edge|relay)")
+
+
+def parse_tunnel_url(raw):
+    """(host, target) of a carrier tunnel URL, as strict as the client's carriertunnel.ParseURL: wss, a lowercase DNS name (never an
+    address), port empty or 443, the exact path, a query of exactly to=edge|relay; anything else raises ValueError."""
+    m = TUNNEL_URL.fullmatch(raw) if isinstance(raw, str) and len(raw) <= 512 else None
+    if not m or len(m[1]) > 253 or not re.search(r"[a-z]", m[1].rsplit(".", 1)[1]):
+        raise ValueError("tunnel URL is not exactly wss://<host>/_paperboat/carrier-tunnel?to=<edge|relay>")
+    return m[1], m[2]
+
+
+def tunnel_answer(host, target, origin=False, context=None, address=None):
+    """The HTTP status of one tunnel upgrade at host:443, TLS verified under the public roots with SNI = host, the way clients dial it.
+    A 101 must echo the tunnel subprotocol and the accept key, else ValueError. The socket closes at once: nothing goes through."""
+    context = context or ssl.create_default_context()
+    context.set_alpn_protocols(["http/1.1"])
+    key = base64.b64encode(os.urandom(16)).decode()
+    request = (f"GET {TUNNEL_PATH}?to={target} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+               f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: {TUNNEL_PROTOCOL}\r\n"
+               + (f"Origin: https://{host}\r\n" if origin else "") + "User-Agent: paperboat-status-probe/1\r\n\r\n")
+    head = b""
+    with socket.create_connection(address or (host, 443), timeout=5) as raw, context.wrap_socket(raw, server_hostname=host) as tls:
+        tls.settimeout(CHECK_TIMEOUT)
+        tls.sendall(request.encode())
+        while b"\r\n\r\n" not in head and len(head) < 16384 and (chunk := tls.recv(4096)):
+            head += chunk
+    lines = head.split(b"\r\n\r\n", 1)[0].decode(errors="replace").split("\r\n")
+    words = lines[0].split()
+    status = int(words[1]) if len(words) > 1 and words[1].isdigit() else 0
+    fields = {k.strip().lower(): v.strip() for k, _, v in (line.partition(":") for line in lines[1:])}
+    accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+    if status == 101 and (fields.get("sec-websocket-protocol") != TUNNEL_PROTOCOL or fields.get("sec-websocket-accept") != accept):
+        raise ValueError("the tunnel upgrade did not answer with the tunnel subprotocol")
+    return status
+
+
 def one(check):
     """One check -> (ok, ms, error)."""
     kind, start = check["kind"], time.monotonic()
@@ -108,6 +147,19 @@ def one(check):
     try:
         if kind == "tcp":
             socket.create_connection((check["host"], int(check["port"])), timeout=5).close()
+            return True, round((time.monotonic() - start) * 1000), ""
+        if kind == "carrier_tunnel":  # the TLS-inspection fallback on the edge's 443: it upgrades a client and refuses any browser (Origin)
+            host, target = parse_tunnel_url(check["url"])
+            up, browser = tunnel_answer(host, target), tunnel_answer(host, target, origin=True)
+            if up != 101 or browser != 403:
+                return False, round((time.monotonic() - start) * 1000), f"tunnel answered {up}, with an Origin {browser}"
+            unknown = tunnel_answer(host, "unknown")
+            if unknown != 404:
+                return False, round((time.monotonic() - start) * 1000), f"unknown tunnel target answered {unknown}"
+            if check.get("also_relay"):
+                relay_up = tunnel_answer(host, "relay")
+                if relay_up != 101:
+                    return False, round((time.monotonic() - start) * 1000), f"relay tunnel answered {relay_up}"
             return True, round((time.monotonic() - start) * 1000), ""
         code, seconds, body = curl(check["url"], check.get("resolve"), check.get("pin"), kind == "relay")
         ms = round(seconds * 1000)
@@ -127,7 +179,12 @@ def one(check):
         # 2xx is a pass; a 3xx only for a check that says a redirect is the healthy answer (curl does not follow it)
         good = 200 <= code < (400 if check.get("redirect") else 300)
         ok = good and check.get("expect", "") in body
-        return ok, ms, "" if ok else f"status {code}" if not good else "unexpected content"
+        if not ok:
+            return False, ms, f"status {code}" if not good else "unexpected content"
+        if check.get("carrier_tunnel"):
+            t_ok, t_ms, t_err = one({"kind": "carrier_tunnel", **check["carrier_tunnel"]})
+            return t_ok, ms + t_ms, t_err
+        return True, ms, ""
     except (RuntimeError, OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         return False, round((time.monotonic() - start) * 1000), str(error)[:150]
 
@@ -187,15 +244,50 @@ def write_cache(path, nodes):
             pass
 
 
+def _is_ip(host):
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+def tunnel_host_for(node_host, runtime_base_domain):
+    """shared/carriertunnel.Host(first label of node_host, runtime_base_domain), or None if node_host is an IP or machine-*."""
+    domain = (runtime_base_domain or "").strip(".").lower()
+    if not domain or _is_ip(node_host):
+        return None
+    label = node_host.split(".", 1)[0].lower()
+    if not label or label.startswith("machine-"):
+        return None
+    host = f"{label}.{domain}"
+    try:
+        parse_tunnel_url(f"wss://{host}{TUNNEL_PATH}?to=edge")
+    except ValueError:
+        return None
+    return host
+
+
 def node_checks(nodes, cfg):
     """One check per managed node role, with the unit ids the Worker derives (status/lib/nodes.ts nodeUnitId): a relay's TLS port must
-    answer like a relay, an edge must serve the configured public tunnel when asked at that edge's address."""
+    answer like a relay, an edge must serve the configured public tunnel when asked at that edge's address (and its 443 carrier tunnel
+    when runtime_base_domain is configured)."""
     out = []
+    relay_ids = {n["id"] for n in nodes if n.get("role") == "relay"}
+    domain = cfg.get("runtime_base_domain")
     for n in nodes:
         if n["role"] == "relay":
             out.append({"unit": f"relay:{n['id']}", "kind": "relay", "url": f"https://{n['host']}:{n['tcp_port']}/"})
-        elif n["role"] == "edge" and cfg.get("edge_check_url"):
-            out.append({"unit": f"edge:{n['id']}", "kind": "http", "url": cfg["edge_check_url"], "connect_host": n["host"], "expect": cfg.get("edge_expect", "")})
+        elif n["role"] == "edge":
+            tunnel_host = tunnel_host_for(n["host"], domain)
+            tunnel = {"url": f"wss://{tunnel_host}{TUNNEL_PATH}?to=edge", "also_relay": n["id"] in relay_ids} if tunnel_host else None
+            if cfg.get("edge_check_url"):
+                check = {"unit": f"edge:{n['id']}", "kind": "http", "url": cfg["edge_check_url"], "connect_host": n["host"], "expect": cfg.get("edge_expect", "")}
+                if tunnel:
+                    check["carrier_tunnel"] = tunnel
+                out.append(check)
+            elif tunnel:
+                out.append({"unit": f"edge:{n['id']}", "kind": "carrier_tunnel", **tunnel})
     return out
 
 

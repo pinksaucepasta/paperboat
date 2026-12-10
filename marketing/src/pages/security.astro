@@ -30,13 +30,13 @@ const readers = [
   ["Files sent to an online machine", "Yes", "The two machines."],
   [
     "Files sent to an offline machine",
-    "Contents: yes. Name, size and hash: no",
-    "The two machines read the contents. The encrypted parts wait in your team's storage bucket. Our server keeps the file name, size and SHA-256 until delivery.",
+    "Yes",
+    "The two machines. The encrypted parts wait in your team's storage bucket. Our server sees only their approximate size and whether they were delivered.",
   ],
   ["Private access to ports", "Yes", "The two machines, including the trusted HTTPS names."],
   ["Terminals in the web console", "Yes", "Your browser and the machine. The encryption runs in the browser. Our edge carries opaque records."],
   [
-    "Terminal recordings",
+    "Recordings (terminals and exec)",
     "Yes",
     "The machine that recorded, and the browser of a viewer allowed to play them. The ciphertext sits in your team's own S3-compatible bucket. Our server never reads it.",
   ],
@@ -77,7 +77,7 @@ const crypto = [
     "Your vault keys live on your devices. Each machine gets values encrypted to its own X25519 key.",
   ],
   [
-    "Terminal recordings",
+    "Recordings (terminals and exec)",
     "One data key per recording. Segments are compressed and encrypted with AES-256-GCM. The data key is sealed with HPKE (X25519) to the team key.",
     "The data key never reaches our server. The recording is stored in your team's own S3-compatible bucket.",
   ],
@@ -97,7 +97,7 @@ const seen = [
   "Byte counts",
   "Audit events: who did what, when, from which IP, with what result",
   "Names of ENV variables, and who may receive them",
-  "For stored file transfers: file name, size and SHA-256",
+  "For stored file transfers: the approximate encrypted size and delivery state",
 ]
 
 const unseen = [
@@ -108,6 +108,7 @@ const unseen = [
   "ENV values, your vault password and your recovery code",
   "Any machine's private key",
   "Recording contents",
+  "Names, sizes and hashes of files sent to an offline machine",
   "Console inspector captures",
 ]
 
@@ -187,7 +188,7 @@ const faq = [
   },
   {
     q: "Does it work behind a company proxy or firewall?",
-    a: "Yes. Paperboat follows the operating system's proxy settings, including PAC auto-config files. It needs outbound HTTPS on port 443 to *.pprbt.dev, and uses UDP 443 when the network allows it. If your firewall inspects TLS, exclude *.pprbt.dev from inspection.",
+    a: "Yes. Paperboat follows the operating system's proxy settings, including PAC auto-config files. It needs outbound HTTPS on port 443 to *.pprbt.dev, and uses UDP 443 when the network allows it. Firewalls that inspect TLS work too: Paperboat connects through them on port 443 with the company's certificate, and its own end-to-end encryption stays intact inside.",
   },
   {
     q: "Can a teammate I removed still get in?",
@@ -303,8 +304,8 @@ const faq = [
             to our server.
           </p>
           <p>
-            They are stored in the OS credential store: the login Keychain on macOS, Secret Service (D-Bus) on Linux, and DPAPI-protected
-            files on Windows. Key files on disk are owner-only: mode 0600 with a single hard link on Unix, a protected DACL on Windows. Keys
+            The node and QUIC keys sit in owner-only files in Paperboat's state directory. The account-root seed is kept in the OS credential
+            store: Secret Service (D-Bus) on Linux when it is available, DPAPI-protected files on Windows, and owner-only files on macOS. Key files on disk are owner-only: mode 0600 with a single hard link on Unix, a protected DACL on Windows. Keys
             never appear in logs or diagnostic bundles.
           </p>
           <p>
@@ -399,8 +400,12 @@ const faq = [
             Client IP and user agent are length-bounded.
           </p>
           <p>
-            On the machine, the daemon runs as your user, not as root or SYSTEM, except during install and service registration. Its local
-            API socket sits in an owner-only directory and the peer UID is verified. On Windows the named pipe is restricted to the owner SID.
+            On the machine, Paperboat runs as one background service as root or SYSTEM, like Tailscale and NetBird. Terminals, commands, SSH,
+            file transfers and config writes run as the user who installed <code>pb</code>, so nothing reachable from the network runs as
+            root. Its local API has two sockets. The work socket sits in a directory only that user can open, and the service checks the
+            caller's kernel credentials. The admin socket checks the role of every request: admin actions need root, or SYSTEM or an
+            Administrator on Windows, and anyone else is refused. Windows pipes refuse a second server instance, and clients verify the
+            server's owner.
           </p>
           <p>
             Relays bound everything: per-connection and per-account bandwidth caps, per-IP connection limits before authentication, a 5
@@ -443,7 +448,7 @@ const faq = [
           </p>
           <p>
             Each update checks the signature, the SHA-256 of the binary, and that it is not older than the installed one. That is rollback
-            and freeze protection. If the new service does not start, the update rolls back automatically.
+            and freeze protection. The service replaces itself: open terminals survive, and connections drop for a few seconds. If the new service does not start, the update rolls back automatically.
           </p>
           <p>
             The first install through <code>install.sh</code> verifies an SSH signature (<code>ssh-keygen -Y verify</code> against an

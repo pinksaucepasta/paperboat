@@ -47,6 +47,10 @@ type FallbackCarrier struct {
 
 const preferredAttemptTimeout = 2 * time.Second
 
+// connectTimeout bounds a reconnect or a switch to the fallback: QUIC's attempt, then the WSS dial, which may end in
+// the carrier tunnel's own budget (tunnelTimeout).
+const connectTimeout = preferredAttemptTimeout + wssDialTimeout + tunnelTimeout
+
 func NewFallbackCarrier(preferred, fallback Carrier, recovery time.Duration) *FallbackCarrier {
 	if recovery <= 0 {
 		recovery = 5 * time.Second
@@ -306,7 +310,7 @@ func (c *FallbackCarrier) withRetry(run func(Carrier) error) error {
 	if a != c.preferred || errors.Is(e, ErrExpired) {
 		return e
 	}
-	ctx, cancel := context.WithTimeout(c.ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.ctx, connectTimeout)
 	defer cancel()
 	next, e := c.switchToFallback(ctx, a)
 	if e != nil {
@@ -357,7 +361,7 @@ func (c *FallbackCarrier) RecvDetail() (derp.ReceivedMessage, int, error) {
 			// child keeps it only for the grant it answered (refused), so a fresh grant gets through; a closed carrier
 			// answers ErrClosed. Returning the bare error instead left a Mac whose reconnect failed once during a
 			// control-plane cut with no carrier and nothing that dialed again until a restart (F21-01/F21-11 M).
-			ctx, cancel := context.WithTimeout(c.ctx, 5*time.Second)
+			ctx, cancel := context.WithTimeout(c.ctx, connectTimeout)
 			err := c.Connect(ctx)
 			cancel()
 			if err != nil {
@@ -385,7 +389,7 @@ func (c *FallbackCarrier) RecvDetail() (derp.ReceivedMessage, int, error) {
 		if a == c.fallback || errors.Is(e, ErrExpired) {
 			return nil, g, e
 		}
-		ctx, cancel := context.WithTimeout(c.ctx, 5*time.Second)
+		ctx, cancel := context.WithTimeout(c.ctx, connectTimeout)
 		_, switchErr := c.switchToFallback(ctx, a)
 		cancel()
 		if switchErr != nil {

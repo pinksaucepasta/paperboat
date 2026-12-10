@@ -38,7 +38,7 @@ func (s *Service) Export(ctx context.Context, account string, scope workspace.Sc
 	if scope.TeamID == "" {
 		return ErrExportNeedsTeam
 	}
-	ws := workspaceID(account, scope)
+	ws := WorkspaceID(account, scope)
 	// Each page re-checks membership, the audit.read permission and the retention class in its own transaction (the
 	// team lock is taken there, never while a download streams), so access ended mid-export ends the export.
 	// Pages of exportPageRows are read by cursor and written after the transaction ends: a slow client never pins a
@@ -116,7 +116,7 @@ func (e *encoder) event(ev Event) error {
 		if ev.Machine != nil {
 			machineID, machineName = ev.Machine.ID, ev.Machine.Name
 		}
-		return e.csv.Write(csvSafe([]string{ev.ID, ev.OccurredAt.UTC().Format(time.RFC3339Nano), ev.Workspace, ev.Action, ev.Result, ev.Reason,
+		return e.csv.Write(CSVSafe([]string{ev.ID, ev.OccurredAt.UTC().Format(time.RFC3339Nano), ev.Workspace, ev.Action, ev.Result, ev.Reason,
 			ev.Actor.Kind, ev.Actor.ID, ev.Actor.Email, ev.Actor.TokenID, ev.Actor.RecipeID, ev.Target.Kind, ev.Target.ID, ev.Target.Name,
 			machineID, machineName, ev.IP, ev.UserAgent, ev.RequestID, string(details)}))
 	}
@@ -145,11 +145,13 @@ func (e *encoder) close() error {
 	return err
 }
 
-// csvSafe stops spreadsheet formula injection: a cell starting with = + - @ or a tab is prefixed
-// with an apostrophe (OWASP CSV injection guidance).
-func csvSafe(cells []string) []string {
+// CSVSafe stops spreadsheet formula injection: a cell that starts with = + - @ or a tab or carriage return, or has
+// one of = + - @ after leading spaces, tabs or line breaks (spreadsheets skip them), is prefixed with an apostrophe
+// (OWASP CSV injection guidance).
+func CSVSafe(cells []string) []string {
 	for i, c := range cells {
-		if c != "" && strings.ContainsRune("=+-@\t\r", rune(c[0])) {
+		t := strings.TrimLeft(c, " \t\r\n")
+		if c != "" && (strings.ContainsRune("\t\r", rune(c[0])) || t != "" && strings.ContainsRune("=+-@", rune(t[0]))) {
 			cells[i] = "'" + c
 		}
 	}

@@ -30,7 +30,7 @@ async function Prefetched({ searchParams }: Pick<PageProps<"/">, "searchParams">
   const q = typeof params.q === "string" ? params.q : ""
   return (
     <ServerData state={state} workspace={workspace}>
-      <MachinesPage initial={{ q, page: Number(params.page) || 1 }} />
+      <MachinesPage initial={{ q, page: Number(params.page) || 1, tab: params.tab === "recipes" ? "recipes" : "direct" }} />
     </ServerData>
   )
 }

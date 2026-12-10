@@ -5,8 +5,10 @@ package localapi
 import (
 	"os"
 	"path/filepath"
-	"runtime"
-	"strconv"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
 type Paths struct {
@@ -16,66 +18,59 @@ type Paths struct {
 	LockPath    string
 }
 
-// DNSFile is where pb and the daemon keep verified addresses ("" without a home); it creates nothing.
+// DNSFile is where pb and the daemon keep verified addresses; it creates nothing. A root process has none: it must
+// not leave a root-owned file in the login user's state (B8).
 func DNSFile() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
+	if statedir.Privileged() {
 		return ""
 	}
-	root, err := userStateRoot(os.Getenv, home)
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(root, "dns.json")
+	paths := resolve(statedir.UserOverride)
+	return filepath.Join(paths.StateRoot, "dns.json")
 }
 
+// CurrentPaths is the work socket layout: the host child's local API state in statedir.RuntimeDir()/daemon and its
+// socket at statedir.WorkSocket() (a directory paperboatd creates for the login user). The directories are created
+// only by a process that is not root (the host child itself), or by a test binary with its own local root.
 func CurrentPaths(uid int) (Paths, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return Paths{}, err
-	}
-	environ := func(name string) string {
-		return os.Getenv(name)
-	}
-	return ResolvePaths(environ, home, uid)
+	return ResolvePaths(statedir.UserOverride, "", uid)
 }
 
-func ResolvePaths(environ func(string) string, home string, uid int) (Paths, error) {
-	if environ == nil || !filepath.IsAbs(home) || uid < 0 {
+// ResolvePaths is CurrentPaths with the environment given: PAPERBOAT_RUNTIME_STATE_ROOT (absolute) moves the whole
+// layout below it (state in <root>/daemon, socket in <root>/run), for tests and a login user's own tools. home is
+// no longer used: nothing of the local API lives in a home directory.
+func ResolvePaths(environ func(string) string, _ string, uid int) (Paths, error) {
+	if environ == nil || uid < 0 {
 		return Paths{}, ErrInvalidConfig
 	}
-	stateRoot, err := userStateRoot(environ, home)
-	if err != nil {
-		return Paths{}, err
-	}
-	if err := ensureOwnerDirectory(stateRoot, uid); err != nil {
-		return Paths{}, err
-	}
-	// The daemon is a system service that starts at boot, when no login session (XDG_RUNTIME_DIR, /run/user/<uid>,
-	// TMPDIR) exists: the socket lives in the protected state directory so daemon, GUI and SSH clients always agree.
-	runtimeRoot := filepath.Join(stateRoot, "run")
-	if err := ensureOwnerDirectory(runtimeRoot, uid); err != nil {
-		return Paths{}, err
-	}
-	result := Paths{StateRoot: stateRoot, RuntimeRoot: runtimeRoot, SocketPath: filepath.Join(runtimeRoot, "local-api.sock"), LockPath: filepath.Join(stateRoot, "daemon.lock")}
+	result := resolve(environ)
 	if len(result.SocketPath) > maxUnixSocketPath {
 		return Paths{}, ErrInvalidConfig
 	}
+	if os.Geteuid() == 0 && !usermode.Enabled() && localtestroot.Root() == "" {
+		return result, nil
+	}
+	if err := ensureOwnerDirectory(result.StateRoot, uid); err != nil {
+		return Paths{}, err
+	}
+	// Best effort: paperboatd made RunDir()/user for the login user; a test root is the caller's own.
+	_ = ensureOwnerDirectory(result.RuntimeRoot, uid)
 	return result, nil
 }
 
-func userStateRoot(environ func(string) string, home string) (string, error) {
-	if runtime.GOOS == "linux" {
-		if base := environ("XDG_STATE_HOME"); base != "" {
-			// A relative XDG_STATE_HOME is ignored, as the XDG spec says, and the default is used.
-			if filepath.IsAbs(base) {
-				return filepath.Join(filepath.Clean(base), "paperboat"), nil
-			}
-		}
-		return filepath.Join(home, ".local", "state", "paperboat"), nil
+func resolve(environ func(string) string) Paths {
+	if root := environ(helperRuntimeRootEnv); filepath.IsAbs(root) {
+		root = filepath.Clean(root)
+		state := filepath.Join(root, "daemon")
+		run := filepath.Join(root, "run")
+		return Paths{StateRoot: state, RuntimeRoot: run, SocketPath: filepath.Join(run, "pb.sock"), LockPath: filepath.Join(state, "daemon.lock")}
 	}
-	return filepath.Join(home, "Library", "Application Support", "Paperboat", "state"), nil
+	state := filepath.Join(statedir.RuntimeDir(), "daemon")
+	socket := statedir.WorkSocket()
+	return Paths{StateRoot: state, RuntimeRoot: filepath.Dir(socket), SocketPath: socket, LockPath: filepath.Join(state, "daemon.lock")}
 }
+
+// helperRuntimeRootEnv is hostruntime/config.RuntimeRootEnv (not imported: that package imports this one's users).
+const helperRuntimeRootEnv = "PAPERBOAT_RUNTIME_STATE_ROOT"
 
 func ensureOwnerDirectory(path string, uid int) error {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
@@ -99,22 +94,7 @@ func ensureOwnerDirectory(path string, uid int) error {
 	return nil
 }
 
-// RemovalCandidates lists every state and runtime root CurrentPaths may resolve for uid, without creating
-// any of them, so uninstall can find what to delete.
-func RemovalCandidates(uid int) []string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil
-	}
-	var paths []string
-	if stateRoot, err := userStateRoot(os.Getenv, home); err == nil {
-		paths = append(paths, stateRoot)
-	}
-	if runtime.GOOS == "linux" && uid != 0 {
-		if base := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(base) {
-			paths = append(paths, filepath.Join(filepath.Clean(base), "paperboat"))
-		}
-		paths = append(paths, filepath.Join("/run/user", strconv.Itoa(uid), "paperboat"))
-	}
-	return paths
+// RemovalCandidates lists the local API state root CurrentPaths resolves, without creating it.
+func RemovalCandidates(int) []string {
+	return []string{resolve(statedir.UserOverride).StateRoot}
 }

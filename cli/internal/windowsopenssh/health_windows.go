@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -66,15 +65,9 @@ func queryLoopbackService(name string) (ServiceRecord, error) {
 	record.Exists = true
 	record.ProcessID = status.ProcessId
 	record.PathName = configuration.BinaryPathName
+	record.StartName = configuration.ServiceStartName
 	if status.State == svc.Running {
 		record.State = "running"
 	}
 	return record, nil
-}
-
-func validLoopbackServiceCommand(config Config, result Result, command string) bool {
-	if strings.HasPrefix(config.ServiceName, ServiceName+"-") && validSSHGeneration(strings.TrimPrefix(config.ServiceName, ServiceName+"-")) {
-		return sameGenerationServiceCommand(command, config.ServiceName, config.ServiceExecutable)
-	}
-	return sameServiceCommand(command, config.ServiceExecutable)
 }

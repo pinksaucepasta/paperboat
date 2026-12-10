@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"unsafe"
 
@@ -79,6 +80,20 @@ func DialCurrentUser(ctx context.Context, path string) (net.Conn, error) {
 	})
 }
 
+// DialOwnedBy connects at identification impersonation level and rejects a pipe not created by ownerSID, or one
+// whose DACL lets anyone but that account, SYSTEM or Administrators serve it. An elevated caller uses it for the
+// login user's work pipe, with ownerSID from the root-only install record, so a pipe another account created first
+// never receives a request.
+func DialOwnedBy(ctx context.Context, path, ownerSID string) (net.Conn, error) {
+	owner, err := windows.StringToSid(ownerSID)
+	if err != nil || owner == nil || !owner.IsValid() {
+		return nil, pipeAuthFailure{message: "named pipe owner is not a valid account", cause: err}
+	}
+	return dialChecked(ctx, path, func(descriptor *windows.SECURITY_DESCRIPTOR) error {
+		return CheckOwnedBy(descriptor, owner.String())
+	})
+}
+
 // DialSystemOwner permits only LocalSystem to probe a specifically bound user
 // pipe. It still authenticates the connected object before exchanging bytes.
 func DialSystemOwner(ctx context.Context, path, ownerSID string) (net.Conn, error) {
@@ -93,6 +108,79 @@ func DialSystemOwner(ctx context.Context, path, ownerSID string) (net.Conn, erro
 	return dialChecked(ctx, path, func(descriptor *windows.SECURITY_DESCRIPTOR) error {
 		return CheckOwnedBy(descriptor, owner.String())
 	})
+}
+
+// DialServedBy is DialOwnedBy plus a check of the serving process: its token user must be ownerSID too. paperboatd
+// (LocalSystem) uses it for the login user's work pipe with ownerSID from the root-only install record, so only the
+// host child it started as that user receives its requests. LocalSystem may query any process; an administrator
+// terminal uses DialOwnedBy.
+func DialServedBy(ctx context.Context, path, ownerSID string) (net.Conn, error) {
+	conn, err := DialOwnedBy(ctx, path, ownerSID)
+	if err != nil {
+		return nil, err
+	}
+	server, err := serverProcessUser(conn)
+	if err == nil && server != ownerSID {
+		err = fmt.Errorf("the named pipe is served by %s, not by %s", server, ownerSID)
+	}
+	if err != nil {
+		return nil, pipeAuthFailure{message: "refusing named pipe not served by the expected account", cause: errors.Join(err, conn.Close())}
+	}
+	return conn, nil
+}
+
+// serverProcessUser is the token user of the process serving the pipe conn is connected to. A server below medium
+// integrity (a sandboxed, low or AppContainer process of the same user squatting the name) is refused.
+var serverProcessUser = func(conn net.Conn) (string, error) {
+	handle, ok := conn.(interface{ Fd() uintptr })
+	if !ok {
+		return "", errors.New("named pipe connection has no Windows handle")
+	}
+	var pid uint32
+	if err := windows.GetNamedPipeServerProcessId(windows.Handle(handle.Fd()), &pid); err != nil || pid == 0 {
+		return "", fmt.Errorf("find the named pipe's server process: %w", err)
+	}
+	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return "", fmt.Errorf("open the named pipe's server process: %w", err)
+	}
+	defer windows.CloseHandle(process)
+	var token windows.Token
+	if err := windows.OpenProcessToken(process, windows.TOKEN_QUERY, &token); err != nil {
+		return "", fmt.Errorf("read the named pipe server's account: %w", err)
+	}
+	defer token.Close()
+	user, err := token.GetTokenUser()
+	if err != nil || user == nil || user.User.Sid == nil {
+		return "", fmt.Errorf("read the named pipe server's account: %w", err)
+	}
+	var size uint32
+	_ = windows.GetTokenInformation(token, windows.TokenIntegrityLevel, nil, 0, &size)
+	if size < uint32(unsafe.Sizeof(windows.Tokenmandatorylabel{})) {
+		return "", errors.New("read the named pipe server's integrity level")
+	}
+	label := make([]byte, size)
+	if err := windows.GetTokenInformation(token, windows.TokenIntegrityLevel, &label[0], size, &size); err != nil {
+		return "", fmt.Errorf("read the named pipe server's integrity level: %w", err)
+	}
+	if !mediumOrAbove((*windows.Tokenmandatorylabel)(unsafe.Pointer(&label[0]))) {
+		return "", errors.New("the named pipe server runs below medium integrity")
+	}
+	return user.User.Sid.String(), nil
+}
+
+// mediumOrAbove: the integrity label (S-1-16-<RID>) has a RID of at least SECURITY_MANDATORY_MEDIUM_RID. Read from
+// the SID's string form: SID.SubAuthority* return pointers into Go memory from a syscall, which -race's checkptr
+// rejects as a fatal error.
+func mediumOrAbove(label *windows.Tokenmandatorylabel) bool {
+	const mediumRID = 0x2000
+	sid := label.Label.Sid
+	if sid == nil || !sid.IsValid() {
+		return false
+	}
+	rid, ok := strings.CutPrefix(sid.String(), "S-1-16-")
+	value, err := strconv.ParseUint(rid, 10, 32)
+	return ok && err == nil && value >= mediumRID
 }
 
 func dialChecked(ctx context.Context, path string, check func(*windows.SECURITY_DESCRIPTOR) error) (net.Conn, error) {

@@ -6,13 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 )
 
@@ -41,8 +41,7 @@ func cleanupCanonicalAddress(ctx context.Context, address string) error {
 	return cleanupUnusedAddress(ctx, path)
 }
 
-// CleanupUnusedAddresses includes Linux's finite default fallback locations
-// because the socket's removal can already have changed DefaultAddress.
+// CleanupUnusedAddresses removes the canonical socket's leftovers once the daemon has stopped.
 func CleanupUnusedAddresses(ctx context.Context) error {
 	addresses, err := cleanupAddresses()
 	if err != nil {
@@ -67,18 +66,11 @@ func CleanupUnusedAddresses(ctx context.Context) error {
 }
 
 func cleanupAddresses() ([]string, error) {
-	if runtime.GOOS == "darwin" {
-		paths, err := localapi.CurrentPaths(os.Geteuid())
-		if err != nil {
-			return nil, err
-		}
-		return []string{filepath.Join(paths.RuntimeRoot, "daemon.sock")}, nil
+	address := canonicalSocketAddress()
+	if address == "" {
+		return nil, errors.New("daemon socket location is not available")
 	}
-	allowed := []string{filepath.Join("/run/user", fmt.Sprint(os.Geteuid()), "paperboat", "daemon.sock"), filepath.Join(os.TempDir(), fmt.Sprintf("paperboat-%d", os.Geteuid()), "daemon.sock")}
-	if xdg := os.Getenv("XDG_RUNTIME_DIR"); xdg != "" {
-		allowed = append(allowed, filepath.Join(xdg, "paperboat", "daemon.sock"))
-	}
-	return allowed, nil
+	return []string{address}, nil
 }
 
 func cleanupUnusedAddress(ctx context.Context, path string) (resultErr error) {
@@ -102,17 +94,21 @@ func cleanupUnusedAddress(ctx context.Context, path string) (resultErr error) {
 	}
 	// Root's home on macOS is below /var, a root-owned link: CheckAncestors follows it and checks its target too.
 	if err := ownerpath.CheckAncestors(dir, os.Geteuid()); err != nil {
-		return errors.Join(errors.New("untrusted daemon cleanup ancestor"), err)
-	}
-	if _, err := os.Lstat(path); err == nil {
-		return errors.New("daemon socket still present")
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		// TMPDIR below a directory other accounts can change (a harness's 0777 work dir): a swapped path could lead
+		// elsewhere, so nothing there is removed, but the daemon's stop is what this step proves, and a stopped daemon
+		// must not fail the reset or uninstall and keep the old credentials (P-10). A socket that answers still does.
+		return refuseAnsweringSocket(path)
 	}
 	lockPath := path + ".lock"
 	fd, err := syscall.Open(lockPath, syscall.O_RDWR|syscall.O_NOFOLLOW|syscall.O_CLOEXEC|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, os.ErrNotExist) {
-		return removeEmptyRuntimeDirectory(dir)
+		if _, statErr := os.Lstat(path); errors.Is(statErr, os.ErrNotExist) {
+			return removeEmptyRuntimeDirectory(dir)
+		}
+		// A socket without its lock: open the lock as Listen does (create, never exclusive), so a daemon starting now
+		// and this cleanup exclude each other and the stale-socket removal below never unlinks a socket that daemon
+		// just bound. The lock is removed only while held; a refused cleanup may leave it, which blocks no daemon.
+		fd, err = syscall.Open(lockPath, syscall.O_CREAT|syscall.O_RDWR|syscall.O_NOFOLLOW|syscall.O_CLOEXEC|syscall.O_NONBLOCK, 0600)
 	}
 	if err != nil {
 		return err
@@ -141,10 +137,56 @@ func cleanupUnusedAddress(ctx context.Context, path string) (resultErr error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// With the lock held no daemon serves this socket (Listen takes the lock first): what is left is a killed
+	// daemon's file, which Listen would replace too.
+	if err := removeStaleSocket(path); err != nil {
+		return err
+	}
 	if err := os.Remove(lockPath); err != nil {
 		return err
 	}
 	return removeEmptyRuntimeDirectory(dir)
+}
+
+// refuseAnsweringSocket fails only when a daemon still answers on path; it changes nothing.
+func refuseAnsweringSocket(path string) error {
+	conn, err := net.DialTimeout("unix", path, 200*time.Millisecond)
+	if err != nil {
+		return nil
+	}
+	_ = conn.Close()
+	return errors.New("daemon socket still present")
+}
+
+// removeStaleSocket removes a daemon socket nobody answers on, as Listen does before it binds: a daemon that was
+// killed (SIGKILL, a container stop) never unlinks it, and its stop was what the cleanup waited for (P-01, P-10).
+// A socket that answers is a running daemon; a path that is not a socket is never removed.
+func removeStaleSocket(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSocket == 0 {
+		return errors.New("daemon socket path is not a socket")
+	}
+	conn, dialErr := net.DialTimeout("unix", path, 200*time.Millisecond)
+	if dialErr == nil {
+		_ = conn.Close()
+		return errors.New("daemon socket still present")
+	}
+	if errors.Is(dialErr, os.ErrNotExist) {
+		return nil // the stopping daemon unlinked it after the Lstat
+	}
+	if !errors.Is(dialErr, syscall.ECONNREFUSED) {
+		return fmt.Errorf("daemon socket still present: %w", dialErr)
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func removeEmptyRuntimeDirectory(dir string) error {

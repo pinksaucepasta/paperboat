@@ -14,7 +14,7 @@ func (e *Execution) Snapshot() Snapshot {
 }
 
 func (e *Execution) snapshotLocked() Snapshot {
-	value := Snapshot{OperationID: e.request.OperationID, State: e.state, StartedAt: e.startedAt, ErrorCode: e.errorCode, NextSequence: e.next}
+	value := Snapshot{OperationID: e.request.OperationID, State: e.state, StartedAt: e.startedAt, ErrorCode: e.errorCode, NextSequence: e.next, Recording: e.recordingState()}
 	if e.result != nil {
 		result := *e.result
 		value.Result = &result

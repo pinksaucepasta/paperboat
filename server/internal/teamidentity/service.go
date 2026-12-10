@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
@@ -31,6 +32,8 @@ var (
 	ErrNeedsSCIMAddon    = errors.New("directory sync needs the SCIM add-on")
 	ErrNotReady          = errors.New("connect an identity provider and verify a domain before requiring SSO")
 	ErrExemptLimit       = errors.New("too many SSO-exempt members")
+	// ErrOrganizationTaken: the provider returned an organization another team is linked to.
+	ErrOrganizationTaken = errors.New("the SSO organization for this team is linked to another team")
 )
 
 // ReviewRequired is returned when turning on Require SSO would lock members out; the caller
@@ -257,13 +260,36 @@ func (s *Service) PortalLink(ctx context.Context, account, team, intent string) 
 		if err != nil {
 			return "", err
 		}
-		if _, err = s.db.SQL().ExecContext(ctx, `UPDATE paperboat.teams SET workos_organization_id=coalesce(workos_organization_id,$2) WHERE team_id=$1`, team, org); err != nil {
-			return "", err
+		// CreateOrganization may return an existing organization (same external id). Never link an
+		// organization that another team holds, deleted teams included, nor link a team deleted meanwhile.
+		err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			if err := teams.LockFor(ctx, tx, team); err != nil {
+				return err
+			}
+			var holder string
+			err := tx.QueryRow(ctx, `SELECT team_id FROM teams WHERE workos_organization_id=$1 AND team_id<>$2 LIMIT 1`, org, team).Scan(&holder)
+			if err == nil {
+				return ErrOrganizationTaken
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			tag, err := tx.Exec(ctx, `UPDATE teams SET workos_organization_id=coalesce(workos_organization_id,$2) WHERE team_id=$1 AND deleted_at IS NULL`, team, org)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return ErrNotFound
+			}
+			if _, err = tx.Exec(ctx, `INSERT INTO team_identity_state(team_id) VALUES($1) ON CONFLICT DO NOTHING`, team); err != nil {
+				return err
+			}
+			return tx.QueryRow(ctx, `SELECT workos_organization_id FROM teams WHERE team_id=$1`, team).Scan(&t.organization)
+		})
+		if isUniqueViolation(err) { // another team linked it between the check and the update
+			return "", ErrOrganizationTaken
 		}
-		if _, err = s.db.SQL().ExecContext(ctx, `INSERT INTO paperboat.team_identity_state(team_id) VALUES($1) ON CONFLICT DO NOTHING`, team); err != nil {
-			return "", err
-		}
-		if err = s.db.SQL().QueryRowContext(ctx, `SELECT workos_organization_id FROM paperboat.teams WHERE team_id=$1`, team).Scan(&t.organization); err != nil {
+		if err != nil {
 			return "", err
 		}
 	}
@@ -432,14 +458,25 @@ func (s *Service) UpdateDirectory(ctx context.Context, account, team string, in 
 			if len(group) == 0 || len(group) > 128 {
 				return ErrInvalid
 			}
+			if role != "" && !teams.AssignableRole(role) {
+				return ErrInvalid
+			}
+			// Each mapping that changes is its own audit event (group and the role it now gives, "" for none), so the
+			// activity log says who changed which group's role; directory_settings alone named only mapped_only.
+			var previous string
+			if err := tx.QueryRow(ctx, `SELECT role FROM team_directory_group_roles WHERE team_id=$1 AND group_id=$2`, team, group).Scan(&previous); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if previous != role {
+				if err := teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory_group_role", map[string]any{"group_id": group, "role": role}); err != nil {
+					return err
+				}
+			}
 			if role == "" {
 				if _, err = tx.Exec(ctx, `DELETE FROM team_directory_group_roles WHERE team_id=$1 AND group_id=$2`, team, group); err != nil {
 					return err
 				}
 				continue
-			}
-			if !teams.AssignableRole(role) {
-				return ErrInvalid
 			}
 			if _, err = tx.Exec(ctx, `INSERT INTO team_directory_group_roles(team_id,group_id,role) VALUES($1,$2,$3) ON CONFLICT(team_id,group_id) DO UPDATE SET role=EXCLUDED.role`, team, group, role); err != nil {
 				return err
@@ -463,4 +500,9 @@ func (s *Service) record(ctx context.Context, account, team, action string, meta
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, action, metadata)
 	})
+}
+
+func isUniqueViolation(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "23505"
 }

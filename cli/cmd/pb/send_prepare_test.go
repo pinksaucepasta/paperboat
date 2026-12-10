@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 )
 
@@ -21,7 +22,7 @@ import (
 // backend, mirroring the other send tests.
 func prepareTestRegistration(t *testing.T, backendURL string) {
 	t.Helper()
-	state, err := identity.Open(identity.Config{StateRoot: os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT")})
+	state, err := identity.Open(identity.Config{StateRoot: helperconfig.RuntimeRoot()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,6 +46,10 @@ func TestSendPrepareOfflineWaitsOutTheGraceAndRefuses(t *testing.T) {
 		reached = append(reached, request.Method+" "+request.URL.Path)
 		if request.Method == http.MethodGet && request.URL.Path == "/v1/machines" {
 			writeAPIData(t, writer, api.UserMachinePage{Items: []api.UserMachine{{ID: "machine_destination", EnvironmentID: "environment_destination", Alias: "offline-host", State: "ready", Online: true, Platform: "linux", InstallationGeneration: 1, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true, Observed: true}}}}, Pagination: api.Pagination{Limit: 200, Total: 1}})
+			return
+		}
+		if request.Method == http.MethodGet && request.URL.Path == "/v1/team-inbox/send-mode" {
+			writeAPIData(t, writer, map[string]bool{"stored": false})
 			return
 		}
 		if request.Method == http.MethodPost && request.URL.Path == "/v1/sends/prepare" {
@@ -91,7 +96,7 @@ func TestSendPrepareOfflineWaitsOutTheGraceAndRefuses(t *testing.T) {
 		t.Fatalf("prepare calls=%d, want the offline retry", prepares.Load())
 	}
 	for _, path := range reached {
-		if path != "POST /v1/sends/prepare" && path != "GET /v1/machines" {
+		if path != "POST /v1/sends/prepare" && path != "GET /v1/machines" && path != "GET /v1/team-inbox/send-mode" {
 			t.Fatalf("offline send reached %s", path)
 		}
 	}
@@ -110,6 +115,8 @@ func TestSendPreparePendingPollsThenFetchesTheDescriptor(t *testing.T) {
 		switch request.Method + " " + request.URL.Path {
 		case "GET /v1/machines":
 			writeAPIData(t, writer, api.UserMachinePage{Items: []api.UserMachine{{ID: "machine_destination", EnvironmentID: "environment_destination", Alias: "destination", State: "ready", Online: true, Platform: "linux", InstallationGeneration: 1, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true, Observed: true}}}}, Pagination: api.Pagination{Limit: 200, Total: 1}})
+		case "GET /v1/team-inbox/send-mode":
+			writeAPIData(t, writer, map[string]bool{"stored": false})
 		case "POST /v1/sends/prepare":
 			writeAPIData(t, writer, api.SendPrepareResponse{Request: api.TeamInboxRequest{RequestID: "request_pending", Status: "pending"}, FileTransferMode: "automatic"})
 		case "GET /v1/team-inbox/requests/request_pending":
@@ -177,7 +184,7 @@ func TestSendPreparePendingPollsThenFetchesTheDescriptor(t *testing.T) {
 	}
 	for _, path := range reached {
 		switch path {
-		case "GET /v1/machines", "POST /v1/sends/prepare", "GET /v1/me/preferences", "GET /v1/team-inbox/requests/request_pending", "POST /v1/machines/machine_destination/file-transfer-descriptor", "POST /v1/file-transfer-sessions/release":
+		case "GET /v1/machines", "GET /v1/team-inbox/send-mode", "POST /v1/sends/prepare", "GET /v1/me/preferences", "GET /v1/team-inbox/requests/request_pending", "POST /v1/machines/machine_destination/file-transfer-descriptor", "POST /v1/file-transfer-sessions/release":
 		default:
 			t.Fatalf("pending send reached %s", path)
 		}

@@ -21,6 +21,7 @@ import (
 	identitystore "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/identitybootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/trustedkeys"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
@@ -176,7 +177,7 @@ func (c *Client) Ensure(ctx context.Context) error {
 	}
 	defer trustedkeys.Clear(trusted)
 	key, keyOK := endpointidentity.TrustedKeyFor(trusted, approved.Certificate.KeyID)
-	certificate, certificateErr := base64.RawURLEncoding.Strict().DecodeString(approved.Certificate.Certificate)
+	certificate, certificateErr := base64url.Decode(approved.Certificate.Certificate)
 	issuedAt, issuedErr := parseCanonicalTime(approved.Certificate.IssuedAt)
 	expiresAt, expiresErr := parseCanonicalTime(approved.Certificate.ExpiresAt)
 	certificateFingerprint, fingerprintErr := decodeFingerprint(approved.Certificate.CertificateFingerprint)

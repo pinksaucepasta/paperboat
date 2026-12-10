@@ -236,7 +236,7 @@ class WindowsDevice(Device):
             self.installed()
         return result
 
-    def pair(self, name, token, timeout=600):
+    def pair(self, name, token, timeout=600, env=None):
         """The token file pb accepts on Windows: owned by this account, only it and SYSTEM, full control, not inherited."""
         if not NAME.fullmatch(name):
             raise ValueError(f'bad machine name {name!r}')
@@ -249,7 +249,7 @@ class WindowsDevice(Device):
                        '$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, "FullControl", "Allow")) }; '
                        '[IO.File]::SetAccessControl($f, $acl); $f', timeout=90, input=token).ok().stdout.strip()
         try:
-            done = self.pb('pair', '--enrollment-token-file', path, '--name', name, '--json', timeout=timeout)
+            done = self.pb('pair', '--enrollment-token-file', path, '--name', name, '--json', timeout=timeout, env=env)
         finally:
             self.sh(f'Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath {ps_quote(path)}')
         if done.code == 0:
@@ -270,12 +270,18 @@ class WindowsDevice(Device):
                 services[parts[0]] = {'state': parts[1], 'pid': int(parts[2] or 0), 'start': parts[3]}
         return services
 
-    def hostd_state(self):
-        # a service of its own (PaperboatHostd-<instance>-<generation>), not a child of the daemon
-        services = {name: value for name, value in self.service_manager_state().items() if name.startswith('PaperboatHostd-')}
-        pid = next((v['pid'] for v in services.values() if v['state'] == 'Running' and v['pid'] > 0), 0)
-        said = '; '.join(f'{name} {v["state"]} pid={v["pid"]}' for name, v in sorted(services.items()))
-        return {'pid': pid, 'detail': said or 'there is no PaperboatHostd service'}
+    HOST_PROCESSES = ("Get-CimInstance Win32_Process -Filter \"Name = 'pb.exe'\" | "
+                      "Where-Object { $_.CommandLine -match 'daemon\\s+__host\\s*$' } | ForEach-Object { \"host $($_.ProcessId)\" }")
+
+    def host_state(self):
+        # the host child (`pb.exe daemon __host`) is a process of the Paperboat service, not a service of its own
+        service = self.service_manager_state().get('Paperboat', {})
+        hosts = [int(line.split()[1]) for line in self.sh(self.HOST_PROCESSES, timeout=90).ok().stdout.splitlines()
+                 if line.startswith('host ')]
+        running = service.get('state') == 'Running' and service.get('pid', 0) > 0
+        said = (f'service Paperboat {service.get("state", "missing")} pid={service.get("pid", 0)}; '
+                f'host child pids {hosts}')
+        return {'pid': min(hosts, default=0) if running else 0, 'detail': said}
 
     # ---- switched off: Windows services
     def _services(self):

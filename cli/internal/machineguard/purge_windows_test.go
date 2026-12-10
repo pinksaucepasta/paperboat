@@ -10,12 +10,11 @@ import (
 	"crypto/x509/pkix"
 	"math/big"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"golang.org/x/sys/windows"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 )
 
 func selfSignedRootDER(t *testing.T, commonName string) []byte {
@@ -51,15 +50,6 @@ func TestIsPaperboatLocalRootMatchesSubjectOnly(t *testing.T) {
 	}
 }
 
-func TestSameExecutablePathIgnoresCaseAndCleaning(t *testing.T) {
-	if !sameExecutablePath(`C:\Program Files\Paperboat\MachineGuard\pb.exe`, `c:\program files\paperboat\machineguard\.\pb.exe`) {
-		t.Fatal("same executable with different case was not matched")
-	}
-	if sameExecutablePath(`C:\Program Files\Paperboat\users\x\pb.exe`, `C:\Program Files\Paperboat\MachineGuard\pb.exe`) {
-		t.Fatal("user executable was matched as the guard")
-	}
-}
-
 func TestRemoveEmptyDirectoryKeepsSharedContent(t *testing.T) {
 	root := t.TempDir()
 	shared := filepath.Join(root, "Paperboat")
@@ -87,25 +77,22 @@ func TestRemoveEmptyDirectoryKeepsSharedContent(t *testing.T) {
 	}
 }
 
-// G-26: uninstall failed with ERROR_GEN_FAILURE (31) inspecting a guard
-// process that had already exited but whose object was still referenced.
-func TestTerminateIfRunningFromIgnoresExitedProcess(t *testing.T) {
-	cmd := exec.Command("cmd.exe", "/c", "exit", "0")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
+// pb uninstall's guard purge on a computer where everything is already gone succeeds, twice, and changes nothing:
+// WFP filters, LocalMachine roots and state are absent. Elevated only, and never where Paperboat is installed (it
+// would purge that installation's guard).
+func TestPurgeWindowsSucceedsWhenEverythingIsGone(t *testing.T) {
+	if !elevation.IsCurrentProcessElevated() {
+		t.Skip("the purge needs an elevated administrator")
 	}
-	pid := uint32(cmd.Process.Pid)
-	// Hold the process object so it outlives the process, as another
-	// handle holder does during uninstall.
-	held, err := windows.OpenProcess(windows.SYNCHRONIZE, false, pid)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := os.Lstat(filepath.Dir(DefaultStateDir)); !os.IsNotExist(err) {
+		t.Skipf("Paperboat is installed here (%s): its guard is not this test's to purge", filepath.Dir(DefaultStateDir))
 	}
-	defer windows.CloseHandle(held)
-	if err := cmd.Wait(); err != nil {
-		t.Fatal(err)
-	}
-	if err := terminateIfRunningFrom(pid, `C:\Program Files\Paperboat\MachineGuard\pb.exe`); err != nil {
-		t.Fatalf("exited process: %v", err)
+	for run := 1; run <= 2; run++ {
+		if err := Purge(t.Context()); err != nil {
+			t.Fatalf("purge %d: %v", run, err)
+		}
+		if _, err := os.Lstat(DefaultStateDir); !os.IsNotExist(err) {
+			t.Fatalf("purge %d left %s: %v", run, DefaultStateDir, err)
+		}
 	}
 }

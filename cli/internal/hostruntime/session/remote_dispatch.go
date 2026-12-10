@@ -155,6 +155,26 @@ func ServeRemoteCall(ctx context.Context, m Service, op string, body json.RawMes
 			V0 []byte
 			V1 uint64
 		}{v0, v1})
+	case "BrowserReplayAttachment":
+		var args struct {
+			Sessionid          string
+			Attachmentid       string
+			Accountid          string
+			Clientid           string
+			Expectedgeneration uint64
+			Fromsequence       uint64
+		}
+		if err := decodeRemoteRequest(body, &args); err != nil {
+			return nil, ErrInvalidSession
+		}
+		v0, v1, err := m.BrowserReplayAttachment(args.Sessionid, args.Attachmentid, args.Accountid, args.Clientid, args.Expectedgeneration, args.Fromsequence)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(struct {
+			V0 []history.Event
+			V1 uint64
+		}{v0, v1})
 	case "Detach":
 		var args struct {
 			Sessionid    string

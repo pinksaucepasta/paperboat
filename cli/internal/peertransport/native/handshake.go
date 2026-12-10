@@ -26,7 +26,7 @@ type peerHandshake struct {
 // dial has got through (the lease is then up and later setups are independent); admitted sessions and other peers stay
 // free. A failed dial makes the peer cold again. Taking turns after the first success cost one round trip per exec:
 // 32 concurrent execs over a 260 ms relay finished up to 8 s late (F21-166).
-func (o *Owner) dialAttempt(ctx context.Context, descriptor mesh.Addr, peerID string, class peerquic.Class) (*Session, error) {
+func (o *Owner) dialAttempt(ctx context.Context, descriptor mesh.Addr, peerID string, class peerquic.Class, retry int) (*Session, error) {
 	end := diagnostics.ReconnectStep(ctx, "handshake_lease")
 	release, err := o.acquireHandshake(ctx, peerID)
 	end(err)
@@ -34,7 +34,7 @@ func (o *Owner) dialAttempt(ctx context.Context, descriptor mesh.Addr, peerID st
 		return nil, err
 	}
 	defer release()
-	session, err := o.dialOnce(ctx, descriptor, peerID, class)
+	session, err := o.dialOnce(ctx, descriptor, peerID, class, retry)
 	o.markHandshakeWarm(peerID, err == nil)
 	return session, err
 }
@@ -180,12 +180,28 @@ func restartHandshake(took time.Duration) time.Duration {
 // handshakeWait is the handshake timeout of a dial to peerID: the restart wait while its restart window is open, and
 // always for a peer on this machine, which answers in milliseconds. An updated daemon is a new process and holds no
 // restart mark for the peer whose carrier the same update replaced, so a local peer cannot depend on one. 0 is the
-// normal timeout.
-func (o *Owner) handshakeWait(peerID string) time.Duration {
+// normal timeout. A local peer this process has no handshake measurement of (a daemon that just started) gets no less
+// than its carrier dial says (atLeastCarrier): the first dial to itself after a restart is answered through the relay,
+// its handshake took 324 ms, and the 300 ms floor cut it in 54 of 60 restarts (P-15). Every other dial keeps the wait.
+func (o *Owner) handshakeWait(peerID string, carrierTook time.Duration) time.Duration {
 	local := o.authority.PeerIsLocal(peerID)
+	now := time.Now()
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.restart.wait(peerID, local, time.Now())
+	wait := o.restart.wait(peerID, local, now)
+	if local && !o.restart.measured(peerID, now) {
+		wait = atLeastCarrier(wait, carrierTook)
+	}
+	return wait
+}
+
+// atLeastCarrier is a short handshake wait no shorter than restartHandshake(carrierTook); 0 (the normal timeout) stays.
+func atLeastCarrier(wait, carrierTook time.Duration) time.Duration {
+	slow := restartHandshake(carrierTook)
+	if wait == 0 || slow == 0 {
+		return 0
+	}
+	return max(wait, slow)
 }
 
 // freshClientAfterPeerClose consumes the peer's restart mark on whichever dial comes first (the WireGuard state it

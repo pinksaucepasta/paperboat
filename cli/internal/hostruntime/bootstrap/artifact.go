@@ -36,8 +36,6 @@ var (
 	ErrArtifactMismatch = errors.New("pb TUF target metadata does not match the requested artifact")
 	// ErrReleasePlatformUnpublished: the verified official release lists no build for this platform.
 	ErrReleasePlatformUnpublished = errors.New("the official release has no build for this platform")
-
-	trustedRoot = tufroot.TrustedRoot
 )
 
 type ArtifactTarget struct {
@@ -91,7 +89,7 @@ func fetchVerifiedReleaseIndex(ctx context.Context, repositoryURL, stateDirector
 		return releaseindex.Index{}, err
 	}
 	defer unlock()
-	client, err := newArtifactVerifier(ctx, repositoryURL, stateDirectory, trustedRoot, httpClient, nil)
+	client, err := newArtifactVerifier(ctx, repositoryURL, stateDirectory, tufroot.TrustedRoot, httpClient, nil)
 	if err != nil {
 		return releaseindex.Index{}, err
 	}
@@ -132,7 +130,7 @@ func FetchVerifiedReleaseComponent(ctx context.Context, repositoryURL, stateDire
 // every supported native target from one isolated signed repository. It is
 // intentionally unexported so running software remains platform-bound.
 func fetchVerifiedReleaseComponent(ctx context.Context, repositoryURL, stateDirectory string, index releaseindex.Index, component string, httpClient *http.Client, now time.Time, platform, architecture string) (string, error) {
-	return fetchVerifiedReleaseComponentWithRoot(ctx, repositoryURL, stateDirectory, index, component, httpClient, now, trustedRoot, platform, architecture)
+	return fetchVerifiedReleaseComponentWithRoot(ctx, repositoryURL, stateDirectory, index, component, httpClient, now, tufroot.TrustedRoot, platform, architecture)
 }
 
 // fetchVerifiedReleaseComponentWithRoot is split from the production wrapper
@@ -239,7 +237,7 @@ func verifyArtifactTarget(target ArtifactTarget, platform, architecture string) 
 }
 
 func FetchVerifiedArtifact(ctx context.Context, target ArtifactTarget, stateDirectory string, httpClient *http.Client) (string, error) {
-	return fetchVerifiedArtifact(ctx, target, stateDirectory, httpClient, trustedRoot, runtime.GOOS, runtime.GOARCH)
+	return fetchVerifiedArtifact(ctx, target, stateDirectory, httpClient, tufroot.TrustedRoot, runtime.GOOS, runtime.GOARCH)
 }
 
 func fetchVerifiedArtifact(ctx context.Context, target ArtifactTarget, stateDirectory string, httpClient *http.Client, root []byte, platform, architecture string) (string, error) {

@@ -13,11 +13,6 @@ import (
 
 var cancelInputIO = windows.NewLazySystemDLL("kernel32.dll").NewProc("CancelSynchronousIo")
 
-// WriteInput cancels only the synchronous IO of this locked thread. The
-// cancellation goroutine finishes before the thread can be reused by Go.
-func WriteInput(file *os.File, data []byte) (int, error) {
-	return writeInput(file, data, 20*time.Second)
-}
 func writeInput(file *os.File, data []byte, timeout time.Duration) (int, error) {
 	if err := cancelInputIO.Find(); err != nil {
 		return 0, err

@@ -117,7 +117,7 @@ func TestInboxPathJSONExecutesWithDisposableIdentity(t *testing.T) {
 	rootPath := commandRuntimeTestRoot(t)
 	home := filepath.Join(rootPath, "home")
 	runtimeRoot := filepath.Join(rootPath, "runtime")
-	stateRoot := filepath.Join(rootPath, "identity")
+	stateRoot := testRuntimeRoot(t, filepath.Join(rootPath, "identity"))
 	inboxPath := filepath.Join(home, "Paperboat Inbox")
 	for _, directory := range []string{home, runtimeRoot} {
 		if err := os.MkdirAll(directory, 0o700); err != nil {
@@ -132,7 +132,6 @@ func TestInboxPathJSONExecutesWithDisposableIdentity(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", filepath.Join(rootPath, "state"))
 	t.Setenv("XDG_RUNTIME_DIR", runtimeRoot)
 	t.Setenv("TMPDIR", runtimeRoot)
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", stateRoot)
 	configPath := filepath.Join(rootPath, "config.json")
 	const serverURL = "https://api.paperboat.test"
 	if err := os.WriteFile(configPath, []byte(`{"server_url":"`+serverURL+`"}`), 0o600); err != nil {

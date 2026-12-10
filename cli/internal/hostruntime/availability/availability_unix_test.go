@@ -7,21 +7,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -263,46 +262,44 @@ func TestResolverPreservesStatusWhenBoundedDrainFails(t *testing.T) {
 	}
 }
 
-func TestHostClientAppliesVersionZeroAndRejectsMismatchedResponse(t *testing.T) {
-	for name, response := range map[string]hostservice.Response{
-		"valid":                            {Schema: hostservice.ProtocolV1, Status: "applied", DesiredMode: "allow_sleep", DesiredVersion: 0, ObservedMode: "allow_sleep", ObservedVersion: 0, ObservedAt: time.Now().UTC(), HostServiceVersion: "test", Scope: "system", UpdateHealth: "healthy"},
-		"valid-without-update-diagnostics": {Schema: hostservice.ProtocolV1, Status: "applied", DesiredMode: "allow_sleep", DesiredVersion: 0, ObservedMode: "allow_sleep", ObservedVersion: 0, ObservedAt: time.Now().UTC(), HostServiceVersion: "test", Scope: "system", UpdateHealth: "unknown"},
-		"mismatch":                         {Schema: hostservice.ProtocolV1, Status: "applied", DesiredMode: "keep_awake", DesiredVersion: 1, ObservedMode: "keep_awake", ObservedVersion: 1, ObservedAt: time.Now().UTC(), HostServiceVersion: "test", Scope: "system"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			root, err := os.MkdirTemp("/tmp", "pba-")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer os.RemoveAll(root)
-			socket := filepath.Join(root, "host.sock")
-			listener, err := net.Listen("unix", socket)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer listener.Close()
-			go func() {
-				connection, acceptErr := listener.Accept()
-				if acceptErr != nil {
-					return
-				}
-				defer connection.Close()
-				var request hostservice.Request
-				_ = json.NewDecoder(connection).Decode(&request)
-				_ = json.NewEncoder(connection).Encode(response)
-			}()
-			client, err := NewHostClient(socket, time.Second)
-			if err != nil {
-				t.Fatal(err)
-			}
-			observation, err := client.Apply(context.Background(), Resolution{Schema: PolicySchemaV1, UserMachineID: "um_1", Mode: "allow_sleep", Version: 0})
-			if strings.HasPrefix(name, "valid") && (err != nil || observation.Version != 0) {
-				t.Fatalf("observation=%+v err=%v cause=%v", observation, err, errors.Unwrap(err))
-			}
-			if name == "mismatch" && !errors.Is(err, ErrInvalid) {
-				t.Fatalf("mismatch error=%v", err)
-			}
-		})
+// The host child hands the policy to paperboatd as OpKeepAwake; a refusal or an unreachable service is a local
+// failure, never an applied observation.
+func TestHostClientSendsTheKeepAwakeOp(t *testing.T) {
+	var got adminapi.Request
+	answer := adminapi.Response{OK: true}
+	saved := callAdmin
+	t.Cleanup(func() { callAdmin = saved })
+	callAdmin = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
+		got = request
+		return answer, nil
+	}
+	client, err := NewHostClient("", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observation, err := client.Apply(context.Background(), Resolution{Schema: PolicySchemaV1, UserMachineID: "um_1", Mode: "keep_awake", Version: 0})
+	if err != nil || observation.Version != 0 || observation.Mode != "keep_awake" || observation.Status != "applied" {
+		t.Fatalf("observation=%+v err=%v", observation, err)
+	}
+	var args adminapi.KeepAwakeArgs
+	if got.Op != adminapi.OpKeepAwake || json.Unmarshal(got.Args, &args) != nil || !args.On {
+		t.Fatalf("request = %+v (%+v)", got, args)
+	}
+	if _, err := client.Apply(context.Background(), Resolution{Schema: PolicySchemaV1, UserMachineID: "um_1", Mode: "allow_sleep", Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if json.Unmarshal(got.Args, &args) != nil || args.On {
+		t.Fatalf("allow_sleep sent %+v", args)
+	}
+	answer = adminapi.Response{Code: "unavailable", Error: "unavailable: the service does not run as root"}
+	if _, err := client.Apply(context.Background(), Resolution{Schema: PolicySchemaV1, UserMachineID: "um_1", Mode: "keep_awake", Version: 2}); err == nil {
+		t.Fatal("a refusal was reported as applied")
+	}
+	callAdmin = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+		return adminapi.Response{}, adminapi.ErrUnavailable
+	}
+	if _, err := client.Apply(context.Background(), Resolution{Schema: PolicySchemaV1, UserMachineID: "um_1", Mode: "keep_awake", Version: 2}); !errors.Is(err, adminapi.ErrUnavailable) {
+		t.Fatalf("unreachable service: %v", err)
 	}
 }
 
@@ -495,8 +492,24 @@ func TestServiceObservesLocalGatewayOutageOnceAndRecovers(t *testing.T) {
 	})
 	defer restoreObserver()
 
-	socket := filepath.Join(shorttemp.Dir(t), "host.sock")
-	host, err := NewHostClient(socket, time.Second)
+	// paperboatd's admin socket is missing at first (the dial fails as a missing socket would), then answers.
+	var reachable atomic.Bool
+	served := make(chan struct{}, 1)
+	saved := callAdmin
+	t.Cleanup(func() { callAdmin = saved })
+	callAdmin = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
+		if !reachable.Load() {
+			return adminapi.Response{}, &net.OpError{Op: "dial", Net: "unix", Err: os.NewSyscallError("connect", syscall.ENOENT)}
+		}
+		if request.Op == adminapi.OpKeepAwake {
+			select {
+			case served <- struct{}{}:
+			default:
+			}
+		}
+		return adminapi.Response{OK: true}, nil
+	}
+	host, err := NewHostClient("", time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -524,36 +537,8 @@ func TestServiceObservesLocalGatewayOutageOnceAndRecovers(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	// The service retries concurrently. Listening on the final path would expose a bound socket that
-	// is not listening yet (connection refused, a second distinct outage); renaming a listening
-	// socket makes the gateway appear in one step.
-	pending := filepath.Join(filepath.Dir(socket), "pending.sock")
-	listener, err := net.Listen("unix", pending)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	if err := os.Rename(pending, socket); err != nil {
-		t.Fatal(err)
-	}
-	serveDone := make(chan struct{})
-	go func() {
-		defer close(serveDone)
-		connection, acceptErr := listener.Accept()
-		if acceptErr != nil {
-			return
-		}
-		defer connection.Close()
-		var request hostservice.Request
-		if json.NewDecoder(connection).Decode(&request) != nil || request.Operation != "apply_availability" {
-			return
-		}
-		_ = json.NewEncoder(connection).Encode(hostservice.Response{
-			Schema: hostservice.ProtocolV1, Status: "applied", DesiredMode: "keep_awake", DesiredVersion: 3,
-			ObservedMode: "keep_awake", ObservedVersion: 3, ObservedAt: time.Now().UTC(),
-			HostServiceVersion: "test", Scope: "system", UpdateHealth: "healthy",
-		})
-	}()
+	reachable.Store(true)
+	serveDone := served
 
 	deadline = time.Now().Add(4 * time.Second)
 	for {

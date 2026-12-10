@@ -1,6 +1,7 @@
 package native
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -91,5 +92,62 @@ func TestRestartTrackerLocalPeerSlowerThanTheFloorReachesTheNormalTimeout(t *tes
 	r.failed("far", 0, t0)
 	if _, recorded := r.took["far"]; recorded || r.wait("far", false, t0) != 0 {
 		t.Fatal("a normal-timeout failure was recorded as a measurement")
+	}
+}
+
+// P-15: a local peer's 300 ms wait cut a 324 ms handshake right after a daemon restart, when the carrier dial had waited
+// for a relay round trip. A slow carrier dial lengthens the short wait; a fast one leaves it.
+func TestShortHandshakeWaitIsNoShorterThanTheCarrierDialSays(t *testing.T) {
+	for _, c := range []struct{ wait, carrier, want time.Duration }{
+		{peerRestartHandshake, 5 * time.Millisecond, peerRestartHandshake},
+		{peerRestartHandshake, 200 * time.Millisecond, 600 * time.Millisecond},
+		{peerRestartHandshake, 501 * time.Millisecond, 0},
+		{900 * time.Millisecond, 100 * time.Millisecond, 900 * time.Millisecond},
+		{0, 5 * time.Millisecond, 0},
+	} {
+		if got := atLeastCarrier(c.wait, c.carrier); got != c.want {
+			t.Errorf("atLeastCarrier(%v, %v) = %v, want %v", c.wait, c.carrier, got, c.want)
+		}
+	}
+}
+
+// Only a recent measurement counts: an unmeasured or stale peer is what the carrier rule (handshakeWait) applies to.
+func TestRestartTrackerMeasuredOnlyWithinTheMeasurementTTL(t *testing.T) {
+	var r restartTracker
+	t0 := time.Unix(1_000_000, 0)
+	if r.measured("here", t0) {
+		t.Fatal("an unmeasured peer counts as measured")
+	}
+	r.succeeded("here", 20*time.Millisecond, t0)
+	if !r.measured("here", t0.Add(time.Minute)) {
+		t.Fatal("a fresh measurement is not counted")
+	}
+	if r.measured("here", t0.Add(handshakeTookTTL)) {
+		t.Fatal("a stale measurement still counts")
+	}
+}
+
+// P-15: on a loaded Mac the host answered a dial's first flight 1.35 s late, so every 1 s attempt lost and the CLI's
+// 15 s bound ended the dial. A retry on a path with the normal wait waits retryHandshakeLimit, or less when the dial's
+// deadline is closer; the first attempt and a restart wait (non-zero) keep their short wait.
+func TestRetryAfterAFailedAttemptWaitsLongerForTheHandshake(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	if got := retryHandshake(ctx, 0, 0); got != 0 {
+		t.Fatalf("first attempt wait %s, want the normal 0", got)
+	}
+	if got := retryHandshake(ctx, 0, 1); got != retryHandshakeLimit {
+		t.Fatalf("retry wait %s, want %s", got, retryHandshakeLimit)
+	}
+	near, cancelNear := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancelNear()
+	if got := retryHandshake(near, 0, 2); got < 2*time.Second || got > 3*time.Second {
+		t.Fatalf("retry wait %s, want the time left until the dial's deadline", got)
+	}
+	if got := retryHandshake(ctx, 300*time.Millisecond, 2); got != 300*time.Millisecond {
+		t.Fatalf("restart wait became %s", got)
+	}
+	if got := retryHandshake(context.Background(), 0, 1); got != retryHandshakeLimit {
+		t.Fatalf("unbounded retry wait %s, want %s", got, retryHandshakeLimit)
 	}
 }

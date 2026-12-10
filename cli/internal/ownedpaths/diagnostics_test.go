@@ -7,9 +7,11 @@ import "testing"
 // pb writes is owned in each platform's state layout.
 func TestDiagnosticsRecordsAreOwned(t *testing.T) {
 	layouts := map[string][]string{
-		"linux (XDG state)":      {"/home/u/.local/state/paperboat", "diagnostics"},
-		"macOS":                  {"/Users/u/Library/Application Support/Paperboat", "state", "diagnostics"},
-		"windows (LOCALAPPDATA)": {"C:/Users/u/AppData/Local/Paperboat", "state", "diagnostics"},
+		"linux (XDG state)":        {"/home/u/.local/state/paperboat", "diagnostics"},
+		"macOS":                    {"/Users/u/Library/Application Support/Paperboat", "state", "diagnostics"},
+		"windows (LOCALAPPDATA)":   {"C:/Users/u/AppData/Local/Paperboat", "state", "diagnostics"},
+		"statedir: the local API":  {"/var/lib/paperboat/user", "runtime", "daemon", "diagnostics"},
+		"statedir: beside runtime": {"/var/lib/paperboat/user", "diagnostics"},
 	}
 	for layout, path := range layouts {
 		tree := ForRoot(path[0])
@@ -19,7 +21,7 @@ func TestDiagnosticsRecordsAreOwned(t *testing.T) {
 				t.Fatalf("%s: %s is not owned", layout, name)
 			}
 		}
-		for _, name := range []string{"last-setup-failure.json", ".last-setup-failure.json123", "last-unexpected-failure.txt", "sentry-flood.json"} {
+		for _, name := range []string{"writer.lock", "last-setup-failure.json", ".last-setup-failure.json123", "last-unexpected-failure.txt", "sentry-flood.json"} {
 			if _, ok := tree.Child(name); !ok {
 				t.Errorf("%s: diagnostics/%s is not owned; pb uninstall would leave it", layout, name)
 			}

@@ -1,6 +1,6 @@
 ARG PAPERBOAT_VERSION
 
-FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS build
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS build
 ARG PAPERBOAT_VERSION
 
 # Build context is the repository root (docker build -f cli/deploy/container/Dockerfile .). The cli builds in
@@ -9,7 +9,7 @@ WORKDIR /src
 COPY cli/go.mod cli/go.sum cli/
 COPY relay/go.mod relay/go.sum relay/
 COPY shared/go.mod shared/go.sum shared/
-RUN printf 'go 1.27.4\n\nuse (\n\t./cli\n\t./relay\n\t./shared\n)\n' > go.work \
+RUN printf 'go 1.27.5\n\nuse (\n\t./cli\n\t./relay\n\t./shared\n)\n' > go.work \
   && cd cli && go mod download
 COPY cli cli
 COPY relay relay
@@ -37,7 +37,8 @@ COPY --from=build /out/pb /usr/local/bin/pb
 # One supervisor in Go (pb daemon --foreground): it checks the state tree, enrolls on the first start from
 # PAPERBOAT_ENROLLMENT_CREDENTIAL, starts the session owner and runs hostd as the user it runs as. This image
 # runs as the unprivileged paperboat user, its state on the /var/lib/paperboat volume. tini only reaps orphaned processes.
-ENV HOME=/workspace XDG_STATE_HOME=/var/lib/paperboat
+# PAPERBOAT_USER_MODE: every process in the image (docker exec pb login too) uses the same user-mode state layout.
+ENV HOME=/workspace XDG_STATE_HOME=/var/lib/paperboat PAPERBOAT_USER_MODE=1
 USER 10001:10001
 WORKDIR /workspace
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/pb", "daemon", "--foreground"]

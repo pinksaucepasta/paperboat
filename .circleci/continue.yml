@@ -1,5 +1,5 @@
 # The jobs of a pipeline; .circleci/config.yml (the setup config) continues into this file. A new pipeline parameter goes in both files.
-#   - workflow `test`: every push to main and to a ci/** branch (tools/ci-test.sh pushes one for a worktree's commit).
+#   - workflow `test`: every push to main, to a batch/** lane branch and to a ci/** branch (tools/ci-test.sh pushes one for a worktree's commit).
 #   - workflow `skip`: instead of `test` when the commit changes only paths no test builds or runs (tools/ci_changes.py): the `policy` job
 #     (it reads marketing/: domains, doc links) and `gate`.
 #   - workflow `narrow`: started by tools/ci-test.sh through the API with a job, a go test -run pattern and a count, on a commit
@@ -93,11 +93,13 @@ jobs:
             - attach_workspace:
                 at: .
       - run: mkdir -p ~/.cache/go-build ~/go/pkg/mod # the cache paths exist for every job, Go or not
-      # Each run saves its own entry; the newest one of the job is restored (CircleCI keeps entries for 15 days).
+      # Each run saves its own entry; the newest one of the job is restored (CircleCI keeps entries for 15 days). The Go release is in the key:
+      # a new release rebuilds every object, so restoring the old release's cache only adds to it (12 GiB grew to 24 GiB and filled the 4 vCPU disk).
       - restore_cache:
           keys:
-            - go-<< parameters.job >>-{{ checksum "go.work.sum" }}-
-            - go-<< parameters.job >>-
+            - go-<< parameters.job >>-{{ checksum ".go-version" }}-{{ checksum "go.work.sum" }}-
+            - go-<< parameters.job >>-{{ checksum ".go-version" }}-
+      - run: touch /tmp/go-cache-restored # the cache's age is measured from here (the trim step below)
       - run:
           name: tools/ci-job.sh << parameters.job >>
           no_output_timeout: 60m
@@ -106,8 +108,16 @@ jobs:
             set -o pipefail
             mkdir -p /tmp/ci-output /tmp/ci-results
             tools/ci-job.sh << parameters.job >> 2>&1 | tee /tmp/ci-output/ci-job.log
+      # Only what this run (and the 2 h before it) used is saved: Go refreshes an entry's mtime on use when it is over 1 h old, so the
+      # entries nobody read in this run are older than the restore time. Without this every run only adds objects (12 -> 24 GiB filled the disk).
+      - run:
+          name: keep only the Go build cache entries this run used
+          command: |
+            keep=$(( ($(date +%s) - $(stat -c %Y /tmp/go-cache-restored)) / 60 + 120 ))
+            find ~/.cache/go-build -type f -mmin +"$keep" -delete
+            du -sh ~/.cache/go-build ~/go/pkg/mod; df -h /
       - save_cache:
-          key: go-<< parameters.job >>-{{ checksum "go.work.sum" }}-{{ epoch }}
+          key: go-<< parameters.job >>-{{ checksum ".go-version" }}-{{ checksum "go.work.sum" }}-{{ epoch }}
           paths:
             - ~/.cache/go-build
             - ~/go/pkg/mod
@@ -142,7 +152,7 @@ workflows:
     when:
       and:
         - equal: ["", << pipeline.parameters.module >>]
-        - matches: {pattern: "^(main|ci/.*)$", value: << pipeline.git.branch >>}
+        - matches: {pattern: "^(main|batch/.*|ci/.*)$", value: << pipeline.git.branch >>}
         - not: << pipeline.parameters.skip_code >>
     jobs:
       - ci: {name: shared, job: shared}

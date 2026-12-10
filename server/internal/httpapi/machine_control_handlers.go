@@ -3,7 +3,6 @@ package httpapi
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 const maxMachineControlRequest = 16 << 10
@@ -132,7 +132,7 @@ func machineControlRequest(w http.ResponseWriter, r *http.Request) ([]byte, stri
 		writeError(w, r, http.StatusBadRequest, "invalid_request", "A valid operation_id is required.")
 		return nil, "", nil, false
 	}
-	proof, err := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+	proof, err := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 	if err != nil || len(proof) == 0 {
 		writeError(w, r, http.StatusUnauthorized, "machine_control_proof_invalid", "Machine identity proof is required.")
 		return nil, "", nil, false

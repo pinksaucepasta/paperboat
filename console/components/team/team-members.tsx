@@ -6,7 +6,7 @@ import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { useState } from "react"
 import { meQuery, useApiQuery, useWorkspace, workspacesQuery, type Me, type Workspace } from "@/lib/api"
-import { billingKey, billingQuery, formatCount, notLiveTitle } from "@/lib/billing"
+import { billingKey, billingQuery, notLiveTitle, seatsUsedLabel } from "@/lib/billing"
 import {
   answerMachine,
   assignableRoles,
@@ -121,7 +121,6 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   const shownMembers = members.filter((m) => matches(emails.get(m.account_id), m.display_name))
   const shownInvites = pending.filter((i) => matches(i.email))
   const seats = billing.data && billing.data.seats_bought
-  const maxSeats = billing.data?.limits?.seats?.limit
   // The server counts seats (members plus invitations that hold one).
   const usedSeats = billing.data?.seats_used ?? members.length
   const freeSeats = billing.data ? Math.max(0, billing.data.seats_bought - billing.data.seats_used) : undefined
@@ -156,8 +155,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
               <>
                 <span aria-hidden>·</span>
                 <Link href="/billing" className="hover:text-foreground hover:underline">
-                  {usedSeats} of {seats} seats used
-                  {maxSeats != null && ` (of ${formatCount(maxSeats)} max)`}
+                  {seatsUsedLabel(usedSeats, seats)}
                 </Link>
               </>
             ) : null}

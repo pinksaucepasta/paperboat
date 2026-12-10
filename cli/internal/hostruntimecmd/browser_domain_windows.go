@@ -4,11 +4,14 @@ package hostruntimecmd
 
 import (
 	"context"
-	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"os"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 )
 
-func ConfigureBrowserDomain(ctx context.Context, domain string) (resultErr error) {
+// ConfigureBrowserDomain sets up browser HTTPS through the elevation bridge, which itself runs a pinned copy of pb.exe
+// from its protected per-operation directory and removes it once the helper has exited.
+func ConfigureBrowserDomain(ctx context.Context, domain string) error {
 	owner, err := currentBootstrapSID()
 	if err != nil {
 		return err
@@ -17,14 +20,5 @@ func ConfigureBrowserDomain(ctx context.Context, domain string) (resultErr error
 	if err != nil {
 		return err
 	}
-	staged, cleanup, err := stageWindowsElevationExecutable(executable)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err := cleanup(); err != nil {
-			resultErr = withCleanup("browser domain approval or its cleanup failed", resultErr, err)
-		}
-	}()
-	return runElevatedStep(ctx, os.Stderr, "Setting up browser HTTPS...", elevation.ActionBrowserDomain, BrowserDomainRequest{Owner: owner, Domain: domain}, staged)
+	return runElevatedStep(ctx, os.Stderr, "Setting up browser HTTPS...", elevation.ActionBrowserDomain, BrowserDomainRequest{Owner: owner, Domain: domain}, executable)
 }

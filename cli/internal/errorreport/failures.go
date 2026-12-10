@@ -39,7 +39,7 @@ type failureTally struct {
 
 // tallyFailure records one failure. It only takes a short lock and never does I/O.
 func (r *Reporter) tallyFailure(f Fault) {
-	if r == nil || r.client == nil || !r.metrics || f.Outcome == "" || f.Outcome == "succeeded" {
+	if r == nil || r.client == nil || r.disabled.Load() || !r.metrics || f.Outcome == "" || f.Outcome == "succeeded" {
 		return
 	}
 	key := failureKey{f.Component, f.Operation, faultStage(f.Stage), faultCode(f.Code), f.Cause, f.Outcome}

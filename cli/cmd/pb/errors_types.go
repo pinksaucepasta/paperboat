@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"io/fs"
 	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/spf13/cobra"
@@ -99,6 +101,10 @@ func uninstallRetryHint(err error, steps []string) string {
 	var sudoNeeded *hostruntimecmd.AdministratorRequiredError
 	if errors.As(err, &sudoNeeded) {
 		return "" // its own text says how to get the rights (sudo may not even be installed)
+	}
+	var unreadable *hostinstall.InstallRecordUnreadableError
+	if errors.As(err, &unreadable) {
+		return " Uninstall stopped: " + unreadable.Error() + "." // a plain retry fails the same way; it says the way out
 	}
 	if runtime.GOOS != "windows" && slices.Contains(steps, uninstallSystemRuntimeStep) {
 		return " Run `sudo pb uninstall` to finish removing Paperboat."
@@ -200,8 +206,65 @@ func localArgumentError(message string) error {
 
 func commandArgs(args cobra.PositionalArgs) cobra.PositionalArgs {
 	return func(command *cobra.Command, values []string) error {
-		return invocationError(args(command, values))
+		return commandInvocationError(command, args(command, values))
 	}
+}
+
+var (
+	cobraUnknownFlag      = regexp.MustCompile(`^unknown flag: --([a-z][a-z0-9-]{0,39})$`)
+	cobraUnknownShorthand = regexp.MustCompile(`^unknown shorthand flag: '([A-Za-z0-9])' in -`)
+	cobraNeedsValue       = regexp.MustCompile(`^flag needs an argument: (?:(--[A-Za-z0-9][A-Za-z0-9_-]*)|'([A-Za-z0-9])' in -)`)
+	cobraInvalidValue     = regexp.MustCompile(`^invalid argument ".*" for "(?:-[A-Za-z0-9], )?(--[A-Za-z0-9][A-Za-z0-9_-]*)" flag`)
+	// A subcommand or flag name is a short lowercase word: tokens (pbat_…, pbr_…), keys and mixed-case or long values
+	// never match.
+	cobraUnknownCommand = regexp.MustCompile(`^unknown command "([a-z][a-z0-9-]{0,23})" for "`)
+)
+
+// subcommandLike reports whether word can be echoed as a mistyped subcommand or flag name: also at most 5 digits, so
+// a short numeric or hex secret pasted there is not.
+func subcommandLike(word string) bool {
+	digits := 0
+	for _, r := range word {
+		if r >= '0' && r <= '9' {
+			digits++
+		}
+	}
+	return digits <= 5
+}
+
+// commandInvocationError is invocationError that names what failed (P-04): an unknown flag, a flag missing its value
+// or holding an invalid one (the flag's name only, never the value), or an unknown subcommand word of a command group.
+// A positional argument of a command that takes none is not echoed: it may be a value, such as a pasted token.
+func commandInvocationError(command *cobra.Command, err error) error {
+	if err == nil {
+		return nil
+	}
+	if public := (usageError{}); errors.As(err, &public) || command == nil {
+		return invocationError(err)
+	}
+	path := command.CommandPath()
+	help := fmt.Sprintf("Run `%s --help` to list them.", path)
+	first, _, _ := strings.Cut(err.Error(), "\n")
+	var message string
+	if match := cobraUnknownFlag.FindStringSubmatch(first); match != nil && subcommandLike(match[1]) {
+		message = fmt.Sprintf("--%s is not a flag of %s. %s", match[1], path, help)
+	} else if match := cobraUnknownShorthand.FindStringSubmatch(first); match != nil {
+		message = fmt.Sprintf("-%s is not a flag of %s. %s", match[1], path, help)
+	} else if match := cobraNeedsValue.FindStringSubmatch(first); match != nil {
+		flag := match[1]
+		if flag == "" {
+			flag = "-" + match[2]
+		}
+		message = fmt.Sprintf("%s needs a value. Run `%s --help` for its form.", flag, path)
+	} else if match := cobraInvalidValue.FindStringSubmatch(first); match != nil {
+		message = fmt.Sprintf("The value of %s is not valid. Run `%s --help` for its form.", match[1], path)
+	} else if match := cobraUnknownCommand.FindStringSubmatch(first); match != nil && command.HasAvailableSubCommands() && subcommandLike(match[1]) {
+		message = fmt.Sprintf("%s is not a command of %s. Run `%s --help` to list them.", match[1], path, path)
+	}
+	if message == "" {
+		return invocationError(err)
+	}
+	return usageError{err: err, publicMessage: message}
 }
 
 func terminalArgs(minimum int) cobra.PositionalArgs {

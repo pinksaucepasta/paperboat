@@ -43,7 +43,7 @@ func TestEnrollmentHandlersPreserveOperationalDatabaseFailures(t *testing.T) {
 		Issuer: "https://control.example", Audience: "paperboat-enrollment", Subject: "environment_fault_01",
 		JTI: "enrollment-jti-fault-01", IssuedAt: now, ExpiresAt: now.Add(time.Minute),
 		CredentialClass: "helper_enrollment", Scopes: []string{"helper:enroll"},
-		EnvironmentID: "environment_fault_01", EnrollmentID: "enrollment_fault_01",
+		EnvironmentID: "environment_fault_01", AccountID: "user_fault_01", EnrollmentID: "enrollment_fault_01",
 	})
 	if err != nil {
 		t.Fatal(err)

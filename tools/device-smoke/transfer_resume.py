@@ -88,17 +88,18 @@ def in_flight(process, ended, now=time.monotonic, sleep=time.sleep):
 CLOCK = ('import time; print(time.time())', '[Console]::Out.Write([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())')
 
 # Prints "<start of the running daemon> <how much later than that it may really have started>".
-DAEMON_STARTED = ("""import os, subprocess, sys, time
+DAEMON_STARTED = ("""import os, re, subprocess, sys, time
 if sys.platform == 'linux':
     pid = int(subprocess.check_output(['systemctl', 'show', '-p', 'MainPID', '--value', 'paperboatd.service']))
     ticks = int(open('/proc/%d/stat' % pid).read().rsplit(')', 1)[1].split()[19])  # field 22: start, in ticks since boot
     print(time.time() - time.clock_gettime(time.CLOCK_BOOTTIME) + ticks / os.sysconf('SC_CLK_TCK'), 0.05)
 else:  # macOS: ps gives the start to the whole second
-    rows = subprocess.check_output(['ps', '-u', str(os.getuid()), '-o', 'lstart=,command='], env=dict(os.environ, LC_ALL='C'), text=True)
-    [row] = [row for row in rows.splitlines() if '/pb daemon --config ' in row]
-    print(time.mktime(time.strptime(' '.join(row.split()[:5]), '%a %b %d %H:%M:%S %Y')), 1.0)
-""", """$s=Get-CimInstance Win32_Service -Filter "Name='PaperboatLocalDaemon'"
-if(-not $s.ProcessId){throw 'the daemon service is not running'}
+    job = subprocess.check_output(['sudo', '-n', 'launchctl', 'print', 'system/com.pinksaucepasta.paperboatd'], text=True)
+    pid = re.search(r'^[ \t]*pid = ([0-9]+)$', job, re.MULTILINE).group(1)
+    started = subprocess.check_output(['ps', '-o', 'lstart=', '-p', pid], env=dict(os.environ, LC_ALL='C'), text=True)
+    print(time.mktime(time.strptime(started.strip(), '%a %b %d %H:%M:%S %Y')), 1.0)
+""", """$s=Get-CimInstance Win32_Service -Filter "Name='Paperboat'"
+if(-not $s.ProcessId){throw 'the Paperboat service is not running'}
 $p=Get-CimInstance Win32_Process -Filter ('ProcessId='+$s.ProcessId)
 [Console]::Out.Write("$(([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds()) 1")
 """)

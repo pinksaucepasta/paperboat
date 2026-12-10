@@ -3,17 +3,17 @@ package main
 import (
 	"context"
 	"os"
-	"strings"
 	"time"
+
+	"github.com/spf13/cobra"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
-	"github.com/spf13/cobra"
 )
 
 // doctorDependencies are the edges pb doctor reads that tests replace: the host service and machine guard live at
@@ -24,8 +24,7 @@ type doctorDependencies struct {
 	// sshSources checks the host's managed SSH setup: the machine guard's loopback addresses (macOS), the managed
 	// sshd service (Windows).
 	sshSources func() []doctorpkg.Probe
-	// privilegedRepair is what --repair does before the checks: nothing on Linux and macOS, the elevated repair of a
-	// paired installation on Windows.
+	// privilegedRepair is what --repair does before the checks: start paperboatd's stopped unit, then its repair.
 	privilegedRepair func(context.Context) error
 	// ownerStopped reports whether the owner stopped this machine with pb service stop.
 	ownerStopped func(context.Context) bool
@@ -74,14 +73,7 @@ func readRunningMachineGuardStatus(ctx context.Context) (machineguard.RuntimeSta
 	return client.Status(ctx)
 }
 
-func localServiceInstalled(ctx context.Context) (bool, error) {
-	executable, err := os.Executable()
-	if err != nil {
-		return false, err
-	}
-	state, err := localdaemon.InspectSystemService(ctx, executable)
-	return state.Installed, err
-}
+func localServiceInstalled(context.Context) (bool, error) { return serviceInstalled() }
 
 // doctorMachineRecord asks outside any workspace, as the daemon's machine list does: scoped to the selected one,
 // the server answers 404 for a machine of another.
@@ -102,7 +94,7 @@ func doctorMachineRecord(ctx context.Context, command *cobra.Command, machineID 
 }
 
 func renewalRefusedInState() bool {
-	root := strings.TrimSpace(os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT"))
+	root := statedir.UserOverride("PAPERBOAT_RUNTIME_STATE_ROOT")
 	if root == "" {
 		var err error
 		if root, err = helperconfig.DefaultStateRoot(os.Getenv); err != nil {

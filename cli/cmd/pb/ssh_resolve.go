@@ -70,7 +70,12 @@ func resolveSSHCommandTargetWarm(ctx *command.Context, requested string) (*api.C
 	}
 	// No client: the helpers run per connection and need no credential unless they must ask the server
 	// (sshClientFor).
-	return nil, machine, api.ManagedSSHTarget{MachineID: machine.ID, MachineGeneration: uint64(machine.InstallationGeneration), OSUser: machine.SSHUser, Port: machine.SSHPort}, nil
+	return nil, machine, warmSSHTarget(machine), nil
+}
+
+// warmSSHTarget is the SSH target of a machine read from the daemon's snapshot.
+func warmSSHTarget(machine api.UserMachine) api.ManagedSSHTarget {
+	return api.ManagedSSHTarget{MachineID: machine.ID, MachineGeneration: uint64(machine.InstallationGeneration), OSUser: machine.SSHUser, Port: machine.SSHPort}
 }
 
 // sshClientFor returns client, or builds one when the target came from the daemon and the server is needed.

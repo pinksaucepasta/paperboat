@@ -38,7 +38,7 @@ def record_poll(timeline, elapsed, pid, doctor):
 
 
 # Windows forms of the supervisor queries.
-SERVICE_PID = ("(Get-CimInstance Win32_Service|Where-Object{$_.Name -like 'PaperboatLocalDaemon*'}|"
+SERVICE_PID = ("(Get-CimInstance Win32_Service|Where-Object{$_.Name -eq 'Paperboat'}|"
                "Select-Object -First 1).ProcessId")
 BOOT_TIME = "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o')"
 
@@ -238,17 +238,19 @@ def main():
             raise RuntimeError('existing enrollment refusal lost its recovery command')
     else:
         try:
-            for operation in ['install', 'stop', 'start', 'restart', 'uninstall', 'install']:
+            for operation in ['stop', 'start', 'restart']:
                 receipt = command(pb, 'service', operation, '--json')
                 if receipt.get('completed') is not True:
                     raise RuntimeError('service operation was not acknowledged')
-                state = command(pb, 'service', 'status', '--json').get('status')
-                expected = 'running' if operation in ('install', 'start', 'restart') else None
-                if expected and state != expected or not expected and state == 'running':
+                expected = 'stopped' if operation == 'stop' else 'running'
+                deadline = time.time() + 30  # online returns before the host child answers ('starting')
+                while (state := command(pb, 'service', 'status', '--json').get('status')) == 'starting' and time.time() < deadline:
+                    time.sleep(1)
+                if state != expected:
                     raise RuntimeError('service status does not match completed operation')
         finally:
-            # Leave a working daemon even when an intermediate assertion fails.
-            command(pb, 'service', 'install', '--json')
+            # Leave the machine online even when an intermediate assertion fails.
+            command(pb, 'service', 'start', '--json')
     if registration() != before:
         raise RuntimeError('operation changed the protected enrollment')
     if command(pb, 'service', 'status', '--json').get('status') != 'running':

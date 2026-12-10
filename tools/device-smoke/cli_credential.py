@@ -1,11 +1,11 @@
 """The signed-in CLI's access token and server URL, read in memory (never printed), on Linux and macOS.
 
 Linux keeps the token in ~/.config/paperboat/credentials/secrets/profile-*-access.secret and the server in
-config.json. macOS keeps the token in the login keychain (go-keyring, service paperboat, account = the
-profile's access_secret_ref) and may have no config.json until a setting changes, so the server comes from
-`pb config show --json` there. The login keychain must be unlocked.
+config.json. macOS keeps both files too, under ~/Library/Application Support/paperboat (the daemon is a system
+LaunchDaemon with no login keychain, so the CLI sign-in is in owner-only files there: cli/internal/config/auth.go
+daemonReadsKeychain); it may have no config.json until a setting changes, so the server then comes from
+`pb config show --json`. The one helper for every smoke script that needs the token.
 """
-import base64
 import glob
 import json
 import os
@@ -22,19 +22,7 @@ def access_token():
     secrets = glob.glob(str(CONFIG / 'credentials/secrets/profile-*-access.secret'))
     if secrets:
         return Path(secrets[0]).read_text().strip()
-    if not DARWIN:
-        raise RuntimeError('no CLI access secret file; sign in with pb login first')
-    ref = json.loads(Path(glob.glob(str(CONFIG / 'credentials/profiles/*.json'))[0]).read_text())['access_secret_ref']
-    out = subprocess.run(['/usr/bin/security', 'find-generic-password', '-s', 'paperboat', '-wa', ref],
-                         capture_output=True, text=True, timeout=30)
-    if out.returncode:
-        raise RuntimeError('cannot read the CLI access token from the keychain; unlock the login keychain')
-    value = out.stdout.strip()
-    if value.startswith('go-keyring-base64:'):
-        return base64.b64decode(value[len('go-keyring-base64:'):]).decode()
-    if value.startswith('go-keyring-encoded:'):
-        return bytes.fromhex(value[len('go-keyring-encoded:'):]).decode()
-    return value
+    raise RuntimeError('no CLI access secret file under %s; sign in with pb login first' % (CONFIG / 'credentials/secrets'))
 
 
 def server_url():

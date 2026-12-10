@@ -30,6 +30,7 @@ type SharedTLSListener struct {
 	admittedHTTPSHostname  func(string) bool
 	previewHTTPSAuthority  func(context.Context, string) error
 	infrastructureHostname string
+	carrierTunnelHostname  string // set before Accept runs (WrapTLSListener)
 	ctx                    context.Context
 	cancel                 context.CancelFunc
 	// hello bounds reading a ClientHello; Close ends it at once, so a client that sent nothing is not waited for.

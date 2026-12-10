@@ -67,7 +67,8 @@ type request struct {
 	ViewerKey      *recordingSealed `json:"viewer_key"`
 	Chain          []recordingLink  `json:"chain"`
 	Handle         string           `json:"handle"`
-	File           string           `json:"file"` // recording-segment: one segment file
+	File           string           `json:"file"`           // recording-segment: one segment file
+	CommandSealed  string           `json:"command_sealed"` // recording-command-open: an exec recording's sealed command line
 
 	// Named vaults (PLAN F26), byte fields standard base64 as the server sends them.
 	VaultWraps      []env.NamedVaultWrap `json:"vault_wraps"`
@@ -78,6 +79,9 @@ type request struct {
 	ValuesEnvelope []byte `json:"values_envelope"`
 	Variable       string `json:"variable"`
 	Delete         bool   `json:"delete"`
+
+	// stored-names: stored team-inbox requests whose file names this account may read.
+	StoredManifests []storedManifest `json:"stored_manifests"`
 }
 type engine struct {
 	mu          sync.Mutex
@@ -356,9 +360,10 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 		return e.hostLayer(ctx, r)
 	case "team-create", "team-grant", "team-accept", "team-rotate":
 		return e.teamOperation(ctx, r)
-	case "recording-key-create", "recording-key-grant", "recording-key-rotate", "recording-key-reset", "recording-open", "recording-segment", "recording-close":
+	case "recording-key-create", "recording-key-grant", "recording-key-rotate", "recording-key-reset", "recording-open", "recording-segment", "recording-close", "recording-command-open":
 		return e.recordingOperation(r)
-
+	case "stored-names":
+		return e.storedNames(ctx, r)
 	}
 	return nil, env.ErrInvalid
 }

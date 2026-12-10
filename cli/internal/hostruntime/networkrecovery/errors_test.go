@@ -244,11 +244,14 @@ func TestNetworkRecoveryShutdownRetainsIndependentInFlightFailure(t *testing.T) 
 	observe(t, controller, 1, ReasonDefaultRoute, true)
 	waitForDebounceTimer(t, controller)
 	clock.Advance(100 * time.Millisecond)
-	select {
-	case <-started:
-	case <-time.After(10 * time.Second): // returns when signalled; the bound only ends a hung test
-		t.Fatal("replacement did not start")
-	}
+	waitFor(t, func() bool {
+		select {
+		case <-started:
+			return true
+		default:
+			return false
+		}
+	})
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	err := controller.Stop(ctx)

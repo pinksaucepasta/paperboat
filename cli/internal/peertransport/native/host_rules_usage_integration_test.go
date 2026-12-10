@@ -20,12 +20,17 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
+	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"tailscale.com/tstest/integration"
 )
 
 type usageSink struct {
 	mu      sync.Mutex
 	reports []api.NativeUsageReport
+}
+
+func (*usageSink) ReportNativeFlows(context.Context, nativeflow.Batch) (nativeflow.Receipt, error) {
+	return nativeflow.Receipt{}, nil
 }
 
 func (s *usageSink) ReportNativeUsage(_ context.Context, reports []api.NativeUsageReport, _, _ int64, _ bool) error {
@@ -82,7 +87,11 @@ func TestHostRulesSSHStreamUsageNamesItsPeer(t *testing.T) {
 	// io.Copy returned: QUIC hands the client the last bytes before the host's Write returns and is metered.
 	hostClosed := make(chan struct{}, 1)
 	meter := func(conn net.Conn, binding native.MeterBinding) net.Conn {
-		return closeSignalConn{Conn: usage.Wrap(conn, bandwidth.Binding{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, PeerAccountID: binding.PeerAccountID, Reverse: binding.Reverse}, func(direction string) bandwidth.Path {
+		// The flow log's source and session end come from the native session (L11 B3).
+		if binding.PeerEndpointID != "cli_client" || binding.Session == nil || binding.Target != "" {
+			t.Errorf("meter binding endpoint %q session %v target %q, want cli_client, the session, no target", binding.PeerEndpointID, binding.Session != nil, binding.Target)
+		}
+		return closeSignalConn{Conn: usage.Wrap(conn, bandwidth.Binding{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, PeerAccountID: binding.PeerAccountID, PeerEndpointID: binding.PeerEndpointID, Target: binding.Target, Reverse: binding.Reverse, Session: binding.Session}, func(direction string) bandwidth.Path {
 			mode, node := binding.Path(direction)
 			return bandwidth.Path{Mode: mode, NodeID: node}
 		}), closed: hostClosed}

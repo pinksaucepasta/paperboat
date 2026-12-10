@@ -49,33 +49,34 @@ def clean_doctor(t, device, what='pb doctor', timeout=HEALTHY_TIMEOUT):
     return report
 
 
-HOSTD_STAYS = 12  # seconds one hostd process must stay: longer than launchd's 10 s relaunch and systemd's 5 s
-HOSTD_BOUND = 90
+HOST_STAYS = 12  # seconds one host child process must stay: longer than launchd's 10 s relaunch and systemd's 5 s
+HOST_BOUND = 90
 
 
-def hostd_up(t, device, what='', timeout=HOSTD_BOUND):
-    """THE check that hostd itself runs, for every "service running" / "daemon is back" claim: one live process by the
-    service manager (containers: the process table), and the same one HOSTD_STAYS seconds later, so a job that keeps
-    crashing and being relaunched does not pass. Nothing pb reports is trusted for this (see Device.hostd_state).
-    Only for states where the product says hostd runs: a paired machine that was not stopped. It is legitimately not
+def host_up(t, device, what='', timeout=HOST_BOUND):
+    """THE check that paperboatd's host child (`pb daemon __host`: hostd, the work socket, config sync) runs, for every
+    "service running" / "daemon is back" claim: paperboatd running under the service manager (containers: the process
+    table) with one live host child, and the same one HOST_STAYS seconds later, so a child that keeps crashing and
+    being restarted does not pass. Nothing pb reports is trusted for this (see Device.host_state).
+    Only for states where the product says the host child runs: a paired machine that was not stopped. It is legitimately not
     serving before pairing (install --no-setup, signed out), after `pb service stop` or any other stop, and in a
     container whose `pb daemon --foreground` is not running. Returns the state."""
     def stays():
-        first = device.hostd_state()
-        assert first['pid'], f'hostd is not running on {device.label}: {first["detail"]}'
-        t.pause(HOSTD_STAYS, 'the same hostd process must still run (a crash loop relaunches within this)')
-        later = device.hostd_state()
-        assert later['pid'] == first['pid'], (f'hostd on {device.label} did not stay up for {HOSTD_STAYS} s: '
+        first = device.host_state()
+        assert first['pid'], f'the host child is not running on {device.label}: {first["detail"]}'
+        t.pause(HOST_STAYS, 'the same host child process must still run (a crash loop restarts it within this)')
+        later = device.host_state()
+        assert later['pid'] == first['pid'], (f'the host child on {device.label} did not stay up for {HOST_STAYS} s: '
                                               f'{first["detail"]} then {later["detail"]}')
         return later
-    return t.wait_until(stays, timeout, what or f'hostd running on {device.label}', interval=3)
+    return t.wait_until(stays, timeout, what or f'host child running on {device.label}', interval=3)
 
 
 def service_running(t, device):
-    """`pb service status` says the daemon runs, and hostd runs (hostd_up)."""
+    """`pb service status` says the daemon runs, and the host child runs (host_up)."""
     data = common.pb_json(t, device, 'service', 'status', '--json', timeout=120)
     t.check(data.get('status') in ('running', 'active'), f'pb service status on {device.label}: {data}')
-    hostd_up(t, device)
+    host_up(t, device)
     return data
 
 

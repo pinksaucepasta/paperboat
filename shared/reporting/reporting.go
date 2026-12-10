@@ -23,6 +23,7 @@ import (
 
 	"github.com/getsentry/sentry-go"
 	"github.com/getsentry/sentry-go/attribute"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/redact"
 )
 
@@ -168,7 +169,9 @@ func New(component string) (*Reporter, error) {
 	config.PropagateTraceparent = false
 	config.TracePropagationTargets = []string{}
 	r := &Reporter{enabled: true, logs: logs, traces: traceRate > 0, metrics: metrics, component: component, region: region, instance: instance, node: node, localFault: writeLocalFault, flood: NewFloodGuard("")}
-	config.HTTPTransport = sdkHTTPObserver{next: &http.Transport{Proxy: http.ProxyFromEnvironment}, failures: &r.httpFailures}
+	// Reports take the process's proxy choice (administrator, environment, then the OS proxy including PAC), so they
+	// still arrive from a company network that allows only its proxy.
+	config.HTTPTransport = sdkHTTPObserver{next: &http.Transport{Proxy: httptransport.ProxyFunc(httptransport.DefaultProxySource())}, failures: &r.httpFailures}
 	client, err := sentry.NewClient(config)
 	if err != nil {
 		return nil, errors.New("cannot configure Sentry reporting")
@@ -388,7 +391,7 @@ func sanitizeLog(log *sentry.Log, component, release, environment string, fleet 
 			attrs[key] = attribute.StringValue(value)
 		}
 	}
-	if message := redact.ErrorText(attributeString(log.Attributes, "error_message")); message != "" {
+	if message := redact.ExportErrorText(attributeString(log.Attributes, "error_message")); message != "" {
 		attrs["error_message"] = attribute.StringValue(message)
 	}
 	addFleetAttributes(attrs, fleet)
@@ -954,7 +957,7 @@ func sanitizeEnvironment(event *sentry.Event, component, release, environment st
 		}
 		clean.Exception = []sentry.Exception{{Type: code, Value: cause, Stacktrace: trace}}
 	}
-	if message := redact.ErrorText(event.Tags["error_message"]); message != "" {
+	if message := redact.ExportErrorText(event.Tags["error_message"]); message != "" {
 		clean.Tags["error_message"] = message
 	}
 	if code == logCode {

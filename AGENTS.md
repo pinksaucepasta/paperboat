@@ -45,7 +45,7 @@ after each push batch. Each worktree keeps one paired pair of test machines and 
 | `tools/device-smoke/` | device smoke suite (see below) |
 
 Go modules are bound by the root `go.work`; build and test from the repo root or a
-component directory. Go 1.27.4.
+component directory. Go 1.27.5: `.go-version` is the only place the release is chosen, and every test, build and release path gets exactly it through `tools/go-ensure.sh` (it fails when a host has another Go; `tools/verify-go-version.sh` keeps go.mod, Dockerfiles and docs in step).
 
 ## How we work
 

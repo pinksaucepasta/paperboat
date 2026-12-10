@@ -247,7 +247,7 @@ func auditEventFor(e OfflineAuditEvent, installationGeneration int64) (string, s
 func recordingAuditMetadata(e OfflineAuditEvent, installationGeneration int64) map[string]any {
 	r := e.Recording
 	m := map[string]any{"recording_id": r.RecordingID, "occurred_at": e.OccurredAt.UTC().Format(time.RFC3339Nano), "installation_generation": installationGeneration}
-	for key, value := range map[string]string{"session_id": r.SessionID, "trigger": r.Trigger, "actor_account_id": r.ActorAccountID, "reason": r.Reason} {
+	for key, value := range map[string]string{"session_id": r.SessionID, "kind": r.Kind, "trigger": r.Trigger, "actor_account_id": r.ActorAccountID, "reason": r.Reason} {
 		if value != "" {
 			m[key] = value
 		}

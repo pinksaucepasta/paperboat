@@ -44,7 +44,7 @@ def not_run(t, part, why):
                  'sshd pb daemon --foreground sets up; after docker restart it does so with the host identity trusted '
                  'before',
                  'pb daemon start in the stock container, without systemd, starts the daemon detached and the machine comes '
-                 'back Online; run again it says the daemon already runs and leaves the same hostd process',
+                 'back Online; run again it says the daemon already runs and leaves the same host child process',
                  'non-root: an ordinary user who may sudo can install the one system pb (the published installer, without a '
                  'terminal, names pb login); '
                  'pb login run by that user, approved in the browser, alone makes the account list the machine Online; '
@@ -102,7 +102,7 @@ def root(t, account, peer, box):
         t.equal(started.code, 0, f'pb daemon --foreground ({started.output[-2000:]})')
         machine_id = lifecycle.wait_online(t, account, name).get('id')
         box.name, box.machine_id = name, machine_id
-        lifecycle.hostd_up(t, box)
+        lifecycle.host_up(t, box)
     if not online.passed:
         return not_run(t, 'root', 'root exec, send and docker restart: the machine never came online')
 
@@ -154,7 +154,7 @@ def root(t, account, peer, box):
         t.equal(again.code, 0, f'pb daemon --foreground after the restart, without a token ({again.output[-2000:]})')
         item = lifecycle.wait_online(t, account, name)
         t.equal(item.get('id'), machine_id, 'the same machine after the restart')
-        lifecycle.hostd_up(t, box)
+        lifecycle.host_up(t, box)
 
     if restarted.passed:
         with t.step('the account lists the same machines after the restart', independent=True):
@@ -186,9 +186,9 @@ def uid_of(box, path):
 
 
 def daemon_user(box):
-    """(hostd's uid, what hostd_state said)."""
-    hostd = box.hostd_state()
-    return uid_of(box, f'/proc/{hostd["pid"]}') if hostd['pid'] else 'unknown', hostd['detail']
+    """(the host child's uid, what host_state said)."""
+    host = box.host_state()
+    return uid_of(box, f'/proc/{host["pid"]}') if host['pid'] else 'unknown', host['detail']
 
 
 def acting(box, user):
@@ -222,10 +222,10 @@ def inbox_step(t, box, where, who, inbox_break, user=None):
             result, directory = inbox_path()
         try:
             owner = uid_of(box, directory) if directory else 'unknown'
-            uids = f'CLI id -u={cli_uid}; hostd uid={daemon_uid}; inbox {directory or "(not named)"} stat -c %u={owner}'
+            uids = f'CLI id -u={cli_uid}; host child uid={daemon_uid}; inbox {directory or "(not named)"} stat -c %u={owner}'
             t.note(f'uids_{where.split()[0].strip("-")}_{user or "root"}', uids)
             t.equal(cli_uid, daemon_uid if user else '0', f'the uid the CLI runs as ({uids})')
-            t.check(daemon_uid != 'unknown', f'no hostd process to name the user of: {uids}; {detail}')
+            t.check(daemon_uid != 'unknown', f'no host child process to name the user of: {uids}; {detail}')
             t.equal(daemon_uid, cli_uid, f'the daemon runs as the CLI\'s own user ({uids})')
             t.equal(result.code, 0, f'pb inbox path {who} ({uids}): {result.output[-900:]}')
             t.check(directory.startswith('/'), f'pb inbox path names no directory ({uids})')
@@ -454,7 +454,7 @@ def non_root_foreground(t, account, peer, box):
         item = t.wait_until(serving, devices.ONLINE_TIMEOUT, 'the foreground machine Online', interval=3)
         box.name, box.machine_id = item.get('alias') or item.get('name'), item.get('id')
         t.check(box.foreground_exit() is None, f'pb daemon --foreground stopped: {box.daemon_log(60)[-1500:]}')
-        lifecycle.hostd_up(t, box)
+        lifecycle.host_up(t, box)
     if not online.passed:
         return not_run(t, 'userrun_cli', 'the CLI as the container user: no daemon online')
     inbox_step(t, box, '--user container', 'as the container user', 'userrun-inbox-foreign', user=USER)

@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -28,6 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/peerrelay"
 	_ "github.com/pinksaucepasta/paperboat/relay/reportcause"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/jwks"
@@ -73,6 +73,7 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 	fs.SetOutput(io.Discard)
 	listen := fs.String("listen", "", "UDP listen address")
 	wssListen := fs.String("wss-listen", "", "WSS/TCP listen address")
+	tunnelListen := fs.String("tunnel-listen", "", fmt.Sprintf("loopback carrier-tunnel input from the co-located edge (127.0.0.1:%d); empty: none", edgeports.RelayTunnel))
 	cert := fs.String("tls-cert", "", "TLS certificate file")
 	private := fs.String("tls-key", "", "TLS private key file")
 	keys := fs.String("jwks", "", "trusted Paperboat issuer JWKS file")
@@ -111,6 +112,11 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 	wssPortNumber, wssPortErr := strconv.Atoi(wssPort)
 	if quicAddressErr != nil || wssAddressErr != nil || quicPortErr != nil || wssPortErr != nil || quicPortNumber < 1 || quicPortNumber > 65535 || wssPortNumber < 1 || wssPortNumber > 65535 || quicPortNumber == wssPortNumber {
 		return errors.New("DERP/QUIC and WSS/STUN listen ports must be valid and distinct")
+	}
+	if *tunnelListen != "" {
+		if a, e := netip.ParseAddrPort(*tunnelListen); e != nil || !a.Addr().IsLoopback() || a.Port() == 0 {
+			return errors.New("the carrier-tunnel listen address must be a loopback IP:port")
+		}
 	}
 	pair, err := tls.LoadX509KeyPair(*cert, *private)
 	if err != nil {
@@ -214,7 +220,7 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 		if len(encoded) > 128 {
 			return errors.New("cannot read peer relay discovery key")
 		}
-		private, e := base64.RawURLEncoding.Strict().DecodeString(strings.TrimSpace(string(encoded)))
+		private, e := base64url.Decode(strings.TrimSpace(string(encoded)))
 		if e != nil || len(private) != 32 || private[0]&7 != 0 || private[31]&128 != 0 || private[31]&64 == 0 {
 			return errors.New("invalid peer relay discovery key")
 		}
@@ -249,7 +255,14 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 		return serviceFailure{error: fmt.Errorf("bind relay WSS listener: %w", err), definition: "service_start"}
 	}
 	defer tcp.Close()
-	wssTLS := &tls.Config{Certificates: []tls.Certificate{pair}, ClientAuth: tls.RequestClientCert, MinVersion: tls.VersionTLS12}
+	var tunnel net.Listener
+	if *tunnelListen != "" {
+		if tunnel, err = net.Listen("tcp", *tunnelListen); err != nil {
+			return serviceFailure{error: fmt.Errorf("bind relay carrier-tunnel listener: %w", err), definition: "service_start"}
+		}
+		defer tunnel.Close()
+	}
+	wssTLS := derpquic.WSSServerTLS(pair)
 	httpServer := &http.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "relay_wss", Report: reporter.HTTPFailure}, versionHandler(server.WSSHandler())), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16 << 10}
 	ctx, cancel := context.WithCancel(processCtx)
 	defer cancel()
@@ -332,12 +345,19 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 			return serviceFailure{error: err, definition: "service_build"}
 		}
 	}
-	errs := make(chan error, 4)
+	errs := make(chan error, 5)
 	go func() {
 		defer safego.Report()
 		errs <- server.Serve(ctx, socket, &tls.Config{Certificates: []tls.Certificate{pair}})
 	}()
 	go func() { defer safego.Report(); errs <- httpServer.Serve(tls.NewListener(tcp, wssTLS)) }()
+	if tunnel != nil {
+		// The same WSS service behind the edge's HTTPS tunnel: same TLS, same handler, the client's real address.
+		go func() {
+			defer safego.Report()
+			errs <- httpServer.Serve(tls.NewListener(derpquic.NewTunnelListener(tunnel), wssTLS))
+		}()
+	}
 	go func() { defer safego.Report(); errs <- stun.Serve() }()
 	controlDone := make(chan struct{})
 	go func() { defer safego.Report(); defer close(controlDone); errs <- control.Run(ctx, server) }()

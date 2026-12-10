@@ -30,8 +30,8 @@ export function RecordingAccess({ teamId }: { teamId: string }) {
       <div className="flex flex-wrap items-center gap-3 surface rounded-lg p-4 text-sm">
         <KeyIcon className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1">
-          {waiting === 1 ? "One person can replay but has" : `${waiting} people can replay but have`} no copy of the
-          recording key yet.
+          {waiting === 1 ? "One person can replay but can't" : `${waiting} people can replay but can't`} open recordings
+          yet.
         </span>
         <Button
           size="lg"
@@ -42,7 +42,7 @@ export function RecordingAccess({ teamId }: { teamId: string }) {
         </Button>
         {grant.isError && <p className="w-full text-destructive">{<ErrorMessage error={grant.error} message={recordingMessage(grant.error)} />}</p>}
       </div>
-      {asked && !unlocked && <EnvUnlock title="Unlock your vault to give them a copy of the recording key." />}
+      {asked && !unlocked && <EnvUnlock title="Unlock your vault to give them access." />}
     </div>
   )
 }

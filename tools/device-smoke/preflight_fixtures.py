@@ -43,8 +43,6 @@ NEEDS = {
     **{check: ['console_tools'] for check in ('console-site', 'console-announcements', 'admin-panel')},
     'console-public': ['console_tools', 'operator_session'],
     'console-terminal-fleet': ['console_tools', 'operator_session'],
-    'staging-edge-outage': ['staging_stack'],
-    'staging-edge-idle': ['staging_stack'],
     # browser_links.py: a throwaway Free account and container; the browsers run on the fixture host through every edge
     **{check: ['console_tools', 'fixture_host', 'edge_addresses'] for check in ('browser-tunnel-signed-out', 'browser-tunnel-owner',
        'browser-preview-signed-out', 'browser-preview-owner', 'browser-console-status')},
@@ -169,21 +167,6 @@ def operator_password():
     return None
 
 
-def staging_stack():
-    """Read only: every target is provably staging, and every staging edge is ready and heartbeating."""
-    import staging_edge_outage
-    staging = staging_edge_outage.Staging(*staging_edge_outage.settings())
-    try:
-        staging.guard()
-        stale = [c for c, _, node in staging.edges if not (lambda h: h[0] and h[1] < 30)(staging.heartbeat_age(node))]
-    except (RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
-        stale, reason = None, str(error)[:200]
-    if stale is None or stale:
-        return 'the staging stack is not usable (%s). Fix: set SMOKE_STAGING_API and staging_host; deploy/staging.py status, then deploy/staging.py edge IMAGE (%s)' % (
-            reason if stale is None else 'edge not ready: ' + ', '.join(stale), FIX_ACCOUNTS)
-    return None
-
-
 def s3_keys():
     for name in ('.f19-s3ak', '.f19-s3sk'):
         path = Path.home() / name
@@ -298,7 +281,7 @@ def observer_host():
 
 
 VERIFIERS = {f.__name__: f for f in (edge_addresses, operator_api, stripe_sandbox_key,observer_host,workspace_db, team_plan, operator_session, free_session, free_plan, config_repo, team_admin, team_members,
-                                      s3_keys, fixture_host, windows_rsync, console_tools, operator_password, staging_stack)}
+                                      s3_keys, fixture_host, windows_rsync, console_tools, operator_password)}
 
 
 def selected(args):

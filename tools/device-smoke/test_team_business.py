@@ -57,3 +57,52 @@ class S3StreamFreshness(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Parts(unittest.TestCase):
+    """--parts splits the check: business on any Team-plan team, identity on a team with the SSO and SCIM add-ons."""
+
+    def calls(self, parts, member=''):
+        seen = []
+        a = SimpleNamespace(parts=parts, team='t1', identity_commands=True, member=member, streaming=False, api='https://x',
+                            pb='pb', alias='', peer_cmd='', s3_origin='')
+        c = SimpleNamespace(a=a, windows=False, fails=[], run=lambda *x, **k: (0, 'tok', ''),
+                            pbj=lambda *x: {'owner_account': 'o', 'members': [{'account_id': 'o', 'active': True},
+                                                                              {'account_id': 'm2', 'active': True}]},
+                            pb=lambda *x, **k: (0, '', ''), api=lambda *x, **k: {}, step=lambda *x: True)
+        with patch.object(team_business, 'roles', lambda c, team: seen.append('roles') or 'm1'), \
+                patch.object(team_business, 'identity', lambda c, team: seen.append('identity')), \
+                patch.object(team_business, 'identity_commands', lambda c, team, m: seen.append(('commands', m))), \
+                patch.object(team_business, 'search', lambda *x: seen.append('search')), \
+                patch.object(team_business, 'export', lambda *x: seen.append('export')), \
+                patch.object(team_business, 'stream_https', lambda *x: seen.append('https')), \
+                contextlib.redirect_stdout(io.StringIO()):
+            team_business.run_business(c, a)
+        return seen
+
+    def test_identity_runs_only_the_sso_and_scim_parts_with_the_named_member(self):
+        self.assertEqual(self.calls('identity', 'm9'), ['identity', ('commands', 'm9')])
+        self.assertEqual(self.calls('identity'), ['identity', ('commands', 'm2')])  # the first other active member
+
+    def test_business_skips_them_and_all_keeps_them(self):
+        business = self.calls('business')
+        self.assertNotIn('identity', business)
+        self.assertIn('roles', business)
+        self.assertIn('https', business)
+        self.assertEqual(self.calls('all')[:3], ['roles', 'identity', ('commands', 'm1')])
+
+
+class LogLines(unittest.TestCase):
+    """The stream's lines say which log they are from (audit | flow); a flow line is a final allowed or denied connection."""
+    audit = {'logs': ['audit', 'audit'], 'flows': [], 'events': [['e1', 'team.role', 'success']]}
+    both = {'logs': ['audit', 'flow'], 'flows': [['7', 'exec', 'allowed']], 'events': []}
+
+    def test_audit_and_flow_lines_pass(self):
+        self.assertTrue(team_business.log_lines_ok([self.audit, self.both]))
+
+    def test_a_line_without_log_fails(self):
+        self.assertFalse(team_business.log_lines_ok([{'logs': [None], 'flows': [], 'events': []}]))
+        self.assertFalse(team_business.log_lines_ok([]))
+
+    def test_a_flow_without_outcome_fails(self):
+        self.assertFalse(team_business.log_lines_ok([{'logs': ['flow'], 'flows': [['7', 'exec', 'pending']], 'events': []}]))

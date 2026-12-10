@@ -5,46 +5,35 @@ package daemoncmd
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
-	"github.com/pinksaucepasta/paperboat/cli/internal/winpipe"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// installedHostdTarget: only a paired installation has a host service. Its installation record is readable by the
-// operator account.
+// installedHostdTarget: hostd runs inside the host child (pb daemon __host), so its health is paperboatd's admin
+// status: running is the host child alive, answering is its work pipe serving. An install record this account may
+// not read (root/ is SYSTEM and Administrators only) still means an installed computer.
 func installedHostdTarget() (hostdTarget, error) {
-	absent := hostdTarget{installed: func() bool { return false }}
-	sid, err := localdaemon.CurrentUserSID()
-	if err != nil {
-		return hostdTarget{}, err
-	}
-	installed, err := hostinstall.LoadWindowsRuntimeConfig()
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, hostinstall.ErrNotInstalled) {
-		return absent, nil
-	}
-	if err != nil {
-		return hostdTarget{}, err
-	}
-	if installed.EnrollmentPending {
-		return absent, nil
-	}
+	var status adminapi.Status // dial's answer, read by ask in the same attempt: one admin call per attempt
 	return hostdTarget{
-		installed: func() bool { return true },
-		dial: func(ctx context.Context) error {
-			connection, err := winpipe.Dial(winpipe.AbsentNow(ctx), installed.HostdSocket, sid)
-			if err != nil {
-				return err
-			}
-			return connection.Close()
+		installed: func() bool {
+			_, err := os.Stat(statedir.InstallFile())
+			return err == nil || errors.Is(err, fs.ErrPermission)
 		},
-		ask: func(ctx context.Context) (string, error) {
-			client, err := installedHostdOwnerClient(hostdAttempt)
-			if err != nil {
-				return "", err
+		dial: func(ctx context.Context) error {
+			var err error
+			if status, err = AdminStatus(ctx); err == nil && !status.HostRunning {
+				err = errors.New("the Paperboat host process is not running")
 			}
-			return askHostd(ctx, client)
+			return err
+		},
+		ask: func(context.Context) (string, error) {
+			if !status.HostReady {
+				return "", errors.New("the Paperboat host process is not ready")
+			}
+			return status.Version, nil
 		},
 	}, nil
 }

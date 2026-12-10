@@ -270,15 +270,20 @@ class T:
         return None
 
     def _blame_lost_runner(self, record, failed_at):
-        """FAIL becomes SETUP-FAIL only on proof that a claimed runner is gone: the cell then had no fair chance. The
-        original failure stays in the reason and in failed_steps."""
+        """A FAIL with no recorded step failure becomes SETUP-FAIL on proof that a claimed runner is gone: the cell then
+        had no fair chance. A recorded step failure is a real FAIL and stays one; the runner loss is only noted in
+        `runner_gone`. The original failure stays in the reason and in failed_steps."""
         why = self.lost_runner(failed_at) if record['verdict'] == V.FAIL else None
         if not why:
             return
         why = self.redact(why)
-        record.update(verdict=V.SETUP_FAIL, runner_gone=why,
-                      reason=f'runner gone: {why}. The failure the cell had: {record["reason"]}')
-        self.log(f'verdict FAIL -> SETUP-FAIL, runner gone: {why}')
+        if record['failed_steps']:
+            record['runner_gone'] = why
+            self.log(f'verdict stays FAIL, runner gone: {why}')
+        else:
+            record.update(verdict=V.SETUP_FAIL, runner_gone=why,
+                          reason=f'runner gone: {why}. The failure the cell had: {record["reason"]}')
+            self.log(f'verdict FAIL -> SETUP-FAIL, runner gone: {why}')
         self._write(record)
 
     # ---- the cell's Mac or Blacksmith VM: scarce or paid, so claimed last and freed first

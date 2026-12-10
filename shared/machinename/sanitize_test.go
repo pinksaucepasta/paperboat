@@ -31,3 +31,28 @@ func TestSanitizeLikeTailscale(t *testing.T) {
 		}
 	}
 }
+
+// The default name keeps only the host name's first label; a long macOS host name kept "-l" of ".local" (G-05).
+func TestFromHostnameKeepsTheFirstLabel(t *testing.T) {
+	long := "sjc20-bb714-d7aaf5ec-baae-493b-8fb5-238722e7a289-5A0ECA9C0E13"
+	for in, want := range map[string]string{
+		long + ".local":                  strings.ToLower(long),
+		"Manageds-Virtual-Machine.local": "manageds-virtual-machine",
+		" macmini.lan ":                  "macmini",
+		"Zoë's_Build.local":              "zoes-build",
+		"build-7.corp.example.com.":      "build-7",
+		"DESKTOP-AB12CD":                 "desktop-ab12cd",
+		"rcp-l":                          "rcp-l",
+		".local":                         "local",
+		"":                               Fallback,
+		strings.Repeat("a", 70) + ".lan": strings.Repeat("a", 63),
+	} {
+		got := FromHostname(in)
+		if got != want {
+			t.Errorf("FromHostname(%q) = %q, want %q", in, got, want)
+		}
+		if Validate(got) != nil {
+			t.Errorf("FromHostname(%q) = %q is not a valid name", in, got)
+		}
+	}
+}

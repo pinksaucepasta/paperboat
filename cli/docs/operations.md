@@ -148,6 +148,21 @@ strict host-key source for native `ssh`, `scp`, `sftp`, `rsync`, Git-over-SSH, a
 forwarding. Native ecosystem commands should spell the registered user explicitly, for
 example `scp file root@hn.<local access domain>:/tmp/file`.
 
+A machine trusts only the managed-SSH CA set the server signed for it (keys, principal and revoked certificate key
+IDs in one token, verified against the server's JWKS) and refuses an older one than it applied. On Windows the
+service trusts only sets signed for one owner account, pinned under its administrator-only state; sets for another
+account write nothing. The elevated `pb pair` shows the email and id of the account its install command adds the
+machine to on its server, which must be the build's own or the installed one (`--yes --account <id>` for
+scripts counts only when pb is started from an elevated terminal, never through a UAC prompt; it trusts whatever
+elevated process started pb: an elevated shell the administrator opened, or, with UAC or Admin Approval Mode off, any
+process, since everything is elevated then), recipe pairing prints the recipe session's account, and `pb login`
+pins the account it signed in as (the service checks the session with the server itself). Trust is per OS user, the
+same model as Tailscale: a process of the computer's recorded login user can sign in and re-pin; another OS user
+cannot. Until then `pb ssh` to that machine says to run `pb login` there; `pb reset` keeps the account, and
+`pb set --user` or uninstall removes it. A host child that stops sending sets freezes the CA set it last wrote on that
+machine (an attacker must already run code as the login user); a revoked certificate still ends at its own short
+expiry.
+
 ### Native editor remoting
 
 Native editors use the installed managed OpenSSH configuration. They must invoke the
@@ -216,8 +231,17 @@ linux-test-to-retired Linux test VM network scenario. Windows amd64 and macOS ar
 unqualified. Compatibility with the verified SSH operations is expected; universal
 native-editor compatibility and full editor recovery are not claimed.
 
-Machine runtime services may set `PAPERBOAT_HTTP_PROXY`, `PAPERBOAT_HTTPS_PROXY`, and
-`PAPERBOAT_NO_PROXY` as administrator policy. These settings take precedence over the
+An administrator may set `PAPERBOAT_HTTP_PROXY`, `PAPERBOAT_HTTPS_PROXY`, and
+`PAPERBOAT_NO_PROXY` as proxy policy on the Paperboat service itself: on Linux as `KEY=value`
+lines in `/etc/default/paperboatd` (root's file, read by the unit's `EnvironmentFile`; restart
+with `sudo systemctl restart paperboatd`), in a container with `docker run -e`. paperboatd refuses
+to start when that file can be changed by another account, or sets `PATH`, a dynamic loader
+variable (`LD_*`, `DYLD_*`) or another variable that would act on root itself; the refusal names
+the variable. paperboatd passes exactly these, the standard `HTTP_PROXY`, `HTTPS_PROXY`,
+`NO_PROXY` (and lowercase forms), `PAPERBOAT_CONTROL_CA_FILE`, `PAPERBOAT_CONTROL_ISSUER` and
+`PAPERBOAT_CONFIG_REPOSITORY_HOSTS` from its own environment to the processes it starts as
+the login user; nothing is taken from the login user's environment, and an unset value is
+not passed. On macOS the native system proxy settings apply. These settings take precedence over the
 standard process environment and native macOS and Windows (WinINET, WinHTTP) proxy settings for all runtime-owned
 control, WebSocket, update, artifact, and configuration traffic. Proxy URLs must use
 `http` or `https`, contain a host, and contain no credentials, path, query, or fragment;
@@ -259,12 +283,11 @@ Any Linux container can run Paperboat without systemd. `pb daemon --foreground` 
 container's main command, like `tailscaled`: one supervisor that checks the state tree, enrolls
 the machine on its first start and runs `hostd` (which owns terminals, managed SSH, file
 transfers, previews and tunnels) as the user that started it: root in a stock container, uid N
-with `--user N`. There is no separate service account. It provides what a service install
-and systemd give hostd: it publishes the session owner descriptor, starts the session
-owner (`pb daemon __runtime-session-owner`, which owns the terminal PTYs) as a child, and answers
-hostd's start request for it on the control socket with the updater's own code. It never installs
-or changes a service; `SIGTERM` drains hostd, stops the session owner and exits 0, and hostd
-ending by itself exits with its status.
+with `--user N`. There is no separate service account. It runs what the installed service runs:
+the host child (`pb daemon __host`, with hostd) and the sessions process (`pb daemon __sessions`,
+which owns the terminal PTYs) as its children. It never installs or changes a service; `SIGTERM`
+drains hostd, stops the sessions process and exits 0, and hostd ending by itself exits with its
+status.
 
 ```sh
 curl -fsSL <installer URL> | sh          # on a machine without systemd: installs pb, changes nothing else
@@ -300,6 +323,11 @@ metrics default on; `PB_SENTRY_LOGS_ENABLED=false` and
 `PB_SENTRY_METRICS_ENABLED=false` independently disable them.
 `PB_SENTRY_TRACES_SAMPLE_RATE` defaults to `0.1`; use `0` to disable sampled
 traces. Values must be finite numbers from zero through one.
+Routine daemon polls and other control requests export their success logs and traces
+1 in `PB_SENTRY_SUCCESS_SAMPLE_EVERY` (default `10`; `1` exports all; a whole number
+of at least 1). The first success after a failure, every failed, rejected or canceled
+request, exceptions and faults are always exported, and operation counts stay complete.
+Interactive commands are not sampled.
 `PB_SENTRY_ENVIRONMENT` defaults to `production`. Boolean overrides accept only
 `true` or `false`; malformed signal configuration disables the exporter.
 

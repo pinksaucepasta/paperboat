@@ -50,11 +50,12 @@ export const cancelLink = (id: string, token: string) =>
   api<unknown>(`${linkPath(id)}/cancel`, { method: "POST", headers: json, body: JSON.stringify({ token }) })
 
 /** Connect from the console: GitHub returns to /github/done, then back to `returnTo`. */
-export const startConnect = (returnTo: string) =>
+/** `switchAccount` opens GitHub's account picker: connect another account, or replace one GitHub refuses. */
+export const startConnect = (returnTo: string, switchAccount = false) =>
   api<Data<"/v1/github/oauth/start", "post">>("github/oauth/start", {
     method: "POST",
     headers: json,
-    body: JSON.stringify({ return_to: returnTo }),
+    body: JSON.stringify(switchAccount ? { return_to: returnTo, switch_account: true } : { return_to: returnTo }),
   })
 
 /**
@@ -63,7 +64,7 @@ export const startConnect = (returnTo: string) =>
  */
 export const useGitHubConnect = (returnTo: string) =>
   useMutation({
-    mutationFn: () => startConnect(returnTo),
+    mutationFn: (switchAccount?: boolean) => startConnect(returnTo, switchAccount === true),
     onSuccess: ({ authorization_url }) => window.location.assign(authorization_url),
   })
 
@@ -80,7 +81,8 @@ export async function finishConnect(code: string, state: string): Promise<GitHub
   } catch (error) {
     if (!(error instanceof ApiError) || refusedAccount.has(error.code)) throw error
     const status = await api<GitHubStatus>("github/status").catch(() => null)
-    if (status?.connected) return status
+    // A connection GitHub refuses is "connected" too: a failed reconnect must not read as success.
+    if (status?.connected && !status.reconnect_required) return status
     throw error
   }
 }

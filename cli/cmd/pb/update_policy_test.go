@@ -106,15 +106,3 @@ func TestCLIUpdateRequiredHasActionableFailure(t *testing.T) {
 		t.Fatal(message)
 	}
 }
-
-func TestUpdateNoticeSkipsInteractiveConnections(t *testing.T) {
-	root := &cobra.Command{Use: "pb"}
-	ssh := &cobra.Command{Use: "ssh"}
-	doctor := &cobra.Command{Use: "doctor"}
-	connect := &cobra.Command{Use: "connect <environment>"}
-	root.AddCommand(ssh, connect)
-	ssh.AddCommand(doctor)
-	if !interactiveConnectionCommand(ssh) || !interactiveConnectionCommand(connect) || interactiveConnectionCommand(doctor) || interactiveConnectionCommand(root) {
-		t.Fatal("only the commands that open a shell skip the updater notice")
-	}
-}

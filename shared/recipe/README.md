@@ -41,7 +41,7 @@ or the team id. Errors use the server envelope `{"error": {"code", "message", "d
 | `PUT /v1/workspaces/{ws}/env-vaults/{name}/values` | as create | `{expected_revision, key_epoch, envelope}` | `{vault}` |
 | `POST /v1/workspaces/{ws}/env-vaults/{name}/rekey` | as create | `{expected_key_epoch, envelope, wraps, recipe_wraps: [{recipe, wrapped}]}` | `{vault}`; recipes not listed lose access |
 | `DELETE /v1/workspaces/{ws}/env-vaults/{name}` | as create | — | 204 |
-| `POST /v1/auth/recipe-sessions` | anyone with the token | `{token_id, auth, client_label, device_type: "desktop"\|"server"\|"container", os}` | CLI token set + `recipe: {id, name, revision, workspace, recipe}` |
+| `POST /v1/auth/recipe-sessions` | anyone with the token | `{token_id, auth, client_label, device_type: "desktop"\|"server"\|"container", os}` | CLI token set + `account_id` (the recipe's account, owner of its machines) + `recipe: {id, name, revision, workspace, recipe}` |
 | `GET /v1/recipe-machine` | a recipe session (bearer) | — | `{id, name, revision, recipe, vaults: [{name, key_epoch, revision, envelope, wrapped}], machine_key?}` |
 | `PUT /v1/recipe-machine/apply` | a paired recipe session | `{revision, sections: {env\|config\|preview\|tunnel: any}, public_key?}` (the machine's own X25519 key; rotate seals the new recipe key to it) | 204 |
 
@@ -87,6 +87,8 @@ Errors:
 | `recipe_expired` | 401 | `{recipe, at}` |
 | `recipe_replaced` | 401 | an older token after rotate; `{recipe, at}` |
 | `recipe_full` | 409 | `{recipe, max_machines}` (session start and setup) |
+| `recipe_machine_exists` | 409 | setup of an existing machine by a recipe session not bound to it: a recipe install only adds new machines (the server only limits recipe sessions to new machines; it is not machine consent) |
+| `recipe_session_used` | 409 | a recipe session that already set up a machine sets up another one; run the recipe install again for a new session |
 | `vault_in_use` | 409 | deleting a vault a recipe reads |
 
 Machines leave a recipe through the `pb machine revoke` path: revoke removes all of them;

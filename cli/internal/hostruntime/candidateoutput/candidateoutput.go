@@ -75,22 +75,3 @@ func Read(stateRoot string) string {
 	}
 	return Tail(bytes.TrimSpace(body))
 }
-
-// ReadFileTail returns at most the last limit bytes of a file.
-func ReadFileTail(path string, limit int64) ([]byte, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if offset := info.Size() - limit; offset > 0 {
-		if _, err := file.Seek(offset, io.SeekStart); err != nil {
-			return nil, err
-		}
-	}
-	return io.ReadAll(io.LimitReader(file, limit))
-}

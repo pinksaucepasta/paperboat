@@ -11,7 +11,6 @@ import {
   billingQuery,
   buyTopup,
   topupDefaults,
-  formatCount,
   formatMoney,
   formatPrice,
   notLiveTitle,
@@ -58,8 +57,6 @@ function PreviewLine({ preview, pending }: { preview?: ChangePreview; pending: b
  */
 export function Seats({ workspace, billing }: { workspace: Workspace; billing: BillingWorkspace }) {
   const bought = billing.seats_bought
-  // The most seats a team can have, for display; the server enforces it.
-  const maxSeats = billing.limits?.seats?.limit
   const time = useTimeFormat()
   const used = billing.seats_used ?? billing.members
   const [quantity, setQuantity] = useShellState("billing/billing-sections.tsx:quantity", bought)
@@ -111,7 +108,6 @@ export function Seats({ workspace, billing }: { workspace: Workspace; billing: B
           >
             <PlusIcon />
           </Button>
-          {maxSeats != null && <span className="text-muted-foreground">of {formatCount(maxSeats)} max</span>}
         </span>
         {changed ? (
           <span className="flex items-center gap-3">

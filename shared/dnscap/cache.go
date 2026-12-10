@@ -113,19 +113,6 @@ func persist() {
 	}
 }
 
-// Forget drops host's kept address after a dial to it failed, so the next dial looks the name up at once.
-func Forget(host string, address netip.Addr) {
-	host = strings.ToLower(host)
-	mu.Lock()
-	if hosts[host].Address != address {
-		mu.Unlock()
-		return
-	}
-	delete(hosts, host)
-	mu.Unlock()
-	persist()
-}
-
 // Persist loads what an earlier process verified and hands every later change to write.
 func Persist(body []byte, write func([]byte)) {
 	loaded := map[string]entry{}
@@ -136,7 +123,7 @@ func Persist(body []byte, write func([]byte)) {
 	defer mu.Unlock()
 	save = write
 	for host, e := range loaded {
-		if old, known := hosts[host]; cacheable(host, e.Address) && (!known || e.Verified.After(old.Verified)) {
+		if old, known := hosts[host]; cacheable(host, e.Address) && (known && e.Verified.After(old.Verified) || !known && len(hosts) < maxHosts) { // never past maxHosts, or the next start drops the whole file
 			hosts[host] = e
 		}
 	}

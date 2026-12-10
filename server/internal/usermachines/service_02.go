@@ -6,7 +6,6 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 	"slices"
 	"strconv"
@@ -137,7 +137,7 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 	userID = strings.TrimSpace(userID)
 	in.Alias = sanitizeMachineAlias(in.Alias)
 	workspaceRoot, validWorkspace := canonicalWorkspaceRoot(in.Platform, in.WorkspaceRoot)
-	publicKey, keyErr := base64.RawURLEncoding.DecodeString(strings.TrimSpace(in.PublicIdentityKey))
+	publicKey, keyErr := base64url.Decode(strings.TrimSpace(in.PublicIdentityKey))
 	if userID == "" || invalidMachineAlias(in.Alias) || !validMachineArchitecture(in.Architecture) ||
 		!supportedMachineTarget(strings.ToLower(strings.TrimSpace(in.Platform)), strings.ToLower(strings.TrimSpace(in.Architecture))) ||
 		!validWorkspace ||
@@ -172,6 +172,10 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 				if !canManage {
 					return ErrMachineIdentityConflict
 				}
+			}
+			// Before the platform check: a recipe session learns nothing about a machine that is not its own.
+			if err := refuseRecipeAdoptionTx(ctx, tx, row.ID); err != nil {
+				return err
 			}
 			if row.Platform != strings.ToLower(strings.TrimSpace(in.Platform)) || row.Architecture != strings.ToLower(strings.TrimSpace(in.Architecture)) || row.WorkspaceRoot != in.WorkspaceRoot {
 				return ErrInvalidSetup
@@ -211,6 +215,9 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.setup_resumed", ResourceType: "machine", ResourceID: row.ID, IdempotencyKey: "machine.setup_resumed:" + row.ID + ":" + strconv.FormatInt(row.Version, 10)})
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err := refuseRecipeNewMachineTx(ctx); err != nil {
 			return err
 		}
 		machineID := newID("machine")
@@ -439,12 +446,18 @@ func enrollmentFailureCode(err error) sql.NullString {
 }
 
 type UserMachine struct {
-	Ownership    string   `json:"ownership"`
-	OwnerAccount string   `json:"owner_account,omitempty"`
-	OwnerTeamID  string   `json:"owner_team_id,omitempty"`
-	Permissions  []string `json:"permissions"`
+	Ownership    string `json:"ownership"`
+	OwnerAccount string `json:"owner_account,omitempty"`
+	OwnerTeamID  string `json:"owner_team_id,omitempty"`
+	// RecordingTeamID is set only for the viewer's own personal machine shared into a team: the team whose recording
+	// policy and key it records with (paperboat.recording_team), so the console makes or uses that team's key, not a
+	// personal one. Never shown to other viewers: it would name a team they may not belong to.
+	RecordingTeamID string   `json:"recording_team_id,omitempty"`
+	Permissions     []string `json:"permissions"`
 	// Tags are the machine's tags in the selected workspace's policy file (tag:<name>).
 	Tags []string `json:"tags"`
+	// Recipe is the name of the recipe the machine was paired from; set only by the machine list.
+	Recipe string `json:"recipe,omitempty"`
 	// Update is the machine's latest update observation, null before its first report.
 	Update        *UpdateObservation `json:"update"`
 	CanManage     bool               `json:"can_manage"`

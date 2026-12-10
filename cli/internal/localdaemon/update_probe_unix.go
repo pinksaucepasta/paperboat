@@ -153,12 +153,6 @@ func RestartCurrentUserForUpdate(ctx context.Context) error {
 	})
 }
 
-// HandOverVaultCustody runs restart, a step that replaces this account's daemon, and keeps its unlocked ENV
-// vaults unlocked across it.
-func HandOverVaultCustody(ctx context.Context, restart func() error) error {
-	return handOverVaultCustody(ctx, currentUserDaemonClient, restart)
-}
-
 // daemonRestartWindow bounds the wait for the service manager to start the daemon again (RestartSec is 1 s,
 // launchd waits up to 10 s).
 const daemonRestartWindow = 45 * time.Second

@@ -92,7 +92,7 @@ windows_pb() {
 
 unix_command_rows() { # HOST MACHINE PEER [command_rows.py arguments]
   stage "$1" || return 1
-  "${SSH[@]}" "$1" "cd /tmp/pbcx && echo unused | XDG_RUNTIME_DIR=/run/user/\$(id -u) python3 command_rows.py $2 --peer $3 --sudo-password-stdin ${*:4}"
+  "${SSH[@]}" "$1" "cd /tmp/pbcx && XDG_RUNTIME_DIR=/run/user/\$(id -u) python3 command_rows.py $2 --peer $3 ${*:4}"
 }
 
 case $part in

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -97,6 +98,34 @@ func (s *Source) Credential() (config.Credential, error) {
 	return s.credential(refreshBefore)
 }
 
+// storedCredentialMargin is how much life a saved access token must have left for StoredCredential to hand it out:
+// enough for the control requests of one stream open.
+const storedCredentialMargin = 10 * time.Second
+
+// StoredCredential is the saved credential while its access token still has storedCredentialMargin left, read without
+// refreshing it and without waiting for a refresh in flight (that refresh holds retry.mu and the profile lock for up to
+// 30 s while Paperboat is unreachable). A session this source already knows is signed out is refused as Credential
+// refuses it (signedOutLatch, read without retry.mu). An expired or unreadable token is an error: the caller then asks Credential.
+func (s *Source) StoredCredential() (config.Credential, error) {
+	if s.lifetime != nil && s.lifetime.Err() != nil {
+		return config.Credential{}, accountCredentialFailure(s.lifetime.Err())
+	}
+	credential, err := s.Store.CredentialFor(s.Issuer)
+	if err != nil {
+		return config.Credential{}, accountCredentialFailure(err)
+	}
+	if s.retry != nil {
+		fingerprint := credentialFingerprint(credential)
+		if latched := s.retry.signedOutLatch.Load(); latched != nil && latched.fingerprint == fingerprint {
+			return config.Credential{}, latched.failure
+		}
+	}
+	if !serverclock.Now().Add(storedCredentialMargin).Before(credential.ExpiresAt) {
+		return config.Credential{}, accountCredentialFailure(config.ErrNoCredentials)
+	}
+	return credential, nil
+}
+
 func (s *Source) Refresh() (config.Credential, error) {
 	return s.credential(100 * 365 * 24 * time.Hour)
 }
@@ -115,10 +144,11 @@ func (s *Source) credential(refreshWindow time.Duration) (result config.Credenti
 		if readErr != nil {
 			return credential, accountCredentialFailure(readErr)
 		}
-		fingerprint := sha256.Sum256([]byte(current.AccessToken + "\x00" + current.RefreshToken + "\x00" + current.ExpiresAt.UTC().Format(time.RFC3339Nano)))
+		fingerprint := credentialFingerprint(current)
 		if fingerprint != s.retry.fingerprint {
 			s.retry.fingerprint = fingerprint
-			s.retry.failure, s.retry.delay, s.retry.signedOut = nil, 0, false
+			s.retry.failure, s.retry.delay = nil, 0
+			s.retry.setSignedOut(false)
 			s.retry.rejectedSince = time.Time{}
 		}
 		if s.retry.failure != nil && (s.retry.signedOut || time.Now().Before(s.retry.next)) {
@@ -126,7 +156,8 @@ func (s *Source) credential(refreshWindow time.Duration) (result config.Credenti
 		}
 		defer func() {
 			if err == nil {
-				s.retry.failure, s.retry.delay, s.retry.signedOut = nil, 0, false
+				s.retry.failure, s.retry.delay = nil, 0
+				s.retry.setSignedOut(false)
 				s.retry.rejectedSince = time.Time{}
 				return
 			}
@@ -137,11 +168,12 @@ func (s *Source) credential(refreshWindow time.Duration) (result config.Credenti
 				return
 			}
 			failure := accountCredentialFailure(err)
-			s.retry.signedOut = s.retry.confirmedRejection(err)
-			if s.retry.signedOut {
+			signedOut := s.retry.confirmedRejection(err)
+			if signedOut {
 				failure = &SignedOutError{Cause: failure}
 			}
 			s.retry.failure = failure
+			s.retry.setSignedOut(signedOut)
 			resultErr = failure
 			s.retry.delay = nextRefreshDelay(s.retry.delay, err)
 			s.retry.next = time.Now().Add(s.retry.delay)
@@ -176,6 +208,25 @@ func (s *Source) credential(refreshWindow time.Duration) (result config.Credenti
 	return credential, accountCredentialFailure(err)
 }
 
+type signedOutLatch struct {
+	fingerprint [32]byte
+	failure     error
+}
+
+// setSignedOut records signedOut for the current fingerprint and failure; mu must be held.
+func (r *refreshRetry) setSignedOut(signedOut bool) {
+	r.signedOut = signedOut
+	if !signedOut {
+		r.signedOutLatch.Store(nil)
+		return
+	}
+	r.signedOutLatch.Store(&signedOutLatch{fingerprint: r.fingerprint, failure: r.failure})
+}
+
+func credentialFingerprint(credential config.Credential) [32]byte {
+	return sha256.Sum256([]byte(credential.AccessToken + "\x00" + credential.RefreshToken + "\x00" + credential.ExpiresAt.UTC().Format(time.RFC3339Nano)))
+}
+
 // SignedOutError requires a changed saved credential before the runtime retries.
 // Only the stable message is public; the original typed cause remains inspectable.
 type SignedOutError struct{ Cause error }
@@ -195,8 +246,11 @@ type refreshRetry struct {
 	fingerprint   [32]byte
 	failure       error
 	signedOut     bool
-	delay         time.Duration
-	next          time.Time
+	// signedOutLatch mirrors signedOut (with the credential it is about) for StoredCredential, which must not wait
+	// for mu: a refresh holds mu for up to 30 s while Paperboat does not answer.
+	signedOutLatch atomic.Pointer[signedOutLatch]
+	delay          time.Duration
+	next           time.Time
 }
 
 // confirmedRejection reports whether the refresh failure ends the session: invalid_grant at once, a bare 401 once

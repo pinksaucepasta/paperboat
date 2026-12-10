@@ -7,12 +7,14 @@ when its own receipt line {"check": ..., "status": "PASS"} is printed; anything 
 """
 import json
 import os
+import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from e2e.core import config, verdict as V
-from e2e.fixtures import build
+from e2e.fixtures import build, serverlogs
 
 # the container checks only: recipe-install:linux (a real runner, installed and uninstalled) does not fit the cell's
 # 3600 s bound next to G-34's own steps, so it is not wrapped here. The destructive check comes last.
@@ -64,3 +66,35 @@ def run(t, ids=RECIPE_CHECKS):
         raise V.SetupError(f'recipe_checks.py ran over {SECONDS} s') from None
     output = done.stdout + done.stderr
     return done.returncode, receipts(done.stdout), t.redact(output[-2000:])
+
+
+# the server's access line of a machine's repository-credential request: 401 is a machine polling with a credential the
+# server rejects; a machine with no repository gets 404 config_not_assigned (L1, batch/l1-recipes-vault)
+CREDENTIAL_401 = re.compile(r'method=POST path=/v1/config/credentials status=401\b.*?\bclaimed_machine_id=(\S+)')
+
+
+def credential_401s(log, machine_ids):
+    """How many `POST /v1/config/credentials` the server answered 401 for one of `machine_ids`."""
+    return sum(1 for found in CREDENTIAL_401.findall(log) if found in set(machine_ids))
+
+
+def credential_polls(t, machine_ids):
+    """(401 count for the machines in the cell's window, None) or (None, why the server log could not be read)."""
+    log, problem = serverlogs.server_text(t.started, time.time())
+    return (None, problem) if problem else (credential_401s(log, machine_ids), None)
+
+
+# P-09: the machine's repository-access request for a repository GitHub no longer gives: a final 409, asked once
+UNREACHABLE_409 = re.compile(r'method=POST path=/v1/config/repository-access status=409\b.*?\bclaimed_machine_id=(\S+)'
+                             r'.*?\bcode=repository_unreachable\b')
+
+
+def unreachable_409s(log, machine_ids):
+    """How many `POST /v1/config/repository-access` the server answered 409 repository_unreachable for `machine_ids`."""
+    return sum(1 for found in UNREACHABLE_409.findall(log) if found in set(machine_ids))
+
+
+def unreachable_answers(t, machine_ids):
+    """(409 count in the cell's window so far, None) or (None, why the server log could not be read)."""
+    log, problem = serverlogs.server_text(t.started, time.time())
+    return (None, problem) if problem else (unreachable_409s(log, machine_ids), None)

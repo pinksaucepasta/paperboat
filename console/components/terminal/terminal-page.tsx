@@ -9,10 +9,10 @@ import { toast } from "sonner"
 import { ApiError, meQuery, useApiQuery, useMachine } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import {
-  personalWorkspace,
   recordingMessage,
   recordingNeedsEnv,
   recordingSentences,
+  recordingWorkspaceFor,
   startRecording,
 } from "@/lib/recordings"
 import { closeTerminal, terminalKeys, terminalQuery } from "@/lib/terminal/queries"
@@ -195,9 +195,7 @@ export function TerminalRoom({
   })
   const session = useLiveParticipants(polled, connection.participants, onPushed)
   const { data: me } = useApiQuery({ ...meQuery, enabled: !guest })
-  // Whose key the machine records with: its team's, or on a personal machine its owner's (only they can make it).
-  const recordingWorkspace =
-    target?.owner_team_id || (target && me && target.owner_account === me.id ? personalWorkspace : undefined)
+  const recordingWorkspace = recordingWorkspaceFor(target, me?.id)
   const isOwner = session.role === "owner"
   const people = peopleIn(session)
   // People opens by default once someone else is involved; a terminal of your own starts clean.

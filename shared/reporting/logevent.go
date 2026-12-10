@@ -126,7 +126,7 @@ func (r *Reporter) CaptureLog(entry LogEvent) {
 	if entry.Warning {
 		tags["log_level"] = "warning"
 	}
-	if message := redact.ErrorText(entry.ErrorMessage); message != "" {
+	if message := redact.ExportErrorText(entry.ErrorMessage); message != "" {
 		tags["error_message"] = message
 	}
 	if chain := strings.Join(entry.Projection.ErrorChain, ","); validTypeChain(chain) {

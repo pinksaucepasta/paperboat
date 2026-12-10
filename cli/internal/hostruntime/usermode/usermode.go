@@ -10,6 +10,7 @@ package usermode
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 )
 
@@ -53,8 +54,13 @@ const Env = "PAPERBOAT_USER_MODE"
 // euid is a variable so tests choose the caller.
 var euid = os.Geteuid
 
+// supported: user mode is a Unix container mode (pb daemon --foreground). Windows has none: there os.Geteuid is
+// always -1, so the variable alone would turn it on even for an elevated process (HKCU\Environment reaches a UAC
+// rerun) and move the SYSTEM-only state under a folder the user controls.
+const supported = runtime.GOOS != "windows"
+
 // Enabled reports a non-root process running in user mode.
-func Enabled() bool { return euid() != 0 && os.Getenv(Env) == "1" }
+func Enabled() bool { return supported && euid() != 0 && os.Getenv(Env) == "1" }
 
 // TrustedOwner reports whether a path owned by uid may hold state this process trusts: root's always, and in user
 // mode also the invoking user's own.

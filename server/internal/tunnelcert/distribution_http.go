@@ -26,6 +26,7 @@ import (
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/tlscertwire"
 )
@@ -705,7 +706,7 @@ func VerifyDistributionMessageProof(message DistributionMessage, credential []by
 	if len(credential) < 32 || message.Proof == "" {
 		return ErrDistributionTransportAuth
 	}
-	proof, err := base64.RawURLEncoding.Strict().DecodeString(message.Proof)
+	proof, err := base64url.Decode(message.Proof)
 	if err != nil || len(proof) != sha256.Size {
 		return ErrDistributionTransportAuth
 	}
@@ -769,7 +770,7 @@ func decodeDistributionCursor(cursor string) (string, bool) {
 	if cursor == "" {
 		return "", true
 	}
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(cursor)
+	decoded, err := base64url.Decode(cursor)
 	if err != nil || len(decoded) > 2048 || bytes.IndexByte(decoded, '\r') >= 0 || bytes.IndexByte(decoded, '\n') >= 0 {
 		return "", false
 	}

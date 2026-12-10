@@ -119,18 +119,6 @@ func selectedBrowserDomain(state, owner string) (string, error) {
 	return domains.selected(owner)
 }
 
-// recordInstallBrowserDomain records the deployment's local access domain when
-// the installer knows it; an empty domain keeps what is recorded.
-func recordInstallBrowserDomain(domain string) error {
-	if domain == "" {
-		return nil
-	}
-	if err := protectedDirectory(DefaultStateDir, 0700); err != nil {
-		return err
-	}
-	return recordDefaultBrowserDomain(DefaultStateDir, domain)
-}
-
 // recordDefaultBrowserDomain stores the deployment's local access domain. An
 // empty domain keeps the recorded one. Callers hold the guard lifecycle lock.
 func recordDefaultBrowserDomain(state, domain string) error {
@@ -178,13 +166,6 @@ func InstallBrowserDomain(ctx context.Context, executable, owner, domain string)
 	if err != nil {
 		return nil, err
 	}
-	// The normal installer repairs and restarts the owned helper before changing
-	// its selection, and preserves its existing rollback guarantees.
-	undo, err := Install(ctx, executable, "", nil)
-	if err != nil {
-		return nil, err
-	}
-	undo.Discard()
 	lifecycle, err := lockGuardLifecycle(DefaultStateDir)
 	if err != nil {
 		return nil, err
@@ -322,13 +303,4 @@ func removeBrowserDomainSelection(state string) error {
 		}
 	}
 	return nil
-}
-
-// RecordedDefaultBrowserDomain is the local access domain this machine's guard recorded, or "" when none is.
-func RecordedDefaultBrowserDomain() (string, error) {
-	domains, err := loadBrowserDomains(DefaultStateDir)
-	if err != nil {
-		return "", err
-	}
-	return domains.Default, nil
 }

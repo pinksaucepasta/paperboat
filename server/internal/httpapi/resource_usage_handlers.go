@@ -3,7 +3,6 @@ package httpapi
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
@@ -13,8 +12,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 func resourceUsageGet(service *resourceusage.Service) http.HandlerFunc {
@@ -96,7 +97,8 @@ func resourceUsageGet(service *resourceusage.Service) http.HandlerFunc {
 // validateNativeReport) fit in 2 KiB per report; a larger body is never valid.
 const maxNativeUsageBody = resourceusage.MaxReports * 2 << 10
 
-func resourceUsageNative(identities machineRequestVerifier, service *resourceusage.Service) http.HandlerFunc {
+// limiter bounds uploads per verified machine (config MachineUsageUpload*), before the reports are stored.
+func resourceUsageNative(identities machineRequestVerifier, service *resourceusage.Service, limiter *ratelimit.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
 		body, err := io.ReadAll(io.LimitReader(r.Body, maxNativeUsageBody+1))
@@ -117,7 +119,7 @@ func resourceUsageNative(identities machineRequestVerifier, service *resourceusa
 			writeError(w, r, 400, "invalid_usage_report", "Bandwidth report is invalid.")
 			return
 		}
-		proof, err := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, err := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		if err != nil || len(proof) == 0 || identities == nil {
 			writeError(w, r, 401, "unauthenticated", "Current signed runtime identity is required.")
 			return
@@ -125,6 +127,9 @@ func resourceUsageNative(identities machineRequestVerifier, service *resourceusa
 		identity, err := identities.VerifyMachineRequest(r.Context(), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), proof, r.Method, r.URL.Path, body)
 		if err != nil {
 			writeMachineProofFailure(w, r, err, "unauthenticated", "Current signed runtime identity is required.")
+			return
+		}
+		if machineLimited(w, r, limiter, identity.MachineID, "Bandwidth reports are sent too often. Retry after the delay.") {
 			return
 		}
 		receipt, err := service.RecordNative(r.Context(), identity.MachineID, identity.InstallationGeneration, batch)
@@ -169,7 +174,7 @@ func machineOfflineTerminalSession(identities machineRequestVerifier, machines o
 			writeError(w, r, 400, "invalid_request", "A session id and an account id are required.")
 			return
 		}
-		proof, err := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, err := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		if err != nil || len(proof) == 0 || identities == nil || machines == nil {
 			writeError(w, r, 401, "unauthenticated", "Current signed runtime identity is required.")
 			return
@@ -210,7 +215,7 @@ func machineAuditBacklog(identities machineRequestVerifier, machines *usermachin
 			writeError(w, r, 400, "invalid_request", "Audit backlog is invalid.")
 			return
 		}
-		proof, err := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+		proof, err := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 		if err != nil || len(proof) == 0 || identities == nil || machines == nil {
 			writeError(w, r, 401, "unauthenticated", "Current signed runtime identity is required.")
 			return

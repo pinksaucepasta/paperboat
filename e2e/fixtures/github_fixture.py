@@ -5,11 +5,15 @@ which has one. Its console session never leaves the controller except as a copy 
 a 1-day API token is minted; the creator machine signs in with that token. The repository is written through git over HTTPS
 with the controller's own `gh` credential helper (never printed, no REST quota); the files it carries are plaintext (config
 sync's format is `paperboat-config-plaintext-v1`)."""
+import json
 import os
 import re
 import shlex
 import subprocess
 import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
 
 from e2e.core import config, verdict as V
 
@@ -129,6 +133,89 @@ class Repository:
 
     def forget(self):
         subprocess.run(['rm', '-rf', self.directory], check=False, timeout=60)
+
+
+THROWAWAY_PREFIX = 'e2e-p09-'  # the only repositories this harness may delete
+
+
+class Throwaway:
+    """P-09: a private repository `<owner>/e2e-p09-<run>` of the fixture's GitHub account, made and deleted with gh (the
+    controller's own login, never printed). Deleting refuses any name without the prefix: no real repository is touched."""
+
+    def __init__(self, t, name, run=None, owner=None):
+        if not (name.startswith(THROWAWAY_PREFIX) and SLUG.fullmatch(f'o/{name}')):
+            raise V.SetupError(f'{name!r} is not a throwaway repository name ({THROWAWAY_PREFIX}<run>)')
+        self.t, self.name, self._run = t, name, run or self._gh
+        self.slug = f'{owner or repo_slug().split("/")[0]}/{name}'
+
+    @staticmethod
+    def _gh(argv):
+        done = subprocess.run(['gh', *argv], capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
+                              env={**os.environ, **GIT_ENV}, check=False)
+        return done.returncode, done.stdout, done.stderr
+
+    def create(self):
+        """Makes the repository (with a first commit: the config sync needs a branch) -> its numeric GitHub id."""
+        code, out, err = self._run(['api', '-X', 'POST', 'user/repos', '-f', f'name={self.name}', '-F', 'private=true',
+                                    '-F', 'auto_init=true', '--jq', '.full_name + " " + (.id|tostring)'])
+        found = out.split()
+        if code or len(found) != 2 or found[0] != self.slug:
+            self.delete()
+            raise V.SetupError(f'cannot create the throwaway repository {self.slug} (exit {code}): '
+                               f'{self.t.redact((err or out).strip()[-300:])}')
+        return found[1]
+
+    def delete(self):
+        """Cleanup; True when it is gone (also when it already was). Never raises."""
+        try:
+            code, out, err = self._run(['api', '-X', 'DELETE', f'repos/{self.slug}'])
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return code == 0 or 'Not Found' in out + err or '404' in err
+
+
+def api(token, method, path, body=None, opener=urllib.request.urlopen):
+    """One Paperboat API call with an API token from the controller -> (HTTP status, the response's data or its error)."""
+    request = urllib.request.Request(config.api_url() + path, method=method, headers={
+        'Authorization': f'Bearer {token}', 'Content-Type': 'application/json', 'User-Agent': 'paperboat-e2e'},
+        data=None if body is None else json.dumps(body).encode())
+    try:
+        with opener(request, timeout=60) as response:
+            status, raw = response.status, response.read()
+    except urllib.error.HTTPError as problem:
+        status, raw = problem.code, problem.read()
+    try:
+        value = json.loads(raw or b'{}')
+    except ValueError:
+        value = {}
+    return status, value.get('data', value.get('error', value)) if isinstance(value, dict) else value
+
+
+def connect_candidate(token, external_id, slug, opener=urllib.request.urlopen):
+    """Connects the GitHub repository with this numeric id to the account -> the Paperboat repository id, or None while
+    GitHub does not list it among the candidates yet (the account's repository inventory lags a new repository)."""
+    cursor = ''
+    for _ in range(20):
+        status, data = api(token, 'GET', '/v1/config-repositories/candidates?limit=100' + (f'&cursor={urllib.parse.quote(cursor)}' if cursor else ''), opener=opener)
+        if status != 200:
+            raise V.SetupError(f'listing the config repository candidates: HTTP {status} {data}')
+        for item in data.get('items') or []:
+            if str(item.get('external_id')) == str(external_id):
+                status, made = api(token, 'POST', '/v1/config-repositories', opener=opener, body={
+                    'provider': item.get('provider') or 'github', 'external_ref': str(external_id), 'display_name': slug})
+                if status != 201:
+                    raise V.SetupError(f'connecting {slug}: HTTP {status} {made}')
+                return made['id']
+        cursor = data.get('next_cursor') or ''
+        if not cursor:
+            return None
+    return None
+
+
+def disconnect_repository(token, repository_id, opener=urllib.request.urlopen):
+    """Cleanup: removes the repository from the account (already gone counts); True when it is gone."""
+    status, _ = api(token, 'DELETE', f'/v1/config-repositories/{repository_id}', opener=opener)
+    return status in (204, 404)
 
 
 # The recipe machine asks the server for the repository read grant with its own session (the same call `pb config sync

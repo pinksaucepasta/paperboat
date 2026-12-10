@@ -66,11 +66,20 @@ func eventID(recordingID, kind string) string {
 }
 
 func started(meta recordings.Meta) wire.Report {
-	return wire.Report{RecordingID: meta.ID, SessionID: meta.SessionID, Trigger: meta.Trigger, ActorAccountID: meta.StartedBy, KeyGeneration: meta.KeyGeneration, Accounts: meta.Accounts, StartedAt: meta.StartedAt}
+	kind := meta.Kind
+	if kind == "" {
+		kind = wire.KindTerminal
+	}
+	return wire.Report{RecordingID: meta.ID, SessionID: meta.SessionID, Trigger: meta.Trigger, ActorAccountID: meta.StartedBy, KeyGeneration: meta.KeyGeneration, Accounts: meta.Accounts, StartedAt: meta.StartedAt,
+		Kind: kind, CommandSealed: meta.CommandSealed, RunAs: meta.RunAs}
 }
 
 func stopped(meta recordings.Meta) wire.Report {
 	report := wire.Report{RecordingID: meta.ID, Reason: meta.EndReason, Accounts: meta.Accounts, Bytes: meta.Bytes, Segments: int64(meta.Segments)}
+	if meta.ExitCode != nil {
+		code := int32(*meta.ExitCode) // a Windows code above MaxInt32 keeps its bits, as the wire documents
+		report.ExitCode = &code
+	}
 	if meta.EndReason == recordings.ReasonStopped {
 		report.ActorAccountID = meta.StoppedBy
 	}
@@ -80,12 +89,19 @@ func stopped(meta recordings.Meta) wire.Report {
 	return report
 }
 
-// queue puts one report in the audit queue. A report Paperboat would refuse (older than its window)
-// is skipped, so it never blocks the ones after it.
+// skippedReport marks a recording whose started report Paperboat would refuse: it was never reported, so nothing
+// after it (stopped, deleted) is either.
+const skippedReport = "skipped"
+
+// errReportSkipped is a report Paperboat would refuse (older than its window): skipped, so it never blocks the ones
+// after it.
+var errReportSkipped = errors.New("recording report skipped")
+
+// queue puts one report in the audit queue, or answers errReportSkipped.
 func (c *Controller) queue(kind string, report wire.Report) error {
 	if err := report.Validate(kind, c.config.Now()); err != nil {
 		diagnosticlog.TryWarn("a recording report was skipped", "kind", kind)
-		return nil
+		return errReportSkipped
 	}
 	return c.config.Audit.Record(offlineaudit.Event{EventID: eventID(report.RecordingID, kind), Kind: kind, Recording: &report})
 }
@@ -101,9 +117,24 @@ func (c *Controller) report() {
 	defer c.ledger.mu.Unlock()
 	changed := false
 	present := make(map[string]bool, len(metas))
+	openExecs := map[string]bool{}
+	for _, meta := range metas {
+		openExecs[meta.SessionID] = meta.EndedAt == nil && meta.Kind == wire.KindExec
+	}
+	for operationID := range c.execUnanswered {
+		if !openExecs[operationID] {
+			delete(c.execUnanswered, operationID) // its recording ended another way
+		}
+	}
 	for _, meta := range metas {
 		present[meta.ID] = true
-		if meta.EndedAt == nil {
+		if meta.EndedAt == nil && meta.Kind == wire.KindExec {
+			if c.execEnded(meta.SessionID) {
+				if closed, err := c.config.Sessions.CloseInterruptedRecording(meta.ID); err == nil {
+					meta = closed
+				}
+			}
+		} else if meta.EndedAt == nil {
 			snapshot, err := c.config.Sessions.Snapshot(meta.SessionID)
 			if errors.Is(err, session.ErrSessionUnknown) || err == nil && snapshot.State != session.Running && snapshot.State != session.Closing {
 				if closed, err := c.config.Sessions.CloseInterruptedRecording(meta.ID); err == nil {
@@ -113,13 +144,18 @@ func (c *Controller) report() {
 		}
 		sent := c.ledger.Sent[meta.ID]
 		if sent == "" {
-			if c.queue(wire.KindStarted, started(meta)) != nil {
+			err := c.queue(wire.KindStarted, started(meta))
+			if errors.Is(err, errReportSkipped) {
+				c.ledger.Sent[meta.ID], changed = skippedReport, true
+				continue
+			}
+			if err != nil {
 				break // the audit queue is full: retry on the next pass
 			}
 			sent, changed = wire.KindStarted, true
 		}
 		if meta.EndedAt != nil && sent == wire.KindStarted {
-			if c.queue(wire.KindStopped, stopped(meta)) != nil {
+			if err := c.queue(wire.KindStopped, stopped(meta)); err != nil && !errors.Is(err, errReportSkipped) {
 				c.ledger.Sent[meta.ID] = sent
 				break
 			}
@@ -127,15 +163,21 @@ func (c *Controller) report() {
 		}
 		c.ledger.Sent[meta.ID] = sent
 	}
-	for id := range c.ledger.Sent {
+	for id, sent := range c.ledger.Sent {
 		if present[id] {
+			continue
+		}
+		if sent == skippedReport { // Paperboat never had it
+			delete(c.ledger.Sent, id)
+			delete(c.ledger.Deleted, id)
+			changed = true
 			continue
 		}
 		reason := c.ledger.Deleted[id]
 		if reason == "" {
 			reason = recordings.ReasonQuota // a recording deleted to make room for another
 		}
-		if c.queue(wire.KindDeleted, wire.Report{RecordingID: id, Reason: reason}) != nil {
+		if err := c.queue(wire.KindDeleted, wire.Report{RecordingID: id, Reason: reason}); err != nil && !errors.Is(err, errReportSkipped) {
 			break
 		}
 		delete(c.ledger.Sent, id)

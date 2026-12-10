@@ -38,15 +38,15 @@ func TestNativeDialFallsBackToTheLiveRelayWhenDirectAndFirstRelayAreDead(t *test
 
 // G-13 / "pb ssh never fails unless there is no internet": with the direct path dead (its signed endpoints never
 // answer) and, worst case, the first relay dead too, an SSH stream opens over the live relay and carries OpenSSH's
-// bytes inside pb __ssh-proxy's 15 s setup budget (cli/cmd/pb sshProxySetupBudget), before OpenSSH's 20 s banner timer.
+// bytes inside pb __ssh-proxy's 15 s connect budget (cli/cmd/pb sshConnectBudget), before OpenSSH's 20 s banner timer.
 func TestNativeSSHOpensOverTheRelayWithinTheProxyBudgetWhenDirectIsDead(t *testing.T) {
 	for _, dead := range []string{"a-relay", "z-relay"} {
 		t.Run(dead, func(t *testing.T) { testDeadRelayFallback(t, dead, false, true) })
 	}
 }
 
-// sshProxySetupBudget mirrors cli/cmd/pb's bound on pb __ssh-proxy from resolve to the opened stream.
-const sshProxySetupBudget = 15 * time.Second
+// sshConnectBudget mirrors cli/cmd/pb's bound on pb __ssh-proxy from resolve to the opened stream.
+const sshConnectBudget = 15 * time.Second
 
 func testDeadRelayFallback(t *testing.T, deadID string, silentPeer, ssh bool) {
 	if testing.Short() {
@@ -176,8 +176,8 @@ func testDeadRelayFallback(t *testing.T, deadID string, silentPeer, ssh bool) {
 		if _, err := io.ReadFull(connection, echoed); err != nil || string(echoed) != string(banner) {
 			t.Fatalf("ssh bytes over the relay = %q, %v", echoed, err)
 		}
-		if took := time.Since(started); took >= sshProxySetupBudget {
-			t.Fatalf("ssh stream carried bytes after %v, past pb's %v setup budget", took, sshProxySetupBudget)
+		if took := time.Since(started); took >= sshConnectBudget {
+			t.Fatalf("ssh stream carried bytes after %v, past pb's %v setup budget", took, sshConnectBudget)
 		}
 		t.Logf("ssh banner echoed over the relay after %v", time.Since(started))
 		return

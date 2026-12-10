@@ -10,5 +10,9 @@ func platformErrnoCause(value syscall.Errno) string {
 	if value == syscall.Errno(10013) {
 		return "permission_denied"
 	}
+	// WSAECONNRESET: the peer reset the connection. Windows reports it under its own number, not syscall.ECONNRESET.
+	if value == syscall.Errno(10054) {
+		return "connection_reset"
+	}
 	return "system_error"
 }

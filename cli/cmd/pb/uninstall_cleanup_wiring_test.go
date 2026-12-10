@@ -43,9 +43,10 @@ func callsIn(t *testing.T, file, fn, name string) bool {
 // unit test green while the E2E cleanup failed).
 func TestUninstallStillCallsEveryG07CleanupStep(t *testing.T) {
 	for _, want := range []struct{ fn, call string }{
-		{"uninstallCommand", "RemoveUserSupervisor"},
-		{"uninstallCommand", "stopForegroundDaemons"},
+		{"uninstallCommand", "stopServiceForUninstall"}, // paperboatd stops both children (OpUninstall)
 		{"uninstallCommand", "refuseForegroundDaemonAsPID1"},
+		{"uninstallCommand", "stopForegroundDaemons"}, // a no-systemd pb daemon --foreground outlives OpUninstall
+		{"uninstallCommand", "RemoveUserSupervisor"},  // the detached user supervisor's definition
 		{"purgeUserPaperboatState", "removeSessionOwnerRuntime"},
 		{"purgeUserPaperboatState", "pruneEmptyParent"},
 	} {

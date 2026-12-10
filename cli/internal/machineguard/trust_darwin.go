@@ -79,7 +79,7 @@ func ensureDarwinSystemTrust(ctx context.Context, pemPath string, consoleUID int
 		return recordDarwinTrustOwnership(pemPath)
 	}
 	if consoleUID < 0 {
-		return trustPending(ctx, errors.New("browser HTTPS trust is pending: run `pb install` again while signed in at the Mac and approve its certificate prompt"))
+		return trustPending(ctx, errors.New("browser HTTPS trust is pending: run `pb trust` while signed in at the Mac and approve its certificate prompt"))
 	}
 	name, args, ok := darwinTrustAddCommand(consoleUID, pemPath)
 	if !ok {
@@ -159,7 +159,6 @@ func cleanupHistoricalTrustExcept(ctx context.Context, cfg Config, activePEM []b
 }
 
 func InstallUserTrust(context.Context, []byte) error { return nil }
-func RemoveUserTrust(context.Context, []byte) error  { return nil }
 func CleanupUserTrust(context.Context) error         { return nil }
 
 func writeOwnedTrustState(path string, data []byte, mode os.FileMode) (resultErr error) {

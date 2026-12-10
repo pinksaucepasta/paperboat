@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"sync"
 	"time"
@@ -369,7 +369,7 @@ func decodeJWKS(encoded []byte, maxKeys int) (map[string]ed25519.PublicKey, map[
 		if _, duplicate := keys[item.KeyID]; duplicate {
 			return nil, nil, ErrJWKSInvalid
 		}
-		x, err := base64.RawURLEncoding.DecodeString(item.X)
+		x, err := base64url.Decode(item.X)
 		if err != nil || len(x) != ed25519.PublicKeySize {
 			return nil, nil, ErrJWKSInvalid
 		}

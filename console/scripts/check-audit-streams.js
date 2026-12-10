@@ -29,7 +29,7 @@
     pass("GET audit-streams answers", response.ok && Array.isArray(streams), `${response.status}`)
 
     document.cookie = `pb-workspace=${teamId}; Path=/`
-    window.next.router.push("/activity")
+    window.next.router.push("/logs")
     const toggle = await until(() => [...main().querySelectorAll("button,[role=radio]")].find((b) => b.textContent.trim() === "Streaming"))
     pass("Activity offers Events | Streaming to the team owner", Boolean(toggle))
     if (!toggle) return steps

@@ -1,6 +1,7 @@
 package managedssh
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
@@ -288,4 +289,34 @@ func TestHostSetRevokedRefusesOnlyTheRevokedSession(t *testing.T) {
 		t.Fatal("an emptied revoked list kept A refused")
 	}
 	_ = doneB
+}
+
+// While no administrator trusted an account (Windows), pb ssh reads one line naming the command, not sshd's refusal.
+func TestHostRefusesWithTheTrustCommandWhileTheOwnerIsUntrusted(t *testing.T) {
+	listener := loopbackListener(t)
+	defer listener.Close()
+	go echoConnections(listener)
+	host, _ := NewHost(HostConfig{ProbeTimeout: time.Second, DialTimeout: time.Second})
+	if _, err := host.ReconcileTarget(context.Background(), 1, uint16(listener.Addr().(*net.TCPAddr).Port)); err != nil {
+		t.Fatal(err)
+	}
+	host.SetOwnerUntrusted(true)
+	client, server := net.Pipe()
+	defer client.Close()
+	done := make(chan error, 1)
+	go func() { _, err := host.Serve(context.Background(), 1, server); done <- err }()
+	err := ReadServerStart(bufio.NewReader(client))
+	if err == nil || err.Error() != "SSH to this Windows machine needs its Paperboat user to sign in there once: run `pb login` on that computer" {
+		t.Fatalf("client read %v", err)
+	}
+	if err := <-done; !errors.Is(err, ErrSSHOwnerUntrusted) {
+		t.Fatalf("serve: %v", err)
+	}
+	host.SetOwnerUntrusted(false)
+	client, server = net.Pipe()
+	defer client.Close()
+	go func() { _, _ = host.Serve(context.Background(), 1, server) }()
+	if _, err := client.Write([]byte("x")); err != nil {
+		t.Fatalf("a trusted owner's stream: %v", err)
+	}
 }

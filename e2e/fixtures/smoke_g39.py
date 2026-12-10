@@ -9,7 +9,9 @@ The exit code is the first judge; a receipt or line that says FAIL fails the ste
 
 Fixtures that are not throwaway (the smoke's operator, member and SSO console sessions, its paid team) are read through
 config settings, copied once to the cell's own browser runner (never to a device), and removed with the cell."""
+import contextlib
 import dataclasses
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -18,6 +20,9 @@ import shlex
 import subprocess
 import sys
 import threading
+import time
+import urllib.error
+import urllib.request
 
 from e2e.core import config, verdict as V
 from e2e.fixtures import accounts, browser
@@ -142,6 +147,51 @@ def controller(t, script, *args, limit=1800, env=None):
 # ---- the smoke's non-throwaway fixtures, through config settings
 def smoke_team():
     return config.setting('E2E_SMOKE_TEAM', 'PAPERBOAT_SMOKE_TEAM')
+
+
+def sso_team():
+    """The smoke's SSO fixture team: owned by the operator, its WorkOS organization has the verified domain and the active
+    SAML connection of the sso_idp fixture, and it has the SSO and SCIM add-ons."""
+    return config.setting('E2E_SSO_TEAM', 'SMOKE_SSO_TEAM', default='paperboat-smoke-sso')
+
+
+LOCKS = Path(os.environ.get('E2E_FIXTURE_LOCKS') or Path.home() / '.cache' / 'paperboat-e2e' / 'locks')
+
+
+@contextlib.contextmanager
+def team_lock(t, team):
+    """The one cross-copy lock of a shared fixture team (an flock on the controller every cell runs on): the copies of a
+    row that switch Require SSO, exemptions and group roles on it take turns only for those steps."""
+    LOCKS.mkdir(parents=True, exist_ok=True)
+    path = LOCKS / f'team-{re.sub(r"[^a-z0-9-]", "_", team)}.lock'
+    started = time.monotonic()
+    with open(path, 'a') as handle:
+        t.log(f'waiting for the {team} lock')
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        waited = time.monotonic() - started
+        t.log(f'holding the {team} lock (waited {waited:.0f}s)')
+        t.note('sso_team_lock_wait_s', round(waited))
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+            t.log(f'released the {team} lock')
+
+
+def set_jit(t, token, team, on=True, opener=urllib.request.urlopen):
+    """JIT provisioning on the SSO team (the API; pb has no command for it), so the SSO user is made a member by signing
+    in. -> the team's JIT setting after the call."""
+    request = urllib.request.Request(f'{config.api_url()}/v1/teams/{team}/identity/sso', method='PUT',
+                                     data=json.dumps({'jit': bool(on)}).encode(),
+                                     headers={'Authorization': f'Bearer {token}', 'Content-Type': 'application/json',
+                                              'User-Agent': 'paperboat-e2e'})
+    try:
+        with opener(request, timeout=60) as response:
+            body = json.loads(response.read() or b'{}')
+    except urllib.error.HTTPError as problem:
+        raise V.CheckFailed(f'setting JIT on {team}: HTTP {problem.code}') from None
+    data = body.get('data', body) if isinstance(body, dict) else {}
+    return bool((data.get('sso') or {}).get('jit'))
 
 
 def operator_state():

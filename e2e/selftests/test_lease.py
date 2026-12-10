@@ -223,13 +223,14 @@ class Verdict(unittest.TestCase):
         self.assertIn('linuxpool-2', record['runner_gone'])
         self.assertEqual((record['step'], evidence), ('exec', [1]))
 
-    def test_recorded_step_failures_are_kept_when_a_runner_is_lost(self):
+    def test_recorded_step_failures_stay_fail_when_a_runner_is_lost(self):
         def body(t):
             with t.step('first', independent=True):
                 t.check(False, 'one')
         record, _ = self.execute(body, self.watch('gone'))
-        self.assertEqual((record['verdict'], len(record['failed_steps'])), (V.SETUP_FAIL, 1))
+        self.assertEqual((record['verdict'], len(record['failed_steps'])), (V.FAIL, 1))
         self.assertIn('one', record['reason'])
+        self.assertIn('gone', record['runner_gone'])
 
     def test_a_failure_with_every_runner_alive_stays_fail(self):
         watch = self.watch(None, None)

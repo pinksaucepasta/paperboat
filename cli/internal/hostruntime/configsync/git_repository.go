@@ -165,6 +165,15 @@ func (r *GitRepository) Reconcile(ctx context.Context, remote RemoteSnapshot) (P
 	return r.reconciler.Reconcile(ctx, r.root, remote)
 }
 
+// ForcePushPendingForOtherHalf asks the reconciler (see SplitRepository.Reconcile).
+func (r *GitRepository) ForcePushPendingForOtherHalf(ctx context.Context) (string, error) {
+	source, ok := r.reconciler.(forcePushPendingSource)
+	if !ok {
+		return "", nil
+	}
+	return source.ForcePushPendingForOtherHalf(ctx)
+}
+
 func (r *GitRepository) Publish(ctx context.Context, prepared PreparedPublication, fencingToken int64) (result PublishResult, resultErr error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

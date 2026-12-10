@@ -11,8 +11,7 @@
 #   CANARY_PORT          origin port on A serving ~/canary-www (default 18099)
 #   PB                   pb path on the machines (default /usr/local/bin/pb)
 #   PROBE_STEP_TIMEOUT   seconds per step (default 45)
-#   PROBE_STEPS          only these steps, space separated (default: all); staging has no edge, so it runs
-#                        exec_a_to_b exec_b_to_a ssh_a_to_b (deploy/staging-canary.sh)
+#   PROBE_STEPS          only these steps, space separated (default: all)
 #   CANARY_ENV_NAME/_VALUE  one managed ENV value set once for the pair's workspace (fixture); the env_exec step needs both
 #   CANARY_TEAM / CANARY_TEAM_MACHINE  a team the canary account owns and a machine the team owns with an exact exec
 #                        grant to that account (fixture); when set, team_exec runs A -> that machine in the team workspace

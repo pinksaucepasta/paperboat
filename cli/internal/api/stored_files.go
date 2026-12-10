@@ -48,3 +48,29 @@ func (c *Client) MachineStoredReceived(ctx context.Context, operation, id, diges
 		Received bool `json:"received"`
 	}{}, http.Header{"Idempotency-Key": {operation}})
 }
+
+// StoredManifestViewer is an account that may see a stored request (its sender or recipient) and has an ENV vault.
+type StoredManifestViewer struct {
+	AccountID        string `json:"account_id"`
+	SharingPublicKey []byte `json:"sharing_public_key"`
+}
+
+// StoredManifestGrant is the manifest key Km sealed to one viewer's vault (never the content key).
+type StoredManifestGrant struct {
+	AccountID        string `json:"account_id"`
+	SharingPublicKey []byte `json:"sharing_public_key"`
+	Sealed           []byte `json:"sealed"`
+}
+
+func (c *Client) StoredManifestViewers(ctx context.Context, id string) ([]StoredManifestViewer, error) {
+	var out struct {
+		Viewers []StoredManifestViewer `json:"viewers"`
+	}
+	err := c.do(ctx, http.MethodGet, storedRequestPath(id)+"viewers", nil, &out)
+	return out.Viewers, err
+}
+func (c *Client) PutStoredManifestGrants(ctx context.Context, id string, grants []StoredManifestGrant) error {
+	return c.do(ctx, http.MethodPost, storedRequestPath(id)+"manifest-grants", map[string]any{"grants": grants}, &struct {
+		Granted int `json:"granted"`
+	}{})
+}

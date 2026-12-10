@@ -26,21 +26,3 @@ func ValidCleanupOperation(operation string) bool {
 		return false
 	}
 }
-
-// cleanupOperationError identifies a finite cleanup operation without exposing
-// its paths or native error text to the uninstall status consumer.
-type cleanupOperationError struct {
-	operation string
-	cause     error
-}
-
-func (e *cleanupOperationError) Error() string            { return e.cause.Error() }
-func (e *cleanupOperationError) Unwrap() error            { return e.cause }
-func (e *cleanupOperationError) CleanupOperation() string { return e.operation }
-
-func cleanupFailure(operation string, cause error) error {
-	if cause == nil {
-		return nil
-	}
-	return &cleanupOperationError{operation: operation, cause: cause}
-}

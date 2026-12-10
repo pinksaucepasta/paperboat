@@ -17,7 +17,7 @@ type OtherProfileError struct {
 }
 
 func (e *OtherProfileError) Error() string {
-	return fmt.Sprintf("Paperboat's background service on this computer already runs for another profile (config %s); this profile (config %s) did not take it over. Use that profile, or run `pb service uninstall` with it first to move the service to this one.", e.Existing, e.Requested)
+	return fmt.Sprintf("Paperboat's background service on this computer already runs for another profile (config %s); this profile (config %s) did not take it over. Use that profile, or run `pb uninstall` with it first, then install with this one.", e.Existing, e.Requested)
 }
 
 // declaredConfigPath is the --config the installed local daemon service runs with ("" when none is installed or it has

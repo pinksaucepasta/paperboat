@@ -69,6 +69,7 @@ type guardServer struct {
 	departed        map[controlConn]chan struct{} // closed once the connection's leases are withdrawn
 	wg              sync.WaitGroup
 	closing         bool
+	handingOver     bool // closing because paperboatd stops: preservable sockets stay for the next process (keeps)
 	failures        chan error
 	ca              *splitdns.CA
 	publishCRL      func([]byte) error // nil where the platform has no system revocation store
@@ -81,6 +82,7 @@ type guardServer struct {
 	// for N peers, not N). Until then the new addresses stay denied (fail closed). One flag for the whole guard:
 	// any connection's apply (or, where revocation needs the rules, release) installs every pending lease.
 	policyPending bool
+	trustMu       sync.Mutex // one CA/trust step at a time (start, pb trust)
 }
 
 // applyPolicy installs the whole access policy and shutdownLease ends one listener; tests replace them.
@@ -120,6 +122,8 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 	}
 	defer func() { resultErr = errors.Join(resultErr, lock.Close()) }()
 	g := &guardServer{cfg: cfg, publishCRL: platformPublishCRL, reserved: reservations{Names: map[string]string{}}, leases: map[string]*guardedLease{}, names: map[controlConn]map[string]string{}, connections: map[controlConn]string{}, failures: make(chan error, 1)}
+	running.Store(g)
+	defer running.CompareAndSwap(g, nil)
 	if data, err := os.ReadFile(filepath.Join(cfg.StateDir, "reservations.json")); err == nil {
 		if len(data) > maxJournal || json.Unmarshal(data, &g.reserved) != nil || g.reserved.Names == nil {
 			return errors.New("invalid machine guard reservation journal")
@@ -157,7 +161,14 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 	if err != nil {
 		return err
 	}
-	defer func() { resultErr = errors.Join(resultErr, listener.Close(), g.closeOwned()) }()
+	defer func() {
+		// Only paperboatd stopping (ctx ended: a restart or an update) hands the sockets to the next process; a guard
+		// that failed inside a running paperboatd closes them, and the next guard binds its own.
+		g.mu.Lock()
+		g.handingOver = ctx.Err() != nil
+		g.mu.Unlock()
+		resultErr = errors.Join(resultErr, listener.Close(), g.closeOwned())
+	}()
 	if len(g.leases) > 0 {
 		defer time.AfterFunc(leaseAdoptionWindow, g.releaseUnclaimed).Stop()
 	}
@@ -198,7 +209,7 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 		}
 	}()
 	defer func() { cancelCA(); <-caDone }()
-	if err := notifyReady(); err != nil {
+	if err := NotifyReady(); err != nil {
 		return err
 	}
 	return serveOutcome(ctx, acceptErrors, g.failures)
@@ -241,24 +252,43 @@ func (g *guardServer) releaseUnclaimed() {
 	if g.closing {
 		return
 	}
-	changed := false
+	var retired []net.Listener
 	for key, lease := range g.leases {
 		if lease.owner == nil {
 			delete(g.leases, key)
 			g.forget(lease)
-			if err := shutdownListener(lease.listener); err != nil {
-				g.fail(err)
-			}
-			changed = true
+			retired = append(retired, lease.listener)
 		}
 	}
-	if changed {
+	if len(retired) > 0 {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := g.applyRules(ctx); err != nil {
+		if err := g.retireListeners(ctx, retired, true); err != nil {
 			g.fail(err)
 		}
 	}
+}
+
+// retireListeners ends listeners already removed from g.leases and withdraws their rules. Where the rules match
+// sockets by owner uid (macOS, closeAfterRules), the rules go first and the sockets close after, so no rule ever
+// names a port whose guard socket is gone (L9 D1); elsewhere the sockets shut down first, as before.
+func (g *guardServer) retireListeners(ctx context.Context, listeners []net.Listener, apply bool) error {
+	var err error
+	shutdown := func() {
+		for _, listener := range listeners {
+			err = errors.Join(err, shutdownLease(listener))
+		}
+	}
+	if !closeAfterRules {
+		shutdown()
+	}
+	if apply {
+		err = errors.Join(err, g.applyRules(ctx))
+	}
+	if closeAfterRules {
+		shutdown()
+	}
+	return err
 }
 
 func (g *guardServer) closeOwned() error {
@@ -266,18 +296,21 @@ func (g *guardServer) closeOwned() error {
 	g.closing = true
 	var closeErr error
 	kept := map[string]*guardedLease{}
+	var retired []net.Listener
 	for key, lease := range g.leases {
-		if preservable(lease) {
+		if g.keeps(lease) {
 			// Left open and in the kernel's rules: the next guard process inherits the socket.
 			kept[key] = lease
 			continue
 		}
-		closeErr = errors.Join(closeErr, shutdownListener(lease.listener))
+		g.forget(lease) // out of systemd's descriptor store too
+		retired = append(retired, lease.listener)
 	}
 	g.leases = kept
 	g.names = map[controlConn]map[string]string{}
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	closeErr = errors.Join(closeErr, g.applyRules(shutdownCtx))
+	// With no lease left the rules are the fail-closed set (block lines only), loaded before the sockets close.
+	closeErr = errors.Join(closeErr, g.retireListeners(shutdownCtx, retired, true))
 	shutdownCancel()
 	for conn := range g.connections {
 		closeErr = errors.Join(closeErr, conn.Close())
@@ -717,14 +750,11 @@ func (g *guardServer) withdraw(ctx context.Context, conn controlConn) {
 	var retired []net.Listener
 	for key, lease := range g.leases {
 		if lease.owner == conn {
-			if g.closing && preservable(lease) {
+			if g.closing && g.keeps(lease) {
 				continue // the guard is being replaced: the socket outlives its connection
 			}
 			delete(g.leases, key)
 			g.forget(lease)
-			if err := shutdownListener(lease.listener); err != nil {
-				g.fail(err)
-			}
 			retired = append(retired, lease.listener)
 		}
 	}
@@ -737,8 +767,8 @@ func (g *guardServer) withdraw(ctx context.Context, conn controlConn) {
 	// Existing unmarked replacement sockets still fail the retained SYN mark rule.
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if !g.closing && len(retired) > 0 {
-		if err := g.applyRules(cleanupCtx); err != nil {
+	if len(retired) > 0 {
+		if err := g.retireListeners(cleanupCtx, retired, !g.closing); err != nil {
 			g.fail(err)
 		}
 	}
@@ -761,13 +791,26 @@ func (g *guardServer) releaseLeases(ctx context.Context, conn controlConn, lease
 	if len(leases) == 0 {
 		return nil
 	}
-	var shutdownErr error
+	retired := make([]net.Listener, 0, len(leases))
 	for key, lease := range leases {
 		delete(g.leases, key)
 		g.forget(lease)
-		shutdownErr = errors.Join(shutdownErr, shutdownLease(lease.listener))
+		retired = append(retired, lease.listener)
 	}
 	g.removeUnservedNames(conn)
+	if closeAfterRules {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := g.retireListeners(cleanupCtx, retired, true); err != nil {
+			g.fail(err)
+			return err
+		}
+		return nil
+	}
+	var shutdownErr error
+	for _, listener := range retired {
+		shutdownErr = errors.Join(shutdownErr, shutdownLease(listener))
+	}
 	if releaseDefersPolicy {
 		if shutdownErr != nil {
 			g.fail(shutdownErr)
@@ -810,6 +853,9 @@ func (g *guardServer) storedNameSize(lease *guardedLease) int {
 }
 
 // forget removes a withdrawn lease from systemd's descriptor store.
+// keeps reports whether stopping the guard leaves this lease's socket to the next paperboatd. Registry lock held.
+func (g *guardServer) keeps(lease *guardedLease) bool { return g.handingOver && preservable(lease) }
+
 func (g *guardServer) forget(lease *guardedLease) {
 	if lease.storedName == 0 {
 		return
@@ -875,9 +921,6 @@ func (g *guardServer) assignClaim(uid string, in request) (request, error) {
 	in.IP = ip
 	return in, nil
 }
-
-// Features names the protocol additions this build's guard serves (and its clients may use).
-func Features() []string { return guardFeatures() }
 
 func guardFeatures() []string {
 	if gatewayRouting {

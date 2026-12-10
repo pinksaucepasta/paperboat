@@ -25,7 +25,7 @@ type MetricDescriptor struct {
 }
 
 func (r *Reporter) RegisterMetrics(source func() []MetricSample, descriptors []MetricDescriptor) {
-	if !r.Enabled() || !r.metrics || source == nil {
+	if r == nil || r.client == nil || r.fence.Closed() || !r.metrics || source == nil { // registered even while off, so turning telemetry on later has sources
 		return
 	}
 	r.mu.Lock()
@@ -46,6 +46,9 @@ func (r *Reporter) RegisterMetrics(source func() []MetricSample, descriptors []M
 	}
 }
 func (r *Reporter) sampleMetrics() {
+	if r.disabled.Load() {
+		return
+	}
 	r.mu.Lock()
 	sources := append([]func() []MetricSample(nil), r.sources...)
 	r.mu.Unlock()
@@ -146,11 +149,12 @@ func (r *Reporter) changedMetricSamples(all []MetricSample, now time.Time) []Met
 
 func (r *Reporter) runMetrics() {
 	defer close(r.samplerDone)
-	ticker := time.NewTicker(30 * time.Second)
+	ticker := time.NewTicker(samplerInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ticker.C:
+			r.ApplyChoice() // safety net for a config change the daemon was not told about
 			r.sampleMetrics()
 			r.failureTick(false)
 		case <-r.samplerStop:

@@ -330,6 +330,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 			return browserLoginFailure{message: daemonRefreshFailureMessage(err), cause: err}
 		}
 		account := state.Profile.Account
+		pinServiceOwner(c.Context, c.ErrWriter, store, issuer, account)
 		joinedWorkspace, joinedAdmission := "", ""
 		if state.Enrollment != nil {
 			if err = deps.pairLoginDevice(c, issuer, state.Enrollment, ""); err != nil {

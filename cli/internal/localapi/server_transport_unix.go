@@ -19,8 +19,17 @@ func validateServerConfig(config ServerConfig) error {
 	return nil
 }
 
+// defaultReadAuthorizer admits the login user (the account the host child runs as) and root: paperboatd asks the
+// host child whether it is busy and binds recipes through it, and an administrator's root CLI may use it. Every
+// other account is refused; it cannot reach the socket anyway (RunDir()/user is the login user's, 0700) and the CLI
+// names the login user from paperboatd's status instead.
 func defaultReadAuthorizer(config ServerConfig) ReadAuthorizer {
-	return func(peer Peer) bool { return peer.UID == config.OwnerUID }
+	return func(peer Peer) bool { return WorkPeerAllowed(peer, config) }
+}
+
+// WorkPeerAllowed is the work socket's rule: the login user or root.
+func WorkPeerAllowed(peer Peer, config ServerConfig) bool {
+	return peer.UID >= 0 && (peer.UID == config.OwnerUID || peer.UID == 0)
 }
 
 func (s *Server) listen(ctx context.Context) (net.Listener, error) {

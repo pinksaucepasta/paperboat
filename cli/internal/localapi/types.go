@@ -1,13 +1,17 @@
 package localapi
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
+	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
+	"github.com/pinksaucepasta/paperboat/shared/recipe"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
 const (
@@ -317,6 +321,8 @@ type Peer struct {
 	// SID is set only for Windows named-pipe peers. Windows authorization never
 	// relies on the Unix UID/GID fields.
 	SID string `json:"sid,omitempty"`
+	// Admin is set for a Windows peer whose token is an elevated member of Administrators.
+	Admin bool `json:"admin,omitempty"`
 }
 
 // NoPathCode is a machine's health item while this computer recently failed to reach it on any path.
@@ -575,4 +581,44 @@ func safeValue(value string) bool {
 
 func safeText(value string) bool {
 	return value != "" && len(value) <= 512 && !strings.ContainsAny(value, "\x00\r\n")
+}
+
+// LocalBusy is the answer to GET /v1/local/busy on the work socket: paperboatd's updater waits while it is busy.
+type LocalBusy struct {
+	Busy   bool   `json:"busy"`
+	Reason string `json:"reason"`
+}
+
+// The reasons LocalBusy names.
+const (
+	BusySSHStream    = "ssh stream"
+	BusyFileTransfer = "file transfer"
+)
+
+// recipeEnrollAnswerSlack: paperboatd's call waits this much past adminapi.RecipeEnrollLimit (the host child's bound)
+// so the host child's own answer arrives first; the admin operation that binds a recipe waits longer still.
+const recipeEnrollAnswerSlack = 30 * time.Second
+
+// RecipeEnrollRequest is POST /v1/local/recipe/enroll (contract A7 as amended for P8): paperboatd, as root, hands
+// the host child the recipe session it started from the token and root's recipe key, which the host child stores as
+// is. One JSON, recipeenv's: {session:{access_token, refresh_token, token_type, expires_in, cli_client_session_id,
+// scope}, recipe_key:{token_id, private_key, machine_key}}. It carries a session and private keys: never log it.
+type RecipeEnrollRequest = recipeenv.EnrollRequest
+
+// RecipeEnrollResult is the host child's answer {machine_id, identity_public_key, token_id, machine_public_key};
+// machine_public_key is the base64 public half of the machine key it stored, which root compares with its own.
+type RecipeEnrollResult = recipeenv.Enrollment
+
+// validRecipeEnrollRequest bounds what the host child accepts: a whole Bearer session of at most a day and a key file
+// recipekey.Parse would accept (a token id, 32-byte private and machine keys).
+func validRecipeEnrollRequest(r RecipeEnrollRequest) bool {
+	s, k := r.Session, r.RecipeKey
+	return s.AccessToken != "" && s.RefreshToken != "" && s.CLIClientSessionID != "" && s.TokenType == "Bearer" && s.ExpiresIn > 0 && s.ExpiresIn <= 86400 &&
+		recipe.ValidID(k.TokenID) && len(k.PrivateKey) == 32 && len(k.Machine) == 32
+}
+
+// validRecipeEnrollResult reports a complete answer.
+func validRecipeEnrollResult(r RecipeEnrollResult) bool {
+	public, err := base64.StdEncoding.DecodeString(r.MachinePublicKey)
+	return safeValue(r.MachineID) && r.IdentityPublicKey != "" && len(r.IdentityPublicKey) <= 4096 && safeValue(r.TokenID) && err == nil && len(public) == 32
 }

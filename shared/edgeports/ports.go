@@ -33,6 +33,7 @@ const (
 	EdgeHealth       = 7278 // edge health and metrics, loopback only
 	EdgePrivateHTTPS = 7279 // edge private HTTPS, loopback only
 	RelayHealth      = 7280 // relay health and metrics, loopback only; open only where reporting is required
+	RelayTunnel      = 7281 // relay carrier-tunnel input from the co-located edge (shared/carriertunnel), loopback only
 )
 
 // NodeMin and NodeMax bound the contiguous carrier and relay listeners (CarrierTCP to RelayQUIC). The host
@@ -51,7 +52,7 @@ func PublicTCP(port int) bool { return port >= PublicTCPMin && port <= PublicTCP
 
 // Check proves the two ranges are valid and disjoint.
 func Check() error {
-	if NodeMin < 1024 || NodeMin > NodeMax || NodeMax >= PublicTCPMin || Claim >= PublicTCPMin || EdgeHealth >= PublicTCPMin || EdgePrivateHTTPS >= PublicTCPMin || RelayHealth >= PublicTCPMin {
+	if NodeMin < 1024 || NodeMin > NodeMax || NodeMax >= PublicTCPMin || Claim >= PublicTCPMin || EdgeHealth >= PublicTCPMin || EdgePrivateHTTPS >= PublicTCPMin || RelayHealth >= PublicTCPMin || RelayTunnel >= PublicTCPMin {
 		return errors.New("edge node ports are invalid")
 	}
 	if PublicTCPMin < 1024 || PublicTCPMin > PublicTCPMax || OutgoingMin > OutgoingMax || OutgoingMax > 65535 {

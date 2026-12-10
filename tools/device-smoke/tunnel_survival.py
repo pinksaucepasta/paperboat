@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""F8-03: a durable tunnel keeps serving through pause/resume, a daemon restart, an update and a host-service restart."""
+"""F8-03: a durable tunnel keeps serving through pause/resume, a daemon restart, an update and a paperboatd restart (host_service)."""
 import contextlib
 import functools
 import http.server
 import json
 import os
 import platform
-import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -59,44 +58,20 @@ def sudo(*args):
     subprocess.run(['sudo', '-n', *args], check=True, timeout=180)
 
 
-def hostd_label():
-    """macOS: the loaded host service label com.pinksaucepasta.paperboat.hostd.<generation>, looked up like the Linux unit."""
-    printed = subprocess.run(['sudo', '-n', 'launchctl', 'print', 'system'], capture_output=True, text=True, timeout=30)
-    labels = sorted(set(re.findall(r'com\.pinksaucepasta\.paperboat\.hostd(?:\.[0-9a-f]+)?\b', printed.stdout)))
-    if printed.returncode or len(labels) != 1:
-        raise RuntimeError('expected exactly one loaded host service label, found %r' % labels)
-    return labels[0]
-
-
-def hostd_unit():
-    """The running host service unit: paperboat-hostd-<generation>.service since c98ac40fe (an update starts the
-    next generation before the old one retires), so its name is looked up, never assumed."""
-    listed = subprocess.run(['systemctl', 'list-units', '--plain', '--no-legend', '--type=service', '--state=running',
-                             'paperboat-hostd-*.service'], capture_output=True, text=True, timeout=30)
-    units = [line.split()[0] for line in listed.stdout.splitlines() if line.strip()]
-    if listed.returncode or len(units) != 1:
-        raise RuntimeError('expected exactly one running host service unit, found %r' % units)
-    return units[0]
-
-
 def host_service(action, name=None):
-    """stop, start or restart this machine's host service; returns its name, to start again what was stopped.
+    """stop, start or restart paperboatd, the one Paperboat service (its host child goes with it); returns its name.
 
-    Linux: the systemd unit; macOS: launchctl kickstart (restart only); Windows: the PaperboatHostd service."""
+    Linux: paperboatd.service; macOS: launchctl kickstart (restart only); Windows: the Paperboat service."""
     device = winhost.device()
     if device:
-        if name is None:
-            names = [item['Name'] for item in device.services('PaperboatHostd*') if item['Status'] == 'Running']
-            if len(names) != 1:
-                raise RuntimeError('expected exactly one running host service, found %r' % names)
-            name = names[0]
+        name = name or 'Paperboat'
         device.service(action, name)
     elif platform.system() == 'Darwin':
         assert action == 'restart', action
-        name = hostd_label()
+        name = 'com.pinksaucepasta.paperboatd'
         sudo('launchctl', 'kickstart', '-k', 'system/' + name)
     else:
-        name = name or hostd_unit()
+        name = name or 'paperboatd.service'
         sudo('systemctl', action, name)
     return name
 
@@ -163,7 +138,7 @@ def main():
             survive(endpoint, identifier, 'a daemon restart', lambda: run('service', 'restart'))
             with binary_copy() as copy:
                 survive(endpoint, identifier, 'an update', lambda: update_from(copy))
-            survive(endpoint, identifier, 'a host-service restart', lambda: host_service('restart'))
+            survive(endpoint, identifier, 'a paperboatd restart', lambda: host_service('restart'))
         except BaseException as error:
             primary_error = error
             raise

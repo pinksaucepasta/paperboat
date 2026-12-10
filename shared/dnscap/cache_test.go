@@ -2,8 +2,10 @@ package dnscap
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -74,19 +76,6 @@ func TestAPrivateAnswerDropsTheKeptPublicAddress(t *testing.T) {
 	}
 }
 
-func TestForgetDropsOnlyTheFailedAddress(t *testing.T) {
-	reset(t)
-	Verified("f.example.test", tcp("203.0.113.1"))
-	Forget("f.example.test", netip.MustParseAddr("203.0.113.9"))
-	if !Cached("f.example.test").IsValid() {
-		t.Fatal("another address's failure dropped this one")
-	}
-	Forget("f.example.test", netip.MustParseAddr("203.0.113.1"))
-	if Cached("f.example.test").IsValid() {
-		t.Fatal("the failed address is still kept")
-	}
-}
-
 func TestConcurrentUseIsBounded(t *testing.T) {
 	reset(t)
 	Persist(nil, func([]byte) {})
@@ -106,5 +95,27 @@ func TestConcurrentUseIsBounded(t *testing.T) {
 	}
 	if len(hosts) > maxHosts {
 		t.Fatalf("%d hosts kept", len(hosts))
+	}
+}
+
+// A file another process wrote since this one's own hosts were kept must not take the cache past maxHosts: the next
+// start would drop the whole file.
+func TestPersistNeverGrowsThePastMaxHosts(t *testing.T) {
+	reset(t)
+	now := time.Now().UTC().Format(time.RFC3339)
+	file := map[string]string{}
+	for i := range maxHosts {
+		file[fmt.Sprintf("file%d.example.test", i)] = `{"address":"203.0.113.1","verified":"` + now + `"}`
+	}
+	for i := range 3 {
+		Verified(fmt.Sprintf("own%d.example.test", i), tcp("203.0.113.2"))
+	}
+	body := "{"
+	for host, e := range file {
+		body += `"` + host + `":` + e + ","
+	}
+	Persist([]byte(strings.TrimSuffix(body, ",")+"}"), nil)
+	if len(hosts) > maxHosts {
+		t.Fatalf("%d hosts kept after loading a full file", len(hosts))
 	}
 }

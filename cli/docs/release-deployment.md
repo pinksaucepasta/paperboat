@@ -37,7 +37,7 @@ Build the selected canonical native assets (`pb-linux-amd64`, `pb-linux-arm64`, 
 go run ./tools/release-plan manifest \
   -version 2026.08.31.1 \
   -source-commit 0123456789abcdef0123456789abcdef01234567 \
-  -toolchain go1.27.4 \
+  -toolchain go1.27.5 \
   -artifacts /absolute/path/to/qualified-assets \
   -output /absolute/path/to/manifest.json
 
@@ -116,15 +116,11 @@ The updater must reject an input whose target tuple changes between phases. A
 reconnect, route replacement, or configuration replacement therefore obtains a
 fresh provider input rather than reusing a stale one.
 
-Manual updates require approval of the exact verified download.
-`pb update check` reads signed metadata. `pb update download` stages the candidate
-without executing it; `pb update --approve <candidate-id>` starts installation after
-review. Official installations also have scheduled automatic updates on by default
+`pb update check` reads signed metadata. `pb update` installs the verified signed
+release now through the Paperboat service. Official installations also have scheduled automatic updates on by default
 (`pb update settings`): the verified candidate is downloaded ahead of the daily
 maintenance time (04:00 machine-local) and installed then without a prompt. Custom
-builds can neither check nor install. Interactive `pb update` shows the downloaded version, platform, size and digest
-before its default-no confirmation. Changed signed metadata or staged bytes invalidate
-approval. Ordinary updater restart preserves the download without activating it.
+builds can neither check nor install.
 
 Approved installation restarts services and interrupts active connections. Terminals
 and transfers use their existing reconnect/recovery behavior afterward; seamless work

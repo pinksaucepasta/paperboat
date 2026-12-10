@@ -28,7 +28,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/jwks"
+	"github.com/pinksaucepasta/paperboat/shared/managedssh"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
@@ -99,8 +101,31 @@ func (p *Provider) SignRelayGrant(g peernetwork.RelayGrant) (string, error) {
 	return p.signClaims(peernetwork.RelayGrantType, g)
 }
 
+// SignManagedSSHCASet signs a machine's managed SSH CA set that passes the hosts' own Check, under its own typ so it
+// cannot be confused with any other token.
+func (p *Provider) SignManagedSSHCASet(c managedssh.CASetClaims) (string, error) {
+	if p == nil {
+		return "", errors.New("managed SSH CA set signer is not configured")
+	}
+	if err := c.Check(time.Unix(c.IssuedAt, 0)); err != nil {
+		return "", fmt.Errorf("managed SSH CA set claims are invalid: %w", err)
+	}
+	return p.signClaims(managedssh.CASetType, c)
+}
+
+// SignPairingOwner signs which account a pairing token enrols into, under its own typ.
+func (p *Provider) SignPairingOwner(c managedssh.PairingOwnerClaims) (string, error) {
+	if p == nil {
+		return "", errors.New("pairing owner signer is not configured")
+	}
+	if err := c.Check(time.Unix(c.IssuedAt, 0)); err != nil {
+		return "", fmt.Errorf("pairing owner claims are invalid: %w", err)
+	}
+	return p.signClaims(managedssh.PairingOwnerType, c)
+}
+
 func validBrowserKeyDigest(value string) bool {
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(value)
+	decoded, err := base64url.Decode(value)
 	return err == nil && len(decoded) == sha256.Size && base64.RawURLEncoding.EncodeToString(decoded) == value
 }
 
@@ -656,10 +681,12 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 	}
 	switch input.CredentialClass {
 	case "helper_enrollment":
-		if input.EnrollmentID == "" {
+		// account_id is the account the enrolled machine belongs to: the elevated installer pins it against the
+		// managed SSH CA set's owner_account_id.
+		if input.EnrollmentID == "" || input.AccountID == "" {
 			return "", errors.New("enrollment binding is required")
 		}
-		claims["enrollment_id"] = input.EnrollmentID
+		claims["enrollment_id"], claims["account_id"] = input.EnrollmentID, input.AccountID
 	case "helper_identity":
 		if input.HelperID == "" || input.MachineID == "" || input.KeyThumbprint == "" {
 			return "", errors.New("helper identity bindings are required")
@@ -863,7 +890,7 @@ func (p *Provider) verifyCredential(token, expectedIssuer, expectedClass string,
 	if len(parts) != 3 {
 		return CredentialClaims{}, CredentialVerificationError{Code: CredentialMalformed}
 	}
-	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+	headerBytes, err := base64url.Decode(parts[0])
 	if err != nil {
 		return CredentialClaims{}, CredentialVerificationError{Code: CredentialMalformed}
 	}
@@ -881,11 +908,11 @@ func (p *Provider) verifyCredential(token, expectedIssuer, expectedClass string,
 	if !ok {
 		return CredentialClaims{}, CredentialVerificationError{Code: CredentialKeyUnknown}
 	}
-	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+	signature, err := base64url.Decode(parts[2])
 	if err != nil || !ed25519.Verify(privateKey.Public().(ed25519.PublicKey), []byte(parts[0]+"."+parts[1]), signature) {
 		return CredentialClaims{}, CredentialVerificationError{Code: CredentialSignatureInvalid}
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	payload, err := base64url.Decode(parts[1])
 	if err != nil {
 		return CredentialClaims{}, CredentialVerificationError{Code: CredentialMalformed}
 	}
@@ -922,7 +949,7 @@ func (p *Provider) verifyCredential(token, expectedIssuer, expectedClass string,
 	}
 	switch expectedClass {
 	case "helper_enrollment":
-		if claims.EnrollmentID == "" {
+		if claims.EnrollmentID == "" || claims.AccountID == "" {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
 	case "helper_identity":
@@ -1291,7 +1318,7 @@ func validPreviewLaunchETag(value, previewID string, expectedGeneration int64) b
 	if len(parts) != 4 || parts[0] != "ptv1" || parts[1] != "preview_lease" {
 		return false
 	}
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(parts[2])
+	decoded, err := base64url.Decode(parts[2])
 	if err != nil || string(decoded) != previewID || base64.RawURLEncoding.EncodeToString(decoded) != parts[2] {
 		return false
 	}

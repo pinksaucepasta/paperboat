@@ -3,17 +3,12 @@
 package updated
 
 import (
-	"context"
 	"log/slog"
 	"path/filepath"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 )
-
-func (c *Client) Settings(ctx context.Context, value *autoupdate.Preferences) (ControlResponse, error) {
-	return c.callRequest(ctx, ControlRequest{Schema: ControlProtocolV1, Operation: "settings", Settings: value})
-}
 
 func machineUpdateSettings(root string, enabled bool, value *autoupdate.Preferences) (autoupdate.Preferences, error) {
 	path := filepath.Join(root, "settings.json")

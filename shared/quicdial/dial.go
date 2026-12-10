@@ -53,12 +53,10 @@ func Dial(ctx context.Context, address string, tlsConf *tls.Config, conf *quic.C
 		return byName(ctx)
 	}
 	keptAddress := net.UDPAddrFromAddrPort(netip.AddrPortFrom(kept, uint16(port)))
+	// A failed kept dial keeps the address: with UDP blocked every QUIC dial fails, and the HTTP/2 leg still needs it
+	// (P-18). A host that moved is replaced by the lookup's verified answer.
 	connection, err := race(ctx, func(ctx context.Context) (*quic.Conn, error) {
-		connection, err := dialRemote(ctx, keptAddress, tlsConf, conf, early)
-		if err != nil && ctx.Err() == nil { // refused, not abandoned for the looked-up winner
-			dnscap.Forget(host, kept)
-		}
-		return connection, err
+		return dialRemote(ctx, keptAddress, tlsConf, conf, early)
 	}, byName)
 	if err == nil && connection.RemoteAddr().String() == keptAddress.String() {
 		dnscap.Refresh(host, func(ctx context.Context) {

@@ -85,7 +85,7 @@ func writeTestWorkspaces(t *testing.T, w http.ResponseWriter, ids ...string) {
 
 // A computer that was never added gets the next step, not a "repair the registration" message.
 func TestMachineThatWasNeverAddedSaysToRunLogin(t *testing.T) {
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", t.TempDir())
+	testRuntimeRoot(t, t.TempDir())
 	_, err := configuredMachineID()
 	if err == nil {
 		t.Fatal("a computer without a registration has a machine id")

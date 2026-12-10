@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -67,7 +68,7 @@ func (a DurableAdmission) Validate(nodeID, processEpoch string, now time.Time) e
 	if !a.ExpiresAt.IsZero() && !a.ExpiresAt.After(now) {
 		return ErrDurableAdmissionExpired
 	}
-	publicKey, err := base64.RawURLEncoding.Strict().DecodeString(a.MachineIdentityPublicKey)
+	publicKey, err := base64url.Decode(a.MachineIdentityPublicKey)
 	if err != nil || len(publicKey) != ed25519.PublicKeySize {
 		return fmt.Errorf("%w: machine public key", ErrDurableAdmissionInvalid)
 	}

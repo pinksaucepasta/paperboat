@@ -13,9 +13,11 @@ import (
 	"net"
 	nethttp "net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
@@ -270,8 +272,19 @@ func recordingsList(c *command.Context) error {
 	if err != nil {
 		return err
 	}
+	commands := openRecordingCommands(c, page)
 	if c.Bool("json") {
-		return writeCLIJSON(c.Writer, page)
+		listed := make([]listedRecording, len(page.Recordings))
+		for i, r := range page.Recordings {
+			listed[i].Recording = r
+			if command, ok := commands[r.ID]; ok {
+				listed[i].Command = &command
+			}
+		}
+		return writeCLIJSON(c.Writer, struct {
+			Recordings []listedRecording `json:"recordings"`
+			Total      int64             `json:"total"`
+		}{listed, page.Total})
 	}
 	if len(page.Recordings) == 0 {
 		_, err = fmt.Fprintln(c.Writer, "No recordings.")
@@ -282,12 +295,91 @@ func recordingsList(c *command.Context) error {
 		if r.EndedAt != nil {
 			ended = r.EndedAt.Sub(r.StartedAt).Round(time.Second).String()
 		}
-		if _, err := fmt.Fprintf(c.Writer, "%s  %s  %s  %s  %s  %s\n", r.ID, r.MachineName, r.StartedAt.Local().Format("2006-01-02 15:04 MST"), ended, r.Trigger, r.State); err != nil {
+		line := fmt.Sprintf("%s  %s  %s  %s  %s  %s  %s", r.ID, r.MachineName, r.StartedAt.Local().Format("2006-01-02 15:04 MST"), ended, r.Kind, r.Trigger, r.State)
+		if r.Kind == wire.KindExec {
+			command, opened := commands[r.ID]
+			line += "  " + execColumns(r, command, opened)
+		}
+		if _, err := fmt.Fprintln(c.Writer, line); err != nil {
 			return err
 		}
 	}
 	writePageTotal(c.Writer, len(page.Recordings), int(page.Total), "recordings")
 	return nil
+}
+
+// listedRecording is one recording of pb recordings list --json, with its command line when this computer opened it.
+type listedRecording struct {
+	wire.Recording
+	Command *string `json:"command,omitempty"`
+}
+
+// commandColumn is how many cells of a command line the table shows.
+const commandColumn = 60
+
+// execColumns is an exec recording's OS user, exit code and command line (cut to one column, control characters
+// shown as spaces), or "(locked)" for a command this computer could not open.
+func execColumns(r wire.Recording, command string, opened bool) string {
+	printable := func(s string) string {
+		return strings.Map(func(c rune) rune {
+			if wire.Unprintable(c) {
+				return ' '
+			}
+			return c
+		}, s)
+	}
+	runAs, exit := "-", "running"
+	if r.RunAs != nil {
+		runAs = printable(*r.RunAs)
+	}
+	if r.ExitCode != nil {
+		exit = "exit " + strconv.FormatUint(uint64(uint32(*r.ExitCode)), 10) // a Windows code past MaxInt32 is its uint32
+	} else if r.EndedAt != nil {
+		exit = "-"
+	}
+	switch {
+	case opened:
+		command = ansi.Truncate(printable(command), commandColumn, "…")
+	case r.CommandSealed != nil:
+		command = "(locked)"
+	default:
+		command = "-"
+	}
+	return runAs + "  " + exit + "  " + command
+}
+
+// openRecordingCommands opens the listed exec recordings' command lines as a replay opens its recording: with the
+// list's key copy and chain and this account's unlocked vault, once per key generation. A command it cannot open
+// (vault locked, no copy of the key) is missing from the map.
+func openRecordingCommands(c *command.Context, list wire.List) map[string]string {
+	out := map[string]string{}
+	parent, ok := c.Context.Value(confirmationCommandKey{}).(*cobra.Command)
+	if list.ViewerKey == nil || !ok {
+		return out
+	}
+	keys := map[int64][]byte{}
+	defer func() {
+		for _, key := range keys {
+			clear(key)
+		}
+	}()
+	for _, r := range list.Recordings {
+		if r.CommandSealed == nil {
+			continue
+		}
+		key, tried := keys[r.KeyGeneration]
+		if !tried {
+			key, _ = openRecordingKey(c, parent, wire.Replay{TeamID: list.TeamID, KeyGeneration: r.KeyGeneration, ViewerKey: *list.ViewerKey, Chain: list.Chain})
+			keys[r.KeyGeneration] = key
+		}
+		if key == nil {
+			continue
+		}
+		if command, err := recording.OpenCommand(key, r.ID, r.KeyGeneration, r.CommandSealed); err == nil {
+			out[r.ID] = command
+		}
+	}
+	return out
 }
 
 // recordingsControl sends record-start or record-stop on the attachment a pb connect on this computer
@@ -323,6 +415,19 @@ func recordingsControl(c *command.Context, action string) error {
 		_, err = fmt.Fprintf(c.Writer, "Stopped recording session %s.\n", result.SessionID)
 	}
 	return err
+}
+
+// execRecordingRefusal reports a machine's refusal of pb exec --record, worded as pb recordings start's.
+func execRecordingRefusal(code string) bool {
+	return code == wire.ErrorUnavailable || code == wire.ErrorForbidden
+}
+
+// execRecordRefusalMessage is pb exec --record's refusal, worded as pb recordings start's.
+func execRecordRefusalMessage(code string) (string, bool) {
+	if !execRecordingRefusal(code) {
+		return "", false
+	}
+	return sentence(recordingRefusals[code]), true
 }
 
 var recordingRefusals = map[string]string{

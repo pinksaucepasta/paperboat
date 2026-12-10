@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """F14-02: during an update, a running file transfer finishes byte-identical and a preview and a tunnel come back on the same URL.
 
-Usage: update_survival.py TARGET PEER (--approve | --from FILE) [--terminal] --mib 600 (sudo password on stdin).
+Usage: update_survival.py TARGET PEER (--official | --from FILE) [--terminal] --mib 600 (sudo password on stdin).
 With --terminal a shell is also held open in a real PTY (`pb connect`) and, after the update, the SAME shell must answer.
 Runs on TARGET (the machine that is updated). PEER is a Unix machine of the same account that receives;
 TARGET sends two files to PEER. Use --mib 600 so the transfer is still running when the update starts
-(`pb update --approve <downloaded candidate> --force`, or `pb update --from FILE --force`).
+(`pb update`: paperboatd installs the newest official release now, or `pb update --from FILE --force`).
 Afterwards: the sender exits 0 and both files in PEER's Inbox match the sender's SHA-256 digests;
 the preview URL and the tunnel URL are unchanged and serve their marker again (a gap while the runtime restarts is allowed).
 """
@@ -112,7 +112,7 @@ def main():
     parser.add_argument('--transfer-only', action='store_true', help='skip the preview and tunnel checks')
     parser.add_argument('--terminal', action='store_true', help='hold a terminal on TARGET across the update; the same shell must answer after it')
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument('--approve', action='store_true')
+    mode.add_argument('--official', action='store_true')
     mode.add_argument('--from', dest='source')
     args = parser.parse_args()
     global FILE_SIZE
@@ -176,10 +176,8 @@ def main():
             time.sleep(10)
             if sender.poll() is not None:
                 raise RuntimeError('the transfer ended before the update started: ' + sender.stdout().decode()[-200:])
-            if args.approve:
-                status = json.loads(command_result(PB, 'update', 'status', '--json', timeout=60).stdout)['data']
-                candidate = status['candidate']['id']
-                update = ['update', '--approve', candidate, '--force', '--json']
+            if args.official:
+                update = ['update', '--json']
             else:
                 update = ['update', '--from', args.source, '--force', '--json']
             update_result = command_result(PB, *update, terminal=True, password=password, timeout=900)

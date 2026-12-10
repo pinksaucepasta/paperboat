@@ -10,10 +10,10 @@ import (
 // maxRawErrorText is where RawErrorText stops adding causes; redact.ErrorText reads no further.
 const maxRawErrorText = 4096
 
-// ErrorMessage is err's text as it may be reported: its cause in the programs' own words and its IP addresses, with
+// ErrorMessage is err's text as local diagnostics keep it: its cause in the programs' own words and its IP addresses, with
 // credentials, email addresses, home directory user names, resource names and other values replaced
-// (redact.ErrorText). It is "" without an error, or when Error panics. Every export filter applies redact.ErrorText
-// again.
+// (redact.ErrorText). It is "" without an error, or when Error panics. Every export to an error tracker applies
+// redact.ExportErrorText, which also replaces the IP addresses and own record IDs.
 func ErrorMessage(err error) string { return redact.ErrorText(RawErrorText(err)) }
 
 // RawErrorText is err's own text, followed by that of every cause it wraps and leaves out of its own text. It must

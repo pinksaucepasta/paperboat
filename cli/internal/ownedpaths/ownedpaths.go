@@ -45,7 +45,7 @@ var hostRuntime = Tree{
 	"machine-control.json": nil, ".machine-control-*": nil, "network-fingerprint-secret.json": nil,
 	".network-fingerprint-secret-*": nil, "peer-endpoint.json": nil, ".peer-endpoint-*": nil,
 	"renewal-refused.json": nil, "renewal-backoff.json": nil, "candidate-output.log": nil, ".runtime-identity-renewal.lock": nil,
-	"bandwidth-usage.json": nil, "*-bandwidth-usage.json": nil, "*-offline-audit.json": nil, "*-offline-audit.json.adopt": nil, "bootstrap-resume.json": nil, "enrollment-token": nil,
+	"bandwidth-usage.json": nil, "*-bandwidth-usage.json": nil, "bandwidth-usage-flows.json": nil, "*-bandwidth-usage-flows.json": nil, "*-offline-audit.json": nil, "*-offline-audit.json.adopt": nil, "bootstrap-resume.json": nil, "enrollment-token": nil,
 	"state.db": nil, "state.db-wal": nil, "state.db-shm": nil, "state.db-journal": nil, "state.db.reset-*": nil,
 	"hostd-startup-error.log": nil, "carrier-startup-error.log": nil, "availability-policy.json": nil,
 	"authorization": {"jwks.json": nil, "*-jwks.json": nil},
@@ -76,6 +76,14 @@ var app = Tree{
 	"paperboatd.log": nil, "paperboatd.log.1": nil,
 }
 
+// userState is statedir.UserDir() (<base>/user): everything the login user's own processes write there.
+var userState = Tree{
+	"config":      app,
+	"runtime":     union(hostRuntime, Tree{"daemon": app}), // the host runtime's state and the local API's (localapi.CurrentPaths)
+	"logs":        nil,
+	"diagnostics": diagnostics,
+}
+
 func init() {
 	// macOS and Windows keep the local daemon's state in <app>/state; Linux keeps it in <app> itself.
 	app["state"] = app
@@ -92,6 +100,10 @@ func ForRoot(directory string) Tree {
 		return union(app, hostRuntime, profile) // also a --state-root or profile directory of that name
 	case "credentials":
 		return union(profile, hostRuntime)
+	case "config":
+		return app // statedir.ConfigDir() (<base>/user/config) holds what <config>/paperboat held
+	case "user":
+		return userState
 	}
 	if child, ok := app.Child(name); ok && child != nil && name != "runtime" {
 		return child

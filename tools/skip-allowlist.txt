@@ -18,3 +18,5 @@ TestLivePostHogInsights: .*set PAPERBOAT_LIVE_POSTHOG_KEY_FILE	by hand against t
 TestAttachLatencyOfRenewingFleetOnPostgres: .*set PAPERBOAT_ATTACH_LATENCY	by hand on a staging-sized PostgreSQL, PAPERBOAT_ATTACH_LATENCY=1 (a load measurement, never the gate)
 ThePredicateLockPoolIsSmallOnPostgres: .*the predicate-lock pool holds	tools/ci-job.sh server, usermachines tiny predicate-lock pool step (the step fails unless both tests PASS) (PostgreSQL started with max_pred_locks_per_transaction=10 max_connections=10 max_wal_senders=0; the job fails if either test does not PASS)
 TestDetachedHelperDaemon: .*helper process for	tools/ci-job.sh cli and cli root step (re-exec daemon child of TestDetachedControllerStartsOneDaemonFromTheUnitAndStopsIt)
+TestBecomeLoginUserHelper: .*helper process	tools/ci-job.sh cli, root step (re-exec child of TestBecomeLoginUserTakesTheAccountGroups)
+TestExitHandOffChild: .*isolated subprocess fixture	tools/ci-job.sh cli (re-exec child of TestExitHandsReportsToTheDaemonAndDoesNotWaitForTheNetwork and TestExitSendsReportsInProcessWhenNoDaemonTakesThem)

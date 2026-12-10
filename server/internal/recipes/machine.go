@@ -2,7 +2,9 @@ package recipes
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -46,6 +48,49 @@ func (s *Service) MachineRecipe(ctx context.Context, recipeID, machineID string)
 		}
 	}
 	return out, nil
+}
+
+// ErrNotRecipeMachine means the machine was not paired from a recipe.
+var ErrNotRecipeMachine = errors.New("not a recipe machine")
+
+// MachineRecipeAnswer is a machine's recipe as the machine's own identity reads it (POST
+// /v1/machine-recipe): the machine's root host service compares token_id and machine_id with what
+// the elevated recipe install pinned before it applies anything.
+type MachineRecipeAnswer struct {
+	MachineRecipe
+	TokenID   string `json:"token_id"`
+	MachineID string `json:"machine_id"`
+}
+
+// MachineRecipeForMachine returns the recipe machineID belongs to. The caller authenticated the
+// machine itself; the answer is that machine's recipe and no other. ErrNotRecipeMachine when the
+// machine is not a recipe machine, ErrRevoked when its recipe was revoked.
+func (s *Service) MachineRecipeForMachine(ctx context.Context, machineID string) (MachineRecipeAnswer, error) {
+	if machineID == "" {
+		return MachineRecipeAnswer{}, ErrNotRecipeMachine
+	}
+	var recipeID, tokenID string
+	var revoked bool
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT r.id, r.token_id, r.revoked_at IS NOT NULL FROM recipe_machines rm
+	 JOIN recipes r ON r.id=rm.recipe_id WHERE rm.machine_id=$1`, machineID).Scan(&recipeID, &tokenID, &revoked)
+	if errors.Is(err, sql.ErrNoRows) {
+		return MachineRecipeAnswer{}, ErrNotRecipeMachine
+	}
+	if err != nil {
+		return MachineRecipeAnswer{}, fmt.Errorf("find machine recipe: %w", err)
+	}
+	if revoked {
+		return MachineRecipeAnswer{}, ErrRevoked
+	}
+	out, err := s.MachineRecipe(ctx, recipeID, machineID)
+	if errors.Is(err, ErrNotFound) {
+		// Revoked between the two reads.
+		return MachineRecipeAnswer{}, ErrRevoked
+	}
+	if err != nil {
+		return MachineRecipeAnswer{}, err
+	}
+	return MachineRecipeAnswer{MachineRecipe: out, TokenID: tokenID, MachineID: machineID}, nil
 }
 
 // RecordApply stores the revision a machine applied and each section's outcome.

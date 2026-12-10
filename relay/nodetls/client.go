@@ -8,13 +8,15 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
+
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 var ErrIdentity = errors.New("node TLS identity is invalid")
 
 // ParsePin accepts only a canonical base64url SHA-256 SPKI digest.
 func ParsePin(pin string) ([]byte, error) {
-	digest, err := base64.RawURLEncoding.Strict().DecodeString(pin)
+	digest, err := base64url.Decode(pin)
 	if err != nil || len(digest) != sha256.Size || base64.RawURLEncoding.EncodeToString(digest) != pin {
 		return nil, ErrIdentity
 	}

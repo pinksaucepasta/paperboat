@@ -1,0 +1,303 @@
+package adminapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
+)
+
+type fakeSupervisor struct {
+	mu    sync.Mutex
+	calls []Op
+	err   error
+	hold  chan struct{} // SSHAuthorizedKeys waits for it when set
+}
+
+func (f *fakeSupervisor) record(op Op) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, op)
+	return f.err
+}
+func (f *fakeSupervisor) called() []Op {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]Op(nil), f.calls...)
+}
+func (f *fakeSupervisor) Status(context.Context) Status {
+	f.record(OpStatus)
+	return Status{LoginUser: "alice"}
+}
+func (f *fakeSupervisor) SetOnline(_ context.Context, online bool) error {
+	if online {
+		return f.record(OpOnline)
+	}
+	return f.record(OpOffline)
+}
+func (f *fakeSupervisor) RestartHost(context.Context) error      { return f.record(OpRestartHost) }
+func (f *fakeSupervisor) Reset(context.Context, ResetArgs) error { return f.record(OpReset) }
+func (f *fakeSupervisor) Repair(context.Context) error           { return f.record(OpRepair) }
+func (f *fakeSupervisor) UpdateNow(context.Context) (json.RawMessage, error) {
+	return json.RawMessage(`{"started":true}`), f.record(OpUpdateNow)
+}
+func (f *fakeSupervisor) UpdateState(context.Context) (json.RawMessage, error) {
+	return json.RawMessage(`{}`), f.record(OpUpdateState)
+}
+func (f *fakeSupervisor) Uninstall(context.Context) error            { return f.record(OpUninstall) }
+func (f *fakeSupervisor) SetUser(context.Context, SetUserArgs) error { return f.record(OpSetUser) }
+func (f *fakeSupervisor) RecipeBind(context.Context, RecipeBindArgs) (RecipeBound, error) {
+	return RecipeBound{}, f.record(OpRecipeBind)
+}
+func (f *fakeSupervisor) RecipeRemove(context.Context) error { return f.record(OpRecipeRemove) }
+func (f *fakeSupervisor) SetChannel(context.Context, SetChannelArgs) error {
+	return f.record(OpSetChannel)
+}
+func (f *fakeSupervisor) KeepAwake(context.Context, KeepAwakeArgs) error {
+	return f.record(OpKeepAwake)
+}
+func (f *fakeSupervisor) SSHAuthorizedKeys(context.Context, SSHAuthorizedKeysArgs) error {
+	err := f.record(OpSSHAuthorizedKeys)
+	if f.hold != nil {
+		<-f.hold
+	}
+	return err
+}
+func (f *fakeSupervisor) BindOwner(context.Context, BindOwnerArgs) error {
+	return f.record(OpBindOwner)
+}
+func (f *fakeSupervisor) UpdateSettings(context.Context, UpdateSettingsArgs) error {
+	return f.record(OpUpdateSettings)
+}
+func (f *fakeSupervisor) UpdateFrom(context.Context, UpdateFromArgs) (json.RawMessage, error) {
+	return nil, f.record(OpUpdateFrom)
+}
+func (f *fakeSupervisor) Trust(context.Context) error { return f.record(OpTrust) }
+func (f *fakeSupervisor) LoginUser() string           { return "alice" }
+
+func validArgs(op Op) json.RawMessage {
+	switch op {
+	case OpSetUser:
+		return json.RawMessage(`{"user":"bob"}`)
+	case OpRecipeBind:
+		return json.RawMessage(`{"token":"pbr_abc"}`)
+	case OpSetChannel:
+		return json.RawMessage(`{"channel":"beta"}`)
+	case OpKeepAwake:
+		return json.RawMessage(`{"on":true,"reason":"ssh session"}`)
+	case OpSSHAuthorizedKeys:
+		return json.RawMessage(`{"signed":"header.claims.signature"}`)
+	case OpUpdateSettings:
+		return json.RawMessage(`{"enabled":false,"local_time":"03:30"}`)
+	case OpUpdateFrom:
+		raw, _ := json.Marshal(UpdateFromArgs{Path: filepath.Join(os.TempDir(), "pb-release.tar.gz")})
+		return raw
+	case OpBindOwner:
+		return json.RawMessage(`{"account_id":"user_1","email":"ana@example.test","access_token":"at_1","issuer":"https://api.example.test"}`)
+	}
+	return nil
+}
+
+// Every op x every role: allowed ops reach the supervisor, refused ones never do and name the role and login user.
+func TestRoleMatrixPerOperation(t *testing.T) {
+	for op, need := range Required {
+		for _, role := range []Role{RoleOther, RoleUser, RoleAdmin} {
+			sup := &fakeSupervisor{}
+			response := handle(context.Background(), as(role), Request{Op: op, Args: validArgs(op)}, sup, make(chan struct{}, 1))
+			want := need == RoleOther || need == RoleUser && role != RoleOther || need == RoleAdmin && role == RoleAdmin
+			if want {
+				if !response.OK || len(sup.called()) != 1 || sup.called()[0] != op {
+					t.Errorf("%s as %s: want allowed and called, got %+v calls %v", op, role, response, sup.called())
+				}
+				continue
+			}
+			if response.OK || response.Code != CodeRoleRequired || response.RoleRequired != need || response.LoginUser != "alice" {
+				t.Errorf("%s as %s: want role_required %s naming alice, got %+v", op, role, need, response)
+			}
+			if len(sup.called()) != 0 {
+				t.Errorf("%s as %s: supervisor called despite refusal: %v", op, role, sup.called())
+			}
+		}
+	}
+}
+
+// as is a fixed peer: the login user's own process, elevated for RoleAdmin; RoleOther is another OS user.
+func as(role Role) peer { return func() (Role, bool) { return role, role != RoleOther } }
+
+// Trust is per OS user (Tailscale's model): only the recorded login user's own processes (elevated or not) pin the
+// owner. Another OS user, or an administrator who is not the login user, is refused before the supervisor sees it.
+func TestOnlyTheLoginUserCanBindTheOwner(t *testing.T) {
+	bind := Request{Op: OpBindOwner, Args: validArgs(OpBindOwner)}
+	anotherAdministrator := func() (Role, bool) { return RoleAdmin, false }
+	for name, who := range map[string]peer{"another OS user": as(RoleOther), "another administrator": anotherAdministrator} {
+		sup := &fakeSupervisor{}
+		response := handle(context.Background(), who, bind, sup, make(chan struct{}, 1))
+		if response.OK || response.Code != CodeRoleRequired || response.RoleRequired != RoleUser || len(sup.called()) != 0 {
+			t.Fatalf("bind-owner as %s: %+v calls %v", name, response, sup.called())
+		}
+	}
+	for _, role := range []Role{RoleUser, RoleAdmin} {
+		sup := &fakeSupervisor{}
+		if response := handle(context.Background(), as(role), bind, sup, make(chan struct{}, 1)); !response.OK {
+			t.Fatalf("bind-owner as the login user (%s): %+v", role, response)
+		}
+	}
+}
+
+// A change that waited behind set-user is judged against the user set-user recorded, not the one at connect.
+func TestAQueuedChangeIsCheckedAgainstTheNewLoginUser(t *testing.T) {
+	for _, op := range []Op{OpBindOwner, OpReset} {
+		ops := make(chan struct{}, 1)
+		ops <- struct{}{} // set-user is running
+		var setUserDone atomic.Bool
+		who := func() (Role, bool) {
+			if setUserDone.Load() {
+				return RoleOther, false
+			}
+			return RoleUser, true
+		}
+		go func() {
+			time.Sleep(20 * time.Millisecond)
+			setUserDone.Store(true)
+			<-ops
+		}()
+		sup := &fakeSupervisor{}
+		response := handle(context.Background(), who, Request{Op: op, Args: validArgs(op)}, sup, ops)
+		if response.OK || response.Code != CodeRoleRequired || len(sup.called()) != 0 || len(ops) != 0 {
+			t.Fatalf("%s queued behind set-user: %+v calls %v (lock held: %d)", op, response, sup.called(), len(ops))
+		}
+	}
+}
+
+func TestUnknownOpIsRefusedWithoutCallingTheSupervisor(t *testing.T) {
+	sup := &fakeSupervisor{}
+	response := handle(context.Background(), as(RoleAdmin), Request{Op: "install"}, sup, make(chan struct{}, 1))
+	if response.OK || response.Code != CodeUnknownOp || len(sup.called()) != 0 {
+		t.Fatalf("unknown op: got %+v calls %v", response, sup.called())
+	}
+}
+
+func TestArgumentsAreBoundedBeforeTheSupervisor(t *testing.T) {
+	cases := map[string]Request{
+		"unknown field":     {Op: OpSetUser, Args: json.RawMessage(`{"user":"bob","uid":0}`)},
+		"bad user":          {Op: OpSetUser, Args: json.RawMessage(`{"user":"../root"}`)},
+		"option user":       {Op: OpSetUser, Args: json.RawMessage(`{"user":"-x"}`)},
+		"empty token":       {Op: OpRecipeBind, Args: json.RawMessage(`{"token":""}`)},
+		"long token":        {Op: OpRecipeBind, Args: json.RawMessage(`{"token":"` + strings.Repeat("a", 4<<10+1) + `"}`)},
+		"channel url":       {Op: OpSetChannel, Args: json.RawMessage(`{"channel":"https://evil"}`)},
+		"args not object":   {Op: OpReset, Args: json.RawMessage(`[1]`)},
+		"long reason":       {Op: OpKeepAwake, Args: json.RawMessage(`{"on":true,"reason":"` + strings.Repeat("r", 201) + `"}`)},
+		"oversized CA set":  {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"signed":"` + strings.Repeat("a", wire.MaxCASetTokenBytes+1) + `"}`)},
+		"unsigned keys":     {Op: OpSSHAuthorizedKeys, Args: json.RawMessage(`{"keys":["ssh-ed25519 AAAA"],"principal":"pb:machine_1"}`)},
+		"bind no account":   {Op: OpBindOwner, Args: json.RawMessage(`{"email":"ana@example.test","access_token":"at_1","issuer":"https://api.example.test"}`)},
+		"bind no email":     {Op: OpBindOwner, Args: json.RawMessage(`{"account_id":"user_1","access_token":"at_1","issuer":"https://api.example.test"}`)},
+		"bind no token":     {Op: OpBindOwner, Args: json.RawMessage(`{"account_id":"user_1","email":"ana@example.test","issuer":"https://api.example.test"}`)},
+		"bind no issuer":    {Op: OpBindOwner, Args: json.RawMessage(`{"account_id":"user_1","email":"ana@example.test","access_token":"at_1"}`)},
+		"bind long token":   {Op: OpBindOwner, Args: json.RawMessage(`{"account_id":"user_1","email":"ana@example.test","access_token":"` + strings.Repeat("a", 4<<10+1) + `"}`)},
+		"bind bad account":  {Op: OpBindOwner, Args: json.RawMessage(`{"account_id":"user 1,*"}`)},
+		"bind long account": {Op: OpBindOwner, Args: json.RawMessage(`{"account_id":"` + strings.Repeat("a", 129) + `"}`)},
+		"bad time":          {Op: OpUpdateSettings, Args: json.RawMessage(`{"local_time":"3am"}`)},
+		"empty settings":    {Op: OpUpdateSettings, Args: json.RawMessage(`{}`)},
+		"update url":        {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"https://example.test/pb"}`)},
+		"relative bundle":   {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"pb.tar.gz"}`)},
+		"dotted bundle":     {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"/tmp/../etc/pb"}`)},
+		"no bundle":         {Op: OpUpdateFrom},
+		"trust with args":   {Op: OpTrust, Args: json.RawMessage(`{"domain":"evil.test"}`)},
+	}
+	for name, request := range cases {
+		sup := &fakeSupervisor{}
+		response := handle(context.Background(), as(RoleAdmin), request, sup, make(chan struct{}, 1))
+		if response.OK || response.Code != CodeBadRequest || len(sup.called()) != 0 {
+			t.Errorf("%s: want bad_request without a call, got %+v calls %v", name, response, sup.called())
+		}
+	}
+}
+
+func TestSupervisorErrorsMapToStableCodes(t *testing.T) {
+	cases := map[error]string{
+		statedir.ErrNotInstalled:                 CodeNotInstalled,
+		ErrNotRoot:                               CodeUnavailable,
+		errors.New("disk full"):                  CodeFailed,
+		errors.Join(ErrNotRoot, errors.New("x")): CodeUnavailable,
+		fmt.Errorf("guard: %w", ErrTrustPending): CodeTrustPending,
+	}
+	for err, code := range cases {
+		response := handle(context.Background(), as(RoleAdmin), Request{Op: OpRepair}, &fakeSupervisor{err: err}, make(chan struct{}, 1))
+		if response.OK || response.Code != code {
+			t.Errorf("%v: want %s, got %+v", err, code, response)
+		}
+	}
+}
+
+func TestReadMessageRefusesABodyOverTheLimit(t *testing.T) {
+	big := `{"op":"status","args":{"pad":"` + strings.Repeat("a", MaxMessage) + `"}}`
+	var request Request
+	if err := readMessage(strings.NewReader(big), &request, MaxMessage); !errors.Is(err, errTooLarge) {
+		t.Fatalf("over-limit body: want errTooLarge, got %v", err)
+	}
+	if err := readMessage(strings.NewReader(`{"op":"status"}`), &request, MaxMessage); err != nil || request.Op != OpStatus {
+		t.Fatalf("small body: got %v %+v", err, request)
+	}
+	if err := readMessage(strings.NewReader(`not json`), &request, MaxMessage); err == nil {
+		t.Fatal("garbage body accepted")
+	}
+}
+
+func TestResponseErrorMapping(t *testing.T) {
+	err := responseError(Response{Code: CodeRoleRequired, RoleRequired: RoleAdmin, LoginUser: "alice", Error: "x"})
+	var roleErr *RoleError
+	if !errors.As(err, &roleErr) || roleErr.Need != RoleAdmin || roleErr.LoginUser != "alice" || !errors.Is(err, ErrRoleRequired) {
+		t.Fatalf("role_required: got %#v", err)
+	}
+	// A role_required answer naming no valid role escalates to admin rather than doing nothing.
+	if err := responseError(Response{Code: CodeRoleRequired}); !errors.As(err, &roleErr) || roleErr.Need != RoleAdmin {
+		t.Fatalf("role_required without role: got %#v", err)
+	}
+	err = responseError(Response{Code: CodeUnavailable, Error: ErrNotRoot.Error()})
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || apiErr.Code != CodeUnavailable || !errors.Is(err, ErrNotRoot) {
+		t.Fatalf("unavailable: got %#v", err)
+	}
+	if err := responseError(Response{OK: true}); err != nil {
+		t.Fatalf("ok: got %v", err)
+	}
+}
+
+// A change waits for the one already running (and gives up as "busy" at its deadline); reads never wait.
+func TestChangesRunOneAtATimeButReadsDoNotWait(t *testing.T) {
+	ops := make(chan struct{}, 1)
+	ops <- struct{}{} // another change is running
+	sup := &fakeSupervisor{}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if response := handle(ctx, as(RoleAdmin), Request{Op: OpReset}, sup, ops); response.OK || !strings.Contains(response.Error, "busy") {
+		t.Fatalf("reset beside a running change: %+v", response)
+	}
+	if response := handle(context.Background(), as(RoleAdmin), Request{Op: OpStatus}, sup, ops); !response.OK {
+		t.Fatalf("status waited for the change: %+v", response)
+	}
+	<-ops
+	if response := handle(context.Background(), as(RoleAdmin), Request{Op: OpReset}, sup, ops); !response.OK || len(ops) != 0 {
+		t.Fatalf("reset after the change: %+v (lock held: %d)", response, len(ops))
+	}
+	if calls := sup.called(); len(calls) != 2 || calls[0] != OpStatus || calls[1] != OpReset {
+		t.Fatalf("calls %v", calls)
+	}
+}
+
+// paperboatd's "no owner bound" answer reaches the host child as ErrOwnerUntrusted, so it can tell the user what to run.
+func TestOwnerUntrustedCrossesTheConnection(t *testing.T) {
+	if err := responseError(errorResponse(fmt.Errorf("managed SSH: %w", ErrOwnerUntrusted))); !errors.Is(err, ErrOwnerUntrusted) {
+		t.Fatalf("got %v", err)
+	}
+}

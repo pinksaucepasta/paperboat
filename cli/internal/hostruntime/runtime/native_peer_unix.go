@@ -304,12 +304,7 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 	usage := s.config.usage
 	s.inbound.Reset()
 	generationErrors := make(chan error, 3)
-	owner, err := native.NewOwner(native.Config{Authority: authority, Inbound: &s.inbound, TLS: tlsConfig, AdmitOffline: offlineAdmission(s.config.offlineAudit, s.paperboatAnswering), MeterIncoming: func(conn net.Conn, binding native.MeterBinding) net.Conn {
-		return usage.Wrap(conn, bandwidth.Binding{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, PeerAccountID: binding.PeerAccountID, Reverse: binding.Reverse}, func(direction string) bandwidth.Path {
-			mode, node := binding.Path(direction)
-			return bandwidth.Path{Mode: mode, NodeID: node}
-		})
-	}, Observe: func(event native.Event) {
+	owner, err := native.NewOwner(withUsage(usage, native.Config{Authority: authority, Inbound: &s.inbound, TLS: tlsConfig, AdmitOffline: offlineAdmission(s.config.offlineAudit, s.paperboatAnswering), Observe: func(event native.Event) {
 		if trip, next := s.inbound.Observe(event); trip {
 			diagnosticlog.TryInfo("native inbound watchdog", "stage", "rebuild", "next_window", next.String())
 			select {
@@ -342,7 +337,7 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 		request, cancel := context.WithTimeout(refreshCtx, 15*time.Second)
 		defer cancel()
 		return authority.RefreshForAdmission(request, control)
-	}, RequestRefresh: authority.RequestUrgentRefresh})
+	}, RequestRefresh: authority.RequestUrgentRefresh}))
 	if err != nil {
 		_ = authority.Close()
 		return nil, err
@@ -723,9 +718,15 @@ func (s *productionNativePeerService) serveStream(ctx context.Context, header st
 			remote, err = s.config.dispatch.Open(ctx, header)
 		}
 		if err != nil {
+			// The worker refused the stream or is down: the client is refused, so is its flow.
+			bandwidth.MarkDenied(stream, dispatchDenial(err))
 			return err
 		}
 		defer remote.Close()
+		if header.Consumer == "private_tcp" {
+			// The worker refused the route: log it on the stream this carrier metered.
+			remote = server.ObservePrivateTCPRefusal(remote, func(reason string) { bandwidth.MarkDenied(stream, reason) })
+		}
 		stop := context.AfterFunc(ctx, func() { _ = remote.Close(); _ = stream.Close() })
 		defer stop()
 		return server.BridgeNativeDispatch(stream, remote)
@@ -737,35 +738,14 @@ func (s *productionNativePeerService) serveStream(ctx context.Context, header st
 	case "terminal", "exec", "config_compare", "recording":
 		return s.config.serve(stream)
 	case "ssh":
-		if s.config.dispatch != nil {
-			target, err := s.config.dispatch.SSHTarget(ctx)
-			if err == nil && s.config.ssh != nil {
-				_, err = s.config.ssh.ReconcileSourceTarget(ctx, target.Generation, target.Port, target.SourceSHA256)
+		reason, err := s.serveSSH(ctx, header, stream)
+		if reason != "" {
+			metered := stream
+			if offline, ok := stream.(*native.OfflineConn); ok {
+				metered = offline.Conn // the offline wrapper sits outside the metered stream
 			}
-			if err != nil {
-				managedssh.RefuseUnserved(stream, managedssh.RefusedUnavailable, err)
-				return err
-			}
+			bandwidth.MarkDenied(metered, reason)
 		}
-		if s.config.ssh == nil {
-			managedssh.RefuseUnserved(stream, managedssh.RefusedUnavailable, ErrProductionInvalid)
-			return ErrProductionInvalid
-		}
-		if peer, ok := native.PeerFromContext(ctx); ok {
-			// Every SSH stream is admitted from the host's signed rules (D1); it is offline only while the host
-			// has not heard from Paperboat past its signed network's refresh hint.
-			offline := header.Offline && !s.paperboatAnswering()
-			ctx = managedssh.WithPeer(ctx, managedssh.Peer{AccountID: peer.AccountID, EndpointID: peer.EndpointID, OperationID: header.OperationID, Offline: offline})
-		}
-		if header.LoginUser != "" {
-			ctx = managedssh.WithLoginUser(ctx, header.LoginUser)
-		}
-		target, ok := s.config.ssh.Target()
-		if !ok {
-			s.config.ssh.Refused(ctx, stream, 0, managedssh.RefusedNotSetUp)
-			return managedssh.ErrSSHHostStale
-		}
-		_, err := s.config.ssh.Serve(ctx, target.Generation, stream)
 		return err
 	case "private_tcp":
 		if s.config.privateCurrent == nil || s.config.privateDial == nil {
@@ -775,6 +755,78 @@ func (s *productionNativePeerService) serveStream(ctx context.Context, header st
 	default:
 		return ErrProductionInvalid
 	}
+}
+
+// dispatchDenial is the flow log's reason for a stream the worker did not open: revoked when its authority was
+// withdrawn, else unavailable (the worker refused it or is down).
+func dispatchDenial(err error) string {
+	if errors.Is(err, admission.ErrRevoked) {
+		return "revoked"
+	}
+	return "unavailable"
+}
+
+// withUsage points the owner's stream metering and refusal log at the host's usage recorder.
+func withUsage(usage *bandwidth.Recorder, config native.Config) native.Config {
+	config.MeterIncoming = func(conn net.Conn, binding native.MeterBinding) net.Conn {
+		return usage.Wrap(conn, bandwidth.Binding{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, PeerAccountID: binding.PeerAccountID, SessionAccountID: binding.SessionAccountID, PeerEndpointID: binding.PeerEndpointID, Target: binding.Target, Reverse: binding.Reverse, Session: binding.Session}, func(direction string) bandwidth.Path {
+			mode, node := binding.Path(direction)
+			return bandwidth.Path{Mode: mode, NodeID: node}
+		})
+	}
+	config.DenyIncoming = func(denied native.DeniedStream) {
+		usage.Denied(denied.PeerAccountID, denied.PeerEndpointID, denied.Consumer, denied.Target, denied.Reason)
+	}
+	return config
+}
+
+// serveSSH serves one managed SSH stream; a refusal also returns its flow-log reason (unavailable when this host
+// cannot serve SSH now, else sshDenial's).
+func (s *productionNativePeerService) serveSSH(ctx context.Context, header streamauth.Header, stream net.Conn) (string, error) {
+	if s.config.dispatch != nil {
+		target, err := s.config.dispatch.SSHTarget(ctx)
+		if err == nil && s.config.ssh != nil {
+			_, err = s.config.ssh.ReconcileSourceTarget(ctx, target.Generation, target.Port, target.SourceSHA256)
+		}
+		if err != nil {
+			managedssh.RefuseUnserved(stream, managedssh.RefusedUnavailable, err)
+			return native.DenyUnavailable, err
+		}
+	}
+	if s.config.ssh == nil {
+		managedssh.RefuseUnserved(stream, managedssh.RefusedUnavailable, ErrProductionInvalid)
+		return native.DenyUnavailable, ErrProductionInvalid
+	}
+	if peer, ok := native.PeerFromContext(ctx); ok {
+		// Every SSH stream is admitted from the host's signed rules (D1); it is offline only while the host
+		// has not heard from Paperboat past its signed network's refresh hint.
+		offline := header.Offline && !s.paperboatAnswering()
+		ctx = managedssh.WithPeer(ctx, managedssh.Peer{AccountID: peer.AccountID, EndpointID: peer.EndpointID, OperationID: header.OperationID, Offline: offline})
+	}
+	if header.LoginUser != "" {
+		ctx = managedssh.WithLoginUser(ctx, header.LoginUser)
+	}
+	target, ok := s.config.ssh.Target()
+	if !ok {
+		s.config.ssh.Refused(ctx, stream, 0, managedssh.RefusedNotSetUp)
+		return native.DenyUnavailable, managedssh.ErrSSHHostStale
+	}
+	_, err := s.config.ssh.Serve(ctx, target.Generation, stream)
+	return sshDenial(err), err
+}
+
+// sshDenial is the flow-log reason when managed SSH refused an admitted stream: a login user the machine's Remote
+// Login does not allow, a peer whose access was revoked, or SSH not set up here. Other failures are not refusals ("").
+func sshDenial(err error) string {
+	switch {
+	case errors.Is(err, managedssh.ErrSSHHostStale):
+		return native.DenyUnavailable
+	case errors.Is(err, managedssh.ErrSSHLoginNotAllowed):
+		return native.DenyLoginNotAllowed
+	case errors.Is(err, managedssh.ErrSSHAccessRevoked):
+		return native.DenyRevoked
+	}
+	return ""
 }
 
 func (s *productionNativePeerService) Shutdown(ctx context.Context) error {

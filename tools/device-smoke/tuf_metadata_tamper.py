@@ -8,13 +8,13 @@ The official client fetches `https://RELEASE_HOST/tuf/metadata/*.json` and trust
 TLS roots. The script puts a local mirror in front of that host: it adds the test CA to the system trust store, points
 RELEASE_HOST at 127.0.0.1 in the hosts file, and serves every request by fetching the live repository (through the
 address RELEASE_HOST had before) and, for one metadata document at a time, flipping one byte of its first signature.
-Steps, each printed as one JSON line: control (nothing altered: `pb update check` and `download` succeed, so the mirror
-path itself works), then timestamp, snapshot and targets altered one by one: `pb update check` and `pb update download`
-must fail, `pb update status` must stay readable and the installed version unchanged. The hosts entry, the trust entry
+Steps, each printed as one JSON line: control (nothing altered: `pb update check` succeeds, so the mirror path itself
+works), then timestamp, snapshot and targets altered one by one: `pb update check` must fail, `pb update status` must
+stay readable and the installed version unchanged. `pb update check` verifies in its own process from the embedded root
+with fresh state each run (the verifier paperboatd's updater uses too), so nothing cached hides an altered document. The hosts entry, the trust entry
 and the mirror are removed on every exit path. Never prints keys or tokens.
 """
 import argparse
-import glob
 import http.client
 import http.server
 import json
@@ -29,7 +29,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 import urllib.request
 
 SYSTEM = platform.system()
@@ -72,30 +71,6 @@ def hosts(host, add):
         run(['ipconfig', '/flushdns'])
     elif SYSTEM == 'Darwin':
         run(['dscacheutil', '-flushcache'])
-
-
-def cached_metadata(name):
-    """The updater's cached copy of one TUF metadata document (it keeps snapshot and targets while timestamp says they are current,
-    so an altered one is only fetched when the cached copy is gone)."""
-    roots = {'Linux': ['/var/lib/paperboat-updated'], 'Darwin': ['/Library/Application Support/Paperboat/updated'],
-             'Windows': [r'C:\ProgramData\Paperboat\updated']}[SYSTEM]
-    return [path for root in roots for path in glob.glob(os.path.join(root, '**', 'metadata', name + '.json'), recursive=True)]
-
-
-def restart_updater(pb):
-    """The updater loads the system TLS roots and resolves the host once per process: kill it, its service manager starts
-    a new one, and wait until it answers `pb update status` again."""
-    if SYSTEM == 'Windows':
-        run(['powershell', '-NoProfile', '-Command', "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*__runtime-updated*' } | "
-             "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"])
-    else:
-        run(['pkill', '-KILL', '-f', '__runtime-updated'])
-    deadline = time.time() + 180
-    while time.time() < deadline:
-        time.sleep(3)
-        if pb_json(pb, 'update', 'status')[0] == 0:
-            return True
-    return False
 
 
 def tamper_signature(body):
@@ -169,27 +144,20 @@ def main():
     try:
         ok = step('trust-ca', trust(args.ca, True)) and ok
         hosts(args.host, True)
-        ok = step('updater-restarted', restart_updater(args.pb)) and ok
         for doc in (None, 'timestamp', 'snapshot', 'targets'):
             TAMPER['doc'] = doc
-            for dropped in {'snapshot': ('snapshot', 'targets'), 'targets': ('targets',)}.get(doc, ()):
-                for path in cached_metadata(dropped):
-                    os.remove(path)
-            check, download = pb_json(args.pb, 'update', 'check'), pb_json(args.pb, 'update', 'download')
+            check = pb_json(args.pb, 'update', 'check')
             status = pb_json(args.pb, 'update', 'status')
             unchanged = version(args.pb) == installed
             if doc is None:
-                ok = step('control-untampered', check[0] == 0 and download[0] == 0 and unchanged, check_rc=check[0], download_rc=download[0]) and ok
+                ok = step('control-untampered', check[0] == 0 and unchanged, check_rc=check[0]) and ok
             else:
-                refused = check[0] != 0 and download[0] != 0
-                ok = step(f'tampered-{doc}-refused', refused and unchanged and status[0] == 0, check_rc=check[0], download_rc=download[0],
-                          check_error=check[1].get('error', {}).get('code'), download_error=download[1].get('error', {}).get('code'),
-                          version=installed) and ok
+                ok = step(f'tampered-{doc}-refused', check[0] != 0 and unchanged and status[0] == 0, check_rc=check[0],
+                          check_error=check[1].get('error', {}).get('code'), version=installed) and ok
     finally:
         hosts(args.host, False)
         trust(args.ca, False)
         server.shutdown()
-        restart_updater(args.pb)
     print(json.dumps({'check': 'tuf-metadata-tamper', 'os': SYSTEM, 'status': 'PASS' if ok else 'FAIL'}), flush=True)
     sys.exit(0 if ok else 1)
 

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 type RotationCoordinator struct {
@@ -578,7 +580,7 @@ func validRotationNonce(value string) bool {
 }
 
 func DecodeRotationPublicKey(value string) (ed25519.PublicKey, error) {
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(value)
+	decoded, err := base64url.Decode(value)
 	if err != nil || len(decoded) != ed25519.PublicKeySize || base64.RawURLEncoding.EncodeToString(decoded) != value {
 		return nil, ErrInvalidInput
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/base64url/base64urltest"
 )
 
 func TestVerifyRequiresConfiguredThresholdAndCanonicalPayload(t *testing.T) {
@@ -38,6 +39,19 @@ func TestVerifyRequiresConfiguredThresholdAndCanonicalPayload(t *testing.T) {
 	if err := service.Verify(bundle); err != nil {
 		t.Fatal(err)
 	}
+	// One signature has exactly one accepted spelling: a flipped unused trailing bit or a CR/LF is refused.
+	canonicalSignature := bundle.Signatures[0].Signature
+	variants := base64urltest.NonCanonical(canonicalSignature)
+	if len(variants) != 2 {
+		t.Fatalf("signature has no unused trailing bits: %d variants", len(variants))
+	}
+	for _, variant := range variants {
+		bundle.Signatures[0].Signature = variant
+		if err := service.Verify(bundle); !errors.Is(err, ErrSignature) {
+			t.Fatalf("signature spelled %q: error=%v", variant, err)
+		}
+	}
+	bundle.Signatures[0].Signature = canonicalSignature
 	bundle.Signatures = bundle.Signatures[:1]
 	if err := service.Verify(bundle); !errors.Is(err, ErrSignature) {
 		t.Fatalf("error=%v", err)

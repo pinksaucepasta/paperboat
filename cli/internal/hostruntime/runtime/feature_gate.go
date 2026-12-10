@@ -52,18 +52,19 @@ func (h *Host) BindOwnerUpdateGate(capability []byte) error {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(ownerOpenSSH{SSH: h.OpenSSHStreams()})
+		_ = json.NewEncoder(w).Encode(ownerOpenSSH{SSH: h.OpenSSHStreams(), Transfers: h.activeTransfers()})
 	})
 	mux.HandleFunc(ownerDiagnosticsPath, ownerDiagnosticsHandler(token))
 	return nil
 }
 
-// ownerOpenSSHPath reports the managed SSH connections the worker bridges itself, so an update can
-// refuse while one is open.
+// ownerOpenSSHPath reports the managed SSH connections the worker bridges itself and the file transfers it serves,
+// so an update can wait while one is open (GET /v1/local/busy).
 const ownerOpenSSHPath = "/v1/local/runtime-open-ssh"
 
 type ownerOpenSSH struct {
-	SSH int `json:"ssh"`
+	SSH       int `json:"ssh"`
+	Transfers int `json:"transfers"`
 }
 
 // ownerDiagnosticsPath gives hostd the worker's sanitized profiles and drop counts for a support bundle.

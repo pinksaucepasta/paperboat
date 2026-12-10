@@ -61,7 +61,7 @@ def run(t):
         tag = 'g51' + secrets.token_hex(3)  # cell-unique part of every fixture container name
         env = smoke.environment(host.host.alias, binary, results, tag, sabotage_key=t.broken('sandbox-key-missing'))
     # cleanups run last-registered first: interrupt the checks (they delete their accounts), wait for them, then clear the host
-    t.cleanup(lambda: smoke.delete_accounts(results), "delete this cell's throwaway accounts a killed check left")
+    t.cleanup(lambda: smoke.delete_accounts(results, env=env), "delete this cell's throwaway accounts a killed check left")
     t.cleanup(lambda: host.host.run(smoke.clear(tag), timeout=300), "remove this cell's fixture containers from the host")
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(CHECKS))
     t.cleanup(lambda: pool.shutdown(wait=True, cancel_futures=True), 'wait for the smoke checks')

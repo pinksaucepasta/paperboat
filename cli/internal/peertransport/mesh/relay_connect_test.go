@@ -250,7 +250,7 @@ func TestHandshakeFailsWhenTheNonceSourceFails(t *testing.T) {
 	t.Cleanup(func() { meowNonceRead = old })
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	if err := s.awaitMeow(ctx, peer); !errors.Is(err, failed) {
+	if err := s.awaitMeow(ctx, peer, nil); !errors.Is(err, failed) {
 		t.Fatalf("handshake with a failed nonce source: %v", err)
 	}
 	s.peerReadyMu.Lock()

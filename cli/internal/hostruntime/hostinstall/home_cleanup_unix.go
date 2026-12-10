@@ -1,0 +1,145 @@
+//go:build linux || darwin
+
+package hostinstall
+
+// Home cleanup on uninstall (L9 decision 2): root never opens a path in a home directory, so Uninstall runs
+// `pb daemon __userdir home-cleanup` as the login user (runAsLoginUser: uid, gid, every supplementary group, a fresh
+// environment, cwd = home), and that process calls CleanUserHome.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
+	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+)
+
+// ErrLoginUserGone means the recorded login user no longer exists; its home is left alone.
+var ErrLoginUserGone = errors.New("the recorded login user no longer exists")
+
+// CleanUserHome removes what pb created in the calling account's home: the shell hook line (envhook), the SSH config
+// include and pb's managed identity and certificates (managedssh), the local root the machine guard put in the
+// account's browser certificate stores (Linux NSS: Chrome, Firefox), and the Inbox only when it holds no user file
+// (inbox.Settle). It runs as the login user and refuses to run for another account's home. Nothing follows a link:
+// each helper checks the file it edits (owner = the home's owner, no symlink).
+func CleanUserHome() error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	home = filepath.Clean(home)
+	info, err := os.Lstat(home)
+	if err != nil {
+		return err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	euid := os.Geteuid()
+	if !info.IsDir() || !ok || int(stat.Uid) != euid {
+		return fmt.Errorf("home cleanup refused: %s is not a directory owned by this account (uid %d)", home, euid)
+	}
+	var result error
+	if _, err := envhook.RemoveFromRCFiles(home); err != nil {
+		result = errors.Join(result, fmt.Errorf("shell hook: %w", err))
+	}
+	if _, err := managedssh.UninstallOpenSSHConfig(home, uint32(euid)); err != nil {
+		result = errors.Join(result, fmt.Errorf("SSH config include: %w", err))
+	}
+	if err := errors.Join(managedssh.UninstallManagedIdentityPublicKey(home, uint32(euid)), managedssh.UninstallManagedCertificates(home, uint32(euid))); err != nil {
+		result = errors.Join(result, fmt.Errorf("SSH identity: %w", err))
+	}
+	// Bounded below cleanHomeAsLoginUser's 30 s for this process; each NSS write needs 10 s of it (nssWriteBudget).
+	trustCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	if err := cleanupBrowserTrust(trustCtx); err != nil {
+		result = errors.Join(result, fmt.Errorf("browser certificate trust: %w", err))
+	}
+	inbox.Settle([]string{filepath.Join(home, "Paperboat", "Inbox")}) // a non-empty Inbox stays: it holds received files
+	return result
+}
+
+// cleanupBrowserTrust is machineguard.CleanupUserTrust (only Linux has per-account stores); tests replace it.
+var cleanupBrowserTrust = machineguard.CleanupUserTrust
+
+// loginIdentity is the login user as the account database knows it now: uid and gid from the root-owned record,
+// supplementary groups and the shell from the database.
+type loginIdentity struct {
+	uid, gid uint32
+	groups   []uint32
+	name     string
+	home     string
+}
+
+func lookupLoginAccount(record statedir.Install) (loginIdentity, error) {
+	account, err := user.LookupId(strconv.Itoa(record.UID))
+	if err != nil {
+		return loginIdentity{}, fmt.Errorf("%w (%s, uid %d)", ErrLoginUserGone, record.LoginUser, record.UID)
+	}
+	if account.Username != record.LoginUser {
+		return loginIdentity{}, fmt.Errorf("%w: uid %d is now %q, not %q", ErrLoginUserGone, record.UID, account.Username, record.LoginUser)
+	}
+	result := loginIdentity{uid: uint32(record.UID), gid: uint32(record.GID), name: account.Username, home: account.HomeDir}
+	if ids, err := account.GroupIds(); err == nil {
+		for _, id := range ids {
+			if gid, err := strconv.ParseUint(id, 10, 32); err == nil {
+				result.groups = append(result.groups, uint32(gid))
+			}
+		}
+	}
+	if len(result.groups) == 0 {
+		result.groups = []uint32{result.gid}
+	}
+	return result, nil
+}
+
+// runAsLoginUser runs binary with args as the recorded login user, bounded: full identity drop (uid, gid, all
+// supplementary groups), its own session, a fresh environment from the account record, cwd = home, no inherited
+// files. As a non-root caller (user mode) it runs as the caller itself.
+func runAsLoginUser(ctx context.Context, binary string, record statedir.Install, limit time.Duration, args ...string) error {
+	if info, err := os.Lstat(binary); err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf("%s is missing", binary)
+	}
+	account, err := lookupLoginAccount(record)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	command := execCommand(ctx, binary, args...)
+	command.Env = []string{"HOME=" + account.home, "USER=" + account.name, "LOGNAME=" + account.name, "PATH=/usr/bin:/bin:/usr/sbin:/sbin"}
+	if lang := os.Getenv("LANG"); lang != "" && !strings.ContainsAny(lang, "\x00\n") {
+		command.Env = append(command.Env, "LANG="+lang)
+	}
+	command.Dir = account.home
+	if info, err := os.Stat(account.home); err != nil || !info.IsDir() {
+		command.Dir = "/"
+	}
+	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if os.Geteuid() == 0 && account.uid != 0 {
+		command.SysProcAttr.Credential = &syscall.Credential{Uid: account.uid, Gid: account.gid, Groups: account.groups}
+	}
+	command.WaitDelay = 2 * time.Second
+	output, err := command.CombinedOutput()
+	if err != nil {
+		detail := strings.TrimSpace(string(output))
+		if len(detail) > 256 {
+			detail = detail[:256]
+		}
+		return fmt.Errorf("%s %s: %w (%s)", filepath.Base(binary), strings.Join(args, " "), err, detail)
+	}
+	return nil
+}
+
+// execCommand is exec.CommandContext; a variable for tests.
+var execCommand = exec.CommandContext

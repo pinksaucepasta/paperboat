@@ -6,8 +6,6 @@ Runs on build host, next to the production canary (tools/probe/canary.py, user u
      now (a failed fetch refuses too). After the deploy command, every server, relay or edge image it switched to must carry one of them as its
      org.opencontainers.image.revision label; any other image is rolled back like a failed deploy (one whose label cannot be read after 3 tries holds
      the deploy instead: exit 9, no rollback);
-     with --stage CMD: runs it first (deploy the candidate to staging and require a green staging canary,
-     deploy/staging.py + deploy/staging-canary.sh); a failing stage refuses the deploy before prod or the lock is touched;
   1. refuses when the canary is red before the deploy (--force "<reason>" overrides);
   2. takes the deploy lock on the control-plane host and holds it to the end;
   3. notes the serving server image and every edge's relay/edge images;
@@ -19,7 +17,7 @@ Runs on build host, next to the production canary (tools/probe/canary.py, user u
      passed for that pair (commit status paperboat/schema-skew/<previous> on the new commit, from
      tools/device-smoke/skew_check.sh); otherwise it keeps serving and an alert asks for a roll-forward fix.
 Exit: 0 kept, 1 rolled back and green again, 2 rolled back and still red (or rollback failed),
-3 refused (canary red before), 4 deploy lock held by someone else, 5 refused (staging failed),
+3 refused (canary red before), 4 deploy lock held by someone else,
 6 red but the server was kept on the migrated schema: roll forward,
 7 kept and green, but the deployed/<version> branch could not be recorded (tools/check_migrations.py reads it),
 8 refused (a --commit is not on origin/main),
@@ -63,9 +61,9 @@ def parse_edge(text):
 
 
 class Gate:
-    def __init__(self, args, sh, deploy, canary, wall=time.time, mono=time.monotonic, say=print, stage=None,
+    def __init__(self, args, sh, deploy, canary, wall=time.time, mono=time.monotonic, say=print,
                  skew_status=None, alert=None, report=None, publish=None, require_main=None, sleep=time.sleep, status=None):
-        self.a, self.sh, self.deploy, self.canary, self.stage = args, sh, deploy, canary, stage
+        self.a, self.sh, self.deploy, self.canary = args, sh, deploy, canary
         self.status = status or (lambda: read_status(self.a.canary_status))
         self.wall, self.mono, self.say = wall, mono, say
         self.skew_status, self.alert = skew_status or github_skew_status, alert or send_alert
@@ -191,9 +189,6 @@ class Gate:
             except main_commit.NotOnMain as error:
                 self.say(f"refused: {error}; prod was not touched")
                 return 8
-        if self.stage is not None and (code := self.stage()) != 0:
-            self.say(f"refused: the staging step failed (exit {code}); fix staging or the build first, prod was not touched")
-            return 5
         status = self.status()
         if not status or self.wall() - parse_iso(status.get("updated")) > FRESH:
             status = self.canary()
@@ -339,7 +334,6 @@ def shell(target, script):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--what", required=True, help="worktree and what is deployed, written into the deploy lock")
-    p.add_argument("--stage", default="", help="staging step, run with sh -c before anything else; must exit 0")
     p.add_argument("--deploy", required=True, help="the deploy command, run with sh -c on this host")
     p.add_argument("--commit", action="append", required=True,
                    help="full sha of a commit whose images the deploy command switches to (repeatable); must be on origin/main")
@@ -358,11 +352,8 @@ def main(argv=None):
     def deploy():
         return subprocess.run(["sh", "-c", a.deploy]).returncode
 
-    def stage():
-        return subprocess.run(["sh", "-c", a.stage]).returncode
-
     try:
-        return Gate(a, shell, deploy, canary, stage=stage if a.stage else None, status=lambda: canary_nodes.status(a.canary_host)).run()
+        return Gate(a, shell, deploy, canary, status=lambda: canary_nodes.status(a.canary_host)).run()
     except RuntimeError as error:  # the lock is already released; nothing was rolled back
         print(f"gate stopped: {error}")
         return 2

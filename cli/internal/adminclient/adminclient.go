@@ -1,0 +1,297 @@
+// Package adminclient is the CLI side of paperboatd's admin socket: it sends one request and turns a role refusal
+// into the one escalation the design allows (ARCH-SIMPLIFY 1.5). The CLI never decides who may do what; the
+// service does, from kernel credentials. On "needs an administrator" an interactive terminal re-runs the same
+// command with sudo (Unix) or a UAC prompt (Windows); otherwise the exact command is printed. Another local
+// account gets one sentence naming the login user.
+package adminclient
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/term"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
+)
+
+// Refusal is a user-facing sentence: the service refused, is not running, or the caller must re-run the command
+// another way. The CLI prints Message as it is.
+type Refusal struct {
+	Message string
+	Cause   error
+}
+
+func (e *Refusal) Error() string { return e.Message }
+func (e *Refusal) Unwrap() error { return e.Cause }
+
+// RerunExit ends the command with the exit code of the elevated re-run, which already printed its own output.
+type RerunExit struct{ Code int }
+
+func (e RerunExit) Error() string { return "" }
+func (e RerunExit) ExitCode() int { return e.Code }
+
+// OtherAccountMessage is the one refusal any other local account gets.
+func OtherAccountMessage(loginUser string) string {
+	if loginUser == "" {
+		loginUser = "another account"
+	}
+	change := "sudo pb set --user"
+	if runtime.GOOS == "windows" {
+		change = "pb set --user from an elevated terminal"
+	}
+	return "Paperboat on this computer is used by " + loginUser + ". An administrator can change that with " + change + "."
+}
+
+// Escalator re-runs or explains; every field has a production default (Default) and tests replace them.
+type Escalator struct {
+	Call        func(context.Context, adminapi.Request) (adminapi.Response, error)
+	Interactive func() bool
+	Executable  func() (string, error)
+	Args        []string // the command's own arguments, without the program name
+	Rerun       func(ctx context.Context, executable string, args []string) (int, error)
+	Stderr      io.Writer
+}
+
+// rerunTimeout bounds an elevated re-run, prompt included; the re-run bounds its own work.
+const rerunTimeout = time.Hour
+
+var assumeYes bool
+
+// AssumeYes makes a later elevated re-run carry --yes: the person already confirmed in this process.
+func AssumeYes() { assumeYes = true }
+
+// Default is the production escalator for this process (os.Args).
+func Default() Escalator {
+	args := []string(nil)
+	if len(os.Args) > 1 {
+		args = append(args, os.Args[1:]...)
+	}
+	if assumeYes && !slices.Contains(args, "--yes") && !slices.Contains(args, "-y") {
+		args = append(args, "--yes")
+	}
+	return Escalator{
+		Call:        adminapi.Call,
+		Interactive: interactiveTerminal,
+		Executable:  os.Executable,
+		Args:        args,
+		Rerun:       rerunElevated,
+		Stderr:      os.Stderr,
+	}
+}
+
+// Do calls paperboatd. For a role refusal it escalates (see Decide); a service that is not running, or any other
+// refusal, comes back as *Refusal with the service's sentence. When the command was re-run elevated, the error is
+// RerunExit and the caller must stop and return it.
+func Do(ctx context.Context, request adminapi.Request) (adminapi.Response, error) {
+	return Default().Do(ctx, request)
+}
+
+func (e Escalator) Do(ctx context.Context, request adminapi.Request) (adminapi.Response, error) {
+	response, err := e.Call(ctx, request)
+	if err == nil {
+		return response, nil
+	}
+	var roleErr *adminapi.RoleError
+	if errors.As(err, &roleErr) {
+		return response, e.escalate(ctx, roleErr)
+	}
+	if errors.Is(err, adminapi.ErrUnavailable) {
+		return response, &Refusal{Message: "The Paperboat service is not running on this computer. Start it with `" + StartCommand() + "`.", Cause: err}
+	}
+	var apiErr *adminapi.Error
+	if errors.As(err, &apiErr) {
+		return response, &Refusal{Message: sentence(apiErr.Message), Cause: err}
+	}
+	return response, err
+}
+
+// Action is what the CLI does with a role refusal.
+type Action int
+
+const (
+	ActionOtherAccount Action = iota // print OtherAccountMessage
+	ActionRerun                      // re-run elevated now
+	ActionPrintCommand               // print the exact elevated command
+)
+
+// Decide picks the action for an administrator operation asked by the login user (or anyone): re-run elevated when
+// a person can answer a prompt, else print the command. A non-login account asked for a login-user operation -> the
+// other-account sentence (an administrator can still run it; the sentence says how to hand the computer over).
+func Decide(roleErr *adminapi.RoleError, interactive bool) Action {
+	if roleErr.Need != adminapi.RoleAdmin {
+		return ActionOtherAccount
+	}
+	if interactive {
+		return ActionRerun
+	}
+	return ActionPrintCommand
+}
+
+func (e Escalator) escalate(ctx context.Context, roleErr *adminapi.RoleError) error {
+	// A UAC re-run gets its own console, so its JSON would never reach this caller: print the command instead.
+	interactive := e.Interactive != nil && e.Interactive() && !(runtime.GOOS == "windows" && slices.Contains(e.Args, "--json"))
+	switch Decide(roleErr, interactive) {
+	case ActionOtherAccount:
+		return &Refusal{Message: OtherAccountMessage(roleErr.LoginUser), Cause: roleErr}
+	case ActionRerun:
+		executable, err := e.absExecutable()
+		if err != nil {
+			return &Refusal{Message: "This needs an administrator, and Paperboat could not find its own program to re-run it.", Cause: errors.Join(roleErr, err)}
+		}
+		if e.Stderr != nil {
+			fmt.Fprintln(e.Stderr, "This needs an administrator; asking for permission.")
+		}
+		// Not the admin call's deadline: a person may take a while at the sudo or UAC prompt.
+		rerunCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rerunTimeout)
+		defer cancel()
+		code, err := e.Rerun(rerunCtx, executable, e.Args)
+		if errors.Is(err, exec.ErrNotFound) && runtime.GOOS != "windows" {
+			return sudoMissing(executable, e.Args, errors.Join(roleErr, err))
+		}
+		if err != nil {
+			return &Refusal{Message: "This needs an administrator. Run: " + Command(runtime.GOOS, executable, e.Args), Cause: errors.Join(roleErr, err)}
+		}
+		return RerunExit{Code: code}
+	default:
+		executable, err := e.absExecutable()
+		if err != nil {
+			executable = "pb"
+		}
+		if runtime.GOOS != "windows" {
+			if _, err := lookPath("sudo"); errors.Is(err, exec.ErrNotFound) {
+				return sudoMissing(executable, e.Args, errors.Join(roleErr, err))
+			}
+		}
+		return &Refusal{Message: "This needs an administrator. Run: " + Command(runtime.GOOS, executable, e.Args), Cause: roleErr}
+	}
+}
+
+// lookPath finds sudo for the re-run and for the printed command; a variable so tests never depend on the host's sudo.
+var lookPath = exec.LookPath
+
+// sudoMissing is the refusal on a Unix computer without sudo: the exact command to run as root instead.
+func sudoMissing(executable string, args []string, cause error) *Refusal {
+	command := shellCommand(executable, args)
+	return &Refusal{Message: "This needs an administrator, and sudo is not installed on this computer. Run it as root: su -c " +
+		shellQuote(command) + ", or log in as root and run " + command + ".", Cause: cause}
+}
+
+func (e Escalator) absExecutable() (string, error) {
+	executable, err := e.Executable()
+	if err != nil {
+		return "", err
+	}
+	if resolved, err := filepath.EvalSymlinks(executable); err == nil {
+		executable = resolved
+	}
+	return filepath.Abs(executable)
+}
+
+// Command is the exact command to run elevated: `sudo -- /usr/local/bin/pb args...` on Unix (quoted for a POSIX
+// shell); on Windows the program and arguments to run from an administrator terminal.
+func Command(goos, executable string, args []string) string {
+	if goos == "windows" {
+		parts := []string{windowsQuote(executable)}
+		for _, arg := range redacted(args) {
+			parts = append(parts, windowsQuote(arg))
+		}
+		return strings.Join(parts, " ") + " (from a terminal opened with Run as administrator)"
+	}
+	return "sudo -- " + shellCommand(executable, args)
+}
+
+// shellCommand is executable and args quoted for a POSIX shell, a pbr_ token replaced.
+func shellCommand(executable string, args []string) string {
+	parts := []string{shellQuote(executable)}
+	for _, arg := range redacted(args) {
+		parts = append(parts, shellQuote(arg))
+	}
+	return strings.Join(parts, " ")
+}
+
+func redacted(args []string) []string {
+	args = slices.Clone(args)
+	for i, arg := range args {
+		if strings.HasPrefix(arg, "pbr_") {
+			args[i] = "<your pbr_ token>" // a printed secret lands in scrollback and logs
+		}
+	}
+	return args
+}
+
+func shellQuote(value string) string {
+	if value != "" && strings.IndexFunc(value, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./=:@,+", r))
+	}) < 0 {
+		return value
+	}
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
+}
+
+func windowsQuote(value string) string {
+	if value != "" && !strings.ContainsAny(value, " \t\"") {
+		return value
+	}
+	return `"` + strings.ReplaceAll(value, `"`, `\"`) + `"`
+}
+
+// systemd reports a Linux service manager; a variable for tests.
+var systemd = func() bool { return systemenv.Host("linux").Systemd() }
+
+// StartCommand starts Paperboat when its service is not running: pb service start also starts a unit an
+// administrator stopped (P-14). Without systemd (a container) there is no unit: pb daemon start runs Paperboat.
+func StartCommand() string {
+	if runtime.GOOS == "linux" && !systemd() {
+		return "pb daemon start"
+	}
+	return "pb service start"
+}
+
+func sentence(message string) string {
+	message = strings.TrimSpace(message)
+	if message == "" {
+		return "The Paperboat service refused the request."
+	}
+	first, size := utf8.DecodeRuneInString(message)
+	message = string(unicode.ToUpper(first)) + message[size:]
+	if !strings.HasSuffix(message, ".") {
+		message += "."
+	}
+	return message
+}
+
+func interactiveTerminal() bool {
+	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))
+}
+
+// RunElevated runs pb with args as an administrator (sudo, or UAC) when a person can answer the prompt and returns
+// nil once that run succeeded, so the caller continues; otherwise a *Refusal names the exact command. A failed run
+// already printed its error and comes back as RerunExit.
+func RunElevated(ctx context.Context, args []string) error {
+	e := Default()
+	e.Args = args
+	err := e.escalate(ctx, &adminapi.RoleError{Need: adminapi.RoleAdmin, Message: "this needs an administrator"})
+	var rerun RerunExit
+	if errors.As(err, &rerun) && rerun.Code == 0 {
+		return nil
+	}
+	return err
+}
+
+// RequireAdmin escalates as for a role_required(admin) answer when there was no service to ask (uninstall with
+// paperboatd down): re-run elevated when interactive, else a *Refusal naming the exact command.
+func RequireAdmin(ctx context.Context) error {
+	return Default().escalate(ctx, &adminapi.RoleError{Need: adminapi.RoleAdmin, Message: "this needs an administrator"})
+}

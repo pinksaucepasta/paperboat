@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/tlscert"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/tlscertwire"
 )
@@ -234,7 +235,7 @@ func decodeCertificateDistribution(message certificateDistributionWire, nodeID, 
 	if err := verifyDistributionProof(message, credential); err != nil {
 		return tlscert.DistributionEnvelope{}, err
 	}
-	fingerprintBytes, err := base64.RawURLEncoding.Strict().DecodeString(message.Fingerprint)
+	fingerprintBytes, err := base64url.Decode(message.Fingerprint)
 	if err != nil || len(fingerprintBytes) != sha256.Size {
 		return tlscert.DistributionEnvelope{}, ErrCertificateDistributionInvalid
 	}
@@ -251,7 +252,7 @@ func decodeCertificateDistribution(message certificateDistributionWire, nodeID, 
 }
 
 func verifyDistributionProof(message certificateDistributionWire, credential []byte) error {
-	proof, err := base64.RawURLEncoding.Strict().DecodeString(message.Proof)
+	proof, err := base64url.Decode(message.Proof)
 	if err != nil || len(proof) != sha256.Size || len(credential) < 32 {
 		return ErrCertificateDistributionAuth
 	}

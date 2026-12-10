@@ -61,7 +61,7 @@ func loginDeviceName() string {
 	if err != nil || strings.TrimSpace(name) == "" {
 		return ""
 	}
-	return machinename.Sanitize(name)
+	return machinename.FromHostname(name)
 }
 
 func workspaceLabel(id string) string {
@@ -162,6 +162,8 @@ func offerLoginChoices(c *command.Context, store config.ProfileStore, issuer str
 	}
 	// Already signed in and added: plain pb login is a successful no-op that says where this computer stands, as
 	// `tailscale login` on a running node (user decision 12-07). --reauth, --change-account and --fresh change it.
+	// On Windows the service pins this account for managed SSH again (a no-op when it already does).
+	pinServiceOwner(c.Context, c.ErrWriter, store, issuer, old.Account)
 	where := machineWorkspaceSummary(c.Context, store, issuer, machineID)
 	if c.Bool("json") {
 		result := map[string]any{"signed_in": true, "already_signed_in": true, "account": old.Account, "machine_id": machineID}

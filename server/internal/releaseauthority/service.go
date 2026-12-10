@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/releases"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 const SchemaV1 = "paperboat.release-authority-bundle/v1"
@@ -149,7 +150,7 @@ func (s *Service) Verify(bundle Bundle) error {
 	valid := 0
 	for _, signature := range bundle.Signatures {
 		key, ok := s.keys[signature.KeyID]
-		decoded, decodeErr := base64.RawURLEncoding.DecodeString(signature.Signature)
+		decoded, decodeErr := base64url.Decode(signature.Signature)
 		if !ok || seen[signature.KeyID] || decodeErr != nil || len(decoded) != ed25519.SignatureSize {
 			return ErrSignature
 		}

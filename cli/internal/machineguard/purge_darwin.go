@@ -13,34 +13,25 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 )
 
-const darwinGuardLabel = "io.paperboat.machineguard"
-
-// darwinAccountMarker is the RealName install writes into every account it
-// creates; purge removes only accounts that carry it.
-const darwinAccountMarker = "Paperboat protected listener"
-
-// Purge completely removes the machine guard, including the deny-only launch
-// job, address reservations and service accounts that Uninstall deliberately
-// retains. It is used only when no Paperboat installation remains.
+// Purge removes what the machine guard leaves after paperboatd (which runs it in-process, RunInProcess) stopped:
+// owned loopback aliases, the proxy setting it replaced, owned keychain trust, the PF anchor, the control socket
+// directory and its state. `pb uninstall` calls it once paperboatd stopped the guard (OpUninstall) or is down,
+// before removing the install. The guard has no launch job, helper or account of its own.
 func Purge(ctx context.Context) error {
 	if err := requirePrivilege(); err != nil {
 		return err
 	}
 	return purgeDarwin(ctx, darwinPurge{
 		Paths: darwinPurgePaths{
-			LaunchPath:    darwinLaunchPath,
-			HelperPath:    darwinHelperPath,
-			NewsyslogPath: darwinNewsyslogPath,
-			StateDir:      DefaultStateDir,
-			SocketDir:     filepath.Dir(DefaultSocket),
-			Anchor:        darwinAnchor,
+			StateDir:  DefaultStateDir,
+			SocketDir: filepath.Dir(DefaultSocket),
+			Anchor:    darwinAnchor,
 		},
 		Run:          runDarwinTrustRemoval,
 		RestoreProxy: func(ctx context.Context) error { return removePreviewProxy(ctx, DefaultStateDir) },
@@ -48,13 +39,12 @@ func Purge(ctx context.Context) error {
 }
 
 type darwinPurgePaths struct {
-	LaunchPath, HelperPath, NewsyslogPath string
-	StateDir, SocketDir                   string
-	Anchor                                string
+	StateDir, SocketDir string
+	Anchor              string
 }
 
 // darwinPurge carries every external effect so the purge order can be tested
-// without launchd, pf, dscl or the System keychain.
+// without pf or the System keychain.
 type darwinPurge struct {
 	Paths darwinPurgePaths
 	Run   func(context.Context, string, ...string) ([]byte, error)
@@ -88,24 +78,11 @@ func purgeDarwin(ctx context.Context, p darwinPurge) (resultErr error) {
 	}
 	defer func() { resultErr = errors.Join(resultErr, lifecycle.Close()) }()
 
-	// Launch files are removed only when they are Paperboat's own, following the
-	// ownership rule install and uninstall enforce.
-	if err := darwinCheckInstallOwnership(darwinInstallConfig{HelperPath: paths.HelperPath, LaunchPath: paths.LaunchPath}); err != nil {
-		return fmt.Errorf("machine guard launch service preserved: %w", err)
-	}
-	// Full purge stops the owned guard directly. Standalone Uninstall retains
-	// denial and therefore copies/restarts a helper; that transition is neither
-	// needed here nor possible after the account executable has been removed.
-	if err := stopDarwinPurgeJob(ctx, p.Run, "system/"+darwinGuardLabel); err != nil {
-		return purgeStep("stop", err)
-	}
 	lock, err := lockStoppedGuard(ctx, paths.StateDir)
 	if err != nil {
 		return purgeStep("stop", err)
 	}
 	defer func() { resultErr = errors.Join(resultErr, lock.Close()) }()
-
-	result = errors.Join(result, purgeStep("files", errors.Join(removeOwnedPath(paths.LaunchPath), removeOwnedPath(paths.HelperPath), removeOwnedPath(paths.NewsyslogPath))))
 
 	// Trust removal needs the retained root records, so the state directory is
 	// kept whenever it fails.
@@ -130,7 +107,6 @@ func purgeDarwin(ctx context.Context, p darwinPurge) (resultErr error) {
 		result = errors.Join(result, purgeStep("firewall", fmt.Errorf("flush machine guard PF anchor: %w", err)))
 	}
 
-	result = errors.Join(result, purgeStep("account", purgeDarwinAccount(ctx, p.Run, darwinBrokerAccount)))
 	result = errors.Join(result, purgeStep("files", removeOwnedPath(paths.SocketDir)))
 	if result == nil {
 		result = errors.Join(result, purgeStep("files", removeOwnedPath(paths.StateDir)))
@@ -156,63 +132,6 @@ func purgeStep(step string, err error) error {
 		return nil
 	}
 	return purgeStepError{step: step, cause: err}
-}
-
-func stopDarwinPurgeJob(ctx context.Context, run darwinTrustRunner, domain string) error {
-	if _, err := run(ctx, "/bin/launchctl", "print", domain); err != nil {
-		// launchctl print's job-not-found exit means this exact job is absent.
-		// Permission, transport and other failures never authorize deletion.
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.ExitCode() == 113 {
-			return nil
-		}
-		return err
-	}
-	if _, err := run(ctx, "/bin/launchctl", "bootout", domain); err != nil {
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) || exit.ExitCode() != 36 { // EINPROGRESS: launchd still waits for the process
-			return err
-		}
-	}
-	// bootout can return first, and a stopping guard drops its state lock before its process ends: until launchd has
-	// reaped the job it can still write its diagnostics into the state the caller removes. launchd kills it after 20 s.
-	waitCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
-	defer cancel()
-	for {
-		_, err := run(waitCtx, "/bin/launchctl", "print", domain)
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.ExitCode() == 113 {
-			return nil
-		}
-		if waitCtx.Err() != nil {
-			return errors.New("machine guard did not stop; retry removal")
-		}
-		if err != nil {
-			return err
-		}
-		select {
-		case <-waitCtx.Done():
-		case <-time.After(100 * time.Millisecond):
-		}
-	}
-}
-
-// purgeDarwinAccount deletes a service account only when it carries the marker
-// install writes. An account without the marker is foreign and is preserved.
-func purgeDarwinAccount(ctx context.Context, run func(context.Context, string, ...string) ([]byte, error), account string) error {
-	path := "/Users/" + account
-	realName, err := run(ctx, "/usr/bin/dscl", ".", "-read", path, "RealName")
-	if err != nil {
-		// dscl exits non-zero for an absent record; the account is then nothing to remove.
-		return nil
-	}
-	if !strings.Contains(string(realName), darwinAccountMarker) {
-		return fmt.Errorf("account %s is not owned by Paperboat; preserved", account)
-	}
-	if _, err := run(ctx, "/usr/bin/dscl", ".", "-delete", path); err != nil {
-		return fmt.Errorf("delete machine guard account %s: %w", account, err)
-	}
-	return nil
 }
 
 // darwinRetiredPlatformState reports owned loopback aliases or a PF enable

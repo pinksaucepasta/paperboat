@@ -2,12 +2,14 @@ package connectorprotocol
 
 import (
 	"crypto/ed25519"
-	"encoding/base64"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
+	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
 )
 
 // The private-access documents the server issues and its three consumers (machine CLI, edge, server itself)
@@ -122,15 +124,21 @@ func (a PrivateAccessAdmission) Validate(now time.Time) error {
 	if !accessorConfigHashPattern.MatchString(a.ConfigContentHash) || !accessorConfigHashPattern.MatchString(a.EdgeCarrierServerSPKISHA256) || len(a.EdgeCarrierServerCertificateChainPEM) == 0 || len(a.EdgeCarrierServerCertificateChainPEM) > MaxPrivateAccessCertificateChain {
 		return ErrInvalidInput
 	}
-	key, err := base64.RawURLEncoding.Strict().DecodeString(a.AccessorPublicKey)
+	key, err := base64url.Decode(a.AccessorPublicKey)
 	if err != nil || len(key) != ed25519.PublicKeySize {
 		return ErrInvalidInput
 	}
 	if thumbprint, err := IdentityThumbprint(ed25519.PublicKey(key)); err != nil || thumbprint != a.AccessorThumbprint {
 		return ErrInvalidInput
 	}
-	if len(a.EdgeEndpoints) != 2 {
+	// h2 and h3, then optionally the edge's HTTPS carrier tunnel (for accessors behind TLS-inspecting firewalls).
+	if len(a.EdgeEndpoints) != 2 && len(a.EdgeEndpoints) != 3 {
 		return ErrInvalidInput
+	}
+	if len(a.EdgeEndpoints) == 3 {
+		if _, target, err := carriertunnel.ParseURL(a.EdgeEndpoints[2]); err != nil || target != carriertunnel.TargetEdge {
+			return ErrInvalidInput
+		}
 	}
 	for index, scheme := range []string{"h2", "h3"} {
 		endpoint, err := url.Parse(a.EdgeEndpoints[index])

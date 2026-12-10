@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/base64url/base64urltest"
 )
 
 type fixedClock struct{ now time.Time }
@@ -210,6 +212,27 @@ func TestUnknownKeyRefreshesOnceAndSingleUseRejectsReplay(t *testing.T) {
 	var ae *Error
 	if !errors.As(err, &ae) || ae.Code != Replayed {
 		t.Fatalf("err=%v", err)
+	}
+}
+
+// A credential has exactly one accepted spelling: a flipped unused trailing bit of the signature or a CR/LF in it
+// is refused, while the canonical token still verifies.
+func TestVerifierRejectsNonCanonicalSignatureSpellings(t *testing.T) {
+	fixture, _, public := loadFixture(t)
+	v := Verifier{Keys: &keySource{keys: map[string]ed25519.PublicKey{"test-key-1": public}}, Clock: fixedClock{time.Unix(fixture.Claims.IssuedAt+1, 0)}, ClockSkew: time.Minute}
+	if _, err := v.Verify(context.Background(), fixture.Token, terminalPolicy(fixture.Claims)); err != nil {
+		t.Fatalf("canonical token refused: %v", err)
+	}
+	cut := strings.LastIndexByte(fixture.Token, '.') + 1
+	variants := base64urltest.NonCanonical(fixture.Token[cut:])
+	if len(variants) != 2 {
+		t.Fatalf("signature segment has no unused trailing bits: %d variants", len(variants))
+	}
+	for _, signature := range variants {
+		var ae *Error
+		if _, err := v.Verify(context.Background(), fixture.Token[:cut]+signature, terminalPolicy(fixture.Claims)); !errors.As(err, &ae) || ae.Code != Malformed {
+			t.Fatalf("signature spelled %q: err=%v, want %s", signature, err, Malformed)
+		}
 	}
 }
 

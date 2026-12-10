@@ -59,8 +59,9 @@ CONSOLE_INPUTS = (
     'console', 'server/docs/openapi.json', 'cli/go.mod', 'cli/go.sum', 'shared/go.mod', 'shared/go.sum',
     'cli/cmd/browserterminal-wasm', 'cli/cmd/environmentvault-wasm', 'cli/internal/environmente2ee',
     'cli/internal/hostruntime/browserbroadcast', 'cli/internal/hostruntime/protocol', 'cli/internal/recording',
-    'shared/clientcaps', 'shared/clockleeway', 'shared/connectorprotocol', 'shared/envname', 'shared/peernetwork',
-    'shared/peertransport/endpointidentity', 'shared/policy', 'shared/recipe', 'shared/recording',
+    'shared/addrlimit', 'shared/capver', 'shared/carriertunnel', 'shared/clientcaps', 'shared/clockleeway',
+    'shared/connectorprotocol', 'shared/diagnosticlog', 'shared/dnscap', 'shared/envname', 'shared/httptransport',
+    'shared/peernetwork', 'shared/peertransport/endpointidentity', 'shared/policy', 'shared/recipe', 'shared/recording',
     'shared/relaylimits', 'shared/schemagen', 'shared/serverclock', 'shared/supportref', 'shared/teambucket',
     'shared/terminalend', 'shared/terminalprotocol', 'shared/vaultprotocol')
 
@@ -290,6 +291,16 @@ class BrowserHost:
         code, _, err = self.ssh(f'rm -rf -- {shlex.quote(self.root)} && test ! -e {shlex.quote(self.root)}', timeout=60)
         if code:
             raise RuntimeError(f'could not remove {self.root} on {self.alias}: {err.strip()[-200:]}')
+
+
+def chromium_on(host):
+    """The pinned Playwright's Chromium on the cell's browser runner (for remote_chrome.sh: a controller-side Playwright
+    script whose browser runs there)."""
+    path = host.must('ls -d "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1',
+                     'find the browser runner\'s Chromium').strip()
+    if not re.fullmatch(r'/[A-Za-z0-9/._-]+', path):
+        raise V.SetupError(f'browser runner {host.alias}: no usable Chromium path ({path!r})')
+    return path
 
 
 def host_for(t):

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/canonicaljson"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 var ErrHelperProof = errors.New("helper proof is invalid")
@@ -82,8 +84,11 @@ func (s *EnrollmentService) verifyHelperRequest(ctx context.Context, identityTok
 		return HelperProofClaims{}, ErrHelperProof
 	}
 	helper, err := s.store.Queries().GetActiveControlHelper(ctx, dbsqlc.GetActiveControlHelperParams{ID: identity.HelperID, EnvironmentID: identity.EnvironmentID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return HelperProofClaims{}, s.inactiveHelperReason(ctx, identity)
+	}
 	if err != nil {
-		return HelperProofClaims{}, machineProofLookupError(err)
+		return HelperProofClaims{}, err
 	}
 	if !helper.KeyThumbprint.Valid || helper.KeyThumbprint.String != identity.KeyThumbprint || len(helper.PublicKey) != ed25519.PublicKeySize {
 		return HelperProofClaims{}, ErrHelperProof
@@ -106,6 +111,20 @@ func (s *EnrollmentService) verifyHelperRequest(ctx context.Context, identityTok
 	return verified, nil
 }
 
+// inactiveHelperReason says why a server-signed helper credential has no active helper: the machine it names was
+// removed or revoked (machine_not_active, final for its clients: a machine revoke revokes its helper in the same
+// transaction) or the helper alone was replaced or revoked on a live machine (helper_not_active, not final).
+func (s *EnrollmentService) inactiveHelperReason(ctx context.Context, identity mint.CredentialClaims) error {
+	machine, err := s.store.Queries().GetCanonicalMachineForEnvironment(ctx, identity.EnvironmentID)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (machine.ID != identity.MachineID || machine.RevokedAt.Valid) {
+		return proofRejected("machine_not_active")
+	}
+	if err != nil {
+		return err
+	}
+	return proofRejected("helper_not_active")
+}
+
 func (s *EnrollmentService) VerifyEnrollmentCredential(token string) (mint.CredentialClaims, error) {
 	if s.signer == nil {
 		return mint.CredentialClaims{}, ErrEnrollmentInvalid
@@ -118,11 +137,11 @@ func verifyHelperProof(publicKey ed25519.PublicKey, encoded []byte, helperID, en
 	if strictProofJSON(encoded, &envelope) != nil || envelope.Algorithm != "EdDSA" {
 		return HelperProofClaims{}, ErrHelperProof
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(envelope.Payload)
+	payload, err := base64url.Decode(envelope.Payload)
 	if err != nil || len(payload) > 16*1024 {
 		return HelperProofClaims{}, ErrHelperProof
 	}
-	signature, err := base64.RawURLEncoding.DecodeString(envelope.Signature)
+	signature, err := base64url.Decode(envelope.Signature)
 	if err != nil || !ed25519.Verify(publicKey, payload, signature) {
 		return HelperProofClaims{}, ErrHelperProof
 	}
@@ -148,7 +167,7 @@ func unverifiedHelperProofClaims(encoded []byte) (HelperProofClaims, error) {
 	if strictProofJSON(encoded, &envelope) != nil || envelope.Algorithm != "EdDSA" {
 		return HelperProofClaims{}, ErrHelperProof
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(envelope.Payload)
+	payload, err := base64url.Decode(envelope.Payload)
 	if err != nil || len(payload) > 16*1024 {
 		return HelperProofClaims{}, ErrHelperProof
 	}

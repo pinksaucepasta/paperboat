@@ -11,6 +11,8 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/base64url/base64urltest"
 )
 
 func TestPublicIngressAddressBoundary(t *testing.T) {
@@ -38,12 +40,38 @@ func pinnedProbe(t *testing.T, serverURL string, pin []byte) error {
 }
 
 func challengeHandler(node, credential string) http.Handler {
+	return spelledChallengeHandler(node, credential, func(proof string) string { return proof })
+}
+
+// spelledChallengeHandler answers with the proof as spell writes it.
+func spelledChallengeHandler(node, credential string, spell func(string) string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		challenge := r.URL.Query().Get("challenge")
 		mac := hmac.New(sha256.New, []byte(credential))
 		mac.Write([]byte("paperboat-installation/v1\n" + node + "\n" + challenge))
-		_ = json.NewEncoder(w).Encode(map[string]string{"node_id": node, "challenge": challenge, "proof": base64.RawURLEncoding.EncodeToString(mac.Sum(nil))})
+		_ = json.NewEncoder(w).Encode(map[string]string{"node_id": node, "challenge": challenge, "proof": spell(base64.RawURLEncoding.EncodeToString(mac.Sum(nil)))})
 	})
+}
+
+// A node proof has exactly one accepted spelling: the same HMAC with a flipped unused trailing bit or a CR/LF in its
+// base64url is refused.
+func TestIngressProbeRefusesNonCanonicalProofSpellings(t *testing.T) {
+	for i := range 2 {
+		server := httptest.NewUnstartedServer(spelledChallengeHandler("node_a", "secret", func(proof string) string {
+			variants := base64urltest.NonCanonical(proof)
+			if len(variants) != 2 {
+				t.Errorf("proof %q has no unused trailing bits", proof)
+			}
+			return variants[i]
+		}))
+		server.EnableHTTP2 = false
+		server.StartTLS()
+		t.Cleanup(server.Close)
+		spki := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
+		if err := pinnedProbe(t, server.URL, spki[:]); err == nil {
+			t.Fatalf("non-canonical proof spelling %d was accepted", i)
+		}
+	}
 }
 
 // Every node (global or customer) serves its enrolled (self-signed) identity and no publicly trusted certificate: the probe

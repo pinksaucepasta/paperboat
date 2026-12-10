@@ -10,14 +10,15 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/peersessions"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/capver"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 )
@@ -48,8 +49,8 @@ type peerNetworkService interface {
 }
 
 func decodePeerNetworkRegister(body peerNetworkRegisterBody) ([]byte, []byte, []byte, bool) {
-	key, e1 := base64.RawURLEncoding.Strict().DecodeString(body.WireGuardPublicKey)
-	disco, e2 := base64.RawURLEncoding.Strict().DecodeString(body.DiscoPublicKey)
+	key, e1 := base64url.Decode(body.WireGuardPublicKey)
+	disco, e2 := base64url.Decode(body.DiscoPublicKey)
 	fingerprint, e3 := hex.DecodeString(body.QUICCertificateFingerprint)
 	return key, disco, fingerprint, e1 == nil && e2 == nil && e3 == nil && len(key) == 32 && len(disco) == 32 && len(fingerprint) == 32 && base64.RawURLEncoding.EncodeToString(key) == body.WireGuardPublicKey && base64.RawURLEncoding.EncodeToString(disco) == body.DiscoPublicKey && hex.EncodeToString(fingerprint) == body.QUICCertificateFingerprint
 }
@@ -147,16 +148,14 @@ func verifyMachinePeerNetwork(w http.ResponseWriter, r *http.Request, v machineE
 		writeError(w, r, http.StatusBadRequest, "invalid_request", "Peer network request is invalid.")
 		return controlplane.MachineRequestClaims{}, nil, false
 	}
-	proof, e1 := base64.RawURLEncoding.Strict().DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
+	proof, e1 := base64url.Decode(r.Header.Get("X-Paperboat-Machine-Proof"))
 	scheme, credential, found := strings.Cut(strings.TrimSpace(r.Header.Get("Authorization")), " ")
 	if e1 != nil || len(proof) == 0 || !found || !strings.EqualFold(scheme, "Bearer") {
 		writeError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "Machine identity proof was rejected.")
 		return controlplane.MachineRequestClaims{}, nil, false
 	}
 	sum := sha256.Sum256([]byte(strings.TrimSpace(credential)))
-	if allowed, wait := limiter.Allow(hex.EncodeToString(sum[:])); !allowed {
-		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
-		writeError(w, r, http.StatusTooManyRequests, "rate_limited", "Peer network requests are sent too often. Retry after the delay.")
+	if machineLimited(w, r, limiter, hex.EncodeToString(sum[:]), "Peer network requests are sent too often. Retry after the delay.") {
 		return controlplane.MachineRequestClaims{}, nil, false
 	}
 	claims, e2 := v.VerifyMachineRequest(r.Context(), strings.TrimSpace(credential), proof, r.Method, r.URL.Path, raw)
@@ -170,6 +169,19 @@ func verifyMachinePeerNetwork(w http.ResponseWriter, r *http.Request, v machineE
 		return controlplane.MachineRequestClaims{}, nil, false
 	}
 	return claims, raw, true
+}
+
+// machineLimited takes one token from limiter for key (one machine: its verified id, or its credential's hash) and
+// answers 429 rate_limited with Retry-After when none is left. Each machine has its own bucket, so a looping machine
+// never limits another.
+func machineLimited(w http.ResponseWriter, r *http.Request, limiter *ratelimit.Limiter, key, message string) bool {
+	allowed, wait := limiter.Allow(key)
+	if allowed {
+		return false
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
+	writeError(w, r, http.StatusTooManyRequests, "rate_limited", message)
+	return true
 }
 
 func machinePeerNetwork(s peerNetworkService, v machineEndpointProofVerifier, register bool, limiter *ratelimit.Limiter) http.HandlerFunc {

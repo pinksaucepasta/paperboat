@@ -17,11 +17,10 @@ func WithCurrentCheck(ctx context.Context, check func(context.Context, installso
 	return context.WithValue(ctx, currentCheckKey{}, check)
 }
 
-// alreadyCurrent: nothing forces a reinstall (--force, an offline bundle, another server) and the caller's check
-// finds source active and healthy.
-func alreadyCurrent(ctx context.Context, source installsource.Source, force bool, bundlePath, selected, installed string) bool {
+// alreadyCurrent: no other server is selected and the caller's check finds source active and healthy.
+func alreadyCurrent(ctx context.Context, source installsource.Source, selected, installed string) bool {
 	check, _ := ctx.Value(currentCheckKey{}).(func(context.Context, installsource.Source) bool)
-	if check == nil || force || bundlePath != "" || !sameServer(selected, installed) {
+	if check == nil || !sameServer(selected, installed) {
 		return false
 	}
 	return check(ctx, source)
@@ -34,4 +33,16 @@ func sameServer(selected, installed string) bool {
 	}
 	normalized, err := config.NormalizeServerURL(installed)
 	return err == nil && normalized == selected
+}
+
+// installServer is --server, else the configured server.
+func installServer(selected string) (string, error) {
+	if selected != "" {
+		return selected, nil
+	}
+	cfg, err := config.Load("")
+	if err != nil {
+		return "", err
+	}
+	return cfg.ServerURL, nil
 }

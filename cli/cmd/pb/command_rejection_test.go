@@ -26,7 +26,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmentmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
@@ -135,14 +134,6 @@ func TestCommandLocalRejectionAndIndependentFailures(t *testing.T) {
 		t.Fatal("initial update refusal concealed independent IO failure")
 	}
 
-	busy := commandRejection{reason: commandRejectUpdateBusy, cause: hostdproto.ErrMaintenanceBusy}
-	busyJSON := classifyCLIJSONError(busy)
-	if classifyCommandFailure(busy).kind != commandRejected || busyJSON.Code != "update_busy" || busyJSON.StateChanged != false || !busyJSON.Retryable || !strings.Contains(busyJSON.Message, "installed version is unchanged") {
-		t.Fatal("pre-stop busy update lost its unchanged-installation recovery contract")
-	}
-	if mixed := errors.Join(busy, syscall.EIO); classifyCommandFailure(mixed).kind != commandUnexpected || classifyCLIJSONError(mixed).StateChanged != "unknown" {
-		t.Fatal("busy update concealed an independent installation failure")
-	}
 	for _, reason := range []commandRejectionReason{commandRejectDefaultSessionRename, commandRejectDefaultSessionDelete, commandRejectOpenSessionDelete, commandRejectMissingServer, commandRejectNoninteractiveHome} {
 		original := commandRejection{reason: reason}
 		if failure := classifyCommandFailure(original); failure.kind != commandRejected {

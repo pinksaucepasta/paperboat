@@ -593,14 +593,18 @@ func (m *LifecycleManager) rollbackKeeping(ctx context.Context, journal lifecycl
 			continue
 		}
 		after, err := component.Inspect(ctx)
-		if err != nil || !sameComponentStatus(before, after) {
+		if err != nil || !restoredAs(component, before, after) {
 			joined = errors.Join(joined, fmt.Errorf("restore %s: %w", component.ID(), ErrLifecycleUncertain), err)
 		}
 	}
 	// Only a restore that finished is proven running: after a failed one (the rollback already fails loudly, or the
 	// recovering process ended with its own service) restarting the other roles would act on a state nobody owns.
-	if journal.Operation == lifecycleReplace && joined == nil {
-		joined = m.keepRestoredRunning(ctx, journal, components, self)
+	if joined == nil {
+		mustRun := mustRunAfterRestore
+		if journal.Operation != lifecycleReplace {
+			mustRun = runsWheneverEnabled // only a replacement hands work over; the updater is proven after every restore
+		}
+		joined = m.keepRestoredRunningWhere(ctx, journal, components, self, mustRun)
 	}
 	return finishSelf, joined
 }
@@ -612,11 +616,37 @@ var (
 	rollbackRunningPoll     = 250 * time.Millisecond
 )
 
-// keepRestoredRunning proves every role that ran before the replacement still runs once the restore is done,
-// restarting one that stopped, within a bound. A role that handed its work over may look running at the restore and
+// mustRunAfterRestore is a role a finished restore leaves running: one that ran in the baseline, and an enabled role
+// that runs whenever it is enabled even when the baseline caught it between two restarts (the updater).
+func mustRunAfterRestore(component TransactionalComponent, before NativeComponentStatus) bool {
+	return before.Running || runsWheneverEnabled(component, before)
+}
+
+// runsWheneverEnabled is an enabled role that Restore starts whatever its baseline run state (the updater).
+func runsWheneverEnabled(component TransactionalComponent, before NativeComponentStatus) bool {
+	runs, ok := component.(runsWhenEnabled)
+	return ok && runs.RunsWhenEnabled() && before.Enabled
+}
+
+// keepRestoredRunning proves every role that ran before the replacement (or runs whenever it is enabled) still runs
+// once the restore is done, restarting one that stopped, within a bound. A role that handed its work over may look running at the restore and
 // exit right after (G-25: the baseline hostd exited 2.4 s after the rollback saw it running and nothing restarted it);
 // a rollback must then fail loudly, never report the previous state back while that role is down.
 func (m *LifecycleManager) keepRestoredRunning(ctx context.Context, journal lifecycleJournal, components map[string]TransactionalComponent, self string) error {
+	return m.keepRestoredRunningWhere(ctx, journal, components, self, mustRunAfterRestore)
+}
+
+// keepRestoredRunningWhere is keepRestoredRunning for the roles mustRun selects.
+func (m *LifecycleManager) keepRestoredRunningWhere(ctx context.Context, journal lifecycleJournal, components map[string]TransactionalComponent, self string, mustRun func(TransactionalComponent, NativeComponentStatus) bool) error {
+	selected := false
+	for index, id := range journal.Order {
+		if component := components[id]; component != nil && id != self && mustRun(component, journal.Before[index]) {
+			selected = true
+		}
+	}
+	if !selected {
+		return nil // nothing to prove: no settle wait on a rollback that leaves every role stopped
+	}
 	var down []string
 	for attempt := 0; ; attempt++ {
 		down = down[:0]
@@ -624,7 +654,7 @@ func (m *LifecycleManager) keepRestoredRunning(ctx context.Context, journal life
 		for {
 			for index, id := range journal.Order {
 				component := components[id]
-				if component == nil || id == self || !journal.Before[index].Running || contains(down, id) {
+				if component == nil || id == self || !mustRun(component, journal.Before[index]) || contains(down, id) {
 					continue
 				}
 				if status, err := component.Inspect(ctx); err != nil || !status.Running {
@@ -673,6 +703,24 @@ func contains(ids []string, id string) bool {
 		}
 	}
 	return false
+}
+
+// runsWhenEnabled is a component Restore starts whenever it is enabled, whatever run state its baseline recorded
+// (NativeTransactionalComponentConfig.RunWhenEnabled: the updater).
+type runsWhenEnabled interface {
+	RunsWhenEnabled() bool
+}
+
+// restoredAs reports whether after is what restoring before leaves. For a component that runs whenever it is enabled
+// the run state is the service manager's, not the baseline's: a baseline caught between two of the updater's restarts
+// recorded it stopped, Restore started it, and comparing the two called every such rollback unfinished, kept the
+// journal and refused each later update until pb install (P-19, G-25 Linux r20 #1). That it really runs is proven
+// after the restore, with restarts, by keepRestoredRunning (mustRunAfterRestore).
+func restoredAs(component TransactionalComponent, before, after NativeComponentStatus) bool {
+	if runs, ok := component.(runsWhenEnabled); ok && runs.RunsWhenEnabled() && before.Enabled {
+		before.Running, before.Ready = after.Running, after.Ready
+	}
+	return sameComponentStatus(before, after)
 }
 
 func sameComponentStatus(left, right NativeComponentStatus) bool {

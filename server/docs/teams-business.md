@@ -127,7 +127,9 @@ The same shape in the API, the export and the stream:
 | `id` | Stable event ID. |
 | `occurred_at` | When it happened (UTC, RFC 3339). |
 | `workspace` | `personal:<account>` or `team:<team>`. |
-| `action` | What happened, `<area>.<verb>`, e.g. `team.role`, `user_machine.renamed`, `private_access.denied`. |
+| `action` | What happened, `<namespace>.<verb>`, e.g. `team.role`, `user_machine.renamed`, `private_access.denied`. |
+| `area` | Where the action is filed: `account`, `machines`, `sessions`, `network`, `files`, `environment`, `team`, `billing`, `support`, or `other` for an action the catalog (`server/internal/audit/catalog.go`) does not name. |
+| `phrase` | What happened as the middle of a sentence (`<actor> <phrase> <target>`), from the same catalog. |
 | `actor.kind` | `user`, `api_token` (a user acting through an API token), `recipe` (a machine paired from a recipe acting as its creator), `directory` (directory sync), `operator` (Paperboat staff), `system`. |
 | `actor.id`, `actor.email` | The account and its email when the event happened. |
 | `actor.token_id` | The API token used, when one was. |
@@ -215,12 +217,18 @@ Events are kept by the workspace's plan: Free 30 days, Pro 90 days, Team 365 day
 `business.audit_retention_*`). Nothing can change an event, and nothing but the retention job can
 delete one; no event younger than 30 days can be deleted at all.
 
+Network flow logs (one row per connection a machine admitted or refused) are kept by plan too: Free
+off, Pro 30 days, Team 90 days (server config `business.flow_retention_*`; `0` turns flow logs off
+for that plan, and no plan keeps flows longer than its audit events). Each machine adds at most
+`business.flow_rows_per_machine_hour` rows an hour (default 1000); rows past it are counted as not logged.
+
 ### Search and filter
 
 Query parameters (all optional, each at most once): `actor` (account ID, email or API token ID),
-`action` (exact, or a prefix: `team` matches `team.*`), `target` (resource or machine ID),
+`action` (up to 20, comma-separated; each exact, or a prefix: `team` matches `team.*`), `target` (resource or machine ID),
 `result` (`success`/`denied`), `since` and `until` (RFC 3339), `q` (text in the action, target
-name or actor email), `area`, `machine_id`, `limit` (1–200) and `cursor` (from `next_cursor`).
+name or actor email), `area` (one of the areas above; another value is refused), `machine_id`, `limit` (1–200) and
+`cursor` (from `next_cursor`). Each page also says `retention_days`, how long the workspace keeps its events.
 
 ### Export (Team plan)
 
@@ -264,6 +272,15 @@ delivered or until their retention ends. The stream status shows the last delive
 error and how many events wait. After `business.audit_stream_alert_after` (1 hour) of failures
 the owners and admins get one email, and `team.activity_stream_failing` is recorded. **Send test
 event** (`POST .../test`) delivers one `team.activity_stream_test` event right away.
+
+**Network flows** (`"include_flows": true` on the PUT): the same destination also gets the team's
+network flow rows once they are final (ended, or refused), after the audit batch of each delivery.
+Turning it on starts with flows finalized after that moment (no replay). Every NDJSON line names
+its log: `"log":"audit"` for events, `"log":"flow"` for flows; a flow line is the `GET /v1/flows`
+row plus `workspace_id`. Flows go in their own HTTPS requests (same signature) and their own S3
+objects at `<prefix>/team-<team>/flows/YYYY/MM/DD/<first>-<last>.ndjson.gz`. Events and flows keep
+separate cursors; a failure of either counts as a failed delivery (same backoff and alert). The
+status shows `include_flows` and `flows_pending`.
 
 ## Billing
 

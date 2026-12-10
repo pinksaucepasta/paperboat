@@ -74,6 +74,22 @@ def same(got, wanted):
     return got.replace('\r\n', '\n').rstrip('\n') == wanted
 
 
+def source_problems(recipe_rows, direct_rows, alias, recipe):
+    """What is wrong with GET /machines?source=recipe and ?source=direct for the machine paired from `recipe` as `alias`
+    (the server adds -<n> when the name was taken). The recipe list has it once, carrying the recipe's name; the direct list
+    has no recipe machine at all."""
+    mine = re.compile(rf'^{re.escape(alias)}(-\d+)?$')
+    found = [row for row in recipe_rows if mine.match(row.get('alias') or '')]
+    problems = []
+    if len(found) != 1:
+        problems.append(f'source=recipe lists {len(found)} machines called {alias}: {[r.get("alias") for r in recipe_rows]}')
+    elif found[0].get('recipe') != recipe:
+        problems.append(f'source=recipe lists {alias} with recipe {found[0].get("recipe")!r}, wanted {recipe!r}')
+    problems += [f'source=direct lists the recipe machine {row.get("alias")}' for row in direct_rows
+                 if mine.match(row.get('alias') or '') or row.get('recipe')]
+    return problems
+
+
 @golden('G-35', title='recipe machine gets the vault value system-wide, follows a change, loses it on uninstall',
         platforms=(P.LINUX, P.MACOS, P.WINDOWS, P.DEBIAN),
         asserts=['a machine paired from a recipe whose vault has a value (with a space) has it in a non-interactive ssh '
@@ -81,6 +97,9 @@ def same(got, wanted):
                  'service-started process) and `pb exec`',
                  'in a stock container without systemd, `pb daemon start` then `pb env run -- env` shows the value, and '
                  'so does a login shell (`bash -lc env`)',
+                 '`GET /v1/machines?source=recipe` lists the recipe machine with `recipe` = the recipe\'s name and `source=direct` '
+                 'does not, `source=bogus` is 400; the console\'s Recipe machines tab (hidden while there is none and no search) '
+                 'lists it with its count and the Machines tab does not',
                  'a value changed in the vault reaches the machine within 6 minutes',
                  '`pb uninstall` removes the value from every one of those places and leaves nothing behind',
                  'Linux: a value of the account\'s own (non-recipe) ENV vault, set with `pb env set`, shows in a new interactive '
@@ -96,7 +115,7 @@ def same(got, wanted):
                  '(env_team_scopes.py)',
                  'Linux: the ENV vault locks and unlocks, rewraps its password, replaces and recovers with its recovery code, survives '
                  'removal of local custody, resumes, and a reset deletes the personal values (env_vault_lifecycle.py)'],
-        timeout=3600, needs=['account:2', 'team', 'devices:4'],
+        timeout=3600, needs=['account:2', 'browser', 'team', 'devices:4'],
         breaks={'value-not-changed': 'the vault value is not changed, so the machine cannot follow it',
                 'value-left-behind': 'the value is written into a login-shell file again after the uninstall',
                 'normal-value-kept': 'the account\'s own vault value is not removed before the removal checks',
@@ -148,6 +167,11 @@ def run(t):
             t.secret(secret)
         recipe_token = found[0] if found else None
     t.cleanup(lambda: revoke_recipe(creator, recipe), f'recipe {recipe}')
+
+    console = t.browser(account, 'console')
+    with t.step('the Recipe machines tab is hidden while the account has no recipe machine', independent=True):
+        t.equal(account.machines('recipe'), [], 'recipe machines of the account before the pairing')
+        console.run('console_machine_tabs', args={'recipes': 0}, timeout=300)
 
     with t.step('pair from the recipe'):
         t.check(recipe_token, 'pb recipe create printed no recipe token')
@@ -207,6 +231,17 @@ def run(t):
         t.wait_until(lambda: same(exec_value(), first), PAIR_BOUND, 'pb exec to see the recipe value', interval=6)
         check_all(first, 'after pairing')
 
+    with t.step('the machine is listed as a recipe machine: API source=recipe|direct and the console tab', independent=True):
+        t.wait_until(lambda: any(row.get('alias', '').startswith(alias) for row in account.machines('recipe')), 120,
+                     'the recipe machine in GET /v1/machines?source=recipe', interval=5)
+        recipe_rows, direct_rows = account.machines('recipe'), account.machines('direct')
+        problems = source_problems(recipe_rows, direct_rows, alias, recipe)
+        t.check(not problems, '; '.join(problems))
+        status, answer = account.api('GET', '/machines?source=bogus')
+        t.equal(status, 400, f'GET /v1/machines?source=bogus status ({str(answer)[:200]})')
+        shown = next(row for row in recipe_rows if row['alias'].startswith(alias))
+        console.run('console_machine_tabs', args={'recipes': len(recipe_rows), 'id': shown['id'], 'name': shown['alias']}, timeout=300)
+
     with t.step('a changed value arrives within 6 minutes', independent=True):
         if not t.broken('value-not-changed'):
             creator.pb('env', 'set', name, '--vault', vault, '--value-stdin', input=second, timeout=120).ok()
@@ -240,21 +275,25 @@ def echo_argv(device, name):
 
 
 def service_value(device, name, tag):
-    """The value a job started by the service manager sees: a systemd user unit, a launchd job, a process started by Windows'
-    Task Scheduler. Empty when none."""
+    """The value a job started by the service manager as root/SYSTEM sees: a system-manager systemd unit, a launchd job in
+    the system domain, a SYSTEM process started by Windows' Task Scheduler. Empty when none."""
     job = f'pbe2e-{tag}'
     if device.is_windows:
-        out = f'$env:TEMP\\{job}.txt'
+        # a fixed absolute path: the action's argument is a literal string, so $env:TEMP in it would never expand (and
+        # SYSTEM's TEMP is not the ssh user's anyway)
+        out = f'C:\\Windows\\Temp\\{job}.txt'
         script = (f"$a = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c echo %{name}%> {out}'; "
                   f"Register-ScheduledTask -TaskName {job} -Action $a -User SYSTEM -RunLevel Highest -Force | Out-Null; "
                   f"Start-ScheduledTask -TaskName {job}; Start-Sleep -Seconds 5; "
                   f"Unregister-ScheduledTask -TaskName {job} -Confirm:$false; "
-                  f"if (Test-Path {out}) {{ Get-Content {out} -Raw; Remove-Item {out} }}")
+                  f"if (Test-Path '{out}') {{ Get-Content '{out}' -Raw; Remove-Item '{out}' }}")
         return device.sh(script, timeout=120).stdout.strip().replace(f'%{name}%', '')
     if device.platform == P.MACOS:
+        # root's job in the system domain, where the machine-wide values are set (a job submitted by the ssh user lands in
+        # its own user domain)
         out = f'/tmp/{job}.txt'
-        script = (f'launchctl submit -l {job} -o {out} -e {out} -- /usr/bin/printenv {name}; sleep 4; '
-                  f'launchctl remove {job} 2>/dev/null; cat {out} 2>/dev/null; rm -f {out}')
+        script = (f'sudo -n launchctl submit -l {job} -o {out} -e {out} -- /usr/bin/printenv {name}; sleep 4; '
+                  f'sudo -n launchctl remove {job} 2>/dev/null; cat {out} 2>/dev/null; sudo -n rm -f {out}')
         return device.sh(script, timeout=90).stdout.rstrip('\n')
     script = f'sudo -n systemd-run --quiet --pipe --wait --collect --unit={job} printenv {name} 2>/dev/null; true'
     return device.sh(script, timeout=90).stdout.rstrip('\n')

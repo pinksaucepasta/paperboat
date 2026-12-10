@@ -526,7 +526,7 @@ team-default-*); console Config sync.
 ### F14. Updates
 
 **What:** keep every machine current without breaking work in progress.
-**Surfaces:** `pb update`, `--force`, `--from`, `pb update check/download/status/settings/bundle`;
+**Surfaces:** `pb update`, `--force`, `--from`, `pb update check/status/settings/bundle`;
 automatic updates (default on, 04:00 local, configurable); minimum supported version;
 console update summary.
 **Known:** Windows supplied update times out in native service installation (start
@@ -545,7 +545,7 @@ simplify while fixing. **Highest-risk feature.**
 - F14-06: Automatic update at a configured time on L, M, W; `pb update settings` changes and disables it.
 - F14-07: Minimum supported version blocks an old official build with a clear message; custom builds unaffected.
 - F14-08: `pb update bundle` + `--from <file.pb-update>` installs offline on L, M, W.
-- F14-09: `pb update check/download/status` accurate; console update summary accurate per workspace.
+- F14-09: `pb update check/status` accurate; console update summary accurate per workspace.
 
 ### F15. Diagnostics, support and CLI settings
 
@@ -3194,7 +3194,7 @@ Ours is equal or better on reconnect backoff (full jitter; ngrok-go has none), p
 | `console/lib/clipboard.ts` | 37 | C | Teleport web/packages (teleport UI); Headscale-UI n/a | done | C1, C4, C5 |
 | `console/lib/use-now.ts` | 55 | C | Teleport web/packages (teleport UI); Headscale-UI n/a | done | C1, C4, C5 |
 | `console/lib/account-deletion.ts` | 74 | C | Teleport web/packages (teleport UI); Headscale-UI n/a | done | C1, C4, C5 |
-| `console/lib/activity.ts` | 283 | C | Teleport lib/events (audit log, retention, pgevents) | done | C1, C4, C5 |
+| `console/lib/logs.ts` | 283 | C | Teleport lib/events (audit log, retention, pgevents) | done | C1, C4, C5 |
 | `console/lib/workspace.ts` | 36 | C | HS hscontrol/policy; Teleport lib/services (RBAC, roles) | done | C1, C4, C5 |
 | `console/lib/machine-filter.ts` | 92 | C | Teleport web/packages (teleport UI); Headscale-UI n/a | done | C1, C4, C5 |
 | `console/lib/enrollment.ts` | 97 | C | TS control/controlclient (register), types/key | done | C1, C4, C5 |
@@ -3275,7 +3275,7 @@ Ours is equal or better on reconnect backoff (full jitter; ngrok-go has none), p
 | `console/components/machine-query.tsx` | 48 | C | Teleport web/packages (teleport UI); Headscale-UI n/a | done | checked, nothing |
 | `console/components/machine-edit.tsx` | 95 | C | Teleport web/packages (teleport UI); Headscale-UI n/a | done | checked, nothing |
 | `console/components/limit-reached.tsx` | 33 | C | Teleport web/packages (teleport UI); Headscale-UI n/a | done | checked, nothing |
-| `console/components/activity` | 556 | C | Teleport lib/events (audit log, retention, pgevents) | done | checked, nothing |
+| `console/components/logs` | 556 | C | Teleport lib/events (audit log, retention, pgevents) | done | checked, nothing |
 | `console/components/list-toolbar.tsx` | 195 | C | Teleport web/packages (teleport UI); Headscale-UI n/a | done | checked, nothing |
 | `console/components/row-menus.tsx` | 126 | C | Teleport web/packages (teleport UI); Headscale-UI n/a | done | checked, nothing |
 | `console/components/network` | 494 | C | Teleport web/packages (teleport UI); Headscale-UI n/a | done | checked, nothing |

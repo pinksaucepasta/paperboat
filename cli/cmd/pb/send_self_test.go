@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 )
 
@@ -28,7 +29,7 @@ func TestSendToThisComputerCopiesIntoItsOwnInbox(t *testing.T) {
 	if err := os.WriteFile(file, []byte("notes for later"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	state, err := identity.Open(identity.Config{StateRoot: os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT")})
+	state, err := identity.Open(identity.Config{StateRoot: helperconfig.RuntimeRoot()})
 	if err != nil {
 		t.Fatal(err)
 	}

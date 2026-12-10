@@ -22,6 +22,8 @@ def R(c,timeout=300,check=True):
  if check and r.returncode:raise SystemExit('step failed: '+c[:100]+' :: '+(r.stderr or r.stdout or '').strip()[-500:])
  return r.stdout
 now=lambda:datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='milliseconds')
+# pids of paperboatd's children (`pb daemon __host` / `__sessions`: processes of the one service, not units)
+kids=lambda child:"ps -eo pid=,args= | awk '$3==\"daemon\" && $4==\"%s\" && NF==4 {printf \"%%s \", $1}'"%child
 R(f'mkdir -p ~/gap5/{name}')
 if cand!='-':subprocess.run(PUT(cand,f'gap5/{name}/candidate'),check=True)
 subprocess.run(PUT(str(pathlib.Path(__file__).with_name('probe.py')),'gap5/probe.py'),check=True)
@@ -59,21 +61,21 @@ sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)));import excess  # t
 build=excess.build_info(excess.pb_version(R('/usr/local/bin/pb version --json',check=False)),
  excess.pb_version(R(f'~/gap5/{name}/candidate version --json',check=False)) if cand!='-' else dict(version='none (no update)',commit='-'),pathlib.Path(__file__).with_name('probe.py'))
 (run/'build.json').write_text(json.dumps(build))
-# Every 0.2 s while the update runs: which hostd and carrier generations are up (unit name and state), so a
-# failure can be placed against the new generation's start and the old one's exit.
-R(f"(for i in $(seq 1 750); do echo \"$(date -u +%H:%M:%S.%3N) $(systemctl list-units --no-legend --plain 'paperboat-hostd-*' 'paperboat-carrier-*' | awk '{{print $1\":\"$3\"/\"$4}}' | tr '\\n' ' ')\"; sleep 0.2; done > ~/gap5/{name}/gen-watch.txt 2>&1 < /dev/null &)",check=False)
+# Every 0.2 s while the update runs: paperboatd's state and main pid and the pids of its host and sessions children, so
+# a failure can be placed against the new paperboatd's start and the old host child's exit (the sessions child must stay).
+R(f"(for i in $(seq 1 750); do echo \"$(date -u +%H:%M:%S.%3N) paperboatd:$(systemctl show -p ActiveState,MainPID --value paperboatd.service | tr '\\n' '/') host:$({kids('__host')}) sessions:$({kids('__sessions')})\"; sleep 0.2; done > ~/gap5/{name}/gen-watch.txt 2>&1 < /dev/null &)",check=False)
 t0=now();(run/'update-start.utc').write_text(t0)
 if cand=='-':
  time.sleep(60);r=subprocess.CompletedProcess([],0,stdout='none')
 else:
  r=subprocess.run(SSHX(f'cd ~/gap5/{name} && /usr/local/bin/pb update --from ~/gap5/{name}/candidate --json > update.raw 2>&1; echo $?'),capture_output=True,text=True,timeout=900)
 t1=now();(run/'update-end.utc').write_text(t1);(run/'update-exit').write_text(r.stdout.strip())
-# Session owners right after the update; the previous generation's retirement is timed by owner-watch below.
-R(f"systemctl list-units --no-legend 'paperboat-session-owner-*' | awk '{{print $1}}' > ~/gap5/{name}/owners-after.txt; (for i in $(seq 1 600); do echo \"$(date -u +%H:%M:%S.%3N) $(systemctl list-units --no-legend 'paperboat-session-owner-*' | awk '{{print $1}}' | tr '\\n' ' ')\"; sleep 1; done > ~/gap5/{name}/owner-watch.txt 2>&1 < /dev/null &)",check=False)
+# Sessions children right after the update (the old build's keeps the held terminals); its retirement is timed by owner-watch below.
+R(f"{kids('__sessions')} > ~/gap5/{name}/owners-after.txt; (for i in $(seq 1 600); do echo \"$(date -u +%H:%M:%S.%3N) $({kids('__sessions')})\"; sleep 1; done > ~/gap5/{name}/owner-watch.txt 2>&1 < /dev/null &)",check=False)
 # Keep each window's diagnostics before the probes' traffic rotates them out (feat7 lost them).
-R(f"cd ~/gap5/{name} && sudo tar czf target-root-diag-update.tgz /root/.local/state/paperboat/diagnostics /var/lib/paperboat-updated-u*/diagnostics /var/lib/paperboat-machineguard/diagnostics 2>/dev/null; sudo chown $(id -un) target-root-diag-update.tgz; tar czf target-diag-update.tgz -C ~/.local/state/paperboat diagnostics; {U} tar czf /home/pbt/{name}/ctl-diag-update.tgz -C /home/pbt/.local/state/paperboat diagnostics; sudo docker cp {CT}:/home/pbt/{name}/ctl-diag-update.tgz ~/gap5/{name}/ctl-diag-update.tgz",check=False)
+R(f"cd ~/gap5/{name} && sudo tar czf target-root-diag-update.tgz /root/.local/state/paperboat/diagnostics /var/lib/paperboat/user/logs/diagnostics 2>/dev/null; sudo chown $(id -un) target-root-diag-update.tgz; tar czf target-diag-update.tgz -C ~/.local/state/paperboat diagnostics; {U} tar czf /home/pbt/{name}/ctl-diag-update.tgz -C /home/pbt/.local/state/paperboat diagnostics; sudo docker cp {CT}:/home/pbt/{name}/ctl-diag-update.tgz ~/gap5/{name}/ctl-diag-update.tgz",check=False)
 time.sleep(60)  # recovery window
-R(f"cd ~/gap5/{name} && sudo tar czf target-root-diag-recovery.tgz /root/.local/state/paperboat/diagnostics /var/lib/paperboat-updated-u*/diagnostics /var/lib/paperboat-machineguard/diagnostics 2>/dev/null; sudo chown $(id -un) target-root-diag-recovery.tgz; tar czf target-diag-recovery.tgz -C ~/.local/state/paperboat diagnostics; {U} tar czf /home/pbt/{name}/ctl-diag-recovery.tgz -C /home/pbt/.local/state/paperboat diagnostics; sudo docker cp {CT}:/home/pbt/{name}/ctl-diag-recovery.tgz ~/gap5/{name}/ctl-diag-recovery.tgz",check=False)
+R(f"cd ~/gap5/{name} && sudo tar czf target-root-diag-recovery.tgz /root/.local/state/paperboat/diagnostics /var/lib/paperboat/user/logs/diagnostics 2>/dev/null; sudo chown $(id -un) target-root-diag-recovery.tgz; tar czf target-diag-recovery.tgz -C ~/.local/state/paperboat diagnostics; {U} tar czf /home/pbt/{name}/ctl-diag-recovery.tgz -C /home/pbt/.local/state/paperboat diagnostics; sudo docker cp {CT}:/home/pbt/{name}/ctl-diag-recovery.tgz ~/gap5/{name}/ctl-diag-recovery.tgz",check=False)
 R(f'{U} touch /home/pbt/{name}/stop');(run/'web.stop').touch();time.sleep(8)
 try:webp and webp.wait(timeout=60)
 except subprocess.TimeoutExpired:webp.kill()
@@ -82,7 +84,7 @@ if not NOWEB:R(f"{U} python3 -c \"import sys;sys.path.insert(0,'/tmp/smoke');fro
 # The probe kills its clients; the remote tickers are its own and must not outlive the run.
 R("pkill -u $(id -un) -f '^(ba)?sh -c i=0; while' || true",check=False)
 # exec_stdin clients killed on their timeout leave the remote cat waiting on stdin (Linux peer 2026-11-05); count, then remove
-(run/'orphans.txt').write_text(R("n=0; for p in $(pgrep -u $(id -un) -f __runtime-session-owner); do c=$(pgrep -P $p -x cat | wc -l); n=$((n+c)); pkill -P $p -x cat; done; echo $n; systemctl list-units --no-legend 'paperboat-session-owner-*' | wc -l",check=False))
+(run/'orphans.txt').write_text(R("n=0; for p in $(%s); do c=$(pgrep -P $p -x cat | wc -l); n=$((n+c)); pkill -P $p -x cat; done; echo $n; %s | wc -w"%(kids('__sessions'),kids('__sessions')),check=False))
 # The held terminal stops after its 2000 markers; its marker receive times become term_cli rows.
 for _ in range(300):
  if subprocess.run(SSHX(f'{U} test -f /home/pbt/{name}/held/result.json'),capture_output=True).returncode==0:break

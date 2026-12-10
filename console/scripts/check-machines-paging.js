@@ -1,7 +1,7 @@
 // Browser check for the Machines card and table against the real account's server totals. Run in a
 // signed-in tab on / (Personal), e.g. a headless Chromium. It reads GET /api/v1/machines/summary
 // and checks: the card's online/offline and per-platform counts are the
-// summary's; the table's range or row count is the summary's total (retired machines are in no
+// summary's; the table's range or row count is the Machines tab's total (retired machines are in no
 // listing since 828481ae7). Paging past 50 is check-machines-paging-stub.js. Changes
 // nothing. Prints the steps (window.__checkSteps).
 ;(async () => {
@@ -45,9 +45,11 @@
     shown.map(([name, n]) => `${name} ${n}`).join(", "),
   )
 
+  // The table is the Machines tab (machines not added through a recipe); the summary counts every machine.
+  const direct = (await get("machines?workspace=personal&source=direct&limit=1")).total
   const rows = () => document.querySelectorAll("#machines-table tbody tr").length
   const range = () => document.querySelector("[data-list-range]")?.textContent.trim()
-  await until(() => rows() > 0 || total === 0)
-  pass("the table lists every machine in use", total > 50 ? range()?.endsWith(`of ${total}`) : rows() === total, range() ?? `${rows()} rows`)
+  await until(() => rows() > 0 || direct === 0)
+  pass("the table lists every machine of the Machines tab", direct > 50 ? range()?.endsWith(`of ${direct}`) : rows() === direct, range() ?? `${rows()} rows`)
   return steps
 })()

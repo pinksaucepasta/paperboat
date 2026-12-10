@@ -7,9 +7,6 @@ import (
 	"time"
 )
 
-// HandoverEnv names the old generation's handover socket for a new hostd.
-const HandoverEnv = "PAPERBOAT_HOSTD_HANDOVER_SOCKET"
-
 // ErrNoHandover means no generation answers on the handover socket.
 var ErrNoHandover = errors.New("no running hostd generation to take over from")
 

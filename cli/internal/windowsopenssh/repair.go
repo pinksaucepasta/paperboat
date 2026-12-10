@@ -18,6 +18,9 @@ func Repair(ctx context.Context, config Config) (RepairResult, error) {
 	if err != nil {
 		return RepairResult{}, errors.Join(ErrRepairFailed, err)
 	}
+	if err := refuseForeignService(inventory, config); err != nil {
+		return RepairResult{Inventory: inventory}, errors.Join(ErrRepairFailed, err)
+	}
 	if inventory.Class == InstallationConflicting {
 		return RepairResult{Inventory: inventory}, errors.Join(ErrRepairFailed, ErrConflictingInstall)
 	}

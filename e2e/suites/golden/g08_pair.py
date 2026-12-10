@@ -57,7 +57,7 @@ def run(t):
         item = lifecycle.wait_online(t, account, name)
         if device.os != 'container':
             t.equal(item.get('id'), device.machine_id, 'the listed machine is the one pb pair returned')
-        lifecycle.hostd_up(t, device)
+        lifecycle.host_up(t, device)
 
     with t.step('the reused token is refused'):
         reused = second.pair(second_name, token)
@@ -98,7 +98,7 @@ def run(t):
             problems = product_checks.suffix_problems(name, created.get('alias'))
             t.check(not problems, '; '.join(problems))
             lifecycle.wait_online(t, account, created['alias'])
-            lifecycle.hostd_up(t, second)
+            lifecycle.host_up(t, second)
         else:
             refused = second.pair(name, fresh)  # --name is a typed name: the target holds it
             problems = product_checks.name_refusal_problems(refused.code, refused.output)

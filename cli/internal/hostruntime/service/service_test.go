@@ -73,7 +73,7 @@ func TestSystemdStateDirectoriesStayPrivateExceptTheSharedOne(t *testing.T) {
 // which would leave a unit failed until someone restarts it); the main units also set StartLimitIntervalSec=0. Only keys that systemd 249 parses or ignores appear: a key none of our systemd knows
 // (RestartRandomizedDelaySec) would be logged as unknown on every start.
 func TestSystemdRestartBacksOffWithinTheStartLimit(t *testing.T) {
-	for _, kind := range []string{HostdKind, WorkerKind, UpdaterKind, CarrierKind, SessionOwnerKind, HostKind} {
+	for _, kind := range []string{HostdKind, WorkerKind, UpdaterKind, CarrierKind, HostKind} {
 		body, err := renderSystemd(Config{Kind: kind, User: "paperboat", Group: "paperboat", Executable: "/usr/local/libexec/paperboat/pb"})
 		if err != nil {
 			t.Fatal(err)
@@ -702,7 +702,7 @@ func TestRemoveRejectsSymlinkDefinitionWithMissingExecutable(t *testing.T) {
 }
 
 func TestSystemdUpdaterYieldsToInteractiveRuntime(t *testing.T) {
-	for _, kind := range []string{UpdaterKind, HostdKind, CarrierKind, SessionOwnerKind, DaemonKind} {
+	for _, kind := range []string{UpdaterKind, HostdKind, CarrierKind, DaemonKind} {
 		body, err := renderSystemd(Config{Kind: kind, User: "paperboat", Group: "paperboat", Executable: "/opt/pb"})
 		if err != nil {
 			t.Fatal(err)
@@ -712,21 +712,5 @@ func TestSystemdUpdaterYieldsToInteractiveRuntime(t *testing.T) {
 				t.Fatalf("%s scheduling contract %q incorrect", kind, setting)
 			}
 		}
-	}
-}
-
-// pb shells and exec run in the session owner: they share the machine's /tmp with ssh sessions.
-func TestSystemdSessionOwnerSharesTheMachinesTmp(t *testing.T) {
-	generation := strings.Repeat("a", 32)
-	body, err := renderSystemd(Config{Kind: SessionOwnerKind, Instance: "u501", Generation: generation, User: "alice", Group: "alice", Executable: "/opt/pb", Arguments: []string{"daemon", "__runtime-session-owner", "--generation", generation}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(body), "PrivateTmp=false") || strings.Contains(string(body), "PrivateTmp=true") {
-		t.Fatalf("session owner shells would get a private /tmp:\n%s", body)
-	}
-	worker, err := renderSystemd(Config{Kind: WorkerKind, User: "paperboat", Group: "paperboat", Executable: "/opt/pb", Arguments: []string{"run"}})
-	if err != nil || !strings.Contains(string(worker), "PrivateTmp=true") {
-		t.Fatalf("other units keep their private /tmp: %v\n%s", err, worker)
 	}
 }

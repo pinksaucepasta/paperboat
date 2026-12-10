@@ -22,7 +22,8 @@ const settle = 30 * time.Second
 const claimLease = 3 * time.Minute
 
 // Deliver is one worker tick: every destination that is due gets the events after its cursor, in
-// order, in batches of at most business.audit_stream_batch_bytes. Success moves the cursor;
+// order, in batches of at most business.audit_stream_batch_bytes, then (include_flows) the final
+// flow rows after its flow cursor. Each successful send moves its own cursor;
 // failure retries with exponential backoff up to business.audit_stream_max_backoff and, after
 // business.audit_stream_alert_after of failures, emails the team's owners and admins once.
 func (s *Service) Deliver(ctx context.Context) error {
@@ -60,34 +61,70 @@ func (s *Service) deliverOne(ctx context.Context, team, kind string) error {
 	}); err != nil {
 		return err
 	}
-	events, err := s.log.Since(ctx, "team:"+team, d.cursor, 1000, settle)
-	if err != nil || len(events) == 0 {
-		// Nothing to send: release the claim so new events go out on the next tick.
-		_, release := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.audit_stream_destinations SET next_attempt_at=now() WHERE team_id=$1 AND kind=$2 AND attempts=0`, team, kind)
-		return errors.Join(err, release)
-	}
-	var body []byte
-	var first, last int64
+	ws := "team:" + team
+	// Each log is read on its own: one that cannot be read never holds back the other, and its failure counts as a
+	// failed send (backoff and alert), never as an idle tick.
+	var audit, flows []batchLine
+	events, fetchErr := s.log.Since(ctx, ws, d.cursor, 1000, settle)
 	for _, e := range events {
 		line, err := json.Marshal(e)
 		if err != nil {
 			return err
 		}
-		if len(body) > 0 && len(body)+len(line)+1 > s.cfg.AuditStreamBatchBytes {
-			break
+		audit = append(audit, batchLine{auditLine(line), e.Sequence()})
+	}
+	if d.IncludeFlows {
+		rows, err := s.flowsSince(ctx, ws, d.flowCursor, 1000, settle)
+		fetchErr = errors.Join(fetchErr, err)
+		for _, f := range rows {
+			line, err := json.Marshal(f)
+			if err != nil {
+				return err
+			}
+			flows = append(flows, batchLine{line, f.sequence})
 		}
-		if first == 0 {
-			first = e.Sequence()
-		}
-		body = append(append(body, line...), '\n')
-		last = e.Sequence()
+	}
+	if fetchErr == nil && len(audit) == 0 && len(flows) == 0 {
+		// Nothing to send and both logs read: release the claim so new events go out on the next tick. A failure
+		// counted earlier with nothing left behind it (a log that could not be read) is over.
+		_, release := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.audit_stream_destinations SET next_attempt_at=now(),attempts=0,last_error=NULL,failing_since=NULL,alerted_at=NULL WHERE team_id=$1 AND kind=$2`, team, kind)
+		return release
 	}
 	now := s.now()
-	sendErr := s.send(ctx, d, sec, body, first, last, now)
+	// Each log is its own batch and cursor; one failed send fails the tick (shared backoff and alert).
+	var auditErr, flowErr error
+	auditBody, auditFirst, auditLast := s.batch(audit)
+	if auditBody != nil {
+		auditErr = s.send(ctx, d, sec, auditBody, logAudit, auditFirst, auditLast, now)
+	}
+	flowBody, flowFirst, flowLast := s.batch(flows)
+	if flowBody != nil {
+		flowErr = s.send(ctx, d, sec, flowBody, logFlow, flowFirst, flowLast, now)
+	}
+	sendErr := auditErr
+	if sendErr == nil {
+		sendErr = flowErr
+	}
+	if sendErr == nil && fetchErr != nil {
+		sendErr = errLogUnreadable
+	}
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		// A cursor moves only from the value this tick read, so a concurrent Configure that
+		// re-seeds it is never overwritten.
+		if auditBody != nil && auditErr == nil {
+			if _, err := tx.Exec(ctx, `UPDATE audit_stream_destinations SET cursor_sequence=$3,last_delivered_at=now() WHERE team_id=$1 AND kind=$2 AND cursor_sequence=$4`,
+				team, kind, auditLast, d.cursor); err != nil {
+				return err
+			}
+		}
+		if flowBody != nil && flowErr == nil {
+			if _, err := tx.Exec(ctx, `UPDATE audit_stream_destinations SET flow_cursor=$3,last_delivered_at=now() WHERE team_id=$1 AND kind=$2 AND flow_cursor=$4`,
+				team, kind, flowLast, d.flowCursor); err != nil {
+				return err
+			}
+		}
 		if sendErr == nil {
-			_, err := tx.Exec(ctx, `UPDATE audit_stream_destinations SET cursor_sequence=$3,last_delivered_at=now(),attempts=0,last_error=NULL,failing_since=NULL,alerted_at=NULL,next_attempt_at=now()
- WHERE team_id=$1 AND kind=$2 AND cursor_sequence=$4`, team, kind, last, d.cursor)
+			_, err := tx.Exec(ctx, `UPDATE audit_stream_destinations SET attempts=0,last_error=NULL,failing_since=NULL,alerted_at=NULL,next_attempt_at=now() WHERE team_id=$1 AND kind=$2`, team, kind)
 			return err
 		}
 		backoff := 10 * time.Second << min(d.attempts, 16)
@@ -96,7 +133,7 @@ func (s *Service) deliverOne(ctx context.Context, team, kind string) error {
 		}
 		message := sendErr.Error()
 		var delivery *DeliveryError
-		if !errors.As(sendErr, &delivery) {
+		if !errors.As(sendErr, &delivery) && sendErr != errLogUnreadable {
 			message = "delivery failed"
 		}
 		var failingSince time.Time
@@ -116,6 +153,35 @@ func (s *Service) deliverOne(ctx context.Context, team, kind string) error {
 		}
 		return s.alertTx(ctx, tx, team, kind, message, failingSince)
 	})
+}
+
+// errLogUnreadable is a tick whose audit or flow log could not be read; it fails the tick like a failed send.
+var errLogUnreadable = errors.New("the log could not be read")
+
+// batchLine is one NDJSON line and its position in its log.
+type batchLine struct {
+	line     []byte
+	sequence int64
+}
+
+// batch joins lines, in order, up to business.audit_stream_batch_bytes (always at least one line).
+func (s *Service) batch(lines []batchLine) (body []byte, first, last int64) {
+	for _, l := range lines {
+		if len(body) > 0 && len(body)+len(l.line)+1 > s.cfg.AuditStreamBatchBytes {
+			break
+		}
+		if body == nil {
+			first = l.sequence
+		}
+		body = append(append(body, l.line...), '\n')
+		last = l.sequence
+	}
+	return body, first, last
+}
+
+// auditLine tags a marshalled audit event (a JSON object) with "log":"audit".
+func auditLine(event []byte) []byte {
+	return append([]byte(`{"log":"audit",`), event[1:]...)
 }
 
 // alertTx emails the team's owners and admins once per failure episode.
