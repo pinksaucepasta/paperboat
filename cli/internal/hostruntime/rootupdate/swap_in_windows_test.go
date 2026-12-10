@@ -3,6 +3,7 @@
 package rootupdate
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -45,7 +46,7 @@ func TestWindowsSwapPutsTheRunningBinaryBackWhenTheNewOneCannotMoveIn(t *testing
 		t.Fatal(err)
 	}
 	defer held.Close()
-	if err := swapIn(staged, binary, "2026.12.9.1"); err == nil {
+	if err := swapIn(context.Background(), staged, binary, "2026.12.9.1"); err == nil {
 		t.Fatal("a staged file that could not be moved in was reported as installed")
 	}
 	requireFileBody(t, binary, "old")
@@ -62,7 +63,7 @@ func TestWindowsSwapChangesNothingWhenTheRunningBinaryCannotMoveAside(t *testing
 		t.Fatal(err)
 	}
 	defer held.Close()
-	if err := swapIn(staged, binary, "2026.12.9.1"); err == nil {
+	if err := swapIn(context.Background(), staged, binary, "2026.12.9.1"); err == nil {
 		t.Fatal("a pb.exe that could not be moved aside was replaced")
 	}
 	requireFileBody(t, binary, "old")
@@ -75,7 +76,7 @@ func TestWindowsSwapChangesNothingWhenTheRunningBinaryCannotMoveAside(t *testing
 // rollback copy in the update directory is not part of the swap at all.
 func TestWindowsSwapWithoutAnInstalledBinaryInstallsTheStagedOne(t *testing.T) {
 	dir, binary, staged := swapFixture(t, false)
-	if err := swapIn(staged, binary, "2026.12.9.1"); err != nil {
+	if err := swapIn(context.Background(), staged, binary, "2026.12.9.1"); err != nil {
 		t.Fatal(err)
 	}
 	requireFileBody(t, binary, "new")
