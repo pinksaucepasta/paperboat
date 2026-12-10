@@ -31,7 +31,7 @@ step "published one-liner installs the release"
 inside_user "$one_liner" > "$work/out" 2>&1 || { tail -30 "$work/out"; fail "one-liner failed"; }
 inside_user '/usr/local/bin/pb --version' | grep -q "Version $expect" || fail "installed version is not $expect"
 inside_user 'systemctl is-active --quiet paperboatd.service' || fail "daemon is not running"
-inside 'systemctl is-active --quiet paperboat-machineguard.service' || fail "machine guard is not running"
+inside 'systemctl is-enabled --quiet paperboatd.service && ! systemctl list-unit-files --no-legend "paperboat-*" | grep -q .' || fail "paperboatd is not the only Paperboat unit"
 inside_user '/usr/local/bin/pb doctor --json' > "$work/doctor" 2>&1 || true
 grep -q '"checks"\|"name"' "$work/doctor" || { head -c 400 "$work/doctor"; fail "pb doctor did not report"; }
 
@@ -52,5 +52,5 @@ inside_user 'systemctl is-active --quiet paperboatd.service' || fail "daemon sto
 step "pb uninstall removes it"
 inside_user '/usr/local/bin/pb uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)"' > "$work/out3" 2>&1 || { tail -20 "$work/out3"; fail "uninstall failed"; }
 inside_user '! test -e /usr/local/bin/pb' || fail "uninstall left the executable"
-inside '! systemctl is-active --quiet paperboat-machineguard.service' || fail "uninstall left the machine guard"
+inside '! test -e /etc/systemd/system/paperboatd.service && ! systemctl is-active --quiet paperboatd.service' || fail "uninstall left the daemon unit"
 echo "PASS pb one-liner on $base ($(inside 'uname -m'))"
