@@ -660,7 +660,7 @@ func (h unixHost) installLink() (undo func(context.Context) error, _ error) {
 
 // replaceLink makes path a symlink to target in one rename.
 func replaceLink(path, target string) error {
-	temporary := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".pb-install-link")
+	temporary := linkTemporary(path)
 	_ = os.Remove(temporary)
 	if err := os.Symlink(target, temporary); err != nil {
 		return err
@@ -671,6 +671,11 @@ func replaceLink(path, target string) error {
 		return err
 	}
 	return nil
+}
+
+// linkTemporary is where replaceLink builds the new link before renaming it over path.
+func linkTemporary(path string) string {
+	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".pb-install-link")
 }
 
 // removeOurLink removes path only while it is a link to target: a pb command someone else put there stays.

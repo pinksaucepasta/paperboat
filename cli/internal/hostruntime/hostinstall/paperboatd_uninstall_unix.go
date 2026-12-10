@@ -116,6 +116,8 @@ func (h unixHost) uninstall(ctx context.Context) error {
 	}
 	if h.link != "" {
 		result = errors.Join(result, removeOurLink(h.link, h.binary))
+		// An install killed inside replaceLink leaves its temporary link to the binary beside the command.
+		result = errors.Join(result, removeOurLink(linkTemporary(h.link), h.binary))
 	}
 	if h.manDir != "" {
 		// Exactly the pages install wrote (each carries pb's marker); shared directories and other pages stay.
