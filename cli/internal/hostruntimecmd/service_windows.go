@@ -4,7 +4,7 @@ package hostruntimecmd
 
 // The elevated side of Windows operations that need an administrator. The one-service install itself runs in an
 // elevated pb (P4's UAC re-run, pair_install_windows.go); the bridge keeps the remaining helper operations:
-// browser HTTPS for the machine guard, PaperboatSshd setup/repair/removal and the uninstall.
+// browser HTTPS for the machine guard and the uninstall.
 
 import (
 	"bytes"
@@ -19,7 +19,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
-	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"golang.org/x/sys/windows"
 )
 
@@ -70,14 +69,8 @@ func leaveRequestDirectory() error {
 // errRemovedElevatedOperation answers bridge actions of the deleted multi-service runtime.
 var errRemovedElevatedOperation = errors.New("this administrator operation belonged to the removed Windows services; Paperboat runs as one service")
 
-func dispatchElevatedOperation(ctx context.Context, request elevation.Request) (resultErr error) {
-	defer func() {
-		if request.Operation == elevation.OperationOpenSSH && windowsopenssh.Unobtainable(resultErr) {
-			resultErr = &elevation.RemoteError{Code: elevation.CodeOpenSSHUnobtainable, Message: "this machine cannot supply OpenSSH (neither winget nor Microsoft's installer download worked)"}
-		}
-	}()
-	switch request.Operation {
-	case elevation.OperationRuntimeService:
+func dispatchElevatedOperation(ctx context.Context, request elevation.Request) error {
+	if request.Operation == elevation.OperationRuntimeService {
 		switch request.Action {
 		case elevation.ActionBrowserDomain:
 			domainRequest, err := decodeBrowserDomain(bytes.NewReader(request.Payload))
@@ -97,19 +90,6 @@ func dispatchElevatedOperation(ctx context.Context, request elevation.Request) (
 			return hostinstall.Uninstall(ctx)
 		default:
 			return errRemovedElevatedOperation
-		}
-	case elevation.OperationOpenSSH:
-		config := windowsOpenSSHBootstrapConfig(windowsopenssh.DefaultConfig(nil), "")
-		config.OwnerSID = request.OwnerSID
-		switch request.Action {
-		case elevation.ActionOpenSSHSetup:
-			_, err := windowsopenssh.Setup(ctx, config)
-			return err
-		case elevation.ActionOpenSSHRepair:
-			_, err := windowsopenssh.Repair(ctx, config)
-			return err
-		case elevation.ActionOpenSSHRemove:
-			return windowsopenssh.RemovePaperboatState(ctx, config)
 		}
 	}
 	return errors.New("unsupported elevated Windows operation")

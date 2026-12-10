@@ -10,15 +10,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/causetext"
 )
 
-// CodeOpenSSHUnobtainable is the RemoteError code of an OpenSSH operation that failed only because this machine cannot
-// supply the package (no App Installer): the typed error does not cross the elevation boundary, this code does.
-const CodeOpenSSHUnobtainable = "openssh_unobtainable"
-
 const (
 	SchemaV1 = "paperboat.windows-elevation/v1"
 
 	OperationRuntimeService = "runtime_service"
-	OperationOpenSSH        = "openssh"
 
 	ActionInstall          = "install"
 	ActionInstallCommit    = "install_commit"
@@ -37,9 +32,6 @@ const (
 	ActionDaemonStop       = "daemon_stop"
 	ActionBrowserDomain    = "browser_domain"
 
-	ActionOpenSSHSetup   = "setup"
-	ActionOpenSSHRepair  = "repair"
-	ActionOpenSSHRemove  = "remove"
 	RequestFlagName      = "--request-file"
 	ResultFlagName       = "--result-file"
 	CancelFlagName       = "--cancel-file"
