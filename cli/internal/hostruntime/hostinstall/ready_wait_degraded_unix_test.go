@@ -18,11 +18,8 @@ import (
 // (paperboatd_unix.go:501) with readyFrom (paperboatd_unix.go:257): an online machine whose host
 // child is not ready is reported with the reason and the repair command, not as a bare deadline.
 //
-// Not restored: the typed *daemoncmd.DaemonDegraded carrying the health item's Title and Recovery.
-// l9/p4 (07f8a171b6) deleted waitDaemonReady/degradedHealth/readinessFailure from
-// daemoncmd/service_command.go, and the tip's adminapi.Status (adminapi/adminapi.go:163) carries no
-// health items for a title to come from; DaemonDegraded (daemoncmd/service_command.go:47) has no
-// producer left. Mutation that fails this test: waitReady returning its context error instead of
+// Not restored: a typed degraded-daemon error carrying the health item's Title and Recovery; the
+// tip's adminapi.Status carries no health items for a title to come from, so that type was deleted. Mutation that fails this test: waitReady returning its context error instead of
 // wrapping the last failure.
 func TestWaitDaemonReadyReportsTheDegradedDaemonHealth(t *testing.T) {
 	h, _ := testHost(t, "linux")

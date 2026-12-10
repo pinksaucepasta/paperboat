@@ -27,15 +27,6 @@ func TestUninstallNamesSudoWhenTheSystemRuntimeWasNotRemoved(t *testing.T) {
 	}
 }
 
-// A failed system cleanup stage says why, not only which stage: the sessions failure showed no cause.
-func TestUninstallNamesTheCauseOfAFailedSystemStage(t *testing.T) {
-	report := hostruntimecmd.PurgeIncomplete{Stages: []string{"uninstall_sessions"}, Causes: []string{"uninstall_sessions: conflict (errno 39)"}}
-	failed := uninstallCleanupError{err: uninstallStepFailure{name: uninstallSystemRuntimeStep, err: report}}
-	if message := failed.Error(); !strings.Contains(message, "System cleanup stages that failed: uninstall_sessions. Causes: uninstall_sessions: conflict (errno 39).") {
-		t.Fatalf("message = %q", message)
-	}
-}
-
 // A missing sudo is named as such: no "Could not remove /usr/bin/sudo" and no "Run `sudo pb uninstall`" hint.
 func TestUninstallWithoutSudoNamesTheMissingSudo(t *testing.T) {
 	missing := &hostruntimecmd.AdministratorRequiredError{Step: "Removing the Paperboat system runtime", Reason: "sudo is not installed on this machine"}

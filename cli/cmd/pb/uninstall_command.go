@@ -85,7 +85,6 @@ func uninstallCommand() *cobra.Command {
 			productStatusPath := ""
 			daemonStopConfirmed := false
 			runtimePurged := false
-			var removedByName []string
 			// The steps' own lines go through the running step; the step lines themselves use the real stderr.
 			progress, stdout := command.ErrOrStderr(), command.OutOrStdout()
 			route := &stepOutput{}
@@ -143,13 +142,12 @@ func uninstallCommand() *cobra.Command {
 					return errors.Join(managedssh.UninstallManagedIdentityPublicKey(home, uint32(os.Geteuid())), managedssh.UninstallManagedCertificates(home, uint32(os.Geteuid())))
 				}},
 				{name: uninstallSystemRuntimeStep, privileged: true, run: func() error {
-					removed, err := purgePlatformRuntime(command)
+					err := rootUninstall(command)
 					if err == nil {
 						// Without systemd: the detached user supervisor's definition, and what a unit-less one left. After
 						// the purge, which reads the install record this would remove.
 						err = hostruntimecmd.RemoveUserSupervisor(command.Context())
 					}
-					removedByName = removed
 					runtimePurged = err == nil
 					return err
 				}},
@@ -207,7 +205,7 @@ func uninstallCommand() *cobra.Command {
 			}
 			keptInboxes := inbox.Settle(preservedInboxes)
 			if jsonOutput {
-				result := uninstallJSONResult(hostname, removedByName)
+				result := uninstallJSONResult(hostname)
 				if len(keptInboxes) > 0 {
 					result["inbox_kept"] = keptInboxes
 				}
@@ -681,15 +679,10 @@ func filesystemRoot(path string) bool {
 	return path == filepath.VolumeName(path)+string(os.PathSeparator)
 }
 
-// uninstallJSONResult is the success result of `pb uninstall --json`. removed_by_name lists what the cleanup removed by
-// known names because Paperboat's service state could not be read, so agents see it as well as the stderr line.
-func uninstallJSONResult(hostname string, removedByName []string) map[string]any {
+// uninstallJSONResult is the success result of `pb uninstall --json`.
+func uninstallJSONResult(hostname string) map[string]any {
 	// inbox_preserved: no file in the Inbox was deleted (an empty Inbox is removed; inbox_kept lists a kept one).
-	result := map[string]any{"uninstalled": true, "hostname": hostname, "inbox_preserved": true}
-	if len(removedByName) > 0 {
-		result["removed_by_name"] = removedByName
-	}
-	return result
+	return map[string]any{"uninstalled": true, "hostname": hostname, "inbox_preserved": true}
 }
 
 // addYesFlags registers --yes and keeps the old typed-confirmation flags as hidden aliases of it (both given, non-empty).

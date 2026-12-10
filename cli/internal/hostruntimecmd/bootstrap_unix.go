@@ -328,12 +328,9 @@ var (
 // reported complete. A machine runtime must not return with pb update/check
 // pointing at a service that has not started yet.
 
+// failBootstrapInstallation reports a failed re-pair (material.ReuseIdentity): the kept identity stays.
 func failBootstrapInstallation(ctx context.Context, cause error, material bootstrap.Material, stateRoot, stage string) error {
 	reportErr := reportInstallationFailure(ctx, material, stateRoot, stage)
-	var cleanupErr error
-	if !material.ReuseIdentity && reportErr == nil {
-		cleanupErr = removeNewEnrollmentCredentials(stateRoot)
-	}
 	var clearErr error
 	if reportErr == nil {
 		// The server has moved this enrollment to retryable failure and will
@@ -341,7 +338,7 @@ func failBootstrapInstallation(ctx context.Context, cause error, material bootst
 		// that replacement enrollment is not rejected as a token mismatch.
 		clearErr = bootstrap.ClearResume(stateRoot)
 	}
-	return spentEnrollmentError(stage, material, reportErr, cleanupErr, errors.Join(cause, reportErr, cleanupErr, clearErr))
+	return spentEnrollmentError(stage, material, reportErr, nil, errors.Join(cause, reportErr, clearErr))
 }
 
 func failBootstrapBeforeRuntime(ctx context.Context, cause error, material bootstrap.Material, stateRoot, stage string) error {

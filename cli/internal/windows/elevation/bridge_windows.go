@@ -447,7 +447,7 @@ func Execute(ctx context.Context, requestPath, resultPath, cancelPath string, ha
 		if message := RuntimeStepFailureMessage(operationErr); message != "" && errors.As(operationErr, &named) {
 			result.ErrorCode, result.ErrorMessage = named.ElevationFailureCode(), sanitizeMessage(message, 2048)
 		}
-		if typed, ok := operationErr.(*RemoteError); ok && (typed.Code == "maintenance_busy" || typed.Code == "activation_pending" || typed.Code == "update_verification_failed" || typed.Code == "legacy_carrier_running" || typed.Code == "insufficient_disk_space" || typed.Code == "update_not_ready" || typed.Code == "rollback_incomplete") {
+		if typed, ok := operationErr.(*RemoteError); ok && (typed.Code == "maintenance_busy" || typed.Code == "activation_pending" || typed.Code == "update_verification_failed" || typed.Code == "legacy_carrier_running" || typed.Code == "rollback_incomplete") {
 			result.ErrorCode = typed.Code
 		}
 	}

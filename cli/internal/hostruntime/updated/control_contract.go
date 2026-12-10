@@ -15,30 +15,11 @@ import (
 const ControlProtocolV1 = "paperboat.updated/v1"
 const maxUpdateControlTimeout = 15 * time.Minute
 
-// controlRequestReadTimeout bounds how long a control connection may take to send its one request line: a client
-// that connects and sends nothing must not hold a handler for the 15 minutes an install may take.
-var controlRequestReadTimeout = 10 * time.Second
-
-// controlOperationTimeout is the budget of one control operation, by what it does: reading status or settings is
-// local (seconds), check resolves release metadata over the network (a few minutes), download and install fetch
-// and activate (the full update window). One stuck connection must not hold the control slot for 15 minutes.
-func controlOperationTimeout(operation string) time.Duration {
-	switch operation {
-	case "status", "settings":
-		return 30 * time.Second
-	case "check":
-		return 3 * time.Minute
-	}
-	return maxUpdateControlTimeout
-}
-
 var (
-	ErrInvalidControl   = errors.New("invalid paperboat-updated control request")
-	ErrControlDenied    = errors.New("paperboat-updated control peer authorization failed")
-	ErrApprovalRequired = errors.New("download the update and approve its exact candidate before installing")
-	ErrCandidateChanged = errors.New("downloaded update changed; review and approve the new candidate")
-	exactReleasePattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$`)
-	approvalIDPattern   = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	ErrInvalidControl = errors.New("invalid paperboat-updated control request")
+	ErrControlDenied  = errors.New("paperboat-updated control peer authorization failed")
+	ErrInvalidConfig  = errors.New("invalid paperboat-updated configuration")
+	approvalIDPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 )
 
 type ControlRequest struct {

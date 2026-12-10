@@ -32,8 +32,6 @@ func unsafeCleanupPathTraversal(_ string, info os.FileInfo) (bool, error) {
 	return info.Mode()&os.ModeSymlink != 0, nil
 }
 
-func purgePlatformRuntime(command *cobra.Command) ([]string, error) { return rootUninstall(command) }
-
 func platformUninstallHelperCommand() *cobra.Command {
 	return &cobra.Command{Use: "__complete-uninstall", Hidden: true, RunE: func(*cobra.Command, []string) error {
 		return errors.New("deferred uninstall is only available on Windows")

@@ -10,25 +10,15 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
 
 // ErrLegacyCarrierRunning is a refusal to perform the first independent
 // carrier transition while the installation still runs an embedded peer.
 var ErrLegacyCarrierRunning = errors.New("This first update requires the existing Paperboat runtime to be stopped. Finish active sessions and SSH connections before stopping the native service, then retry.")
 
-// ErrInsufficientSpace is a refusal because the disk that holds the installation has no room for the
-// file being staged. Staging removes its partial file, so nothing was changed.
-var ErrInsufficientSpace = errors.New("there is not enough free disk space to stage the installation")
-
 // ErrNoPendingInstallation is a rollback that found no installation journal: the install already committed (a bound
 // install commits inside install-supplied), so there is nothing to undo.
 var ErrNoPendingInstallation = errors.New("the installation already committed, so there is nothing to roll back")
-
-// ErrUpdateNotReady is an installation whose new version did not come up healthy before it was committed. It
-// does not say the previous version is back: a restore step may have failed too (RestoredNotReady).
-var ErrUpdateNotReady = errors.New("the new version did not become ready")
 
 // InstallRecordUnreadableError is an uninstall refused before it changed anything: the install record exists but
 // could not be read or trusted, and it names the login user whose processes and home files uninstall must clean up.
@@ -48,28 +38,6 @@ func (e *InstallRecordUnreadableError) Error() string {
 		text += "; files Paperboat made in the login user's home then stay"
 	}
 	return text
-}
-
-// UpdateNotReadyError is ErrUpdateNotReady with the step that failed, as the privileged step reported it
-// ("pb: cause: ..."), so the caller can show it where the step's own output is not visible (--json, an SSH log).
-type UpdateNotReadyError struct{ Step string }
-
-const failedStepMarker = "; failed step: "
-
-func (e *UpdateNotReadyError) Error() string {
-	// Only built from the privileged step's exit 79, which it uses only once every restore step finished.
-	restored := ErrUpdateNotReady.Error() + ", so the previous version was restored"
-	if e.Step == "" {
-		return restored
-	}
-	return restored + failedStepMarker + e.Step
-}
-
-func (e *UpdateNotReadyError) Is(target error) bool { return target == ErrUpdateNotReady }
-
-// RestoredNotReady reports a not-ready install whose previous version is back: every restore step finished.
-func RestoredNotReady(err error) bool {
-	return errors.Is(err, ErrUpdateNotReady) && !errors.Is(err, service.ErrLifecycleRollbackIncomplete)
 }
 
 // installFailure keeps diagnostics available to the existing final caller while

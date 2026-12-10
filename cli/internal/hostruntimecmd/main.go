@@ -31,13 +31,6 @@ const MaintenanceBusyExitCode = 75
 const UpdateVerificationExitCode = 76
 const LegacyCarrierRunningExitCode = 77
 
-// InsufficientSpaceExitCode preserves a staging refusal for lack of disk space across Unix elevation.
-const InsufficientSpaceExitCode = 78
-
-// UpdateNotReadyExitCode preserves "the new version did not start, the previous one was restored"
-// across Unix elevation.
-const UpdateNotReadyExitCode = 79
-
 // NoPendingInstallationExitCode preserves "rollback found no journal: the install already committed"
 // across Unix elevation.
 const NoPendingInstallationExitCode = 80
@@ -238,7 +231,7 @@ func finishRuntimeCommand(ctx context.Context, operation string, output io.Write
 	// A not-ready rollback is classified, but its caller says the failing step "is printed above": print it.
 	// A pairing that fails without a classified message names its failing step and reason too: "host runtime command
 	// failed" alone left the us-west-1 pair canary (2026-12-07) without a cause.
-	if longRunningRuntimeService(serviceOperation) || serviceOperation == "bootstrap" && runtimeFailureMessage(err) == genericRuntimeFailure || serviceOperation == "service" && (runtimeFailureMessage(err) == genericRuntimeFailure || errors.Is(err, hostinstall.ErrUpdateNotReady)) {
+	if longRunningRuntimeService(serviceOperation) || serviceOperation == "bootstrap" && runtimeFailureMessage(err) == genericRuntimeFailure || serviceOperation == "service" && runtimeFailureMessage(err) == genericRuntimeFailure {
 		// Services run under the service manager with nobody to ask; the journal
 		// is the only place their real cause can be found. The privileged install
 		// step's caller says "its reason is printed above", so an unclassified
@@ -279,13 +272,6 @@ func serviceFailureExitCode(err error) int {
 	}
 	if err == hostinstall.ErrUpdateVerificationFailed {
 		return UpdateVerificationExitCode
-	}
-	if errors.Is(err, hostinstall.ErrInsufficientSpace) {
-		return InsufficientSpaceExitCode
-	}
-	// Exit 79 tells the caller the previous version was restored: never when that restore did not finish.
-	if hostinstall.RestoredNotReady(err) {
-		return UpdateNotReadyExitCode
 	}
 	if errors.Is(err, hostinstall.ErrNoPendingInstallation) {
 		return NoPendingInstallationExitCode

@@ -13,8 +13,8 @@ import (
 // rootUninstall is the removal the root CLI runs after paperboatd's OpUninstall stopped both children and the machine
 // guard, or when the service is already down (Fable D15): hostinstall.Uninstall from P5 (Unix) and P6 (Windows),
 // after the guard's purge.
-var rootUninstall = func(command *cobra.Command) ([]string, error) {
-	return nil, uninstallGuardFirst(command.Context(), purgeMachineGuard, hostinstall.Uninstall)
+func rootUninstall(command *cobra.Command) error {
+	return uninstallGuardFirst(command.Context(), purgeMachineGuard, hostinstall.Uninstall)
 }
 
 // purgeMachineGuard is machineguard.Purge. A user-mode paperboatd (a container run with --user) never ran a guard.

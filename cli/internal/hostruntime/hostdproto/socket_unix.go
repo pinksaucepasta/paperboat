@@ -362,9 +362,7 @@ func (s *Server) serveOne(ctx context.Context, connection *net.UnixConn) (result
 		}
 		// Empty status cannot carry workload fields in the v1 wire contract.
 		if status.State == StateActive || status.State == StateCandidate {
-			workload := s.config.Workloads()
-			status.WorkloadGeneration = workload.Generation
-			status.ProtectedWorkloads = workload.Protected
+			status.ProtectedWorkloads = s.config.Workloads().Protected
 			response = status
 		}
 	}

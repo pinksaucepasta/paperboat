@@ -412,8 +412,6 @@ func privilegedReason(err error) string {
 type installationStageError struct {
 	Stage string
 	Cause error
-	// Undo is the pb that ran this pairing; set where the retained setup can also be removed instead of retried.
-	Undo string
 	// TokenSpent: the failure was reported and the setup rolled back, so the enrollment token cannot be reused.
 	TokenSpent bool
 }
@@ -423,18 +421,7 @@ func (e *installationStageError) Error() string {
 	if e != nil && e.TokenSpent {
 		message = strings.Replace(message, "retry pairing with the same enrollment token file", "create a new enrollment with Add machine and pair again", 1)
 	}
-	if e != nil && e.Undo != "" {
-		message += " To remove what pairing set up instead, run: " + shellWord(e.Undo) + " uninstall"
-	}
 	return message
-}
-
-// shellWord quotes path for a copy-pasted command only when the shell would split or expand it.
-func shellWord(path string) string {
-	if strings.ContainsAny(path, " \t'\"$`\\") {
-		return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
-	}
-	return path
 }
 
 // otherAccountMessage: the machine key kept after a failed pair (or a working enrollment) belongs to another
