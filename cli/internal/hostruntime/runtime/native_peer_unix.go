@@ -268,7 +268,9 @@ func transientNativePeerStart(err error) bool {
 	}
 	var refused *peeridentityenrollment.StatusError
 	if errors.As(err, &refused) {
-		return refused.Transient()
+		// The peer-identity endpoints answer a revoked machine 401 machine_identity_invalid; like the API 401 above it
+		// keeps the worker up (NeedsLogin). Failing here killed the host child in a loop and rolled updates back.
+		return refused.Status == 401 || refused.Transient()
 	}
 	var network interface {
 		Timeout() bool
