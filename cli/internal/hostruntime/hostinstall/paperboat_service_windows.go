@@ -19,6 +19,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
@@ -356,36 +357,42 @@ func startWindowsService(ctx context.Context, manager *mgr.Mgr, name string) err
 // stopWindowsServiceIfRunning stops the service and waits until it has stopped. stopped is whether it was running (or
 // stopping) when called, so a caller that then fails can start it again.
 func stopWindowsServiceIfRunning(ctx context.Context, manager *mgr.Mgr, name string) (stopped bool, err error) {
-	service, err := manager.OpenService(name)
+	current, err := manager.OpenService(name)
 	if err != nil {
 		return false, nil // not installed
 	}
-	defer service.Close()
-	status, err := service.Query()
+	defer current.Close()
+	status, err := current.Query()
 	if err != nil || status.State == svc.Stopped {
 		return false, err
 	}
-	if status.State != svc.StopPending {
-		if _, err := service.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
-			return false, fmt.Errorf("stopping the %s service: %w", name, err)
-		}
-	}
+	var refusal error
 	deadline := time.Now().Add(60 * time.Second)
-	for time.Now().Before(deadline) {
-		status, err = service.Query()
-		if err != nil {
-			return true, err
-		}
+	for {
 		if status.State == svc.Stopped {
 			return true, nil
+		}
+		if status.State != svc.StopPending {
+			// A service mid-transition (start pending) refuses the stop: it is sent again on the next turn (GO-4J).
+			if _, refusal = current.Control(svc.Stop); refusal != nil && !service.WindowsStopRefusalIsTransient(refusal) {
+				return false, fmt.Errorf("stopping the %s service: %w", name, refusal)
+			}
+		}
+		if !time.Now().Before(deadline) {
+			if refusal != nil {
+				return true, fmt.Errorf("the %s service did not stop: %w", name, refusal)
+			}
+			return true, fmt.Errorf("the %s service did not stop", name)
 		}
 		select {
 		case <-ctx.Done():
 			return true, ctx.Err()
 		case <-time.After(250 * time.Millisecond):
 		}
+		if status, err = current.Query(); err != nil {
+			return true, err
+		}
 	}
-	return true, fmt.Errorf("the %s service did not stop", name)
 }
 
 // restartWindowsService starts the service again, best effort, after an install stopped it and then failed: a stop

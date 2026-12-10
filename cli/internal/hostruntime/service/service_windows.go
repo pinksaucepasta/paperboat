@@ -989,6 +989,7 @@ func stopWindowsService(ctx context.Context, service *mgr.Service) error {
 	}
 	operationCtx, cancel := context.WithTimeout(ctx, windowsServiceOperationTimeout)
 	defer cancel()
+	var refusal error
 	for {
 		status, err := service.Query()
 		if err != nil {
@@ -998,11 +999,9 @@ func stopWindowsService(ctx context.Context, service *mgr.Service) error {
 			return nil
 		}
 		if status.State != svc.StopPending {
-			_, controlErr := service.Control(svc.Stop)
-			if controlErr != nil && !errors.Is(controlErr, windows.ERROR_SERVICE_NOT_ACTIVE) &&
-				!errors.Is(controlErr, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL) &&
-				!errors.Is(controlErr, windows.ERROR_SERVICE_REQUEST_TIMEOUT) {
-				return controlErr
+			// A service mid-transition refuses the stop: it is sent again on the next turn.
+			if _, refusal = service.Control(svc.Stop); refusal != nil && !WindowsStopRefusalIsTransient(refusal) {
+				return refusal
 			}
 		}
 		timer := time.NewTimer(100 * time.Millisecond)
@@ -1012,10 +1011,19 @@ func stopWindowsService(ctx context.Context, service *mgr.Service) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return operationCtx.Err()
+			// A refusal that outlasts the bound is SCM's real answer, not a transition (GO-4J).
+			return errors.Join(operationCtx.Err(), refusal)
 		case <-timer.C:
 		}
 	}
+}
+
+// WindowsStopRefusalIsTransient reports a Stop refusal the stop loops send again on their next turn: a service
+// mid-transition (start pending, controls not yet accepted) answers 1061, or 1052 ERROR_INVALID_SERVICE_CONTROL
+// (GO-4J, main b5d6167920); one that already stopped answers 1062.
+func WindowsStopRefusalIsTransient(err error) bool {
+	return errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) || errors.Is(err, windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL) ||
+		errors.Is(err, windows.ERROR_SERVICE_REQUEST_TIMEOUT) || errors.Is(err, windows.ERROR_INVALID_SERVICE_CONTROL)
 }
 
 func waitWindowsService(ctx context.Context, service *mgr.Service, want svc.State) error {
