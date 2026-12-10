@@ -129,6 +129,10 @@ func purgeIncompleteDetail(err error) string {
 	if errors.As(err, &pathErr) && pathErr.Path != "" {
 		detail += " Could not remove " + pathErr.Path + ": " + pathErr.Err.Error() + "."
 	}
+	var guard guardPurgeFailure
+	if errors.As(err, &guard) {
+		detail += " The machine guard cleanup did not finish: its state was kept so the retry can finish it, and nothing else was removed."
+	}
 	var incomplete hostruntimecmd.PurgeIncomplete
 	if !errors.As(err, &incomplete) {
 		return detail
