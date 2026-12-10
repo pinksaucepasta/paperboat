@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"syscall"
@@ -112,10 +113,18 @@ func installServiceAsRoot(ctx context.Context, request hostinstall.ServiceReques
 	if err := hostinstall.InstallService(ctx, request, nil); err != nil {
 		return err
 	}
-	if err := documentation.Install(hostinstall.ManualDirectory); err != nil {
+	if err := installSystemManuals(hostinstall.ManualDirectory); err != nil {
 		fmt.Fprintln(os.Stderr, "Paperboat is installed, but its manuals could not be installed:", err)
 	}
 	return nil
+}
+
+// installSystemManuals writes the manuals as root only below directories no other account can change.
+func installSystemManuals(directory string) error {
+	if err := prepareSystemManualDirectory(filepath.Join(directory, "man1")); err != nil {
+		return err
+	}
+	return documentation.Install(directory)
 }
 
 func runPrivilegedInstall(ctx context.Context, request hostinstall.ServiceRequest, step *pairStep) error {
