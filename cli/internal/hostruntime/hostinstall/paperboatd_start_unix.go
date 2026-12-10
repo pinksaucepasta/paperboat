@@ -31,7 +31,7 @@ func (h unixHost) startStopped(ctx context.Context, euid int) error {
 	if euid != 0 {
 		return ErrNotPrivileged
 	}
-	if err := h.startUnit(ctx); err != nil {
+	if err := h.startUnit(ctx, h.unitDisabled(ctx)); err != nil {
 		return fmt.Errorf("starting the Paperboat service: %w", err)
 	}
 	return h.waitReady(ctx)

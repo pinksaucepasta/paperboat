@@ -59,6 +59,7 @@ func (h unixHost) uninstall(ctx context.Context) error {
 		loginUID = record.UID
 	}
 	unitExisted := exists(h.unitPath)
+	keepDisabled := unitExisted && h.unitDisabled(ctx) // stopUnit disables: a refusal puts the owner's choice back
 
 	// 1. Stop everything that could hold a socket.
 	if unitExisted {
@@ -87,8 +88,8 @@ func (h unixHost) uninstall(ctx context.Context) error {
 	if answering := answeringSockets(ctx, []string{statedir.AdminSocket(), statedir.WorkSocket()}); len(answering) > 0 {
 		refused := fmt.Errorf("%w: %s; nothing was removed", ErrStillAnswering, strings.Join(answering, ", "))
 		if unitExisted {
-			// Leave the machine as it was: the service runs again (and starts at boot).
-			if err := h.startUnit(ctx); err != nil {
+			// Leave the machine as it was: the service runs again (and starts at boot unless the owner disabled it).
+			if err := h.startUnit(ctx, keepDisabled); err != nil {
 				refused = fmt.Errorf("%w; the Paperboat service is stopped and could not be started again (%v): start it with `sudo pb service start`", refused, err)
 			}
 		}

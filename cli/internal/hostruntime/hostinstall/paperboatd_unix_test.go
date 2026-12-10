@@ -75,10 +75,11 @@ func testHost(t *testing.T, platform string) (unixHost, *[]string) {
 			commands = append(commands, strings.Join(append([]string{name}, args...), " "))
 			return nil
 		},
-		ready:     func(context.Context) error { return nil },
-		processes: func(context.Context, string, int) ([]int, error) { return nil, nil },
-		signal:    func(int, syscall.Signal) error { return errors.New("no such process") },
-		stopWait:  time.Second,
+		ready:           func(context.Context) error { return nil },
+		launchdDisabled: func(context.Context) bool { return false },
+		processes:       func(context.Context, string, int) ([]int, error) { return nil, nil },
+		signal:          func(int, syscall.Signal) error { return errors.New("no such process") },
+		stopWait:        time.Second,
 	}
 	return h, &commands
 }
@@ -283,6 +284,53 @@ func TestDarwinInstallBootstrapsTheLaunchDaemon(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(h.unitPath); !strings.Contains(string(data), "<key>AbandonProcessGroup</key>") {
 		t.Fatalf("plist: %s", data)
+	}
+}
+
+// S10/P1 (e2e update matrix): `pb install` over an installation the owner disabled (systemctl disable, launchctl
+// disable) replaces the binary and restarts paperboatd but leaves it disabled, also when the reinstall fails and the
+// previous service is started again; over an enabled one, and on a first install, it enables as before.
+func TestReinstallKeepsTheOwnersDisable(t *testing.T) {
+	for _, test := range []struct {
+		platform  string
+		disabled  bool
+		ready     bool
+		enables   bool
+		redisable bool
+	}{
+		{"linux", true, true, false, false}, {"linux", true, false, false, false}, {"linux", false, true, true, false},
+		{"darwin", true, true, true, true}, {"darwin", true, false, true, true}, {"darwin", false, true, true, false},
+	} {
+		h, commands := testHost(t, test.platform)
+		request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
+		if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
+			t.Fatal(err)
+		}
+		run := h.run
+		h.run = func(ctx context.Context, name string, args ...string) error {
+			if strings.Join(args, " ") == "is-enabled --quiet paperboatd.service" && test.disabled {
+				return errors.New("exit status 1")
+			}
+			return run(ctx, name, args...)
+		}
+		h.launchdDisabled = func(context.Context) bool { return test.disabled }
+		if !test.ready {
+			h.ready = func(context.Context) error { return errors.New("not ready") }
+			h.readyWait = 50 * time.Millisecond
+		}
+		*commands = nil
+		request.Source.Version = "2"
+		if err := h.install(context.Background(), request, loginAccount, nil); (err == nil) != test.ready {
+			t.Fatalf("%+v: reinstall: %v", test, err)
+		}
+		joined := strings.Join(*commands, "|")
+		restart := map[string]string{"linux": "systemctl restart paperboatd.service", "darwin": "/bin/launchctl bootstrap system " + h.unitPath}[test.platform]
+		enable := map[string]string{"linux": "systemctl enable paperboatd.service", "darwin": "/bin/launchctl enable system/com.pinksaucepasta.paperboatd"}[test.platform]
+		last := (*commands)[len(*commands)-1]
+		if strings.Contains(joined, enable) != test.enables || !strings.Contains(joined, restart) ||
+			(last == "/bin/launchctl disable system/com.pinksaucepasta.paperboatd") != test.redisable {
+			t.Fatalf("%+v: commands %q", test, *commands)
+		}
 	}
 }
 

@@ -68,3 +68,59 @@ func TestRegisteredPaperboatServiceReadsBackFromSCM(t *testing.T) {
 	}
 	checkPaperboatServiceDACL(t, descriptor)
 }
+
+// S10/P1 on Windows: a reinstall over a Paperboat service the owner set to manual or disabled registers it on
+// automatic (so it can start) and then puts the owner's start type back; an automatic service reads as 0.
+func TestReinstallKeepsTheOwnersWindowsStartType(t *testing.T) {
+	if allowed, err := checkAdministrator(); err != nil {
+		t.Fatal(err)
+	} else if !allowed {
+		t.Skip("elevated Windows runner required")
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := mgr.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Disconnect()
+	name := fmt.Sprintf("PaperboatStartTest%d", os.Getpid())
+	if err := registerWindowsService(manager, name, executable); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if registered, err := manager.OpenService(name); err == nil {
+			_ = registered.Delete()
+			_ = registered.Close()
+		}
+	})
+	if got := windowsOwnerStartType(manager, name); got != 0 {
+		t.Fatalf("automatic service read as owner start type %d", got)
+	}
+	for _, owner := range []uint32{mgr.StartManual, mgr.StartDisabled} {
+		if err := setWindowsServiceStartType(manager, name, owner); err != nil {
+			t.Fatal(err)
+		}
+		kept := windowsOwnerStartType(manager, name)
+		if kept != owner {
+			t.Fatalf("owner start type %d read as %d", owner, kept)
+		}
+		if err := registerWindowsService(manager, name, executable); err != nil {
+			t.Fatal(err)
+		}
+		if err := setWindowsServiceStartType(manager, name, kept); err != nil {
+			t.Fatal(err)
+		}
+		registered, err := manager.OpenService(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		config, err := registered.Config()
+		_ = registered.Close()
+		if err != nil || config.StartType != owner || config.BinaryPathName != windowsServiceCommandLine(executable) {
+			t.Fatalf("after a reinstall: %+v, %v; want start type %d", config, err, owner)
+		}
+	}
+}
