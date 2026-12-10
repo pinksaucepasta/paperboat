@@ -245,10 +245,22 @@ not passed. On macOS the native system proxy settings apply. These settings take
 standard process environment and native macOS and Windows (WinINET, WinHTTP) proxy settings for all runtime-owned
 control, WebSocket, update, artifact, and configuration traffic. Proxy URLs must use
 `http` or `https`, contain a host, and contain no credentials, path, query, or fragment;
-invalid policy prevents the runtime from starting. Paperboat never downloads or executes
-network PAC/WPAD scripts and never accepts proxy credentials in configuration. For private
-preview hostnames, hostd may install its own narrow local PAC rule that routes only those
-names through the authenticated local Paperboat proxy.
+invalid policy prevents the runtime from starting. On macOS and Windows, Paperboat asks the
+operating system to evaluate the system PAC script (CFNetwork on macOS, WinHTTP on Windows);
+on macOS it downloads the script itself, directly and without a proxy, up to 1 MiB. Linux uses
+the environment variables only. Paperboat never accepts proxy credentials in configuration. For
+private preview hostnames, hostd may install its own narrow local PAC rule that routes only those
+names through the authenticated local Paperboat proxy. On macOS that rule is installed only on
+network services that have no PAC of their own: a PAC or proxy you or your company set is never
+replaced.
+
+When a firewall inspects TLS (a company CA re-signs HTTPS) or blocks UDP, connections to machines
+fall back to an HTTPS tunnel (WebSocket over HTTPS, port 443) to the Paperboat node. The tunnel
+is verified with the system trust store and goes through the company proxy when there is one;
+inside it pb runs its own mutually authenticated, pinned TLS 1.3 unchanged, so no exclusion of
+`*.pprbt.dev` from inspection is needed. pb logs `TLS inspection detected; using the HTTPS tunnel`
+when it switches. The daemon, carrier and host services use the company proxy for the control
+plane too.
 
 `pb pair` installs the terminal host and its `runtime` connector. Configuration sync is a
 separate `__runtime-config` service and starts only while the local machine has an
