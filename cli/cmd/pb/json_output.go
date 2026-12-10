@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -16,7 +17,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmentmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
@@ -141,9 +141,6 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 	if boundedErrorWalk(err, func(cause error) bool { return cause == preview.ErrOwnerSessionLeaseLimit }) {
 		result.Code, result.Category, result.StateChanged = "preview_session_limit_reached", "conflict", false
 		result.Recovery = "Stop a preview you no longer need with pb preview stop, then retry."
-	}
-	if updaterFailure := updaterControlFailure(err); updaterFailure != nil {
-		result = classifyUpdaterControlJSONError(result, updaterFailure)
 	}
 	owner := soleCommandOwner(err)
 	switch typed := owner.(type) {
@@ -456,125 +453,6 @@ func safeTunnelCreateRecoveryCommand(tunnelID, recovery string) string {
 		return recovery
 	default:
 		return ""
-	}
-}
-
-// Match updater diagnostics without following an unbounded or cyclic cause tree.
-func updaterControlFailure(err error) (failure *updated.ControlError) {
-	defer func() {
-		if recover() != nil {
-			failure = nil
-		}
-	}()
-	pending := []error{err}
-	for visited := 0; len(pending) > 0 && visited < 32; visited++ {
-		current := pending[0]
-		pending = pending[1:]
-		if current == nil {
-			continue
-		}
-		if control, ok := current.(*updated.ControlError); ok {
-			return control
-		}
-		switch wrapped := current.(type) {
-		case interface{ Unwrap() []error }:
-			children := wrapped.Unwrap()
-			if len(pending)+len(children) > 32-visited {
-				return nil
-			}
-			pending = append(slices.Clone(children), pending...)
-		case interface{ Unwrap() error }:
-			pending = append([]error{wrapped.Unwrap()}, pending...)
-		}
-	}
-	return nil
-}
-
-func classifyUpdaterControlJSONError(result cliJSONError, failure *updated.ControlError) cliJSONError {
-	if failure == nil {
-		return result
-	}
-	result.Code = failure.DiagnosticCode()
-	result.Stage = failure.DiagnosticStage()
-	result.Category = "local_io"
-	result.Retryable = false
-	result.Message = "The local updater request failed."
-	result.Recovery = "Run `pb update status` and check the support reference before retrying."
-
-	switch failure.Code {
-	case "invalid_request":
-		result.Category = "protocol_incompatible"
-		result.StateChanged = false
-		result.Message = "The local updater rejected the request."
-		result.Recovery = "Update the CLI and managed updater together before retrying."
-	case "custom_installation":
-		result.Category = "conflict"
-		result.StateChanged = false
-		result.Message = "Official updates are unavailable for this custom installation."
-		result.Recovery = "Run pb update --force, or install an official bundle with pb update --from <file.pb-update>."
-	case "approval_required":
-		result.Category = "conflict"
-		result.StateChanged = false
-		result.Message = "The update requires explicit approval before installation."
-		result.Recovery = "Run `pb update` to review the signed candidate, then approve its exact ID."
-	case "candidate_changed":
-		result.Category = "conflict"
-		result.StateChanged = false
-		result.Message = "The signed update candidate changed before installation."
-		result.Recovery = "Run `pb update` again to download and review the current candidate."
-	case "active_terminal_sessions":
-		result.Category = "conflict"
-		result.Message = "The update is blocked while terminal sessions are active."
-		result.Recovery = "Close the active sessions or wait for them to finish, then check `pb update status`."
-
-	case "activation_unavailable":
-		result.Category, result.Retryable = "unavailable_retryable", true
-		result.Message = "The local updater is unavailable or recovering."
-		result.Recovery = "Run `pb update status` and retry after the updater is ready."
-	case "recovery_required":
-		result.Category = "conflict"
-		result.Message = "The local updater requires recovery before continuing."
-		result.Recovery = "Run `pb update status`; if it says the installed version is no longer allowed, run `pb update` to install the current release, or `pb uninstall`."
-	case "release_not_found":
-		result.Category = "conflict"
-		result.Message = "No eligible signed release was found or validated."
-		result.Recovery = "Run `pb update check` and retry when an eligible signed release is available."
-	case "update_failed", "check_failed":
-		result.Category, result.Retryable = "unavailable_retryable", true
-		result.Message = updaterControlFailureMessage(result.Stage)
-		result.Recovery = updaterControlRecovery(result.Stage)
-	default:
-		result.Code = "control_request_failed"
-	}
-	if result.Stage == "update_install" && result.Category == "unavailable_retryable" {
-		result.OutcomeUncertain = true
-	}
-	return result
-}
-
-func updaterControlFailureMessage(stage string) string {
-	switch stage {
-	case "update_check":
-		return "The local updater could not check signed release metadata."
-	case "update_download":
-		return "The local updater could not verify or download the signed update."
-	case "update_install":
-		return "The local updater could not complete the approved update."
-	default:
-		return "The local updater request failed."
-	}
-}
-
-func updaterControlRecovery(stage string) string {
-	switch stage {
-	case "update_check":
-		return "Run `pb update status` before retrying the check."
-	case "update_download":
-		return "Run `pb update status` to inspect the candidate before retrying the download."
-	case "update_install":
-		return "Run `pb update status` and follow any recovery state before retrying."
-	default:
-		return "Run `pb update status` and check the support reference before retrying."
 	}
 }
 

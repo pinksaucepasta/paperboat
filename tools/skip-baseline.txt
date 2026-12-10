@@ -36,7 +36,6 @@ github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service TestNativeS
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service TestNativeSystemdServiceProcess
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager TestTask24CrossRepositoryDaemon
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager TestTask32LinkedOwnerFixture
-github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated TestNativeManualCommitUsesCommittedBinary
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd TestNativeBootstrapSystemdFailureRetryAndCleanup
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd TestNativeBootstrapSystemdServiceProcess
 github.com/pinksaucepasta/paperboat/cli/internal/localdaemon TestNativeLinuxInstalledCandidateLifecycle

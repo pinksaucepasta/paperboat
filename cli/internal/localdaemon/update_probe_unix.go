@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -34,7 +33,6 @@ const updateProbeStepTimeout = 4 * time.Second
 type UpdateProbe struct {
 	Schema                      string `json:"schema"`
 	Version                     string `json:"version"`
-	UpdaterVersion              string `json:"updater_version"`
 	State                       string `json:"state"`
 	Machines                    uint32 `json:"machines"`
 	ControlPlaneUnavailableOnly bool   `json:"control_plane_unavailable_only"`
@@ -76,23 +74,6 @@ func ProbeCurrentUserForUpdate(ctx context.Context) (UpdateProbe, error) {
 		result.HealthTitles = append(result.HealthTitles, item.Title)
 	}
 	return result, nil
-}
-
-// OpenConnectionsCurrentUser reports the SSH-family streams and access forwards the enrolled user's
-// running daemon carries, which an update would end. A daemon that is not running carries none. A
-// daemon too old to know the question is reported as carrying none: the answer must never block an
-// update that no connection can be shown to be blocking.
-func OpenConnectionsCurrentUser(ctx context.Context) (localapi.OpenConnections, error) {
-	client, err := currentUserDaemonClient(ctx)
-	if err != nil || client == nil {
-		return localapi.OpenConnections{Schema: localapi.OpenConnectionsSchemaV1}, err
-	}
-	connections, err := client.OpenConnections(ctx)
-	var remote *localapi.RemoteError
-	if errors.As(err, &remote) && remote.StatusCode == http.StatusNotFound {
-		return localapi.OpenConnections{Schema: localapi.OpenConnectionsSchemaV1}, nil
-	}
-	return connections, err
 }
 
 // currentUserDaemonClient returns a local API client for the enrolled user's daemon, or nil when it
