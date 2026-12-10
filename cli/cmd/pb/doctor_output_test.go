@@ -362,6 +362,57 @@ func TestDoctorReportsAMachineItsOwnerStopped(t *testing.T) {
 	}
 }
 
+// G-27: after pb service stop the installed unit only needs starting. --repair undoes the owner's stop and asks
+// paperboatd to repair (which starts its stopped unit), and the machine is healthy again. Before the fix --repair
+// waited for a daemon nobody started and failed operation_timeout.
+func TestDoctorRepairStartsTheStoppedInstalledService(t *testing.T) {
+	ctx, configPath, installs := enrolledDoctorMachine(t)
+	paths, err := hostDependenciesOf(t.Context()).daemonPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := localapi.Snapshot{Schema: localapi.SnapshotSchemaV1, Generation: 1, ObservedAt: time.Now().UTC(), DaemonState: "ready", DaemonVersion: "dev", Machines: []localapi.MachineStatus{}}
+	store, err := localapi.NewSnapshotStore(&snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverConfig, err := commandLocalAPIServerConfig(paths.SocketPath, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := localapi.NewServer(serverConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverCtx, cancel := context.WithCancel(context.Background())
+	done, serving := make(chan error, 1), false
+	t.Cleanup(func() {
+		cancel()
+		if serving {
+			<-done
+		}
+	})
+	ownerStopped, undone, repairs := true, 0, 0
+	ctx = withDoctorDependencies(ctx, func(d *doctorDependencies) {
+		d.ownerStopped = func(context.Context) bool { return ownerStopped }
+		d.undoOwnerStop = func(context.Context) error { undone++; ownerStopped = false; return nil }
+		// paperboatd starts its stopped unit, then repairs; the local daemon answers once it has.
+		d.privilegedRepair = func(context.Context) error {
+			repairs++
+			if !serving {
+				serving = true
+				go func() { done <- server.Run(serverCtx) }()
+			}
+			return nil
+		}
+	})
+	code, stdout, stderr := runDoctorCommand(ctx, configPath, "doctor", "--repair", "--json")
+	var report doctorpkg.Report
+	if err := json.Unmarshal([]byte(stdout), &report); err != nil || code != 0 || undone != 1 || repairs != 1 || *installs != 0 || !report.StartedService || report.Overall == "unhealthy" {
+		t.Fatalf("code=%d undone=%d repairs=%d installs=%d err=%v stdout=%q stderr=%q", code, undone, repairs, *installs, err, stdout, stderr)
+	}
+}
+
 // Exit 0 for a healthy machine, and 2 when pb doctor could not diagnose.
 func TestDoctorExitCodes(t *testing.T) {
 	ctx, configPath, installs := enrolledDoctorMachine(t)

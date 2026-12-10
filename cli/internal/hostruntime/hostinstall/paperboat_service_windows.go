@@ -19,6 +19,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
@@ -40,20 +41,38 @@ const (
 	windowsReadyTimeout = 2 * time.Minute
 )
 
+// windowsProgramFiles is the machine's Program Files folder; tests point it at a scratch folder.
+var windowsProgramFiles = func() (string, error) { return windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0) }
+
+// InstallService's steps that would start a real paperboatd or provision OpenSSH; tests replace them.
+var (
+	paperboatServiceName = WindowsServiceName
+	startPaperboat       = startWindowsService
+	waitPaperboatReady   = waitWindowsHostReady
+	setupSSHD            = windowsopenssh.Setup
+	removeSSHDService    = windowsopenssh.RemoveServiceOwned
+	sshdServiceName      = windowsopenssh.ServiceName
+)
+
 // WindowsBinaryPath is the installed pb.exe: Program Files\Paperboat\bin\pb.exe (administrators-only writable). The
 // folder comes from the machine's known folder, never the environment (an elevated process inherits its caller's).
 func WindowsBinaryPath() string {
-	root, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+	root, err := windowsProgramFiles()
 	if err != nil || !filepath.IsAbs(root) {
 		root = `C:\Program Files`
 	}
 	return filepath.Join(root, "Paperboat", "bin", "pb.exe")
 }
 
+// installedBinaryPath is where the installer and uninstaller put pb.exe. Production is WindowsBinaryPath; tests
+// point it at a temporary install root so InstallService and Uninstall can run whole, without a machine-wide
+// Program Files folder or a real Paperboat service referring to it.
+var installedBinaryPath = WindowsBinaryPath
+
 // prepareWindowsBinaryDir creates Program Files\Paperboat and its bin\ protected, refusing a folder another account
 // owns or a link in their place.
 func prepareWindowsBinaryDir() error {
-	bin := filepath.Dir(WindowsBinaryPath())
+	bin := filepath.Dir(installedBinaryPath())
 	for _, dir := range []string{filepath.Dir(bin), bin} {
 		if err := ensureWindowsDirectoryDACL(dir, statedir.WindowsBinaryDACL); err != nil {
 			return fmt.Errorf("preparing %s: %w", dir, err)
@@ -174,60 +193,290 @@ func InstallService(ctx context.Context, request InstallRequest) error {
 	if request.SourceSHA256 != "" && (image.length != request.SourceLength || image.sha256 != request.SourceSHA256) {
 		return fmt.Errorf("%s changed after pb verified it; run the command again", image.path)
 	}
+	release, err := installlock.Try()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = release() }() // a failed close still drops the lock with the handle
 	manager, err := mgr.Connect()
 	if err != nil {
 		return fmt.Errorf("opening the Windows service manager: %w", err)
 	}
 	defer manager.Disconnect()
+	return installWindows(ctx, manager, request, image)
+}
+
+// installWindows makes the installation's changes and records each with its undo, as the Unix install does: on a
+// failure it undoes only what this attempt changed, in reverse order. A reinstall gets its previous pb.exe, install
+// record, enrollment and service registration back, and its service is started again if this attempt stopped it.
+// The managed SSH host keys and state stay: only a PaperboatSshd service this attempt created is removed, so the
+// next install keeps this machine's SSH identity. The state directories stay for the same reason (ssh\ is in them).
+func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallRequest, image pinnedExecutable) (resultErr error) {
+	var changes []installChange
+	defer func() {
+		if resultErr == nil {
+			return
+		}
+		// Two service stops (a minute each), the restart (70 s) and the previous service's readiness (two minutes).
+		if err := undoChanges(ctx, changes, 6*time.Minute); err != nil {
+			resultErr = errors.Join(resultErr, err)
+		}
+	}()
+	name, binary, sshd := paperboatServiceName, installedBinaryPath(), windowsSSHDConfig(request.UserSID)
 	// Read before registerWindowsService sets automatic start: a reinstall keeps the owner's start type.
-	ownerStart := windowsOwnerStartType(manager, WindowsServiceName)
+	ownerStart := windowsOwnerStartType(manager, name)
+	previous, registered, err := readWindowsService(manager, name)
+	if err != nil {
+		return fmt.Errorf("reading the Paperboat service's registration: %w", err)
+	}
+	sshdPrevious, sshdRegistered, err := readWindowsService(manager, sshd.ServiceName)
+	if err != nil {
+		return fmt.Errorf("reading the %s service's registration: %w", sshd.ServiceName, err)
+	}
+
+	if root := filepath.Dir(filepath.Dir(binary)); !exists(root) {
+		changes = append(changes, installChange{root, func(context.Context) error { return removeOwnedTree(root) }})
+	}
 	if err := prepareWindowsBinaryDir(); err != nil {
 		return err
 	}
-	staged, err := stageWindowsBinary(image, WindowsBinaryPath())
+	staged, err := stageWindowsBinary(image, binary)
 	if err != nil {
 		return fmt.Errorf("installing pb.exe: %w", err)
 	}
+	changes = append(changes, installChange{"the staged pb.exe", func(context.Context) error { return removeStaged(staged) }})
 	// Replacing the binary of a running service (an install over an install): stopped only once the new one is
 	// staged and verified, so a failed copy leaves it running.
-	stopped, err := stopWindowsServiceIfRunning(ctx, manager, WindowsServiceName)
-	if err == nil {
-		err = commitWindowsBinary(staged, WindowsBinaryPath())
+	stopped, err := stopWindowsServiceIfRunning(ctx, manager, name)
+	if stopped {
+		// Undone last, once pb.exe, the record and the registration are back: the previous installation runs again.
+		changes = append(changes, installChange{"the stopped Paperboat service", func(ctx context.Context) error {
+			if err := restartWindowsService(manager, name); err != nil {
+				return err
+			}
+			return waitPaperboatReady(ctx, windowsReadyTimeout)
+		}})
 	}
-	if err != nil { // the old pb.exe is still in place: it runs again
-		if stopped {
-			restartWindowsService(manager, WindowsServiceName)
+	if err != nil {
+		return fmt.Errorf("installing pb.exe: %w", err)
+	}
+	if staged != "" {
+		if err := replaceWindowsFile(&changes, binary, func() error { return commitWindowsBinary(staged, binary) }); err != nil {
+			return fmt.Errorf("installing pb.exe: %w", err)
 		}
-		return fmt.Errorf("installing pb.exe: %w", errors.Join(err, removeStaged(staged)))
 	}
+
 	// The directories are protected (and their owners checked) before the record is written into them.
 	record := installRecord(request, time.Now())
 	if err := PrepareWindowsStateDirs(record); err != nil {
 		return fmt.Errorf("preparing the Paperboat state directories: %w", err)
 	}
-	if err := statedir.WriteInstall(record); err != nil {
+	if err := replaceWindowsFile(&changes, statedir.InstallFile(), func() error { return statedir.WriteInstall(record) }); err != nil {
 		return fmt.Errorf("writing the install record: %w", err)
 	}
 	if request.EnrollmentCredential != "" {
-		if err := writeWindowsEnrollment(request.EnrollmentCredential, request.MachineID, request.OwnerAccountID, request.OwnerEmail); err != nil {
+		if err := replaceWindowsFile(&changes, WindowsEnrollmentFile(), func() error {
+			return writeWindowsEnrollment(request.EnrollmentCredential, request.MachineID, request.OwnerAccountID, request.OwnerEmail)
+		}); err != nil {
 			return fmt.Errorf("handing the enrollment to the Paperboat service: %w", err)
 		}
 	}
-	if err := registerWindowsService(manager, WindowsServiceName, WindowsBinaryPath()); err != nil {
+
+	changes = append(changes, installChange{"the Paperboat service registration", func(context.Context) error {
+		if registered {
+			return previous.restore(manager, name)
+		}
+		return deleteWindowsService(manager, name)
+	}})
+	if err := registerWindowsService(manager, name, binary); err != nil {
+		return err
+	}
+	if err := keepSSHDForUndo(&changes, manager, sshd, sshdPrevious, sshdRegistered); err != nil {
 		return err
 	}
 	if err := setupWindowsSSHD(ctx, request.UserSID); err != nil {
 		return err
 	}
-	if err := startWindowsService(ctx, manager, WindowsServiceName); err != nil {
+	changes = append(changes, installChange{"the started Paperboat service", func(ctx context.Context) error {
+		_, err := stopWindowsServiceIfRunning(ctx, manager, name)
+		return err
+	}})
+	if err := startPaperboat(ctx, manager, name); err != nil {
 		return err
 	}
 	if ownerStart != 0 {
-		if err := setWindowsServiceStartType(manager, WindowsServiceName, ownerStart); err != nil {
+		if err := setWindowsServiceStartType(manager, name, ownerStart); err != nil {
 			return fmt.Errorf("keeping the Paperboat service's start type (set it again in services.msc): %w", err)
 		}
 	}
-	return waitWindowsHostReady(ctx, windowsReadyTimeout)
+	if err := waitPaperboatReady(ctx, windowsReadyTimeout); err != nil {
+		return err
+	}
+	for _, path := range []string{binary, statedir.InstallFile(), WindowsEnrollmentFile(), filepath.Join(sshd.StateRoot, "sshd_config")} {
+		_ = removeWindowsFile(previousCopy(path)) // best effort: a leftover is replaced by the next install
+	}
+	return nil
+}
+
+// keepSSHDForUndo records how to undo setupWindowsSSHD: a PaperboatSshd this attempt creates is removed (its host
+// keys and state stay); one that was registered before, which setup repairs in place, gets its sshd_config (bytes and
+// access list, kept by a hard link) back first, then is stopped, registered as it was and, if it ran, started again.
+func keepSSHDForUndo(changes *[]installChange, manager *mgr.Mgr, sshd windowsopenssh.Config, previous windowsServiceState, registered bool) error {
+	if !registered {
+		*changes = append(*changes, installChange{sshd.ServiceName, func(ctx context.Context) error { return removeSSHDService(ctx, sshd) }})
+		return nil
+	}
+	*changes = append(*changes, installChange{sshd.ServiceName, func(ctx context.Context) error {
+		if _, err := stopWindowsServiceIfRunning(ctx, manager, sshd.ServiceName); err != nil {
+			return err
+		}
+		if err := previous.restore(manager, sshd.ServiceName); err != nil || !previous.running {
+			return err
+		}
+		return startWindowsService(ctx, manager, sshd.ServiceName)
+	}})
+	if err := keepPrevious(changes, filepath.Join(sshd.StateRoot, "sshd_config"), os.Link); err != nil {
+		return fmt.Errorf("keeping %s's configuration: %w", sshd.ServiceName, err)
+	}
+	return nil
+}
+
+// replaceWindowsFile moves the file at path (if any) aside with keepPrevious and then writes the new file.
+func replaceWindowsFile(changes *[]installChange, path string, write func() error) error {
+	if err := keepPrevious(changes, path, moveWindowsFile); err != nil {
+		return err
+	}
+	return write()
+}
+
+// keepPrevious keeps the file at path (if any) as previousCopy(path) through keep (a move, or a hard link when a
+// step out of our hands replaces the file) and records the undo in changes: it deletes the file then at path (renamed
+// aside first when Windows keeps it open, as it does a running pb.exe) and moves the previous one back. A second undo
+// changes nothing.
+func keepPrevious(changes *[]installChange, path string, keep func(from, to string) error) error {
+	previous := previousCopy(path)
+	if err := removeWindowsFile(previous); err != nil { // one a failed undo, or a running image, left behind
+		return fmt.Errorf("removing %s: %w", previous, err)
+	}
+	kept := true
+	if err := keep(path, previous); errors.Is(err, os.ErrNotExist) {
+		kept = false
+	} else if err != nil {
+		return fmt.Errorf("keeping the previous %s: %w", path, err)
+	}
+	*changes = append(*changes, installChange{path, func(context.Context) error {
+		if kept && !exists(previous) {
+			return nil // already put back
+		}
+		if err := removeWindowsFile(path); err != nil || !kept {
+			return err
+		}
+		return moveWindowsFile(previous, path)
+	}})
+	return nil
+}
+
+// moveWindowsFile renames from to to, refusing to replace a file at to.
+func moveWindowsFile(from, to string) error {
+	return windows.MoveFileEx(windows.StringToUTF16Ptr(from), windows.StringToUTF16Ptr(to), windows.MOVEFILE_WRITE_THROUGH)
+}
+
+// removeWindowsFile deletes path; a file Windows keeps open (a running pb.exe) is renamed aside and deleted at the
+// next restart, so the name is free at once. A missing file is not an error.
+func removeWindowsFile(path string) error {
+	err := os.Remove(path)
+	if err == nil || errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return deleteAtRestart(path)
+}
+
+// windowsServiceState is what an install may change about a registered service, read before it does.
+type windowsServiceState struct {
+	config      mgr.Config
+	recovery    []mgr.RecoveryAction
+	resetPeriod uint32
+	nonCrash    bool
+	dacl        *windows.ACL
+	running     bool
+}
+
+// readWindowsService reads the service name's state; found is false when there is none.
+func readWindowsService(manager *mgr.Mgr, name string) (state windowsServiceState, found bool, err error) {
+	current, err := manager.OpenService(name)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return windowsServiceState{}, false, nil
+	}
+	if err != nil {
+		return windowsServiceState{}, false, err
+	}
+	defer current.Close()
+	if state.config, err = current.Config(); err != nil {
+		return windowsServiceState{}, false, err
+	}
+	if state.recovery, err = current.RecoveryActions(); err != nil {
+		return windowsServiceState{}, false, err
+	}
+	if state.resetPeriod, err = current.ResetPeriod(); err != nil {
+		return windowsServiceState{}, false, err
+	}
+	if state.nonCrash, err = current.RecoveryActionsOnNonCrashFailures(); err != nil {
+		return windowsServiceState{}, false, err
+	}
+	descriptor, err := windows.GetSecurityInfo(current.Handle, windows.SE_SERVICE, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return windowsServiceState{}, false, err
+	}
+	if state.dacl, _, err = descriptor.DACL(); err != nil {
+		return windowsServiceState{}, false, err
+	}
+	status, err := current.Query()
+	if err != nil {
+		return windowsServiceState{}, false, err
+	}
+	state.running = status.State == svc.Running || status.State == svc.StartPending
+	return state, true, nil
+}
+
+// restore puts back the registration (configuration, recovery and access list) read by readWindowsService; whether
+// the service runs is the caller's.
+func (state windowsServiceState) restore(manager *mgr.Mgr, name string) error {
+	current, err := manager.OpenService(name)
+	if err != nil {
+		return err
+	}
+	defer current.Close()
+	if err := current.UpdateConfig(state.config); err != nil {
+		return err
+	}
+	if len(state.recovery) == 0 {
+		err = current.ResetRecoveryActions()
+	} else {
+		err = current.SetRecoveryActions(state.recovery, state.resetPeriod)
+	}
+	if err != nil {
+		return err
+	}
+	if err := current.SetRecoveryActionsOnNonCrashFailures(state.nonCrash); err != nil {
+		return err
+	}
+	return windows.SetSecurityInfo(current.Handle, windows.SE_SERVICE, windows.DACL_SECURITY_INFORMATION, nil, nil, state.dacl, nil)
+}
+
+// deleteWindowsService removes the service name; SCM deletes it once it has stopped. One already gone is not an error.
+func deleteWindowsService(manager *mgr.Mgr, name string) error {
+	current, err := manager.OpenService(name)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer current.Close()
+	if err := current.Delete(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) {
+		return err
+	}
+	return nil
 }
 
 // windowsOwnerStartType is the start type the owner gave an installed Paperboat service instead of automatic (manual:
@@ -370,17 +619,37 @@ func setWindowsServiceDACL(handle windows.Handle, sddl string) error {
 func windowsSSHDConfig(userSID string) windowsopenssh.Config {
 	config := windowsopenssh.DefaultConfig(nil)
 	config.OwnerSID = userSID
-	config.ServiceExecutable = WindowsBinaryPath()
+	config.ServiceExecutable = installedBinaryPath()
+	config.ServiceName = sshdServiceName
 	config.ServiceSID = windowsopenssh.ServiceSID(config.ServiceName)
 	config.StateRoot = filepath.Join(statedir.Base(), "ssh")
 	return config
 }
 
 func setupWindowsSSHD(ctx context.Context, userSID string) error {
-	if _, err := windowsopenssh.Setup(ctx, windowsSSHDConfig(userSID)); err != nil {
-		return fmt.Errorf("setting up PaperboatSshd: %w", err)
+	if _, err := setupSSHD(ctx, windowsSSHDConfig(userSID)); err != nil {
+		return fmt.Errorf("setting up PaperboatSshd: %w; %s", err, windowsSSHDAdvice(err))
 	}
 	return nil
+}
+
+// windowsSSHDAdvice is what the user can do about a failed PaperboatSshd setup, by kind of failure. It names no path
+// or account: the cause before it carries what the setup could tell.
+func windowsSSHDAdvice(err error) string {
+	switch {
+	case errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION):
+		return "close the program that has the OpenSSH files open (an ssh or sftp session, an editor), then run the command again"
+	case errors.Is(err, windowsopenssh.ErrServiceOwnership) || errors.Is(err, windowsopenssh.ErrConflictingInstall) ||
+		errors.Is(err, windowsopenssh.ErrUntrustedBinary) || errors.Is(err, windowsopenssh.ErrVersionMismatch):
+		return "another OpenSSH installation or service is in the way: run `pb doctor --repair` as an administrator, " +
+			"or remove that installation, then run the command again"
+	case errors.Is(err, windowsopenssh.ErrInstallerUnavailable) || errors.Is(err, windowsopenssh.ErrInstallFailed) ||
+		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
+		return "Microsoft OpenSSH could not be set up (through winget or Microsoft's installer from GitHub): make sure " +
+			"the network allows the download, then run the command again"
+	default:
+		return "run `pb doctor --repair` as an administrator, then run the command again"
+	}
 }
 
 // RepairWindowsSSHD is `pb doctor --repair`'s PaperboatSshd step, run by paperboatd as SYSTEM.
@@ -451,14 +720,15 @@ func stopWindowsServiceIfRunning(ctx context.Context, manager *mgr.Mgr, name str
 	}
 }
 
-// restartWindowsService starts the service again, best effort, after an install stopped it and then failed: a stop
-// still pending (the install's context ended while waiting) finishes first, under its own bound.
-func restartWindowsService(manager *mgr.Mgr, name string) {
+// restartWindowsService starts the service again after an install stopped it and then failed: a stop still pending
+// (the install's context ended while waiting) finishes first, under its own bound.
+func restartWindowsService(manager *mgr.Mgr, name string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
 	defer cancel()
-	if _, err := stopWindowsServiceIfRunning(ctx, manager, name); err == nil {
-		_ = startWindowsService(ctx, manager, name)
+	if _, err := stopWindowsServiceIfRunning(ctx, manager, name); err != nil {
+		return err
 	}
+	return startWindowsService(ctx, manager, name)
 }
 
 // waitWindowsHostReady asks paperboatd for its status until the host child answers.
@@ -498,6 +768,11 @@ func Uninstall(ctx context.Context) error {
 	} else if !allowed {
 		return ErrNotPrivileged
 	}
+	release, err := installlock.Try()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = release() }()
 	var result error
 	install, err := statedir.ReadInstall()
 	if err != nil && !errors.Is(err, statedir.ErrNotInstalled) {
@@ -511,7 +786,7 @@ func Uninstall(ctx context.Context) error {
 	defer manager.Disconnect()
 	_, err = stopWindowsServiceIfRunning(ctx, manager, WindowsServiceName)
 	result = errors.Join(result, err)
-	result = errors.Join(result, terminateInstalledProcesses(WindowsBinaryPath()))
+	result = errors.Join(result, terminateInstalledProcesses(installedBinaryPath()))
 	result = errors.Join(result, cleanLoginUserHome(ctx, install))
 	config := windowsSSHDConfig(install.SID)
 	sshdErr := windowsopenssh.RemoveServiceOwned(ctx, config)
@@ -525,7 +800,7 @@ func Uninstall(ctx context.Context) error {
 		// A PaperboatSshd still registered runs this pb.exe: keep the binary rather than leave a broken service.
 		return errors.Join(result, errors.New("pb.exe was kept because PaperboatSshd could not be removed"))
 	}
-	return errors.Join(result, removeOwnedTree(filepath.Dir(filepath.Dir(WindowsBinaryPath()))))
+	return errors.Join(result, removeOwnedTree(filepath.Dir(filepath.Dir(installedBinaryPath()))))
 }
 
 // terminateInstalledProcesses ends every process whose image is the installed pb.exe, except this one.
@@ -577,19 +852,52 @@ func removeOwnedTree(root string) error {
 	if err := requireTrustedOwner(handle, root); err != nil {
 		return err
 	}
-	return errors.Join(removeWindowsChildren(handle, root, 0), deleteWindowsHandle(handle, root))
+	inUse, err := removeWindowsTree(handle, root, 0)
+	// Registered only now that every rename aside is done, so each entry names where it lies at the restart; the
+	// list is post-order (files before their folder), the order Windows needs to empty each folder before it.
+	for _, path := range inUse {
+		if registerErr := deleteWindowsFileAtRestart(windows.StringToUTF16Ptr(path)); registerErr != nil {
+			err = errors.Join(err, fmt.Errorf("registering %s for deletion at the next restart (delete it by hand after one): %w", path, registerErr))
+		}
+	}
+	return err
 }
 
 const windowsRemoveAccess = windows.DELETE | windows.READ_CONTROL | windows.FILE_LIST_DIRECTORY | windows.FILE_READ_ATTRIBUTES | windows.SYNCHRONIZE
 
-func removeWindowsChildren(directory windows.Handle, path string, depth int) error {
+// removeWindowsTree deletes the opened object at path and, for a plain directory, everything under it first. It
+// returns what is still in use, in post-order, by the names it has after its own and its parents' renames aside.
+func removeWindowsTree(handle windows.Handle, path string, depth int) ([]string, error) {
+	var inUse []string
+	var result error
+	var info windows.ByHandleFileInformation
+	err := windows.GetFileInformationByHandle(handle, &info)
+	if err == nil && info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 && info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+		inUse, err = removeWindowsChildren(handle, path, depth)
+	}
+	result = errors.Join(result, err)
+	aside, err := deleteWindowsHandle(handle, path)
+	if err != nil {
+		return inUse, errors.Join(result, err)
+	}
+	if aside == "" {
+		return inUse, result
+	}
+	for i, child := range inUse {
+		inUse[i] = aside + strings.TrimPrefix(child, path)
+	}
+	return append(inUse, aside), result
+}
+
+func removeWindowsChildren(directory windows.Handle, path string, depth int) ([]string, error) {
 	if depth > maxWindowsUserTreeDepth {
-		return fmt.Errorf("%s is nested too deeply", path)
+		return nil, fmt.Errorf("%s is nested too deeply", path)
 	}
 	entries, err := listWindowsDirectory(directory)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var inUse []string
 	var result error
 	for _, entry := range entries {
 		childPath := filepath.Join(path, entry.name)
@@ -598,29 +906,37 @@ func removeWindowsChildren(directory windows.Handle, path string, depth int) err
 			result = errors.Join(result, err)
 			continue
 		}
-		var info windows.ByHandleFileInformation
-		err = windows.GetFileInformationByHandle(child, &info)
-		if err == nil && info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 && info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 {
-			err = removeWindowsChildren(child, childPath, depth+1)
-		}
-		result = errors.Join(result, err, deleteWindowsHandle(child, childPath))
+		childInUse, err := removeWindowsTree(child, childPath, depth+1)
 		windows.CloseHandle(child)
+		inUse = append(inUse, childInUse...)
+		result = errors.Join(result, err)
 	}
-	return result
+	return inUse, result
 }
 
 // deleteWindowsHandle deletes the opened object (POSIX semantics: the name goes at once even while open elsewhere).
-func deleteWindowsHandle(handle windows.Handle, path string) error {
+// What Windows keeps (a running exe can only be renamed, and then its folder is not empty) is moved aside so its
+// name is free for a reinstall, and returned (aside, or path if the rename failed) for deletion at the next restart.
+// Only the administrators-only binary folder holds running images, so this path-based rename cannot be redirected.
+func deleteWindowsHandle(handle windows.Handle, path string) (string, error) {
 	info := struct{ Flags uint32 }{windows.FILE_DISPOSITION_DELETE | windows.FILE_DISPOSITION_POSIX_SEMANTICS | windows.FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE}
 	err := windows.SetFileInformationByHandle(handle, windows.FileDispositionInfoEx, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
 	if err == nil {
-		return nil
+		return "", nil
 	}
 	if !errors.Is(err, windows.ERROR_ACCESS_DENIED) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION) && !errors.Is(err, windows.ERROR_DIR_NOT_EMPTY) {
-		return fmt.Errorf("deleting %s: %w", path, err)
+		return "", fmt.Errorf("deleting %s: %w", path, err)
 	}
-	// In use (a running exe cannot be deleted, only renamed): move it aside and delete it at the next restart. Only
-	// the administrators-only binary folder holds running images, so this path-based step cannot be redirected.
+	aside := path + ".delete-" + fmt.Sprint(time.Now().UnixNano())
+	if windows.MoveFileEx(windows.StringToUTF16Ptr(path), windows.StringToUTF16Ptr(aside), 0) != nil {
+		return path, nil
+	}
+	return aside, nil
+}
+
+// deleteAtRestart renames path aside (Windows renames a running image but does not delete it) and deletes it when
+// Windows restarts.
+func deleteAtRestart(path string) error {
 	aside := path + ".delete-" + fmt.Sprint(time.Now().UnixNano())
 	target := path
 	if windows.MoveFileEx(windows.StringToUTF16Ptr(path), windows.StringToUTF16Ptr(aside), 0) == nil {

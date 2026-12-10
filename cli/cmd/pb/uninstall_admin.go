@@ -7,6 +7,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
@@ -29,6 +30,11 @@ var userMode = usermode.Enabled
 // continues with the removal and anyone else is escalated the same way, except in user mode: there the installation
 // is the user's own (hostinstall.Uninstall allows it), so the user removes it without sudo.
 func stopServiceForUninstall(ctx context.Context) error {
+	if processIsAdmin() && !userMode() {
+		if err := refuseWhileAnInstallRuns(); err != nil {
+			return err
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), uninstallStopTimeout)
 	defer cancel()
 	_, err := adminDo(ctx, adminapi.Request{Op: adminapi.OpUninstall})
@@ -42,4 +48,18 @@ func stopServiceForUninstall(ctx context.Context) error {
 		return nil
 	}
 	return requireAdmin(ctx)
+}
+
+// refuseWhileAnInstallRuns ends an administrator's pb uninstall (also the sudo or UAC re-run of a user's) before it
+// changes anything while another install, uninstall or update holds the install lock. hostinstall.Uninstall takes the
+// lock itself for the removal; this only spares the user a half-done uninstall in the common case.
+func refuseWhileAnInstallRuns() error {
+	release, err := installlock.Try()
+	if errors.Is(err, installlock.ErrBusy) {
+		return commandPreparationFailure{step: prepareInstallRunning, cause: err}
+	}
+	if err == nil {
+		_ = release()
+	}
+	return nil // a lock that cannot be opened is the removal's own error to report
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,6 +118,7 @@ func requireElevatedForOwnedTree(t *testing.T) {
 func TestUninstallEndsARunningImageBeforeRemovingItsRoot(t *testing.T) {
 	requireElevatedForOwnedTree(t)
 	root := filepath.Join(longPathTempDir(t), "Paperboat")
+	makeAdministratorsOwnedTreeRoot(t, root)
 	image := filepath.Join(root, "bin", "pb.exe")
 	exited, _ := startRunningImage(t, image)
 	registered := recordRestartDeletions(t)
@@ -142,6 +144,7 @@ func TestUninstallEndsARunningImageBeforeRemovingItsRoot(t *testing.T) {
 func TestInstalledImageStillInUseIsDeletedAtRestart(t *testing.T) {
 	requireElevatedForOwnedTree(t)
 	root := filepath.Join(longPathTempDir(t), "Paperboat")
+	makeAdministratorsOwnedTreeRoot(t, root)
 	image := filepath.Join(root, "bin", "pb.exe")
 	_, stop := startRunningImage(t, image)
 	for _, path := range []string{filepath.Join(root, "bin", "note.txt"), filepath.Join(root, "state", "x.json")} {
@@ -160,11 +163,22 @@ func TestInstalledImageStillInUseIsDeletedAtRestart(t *testing.T) {
 	if _, err := os.Lstat(image); !os.IsNotExist(err) {
 		t.Fatalf("the running image kept its name: a reinstall's pb.exe would be deleted at the restart: %v", err)
 	}
-	retired, _ := filepath.Glob(image + ".delete-*")
+	// Windows renames a folder holding a running image aside too, so the aside image may sit under bin\ or
+	// under the renamed-aside directories; the restart registrations must name the aside locations that are
+	// actually on disk, the file first, then the directories from the inside out.
+	var retired []string
+	if err := filepath.WalkDir(filepath.Dir(root), func(path string, entry os.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() && strings.HasPrefix(entry.Name(), "pb.exe.delete-") {
+			retired = append(retired, path)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if len(retired) != 1 {
 		t.Fatalf("images moved aside = %v, want one", retired)
 	}
-	want := []string{retired[0], filepath.Join(root, "bin"), root}
+	want := []string{retired[0], filepath.Dir(retired[0]), filepath.Dir(filepath.Dir(retired[0]))}
 	if fmt.Sprint(*registered) != fmt.Sprint(want) {
 		t.Fatalf("registered for deletion at restart:\n got %v\nwant %v", *registered, want)
 	}

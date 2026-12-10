@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,11 +44,18 @@ func updateResultSentence(op adminapi.Op, raw json.RawMessage) string {
 	var result struct {
 		Message string `json:"message"`
 		Version string `json:"version"`
+		Result  string `json:"result"` // rootupdate.Outcome: what OpUpdateNow / OpUpdateFrom answer
+		From    string `json:"from"`
+		To      string `json:"to"`
 	}
 	_ = json.Unmarshal(raw, &result)
 	switch {
 	case result.Message != "":
 		return result.Message
+	case result.Result == "up_to_date" && result.From != "":
+		return "Paperboat is already on " + result.From + "."
+	case result.Result == "restarting" && result.From != "" && result.To != "":
+		return "Updating Paperboat from " + result.From + " to " + result.To + "; the service restarts now. Run `pb update status` to see the result."
 	case op == adminapi.OpUpdateNow || op == adminapi.OpUpdateFrom:
 		return "Paperboat took the update; run `pb update status` to see the result."
 	case result.Version != "":
@@ -71,6 +80,7 @@ type rootUpdateState struct {
 		To     string    `json:"to"`
 		At     time.Time `json:"at"`
 		Error  string    `json:"error"`
+		Output string    `json:"output"`
 	} `json:"last"`
 	Bad               []string   `json:"bad"`
 	Automatic         bool       `json:"automatic"`
@@ -96,7 +106,8 @@ type adminUpdateStatus struct {
 	NextMaintenance   *time.Time             `json:"next_maintenance_at,omitempty"`
 	ActivationPending bool                   `json:"activation_pending"`
 	ActivationFailure string                 `json:"activation_failure,omitempty"`
-	PendingVersion    string                 `json:"pending_version,omitempty"` // the version being confirmed
+	ActivationOutput  string                 `json:"activation_output,omitempty"` // the failed version's last output lines
+	PendingVersion    string                 `json:"pending_version,omitempty"`   // the version being confirmed
 	LastResult        string                 `json:"last_result,omitempty"`
 	LastFrom          string                 `json:"last_from,omitempty"`
 	LastTo            string                 `json:"last_to,omitempty"`
@@ -149,6 +160,7 @@ func adminUpdateStatusOf(state rootUpdateState) adminUpdateStatus {
 			if state.Last.Error != "" {
 				result.ActivationFailure += ": " + state.Last.Error
 			}
+			result.ActivationOutput = state.Last.Output
 		}
 	}
 	return result
@@ -169,14 +181,17 @@ func actionUpdateStatus(command *cobra.Command, _ []string) error {
 	case result.BlockedReason != "":
 		fmt.Fprintf(out, "Updates: not available here (%s)\n", result.BlockedReason)
 	case result.ActivationPending:
-		fmt.Fprintln(out, "Update: installed, confirming it is healthy")
+		fmt.Fprintf(out, "Update: %s installed, confirming it is healthy\n", result.PendingVersion)
 	case result.UpdateAvailable:
 		fmt.Fprintf(out, "Update available: %s (run pb update)\n", result.LatestVersion)
 	default:
 		fmt.Fprintln(out, "Up to date")
 	}
 	if result.ActivationFailure != "" {
-		fmt.Fprintf(out, "Last update: %s\n", result.ActivationFailure)
+		fmt.Fprintf(out, "Last update: %s (run `pb update` to try again)\n", result.ActivationFailure)
+		if output := strings.TrimSpace(result.ActivationOutput); output != "" {
+			fmt.Fprintf(out, "Its last output: %s\n", output[strings.LastIndexByte(output, '\n')+1:])
+		}
 	}
 	if result.LastCheck != nil {
 		fmt.Fprintf(out, "Last check: %s\n", result.LastCheck.Local().Format("Mon, Jan 2 at 15:04 MST"))
@@ -205,9 +220,13 @@ func adminUpdateFrom(command *cobra.Command, input string) error {
 	if err != nil {
 		return localArgumentError("pb update --from: " + err.Error())
 	}
-	// A missing file is answered here; the service still opens and checks the file itself.
+	// A missing file is answered here; any other failure (no permission, a bad path) keeps its own cause instead of
+	// reading as a release source that does not exist. The service still opens and checks the file itself.
 	if _, err := os.Stat(path); err != nil {
-		return commandRejection{reason: commandRejectUpdateSource}
+		if errors.Is(err, fs.ErrNotExist) {
+			return commandRejection{reason: commandRejectUpdateSource}
+		}
+		return fmt.Errorf("pb update --from: could not read the release file (%w); give this account access to it or copy it somewhere it can read, then retry", err)
 	}
 	force, _ := command.Flags().GetBool("force")
 	args, _ := json.Marshal(adminapi.UpdateFromArgs{Path: path, Force: force})

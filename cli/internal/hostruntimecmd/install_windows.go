@@ -44,7 +44,7 @@ func installWindows(ctx context.Context, executable string, source installsource
 		return hostinstall.WindowsBinaryPath(), nil // the same build runs and is healthy: nothing changes, nothing restarts
 	}
 	if !windowsProcessElevated() {
-		return "", requestAdministrator(ctx, os.Stderr, "pb install")
+		return "", windowsRequireAdmin(ctx) // the same command again through UAC; adminclient refuses where no prompt can appear
 	}
 	server, err := installServer(controlURL)
 	if err != nil {
@@ -67,7 +67,7 @@ func installWindows(ctx context.Context, executable string, source installsource
 	err = windowsInstallService(ctx, request)
 	step.end(err == nil)
 	if err != nil {
-		return "", runtimeFailure("installing the Paperboat service failed", err)
+		return "", installFailure("installing the Paperboat service failed", err)
 	}
 	return hostinstall.WindowsBinaryPath(), nil
 }

@@ -27,7 +27,7 @@ pb reset [flags]
       --enrollment-token-file string   optional absolute owner-only enrollment token file; the computer is added again with it after the reset
   -h, --help                           help for reset
       --json                           print JSON
-      --state-root string              additional Paperboat runtime state directory to remove
+      --state-root string              runtime state directory that holds an unfinished enrollment to resume
   -y, --yes                            reset without asking
 ```
 

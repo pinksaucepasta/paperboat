@@ -129,6 +129,10 @@ func purgeIncompleteDetail(err error) string {
 	if errors.As(err, &pathErr) && pathErr.Path != "" {
 		detail += " Could not remove " + pathErr.Path + ": " + pathErr.Err.Error() + "."
 	}
+	var guard guardPurgeFailure
+	if errors.As(err, &guard) {
+		detail += " The machine guard cleanup did not finish: its state was kept so the retry can finish it, and nothing else was removed."
+	}
 	var incomplete hostruntimecmd.PurgeIncomplete
 	if !errors.As(err, &incomplete) {
 		return detail
@@ -155,7 +159,7 @@ func (e uninstallStepFailure) Error() string { return e.name + ": Paperboat clea
 func (e uninstallStepFailure) Unwrap() error { return e.err }
 
 func uninstallFailureStepNames(err error) []string {
-	allowed := map[string]bool{"resolve Paperboat Inbox preservation": true, "stop local daemon": true, "remove managed OpenSSH configuration": true, "remove managed SSH public identity": true, "remove system Paperboat runtime": true, "discard unfinished enrollment": true, "remove installed Paperboat product": true, "remove user Paperboat state": true}
+	allowed := map[string]bool{"resolve Paperboat Inbox preservation": true, "stop local daemon": true, "remove managed OpenSSH configuration": true, "remove managed SSH public identity": true, "remove system Paperboat runtime": true, "remove installed Paperboat product": true, "remove user Paperboat state": true}
 	seen := make(map[string]bool)
 	var names []string
 	remaining := []error{err}

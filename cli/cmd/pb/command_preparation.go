@@ -32,6 +32,7 @@ const (
 	prepareSSHHostVerification
 	prepareServiceStopped
 	prepareSignedInNotAdded
+	prepareInstallRunning
 )
 
 // Only finite local phases become public prose. The original error remains
@@ -90,6 +91,8 @@ func (e commandPreparationFailure) Error() string {
 			return "Paperboat could not start or stop the config sync service: administrator approval was not given. Retry and approve the Windows prompt."
 		}
 		return "Paperboat could not start or stop the config sync service on this machine. Run `pb doctor` to see the current state, then retry."
+	case prepareInstallRunning:
+		return "Another Paperboat install, uninstall or update is running on this computer. Wait for it to finish, then retry `pb uninstall`."
 	case prepareSelectedFile:
 		return "A selected file or folder is unavailable. Check that it exists and is readable, then select it again."
 	default:

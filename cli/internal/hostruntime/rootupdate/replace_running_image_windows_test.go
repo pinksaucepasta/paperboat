@@ -3,6 +3,7 @@
 package rootupdate
 
 import (
+	"context"
 	"io"
 	"os"
 	"os/exec"
@@ -64,7 +65,7 @@ func TestWindowsInstallFreesTheNameOfARunningImage(t *testing.T) {
 
 	source := filepath.Join(t.TempDir(), "new.exe")
 	writeFile(t, source, "new binary")
-	if err := installBinary(source, binary, 10, digestOf("new binary"), "2026.12.9.1"); err != nil {
+	if err := installBinary(context.Background(), source, binary, 10, digestOf("new binary"), "2026.12.9.1"); err != nil {
 		t.Fatalf("replace a running pb.exe: %v", err)
 	}
 	if got, _ := os.ReadFile(binary); string(got) != "new binary" {
@@ -154,7 +155,7 @@ func TestWindowsInstallFailureLeavesNoStagedFile(t *testing.T) {
 			writeFile(t, binary, "old")
 			source := filepath.Join(t.TempDir(), "new.exe")
 			writeFile(t, source, "new binary")
-			if err := installBinary(source, binary, check.length, check.digest, "2026.12.9.1"); err == nil {
+			if err := installBinary(context.Background(), source, binary, check.length, check.digest, "2026.12.9.1"); err == nil {
 				t.Fatal("installed a copy that failed its check")
 			}
 			if got, _ := os.ReadFile(binary); string(got) != "old" {

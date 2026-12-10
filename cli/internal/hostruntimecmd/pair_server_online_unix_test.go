@@ -1,0 +1,81 @@
+//go:build darwin || linux
+
+package hostruntimecmd
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+)
+
+// fakeHostAdmin answers paperboatd's admin operations; status answers come from onStatus with the call's number.
+func fakeHostAdmin(t *testing.T, onStatus func(int) (adminapi.Status, error)) *int {
+	t.Helper()
+	old := adminCall
+	t.Cleanup(func() { adminCall = old })
+	statuses := 0
+	adminCall = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
+		if request.Op != adminapi.OpStatus {
+			return adminapi.Response{OK: true}, nil
+		}
+		statuses++
+		status, err := onStatus(statuses)
+		if err != nil {
+			return adminapi.Response{}, err
+		}
+		result, _ := json.Marshal(status)
+		return adminapi.Response{OK: true, Result: result}, nil
+	}
+	return &statuses
+}
+
+// pb pair says done only once the server sees the new host online. The host child is ready long before (its work
+// socket listens first), and the old host's goodbye receipt (generation 3, the last hostd before the restart) can land
+// after the restart returned: neither counts; the new hostd's receipt (generation 4) does. Mutation: return on
+// host_ready alone, or accept a receipt of the old generation (>= instead of >), and pair returns at the first status.
+func TestRestartEnrolledHostWaitsForServerOnline(t *testing.T) {
+	stateRoot := t.TempDir()
+	writeWorkerBoot(t, stateRoot, 3)
+	statuses := fakeHostAdmin(t, func(n int) (adminapi.Status, error) {
+		switch n {
+		case 1:
+			writeServerHeartbeat(t, stateRoot, 3) // the old host's late goodbye
+		case 3:
+			writeWorkerBoot(t, stateRoot, 4)
+			writeServerHeartbeat(t, stateRoot, 4)
+		}
+		return adminapi.Status{HostReady: true, Online: true}, nil
+	})
+	if err := restartEnrolledHost(t.Context(), stateRoot); err != nil {
+		t.Fatal(err)
+	}
+	if *statuses != 3 {
+		t.Fatalf("pair returned after %d status answers, want 3 (the first after the new host's receipt)", *statuses)
+	}
+}
+
+// A ready host the server never sees online fails pair within the existing bound, naming that step and pb doctor,
+// even when the last status calls fail (the deadline cuts them). Mutation: keep host_ready only per poll (the
+// review's loop-local status) and the error says the host never became ready.
+func TestRestartEnrolledHostServerNeverSeesOnline(t *testing.T) {
+	fakeHostAdmin(t, func(n int) (adminapi.Status, error) {
+		if n == 1 {
+			return adminapi.Status{HostReady: true, Online: true}, nil
+		}
+		return adminapi.Status{}, context.DeadlineExceeded
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 800*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	err := restartEnrolledHost(ctx, t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "the Paperboat server has not seen this machine online after enrollment") || !strings.Contains(err.Error(), "run `pb doctor`") {
+		t.Fatalf("err = %v", err)
+	}
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
+		t.Fatalf("pair waited %s past its bound", elapsed)
+	}
+}

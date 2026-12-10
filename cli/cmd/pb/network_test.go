@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/adrg/xdg"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 
@@ -54,7 +55,10 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
+	// The install lock (pb uninstall, hostinstall) in a file of its own: no root for /run, no Windows Global object.
+	restoreLock := installlock.SetForTest(private)
 	code := m.Run()
+	restoreLock()
 	cleanup()
 	_ = os.RemoveAll(private)
 	os.Exit(code)

@@ -46,11 +46,11 @@ func TestStagedBinaryIsPrivateUntilSwappedIn(t *testing.T) {
 	original := swapStaged
 	t.Cleanup(func() { swapStaged = original })
 	var staged os.FileMode
-	swapStaged = func(path, binary, version string) error {
+	swapStaged = func(ctx context.Context, path, binary, version string) error {
 		if info, err := os.Stat(path); err == nil {
 			staged = info.Mode().Perm()
 		}
-		return original(path, binary, version)
+		return original(ctx, path, binary, version)
 	}
 	if _, err := New(h.deps).Now(context.Background()); err != nil {
 		t.Fatal(err)

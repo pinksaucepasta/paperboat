@@ -3,6 +3,7 @@
 package rootupdate
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -52,12 +53,12 @@ func TestWindowsUpdateAndRollbackLeavePbExeRunnableByEveryUser(t *testing.T) {
 	}
 	source := filepath.Join(t.TempDir(), "new.exe")
 	writeFile(t, source, "new binary")
-	if err := installBinary(source, binary, 10, digestOf("new binary"), "2026.12.9.1"); err != nil {
+	if err := installBinary(context.Background(), source, binary, 10, digestOf("new binary"), "2026.12.9.1"); err != nil {
 		t.Fatal(err)
 	}
 	windowstest.RequireUsersReadRunNoWrite(t, binary)
 	// The rollback call ConfirmOrRollback and a failed swap make.
-	if err := installBinary(PreviousBinary(), binary, previousLength, previousDigest, "2026.12.10.1"); err != nil {
+	if err := installBinary(context.Background(), PreviousBinary(), binary, previousLength, previousDigest, "2026.12.10.1"); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(binary); string(got) != "old" {
@@ -73,7 +74,7 @@ func TestWindowsSwapSetsTheUsersEntryTheFolderLacks(t *testing.T) {
 	writeFile(t, binary, "old")
 	source := filepath.Join(t.TempDir(), "new.exe")
 	writeFile(t, source, "new binary")
-	if err := installBinary(source, binary, 10, digestOf("new binary"), "2026.12.9.1"); err != nil {
+	if err := installBinary(context.Background(), source, binary, 10, digestOf("new binary"), "2026.12.9.1"); err != nil {
 		t.Fatal(err)
 	}
 	windowstest.RequireUsersReadRunNoWrite(t, binary)

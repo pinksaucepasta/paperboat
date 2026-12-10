@@ -12,15 +12,18 @@ import (
 )
 
 // withDoctorRepair replaces paperboatd's repair (OpRepair + OpOnline) with repair.
-func withDoctorRepair(ctx context.Context, _ bool, repair func(context.Context) error) context.Context {
+func withDoctorRepair(ctx context.Context, repair func(context.Context) error) context.Context {
 	return withDoctorDependencies(ctx, func(d *doctorDependencies) { d.privilegedRepair = repair })
 }
 
-// Paired: the repair printed only the Windows dependency table and never ran the checks its help promises
-// ("... then check"). It repairs once, then prints the same report as plain doctor with its exit code.
+// The repair printed only the Windows dependency table and never ran the checks its help promises ("... then
+// check"). It repairs once, then prints the same report as plain doctor with its exit code. The computer here has no
+// enrollment (checkDoctorOwnerSocketJSON gives it an empty state root): paperboatd repairs a computer that awaits
+// pairing too, so an unpaired computer is neither refused nor asked for approval (it was, as "Paperboat host
+// runtime command failed", before repair went through the admin socket).
 func TestDoctorRepairOnAPairedComputerRepairsOnceThenPrintsTheReport(t *testing.T) {
 	repairs := 0
-	ctx := withDoctorRepair(t.Context(), true, func(context.Context) error { repairs++; return nil })
+	ctx := withDoctorRepair(t.Context(), func(context.Context) error { repairs++; return nil })
 	checkDoctorOwnerSocketJSON(t, ctx, "doctor", "--repair", "--json")
 	if repairs != 1 {
 		t.Fatalf("repairs = %d, want 1", repairs)
@@ -36,7 +39,7 @@ func TestDoctorRepairFailureNamesTheStepAndNoReportFollows(t *testing.T) {
 		"the repair did not finish":                  errors.New("private detail"),
 		"this terminal runs inside a restricted job": fmt.Errorf("%w: private detail", elevation.ErrElevationRestrictedJob),
 	} {
-		ctx := withDoctorRepair(t.Context(), true, func(context.Context) error { return cause })
+		ctx := withDoctorRepair(t.Context(), func(context.Context) error { return cause })
 		code, stdout, stderr := doctorWithoutADaemon(t, ctx, "windows", "doctor", "--repair")
 		if code == 0 || stdout != "" || !strings.Contains(stderr, "could not repair the installation: "+step) || !strings.Contains(stderr, "`pb doctor --repair`") ||
 			strings.Contains(stderr, "could not finish the command") || strings.Contains(stderr, "private detail") {

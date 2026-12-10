@@ -158,6 +158,9 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		if typed.step == prepareServiceStopped {
 			result.Code, result.Category, result.StateChanged, result.Retryable = "service_not_running", "unavailable_retryable", false, true
 		}
+		if typed.step == prepareInstallRunning {
+			result.Code, result.Category, result.StateChanged, result.Retryable = "install_running", "unavailable_retryable", false, true
+		}
 	case *envCommandFailure:
 		if failure.kind != commandOperational && failure.kind != commandRejected {
 			break

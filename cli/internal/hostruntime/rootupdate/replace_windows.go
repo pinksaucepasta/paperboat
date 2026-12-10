@@ -3,6 +3,7 @@
 package rootupdate
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -39,16 +40,17 @@ func asidePath(binary, version string) string {
 // runs it, only SYSTEM and Administrators write it), moves the running pb.exe aside and the staged file in. If the
 // second move fails, the old one is moved back with the access list it had. The list is set, not inherited from the
 // folder, so a folder that lost the Users entry never yields a pb.exe other accounts cannot start (P-17).
-func swapIn(staged, binary, replacedVersion string) error {
+func swapIn(ctx context.Context, staged, binary, replacedVersion string) error {
 	if err := setBinaryDACL(staged); err != nil {
 		return fmt.Errorf("setting the new pb.exe's access list (pb.exe is unchanged): %w; if this repeats, reinstall with pb install from an elevated terminal", err)
 	}
 	aside := asidePath(binary, replacedVersion)
-	if err := moveFile(binary, aside, false); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := moveFile(ctx, binary, aside); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := moveFile(staged, binary, false); err != nil {
-		if restoreErr := moveFile(aside, binary, false); restoreErr != nil {
+	if err := moveFile(ctx, staged, binary); err != nil {
+		// Putting the old pb.exe back is not cut short by a cancelled update: it still gets the full retry bound.
+		if restoreErr := moveFile(context.WithoutCancel(ctx), aside, binary); restoreErr != nil {
 			return errors.Join(err, restoreErr)
 		}
 		return err
@@ -69,7 +71,8 @@ func setBinaryDACL(path string) error {
 		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
 }
 
-func moveFile(from, to string, replace bool) error {
+// moveFile renames from to to (never over an existing file), retrying while Windows reports from as still in use.
+func moveFile(ctx context.Context, from, to string) error {
 	fromPtr, err := windows.UTF16PtrFromString(from)
 	if err != nil {
 		return err
@@ -78,15 +81,22 @@ func moveFile(from, to string, replace bool) error {
 	if err != nil {
 		return err
 	}
-	flags := uint32(windows.MOVEFILE_WRITE_THROUGH)
-	if replace {
-		flags |= windows.MOVEFILE_REPLACE_EXISTING
-	}
-	err = windows.MoveFileEx(fromPtr, toPtr, flags)
+	err = retryLocked(ctx, "moving "+from+" to "+to, fileInUse, func() error {
+		return moveFileEx(fromPtr, toPtr, windows.MOVEFILE_WRITE_THROUGH)
+	})
 	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
 		return os.ErrNotExist
 	}
 	return err
+}
+
+// moveFileEx is windows.MoveFileEx; tests replace it to count attempts.
+var moveFileEx = windows.MoveFileEx
+
+// fileInUse reports the errors Windows gives while a process still holds the file (an image that is releasing).
+func fileInUse(err error) bool {
+	return errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION) ||
+		errors.Is(err, windows.ERROR_ACCESS_DENIED)
 }
 
 // cleanupReplaced removes moved-aside images and staged downloads that are no longer in use; one an old sessions

@@ -43,14 +43,20 @@ func SetBaseForTest(base, run string) (restore func()) {
 // Base is the machine state directory: /var/lib/paperboat, /Library/Application Support/Paperboat,
 // %ProgramData%\Paperboat; in user mode the user's own state home + /paperboat (userBase).
 func Base() string {
+	if baseOverride == "" && localtestroot.Root() == "" && usermode.Enabled() {
+		return userBase(os.Getenv)
+	}
+	return SystemBase()
+}
+
+// SystemBase is where a system install keeps its state, whatever user mode says: an account cannot move it away
+// with PAPERBOAT_USER_MODE (the operator gate looks here).
+func SystemBase() string {
 	if baseOverride != "" {
 		return baseOverride
 	}
 	if root := localtestroot.Root(); root != "" {
 		return filepath.Join(root, "statedir")
-	}
-	if usermode.Enabled() {
-		return userBase(os.Getenv)
 	}
 	return platformBase()
 }

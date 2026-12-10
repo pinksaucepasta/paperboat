@@ -68,7 +68,7 @@ func localServiceAnswer(err error) (commandPreparationFailure, bool) {
 		return preparation, false
 	}
 	switch preparation.step {
-	case prepareMachineNotAdded, prepareSignedInNotAdded, prepareServiceStopped:
+	case prepareMachineNotAdded, prepareSignedInNotAdded, prepareServiceStopped, prepareInstallRunning:
 		return preparation, true
 	}
 	return preparation, false

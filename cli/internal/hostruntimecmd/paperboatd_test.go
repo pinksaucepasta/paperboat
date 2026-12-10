@@ -31,6 +31,7 @@ type fakeHost struct {
 	ready, done chan struct{}
 	once        sync.Once
 	stops       int
+	stopErr     error // Stop's answer (the child still exits)
 	mu          sync.Mutex
 }
 
@@ -45,7 +46,7 @@ func (h *fakeHost) Stop(context.Context) error {
 	h.stops++
 	h.mu.Unlock()
 	h.exit()
-	return nil
+	return h.stopErr
 }
 
 type fakePlatform struct {
@@ -54,6 +55,8 @@ type fakePlatform struct {
 	crash        bool  // every host child exits at once
 	parkErr      error // ParkUserDir's answer
 	repairSSHErr error // RepairManagedSSH's answer
+	hostStopErr  error // every host child's Stop answer
+	ensureErr    error // RunUserDir("ensure")'s answer
 	calls        []string
 	hosts        []*fakeHost
 	starts       []time.Time
@@ -84,6 +87,9 @@ func (p *fakePlatform) StopSessions(context.Context, statedir.Install) error {
 }
 func (p *fakePlatform) RunUserDir(_ context.Context, _ statedir.Install, op string, _ []byte) ([]byte, error) {
 	p.record("userdir " + op)
+	if op == "ensure" {
+		return nil, p.ensureErr
+	}
 	return nil, nil
 }
 func (p *fakePlatform) RestoreUserDir() error { p.record("restore"); return nil }
@@ -94,6 +100,7 @@ func (p *fakePlatform) ParkUserDir() error {
 }
 func (p *fakePlatform) StartHost(_ context.Context, _ statedir.Install, enrollment []byte) (supervisor.HostChild, error) {
 	host := newFakeHost()
+	host.stopErr = p.hostStopErr
 	p.mu.Lock()
 	p.calls = append(p.calls, "start-host")
 	p.hosts = append(p.hosts, host)
@@ -230,6 +237,38 @@ func TestPaperboatdResetOrder(t *testing.T) {
 	}
 	if calls, _, _ := platform.snapshot(); len(calls) < 4 || calls[3] != "userdir wipe --keep-sign-in" {
 		t.Fatalf("reset keeping the sign-in ran %q", calls)
+	}
+}
+
+// A reset whose host child does not stop, or that fails before the wipe, removes nothing and says so (state_kept), so
+// pb reset tells the user their sign-in was kept; one that fails after the wipe never claims that.
+func TestPaperboatdResetKeepsStateWhenItFailsBeforeTheWipe(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		platform *fakePlatform
+		recipe   error
+		kept     bool
+	}{
+		{name: "host child does not stop", platform: &fakePlatform{root: true, hostStopErr: errors.New("still running")}, kept: true},
+		{name: "recipe ENV removal fails", platform: &fakePlatform{root: true}, recipe: errors.New("locked"), kept: true},
+		{name: "re-creating user/ fails after the wipe", platform: &fakePlatform{root: true, ensureErr: errors.New("disk full")}},
+	} {
+		d := testPaperboatd(t, test.platform)
+		d.backoffMin = time.Hour // a crash wait would hang the test
+		if test.recipe != nil {
+			d.removeRecipe = func(context.Context) error { return test.recipe }
+		}
+		stop := supervise(t, d)
+		waitFor(t, "the host child", func() bool { _, hosts, _ := test.platform.snapshot(); return len(hosts) == 1 })
+		err := d.Reset(context.Background(), adminapi.ResetArgs{})
+		stop()
+		calls, _, _ := test.platform.snapshot()
+		if err == nil || errors.Is(err, adminapi.ErrStateKept) != test.kept {
+			t.Fatalf("%s: err %v, want state kept %v", test.name, err, test.kept)
+		}
+		if test.kept && slices.Contains(calls, "userdir wipe") {
+			t.Fatalf("%s: user/ was wiped although the reset failed before the wipe: %q", test.name, calls)
+		}
 	}
 }
 

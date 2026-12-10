@@ -32,7 +32,12 @@ const (
 	CodeBadRequest   = "bad_request"
 	// CodeOwnerUntrusted: the computer's login user has not signed in, so no account's managed-SSH CA sets are trusted.
 	CodeOwnerUntrusted = "ssh_owner_untrusted"
+	// CodeStateKept: the operation failed before it removed anything in user/, so the sign-in and state are as they were.
+	CodeStateKept = "state_kept"
 )
+
+// ErrStateKept is CodeStateKept on both sides of the connection; the answer keeps the failed step's own message.
+var ErrStateKept = errors.New("nothing of this computer's Paperboat sign-in or state was removed")
 
 // ErrOwnerUntrusted is CodeOwnerUntrusted on both sides of the connection.
 var ErrOwnerUntrusted = errors.New("SSH to this Windows machine needs its Paperboat user to sign in there once: " +
@@ -439,6 +444,8 @@ func errorResponse(err error) Response {
 		return Response{Code: CodeTrustPending, Error: ErrTrustPending.Error()}
 	case errors.Is(err, ErrOwnerUntrusted):
 		return Response{Code: CodeOwnerUntrusted, Error: ErrOwnerUntrusted.Error()}
+	case errors.Is(err, ErrStateKept):
+		return Response{Code: CodeStateKept, Error: err.Error()}
 	default:
 		return Response{Code: CodeFailed, Error: err.Error()}
 	}

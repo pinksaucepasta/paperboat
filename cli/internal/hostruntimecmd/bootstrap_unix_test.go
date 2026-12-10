@@ -147,18 +147,22 @@ func structuralHTTPStatus(err error) int {
 func TestRestartEnrolledHostWaitsForHostReady(t *testing.T) {
 	old := adminCall
 	t.Cleanup(func() { adminCall = old })
+	stateRoot := t.TempDir()
 	var ops []string
 	statuses := 0
 	adminCall = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
 		ops = append(ops, string(request.Op))
 		if request.Op == adminapi.OpStatus {
 			statuses++
+			if statuses == 1 {
+				writeServerHeartbeat(t, stateRoot, 1) // the server sees the new host online; it is not ready yet
+			}
 			result, _ := json.Marshal(adminapi.Status{HostReady: statuses == 2})
 			return adminapi.Response{OK: true, Result: result}, nil
 		}
 		return adminapi.Response{OK: true}, nil
 	}
-	if err := restartEnrolledHost(t.Context()); err != nil {
+	if err := restartEnrolledHost(t.Context(), stateRoot); err != nil {
 		t.Fatal(err)
 	}
 	// OpOnline: a new enrollment ends `pb service stop` (S5: a stopped, revoked machine signs in again).
@@ -168,7 +172,7 @@ func TestRestartEnrolledHostWaitsForHostReady(t *testing.T) {
 	adminCall = func(context.Context, adminapi.Request) (adminapi.Response, error) {
 		return adminapi.Response{}, &adminapi.Error{Code: adminapi.CodeFailed, Message: "refused"}
 	}
-	if err := restartEnrolledHost(t.Context()); err == nil || !strings.Contains(err.Error(), "restarting the Paperboat host") {
+	if err := restartEnrolledHost(t.Context(), stateRoot); err == nil || !strings.Contains(err.Error(), "restarting the Paperboat host") {
 		t.Fatalf("refused restart: %v", err)
 	}
 }

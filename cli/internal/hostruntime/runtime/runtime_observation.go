@@ -542,7 +542,7 @@ func (s *runtimeObservationSender) send(ctx context.Context) error {
 	if s.receiptPath == "" {
 		return nil
 	}
-	return writeServerHeartbeatReceipt(s.receiptPath, serverHeartbeatReceipt{Schema: "paperboat.server-heartbeat/v1", WorkerGeneration: s.workerGeneration, ReporterVersion: s.reporterVersion, AcceptedAt: time.Now().UTC()})
+	return writeServerHeartbeatReceipt(s.receiptPath, serverHeartbeatReceipt{Schema: serverHeartbeatSchema, WorkerGeneration: s.workerGeneration, ReporterVersion: s.reporterVersion, AcceptedAt: time.Now().UTC()})
 }
 
 type runtimeObservationFailure struct {
@@ -713,6 +713,8 @@ func (s *runtimeObservationSender) runtimeDiagnostics(observedAt time.Time, envi
 	}
 	return &runtimeDiagnosticsObservation{Capabilities: capabilities, WorkerGeneration: s.workerGeneration, OSBootID: s.osBootID, ConnectorState: state, WorkerServiceScope: s.serviceScope, ObservedAt: observedAt}
 }
+
+const serverHeartbeatSchema = "paperboat.server-heartbeat/v1"
 
 type serverHeartbeatReceipt struct {
 	Schema           string    `json:"schema"`

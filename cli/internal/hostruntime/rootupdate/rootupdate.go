@@ -41,6 +41,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/binarytarget"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/nativesignature"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/releaseeligibility"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -71,9 +72,13 @@ var (
 	ErrUnsupported = errors.New("unavailable: the service does not run as root")
 	ErrNoSource    = errors.New("unavailable: this build has no official release source")
 	ErrInProgress  = errors.New("an update is already in progress")
-	ErrNotRunning  = errors.New("the updater is not running")
-	ErrRolledBack  = errors.New("the update failed its health check and the previous version was restored")
-	ErrNoRestart   = errors.New("unavailable: the service cannot restart itself")
+	// ErrSettingsBusy: a settings save waited settingsWait for an automatic install's swap to finish.
+	ErrSettingsBusy = errors.New("an update is being installed right now; run pb update settings again in a minute")
+	// errWindowClosed: automatic updates were switched off or retimed before the swap; nothing was installed.
+	errWindowClosed = errors.New("automatic updates were switched off or retimed")
+	ErrNotRunning   = errors.New("the updater is not running")
+	ErrRolledBack   = errors.New("the update failed its health check and the previous version was restored")
+	ErrNoRestart    = errors.New("unavailable: the service cannot restart itself")
 	// ErrRestoreFailed: a rollback could not put the previous version back. pending.json is kept and every later
 	// start retries the restore, so the caller must keep serving (log it), never exit on it.
 	ErrRestoreFailed = errors.New("the previous version could not be restored")
@@ -416,9 +421,16 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 		u.record(Outcome{Result: "waiting", From: version, To: release.Version, Error: "waited " + u.deps.BusyLimit.String() + " for an open " + reason + " to end"})
 		return autoupdate.Result{Version: version, Deferred: true}, nil
 	}
-	outcome, err := u.apply(ctx, source, release)
+	if still, err := u.windowStillDue(version); err != nil || !still {
+		return autoupdate.Result{Version: version}, err
+	}
+	// Checked again after the download, under settingsLock through the swap (install).
+	outcome, err := u.apply(ctx, source, release, func() (bool, error) { return u.windowStillDue(version) })
 	if errors.Is(err, ErrInProgress) {
 		return autoupdate.Result{Version: version, Deferred: true}, nil
+	}
+	if errors.Is(err, errWindowClosed) {
+		return autoupdate.Result{Version: version}, nil
 	}
 	if err != nil {
 		return autoupdate.Result{}, err
@@ -449,6 +461,25 @@ func (u *Updater) endWindow(due bool, settings autoupdate.Preferences, version s
 	}
 	u.deps.Log.Info("automatic update window recorded without installing", "local_time", settings.LocalTime, "version", version)
 	return autoupdate.SaveMaintenanceState(updatePath(maintenanceName), settings, u.deps.Now().In(time.Local), false, version)
+}
+
+// windowStillDue reloads the settings after the busy wait (up to BusyLimit): automatic updates switched off or
+// retimed meanwhile (pb update settings) cancel this install, and the window is recorded run without it. Only the
+// automatic path calls it; `pb update` (Now) ignores the setting.
+func (u *Updater) windowStillDue(version string) (bool, error) {
+	settings, err := LoadSettings(u.deps.AutomaticDefault)
+	if err != nil {
+		return false, err
+	}
+	state, err := autoupdate.LoadMaintenanceState(updatePath(maintenanceName))
+	if err != nil {
+		return false, err
+	}
+	if settings.MaintenanceDue(u.deps.Now().In(time.Local), state, version) {
+		return true, nil
+	}
+	u.deps.Log.Info("automatic update cancelled: automatic updates were switched off or retimed while it waited", "enabled", settings.Enabled, "local_time", settings.LocalTime)
+	return false, u.endWindow(true, settings, version)
 }
 
 // waitIdle waits while the host child reports busy, at most BusyLimit. A host child that does not answer is not
@@ -511,7 +542,7 @@ func (u *Updater) Now(ctx context.Context) (json.RawMessage, error) {
 	}
 	u.available.Store(release.Version)
 	pruneBad(release.Version)
-	outcome, err := u.apply(ctx, source, release)
+	outcome, err := u.apply(ctx, source, release, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -532,9 +563,9 @@ type candidate struct{ staged, version, sha256, source string }
 // sourceSupplied marks an update installed from a file the administrator supplied.
 const sourceSupplied = "supplied"
 
-// apply installs a signed release: stage and verify the download, then install.
-func (u *Updater) apply(ctx context.Context, source Source, release Release) (Outcome, error) {
-	return u.install(release.Version, func(binary string) (candidate, error) {
+// apply installs a signed release: stage and verify the download, then install. stillDue is install's.
+func (u *Updater) apply(ctx context.Context, source Source, release Release, stillDue func() (bool, error)) (Outcome, error) {
+	return u.install(ctx, release.Version, stillDue, func(binary string) (candidate, error) {
 		if err := validRelease(release); err != nil {
 			return candidate{}, err
 		}
@@ -566,7 +597,10 @@ func (u *Updater) requireVersion(ctx context.Context, staged, want string) error
 // install is the one install path of every update (automatic, `pb update`, a supplied build): stage via prepare
 // (nothing installed is touched before the candidate is fully verified), keep the previous binary, record pending,
 // replace the installed binary and schedule the restart. to is the version the outcome names until prepare knows it.
-func (u *Updater) install(to string, prepare func(binary string) (candidate, error)) (Outcome, error) {
+// stillDue (automatic updates only; nil for `pb update` and a supplied build) is asked once the candidate is staged,
+// under settingsLock held through the swap: an opt-out saved before it stops the install (errWindowClosed), one
+// saved after waits until the swap is done.
+func (u *Updater) install(ctx context.Context, to string, stillDue func() (bool, error), prepare func(binary string) (candidate, error)) (Outcome, error) {
 	if !u.mu.TryLock() {
 		return Outcome{}, ErrInProgress
 	}
@@ -574,8 +608,13 @@ func (u *Updater) install(to string, prepare func(binary string) (candidate, err
 	// A pending record means this start's confirmation has not finished (or is about to clear a stale one): replacing
 	// pending.json and pb.previous now would be undone by it, leaving the new version with no rollback (P7 review).
 	if _, err := os.Lstat(updatePath(pendingName)); err == nil {
-		return Outcome{}, ErrInProgress
+		return Outcome{}, pendingInProgress()
 	}
+	release, err := u.lockInstall(ctx)
+	if err != nil {
+		return Outcome{}, err // nothing was attempted: the last update's record stays
+	}
+	defer func() { _ = release() }() // a failed close still drops the lock with the descriptor
 	from := u.deps.Version
 	var source, digest string // known once the candidate is staged
 	fail := func(err error) (Outcome, error) {
@@ -606,6 +645,19 @@ func (u *Updater) install(to string, prepare func(binary string) (candidate, err
 	}
 	to, source, digest = next.version, next.source, next.sha256
 	defer os.Remove(next.staged) // a no-op after the swap renamed it
+	if stillDue != nil {
+		if !lockSettings() {
+			return Outcome{}, ErrInProgress // a settings save holds it far past its few file writes: retry next check
+		}
+		defer unlockSettings()
+		still, err := stillDue()
+		if err != nil {
+			return Outcome{}, err
+		}
+		if !still {
+			return Outcome{}, errWindowClosed
+		}
+	}
 	previousDigest, previousLength, err := savePrevious(binary)
 	if err != nil {
 		return fail(fmt.Errorf("keeping the previous version: %w", err))
@@ -614,12 +666,12 @@ func (u *Updater) install(to string, prepare func(binary string) (candidate, err
 	if err := writeJSON(pendingName, pending); err != nil {
 		return fail(err)
 	}
-	if err := swapStaged(next.staged, binary, from); err != nil {
+	if err := swapStaged(ctx, next.staged, binary, from); err != nil {
 		err = fmt.Errorf("replacing %s: %w", binary, err)
 		if !binaryIntact(binary) {
 			// Windows: both moves failed and the path is empty. Put the kept previous version back; if even that
 			// fails, keep pending.json so the record of what happened survives (P7 review).
-			if restoreErr := installBinary(PreviousBinary(), binary, previousLength, previousDigest, to); restoreErr != nil {
+			if restoreErr := installBinary(context.WithoutCancel(ctx), PreviousBinary(), binary, previousLength, previousDigest, to); restoreErr != nil {
 				return fail(errors.Join(err, ErrRestoreFailed, restoreErr))
 			}
 		}
@@ -632,6 +684,32 @@ func (u *Updater) install(to string, prepare func(binary string) (candidate, err
 	u.deps.Log.Info("update installed; restarting", "from", from, "to", to)
 	u.restartSoon()
 	return outcome, nil
+}
+
+// pendingInProgress is ErrInProgress for an unconfirmed update: it names the version that is finishing, so `pb update`
+// at once says what to wait for instead of a bare refusal (smoke 11-26: removed machine .8 to .9).
+func pendingInProgress() error {
+	pending, err := readPending()
+	if err != nil || pending == nil {
+		return ErrInProgress
+	}
+	return fmt.Errorf("%w: version %s is installed and being verified; run `pb update status` to follow it, and `pb update` again once it has finished", ErrInProgress, pending.To)
+}
+
+// installLockWait bounds the wait for a pb install or uninstall holding the install lock: one root install step
+// (hostruntimecmd runServiceCommand bounds it at 10 min).
+var installLockWait = 10 * time.Minute
+
+// lockInstall takes the install lock that pb install and pb uninstall hold, so they never replace pb, its record or
+// its service while this update does. A holder is waited for, at most installLockWait, saying once what it waits for.
+func (u *Updater) lockInstall(ctx context.Context) (func() error, error) {
+	if release, err := installlock.Try(); !errors.Is(err, installlock.ErrBusy) {
+		return release, err
+	}
+	u.deps.Log.Info("waiting for another Paperboat install or uninstall that is finishing", "at_most", installLockWait)
+	ctx, cancel := context.WithTimeout(ctx, installLockWait)
+	defer cancel()
+	return installlock.Wait(ctx)
 }
 
 // swapStaged is swapIn; tests replace it to fail half-way.
@@ -876,22 +954,33 @@ func (u *Updater) waitStable(ctx context.Context, ready func(context.Context) bo
 // rollback restores pb.previous. A release is marked bad first, so a crash at any later step never retries it. A
 // supplied build is not: bad.json only gates the automatic updater, which never installs supplied bytes, and an
 // unreleased label marked bad would block the real release of that version.
+//
+// It never waits for the install lock: a pb install holding it waits for this very start to report ready. Held, pb
+// install or uninstall is replacing pb right now and supersedes the update; pending.json stays for the next start.
 func (u *Updater) rollback(ctx context.Context, binary string, pending Pending, reason string) error {
+	release, err := installlock.Try()
+	if err != nil {
+		u.deps.Log.Warn("update failed; the previous version is restored at the next start", "to", pending.To, "reason", reason, "error", err)
+		return err
+	}
+	defer func() { _ = release() }() // a failed close still drops the lock with the descriptor
+
+	output := failedVersionOutput(ctx) // read before this rollback's own log lines join it
 	u.deps.Log.Warn("update failed; restoring the previous version", "from", pending.From, "to", pending.To, "reason", reason)
 	if pending.Source != sourceSupplied {
 		if err := markBad(pending.To); err != nil {
 			u.deps.Log.Warn("failed version not recorded", "version", pending.To, "error", err)
 		}
 	}
-	if err := installBinary(PreviousBinary(), binary, pending.PreviousLength, pending.PreviousSHA256, pending.To); err != nil {
+	if err := installBinary(ctx, PreviousBinary(), binary, pending.PreviousLength, pending.PreviousSHA256, pending.To); err != nil {
 		// Keep pending: the next start tries again (Starts keeps growing, so it rolls back at once).
-		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: reason + "; " + ErrRestoreFailed.Error() + ": " + err.Error()})
+		u.record(Outcome{Result: "failed", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: reason + "; " + ErrRestoreFailed.Error() + ": " + err.Error(), Output: output})
 		return errors.Join(ErrRestoreFailed, err)
 	}
 	if err := removeState(pendingName); err != nil {
 		u.deps.Log.Warn("pending update record not removed", "error", err)
 	}
-	u.record(Outcome{Result: "rolled_back", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: reason})
+	u.record(Outcome{Result: "rolled_back", From: pending.From, To: pending.To, Source: pending.Source, SHA256: pending.SHA256, Error: reason, Output: output})
 	if u.deps.Restart == nil {
 		return errors.Join(ErrRolledBack, ErrNoRestart)
 	}
@@ -950,14 +1039,28 @@ func LoadSettings(automaticDefault bool) (autoupdate.Preferences, error) {
 	return autoupdate.LoadPreferences(updatePath(settingsName), automaticDefault)
 }
 
-// SaveSettings writes root/update/settings.json and anchors the maintenance window to it. Callers are paperboatd's
-// admin handlers only.
-func SaveSettings(settings autoupdate.Preferences) error {
+// UpdateSettings is the one writer of root/update/settings.json (paperboatd's OpUpdateSettings): it loads the
+// settings (automaticDefault when the file is missing), lets change edit them and saves the result, all under
+// settingsLock, so concurrent changes (pb update settings --auto and --time) both land and an automatic install's
+// recheck and swap never interleave with one. A change error is returned as is and nothing is saved. The saved
+// settings anchor the maintenance window.
+func UpdateSettings(automaticDefault bool, change func(*autoupdate.Preferences) error) error {
+	if !lockSettings() {
+		return fmt.Errorf("saving the update settings: %w", ErrSettingsBusy)
+	}
+	defer unlockSettings()
 	if err := ensureStateDir(statedir.UpdateDir()); err != nil {
 		return err
 	}
 	path := updatePath(settingsName)
 	previous, previousErr := autoupdate.LoadPreferences(path, false) // missing: off, so the first save anchors
+	settings, err := LoadSettings(automaticDefault)
+	if err != nil {
+		return err
+	}
+	if err := change(&settings); err != nil {
+		return err
+	}
 	if err := autoupdate.SavePreferences(path, settings); err != nil {
 		return err
 	}
@@ -968,6 +1071,27 @@ func SaveSettings(settings autoupdate.Preferences) error {
 	}
 	return nil
 }
+
+// settingsLock orders a settings save against the end of an automatic install (recheck, then swap): the opt-out is
+// either seen by the recheck or saved after the swap. Held for file writes only, never across the download.
+var settingsLock = make(chan struct{}, 1)
+
+// settingsWait bounds every wait for settingsLock, so a settings save never hangs (a var for tests). Well under
+// pb update settings' 30 s request timeout (cli/cmd/pb/update_settings.go), so the user sees ErrSettingsBusy.
+var settingsWait = 10 * time.Second
+
+func lockSettings() bool {
+	timer := time.NewTimer(settingsWait)
+	defer timer.Stop()
+	select {
+	case settingsLock <- struct{}{}:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+func unlockSettings() { <-settingsLock }
 
 // anchorWindow records the window the running version was last kept through when automatic updates are switched on
 // or retimed, or when no record for this version exists, so the next window is the first one due (the time pb update

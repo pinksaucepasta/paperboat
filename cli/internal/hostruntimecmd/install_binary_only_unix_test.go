@@ -13,7 +13,10 @@ import (
 // pb install on a machine without systemd copies the pb and changes nothing else (main 15fc66e584
 // TestInstallBinaryOnlyCopiesThePbAndNothingElse).
 func TestInstallBinaryOnlyCopiesThePbAndNothingElse(t *testing.T) {
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir()) // macOS TempDir is under /var, a link to /private/var
+	if err != nil {
+		t.Fatal(err)
+	}
 	source := filepath.Join(root, "downloaded")
 	if err := os.WriteFile(source, []byte("pb-binary"), 0o700); err != nil {
 		t.Fatal(err)

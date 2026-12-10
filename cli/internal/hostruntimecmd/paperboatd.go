@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
@@ -353,9 +354,10 @@ func (d *paperboatd) RestartHost(ctx context.Context) error {
 
 // Reset stops both children, has the login user empty user/ and re-create its tree (paperboatd never deletes by
 // path inside user/, AMENDMENT 1 B8; nothing of the old machine stays, P-10), then starts them again. root/ and the
-// install record stay.
+// install record stay. A failure before the wipe starts is adminapi.ErrStateKept: the caller may say nothing was lost.
 func (d *paperboatd) Reset(ctx context.Context, args adminapi.ResetArgs) error {
-	return d.hold(ctx, func() error {
+	wiping := false
+	err := d.hold(ctx, func() error {
 		record := d.current()
 		if err := d.platform.StopSessions(ctx, record); err != nil {
 			fmt.Fprintln(d.stderr, "paperboatd: stopping the sessions child:", err)
@@ -372,6 +374,7 @@ func (d *paperboatd) Reset(ctx context.Context, args adminapi.ResetArgs) error {
 		if args.KeepSignIn {
 			op = "wipe --keep-sign-in"
 		}
+		wiping = true
 		if _, err := d.platform.RunUserDir(ctx, record, op, nil); err != nil {
 			return fmt.Errorf("clearing this computer's Paperboat state failed: %w", err)
 		}
@@ -380,6 +383,10 @@ func (d *paperboatd) Reset(ctx context.Context, args adminapi.ResetArgs) error {
 		}
 		return d.platform.StartSessions(ctx, record)
 	})
+	if err != nil && !wiping {
+		return fmt.Errorf("%w; %w", err, adminapi.ErrStateKept)
+	}
+	return err
 }
 
 // Repair re-creates the directories (root side by fd, user side as the login user), restarts the host child and then
@@ -567,20 +574,18 @@ func (d *paperboatd) UpdateSettings(ctx context.Context, args adminapi.UpdateSet
 	if !d.platform.Root() {
 		return errUnavailableUserMode
 	}
-	settings, err := rootupdate.LoadSettings(d.automaticDefault)
-	if err != nil {
-		return err
-	}
-	if args.Enabled != nil {
-		settings.Enabled = *args.Enabled
-	}
-	if args.LocalTime != "" {
-		settings.LocalTime = args.LocalTime
-	}
-	if err := settings.Validate(); err != nil {
-		return paperboatdRefusal(err.Error())
-	}
-	return rootupdate.SaveSettings(settings)
+	return rootupdate.UpdateSettings(d.automaticDefault, func(settings *autoupdate.Preferences) error {
+		if args.Enabled != nil {
+			settings.Enabled = *args.Enabled
+		}
+		if args.LocalTime != "" {
+			settings.LocalTime = args.LocalTime
+		}
+		if err := settings.Validate(); err != nil {
+			return paperboatdRefusal(err.Error())
+		}
+		return nil
+	})
 }
 
 var _ adminapi.Supervisor = (*paperboatd)(nil)

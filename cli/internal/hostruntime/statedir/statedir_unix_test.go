@@ -435,3 +435,16 @@ func TestInstalledAsNonRootChecksRootDir(t *testing.T) {
 		t.Fatalf("after install: installed=%t err=%v", installed, err)
 	}
 }
+
+// Mutation: SystemBase following user mode lets PAPERBOAT_USER_MODE=1 hide a system install from the operator gate.
+func TestSystemBaseIgnoresUserMode(t *testing.T) {
+	t.Setenv("PAPERBOAT_TEST_LOCAL_ROOT", "")
+	t.Setenv(usermode.Env, "1")
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if got := SystemBase(); got != platformBase() {
+		t.Fatalf("SystemBase() = %q in user mode, want %q", got, platformBase())
+	}
+	if os.Geteuid() != 0 && Base() == platformBase() {
+		t.Fatal("Base() ignored user mode") // root never runs in user mode
+	}
+}

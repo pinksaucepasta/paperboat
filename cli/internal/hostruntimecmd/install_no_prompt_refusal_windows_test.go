@@ -6,43 +6,38 @@ import (
 	"context"
 	"errors"
 	"io"
-	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// A standard user in a session that cannot show the UAC prompt (SSH, a scheduled task) is refused at once with what
-// to do, instead of a re-run through UAC that waits for an answer nobody can give. Pairing takes the same path.
-func TestInstallWithoutAnApprovalPromptRefusesWithTheAuthoredMessage(t *testing.T) {
+// An unelevated pb install or pb pair asks for administrator rights only through adminclient's escalation, which
+// refuses at once where no approval prompt can appear (TestInstallWithoutAnApprovalPromptRefusesWithTheAuthoredMessage
+// in adminclient), and installs nothing itself.
+func TestWindowsInstallAndPairEscalateThroughAdminclient(t *testing.T) {
 	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
-	elevated, prompt, requireAdmin, readInstall := windowsProcessElevated, windowsPromptAvailable, windowsRequireAdmin, windowsReadInstall
+	elevated, requireAdmin, readInstall, installService := windowsProcessElevated, windowsRequireAdmin, windowsReadInstall, windowsInstallService
 	t.Cleanup(func() {
-		windowsProcessElevated, windowsPromptAvailable, windowsRequireAdmin, windowsReadInstall = elevated, prompt, requireAdmin, readInstall
+		windowsProcessElevated, windowsRequireAdmin, windowsReadInstall, windowsInstallService = elevated, requireAdmin, readInstall, installService
 	})
 	windowsProcessElevated = func() bool { return false }
-	windowsPromptAvailable = func() bool { return false }
 	windowsReadInstall = func() (statedir.Install, error) { return statedir.Install{}, statedir.ErrNotInstalled }
-	windowsRequireAdmin = func(context.Context) error {
-		t.Fatal("asked for a UAC prompt that cannot appear")
+	windowsInstallService = func(context.Context, hostinstall.InstallRequest) error {
+		t.Fatal("installed without administrator rights")
 		return nil
 	}
+	refused := errors.New("refused by adminclient")
+	asked := 0
+	windowsRequireAdmin = func(context.Context) error { asked++; return refused }
 	executable, source, err := installsource.Current()
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, installErr := InstallRunningBinary(t.Context(), executable, source, "")
 	pairErr := runWindowsPairInstall(t.Context(), windowsPairRequest{ServerURL: "https://api.example.test", Token: "pbe_token"}, io.Discard, io.Discard)
-	for command, err := range map[string]error{"`pb install`": installErr, "`pb pair`": pairErr} {
-		var failure *CommandFailure
-		if err == nil || !errors.As(err, &failure) {
-			t.Fatalf("%s: want an authored refusal, got %v", command, err)
-		}
-		for _, phrase := range []string{"administrator", command} {
-			if !strings.Contains(failure.Error(), phrase) {
-				t.Fatalf("refusal %q lacks %q", failure.Error(), phrase)
-			}
-		}
+	if !errors.Is(installErr, refused) || !errors.Is(pairErr, refused) || asked != 2 {
+		t.Fatalf("install=%v pair=%v escalations=%d", installErr, pairErr, asked)
 	}
 }

@@ -32,16 +32,22 @@ var ErrUpdateNotReady = errors.New("the new version did not become ready")
 
 // InstallRecordUnreadableError is an uninstall refused before it changed anything: the install record exists but
 // could not be read or trusted, and it names the login user whose processes and home files uninstall must clean up.
+// Fix is the one shell command that clears the cause (its paths quoted); it removes the record unless KeepsRecord.
 type InstallRecordUnreadableError struct {
-	Path string
-	Err  error  // not unwrapped: the step is reading, and the remedy is this error's own text
-	sudo string // "sudo " outside user mode, for the commands in the remedy
+	Path        string
+	Err         error // not unwrapped: the step is reading, and the remedy is Fix
+	Fix         string
+	KeepsRecord bool   // Fix repairs the record's folder in place
+	sudo        string // "sudo " outside user mode
 }
 
 func (e *InstallRecordUnreadableError) Error() string {
-	return fmt.Sprintf("the install record %s cannot be read (%v), so uninstall removed nothing. If this machine's "+
-		"Paperboat no longer works, remove the record with `%srm -f %s` and run `%spb uninstall` again; files "+
-		"Paperboat made in the login user's home then stay", e.Path, e.Err, e.sudo, e.Path, e.sudo)
+	text := fmt.Sprintf("the install record %s cannot be read (%v), so uninstall removed nothing. To uninstall, run "+
+		"`%s`, then `%spb uninstall` again", e.Path, e.Err, e.Fix, e.sudo)
+	if !e.KeepsRecord {
+		text += "; files Paperboat made in the login user's home then stay"
+	}
+	return text
 }
 
 // UpdateNotReadyError is ErrUpdateNotReady with the step that failed, as the privileged step reported it

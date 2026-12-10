@@ -32,7 +32,7 @@ func TestBundleKeepsTheAutomaticUpdatePreferenceOfWhatItReplaces(t *testing.T) {
 				h := setup(t, oldVersion)
 				h.deps.AutomaticDefault = !on
 				saved := autoupdate.Preferences{Schema: autoupdate.PreferencesSchema, Enabled: on, LocalTime: "03:30"}
-				if err := SaveSettings(saved); err != nil {
+				if err := saveSettings(saved); err != nil {
 					t.Fatal(err)
 				}
 				if err := install(t, h); err != nil {

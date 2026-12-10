@@ -24,6 +24,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
@@ -33,6 +34,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/dnsfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	filetransfer "github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
@@ -45,6 +47,9 @@ import (
 )
 
 func main() {
+	if err := enforceOperatorGate(os.Args[1:]); err != nil {
+		os.Exit(reportLoginUserFailure(os.Args[1:], err, os.Stdout, os.Stderr))
+	}
 	// A root CLI continues as the login user before anything reads or writes state (profiles, DNS file, diagnostics,
 	// config), so `sudo pb X` is `pb X`. Admin commands stay root.
 	if err := becomeLoginUserUnlessAdmin(os.Args[1:]); err != nil {
@@ -948,6 +953,10 @@ func capturesSetupFailure(kind commandFailureKind, operation string, owner error
 		return false
 	}
 	if failure, ok := owner.(*hostruntimecmd.CommandFailure); ok && hostruntimecmd.SudoRefused(failure) {
+		return false
+	}
+	// The service not running, or the command needing another account: the refusal says what to do (GO-46).
+	if refusal, ok := owner.(*adminclient.Refusal); ok && (errors.Is(refusal, adminapi.ErrUnavailable) || errors.Is(refusal, adminapi.ErrRoleRequired)) {
 		return false
 	}
 	return setupOperation(operation)

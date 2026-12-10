@@ -420,7 +420,7 @@ func TestNoPendingIsNoop(t *testing.T) {
 func automaticReady(t *testing.T, version string) {
 	t.Helper()
 	settings := autoupdate.DefaultPreferences(true)
-	if err := SaveSettings(settings); err != nil {
+	if err := saveSettings(settings); err != nil {
 		t.Fatal(err)
 	}
 	if err := autoupdate.SaveMaintenanceState(updatePath(maintenanceName), settings, time.Now(), true, version); err != nil {
@@ -510,7 +510,7 @@ func TestAutomaticDefersWhenNotEligibleOrSignedOut(t *testing.T) {
 
 func TestAutomaticOffOnlyChecks(t *testing.T) {
 	h := setup(t, oldVersion)
-	if err := SaveSettings(autoupdate.DefaultPreferences(false)); err != nil {
+	if err := saveSettings(autoupdate.DefaultPreferences(false)); err != nil {
 		t.Fatal(err)
 	}
 	updater := New(h.deps)
@@ -543,7 +543,7 @@ func TestAutomaticOfflineWindowInstallsOnceOnline(t *testing.T) {
 		h.source.err = offline
 		if retimed {
 			now = day(7, 16)
-			if err := SaveSettings(window); err != nil {
+			if err := saveSettings(window); err != nil {
 				t.Fatal(err)
 			}
 		} else {
@@ -570,7 +570,7 @@ func TestAutomaticOfflineWindowInstallsOnceOnline(t *testing.T) {
 	h.deps.Now = func() time.Time { return now }
 	updater := New(h.deps)
 	current.Store(updater)
-	if err := SaveSettings(autoupdate.Preferences{Schema: autoupdate.PreferencesSchema, Enabled: true, LocalTime: "09:00"}); err != nil {
+	if err := saveSettings(autoupdate.Preferences{Schema: autoupdate.PreferencesSchema, Enabled: true, LocalTime: "09:00"}); err != nil {
 		t.Fatal(err)
 	}
 	now = day(10, 1)

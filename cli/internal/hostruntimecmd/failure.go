@@ -11,6 +11,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
 
 // CommandFailure carries only package-authored public prose; diagnostic causes remain inspectable.
@@ -66,6 +68,18 @@ func runtimeFailure(message string, causes ...error) error {
 		}
 	}
 	return &CommandFailure{message: message, causes: retained}
+}
+
+// installFailure is a failed install step's error. Another install holding the lock, and an unfinished restore, say
+// so and what to do, instead of the step's message (which would send the user to approve administrator access).
+func installFailure(message string, causes ...error) error {
+	switch joined := errors.Join(causes...); {
+	case errors.Is(joined, installlock.ErrBusy):
+		message = installlock.ErrBusy.Error()
+	case errors.Is(joined, service.ErrLifecycleRollbackIncomplete):
+		message = rollbackIncompleteMessage
+	}
+	return runtimeFailure(message, causes...)
 }
 
 func runtimeContextFailure(ctx context.Context) error {

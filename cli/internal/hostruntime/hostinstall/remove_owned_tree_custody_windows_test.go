@@ -6,9 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
-	"golang.org/x/sys/windows"
 )
 
 // Restored from main 15fc66e584 (purge_shared_native_windows_test.go) onto the one-service Uninstall, which removes
@@ -17,21 +14,8 @@ import (
 
 // A tree another account owns is not Paperboat's to remove: it is refused and left as it is.
 func TestRemoveOwnedTreeRefusesARootAnotherAccountOwns(t *testing.T) {
-	root := t.TempDir() // owned by the unelevated account running the test
-	handle, err := openWindowsDirectoryNoFollow(root, windows.READ_CONTROL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	descriptor, err := windows.GetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
-	windows.CloseHandle(handle)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if owner, err := descriptor.Owner(); err != nil {
-		t.Fatal(err)
-	} else if statedir.TrustedWindowsOwner(owner) {
-		t.Skip("needs the unelevated pass: an elevated token's folders are owned by Administrators")
-	}
+	root := filepath.Join(t.TempDir(), "root")
+	makeForeignOwnedTreeRoot(t, root) // owned by BUILTIN\Users, which no pass trusts
 	file := filepath.Join(root, "kept.txt")
 	if err := os.WriteFile(file, []byte("kept"), 0o600); err != nil {
 		t.Fatal(err)
@@ -54,10 +38,12 @@ func TestRemoveOwnedTreeLeavesLinkedFilesOutsideTheTree(t *testing.T) {
 	requireElevatedForOwnedTree(t) // the owner check, and creating a symbolic link
 	base := longPathTempDir(t)
 	outside, root := filepath.Join(base, "outside"), filepath.Join(base, "root")
-	for _, dir := range []string{outside, filepath.Join(root, "logs")} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.MkdirAll(outside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	makeAdministratorsOwnedTreeRoot(t, root)
+	if err := os.MkdirAll(filepath.Join(root, "logs"), 0o700); err != nil {
+		t.Fatal(err)
 	}
 	hardTarget, symTarget := filepath.Join(outside, "hard.txt"), filepath.Join(outside, "sym.txt")
 	for _, path := range []string{hardTarget, symTarget} {

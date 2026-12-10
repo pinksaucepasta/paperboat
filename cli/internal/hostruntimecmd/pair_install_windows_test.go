@@ -43,6 +43,7 @@ func TestWindowsPairInstallsOnlyTheAccountTheAdministratorConfirmed(t *testing.T
 	}
 	windowsInstallService = func(_ context.Context, request hostinstall.InstallRequest) error {
 		steps = append(steps, "install "+request.EnrollmentCredential+" "+request.OwnerAccountID+" "+request.OwnerEmail)
+		writeServerHeartbeat(t, statedir.RuntimeDir(), 1) // the new host's first hostd goes online at once
 		return nil
 	}
 	windowsLoadIdentity = func(string, time.Time) (enrollment.RuntimeIdentity, error) {

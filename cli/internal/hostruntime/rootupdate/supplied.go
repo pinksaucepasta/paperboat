@@ -55,7 +55,7 @@ func (u *Updater) ApplySupplied(ctx context.Context, path string, force bool) (j
 	if err := ensureStateDir(statedir.UpdateDir()); err != nil {
 		return nil, err
 	}
-	outcome, err := u.install("", func(binary string) (candidate, error) {
+	outcome, err := u.install(ctx, "", nil, func(binary string) (candidate, error) {
 		if strings.EqualFold(filepath.Ext(path), bundleExtension) {
 			return u.stageBundle(ctx, path, force, filepath.Dir(binary))
 		}
@@ -110,7 +110,7 @@ func (u *Updater) verifySupplied(ctx context.Context, staged, digest string, for
 	}
 	// Only two release versions have an order; a build label (dev-ab12cd3) is only compared for equality.
 	if !force && (version == u.deps.Version || validVersion(version) && validVersion(u.deps.Version) && compareVersion(version, u.deps.Version) <= 0) {
-		return "", fmt.Errorf("%w: it is %s and %s runs", ErrNotNewer, version, u.deps.Version)
+		return "", fmt.Errorf("%w: it is %s and %s runs; add --force to install it anyway", ErrNotNewer, version, u.deps.Version)
 	}
 	return version, nil
 }

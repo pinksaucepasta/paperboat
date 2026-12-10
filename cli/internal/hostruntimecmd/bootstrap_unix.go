@@ -240,7 +240,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	// paperboatd's host child started before this enrollment existed: it starts again on the enrolled state.
 	connecting := newPairStep(stderr, "Connecting to Paperboat...")
 	connecting.spin()
-	err = restartEnrolledHost(ctx)
+	err = restartEnrolledHost(ctx, *stateRoot)
 	connecting.end(err == nil)
 	if err != nil {
 		return &installationStageError{Stage: "daemon_readiness", Cause: err}
@@ -271,26 +271,46 @@ func installForPairing(ctx context.Context, serverURL string) error {
 	return err
 }
 
-// restartEnrolledHost has paperboatd restart its host child, go online, and waits until the host is ready (its work
-// socket listens). A new enrollment ends the owner's `pb service stop`: a stopped machine that was revoked comes back
-// through `pb login`, and its host child must run to serve the new enrollment.
-func restartEnrolledHost(ctx context.Context) error {
+// restartEnrolledHost has paperboatd restart its host child and go online, and waits until the host is ready (its
+// work socket listens) and the server accepted the new host's first runtime observation, which marks the machine
+// online there: a pair that says done shows the machine online in the console at once. A new enrollment ends the
+// owner's `pb service stop`: a stopped machine that was revoked comes back through `pb login`, and its host child
+// must run to serve the new enrollment.
+func restartEnrolledHost(ctx context.Context, stateRoot string) error {
 	ctx, cancel := context.WithTimeout(ctx, daemonBindWindow)
 	defer cancel()
 	if _, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpRestartHost}); err != nil {
 		return runtimeFailure("restarting the Paperboat host on the new enrollment failed; run `pb doctor`", err)
 	}
+	// The old host child has ended: only a receipt from a newer hostd shows the new host online.
+	// shortcut: should the new host's hostd start before this read (ms of process start vs one file read), pair times
+	// out instead of passing early; read the generation inside paperboatd's restart if that is ever seen.
+	generation, err := hostruntime.WorkerGeneration(stateRoot)
+	if err != nil {
+		return runtimeFailure("reading this machine's host generation failed; run `pb doctor`", err)
+	}
 	if _, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpOnline}); err != nil {
 		return runtimeFailure("bringing this machine online on the new enrollment failed; run `pb service start`", err)
 	}
+	hostReady := false // kept across polls: a status call cut by the deadline must not forget a ready host
 	for {
 		response, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpStatus})
 		var status adminapi.Status
-		if err == nil && json.Unmarshal(response.Result, &status) == nil && status.HostReady {
-			return nil
+		if err == nil {
+			err = json.Unmarshal(response.Result, &status)
+		}
+		hostReady = hostReady || err == nil && status.HostReady
+		if hostReady {
+			var online bool
+			if online, err = hostruntime.ServerHeartbeatAfter(stateRoot, generation); err == nil && online {
+				return nil
+			}
 		}
 		select {
 		case <-ctx.Done():
+			if hostReady {
+				return runtimeFailure("the Paperboat server has not seen this machine online after enrollment; check its network and run `pb doctor`", err, ctx.Err())
+			}
 			return runtimeFailure("the Paperboat host did not become ready after enrollment; run `pb doctor`", err, ctx.Err())
 		case <-time.After(250 * time.Millisecond):
 		}

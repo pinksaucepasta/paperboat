@@ -295,6 +295,18 @@ func TestChangesRunOneAtATimeButReadsDoNotWait(t *testing.T) {
 	}
 }
 
+// A reset that failed before the wipe reaches pb reset as ErrStateKept with the failed step's own words, so the user is
+// told their sign-in was kept only when it was.
+func TestStateKeptCrossesTheConnectionWithItsStep(t *testing.T) {
+	err := responseError(errorResponse(fmt.Errorf("stopping the host child failed: busy; %w", ErrStateKept)))
+	if !errors.Is(err, ErrStateKept) || !strings.Contains(err.Error(), "stopping the host child failed") {
+		t.Fatalf("got %v", err)
+	}
+	if err := responseError(errorResponse(errors.New("starting the sessions child failed"))); errors.Is(err, ErrStateKept) {
+		t.Fatalf("a failure after the wipe crossed as state kept: %v", err)
+	}
+}
+
 // paperboatd's "no owner bound" answer reaches the host child as ErrOwnerUntrusted, so it can tell the user what to run.
 func TestOwnerUntrustedCrossesTheConnection(t *testing.T) {
 	if err := responseError(errorResponse(fmt.Errorf("managed SSH: %w", ErrOwnerUntrusted))); !errors.Is(err, ErrOwnerUntrusted) {

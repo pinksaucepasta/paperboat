@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -273,7 +274,7 @@ func serviceFailureExitCode(err error) int {
 	if runtimeCausesOnly(err, hostinstall.ErrLegacyCarrierRunning) {
 		return LegacyCarrierRunningExitCode
 	}
-	if err == hostdproto.ErrMaintenanceBusy {
+	if err == hostdproto.ErrMaintenanceBusy || err == installlock.ErrBusy {
 		return MaintenanceBusyExitCode
 	}
 	if err == hostinstall.ErrUpdateVerificationFailed {

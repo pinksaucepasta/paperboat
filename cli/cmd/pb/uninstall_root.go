@@ -35,8 +35,9 @@ func uninstallGuardFirst(ctx context.Context, purge, uninstall func(context.Cont
 	return uninstall(ctx)
 }
 
-// guardPurgeFailure is a failed machine guard purge. The report names the guard's failing step (machine_guard_<step>,
-// from the guard's PurgeStep) and never its text; the user sees the cause.
+// guardPurgeFailure is a failed machine guard purge: its state was kept for the retry and nothing else was removed
+// (purgeIncompleteDetail says so). The report names the guard's failing step (machine_guard_<step>, from the guard's
+// PurgeStep; machine_guard when it names none) and never its text; the user sees the cause.
 type guardPurgeFailure struct{ cause error }
 
 func (e guardPurgeFailure) Error() string {

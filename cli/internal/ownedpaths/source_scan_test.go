@@ -11,11 +11,10 @@ import (
 
 // The packages that write into the host runtime's state root (--state-root), and the expressions they name it by.
 var stateRootWriters = map[string]*regexp.Regexp{
-	"../hostruntime/enrollment":      regexp.MustCompile(`^((\w+\.)*[sS]tateRoot|root|b\.root)$`),
-	"../hostruntime/identity":        regexp.MustCompile(`^(\w+\.)*StateRoot$`),
-	"../hostruntime/bootstrap":       regexp.MustCompile(`^stateRoot$`),
-	"../hostruntime/candidateoutput": regexp.MustCompile(`^stateRoot$`),
-	"../hostruntime/runtime":         regexp.MustCompile(`^((\w+\.)*StateRoot|s\.stateRoot|s\.config\.stateRoot)$`),
+	"../hostruntime/enrollment": regexp.MustCompile(`^((\w+\.)*[sS]tateRoot|root|b\.root)$`),
+	"../hostruntime/identity":   regexp.MustCompile(`^(\w+\.)*StateRoot$`),
+	"../hostruntime/bootstrap":  regexp.MustCompile(`^stateRoot$`),
+	"../hostruntime/runtime":    regexp.MustCompile(`^((\w+\.)*StateRoot|s\.stateRoot|s\.config\.stateRoot)$`),
 }
 
 var (

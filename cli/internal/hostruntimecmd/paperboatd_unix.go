@@ -700,6 +700,9 @@ func RunDaemon(ctx context.Context, options PaperboatdOptions, stdout, stderr io
 	root := os.Geteuid() == 0
 	if !root {
 		// User mode: this process is the login user; statedir resolves under its own state home.
+		if err := checkUserStateBases(os.Getenv); err != nil {
+			return fail(err)
+		}
 		if err := os.Setenv(usermode.Env, "1"); err != nil {
 			return fail(err)
 		}

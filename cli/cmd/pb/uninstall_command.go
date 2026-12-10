@@ -264,8 +264,6 @@ func uninstallStepLabel(name string) string {
 		verb = "Stopping"
 	case "resolve":
 		verb = "Resolving"
-	case "discard":
-		verb = "Discarding"
 	default:
 		if verb != "" {
 			verb = strings.ToUpper(verb[:1]) + verb[1:]

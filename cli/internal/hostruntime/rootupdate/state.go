@@ -56,6 +56,8 @@ type Outcome struct {
 	To     string    `json:"to,omitempty"`
 	At     time.Time `json:"at"`
 	Error  string    `json:"error,omitempty"`
+	// Output is a rolled-back version's last output lines, redacted (candidateTail): why it failed.
+	Output string `json:"output,omitempty"`
 	// Source is "supplied" for a build installed with `pb update --from` (empty for a release); SHA256 is the new
 	// binary's digest. The supplied file's path is never recorded: status is readable by every local account.
 	Source string `json:"source,omitempty"`
