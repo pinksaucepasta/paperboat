@@ -34,7 +34,7 @@ func TestUndecodableInventoryIsUnobtainable(t *testing.T) {
 
 func TestSharedStateWithoutInventoryIsUnobtainable(t *testing.T) {
 	root := t.TempDir()
-	_, err := PrepareSharedState(context.Background(), Config{Platform: "windows", InstallRoot: filepath.Join(root, "OpenSSH"), StateRoot: filepath.Join(root, "state"), ApprovedVersion: ApprovedVersion, ExpectedPublisher: "Microsoft", Port: 38222, Runner: noPackageClientRunner{}})
+	_, err := Setup(context.Background(), Config{Platform: "windows", InstallRoot: filepath.Join(root, "OpenSSH"), StateRoot: filepath.Join(root, "state"), ApprovedVersion: ApprovedVersion, ExpectedPublisher: "Microsoft", Port: 38222, Runner: noPackageClientRunner{}})
 	if !Unobtainable(err) {
 		t.Fatalf("shared state error = %v, want unobtainable", err)
 	}
