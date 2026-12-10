@@ -83,6 +83,18 @@ func TestHandshakeTimeoutBoundsASilentFirstFlight(t *testing.T) {
 	if !errors.As(err, &idle) || time.Since(started) > 700*time.Millisecond {
 		t.Fatalf("the short handshake timeout was not honoured: type=%T elapsed=%s", err, time.Since(started))
 	}
+	// A retry's longer wait is honoured too: no 1 s cap (P-15: a loaded peer answered 1.35 s late).
+	// The failed dial closed its socket: this one needs a fresh one.
+	retryUDP, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.HandshakeTimeout = 2 * time.Second
+	started = time.Now()
+	_, err = peerquic.DialPacket(t.Context(), &restartPacketSocket{retryUDP, serverUDP.LocalAddr()}, clientTLS, config)
+	if took := time.Since(started); !errors.As(err, &idle) || took < 1800*time.Millisecond || took > 3*time.Second {
+		t.Fatalf("the longer handshake timeout was not honoured: type=%T elapsed=%s", err, took)
+	}
 	config.HandshakeTimeout = -time.Second
 	if _, err := peerquic.DialPacket(t.Context(), &restartPacketSocket{clientUDP, serverUDP.LocalAddr()}, clientTLS, config); err == nil {
 		t.Fatal("a negative handshake timeout was accepted")

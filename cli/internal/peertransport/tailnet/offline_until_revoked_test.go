@@ -191,17 +191,19 @@ func TestRestartWithoutPaperboatRestoresTheLastVerifiedPeers(t *testing.T) {
 }
 
 // A control plane that blackholes the request (no refusal, no answer) held the first command after a restart for the
-// whole request timeout (10 s, then the open limit failed it); with a verified configuration on disk the restart waits
-// registerBeforeRestore and restores.
+// whole request timeout (10 s, then the open limit failed it); with an expired verified configuration on disk the
+// restart waits registerBeforeRestore and keeps it (a configuration within its lifetime is used without asking).
 func TestRestartAgainstABlackholedPaperboatRestoresWithinTheRegisterBudget(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	cfg.Self.Role, cfg.Self.MachineID, cfg.Self.MachineGeneration = "machine", cfg.Self.EndpointID, 1
 	a.options.Self = cfg.Self
 	cfg.Peers[0].Scopes = []NetworkScope{{ResourceKind: "machine_network", ResourceID: "network_pair", ResourceGeneration: 1, Capability: "connect", Direction: "dial", Port: 443, ExpiresAt: 0}}
+	cfg.ExpiresAt = time.Now().Unix() + 2 // expired by the restart, so Paperboat is asked first
 	if err := a.Apply(t.Context(), networkToken(t, signer, cfg)); err != nil {
 		t.Fatal(err)
 	}
 	_ = a.Close()
+	time.Sleep(time.Until(time.Unix(cfg.ExpiresAt, 0)) + 50*time.Millisecond)
 	next, err := NewAuthority(AuthorityOptions{Store: a.options.Store, Issuer: a.options.Issuer, Self: cfg.Self, Keys: unreachableKeys{}})
 	if err != nil {
 		t.Fatal(err)

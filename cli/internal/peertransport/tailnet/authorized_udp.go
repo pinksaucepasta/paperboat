@@ -502,6 +502,19 @@ func (a *Authority) ResetPeerPath(client *UDPClient) {
 	}
 }
 
+// RestartUnansweredHandshake keeps client and its peer through a failed dial and only restarts a WireGuard handshake
+// the peer has not answered (mesh.Server.RestartUnansweredHandshake), so the next attempt reuses the session and path.
+func (a *Authority) RestartUnansweredHandshake(client *UDPClient) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, lease := range a.clients {
+		if lease.client == client && a.clientEngine != nil {
+			a.clientEngine.RestartUnansweredHandshake(lease.node)
+			return
+		}
+	}
+}
+
 // Static typed reasons preserve authority classification without private values.
 type authorityClosedError struct{}
 
