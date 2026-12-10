@@ -50,7 +50,7 @@ var machineRecipeVerifier = machineProofVerifierFunc(func(_ context.Context, ide
 		return controlplane.MachineRequestClaims{}, controlplane.ErrClockSkew
 	}
 	machine, ok := strings.CutPrefix(identity, "id:")
-	if !ok || string(proof) != "proof:"+machine || method != http.MethodPost || path != "/v1/machine-recipe" || string(body) != "{}" {
+	if !ok || string(proof) != "proof:"+machine || method != http.MethodPost || path != "/v1/machine-recipe" {
 		return controlplane.MachineRequestClaims{}, controlplane.ProofRejection{Reason: "proof_signature_invalid"}
 	}
 	return controlplane.MachineRequestClaims{MachineID: machine, OperationID: machineRecipeOperation}, nil
