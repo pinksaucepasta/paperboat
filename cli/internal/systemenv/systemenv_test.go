@@ -1,6 +1,7 @@
 package systemenv
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
@@ -104,14 +105,17 @@ type fakeManager struct {
 	unset []string
 }
 
-func (m *fakeManager) Set(values map[string]string) error {
+func (m *fakeManager) Set(_ context.Context, values map[string]string) error {
 	m.set = map[string]string{}
 	for k, v := range values {
 		m.set[k] = v
 	}
 	return nil
 }
-func (m *fakeManager) Unset(names []string) error { m.unset = append(m.unset, names...); return nil }
+func (m *fakeManager) Unset(_ context.Context, names []string) error {
+	m.unset = append(m.unset, names...)
+	return nil
+}
 
 func read(t *testing.T, path string) string {
 	t.Helper()

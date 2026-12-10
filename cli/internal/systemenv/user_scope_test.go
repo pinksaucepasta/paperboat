@@ -3,6 +3,7 @@
 package systemenv
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -144,9 +145,12 @@ type foreignManager struct {
 	set     map[string]string
 }
 
-func (m *foreignManager) Set(values map[string]string) error { m.set = values; return nil }
-func (m *foreignManager) Unset([]string) error               { return nil }
-func (m *foreignManager) Foreign(name string) bool           { return m.foreign[name] }
+func (m *foreignManager) Set(_ context.Context, values map[string]string) error {
+	m.set = values
+	return nil
+}
+func (m *foreignManager) Unset(context.Context, []string) error { return nil }
+func (m *foreignManager) Foreign(name string) bool              { return m.foreign[name] }
 
 // A name someone else already set in the machine environment (Windows' own, an administrator's) is
 // never taken over, so a later removal cannot delete it; a name an earlier install set stays ours.

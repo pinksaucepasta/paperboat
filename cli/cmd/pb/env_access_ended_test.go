@@ -76,8 +76,12 @@ func loggedInForEnvRun(t *testing.T, rt *envTestRuntime) {
 
 type failingManager struct{}
 
-func (failingManager) Set(map[string]string) error { return errors.New("service manager refused") }
-func (failingManager) Unset([]string) error        { return errors.New("service manager refused") }
+func (failingManager) Set(context.Context, map[string]string) error {
+	return errors.New("service manager refused")
+}
+func (failingManager) Unset(context.Context, []string) error {
+	return errors.New("service manager refused")
+}
 
 // `pb env run` on a recipe machine through the real client and runtime answer (P-21): Paperboat's final refusal
 // (403 forbidden, 404 not_found_or_forbidden, invalid_grant, a 401 the renewal could not fix; or the recipe's own

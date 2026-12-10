@@ -17,22 +17,44 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/filelock"
 )
 
-// lockWait bounds how long a change waits for another Paperboat process changing the same ENV (the
-// daemon's refresh, `pb env run`'s decline, an uninstall); a variable so tests can wait less.
-var lockWait = 30 * time.Second
+// holdBudget bounds everything one change does at the service manager while it holds the lock (every
+// Unset and Set call together); commandCap bounds one manager command; lockSlack is what a waiter gets on
+// top. All variables so tests can use small ones.
+var (
+	holdBudget = 45 * time.Second
+	commandCap = 10 * time.Second
+	lockSlack  = 15 * time.Second
+)
+
+// lockWait is how long a change waits for another Paperboat process changing the same ENV (the daemon's
+// refresh, `pb env run`'s decline, an uninstall). Derived from holdBudget, so a waiter always outlasts a
+// holder that stays within its budget and the two cannot drift apart.
+func lockWait() time.Duration { return holdBudget + lockSlack }
 
 var errBusy = errors.New("another Paperboat process is changing the machine ENV; try again")
 
+// errManagerSlow is a service manager that did not answer within the change's budget (or one command's
+// cap). The record is written before the manager is called, so running the change again repeats the work.
+var errManagerSlow = errors.New("the service manager did not answer in time; run the command again")
+
+// budgetSpent is errManagerSlow once ctx (the change's budget) is over, nil before.
+func budgetSpent(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return errManagerSlow
+	}
+	return nil
+}
+
 // locked runs change holding the cross-process lock of this scope's record, so the files, the record
 // and the service manager change as one step. The kernel drops the lock if the holder dies.
-func (e Env) locked(change func() ([]string, error)) (changed []string, err error) {
+func (e Env) locked(change func(ctx context.Context) ([]string, error)) (changed []string, err error) {
 	path := e.lockPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("lock the machine ENV: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), lockWait)
-	defer cancel()
-	release, lockErr := filelock.Lock(ctx, path)
+	waitCtx, stopWaiting := context.WithTimeout(context.Background(), lockWait())
+	defer stopWaiting()
+	release, lockErr := filelock.Lock(waitCtx, path)
 	if errors.Is(lockErr, context.DeadlineExceeded) {
 		return nil, errBusy
 	}
@@ -44,16 +66,20 @@ func (e Env) locked(change func() ([]string, error)) (changed []string, err erro
 			err = errors.Join(err, fmt.Errorf("unlock the machine ENV: %w", releaseErr))
 		}
 	}()
-	return change()
+	// The budget starts once the lock is held: no manager call outlives it, so no holder outlasts a waiter.
+	budget, cancel := context.WithTimeout(context.Background(), holdBudget)
+	defer cancel()
+	return change(budget)
 }
 
 // Manager hands values to the OS service manager for services started from now on: systemd
 // set-environment (with the drop-in for boots), launchctl setenv (re-applied at boot by the daemon),
 // or the Windows machine environment plus WM_SETTINGCHANGE. Running services keep their environment
-// until they restart; nothing is restarted.
+// until they restart; nothing is restarted. Both calls stop with errManagerSlow when ctx, the change's
+// budget, ends.
 type Manager interface {
-	Set(values map[string]string) error
-	Unset(names []string) error
+	Set(ctx context.Context, values map[string]string) error
+	Unset(ctx context.Context, names []string) error
 }
 
 // foreignChecker is a Manager that can tell a name someone else set (the Windows machine environment:
@@ -69,10 +95,10 @@ func (e Env) lockPath() string { return e.RecordPath() + ".lock" }
 // set that values no longer has are unset everywhere. Safe to run again: unchanged files are not
 // rewritten.
 func (e Env) Install(values map[string]string, manager Manager) ([]string, error) {
-	return e.locked(func() ([]string, error) { return e.install(values, manager) })
+	return e.locked(func(ctx context.Context) ([]string, error) { return e.install(ctx, values, manager) })
 }
 
-func (e Env) install(values map[string]string, manager Manager) ([]string, error) {
+func (e Env) install(ctx context.Context, values map[string]string, manager Manager) ([]string, error) {
 	values = e.filter(values)
 	previous, _ := e.ownRecord()
 	var foreign []string
@@ -127,11 +153,11 @@ func (e Env) install(values map[string]string, manager Manager) ([]string, error
 		}
 		sort.Strings(removed)
 		if len(removed) > 0 {
-			if err := manager.Unset(removed); err != nil {
+			if err := manager.Unset(ctx, removed); err != nil {
 				failures = append(failures, fmt.Errorf("unset removed names in the service manager: %w", err))
 			}
 		}
-		if err := manager.Set(values); err != nil {
+		if err := manager.Set(ctx, values); err != nil {
 			failures = append(failures, fmt.Errorf("set the values in the service manager: %w", err))
 		}
 	}
@@ -144,7 +170,7 @@ func (e Env) install(values map[string]string, manager Manager) ([]string, error
 // Remove takes the ENV out of every file, the service manager and the record; it reports the files it
 // changed.
 func (e Env) Remove(manager Manager) ([]string, error) {
-	return e.locked(func() ([]string, error) { return e.remove(manager, nil) })
+	return e.locked(func(ctx context.Context) ([]string, error) { return e.remove(ctx, manager, nil) })
 }
 
 // Uninstall removes everything like Remove and then the lock file itself (after releasing it: Windows
@@ -169,12 +195,12 @@ func (e Env) Decline(manager Manager) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return e.locked(func() ([]string, error) { return e.remove(manager, body) })
+	return e.locked(func(ctx context.Context) ([]string, error) { return e.remove(ctx, manager, body) })
 }
 
 // remove takes the ENV out of every file and the service manager, then deletes the record or, with
 // record set, replaces it.
-func (e Env) remove(manager Manager, record []byte) ([]string, error) {
+func (e Env) remove(ctx context.Context, manager Manager, record []byte) ([]string, error) {
 	previous, _ := e.ownRecord()
 	paths := []string{}
 	owned := map[string]bool{}
@@ -199,7 +225,7 @@ func (e Env) remove(manager Manager, record []byte) ([]string, error) {
 		}
 	}
 	if manager != nil && len(previous.Values) > 0 {
-		if err := manager.Unset(sortedNames(previous.Values)); err != nil {
+		if err := manager.Unset(ctx, sortedNames(previous.Values)); err != nil {
 			failures = append(failures, fmt.Errorf("unset the values in the service manager: %w", err))
 		}
 	}

@@ -3,7 +3,9 @@
 package systemenv
 
 import (
+	"context"
 	"errors"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -44,7 +46,10 @@ func (m machineEnvironment) Foreign(name string) bool {
 
 func admin() bool { return windows.GetCurrentProcessToken().IsElevated() }
 
-func (m machineEnvironment) Set(values map[string]string) error {
+func (m machineEnvironment) Set(ctx context.Context, values map[string]string) error {
+	if err := budgetSpent(ctx); err != nil {
+		return err
+	}
 	key, err := registry.OpenKey(m.root, m.path, registry.SET_VALUE|registry.QUERY_VALUE)
 	if err != nil {
 		return err
@@ -52,16 +57,23 @@ func (m machineEnvironment) Set(values map[string]string) error {
 	defer key.Close()
 	var failures []error
 	for _, name := range sortedNames(values) {
+		if err := budgetSpent(ctx); err != nil {
+			failures = append(failures, err)
+			break
+		}
 		if old, _, err := key.GetStringValue(name); err == nil && old == values[name] {
 			continue
 		}
 		failures = append(failures, key.SetStringValue(name, values[name]))
 	}
-	broadcastEnvironmentChange()
+	broadcastEnvironmentChange(ctx)
 	return errors.Join(failures...)
 }
 
-func (m machineEnvironment) Unset(names []string) error {
+func (m machineEnvironment) Unset(ctx context.Context, names []string) error {
+	if err := budgetSpent(ctx); err != nil {
+		return err
+	}
 	key, err := registry.OpenKey(m.root, m.path, registry.SET_VALUE)
 	if err != nil {
 		return err
@@ -69,23 +81,35 @@ func (m machineEnvironment) Unset(names []string) error {
 	defer key.Close()
 	var failures []error
 	for _, name := range names {
+		if err := budgetSpent(ctx); err != nil {
+			failures = append(failures, err)
+			break
+		}
 		if err := key.DeleteValue(name); err != nil && !errors.Is(err, registry.ErrNotExist) && !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
 			failures = append(failures, err)
 		}
 	}
-	broadcastEnvironmentChange()
+	broadcastEnvironmentChange(ctx)
 	return errors.Join(failures...)
 }
 
 var sendMessageTimeout = windows.NewLazySystemDLL("user32.dll").NewProc("SendMessageTimeoutW")
 
-// broadcastEnvironmentChange tells running programs (Explorer) to reread the environment.
-func broadcastEnvironmentChange() {
+// broadcastEnvironmentChange tells running programs (Explorer) to reread the environment, waiting at most
+// 5 s and never past the change's budget (skipped when it is spent).
+func broadcastEnvironmentChange(ctx context.Context) {
+	wait := 5 * time.Second
+	if deadline, ok := ctx.Deadline(); ok {
+		wait = min(wait, time.Until(deadline))
+	}
+	if wait <= 0 {
+		return
+	}
 	const hwndBroadcast, wmSettingChange, smtoAbortIfHung = 0xffff, 0x001A, 0x0002
 	text, err := windows.UTF16PtrFromString("Environment")
 	if err != nil {
 		return
 	}
 	var result uintptr
-	_, _, _ = sendMessageTimeout.Call(hwndBroadcast, wmSettingChange, 0, uintptr(unsafe.Pointer(text)), smtoAbortIfHung, 5000, uintptr(unsafe.Pointer(&result)))
+	_, _, _ = sendMessageTimeout.Call(hwndBroadcast, wmSettingChange, 0, uintptr(unsafe.Pointer(text)), smtoAbortIfHung, uintptr(wait.Milliseconds()+1), uintptr(unsafe.Pointer(&result)))
 }
