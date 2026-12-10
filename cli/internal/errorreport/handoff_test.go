@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ type exporter struct {
 	mu      sync.Mutex
 	bodies  []string
 	headers []http.Header
+	done    []string      // bodies whose request was answered, as opposed to arrived
 	block   chan struct{} // when set, every request waits for it to be closed
 }
 
@@ -38,10 +40,19 @@ func newExporter(t *testing.T, delay time.Duration, block chan struct{}) *export
 		if e.block != nil {
 			<-e.block
 		}
+		e.mu.Lock()
+		e.done = append(e.done, string(data))
+		e.mu.Unlock()
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	t.Cleanup(e.Server.Close)
 	return e
+}
+
+func (e *exporter) completed() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]string(nil), e.done...)
 }
 
 func (e *exporter) received() []string {
@@ -304,4 +315,86 @@ func TestFlushPostsWhatTheProcessHolds(t *testing.T) {
 	processReports(r)
 	r.Flush(context.Background())
 	requireSignals(t, exporter.received())
+}
+
+// A refused hand-off queues nothing: the sender posts the whole batch itself, so a partly queued one went out twice.
+func TestAcceptHandoffRefusalQueuesNothing(t *testing.T) {
+	block := make(chan struct{})
+	var release sync.Once
+	stuck := newExporter(t, 0, block)
+	t.Cleanup(func() { release.Do(func() { close(block) }) })
+	good := handedEnvelopes(t, stuck)[:1] // made for this backend's DSN, or the daemon refuses them all
+	batch := [][]byte{good[0], good[0], good[0]}
+	daemon := productionReporter(stuck)
+	daemon.handoffWindow, daemon.handoffCount = time.Now(), -1000 // the per-minute limit is not what this test is about
+	accepted, refused := 0, 0
+	for i := 0; i < 12 && refused == 0; i++ {
+		if err := daemon.AcceptHandoff(batch); err == nil {
+			accepted += len(batch)
+		} else {
+			refused++
+		}
+	}
+	if refused == 0 || accepted < handoffQueue-3 {
+		t.Fatalf("accepted=%d refused=%d: the queue did not fill by accepting batches", accepted, refused)
+	}
+	release.Do(func() { close(block) })
+	daemon.Flush(context.Background())
+	if got := len(stuck.completed()); got != accepted {
+		t.Fatalf("%d envelopes accepted, %d posted: the refused batch left some queued", accepted, got)
+	}
+}
+
+// 204 means Flush waits for the envelope: nothing accepted is dropped by a daemon that is shutting down.
+func TestAcceptHandoffConcurrentWithFlushLosesNothing(t *testing.T) {
+	exporter := newExporter(t, 5*time.Millisecond, nil)
+	good := handedEnvelopes(t, exporter)[:1]
+	daemon := productionReporter(exporter)
+	daemon.handoffWindow, daemon.handoffCount = time.Now(), -1000
+	var accepted atomic.Int64
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 200; j++ {
+				if daemon.AcceptHandoff(good) == nil {
+					accepted.Add(1)
+				}
+				time.Sleep(time.Millisecond)
+			}
+		}()
+	}
+	time.Sleep(20 * time.Millisecond)
+	daemon.Flush(context.Background())
+	got, sent := accepted.Load(), len(exporter.completed())
+	if got == 0 || int64(sent) != got {
+		t.Fatalf("%d envelopes accepted before Flush returned, %d posted", got, sent)
+	}
+	wg.Wait()
+	if err := daemon.AcceptHandoff(good); !errors.Is(err, ErrHandoffRefused) {
+		t.Fatalf("a flushed daemon accepted a hand-off: %v", err)
+	}
+	if after := accepted.Load(); after != got {
+		t.Fatalf("%d envelopes accepted after Flush returned", after-got)
+	}
+}
+
+// A release the 3 s timer starts during the exit flush is part of the flush: exit waits for its POSTs.
+func TestExitWaitsForAReleaseStartedDuringTheFlush(t *testing.T) {
+	for name, flush := range map[string]func(*Reporter){
+		"hand-off failed": func(r *Reporter) {
+			r.FlushHandingOff(context.Background(), func(context.Context, [][]byte) error { return errors.New("no daemon") })
+		},
+		"plain flush": func(r *Reporter) { r.Flush(context.Background()) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			exporter := newExporter(t, 300*time.Millisecond, nil)
+			r := processReporter(exporter)
+			r.hold.after = time.Millisecond
+			processReports(r)
+			flush(r)
+			requireSignals(t, exporter.completed())
+		})
+	}
 }

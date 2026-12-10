@@ -185,3 +185,22 @@ func TestHandOffRouteRejectsInvalidAndUnauthorizedRequests(t *testing.T) {
 		t.Fatal("the sink received a hand-off from an unauthorized peer")
 	}
 }
+
+// The route's body limit follows the envelope limit: a hand-off of the most the client may send is accepted.
+func TestHandOffOfTheLargestAllowedSizeIsAccepted(t *testing.T) {
+	service := &handoffServiceFake{}
+	client, err := NewClient(handoffServer(t, service, allowAll), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelopes := make([][]byte, errorreport.MaxHandoffEnvelopes)
+	for i := range envelopes {
+		envelopes[i] = bytes.Repeat([]byte{0xff}, errorreport.MaxHandoffBytes/errorreport.MaxHandoffEnvelopes)
+	}
+	if err := client.HandOffReports(t.Context(), envelopes); err != nil {
+		t.Fatal(err)
+	}
+	if calls, got := service.accepted(); calls != 1 || len(got) != len(envelopes) {
+		t.Fatalf("calls=%d envelopes=%d", calls, len(got))
+	}
+}

@@ -154,10 +154,14 @@ func (r *Reporter) FlushHandingOff(ctx context.Context, handOff func(context.Con
 		return
 	}
 	r.flushHolding(ctx)
-	held := r.hold.take(true)
-	if len(held) == 0 {
-		return
+	if held := r.hold.take(true); len(held) > 0 {
+		r.handOffOrSend(ctx, held, handOff)
 	}
+	r.hold.wait(ctx) // a release the timer started during the flush is part of what exit waits for
+}
+
+// handOffOrSend gives held to the daemon, or posts it here when there is none or it did not take them. It ends a take.
+func (r *Reporter) handOffOrSend(ctx context.Context, held []heldRequest, handOff func(context.Context, [][]byte) error) {
 	if handOff != nil {
 		bodies := make([][]byte, len(held))
 		for i, item := range held {
@@ -196,24 +200,23 @@ func (r *Reporter) AcceptHandoff(envelopes [][]byte) error {
 			return ErrHandoffRefused
 		}
 	}
+	// One lock covers the checks and the enqueue: a 204 means every envelope is queued and Flush will wait for it
+	// (forwardClosed), and a refusal queued none, so the sender's own post never duplicates one.
 	r.mu.Lock()
-	allowed := admitMinute(&r.handoffWindow, &r.handoffCount, handoffPerMinute, time.Now())
-	r.mu.Unlock()
-	if !allowed {
+	defer r.mu.Unlock()
+	if r.forwardClosed || !admitMinute(&r.handoffWindow, &r.handoffCount, handoffPerMinute, time.Now()) {
 		return ErrHandoffRefused
 	}
 	r.forward.once.Do(func() {
 		r.forward.queue = make(chan []byte, handoffQueue)
 		go r.forwardLoop(dsn)
 	})
+	if cap(r.forward.queue)-len(r.forward.queue) < len(envelopes) {
+		return ErrHandoffRefused
+	}
 	for _, envelope := range envelopes {
 		r.forward.pending.Add(1)
-		select {
-		case r.forward.queue <- envelope:
-		default:
-			r.forward.pending.Done()
-			return ErrHandoffRefused // the earlier ones of this call still go out; the sender sends all again
-		}
+		r.forward.queue <- envelope // never blocks: this is the only sender, under r.mu, and there is room
 	}
 	return nil
 }

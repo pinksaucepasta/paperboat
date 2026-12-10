@@ -13,8 +13,6 @@ const (
 	DiagnosticSnapshotSchemaV1 = "paperboat.diagnostics/v1"
 	BugreportMarkerSchemaV1    = "paperboat.bugreport-marker/v1"
 	ReportingHandoffSchemaV1   = "paperboat.reporting-handoff/v1"
-	// maxHandoffRequestBytes is the JSON body of a hand-off: the envelopes' base64, not above 128 KiB of bytes.
-	maxHandoffRequestBytes = 256 << 10
 	// ReportingHandoffTimeout is the whole hand-off, dial included (the client's own timeout is the dial).
 	ReportingHandoffTimeout = 250 * time.Millisecond
 )
@@ -52,6 +50,10 @@ func (m BugreportMarker) Validate() error {
 	}
 	return nil
 }
+
+// maxHandoffRequestBytes is the JSON body of a hand-off: the envelopes' base64 plus the frame.
+// (base64 of n bytes is (n+2)/3*4, base64.StdEncoding.EncodedLen as a constant).
+const maxHandoffRequestBytes = (errorreport.MaxHandoffBytes+2)/3*4 + 4<<10
 
 // ReportingHandoff is what a short-lived CLI process gives the daemon at exit: the error-reporting envelopes it would
 // have posted itself (POST /v1/reporting-handoff), so the process does not wait for the network.
