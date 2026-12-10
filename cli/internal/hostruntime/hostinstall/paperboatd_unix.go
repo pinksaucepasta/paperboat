@@ -63,9 +63,10 @@ const MaxServiceRequest = 16 << 10
 
 // DecodeServiceRequest reads and validates one bounded request.
 func DecodeServiceRequest(r io.Reader) (ServiceRequest, error) {
+	// Causes are kept typed but never formatted: a reader's or parser's text may hold the request's bytes.
 	data, err := io.ReadAll(io.LimitReader(r, MaxServiceRequest+1))
 	if err != nil {
-		return ServiceRequest{}, err
+		return ServiceRequest{}, hostInstallFailure("reading the installation request failed", ErrInvalidRequest, err)
 	}
 	if len(data) > MaxServiceRequest {
 		return ServiceRequest{}, fmt.Errorf("%w: request larger than %d bytes", ErrInvalidRequest, MaxServiceRequest)
@@ -74,9 +75,10 @@ func DecodeServiceRequest(r io.Reader) (ServiceRequest, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&request); err != nil {
-		return ServiceRequest{}, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
+		return ServiceRequest{}, hostInstallFailure("decoding the installation request failed", ErrInvalidRequest, err)
 	}
-	if decoder.More() {
+	// Only whitespace may follow: More() reports a stray "}" or "]" as the end of input.
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
 		return ServiceRequest{}, fmt.Errorf("%w: more than one request", ErrInvalidRequest)
 	}
 	return request, request.validate()
