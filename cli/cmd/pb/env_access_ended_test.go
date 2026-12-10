@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/spf13/cobra"
 )
@@ -41,7 +42,9 @@ func controlRefusal(status int, code string) error {
 }
 
 // loggedInForEnvRun signs the test in (account usr_1, Personal workspace) and, unless rt is nil, starts a runtime
-// the real client finds through its owner-only descriptor and control token.
+// the real client finds through its owner-only descriptor and control token. Both go in the machine state
+// machineEnvTestEnv moved (statedir), where root and a login user read them: root reads no PAPERBOAT_CONFIG or
+// PAPERBOAT_RUNTIME_STATE_ROOT.
 func loggedInForEnvRun(t *testing.T, rt *envTestRuntime) {
 	t.Helper()
 	path, store := browserLoginFixture(t, "https://api.example.test")
@@ -49,8 +52,8 @@ func loggedInForEnvRun(t *testing.T, rt *envTestRuntime) {
 		t.Fatal(err)
 	}
 	t.Setenv("PAPERBOAT_WORKSPACE", "personal")
-	stateRoot := testRuntimeRoot(t, t.TempDir())
-	// The machine's config where root and a login user both read it: root reads no PAPERBOAT_CONFIG.
+	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", "")
+	stateRoot := statedir.RuntimeDir()
 	t.Setenv("PAPERBOAT_CONFIG", "")
 	machineConfig, err := config.DefaultPath()
 	if err != nil {
@@ -149,13 +152,13 @@ func TestEnvRunFallsBackToTheRecipeCopyOnlyUntilPaperboatsFinalAnswer(t *testing
 		{name: "container root without a login", noLogin: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			env := machineEnvTestEnv(t)
 			if tc.noLogin {
 				home := t.TempDir()
 				t.Setenv("PAPERBOAT_CONFIG", filepath.Join(home, "config.json"))
 			} else {
 				loggedInForEnvRun(t, tc.runtime)
 			}
-			env := machineEnvTestEnv(t)
 			noServiceManager(t)
 			switch tc.scope {
 			case readOnly:
@@ -279,8 +282,8 @@ func TestEnvRunOfflineAsksTheRecipeOnce(t *testing.T) {
 		{name: "re-check waits its own budget", runtime: &envTestRuntime{failure: &envinject.DeliveryError{Cause: envinject.ErrNotReady}}, fetch: func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }, calls: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			loggedInForEnvRun(t, tc.runtime)
 			env := machineEnvTestEnv(t)
+			loggedInForEnvRun(t, tc.runtime)
 			noServiceManager(t)
 			if _, err := env.Install(map[string]string{"API_KEY": "recipe"}, nil); err != nil {
 				t.Fatal(err)
