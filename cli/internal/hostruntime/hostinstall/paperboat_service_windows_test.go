@@ -16,6 +16,7 @@ import (
 	"unsafe"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowstest"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc/mgr"
 )
@@ -279,7 +280,7 @@ func TestInstallRequestRefusesBadEnrollment(t *testing.T) {
 // owned by one of them (or this test's own unelevated account), and a folder another account made is refused.
 func TestEnsureWindowsDirectoryOwner(t *testing.T) {
 	dir := t.TempDir() + `\bin`
-	if err := ensureWindowsDirectoryDACL(dir, windowsBinaryDACL); err != nil {
+	if err := ensureWindowsDirectoryDACL(dir, statedir.WindowsBinaryDACL); err != nil {
 		t.Fatal(err)
 	}
 	handle, err := openWindowsDirectoryNoFollow(dir, windows.READ_CONTROL)
@@ -290,7 +291,7 @@ func TestEnsureWindowsDirectoryOwner(t *testing.T) {
 	if err := requireTrustedOwner(handle, dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := ensureWindowsDirectoryDACL(dir, windowsBinaryDACL); err != nil {
+	if err := ensureWindowsDirectoryDACL(dir, statedir.WindowsBinaryDACL); err != nil {
 		t.Fatalf("second prepare of an owned folder: %v", err)
 	}
 }
@@ -305,7 +306,7 @@ func TestInstalledBinaryAdmitsEveryLocalUserToReadAndRun(t *testing.T) {
 		t.Skip("elevated Windows runner required")
 	}
 	dir := t.TempDir() + `\bin`
-	if err := ensureWindowsDirectoryDACL(dir, windowsBinaryDACL); err != nil {
+	if err := ensureWindowsDirectoryDACL(dir, statedir.WindowsBinaryDACL); err != nil {
 		t.Fatal(err)
 	}
 	source := t.TempDir() + `\source.exe`
@@ -320,31 +321,7 @@ func TestInstalledBinaryAdmitsEveryLocalUserToReadAndRun(t *testing.T) {
 	if err := commitWindowsBinary(staged, target); err != nil {
 		t.Fatal(err)
 	}
-	descriptor, err := windows.GetNamedSecurityInfo(target, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dacl, _, err := descriptor.DACL()
-	if err != nil || dacl == nil {
-		t.Fatalf("pb.exe has no DACL: %v", err)
-	}
-	var users uint32
-	for i := uint32(0); i < uint32(dacl.AceCount); i++ {
-		var ace *windows.ACCESS_ALLOWED_ACE
-		if err := windows.GetAce(dacl, i, &ace); err != nil {
-			t.Fatal(err)
-		}
-		if sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart)); ace.Header.AceType == windows.ACCESS_ALLOWED_ACE_TYPE && sid.IsWellKnown(windows.WinBuiltinUsersSid) {
-			users |= uint32(ace.Mask)
-		}
-	}
-	const (
-		readRun = windows.FILE_READ_DATA | windows.FILE_EXECUTE | windows.FILE_READ_ATTRIBUTES | windows.FILE_READ_EA | windows.SYNCHRONIZE
-		write   = windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA | windows.FILE_WRITE_EA | windows.FILE_WRITE_ATTRIBUTES | windows.DELETE | windows.WRITE_DAC | windows.WRITE_OWNER
-	)
-	if users&readRun != readRun || users&write != 0 {
-		t.Fatalf("Users' rights on the installed pb.exe = %#x, want read and run without write", users)
-	}
+	windowstest.RequireUsersReadRunNoWrite(t, target)
 }
 
 // pinTestFile pins a file that is not the running image, as pinExecutable does after its identity check.
