@@ -40,12 +40,9 @@ const (
 	commandRejectTermsNotAccepted
 	commandRejectDaemonAccount
 	commandRejectInspector
-	commandRejectInsufficientSpace
-	commandRejectUpdateNotReady
 	commandRejectApproval
 	commandRejectUpdateSource
 	commandRejectCustomUpdate
-	commandRejectDaemonDegraded
 	commandRejectAdministrator
 	commandRejectUpdatePlatform
 	commandRejectHostLocalSendNoSession
@@ -109,11 +106,6 @@ func (e commandRejection) Error() string {
 		if errors.As(e.cause, &mismatch) {
 			return mismatch.Error()
 		}
-	case commandRejectDaemonDegraded:
-		var degraded *daemoncmd.DaemonDegraded
-		if errors.As(e.cause, &degraded) {
-			return degraded.Error()
-		}
 	case commandRejectAdministrator:
 		var needed *localdaemon.AdministratorRequiredError
 		if errors.As(e.cause, &needed) {
@@ -143,14 +135,6 @@ func (e commandRejection) Error() string {
 		return hostinstall.ErrLegacyCarrierRunning.Error()
 	case commandRejectUpdateVerification:
 		return "The official update could not be verified; the installed version is unchanged. Download a fresh official update bundle and retry. Force cannot bypass verification."
-	case commandRejectUpdateNotReady:
-		step := ""
-		if e.detail != "" {
-			step = " (failed step: " + e.detail + ")"
-		}
-		return "The new version did not become ready" + step + ", so the previous version was restored and nothing was changed. Run `pb doctor` for details, then try again."
-	case commandRejectInsufficientSpace:
-		return "There is not enough free disk space to stage the update. Free space on the disk that holds the Paperboat installation (often /usr/local or the system disk), then run the command again. Nothing was changed."
 	case commandRejectActivationPending:
 		return "An approved signed update owns installation recovery. Wait for its update service to finish, then retry; run pb doctor if this continues."
 	case commandRejectUpdateSource:
@@ -256,15 +240,6 @@ func rejectAdministratorRequired(err error) error {
 	var needed *localdaemon.AdministratorRequiredError
 	if errors.As(err, &needed) {
 		return commandRejection{reason: commandRejectAdministrator, cause: err}
-	}
-	return err
-}
-
-// rejectDaemonDegraded presents a service command that ended on a running but degraded daemon.
-func rejectDaemonDegraded(err error) error {
-	var degraded *daemoncmd.DaemonDegraded
-	if errors.As(err, &degraded) {
-		return commandRejection{reason: commandRejectDaemonDegraded, cause: err}
 	}
 	return err
 }

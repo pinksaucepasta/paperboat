@@ -1,14 +1,5 @@
 package updated
 
-import (
-	"errors"
-	"strings"
-)
-
-var ErrInstallationPending = errors.New("complete Paperboat enrollment before managing updates")
-
-var ErrCustomInstallation = errors.New("The installed Paperboat is a custom build, which cannot use official updates. To switch, run `pb update --force` (it may interrupt running work) or install an official bundle with `pb update --from <file.pb-update>`.")
-
 const maxControlErrorMessage = 2048
 
 // ControlError is a bounded diagnostic returned by the local managed updater.
@@ -93,24 +84,8 @@ func (e *ControlError) DiagnosticStatus() int {
 	return 0
 }
 
-// activationPendingMessage is ErrActivationPending's text (the variable is Unix-only; the client builds everywhere).
+// activationPendingMessage is the updater's activation_pending refusal text.
 const activationPendingMessage = "verified update activation is owned by the persistent recovery helper"
-
-func boundedControlErrorMessage(err error) string {
-	if err == nil {
-		return ""
-	}
-	message := strings.Map(func(character rune) rune {
-		if character == '\x00' || character == '\r' || character == '\n' || character < 0x20 && character != '\t' {
-			return ' '
-		}
-		return character
-	}, err.Error())
-	if len(message) > maxControlErrorMessage {
-		message = message[:maxControlErrorMessage]
-	}
-	return message
-}
 
 func validControlErrorMessage(message string) bool {
 	if len(message) > maxControlErrorMessage {

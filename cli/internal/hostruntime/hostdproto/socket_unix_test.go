@@ -59,7 +59,7 @@ func TestSocketLifecyclePersistsFenceAndRejectsSupersededWorker(t *testing.T) {
 		t.Fatalf("new heartbeat: %v", err)
 	}
 	status, err := client.Active(context.Background())
-	if err != nil || status.State != StateActive || status.WorkerID != "runtime-new" || status.Epoch != second.Epoch || status.WorkloadGeneration != 7 || status.ProtectedWorkloads != 3 {
+	if err != nil || status.State != StateActive || status.WorkerID != "runtime-new" || status.Epoch != second.Epoch || status.ProtectedWorkloads != 3 {
 		t.Fatalf("status=%+v err=%v", status, err)
 	}
 	if info, err := os.Stat(config.SocketPath); err != nil || info.Mode().Perm() != 0o600 {

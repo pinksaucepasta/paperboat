@@ -112,8 +112,7 @@ func uninstallRetryHint(err error, steps []string) string {
 	return " Retry `pb uninstall`."
 }
 
-// purgeIncompleteDetail names the privileged cleanup's failed stages and what it
-// found still present, and the file a local removal could not delete, so a failed
+// purgeIncompleteDetail names why a removal stopped and the file a local removal could not delete, so a failed
 // removal says exactly what is left and why.
 func purgeIncompleteDetail(err error) string {
 	detail := ""
@@ -132,17 +131,6 @@ func purgeIncompleteDetail(err error) string {
 	var guard guardPurgeFailure
 	if errors.As(err, &guard) {
 		detail += " The machine guard cleanup did not finish: its state was kept so the retry can finish it, and nothing else was removed."
-	}
-	var incomplete hostruntimecmd.PurgeIncomplete
-	if !errors.As(err, &incomplete) {
-		return detail
-	}
-	detail += " System cleanup stages that failed: " + strings.Join(incomplete.Stages, ", ") + "."
-	if len(incomplete.Causes) > 0 {
-		detail += " Causes: " + strings.Join(incomplete.Causes, "; ") + "."
-	}
-	if len(incomplete.Remaining) > 0 {
-		detail += " Still present: " + strings.Join(incomplete.Remaining, ", ") + "."
 	}
 	return detail
 }

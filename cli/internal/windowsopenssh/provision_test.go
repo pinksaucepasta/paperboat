@@ -114,49 +114,27 @@ func (noPackageClientRunner) Run(_ context.Context, _ string, arguments ...strin
 	return []byte("private transcript"), errors.New("exit status 1")
 }
 
-func TestProvisionWithoutWingetAndWithoutNetworkIsUnobtainable(t *testing.T) {
+func TestProvisionWithoutWingetAndWithoutNetworkIsUnavailable(t *testing.T) {
 	serveMSI(t, "", errors.New("no route"))
 	root := t.TempDir()
 	_, err := Provision(context.Background(), Config{Platform: "windows", InstallRoot: filepath.Join(root, "OpenSSH"), StateRoot: filepath.Join(root, "state"), ApprovedVersion: ApprovedVersion, ExpectedPublisher: "Microsoft", Port: 38222, Runner: noPackageClientRunner{}})
-	if !Unobtainable(err) || !strings.Contains(err.Error(), "download") {
-		t.Fatalf("provision without winget or network = %v, want unobtainable naming the download", err)
+	if !unavailable(err) || !strings.Contains(err.Error(), "download") {
+		t.Fatalf("provision without winget or network = %v, want unavailable naming the download", err)
 	}
 }
 
-func TestProvisionOfUntrustedBinariesIsNotUnobtainable(t *testing.T) {
+func TestProvisionOfUntrustedBinariesIsUntrusted(t *testing.T) {
 	root := t.TempDir()
 	// The package client reports success and leaves nothing verifiable behind.
 	_, err := Provision(context.Background(), Config{Platform: "windows", WingetPath: "winget.exe", InstallRoot: filepath.Join(root, "OpenSSH"), StateRoot: filepath.Join(root, "state"), ApprovedVersion: ApprovedVersion, ExpectedPublisher: "Microsoft", Port: 38222, Runner: &fakeRunner{}})
-	if !errors.Is(err, ErrUntrustedBinary) || Unobtainable(err) {
-		t.Fatalf("provision of unverifiable binaries = %v, want untrusted and not unobtainable", err)
+	if !errors.Is(err, ErrUntrustedBinary) {
+		t.Fatalf("provision of unverifiable binaries = %v, want untrusted", err)
 	}
 }
 
-func TestUnobtainableNeverCoversTrustOrOwnershipFailures(t *testing.T) {
-	cause := errors.New("exit status 1")
-	for name, test := range map[string]struct {
-		err  error
-		want bool
-	}{
-		"no error":                {nil, false},
-		"unclassified":            {cause, false},
-		"installer unavailable":   {operationFailure("no package client", ErrInstallerUnavailable, cause), true},
-		"inventory unavailable":   {errors.Join(ErrInstallerUnavailable, cause, cause), true},
-		"package install failed":  {operationFailure("install failed", ErrInstallFailed, cause), true},
-		"invalid configuration":   {ErrInvalidConfig, false},
-		"untrusted binary":        {operationFailure("signature", ErrUntrustedBinary, cause), false},
-		"version mismatch":        {operationFailure("version", ErrVersionMismatch, cause), false},
-		"conflicting install":     {ErrConflictingInstall, false},
-		"service ownership":       {ErrServiceOwnership, false},
-		"service unhealthy":       {ErrServiceUnhealthy, false},
-		"firewall ownership":      {errors.Join(ErrRepairFailed, ErrFirewallOwnership), false},
-		"unavailable and foreign": {errors.Join(ErrInstallerUnavailable, ErrServiceOwnership), false},
-		"failed and untrusted":    {errors.Join(ErrInstallFailed, operationFailure("signature", ErrUntrustedBinary, cause)), false},
-	} {
-		if got := Unobtainable(test.err); got != test.want {
-			t.Errorf("%s: Unobtainable(%v) = %t, want %t", name, test.err, got, test.want)
-		}
-	}
+// unavailable is the class windowsSSHDAdvice (hostinstall/paperboat_service_windows.go) words as "could not be set up".
+func unavailable(err error) bool {
+	return errors.Is(err, ErrInstallerUnavailable) || errors.Is(err, ErrInstallFailed)
 }
 
 func TestWriteServiceConfigScopesManagedKeysToTheSetupUser(t *testing.T) {

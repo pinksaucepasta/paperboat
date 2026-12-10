@@ -570,7 +570,7 @@ recovery instructions before retrying an operation that may have created resourc
 	for _, sub := range service.Commands() {
 		if run := sub.RunE; run != nil {
 			sub.RunE = func(command *cobra.Command, args []string) error {
-				return rejectAdministratorRequired(rejectDaemonDegraded(run(command, args)))
+				return rejectAdministratorRequired(run(command, args))
 			}
 		}
 	}
@@ -949,8 +949,8 @@ func capturesSetupFailure(kind commandFailureKind, operation string, owner error
 		return false
 	}
 	// A command's own refusal already says what happened and what to do (GO-46: the updater restarting). A failed
-	// update verification and a rolled-back update are failures worded as refusals, so those are still sent.
-	if refusal, ok := owner.(commandRejection); ok && refusal.reason != commandRejectUpdateVerification && refusal.reason != commandRejectUpdateNotReady {
+	// update verification is a failure worded as a refusal, so it is still sent.
+	if refusal, ok := owner.(commandRejection); ok && refusal.reason != commandRejectUpdateVerification {
 		return false
 	}
 	if failure, ok := owner.(*hostruntimecmd.CommandFailure); ok && hostruntimecmd.SudoRefused(failure) {

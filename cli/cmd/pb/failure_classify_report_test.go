@@ -75,7 +75,6 @@ func TestSetupRefusalsAreNotCaptured(t *testing.T) {
 	}
 	for name, err := range map[string]error{
 		"verification": hostinstall.ErrUpdateVerificationFailed,
-		"not ready":    &hostinstall.UpdateNotReadyError{Step: "readiness"},
 		"transport":    daemonDial(syscall.ECONNREFUSED),
 	} {
 		failure := classifyCommandFailure(err)

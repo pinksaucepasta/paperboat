@@ -202,18 +202,6 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 			set(commandRejected, commandRejection{reason: commandRejectUpdateVerification})
 			continue
 		}
-		if current == hostinstall.ErrInsufficientSpace {
-			set(commandRejected, commandRejection{reason: commandRejectInsufficientSpace})
-			continue
-		}
-		if current == hostinstall.ErrUpdateNotReady {
-			set(commandRejected, commandRejection{reason: commandRejectUpdateNotReady})
-			continue
-		}
-		if notReady, ok := current.(*hostinstall.UpdateNotReadyError); ok {
-			set(commandRejected, commandRejection{reason: commandRejectUpdateNotReady, detail: notReady.Step})
-			continue
-		}
 		switch owner := current.(type) {
 		case accessTunnelCauseError:
 			switch owner.classification {
@@ -243,7 +231,7 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 				remaining = append(remaining, causeFrame{err: owner.cause, status: frame.status})
 			}
 			continue
-		case daemoncmd.ErrDaemonAccountMismatch, *daemoncmd.ApprovalRefusal, *daemoncmd.DaemonDegraded, *localdaemon.AdministratorRequiredError, *adminclient.Refusal:
+		case daemoncmd.ErrDaemonAccountMismatch, *daemoncmd.ApprovalRefusal, *localdaemon.AdministratorRequiredError, *adminclient.Refusal:
 			set(commandRejected, current)
 			continue
 		case *inspectorDaemonError:
@@ -543,17 +531,8 @@ func soleCommandOwner(err error) error {
 		if err == hostinstall.ErrUpdateVerificationFailed {
 			return commandRejection{reason: commandRejectUpdateVerification}
 		}
-		if err == hostinstall.ErrInsufficientSpace {
-			return commandRejection{reason: commandRejectInsufficientSpace}
-		}
 		if err == managedssh.ErrSSHServerClosed {
 			return err
-		}
-		if err == hostinstall.ErrUpdateNotReady {
-			return commandRejection{reason: commandRejectUpdateNotReady}
-		}
-		if notReady, ok := err.(*hostinstall.UpdateNotReadyError); ok {
-			return commandRejection{reason: commandRejectUpdateNotReady, detail: notReady.Step}
 		}
 		switch err.(type) {
 		case *sessionauth.CredentialFailure, accessTunnelCauseError, *filetransfer.LimitError, destinationStorageFullError, destinationFileTooLargeError, destinationBusyError, destinationGoneError, *sshTargetNotReadyError, *hostinstall.SuppliedExecutableError, *accessMachineStepError, commandRejection, *envCommandFailure, *envHostRefreshFailure, *recordingReplayFailure, setupFailureError, machineReplacementError, commandPreparationFailure, *api.APIError, *localapi.RemoteError, *TunnelCreateExistingError, *TunnelCreateChangedError, *TunnelOperationOutcomeError, *TunnelOperationWaitTimeoutError, uninstallCleanupError, freshResetCleanupError, preferenceLoadFailure, usageError, unsupportedJSONOutputError, managedssh.NativeExitError, managedssh.NativeLaunchError, exitCodeError, daemoncmd.ExitCodeError, adminclient.RerunExit, *adminclient.Refusal, jsonFailureExitCodeError, *sshDialError, *managedssh.RefusedError:

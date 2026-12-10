@@ -44,13 +44,6 @@ const serviceTimeout = 2*time.Minute + 30*time.Second
 // ServiceElevationTimeout bounds a service action that may re-run itself elevated (sudo or UAC prompt).
 func ServiceElevationTimeout() time.Duration { return serviceTimeout }
 
-// DaemonDegraded is a daemon that is up but reports a problem it cannot clear by itself.
-type DaemonDegraded struct{ State, Title, Recovery string }
-
-func (e *DaemonDegraded) Error() string {
-	return "The Paperboat local daemon is running but not ready (" + e.State + "): " + e.Title + ". " + e.Recovery + "."
-}
-
 func serviceOpCommand(action, short string, op adminapi.Op, message string) *cobra.Command {
 	cmd := &cobra.Command{Use: action, Short: short, Args: commandArgs(cobra.NoArgs)}
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
