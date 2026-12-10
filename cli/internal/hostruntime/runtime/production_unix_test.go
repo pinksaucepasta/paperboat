@@ -22,6 +22,7 @@ import (
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	peeridentityenrollment "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/peeridentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
 type testTokenSource struct{}
@@ -581,5 +582,22 @@ func TestManagedSSHKeyReconcilerBacksOffWhenHostKeysAreAnotherMachines(t *testin
 	}
 	if got := service.CapabilityHealth(); got.Reason != "ssh_host_key_in_use" || got.RetryAfterMs != uint64(managedSSHHostKeyInUseFirstRetry/time.Millisecond) {
 		t.Fatalf("health = %#v", got)
+	}
+}
+
+// Green's hostd unit set PAPERBOAT_RUNTIME_SERVICE_SCOPE=system; paperboatd's children have no such variable, so every
+// machine reported scope "unknown". The worker knows its service from usermode itself.
+func TestWorkerServiceScopeFollowsUserMode(t *testing.T) {
+	t.Setenv(usermode.Env, "")
+	if got := workerServiceScope(); got != "system" {
+		t.Fatalf("machine service scope=%q, want system", got)
+	}
+	t.Setenv(usermode.Env, "1")
+	want := "user"
+	if os.Geteuid() == 0 {
+		want = "system" // root never runs in user mode (usermode.Enabled)
+	}
+	if got := workerServiceScope(); got != want {
+		t.Fatalf("user-mode scope=%q, want %s", got, want)
 	}
 }

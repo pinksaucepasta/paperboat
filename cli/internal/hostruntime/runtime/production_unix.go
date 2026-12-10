@@ -288,10 +288,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	var machineServiceObserver *runtimeObservationSender
 	{
 		runtimeEndpoint := controlURL.ResolveReference(&url.URL{Path: "/v1/runtime-observations"}).String()
-		scope := environ("PAPERBOAT_RUNTIME_SERVICE_SCOPE")
-		if scope != "system" && scope != "user" {
-			scope = "unknown"
-		}
+		scope := workerServiceScope()
 		capabilities := []string{"file_receive", "preview_launch", "terminal_host", "session_host", "keep_awake"}
 		// Presence must not queue behind the work-plane token source. Managed
 		// SSH, peer enrollment, and availability all share renewingTokens and a
@@ -1067,4 +1064,13 @@ func safeProductionEnvironmentName(value string) bool {
 		}
 	}
 	return true
+}
+
+// workerServiceScope is the service the worker runs under: paperboatd as the machine service ("system"), or a
+// user-mode paperboatd (a container run with --user), which sets usermode.Env for every child ("user").
+func workerServiceScope() string {
+	if usermode.Enabled() {
+		return "user"
+	}
+	return "system"
 }
