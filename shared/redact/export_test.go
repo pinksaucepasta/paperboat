@@ -1,6 +1,9 @@
 package redact
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 const exportUUID = "4f1c2a9e-0b7d-4a53-9d0e-2f6b8a1c7e55"
 
@@ -64,5 +67,31 @@ func TestErrorTextStillKeepsAddressesAndOwnIDsLocally(t *testing.T) {
 	text := "machine_" + exportUUID + " at [2001:db8::7]:22 refused"
 	if got := ErrorText(text); got != text {
 		t.Errorf("ErrorText(%q) = %q", text, got)
+	}
+}
+
+// An address joined to a word by a colon is still found, and what is not an address stays.
+func TestExportAddressFindsAddressesJoinedByColons(t *testing.T) {
+	for input, want := range map[string]string{
+		"1:10.0.0.1": "1:<ip>", "bad:10.0.0.1": "bad:<ip>", "4:10.0.0.1": "4:<ip>", "10.0.0.1:443:bad": "<ip>:bad",
+		"10.0.0.1:443:": "<ip>:", "10.0.0.1.": "<ip>.", "::1": "<ip>", "dead:beef": "dead:beef",
+		"1.2.3": "1.2.3", "2026.11.20.0": "2026.11.20.0", "12:30:45": "12:30:45",
+	} {
+		if got := exportAddress(input); got != want {
+			t.Errorf("exportAddress(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+// "::1" grows to "<ip>", so the result is cut back to the bound ErrorText gives.
+func TestExportErrorTextStaysWithinTheBound(t *testing.T) {
+	for _, input := range []string{strings.Repeat("::1 ", 50), strings.Repeat("::1", 70), strings.Repeat("a ::1 ", 40)} {
+		got := ExportErrorText(input)
+		if len(got) > MaxErrorText {
+			t.Errorf("%d bytes from %q: %q", len(got), input, got)
+		}
+		if again := ExportErrorText(got); again != got {
+			t.Errorf("not stable: %q -> %q", got, again)
+		}
 	}
 }

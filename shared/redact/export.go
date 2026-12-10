@@ -20,19 +20,23 @@ var (
 // ExportErrorText of its own result is itself, and ErrorText leaves both placeholders alone.
 func ExportErrorText(text string) string {
 	text = ownIDAnywhere.ReplaceAllString(ErrorText(text), idPlaceholder)
-	return addressCandidate.ReplaceAllStringFunc(text, exportAddress)
+	// "::1" grows to "<ip>"; ErrorText cuts the text back to its bound.
+	return ErrorText(addressCandidate.ReplaceAllStringFunc(text, exportAddress))
 }
 
-// exportAddress replaces the address in candidate, leaving the dots and colons around it that end a sentence or
-// separate fields ("10.0.0.1:443:"), and a leading ":" ("addr:10.0.0.1").
+// exportAddress replaces every address in candidate, leaving what joins it to the words around it: the dots and
+// colons that end a sentence or separate fields ("10.0.0.1:443:", "bad:10.0.0.1", "10.0.0.1:443:bad").
 func exportAddress(candidate string) string {
-	for start := 0; start < len(candidate) && (start == 0 || candidate[start-1] == ':'); start++ {
+	for start := 0; start < len(candidate); start++ {
+		if start > 0 && candidate[start-1] != ':' {
+			continue
+		}
 		for end := len(candidate); end > start; end-- {
 			if end < len(candidate) && candidate[end] != '.' && candidate[end] != ':' {
-				break
+				continue
 			}
 			if _, ok := address(candidate[start:end]); ok {
-				return candidate[:start] + ipPlaceholder + candidate[end:]
+				return candidate[:start] + ipPlaceholder + exportAddress(candidate[end:])
 			}
 		}
 	}
