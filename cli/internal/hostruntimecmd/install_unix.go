@@ -78,14 +78,14 @@ func installService(ctx context.Context, executable string, source installsource
 	if err := hostinstall.ValidControlURL(server); err != nil {
 		return "", runtimeFailure("the server address for this computer is not valid; pass --server https://...", err)
 	}
-	if os.Geteuid() != 0 {
+	if !runningAsRoot() {
 		// The root step's file checks, before the administrator prompt, so a refusal names its fix.
 		if err := hostinstall.CheckSuppliedExecutable(executable, os.Getuid()); err != nil {
 			return "", err
 		}
 	}
 	step := newPairStep(os.Stderr, "Installing the Paperboat service...")
-	if os.Geteuid() == 0 {
+	if runningAsRoot() {
 		step.spin()
 		err := installServiceAsRoot(ctx, request)
 		step.end(err == nil)
@@ -150,9 +150,11 @@ func runPrivilegedInstall(ctx context.Context, request hostinstall.ServiceReques
 	command.Stdout, command.Stderr = out, io.MultiWriter(out, reason)
 	command.WaitDelay = privilegedPipeWaitDelay
 	err = command.Run()
-	if errors.Is(err, exec.ErrWaitDelay) && stepCtx.Err() != nil {
-		// sudo ended because the step was interrupted; the root step may still be running.
-		return runtimeFailure("installing the Paperboat service was interrupted; the privileged step may still be finishing: run `pb status`, then `pb install` again", stepCtx.Err())
+	var killed *exec.ExitError
+	if stepCtx.Err() != nil && (errors.Is(err, exec.ErrWaitDelay) || errors.As(err, &killed)) {
+		// pb killed sudo at the bound or on Ctrl-C (Wait reports that kill in preference to the pipe it then gave up
+		// on); a killed sudo cannot pass the kill on, so the root step may still be running.
+		return StillFinishingFailure("pb stopped waiting for the Paperboat service install; the privileged step may still be finishing: run `pb status`, then `pb install` again", stepCtx.Err())
 	}
 	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		if refused := sudoRefusal("Installing the Paperboat service", err, reason.String()); refused != nil {
