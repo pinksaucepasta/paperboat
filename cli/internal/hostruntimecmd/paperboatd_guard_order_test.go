@@ -1,0 +1,85 @@
+package hostruntimecmd
+
+import (
+	"context"
+	"net"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
+)
+
+// The machine guard's rules are in place before anything that can block or expose the machine starts: the container's
+// sshd (which may install a package), the login user's state, the sessions child and the host child (enrollment,
+// pairing). Main's TestForegroundStartsTheGuardBeforePairingAndOwners, on paperboatd's own start path.
+func TestPaperboatdStartsTheGuardBeforeSSHDSessionsAndHost(t *testing.T) {
+	platform := &fakePlatform{root: true}
+	d := testPaperboatd(t, platform)
+	d.container = true
+	guardConfig := make(chan machineguard.Config, 1)
+	d.failClosed = func(context.Context) error { platform.record("guard fail-closed"); return nil }
+	d.runGuard = func(ctx context.Context, cfg machineguard.Config) error {
+		platform.record("guard")
+		guardConfig <- cfg
+		<-ctx.Done()
+		return nil
+	}
+	d.started = func(context.Context) { platform.record("container sshd") }
+	ctx, cancel := context.WithCancel(t.Context())
+	var background sync.WaitGroup
+	start := func(_ string, fn func(context.Context) error) {
+		background.Add(1)
+		go func() { defer background.Done(); _ = fn(ctx) }()
+	}
+	hostDone := d.startInOrder(ctx, start)
+	select {
+	case cfg := <-guardConfig:
+		if !cfg.Container {
+			t.Fatal("the container's guard did not run in container mode")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the machine guard never started")
+	}
+	waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
+	cancel()
+	<-hostDone
+	background.Wait()
+	calls, _, _ := platform.snapshot()
+	order := []string{"guard fail-closed", "container sshd", "userdir ensure", "start-sessions", "start-host"}
+	last := -1
+	for _, call := range order {
+		at := slices.Index(calls, call)
+		if at <= last {
+			t.Fatalf("%q out of order (want %q): %q", call, order, calls)
+		}
+		last = at
+	}
+	if slices.Index(calls, "guard") < slices.Index(calls, "guard fail-closed") {
+		t.Fatalf("the guard served before its fail-closed rules: %q", calls)
+	}
+}
+
+// A paperboatd that is not root (user mode: a container run with --user) starts no machine guard at all.
+func TestPaperboatdStartsNoGuardWhenNotRoot(t *testing.T) {
+	platform := &fakePlatform{}
+	d := testPaperboatd(t, platform)
+	d.failClosed = func(context.Context) error { platform.record("guard fail-closed"); return nil }
+	d.runGuard = func(context.Context, machineguard.Config) error { platform.record("guard"); return nil }
+	d.started = func(context.Context) { platform.record("container sshd") }
+	admin, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); d.run(ctx, admin) }()
+	waitFor(t, "the host child", func() bool { _, hosts, _ := platform.snapshot(); return len(hosts) == 1 })
+	cancel()
+	<-done
+	calls, _, _ := platform.snapshot()
+	if slices.Contains(calls, "guard") || slices.Contains(calls, "guard fail-closed") || !slices.Contains(calls, "container sshd") {
+		t.Fatalf("a non-root paperboatd ran %q", calls)
+	}
+}

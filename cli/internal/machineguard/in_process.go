@@ -25,8 +25,15 @@ func RunInProcess(ctx context.Context, cfg Config) error {
 	if strings.TrimSpace(cfg.LoopbackCIDR) == "" {
 		cfg.LoopbackCIDR = machineloopback.DefaultCIDR
 	}
-	// Fail closed before any guard socket is bound and again after the guard stopped, however it stopped (L9 D1).
-	if err := failClosed(ctx); err != nil {
+	// Fail closed before any guard socket is bound and again after the guard stopped, however it stopped (L9 D1). A
+	// container without nft or CAP_NET_ADMIN has no rules at all; Serve says so once (applyRules).
+	closeRules := func(ctx context.Context) error {
+		if err := failClosed(ctx); err != nil && !cfg.Container {
+			return err
+		}
+		return nil
+	}
+	if err := closeRules(ctx); err != nil {
 		return fmt.Errorf("machine guard: load the fail-closed rules: %w", err)
 	}
 	if cfg.BrowserDomain == "" && cfg.ControlURL != "" {
@@ -44,7 +51,7 @@ func RunInProcess(ctx context.Context, cfg Config) error {
 	err := serveInProcess(ctx, cfg)
 	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	return errors.Join(err, failClosed(stopCtx))
+	return errors.Join(err, closeRules(stopCtx))
 }
 
 // serveInProcess and failClosed are Serve and FailClosed; tests replace them.

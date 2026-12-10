@@ -758,13 +758,15 @@ func (p *unixPlatform) checkStart(record statedir.Install) error {
 	return containerStartReady(os.Getenv)
 }
 
+func (p *unixPlatform) containerMode() bool { return p.container }
+
 // started runs the container's sshd and hands over the container's enrollment credential.
-func (p *unixPlatform) started(ctx context.Context, record statedir.Install) ([]byte, bool) {
+func (p *unixPlatform) started(ctx context.Context, record statedir.Install) []byte {
 	p.hostEnv = startContainerSSHD(ctx, p.container, p.stderr)
 	if !p.container {
-		return nil, false
+		return nil
 	}
-	return enrollmentFromEnvironment(os.Getenv), true
+	return enrollmentFromEnvironment(os.Getenv)
 }
 
 // containerStartReady is a container's start check (the foreground supervisor's before paperboatd): the runtime
