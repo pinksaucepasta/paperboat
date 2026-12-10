@@ -9,6 +9,9 @@ import (
 	"os/exec"
 )
 
+// promptAvailable: sudo asks on the terminal itself (a test seam; Windows checks its window station).
+var promptAvailable = func() bool { return true }
+
 // rerunElevated runs `sudo -- <abs pb> args...` attached to this terminal and returns its exit code.
 func rerunElevated(ctx context.Context, executable string, args []string) (int, error) {
 	sudo, err := lookPath("sudo")

@@ -272,7 +272,12 @@ func sentence(message string) string {
 	return message
 }
 
-func interactiveTerminal() bool {
+// interactiveTerminal: a person here can answer the elevation prompt. On Windows that also needs a visible window
+// station: over SSH or in a scheduled task the UAC prompt never appears, and the re-run would wait up to rerunTimeout
+// for an answer nobody can give, so the exact command to run from an administrator terminal is printed instead.
+func interactiveTerminal() bool { return terminalAttached() && promptAvailable() }
+
+var terminalAttached = func() bool {
 	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))
 }
 
