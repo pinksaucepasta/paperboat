@@ -15,11 +15,10 @@ import (
 // A config sync service step that fails names that step instead of the generic "could not finish the command"
 // (X-36: a Windows `pb config sync apply --confirm` failed with only the generic message).
 func TestConfigServiceFailureNamesTheStep(t *testing.T) {
-	stateRoot := t.TempDir()
-	if err := os.Mkdir(filepath.Join(stateRoot, "machine-registration.json"), 0o700); err != nil {
+	stateRoot := testRuntimeRoot(t, t.TempDir())
+	if err := os.MkdirAll(filepath.Join(stateRoot, "machine-registration.json"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", stateRoot)
 	unreadable := manageConfigService(context.Background(), "machine", true)
 	var step commandPreparationFailure
 	if !errors.As(unreadable, &step) || step.step != prepareConfigService {

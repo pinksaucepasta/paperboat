@@ -207,8 +207,7 @@ func TestConfigSyncSourceNoOpDisabledAndConfirmationFencing(t *testing.T) {
 
 func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 	root := shorttemp.Dir(t)
-	state := filepath.Join(root, "state")
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", state)
+	state := testRuntimeRoot(t, filepath.Join(root, "state"))
 	t.Setenv("HOME", root)
 	previous := xdg.ConfigHome
 	xdg.ConfigHome = filepath.Join(root, "xdg")

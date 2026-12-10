@@ -545,11 +545,19 @@ func TestLocalDaemonSnapshotInstallsOnlyForUnavailableSocket(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
 	t.Setenv("XDG_RUNTIME_DIR", runtimeRoot)
 	t.Setenv("TMPDIR", runtimeRoot)
-	configPath := filepath.Join(root, "config.json")
+	// The machine's config: root reads no PAPERBOAT_CONFIG, so the test moves statedir and writes it there.
+	testRuntimeRoot(t, root)
+	t.Setenv(config.EnvConfigPath, "")
+	configPath, err := config.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(configPath, []byte(`{"server_url":"https://api.paperboat.test"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(config.EnvConfigPath, configPath)
 	paths, err := hostDependenciesOf(t.Context()).daemonPaths()
 	if err != nil {
 		t.Fatal(err)
@@ -563,7 +571,7 @@ func TestLocalDaemonSnapshotInstallsOnlyForUnavailableSocket(t *testing.T) {
 	installCalls := 0
 	installer := func(_ context.Context, executable, configPath, server string) error {
 		installCalls++
-		wantConfig, wantServer := filepath.Join(root, "config.json"), "https://api.paperboat.test"
+		wantConfig, wantServer := configPath, "https://api.paperboat.test"
 		if runtime.GOOS == "windows" {
 			// The Windows installer refuses launch overrides; passing them left a stopped daemon stopped.
 			wantConfig, wantServer = "", ""
@@ -661,8 +669,7 @@ func localDaemonReadinessTestConfig(t *testing.T, registered bool) (*config.Conf
 	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "xdg-state"))
 	t.Setenv("XDG_RUNTIME_DIR", runtimeRoot)
 	t.Setenv("TMPDIR", runtimeRoot)
-	stateRoot := filepath.Join(root, "identity")
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", stateRoot)
+	stateRoot := testRuntimeRoot(t, filepath.Join(root, "identity"))
 	configPath := filepath.Join(root, "config.json")
 	const serverURL = "https://api.paperboat.test"
 	if err := os.WriteFile(configPath, []byte(`{"server_url":"`+serverURL+`"}`), 0o600); err != nil {

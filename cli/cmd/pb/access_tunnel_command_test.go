@@ -288,13 +288,12 @@ func TestLocalAccessTunnelClientPreservesOperationalBodyAndCloseCausesSafely(t *
 }
 
 func TestProductionAccessTunnelRuntimeKeepsMissingTokenCauseWithoutPath(t *testing.T) {
-	stateRoot := t.TempDir()
+	stateRoot := testRuntimeRoot(t, t.TempDir())
 	runtimeDir := filepath.Join(stateRoot, "runtime")
 	if err := os.MkdirAll(runtimeDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	atomicfiletest.WriteOwnerOnly(t, filepath.Join(runtimeDir, "worker-local.json"), []byte(`{"schema":"paperboat.worker-local/v1","listen_address":"127.0.0.1:1234"}`))
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", stateRoot)
 	_, err := newProductionAccessTunnelRuntime()
 	if !errors.Is(err, ErrAccessTunnelUnavailable) || !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing token cause/classification lost: %T", err)
@@ -391,14 +390,13 @@ func TestLocalRuntimeEndpointIsReadOneWayForPreviewAndAccess(t *testing.T) {
 		listen string
 		valid  bool
 	}{{"127.0.0.1:1234", true}, {"[::1]:1234", true}, {"127.0.0.1:0", false}, {"10.0.0.1:1234", false}} {
-		stateRoot := t.TempDir()
+		stateRoot := testRuntimeRoot(t, t.TempDir())
 		runtimeDir := filepath.Join(stateRoot, "runtime")
 		if err := os.MkdirAll(runtimeDir, 0o700); err != nil {
 			t.Fatal(err)
 		}
 		atomicfiletest.WriteOwnerOnly(t, filepath.Join(runtimeDir, "worker-local.json"), []byte(`{"schema":"paperboat.worker-local/v1","listen_address":"`+test.listen+`"}`))
 		atomicfiletest.WriteOwnerOnly(t, filepath.Join(runtimeDir, "local-control-token"), []byte("local-token\n"))
-		t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", stateRoot)
 		_, accessErr := newProductionAccessTunnelRuntime()
 		_, previewErr := newProductionPreviewOwnerSessionClient()
 		if test.valid && (accessErr != nil || previewErr != nil) {

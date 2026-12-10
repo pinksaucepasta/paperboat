@@ -138,8 +138,7 @@ func TestExecEventNameReportsSignalTerminalEvent(t *testing.T) {
 }
 
 func TestCollectLocalDoctorDoesNotCreateUnconfiguredIdentity(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "missing-state")
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
+	root := testRuntimeRoot(t, filepath.Join(t.TempDir(), "missing-state"))
 	report := collectLocalDoctor(t.Context())
 	if report.SetupState != "not_set_up" || report.IdentityState != "missing" || !slices.Contains(report.RecoveryActions, "run pb setup") {
 		t.Fatalf("report=%+v", report)
@@ -150,8 +149,7 @@ func TestCollectLocalDoctorDoesNotCreateUnconfiguredIdentity(t *testing.T) {
 }
 
 func TestCollectLocalDoctorReportsMachineInboxCredential(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
+	root := testRuntimeRoot(t, t.TempDir())
 	store, err := identity.Open(identity.Config{StateRoot: root})
 	if err != nil {
 		t.Fatal(err)

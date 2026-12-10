@@ -32,6 +32,7 @@ func freshResetTokenFile(t *testing.T) string {
 	t.Helper()
 	path := t.TempDir() + string(os.PathSeparator) + "token"
 	atomicfiletest.WriteOwnerAndSystemOnly(t, path, []byte("ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+	asSudoCaller(t, path)
 	return path
 }
 

@@ -48,10 +48,24 @@ func loggedInForEnvRun(t *testing.T, rt *envTestRuntime) {
 	if err := store.Save(config.Profile{Issuer: "https://api.example.test", Account: config.Account{ID: "usr_1"}, CLIClientSessionID: "cls_1"}, config.Credential{AccessToken: "access", RefreshToken: "refresh"}); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PAPERBOAT_CONFIG", path)
 	t.Setenv("PAPERBOAT_WORKSPACE", "personal")
-	stateRoot := t.TempDir()
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", stateRoot)
+	stateRoot := testRuntimeRoot(t, t.TempDir())
+	// The machine's config where root and a login user both read it: root reads no PAPERBOAT_CONFIG.
+	t.Setenv("PAPERBOAT_CONFIG", "")
+	machineConfig, err := config.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(machineConfig), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(machineConfig, saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if rt == nil {
 		return // the runtime is not running
 	}
@@ -66,7 +80,7 @@ func loggedInForEnvRun(t *testing.T, rt *envTestRuntime) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"values": rt.values}})
 	}))
 	t.Cleanup(server.Close)
-	if err := os.Mkdir(filepath.Join(stateRoot, "runtime"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(stateRoot, "runtime"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(map[string]string{"schema": "paperboat.worker-local/v1", "listen_address": strings.TrimPrefix(server.URL, "http://")})

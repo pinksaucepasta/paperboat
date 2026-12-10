@@ -626,14 +626,13 @@ func TestCollectTunnelDoctorLocalReportUsesNoProxyAndStrictHealthJSON(t *testing
 				_, _ = io.WriteString(w, test.body)
 			}))
 			defer server.Close()
-			stateRoot := t.TempDir()
+			stateRoot := testRuntimeRoot(t, t.TempDir())
 			runtimeDirectory := filepath.Join(stateRoot, "runtime")
-			if err := os.Mkdir(runtimeDirectory, 0o700); err != nil {
+			if err := os.MkdirAll(runtimeDirectory, 0o700); err != nil {
 				t.Fatalf("Mkdir: %v", err)
 			}
 			descriptor := []byte(fmt.Sprintf(`{"schema":"paperboat.worker-local/v1","listen_address":%q}`, strings.TrimPrefix(server.URL, "http://")))
 			atomicfiletest.WriteOwnerOnly(t, filepath.Join(runtimeDirectory, "worker-local.json"), descriptor)
-			t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", stateRoot)
 			report, err := collectTunnelDoctorLocalReport(withTunnelDoctorProbe(t.Context(), time.Minute))
 			if err != nil || report.HostRuntime != test.wantStatus {
 				t.Fatalf("report=%#v error=%v", report, err)
@@ -650,14 +649,13 @@ func TestCollectTunnelDoctorLocalReportUsesNoProxyAndStrictHealthJSON(t *testing
 func TestTunnelDoctorLocalReportEndsAtTheProbeBudgetOnAStalledRuntime(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
 	defer server.Close()
-	stateRoot := t.TempDir()
+	stateRoot := testRuntimeRoot(t, t.TempDir())
 	runtimeDirectory := filepath.Join(stateRoot, "runtime")
-	if err := os.Mkdir(runtimeDirectory, 0o700); err != nil {
+	if err := os.MkdirAll(runtimeDirectory, 0o700); err != nil {
 		t.Fatalf("Mkdir: %v", err)
 	}
 	descriptor := []byte(fmt.Sprintf(`{"schema":"paperboat.worker-local/v1","listen_address":%q}`, strings.TrimPrefix(server.URL, "http://")))
 	atomicfiletest.WriteOwnerOnly(t, filepath.Join(runtimeDirectory, "worker-local.json"), descriptor)
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", stateRoot)
 	report, err := collectTunnelDoctorLocalReport(withTunnelDoctorProbe(t.Context(), 100*time.Millisecond))
 	if err != nil || report.HostRuntime != "unavailable" {
 		t.Fatalf("report=%#v error=%v", report, err)

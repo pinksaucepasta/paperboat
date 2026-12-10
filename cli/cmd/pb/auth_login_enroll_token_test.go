@@ -14,6 +14,7 @@ func TestLoginEnrollmentTokenAcceptedByBootstrap(t *testing.T) {
 	if err := writeLoginEnrollmentToken(path, token); err != nil {
 		t.Fatal(err)
 	}
+	asSudoCaller(t, path) // the login user's pb writes it; the root tests run under sudo
 	got, err := bootstrap.ReadEnrollmentTokenFile(path)
 	if err != nil {
 		t.Fatalf("browser login token refused by pairing: %v", err)
