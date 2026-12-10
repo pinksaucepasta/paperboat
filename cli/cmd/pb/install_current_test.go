@@ -17,19 +17,21 @@ func TestServiceRunsBuild(t *testing.T) {
 	}
 	yes := func(installsource.Source) bool { return true }
 	no := func(installsource.Source) bool { return false }
+	sshd := func(context.Context) bool { return true }
 	ctx := context.Background()
-	if !serviceRunsBuild(ctx, source, status(adminapi.Status{Version: "2026.12.9", Online: true, HostReady: true}, nil), yes) {
+	if !serviceRunsBuild(ctx, source, status(adminapi.Status{Version: "2026.12.9", Online: true, HostReady: true}, nil), yes, sshd) {
 		t.Fatal("the running, ready build is not current")
 	}
-	if !serviceRunsBuild(ctx, source, status(adminapi.Status{Version: "2026.12.9"}, nil), yes) {
+	if !serviceRunsBuild(ctx, source, status(adminapi.Status{Version: "2026.12.9"}, nil), yes, sshd) {
 		t.Fatal("the same build on a switched-off machine is not current")
 	}
 	for name, current := range map[string]bool{
-		"other version":   serviceRunsBuild(ctx, source, status(adminapi.Status{Version: "1", Online: true, HostReady: true}, nil), yes),
-		"host not ready":  serviceRunsBuild(ctx, source, status(adminapi.Status{Version: "2026.12.9", Online: true}, nil), yes),
-		"other bytes":     serviceRunsBuild(ctx, source, status(adminapi.Status{Version: "2026.12.9", Online: true, HostReady: true}, nil), no),
-		"service down":    serviceRunsBuild(ctx, source, status(adminapi.Status{}, errors.New("no socket")), yes),
-		"no source bytes": serviceRunsBuild(ctx, installsource.Source{Version: "2026.12.9"}, status(adminapi.Status{Version: "2026.12.9"}, nil), yes),
+		"other version":     serviceRunsBuild(ctx, source, status(adminapi.Status{Version: "1", Online: true, HostReady: true}, nil), yes, sshd),
+		"host not ready":    serviceRunsBuild(ctx, source, status(adminapi.Status{Version: "2026.12.9", Online: true}, nil), yes, sshd),
+		"other bytes":       serviceRunsBuild(ctx, source, status(adminapi.Status{Version: "2026.12.9", Online: true, HostReady: true}, nil), no, sshd),
+		"service down":      serviceRunsBuild(ctx, source, status(adminapi.Status{}, errors.New("no socket")), yes, sshd),
+		"managed sshd down": serviceRunsBuild(ctx, source, status(adminapi.Status{Version: "2026.12.9", Online: true, HostReady: true}, nil), yes, func(context.Context) bool { return false }),
+		"no source bytes":   serviceRunsBuild(ctx, installsource.Source{Version: "2026.12.9"}, status(adminapi.Status{Version: "2026.12.9"}, nil), yes, sshd),
 	} {
 		if current {
 			t.Errorf("%s counted as current", name)

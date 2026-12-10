@@ -124,6 +124,11 @@ func adminSID(sid *windows.SID) bool {
 	return sid.IsWellKnown(windows.WinLocalSystemSid) || sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) || sid.String() == trustedInstaller
 }
 
+// WindowsBinaryDACL is the installed pb.exe's access list and its folder's: SYSTEM and Administrators full; every local
+// user may read and run pb.exe (the login user's children run it). The installer sets it on the folder, the updater
+// on each new pb.exe before it is moved in.
+const WindowsBinaryDACL = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
+
 // rootFileDACL is root\'s access for one file: SYSTEM and Administrators only, protected. The owner is the
 // writer's default owner (SYSTEM for paperboatd, Administrators for an elevated terminal), which openTrusted accepts.
 const rootFileDACL = "D:P(A;;FA;;;SY)(A;;FA;;;BA)"

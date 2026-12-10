@@ -4,7 +4,6 @@ package windowsopenssh
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 )
 
@@ -12,6 +11,8 @@ func collectLoopbackHealth(context.Context, Config, Result) (ServiceHealth, erro
 	return ServiceHealth{}, ErrInstallerUnavailable
 }
 
-func validLoopbackServiceCommand(config Config, _ Result, command string) bool {
-	return strings.Contains(strings.ToLower(command), strings.ToLower(filepath.Clean(config.ServiceExecutable)))
+// ownedServiceImage is service_windows.go's predicate for the platform-neutral tests: the exact registration
+// InstallService writes. Nothing outside Windows registers PaperboatSshd.
+func ownedServiceImage(command, account, serviceExecutable string) bool {
+	return command == `"`+serviceExecutable+`" `+strings.Join(serviceArguments(), " ") && strings.EqualFold(account, "LocalSystem")
 }

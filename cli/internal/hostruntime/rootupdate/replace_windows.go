@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"golang.org/x/sys/windows"
 )
 
@@ -34,9 +35,14 @@ func asidePath(binary, version string) string {
 	}
 }
 
-// swapIn moves the running pb.exe aside and the verified staged file in. If the second move fails, the old one is
-// moved back.
+// swapIn gives the verified staged file pb.exe's access list (statedir.WindowsBinaryDACL: every local user reads and
+// runs it, only SYSTEM and Administrators write it), moves the running pb.exe aside and the staged file in. If the
+// second move fails, the old one is moved back with the access list it had. The list is set, not inherited from the
+// folder, so a folder that lost the Users entry never yields a pb.exe other accounts cannot start (P-17).
 func swapIn(staged, binary, replacedVersion string) error {
+	if err := setBinaryDACL(staged); err != nil {
+		return fmt.Errorf("setting the new pb.exe's access list (pb.exe is unchanged): %w; if this repeats, reinstall with pb install from an elevated terminal", err)
+	}
 	aside := asidePath(binary, replacedVersion)
 	if err := moveFile(binary, aside, false); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -48,6 +54,19 @@ func swapIn(staged, binary, replacedVersion string) error {
 		return err
 	}
 	return nil
+}
+
+func setBinaryDACL(path string) error {
+	descriptor, err := windows.SecurityDescriptorFromString(statedir.WindowsBinaryDACL)
+	if err != nil {
+		return err
+	}
+	dacl, _, err := descriptor.DACL()
+	if err != nil {
+		return err
+	}
+	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
 }
 
 func moveFile(from, to string, replace bool) error {

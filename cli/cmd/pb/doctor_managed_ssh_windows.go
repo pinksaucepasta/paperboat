@@ -26,6 +26,11 @@ func managedSSHInstallWarnings() []string {
 	return managedSSHInstallWarning(windowsManagedSSHCheck(context.Background()))
 }
 
+// managedSSHRunning: PaperboatSshd passes pb doctor's managed_ssh check (running, or not needed before enrollment).
+func managedSSHRunning(ctx context.Context) bool {
+	return windowsManagedSSHCheck(ctx).Status == doctorpkg.StatusPass
+}
+
 // windowsManagedSSHCheck queries the installed runtime's own sshd generation, PaperboatSshd-<sha[:32]>
 // (the one its worker serves, production_platform_windows.go), so a retained older generation cannot hide it.
 func windowsManagedSSHCheck(ctx context.Context) doctorpkg.Check {

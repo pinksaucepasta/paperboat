@@ -31,7 +31,7 @@ const (
 	OpOffline           Op = "offline"             // stop the host child, write root/offline (pb service stop)
 	OpRestartHost       Op = "restart-host"        // stop and start the host child (doctor --repair, after sign-in)
 	OpReset             Op = "reset"               // stop host child, wipe user/ (keeps root/install.json), start again
-	OpRepair            Op = "repair"              // re-create directories/ownership, restart host child
+	OpRepair            Op = "repair"              // re-create directories/ownership, restart host child, repair managed sshd (Windows)
 	OpUpdateNow         Op = "update-now"          // check for the signed release now and apply it (no caller-supplied source)
 	OpUpdateState       Op = "update-state"        // last update result, current/previous version
 	OpKeepAwake         Op = "keep-awake"          // the host child hands over the availability policy it resolved

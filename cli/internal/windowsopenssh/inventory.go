@@ -2,6 +2,7 @@ package windowsopenssh
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 )
@@ -37,6 +38,7 @@ type ServiceRecord struct {
 	State     string `json:"state"`
 	ProcessID uint32 `json:"process_id"`
 	PathName  string `json:"path_name"`
+	StartName string `json:"start_name"`
 }
 
 type InventoryRecord struct {
@@ -129,7 +131,19 @@ func paperboatServiceConflicts(service ServiceRecord, config Config) bool {
 	if !service.Exists {
 		return false
 	}
-	return !validLoopbackServiceCommand(config, resultForConfig(config), service.PathName)
+	return !ownedServiceImage(service.PathName, service.StartName, config.ServiceExecutable)
+}
+
+// refuseForeignService stops setup and repair before they write anything when PaperboatSshd is registered with an
+// image that is not Paperboat's own (ownedServiceImage); pb uninstall refuses to delete such a service too.
+func refuseForeignService(inventory InstallationInventory, config Config) error {
+	service := inventory.Record.PaperboatService
+	if !paperboatServiceConflicts(service, config) {
+		return nil
+	}
+	return fmt.Errorf("%w: the %s service runs %q as %q, not Paperboat's %q as LocalSystem; "+
+		"an administrator must delete that service (sc.exe delete %s), then run the command again",
+		ErrServiceOwnership, config.ServiceName, service.PathName, service.StartName, config.ServiceExecutable, config.ServiceName)
 }
 
 // wingetListArgs queries only the winget source, never msstore, with its agreement accepted, not prompted for.

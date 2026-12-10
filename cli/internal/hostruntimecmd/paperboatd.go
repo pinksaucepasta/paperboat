@@ -377,9 +377,10 @@ func (d *paperboatd) Reset(ctx context.Context, args adminapi.ResetArgs) error {
 	})
 }
 
-// Repair re-creates the directories (root side by fd, user side as the login user) and restarts the host child.
+// Repair re-creates the directories (root side by fd, user side as the login user), restarts the host child and then
+// repairs the managed sshd (Windows), outside the hold so the host child is not kept down while it runs.
 func (d *paperboatd) Repair(ctx context.Context) error {
-	return d.hold(ctx, func() error {
+	err := d.hold(ctx, func() error {
 		record := d.current()
 		if err := d.platform.PrepareDirs(record); err != nil {
 			return err
@@ -389,6 +390,10 @@ func (d *paperboatd) Repair(ctx context.Context) error {
 		}
 		return d.platform.StartSessions(ctx, record)
 	})
+	if err != nil {
+		return err
+	}
+	return d.platform.RepairManagedSSH(ctx, d.current())
 }
 
 func (d *paperboatd) UpdateNow(ctx context.Context) (json.RawMessage, error) {

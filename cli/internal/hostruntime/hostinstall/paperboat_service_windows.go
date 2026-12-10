@@ -50,16 +50,12 @@ func WindowsBinaryPath() string {
 	return filepath.Join(root, "Paperboat", "bin", "pb.exe")
 }
 
-// windowsBinaryDACL: SYSTEM and Administrators full; every local user may read and run pb.exe (the login user's
-// children run it).
-const windowsBinaryDACL = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
-
 // prepareWindowsBinaryDir creates Program Files\Paperboat and its bin\ protected, refusing a folder another account
 // owns or a link in their place.
 func prepareWindowsBinaryDir() error {
 	bin := filepath.Dir(WindowsBinaryPath())
 	for _, dir := range []string{filepath.Dir(bin), bin} {
-		if err := ensureWindowsDirectoryDACL(dir, windowsBinaryDACL); err != nil {
+		if err := ensureWindowsDirectoryDACL(dir, statedir.WindowsBinaryDACL); err != nil {
 			return fmt.Errorf("preparing %s: %w", dir, err)
 		}
 	}
@@ -383,6 +379,14 @@ func windowsSSHDConfig(userSID string) windowsopenssh.Config {
 func setupWindowsSSHD(ctx context.Context, userSID string) error {
 	if _, err := windowsopenssh.Setup(ctx, windowsSSHDConfig(userSID)); err != nil {
 		return fmt.Errorf("setting up PaperboatSshd: %w", err)
+	}
+	return nil
+}
+
+// RepairWindowsSSHD is `pb doctor --repair`'s PaperboatSshd step, run by paperboatd as SYSTEM.
+func RepairWindowsSSHD(ctx context.Context, userSID string) error {
+	if _, err := windowsopenssh.Repair(ctx, windowsSSHDConfig(userSID)); err != nil {
+		return fmt.Errorf("repairing PaperboatSshd: %w", err)
 	}
 	return nil
 }

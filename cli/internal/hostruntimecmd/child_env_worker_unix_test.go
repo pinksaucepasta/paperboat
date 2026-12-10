@@ -6,7 +6,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,8 +34,15 @@ func TestWorkerBuildsFromTheChildEnvironment(t *testing.T) {
 	root := shorttemp.Dir(t) // symlink-free (macOS /tmp is a link) and short
 	t.Cleanup(statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run")))
 	t.Setenv("HOME", root)
+	// The control plane registers the machine's endpoint and leaves its approval pending, which the worker starts on.
+	control := pendingPeerIdentityServer(t)
+	caFile := filepath.Join(root, "control-ca.pem")
+	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: control.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PAPERBOAT_CONTROL_CA_FILE", caFile) // an administrator's CA setting, which childEnvironment passes on
 	account := childAccount{Name: "alice", UID: 1000, GID: 1000, Home: root, Shell: "/bin/sh"}
-	record := statedir.Install{LoginUser: "alice", ControlURL: "https://control.example.test"}
+	record := statedir.Install{LoginUser: "alice", ControlURL: control.URL}
 	values := map[string]string{}
 	for _, entry := range (&unixPlatform{root: true}).childEnvironment(account, record, nil) {
 		key, value, _ := strings.Cut(entry, "=")
@@ -84,4 +94,34 @@ func TestWorkerBuildsFromTheChildEnvironment(t *testing.T) {
 	if err := host.Shutdown(ctx); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// pendingPeerIdentityServer answers the machine endpoint registration (POST /v1/machine-peer-identity) with the
+// submitted certificate for acct_1/machine_1, and its status with a pending approval; every other path is 404.
+func pendingPeerIdentityServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Generation  uint64 `json:"generation"`
+			Certificate string `json:"certificate"`
+		}
+		if r.Method != http.MethodPost || r.Header.Get("X-Paperboat-Machine-Proof") == "" || json.NewDecoder(r.Body).Decode(&request) != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/machine-peer-identity":
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"account_id": "acct_1", "endpoint_id": "machine_1",
+				"role": "machine", "generation": request.Generation, "certificate": request.Certificate}})
+		case "/v1/machine-peer-identity/status":
+			w.WriteHeader(http.StatusAccepted)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"state": "pending"}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
 }

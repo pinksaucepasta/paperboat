@@ -17,7 +17,8 @@ const doctorRepairTimeout = 6 * time.Minute
 // repairAdminDo sends a repair step to paperboatd, starting its stopped unit first; a variable for tests.
 var repairAdminDo = daemoncmd.AdminDoStarting
 
-// platformDoctorRepair asks paperboatd to repair (re-create directories and ownership, restart the host child) and
+// platformDoctorRepair asks paperboatd to repair (re-create directories and ownership, restart the host child, and on
+// Windows repair PaperboatSshd) and
 // then to go online, which also undoes `pb service stop`. A unit an administrator stopped (systemctl, launchctl, SCM)
 // is started first, with sudo where that needs root (P-14).
 func platformDoctorRepair(ctx context.Context) error {
