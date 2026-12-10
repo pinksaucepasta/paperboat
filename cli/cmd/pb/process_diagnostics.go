@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
@@ -37,6 +38,13 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 	// `sudo pb ...` has no PAPERBOAT_INVOKING_UID and keeps disk diagnostics.
 	elevated := runtime.GOOS != "windows" && hostDependenciesOf(ctx).euid() == 0 && os.Getenv("PAPERBOAT_INVOKING_UID") != ""
 	removesStorage := elevated || findErr == nil && diagnosticsStayInMemory(command, args, runtime.GOOS)
+	// A short-lived pb gives its reports to the daemon at exit and does not wait for the network. Commands that
+	// remove the daemon or run elevated, and the daemon's own processes, send them in-process as before; so does
+	// every pb the daemon does not take them from (not installed, refused, too slow): see FlushHandingOff.
+	handsOff := !removesStorage && processComponent(args) == "pb"
+	if handsOff {
+		reporter.HoldForHandoff()
+	}
 	if removesStorage {
 		// These commands remove the diagnostics directory itself. A disk segment
 		// would lock that directory on Windows or fail to save at exit. The
@@ -86,7 +94,11 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 		exportCtx, stopExport := context.WithTimeout(context.Background(), exportShutdownLimit)
 		queueErr := diagnosticlog.Flush(exportCtx)
 		logging.Flush(exportCtx)
-		reporter.Flush(exportCtx)
+		var handOff func(context.Context, [][]byte) error
+		if handsOff {
+			handOff = daemonReportHandOff(ctx)
+		}
+		reporter.FlushHandingOff(exportCtx, handOff)
 		stopExport()
 		// A drained SDK queue is evidence of finished attempts, not receipt.
 		severity := "info"
@@ -106,6 +118,24 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 		reportShutdownSave(stderr, recorder, supportref.FromContext(ctx), queueErr, storageErr, closeErr)
 	}
 }
+
+// daemonReportHandOff gives the exit-time error-reporting envelopes to the local daemon: at most reportHandOffDial to
+// connect and localapi.ReportingHandoffTimeout in all. Any error returns the envelopes to the caller to send itself.
+func daemonReportHandOff(ctx context.Context) func(context.Context, [][]byte) error {
+	return func(handCtx context.Context, envelopes [][]byte) error {
+		paths, err := hostDependenciesOf(ctx).daemonPaths()
+		if err != nil {
+			return err
+		}
+		client, err := localapi.NewClient(paths.SocketPath, reportHandOffDial)
+		if err != nil {
+			return err
+		}
+		return client.HandOffReports(handCtx, envelopes)
+	}
+}
+
+const reportHandOffDial = 100 * time.Millisecond
 
 const (
 	// Longer than the 2 s event transport timeout, so an exception captured at the end of a long command (a 90 s

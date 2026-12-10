@@ -5,12 +5,18 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 )
 
 const (
 	DiagnosticSnapshotSchemaV1 = "paperboat.diagnostics/v1"
 	BugreportMarkerSchemaV1    = "paperboat.bugreport-marker/v1"
+	ReportingHandoffSchemaV1   = "paperboat.reporting-handoff/v1"
+	// maxHandoffRequestBytes is the JSON body of a hand-off: the envelopes' base64, not above 128 KiB of bytes.
+	maxHandoffRequestBytes = 256 << 10
+	// ReportingHandoffTimeout is the whole hand-off, dial included (the client's own timeout is the dial).
+	ReportingHandoffTimeout = 250 * time.Millisecond
 )
 
 type DiagnosticSnapshot struct {
@@ -45,6 +51,29 @@ func (m BugreportMarker) Validate() error {
 		return ErrInvalidResponse
 	}
 	return nil
+}
+
+// ReportingHandoff is what a short-lived CLI process gives the daemon at exit: the error-reporting envelopes it would
+// have posted itself (POST /v1/reporting-handoff), so the process does not wait for the network.
+type ReportingHandoff struct {
+	Schema    string   `json:"schema"`
+	Envelopes [][]byte `json:"envelopes"`
+}
+
+func (h ReportingHandoff) Validate() error {
+	total := 0
+	for _, envelope := range h.Envelopes {
+		total += len(envelope)
+	}
+	if h.Schema != ReportingHandoffSchemaV1 || len(h.Envelopes) == 0 || len(h.Envelopes) > errorreport.MaxHandoffEnvelopes || total > errorreport.MaxHandoffBytes {
+		return ErrInvalidResponse
+	}
+	return nil
+}
+
+// reportingHandoffSink is the DiagnosticService part behind /v1/reporting-handoff.
+type reportingHandoffSink interface {
+	AcceptReports(envelopes [][]byte) error
 }
 
 // reportingDropsSource is the DiagnosticService part behind /v1/reporting-drops. The counts are their own route, not

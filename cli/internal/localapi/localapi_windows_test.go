@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -298,4 +300,58 @@ func waitForWindowsClient(path string, timeout time.Duration) (*Client, error) {
 
 func windowsValidSnapshot(generation uint64) Snapshot {
 	return Snapshot{Schema: SnapshotSchemaV1, Generation: generation, ObservedAt: time.Now().UTC(), DaemonState: "ready", DaemonVersion: "dev"}
+}
+
+type windowsHandoffService struct {
+	got chan [][]byte
+}
+
+func (windowsHandoffService) Diagnostics(context.Context) (DiagnosticSnapshot, error) {
+	return DiagnosticSnapshot{}, errors.New("unused")
+}
+func (windowsHandoffService) RecordBugreportMarker(context.Context, string) error { return nil }
+func (windowsHandoffService) CreateBugreport(context.Context) (diagnostics.Bundle, error) {
+	return diagnostics.Bundle{}, errors.New("unused")
+}
+func (s windowsHandoffService) AcceptReports(envelopes [][]byte) error {
+	s.got <- envelopes
+	return nil
+}
+
+// The hand-off is the same HTTP contract on the named pipe: an owner's request reaches the sink, a client-side
+// bound refuses too much before dialling.
+func TestWindowsLocalAPIPipeHandsOffReports(t *testing.T) {
+	ownerSID := testCurrentSID(t)
+	pipe := testPipePath(t)
+	service := windowsHandoffService{got: make(chan [][]byte, 1)}
+	server, err := NewServer(ServerConfig{
+		SocketPath:           pipe,
+		OwnerSID:             ownerSID,
+		Source:               windowsSnapshotSource(func(context.Context) (Snapshot, error) { return windowsValidSnapshot(1), nil }),
+		Authorize:            func(peer Peer) bool { return peer.SID == ownerSID },
+		AuthorizeDiagnostics: func(peer Peer) bool { return peer.SID == ownerSID },
+		Diagnostics:          service,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- server.Run(ctx) }()
+	client, err := waitForWindowsClient(pipe, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.HandOffReports(context.Background(), [][]byte{[]byte("x\n")}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-service.got; len(got) != 1 || string(got[0]) != "x\n" {
+		t.Fatalf("received %q", got)
+	}
+	if err := client.HandOffReports(context.Background(), [][]byte{make([]byte, errorreport.MaxHandoffBytes+1)}); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("oversize hand-off err=%v", err)
+	}
+	cancel()
+	<-done
 }

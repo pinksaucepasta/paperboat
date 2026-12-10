@@ -106,9 +106,41 @@ func (s *Server) serveDiagnostics(writer http.ResponseWriter, request *http.Requ
 			return
 		}
 		writeDiagnosticJSON(writer, requestID, report)
+	case "/v1/reporting-handoff":
+		serveReportingHandoff(writer, request, requestID, s.config.Diagnostics)
 	default:
 		writeError(writer, http.StatusNotFound, requestID, "not_found", "local API resource not found")
 	}
+}
+
+// serveReportingHandoff takes the error-reporting envelopes of a CLI process that is exiting. The peer passed the
+// diagnostics authorization; the body is bounded and strictly decoded, and the sink forwards only to its own backend.
+func serveReportingHandoff(writer http.ResponseWriter, request *http.Request, requestID string, service DiagnosticService) {
+	sink, ok := service.(reportingHandoffSink)
+	if !ok {
+		writeError(writer, http.StatusNotFound, requestID, "not_found", "local API resource not found")
+		return
+	}
+	if request.Method != http.MethodPost {
+		writer.Header().Set("Allow", http.MethodPost)
+		writeError(writer, http.StatusMethodNotAllowed, requestID, "method_not_allowed", "reporting hand-off method not allowed")
+		return
+	}
+	if request.URL.RawQuery != "" || request.Header.Get("Content-Type") != "application/json" || request.ContentLength <= 0 || request.ContentLength > maxHandoffRequestBytes {
+		writeError(writer, http.StatusBadRequest, requestID, "invalid_request", "reporting hand-off request is invalid")
+		return
+	}
+	var handoff ReportingHandoff
+	if err := decodeStrictJSON(io.LimitReader(request.Body, maxHandoffRequestBytes+1), &handoff); err != nil || handoff.Validate() != nil {
+		writeError(writer, http.StatusBadRequest, requestID, "invalid_request", "reporting hand-off is invalid")
+		return
+	}
+	if err := sink.AcceptReports(handoff.Envelopes); err != nil {
+		writeError(writer, http.StatusServiceUnavailable, requestID, "reporting_unavailable", "reporting hand-off was not accepted")
+		return
+	}
+	writer.Header().Set("X-Paperboat-Protocol", ProtocolV1)
+	writer.WriteHeader(http.StatusNoContent)
 }
 
 func writeDiagnosticJSON(writer http.ResponseWriter, requestID string, value any) {
