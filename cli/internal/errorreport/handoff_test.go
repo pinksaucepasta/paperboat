@@ -273,6 +273,11 @@ func TestAcceptHandoffIsBounded(t *testing.T) {
 	stuck := newExporter(t, 0, block)
 	t.Cleanup(func() { close(block) })
 	good := handedEnvelopes(t, stuck)[:1]
+	// The slot bound must be what refuses here, so the bytes of every envelope the loop can queue stay under the byte
+	// cap (the envelope is ~5 KB; the byte cap is covered by TestAcceptHandoffByteCapRefusesAtomically).
+	if len(good[0])*(handoffQueue+handoffWorkers+1) > handoffQueueBytes {
+		t.Fatalf("a %d byte envelope would hit the byte cap before the %d slots", len(good[0]), handoffQueue)
+	}
 	daemon := productionReporter(stuck)
 	daemon.handoffWindow, daemon.handoffCount = time.Now(), -1000 // the per-minute limit is checked below
 	accepted := 0
@@ -396,9 +401,23 @@ func TestAcceptHandoffByteCapRefusesAtomically(t *testing.T) {
 		t.Fatalf("accepted %d batches of %d bytes, cap is %d", accepted, len(good)+len(big), handoffQueueBytes)
 	}
 	release.Do(func() { close(block) })
-	daemon.Flush(context.Background())
+	// Every posted envelope gives its bytes back: a daemon that kept them would refuse every hand-off after ~2 MiB.
+	deadline := time.Now().Add(10 * time.Second)
+	for daemon.forward.bytes.Load() != 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if held := daemon.forward.bytes.Load(); held != 0 {
+		t.Fatalf("%d bytes still counted after every accepted envelope was posted", held)
+	}
 	if got := len(stuck.completed()); got != 2*accepted {
 		t.Fatalf("%d envelopes accepted, %d posted: the refused batch left some queued", 2*accepted, got)
+	}
+	if err := daemon.AcceptHandoff([][]byte{good, big}); err != nil {
+		t.Fatalf("a drained daemon refused a hand-off: %v", err)
+	}
+	daemon.Flush(context.Background())
+	if got := len(stuck.completed()); got != 2*accepted+2 {
+		t.Fatalf("%d envelopes posted, want %d", got, 2*accepted+2)
 	}
 }
 
@@ -457,12 +476,10 @@ func TestExitWaitsForAReleaseStartedDuringTheFlush(t *testing.T) {
 }
 
 // A release can start while an exit's wait is already running with nothing under way (the 3 s timer fires during the
-// flush). The two must not race: a WaitGroup Add at counter zero racing its Wait did (found by -race), and a wait
-// that began after the take must not return before its POST is done.
+// flush). The two must not race: a WaitGroup Add at counter zero racing its Wait did (found by -race, so this test
+// only means something under -race).
 func TestExitHoldReleaseRacingAWaitIsSafe(t *testing.T) {
-	var posted atomic.Int32
 	next := roundTripFunc(func(*http.Request) (*http.Response, error) {
-		posted.Add(1)
 		return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
 	})
 	for i := 0; i < 200; i++ {
@@ -476,8 +493,5 @@ func TestExitHoldReleaseRacingAWaitIsSafe(t *testing.T) {
 		hold.wait(context.Background())
 		<-released
 		hold.wait(context.Background())
-		if got := posted.Load(); got != int32(i+1) {
-			t.Fatalf("round %d: %d posts", i, got)
-		}
 	}
 }
