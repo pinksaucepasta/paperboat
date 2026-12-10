@@ -294,6 +294,9 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 		for i := len(changes) - 1; i >= 0; i-- {
 			if err := changes[i].undo(undoCtx); err != nil {
 				resultErr = errors.Join(resultErr, fmt.Errorf("undoing %s: %w", changes[i].what, err))
+				if errors.Is(err, ErrStillAnswering) {
+					return // the service still runs: pb, its unit and its state stay so `sudo pb uninstall` can finish
+				}
 			}
 		}
 	}()
@@ -395,6 +398,10 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	}
 	changes = append(changes, installChange{h.unitPath, func(ctx context.Context) error {
 		stopErr := h.stopUnit(ctx)
+		// As uninstall: what still answers was not stopped, so nothing it runs on is removed.
+		if answering := answeringSockets(ctx, []string{statedir.AdminSocket(), statedir.WorkSocket()}); len(answering) > 0 {
+			return errors.Join(stopErr, fmt.Errorf("%w: %s; pb and its files were kept: run `sudo pb uninstall`", ErrStillAnswering, strings.Join(answering, ", ")))
+		}
 		if err := undo(ctx); err != nil {
 			return errors.Join(stopErr, err)
 		}
