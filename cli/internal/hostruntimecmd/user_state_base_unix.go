@@ -4,15 +4,18 @@ package hostruntimecmd
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 )
 
-// checkUserStateBases refuses a user-mode start whose XDG_STATE_HOME or XDG_RUNTIME_DIR exists but is not a
-// directory this account owns: the state (statedir.Base) and the sockets (usermode.RuntimeDir) are created inside
-// them, so a link or another account's directory (a shared /tmp) would put them where someone else decides, as
-// tailscaled refuses a state directory it does not own. A base that does not exist yet is created by its owner.
+// checkUserStateBases refuses a user-mode start whose XDG_STATE_HOME or XDG_RUNTIME_DIR another account could
+// redirect: the state (statedir.Base) and the sockets (usermode.RuntimeDir) are created inside them, so a link or
+// another account's directory (a shared /tmp) would put them where someone else decides, as tailscaled refuses a
+// state directory it does not own.
 func checkUserStateBases(environ func(string) string) error {
 	for _, key := range []string{"XDG_STATE_HOME", "XDG_RUNTIME_DIR"} {
 		base := environ(key)
@@ -20,17 +23,34 @@ func checkUserStateBases(environ func(string) string) error {
 			continue
 		}
 		base = filepath.Clean(base) // "link/" would make Lstat follow the link
-		info, err := os.Lstat(base)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		var stat *syscall.Stat_t
-		if err == nil {
-			stat, _ = info.Sys().(*syscall.Stat_t)
-		}
-		if err != nil || !info.IsDir() || stat == nil || stat.Uid != uint32(os.Geteuid()) {
-			return paperboatdRefusal(key + " " + base + " is not a directory this user owns; point it at one, or unset it")
+		if err := checkUserStateBase(base); err != nil {
+			return paperboatdRefusal(fmt.Sprintf("%s %s is not a directory only this user controls (%v); point it at one, or unset it", key, base, err))
 		}
 	}
 	return nil
+}
+
+// checkUserStateBase: an existing base must be a real directory this user owns; a base not created yet is created
+// in its deepest existing ancestor, which must be a real directory (not a link). Above that, ownerpath.CheckAncestors
+// decides: owned by this user or root, writable by no other account.
+func checkUserStateBase(base string) error {
+	existing, missing := base, ""
+	info, err := os.Lstat(existing)
+	for errors.Is(err, os.ErrNotExist) && filepath.Dir(existing) != existing {
+		existing, missing = filepath.Dir(existing), existing
+		info, err = os.Lstat(existing)
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is a link or not a directory", existing)
+	}
+	if missing != "" {
+		return ownerpath.CheckAncestors(missing, os.Geteuid()) // checks existing and everything above it
+	}
+	if stat, ok := info.Sys().(*syscall.Stat_t); !ok || stat.Uid != uint32(os.Geteuid()) {
+		return fmt.Errorf("%s belongs to another account", base)
+	}
+	return ownerpath.CheckAncestors(base, os.Geteuid())
 }
