@@ -52,7 +52,8 @@ permissions:
 concurrency:
   # Tailscale's test.yml: a group per run, so no push or dispatch preempts another (a shared group per ref replaced queued
   # main runs before they started, and with five worktrees pushing it cancelled every main run before it ended, 2026-11-09).
-  group: ${{ github.workflow }}-${{ github.run_id }}
+  # A batch/** lane branch is the exception: only its newest push matters, so a push cancels the older run of the same branch.
+  group: ${{ github.workflow }}-${{ startsWith(github.ref, 'refs/heads/batch/') && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
