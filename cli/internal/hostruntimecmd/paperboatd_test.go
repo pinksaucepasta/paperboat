@@ -348,10 +348,8 @@ func (p *sshPlatform) ReconcileSSHAuthorizedKeys(_ context.Context, keys []strin
 // OpSSHAuthorizedKeys goes to a platform that keeps sshd's keys (Windows) after the bounds check; others answer
 // unavailable. OpUpdateSettings is root-only.
 func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
-	// The test's root/update is this user's, not root's: user mode trusts it as an install's root-owned one; Windows
-	// has no user mode, so the elevated pass makes Administrators the owner of what the test creates.
+	// The test's root/update is this user's, not root's: user mode trusts it as an install's root-owned one.
 	t.Setenv(usermode.Env, "1")
-	ownNewObjectsAsAdministrators(t)
 	platform := &sshPlatform{fakePlatform: &fakePlatform{root: true}}
 	d := testPaperboatd(t, platform.fakePlatform)
 	d.platform = platform
@@ -363,6 +361,7 @@ func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
 		t.Fatal("an oversized CA set was accepted")
 	}
 	plain := testPaperboatd(t, &fakePlatform{root: true})
+	trustedRootForTest(t) // Windows: root\ laid out as paperboatd's (elevated pass); the update state must be the service's own
 	if err := plain.SSHAuthorizedKeys(context.Background(), args); !errors.Is(err, errNoSSHKeys) {
 		t.Fatalf("a platform without sshd keys: %v", err)
 	}

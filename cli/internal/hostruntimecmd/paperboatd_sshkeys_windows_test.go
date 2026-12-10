@@ -9,6 +9,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowstest"
 )
 
 // trustedRootForTest gives the test's statedir a root\ only SYSTEM and Administrators may write, as paperboatd's is
@@ -18,6 +19,7 @@ func trustedRootForTest(t *testing.T) {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		t.Skip("needs an elevated process")
 	}
+	windowstest.OwnNewObjectsAsAdministrators(t)
 	account, err := user.Current()
 	if err != nil {
 		t.Fatal(err)

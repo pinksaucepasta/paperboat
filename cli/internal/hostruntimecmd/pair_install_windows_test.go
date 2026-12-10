@@ -95,8 +95,12 @@ func TestWindowsPairInstallsOnlyTheAccountTheAdministratorConfirmed(t *testing.T
 	if _, err := pair(OwnerConfirmation{Yes: true, Account: "user_1"}); err == nil || !strings.Contains(err.Error(), "refuses the server") || len(steps) != 0 {
 		t.Fatalf("a foreign server: %v, ran %q", err, steps)
 	}
+	sid, err := currentBootstrapSID()
+	if err != nil {
+		t.Fatal(err)
+	}
 	windowsReadInstall = func() (statedir.Install, error) {
-		return statedir.Install{ControlURL: "https://evil.example.test/"}, nil
+		return statedir.Install{ControlURL: "https://evil.example.test/", SID: sid}, nil
 	}
 	if _, err := pair(OwnerConfirmation{Yes: true, Account: "user_1"}); len(steps) == 0 {
 		t.Fatalf("the server root's install record names was refused: %v", err)
