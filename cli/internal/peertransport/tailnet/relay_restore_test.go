@@ -3,8 +3,12 @@ package tailnet
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"math/big"
 	"testing"
 	"time"
 
@@ -56,10 +60,16 @@ func TestRestartWithoutPaperboatRestoresTheLastRelays(t *testing.T) {
 			t.Fatal("restore:", err)
 		}
 		nodes, _ := next.RegionalNodes(time.Now())
+		// The engine starts on the restored relays before the signing keys are fetched: a CLI restarted from its cache
+		// otherwise dialed without a relay and lost its first handshake (P-15 staging, cold pb ssh 5.5 s -> 8-9 s).
+		regions, err := next.ConfigureRegionalRelays(relayTestTLS(t))
+		if err != nil {
+			t.Fatal(err)
+		}
 		next.relay.mu.Lock()
 		defer next.relay.mu.Unlock()
-		if len(nodes) != len(next.relay.grants) {
-			t.Fatalf("%d relays restored with %d grants", len(nodes), len(next.relay.grants))
+		if len(nodes) != len(next.relay.grants) || len(regions) != len(nodes) {
+			t.Fatalf("%d relays restored with %d grants, %d usable by the engine", len(nodes), len(next.relay.grants), len(regions))
 		}
 		return len(next.relay.grants)
 	}
@@ -147,4 +157,19 @@ func TestRefreshRemovesSupersededPeerNetworkFilesFromASingleEndpointStore(t *tes
 			t.Fatalf("single=%t: earlier relays removed at restart=%t", single, relays == nil)
 		}
 	}
+}
+
+// relayTestTLS is a carrier TLS configuration with one self-signed certificate.
+func relayTestTLS(t *testing.T) *tls.Config {
+	t.Helper()
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour)}
+	raw, err := x509.CreateCertificate(rand.Reader, cert, cert, public, private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{{Certificate: [][]byte{raw}, PrivateKey: private}}}
 }

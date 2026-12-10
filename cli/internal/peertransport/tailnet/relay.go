@@ -44,6 +44,9 @@ type relayAuthority struct {
 	mu     sync.Mutex
 	tokens map[string]string
 	grants map[string]peernetwork.RelayGrant
+	// restored grants came from this machine's store (restoreRelays) and were accepted without their signing key, as
+	// the restored configuration is; the key arrives with the first answer. Guarded by mu.
+	restored bool
 	// retained is the previous grant set, still presented to the relay while a configuration that only withdrew peers
 	// is within its withdrawal grace (withdrawal.go): the narrowed grant would make the relay drop the withdrawn pair at
 	// once and eat the closes of its sessions, which the grace keeps the path open for. Cleared when the last withdrawn
@@ -111,6 +114,7 @@ func (a *Authority) applyRelayGrants(ctx context.Context, tokens []string, resto
 		}
 		a.relay.tokens = next
 		a.relay.grants = grants
+		a.relay.restored = restored
 		a.relay.controlPeers = a.relay.controlPeers[:0]
 		for peer := range controlSet {
 			a.relay.controlPeers = append(a.relay.controlPeers, peer)
@@ -508,6 +512,11 @@ func (a *Authority) verifyRelayGrantsLocked(node RegionalNode, cert *x509.Certif
 		}
 		_ = json.Unmarshal(header, &h)
 		pub, found, err := a.options.Keys.Lookup(context.Background(), h.KeyID)
+		if (err != nil || !found) && a.relay.restored {
+			// Checked against this configuration at restore; the relay verifies the signature. Refusing it here left a
+			// CLI restarted from its cache without relays, and its first dial lost its handshake (P-15 staging).
+			continue
+		}
 		if err != nil || !found {
 			return ErrAuthority
 		}
