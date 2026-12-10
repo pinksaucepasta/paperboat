@@ -116,11 +116,7 @@ func TestTheLockIsHeldAndThenFreeOnEveryFailedChange(t *testing.T) {
 		return e.Install(map[string]string{"A": "1"}, refusingManager{})
 	})
 	step("remove refused by the manager", func() ([]string, error) { return e.Remove(refusingManager{}) })
-	// The refused remove kept the record (names to unset again); a directory in its place cannot be written.
-	if err := os.Remove(e.RecordPath()); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(e.RecordPath(), 0o755); err != nil {
+	if err := os.MkdirAll(e.RecordPath(), 0o755); err != nil { // the record cannot be written
 		t.Fatal(err)
 	}
 	step("install that could not record", func() ([]string, error) { return e.Install(map[string]string{"A": "1"}, nil) })

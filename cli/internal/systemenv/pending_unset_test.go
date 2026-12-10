@@ -2,8 +2,11 @@ package systemenv
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -22,88 +25,106 @@ func (m *failingUnset) Unset(ctx context.Context, names []string) error {
 	return m.fakeManager.Unset(ctx, names)
 }
 
-const pendingSecret = "s3cret-value"
-
-// recordHoldsNamesOnly checks the record after a failed unset: it lists names, never a value, and pb
-// serves no value from it.
-func recordHoldsNamesOnly(t *testing.T, e Env, names string) {
+// assertPending checks the pending file (spelled out, not pendingPath) lists names and no value, and that
+// neither the record nor Values() still carries secret.
+func assertPending(t *testing.T, e Env, names, secret string) {
 	t.Helper()
-	data, err := os.ReadFile(e.RecordPath())
-	if err != nil {
-		t.Fatalf("record gone after a failed unset: %v", err)
+	data, err := os.ReadFile(e.RecordPath() + ".pending")
+	var got []string
+	if err != nil || json.Unmarshal(data, &got) != nil || strings.Join(got, ",") != names || strings.Contains(string(data), secret) {
+		t.Fatalf("pending file %q %v, want names %s", data, err, names)
 	}
-	if strings.Contains(string(data), pendingSecret) || len(e.Values()) != 0 {
-		t.Fatalf("record kept a value: %s %v", data, e.Values())
+	if record, err := os.ReadFile(e.RecordPath()); err == nil && strings.Contains(string(record), secret) {
+		t.Fatalf("record kept a revoked value: %s", record)
 	}
-	record, err := e.ReadRecord()
-	if err != nil || strings.Join(record.PendingUnset, ",") != names {
-		t.Fatalf("pending %v %v", record.PendingUnset, err)
+	if strings.Contains(strings.Join(e.Values(), ","), secret) {
+		t.Fatalf("values still served: %v", e.Values())
 	}
 }
 
+func assertNoPending(t *testing.T, e Env) {
+	t.Helper()
+	if _, err := os.Lstat(e.RecordPath() + ".pending"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("pending file left after the unset went through: %v", err)
+	}
+}
+
+// A refused unset on Remove still deletes the record with its values: nothing reads it as an install (a
+// plain user gets their own scope, `pb env run` finds no record) and the next Remove unsets the names.
 func TestRemoveRetriesAnUnsetTheManagerRefused(t *testing.T) {
+	const secret = "remove-s3cret"
 	e := rootEnv(t.TempDir())
 	m := &failingUnset{}
-	if _, err := e.Install(map[string]string{"API_KEY": pendingSecret, "B": "2"}, m); err != nil {
+	if _, err := e.Install(map[string]string{"API_KEY": secret, "B": "2"}, m); err != nil {
 		t.Fatal(err)
 	}
 	m.fails = 1
 	if _, err := e.Remove(m); !errors.Is(err, errManagerSlow) {
 		t.Fatalf("remove %v", err)
 	}
-	recordHoldsNamesOnly(t, e, "API_KEY,B")
+	if _, err := e.ReadRecord(); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("record after a refused unset: %v", err)
+	}
+	if user := e.forUser(filepath.Join(e.Root, "home")); user.Home == "" {
+		t.Fatal("a plain user reads the machine scope of a removed install")
+	}
+	assertPending(t, e, "API_KEY,B", secret)
 	if _, err := e.Remove(m); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(m.unset, ",") != "API_KEY,B" {
 		t.Fatalf("unset %v", m.unset)
 	}
+	assertNoPending(t, e)
 	if left := e.Leftovers(); len(left) != 0 {
 		t.Fatalf("leftovers %v", left)
 	}
 }
 
+// A refused unset on Decline still leaves the declined (empty) record, and the next Decline unsets the names.
 func TestDeclineRetriesAnUnsetTheManagerRefused(t *testing.T) {
+	const secret = "decline-s3cret"
 	e := rootEnv(t.TempDir())
 	m := &failingUnset{}
-	if _, err := e.Install(map[string]string{"API_KEY": pendingSecret}, m); err != nil {
+	if _, err := e.Install(map[string]string{"API_KEY": secret}, m); err != nil {
 		t.Fatal(err)
 	}
 	m.fails = 1
 	if _, err := e.Decline(m); !errors.Is(err, errManagerSlow) {
 		t.Fatalf("decline %v", err)
 	}
-	recordHoldsNamesOnly(t, e, "API_KEY")
-	if record, _ := e.ReadRecord(); len(record.Values) != 0 || len(record.Files) != 0 {
-		t.Fatalf("a pending record is not a declined one: %+v", record)
+	declined := `{"schema":"` + RecordSchema + `","files":[],"values":{}}`
+	if got, err := os.ReadFile(e.RecordPath()); err != nil || string(got) != declined {
+		t.Fatalf("record %s %v, want the declined record", got, err)
 	}
+	assertPending(t, e, "API_KEY", secret)
 	if _, err := e.Decline(m); err != nil {
 		t.Fatal(err)
 	}
-	record, err := e.ReadRecord()
-	if err != nil || len(record.PendingUnset) != 0 || len(record.Values) != 0 || strings.Join(m.unset, ",") != "API_KEY" {
-		t.Fatalf("record %+v %v unset %v", record, err, m.unset)
+	if got, err := os.ReadFile(e.RecordPath()); err != nil || string(got) != declined || strings.Join(m.unset, ",") != "API_KEY" {
+		t.Fatalf("record %s %v unset %v", got, err, m.unset)
 	}
+	assertNoPending(t, e)
 }
 
+// A name the vault dropped whose unset is refused is unset by the next install; its value is gone at once.
 func TestInstallRetriesAnUnsetTheManagerRefused(t *testing.T) {
+	const secret = "install-s3cret"
 	e := rootEnv(t.TempDir())
 	m := &failingUnset{}
-	if _, err := e.Install(map[string]string{"A": "1", "OLD": "x"}, m); err != nil {
+	if _, err := e.Install(map[string]string{"A": "1", "OLD": secret}, m); err != nil {
 		t.Fatal(err)
 	}
 	m.fails = 1
 	if _, err := e.Install(map[string]string{"A": "1"}, m); !errors.Is(err, errManagerSlow) {
 		t.Fatalf("install %v", err)
 	}
-	if record, _ := e.ReadRecord(); strings.Join(record.PendingUnset, ",") != "OLD" {
-		t.Fatalf("pending %v", record.PendingUnset)
-	}
+	assertPending(t, e, "OLD", secret)
 	if _, err := e.Install(map[string]string{"A": "1"}, m); err != nil {
 		t.Fatal(err)
 	}
-	record, err := e.ReadRecord()
-	if err != nil || len(record.PendingUnset) != 0 || strings.Join(m.unset, ",") != "OLD" {
-		t.Fatalf("record %+v %v unset %v", record, err, m.unset)
+	if strings.Join(m.unset, ",") != "OLD" || strings.Join(e.Values(), ",") != "A=1" {
+		t.Fatalf("unset %v values %v", m.unset, e.Values())
 	}
+	assertNoPending(t, e)
 }

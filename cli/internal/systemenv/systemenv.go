@@ -35,9 +35,6 @@ type Record struct {
 	Schema string            `json:"schema"`
 	Files  []string          `json:"files"`
 	Values map[string]string `json:"values"`
-	// PendingUnset are names (never values) a refused or slow service manager still holds; the next
-	// change unsets them again.
-	PendingUnset []string `json:"pendingUnset,omitempty"`
 }
 
 // Env is the environment the paths come from. Root prefixes every Unix path (tests use a temp dir;
@@ -391,11 +388,6 @@ func (e Env) ownRecord() (Record, error) {
 		return record, errors.New("invalid machine ENV record")
 	}
 	record.Values = e.filter(record.Values)
-	pending := map[string]string{}
-	for _, name := range record.PendingUnset {
-		pending[name] = ""
-	}
-	record.PendingUnset = sortedNames(e.filter(pending))
 	return record, nil
 }
 

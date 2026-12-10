@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -101,11 +102,12 @@ func (e Env) Install(values map[string]string, manager Manager) ([]string, error
 func (e Env) install(ctx context.Context, values map[string]string, manager Manager) ([]string, error) {
 	values = e.filter(values)
 	previous, _ := e.ownRecord()
+	managed := managedNames(previous.Values, e.pendingUnset())
 	var foreign []string
 	if checker, ok := manager.(foreignChecker); ok {
 		// The Windows environment ignores case: a name an earlier install set in other case is still ours.
 		ours := map[string]bool{}
-		for _, name := range managedNames(previous) {
+		for _, name := range managed {
 			ours[strings.ToUpper(name)] = true
 		}
 		for name := range values {
@@ -136,27 +138,30 @@ func (e Env) install(ctx context.Context, values map[string]string, manager Mana
 	}
 	var removed []string
 	if manager != nil {
-		for _, name := range managedNames(previous) {
+		for _, name := range managed {
 			if _, ok := values[name]; !ok {
 				removed = append(removed, name)
 			}
 		}
 	}
-	// The record comes before the service manager: Remove unsets only the names the record lists, so a
-	// value the manager got without a record would outlive the uninstall (launchd keeps it until reboot).
-	// Removed names stay listed until the manager has unset them.
-	if err := e.writeRecord(Record{Schema: RecordSchema, Files: written, Values: values, PendingUnset: removed}); err != nil {
-		failures = append(failures, err)
-		return written, errors.Join(failures...)
-	}
-	if manager != nil && len(removed) > 0 {
-		if err := manager.Unset(ctx, removed); err != nil {
-			failures = append(failures, fmt.Errorf("unset removed names in the service manager: %w", err))
-		} else if err := e.writeRecord(Record{Schema: RecordSchema, Files: written, Values: values}); err != nil {
+	// Removed names are noted before the record drops them, so a refused unset is retried next time.
+	if len(removed) > 0 {
+		if err := e.writePending(removed); err != nil {
 			failures = append(failures, err)
 		}
 	}
+	// The record comes before the service manager: Remove unsets only the names the record lists, so a
+	// value the manager got without a record would outlive the uninstall (launchd keeps it until reboot).
+	body, err := json.Marshal(Record{Schema: RecordSchema, Files: written, Values: values})
+	if err == nil {
+		_, err = writeIfChanged(e.RecordPath(), body, e.fileMode())
+	}
+	if err != nil {
+		failures = append(failures, fmt.Errorf("record the machine ENV: %w", err))
+		return written, errors.Join(failures...)
+	}
 	if manager != nil {
+		e.unsetPending(ctx, manager, removed, "unset removed names in the service manager", &failures)
 		if err := manager.Set(ctx, values); err != nil {
 			failures = append(failures, fmt.Errorf("set the values in the service manager: %w", err))
 		}
@@ -168,8 +173,8 @@ func (e Env) install(ctx context.Context, values map[string]string, manager Mana
 }
 
 // Remove takes the ENV out of every file, the service manager and the record; it reports the files it
-// changed. When the manager does not unset the names, the record keeps them (never the values) so the
-// next Install, Remove or Decline unsets them again.
+// changed. Names the manager does not unset stay in the pending file, so the next change unsets them
+// again; the record and its values always go.
 func (e Env) Remove(manager Manager) ([]string, error) {
 	return e.locked(func(ctx context.Context) ([]string, error) { return e.remove(ctx, manager, nil) })
 }
@@ -203,6 +208,13 @@ func (e Env) Decline(manager Manager) ([]string, error) {
 // record set, replaces it.
 func (e Env) remove(ctx context.Context, manager Manager, record []byte) ([]string, error) {
 	previous, _ := e.ownRecord()
+	names := managedNames(previous.Values, e.pendingUnset())
+	var failures []error
+	if manager != nil && len(names) > 0 {
+		if err := e.writePending(names); err != nil {
+			failures = append(failures, err)
+		}
+	}
 	paths := []string{}
 	owned := map[string]bool{}
 	for _, file := range e.Files() {
@@ -216,7 +228,6 @@ func (e Env) remove(ctx context.Context, manager Manager, record []byte) ([]stri
 		}
 	}
 	removed := []string{}
-	var failures []error
 	for _, path := range paths {
 		changed, err := e.removeFile(path, owned[path])
 		if err != nil {
@@ -225,11 +236,8 @@ func (e Env) remove(ctx context.Context, manager Manager, record []byte) ([]stri
 			removed = append(removed, path)
 		}
 	}
-	if names := managedNames(previous); manager != nil && len(names) > 0 {
-		if err := manager.Unset(ctx, names); err != nil {
-			failures = append(failures, fmt.Errorf("unset the values in the service manager: %w", err))
-			record, _ = json.Marshal(Record{Schema: RecordSchema, Files: []string{}, Values: map[string]string{}, PendingUnset: names})
-		}
+	if manager != nil {
+		e.unsetPending(ctx, manager, names, "unset the values in the service manager", &failures)
 	}
 	if record != nil {
 		if wrote, err := writeIfChanged(e.RecordPath(), record, e.fileMode()); err != nil {
@@ -245,28 +253,64 @@ func (e Env) remove(ctx context.Context, manager Manager, record []byte) ([]stri
 	return removed, errors.Join(failures...)
 }
 
-// managedNames are the names record says the service manager may hold: its values and the names an
-// earlier unset did not get through.
-func managedNames(record Record) []string {
+// managedNames are the names the service manager may hold: the record's values and the names an earlier
+// unset did not get through.
+func managedNames(values map[string]string, pending []string) []string {
 	names := map[string]string{}
-	for name := range record.Values {
+	for name := range values {
 		names[name] = ""
 	}
-	for _, name := range record.PendingUnset {
+	for _, name := range pending {
 		names[name] = ""
 	}
 	return sortedNames(names)
 }
 
-func (e Env) writeRecord(record Record) error {
-	body, err := json.Marshal(record)
+// pendingPath lists, by name only, what the service manager may still hold after a refused or slow
+// unset. Apart from the record, so no reader of the record mistakes it for an install.
+func (e Env) pendingPath() string { return e.RecordPath() + ".pending" }
+
+// pendingUnset reads the pending names; a missing or corrupt file is none (the next write replaces it).
+func (e Env) pendingUnset() []string {
+	file, err := os.Open(e.pendingPath())
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	var names []string
+	if json.NewDecoder(io.LimitReader(file, 4<<20)).Decode(&names) != nil {
+		return nil
+	}
+	pending := map[string]string{}
+	for _, name := range names {
+		pending[name] = ""
+	}
+	return sortedNames(e.filter(pending))
+}
+
+func (e Env) writePending(names []string) error {
+	body, err := json.Marshal(names)
 	if err == nil {
-		_, err = writeIfChanged(e.RecordPath(), body, e.fileMode())
+		_, err = writeIfChanged(e.pendingPath(), body, e.fileMode())
 	}
 	if err != nil {
-		return fmt.Errorf("record the machine ENV: %w", err)
+		return fmt.Errorf("note the names to unset: %w", err)
 	}
 	return nil
+}
+
+// unsetPending unsets names (none: nothing to call) and, once the manager holds none of them, deletes the
+// pending file; a refusal keeps it for the next change.
+func (e Env) unsetPending(ctx context.Context, manager Manager, names []string, step string, failures *[]error) {
+	if len(names) > 0 {
+		if err := manager.Unset(ctx, names); err != nil {
+			*failures = append(*failures, fmt.Errorf("%s: %w", step, err))
+			return
+		}
+	}
+	if err := os.Remove(e.pendingPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		*failures = append(*failures, fmt.Errorf("remove %s: %w", e.pendingPath(), err))
+	}
 }
 
 // Leftovers are the files that still carry the hook, and the record; empty after a clean uninstall.
@@ -290,8 +334,10 @@ func (e Env) Leftovers() []string {
 			}
 		}
 	}
-	if _, err := os.Lstat(e.RecordPath()); err == nil {
-		left = append(left, e.RecordPath())
+	for _, path := range []string{e.RecordPath(), e.pendingPath()} {
+		if _, err := os.Lstat(path); err == nil {
+			left = append(left, path)
+		}
 	}
 	return left
 }
