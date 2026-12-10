@@ -133,7 +133,7 @@ cd "$dir" && docker build --build-arg PAPERBOAT_VERSION=<YYYY.MM.DD.N> --build-a
   -t <name>:<tag> -f <service>/deploy/Dockerfile .
 ```
 
-The same check runs in `staging.py` (every build, and before it starts any image), in the release workflows and in
+The same check runs in the release workflows and in
 `helper/deploy/package-selfhost.sh` (which also refuses a checkout with uncommitted changes). The server and edge hosts
 have no git clone, so `rollout-server.py` and `pbh install` cannot run it there: `gated-deploy.py` does, from this
 checkout (step 6).
@@ -454,11 +454,7 @@ and decide. When `git fetch origin main` fails the gate refuses (exit 8): wait f
 
 **Emergency rollback (direct path, no main check).** The gate's own rollback and these commands never check a label:
 server `python3 /opt/paperboat/rollout-server.py --directory /opt/paperboat --rollback --image <previous image>`; edge
-or relay host `sudo pbh install --relay-image <image> --edge-image <image>`. On staging, `staging.py edge|relay <image>`
-refuses an image off main except the one that container ran immediately before (recorded in
-`~/<staging dir>/<container>.previous-image`), which it starts with a loud warning. Images built before the main gate
-may carry no revision label (or a branch commit): staging refuses those except as that immediate rollback; in prod use
-the direct path above.
+or relay host `sudo pbh install --relay-image <image> --edge-image <image>`.
 
 ### Migrations and rollback
 
@@ -582,30 +578,6 @@ A canary report the admin panel refuses or drops three runs in a row alerts once
 Not covered yet: the browser terminal attach (needs a signed-in browser), a machine behind NAT or forced
 onto the relay (both canaries are on public cloud hosts and usually connect directly), macOS and Windows
 canaries.
-
-**Staging before prod (control plane built 2026-11-11; edge not yet).** `deploy/staging.py` (run from build-host) keeps a staging
-control plane on database-test-host: its own Compose project `pb-release-staging` (own PostgreSQL volume, own images, no shared
-files with prod), the API at `https://database-test-host.stg.<dev zone>:18443` served by the server itself (regional TLS, a Let's
-Encrypt wildcard issued by DNS-01 on the dev zone; the port is inside the 10000-59999 range the host firewall and the
-provider allow) and the plain API on database-test-host's loopback `18091`. Subcommands: `build <commit>` (native arm64 image on
-database-test-host), `init`, `up <image>`, `seed` (account `usr_staging`, a paid entitlement of 64 seats, a console session),
-`enroll <name>` (one enrollment token on stdout, `TOKEN_CMD` for `tools/probe/canary-setup.sh`), `reset` (empty database;
-the stored regional certificate is kept so Let's Encrypt duplicate limits are not hit), `status`, `logs`, `down`.
-**Staging only ever runs migrations from main.** A branch's migrations can be renumbered before they land, and goose compares only
-numbers: on 2026-11-18 staging applied a branch's `421`/`422`, main later reused those numbers, and goose skipped the real
-migrations (objects missing). So `staging.py build` refuses a commit that is not an ancestor of `origin/main`, and `staging.py up`
-refuses an image whose revision label is not on `origin/main` (or has none). Test a branch on staging by landing it on main first.
-`staging.py reset` refuses an image that is not on `origin/main`, and `up`, `reset` and `check` fail when the applied goose versions differ from the migrations main holds at the running image's commit (unknown or missing versions are named). `reset` also creates `staging_guard.migration_files` (a schema the server never touches) and every apply records each migration file's SHA-256 there; `check` fails when a number's file no longer matches (a branch migration whose number main later reused). If staging's migration table ever disagrees with its objects, rebuild it (`staging.py reset`, zero compatibility: never patch the table).
-
-Staging machines: containers `pb-stg-a` and `pb-stg-b` on database-test-host paired with a `pb` built with that `DefaultServerURL`.
-Staging never reads or writes prod data; it copies only the WorkOS client id/key and the Cloudflare DNS token from the
-prod env, in memory. `staging.py edge <edge image>` runs a staging edge as a plain container `pb-stg-edge` (no `pbh`, no firewall or nft
-change; the prod edge keeps 80/443/7272-7275): it registers the node the way a claim would (SQL, as
-`selfhost_tunnel_process_test.go` does), pins the account to a self-hosted-only pool, marks ingress verified by hand
-and listens on TCP 18445 (carrier). State on 2026-11-12: node ready and heartbeating, edge set assigned, machine
-carriers attached; `pb send` still fails after the file-transfer descriptor (cause not found yet). Limits by design:
-preview URLs never carry a port, so previews and tunnels cannot be served from a non-443 edge, and UDP (HTTP/3, QUIC)
-is closed on the host. `gated-deploy.py --stage` runs `deploy/staging-canary.sh` (exec both ways + ssh) first. Prior art: Google SRE canarying (stage, then a small prod slice, then all, with automatic rollback).
 
 ## Production host capacity alerts
 

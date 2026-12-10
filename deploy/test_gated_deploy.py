@@ -83,12 +83,12 @@ class Fake:
         return status(self.after.pop(0) if self.after else False, self.clock)
 
 
-def gate(fake, status_file, force='', wait=300, stage=None, publish=None, commit=('2' * 40,), require_main=lambda c: c):
+def gate(fake, status_file, force='', wait=300, publish=None, commit=('2' * 40,), require_main=lambda c: c):
     args = SimpleNamespace(what='W4 server 2', server_host='root@control', directory='/opt/paperboat',
                            edge=['local'], wait=wait, force=force, canary_status=status_file, commit=list(commit))
     out = []
     g = gated.Gate(args, fake.sh, fake.deploy, fake.canary, wall=lambda: fake.clock, mono=lambda: fake.clock,
-                   say=out.append, stage=stage, skew_status=lambda c, ctx: fake.skew.get((c, ctx), ''),
+                   say=out.append, skew_status=lambda c, ctx: fake.skew.get((c, ctx), ''),
                    alert=fake.alerts.append, sleep=lambda seconds: None, report=lambda *r: fake.reports.append(r), require_main=require_main,
                    publish=publish or (lambda commit, version: fake.published.append((commit, version)) or (True, 'recorded')))
     return g.run(), out
@@ -271,18 +271,6 @@ class GatedDeployTest(unittest.TestCase):
         self.assertEqual(fake.images['server'], 'paperboat-server:1')
         self.assertTrue(any('the deploy command failed (exit 1)' in line for line in out))
 
-    def test_failed_staging_refuses_before_prod_or_the_lock_is_touched(self):
-        fake = Fake([True])
-        code, out = gate(fake, self.status, stage=lambda: 7)
-        self.assertEqual(code, 5)
-        self.assertEqual((fake.calls, fake.deployed), ([], False))
-        self.assertIn('staging step failed (exit 7)', out[0])
-
-    def test_green_staging_lets_the_prod_deploy_run(self):
-        fake = Fake([True])
-        self.assertEqual(gate(fake, self.status, stage=lambda: 0)[0], 0)
-        self.assertTrue(fake.deployed)
-
     def test_red_before_refuses_and_touches_nothing(self):
         self.write(status(False, T0 - 30))
         fake = Fake([True])
@@ -326,15 +314,14 @@ class GatedDeployTest(unittest.TestCase):
         self.assertIsNone(fake.lock)
         self.assertFalse(fake.deployed)
 
-    def test_a_commit_off_main_is_refused_before_staging_prod_or_the_lock(self):
-        fake, staged = Fake([True]), []
+    def test_a_commit_off_main_is_refused_before_prod_or_the_lock(self):
+        fake = Fake([True])
 
         def off_main(commit):
             if commit == '3' * 40:
                 raise gated.main_commit.NotOnMain(f'{commit[:12]} is not on origin/main')
-        code, out = gate(fake, self.status, force='reason', commit=('2' * 40, '3' * 40), require_main=off_main,
-                         stage=lambda: staged.append(1) or 0)
-        self.assertEqual((code, staged, fake.calls, fake.deployed), (8, [], [], False))
+        code, out = gate(fake, self.status, force='reason', commit=('2' * 40, '3' * 40), require_main=off_main)
+        self.assertEqual((code, fake.calls, fake.deployed), (8, [], False))
         self.assertIn('not on origin/main', out[0])
 
     def test_a_switched_image_that_is_not_a_declared_commit_is_rolled_back(self):

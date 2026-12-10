@@ -97,7 +97,6 @@ PENDING = {
     'team_two_account.py',
     'terminal_matrix.py',
     'transfer_modes_windows.py',
-    'update_floor.py',
     'update_outage.py',
     'windows_checks.py',
     'winsandbox-v6only/winsandbox_v6only.sh',

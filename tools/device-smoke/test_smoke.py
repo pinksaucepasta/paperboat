@@ -668,56 +668,6 @@ TLIST=($DEVICES)
         out, _ = self.run_new_check('test_update_scheduled', {'SMOKE_RELEASE_OLD': '2026.11.25.0', 'SMOKE_RELEASE_NEW': '2026.11.25.1'}, good)
         self.assertRegex(out, r'update-scheduled\s+NOT RUN.*not a paired official install on SMOKE_RELEASE_OLD')  # R1 and R2 given: the fixture is what is missing
 
-    def test_operator_login_completes_the_second_factor_with_the_authenticator_key(self):
-        import update_floor
-        # RFC 6238 appendix B, SHA-1: T=59 is 287082 (six digits of 94287082).
-        self.assertEqual(update_floor.totp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', now=59), '287082')
-        calls = []
-
-        def runner(command, input=None, **kwargs):
-            body = json.loads(input) if input else {}
-            calls.append((command[-1].split(' -X ')[1].split(' ')[0] + ' ' + command[-1].split(' https')[0].split(' ')[-1], body))
-            path = command[-1]
-            if '/v1/operator/login' in path:
-                out = '{"data":{"csrf_token":"c","mfa":"verify"}}\nHTTP 200'
-            elif '/v1/operator/mfa/verify' in path:
-                out = '{"data":{"mfa":"verified"}}\nHTTP 200'
-            else:
-                out = '{}\nHTTP 404'
-            return subprocess.CompletedProcess(command, 0, stdout=out, stderr='')
-        with tempfile.TemporaryDirectory() as directory:
-            cred = pathlib.Path(directory) / "cred"
-            cred.write_text('op@example.test\nsecret pass\nGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ\n')
-            operator = update_floor.Operator('host', cred, runner=runner)
-            operator.login()
-            self.assertEqual(operator.csrf, 'c')
-            self.assertEqual(len(calls), 2)
-            self.assertEqual(len(calls[1][1]['code']), 6)
-            cred.write_text('op@example.test\nsecret pass\n')
-            with self.assertRaises(RuntimeError) as refused:
-                update_floor.Operator('host', cred, runner=runner).login()
-            self.assertIn('second factor', str(refused.exception))
-
-    def test_update_floor_runs_against_staging_only_when_configured_and_needs_every_assertion(self):
-        good = {'check': 'update-floor', 'status': 'PASS', 'refused': ['machine list', 'session list', 'exec'],
-                'custom_unaffected': True, 'floor_cleared': True}
-        env = {'SMOKE_STAGING_FLOOR_CRED': '/cred', 'SMOKE_STAGING_OFFICIAL': 'off', 'SMOKE_STAGING_CUSTOM': 'dev'}
-        with tempfile.TemporaryDirectory() as directory:
-            fake = pathlib.Path(directory) / 'floor.sh'
-            fake.write_text('#!/bin/sh\necho "$@" >> "$CALLS_LOG"\nprintf \'%s\' "$FLOOR_RESULT"\n')
-            fake.chmod(0o755)
-            log = pathlib.Path(directory) / 'log'
-            run = lambda payload, extra=None: self.run_new_check(
-                'test_update_floor', dict(env, SMOKE_UPDATE_FLOOR_CMD=str(fake), CALLS_LOG=str(log), FLOOR_RESULT=json.dumps(payload), **(extra or {})), '')[0]
-            self.assertRegex(run(good), r'update-floor\s+PASS')
-            self.assertIn('--official off --custom dev', log.read_text())
-            self.assertRegex(run(dict(good, floor_cleared=False)), r'update-floor\s+FAIL')
-            self.assertRegex(run(dict(good, refused=['machine list'])), r'update-floor\s+FAIL')
-            self.assertIn('--floor 2026.10.26.0', (run(good, {'SMOKE_STAGING_FLOOR': '2026.10.26.0'}) and log.read_text()))
-            out, _ = self.run_new_check('test_update_floor', {}, '')  # no staging fixture: NOT RUN with the reason, never PASS
-            self.assertRegex(out, r'update-floor\s+NOT RUN\s+0s\s+no older official release of the current code')
-            self.assertIn('--floor 2026.11.25.1', (run(good, {'SMOKE_RELEASE_NEW': '2026.11.25.1'}) and log.read_text()))  # the floor defaults to R2
-
     def test_private_https_reads_the_domain_where_local_access_show_reports_it(self):
         # `pb config local-access show --json` carries the domain at the top level, beside local_access
         # (the machine guard owns it); the check used to read local_access.domain and died on a KeyError.
@@ -966,9 +916,7 @@ TLIST=($DEVICES)
         self.assertEqual(gap(), 'no older official release of the current code (SMOKE_RELEASE_OLD and SMOKE_RELEASE_NEW are not both set)')
         self.assertIn('no older official release', gap(SMOKE_RELEASE_OLD='2026.11.25.0'))  # R2 alone is no hop
         self.assertEqual(gap(SMOKE_RELEASE_OLD='2026.11.25.0', SMOKE_RELEASE_NEW='2026.11.25.1'), 'fixture missing')  # R1 and R2: the row is only missing its fixture
-        for row in ('update-scheduled', 'update-floor'):
-            self.assertRegex(text, r'record %s "NOT RUN" 0 "\$\(release_gap ' % row)
-        self.assertIn('floor=${SMOKE_STAGING_FLOOR:-${SMOKE_RELEASE_NEW:-}}', text)  # the floor is R2, so R1 is the refused build
+        self.assertRegex(text, r'record update-scheduled "NOT RUN" 0 "\$\(release_gap ')
         recheck = (HERE / 'final_recheck.py').read_text()
         self.assertIn("'NOT RUN' if missing == 'previous' else 'FAIL'", recheck)  # no R1: the history extra is NOT RUN, a missing build file stays FAIL
         self.assertNotIn('2026.10.27.0', recheck)  # no old official release baked in
@@ -1332,83 +1280,6 @@ class EnvScopesCheck(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'diagnostics on the target'):
             self.run_check(self.World(leak_diagnostics=True))
 
-
-class UpdateFloorCheck(unittest.TestCase):
-    """update_floor.py against a simulated staging server and two machines (no host is contacted)."""
-
-    class Staging:
-        def __init__(self, refuse_custom=False, ignore_floor=False, clear_fails=False, no_update_hint=False):
-            self.floor = ''
-            self.refuse_custom, self.ignore_floor, self.clear_fails, self.no_update_hint = refuse_custom, ignore_floor, clear_fails, no_update_hint
-            self.calls = []
-
-        def policy(self):
-            return {'revision': len(self.calls), 'minimum_version': self.floor}
-
-        def set_floor(self, version, reason):
-            self.calls.append((version, reason))
-            if version == '' and self.clear_fails:
-                raise RuntimeError('clearing failed')
-            self.floor = version
-
-    class Machine:
-        def __init__(self, staging, version, official):
-            self.staging, self.version, self.official, self.name = staging, version, official, 'official' if official else 'custom'
-
-        def pb(self, *args, timeout=90):
-            blocked = self.staging.floor and ((self.official and not self.staging.ignore_floor) or self.staging.refuse_custom)
-            first = args[0]
-            if first == '--version':
-                return 0, json.dumps({'data': {'version': self.version}}), ''
-            if first == 'update' and args[1] == 'check':
-                return 0, json.dumps({'data': {'latest_version': '2026.10.26.0'}}), ''
-            if first == 'update' and args[1] == 'status':
-                return 0, json.dumps({'data': {'required': self.staging.floor}}), ''
-            if first == 'auth':
-                return 0, '{}', ''
-            if first == 'doctor':
-                return 0, json.dumps({'data': {'overall': 'healthy'}}), ''
-            if blocked:
-                text = 'Update required: Paperboat %s or newer. pb: This Paperboat version is no longer supported.' % self.staging.floor
-                text += '' if self.staging.no_update_hint else ' Run `pb update` to continue.'
-                return 1, '', text
-            return 0, '{}', ''
-
-    def run_check(self, staging, **kwargs):
-        import update_floor
-        official = self.Machine(staging, '2026.10.25.1', True)
-        custom = self.Machine(staging, 'dev-abcdef12', False)
-        with patch.object(update_floor.time, 'sleep', lambda seconds: None), patch.object(update_floor, 'WAIT_SECONDS', 1):
-            return update_floor.check(staging, official, custom, **kwargs)
-
-    def test_the_old_official_build_is_refused_the_custom_build_is_not_and_the_floor_is_cleared(self):
-        staging = self.Staging()
-        receipt = self.run_check(staging)
-        self.assertTrue(receipt['custom_unaffected'] and receipt['floor_cleared'] and receipt['floor'] == '2026.10.26.0', receipt)
-        self.assertEqual(staging.calls[0][0], '2026.10.26.0')
-        self.assertEqual(staging.calls[-1], ('', ''))
-        self.assertEqual(staging.floor, '')
-
-    def test_a_floor_that_does_not_refuse_the_official_build_fails_and_is_still_cleared(self):
-        staging = self.Staging(ignore_floor=True)
-        with self.assertRaisesRegex(AssertionError, 'refused under the floor'):
-            self.run_check(staging)
-        self.assertEqual(staging.floor, '')
-
-    def test_a_custom_build_refused_under_the_floor_fails(self):
-        staging = self.Staging(refuse_custom=True)
-        with self.assertRaisesRegex(AssertionError, 'custom build was refused'):
-            self.run_check(staging)
-        self.assertEqual(staging.floor, '')
-
-    def test_a_refusal_without_the_update_hint_does_not_count(self):
-        staging = self.Staging(no_update_hint=True)
-        with self.assertRaisesRegex(AssertionError, 'refused under the floor'):
-            self.run_check(staging)
-
-    def test_a_floor_not_above_the_official_build_is_refused_up_front(self):
-        with self.assertRaisesRegex(AssertionError, 'must be above'):
-            self.run_check(self.Staging(), floor='2026.10.25.1')
 
 class TerminalDriver(unittest.TestCase):
     def test_windows_probe_passes_one_cmd_compatible_arithmetic_line(self):
