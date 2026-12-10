@@ -391,7 +391,7 @@ func sanitizeLog(log *sentry.Log, component, release, environment string, fleet 
 			attrs[key] = attribute.StringValue(value)
 		}
 	}
-	if message := redact.ErrorText(attributeString(log.Attributes, "error_message")); message != "" {
+	if message := redact.ExportErrorText(attributeString(log.Attributes, "error_message")); message != "" {
 		attrs["error_message"] = attribute.StringValue(message)
 	}
 	addFleetAttributes(attrs, fleet)
@@ -957,7 +957,7 @@ func sanitizeEnvironment(event *sentry.Event, component, release, environment st
 		}
 		clean.Exception = []sentry.Exception{{Type: code, Value: cause, Stacktrace: trace}}
 	}
-	if message := redact.ErrorText(event.Tags["error_message"]); message != "" {
+	if message := redact.ExportErrorText(event.Tags["error_message"]); message != "" {
 		clean.Tags["error_message"] = message
 	}
 	if code == logCode {

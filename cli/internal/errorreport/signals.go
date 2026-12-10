@@ -425,7 +425,7 @@ func cleanAttributes(in map[string]attribute.Value, metric bool) map[string]attr
 				out[k] = v
 			}
 		case "error_message":
-			if message := redact.ErrorText(s); !metric && message != "" {
+			if message := redact.ExportErrorText(s); !metric && message != "" {
 				out[k] = attribute.StringValue(message)
 			}
 		case "error_chain":

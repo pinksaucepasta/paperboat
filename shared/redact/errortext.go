@@ -6,7 +6,8 @@ package redact
 // records (ownID), the programs' error codes and the names of Go packages and functions. No list of patterns finds a name or every token, so
 // other text works the other way round: a word leaves the machine only when it is part of the programs' own error
 // wording (errorwords.txt, written by tools/error-words.py from the error strings in this repository and the fixed
-// wording of the Go libraries). Email addresses, the user name in a home directory path, credentials, URLs (all but
+// wording of the Go libraries). Local diagnostics keep addresses and own IDs; ExportErrorText (export.go) replaces
+// them for text sent to an error tracker. Email addresses, the user name in a home directory path, credentials, URLs (all but
 // the scheme and an IP host), host names, identifiers, long numbers, quoted values (how programs print values, %q) and
 // every other word are replaced, by a placeholder naming what it was where its shape says so.
 //
@@ -111,8 +112,9 @@ var (
 	// ownID is an identifier a program makes for one of its own records: a listed kind and a random UUID. Such an ID
 	// finds the record and opens nothing. Kinds whose value is or may act as a credential (token, session, grant,
 	// nonce, invitation and the like) and user IDs are not listed.
-	ownID = regexp.MustCompile(`^(?:(?:attachment|carrier|correlation|domain|endpoint|event|installation|lease|machine|node|operation|preview|request|route|stream|support|terminal|transaction|transfer|tunnel)_` +
-		uuidPattern + `|operation_[0-9a-f]{32}|rte_tunnel_` + uuidPattern + `_default)$`)
+	ownIDPattern = `(?:(?:attachment|carrier|correlation|domain|endpoint|event|installation|lease|machine|node|operation|preview|request|route|stream|support|terminal|transaction|transfer|tunnel)_` +
+		uuidPattern + `|operation_[0-9a-f]{32}|rte_tunnel_` + uuidPattern + `_default)`
+	ownID        = regexp.MustCompile(`^` + ownIDPattern + `$`)
 	goIdentifier = regexp.MustCompile(`^(?:[A-Za-z_][A-Za-z0-9_]*|\(\*?[A-Za-z_][A-Za-z0-9_]*\))$`)
 	goClosure    = regexp.MustCompile(`^(?:func)?[0-9]+$`)
 )
@@ -172,7 +174,7 @@ const (
 
 var placeholders = map[string]bool{
 	redactedWord: true, quotedValue: true, "<url>": true, "<email>": true, "<user>": true, "<host>": true,
-	"<id>": true, "<n>": true,
+	"<id>": true, "<n>": true, "<ip>": true,
 }
 
 func wordSet(words string) map[string]bool {
@@ -307,6 +309,10 @@ func redactQuoted(match string) string {
 
 // redactURL keeps a URL's scheme and an IP host with its port; user, path, query and any host name go.
 func redactURL(value string) string {
+	// "<ip>" is what ExportErrorText left of the host; url.Parse refuses it.
+	if scheme, host, found := strings.Cut(value, "://"); found && host == ipPlaceholder && urlSchemes[scheme] {
+		return value
+	}
 	if len(value) <= maxErrorTextInput {
 		if parsed, err := url.Parse(value); err == nil && urlSchemes[parsed.Scheme] {
 			if host, ok := address(parsed.Host); ok {
@@ -461,7 +467,7 @@ func redactPathPart(part string) string {
 		return part
 	}
 	name := strings.TrimPrefix(part, ".")
-	if ownPathWord(name) || ownID.MatchString(strings.TrimSuffix(name, ".json")) {
+	if base := strings.TrimSuffix(name, ".json"); ownPathWord(name) || ownID.MatchString(base) || base == "<id>" {
 		return part
 	}
 	if dot := strings.LastIndexByte(name, '.'); dot > 0 && pathExtensions[strings.ToLower(name[dot+1:])] && ownPathWord(name[:dot]) {
