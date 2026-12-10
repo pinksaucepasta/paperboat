@@ -112,10 +112,12 @@ func checkPaperboatServiceDACL(t *testing.T, descriptor *windows.SECURITY_DESCRI
 func TestRemoveOwnedTreeDeletesAJunctionNotItsTarget(t *testing.T) {
 	base := t.TempDir()
 	outside, root := base+`\outside`, base+`\root`
-	for _, dir := range []string{outside, root + `\a\b`} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.MkdirAll(outside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	makeAdministratorsOwnedTreeRoot(t, root)
+	if err := os.MkdirAll(root+`\a\b`, 0o700); err != nil {
+		t.Fatal(err)
 	}
 	for _, file := range []string{outside + `\keep.txt`, root + `\a\b\x.txt`, root + `\y.txt`} {
 		if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
