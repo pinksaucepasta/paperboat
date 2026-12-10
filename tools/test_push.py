@@ -83,23 +83,6 @@ class PushTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn('refs/heads/submit/', refs)
 
-    def test_batch_branch_also_starts_the_full_ci_on_a_ci_ref(self):
-        for lane, flat in (('batch/l9-one-service', 'batch-l9-one-service'), ('batch/ts-fork-update', 'batch-ts-fork-update')):
-            with tempfile.TemporaryDirectory() as tmp:
-                repo = Repo(Path(tmp))
-                git('git', 'checkout', '-b', lane, cwd=repo.worktree, env=repo.env)
-                repo.commit(repo.worktree, 'fix')
-                short = git('git', 'rev-parse', '--short', 'HEAD', cwd=repo.worktree, env=repo.env)
-                env = dict(repo.env, PR_STATE='MERGED', COUNTER=str(Path(tmp) / 'counter'))
-                done = subprocess.run(['sh', str(SCRIPT)], cwd=repo.worktree, env=env, capture_output=True, text=True, timeout=20)
-                self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertIn(f'refs/heads/ci/{flat}-{short}', repo.refs())
-                self.assertIn('ci/circleci: gate', done.stdout)
-
-    def test_other_branches_start_no_ci_ref(self):
-        _, refs = self.run_case()
-        self.assertNotIn('refs/heads/ci/', refs)
-
     def test_followup_keeps_published_history_when_main_advances(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Repo(Path(tmp))

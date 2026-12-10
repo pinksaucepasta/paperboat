@@ -44,13 +44,13 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 | File | What | Called by |
 |---|---|---|
 | `ci-job.sh` | every CI check, written once: the Linux jobs of `.circleci/config.yml` and the macOS and Windows jobs of `test.yml` call it | CircleCI, `test.yml` |
-| `ci_gate.py`, `test_ci_gate.py` | the `CI` check of a commit: waits for every CircleCI job | `test.yml` |
+| `ci_gate.py`, `test_ci_gate.py` | the `CI` check of a commit: waits for every CircleCI job. Every push of a `batch/**` lane branch starts the full CircleCI `test` workflow and `test.yml`: a lane SHA is green only when `ci/circleci: gate` and `test.yml` are green on that SHA | `test.yml` |
 | `ci-test.sh`, `circle-test.sh` | the committed HEAD on CI: the full suite (CircleCI and GitHub) or a narrowed job | manual (AGENTS.md); `.github/tests/test_ci_test.py` |
 | `remote-test.sh` | one module's tests on a spare host | manual (AGENTS.md) |
 | `go-ensure.sh`, `verify-go-version.sh` | the one Go release (`.go-version`): `go-ensure.sh` prints the bin directory of exactly that Go (the one on PATH, else downloaded once into `~/.local/go<version>`, sha256-checked; `--check` fails when PATH's go differs); `verify-go-version.sh` fails when a go.mod, Dockerfile or release doc names another | `remote-test.sh`, `win-test.sh`, `ci-job.sh`, `cli-root-tests.sh`, `nightly.sh`, `skew_run.sh`, `verify-static-analysis.sh`, `gate.sh`, `linuxpool.yml` |
 | `win-test.sh` | cli/shared Go tests on Windows as a normal user's session runs them (unelevated token, elevated pass, ran-check) | `test.yml` (platform job); `win-remote-test.sh` |
 | `win-remote-test.sh` | one module's Windows tests on a Windows test machine, in the console session (not the SSH logon) | manual (device-smoke README) |
-| `push.sh`, `test_push.py` | the shared-branch push path. From a `batch/*` branch it also pushes the pushed commit to `ci/<branch with / as ->-<sha>`, which starts the full CI (CircleCI `test` and `test.yml`, neither runs on `batch/*`) and prints the `ci/circleci: gate` status command: merge a lane SHA only when both are green on it | manual (AGENTS.md); test in `ci-job.sh policy` |
+| `push.sh`, `test_push.py` | the shared-branch push path | manual (AGENTS.md); test in `ci-job.sh policy` |
 | `build-slot.sh` | fair queue for compiles on the shared build host | manual |
 | `perfdb.sh` | prints the isolated PostgreSQL DSN for the performance budgets | manual; named by `gate.sh` |
 
