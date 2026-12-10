@@ -416,6 +416,9 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 		u.record(Outcome{Result: "waiting", From: version, To: release.Version, Error: "waited " + u.deps.BusyLimit.String() + " for an open " + reason + " to end"})
 		return autoupdate.Result{Version: version, Deferred: true}, nil
 	}
+	if still, err := u.windowStillDue(version); err != nil || !still {
+		return autoupdate.Result{Version: version}, err
+	}
 	outcome, err := u.apply(ctx, source, release)
 	if errors.Is(err, ErrInProgress) {
 		return autoupdate.Result{Version: version, Deferred: true}, nil
@@ -449,6 +452,25 @@ func (u *Updater) endWindow(due bool, settings autoupdate.Preferences, version s
 	}
 	u.deps.Log.Info("automatic update window recorded without installing", "local_time", settings.LocalTime, "version", version)
 	return autoupdate.SaveMaintenanceState(updatePath(maintenanceName), settings, u.deps.Now().In(time.Local), false, version)
+}
+
+// windowStillDue reloads the settings after the busy wait (up to BusyLimit): automatic updates switched off or
+// retimed meanwhile (pb update settings) cancel this install, and the window is recorded run without it. Only the
+// automatic path calls it; `pb update` (Now) ignores the setting.
+func (u *Updater) windowStillDue(version string) (bool, error) {
+	settings, err := LoadSettings(u.deps.AutomaticDefault)
+	if err != nil {
+		return false, err
+	}
+	state, err := autoupdate.LoadMaintenanceState(updatePath(maintenanceName))
+	if err != nil {
+		return false, err
+	}
+	if settings.MaintenanceDue(u.deps.Now().In(time.Local), state, version) {
+		return true, nil
+	}
+	u.deps.Log.Info("automatic update cancelled: automatic updates were switched off or retimed while it waited", "enabled", settings.Enabled, "local_time", settings.LocalTime)
+	return false, u.endWindow(true, settings, version)
 }
 
 // waitIdle waits while the host child reports busy, at most BusyLimit. A host child that does not answer is not
