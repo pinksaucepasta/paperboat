@@ -44,7 +44,7 @@ func StartStoppedService(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("asking the %s service for its state: %w", WindowsServiceName, err)
 	}
-	return startAndWait(ctx, status.State, service.Start, func(ctx context.Context) error {
+	return startAndWait(ctx, status.State, func() error { return service.Start() }, func(ctx context.Context) error {
 		return waitServiceAnswers(ctx, windowsReadyTimeout)
 	})
 }
