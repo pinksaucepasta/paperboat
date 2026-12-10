@@ -41,8 +41,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var platformUpdateProbeCommand func() *cobra.Command
-
 // The network registration retry schedule: doubling from a second to five minutes, jittered.
 const (
 	registerNetworkFirstRetry   = time.Second
@@ -105,9 +103,6 @@ func NewCommand() *cobra.Command {
 	root.AddCommand(consoleModeQueryCommand())
 	root.AddCommand(runDaemonCommand())
 	root.AddCommand(daemonStartCommand())
-	if platformUpdateProbeCommand != nil {
-		root.AddCommand(platformUpdateProbeCommand())
-	}
 	return root
 }
 

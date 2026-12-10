@@ -99,9 +99,6 @@ github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/telemetry
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/testleak
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelcreatejournal
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager
-github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated
-github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow
-github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntimeentry

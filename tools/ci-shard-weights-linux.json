@@ -23,7 +23,6 @@
  "./internal/hostruntime/session": 11,
  "./internal/hostruntime/sessionowner": 12,
  "./internal/hostruntime/tunnelmanager": 22,
- "./internal/hostruntime/updated": 42,
  "./internal/hostruntimecmd": 13,
  "./internal/localapi": 75,
  "./internal/localdaemon": 42,
