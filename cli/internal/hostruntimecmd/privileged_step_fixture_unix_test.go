@@ -17,12 +17,12 @@ import (
 
 // privilegedStepFixture is what installService needs to reach its privileged step: an owner-only copy of the test
 // binary as the supplied pb, a fresh state directory and a server address (a test build has no default server).
-// As root the install runs in process, so there is no privileged child to fake.
+// The install takes the sudo path also when the test runs as root (CI): runningAsRoot is the seam.
 func privilegedStepFixture(t *testing.T) (executable string, source installsource.Source, server string) {
 	t.Helper()
-	if os.Geteuid() == 0 {
-		t.Skip("as root the install runs in process, with no privileged child to fake")
-	}
+	previousRoot := runningAsRoot
+	t.Cleanup(func() { runningAsRoot = previousRoot })
+	runningAsRoot = func() bool { return false }
 	home := shorttemp.Dir(t)
 	t.Setenv("HOME", home)
 	t.Setenv("TERM", "dumb") // a plain step: no sudo probe on the developer's terminal
