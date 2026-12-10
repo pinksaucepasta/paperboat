@@ -58,7 +58,7 @@ func productionSessionOwners(ctx context.Context, cfg runtimeconfig.Config, _ fu
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the Paperboat sessions process for this version is not running: %w", err)
+		return nil, fmt.Errorf("the Paperboat sessions process for this version is not running; run `pb doctor --repair`, or `pb install` again if that does not help: %w", err)
 	}
 	if active.RuntimeRoot != cfg.StateRoot {
 		return nil, sessionowner.ErrInvalid
