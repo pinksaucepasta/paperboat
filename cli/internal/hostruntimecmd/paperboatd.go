@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -109,6 +110,9 @@ type paperboatd struct {
 	// sshKeys serializes OpSSHAuthorizedKeys and owns the server JWKS it verifies CA sets with (paperboatd_sshkeys.go).
 	sshKeys      sshKeysState
 	writeInstall func(statedir.Install) error // statedir.WriteInstall; a variable for tests
+	// automaticDefault is the automatic-update setting while root/update/settings.json does not exist: the running
+	// build's (installsource.AutomaticUpdates). A saved settings.json always wins.
+	automaticDefault bool
 
 	// stopRun ends run (a rollback whose restart returned); exitCode is RunPaperboatd's status then.
 	stopRun  func()
@@ -123,6 +127,7 @@ func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout
 		removeRecipe: recipeenv.Remove, trust: machineguard.Trust, applySupplied: rootupdate.ApplySupplied,
 		writeInstall: statedir.WriteInstall, runGuard: machineguard.RunInProcess, failClosed: machineguard.FailClosed,
 		notifyReady: machineguard.NotifyReady, serviceDisabled: hostinstall.ServiceDisabled,
+		automaticDefault: installsource.AutomaticUpdates(buildinfo.Distribution),
 	}
 }
 
@@ -562,7 +567,7 @@ func (d *paperboatd) UpdateSettings(ctx context.Context, args adminapi.UpdateSet
 	if !d.platform.Root() {
 		return errUnavailableUserMode
 	}
-	settings, err := rootupdate.LoadSettings(false)
+	settings, err := rootupdate.LoadSettings(d.automaticDefault)
 	if err != nil {
 		return err
 	}
@@ -884,12 +889,13 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 	if d.platform.Root() {
 		start("updater", func(ctx context.Context) error {
 			return d.rolledBack(rootupdate.Run(ctx, rootupdate.Deps{
-				Restart:       d.restartSerialized,
-				BeforeRestart: guardFailClosed,
-				MachineID:     d.updateMachineID,
-				Eligible:      d.updateEligible,
-				LoginUserSID:  record.SID,
-				Paused:        d.updatePaused,
+				Restart:          d.restartSerialized,
+				BeforeRestart:    guardFailClosed,
+				MachineID:        d.updateMachineID,
+				Eligible:         d.updateEligible,
+				LoginUserSID:     record.SID,
+				Paused:           d.updatePaused,
+				AutomaticDefault: d.automaticDefault,
 			}))
 		})
 		// After the admin socket serves and the host child was started; ready is the host child's "ready" line. A

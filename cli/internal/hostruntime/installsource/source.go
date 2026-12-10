@@ -66,11 +66,16 @@ func Current() (string, Source, error) {
 	return path, source, err
 }
 
+// AutomaticUpdates is the automatic-update setting of a machine whose owner never chose one (no
+// root/update/settings.json): on for an official release build, off for a custom build (a supplied file or a dev
+// build), which has no release channel the owner opted into (PLAN F14-06).
+func AutomaticUpdates(distribution string) bool { return distribution == Official }
+
 func Inspect(path, version, distribution string) (Source, error) {
 	if distribution != Official {
 		distribution = Custom
 	}
-	s := Source{Version: version, Platform: runtime.GOOS, Architecture: runtime.GOARCH, Distribution: distribution, AutomaticUpdates: distribution == Official}
+	s := Source{Version: version, Platform: runtime.GOOS, Architecture: runtime.GOARCH, Distribution: distribution, AutomaticUpdates: AutomaticUpdates(distribution)}
 	length, digest, err := digestFile(path)
 	if err != nil {
 		return Source{}, err
