@@ -161,6 +161,7 @@ func TestFreshEnrollmentResetKeepsTheNoteAndDiagnosticsThroughTheWipe(t *testing
 	paths := localapi.Paths{StateRoot: filepath.Join(home, ".local", "state", "paperboat")}
 	ctx := withHostDependencies(t.Context(), func(d *hostDependencies) {
 		d.daemonPaths = func() (localapi.Paths, error) { return paths, nil }
+		d.euid = func() int { return 1000 } // the login user's diagnostics; root keeps root/diagnostics
 	})
 	command := freshEnrollmentResetCommand()
 	command.SetContext(ctx)

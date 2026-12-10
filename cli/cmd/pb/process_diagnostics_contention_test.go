@@ -22,6 +22,7 @@ func sharedRingContext(t *testing.T) (context.Context, string) {
 	root := t.TempDir()
 	return withHostDependencies(t.Context(), func(d *hostDependencies) {
 		d.daemonPaths = func() (localapi.Paths, error) { return localapi.Paths{StateRoot: root}, nil }
+		d.euid = func() int { return 1000 } // the login user's ring; root writes root/diagnostics instead
 	}), filepath.Join(root, "diagnostics")
 }
 
