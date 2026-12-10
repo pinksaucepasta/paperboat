@@ -34,14 +34,14 @@ func TestAutomaticRechecksSettingsAfterBusyWait(t *testing.T) {
 			h.deps.Busy = func(context.Context) (bool, string, error) {
 				probes++
 				if probes == 1 {
-					if err := SaveSettings(tc.saved); err != nil {
+					if err := saveSettings(tc.saved); err != nil {
 						t.Error(err)
 					}
 				}
 				return probes < 3, "ssh stream", nil
 			}
 			updater := New(h.deps)
-			current.Store(updater) // SaveSettings anchors the window through the running updater
+			current.Store(updater) // saveSettings anchors the window through the running updater
 			t.Cleanup(func() { current.Store(nil) })
 			result, err := updater.automaticCheck(context.Background())
 			if err != nil || result.Updated != tc.installs || result.Deferred || probes != 3 {
@@ -68,7 +68,7 @@ func TestAutomaticRechecksSettingsAfterBusyWait(t *testing.T) {
 // `pb update` is the user's own request: automatic updates being off never blocks it.
 func TestManualUpdateIgnoresAutomaticOptOut(t *testing.T) {
 	h := setup(t, oldVersion)
-	if err := SaveSettings(autoupdate.DefaultPreferences(false)); err != nil {
+	if err := saveSettings(autoupdate.DefaultPreferences(false)); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := New(h.deps).Now(context.Background())
@@ -100,7 +100,7 @@ func TestAutomaticOptOutDuringDownloadInstallsNothing(t *testing.T) {
 	automaticReady(t, oldVersion)
 	h.deps.NewSource = func(string) (Source, error) {
 		return fetchHook{h.source, func() {
-			if err := SaveSettings(autoupdate.DefaultPreferences(false)); err != nil {
+			if err := saveSettings(autoupdate.DefaultPreferences(false)); err != nil {
 				t.Error(err)
 			}
 		}}, nil
@@ -125,7 +125,7 @@ func TestAutomaticOptOutDuringDownloadInstallsNothing(t *testing.T) {
 
 // An opt-out saved between the recheck and the swap waits for the swap (settingsLock): the install completes and the
 // save lands after it, so the next window sees automatic off; past settingsWait the save fails with ErrSettingsBusy
-// and changes nothing. Mutations: no settingsLock in install or SaveSettings => the save finishes during the swap
+// and changes nothing. Mutations: no settingsLock in install or UpdateSettings => the save finishes during the swap
 // (both cases fail); no timer in lockSettings => "bounded" blocks past its guard.
 func TestAutomaticSettingsSaveWaitsForTheSwap(t *testing.T) {
 	for _, tc := range []struct {
@@ -141,7 +141,7 @@ func TestAutomaticSettingsSaveWaitsForTheSwap(t *testing.T) {
 			saved := make(chan error, 1)
 			swapStaged = func(staged, binary, version string) error {
 				start := time.Now()
-				go func() { saved <- SaveSettings(autoupdate.DefaultPreferences(false)) }()
+				go func() { saved <- saveSettings(autoupdate.DefaultPreferences(false)) }()
 				if tc.wait > time.Second {
 					select {
 					case err := <-saved:

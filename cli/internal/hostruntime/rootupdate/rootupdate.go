@@ -1006,9 +1006,12 @@ func LoadSettings(automaticDefault bool) (autoupdate.Preferences, error) {
 	return autoupdate.LoadPreferences(updatePath(settingsName), automaticDefault)
 }
 
-// SaveSettings writes root/update/settings.json and anchors the maintenance window to it. Callers are paperboatd's
-// admin handlers only.
-func SaveSettings(settings autoupdate.Preferences) error {
+// UpdateSettings is the one writer of root/update/settings.json (paperboatd's OpUpdateSettings): it loads the
+// settings (automaticDefault when the file is missing), lets change edit them and saves the result, all under
+// settingsLock, so concurrent changes (pb update settings --auto and --time) both land and an automatic install's
+// recheck and swap never interleave with one. A change error is returned as is and nothing is saved. The saved
+// settings anchor the maintenance window.
+func UpdateSettings(automaticDefault bool, change func(*autoupdate.Preferences) error) error {
 	if !lockSettings() {
 		return fmt.Errorf("saving the update settings: %w", ErrSettingsBusy)
 	}
@@ -1018,6 +1021,13 @@ func SaveSettings(settings autoupdate.Preferences) error {
 	}
 	path := updatePath(settingsName)
 	previous, previousErr := autoupdate.LoadPreferences(path, false) // missing: off, so the first save anchors
+	settings, err := LoadSettings(automaticDefault)
+	if err != nil {
+		return err
+	}
+	if err := change(&settings); err != nil {
+		return err
+	}
 	if err := autoupdate.SavePreferences(path, settings); err != nil {
 		return err
 	}
@@ -1033,8 +1043,9 @@ func SaveSettings(settings autoupdate.Preferences) error {
 // either seen by the recheck or saved after the swap. Held for file writes only, never across the download.
 var settingsLock = make(chan struct{}, 1)
 
-// settingsWait bounds every wait for settingsLock, so a settings save never hangs (a var for tests).
-var settingsWait = 30 * time.Second
+// settingsWait bounds every wait for settingsLock, so a settings save never hangs (a var for tests). Well under
+// pb update settings' 30 s request timeout (cli/cmd/pb/update_settings.go), so the user sees ErrSettingsBusy.
+var settingsWait = 10 * time.Second
 
 func lockSettings() bool {
 	timer := time.NewTimer(settingsWait)

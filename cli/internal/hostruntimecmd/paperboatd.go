@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
@@ -573,20 +574,18 @@ func (d *paperboatd) UpdateSettings(ctx context.Context, args adminapi.UpdateSet
 	if !d.platform.Root() {
 		return errUnavailableUserMode
 	}
-	settings, err := rootupdate.LoadSettings(d.automaticDefault)
-	if err != nil {
-		return err
-	}
-	if args.Enabled != nil {
-		settings.Enabled = *args.Enabled
-	}
-	if args.LocalTime != "" {
-		settings.LocalTime = args.LocalTime
-	}
-	if err := settings.Validate(); err != nil {
-		return paperboatdRefusal(err.Error())
-	}
-	return rootupdate.SaveSettings(settings)
+	return rootupdate.UpdateSettings(d.automaticDefault, func(settings *autoupdate.Preferences) error {
+		if args.Enabled != nil {
+			settings.Enabled = *args.Enabled
+		}
+		if args.LocalTime != "" {
+			settings.LocalTime = args.LocalTime
+		}
+		if err := settings.Validate(); err != nil {
+			return paperboatdRefusal(err.Error())
+		}
+		return nil
+	})
 }
 
 var _ adminapi.Supervisor = (*paperboatd)(nil)

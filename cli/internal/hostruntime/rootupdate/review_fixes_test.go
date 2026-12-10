@@ -265,7 +265,7 @@ func TestPausedHostDoesNotFailTheStabilityWindow(t *testing.T) {
 	}
 }
 
-// pb update status shows the automatic updater's last and next check; SaveSettings wakes it.
+// pb update status shows the automatic updater's last and next check; UpdateSettings wakes it.
 func TestStateShowsTheSchedulersChecks(t *testing.T) {
 	h := setup(t, oldVersion)
 	updater := New(h.deps)
@@ -370,7 +370,7 @@ func TestStateShowsMaintenanceTimeAndNextWindow(t *testing.T) {
 	h := setup(t, oldVersion)
 	settings := autoupdate.DefaultPreferences(true)
 	settings.LocalTime = "03:30"
-	if err := SaveSettings(settings); err != nil {
+	if err := saveSettings(settings); err != nil {
 		t.Fatal(err)
 	}
 	read := func() Status {
@@ -389,7 +389,7 @@ func TestStateShowsMaintenanceTimeAndNextWindow(t *testing.T) {
 		t.Fatalf("automatic on: local_time %q, next %v", on.LocalTime, on.NextMaintenance)
 	}
 	settings.Enabled = false
-	if err := SaveSettings(settings); err != nil {
+	if err := saveSettings(settings); err != nil {
 		t.Fatal(err)
 	}
 	if off := read(); off.LocalTime != "03:30" || !off.NextMaintenance.IsZero() {
