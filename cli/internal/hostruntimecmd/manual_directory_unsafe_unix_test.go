@@ -4,8 +4,12 @@ package hostruntimecmd
 
 import (
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -30,5 +34,58 @@ func TestSystemManualDirectoryRejectsUnsafeAncestor(t *testing.T) {
 	}
 	if err := prepareSystemManualDirectory("relative/man1"); err == nil {
 		t.Fatal("accepted a relative manual directory")
+	}
+}
+
+// The guard above only protects production if the root install step routes through it: installServiceAsRoot
+// must call installSystemManuals (which prepares the directory) for the system manual directory, never
+// documentation.Install directly below an unchecked ancestor (M7 SEC 9fb wiring survivor). InstallService has
+// no test seam — it copies the binary, writes the unit and starts it — so the wiring is pinned in the source,
+// as windows_ssh_before_runtime_windows_test.go pins its install ordering.
+func TestInstallServiceAsRootUsesGuardedManualInstall(t *testing.T) {
+	_, testFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("resolve test source path")
+	}
+	parsed, err := parser.ParseFile(token.NewFileSet(), filepath.Join(filepath.Dir(testFile), "install_unix.go"), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body *ast.BlockStmt
+	for _, declaration := range parsed.Decls {
+		if function, ok := declaration.(*ast.FuncDecl); ok && function.Name.Name == "installServiceAsRoot" {
+			body = function.Body
+			break
+		}
+	}
+	if body == nil {
+		t.Fatal("installServiceAsRoot production entry point was not found")
+	}
+	guarded, direct := false, false
+	ast.Inspect(body, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		switch fun := call.Fun.(type) {
+		case *ast.Ident:
+			if fun.Name == "installSystemManuals" && len(call.Args) == 1 {
+				if argument, ok := call.Args[0].(*ast.SelectorExpr); ok && argument.Sel.Name == "ManualDirectory" {
+					if qualifier, ok := argument.X.(*ast.Ident); ok && qualifier.Name == "hostinstall" {
+						guarded = true
+					}
+				}
+			}
+		case *ast.SelectorExpr:
+			if fun.Sel.Name == "Install" {
+				if qualifier, ok := fun.X.(*ast.Ident); ok && qualifier.Name == "documentation" {
+					direct = true
+				}
+			}
+		}
+		return true
+	})
+	if !guarded || direct {
+		t.Fatalf("installServiceAsRoot guarded_manuals=%v direct_documentation_install=%v: the root install step must install the system manuals through installSystemManuals, which prepares the directory below a root-owned ancestor", guarded, direct)
 	}
 }
