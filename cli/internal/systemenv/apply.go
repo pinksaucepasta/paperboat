@@ -105,7 +105,7 @@ func (e Env) install(ctx context.Context, values map[string]string, manager Mana
 	if checker, ok := manager.(foreignChecker); ok {
 		// The Windows environment ignores case: a name an earlier install set in other case is still ours.
 		ours := map[string]bool{}
-		for name := range previous.Values {
+		for _, name := range managedNames(previous) {
 			ours[strings.ToUpper(name)] = true
 		}
 		for name := range values {
@@ -134,29 +134,29 @@ func (e Env) install(ctx context.Context, values map[string]string, manager Mana
 			}
 		}
 	}
-	// The record comes before the service manager: Remove unsets only the names the record lists, so a
-	// value the manager got without a record would outlive the uninstall (launchd keeps it until reboot).
-	body, err := json.Marshal(Record{Schema: RecordSchema, Files: written, Values: values})
-	if err == nil {
-		_, err = writeIfChanged(e.RecordPath(), body, e.fileMode())
-	}
-	if err != nil {
-		failures = append(failures, fmt.Errorf("record the machine ENV: %w", err))
-		return written, errors.Join(failures...)
-	}
+	var removed []string
 	if manager != nil {
-		var removed []string
-		for name := range previous.Values {
+		for _, name := range managedNames(previous) {
 			if _, ok := values[name]; !ok {
 				removed = append(removed, name)
 			}
 		}
-		sort.Strings(removed)
-		if len(removed) > 0 {
-			if err := manager.Unset(ctx, removed); err != nil {
-				failures = append(failures, fmt.Errorf("unset removed names in the service manager: %w", err))
-			}
+	}
+	// The record comes before the service manager: Remove unsets only the names the record lists, so a
+	// value the manager got without a record would outlive the uninstall (launchd keeps it until reboot).
+	// Removed names stay listed until the manager has unset them.
+	if err := e.writeRecord(Record{Schema: RecordSchema, Files: written, Values: values, PendingUnset: removed}); err != nil {
+		failures = append(failures, err)
+		return written, errors.Join(failures...)
+	}
+	if manager != nil && len(removed) > 0 {
+		if err := manager.Unset(ctx, removed); err != nil {
+			failures = append(failures, fmt.Errorf("unset removed names in the service manager: %w", err))
+		} else if err := e.writeRecord(Record{Schema: RecordSchema, Files: written, Values: values}); err != nil {
+			failures = append(failures, err)
 		}
+	}
+	if manager != nil {
 		if err := manager.Set(ctx, values); err != nil {
 			failures = append(failures, fmt.Errorf("set the values in the service manager: %w", err))
 		}
@@ -168,7 +168,8 @@ func (e Env) install(ctx context.Context, values map[string]string, manager Mana
 }
 
 // Remove takes the ENV out of every file, the service manager and the record; it reports the files it
-// changed.
+// changed. When the manager does not unset the names, the record keeps them (never the values) so the
+// next Install, Remove or Decline unsets them again.
 func (e Env) Remove(manager Manager) ([]string, error) {
 	return e.locked(func(ctx context.Context) ([]string, error) { return e.remove(ctx, manager, nil) })
 }
@@ -224,9 +225,10 @@ func (e Env) remove(ctx context.Context, manager Manager, record []byte) ([]stri
 			removed = append(removed, path)
 		}
 	}
-	if manager != nil && len(previous.Values) > 0 {
-		if err := manager.Unset(ctx, sortedNames(previous.Values)); err != nil {
+	if names := managedNames(previous); manager != nil && len(names) > 0 {
+		if err := manager.Unset(ctx, names); err != nil {
 			failures = append(failures, fmt.Errorf("unset the values in the service manager: %w", err))
+			record, _ = json.Marshal(Record{Schema: RecordSchema, Files: []string{}, Values: map[string]string{}, PendingUnset: names})
 		}
 	}
 	if record != nil {
@@ -241,6 +243,30 @@ func (e Env) remove(ctx context.Context, manager Manager, record []byte) ([]stri
 		removed = append(removed, e.RecordPath())
 	}
 	return removed, errors.Join(failures...)
+}
+
+// managedNames are the names record says the service manager may hold: its values and the names an
+// earlier unset did not get through.
+func managedNames(record Record) []string {
+	names := map[string]string{}
+	for name := range record.Values {
+		names[name] = ""
+	}
+	for _, name := range record.PendingUnset {
+		names[name] = ""
+	}
+	return sortedNames(names)
+}
+
+func (e Env) writeRecord(record Record) error {
+	body, err := json.Marshal(record)
+	if err == nil {
+		_, err = writeIfChanged(e.RecordPath(), body, e.fileMode())
+	}
+	if err != nil {
+		return fmt.Errorf("record the machine ENV: %w", err)
+	}
+	return nil
 }
 
 // Leftovers are the files that still carry the hook, and the record; empty after a clean uninstall.
