@@ -1,5 +1,5 @@
 # The jobs of a pipeline; .circleci/config.yml (the setup config) continues into this file. A new pipeline parameter goes in both files.
-#   - workflow `test`: every push to main and to a ci/** branch (tools/ci-test.sh pushes one for a worktree's commit).
+#   - workflow `test`: every push to main, to a batch/** lane branch and to a ci/** branch (tools/ci-test.sh pushes one for a worktree's commit).
 #   - workflow `skip`: instead of `test` when the commit changes only paths no test builds or runs (tools/ci_changes.py): the `policy` job
 #     (it reads marketing/: domains, doc links) and `gate`.
 #   - workflow `narrow`: started by tools/ci-test.sh through the API with a job, a go test -run pattern and a count, on a commit
@@ -152,7 +152,7 @@ workflows:
     when:
       and:
         - equal: ["", << pipeline.parameters.module >>]
-        - matches: {pattern: "^(main|ci/.*)$", value: << pipeline.git.branch >>}
+        - matches: {pattern: "^(main|batch/.*|ci/.*)$", value: << pipeline.git.branch >>}
         - not: << pipeline.parameters.skip_code >>
     jobs:
       - ci: {name: shared, job: shared}

@@ -2,14 +2,14 @@ name: Test
 
 # macOS and Windows: build and test shared and cli on GitHub-hosted runners. Every Linux test runs on CircleCI (.circleci/config.yml); both call
 # the same steps, tools/ci-job.sh. The `CI` job at the end is the one check that says whether everything passed on a commit: these two jobs
-# and every CircleCI job (it waits for CircleCI's commit statuses, bounded by a timeout). Runs on every push to main and to a ci/** branch
+# and every CircleCI job (it waits for CircleCI's commit statuses, bounded by a timeout). Runs on every push to main, to a batch/** lane branch and to a ci/** branch
 # and on dispatch (tools/ci-test.sh and tools/ci-shards.py dispatch it for a worktree's commit).
 # A push that changes only paths no test builds or runs (tools/ci_changes.py: marketing/, WHITEBOARD.md) skips the platform jobs, and `CI`
 # takes the verdict of the earlier run that tested the same code, plus CircleCI's `policy` and `gate` of this commit.
 
 on:
   push:
-    branches: [main, 'ci/**']
+    branches: [main, 'batch/**', 'ci/**']
     # Tracker and doc-only pushes start no CI (they queued behind each other, 2026-11-04).
     paths-ignore: ['CHECKLIST.md', 'PLAN.md', 'WHITEBOARD.md', 'docs/**/*.md', '**/README.md']
   workflow_dispatch:

@@ -772,7 +772,7 @@ force pushes. Fetch the landed tooling before submitting from an older worktree 
 The one required check is `CI` (`tools/branch-protection.json`): the `CI` job of `.github/workflows/test.yml`, which is green only when every
 CircleCI Linux job (`.circleci/config.yml`: every Go module, the PostgreSQL suites, console, admin, smoke unit tests, policy checks, the end-to-end
 core and the skip audit; its `gate` job) and the macOS and Windows jobs passed on the same commit. Both services call the same steps,
-`tools/ci-job.sh`. They run on every push to main and to a `ci/**` branch (`tools/ci-test.sh` pushes one for a worktree's commit). Before this
+`tools/ci-job.sh`. They run on every push to main, to a `batch/**` lane branch and to a `ci/**` branch (`tools/ci-test.sh` pushes one for a worktree's commit). Before this
 PR and merge-queue path is switched on (at launch, on the new repository) both need `pull_request` and `merge_group` triggers: today a pull request
 would wait forever for `CI`. A red run of test.yml (so also of CircleCI) or nightly.yml on main, and a failed tuf-refresh.yml run, open a
 `main is red: <workflow>` issue that `tools/probe/alerts_relay.py` sends to the alert watcher.
