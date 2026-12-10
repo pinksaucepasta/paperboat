@@ -555,6 +555,12 @@ Design each when it is picked up; earlier F24 design notes are in git history (W
 
 Config repos stay plain files that users can edit and push by hand (chezmoi/yadm style). Later, let a user mark individual files to be encrypted (age) so they are only readable on their own machines. Secrets belong in the env vault, not config sync. Also clean up the stale `.paperboat/format.json` `paperboat-chezmoi-age` markers left in old config repos from the October design.
 
+### API spec as the single source of truth — after launch (user decision 2026-12-10)
+
+Today `server/docs/openapi.json` (about 2 MB) is hand-written. The server test `server/internal/httpapi/openapi_contract_test.go` only checks that the route list matches the spec, so request and response field shapes in Go can drift from it without any failure, and every endpoint is written twice. The console and admin generate their TypeScript types from the spec (openapi-typescript, `api:check`), so they inherit the same gap.
+
+Plan: copy NetBird's spec-first model (`~/ref/netbird/shared/management/http/api/openapi.yml` → oapi-codegen → `types.gen.go`). Generate the Go request and response types from the spec, so drift becomes a compile error. Keep the console and admin type generation. Serve the spec from the server (embedded, e.g. `GET /v1/openapi.json`) and add browsable API docs when we publish the public API.
+
 ### Batched integration queue — after launch (user decision 2026-11-12)
 
 Consider a bors-style queue that tests an actual combined batch once and bisects failed
