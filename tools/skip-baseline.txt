@@ -62,7 +62,6 @@ github.com/pinksaucepasta/paperboat/server/internal/httpapi TestTask39ServeAuthe
 github.com/pinksaucepasta/paperboat/server/internal/httpapi TestTask40ServeTerminalSharing
 github.com/pinksaucepasta/paperboat/server/internal/httpapi TestTask43ServeTerminalJoinLifecycle
 github.com/pinksaucepasta/paperboat/server/internal/httpapi TestTask44ConnectedCollaboration
-github.com/pinksaucepasta/paperboat/server/internal/peersessions TestEmitCompatNetworkConfiguration
 github.com/pinksaucepasta/paperboat/server/internal/selfhost TestLiveGlobalNodeReadinessDeploymentProbe
 github.com/pinksaucepasta/paperboat/server/internal/supportreport TestLiveSentryDeploymentProbe
 github.com/pinksaucepasta/paperboat/server/internal/supportreport TestLiveSentryFailureRecovery

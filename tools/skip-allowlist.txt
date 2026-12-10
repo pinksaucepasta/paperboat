@@ -20,3 +20,5 @@ ThePredicateLockPoolIsSmallOnPostgres: .*the predicate-lock pool holds	tools/ci-
 TestDetachedHelperDaemon: .*helper process for	tools/ci-job.sh cli and cli root step (re-exec daemon child of TestDetachedControllerStartsOneDaemonFromTheUnitAndStopsIt)
 TestBecomeLoginUserHelper: .*helper process	tools/ci-job.sh cli, root step (re-exec child of TestBecomeLoginUserTakesTheAccountGroups)
 TestExitHandOffChild: .*isolated subprocess fixture	tools/ci-job.sh cli (re-exec child of TestExitHandsReportsToTheDaemonAndDoesNotWaitForTheNetwork and TestExitSendsReportsInProcessWhenNoDaemonTakesThem)
+TestAnotherAccountHelper: .*helper process	tools/ci-job.sh cli, root step (re-exec child of TestAnotherAccountGetsNothingFromTheInstallation)
+TestSystemEnvHelperProcess: .*subprocess fixture	tools/ci-job.sh cli (re-exec child of TestAnotherProcessesChangeWaitsForTheHolderAndStartsFromItsResult and TestInstallRacingDeclineEndsInASerialOutcome)
