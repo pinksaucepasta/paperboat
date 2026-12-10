@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
+	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
 const machineRecipeBodyLimit = 256 << 10
@@ -38,8 +38,7 @@ func machineRecipe(service machineRecipeReader, identities machineRequestVerifie
 			return
 		}
 		var request struct{}
-		decoder := json.NewDecoder(strings.NewReader(string(body)))
-		decoder.DisallowUnknownFields()
+		decoder := json.NewDecoder(strings.NewReader(string(body))) // receivers ignore unknown fields (TestNoNewStrictReceivers)
 		if decoder.Decode(&request) != nil || decoder.Decode(&struct{}{}) != io.EOF {
 			writeError(w, r, http.StatusBadRequest, "invalid_request", "Machine recipe request is invalid.")
 			return
@@ -51,7 +50,7 @@ func machineRecipe(service machineRecipeReader, identities machineRequestVerifie
 			writeError(w, r, http.StatusUnauthorized, "machine_identity_required", "A current machine identity is required.")
 			return
 		}
-		proof, err := base64.RawURLEncoding.Strict().DecodeString(strings.TrimSpace(proofValues[0]))
+		proof, err := base64url.Decode(strings.TrimSpace(proofValues[0]))
 		if err != nil || len(proof) == 0 {
 			writeError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "The machine identity could not be verified.")
 			return
