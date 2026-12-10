@@ -273,12 +273,6 @@ func InstallService(ctx context.Context, request ServiceRequest, progress func(s
 	return newUnixHost().install(ctx, request, account, progress)
 }
 
-// installChange is one thing this install changed and how to undo it.
-type installChange struct {
-	what string
-	undo func(context.Context) error
-}
-
 func (h unixHost) install(ctx context.Context, request ServiceRequest, account LoginUser, progress func(string)) (resultErr error) {
 	if progress == nil {
 		progress = func(string) {}
@@ -288,16 +282,8 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 		if resultErr == nil {
 			return
 		}
-		// Undo in reverse order with a fresh bound: a cancelled install still cleans up after itself.
-		undoCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-		defer cancel()
-		for i := len(changes) - 1; i >= 0; i-- {
-			if err := changes[i].undo(undoCtx); err != nil {
-				resultErr = errors.Join(resultErr, fmt.Errorf("undoing %s: %w", changes[i].what, err))
-				if errors.Is(err, ErrStillAnswering) {
-					return // the service still runs: pb, its unit and its state stay so `sudo pb uninstall` can finish
-				}
-			}
+		if err := undoChanges(ctx, changes, time.Minute); err != nil {
+			resultErr = errors.Join(resultErr, err)
 		}
 	}()
 
@@ -530,7 +516,7 @@ func replaceFile(path string, write func(target string) error) (undo func(contex
 		if !info.Mode().IsRegular() {
 			return nil, fmt.Errorf("%s is not a regular file", path)
 		}
-		aside = filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".pb-install-previous")
+		aside = previousCopy(path)
 		_ = os.Remove(aside)
 		if err := os.Link(path, aside); err != nil {
 			return nil, fmt.Errorf("keeping the previous %s: %w", path, err)
@@ -580,7 +566,7 @@ func finishReplace(paths ...string) {
 		if path == "" {
 			continue
 		}
-		_ = os.Remove(filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".pb-install-previous"))
+		_ = os.Remove(previousCopy(path))
 	}
 }
 
@@ -594,11 +580,6 @@ func sameFile(a, b string) (bool, error) {
 		return false, err
 	}
 	return os.SameFile(ai, bi), nil
-}
-
-func exists(path string) bool {
-	_, err := os.Lstat(path)
-	return err == nil
 }
 
 // ErrUnsafeBinaryLocation means the binary the service runs as root, or a folder above it, can be changed by an

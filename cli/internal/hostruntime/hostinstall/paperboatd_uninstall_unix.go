@@ -39,9 +39,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 )
 
-// ErrStillAnswering means a Paperboat socket still answered after every process was told to stop.
-var ErrStillAnswering = errors.New("a Paperboat process still answers on its socket")
-
 // Uninstall removes paperboatd: unit, binary, statedir.Base() and RunDir(). Root only (in user mode: the account
 // that runs the foreground daemon).
 func Uninstall(ctx context.Context) error {
