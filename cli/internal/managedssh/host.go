@@ -17,8 +17,8 @@ var (
 	ErrSSHHostStale   = errors.New("managed SSH host target generation is stale")
 	// ErrSSHAccessRevoked refuses a stream whose CLI session lost access to this machine (Host.SetRevoked).
 	ErrSSHAccessRevoked = errors.New("managed SSH access to this machine was revoked")
-	// ErrSSHOwnerUntrusted refuses a stream while no administrator trusted an account for managed SSH (Windows).
-	ErrSSHOwnerUntrusted = errors.New("managed SSH on this machine waits for an administrator to run pb ssh trust")
+	// ErrSSHOwnerUntrusted refuses a stream while the login user has not signed in, so no account is trusted (Windows).
+	ErrSSHOwnerUntrusted = errors.New("managed SSH on this machine waits for its Paperboat user to sign in with pb login")
 	// ErrSSHSessionsOpen refuses retiring a host or source while SSH sessions it accepted are still open.
 	ErrSSHSessionsOpen = errors.New("managed SSH sessions are still open")
 )

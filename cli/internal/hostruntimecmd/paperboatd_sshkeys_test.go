@@ -311,9 +311,9 @@ func TestPaperboatdIgnoresTheLoginUsersIdentityFiles(t *testing.T) {
 	}
 }
 
-// M1/M3: pb ssh trust's bind-owner carries the administrator's fresh sign-in; paperboatd asks the server itself which
-// account that is (GET /v1/me with the token, over its own transport) and binds only the id and email the
-// administrator confirmed. A token of another account, or a confirmation that showed another email, binds nothing.
+// pb login's bind-owner carries the login user's session token; paperboatd asks the server itself which account that
+// is (GET /v1/me with the token, over its own transport) and pins only the id and email sent. A token of another
+// account, or another email beside it, pins nothing.
 func TestPaperboatdBindOwnerTrustsOnlyTheAccountTheServerNamesForTheSignIn(t *testing.T) {
 	d, _ := sshKeysTestPaperboatd(t)
 	d.record.ControlURL = "https://control.example.test"

@@ -207,16 +207,16 @@ func (s *managedSSHKeyReconciler) reconcile(ctx context.Context) error {
 // reconcileAuthorizedKeys is reconcilePlatformAuthorizedKeys; tests answer for paperboatd.
 var reconcileAuthorizedKeys = reconcilePlatformAuthorizedKeys
 
-// noteOwnerTrust records whether paperboatd refused the set because no administrator trusted an account on this
-// computer (Windows). That refusal changes no file: the set is kept and offered again locally (ownerTrusted) until an
-// administrator runs pb ssh trust, and the bridge refuses pb ssh with that command meanwhile.
+// noteOwnerTrust records whether paperboatd refused the set because no account is trusted on this computer yet
+// (Windows: the login user has not signed in through pb login). That refusal changes no file: the set is kept and
+// offered again locally (ownerTrusted) until pb login pins the account, and the bridge refuses pb ssh meanwhile.
 func (s *managedSSHKeyReconciler) noteOwnerTrust(err error, set *managedSSHCASet) {
 	if managedSSHServiceBusy(err) {
 		return // says nothing about the owner
 	}
 	untrusted := errors.Is(err, adminapi.ErrOwnerUntrusted)
 	if untrusted && s.untrustedSet == nil {
-		slog.Warn("managed SSH waits for an administrator of this computer to run pb ssh trust in an elevated terminal")
+		slog.Warn("managed SSH waits for this computer's login user to sign in with pb login")
 	}
 	s.untrustedSet = nil
 	if untrusted {

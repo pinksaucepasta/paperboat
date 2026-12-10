@@ -12,10 +12,10 @@ import (
 	"golang.org/x/term"
 )
 
-// OwnerConfirmation is an administrator's approval of the account managed SSH on a Windows computer trusts (pb pair,
-// pb ssh trust): y/N in the elevated console, or --yes with the exact --account id where nobody can answer.
+// OwnerConfirmation is an administrator's approval of the account managed SSH on a Windows computer trusts (the
+// elevated pb pair): y/N in the elevated console, or --yes with the exact --account id where nobody can answer.
 type OwnerConfirmation struct {
-	Command string // "pb pair", "pb ssh trust": named in the refusals
+	Command string // "pb pair": named in the refusals
 	Server  string // the control URL the account is on, shown with it
 	Yes     bool
 	Account string

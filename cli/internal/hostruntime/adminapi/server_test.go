@@ -130,18 +130,19 @@ func TestRoleMatrixPerOperation(t *testing.T) {
 	}
 }
 
-// The login user controls the host child, so neither it nor any other account may name the owner SYSTEM trusts.
-func TestOnlyAnAdministratorCanBindTheOwner(t *testing.T) {
-	for _, role := range []Role{RoleUser, RoleOther} {
-		sup := &fakeSupervisor{}
-		response := handle(context.Background(), role, Request{Op: OpBindOwner, Args: validArgs(OpBindOwner)}, sup, make(chan struct{}, 1))
-		if response.OK || response.Code != CodeRoleRequired || response.RoleRequired != RoleAdmin || len(sup.called()) != 0 {
-			t.Fatalf("bind-owner as %s: %+v calls %v", role, response, sup.called())
-		}
-	}
+// Trust is per OS user (Tailscale's model): the recorded login user's pb login, or an administrator, pins the owner;
+// another OS user's process is refused before the supervisor sees the request.
+func TestOnlyTheLoginUserOrAnAdministratorCanBindTheOwner(t *testing.T) {
 	sup := &fakeSupervisor{}
-	if response := handle(context.Background(), RoleAdmin, Request{Op: OpBindOwner, Args: validArgs(OpBindOwner)}, sup, make(chan struct{}, 1)); !response.OK {
-		t.Fatalf("bind-owner as an administrator: %+v", response)
+	response := handle(context.Background(), RoleOther, Request{Op: OpBindOwner, Args: validArgs(OpBindOwner)}, sup, make(chan struct{}, 1))
+	if response.OK || response.Code != CodeRoleRequired || response.RoleRequired != RoleUser || len(sup.called()) != 0 {
+		t.Fatalf("bind-owner as another OS user: %+v calls %v", response, sup.called())
+	}
+	for _, role := range []Role{RoleUser, RoleAdmin} {
+		sup := &fakeSupervisor{}
+		if response := handle(context.Background(), role, Request{Op: OpBindOwner, Args: validArgs(OpBindOwner)}, sup, make(chan struct{}, 1)); !response.OK {
+			t.Fatalf("bind-owner as %s: %+v", role, response)
+		}
 	}
 }
 

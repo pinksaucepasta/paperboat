@@ -121,8 +121,9 @@ var (
 
 const ownerFetchAttempts = 5
 
-// BindOwner is OpBindOwner (administrators only, pb ssh trust): paperboatd asks the server itself which account the
-// administrator's fresh sign-in is and binds it only when that is the id and email the administrator confirmed.
+// BindOwner is OpBindOwner (the recorded login user or an administrator: pb login on Windows): paperboatd asks the
+// server itself which account the session's token is and pins it only when that is the id and email sent. Another
+// account of the same login user re-pins (its old CAs go first); another OS user never gets here (RoleOther).
 func (d *paperboatd) BindOwner(ctx context.Context, args adminapi.BindOwnerArgs) error {
 	if err := args.Validate(); err != nil {
 		return paperboatdRefusal(err.Error())
@@ -263,7 +264,7 @@ func readCASetPin() (auth.CASetRecord, error) {
 	}
 	pin, err := auth.ParseCASetRecord(data)
 	if err != nil {
-		return auth.CASetRecord{}, fmt.Errorf("%w: run `pb ssh trust` in an elevated terminal", err)
+		return auth.CASetRecord{}, fmt.Errorf("%w: run `pb login` as this computer's Paperboat user", err)
 	}
 	return pin, nil
 }

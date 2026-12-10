@@ -306,7 +306,7 @@ func TestHostRefusesWithTheTrustCommandWhileTheOwnerIsUntrusted(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { _, err := host.Serve(context.Background(), 1, server); done <- err }()
 	err := ReadServerStart(bufio.NewReader(client))
-	if err == nil || err.Error() != "SSH to this Windows machine needs an administrator to trust your account once: run `pb ssh trust` in an elevated terminal" {
+	if err == nil || err.Error() != "SSH to this Windows machine needs its Paperboat user to sign in there once: run `pb login` on that computer" {
 		t.Fatalf("client read %v", err)
 	}
 	if err := <-done; !errors.Is(err, ErrSSHOwnerUntrusted) {

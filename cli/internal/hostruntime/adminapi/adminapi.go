@@ -45,7 +45,7 @@ const (
 	OpRecipeBind   Op = "recipe-bind"   // write root/recipe-binding.json from a pbr_ token and enroll
 	OpRecipeRemove Op = "recipe-remove" // remove the binding and the machine-wide ENV it applied
 	OpSetChannel   Op = "set-channel"   // update channel (stable/beta); never a URL or path
-	OpBindOwner    Op = "bind-owner"    // an administrator names the account whose signed managed-SSH CA sets are accepted (Windows)
+	OpBindOwner    Op = "bind-owner"    // the login user's pb login pins its account for managed SSH (Windows)
 )
 
 // Role is the caller's class as the server sees it.
@@ -63,7 +63,7 @@ var Required = map[Op]Role{
 	OpOnline: RoleUser, OpOffline: RoleUser, OpRestartHost: RoleUser, OpReset: RoleUser, OpRepair: RoleUser, OpUpdateNow: RoleUser,
 	OpKeepAwake: RoleUser, OpSSHAuthorizedKeys: RoleUser, OpUpdateSettings: RoleUser, OpUpdateFrom: RoleAdmin, OpTrust: RoleAdmin,
 	OpUninstall: RoleAdmin, OpSetUser: RoleAdmin, OpRecipeBind: RoleAdmin, OpRecipeRemove: RoleAdmin, OpSetChannel: RoleAdmin,
-	OpBindOwner: RoleAdmin,
+	OpBindOwner: RoleUser,
 }
 
 // Allowed reports whether role may run op.
@@ -128,10 +128,10 @@ type SSHAuthorizedKeysArgs struct {
 	Signed string `json:"signed,omitempty"`
 }
 
-// BindOwnerArgs is pb ssh trust's: the account (id and email) an administrator confirmed and the access token of the
-// sign-in made in the elevated window. paperboatd asks the server itself (GET /v1/me with the token, over its own
-// transport) and binds the account only when that answer is this id and email; PaperboatSshd then trusts only CA sets
-// signed for it. Nothing the elevated pb was told decides the pin.
+// BindOwnerArgs is pb login's on Windows: the account (id and email) the login user signed in as and that session's
+// access token. Trust is per OS user (Tailscale's model): only the recorded login user (or an administrator) may send
+// it. paperboatd asks the server itself (GET /v1/me with the token, over its own transport) and pins the account only
+// when that answer is this id and email; PaperboatSshd then trusts only CA sets signed for it.
 type BindOwnerArgs struct {
 	AccountID   string `json:"account_id"`
 	Email       string `json:"email"`

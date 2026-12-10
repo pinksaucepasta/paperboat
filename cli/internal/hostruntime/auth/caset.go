@@ -59,8 +59,8 @@ func VerifiedCASet(ctx context.Context, keys KeySource, token string, pin CASetR
 // generation of the newest set applied, its version and its issue time. It moves with each set before the files are
 // written (a failed write then leaves the floor at the new set, which a retry of the same version still passes), by
 // whoever writes them: the host child in the login user's state dir, or the Windows service under root\, where only
-// administrator operations (bind-owner from pb pair, recipe-bind or pb ssh trust; set-user and uninstall clear it) name
-// the owner; pb reset keeps it.
+// the elevated pb pair, recipe-bind and the login user's own pb login (bind-owner, verified by the service with the
+// server) name the owner; set-user and uninstall clear it; pb reset keeps it.
 //
 // A host child that stops sending sets freezes the CA set it last wrote on that machine (the attacker must already run
 // code as the login user); a revoked certificate still ends at its own short expiry.

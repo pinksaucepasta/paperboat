@@ -150,14 +150,15 @@ example `scp file root@hn.<local access domain>:/tmp/file`.
 
 A machine trusts only the managed-SSH CA set the server signed for it (keys, principal and revoked certificate key
 IDs in one token, verified against the server's JWKS) and refuses an older one than it applied. On Windows the
-service trusts only sets signed for the owner account an administrator confirmed, pinned under its
-administrator-only state: the elevated `pb pair` shows the email and id of the account its install command adds the
+service trusts only sets signed for one owner account, pinned under its administrator-only state; sets for another
+account write nothing. The elevated `pb pair` shows the email and id of the account its install command adds the
 machine to on its server, which must be the build's own or the installed one (`--yes --account <id>` for
 scripts counts only when pb is started from an elevated terminal, never through a UAC prompt; it trusts whatever
 elevated process started pb: an elevated shell the administrator opened, or, with UAC or Admin Approval Mode off, any
-process, since everything is elevated then), recipe pairing prints the recipe session's account, and
-`pb ssh trust` in an elevated terminal has you sign in afresh and confirm that account. The service itself asks the
-server (its own network settings) and pins only the account that was shown. Until then `pb ssh` to that machine says to run `pb ssh trust`; `pb reset` keeps the account, and
+process, since everything is elevated then), recipe pairing prints the recipe session's account, and `pb login`
+pins the account it signed in as (the service checks the session with the server itself). Trust is per OS user, the
+same model as Tailscale: a process of the computer's recorded login user can sign in and re-pin; another OS user
+cannot. Until then `pb ssh` to that machine says to run `pb login` there; `pb reset` keeps the account, and
 `pb set --user` or uninstall removes it. A host child that stops sending sets freezes the CA set it last wrote on that
 machine (an attacker must already run code as the login user); a revoked certificate still ends at its own short
 expiry.

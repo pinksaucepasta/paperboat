@@ -30,13 +30,13 @@ const (
 	CodeUnavailable  = "unavailable"
 	CodeTrustPending = "trust_pending"
 	CodeBadRequest   = "bad_request"
-	// CodeOwnerUntrusted: no administrator named the account whose managed-SSH CA sets this computer trusts.
+	// CodeOwnerUntrusted: the computer's login user has not signed in, so no account's managed-SSH CA sets are trusted.
 	CodeOwnerUntrusted = "ssh_owner_untrusted"
 )
 
 // ErrOwnerUntrusted is CodeOwnerUntrusted on both sides of the connection.
-var ErrOwnerUntrusted = errors.New("SSH to this Windows machine needs an administrator to trust your account once: " +
-	"run `pb ssh trust` in an elevated terminal")
+var ErrOwnerUntrusted = errors.New("SSH to this Windows machine needs its Paperboat user to sign in there once: " +
+	"run `pb login` on that computer")
 
 const (
 	// readTimeout bounds reading the request: a client that connects and sends nothing holds no goroutine longer.
