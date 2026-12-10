@@ -37,7 +37,6 @@
  "./internal/hostruntime/store": 6,
  "./internal/hostruntime/tunnelmanager": 24,
  "./internal/hostruntime/updated": 5,
- "./internal/hostruntime/workerupdate": 16,
  "./internal/hostruntimecmd": 18,
  "./internal/localapi": 14,
  "./internal/localdaemon": 47,

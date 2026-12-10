@@ -8,22 +8,21 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
-	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
-	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
-	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
-	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
-	"sort"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
+	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
@@ -148,9 +147,6 @@ type Host struct {
 	managedSSHSelection interface{ Disable(context.Context) error }
 	health              *runtimeHealthSource
 	cleanupUnstarted    func() error
-	workloadMu          sync.Mutex
-	workloadGeneration  uint64
-	workloadFingerprint string
 	updateGate          hostdproto.UpdateGateHandler
 	reconcileCarrierSSH func(context.Context, bool) error
 	terminals           interface{ DrainBrowserTerminals(context.Context) error }
@@ -794,50 +790,20 @@ func (h *Host) activeTransfers() int {
 	return int(h.transfers.ActiveCount())
 }
 
-// WorkloadStatus is the stable host's monotonic snapshot used to fence a
-// supervisor maintenance activation. It counts ownership-bearing workloads,
-// not merely network clients, and advances whenever that set changes.
+// WorkloadStatus counts the ownership-bearing workloads (executions and transfers, not merely network clients)
+// that fence a supervisor maintenance activation.
 func (h *Host) WorkloadStatus() hostdproto.WorkloadStatus {
 	if h == nil {
-		return hostdproto.WorkloadStatus{Generation: 1}
+		return hostdproto.WorkloadStatus{}
 	}
-	counts := map[string]uint64{}
-	identities := make([]string, 0)
+	var protected uint64
 	if h.executions != nil {
-		values := h.executions.ActiveSnapshots()
-		counts["executions"] = uint64(len(values))
-		for _, value := range values {
-			identities = append(identities, fmt.Sprintf("execution\x00%s\x00%s\x00%d", value.OperationID, value.State, value.NextSequence))
-		}
+		protected += uint64(len(h.executions.ActiveSnapshots()))
 	}
 	if h.transfers != nil {
-		counts["transfers"] = h.transfers.ActiveCount()
+		protected += h.transfers.ActiveCount()
 	}
-	keys := make([]string, 0, len(counts))
-	var protected uint64
-	for key, value := range counts {
-		keys = append(keys, key)
-		protected += value
-	}
-	sort.Strings(keys)
-	sort.Strings(identities)
-	var fingerprint string
-	for _, key := range keys {
-		fingerprint += fmt.Sprintf("%s=%d;", key, counts[key])
-	}
-	for _, identity := range identities {
-		fingerprint += fmt.Sprintf("%d:%s;", len(identity), identity)
-	}
-	h.workloadMu.Lock()
-	defer h.workloadMu.Unlock()
-	if h.workloadGeneration == 0 {
-		h.workloadGeneration = 1
-		h.workloadFingerprint = fingerprint
-	} else if fingerprint != h.workloadFingerprint {
-		h.workloadGeneration++
-		h.workloadFingerprint = fingerprint
-	}
-	return hostdproto.WorkloadStatus{Generation: h.workloadGeneration, Protected: protected}
+	return hostdproto.WorkloadStatus{Protected: protected}
 }
 
 func (h *Host) beginTransferUpdate(ctx context.Context, transactionID string) error {

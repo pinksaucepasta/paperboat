@@ -245,30 +245,6 @@ func TestLaunchdStartRetriesOperationInProgress(t *testing.T) {
 	}
 }
 
-func TestNativeComponentReadinessWaitsForApplication(t *testing.T) {
-	attempts := 0
-	component := &NativeTransactionalComponent{probe: func(context.Context) error {
-		attempts++
-		if attempts < 2 {
-			return ErrLifecycleNotReady
-		}
-		return nil
-	}}
-	if err := component.CheckReadiness(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if attempts != 2 {
-		t.Fatalf("probe attempts = %d", attempts)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
-	defer cancel()
-	component.probe = func(context.Context) error { return ErrLifecycleNotReady }
-	if err := component.CheckReadiness(ctx); !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, ErrLifecycleNotReady) {
-		t.Fatalf("bounded readiness error = %v", err)
-	}
-}
-
 func TestLaunchdInspectRecognizesKeepAliveProcessProjection(t *testing.T) {
 	output := `system/com.pinksaucepasta.paperboat.updated = {
 	active count = 1

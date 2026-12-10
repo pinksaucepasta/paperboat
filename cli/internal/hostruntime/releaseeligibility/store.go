@@ -4,9 +4,9 @@
 //
 // Owner: the record belongs to the updater process (package updated is the only caller), on every platform: its own
 // uid on Unix, LocalSystem on Windows, where the updater is a LocalSystem service. A process of another account gets
-// ErrUnsafePath, and workerupdate turns any store error into ErrDeferralUnavailable (fail closed, never "no deferral"):
-// workerupdate.TestTUFSourceFailsClosedWhenTheDeferralStoreErrors. A record left by an earlier installation cannot decide a later
-// release: it applies only to the version it names (workerupdate.TestTUFSourceIgnoresADeferralGrantedForAnOlderRelease) and
+// ErrUnsafePath, and rootupdate turns any store error into ErrDeferralUnavailable (fail closed, never "no deferral"):
+// rootupdate.TestTUFSourceFailsClosedWhenTheDeferralStoreErrors. A record left by an earlier installation cannot decide a later
+// release: it applies only to the version it names (rootupdate.TestTUFSourceIgnoresADeferralGrantedForAnOlderRelease) and
 // expires with its own bounded window.
 package releaseeligibility
 
@@ -82,8 +82,8 @@ func (s FileStore) validate() error {
 	return nil
 }
 
-// CurrentDeferral implements workerupdate.DeferralSource structurally without
-// importing workerupdate (which keeps the package dependency acyclic).
+// CurrentDeferral implements rootupdate.DeferralSource structurally without
+// importing rootupdate (which keeps the package dependency acyclic).
 func (s FileStore) CurrentDeferral(ctx context.Context) (deferral releasepolicy.Deferral, present bool, resultErr error) {
 	if ctx == nil {
 		ctx = context.Background()

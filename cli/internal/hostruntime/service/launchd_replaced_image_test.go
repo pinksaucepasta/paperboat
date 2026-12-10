@@ -5,8 +5,7 @@ import (
 	"testing"
 )
 
-// The rollback restarts roles whose definition runs the replaced worker executable (see
-// LifecycleConfig.RunsReplacedImage). On macOS the definition is a launchd property list: the worker
+// A rollback restarts roles whose definition runs the replaced worker executable. On macOS the definition is a launchd property list: the worker
 // roles must name the worker slot in ProgramArguments, and the carrier (pinned
 // executables) must not, or a rollback would restart them or miss a stale updater.
 func TestLaunchdDefinitionsNameTheReplacedExecutableOnlyForWorkerRoles(t *testing.T) {

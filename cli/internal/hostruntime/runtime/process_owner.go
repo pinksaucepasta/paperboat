@@ -138,7 +138,7 @@ func (o *ProcessOwner) ShutdownHostd(ctx context.Context) error {
 // WorkloadStatus reports no protected workloads: commands run in session
 // owners, which an update does not replace.
 func (o *ProcessOwner) WorkloadStatus() hostdproto.WorkloadStatus {
-	return hostdproto.WorkloadStatus{Generation: 1}
+	return hostdproto.WorkloadStatus{}
 }
 
 func (o *ProcessOwner) UpdateGate() hostdproto.UpdateGateHandler { return o }

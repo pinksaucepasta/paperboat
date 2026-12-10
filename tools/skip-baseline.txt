@@ -32,7 +32,6 @@ github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime TestProduct
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime TestTask43ConnectedTerminalJoinConsumer
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime TestTask44ConnectedRuntime
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server TestTask40HoldBrowserRuntime
-github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service TestNativeSystemdComposedLifecycle
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service TestNativeSystemdInstallUpgradeAndUninstall
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service TestNativeSystemdServiceProcess
 github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager TestTask24CrossRepositoryDaemon

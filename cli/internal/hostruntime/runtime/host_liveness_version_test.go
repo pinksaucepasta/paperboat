@@ -10,7 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 )
 
-// /healthz names the answering build (service.HealthVersionHeader) so an update can tell its own hostd from the
+// /healthz names the answering build (X-Paperboat-Version) so an update can tell its own hostd from the
 // previous one still answering during the handover.
 func TestLivenessNamesItsBuildVersion(t *testing.T) {
 	recorder := httptest.NewRecorder()

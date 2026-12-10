@@ -24,7 +24,7 @@ import (
 
 func TestSocketLifecyclePersistsFenceAndRejectsSupersededWorker(t *testing.T) {
 	config := testSocketConfig(t)
-	config.Workloads = func() WorkloadStatus { return WorkloadStatus{Generation: 7, Protected: 3} }
+	config.Workloads = func() WorkloadStatus { return WorkloadStatus{Protected: 3} }
 	// Native service restart may remove its entire ephemeral socket directory.
 	// The epoch fence belongs to the private persistent installation directory.
 	runtimeState := t.TempDir()

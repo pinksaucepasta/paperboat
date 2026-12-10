@@ -31,7 +31,6 @@ import (
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localwait"
@@ -829,13 +828,12 @@ func doctorUpdateActivationCheck(ctx context.Context) doctorpkg.Check {
 		return doctorUpdateActivationPending(state.Pending.To, time.Time{}, time.Now())
 	}
 	if state.Last != nil && state.Last.Result == "rolled_back" {
-		return doctorUpdateRolledBack(state.Last.Error, workerupdate.TransactionState{FailedVersion: state.Last.To, UpdatedAt: state.Last.At}, "")
+		return doctorUpdateRolledBack(state.Last.Error, failedUpdate{Version: state.Last.To, RolledBackAt: state.Last.At})
 	}
 	return check
 }
 
-func doctorUpdateRolledBack(failure string, state workerupdate.TransactionState, output string) doctorpkg.Check {
-	failed := failedUpdate{Version: state.FailedVersion, Step: state.FailedStep, Reason: state.FailedReason, RolledBackAt: state.UpdatedAt, Output: output}
+func doctorUpdateRolledBack(failure string, failed failedUpdate) doctorpkg.Check {
 	summary := failed.text(failure)
 	if line := failed.lastOutputLine(); line != "" {
 		summary += " Its last output: " + line

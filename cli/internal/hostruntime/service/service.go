@@ -314,10 +314,7 @@ func (i *Installer) Install(ctx context.Context) error {
 }
 
 // writeDefinition publishes the exact declaration without asking the native
-// service manager to activate it. LifecycleManager uses this as the prepare
-// phase so enablement and start are separate, journaled mutations. The public
-// Install method below retains its historical activate-on-first-install
-// behavior for callers that do not need a multi-component transaction.
+// service manager to activate it.
 func (i *Installer) writeDefinition(ctx context.Context) (previous []byte, upgrading bool, resultErr error) {
 	if i == nil || ctx == nil {
 		return nil, false, ErrInvalidDefinition
