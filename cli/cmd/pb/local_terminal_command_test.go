@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
