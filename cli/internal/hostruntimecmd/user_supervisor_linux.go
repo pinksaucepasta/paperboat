@@ -81,6 +81,10 @@ func userSupervisorPath(environ func(string) string) (string, error) {
 	return filepath.Join(filepath.Clean(stateBase), "paperboat-container", "supervisor.service"), nil
 }
 
+// RemoveUserSupervisor stops and removes the detached user supervisor pb login/pair started on a host without
+// systemd (startUserSupervisorDetached), or removes a unit-less supervisor's leftover state (pb uninstall).
+func RemoveUserSupervisor(ctx context.Context) error { return removeUserSupervisor(ctx, os.Getenv) }
+
 func removeUserSupervisor(ctx context.Context, environ func(string) string) error {
 	path, err := userSupervisorPath(environ)
 	if err != nil {

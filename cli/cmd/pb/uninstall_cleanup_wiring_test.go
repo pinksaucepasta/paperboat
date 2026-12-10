@@ -45,6 +45,8 @@ func TestUninstallStillCallsEveryG07CleanupStep(t *testing.T) {
 	for _, want := range []struct{ fn, call string }{
 		{"uninstallCommand", "stopServiceForUninstall"}, // paperboatd stops both children (OpUninstall)
 		{"uninstallCommand", "refuseForegroundDaemonAsPID1"},
+		{"uninstallCommand", "stopForegroundDaemons"}, // a no-systemd pb daemon --foreground outlives OpUninstall
+		{"uninstallCommand", "RemoveUserSupervisor"},  // the detached user supervisor's definition
 		{"purgeUserPaperboatState", "removeSessionOwnerRuntime"},
 		{"purgeUserPaperboatState", "pruneEmptyParent"},
 	} {
