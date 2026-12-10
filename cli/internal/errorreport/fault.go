@@ -259,7 +259,7 @@ func (r *Reporter) captureFault(ctx context.Context, f Fault, capture bool) Faul
 			meter.Distribution("paperboat.operation.duration", time.Duration(duration).Seconds(), sentry.WithUnit(sentry.UnitSecond))
 		}
 	}
-	if !capture || f.Outcome == "canceled" || f.Outcome == "rejected" {
+	if !capture || f.Outcome == "canceled" || f.Outcome == "rejected" || ObservedOnlyPeerReset(f) {
 		return f
 	}
 	admitted, suppressed := r.flood.Admit(f.Component + "/" + f.Stage + "/" + f.Code + "/" + f.Cause)
@@ -298,6 +298,17 @@ func (r *Reporter) captureFault(ctx context.Context, f Fault, capture bool) Faul
 	}
 	r.client.CaptureEvent(event, nil, nil)
 	return f
+}
+
+// ObservedOnlyPeerReset reports whether f is a peer ending a private-access, peer-stream or preview stream with a
+// reset or broken pipe. That is the network's doing, not a defect of ours, so it is logged and counted but never an exception (cloudflared
+// ignoredErrors, Teleport utils/errors.go). Scoped to the peer-stream codes: a reset on a control-plane or local
+// request has another code/operation and stays an exception, as does the intentional private_access_peer_* refusal.
+func ObservedOnlyPeerReset(f Fault) bool {
+	if f.Cause != "connection_reset" && f.Cause != "broken_pipe" {
+		return false
+	}
+	return f.Code == "private_access_reset" || f.Code == "native_private_failed" || f.Operation == "peer_stream"
 }
 
 func faultStage(value string) string {
