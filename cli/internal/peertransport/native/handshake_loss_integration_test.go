@@ -109,6 +109,12 @@ func TestNativeHandshakeSlowerThanOneSecondConnectsWithinTheDeadline(t *testing.
 	testNativeLostHandshake(t, false, false, false, false, true)
 }
 
+// A retry's longer handshake wait is bounded (P-15 review): when the listener misses the first retry's flow too, a
+// third flow follows well inside the dial's deadline instead of the retry waiting the deadline out in silence.
+func TestNativeLostRetryFlowIsFollowedByAnotherWithinTheDeadline(t *testing.T) {
+	testNativeLostHandshake(t, false, false, false, false, false, true)
+}
+
 // A healthy association on a slow path (800 ms round trip) is not cut by the confirmation watch.
 func TestNativeSlowAssociationOutlivesTheConfirmationWatch(t *testing.T) {
 	testNativeLostHandshake(t, false, false, false, true)
@@ -198,6 +204,7 @@ func initialOnly(packet []byte) bool {
 func testNativeLostHandshake(t *testing.T, live, restart bool, unconfirmed ...bool) {
 	slow := len(unconfirmed) > 1 && unconfirmed[1]
 	everySlow := len(unconfirmed) > 2 && unconfirmed[2] // every flow's server reads 1.3 s late
+	twoLost := len(unconfirmed) > 3 && unconfirmed[3]   // the first flow and the first retry's flow are both lost
 	t.Setenv("IN_TS_TEST", "true")
 	regions := integration.RunDERPAndSTUN(t, func(string, ...any) {}, "127.0.0.1")
 	public, signer, err := ed25519.GenerateKey(rand.Reader)
@@ -247,7 +254,11 @@ func testNativeLostHandshake(t *testing.T, live, restart bool, unconfirmed ...bo
 	if unfinished {
 		lost, halfLost = 0, 1
 	}
-	address, flows, failures, stop := listenWithHalfLostHandshake(t, ctx, receiver, regions.Regions[1], serverTLS, halfLost, slowFlow, lost)
+	lostFlows := []int32{lost}
+	if twoLost {
+		lostFlows, wantFlows = []int32{1, 2}, 3
+	}
+	address, flows, failures, stop := listenWithHalfLostHandshake(t, ctx, receiver, regions.Regions[1], serverTLS, halfLost, slowFlow, lostFlows...)
 	defer stop()
 	owner, err := native.NewOwner(native.Config{Authority: sender, TLS: clientTLS})
 	if err != nil {
@@ -314,7 +325,11 @@ func testNativeLostHandshake(t *testing.T, live, restart bool, unconfirmed ...bo
 		testUnconfirmedAssociation(t, ctx, owner, address, flows)
 		return
 	}
+	dialStarted := time.Now()
 	second, dialErr := owner.Dial(ctx, address, "machine_test", peerquic.ClassInteractive)
+	if twoLost && dialErr == nil && time.Since(dialStarted) > 15*time.Second {
+		t.Fatalf("the third flow connected only after %v", time.Since(dialStarted))
+	}
 	if live {
 		exchange("after-loss")
 	}
