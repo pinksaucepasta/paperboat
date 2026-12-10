@@ -28,7 +28,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const MaxBodyBytes = execprocess.MaxMessageBytes
@@ -69,8 +68,6 @@ type Server struct {
 	worker            string
 	epoch             uint64
 	workerDone        chan struct{} // custody cleanup in progress; guarded by workerMu
-	serverMu          sync.Mutex
-	server            *http.Server
 }
 
 func (s *Server) Run(ctx context.Context) (resultErr error) {
@@ -82,9 +79,6 @@ func (s *Server) Run(ctx context.Context) (resultErr error) {
 		err = ownerTransportFailure{cause: err}
 	}
 	server := &http.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "workload_bridge", FailuresOnly: true}, s.handler()), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: ownerIdleTimeout, MaxHeaderBytes: 4096, BaseContext: func(net.Listener) context.Context { return ctx }}
-	s.serverMu.Lock()
-	s.server = server
-	s.serverMu.Unlock()
 	if s.Ready != nil {
 		s.Ready <- err
 	}
@@ -122,20 +116,6 @@ func (s *Server) Run(ctx context.Context) (resultErr error) {
 		return nil
 	}
 	return err
-}
-
-// ServeShared also answers on an already-bound listener, the fixed path the
-// carrier dials, until that listener is closed or Run ends. Closing it keeps
-// the connections it accepted. Call it after Ready.
-func (s *Server) ServeShared(listener net.Listener) {
-	s.serverMu.Lock()
-	server := s.server
-	s.serverMu.Unlock()
-	if server == nil {
-		_ = listener.Close()
-		return
-	}
-	go func() { defer safego.Report(); _ = server.Serve(listener) }()
 }
 
 func (s *Server) handler() http.Handler {
