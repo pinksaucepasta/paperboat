@@ -65,3 +65,50 @@ func TestPurgeLinuxRetriesTrustRemovalAfterAFailedUpdate(t *testing.T) {
 		t.Fatalf("repeat purge: %v", err)
 	}
 }
+
+// removeLinuxOwnedTrust itself (not purgeLinux's wholesale StateDir removal on success, which would mask a
+// lost removeState) deletes the retired root's state files after the trust update, while unrelated state in
+// the same StateDir survives: purgeLinux removes the whole StateDir only once every step succeeded above.
+func TestRemoveLinuxOwnedTrustDeletesOwnedRootState(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("the guard's state locks need a root-owned state directory")
+	}
+	root := t.TempDir()
+	state := testStateDir(t)
+	trustDir := filepath.Join(root, "trust")
+	if err := os.MkdirAll(trustDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	reservations := filepath.Join(state, "reservations.json")
+	if err := os.WriteFile(reservations, []byte(`{"ips":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	owned := createOwnedRootFixture(t, state, "pprbt")
+	trustFile := linuxOwnedTrustPath(trustDir, "pprbt")
+	if err := os.WriteFile(trustFile, owned.pem, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	updates := 0
+	run := func(_ context.Context, name string, _ ...string) ([]byte, error) {
+		if name == "update-ca-certificates" {
+			updates++
+		}
+		return nil, nil
+	}
+	if err := removeLinuxOwnedTrust(context.Background(), []ownedRoot{owned}, trustDir, run); err != nil {
+		t.Fatalf("removeLinuxOwnedTrust: %v", err)
+	}
+	if updates != 1 {
+		t.Fatalf("the trust update ran %d times, want once", updates)
+	}
+	for _, path := range []string{trustFile, filepath.Join(owned.directory, "rootCA.pem"), filepath.Join(owned.directory, "rootCA-key.pem"), owned.directory} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("owned state %s left after removeLinuxOwnedTrust: %v", path, err)
+		}
+	}
+	for _, path := range []string{state, reservations} {
+		if _, err := os.Lstat(path); err != nil {
+			t.Fatalf("unrelated state %s removed by removeLinuxOwnedTrust: %v", path, err)
+		}
+	}
+}
