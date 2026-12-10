@@ -38,6 +38,9 @@ func prepareSharedState(ctx context.Context, config Config) (SetupResult, error)
 	if err != nil {
 		return SetupResult{}, err
 	}
+	if err := refuseForeignService(inventory, config); err != nil {
+		return SetupResult{}, err
+	}
 	var result Result
 	if inventory.Class == InstallationPaperboatApproved {
 		result, err = verifyInstalledResult(ctx, config)
@@ -153,21 +156,14 @@ func activatePreparedState(ctx context.Context, config Config, prepared SetupRes
 	return prepared, nil
 }
 
-func paperboatServiceExecutable(configured string) (string, error) {
-	path := configured
-	if path == "" {
-		path = os.Getenv("PAPERBOAT_SERVICE_EXECUTABLE")
-	}
-	if path == "" {
-		var err error
-		path, err = os.Executable()
-		if err != nil {
-			return "", err
-		}
-	}
-	path, err := filepath.Abs(path)
-	if err != nil {
-		return "", err
+// serviceArguments is how the managed SSH service starts pb: the installed owner is read from the protected
+// runtime record, never from the command line.
+func serviceArguments() []string { return []string{"daemon", "__windows-sshd-service"} }
+
+// paperboatServiceExecutable checks the configured slot pb.exe (hostinstall.WindowsBinaryPath) is a real file.
+func paperboatServiceExecutable(path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		return "", ErrInvalidConfig
 	}
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {

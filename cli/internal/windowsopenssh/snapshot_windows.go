@@ -9,7 +9,6 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 	"reflect"
-	"strings"
 	"unsafe"
 )
 
@@ -48,7 +47,7 @@ func CaptureService(ctx context.Context, config Config) (*ServiceSnapshot, error
 	if err != nil {
 		return nil, err
 	}
-	if !sameServiceCommand(c.BinaryPathName, config.ServiceExecutable) || !strings.EqualFold(c.ServiceStartName, "LocalSystem") {
+	if !ownedServiceImage(c.BinaryPathName, c.ServiceStartName, config.ServiceExecutable) {
 		return nil, ErrServiceOwnership
 	}
 	status, err := s.Query()
@@ -111,7 +110,7 @@ func RestoreService(ctx context.Context, config Config, state ServiceSnapshot) e
 		return nil
 	}
 	c := state.Configuration
-	if !sameServiceCommand(c.BinaryPathName, config.ServiceExecutable) || !strings.EqualFold(c.ServiceStartName, "LocalSystem") {
+	if !ownedServiceImage(c.BinaryPathName, c.ServiceStartName, config.ServiceExecutable) {
 		return ErrServiceOwnership
 	}
 	// Existing registrations must prove the same owned namespace before mutation.
@@ -133,7 +132,7 @@ func RestoreService(ctx context.Context, config Config, state ServiceSnapshot) e
 			s.Close()
 			return e
 		}
-		if !sameServiceCommand(current.BinaryPathName, config.ServiceExecutable) {
+		if !ownedServiceImage(current.BinaryPathName, current.ServiceStartName, config.ServiceExecutable) {
 			s.Close()
 			return ErrServiceOwnership
 		}

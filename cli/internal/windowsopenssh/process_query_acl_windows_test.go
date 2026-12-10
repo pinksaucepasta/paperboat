@@ -77,7 +77,7 @@ func TestNativeManagedSSHOwnerProcessQueryAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !validLoopbackServiceCommand(config, result, health.Service.PathName) {
+	if !ownedServiceImage(health.Service.PathName, health.Service.StartName, config.ServiceExecutable) {
 		t.Fatal(ErrServiceOwnership)
 	}
 	wrapper, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, health.Service.ProcessID)
@@ -119,7 +119,7 @@ func TestNativeManagedSSHOwnerProcessQueryAccess(t *testing.T) {
 			t.Fatal("listener parent changed before permission grant")
 		}
 		current, err := queryLoopbackService(config.ServiceName)
-		if err != nil || current.ProcessID != health.Service.ProcessID || !validLoopbackServiceCommand(config, result, current.PathName) {
+		if err != nil || current.ProcessID != health.Service.ProcessID || !ownedServiceImage(current.PathName, current.StartName, config.ServiceExecutable) {
 			t.Fatal("service ownership changed before permission grant")
 		}
 		if err := grantSSHDProcessOwnerQuery(child, config.ServiceName, config.OwnerSID); err != nil {
