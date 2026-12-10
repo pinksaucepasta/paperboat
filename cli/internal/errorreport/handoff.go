@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/getsentry/sentry-go"
@@ -26,11 +27,15 @@ const (
 	MaxHandoffBytes = 128 << 10
 	// MaxHandoffEnvelopes bounds the envelopes of one hand-off (one process queues at most queueCapacity).
 	MaxHandoffEnvelopes = 8
-	// handoffQueue and handoffPerMinute bound what the daemon holds and forwards for all CLI processes together;
-	// past them it refuses and the CLI sends in-process.
-	handoffQueue     = 16
-	handoffPerMinute = 120
-	heldReleaseAfter = 3 * time.Second
+	// handoffQueue, handoffQueueBytes and handoffPerMinute bound what the daemon holds (envelopes queued or being
+	// posted, and their bytes) and forwards for all CLI processes together; past them it refuses and the CLI sends
+	// in-process. A burst of 60 back-to-back commands (2-3 envelopes of ~5 KB each) fits; handoffWorkers post at once
+	// because one poster (~165 ms per POST) drains slower than quick exits arrive.
+	handoffQueue      = 256
+	handoffQueueBytes = 16 * MaxHandoffBytes
+	handoffWorkers    = 4
+	handoffPerMinute  = 120
+	heldReleaseAfter  = 3 * time.Second
 )
 
 // ErrHandoffRefused is the daemon's answer to a hand-off it will not forward (reporting off, invalid, busy).
@@ -181,11 +186,12 @@ func (r *Reporter) handOffOrSend(ctx context.Context, held []heldRequest, handOf
 	r.hold.send(ctx, held)
 }
 
-// forwarder is the daemon half: one worker sends the accepted envelopes.
+// forwarder is the daemon half: handoffWorkers workers send the accepted envelopes (in no fixed order).
 type forwarder struct {
 	once    sync.Once
 	queue   chan []byte
 	pending sync.WaitGroup
+	bytes   atomic.Int64 // envelope bytes accepted and not yet posted; only AcceptHandoff, under r.mu, adds
 }
 
 // AcceptHandoff queues envelopes a local CLI process captured, to be sent to this process's own backend. Nothing is
@@ -215,11 +221,15 @@ func (r *Reporter) AcceptHandoff(envelopes [][]byte) error {
 	}
 	r.forward.once.Do(func() {
 		r.forward.queue = make(chan []byte, handoffQueue)
-		go r.forwardLoop(dsn)
+		for i := 0; i < handoffWorkers; i++ {
+			go r.forwardLoop(dsn)
+		}
 	})
-	if cap(r.forward.queue)-len(r.forward.queue) < len(envelopes) {
+	// Workers only lower the byte count, so this check under r.mu cannot be overtaken by an enqueue.
+	if cap(r.forward.queue)-len(r.forward.queue) < len(envelopes) || r.forward.bytes.Load()+int64(total) > handoffQueueBytes {
 		return ErrHandoffRefused
 	}
+	r.forward.bytes.Add(int64(total))
 	for _, envelope := range envelopes {
 		r.forward.pending.Add(1)
 		r.forward.queue <- envelope // never blocks: this is the only sender, under r.mu, and there is room
@@ -241,6 +251,7 @@ func (r *Reporter) forwardLoop(dsn *sentry.Dsn) {
 				_ = response.Body.Close()
 			}
 		}
+		r.forward.bytes.Add(-int64(len(envelope)))
 		r.forward.pending.Done()
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -273,13 +274,15 @@ func TestAcceptHandoffIsBounded(t *testing.T) {
 	t.Cleanup(func() { close(block) })
 	good := handedEnvelopes(t, stuck)[:1]
 	daemon := productionReporter(stuck)
+	daemon.handoffWindow, daemon.handoffCount = time.Now(), -1000 // the per-minute limit is checked below
 	accepted := 0
 	for ; accepted < 3*handoffQueue; accepted++ {
 		if daemon.AcceptHandoff(good) != nil {
 			break
 		}
 	}
-	if accepted < handoffQueue || accepted > handoffQueue+1 {
+	// The workers each hold one envelope off the queue while the backend is stuck.
+	if accepted < handoffQueue || accepted > handoffQueue+handoffWorkers {
 		t.Fatalf("queued %d envelopes behind a stuck backend, bound is %d", accepted, handoffQueue)
 	}
 
@@ -328,7 +331,7 @@ func TestAcceptHandoffRefusalQueuesNothing(t *testing.T) {
 	daemon := productionReporter(stuck)
 	daemon.handoffWindow, daemon.handoffCount = time.Now(), -1000 // the per-minute limit is not what this test is about
 	accepted, refused := 0, 0
-	for i := 0; i < 12 && refused == 0; i++ {
+	for i := 0; i < handoffQueue && refused == 0; i++ {
 		if err := daemon.AcceptHandoff(batch); err == nil {
 			accepted += len(batch)
 		} else {
@@ -342,6 +345,60 @@ func TestAcceptHandoffRefusalQueuesNothing(t *testing.T) {
 	daemon.Flush(context.Background())
 	if got := len(stuck.completed()); got != accepted {
 		t.Fatalf("%d envelopes accepted, %d posted: the refused batch left some queued", accepted, got)
+	}
+}
+
+// 60 back-to-back `pb` exits (3 envelopes each) against a slow backend are all accepted, and every envelope is
+// posted once the backend answers: a burst makes no CLI fall back to its own POST, and loses nothing.
+func TestAcceptHandoffTakesABurstOf60Commands(t *testing.T) {
+	block := make(chan struct{})
+	var release sync.Once
+	slow := newExporter(t, 0, block)
+	t.Cleanup(func() { release.Do(func() { close(block) }) })
+	good := handedEnvelopes(t, slow)[:1]
+	batch := [][]byte{good[0], good[0], good[0]}
+	daemon := productionReporter(slow)
+	for i := 0; i < 60; i++ {
+		if err := daemon.AcceptHandoff(batch); err != nil {
+			t.Fatalf("command %d of 60 was refused: %v", i+1, err)
+		}
+	}
+	release.Do(func() { close(block) })
+	daemon.Flush(context.Background())
+	if got := len(slow.completed()); got != 60*len(batch) {
+		t.Fatalf("%d of %d accepted envelopes posted", got, 60*len(batch))
+	}
+}
+
+// The daemon bounds the bytes it holds, not only the envelopes: past handoffQueueBytes a batch is refused whole.
+func TestAcceptHandoffByteCapRefusesAtomically(t *testing.T) {
+	block := make(chan struct{})
+	var release sync.Once
+	stuck := newExporter(t, 0, block)
+	t.Cleanup(func() { release.Do(func() { close(block) }) })
+	good := handedEnvelopes(t, stuck)[0]
+	const size = 100_000 // a valid envelope well under MaxHandoffBytes, so only the byte cap can refuse
+	big := append(append([]byte(nil), good[:bytes.IndexByte(good, '\n')+1]...), fmt.Sprintf("{\"type\":\"event\",\"length\":%d}\n", size)...)
+	big = append(append(big, make([]byte, size)...), '\n')
+	daemon := productionReporter(stuck)
+	daemon.handoffWindow, daemon.handoffCount = time.Now(), -1000
+	accepted := 0
+	for i := 0; i < 2*handoffQueueBytes/MaxHandoffBytes; i++ {
+		if err := daemon.AcceptHandoff([][]byte{good, big}); err != nil {
+			if !errors.Is(err, ErrHandoffRefused) {
+				t.Fatal(err)
+			}
+			break
+		}
+		accepted++
+	}
+	if accepted == 0 || accepted*(len(good)+len(big)) > handoffQueueBytes || (accepted+1)*(len(good)+len(big)) <= handoffQueueBytes {
+		t.Fatalf("accepted %d batches of %d bytes, cap is %d", accepted, len(good)+len(big), handoffQueueBytes)
+	}
+	release.Do(func() { close(block) })
+	daemon.Flush(context.Background())
+	if got := len(stuck.completed()); got != 2*accepted {
+		t.Fatalf("%d envelopes accepted, %d posted: the refused batch left some queued", 2*accepted, got)
 	}
 }
 
