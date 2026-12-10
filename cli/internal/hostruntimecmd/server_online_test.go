@@ -6,13 +6,15 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 )
 
 // writeServerHeartbeat stands in for the receipt the hostd of generation writes when the server accepted its runtime
 // observation (and so marked the machine online), in the format hostruntime.ServerHeartbeatAfter reads.
 func writeServerHeartbeat(t *testing.T, stateRoot string, generation uint64) {
 	t.Helper()
-	writeRuntimeRecord(t, stateRoot, "server-heartbeat.json", map[string]any{"schema": "paperboat.server-heartbeat/v1", "worker_generation": generation, "reporter_version": "test", "accepted_at": time.Now().UTC()})
+	writeRuntimeRecord(t, stateRoot, "server-heartbeat.json", map[string]any{"schema": "paperboat.server-heartbeat/v1", "worker_generation": generation, "reporter_version": buildinfo.Version, "accepted_at": time.Now().UTC()})
 }
 
 // writeWorkerBoot stands in for the boot record a hostd of generation writes when it starts.
