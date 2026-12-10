@@ -129,15 +129,10 @@ type ManagedSSHHostKeySet struct {
 	ReconciliationVersion uint64   `json:"reconciliation_version"`
 }
 
-// ManagedSSHUserCAs are the user CA public keys a machine trusts for managed SSH logins.
+// ManagedSSHUserCAs is the server-signed set of user CA keys, principal and revoked key IDs a machine trusts for
+// managed SSH logins (shared/managedssh CASetClaims). The host verifies it (auth.VerifiedCASet) before using any of it.
 type ManagedSSHUserCAs struct {
-	Type              string   `json:"type"`
-	Version           int      `json:"version"`
-	MachineID         string   `json:"machine_id"`
-	MachineGeneration uint64   `json:"machine_generation"`
-	Keys              []string `json:"keys"`
-	Principal         string   `json:"principal"`
-	RevokedKeyIDs     []string `json:"revoked_key_ids"`
+	Signed string `json:"signed"`
 }
 
 // ManagedSSHCertificate is a short-lived user certificate for one machine.

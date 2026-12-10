@@ -222,6 +222,29 @@ func (s *Service) Get(ctx context.Context, userID, userMachineID string) (UserMa
 	return item, nil
 }
 
+// PairingOwner returns the account a pending pairing token enrols its machine into, and that account's email. The
+// elevated installer asks before it hands the token on, so only a pending, unexpired token answers: a claimed or old
+// (possibly leaked) install command reveals nothing.
+func (s *Service) PairingOwner(ctx context.Context, token string) (string, string, error) {
+	hash := enrollmentTokenHash(token)
+	var accountID, email, state string
+	var expires time.Time
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT p.bootstrap_owner_account, u.primary_email, p.installation_state, p.expires_at
+	 FROM paperboat.user_machine_pairings p JOIN paperboat.users u ON u.id = p.bootstrap_owner_account
+	 WHERE p.bootstrap_token_hash = $1 AND u.status = 'active'`, hash[:]).Scan(&accountID, &email, &state, &expires)
+	switch {
+	case errors.Is(err, sql.ErrNoRows), err == nil && (state == "cancelled" || state == "revoked" || state == "deleted"):
+		return "", "", ErrEnrollmentTokenInvalid
+	case err != nil:
+		return "", "", err
+	case state == "expired" || !s.now().UTC().Before(expires):
+		return "", "", ErrEnrollmentTokenExpired
+	case state != "awaiting_bootstrap":
+		return "", "", ErrEnrollmentTokenUsed
+	}
+	return accountID, email, nil
+}
+
 // RemovedBy reports whether the machine record was removed or revoked and userID is the account that enrolled it:
 // a soft-removed row, or the final-delete audit event written for the account that owned the row. A live machine
 // the caller can merely not see (left the team, binding revoked, no grant), another account's machine and an

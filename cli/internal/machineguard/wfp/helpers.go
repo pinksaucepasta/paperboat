@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -83,6 +84,17 @@ func wrapErr(err error) error {
 	return fmt.Errorf("Firewall error at %s:%d: %w", file, line, err)
 }
 
+// isServiceSID reports a service SID: S-1-5-80- and at least 6 subauthorities. Read from the SID's string form:
+// SID.SubAuthority* turn a pointer a syscall returned into Go memory back into a Go pointer, which -race's checkptr
+// rejects as a fatal error.
+func isServiceSID(sid *windows.SID) bool {
+	if sid == nil || !sid.IsValid() {
+		return false
+	}
+	text := sid.String()
+	return strings.HasPrefix(text, "S-1-5-80-") && strings.Count(text, "-") >= 8
+}
+
 func getCurrentProcessSecurityDescriptor() (*windows.SECURITY_DESCRIPTOR, error) {
 	var processToken windows.Token
 	err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY, &processToken)
@@ -102,7 +114,7 @@ func getCurrentProcessSecurityDescriptor() (*windows.SECURITY_DESCRIPTOR, error)
 		// We could be checking != 6, but hopefully Microsoft will update
 		// RtlCreateServiceSid to use SHA2, which will then likely bump
 		// this up. So instead just roll with a minimum.
-		if !g.Sid.IsValid() || g.Sid.IdentifierAuthority() != windows.SECURITY_NT_AUTHORITY || g.Sid.SubAuthorityCount() < 6 || g.Sid.SubAuthority(0) != 80 {
+		if !isServiceSID(g.Sid) {
 			continue
 		}
 		sid = g.Sid

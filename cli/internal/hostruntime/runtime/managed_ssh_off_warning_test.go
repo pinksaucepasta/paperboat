@@ -23,7 +23,7 @@ func TestManagedSSHOffIsLoggedOncePerReason(t *testing.T) {
 	lastManagedSSHOff = sync.Map{}
 	_, subscriptions, _ := eventstest.Start(t, time.Hour, machineevents.TopicMachineAccess)
 	start := func(registration runtimeidentity.Registration) error {
-		_, _, err := newProductionManagedSSH("https://example.test", nil, registration, func() (runtimeidentity.Registration, error) { return registration, nil }, revocationTestAuth{}, 1, 0, newMachineCapabilityController(nil), subscriptions[0], nil)
+		_, _, err := newProductionManagedSSH("https://example.test", nil, registration, func() (runtimeidentity.Registration, error) { return registration, nil }, revocationTestAuth{}, testManagedSSHCASets(t), 1, 0, newMachineCapabilityController(nil), subscriptions[0], nil)
 		return err
 	}
 	none := runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 1}

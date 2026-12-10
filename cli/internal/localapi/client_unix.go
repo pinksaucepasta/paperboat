@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -79,6 +80,7 @@ type Client struct {
 	http    *http.Client
 	timeout time.Duration
 	socket  string
+	dialer  func(context.Context) (net.Conn, error) // the HTTP transport's dial, also used for streams
 }
 
 type supportReferenceTransport struct{ base http.RoundTripper }
@@ -161,14 +163,14 @@ func newClientWithDial(socketPath string, timeout time.Duration, dial func(conte
 		connection, err := dial(ctx)
 		return connection, localDialFailure(err) // a daemon that is not listening is ErrTransportUnavailable for every request, not only streams
 	}, DisableCompression: true, MaxConnsPerHost: 4, MaxIdleConnsPerHost: 4, IdleConnTimeout: timeout}
-	return &Client{http: &http.Client{Transport: supportReferenceTransport{base: transport}}, timeout: timeout, socket: socketPath}
+	return &Client{http: &http.Client{Transport: supportReferenceTransport{base: transport}}, timeout: timeout, socket: socketPath, dialer: dial}
 }
 
 func (c *Client) dial(ctx context.Context) (net.Conn, error) {
 	if c == nil {
 		return nil, net.ErrClosed
 	}
-	return dialLocal(ctx, c.socket, c.timeout)
+	return c.dialer(ctx)
 }
 
 // OpenPeerStream upgrades one authenticated local Unix HTTP request into a
@@ -660,6 +662,55 @@ func (c *Client) OpenConnections(ctx context.Context) (OpenConnections, error) {
 	}
 	if result.Schema != OpenConnectionsSchemaV1 || result.SSH < 0 || result.Forwards < 0 {
 		return OpenConnections{}, ErrInvalidResponse
+	}
+	return result, nil
+}
+
+// Busy asks the host child whether an SSH stream or a file transfer is in progress (paperboatd's updater waits).
+func (c *Client) Busy(ctx context.Context) (LocalBusy, error) {
+	var result LocalBusy
+	if err := c.getJSON(ctx, "/v1/local/busy", &result); err != nil {
+		return LocalBusy{}, err
+	}
+	if result.Busy != (result.Reason != "") || result.Reason != "" && result.Reason != BusySSHStream && result.Reason != BusyFileTransfer {
+		return LocalBusy{}, ErrInvalidResponse
+	}
+	return result, nil
+}
+
+// RecipeEnroll asks the host child to enroll this machine with the recipe session and root's recipe key (paperboatd's
+// recipeenv Enroll). The enroll limit bounds it, not the client's short timeout. The answer's unknown fields are ignored.
+func (c *Client) RecipeEnroll(ctx context.Context, value RecipeEnrollRequest) (RecipeEnrollResult, error) {
+	if !validRecipeEnrollRequest(value) {
+		return RecipeEnrollResult{}, ErrInvalidConfig
+	}
+	body, err := json.Marshal(value)
+	if err != nil || len(body) > recipeEnrollMaxBytes {
+		return RecipeEnrollResult{}, ErrInvalidConfig
+	}
+	ctx, cancel := context.WithTimeout(ctx, adminapi.RecipeEnrollLimit+recipeEnrollAnswerSlack)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://paperboat.local/v1/local/recipe/enroll", bytes.NewReader(body))
+	if err != nil {
+		return RecipeEnrollResult{}, err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-Paperboat-Request-ID", localRequestID())
+	response, err := c.http.Do(request)
+	if err != nil {
+		return RecipeEnrollResult{}, err
+	}
+	defer response.Body.Close()
+	if response.Header.Get("X-Paperboat-Protocol") != ProtocolV1 {
+		return RecipeEnrollResult{}, ErrVersionMismatch
+	}
+	limited := io.LimitReader(response.Body, maxJSONBytes+1)
+	if response.StatusCode != http.StatusOK {
+		return RecipeEnrollResult{}, decodeRemoteErrorReader(response.StatusCode, limited)
+	}
+	var result RecipeEnrollResult
+	if response.Header.Get("Content-Type") != "application/json" || json.NewDecoder(limited).Decode(&result) != nil || !validRecipeEnrollResult(result) {
+		return RecipeEnrollResult{}, ErrInvalidResponse
 	}
 	return result, nil
 }

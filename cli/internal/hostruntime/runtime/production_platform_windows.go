@@ -16,13 +16,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/availability"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
-	hostruntimeservice "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
-	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"golang.org/x/sys/windows"
 )
 
@@ -49,7 +45,7 @@ func windowsWorkspace(environ func(string) string) (string, error) {
 	return workspace, nil
 }
 
-func initializeProductionManagedSSH(ctx context.Context, host *managedssh.Host, controlURL string, transport http.RoundTripper, registration runtimeidentity.Registration, identity managedSSHIdentitySource, generation, workerEpoch uint64, keyEvents *machineevents.Subscription) (Service, error) {
+func initializeProductionManagedSSH(ctx context.Context, host *managedssh.Host, controlURL string, transport http.RoundTripper, registration runtimeidentity.Registration, identity managedSSHIdentitySource, caSets *managedSSHCASets, generation, workerEpoch uint64, keyEvents *machineevents.Subscription) (Service, error) {
 	if registration.MachineID == "" || registration.InstallationGeneration < 1 || identity == nil {
 		return nil, errors.Join(ErrManagedSSHUnavailable, errors.New("Windows managed SSH registration is incomplete"))
 	}
@@ -59,32 +55,11 @@ func initializeProductionManagedSSH(ctx context.Context, host *managedssh.Host, 
 	if registration.SSHPort == 0 || registration.SSHUser == "" {
 		return nil, ErrManagedSSHUnavailable
 	}
-	user, sidErr := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
-	if sidErr != nil || user == nil || user.User.Sid == nil {
-		return nil, errors.Join(ErrManagedSSHUnavailable, sidErr)
-	}
-	ownerSID := user.User.Sid.String()
 	targetEpoch, port := uint64(registration.InstallationGeneration), registration.SSHPort
-	var descriptor *windowsopenssh.GenerationDescriptor
 	if workerEpoch != 0 {
-		executing, source, err := installsource.Current()
-		if err != nil {
-			return nil, errors.Join(ErrManagedSSHUnavailable, err)
-		}
-		prepared, err := windowsopenssh.LoadGeneration(ctx, ownerSID, source.SHA256[:32])
-		if err != nil {
-			return nil, errors.Join(ErrManagedSSHUnavailable, err)
-		}
-		layout, err := hostruntimeservice.DefaultLayout("windows")
-		if err != nil {
-			return nil, errors.Join(ErrManagedSSHUnavailable, err)
-		}
-		if err := bindExecutingWindowsSSHGeneration(layout.ReleasesRoot, prepared, source, executing); err != nil {
-			return nil, err
-		}
-		descriptor = &prepared
-		targetEpoch, port = workerEpoch, prepared.Port
+		targetEpoch = workerEpoch // as on Unix (production_unix.go)
 	}
+	// One PaperboatSshd (no per-release generations): the registered port is the target.
 	var err error
 	// PaperboatSshd is an SCM-managed service and can still be binding its
 	// loopback sockets while the owner-scoped host supervisor starts. A single
@@ -94,20 +69,7 @@ func initializeProductionManagedSSH(ctx context.Context, host *managedssh.Host, 
 	probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	for {
-		err = nil
-		if descriptor != nil {
-			err = windowsopenssh.InspectGeneration(probeCtx, *descriptor)
-			if errors.Is(err, windowsopenssh.ErrServiceUnhealthy) {
-				err = errors.Join(managedssh.ErrSSHTargetUnavailable, err)
-			}
-		}
-		if err == nil {
-			if descriptor != nil {
-				_, err = host.ReconcileSourceTarget(probeCtx, targetEpoch, port, descriptor.Source.SHA256)
-			} else {
-				_, err = host.ReconcileTarget(probeCtx, targetEpoch, port)
-			}
-		}
+		_, err = host.ReconcileTarget(probeCtx, targetEpoch, port)
 		if err == nil || !errors.Is(err, managedssh.ErrSSHTargetUnavailable) {
 			break
 		}
@@ -128,7 +90,7 @@ func initializeProductionManagedSSH(ctx context.Context, host *managedssh.Host, 
 	if err != nil {
 		return nil, err
 	}
-	sshStateRoot := filepath.Join(hostinstall.WindowsProgramDataRoot(), "ssh")
+	sshStateRoot := filepath.Join(statedir.Base(), "ssh")
 	hostKeyDir := filepath.Join(sshStateRoot, "hostkeys")
 	// Re-read on every change: pb doctor --repair recreates deleted host keys while hostd keeps running, and the
 	// server must learn the new key (Unix does the same with its /etc/ssh watch).
@@ -144,7 +106,7 @@ func initializeProductionManagedSSH(ctx context.Context, host *managedssh.Host, 
 		return watchHostKeyFiles(ctx, hostKeyDir, sshHostKeyQuiet)
 	}
 	client := api.New(controlURL, config.Credential{}, &http.Client{Transport: transport, Timeout: 15 * time.Second})
-	return &managedSSHKeyReconciler{host: host, client: client, identity: identity, registration: registration, workerGeneration: generation, publicKeys: publicKeys, readPublicKeys: readPublicKeys, watchHostKeys: watchHostKeys, home: sshStateRoot, interval: 30 * time.Second, timeout: 10 * time.Second, events: keyEvents}, nil
+	return &managedSSHKeyReconciler{host: host, client: client, caSets: caSets, identity: identity, registration: registration, workerGeneration: generation, publicKeys: publicKeys, readPublicKeys: readPublicKeys, watchHostKeys: watchHostKeys, home: sshStateRoot, interval: 30 * time.Second, timeout: 10 * time.Second, events: keyEvents}, nil
 }
 
 // windowsHostPublicKeys reads the managed sshd's host public key from dir, at every call.
@@ -188,29 +150,13 @@ func validateMachineWorkspace(path string) error {
 }
 
 func newProductionAvailabilityHostClient(timeout time.Duration) (*availability.HostClient, error) {
-	return availability.NewHostClient(hostservice.DefaultSocketPath(), timeout)
+	return availability.NewHostClient(statedir.AdminPipe, timeout)
 }
 
 func cleanupProductionManagedSSH(ctx context.Context, _ runtimeidentity.Registration) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	_, err := reconcilePlatformAuthorizedKeys(filepath.Join(hostinstall.WindowsProgramDataRoot(), "ssh"), 0, nil, "", nil)
+	_, err := reconcilePlatformAuthorizedKeys(filepath.Join(statedir.Base(), "ssh"), 0, nil)
 	return err
-}
-
-// bindExecutingWindowsSSHGeneration accepts the SSH generation prepared for the bytes this worker runs, from one of
-// that artifact's two pinned paths under releasesRoot (versions\<version> or versions\custom-<sha>). The generation
-// keeps the path and update policy of the install that first prepared it (PrepareGeneration reuses it for the same
-// artifact), so `pb update --from` of the installed bytes runs this worker from the other path.
-func bindExecutingWindowsSSHGeneration(releasesRoot string, d windowsopenssh.GenerationDescriptor, source installsource.Source, executable string) error {
-	if d.Validate() != nil || !d.Source.SameArtifact(source) {
-		return ErrManagedSSHUnavailable
-	}
-	for _, key := range []string{d.Source.Version, "custom-" + d.Source.SHA256} {
-		if strings.EqualFold(filepath.Clean(executable), filepath.Join(releasesRoot, "versions", key, "pb.exe")) {
-			return d.Source.Verify(executable)
-		}
-	}
-	return ErrManagedSSHUnavailable
 }

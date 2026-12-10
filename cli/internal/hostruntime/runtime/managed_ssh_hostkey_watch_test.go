@@ -113,7 +113,7 @@ func TestChangedHostKeysAreReportedAtTheWatchSignal(t *testing.T) {
 		return onDisk, nil
 	}
 	changes := make(chan struct{}, 1)
-	service := &managedSSHKeyReconciler{client: client, identity: &refreshingManagedSSHIdentity{}, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 9, publicKeys: onDisk, readPublicKeys: read, watchHostKeys: func(context.Context) (<-chan struct{}, error) { return changes, nil }, home: managedSSHRuntimeTestHome(t), ownerUID: uint32(os.Getuid()), interval: 20 * time.Millisecond, timeout: time.Second, events: events}
+	service := &managedSSHKeyReconciler{caSets: testManagedSSHCASets(t), client: client, identity: &refreshingManagedSSHIdentity{}, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 9, publicKeys: onDisk, readPublicKeys: read, watchHostKeys: func(context.Context) (<-chan struct{}, error) { return changes, nil }, home: managedSSHRuntimeTestHome(t), ownerUID: uint32(os.Getuid()), interval: 20 * time.Millisecond, timeout: time.Second, events: events}
 	if err := service.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}

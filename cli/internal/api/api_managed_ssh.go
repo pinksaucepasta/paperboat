@@ -77,11 +77,12 @@ func (c *Client) ManagedSSHUserCAs(ctx context.Context, machineID, keyID string,
 		return ManagedSSHUserCAs{}, errors.New("valid managed SSH user CA request is required")
 	}
 	var set ManagedSSHUserCAs
-	err := c.doWithHeaders(ctx, http.MethodPost, "/v1/machines/"+url.PathEscape(machineID)+"/ssh-user-cas", map[string]any{}, &set, http.Header{"X-Paperboat-Machine-Identity": []string{keyID}, "X-Paperboat-Machine-Proof": []string{base64.RawURLEncoding.EncodeToString(proof)}})
+	// Revoked key IDs have no count cap, so the body is bounded by the signed set's own cap, not a smaller default.
+	err := c.doRequestMetaLimited(ctx, http.MethodPost, "/v1/machines/"+url.PathEscape(machineID)+"/ssh-user-cas", map[string]any{}, &set, http.Header{"X-Paperboat-Machine-Identity": []string{keyID}, "X-Paperboat-Machine-Proof": []string{base64.RawURLEncoding.EncodeToString(proof)}}, false, nil, wire.MaxCASetTokenBytes+64<<10)
 	if err != nil {
 		return ManagedSSHUserCAs{}, err
 	}
-	if set.Type != "ssh_user_ca_set" || set.Version != 1 || set.MachineID != machineID || set.MachineGeneration != generation || len(set.Keys) == 0 || len(set.Keys) > wire.MaxUserCAs || set.Principal != "pb:"+machineID || !wire.ValidCAPrincipal(set.Principal) || !validRevokedKeyIDs(set.RevokedKeyIDs, machineID) {
+	if set.Signed == "" || len(set.Signed) > wire.MaxCASetTokenBytes {
 		return ManagedSSHUserCAs{}, errors.New("paperboat-server returned an invalid managed SSH user CA set")
 	}
 	return set, nil
@@ -139,14 +140,4 @@ func (c *Client) PromoteManagedSSHHostKeys(ctx context.Context, machineID, setID
 		return ManagedSSHHostKeySet{}, errors.New("paperboat-server returned an invalid managed SSH host-key promotion")
 	}
 	return set, nil
-}
-
-// validRevokedKeyIDs: key IDs the server issues, each for this machine.
-func validRevokedKeyIDs(ids []string, machineID string) bool {
-	for _, id := range ids {
-		if !wire.ValidRevokedKeyID(id) || !strings.HasSuffix(id, ":"+machineID) {
-			return false
-		}
-	}
-	return true
 }

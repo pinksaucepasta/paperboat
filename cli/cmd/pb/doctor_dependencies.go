@@ -3,17 +3,17 @@ package main
 import (
 	"context"
 	"os"
-	"strings"
 	"time"
+
+	"github.com/spf13/cobra"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
-	"github.com/spf13/cobra"
 )
 
 // doctorDependencies are the edges pb doctor reads that tests replace: the host service and machine guard live at
@@ -33,10 +33,6 @@ type doctorDependencies struct {
 	serviceInstalled func(context.Context) (bool, error)
 	// undoOwnerStop is what --repair does first on such a machine.
 	undoOwnerStop func(context.Context) error
-	// startStoppedDaemon starts an installed local service that is not running, as pb service start does. --repair
-	// runs it when the local service does not answer: on Linux and macOS installService only checks the unit the
-	// privileged install wrote and starts nothing; on Windows installService itself starts the service.
-	startStoppedDaemon func(context.Context) error
 	// guardStatus asks the running machine guard for its status (version and code revision).
 	guardStatus func(context.Context) (machineguard.RuntimeStatus, error)
 	// guardStartFailure is the reason the guard last stopped before serving.
@@ -51,18 +47,17 @@ type doctorDependencies struct {
 
 func defaultDoctorDependencies() doctorDependencies {
 	return doctorDependencies{
-		hostd:              doctorHostdProbes,
-		sshSources:         doctorSSHSourceProbes,
-		privilegedRepair:   platformDoctorRepair,
-		ownerStopped:       daemoncmd.OwnerStopped,
-		undoOwnerStop:      daemoncmd.UndoOwnerStop,
-		startStoppedDaemon: platformDoctorStartDaemon,
-		serviceInstalled:   localServiceInstalled,
-		guardStatus:        readRunningMachineGuardStatus,
-		guardStartFailure:  machineguard.StartFailure,
-		guardNotExpected:   doctorGuardNotExpected,
-		renewalRefused:     renewalRefusedInState,
-		machineRecord:      doctorMachineRecord,
+		hostd:             doctorHostdProbes,
+		sshSources:        doctorSSHSourceProbes,
+		privilegedRepair:  platformDoctorRepair,
+		ownerStopped:      daemoncmd.OwnerStopped,
+		undoOwnerStop:     daemoncmd.UndoOwnerStop,
+		serviceInstalled:  localServiceInstalled,
+		guardStatus:       readRunningMachineGuardStatus,
+		guardStartFailure: machineguard.StartFailure,
+		guardNotExpected:  doctorGuardNotExpected,
+		renewalRefused:    renewalRefusedInState,
+		machineRecord:     doctorMachineRecord,
 	}
 }
 
@@ -79,14 +74,7 @@ func readRunningMachineGuardStatus(ctx context.Context) (machineguard.RuntimeSta
 	return client.Status(ctx)
 }
 
-func localServiceInstalled(ctx context.Context) (bool, error) {
-	executable, err := os.Executable()
-	if err != nil {
-		return false, err
-	}
-	state, err := localdaemon.InspectSystemService(ctx, executable)
-	return state.Installed, err
-}
+func localServiceInstalled(context.Context) (bool, error) { return serviceInstalled() }
 
 // doctorMachineRecord asks outside any workspace, as the daemon's machine list does: scoped to the selected one,
 // the server answers 404 for a machine of another.
@@ -107,7 +95,7 @@ func doctorMachineRecord(ctx context.Context, command *cobra.Command, machineID 
 }
 
 func renewalRefusedInState() bool {
-	root := strings.TrimSpace(os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT"))
+	root := statedir.UserOverride("PAPERBOAT_RUNTIME_STATE_ROOT")
 	if root == "" {
 		var err error
 		if root, err = helperconfig.DefaultStateRoot(os.Getenv); err != nil {

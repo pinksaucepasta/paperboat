@@ -176,6 +176,7 @@ func runWindowsDaemon(ctx context.Context, config DaemonConfig) (runErr error) {
 		OwnerSID:             ownerSID,
 		Source:               source,
 		Completions:          inventory,
+		Identity:             localIdentity(inventory),
 		Diagnostics:          diagnosticAPI,
 		AuthorizeDiagnostics: func(peer localapi.Peer) bool { return peer.SID == ownerSID },
 		Observations:         observations,
@@ -185,6 +186,8 @@ func runWindowsDaemon(ctx context.Context, config DaemonConfig) (runErr error) {
 		RecordingControl:     RecordingControl,
 		RelayInventory:       config.RelayInventory,
 		WorkerOpenSSH:        config.WorkerOpenSSH,
+		HostFileTransfers:    config.HostFileTransfers,
+		RecipeEnroll:         config.RecipeEnroll,
 		FileTransfers:        config.FileTransfers,
 		VaultCustody:         vaultCustody,
 		RecordCause: func(operation, supportReference string, causeErr error) {

@@ -99,6 +99,7 @@ func TestNoBuildOutsideTestsSetsE2ETestTag(t *testing.T) {
 		"shared/tufroot/tufroot.go": true, "shared/tufroot/tufroot_e2etest.go": true,
 		"shared/releaseindex/download_host.go": true, "shared/releaseindex/download_host_e2etest.go": true,
 		"cli/tools/tuf-repository/e2e_none.go": true, "cli/tools/tuf-repository/e2e_root.go": true,
+		"tools/device-smoke/update_channel.sh": true, // the throwaway channel for real update rounds builds with the tag on purpose
 	}
 	if len(found) == 0 {
 		t.Fatal("the walk found not even the seam's own files")

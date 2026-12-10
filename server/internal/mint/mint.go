@@ -30,6 +30,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/jwks"
+	"github.com/pinksaucepasta/paperboat/shared/managedssh"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
@@ -98,6 +99,29 @@ func (p *Provider) SignRelayGrant(g peernetwork.RelayGrant) (string, error) {
 		return "", fmt.Errorf("relay grant claims are invalid: %w", err)
 	}
 	return p.signClaims(peernetwork.RelayGrantType, g)
+}
+
+// SignManagedSSHCASet signs a machine's managed SSH CA set that passes the hosts' own Check, under its own typ so it
+// cannot be confused with any other token.
+func (p *Provider) SignManagedSSHCASet(c managedssh.CASetClaims) (string, error) {
+	if p == nil {
+		return "", errors.New("managed SSH CA set signer is not configured")
+	}
+	if err := c.Check(time.Unix(c.IssuedAt, 0)); err != nil {
+		return "", fmt.Errorf("managed SSH CA set claims are invalid: %w", err)
+	}
+	return p.signClaims(managedssh.CASetType, c)
+}
+
+// SignPairingOwner signs which account a pairing token enrols into, under its own typ.
+func (p *Provider) SignPairingOwner(c managedssh.PairingOwnerClaims) (string, error) {
+	if p == nil {
+		return "", errors.New("pairing owner signer is not configured")
+	}
+	if err := c.Check(time.Unix(c.IssuedAt, 0)); err != nil {
+		return "", fmt.Errorf("pairing owner claims are invalid: %w", err)
+	}
+	return p.signClaims(managedssh.PairingOwnerType, c)
 }
 
 func validBrowserKeyDigest(value string) bool {
@@ -657,10 +681,12 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 	}
 	switch input.CredentialClass {
 	case "helper_enrollment":
-		if input.EnrollmentID == "" {
+		// account_id is the account the enrolled machine belongs to: the elevated installer pins it against the
+		// managed SSH CA set's owner_account_id.
+		if input.EnrollmentID == "" || input.AccountID == "" {
 			return "", errors.New("enrollment binding is required")
 		}
-		claims["enrollment_id"] = input.EnrollmentID
+		claims["enrollment_id"], claims["account_id"] = input.EnrollmentID, input.AccountID
 	case "helper_identity":
 		if input.HelperID == "" || input.MachineID == "" || input.KeyThumbprint == "" {
 			return "", errors.New("helper identity bindings are required")
@@ -923,7 +949,7 @@ func (p *Provider) verifyCredential(token, expectedIssuer, expectedClass string,
 	}
 	switch expectedClass {
 	case "helper_enrollment":
-		if claims.EnrollmentID == "" {
+		if claims.EnrollmentID == "" || claims.AccountID == "" {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
 	case "helper_identity":

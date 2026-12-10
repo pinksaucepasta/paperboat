@@ -41,7 +41,7 @@ func TestAwaitingEnrollmentServesIPCAndTransitions(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			done := make(chan error, 1)
-			go func() { done <- runAwaitingEnrollment(ctx, cfg, paths) }()
+			go func() { done <- runAwaitingEnrollment(ctx, cfg, paths, nil) }()
 			client, err := localapi.NewClient(paths.SocketPath, time.Second)
 			if err != nil {
 				t.Fatal(err)
@@ -100,7 +100,7 @@ func TestAwaitingEnrollmentCancellationRetainsStartupFailure(t *testing.T) {
 	paths := localapi.Paths{StateRoot: state, RuntimeRoot: filepath.Join(root, "run"), SocketPath: filepath.Join(root, "run", "api.sock"), LockPath: filepath.Join(state, "daemon.lock")}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	err = runAwaitingEnrollment(ctx, cfg, paths)
+	err = runAwaitingEnrollment(ctx, cfg, paths, nil)
 	var native *os.PathError
 	if !errors.Is(err, context.Canceled) || !errors.As(err, &native) {
 		t.Fatal("caller cancellation hid local IPC startup failure", err)
@@ -145,13 +145,16 @@ func TestDaemonReportsCredentialProfileFailureBeforeReadiness(t *testing.T) {
 		return localapi.Paths{StateRoot: filepath.Join(root, "state"), RuntimeRoot: filepath.Join(root, "run"), SocketPath: filepath.Join(root, "run", "api.sock"), LockPath: filepath.Join(root, "state", "lock")}, nil
 	}
 	t.Cleanup(func() { currentLocalDaemonPaths = oldPaths })
+	// The local daemon runs inside the host child (pb daemon __host), with pb daemon's --config.
 	command := NewCommand()
-	command.SetArgs([]string{"--config", cfg.Path()})
+	if err := command.ParseFlags([]string{"--config", cfg.Path()}); err != nil {
+		t.Fatal(err)
+	}
 	command.SetOut(&bytes.Buffer{})
 	command.SetErr(&bytes.Buffer{})
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	err = command.ExecuteContext(ctx)
+	err = runLocalDaemonService(ctx, command, nil)
 	var native *os.PathError
 	if !errors.As(err, &native) || native.Op != "open" || strings.Contains(err.Error(), "PRIVATE_PROFILE_STORE") {
 		t.Fatal("daemon hid or exposed its credential-profile failure", err)

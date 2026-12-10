@@ -257,7 +257,6 @@ func enrolledDoctorMachine(t *testing.T) (context.Context, string, *int) {
 		d.sshSources = func() []doctorpkg.Probe { return nil }
 		d.ownerStopped = func(context.Context) bool { return false }
 		d.undoOwnerStop = func(context.Context) error { return nil }
-		d.startStoppedDaemon = func(context.Context) error { return nil }
 		d.renewalRefused = func() bool { return false }
 		d.serviceInstalled = func(context.Context) (bool, error) { return true, nil }
 		d.guardStatus = func(context.Context) (machineguard.RuntimeStatus, error) {
@@ -301,7 +300,7 @@ func TestDoctorNamesTheInstallForAServiceThatIsNotRegistered(t *testing.T) {
 		d.serviceInstalled = func(context.Context) (bool, error) { return false, nil }
 	})
 	code, stdout, stderr := runDoctorCommand(ctx, configPath, "doctor")
-	if code != 1 || *installs != 0 || !strings.Contains(stdout, "is not installed") || !strings.Contains(stdout, "→ fix: pb service install") {
+	if code != 1 || *installs != 0 || !strings.Contains(stdout, "is not installed") || !strings.Contains(stdout, "→ fix: "+wantInstallFix()) {
 		t.Fatalf("code=%d installs=%d stdout=%q stderr=%q", code, *installs, stdout, stderr)
 	}
 }
@@ -353,63 +352,13 @@ func TestDoctorReportsAMachineItsOwnerStopped(t *testing.T) {
 	if named != 1 || starts != 0 {
 		t.Fatalf("named=%d starts=%d report=%+v", named, starts, report)
 	}
+	previousWait := doctorRepairReadyWait
+	t.Cleanup(func() { doctorRepairReadyWait = previousWait })
+	doctorRepairReadyWait = time.Second
 	_, _, _ = runDoctorCommand(ctx, configPath, "doctor", "--repair")
-	if starts != 1 || *installs == 0 {
-		t.Fatalf("--repair did not start the stopped machine: starts=%d installs=%d", starts, *installs)
-	}
-}
-
-// G-27 Linux and macOS: after pb service stop the installed unit only needs starting, and the install check there
-// starts nothing. --repair starts it, the way pb service start does, and the machine is healthy again. Before the
-// fix --repair waited for a daemon nobody started and failed operation_timeout.
-func TestDoctorRepairStartsTheStoppedInstalledService(t *testing.T) {
-	ctx, configPath, installs := enrolledDoctorMachine(t)
-	paths, err := hostDependenciesOf(t.Context()).daemonPaths()
-	if err != nil {
-		t.Fatal(err)
-	}
-	snapshot := localapi.Snapshot{Schema: localapi.SnapshotSchemaV1, Generation: 1, ObservedAt: time.Now().UTC(), DaemonState: "ready", DaemonVersion: "dev", Machines: []localapi.MachineStatus{}}
-	store, err := localapi.NewSnapshotStore(&snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	serverConfig, err := commandLocalAPIServerConfig(paths.SocketPath, store)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server, err := localapi.NewServer(serverConfig)
-	if err != nil {
-		t.Fatal(err)
-	}
-	serverCtx, cancel := context.WithCancel(context.Background())
-	done, serving := make(chan error, 1), false
-	t.Cleanup(func() {
-		cancel()
-		if serving {
-			<-done
-		}
-	})
-	ownerStopped, undone, starts := true, 0, 0
-	ctx = withInstallDependencies(ctx, func(d *installDependencies) {
-		// Linux and macOS: the unit the privileged install wrote is there; checking it starts nothing.
-		d.installService = func(context.Context, string, string, string) error { *installs++; return nil }
-	})
-	ctx = withDoctorDependencies(ctx, func(d *doctorDependencies) {
-		d.ownerStopped = func(context.Context) bool { return ownerStopped }
-		d.undoOwnerStop = func(context.Context) error { undone++; ownerStopped = false; return nil }
-		d.startStoppedDaemon = func(context.Context) error {
-			starts++
-			if !serving {
-				serving = true
-				go func() { done <- server.Run(serverCtx) }()
-			}
-			return nil
-		}
-	})
-	code, stdout, stderr := runDoctorCommand(ctx, configPath, "doctor", "--repair", "--json")
-	var report doctorpkg.Report
-	if err := json.Unmarshal([]byte(stdout), &report); err != nil || code != 0 || undone != 1 || starts != 1 || *installs == 0 || !report.StartedService || report.Overall == "unhealthy" {
-		t.Fatalf("code=%d undone=%d starts=%d installs=%d err=%v stdout=%q stderr=%q", code, undone, starts, *installs, err, stdout, stderr)
+	// paperboatd starts the host child (OpOnline); the CLI installs nothing itself.
+	if starts != 1 || *installs != 0 {
+		t.Fatalf("--repair did not bring the stopped machine online: starts=%d installs=%d", starts, *installs)
 	}
 }
 

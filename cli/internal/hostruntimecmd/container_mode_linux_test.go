@@ -3,35 +3,66 @@
 package hostruntimecmd
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
-// docker exec pb login has no supervisor environment: container mode comes from the supervisor's lock, which a
-// probe never creates on a computer that never ran pb daemon --foreground.
-func TestContainerModeFollowsTheSupervisorLock(t *testing.T) {
+// docker exec pb login has no supervisor environment: container mode comes from a running paperboatd's admin
+// socket, probed without creating anything.
+func TestContainerModeFollowsTheAdminSocket(t *testing.T) {
 	t.Setenv(usermode.Env, "")
-	old := foregroundLockPath
-	t.Cleanup(func() { foregroundLockPath = old })
-	foregroundLockPath = filepath.Join(t.TempDir(), "supervisor.lock")
+	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	oldNoSystemd := NoSystemd
+	t.Cleanup(func() { NoSystemd = oldNoSystemd })
+	NoSystemd = func() bool { return true }
 	if InContainerMode() {
 		t.Fatal("container mode without a supervisor")
 	}
-	if _, err := os.Lstat(foregroundLockPath); !os.IsNotExist(err) {
-		t.Fatalf("the probe created the lock file: %v", err)
+	if err := os.MkdirAll(filepath.Dir(statedir.AdminSocket()), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	lock, held, err := lockForeground()
-	if err != nil || !held || lock == nil {
-		t.Fatalf("lock=%v held=%v err=%v", lock, held, err)
+	listener, err := net.Listen("unix", statedir.AdminSocket())
+	if err != nil {
+		t.Fatal(err)
 	}
 	if !InContainerMode() {
 		t.Fatal("a running supervisor's container was not seen")
 	}
-	lock.Close()
+	NoSystemd = func() bool { return false }
+	if InContainerMode() {
+		t.Fatal("a system install's paperboatd counted as container mode")
+	}
+	NoSystemd = func() bool { return true }
+	listener.Close()
 	if InContainerMode() {
 		t.Fatal("container mode after the supervisor stopped")
+	}
+}
+
+// The one-per-machine lock is 0600, a file left 0644 included: flock ignores the access mode, so a lock another
+// account can open lets it hold LOCK_SH and keep paperboatd from ever starting.
+func TestPaperboatdLockIsPrivate(t *testing.T) {
+	old := paperboatdLockPath
+	t.Cleanup(func() { paperboatdLockPath = old })
+	path := filepath.Join(t.TempDir(), "paperboatd.lock")
+	paperboatdLockPath = func() string { return path }
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lock, held, err := lockPaperboatd()
+	if err != nil || !held {
+		t.Fatalf("held=%v err=%v", held, err)
+	}
+	defer lock.Close()
+	if info, err := os.Lstat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("lock mode %v, %v", info.Mode(), err)
+	}
+	if _, again, err := lockPaperboatd(); err != nil || again {
+		t.Fatalf("a second paperboatd took the lock: %v %v", again, err)
 	}
 }

@@ -370,6 +370,10 @@ func NewRouter(opts Options) http.Handler {
 		if opts.MachineEvents != nil {
 			mux.Handle("POST "+MachineEventsPath, opts.MachineEvents)
 		}
+		if opts.Recipes != nil && opts.Enrollment != nil {
+			// Machine identity only (no bearer, no recipe session): the machine reads its own recipe.
+			mux.Handle("POST /v1/machine-recipe", machineRecipe(opts.Recipes, opts.Enrollment))
+		}
 
 		if opts.DiagnosticUploads == nil || opts.DeviceAuth == nil {
 			unavailable := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -664,6 +668,7 @@ func NewRouter(opts Options) http.Handler {
 			}
 			mux.HandleFunc("POST /v1/machines/pairings", userMachinePairings(opts.Machines))
 			mux.HandleFunc("POST /v1/machines/pairings/reset", userMachinePairingReset(opts.Machines))
+			mux.HandleFunc("POST /v1/machines/pairings/owner", userMachinePairingOwner(opts.Machines, opts.MintKeys))
 			if opts.DeviceAuth != nil {
 				if opts.NativePrivateAccess != nil {
 					mux.Handle("POST /v1/native-private-access/grants", requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, nativePrivateGrant(opts.NativePrivateAccess)))))
@@ -778,7 +783,7 @@ func NewRouter(opts Options) http.Handler {
 		}
 		if opts.ManagedSSH != nil && opts.RuntimeIdentity != nil {
 			mux.HandleFunc("PUT /v1/machines/{machine_id}/ssh-host-keys", managedSSHHostKeysObserve(opts.ManagedSSH, opts.RuntimeIdentity))
-			mux.HandleFunc("POST /v1/machines/{machine_id}/ssh-user-cas", managedSSHUserCAs(opts.ManagedSSH, opts.RuntimeIdentity))
+			mux.HandleFunc("POST /v1/machines/{machine_id}/ssh-user-cas", managedSSHUserCAs(opts.ManagedSSH, opts.RuntimeIdentity, opts.MintKeys))
 		}
 		if opts.PeerIdentity != nil && opts.RuntimeIdentity != nil {
 			mux.HandleFunc("POST /v1/machine-peer-identity", machineEndpointRequest(opts.PeerIdentity, opts.RuntimeIdentity))

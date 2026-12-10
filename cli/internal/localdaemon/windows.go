@@ -48,6 +48,10 @@ type DaemonConfig struct {
 	RelayInventory   func(context.Context) (localapi.RelayInventory, error)
 	// WorkerOpenSSH counts the managed SSH connections the hostd worker bridges (reported with the open connections).
 	WorkerOpenSSH func(context.Context) (int, error)
+	// HostFileTransfers counts the incoming file transfers the host side serves; RecipeEnroll enrolls this machine
+	// from a recipe token. Both are set by the host child (localapi.ServerConfig).
+	HostFileTransfers func(context.Context) (int, error)
+	RecipeEnroll      func(context.Context, localapi.RecipeEnrollRequest) (localapi.RecipeEnrollResult, error)
 	// NativeTransport reports the native runtime's paths and relay status for pb status (F21-06).
 	NativeTransport         func() tunnel.NativeTransport
 	InvalidatePeerAuthority func(string)

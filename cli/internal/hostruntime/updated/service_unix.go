@@ -24,7 +24,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/releaseeligibility"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updateflow"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 )
@@ -86,10 +85,7 @@ type Config struct {
 	// Failure is a warning only; it never fails the committed update.
 	PriorOwnerRecorded func(context.Context, workerupdate.Release) (bool, error)
 	RefreshManuals     func(context.Context) error
-	// SessionOwners resolves the protected installed account metadata for owner
-	// recovery and retirement. Control requests provide only a generation ID.
-	ReconcileCarrier func(context.Context) error
-	SessionOwners    func(context.Context) (sessionowner.Coordinator, error)
+	ReconcileCarrier   func(context.Context) error
 	// ControlSocket is the fixed local socket exposed to the enrolled user for
 	// pb update, check, and status. It is not an updater command channel.
 	ControlSocket string
@@ -367,8 +363,8 @@ func (s *Service) run(ctx context.Context, ready func() error) (resultErr error)
 		}
 	}()
 	go s.control.serve(ctx, listener)
-	stopSessionOwnerReconcile := startSessionOwnerReconcile(ctx, s.config.SessionOwners, s.config.ReconcileCarrier, &s.controlMu)
-	defer stopSessionOwnerReconcile()
+	stopCarrierReconcile := startCarrierReconcile(ctx, s.config.ReconcileCarrier)
+	defer stopCarrierReconcile()
 	if ready != nil {
 		if err := ready(); err != nil {
 			return err

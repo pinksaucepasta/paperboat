@@ -18,6 +18,11 @@ func explainNoLocalService(configPath string, err error) error {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return err
 	}
+	if noLocalService(err) || localDaemonStopped(err) {
+		if refusal := workSocketRefusal(); refusal != nil {
+			return refusal
+		}
+	}
 	var preparation commandPreparationFailure
 	if _, lookup := configuredMachineID(); errors.As(lookup, &preparation) && preparation.step == prepareMachineNotAdded {
 		if !signedInWith(configPath) {

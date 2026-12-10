@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -112,6 +113,16 @@ func CancelDeviceLogin(ctx context.Context, baseURL, deviceCode string, hc *http
 // token (PLAN F18-06): the token is the request's bearer and is not stored by the caller.
 func StartAPITokenSession(ctx context.Context, baseURL, apiToken, label, deviceType, osName, machineID string, hc *http.Client) (clientapi.TokenSet, error) {
 	return (&clientapi.Client{BaseURL: baseURL, Options: publicCallOptions(hc)}).StartAPITokenSession(ctx, apiToken, label, deviceType, osName, machineID)
+}
+
+// PairingOwner asks, without a session, which account a pairing token enrols its machine into. The answer is the
+// server's signed statement (auth.VerifiedPairingOwner checks it).
+func PairingOwner(ctx context.Context, baseURL, token string, hc *http.Client) (string, error) {
+	var out struct {
+		Signed string `json:"signed"`
+	}
+	err := clientapi.Call(ctx, baseURL, http.MethodPost, "/v1/machines/pairings/owner", map[string]string{"token": strings.TrimSpace(token)}, "", &out, publicCallOptions(hc))
+	return out.Signed, err
 }
 
 // StartRecipeSession exchanges a recipe token for a CLI session limited to the recipe's machine (F26).

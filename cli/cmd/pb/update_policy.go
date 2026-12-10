@@ -17,7 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/spf13/cobra"
 )
 
@@ -115,11 +115,13 @@ func commandFlagString(command *cobra.Command, name string) string {
 	return value
 }
 
+// cliPolicyCachePath is in the login user's statedir cache; a root command keeps none, so it never leaves a
+// root-owned file in the login user's state (B8).
 func cliPolicyCachePath(issuer, configPath string) string {
-	root, err := userpaths.Cache("paperboat/update-policy")
-	if err != nil {
+	if statedir.Privileged() {
 		return ""
 	}
+	root := filepath.Join(statedir.CacheDir(), "update-policy")
 	digest := sha256.Sum256([]byte(issuer + "\x00" + configPath))
 	return filepath.Join(root, hex.EncodeToString(digest[:])+".json")
 }

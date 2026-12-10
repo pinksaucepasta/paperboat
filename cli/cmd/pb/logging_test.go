@@ -200,8 +200,8 @@ func TestOnlyTheRuntimeWorkerWritesCarrierLines(t *testing.T) {
 		args   []string
 		writes bool
 	}{
-		{[]string{"daemon", "__runtime-worker", "--socket", "s"}, true},
-		{[]string{"daemon", "__runtime-hostd"}, false},
+		{[]string{"daemon", "__host", "worker", "--socket", "s"}, true},
+		{[]string{"daemon", "__host"}, false},
 		{[]string{"connect"}, false},
 	} {
 		handler := newProcessDiagnosticHandler(test.args, diagnostics.NewMemoryRecorder(), "", "")

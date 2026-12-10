@@ -18,6 +18,7 @@ import (
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/spf13/cobra"
 )
 
@@ -150,7 +151,7 @@ func newProductionPreviewCarrier(ctx context.Context, target preview.LeaseTarget
 }
 
 func previewRuntimeStateRoot() (string, error) {
-	stateRoot := strings.TrimSpace(os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT"))
+	stateRoot := statedir.UserOverride("PAPERBOAT_RUNTIME_STATE_ROOT")
 	if stateRoot == "" {
 		var err error
 		stateRoot, err = helperconfig.DefaultStateRoot(os.Getenv)

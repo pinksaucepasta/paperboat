@@ -98,8 +98,9 @@ pb [environment] [new] [flags]
 * [pb rsync](pb_rsync.md)	 - Run rsync with Paperboat machine resolution
 * [pb scp](pb_scp.md)	 - Run scp with Paperboat machine resolution
 * [pb send](pb_send.md)	 - Send files or folders to a machine's Paperboat Inbox
-* [pb service](pb_service.md)	 - Manage the Paperboat background daemon service
+* [pb service](pb_service.md)	 - Take this machine online or offline, or show the Paperboat service's state
 * [pb session](pb_session.md)	 - Manage environment terminal sessions
+* [pb set](pb_set.md)	 - Change which account uses Paperboat on this computer (administrator)
 * [pb setup](pb_setup.md)	 - Set up this machine for Paperboat
 * [pb sftp](pb_sftp.md)	 - Run sftp with Paperboat machine resolution
 * [pb ssh](pb_ssh.md)	 - Connect to a machine with OpenSSH

@@ -25,6 +25,7 @@ import (
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
@@ -58,9 +59,6 @@ func pairCommand() *cobra.Command {
 		Example: "  pb pair pbr_k7f3q9xa2m_...\n  PB_RECIPE=pbr_k7f3q9xa2m_... pb pair\n  pb pair --enrollment-token-file /root/pb-token",
 		Args:    commandArgs(cobra.MaximumNArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
-			if err := macRootRunsAsSudoUser(runtime.GOOS, os.Geteuid()); err != nil {
-				return err
-			}
 			jsonOutput, _ := command.Flags().GetBool("json")
 			enrollmentToken, _ := command.Flags().GetString("enrollment-token")
 			enrollmentFile, _ := command.Flags().GetString("enrollment-token-file")
@@ -85,7 +83,7 @@ func pairCommand() *cobra.Command {
 				return err
 			}
 			if stateRoot == "" {
-				stateRoot = os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT")
+				stateRoot = statedir.UserOverride("PAPERBOAT_RUNTIME_STATE_ROOT")
 			}
 			if stateRoot == "" {
 				stateRoot, err = helperconfig.DefaultStateRoot(os.Getenv)
@@ -186,7 +184,15 @@ func pairCommand() *cobra.Command {
 				serverURL = registration.ServerURL
 			}
 			arguments := []string{"bootstrap", "--server", serverURL}
-			for _, name := range []string{"enrollment-token", "enrollment-token-file", "name", "shell", "state-root"} {
+			names := []string{"enrollment-token", "enrollment-token-file", "name", "state-root"}
+			if runtime.GOOS == "windows" {
+				// The account managed SSH trusts is confirmed on Windows only (Unix's sshd reads the user's own files).
+				names = append(names, "account")
+				if yes, _ := command.Flags().GetBool("yes"); yes {
+					arguments = append(arguments, "--yes")
+				}
+			}
+			for _, name := range names {
 				value, err := command.Flags().GetString(name)
 				if err != nil {
 					return err
@@ -245,8 +251,9 @@ func pairCommand() *cobra.Command {
 	command.Flags().String("enrollment-token", "", "single-use pairing token")
 	command.Flags().String("enrollment-token-file", "", "absolute protected file containing a single-use pairing token")
 	command.Flags().String("name", "", "machine name")
-	command.Flags().String("shell", "", "absolute login shell")
 	command.Flags().String("state-root", "", "runtime state directory")
+	command.Flags().Bool("yes", false, "Windows, in an elevated terminal: trust the token's account for managed SSH without asking (needs --account)")
+	command.Flags().String("account", "", "Windows: the account id --yes must match")
 	command.Flags().Bool("json", false, "print JSON")
 	return command
 }
@@ -263,7 +270,10 @@ func setupCommand() *cobra.Command {
 				operationOut, operationErr = io.Discard, io.Discard
 			}
 			var err error
-			if runtime.GOOS == "windows" {
+			// --enroll-only: the host child adds this machine for a recipe bind (POST /v1/local/recipe/enroll) as the
+			// login user. paperboatd is already the service, so nothing is installed and OpenSSH is its to prepare.
+			enrollOnly, _ := command.Flags().GetBool("enroll-only")
+			if runtime.GOOS == "windows" && !enrollOnly {
 				sshPort, setupErr := installDependenciesOf(command.Context()).setupPrerequisites(command.Context())
 				if setupErr != nil {
 					return fmt.Errorf("prepare Windows OpenSSH: %w", setupErr)
@@ -306,7 +316,7 @@ func setupCommand() *cobra.Command {
 				return err
 			}
 			if stateRoot == "" {
-				stateRoot = os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT")
+				stateRoot = statedir.UserOverride("PAPERBOAT_RUNTIME_STATE_ROOT")
 			}
 			if stateRoot == "" {
 				stateRoot, err = helperconfig.DefaultStateRoot(os.Getenv)
@@ -366,12 +376,6 @@ func setupCommand() *cobra.Command {
 			})
 			if err != nil {
 				if errors.Is(err, api.ErrUnauthenticated) {
-					return err
-				}
-				// A final refusal (4xx) changed nothing on the server: under pb pair it is shown as the server said it
-				// (recipe_machine_exists: a recipe install only adds new machines) and pb pair undoes its sign-in, so a
-				// rerun gets the same answer instead of "already paired" (P06-B B2).
-				if recipeSetupRefused(command.Context(), err) {
 					return err
 				}
 				return setupFailure(err)
@@ -462,6 +466,9 @@ func setupCommand() *cobra.Command {
 			}
 
 			arguments := []string{"bootstrap", "--server", d.cfg.ServerURL, "--state-root", stateRoot, "--name", strings.TrimSpace(name)}
+			if enrollOnly {
+				arguments = append(arguments, "--enroll-only")
+			}
 			if code := hostruntimecmd.Execute(command.Context(), arguments, command.InOrStdin(), operationOut, operationErr); code != 0 {
 				return setupFailure(exitCodeError{code: code})
 			}
@@ -474,6 +481,8 @@ func setupCommand() *cobra.Command {
 	command.Flags().Uint("ssh-port", 22, "existing loopback sshd port")
 	command.Flags().String("recovery-output", "", "new absolute file for the account recovery key")
 	command.Flags().Bool("json", false, "print JSON")
+	command.Flags().Bool("enroll-only", false, "add this machine without installing the service (pb daemon __host)")
+	_ = command.Flags().MarkHidden("enroll-only")
 	return command
 }
 

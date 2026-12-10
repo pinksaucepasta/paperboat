@@ -49,7 +49,7 @@ func TestWithdrawnKeyIsRefusedWithoutRestartOnPostgres(t *testing.T) {
 
 	now := time.Now().UTC()
 	const issuer = "https://api.example.test"
-	input := mint.CredentialInput{Issuer: issuer, Audience: "paperboat-enrollment", Subject: "env_1", JTI: "jti_" + stamp, IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "helper_enrollment", Scopes: []string{"helper:enroll"}, EnvironmentID: "env_1", EnrollmentID: "enr_1"}
+	input := mint.CredentialInput{Issuer: issuer, Audience: "paperboat-enrollment", Subject: "env_1", JTI: "jti_" + stamp, IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "helper_enrollment", Scopes: []string{"helper:enroll"}, EnvironmentID: "env_1", AccountID: "user_1", EnrollmentID: "enr_1"}
 	previous, err := mint.New([]mint.Key{{ID: previousID, PrivateKey: key(1)}}, previousID, time.Hour)
 	if err != nil {
 		t.Fatal(err)

@@ -95,6 +95,7 @@ func TestNewInstallRejectsSignedGlobalStops(t *testing.T) {
 	for _, edit := range []func(*Index){
 		func(i *Index) { i.Revoked = true },
 		func(i *Index) { i.RevokedVersions = []string{i.Version} },
+		func(i *Index) { i.DeploymentPlan = nil },
 		func(i *Index) { i.MinimumVersion = "2026.08.18.8" },
 		func(i *Index) { i.MinimumVersion = "2026.08.18.18446744073709551616" },
 	} {

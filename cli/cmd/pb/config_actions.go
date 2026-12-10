@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/spf13/cobra"
 )
@@ -23,7 +24,7 @@ import (
 // machine's registration. It reports false on a machine that was never enrolled; it never creates
 // any state.
 func configuredSSHTargetPort() (uint16, bool) {
-	stateRoot := os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT")
+	stateRoot := statedir.UserOverride("PAPERBOAT_RUNTIME_STATE_ROOT")
 	if stateRoot == "" {
 		var err error
 		if stateRoot, err = helperconfig.DefaultStateRoot(os.Getenv); err != nil {
@@ -45,7 +46,7 @@ func configuredSSHTargetPort() (uint16, bool) {
 }
 
 func configSetSSHTargetPort(c *command.Context, port uint16) error {
-	stateRoot := os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT")
+	stateRoot := statedir.UserOverride("PAPERBOAT_RUNTIME_STATE_ROOT")
 	var err error
 	if stateRoot == "" {
 		stateRoot, err = helperconfig.DefaultStateRoot(os.Getenv)
@@ -254,7 +255,7 @@ func manageConfigService(ctx context.Context, machineID string, install bool) er
 }
 
 func changeConfigService(ctx context.Context, machineID string, install bool) error {
-	stateRoot := strings.TrimSpace(os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT"))
+	stateRoot := statedir.UserOverride("PAPERBOAT_RUNTIME_STATE_ROOT")
 	var err error
 	if stateRoot == "" {
 		stateRoot, err = helperconfig.DefaultStateRoot(os.Getenv)
@@ -278,16 +279,11 @@ func changeConfigService(ctx context.Context, machineID string, install bool) er
 	if registration.MachineID != machineID {
 		return nil
 	}
-	if handled, windowsErr := manageWindowsConfigService(ctx, stateRoot, install); handled {
-		return windowsErr
-	}
-	// Linux and macOS: the privileged install step writes the config sync system unit (run as the operator)
-	// beside hostd and removes it with them; this command writes no unit file. Turning sync on only succeeds when
-	// that install is there.
+	// Config sync runs inside the host child that paperboatd supervises: turning it on needs only that service.
 	if !install {
 		return nil
 	}
-	return requireSystemService(ctx)
+	return requireInstalled()
 }
 
 func configStatus(c *command.Context) error {

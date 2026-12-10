@@ -24,6 +24,11 @@ func commandRuntimeTestRoot(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	// macOS: /tmp is a symlink, and the repository-credential root check refuses a path that resolves elsewhere.
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return root
 }
 

@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -152,7 +153,7 @@ func TestManagedSSHUserCAsReportsSafeContractMismatch(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		writeData(w, http.StatusOK, ManagedSSHUserCAs{Type: "PRIVATE_PAYLOAD", Version: 1, MachineID: "PRIVATE_MACHINE", MachineGeneration: 2})
+		writeData(w, http.StatusOK, map[string]any{"type": "PRIVATE_PAYLOAD", "machine_id": "PRIVATE_MACHINE"})
 	}))
 	defer server.Close()
 
@@ -1022,24 +1023,24 @@ func TestConfigTeamDefaultCallsUseTheNamedTeamWorkspace(t *testing.T) {
 	}
 }
 
-// The machine's CA set must name this machine's principal and revoke only key IDs for this machine.
-func TestManagedSSHUserCAsChecksPrincipalAndRevokedList(t *testing.T) {
-	answer := ManagedSSHUserCAs{Type: "ssh_user_ca_set", Version: 1, MachineID: "machine_1", MachineGeneration: 1, Keys: []string{"ssh-ed25519 AAAA ca"}, Principal: "pb:machine_1", RevokedKeyIDs: []string{"paperboat:user_a:session_a:machine_1"}}
+// The client passes the signed CA set through unread (the host verifies it) and refuses a missing or oversized one.
+func TestManagedSSHUserCAsCarriesTheSignedSet(t *testing.T) {
+	answer := ManagedSSHUserCAs{Signed: "header.claims.signature"}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeData(w, http.StatusOK, answer) }))
 	defer server.Close()
 	client := New(server.URL, config.Credential{}, server.Client())
-	if set, err := client.ManagedSSHUserCAs(t.Context(), "machine_1", "credential_1", 1, []byte("proof")); err != nil || len(set.RevokedKeyIDs) != 1 {
+	if set, err := client.ManagedSSHUserCAs(t.Context(), "machine_1", "credential_1", 1, []byte("proof")); err != nil || set.Signed != answer.Signed {
 		t.Fatalf("set=%+v err=%v", set, err)
 	}
-	for name, change := range map[string]func(*ManagedSSHUserCAs){
-		"another machine's principal":      func(a *ManagedSSHUserCAs) { a.Principal = "pb:machine_2" },
-		"another machine's key ID":         func(a *ManagedSSHUserCAs) { a.RevokedKeyIDs = []string{"paperboat:user_a:session_a:machine_2"} },
-		"a key ID the server never issues": func(a *ManagedSSHUserCAs) { a.RevokedKeyIDs = []string{"evil\nline:machine_1"} },
-	} {
-		answer = ManagedSSHUserCAs{Type: "ssh_user_ca_set", Version: 1, MachineID: "machine_1", MachineGeneration: 1, Keys: []string{"ssh-ed25519 AAAA ca"}, Principal: "pb:machine_1"}
-		change(&answer)
+	// About 5000 revoked key IDs (~1 MB signed): revocations are never capped, so the response must still be read.
+	answer = ManagedSSHUserCAs{Signed: strings.Repeat("a", 1<<20)}
+	if set, err := client.ManagedSSHUserCAs(t.Context(), "machine_1", "credential_1", 1, []byte("proof")); err != nil || len(set.Signed) != 1<<20 {
+		t.Fatalf("a 1 MiB signed set: %d bytes, %v", len(set.Signed), err)
+	}
+	for name, signed := range map[string]string{"missing": "", "oversized": strings.Repeat("a", wire.MaxCASetTokenBytes+1)} {
+		answer = ManagedSSHUserCAs{Signed: signed}
 		if _, err := client.ManagedSSHUserCAs(t.Context(), "machine_1", "credential_1", 1, []byte("proof")); err == nil {
-			t.Errorf("%s was accepted", name)
+			t.Errorf("a %s signed set was accepted", name)
 		}
 	}
 }

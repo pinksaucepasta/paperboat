@@ -16,11 +16,8 @@ import (
 // Non-root commands write no unit file: the privileged install step owns the daemon unit. They only check it.
 func TestInstallSystemServiceOnlyChecksTheUnit(t *testing.T) {
 	root := t.TempDir()
-	original, originalHome, originalDisabled := inspectSystemService, daemonContainerHome, daemonServiceDisabled
-	t.Cleanup(func() {
-		inspectSystemService, daemonContainerHome, daemonServiceDisabled = original, originalHome, originalDisabled
-	})
-	daemonContainerHome = func() string { return "" } // CI containers have no systemd
+	original, originalDisabled := inspectSystemService, daemonServiceDisabled
+	t.Cleanup(func() { inspectSystemService, daemonServiceDisabled = original, originalDisabled })
 	originalRestart, restarts := restartBoundDaemon, 0
 	t.Cleanup(func() { restartBoundDaemon = originalRestart })
 	restartBoundDaemon = func(context.Context) error { restarts++; return nil }
@@ -49,13 +46,10 @@ func TestInstallSystemServiceOnlyChecksTheUnit(t *testing.T) {
 }
 
 // pb uninstall must stop the system daemon before it frees the daemon's addresses (a running daemon holds its
-// socket), while pb service uninstall, which leaves the unit installed, stops nothing.
+// socket).
 func TestRemoveSystemServiceStopsTheDaemonBeforeFreeingItsAddresses(t *testing.T) {
-	originalHome, originalStop, originalCleanup := daemonContainerHome, stopSystemDaemon, cleanupDaemonAddresses
-	t.Cleanup(func() {
-		daemonContainerHome, stopSystemDaemon, cleanupDaemonAddresses = originalHome, originalStop, originalCleanup
-	})
-	daemonContainerHome = func() string { return "" }
+	originalStop, originalCleanup := stopSystemDaemon, cleanupDaemonAddresses
+	t.Cleanup(func() { stopSystemDaemon, cleanupDaemonAddresses = originalStop, originalCleanup })
 	var calls []string
 	var stopErr error
 	stopSystemDaemon = func(context.Context, string) error { calls = append(calls, "stop"); return stopErr }
@@ -66,41 +60,5 @@ func TestRemoveSystemServiceStopsTheDaemonBeforeFreeingItsAddresses(t *testing.T
 	calls, stopErr = nil, errors.New("not permitted")
 	if err := RemoveSystemService(context.Background(), "/usr/local/bin/pb"); !errors.Is(err, stopErr) || strings.Join(calls, ",") != "stop" {
 		t.Fatalf("a daemon that was not stopped: calls = %v, err = %v", calls, err)
-	}
-	calls = nil
-	if err := UninstallSystemService(context.Background(), "/usr/local/bin/pb"); err != nil || len(calls) != 0 {
-		t.Fatalf("pb service uninstall: calls = %v, err = %v", calls, err)
-	}
-}
-
-// pb doctor --repair after pb service stop: the installed, stopped unit is started; a running or missing one is not,
-// and without systemd nothing is asked of a service manager (G-27 Linux and macOS, 2026-12-08).
-func TestStartStoppedSystemServiceStartsOnlyAStoppedInstalledUnit(t *testing.T) {
-	originalInspect, originalStart, originalHome := inspectSystemService, startSystemService, daemonContainerHome
-	t.Cleanup(func() {
-		inspectSystemService, startSystemService, daemonContainerHome = originalInspect, originalStart, originalHome
-	})
-	daemonContainerHome = func() string { return "" }
-	var state ServiceState
-	inspectSystemService = func(context.Context, string) (ServiceState, error) { return state, nil }
-	starts := 0
-	startSystemService = func(context.Context, string) error { starts++; return nil }
-	ctx := context.Background()
-	state = ServiceState{Installed: true}
-	if err := StartStoppedSystemService(ctx, "/usr/local/bin/pb"); err != nil || starts != 1 {
-		t.Fatalf("stopped unit: starts=%d err=%v", starts, err)
-	}
-	state = ServiceState{Installed: true, Running: true}
-	if err := StartStoppedSystemService(ctx, "/usr/local/bin/pb"); err != nil || starts != 1 {
-		t.Fatalf("running unit: starts=%d err=%v", starts, err)
-	}
-	state = ServiceState{}
-	if err := StartStoppedSystemService(ctx, "/usr/local/bin/pb"); !errors.Is(err, ErrSystemServiceMissing) || starts != 1 {
-		t.Fatalf("missing unit: starts=%d err=%v", starts, err)
-	}
-	daemonContainerHome = func() string { return t.TempDir() }
-	state = ServiceState{Installed: true}
-	if err := StartStoppedSystemService(ctx, "/usr/local/bin/pb"); err != nil || starts != 1 {
-		t.Fatalf("container: starts=%d err=%v", starts, err)
 	}
 }

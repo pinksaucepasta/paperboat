@@ -6,30 +6,31 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
 	"net"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
+	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
+	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
-	service "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workerupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -190,27 +191,6 @@ const (
 	doctorPresenceTimeout = 5 * time.Second
 )
 
-// repairDownHostd runs the privileged repair only for an installed host service that does not serve: a healthy
-// computer, one without the installation and one that could not be checked are never asked for administrator
-// approval.
-func repairDownHostd(ctx context.Context, probe func(context.Context) (daemoncmd.HostdHealth, error), repair func(context.Context) error) error {
-	health, err := probe(ctx)
-	if err != nil || !health.Down() {
-		return nil
-	}
-	return repair(ctx)
-}
-
-// repairEnrolled runs the privileged repair only for a paired installation. A computer that is not installed or
-// not paired has no services to repair: it asks for no administrator approval and the checks say what to do.
-func repairEnrolled(ctx context.Context, enrolled func() (bool, error), repair func(context.Context) error) error {
-	present, err := enrolled()
-	if err != nil || !present {
-		return err
-	}
-	return repair(ctx)
-}
-
 func doctorCommandV1() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "doctor [machine]",
@@ -232,8 +212,7 @@ func doctorCommandV1() *cobra.Command {
 			startedService := false
 			switch {
 			case repair:
-				// Linux and macOS repair a host service that does not serve; Windows a paired installation's services.
-				// Then a local service that does not answer is started.
+				// paperboatd repairs and restarts the host child (OpRepair, OpOnline); the CLI installs nothing.
 				_, probeErr := readDoctorSnapshot(command)
 				_, wasDown := doctorServiceDown(probeErr)
 				if ownerStopped {
@@ -243,17 +222,14 @@ func doctorCommandV1() *cobra.Command {
 					wasDown, ownerStopped = true, false
 				}
 				if err := doctorDependenciesOf(command.Context()).privilegedRepair(command.Context()); err != nil {
-					return commandPreparationFailure{step: prepareDoctorRepair, cause: err}
-				}
-				// After pb service stop (or systemctl stop) the unit is installed but stopped: start it, as pb service
-				// start does. Checking the installation alone left it stopped (G-27 Linux and macOS, 2026-12-08).
-				install, startDaemon := installDependenciesOf(command.Context()).installService, doctorDependenciesOf(command.Context()).startStoppedDaemon
-				_, snapshot, err = localDaemonSnapshot(command, func(ctx context.Context, executable, configPath, server string) error {
-					if err := install(ctx, executable, configPath, server); err != nil {
+					var refusal *adminclient.Refusal
+					var rerun adminclient.RerunExit
+					if errors.As(err, &refusal) || errors.As(err, &rerun) {
 						return err
 					}
-					return startDaemon(ctx)
-				})
+					return commandPreparationFailure{step: prepareDoctorRepair, cause: err}
+				}
+				snapshot, err = readDoctorSnapshotAfterRepair(command)
 				startedService = wasDown && err == nil
 			case ownerStopped:
 			default:
@@ -399,7 +375,6 @@ func doctorProbes(command *cobra.Command, snapshot localapi.Snapshot, machine *l
 	}
 	probes = append(probes, doctorServiceStartProbes(hostDependenciesOf(command.Context()).goos)...)
 	probes = append(probes, doctorDaemonHealthProbes(snapshot.Health)...)
-	probes = append(probes, doctorCarrierProbes()...)
 	probes = append(probes, doctorDependenciesOf(command.Context()).hostd()...)
 	probes = append(probes, doctorDependenciesOf(command.Context()).sshSources()...)
 	probes = append(probes, doctorpkg.Probe{Code: "managed_ssh_port", Run: doctorSSHPortCheck}, doctorpkg.Probe{Code: "managed_ssh_include", Run: doctorSSHIncludeCheck})
@@ -839,26 +814,22 @@ func doctorUpdateHealthCheck(value string) doctorpkg.Check {
 	return check
 }
 
-// doctorUpdateActivationCheck reports an activation in its stability window (canary update 11-26: doctor
-// said nothing while transfers and status looked stuck for 10 minutes).
+// doctorUpdateActivationCheck reports an update paperboatd is still confirming (canary update 11-26: doctor said
+// nothing while transfers and status looked stuck) and the last one it rolled back, from its update state.
 func doctorUpdateActivationCheck(ctx context.Context) doctorpkg.Check {
-	check := doctorpkg.Check{Category: "update", Code: "update_activation", Status: doctorpkg.StatusUnavailable, Summary: "The updater could not be asked about updates."}
+	check := doctorpkg.Check{Category: "update", Code: "update_activation", Status: doctorpkg.StatusUnavailable, Summary: "The Paperboat service could not be asked about updates."}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	client, err := newUpdateControlClient(ctx, 5*time.Second)
-	if err != nil {
-		return check
-	}
-	response, err := client.Status(ctx)
+	state, err := readRootUpdateState(ctx)
 	if err != nil {
 		return check
 	}
 	check.Status, check.Summary = doctorpkg.StatusPass, noUpdateSummary
-	if response.Pending {
-		return doctorUpdateActivationPending(response.Transaction.CandidateVersion, response.Transaction.HealthDeadline, time.Now())
+	if state.Pending != nil {
+		return doctorUpdateActivationPending(state.Pending.To, time.Time{}, time.Now())
 	}
-	if response.ActivationFailure != "" && response.Transaction.FailedVersion != "" {
-		return doctorUpdateRolledBack(response.ActivationFailure, response.Transaction, response.ActivationOutput)
+	if state.Last != nil && state.Last.Result == "rolled_back" {
+		return doctorUpdateRolledBack(state.Last.Error, workerupdate.TransactionState{FailedVersion: state.Last.To, UpdatedAt: state.Last.At}, "")
 	}
 	return check
 }
@@ -1032,13 +1003,13 @@ type localDoctorReport struct {
 func collectLocalDoctor(ctx context.Context) (report localDoctorReport) {
 	defer func() { observeLocalDoctorFailure(ctx, report.failure) }()
 	report = localDoctorReport{SetupState: "not_set_up", IdentityState: "missing", CredentialState: "missing", InboxState: "unconfigured", ConfigService: "not_installed", HostRuntime: "not_paired", WorkloadCounts: "unavailable"}
-	stateRoot := strings.TrimSpace(os.Getenv("PAPERBOAT_RUNTIME_STATE_ROOT"))
+	stateRoot := statedir.UserOverride("PAPERBOAT_RUNTIME_STATE_ROOT")
 	if stateRoot == "" {
 		root, err := helperconfig.DefaultStateRoot(os.Getenv)
 		if err != nil {
 			report.failure = err
 			report.SetupState = "error"
-			report.RecoveryActions = append(report.RecoveryActions, "set PAPERBOAT_RUNTIME_STATE_ROOT to an absolute private directory")
+			report.RecoveryActions = append(report.RecoveryActions, "run pb doctor --repair")
 			return report
 		}
 		stateRoot = root
@@ -1111,55 +1082,27 @@ func collectLocalDoctor(ctx context.Context) (report localDoctorReport) {
 		report.CredentialState = "invalid_or_expired"
 		report.RecoveryActions = append(report.RecoveryActions, "run pb pair to renew host authority")
 	}
-	if runtime.GOOS == "windows" {
-		report.ConfigService = windowsConfigServiceStatus()
-		if report.ConfigService == "invalid" {
-			report.RecoveryActions = append(report.RecoveryActions, "repair the Windows config-sync service")
-		}
-	} else {
-		definition := filepath.Join("/etc", "systemd", "system", service.ConfigUnit)
-		if runtime.GOOS == "darwin" {
-			definition = filepath.Join("/Library", "LaunchDaemons", service.ConfigLabel+".plist")
-		}
-		if info, err := os.Lstat(definition); err == nil && info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
-			report.ConfigService = localConfigServiceState()
-		} else if err == nil {
-			report.ConfigService = "invalid"
-			report.RecoveryActions = append(report.RecoveryActions, "repair the config-sync service definition")
-		} else if !errors.Is(err, os.ErrNotExist) {
-			report.failure = errors.Join(report.failure, err)
-			report.ConfigService = "unavailable"
-			report.RecoveryActions = append(report.RecoveryActions, "check access to the config-sync service definition")
-		}
-	}
+	report.ConfigService = configSyncState(ctx)
 	inspectLocalRuntimeHealth(ctx, &report, stateRoot)
 	return report
 }
 
-func localConfigServiceState() string {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if runtime.GOOS == "linux" {
-		output, err := exec.CommandContext(ctx, "systemctl", "is-active", service.ConfigUnit).Output() // other-os: Linux only.
-		state := strings.TrimSpace(string(output))
-		if err == nil && state == "active" {
-			return "active"
-		}
-		if state == "inactive" || state == "failed" || state == "activating" || state == "deactivating" {
-			return "installed_inactive"
-		}
+// configSyncState is config sync's service state: it runs inside the host child, so it is paperboatd's host state
+// (not_installed, installed_inactive, active or unavailable).
+func configSyncState(ctx context.Context) string {
+	installed, err := serviceInstalled()
+	if err != nil {
 		return "unavailable"
 	}
-	if runtime.GOOS == "windows" {
-		return windowsConfigServiceStatus()
+	if !installed {
+		return "not_installed"
 	}
-	// other-os: macOS only.
-	output, err := exec.CommandContext(ctx, "launchctl", "print", "system/"+service.ConfigLabel).Output()
-	if err != nil {
-		return "installed_inactive"
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if status, err := daemoncmd.AdminStatus(ctx); err == nil && status.HostRunning {
+		return "active"
 	}
-	disabled := service.LaunchdController{Runner: service.ExecRunner{}, UID: 0, Label: service.ConfigLabel}.Disabled(ctx)
-	return launchdConfigState(string(output), disabled)
+	return "installed_inactive"
 }
 
 // launchdConfigState is the config service's state from `launchctl print`: launchd prints any loaded job, so a job

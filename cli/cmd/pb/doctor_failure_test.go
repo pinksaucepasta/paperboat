@@ -21,8 +21,7 @@ func TestLocalDoctorFilesystemFailureIsUnavailableAndObservedThenRecovers(t *tes
 	if err := os.WriteFile(parent, []byte("blocked"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	root := filepath.Join(parent, "state")
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
+	root := testRuntimeRoot(t, filepath.Join(parent, "state"))
 	ctx := supportref.WithContext(t.Context(), supportref.New())
 	var faults []errorreport.Fault
 	restore := errorreport.InstallFaultObserver(func(_ context.Context, fault errorreport.Fault) { faults = append(faults, fault) })

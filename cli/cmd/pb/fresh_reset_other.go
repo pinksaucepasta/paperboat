@@ -8,13 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/endpointbinary"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
-	"github.com/spf13/cobra"
 )
-
-func freshEnrollmentRuntimePurge(command *cobra.Command) error {
-	return hostruntimecmd.ExecuteResetPurge(command.Context(), command.InOrStdin(), command.OutOrStdout(), command.ErrOrStderr())
-}
 
 func existingFreshEnrollmentExecutable() (string, error) {
 	path, err := endpointbinary.CLI("/usr/local/bin/pb")

@@ -2,7 +2,7 @@
 .TH "PB-SERVICE" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-service - Manage the Paperboat background daemon service
+pb-service - Take this machine online or offline, or show the Paperboat service's state
 
 
 .SH SYNOPSIS
@@ -10,10 +10,10 @@ pb-service - Manage the Paperboat background daemon service
 
 
 .SH DESCRIPTION
-Manage the Paperboat background daemon service
+Asks the Paperboat service (paperboatd) to take this machine online or offline, restart its host, or report its state. These are administrator commands: the computer's Paperboat user runs them directly, and an administrator runs them with sudo (or from an administrator terminal on Windows), as itself. Other accounts can only read the status.
 
 .PP
-Install, start, stop, restart, inspect, or uninstall the daemon system service. The service runs pb daemon as the operator account recorded at install and is separate from the privileged machine guard.
+Take this machine online (start) or offline (stop), restart Paperboat's host, or show the Paperboat service's state. The installer registers the one service; only an administrator stops or starts the service itself, with the operating system's service manager.
 
 .PP
 With --json, this command group lists its available commands.
@@ -46,4 +46,4 @@ With --json, this command group lists its available commands.
 
 
 .SH SEE ALSO
-\fBpb(1)\fP, \fBpb-service-install(1)\fP, \fBpb-service-restart(1)\fP, \fBpb-service-start(1)\fP, \fBpb-service-status(1)\fP, \fBpb-service-stop(1)\fP, \fBpb-service-uninstall(1)\fP
+\fBpb(1)\fP, \fBpb-service-restart(1)\fP, \fBpb-service-start(1)\fP, \fBpb-service-status(1)\fP, \fBpb-service-stop(1)\fP

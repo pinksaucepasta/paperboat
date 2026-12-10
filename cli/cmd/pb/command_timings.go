@@ -53,9 +53,6 @@ type commandTimings struct {
 	// busy refusal after sendQueueWait. Nothing is delivered by a refused attempt, so asking again is safe.
 	sendQueueWait time.Duration
 	sendQueuePoll time.Duration
-	// setupOpenSSH bounds the OpenSSH step like an install or pair does: the package may only be reachable through slow
-	// fallbacks, and setup must still finish without managed SSH.
-	setupOpenSSH time.Duration
 	// windowsHandoff bounds the uninstall helper's startup acknowledgement, not the five-minute teardown itself.
 	windowsHandoff time.Duration
 	// tunnelDoctorProbe bounds the one loopback health request of `pb tunnel doctor`.
@@ -79,7 +76,6 @@ func defaultCommandTimings() commandTimings {
 		renewLimitFloor:         2 * time.Second,
 		sendQueueWait:           15 * time.Minute,
 		sendQueuePoll:           3 * time.Second,
-		setupOpenSSH:            75 * time.Second,
 		windowsHandoff:          30 * time.Second,
 		tunnelDoctorProbe:       2 * time.Second,
 	}

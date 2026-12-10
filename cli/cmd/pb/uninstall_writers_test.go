@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+
 	"github.com/adrg/xdg"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -27,6 +29,9 @@ import (
 func TestUninstallRemovesEverythingTheWritersCreated(t *testing.T) {
 	t.Cleanup(xdg.Reload) // first, so it runs last: after t.Setenv put the process's own HOME and XDG_* back
 	home := isolatedReplacementNote(t)
+	// Config, credentials and runtime state live below statedir now; keep it inside this home so the walk below
+	// sees everything the writers made.
+	t.Cleanup(statedir.SetBaseForTest(filepath.Join(home, "pb-base"), filepath.Join(home, "pb-run")))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(home, "run"))

@@ -47,27 +47,6 @@ func onceSystemInstalled(systemExecutable string, check func() error) error {
 // before a daemon on the shared account published its first state (test-r3b, 2026-10-22).
 const daemonBindWindow = 30*time.Second + localdaemon.FirstRefreshBudget
 
-// bindBootstrapDaemon completes canonical cutover only after the managed runtime
-// is committed. A failure retains that usable installation and the bootstrap
-// resume record so setup can retry daemon readiness without reenrollment.
-func bindBootstrapDaemon(ctx context.Context, serverURL, expectedVersion string) error {
-	cfg, err := config.Load("")
-	if err != nil {
-		return err
-	}
-	restore, err := localdaemon.ReplaceSystemService(ctx, systemWorkerExecutable(), cfg.Path(), serverURL, "")
-	if err != nil {
-		var cleanupErr error
-		if restore != nil {
-			recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-			defer cancel()
-			cleanupErr = restore(recovery)
-		}
-		return withCleanup("restoring the previous local daemon after enrollment binding failed", runtimeFailure("binding the local daemon to the completed enrollment failed", err), cleanupErr)
-	}
-	return awaitBoundDaemon(ctx, localdaemon.ProbeCurrentUserForUpdate, expectedVersion)
-}
-
 // awaitBoundDaemon waits until probe shows the replaced daemon serving expectedVersion. On timeout it
 // names what the last probe saw, so a failed pair says why and not only that time ran out.
 func awaitBoundDaemon(ctx context.Context, probe func(context.Context) (localdaemon.UpdateProbe, error), expectedVersion string) error {

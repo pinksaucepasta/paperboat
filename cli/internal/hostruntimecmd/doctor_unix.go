@@ -10,21 +10,16 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostservice"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtimeport"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/shared/boundedread"
 )
 
@@ -36,14 +31,13 @@ type doctorCheck struct {
 }
 
 type doctorReport struct {
-	Schema           string                `json:"schema"`
-	OK               bool                  `json:"ok"`
-	ServiceScope     string                `json:"service_scope"`
-	WorkerGeneration uint64                `json:"worker_generation,omitempty"`
-	OSBootID         string                `json:"os_boot_id,omitempty"`
-	Availability     *hostservice.Response `json:"availability,omitempty"`
-	Connector        *health.Capability    `json:"connector,omitempty"`
-	Checks           []doctorCheck         `json:"checks"`
+	Schema           string             `json:"schema"`
+	OK               bool               `json:"ok"`
+	ServiceScope     string             `json:"service_scope"`
+	WorkerGeneration uint64             `json:"worker_generation,omitempty"`
+	OSBootID         string             `json:"os_boot_id,omitempty"`
+	Connector        *health.Capability `json:"connector,omitempty"`
+	Checks           []doctorCheck      `json:"checks"`
 	causes           []error
 }
 
@@ -165,105 +159,28 @@ func collectDoctor(ctx context.Context, stateRoot string) doctorReport {
 		}
 	}
 
-	host, err := hostDiagnostics(ctx)
-	if err != nil {
-		report.causes = append(report.causes, err)
-		add("availability", "error", "The privileged host service is unavailable.", "Inspect and recover the Paperboat host service; then set machine availability to allow-sleep if needed.")
-	} else {
-		report.Availability = &host
-		state := "ready"
-		if host.Status == "error" || host.ErrorCode != "" {
-			state = "error"
-		}
-		add("availability", state, fmt.Sprintf("Desired %s version %d; observed %s version %d (%s).", host.DesiredMode, host.DesiredVersion, host.ObservedMode, host.ObservedVersion, host.Status), "Run `pb machine availability <machine> --mode allow-sleep` and wait for it to apply.")
-	}
 	return report
 }
 
-// systemServiceScope checks the native services owned by the unified runtime.
+// adminStatusCall is adminapi.Call; tests replace it.
+var adminStatusCall = adminapi.Call
+
+// systemServiceScope checks the one system service: paperboatd answers its admin status and runs the host child.
 func systemServiceScope(ctx context.Context) (string, error) {
-	// hostd runs one unit per generation; the active carrier names the installed one.
-	generation, err := hostinstall.ActiveCarrierGeneration(ctx)
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	response, err := adminStatusCall(ctx, adminapi.Request{Op: adminapi.OpStatus})
 	if err != nil {
-		return "system", runtimeFailure("host service is inactive", err)
+		return "system", runtimeFailure("the Paperboat service is not running", err)
 	}
-	return systemServiceScopeWithRunner(ctx, runtime.GOOS, os.Getuid(), generation, runSystemServiceCommand)
-}
-
-type systemServiceCommandRunner func(context.Context, string, ...string) ([]byte, error)
-
-func systemServiceScopeWithRunner(ctx context.Context, platform string, uid int, generation string, run systemServiceCommandRunner) (string, error) {
-	if ctx == nil || run == nil || uid < 0 {
-		return "system", errors.New("inactive")
+	var status adminapi.Status
+	if err := json.Unmarshal(response.Result, &status); err != nil {
+		return "system", runtimeFailure("the Paperboat service sent a status this pb cannot read", err)
 	}
-	var commands [][]string
-	switch platform {
-	case "linux":
-		commands = append(commands,
-			[]string{"/usr/bin/systemctl", "is-active", "paperboat-hostd-" + generation + ".service"},
-			[]string{"/usr/bin/systemctl", "is-active", "paperboat-updated.service"},
-			[]string{"/usr/bin/systemctl", "is-active", "paperboat-runtime-privileged.service"},
-		)
-	case "darwin":
-		commands = append(commands,
-			[]string{"/bin/launchctl", "print", "system/" + service.HostdLabel + "." + generation},
-			[]string{"/bin/launchctl", "print", "system/" + service.UpdaterLabel},
-			[]string{"/bin/launchctl", "print", "system/" + service.HostLabel},
-		)
-	default:
-		return "system", errors.New("inactive")
-	}
-	for _, command := range commands {
-		output, err := run(ctx, command[0], command[1:]...)
-		if err != nil || (platform == "linux" && strings.TrimSpace(string(output)) != "active") || (platform == "darwin" && len(output) == 0) {
-			return "system", runtimeFailure("host service is inactive", err)
-		}
+	if !status.HostRunning {
+		return "system", runtimeFailure("the Paperboat host is not running")
 	}
 	return "system", nil
-}
-
-func runSystemServiceCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, name, args...).Output()
-}
-
-func hostDiagnostics(ctx context.Context) (response hostservice.Response, resultErr error) {
-	dialer := net.Dialer{Timeout: 3 * time.Second}
-	connection, err := dialer.DialContext(ctx, "unix", hostservice.DefaultSocketPath())
-	if err != nil {
-		return hostservice.Response{}, err
-	}
-	defer func() {
-		if closeErr := connection.Close(); closeErr != nil {
-			response = hostservice.Response{}
-			resultErr = withCleanup("closing host diagnostics connection failed", resultErr, closeErr)
-		}
-	}()
-	if err := connection.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
-		return hostservice.Response{}, runtimeFailure("setting host diagnostics deadline failed", err)
-	}
-	if err := json.NewEncoder(connection).Encode(hostservice.Request{Schema: hostservice.ProtocolV1, Operation: "diagnostics"}); err != nil {
-		return hostservice.Response{}, err
-	}
-	closer, ok := connection.(interface{ CloseWrite() error })
-	if !ok {
-		return hostservice.Response{}, errors.New("invalid host diagnostics connection")
-	}
-	if err := closer.CloseWrite(); err != nil {
-		return hostservice.Response{}, runtimeFailure("closing host diagnostics request failed", err)
-	}
-	decoder := json.NewDecoder(io.LimitReader(connection, 16<<10))
-	decoder.DisallowUnknownFields()
-	var extra any
-	if err := decoder.Decode(&response); err != nil {
-		return hostservice.Response{}, runtimeFailure("invalid host diagnostics", err)
-	}
-	if err := decoder.Decode(&extra); err != io.EOF {
-		return hostservice.Response{}, runtimeFailure("invalid host diagnostics", err)
-	}
-	if response.Schema != hostservice.ProtocolV1 || response.HostServiceVersion == "" || response.Scope != "system" {
-		return hostservice.Response{}, errors.New("invalid host diagnostics")
-	}
-	return response, nil
 }
 
 func workerListenAddress(stateRoot string) string {

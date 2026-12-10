@@ -20,7 +20,7 @@ func (awaitingEnrollmentSource) ListUserMachines(context.Context) ([]api.UserMac
 
 // Keep local status available without credentials or network access. Enrollment
 // owns writing the registration; observing it transitions to the ordinary daemon.
-func runAwaitingEnrollment(parent context.Context, cfg *config.Config, paths localapi.Paths) error {
+func runAwaitingEnrollment(parent context.Context, cfg *config.Config, paths localapi.Paths, hooks localDaemonHooks) error {
 	ctx, stop := context.WithCancel(parent)
 	defer stop()
 	transition := make(chan error, 1)
@@ -33,7 +33,7 @@ func runAwaitingEnrollment(parent context.Context, cfg *config.Config, paths loc
 				transition <- ctx.Err()
 				return
 			case <-ticker.C:
-				_, err := configuredMachineID()
+				_, err := enrolledMachineID()
 				if errors.Is(err, os.ErrNotExist) {
 					continue
 				}
@@ -43,7 +43,9 @@ func runAwaitingEnrollment(parent context.Context, cfg *config.Config, paths loc
 			}
 		}
 	}()
-	err := localdaemon.Run(ctx, localdaemon.DaemonConfig{Paths: paths, Source: awaitingEnrollmentSource{}, OwnerUID: os.Geteuid(), OwnerGID: os.Getegid()})
+	daemon := localdaemon.DaemonConfig{Paths: paths, Source: awaitingEnrollmentSource{}, OwnerUID: os.Geteuid(), OwnerGID: os.Getegid()}
+	hooks.apply(&daemon) // a recipe bind arrives before enrollment
+	err := localdaemon.Run(ctx, daemon)
 	stop()
 	transitionErr := <-transition
 	if parent.Err() != nil {

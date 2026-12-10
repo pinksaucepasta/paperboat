@@ -165,7 +165,4 @@ func unixBootstrapSSHFields(username string) (string, uint16) {
 // enrolledByForegroundSupervisor reports an enrollment run by pb daemon --foreground, which declares the mode for
 // its children (usermode.Env). That supervisor runs hostd and sshd itself, so the enrollment must not start a
 // second one.
-func enrolledByForegroundSupervisor() bool {
-	_, declared := os.LookupEnv(usermode.Env)
-	return declared
-}
+func enrolledByForegroundSupervisor() bool { return usermode.Declared() }

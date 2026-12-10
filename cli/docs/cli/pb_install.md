@@ -6,7 +6,7 @@ Install this executable and its local service
 
 Install this executable and its local service
 
-Install this executable and its local background service on the current machine. It installs the one system pb at /usr/local/bin/pb; use pb service status after installation to inspect the supervised daemon.
+Install this executable and its local background service on the current machine. It installs the one system pb at /usr/local/bin/pb on Linux (on macOS, under /Library/Application Support/Paperboat/bin and linked from /usr/local/bin/pb); use pb service status after installation to inspect the supervised daemon.
 
 JSON output is supported with --json.
 

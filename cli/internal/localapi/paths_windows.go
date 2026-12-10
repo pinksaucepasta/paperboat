@@ -10,16 +10,9 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
-
-// localAppData is the per-user root; a test binary may replace it (localtestroot).
-func localAppData() (string, error) {
-	if root := localtestroot.Root(); root != "" {
-		return root, nil
-	}
-	return windows.KnownFolderPath(windows.FOLDERID_LocalAppData, windows.KF_FLAG_DEFAULT)
-}
 
 // Paths is the per-user local API layout. Windows uses a named pipe for the
 // API endpoint and LocalAppData Known Folder for state. This avoids trusting a
@@ -31,24 +24,18 @@ type Paths struct {
 	LockPath    string
 }
 
-// DNSFile is where pb and the daemon keep verified addresses ("" without a profile); it creates nothing.
+// DNSFile is where pb and the daemon keep verified addresses; it creates nothing.
 func DNSFile() string {
-	base, err := localAppData()
-	if err != nil {
-		return ""
+	if root := localtestroot.Root(); root != "" {
+		return filepath.Join(root, "Paperboat", "state", "dns.json")
 	}
-	return filepath.Join(base, "Paperboat", "state", "dns.json")
+	return filepath.Join(statedir.RuntimeDir(), "daemon", "dns.json")
 }
 
+// CurrentPaths is the work pipe layout: the host child's local API state in statedir.RuntimeDir()\daemon and the
+// fixed pipe statedir.WorkPipe. The owner is the current process user (the login user for the host child).
 func CurrentPaths(uid int) (Paths, error) {
 	if uid < 0 {
-		return Paths{}, ErrInvalidConfig
-	}
-	base, err := localAppData()
-	if err != nil {
-		return Paths{}, errors.Join(ErrInvalidConfig, err)
-	}
-	if !filepath.IsAbs(base) || filepath.Clean(base) != base {
 		return Paths{}, ErrInvalidConfig
 	}
 	tokenUser, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
@@ -58,17 +45,18 @@ func CurrentPaths(uid int) (Paths, error) {
 	if tokenUser == nil || tokenUser.User.Sid == nil || !tokenUser.User.Sid.IsValid() {
 		return Paths{}, ErrInvalidConfig
 	}
-	ownerSID := tokenUser.User.Sid.String()
-	if ownerSID == "" {
-		return Paths{}, ErrInvalidConfig
-	}
-	stateRoot := filepath.Join(filepath.Clean(base), "Paperboat", "state")
-	return WindowsPaths(stateRoot, ownerSID)
+	return WindowsPaths(defaultStateRoot(), tokenUser.User.Sid.String())
 }
 
-// WindowsPaths resolves the local endpoint for an already authenticated OS
-// user. LocalSystem callers use it to address the enrolled user's daemon
-// without accidentally selecting LocalSystem's own pipe.
+func defaultStateRoot() string {
+	if root := localtestroot.Root(); root != "" {
+		return filepath.Join(filepath.Clean(root), "Paperboat", "state")
+	}
+	return filepath.Join(statedir.RuntimeDir(), "daemon")
+}
+
+// WindowsPaths resolves the work pipe for an already authenticated login user. The pipe name is fixed
+// (statedir.WorkPipe); a test binary with a test root (localtestroot) gets its own name.
 func WindowsPaths(stateRoot, ownerSID string) (Paths, error) {
 	if !filepath.IsAbs(stateRoot) || filepath.Clean(stateRoot) != stateRoot {
 		return Paths{}, ErrInvalidConfig
@@ -77,26 +65,24 @@ func WindowsPaths(stateRoot, ownerSID string) (Paths, error) {
 	if err != nil || sid == nil || !sid.IsValid() || sid.String() != ownerSID {
 		return Paths{}, ErrInvalidConfig
 	}
-	salt := ownerSID
+	pipe := statedir.WorkPipe
 	if root := localtestroot.Root(); root != "" {
-		salt += "\x00" + root
+		digest := sha256.Sum256([]byte(ownerSID + "\x00" + root))
+		pipe += "-test-" + hex.EncodeToString(digest[:12])
 	}
-	digest := sha256.Sum256([]byte(salt))
-	pipeSuffix := hex.EncodeToString(digest[:12])
-	runtimeRoot := filepath.Join(stateRoot, "run")
 	return Paths{
 		StateRoot:   stateRoot,
-		RuntimeRoot: runtimeRoot,
-		SocketPath:  `\\.\pipe\paperboat-local-api-` + pipeSuffix,
+		RuntimeRoot: filepath.Join(stateRoot, "run"),
+		SocketPath:  pipe,
 		LockPath:    filepath.Join(stateRoot, "daemon.lock"),
 	}, nil
 }
 
-// RemovalCandidates lists the state and runtime roots CurrentPaths resolves, which it never creates.
+// RemovalCandidates lists the state root CurrentPaths resolves, which it never creates.
 func RemovalCandidates(uid int) []string {
 	paths, err := CurrentPaths(uid)
 	if err != nil {
 		return nil
 	}
-	return []string{paths.StateRoot, paths.RuntimeRoot}
+	return []string{paths.StateRoot}
 }

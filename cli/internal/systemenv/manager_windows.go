@@ -61,6 +61,22 @@ func (m machineEnvironment) Set(values map[string]string) error {
 	return errors.Join(failures...)
 }
 
+// UnsetMatching deletes each name only while it still holds the value we set.
+func (m machineEnvironment) UnsetMatching(values map[string]string) error {
+	key, err := registry.OpenKey(m.root, m.path, registry.QUERY_VALUE)
+	if err != nil {
+		return err
+	}
+	var names []string
+	for _, name := range sortedNames(values) {
+		if current, _, err := key.GetStringValue(name); err == nil && current == values[name] {
+			names = append(names, name)
+		}
+	}
+	key.Close()
+	return m.Unset(names)
+}
+
 func (m machineEnvironment) Unset(names []string) error {
 	key, err := registry.OpenKey(m.root, m.path, registry.SET_VALUE)
 	if err != nil {

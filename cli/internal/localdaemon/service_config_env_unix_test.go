@@ -60,19 +60,3 @@ func TestCurrentUserServiceConfigKeepsContainerMode(t *testing.T) {
 		t.Fatalf("container mode leaked: %v", service.Environment)
 	}
 }
-
-// pb login in a systemd-less container may start the daemon before the supervisor holds its lock.
-func TestContainerServiceConfigDeclaresContainerMode(t *testing.T) {
-	t.Setenv(usermode.Env, "")
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	service, err := containerServiceConfig(executable, "", "https://rehearsal.example")
-	if err != nil {
-		t.Skipf("service config not resolvable for the test binary: %v", err)
-	}
-	if service.Environment[usermode.Env] != "1" {
-		t.Fatalf("container service environment = %v", service.Environment)
-	}
-}

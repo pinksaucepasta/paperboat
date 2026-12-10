@@ -7,43 +7,66 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 	"time"
 
 	runtimeconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/updated"
 )
 
-func productionSessionOwners(ctx context.Context, cfg runtimeconfig.Config, environ func(string) string) (*sessionowner.Connections, error) {
+// StartSessionsOwner starts `pb daemon __sessions` for this build, detached, as this (login) user. The host child
+// sets it; a second copy exits on its own per-version lock. paperboatd also runs it at every start (contract B10).
+var StartSessionsOwner func(context.Context) error
+
+// sessionsStartLimit bounds the wait for a sessions owner to publish its endpoint.
+const sessionsStartLimit = 30 * time.Second
+
+// productionSessionOwners connects to the login user's session owners (contract C13): the owner of this build holds
+// new terminals; owners of older builds still in the catalog keep theirs until their last one ends.
+func productionSessionOwners(ctx context.Context, cfg runtimeconfig.Config, _ func(string) string) (*sessionowner.Connections, error) {
 	resources := cfg.Resources
 	if resources == (runtimeconfig.ResourceLimits{}) {
 		resources = runtimeconfig.DefaultResources
 	}
-	catalogRoot := environ("PAPERBOAT_SESSION_OWNER_CATALOG")
-	_, source, sourceErr := installsource.Current()
-	if sourceErr != nil {
-		return nil, sourceErr
-	}
-	active, err := sessionowner.Read(filepath.Join(catalogRoot, source.SHA256[:32]+".json"))
-	if errors.Is(err, fs.ErrNotExist) {
-		// The service runs a build the install never registered (GO-4E): say what is missing and how to repair it.
-		return nil, fmt.Errorf("this Paperboat build's session-owner record is missing, so the installation is incomplete; run pb install again (or pb doctor): %w", err)
-	}
+	_, source, err := installsource.Current()
 	if err != nil {
 		return nil, err
 	}
-	if active.RuntimeRoot != cfg.StateRoot || active.Source.SHA256 != source.SHA256 || active.Source.Length != source.Length {
+	generation, err := sessionowner.VersionGeneration(source.SHA256)
+	if err != nil {
+		return nil, err
+	}
+	start := func(ctx context.Context, wanted string) error {
+		if wanted != generation {
+			// An owner of another build is not started again: its build may be gone, and its terminals with it.
+			return sessionowner.ErrInvalid
+		}
+		if StartSessionsOwner == nil {
+			return errors.New("no sessions process starter: hostd runs only inside pb daemon __host")
+		}
+		waitCtx, cancel := context.WithTimeout(ctx, sessionsStartLimit)
+		defer cancel()
+		if err := StartSessionsOwner(waitCtx); err != nil {
+			return err
+		}
+		return sessionowner.WaitSessions(waitCtx, generation)
+	}
+	active, err := sessionowner.Read(sessionowner.SessionsDescriptorPath(generation))
+	if errors.Is(err, fs.ErrNotExist) {
+		if err = start(ctx, generation); err == nil {
+			active, err = sessionowner.Read(sessionowner.SessionsDescriptorPath(generation))
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the Paperboat sessions process for this version is not running: %w", err)
+	}
+	if active.RuntimeRoot != cfg.StateRoot {
 		return nil, sessionowner.ErrInvalid
 	}
 	if err := validateIndependentAccount(active); err != nil {
 		return nil, err
 	}
-	updater, err := updated.NewClient(environ("PAPERBOAT_UPDATED_SOCKET"), 30*time.Second)
-	if err != nil {
-		return nil, err
-	}
-	catalog := sessionowner.Catalog{Root: catalogRoot, ConfigRoot: filepath.Dir(catalogRoot), User: "enrolled", Group: "enrolled", OwnerSID: active.OwnerSID, Maximum: resources.MaxSessions + 1}
-	return sessionowner.NewConnections(ctx, catalog, active, updater.StartSessionOwner, resources.MaxSessions)
+	catalogRoot := sessionowner.SessionsCatalogRoot()
+	catalog := sessionowner.Catalog{Root: catalogRoot, OwnerSID: active.OwnerSID, Maximum: resources.MaxSessions + 1}
+	return sessionowner.NewConnections(ctx, catalog, active, start, resources.MaxSessions)
 }

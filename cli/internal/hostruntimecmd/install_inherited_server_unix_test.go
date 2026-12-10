@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
 // On Linux and macOS a fresh pb install could not tell "no server anywhere" and went on to the install lock
@@ -25,11 +26,17 @@ func TestInheritedInstallServerOnAFreshComputer(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv(config.EnvConfigPath, filepath.Join(home, "config", "paperboat.json"))
+	// The machine's config is statedir's (root ignores PAPERBOAT_CONFIG: statedir.UserOverride), so the test gives
+	// statedir its own base and runs the same as root or as a login user.
+	t.Setenv(config.EnvConfigPath, "")
+	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
 	if server, known := InheritedInstallServer(); !known || server != "" {
 		t.Fatalf("fresh computer: server %q known %t; want a definite none", server, known)
 	}
-	path := os.Getenv(config.EnvConfigPath)
+	path, err := config.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}

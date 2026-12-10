@@ -20,6 +20,10 @@ JSON output is supported with --json.
 
 
 .SH OPTIONS
+\fB--account\fP=""
+	Windows: the account id --yes must match
+
+.PP
 \fB--enrollment-token\fP=""
 	single-use pairing token
 
@@ -40,12 +44,12 @@ JSON output is supported with --json.
 	machine name
 
 .PP
-\fB--shell\fP=""
-	absolute login shell
-
-.PP
 \fB--state-root\fP=""
 	runtime state directory
+
+.PP
+\fB--yes\fP[=false]
+	Windows, in an elevated terminal: trust the token's account for managed SSH without asking (needs --account)
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS

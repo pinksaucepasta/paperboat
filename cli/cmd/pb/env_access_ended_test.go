@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/spf13/cobra"
 )
@@ -41,17 +42,33 @@ func controlRefusal(status int, code string) error {
 }
 
 // loggedInForEnvRun signs the test in (account usr_1, Personal workspace) and, unless rt is nil, starts a runtime
-// the real client finds through its owner-only descriptor and control token.
+// the real client finds through its owner-only descriptor and control token. Both go in the machine state
+// machineEnvTestEnv moved (statedir), where root and a login user read them: root reads no PAPERBOAT_CONFIG or
+// PAPERBOAT_RUNTIME_STATE_ROOT.
 func loggedInForEnvRun(t *testing.T, rt *envTestRuntime) {
 	t.Helper()
 	path, store := browserLoginFixture(t, "https://api.example.test")
 	if err := store.Save(config.Profile{Issuer: "https://api.example.test", Account: config.Account{ID: "usr_1"}, CLIClientSessionID: "cls_1"}, config.Credential{AccessToken: "access", RefreshToken: "refresh"}); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PAPERBOAT_CONFIG", path)
 	t.Setenv("PAPERBOAT_WORKSPACE", "personal")
-	stateRoot := t.TempDir()
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", stateRoot)
+	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", "")
+	stateRoot := statedir.RuntimeDir()
+	t.Setenv("PAPERBOAT_CONFIG", "")
+	machineConfig, err := config.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(machineConfig), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(machineConfig, saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if rt == nil {
 		return // the runtime is not running
 	}
@@ -66,7 +83,7 @@ func loggedInForEnvRun(t *testing.T, rt *envTestRuntime) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"values": rt.values}})
 	}))
 	t.Cleanup(server.Close)
-	if err := os.Mkdir(filepath.Join(stateRoot, "runtime"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(stateRoot, "runtime"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(map[string]string{"schema": "paperboat.worker-local/v1", "listen_address": strings.TrimPrefix(server.URL, "http://")})
@@ -135,13 +152,13 @@ func TestEnvRunFallsBackToTheRecipeCopyOnlyUntilPaperboatsFinalAnswer(t *testing
 		{name: "container root without a login", noLogin: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			env := machineEnvTestEnv(t)
 			if tc.noLogin {
 				home := t.TempDir()
 				t.Setenv("PAPERBOAT_CONFIG", filepath.Join(home, "config.json"))
 			} else {
 				loggedInForEnvRun(t, tc.runtime)
 			}
-			env := machineEnvTestEnv(t)
 			noServiceManager(t)
 			switch tc.scope {
 			case readOnly:
@@ -265,8 +282,8 @@ func TestEnvRunOfflineAsksTheRecipeOnce(t *testing.T) {
 		{name: "re-check waits its own budget", runtime: &envTestRuntime{failure: &envinject.DeliveryError{Cause: envinject.ErrNotReady}}, fetch: func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }, calls: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			loggedInForEnvRun(t, tc.runtime)
 			env := machineEnvTestEnv(t)
+			loggedInForEnvRun(t, tc.runtime)
 			noServiceManager(t)
 			if _, err := env.Install(map[string]string{"API_KEY": "recipe"}, nil); err != nil {
 				t.Fatal(err)

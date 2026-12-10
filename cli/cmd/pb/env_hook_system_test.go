@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"net/http"
 	"os"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/spf13/cobra"
 )
@@ -26,7 +28,38 @@ func machineEnvTestEnv(t *testing.T) systemenv.Env {
 	old := envHookSystemEnv
 	envHookSystemEnv = func() systemenv.Env { return env }
 	t.Cleanup(func() { envHookSystemEnv = old })
+	t.Cleanup(statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run")))
 	return env
+}
+
+// P8 #6: uninstall takes the root recipe binding and paperboatd's applied record with the machine-wide ENV, so
+// nothing re-applies the vault values after a later uninstall step fails.
+func TestRemoveRecipeEnvDropsTheRootBinding(t *testing.T) {
+	env := machineEnvTestEnv(t)
+	noServiceManager(t)
+	t.Setenv("SUDO_USER", "")
+	for _, path := range []string{statedir.RecipeBindingFile(), statedir.SystemEnvAppliedFile()} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := env.Install(map[string]string{"A": "1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeRecipeEnv(""); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{statedir.RecipeBindingFile(), statedir.SystemEnvAppliedFile()} {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s left after uninstall: %v", path, err)
+		}
+	}
+	if left := env.Leftovers(); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
+	}
 }
 
 // Question 1: a user with their own hook who cannot read the recipe key keeps their own values and
@@ -226,6 +259,26 @@ func noServiceManager(t *testing.T) {
 	t.Cleanup(func() { envHookSystemManager = old })
 }
 
+// L9 P8: only paperboatd writes the machine scope (from root's recipe binding). A root `pb env hook
+// --install --system` (the host child when the login user is root, or sudo) reads no recipe key and
+// writes nothing machine-wide.
+func TestRootInstallLeavesMachineScopeToService(t *testing.T) {
+	env := machineEnvTestEnv(t)
+	noServiceManager(t)
+	command := &cobra.Command{}
+	var out bytes.Buffer
+	command.SetOut(&out)
+	if err := runSystemEnvironmentHook(command, true); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Paperboat service") {
+		t.Fatalf("output = %q", out.String())
+	}
+	if left := env.Leftovers(); len(left) != 0 {
+		t.Fatalf("root install wrote machine-wide files: %v", left)
+	}
+}
+
 // pb says which scope the recipe ENV has and what it reaches (P-06): a user-scope install names what
 // it does not reach and how to get machine-wide; a machine-wide one does not.
 func TestRecipeEnvStatusNamesItsScope(t *testing.T) {
@@ -261,7 +314,10 @@ func TestSystemHookRemovesTheEnvOnTheServersFinalAnswer(t *testing.T) {
 		{"outage", &api.APIError{Status: http.StatusServiceUnavailable}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// L9 P8: the machine scope is paperboatd's (recipeenv); pb's own refresh keeps the user scope.
 			env := machineEnvTestEnv(t)
+			env.Home = filepath.Join(env.Root, "home")
+			envHookSystemEnv = func() systemenv.Env { return env }
 			noServiceManager(t)
 			if _, err := env.Install(map[string]string{"A": "secret"}, nil); err != nil {
 				t.Fatal(err)

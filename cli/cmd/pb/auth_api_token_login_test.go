@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 )
 
 // pb login --api-token (or PAPERBOAT_API_TOKEN) exchanges the token for a CLI session and activates it like a
@@ -56,9 +57,14 @@ func TestAPITokenLoginStartsATokenSession(t *testing.T) {
 		d.httpClient = srv.Client
 		d.credentialStoreAvailable = func() bool { return false }
 	})
+	pinned := fakeServiceOwner(t, true, nil)
 	out, err := runBrowserLogin(t, ctx, path, "login", "--api-token", secret)
 	if err != nil || !strings.Contains(out, "Signed in as agent@example.test with an API token") {
 		t.Fatalf("login: %v %s", err, out)
+	}
+	// On Windows the service pins the token's account for managed SSH with the session it issued (bind-owner).
+	if len(*pinned) != 1 || (*pinned)[0] != (adminapi.BindOwnerArgs{AccountID: "usr_token", Email: "agent@example.test", AccessToken: "tok-access", Issuer: srv.URL}) {
+		t.Fatalf("pinned %+v", *pinned)
 	}
 	if saved, _ := config.Load(path); !saved.Auth.AllowFileFallback {
 		t.Fatal("a headless API token sign-in did not switch to owner-only files")

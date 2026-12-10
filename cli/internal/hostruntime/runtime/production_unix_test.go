@@ -5,8 +5,6 @@ package runtime
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -24,7 +22,6 @@ import (
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	peeridentityenrollment "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/peeridentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
-	"golang.org/x/crypto/ssh"
 )
 
 type testTokenSource struct{}
@@ -110,7 +107,7 @@ func (c *managedSSHTestClient) ManagedSSHUserCAs(_ context.Context, machineID, i
 		return clientapi.ManagedSSHUserCAs{}, errors.New("wrong authorized-key request")
 	}
 	c.keysIdentity, c.keysProof = identity, append([]byte(nil), proof...)
-	return clientapi.ManagedSSHUserCAs{Keys: []string{"ssh-ed25519 AAAA managed"}, Principal: "pb:machine_1"}, nil
+	return clientapi.ManagedSSHUserCAs{Signed: "signed-ca-set"}, nil
 }
 
 func TestManagedSSHAuthorityUsesCurrentCredentialAndExactProofBodies(t *testing.T) {
@@ -120,7 +117,7 @@ func TestManagedSSHAuthorityUsesCurrentCredentialAndExactProofBodies(t *testing.
 	fingerprint := sha256.Sum256([]byte("host-set-one"))
 	observeOperationID, keyOperationID := managedSSHInitialOperationIDs(registration, 7, fingerprint)
 	keys, active, err := reconcileManagedSSHAuthorityWithFingerprint(t.Context(), client, identity, registration, 7, fingerprint, []string{"ssh-ed25519 AAAA host"})
-	if err != nil || !active || len(keys.Keys) != 1 {
+	if err != nil || !active || keys.Signed != "signed-ca-set" {
 		t.Fatalf("keys=%#v active=%t err=%v", keys, active, err)
 	}
 	if client.observedIdentity != "machine-credential-1" || client.keysIdentity != "machine-credential-2" || len(identity.proofs) != 2 {
@@ -208,19 +205,6 @@ func (c *rotatingManagedSSHClient) ObserveManagedSSHHostKeys(_ context.Context, 
 	return clientapi.ManagedSSHHostKeySet{State: state}, nil
 }
 
-func managedSSHTestPublicKey(t *testing.T) string {
-	t.Helper()
-	public, _, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sshPublic, err := ssh.NewPublicKey(public)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPublic)))
-}
-
 func managedSSHRuntimeTestHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
@@ -238,7 +222,11 @@ func (c *rotatingManagedSSHClient) ManagedSSHUserCAs(context.Context, string, st
 		index = len(c.keys) - 1
 	}
 	c.calls++
-	return clientapi.ManagedSSHUserCAs{Keys: append([]string(nil), c.keys[index]...), Principal: "pb:machine_1"}, nil
+	if len(c.keys[index]) == 0 {
+		// A signed set always trusts a CA; a server answer without one is refused like any invalid set.
+		return clientapi.ManagedSSHUserCAs{Signed: "no-trusted-ca"}, nil
+	}
+	return clientapi.ManagedSSHUserCAs{Signed: signTestCASet(c.keys[index], nil, uint64(index+1))}, nil
 }
 
 type refreshingManagedSSHIdentity struct {
@@ -261,7 +249,7 @@ func TestManagedSSHKeyReconcilerConvergesAddAndRevocation(t *testing.T) {
 	home := managedSSHRuntimeTestHome(t)
 	client := &rotatingManagedSSHClient{keys: [][]string{{key}, nil}}
 	identity := &refreshingManagedSSHIdentity{}
-	service := &managedSSHKeyReconciler{client: client, identity: identity, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 9, publicKeys: []string{"ssh-ed25519 AAAA host"}, home: home, ownerUID: uint32(os.Getuid()), interval: 10 * time.Millisecond, timeout: time.Second}
+	service := &managedSSHKeyReconciler{caSets: testManagedSSHCASets(t), client: client, identity: identity, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 9, publicKeys: []string{"ssh-ed25519 AAAA host"}, home: home, ownerUID: uint32(os.Getuid()), interval: 10 * time.Millisecond, timeout: time.Second}
 	if err := service.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +283,7 @@ func TestManagedSSHKeyReconcilerActivatesPromotedHostWithoutRestart(t *testing.T
 	home := managedSSHRuntimeTestHome(t)
 	client := &rotatingManagedSSHClient{hostStates: []string{"pending", "active"}, keys: [][]string{{key}}}
 	identity := &refreshingManagedSSHIdentity{}
-	service := &managedSSHKeyReconciler{client: client, identity: identity, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 10, publicKeys: []string{"ssh-ed25519 AAAA host"}, home: home, ownerUID: uint32(os.Getuid()), interval: 10 * time.Millisecond, timeout: time.Second}
+	service := &managedSSHKeyReconciler{caSets: testManagedSSHCASets(t), client: client, identity: identity, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 10, publicKeys: []string{"ssh-ed25519 AAAA host"}, home: home, ownerUID: uint32(os.Getuid()), interval: 10 * time.Millisecond, timeout: time.Second}
 	if err := service.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +313,7 @@ func TestPendingHostKeySetStillAppliesClientKeyRevocation(t *testing.T) {
 	kept, revoked := managedSSHTestPublicKey(t), managedSSHTestPublicKey(t)
 	home := managedSSHRuntimeTestHome(t)
 	client := &rotatingManagedSSHClient{hostStates: []string{"pending"}, keys: [][]string{{kept, revoked}, {kept}}}
-	service := &managedSSHKeyReconciler{client: client, identity: &refreshingManagedSSHIdentity{}, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 11, publicKeys: []string{"ssh-ed25519 AAAA host"}, home: home, ownerUID: uint32(os.Getuid()), interval: 10 * time.Millisecond, timeout: time.Second}
+	service := &managedSSHKeyReconciler{caSets: testManagedSSHCASets(t), client: client, identity: &refreshingManagedSSHIdentity{}, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 11, publicKeys: []string{"ssh-ed25519 AAAA host"}, home: home, ownerUID: uint32(os.Getuid()), interval: 10 * time.Millisecond, timeout: time.Second}
 	if err := service.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +343,7 @@ func TestManagedSSHKeyReconcilerFailsClosedWhenAuthorityRefreshFails(t *testing.
 	key := managedSSHTestPublicKey(t)
 	home := managedSSHRuntimeTestHome(t)
 	client := &rotatingManagedSSHClient{keys: [][]string{{key}}, observeErrors: []error{nil, errors.New("authority unavailable")}}
-	service := &managedSSHKeyReconciler{client: client, identity: &refreshingManagedSSHIdentity{}, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 11, publicKeys: []string{"ssh-ed25519 AAAA host"}, home: home, ownerUID: uint32(os.Getuid()), interval: 10 * time.Millisecond, timeout: time.Second}
+	service := &managedSSHKeyReconciler{caSets: testManagedSSHCASets(t), client: client, identity: &refreshingManagedSSHIdentity{}, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 11, publicKeys: []string{"ssh-ed25519 AAAA host"}, home: home, ownerUID: uint32(os.Getuid()), interval: 10 * time.Millisecond, timeout: time.Second}
 	if err := service.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +368,7 @@ func TestManagedSSHKeyReconcilerKeepsKeysWhileAuthorityIsUnreachable(t *testing.
 	home := managedSSHRuntimeTestHome(t)
 	unavailable := &clientapi.APIError{Status: http.StatusServiceUnavailable}
 	client := &rotatingManagedSSHClient{keys: [][]string{{key}}, observeErrors: []error{nil, unavailable, unavailable, unavailable}}
-	service := &managedSSHKeyReconciler{client: client, identity: &refreshingManagedSSHIdentity{}, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 11, publicKeys: []string{"ssh-ed25519 AAAA host"}, home: home, ownerUID: uint32(os.Getuid()), interval: 10 * time.Millisecond, timeout: time.Second}
+	service := &managedSSHKeyReconciler{caSets: testManagedSSHCASets(t), client: client, identity: &refreshingManagedSSHIdentity{}, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 11, publicKeys: []string{"ssh-ed25519 AAAA host"}, home: home, ownerUID: uint32(os.Getuid()), interval: 10 * time.Millisecond, timeout: time.Second}
 	if err := service.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -404,7 +392,7 @@ func TestManagedSSHKeyReconcilerKeepsKeysWhileAuthorityIsUnreachable(t *testing.
 }
 
 func TestManagedSSHKeyReconcilerReportsTypedInitialAuthorityFailure(t *testing.T) {
-	service := &managedSSHKeyReconciler{client: &rotatingManagedSSHClient{observeErrors: []error{errors.New("authority unavailable")}}, identity: &refreshingManagedSSHIdentity{}, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 13, publicKeys: []string{"ssh-ed25519 AAAA host"}, home: t.TempDir(), ownerUID: uint32(os.Getuid()), interval: time.Hour, timeout: time.Second}
+	service := &managedSSHKeyReconciler{caSets: testManagedSSHCASets(t), client: &rotatingManagedSSHClient{observeErrors: []error{errors.New("authority unavailable")}}, identity: &refreshingManagedSSHIdentity{}, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 13, publicKeys: []string{"ssh-ed25519 AAAA host"}, home: t.TempDir(), ownerUID: uint32(os.Getuid()), interval: time.Hour, timeout: time.Second}
 	if err := service.Start(t.Context()); !errors.Is(err, ErrManagedSSHUnavailable) {
 		t.Fatalf("Start error=%v, want managed SSH unavailable", err)
 	}
@@ -414,7 +402,7 @@ func TestManagedSSHKeyReconcilerReportsTypedInitialAuthorityFailure(t *testing.T
 func TestManagedSSHKeyReconcilerKeepsManagedKeysOnShutdown(t *testing.T) {
 	key := managedSSHTestPublicKey(t)
 	home := managedSSHRuntimeTestHome(t)
-	service := &managedSSHKeyReconciler{client: &rotatingManagedSSHClient{keys: [][]string{{key}}}, identity: &refreshingManagedSSHIdentity{}, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 12, publicKeys: []string{"ssh-ed25519 AAAA host"}, home: home, ownerUID: uint32(os.Getuid()), interval: time.Hour, timeout: time.Second}
+	service := &managedSSHKeyReconciler{caSets: testManagedSSHCASets(t), client: &rotatingManagedSSHClient{keys: [][]string{{key}}}, identity: &refreshingManagedSSHIdentity{}, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 12, publicKeys: []string{"ssh-ed25519 AAAA host"}, home: home, ownerUID: uint32(os.Getuid()), interval: time.Hour, timeout: time.Second}
 	if err := service.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -579,7 +567,7 @@ func TestPeerEnrollmentRuntimeServicePersistsApprovalAfterStartup(t *testing.T) 
 func TestManagedSSHKeyReconcilerBacksOffWhenHostKeysAreAnotherMachines(t *testing.T) {
 	inUse := &clientapi.APIError{Status: http.StatusConflict, Code: "ssh_host_key_in_use"}
 	client := &rotatingManagedSSHClient{observeErrors: []error{inUse, inUse, inUse, inUse}}
-	service := &managedSSHKeyReconciler{client: client, identity: &refreshingManagedSSHIdentity{}, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 14, publicKeys: []string{"ssh-ed25519 AAAA host"}, home: managedSSHRuntimeTestHome(t), ownerUID: uint32(os.Getuid()), interval: 10 * time.Millisecond, timeout: time.Second}
+	service := &managedSSHKeyReconciler{caSets: testManagedSSHCASets(t), client: client, identity: &refreshingManagedSSHIdentity{}, registration: runtimeidentity.Registration{MachineID: "machine_1", InstallationGeneration: 4}, workerGeneration: 14, publicKeys: []string{"ssh-ed25519 AAAA host"}, home: managedSSHRuntimeTestHome(t), ownerUID: uint32(os.Getuid()), interval: 10 * time.Millisecond, timeout: time.Second}
 	if err := service.Start(t.Context()); err != nil {
 		t.Fatalf("cloned host keys stopped the runtime: %v", err)
 	}

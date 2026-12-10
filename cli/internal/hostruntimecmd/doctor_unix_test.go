@@ -4,61 +4,35 @@ package hostruntimecmd
 
 import (
 	"context"
-	"errors"
-	"reflect"
-	"strings"
+	"encoding/json"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 )
 
-func TestSystemServiceScopeUsesUnifiedOSServices(t *testing.T) {
-	for _, platform := range []string{"linux", "darwin"} {
-		units := []string{"paperboat-hostd-0123456789abcdef0123456789abcdef.service", "paperboat-updated.service", "paperboat-runtime-privileged.service"}
-		tool, verb, output := "/usr/bin/systemctl", "is-active", "active\n"
-		if platform == "darwin" {
-			units = []string{"system/com.pinksaucepasta.paperboat.hostd.0123456789abcdef0123456789abcdef", "system/com.pinksaucepasta.paperboat.updated", "system/com.pinksaucepasta.paperboat.runtime-privileged"}
-			tool, verb, output = "/bin/launchctl", "print", "state = running\n"
+// The boot service check asks paperboatd: it must answer and run the host child.
+func TestSystemServiceScopeAsksPaperboatd(t *testing.T) {
+	original := adminStatusCall
+	t.Cleanup(func() { adminStatusCall = original })
+	for name, c := range map[string]struct {
+		status adminapi.Status
+		err    error
+		ok     bool
+	}{
+		"host running": {status: adminapi.Status{HostRunning: true}, ok: true},
+		"host stopped": {status: adminapi.Status{}},
+		"service down": {err: adminapi.ErrUnavailable},
+	} {
+		adminStatusCall = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
+			if request.Op != adminapi.OpStatus {
+				t.Fatalf("op %s", request.Op)
+			}
+			raw, _ := json.Marshal(c.status)
+			return adminapi.Response{OK: c.err == nil, Result: raw}, c.err
 		}
-		for missing := -1; missing < len(units); missing++ {
-			var calls []string
-			run := func(_ context.Context, name string, args ...string) ([]byte, error) {
-				calls = append(calls, strings.TrimSpace(name+" "+strings.Join(args, " ")))
-				if missing >= 0 && args[len(args)-1] == units[missing] {
-					return nil, errors.New("inactive")
-				}
-				return []byte(output), nil
-			}
-			scope, err := systemServiceScopeWithRunner(context.Background(), platform, 1001, "0123456789abcdef0123456789abcdef", run)
-			if scope != "system" || (err != nil) != (missing >= 0) {
-				t.Fatalf("%s missing=%d scope=%s err=%v", platform, missing, scope, err)
-			}
-			count := len(units)
-			if missing >= 0 {
-				count = missing + 1
-			}
-			want := make([]string, count)
-			for i := range want {
-				want[i] = tool + " " + verb + " " + units[i]
-			}
-			if !reflect.DeepEqual(calls, want) {
-				t.Fatalf("%s calls=%v want=%v", platform, calls, want)
-			}
+		scope, err := systemServiceScope(context.Background())
+		if scope != "system" || (err == nil) != c.ok {
+			t.Errorf("%s: scope %q err %v", name, scope, err)
 		}
-	}
-}
-
-func TestSystemServiceScopeRejectsLegacyOnlyAndMissingPlatformServices(t *testing.T) {
-	legacyOnly := func(_ context.Context, name string, args ...string) ([]byte, error) {
-		if len(args) > 0 && args[len(args)-1] == "paperboat-runtime-host.service" {
-			return []byte("active\n"), nil
-		}
-		return nil, errors.New("unit missing")
-	}
-	if _, err := systemServiceScopeWithRunner(context.Background(), "linux", 1001, "0123456789abcdef0123456789abcdef", legacyOnly); err == nil {
-		t.Fatal("legacy runtime-host service satisfied host readiness")
-	}
-	if _, err := systemServiceScopeWithRunner(context.Background(), "linux", 1001, "0123456789abcdef0123456789abcdef", func(context.Context, string, ...string) ([]byte, error) {
-		return nil, errors.New("unit missing")
-	}); err == nil {
-		t.Fatal("missing current unit satisfied host readiness")
 	}
 }

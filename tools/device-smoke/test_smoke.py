@@ -1183,8 +1183,6 @@ class ScheduledUpdateCheck(unittest.TestCase):
             if args[1] == 'check':
                 return {'data': {'installed_version': self.version, 'latest_version': self.latest,
                                  'update_available': self.version != self.latest, 'verified': True}}
-            if args[1] == 'download':  # fetches the release ahead only; it installs nothing
-                return {'data': {'downloaded': True}}
             raise AssertionError('the check must never install an update itself: %r' % (args,))
 
         def doctor(self, *args, **kwargs):
@@ -1229,8 +1227,6 @@ class ScheduledUpdateCheck(unittest.TestCase):
         self.assertTrue(receipt['transfers_both_ways'])
         self.assertFalse(any(args[:2] == ('update', '--from') or args[:1] == ('update',) and len(args) > 1 and args[1] == 'install'
                              for args in world.invoked), 'the check must not install an update itself')
-        # It downloads the release ahead (update_scheduled.py, F14-06) so the schedule step is not racing a download.
-        self.assertIn(('update', 'download'), [args[:2] for args in world.invoked])
         self.assertGreaterEqual(receipt['seconds_after_configured_time'], 0)
 
     def test_a_schedule_that_never_fires_fails_and_still_restores_the_settings(self):

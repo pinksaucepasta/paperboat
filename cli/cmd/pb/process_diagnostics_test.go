@@ -9,9 +9,10 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
 func TestTeardownDiagnosticsDoesNotOpenRemovedStorage(t *testing.T) {
@@ -24,8 +25,6 @@ func TestTeardownDiagnosticsDoesNotOpenRemovedStorage(t *testing.T) {
 		{"--config", "private-config", "reset", "--json"},
 		{"__runtime-service", "purge"},
 		{"__runtime-service", "purge", "--preserve-cli"},
-		// The root host service's unit: HOME is root's, where its segment outlived every uninstall.
-		{"daemon", "__runtime-host-service", "--uid", "1000", "--gid", "1000", "--listen-address", "127.0.0.1:1"},
 	} {
 		t.Run(args[0]+args[1], func(t *testing.T) {
 			var stderr bytes.Buffer
@@ -35,72 +34,6 @@ func TestTeardownDiagnosticsDoesNotOpenRemovedStorage(t *testing.T) {
 				t.Fatalf("teardown accessed diagnostic storage: %s", stderr.String())
 			}
 		})
-	}
-}
-
-// The root update activation helper has no HOME, so it printed "Local
-// diagnostics could not be saved" at every update step.
-func TestUpdateServiceDiagnosticsUseItsOwnStateRoot(t *testing.T) {
-	ctx := withHostDependencies(t.Context(), func(d *hostDependencies) {
-		d.daemonPaths = func() (localapi.Paths, error) { return localapi.Paths{}, errors.New("$HOME is not defined") }
-	})
-	root := t.TempDir()
-	t.Setenv("PAPERBOAT_UPDATE_STATE_ROOT", root)
-	var stderr bytes.Buffer
-	_, closeDiagnostics := openProcessDiagnostics(ctx, []string{"daemon", "__runtime-updated", "--activation-helper"}, &errorreport.Reporter{}, &stderr)
-	closeDiagnostics()
-	if stderr.Len() != 0 {
-		t.Fatalf("update helper could not save diagnostics: %s", stderr.String())
-	}
-	if entries, err := os.ReadDir(filepath.Join(root, "diagnostics")); err != nil || len(entries) == 0 {
-		t.Fatalf("no diagnostics under the update state root: %v %v", entries, err)
-	}
-	stderr.Reset()
-	_, closeDiagnostics = openProcessDiagnostics(ctx, []string{"status"}, &errorreport.Reporter{}, &stderr)
-	closeDiagnostics()
-	if stderr.Len() == 0 {
-		t.Fatal("ordinary commands must keep using the user's state directory")
-	}
-}
-
-// The root machine guard runs with no HOME too; its diagnostics belong under
-// its own state directory, not the user's.
-func TestMachineGuardDiagnosticsUseItsOwnStateDirectory(t *testing.T) {
-	if machineguard.DefaultStateDir == "" {
-		t.Skip("machine guard is not supported on this platform")
-	}
-	t.Setenv("HOME", "")
-	command, _, err := newRootCommand().Find([]string{"daemon", "machine-guard", "run"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	directory, err := processDiagnosticsDirectory(t.Context(), command)
-	if err != nil {
-		t.Fatalf("machine guard diagnostics need HOME: %v", err)
-	}
-	if want := filepath.Join(machineguard.DefaultStateDir, "diagnostics"); directory != want {
-		t.Fatalf("machine guard diagnostics directory = %q, want %q", directory, want)
-	}
-}
-
-// test-m 2026-11-16: root `pb daemon machine-guard install` under sudo kept the user's HOME and warned "settings
-// could not be saved": root refuses the user-owned diagnostics directory. Root guard commands use the guard's own.
-func TestRootMachineGuardInstallDiagnosticsUseGuardStateDirectory(t *testing.T) {
-	if machineguard.DefaultStateDir == "" {
-		t.Skip("machine guard is not supported on this platform")
-	}
-	command, _, err := newRootCommand().Find([]string{"daemon", "machine-guard", "install"})
-	if err != nil || command.Name() != "install" {
-		t.Fatalf("find machine-guard install: %v", err)
-	}
-	want := filepath.Join(machineguard.DefaultStateDir, "diagnostics")
-	user := withHostDependencies(t.Context(), func(d *hostDependencies) { d.euid = func() int { return 1000 } })
-	if directory, _ := processDiagnosticsDirectory(user, command); directory == want {
-		t.Fatal("a user's machine-guard install must keep the user's diagnostics directory")
-	}
-	root := withHostDependencies(t.Context(), func(d *hostDependencies) { d.euid = func() int { return 0 } })
-	if directory, err := processDiagnosticsDirectory(root, command); err != nil || directory != want {
-		t.Fatalf("root machine-guard install diagnostics = %q, %v; want %q", directory, err, want)
 	}
 }
 
@@ -128,16 +61,25 @@ func TestElevatedStepsWriteNoDiagnosticsUnderRootsHome(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("sudo re-runs are Unix only")
 	}
-	rootState := t.TempDir()
+	// A root process keeps its disk diagnostics in root/ of the installed machine, never in the login user's state.
+	t.Setenv(usermode.Env, "")
+	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), t.TempDir()))
+	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	userState := t.TempDir()
 	ctx := withHostDependencies(t.Context(), func(d *hostDependencies) {
 		d.euid = func() int { return 0 }
-		d.daemonPaths = func() (localapi.Paths, error) { return localapi.Paths{StateRoot: rootState}, nil }
+		d.daemonPaths = func() (localapi.Paths, error) { return localapi.Paths{StateRoot: userState}, nil }
 	})
 	run := func(t *testing.T) []os.DirEntry {
 		var stderr bytes.Buffer
 		_, closeDiagnostics := openProcessDiagnostics(ctx, []string{"--no-customization", "__man-pages", "--directory", t.TempDir()}, &errorreport.Reporter{}, &stderr)
 		closeDiagnostics()
-		entries, _ := os.ReadDir(rootState)
+		if entries, _ := os.ReadDir(userState); len(entries) != 0 {
+			t.Fatalf("a root run wrote into the login user's state: %v", entries)
+		}
+		entries, _ := os.ReadDir(filepath.Join(statedir.RootDir(), "diagnostics"))
 		return entries
 	}
 	t.Setenv("PAPERBOAT_INVOKING_UID", "1000")

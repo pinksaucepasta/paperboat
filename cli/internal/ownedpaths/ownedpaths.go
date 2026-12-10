@@ -76,6 +76,14 @@ var app = Tree{
 	"paperboatd.log": nil, "paperboatd.log.1": nil,
 }
 
+// userState is statedir.UserDir() (<base>/user): everything the login user's own processes write there.
+var userState = Tree{
+	"config":      app,
+	"runtime":     union(hostRuntime, Tree{"daemon": app}), // the host runtime's state and the local API's (localapi.CurrentPaths)
+	"logs":        nil,
+	"diagnostics": diagnostics,
+}
+
 func init() {
 	// macOS and Windows keep the local daemon's state in <app>/state; Linux keeps it in <app> itself.
 	app["state"] = app
@@ -92,6 +100,10 @@ func ForRoot(directory string) Tree {
 		return union(app, hostRuntime, profile) // also a --state-root or profile directory of that name
 	case "credentials":
 		return union(profile, hostRuntime)
+	case "config":
+		return app // statedir.ConfigDir() (<base>/user/config) holds what <config>/paperboat held
+	case "user":
+		return userState
 	}
 	if child, ok := app.Child(name); ok && child != nil && name != "runtime" {
 		return child

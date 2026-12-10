@@ -1,0 +1,132 @@
+package adminclient
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+)
+
+func TestDecide(t *testing.T) {
+	admin := &adminapi.RoleError{Need: adminapi.RoleAdmin}
+	user := &adminapi.RoleError{Need: adminapi.RoleUser, LoginUser: "alice"}
+	if Decide(admin, true) != ActionRerun || Decide(admin, false) != ActionPrintCommand {
+		t.Fatal("admin refusal: want rerun when interactive, print otherwise")
+	}
+	if Decide(user, true) != ActionOtherAccount || Decide(user, false) != ActionOtherAccount {
+		t.Fatal("user refusal: want the other-account message")
+	}
+}
+
+func escalatorFor(err error, interactive bool, reran *[]string) Escalator {
+	return Escalator{
+		Call: func(context.Context, adminapi.Request) (adminapi.Response, error) {
+			return adminapi.Response{}, err
+		},
+		Interactive: func() bool { return interactive },
+		Executable:  func() (string, error) { return "/usr/local/bin/pb", nil },
+		Args:        []string{"uninstall", "--yes"},
+		Rerun: func(_ context.Context, executable string, args []string) (int, error) {
+			*reran = append([]string{executable}, args...)
+			return 3, nil
+		},
+	}
+}
+
+func TestInteractiveAdminRefusalRerunsTheSameCommand(t *testing.T) {
+	var reran []string
+	_, err := escalatorFor(&adminapi.RoleError{Need: adminapi.RoleAdmin}, true, &reran).Do(context.Background(), adminapi.Request{Op: adminapi.OpUninstall})
+	var exit RerunExit
+	if !errors.As(err, &exit) || exit.Code != 3 {
+		t.Fatalf("want RerunExit 3, got %v", err)
+	}
+	// filepath.Abs puts a drive letter on Windows.
+	if len(reran) != 3 || !strings.HasSuffix(filepath.ToSlash(reran[0]), "/usr/local/bin/pb") || strings.Join(reran[1:], " ") != "uninstall --yes" {
+		t.Fatalf("rerun argv: %q", reran)
+	}
+}
+
+func TestNonInteractiveAdminRefusalPrintsTheExactCommand(t *testing.T) {
+	var reran []string
+	_, err := escalatorFor(&adminapi.RoleError{Need: adminapi.RoleAdmin}, false, &reran).Do(context.Background(), adminapi.Request{Op: adminapi.OpUninstall})
+	var refusal *Refusal
+	if !errors.As(err, &refusal) || len(reran) != 0 {
+		t.Fatalf("want a refusal without a rerun, got %v (reran %v)", err, reran)
+	}
+	if want := "sudo -- /usr/local/bin/pb uninstall --yes"; !strings.Contains(refusal.Message, want) && !strings.Contains(refusal.Message, "Run as administrator") {
+		t.Fatalf("message %q does not name %q", refusal.Message, want)
+	}
+}
+
+func TestOtherAccountGetsTheOneSentence(t *testing.T) {
+	var reran []string
+	_, err := escalatorFor(&adminapi.RoleError{Need: adminapi.RoleUser, LoginUser: "alice"}, true, &reran).Do(context.Background(), adminapi.Request{Op: adminapi.OpReset})
+	want := "Paperboat on this computer is used by alice. An administrator can change that with sudo pb set --user."
+	if runtime.GOOS == "windows" { // no sudo there: the sentence names the elevated terminal
+		want = "Paperboat on this computer is used by alice. An administrator can change that with pb set --user from an elevated terminal."
+	}
+	if err == nil || err.Error() != want || len(reran) != 0 {
+		t.Fatalf("got %v (reran %v)", err, reran)
+	}
+}
+
+func TestUnavailableAndServiceRefusalsAreSentences(t *testing.T) {
+	var reran []string
+	_, err := escalatorFor(errors.Join(adminapi.ErrUnavailable, errors.New("dial")), true, &reran).Do(context.Background(), adminapi.Request{Op: adminapi.OpOnline})
+	var refusal *Refusal
+	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "not running") || !errors.Is(err, adminapi.ErrUnavailable) {
+		t.Fatalf("unavailable: got %v", err)
+	}
+	_, err = escalatorFor(&adminapi.Error{Code: adminapi.CodeUnavailable, Message: adminapi.ErrNotRoot.Error()}, true, &reran).Do(context.Background(), adminapi.Request{Op: adminapi.OpRecipeBind})
+	if !errors.As(err, &refusal) || !errors.Is(err, adminapi.ErrNotRoot) {
+		t.Fatalf("not root: got %v", err)
+	}
+}
+
+func TestCommandQuoting(t *testing.T) {
+	got := Command("linux", "/opt/my pb/pb", []string{"set", "--user", "o'neil"})
+	if got != `sudo -- '/opt/my pb/pb' set --user 'o'\''neil'` {
+		t.Fatalf("unix: %s", got)
+	}
+}
+
+func TestPrintedCommandHidesARecipeToken(t *testing.T) {
+	got := Command("linux", "/usr/local/bin/pb", []string{"pair", "pbr_secret"})
+	if strings.Contains(got, "pbr_secret") || !strings.Contains(got, "<your pbr_ token>") {
+		t.Fatalf("command %q", got)
+	}
+}
+
+// The person may sit at the sudo or UAC prompt past the admin call's deadline: the re-run must not inherit it.
+func TestRerunOutlivesTheAdminCallDeadline(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	e := Escalator{
+		Interactive: func() bool { return true },
+		Executable:  func() (string, error) { return "/usr/local/bin/pb", nil },
+		Args:        []string{"uninstall"},
+		Rerun: func(ctx context.Context, _ string, _ []string) (int, error) {
+			if ctx.Err() != nil {
+				t.Error("the re-run got the admin call's cancelled context")
+			}
+			return 0, nil
+		},
+	}
+	var exit RerunExit
+	if err := e.escalate(ctx, &adminapi.RoleError{Need: adminapi.RoleAdmin}); !errors.As(err, &exit) {
+		t.Fatalf("want RerunExit, got %v", err)
+	}
+}
+
+func TestAssumeYesAddsYesToTheRerun(t *testing.T) {
+	t.Cleanup(func() { assumeYes = false })
+	AssumeYes()
+	if args := Default().Args; !slices.Contains(args, "--yes") {
+		t.Fatalf("args %q", args)
+	}
+}

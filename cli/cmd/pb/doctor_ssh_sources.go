@@ -29,7 +29,7 @@ func doctorSSHSourcesCheck(bindable func(netip.Addr) bool) doctorpkg.Check {
 	if missing > 0 {
 		check.Status = doctorpkg.StatusWarning
 		check.Summary = fmt.Sprintf("%d of %d managed SSH source addresses are missing (the machine guard adds them), so managed SSH from every user shares 127.0.0.1: one user's failed SSH logins can make sshd refuse everyone's managed SSH to this computer for up to 10 minutes.", missing, len(sources))
-		check.Recovery, check.Fix = "Run `pb install` to reinstall the machine guard.", "pb install"
+		check.Recovery, check.Fix = "Run `pb service restart`; the machine guard inside the Paperboat service adds them.", "pb service restart"
 	}
 	return check
 }

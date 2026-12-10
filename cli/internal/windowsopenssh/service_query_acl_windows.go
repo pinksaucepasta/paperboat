@@ -20,11 +20,7 @@ func validatedServiceQueryOwner(serviceName, ownerSID string) (*windows.SID, err
 	if err != nil || owner == nil || !owner.IsValid() {
 		return nil, ErrInvalidConfig
 	}
-	valid := strings.EqualFold(serviceName, ServiceName)
-	if strings.HasPrefix(serviceName, ServiceName+"-") {
-		valid = validSSHGeneration(strings.TrimPrefix(serviceName, ServiceName+"-"))
-	}
-	if !valid || InstalledOwnerSID == nil {
+	if !strings.EqualFold(serviceName, ServiceName) || InstalledOwnerSID == nil {
 		return nil, ErrServiceOwnership
 	}
 	installed, err := InstalledOwnerSID()

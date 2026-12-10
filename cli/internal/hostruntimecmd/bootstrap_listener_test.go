@@ -1,3 +1,5 @@
+//go:build !windows
+
 package hostruntimecmd
 
 import (
@@ -11,20 +13,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adrg/xdg"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtimeport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
 func TestFreshBootstrapCannotReplaceExistingEnrollment(t *testing.T) {
 	root := t.TempDir()
 	if runtime.GOOS == "windows" {
-		// Windows bootstrap refuses a custom state root, so its default one is pointed into the test directory.
-		previous := xdg.StateHome
-		xdg.StateHome = root
-		t.Cleanup(func() { xdg.StateHome = previous })
-		root = filepath.Join(root, "Paperboat", "runtime")
+		// Windows bootstrap refuses a custom state root: use its default, statedir.RuntimeDir(), which a test binary
+		// keeps below its private local root (TestMain).
+		t.Cleanup(statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run")))
+		root = statedir.RuntimeDir()
 	}
 	store, err := identity.Open(identity.Config{StateRoot: root})
 	if err != nil {

@@ -22,24 +22,22 @@ import (
 const (
 	// Legacy labels remain for existing monolithic installations. New automatic
 	// update installations use HostdKind and UpdaterKind below.
-	Label             = "com.pinksaucepasta.paperboat.runtime-host"
-	HostLabel         = "com.pinksaucepasta.paperboat.runtime-privileged"
-	ConfigLabel       = "com.pinksaucepasta.paperboat.runtime-config"
-	ConfigUnit        = "paperboat-runtime-config.service"
-	DaemonLabel       = "com.pinksaucepasta.paperboatd"
-	HostdLabel        = "com.pinksaucepasta.paperboat.hostd"
-	UpdaterLabel      = "com.pinksaucepasta.paperboat.updated"
-	WorkerKind        = "worker"
-	HostKind          = "host"
-	ConfigKind        = "config"
-	DaemonKind        = "daemon"
-	HostdKind         = "hostd"
-	UpdaterKind       = "updater"
-	CarrierKind       = "carrier"
-	CarrierLabel      = "com.pinksaucepasta.paperboat.carrier"
-	SessionOwnerKind  = "session-owner"
-	SessionOwnerLabel = "com.pinksaucepasta.paperboat.session-owner"
-	UpgradeReload     = "reload_only"
+	Label         = "com.pinksaucepasta.paperboat.runtime-host"
+	HostLabel     = "com.pinksaucepasta.paperboat.runtime-privileged"
+	ConfigLabel   = "com.pinksaucepasta.paperboat.runtime-config"
+	ConfigUnit    = "paperboat-runtime-config.service"
+	DaemonLabel   = "com.pinksaucepasta.paperboatd"
+	HostdLabel    = "com.pinksaucepasta.paperboat.hostd"
+	UpdaterLabel  = "com.pinksaucepasta.paperboat.updated"
+	WorkerKind    = "worker"
+	HostKind      = "host"
+	ConfigKind    = "config"
+	DaemonKind    = "daemon"
+	HostdKind     = "hostd"
+	UpdaterKind   = "updater"
+	CarrierKind   = "carrier"
+	CarrierLabel  = "com.pinksaucepasta.paperboat.carrier"
+	UpgradeReload = "reload_only"
 )
 
 var (
@@ -116,7 +114,7 @@ func newInstaller(config Config, allowMissingExecutable bool) (*Installer, error
 	if err := validateCarrierConfig(config); err != nil {
 		return nil, err
 	}
-	if err := validateSessionOwnerConfig(config); err != nil {
+	if err := validateGenerationConfig(config); err != nil {
 		return nil, err
 	}
 	if config.Kind == "" {
@@ -161,8 +159,6 @@ func newInstaller(config Config, allowMissingExecutable bool) (*Installer, error
 			label = HostdLabel
 		} else if config.Kind == CarrierKind {
 			label = CarrierLabel
-		} else if config.Kind == SessionOwnerKind {
-			label = SessionOwnerLabel
 		} else if config.Kind == UpdaterKind {
 			label = UpdaterLabel
 		} else if config.Kind == ConfigKind {
@@ -191,8 +187,6 @@ func newInstaller(config Config, allowMissingExecutable bool) (*Installer, error
 			unit = "paperboat-hostd.service"
 		} else if config.Kind == CarrierKind {
 			unit = "paperboat-carrier.service"
-		} else if config.Kind == SessionOwnerKind {
-			unit = "paperboat-session-owner.service"
 		} else if config.Kind == UpdaterKind {
 			unit = "paperboat-updated.service"
 		} else if config.Kind == ConfigKind || config.Kind == DaemonKind {
@@ -219,13 +213,10 @@ func newInstaller(config Config, allowMissingExecutable bool) (*Installer, error
 			path = filepath.Join(config.ConfigRoot, ".config", "systemd", "user", unit)
 		}
 	case "windows":
-		if config.Kind == SessionOwnerKind && !validWindowsSessionOwnerInstance(config.Instance) {
+		if (config.Kind == CarrierKind || config.Kind == HostdKind) && (config.Instance != "" || !validGeneration(config.Generation)) {
 			return nil, ErrInvalidDefinition
 		}
-		if (config.Kind == CarrierKind || config.Kind == HostdKind) && (config.Instance != "" || !validSessionOwnerGeneration(config.Generation)) {
-			return nil, ErrInvalidDefinition
-		}
-		if config.Kind != SessionOwnerKind && config.Kind != CarrierKind && config.Kind != HostdKind && !safeWindowsServiceKind(config.Kind, config.Instance) {
+		if config.Kind != CarrierKind && config.Kind != HostdKind && !safeWindowsServiceKind(config.Kind, config.Instance) {
 			return nil, ErrInvalidDefinition
 		}
 		// The SCM owns the executable registration. This file is a durable,
@@ -487,21 +478,6 @@ func sameUnitDefinition(actual, want []byte) bool {
 	return unit.AllMatch(strip(left), strip(right))
 }
 
-// VerifyDefinitionNames accepts a declaration, whichever build rendered it, that names
-// every given token: a declaration of unknown content, or one for another owner, is refused.
-func (i *Installer) VerifyDefinitionNames(tokens ...string) error {
-	actual, err := readNativeDefinition(i.definitionPath)
-	if err != nil {
-		return err
-	}
-	for _, token := range tokens {
-		if token == "" || !bytes.Contains(actual, []byte(token)) {
-			return ErrInvalidDefinition
-		}
-	}
-	return nil
-}
-
 // Render returns the declaration this build renders for the installer's config.
 func (i *Installer) Render() ([]byte, error) { return i.render() }
 
@@ -529,8 +505,6 @@ func renderLaunchd(config Config) ([]byte, error) {
 		label = HostdLabel
 	} else if config.Kind == CarrierKind {
 		label = CarrierLabel
-	} else if config.Kind == SessionOwnerKind {
-		label = SessionOwnerLabel
 	} else if config.Kind == UpdaterKind {
 		label = UpdaterLabel
 	} else if config.Kind == ConfigKind {
@@ -567,7 +541,7 @@ func renderLaunchd(config Config) ([]byte, error) {
 		ProgramArguments:     append([]string{config.Executable}, config.Arguments...),
 		EnvironmentVariables: config.Environment, RunAtLoad: true, KeepAlive: keepAlive, Umask: 0o77,
 	}
-	if config.Kind == WorkerKind || config.Kind == HostKind || config.Kind == HostdKind || config.Kind == UpdaterKind || config.Kind == SessionOwnerKind || config.Kind == CarrierKind {
+	if config.Kind == WorkerKind || config.Kind == HostKind || config.Kind == HostdKind || config.Kind == UpdaterKind || config.Kind == CarrierKind {
 		definition.StandardOutPath = RetiredGenerationLogPath(label)
 		definition.StandardErrorPath = definition.StandardOutPath
 	}
@@ -630,7 +604,7 @@ func renderSystemd(config Config) ([]byte, error) {
 			unit.NewUnitOption("Service", "IOSchedulingClass", UpdateIOClass),
 		)
 	}
-	systemService := config.Kind == WorkerKind || config.Kind == HostKind || config.Kind == HostdKind || config.Kind == UpdaterKind || config.Kind == SessionOwnerKind || config.Kind == CarrierKind
+	systemService := config.Kind == WorkerKind || config.Kind == HostKind || config.Kind == HostdKind || config.Kind == UpdaterKind || config.Kind == CarrierKind
 	notify := systemService
 	serviceType := "simple"
 	if notify {
@@ -690,9 +664,6 @@ func renderSystemd(config Config) ([]byte, error) {
 		if config.Instance != "" {
 			directory += "-" + config.Instance
 		}
-		if config.Kind == SessionOwnerKind && config.Generation != "" {
-			directory += "-" + config.Generation
-		}
 		runtimeDirectory := directory
 		if config.Kind == CarrierKind {
 			// The carrier's control socket is in the common control
@@ -703,7 +674,7 @@ func renderSystemd(config Config) ([]byte, error) {
 			}
 		}
 		runtimeDirectoryMode := "0755"
-		if config.Kind == HostdKind || config.Kind == SessionOwnerKind || config.Kind == CarrierKind {
+		if config.Kind == HostdKind || config.Kind == CarrierKind {
 			// hostdproto requires its socket directory to be private to the
 			// enrolled account. systemd must not pre-create it world-readable.
 			runtimeDirectoryMode = "0700"
@@ -744,11 +715,6 @@ func renderSystemd(config Config) ([]byte, error) {
 		// open "/" (EACCES), which left config sync pending forever.
 		privateTmp = "false"
 	}
-	if config.Kind == SessionOwnerKind {
-		// The session owner hosts the user's shells and exec processes: they see the machine's real /tmp, as over
-		// ssh, tmux or Tailscale SSH (a file made in /tmp over ssh was invisible in a pb shell and vice versa).
-		privateTmp = "false"
-	}
 	options = append(options, unit.NewUnitOption("Service", "PrivateTmp", privateTmp))
 	options = append(options, unit.NewUnitOption("Install", "WantedBy", "multi-user.target"))
 	return io.ReadAll(unit.Serialize(options))
@@ -760,8 +726,6 @@ func systemDirectoryName(kind string) string {
 		return "paperboat-hostd"
 	case CarrierKind:
 		return "paperboat-carrier"
-	case SessionOwnerKind:
-		return "paperboat-session-owner"
 	case UpdaterKind:
 		return "paperboat-updated"
 	default:

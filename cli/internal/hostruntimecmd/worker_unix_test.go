@@ -100,24 +100,17 @@ func TestRunHostdKeepsStableObservationAliveAfterWorkerActivation(t *testing.T) 
 		t.Fatal(err)
 	}
 	socket := filepath.Join(hostdRoot, "hostd.sock")
-	tokenPath := filepath.Join(root, "worker.token")
-	token := bytes.Repeat([]byte{0x53}, 32)
-	if err := os.WriteFile(tokenPath, token, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PAPERBOAT_HOSTD_SOCKET", socket)
-	t.Setenv("PAPERBOAT_HOSTD_TOKEN_FILE", tokenPath)
 	if err := os.WriteFile(filepath.Join(root, "pb"), []byte("test fixture"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PAPERBOAT_RUNTIME_CURRENT", filepath.Join(root, "pb"))
+	config := HostChildHostd{Socket: socket, StateDir: hostdRoot, Executable: filepath.Join(root, "pb"), Token: bytes.Repeat([]byte{0x53}, 32)}
 
 	host := newRunHostdObservationHost()
 	worker := &runHostdObservationWorker{host: host}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- runHostdWith(ctx, io.Discard,
+		done <- runHostdWith(ctx, io.Discard, config,
 			func(context.Context, string, func(string) string) (hostdHost, error) {
 				return host, nil
 			},

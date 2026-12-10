@@ -178,13 +178,6 @@ func InstallBrowserDomain(ctx context.Context, executable, owner, domain string)
 	if err != nil {
 		return nil, err
 	}
-	// The normal installer repairs and restarts the owned helper before changing
-	// its selection, and preserves its existing rollback guarantees.
-	undo, err := Install(ctx, executable, "", nil)
-	if err != nil {
-		return nil, err
-	}
-	undo.Discard()
 	lifecycle, err := lockGuardLifecycle(DefaultStateDir)
 	if err != nil {
 		return nil, err

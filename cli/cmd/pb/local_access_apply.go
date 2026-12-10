@@ -4,15 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"time"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
-	"os"
-	"path/filepath"
-	"time"
 )
 
 // Provision trust before activating the daemon. Restore the previous domain
@@ -36,15 +37,9 @@ func applyInstalledLocalAccess(ctx context.Context, cfg *config.Config, domain s
 		return err
 	}
 	defer unlock()
-	executable, err := os.Executable()
-	if err != nil {
+	if installed, err := serviceInstalled(); err != nil {
 		return err
-	}
-	state, err := localdaemon.InspectSystemService(ctx, executable)
-	if err != nil {
-		return err
-	}
-	if !state.Installed {
+	} else if !installed {
 		return errors.New("Paperboat is not installed; run pb install before applying local browser settings")
 	}
 	status, err := installDependenciesOf(ctx).guardStatus(ctx)
@@ -60,7 +55,9 @@ func applyInstalledLocalAccess(ctx context.Context, cfg *config.Config, domain s
 		return errors.New("this computer has no local access domain; run pb install again")
 	}
 	changedDomain := priorDomain != nextDomain
-	if err = localdaemon.StopSystemService(ctx, executable); err != nil {
+	// paperboatd restarts the host child to load the settings; the CLI never stops or starts the unit itself.
+	restartHost := func(ctx context.Context) error {
+		_, err := adminDo(ctx, adminapi.Request{Op: adminapi.OpRestartHost})
 		return err
 	}
 	restore := func(cause error) error {
@@ -70,8 +67,7 @@ func applyInstalledLocalAccess(ctx context.Context, cfg *config.Config, domain s
 		if changedDomain {
 			trustErr = hostruntimecmd.ConfigureBrowserDomain(recovery, priorDomain)
 		}
-		startErr := localdaemon.StartSystemService(recovery, executable)
-		return errors.Join(cause, trustErr, startErr)
+		return errors.Join(cause, trustErr, restartHost(recovery))
 	}
 	if changedDomain {
 		if err = hostruntimecmd.ConfigureBrowserDomain(ctx, nextDomain); err != nil {
@@ -81,7 +77,7 @@ func applyInstalledLocalAccess(ctx context.Context, cfg *config.Config, domain s
 			return restore(fmt.Errorf("retire previous browser certificate trust: %w", err))
 		}
 	}
-	if err = localdaemon.StartSystemService(ctx, executable); err != nil {
+	if err = restartHost(ctx); err != nil {
 		return restore(fmt.Errorf("activate local browser settings: %w", err))
 	}
 	paths, err := localdaemon.CurrentUserPaths()

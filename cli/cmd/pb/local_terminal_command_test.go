@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -37,7 +36,7 @@ func TestNewTerminalCommandHelp(t *testing.T) {
 
 func TestLocalTerminalTargetUsesEnrollmentAndCurrentDirectory(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", filepath.Join(root, "runtime"))
+	testRuntimeRoot(t, root)
 	store, err := runtimeIdentityStore()
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +53,7 @@ func TestLocalTerminalTargetUsesEnrollmentAndCurrentDirectory(t *testing.T) {
 }
 
 func TestNewTerminalWithoutEnrollmentExplainsSetup(t *testing.T) {
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", t.TempDir())
+	testRuntimeRoot(t, t.TempDir())
 	var out, errs bytes.Buffer
 	code := run(context.Background(), []string{"new"}, &out, &errs)
 	if code != 1 || !strings.Contains(errs.String(), "pb setup") {

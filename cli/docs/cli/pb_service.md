@@ -1,12 +1,12 @@
 ## pb service
 
-Manage the Paperboat background daemon service
+Take this machine online or offline, or show the Paperboat service's state
 
 ### Synopsis
 
-Manage the Paperboat background daemon service
+Asks the Paperboat service (paperboatd) to take this machine online or offline, restart its host, or report its state. These are administrator commands: the computer's Paperboat user runs them directly, and an administrator runs them with sudo (or from an administrator terminal on Windows), as itself. Other accounts can only read the status.
 
-Install, start, stop, restart, inspect, or uninstall the daemon system service. The service runs pb daemon as the operator account recorded at install and is separate from the privileged machine guard.
+Take this machine online (start) or offline (stop), restart Paperboat's host, or show the Paperboat service's state. The installer registers the one service; only an administrator stops or starts the service itself, with the operating system's service manager.
 
 With --json, this command group lists its available commands.
 
@@ -33,10 +33,8 @@ pb service [flags]
 ### SEE ALSO
 
 * [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
-* [pb service install](pb_service_install.md)	 - Install the Paperboat daemon system service (runs as the operator account)
-* [pb service restart](pb_service_restart.md)	 - Restart the Paperboat daemon system service
-* [pb service start](pb_service_start.md)	 - Start Paperboat on this machine (undoes pb service stop)
-* [pb service status](pb_service_status.md)	 - Show whether Paperboat's background and host services are running
-* [pb service stop](pb_service_stop.md)	 - Stop Paperboat on this machine; it goes offline until pb service start
-* [pb service uninstall](pb_service_uninstall.md)	 - Uninstall the Paperboat daemon system service
+* [pb service restart](pb_service_restart.md)	 - Restart Paperboat's connection and terminals host on this machine
+* [pb service start](pb_service_start.md)	 - Bring this machine online (undoes pb service stop)
+* [pb service status](pb_service_status.md)	 - Show whether Paperboat is running and online on this machine
+* [pb service stop](pb_service_stop.md)	 - Take this machine offline until pb service start; the service keeps running
 

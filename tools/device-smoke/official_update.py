@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F14-05/08/09 on an official install: check/download/status/bundle/tamper/offline reinstall, then restore the custom build.
+"""F14-05/08/09 on an official install: check/status/bundle/tamper/offline reinstall, then restore the custom build.
 
 Uses the published one-liner (as published_install.py) so the runtime has official provenance."""
 import re, os, json, shutil, tempfile, time, hashlib, shlex
@@ -29,8 +29,6 @@ def update_checks(binary, password, directory):
     check = result('update', 'check', '--json')
     receipt = json.loads(check.stdout[check.stdout.index('{'):])
     assert check.returncode == 0 and receipt['ok'] is True, 'update check refused on an official install'
-    download = result('update', 'download', '--json')
-    assert download.returncode == 0, 'update download failed on an official install: ' + re.sub(r'\x1b\[[0-9;?]*[a-zA-Z]', '', download.stdout)[-400:]
     settings = p.invoke(binary, 'update', 'settings', '--json')
     assert 'automatic_updates' in settings, 'update settings missing'
     bundle = directory / 'official.pb-update'
@@ -44,11 +42,13 @@ def update_checks(binary, password, directory):
         raw = bytearray(bundle.read_bytes())
         raw[len(raw) // 2] ^= 0xFF
         tampered.write_bytes(raw)
-    bad = result('update', '--from', str(tampered), '--json')
-    assert bad.returncode != 0, 'tampered bundle was accepted'
+    # --force: the bundle is the official release already installed, which is refused as not newer without it (and
+    # force never skips the signed proof, so the tampered copy must still be refused).
+    bad = result('update', '--from', str(tampered), '--force', '--json')
+    assert bad.returncode != 0, 'tampered bundle was accepted (forced)'
     assert version() == official and p.invoke(binary, 'doctor', '--json', timeout=60)['overall'] == 'healthy', 'tampered bundle disturbed the install'
-    good = result('update', '--from', str(bundle), '--json')
-    assert good.returncode == 0, 'offline bundle install failed rc=%s: %s' % (good.returncode, re.sub(r'\x1b\[[0-9;?]*[a-zA-Z]', '', good.stdout)[-700:])
+    good = result('update', '--from', str(bundle), '--force', '--json')
+    assert good.returncode == 0, 'offline reinstall of the same release from the bundle (--force) failed rc=%s: %s' % (good.returncode, re.sub(r'\x1b\[[0-9;?]*[a-zA-Z]', '', good.stdout)[-700:])
     assert p.invoke(binary, 'doctor', '--json', timeout=60)['overall'] == 'healthy', 'doctor unhealthy after bundle install'
     return True
 
@@ -114,7 +114,7 @@ def main():
     if error:
         print(json.dumps({'check': 'official-update', 'status': 'FAIL', 'error': str(error), 'recovery_directory': str(directory)}), flush=True)
         raise SystemExit(1)
-    print(json.dumps({'check': 'official-update', 'status': 'PASS', 'check_download_status_bundle_tamper_offline': updates, 'version': args.expect_release, 'seconds': round(time.monotonic() - started, 1), 'account_alias_inbox_preserved': True, 'custom_build_restored': True}), flush=True)
+    print(json.dumps({'check': 'official-update', 'status': 'PASS', 'check_status_bundle_tamper_offline': updates, 'version': args.expect_release, 'seconds': round(time.monotonic() - started, 1), 'account_alias_inbox_preserved': True, 'custom_build_restored': True}), flush=True)
 
 
 if __name__ == "__main__":

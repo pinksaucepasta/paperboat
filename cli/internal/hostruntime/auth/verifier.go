@@ -184,46 +184,9 @@ func (v Verifier) Verify(ctx context.Context, token string, policy Policy) (Clai
 	if len(token) == 0 || len(token) > 16<<10 || v.Keys == nil || v.Clock == nil {
 		return Claims{}, &Error{Code: Malformed}
 	}
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 || len(parts[0]) > 2<<10 || len(parts[1]) > 12<<10 || len(parts[2]) > 512 {
-		return Claims{}, &Error{Code: Malformed}
-	}
-	var h header
-	if err := decodeSegment(parts[0], &h); err != nil {
-		return Claims{}, &Error{Code: Malformed, Cause: err}
-	}
-	if h.Algorithm != "EdDSA" || h.Type != "paperboat-credential+jwt" || h.KeyID == "" {
-		return Claims{}, &Error{Code: AlgorithmInvalid}
-	}
-	key, ok, err := v.Keys.Lookup(ctx, h.KeyID)
-	if err != nil {
-		return Claims{}, &Error{Code: KeyUnknown, Cause: err}
-	}
-	if !ok {
-		timeout := v.RefreshTimeout
-		if timeout <= 0 {
-			timeout = 2 * time.Second
-		}
-		refreshCtx, cancel := context.WithTimeout(ctx, timeout)
-		err = v.Keys.Refresh(refreshCtx)
-		cancel()
-		if err == nil {
-			key, ok, err = v.Keys.Lookup(ctx, h.KeyID)
-		}
-	}
-	if err != nil || !ok || len(key) != ed25519.PublicKeySize {
-		return Claims{}, &Error{Code: KeyUnknown, Cause: err}
-	}
-	signature, err := base64url.Decode(parts[2])
-	if err != nil || len(signature) != ed25519.SignatureSize {
-		return Claims{}, &Error{Code: Malformed, Cause: err}
-	}
-	if !ed25519.Verify(key, []byte(parts[0]+"."+parts[1]), signature) {
-		return Claims{}, &Error{Code: SignatureInvalid}
-	}
 	var claims Claims
-	if err := decodeSegment(parts[1], &claims); err != nil {
-		return Claims{}, &Error{Code: Malformed, Cause: err}
+	if err := VerifySigned(ctx, v.Keys, v.RefreshTimeout, "paperboat-credential+jwt", token, 12<<10, &claims); err != nil {
+		return Claims{}, err
 	}
 	if !validTransferModeClaims(claims) || claims.TransferDirection != "" && claims.TransferDirection != "send" {
 		return Claims{}, &Error{Code: Malformed}
@@ -267,6 +230,52 @@ func (v Verifier) Verify(ctx context.Context, token string, policy Policy) (Clai
 		}
 	}
 	return claims, nil
+}
+
+// VerifySigned checks a compact EdDSA JWT whose header typ is typ and whose signature verifies with the server key it
+// names (a key keys does not know is fetched once, within refreshTimeout or 2 s), then decodes its claims exactly (no
+// unknown, duplicate or trailing field) into out. maxPayload bounds the claims segment. The caller checks the claims.
+func VerifySigned(ctx context.Context, keys KeySource, refreshTimeout time.Duration, typ, token string, maxPayload int, out any) error {
+	parts := strings.SplitN(token, ".", 4)
+	if keys == nil || len(parts) != 3 || len(parts[0]) > 2<<10 || len(parts[1]) > maxPayload || len(parts[2]) > 512 {
+		return &Error{Code: Malformed}
+	}
+	var h header
+	if err := decodeSegment(parts[0], &h); err != nil {
+		return &Error{Code: Malformed, Cause: err}
+	}
+	if h.Algorithm != "EdDSA" || h.Type != typ || h.KeyID == "" {
+		return &Error{Code: AlgorithmInvalid}
+	}
+	key, ok, err := keys.Lookup(ctx, h.KeyID)
+	if err != nil {
+		return &Error{Code: KeyUnknown, Cause: err}
+	}
+	if !ok {
+		if refreshTimeout <= 0 {
+			refreshTimeout = 2 * time.Second
+		}
+		refreshCtx, cancel := context.WithTimeout(ctx, refreshTimeout)
+		err = keys.Refresh(refreshCtx)
+		cancel()
+		if err == nil {
+			key, ok, err = keys.Lookup(ctx, h.KeyID)
+		}
+	}
+	if err != nil || !ok || len(key) != ed25519.PublicKeySize {
+		return &Error{Code: KeyUnknown, Cause: err}
+	}
+	signature, err := base64url.Decode(parts[2])
+	if err != nil || len(signature) != ed25519.SignatureSize {
+		return &Error{Code: Malformed, Cause: err}
+	}
+	if !ed25519.Verify(key, []byte(parts[0]+"."+parts[1]), signature) {
+		return &Error{Code: SignatureInvalid}
+	}
+	if err := decodeSegment(parts[1], out); err != nil {
+		return &Error{Code: Malformed, Cause: err}
+	}
+	return nil
 }
 
 // validBrowserPublicKeyDigest accepts only the canonical unpadded base64url

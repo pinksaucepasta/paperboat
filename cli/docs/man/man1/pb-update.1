@@ -13,23 +13,19 @@ pb-update - Update pb from the signed Paperboat release
 Update pb from the signed Paperboat release
 
 .PP
-Download and verify a signed Paperboat release and install it. In a terminal it asks first (default yes); --yes, --json and unattended runs install without asking. While an earlier update is still activating, it waits for it to finish. Check and status are read-only; download never restarts services. Updates preserve existing terminal sessions and established managed SSH connections, wait for finite operations to finish, and restart previews and tunnels. The first migration from an older runtime requires its work to stop. --force permits interrupting work that cannot be preserved; artifact verification and rollback protection still apply. --from installs a local or HTTPS executable, package, or authenticated offline bundle. Bare supplied builds are custom; bundles retain official provenance.
+Ask the Paperboat service to find, verify and install the signed Paperboat release now; it confirms the new version is healthy and rolls back if not. pb update status shows the installed version, the last update and the schedule; pb update settings changes the schedule. --from PATH installs from a local file (never a URL) and needs an administrator; root must own the file and no other account may write it. An official .pb-update bundle (pb update bundle) is verified by its signed release metadata, like a download, and a release its publisher paused or withdrew is refused. A plain pb build has no such proof: on Linux and macOS it is trusted only because of that ownership, and Windows also checks its signature. With --from, --force also installs a release or build that is not newer or, on Windows, an unsigned build; it never skips a bundle's signed checks.
 
 .PP
 JSON output is supported with --json.
 
 
 .SH OPTIONS
-\fB--approve\fP=""
-	install the exact downloaded candidate ID after reviewing it
-
-.PP
 \fB--force\fP[=false]
-	install now, allowing interruption of work that cannot be preserved
+	install now, allowing interruption of work that cannot be preserved; with --from, also a build that is not newer or, on Windows, not signed
 
 .PP
 \fB--from\fP=""
-	install an executable, package, or verified offline bundle from a local path or HTTPS URL
+	install from a local file (needs an administrator): an official .pb-update bundle (verified by its signed proof), or a pb build (Linux/macOS trust it by root ownership, Windows also checks its signature)
 
 .PP
 \fB-h\fP, \fB--help\fP[=false]
@@ -62,4 +58,4 @@ JSON output is supported with --json.
 
 
 .SH SEE ALSO
-\fBpb(1)\fP, \fBpb-update-bundle(1)\fP, \fBpb-update-check(1)\fP, \fBpb-update-download(1)\fP, \fBpb-update-settings(1)\fP, \fBpb-update-status(1)\fP
+\fBpb(1)\fP, \fBpb-update-bundle(1)\fP, \fBpb-update-check(1)\fP, \fBpb-update-settings(1)\fP, \fBpb-update-status(1)\fP

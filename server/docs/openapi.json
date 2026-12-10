@@ -30331,6 +30331,71 @@
         "operationId": "post_v1_machine_events_wait"
       }
     },
+    "/v1/machine-recipe": {
+      "post": {
+        "summary": "Read this machine's recipe",
+        "description": "Host-only, for the root host service of a machine paired from a recipe. Authenticated exactly like POST /v1/machine-events/wait: the renewable machine identity and a detached proof over the exact method, path and body; Idempotency-Key binds the proof operation. No bearer or recipe session is accepted. The body is {}. The answer is the recipe of the proving machine only (as GET /v1/recipe-machine: id, name, revision, recipe, vaults, machine_key after a rotate) plus token_id (the recipe's token id) and machine_id, which the host compares with what the elevated recipe install pinned. 404 not_recipe_machine when the machine was not paired from a recipe, 404 recipe_revoked when its recipe was revoked, 401 machine_not_active when the machine was removed. Request body at most 256 KiB.",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/MachineIdentity"
+          },
+          {
+            "$ref": "#/components/parameters/MachineProof"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The machine's recipe; JSON body as documented in shared/recipe/README.md for GET /v1/recipe-machine, plus token_id and machine_id.",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "post_v1_machine_recipe"
+      }
+    },
     "/v1/machines/{machine_id}/events/wait": {
       "parameters": [
         {
@@ -57290,6 +57355,78 @@
           },
           "503": {
             "description": "pairing_reset_unavailable: outcome uncertain; retain saved recovery state and retry identical request."
+          }
+        }
+      }
+    },
+    "/v1/machines/pairings/owner": {
+      "post": {
+        "operationId": "post_v1_machines_pairings_owner",
+        "summary": "Which account a pairing token enrols its machine into, signed",
+        "description": "For the elevated installer: data.signed is a compact EdDSA JWT (typ paperboat-pairing-owner+jwt, verifiable with /.well-known/jwks.json) with token_sha256 (lowercase hex sha256 of the trimmed token), account_id, email, iat and exp (at most 5 minutes). The installer pins account_id against the managed SSH CA set's owner_account_id. Only a pending, unexpired token answers: invalid, cancelled, revoked or removed (400 enrollment_token_invalid), already claimed (409 enrollment_token_used) and expired (410 enrollment_token_expired) tokens reveal nothing.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "maxLength": 128
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed pairing owner.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "signed"
+                      ],
+                      "properties": {
+                        "signed": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }

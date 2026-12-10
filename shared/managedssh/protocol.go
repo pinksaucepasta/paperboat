@@ -39,15 +39,13 @@ type CertificateDocument struct {
 	ValidBefore       string `json:"valid_before"`
 }
 
-// UserCAsDocument lists the user CA public keys a machine trusts for managed SSH (at most MaxUserCAs), the principal
-// every certificate must carry (the CA lines' principals= option) and the key IDs of still-valid certificates it must
-// refuse.
+// UserCAsDocument is a machine's managed-SSH CA set as a CASetClaims token (typ CASetType) signed by the server's
+// mint key, at most MaxCASetTokenBytes. Hosts verify it against the JWKS before using any of it, so neither the
+// network nor a local process can hand them a CA of its own or an emptied revocation list.
 type UserCAsDocument struct {
-	Type              string   `json:"type"`
-	Version           int      `json:"version"`
-	MachineID         string   `json:"machine_id"`
-	MachineGeneration uint64   `json:"machine_generation"`
-	Keys              []string `json:"keys"`
-	Principal         string   `json:"principal"`
-	RevokedKeyIDs     []string `json:"revoked_key_ids"`
+	Signed string `json:"signed"`
 }
+
+// MaxCASetTokenBytes bounds a signed CA set wherever it is read (server response, the Windows service's admin op):
+// about 30,000 revoked key IDs.
+const MaxCASetTokenBytes = 4 << 20

@@ -3,22 +3,16 @@
 package bootstrap
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
 	"net/http"
 	"testing"
-
-	"github.com/pinksaucepasta/paperboat/shared/tufroot"
 )
 
-// A build without the e2etest tag verifies only against the committed production root and downloads only from
-// GitHub: the end-to-end suite's local artifact server is refused before any request is sent.
+// A build without the e2etest tag downloads only from GitHub: the end-to-end suite's local artifact server is refused
+// before any request is sent. (It verifies against tufroot.TrustedRoot, the committed root: tufroot's own tests.)
 func TestReleaseBuildRefusesE2ESeam(t *testing.T) {
-	if !bytes.Equal(trustedRoot, tufroot.TrustedRoot) {
-		t.Fatal("bootstrap does not verify against the embedded production root")
-	}
 	digest := sha256.Sum256([]byte("x"))
 	sent := false
 	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) { sent = true; return nil, errors.New("sent") })}

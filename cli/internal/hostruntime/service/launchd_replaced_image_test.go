@@ -7,7 +7,7 @@ import (
 
 // The rollback restarts roles whose definition runs the replaced worker executable (see
 // LifecycleConfig.RunsReplacedImage). On macOS the definition is a launchd property list: the worker
-// roles must name the worker slot in ProgramArguments, and the carrier and session owner (pinned
+// roles must name the worker slot in ProgramArguments, and the carrier (pinned
 // executables) must not, or a rollback would restart them or miss a stale updater.
 func TestLaunchdDefinitionsNameTheReplacedExecutableOnlyForWorkerRoles(t *testing.T) {
 	const worker = "/usr/local/libexec/paperboat/bin/pb"
@@ -21,7 +21,6 @@ func TestLaunchdDefinitionsNameTheReplacedExecutableOnlyForWorkerRoles(t *testin
 		{UpdaterKind, worker, true},
 		{HostKind, worker, true},
 		{CarrierKind, pinned, false},
-		{SessionOwnerKind, pinned, false},
 	} {
 		definition, err := renderLaunchd(Config{Platform: "darwin", Kind: test.kind, Executable: test.executable, Arguments: []string{"daemon", "__runtime-" + test.kind}, User: "tester", Group: "staff", Generation: "g1"})
 		if err != nil {

@@ -46,6 +46,11 @@ import (
 )
 
 func main() {
+	// A root CLI continues as the login user before anything reads or writes state (profiles, DNS file, diagnostics,
+	// config), so `sudo pb X` is `pb X`. Admin commands stay root.
+	if err := becomeLoginUserUnlessAdmin(os.Args[1:]); err != nil {
+		os.Exit(reportLoginUserFailure(os.Args[1:], err, os.Stdout, os.Stderr))
+	}
 	httptransport.UseForDefaultTransport() // plain clients (sign-in among them) use the OS proxy and PAC too
 	startCPUProfile()
 	startProfileDumps()
@@ -76,11 +81,6 @@ func mainExit() (exitCode int) {
 		cancel()
 		<-signalDone
 	}()
-	// The operator gate runs before anything writes per-user state (DNS file, diagnostics) and regardless of any
-	// command's own PersistentPreRunE.
-	if err := earlyOperatorGate(os.Args[1:]); err != nil {
-		return reportOperatorGateRefusal(os.Args[1:], err, os.Stdout, os.Stderr)
-	}
 	dnsfile.Open(localapi.DNSFile())
 	reporter := errorreport.FromEnvironment()
 	restoreReporter := errorreport.Install(reporter)
@@ -421,9 +421,6 @@ recovery instructions before retrying an operation that may have created resourc
 	root.PersistentFlags().Bool("no-customization", false, "ignore local shortcuts, command defaults, and TUI preferences")
 	root.SetHelpCommand(newCLIHelpCommand(root))
 	root.PersistentPreRunE = func(command *cobra.Command, args []string) error {
-		if err := enforceOperatorGate(command); err != nil {
-			return err
-		}
 		if err := command.ValidateRequiredFlags(); err != nil {
 			return invocationError(err)
 		}
@@ -443,7 +440,6 @@ recovery instructions before retrying an operation that may have created resourc
 		if err := prepareJSONCommand(command); err != nil {
 			return err
 		}
-		showLocalUpdateNotice(command)
 		applyClientCaps(command)
 		return checkCLIUpdatePolicy(command)
 	}
@@ -514,9 +510,6 @@ recovery instructions before retrying an operation that may have created resourc
 	sshKnownHostsCommand.Flags().String("port", "", "")
 	sshKnownHostsCommand.Flags().Bool("alias-lines", false, "")
 	root.AddCommand(sshKnownHostsCommand)
-	if cleanup := stagedCleanupCobraCommand(); cleanup != nil {
-		root.AddCommand(cleanup)
-	}
 
 	root.AddCommand(environmentsCobraCommand())
 	root.AddCommand(workspaceSwitchCommand())
@@ -563,6 +556,7 @@ recovery instructions before retrying an operation that may have created resourc
 	root.AddCommand(setupCommand())
 	root.AddCommand(updateCommand())
 	root.AddCommand(uninstallCommand())
+	root.AddCommand(setCommand())
 	root.AddCommand(trustCommand())
 	root.AddCommand(freshEnrollmentResetCommand())
 	root.AddCommand(manualInstallCommand())

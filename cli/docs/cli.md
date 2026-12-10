@@ -224,20 +224,20 @@ for reproducible output. No separate hand-maintained command inventory is used.
 ## Updates
 
 `pb update check` checks signed release metadata without changing the installation.
-`pb update download` downloads and verifies an available release without running it.
-Review the reported version, platform, size and SHA-256 digest, then install with
-`pb update --approve <candidate-id>`. `pb update` installs the newest release; in a
-terminal it asks first (default yes), and `--yes`, `--json` and noninteractive use
-install without asking. While an earlier update is still activating, it waits.
+`pb update` asks the Paperboat service to install the newest signed release now: it
+downloads it, verifies its signature, length and SHA-256 before touching the installed
+`pb`, swaps it in and restarts, and puts the previous version back if the new one does
+not become healthy.
 
-`pb update --from PATH_OR_HTTPS_URL` installs a local or HTTPS executable, package or
-verified offline bundle; `pb update bundle` saves an official update with its signed
-proof for offline installation; `--force` allows interrupting work that cannot be
-preserved (artifact verification and rollback protection still apply).
+`pb update --from PATH` installs a file on this computer (an administrator runs it): an
+official `.pb-update` bundle, which `pb update bundle` saves with its signed proof for
+offline installation and which is verified against that proof, or a pb executable
+(Linux and macOS trust it by root ownership, Windows also checks its signature). It must
+be newer than the installed build unless `--force` is given; a URL is not accepted,
+download the file first.
 
-Official installations have scheduled updates enabled by default. Custom builds
-cannot check, download or schedule official updates; `pb update --force` or an official
-`.pb-update` bundle (`pb update --from`) switches them to an official build. Scheduled
+Official installations have scheduled updates enabled by default. Custom builds have no
+official release source, so they cannot check, download or schedule official updates. Scheduled
 updates check for a release and download and verify it ahead of the maintenance window, then install it
 at 04:00 in the machine's local time zone. Configure or inspect this machine-level
 schedule with `pb update settings`:
@@ -250,9 +250,7 @@ pb update settings --auto=true     # enable them again
 ```
 
 With automatic updates off, availability checks continue while downloads and
-installation wait for manual action. The manual `pb update check`, `download`, and
-`--approve` flows remain available; `pb update download` stages a verified release
-without installing it.
+installation wait for manual action; `pb update check` and `pb update` remain available.
 
 A manual update refuses to run while it would end work it cannot keep: with open SSH
 connections or port forwards it says "Paperboat is busy: N open SSH connections. Wait, close

@@ -148,6 +148,21 @@ strict host-key source for native `ssh`, `scp`, `sftp`, `rsync`, Git-over-SSH, a
 forwarding. Native ecosystem commands should spell the registered user explicitly, for
 example `scp file root@hn.<local access domain>:/tmp/file`.
 
+A machine trusts only the managed-SSH CA set the server signed for it (keys, principal and revoked certificate key
+IDs in one token, verified against the server's JWKS) and refuses an older one than it applied. On Windows the
+service trusts only sets signed for one owner account, pinned under its administrator-only state; sets for another
+account write nothing. The elevated `pb pair` shows the email and id of the account its install command adds the
+machine to on its server, which must be the build's own or the installed one (`--yes --account <id>` for
+scripts counts only when pb is started from an elevated terminal, never through a UAC prompt; it trusts whatever
+elevated process started pb: an elevated shell the administrator opened, or, with UAC or Admin Approval Mode off, any
+process, since everything is elevated then), recipe pairing prints the recipe session's account, and `pb login`
+pins the account it signed in as (the service checks the session with the server itself). Trust is per OS user, the
+same model as Tailscale: a process of the computer's recorded login user can sign in and re-pin; another OS user
+cannot. Until then `pb ssh` to that machine says to run `pb login` there; `pb reset` keeps the account, and
+`pb set --user` or uninstall removes it. A host child that stops sending sets freezes the CA set it last wrote on that
+machine (an attacker must already run code as the login user); a revoked certificate still ends at its own short
+expiry.
+
 ### Native editor remoting
 
 Native editors use the installed managed OpenSSH configuration. They must invoke the
@@ -259,12 +274,11 @@ Any Linux container can run Paperboat without systemd. `pb daemon --foreground` 
 container's main command, like `tailscaled`: one supervisor that checks the state tree, enrolls
 the machine on its first start and runs `hostd` (which owns terminals, managed SSH, file
 transfers, previews and tunnels) as the user that started it: root in a stock container, uid N
-with `--user N`. There is no separate service account. It provides what a service install
-and systemd give hostd: it publishes the session owner descriptor, starts the session
-owner (`pb daemon __runtime-session-owner`, which owns the terminal PTYs) as a child, and answers
-hostd's start request for it on the control socket with the updater's own code. It never installs
-or changes a service; `SIGTERM` drains hostd, stops the session owner and exits 0, and hostd
-ending by itself exits with its status.
+with `--user N`. There is no separate service account. It runs what the installed service runs:
+the host child (`pb daemon __host`, with hostd) and the sessions process (`pb daemon __sessions`,
+which owns the terminal PTYs) as its children. It never installs or changes a service; `SIGTERM`
+drains hostd, stops the sessions process and exits 0, and hostd ending by itself exits with its
+status.
 
 ```sh
 curl -fsSL <installer URL> | sh          # on a machine without systemd: installs pb, changes nothing else

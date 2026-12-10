@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/shared/boundedread"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
+	"github.com/pinksaucepasta/paperboat/shared/tufroot"
 	"github.com/theupdateframework/go-tuf/v2/metadata"
 	"github.com/theupdateframework/go-tuf/v2/metadata/config"
 	"github.com/theupdateframework/go-tuf/v2/metadata/fetcher"
@@ -229,7 +230,7 @@ func readBoundedRegular(path string, limit int64) ([]byte, error) {
 // official bytes and their existing TUF proof. No new release asset is published.
 // Metadata access is serialized within the authoritative state directory.
 func ExportUpdateBundle(ctx context.Context, repositoryURL, stateDirectory, outputPath string, httpClient *http.Client, now time.Time) (releaseindex.Index, error) {
-	return exportUpdateBundle(ctx, repositoryURL, stateDirectory, outputPath, httpClient, now, trustedRoot, runtime.GOOS, runtime.GOARCH)
+	return exportUpdateBundle(ctx, repositoryURL, stateDirectory, outputPath, httpClient, now, tufroot.TrustedRoot, runtime.GOOS, runtime.GOARCH)
 }
 func exportUpdateBundle(ctx context.Context, repositoryURL, stateDirectory, outputPath string, httpClient *http.Client, now time.Time, root []byte, platform, architecture string) (releaseindex.Index, error) {
 	if !filepath.IsAbs(outputPath) || filepath.Clean(outputPath) != outputPath {
@@ -431,7 +432,7 @@ func (r *contextReader) Read(p []byte) (int, error) {
 // Official installation callers must use protected receiver state and hold their
 // existing update operation lock; a caller-owned cache is not installation authority.
 func ImportUpdateBundle(ctx context.Context, repositoryURL, stateDirectory, bundlePath, destinationDirectory string, now time.Time) (VerifiedBundle, error) {
-	return importUpdateBundle(ctx, repositoryURL, stateDirectory, bundlePath, destinationDirectory, now, trustedRoot, runtime.GOOS, runtime.GOARCH)
+	return importUpdateBundle(ctx, repositoryURL, stateDirectory, bundlePath, destinationDirectory, now, tufroot.TrustedRoot, runtime.GOOS, runtime.GOARCH)
 }
 func importUpdateBundle(ctx context.Context, repositoryURL, stateDirectory, bundlePath, destinationDirectory string, now time.Time, root []byte, platform, architecture string) (result VerifiedBundle, resultErr error) {
 	if err := ctx.Err(); err != nil {
@@ -596,7 +597,7 @@ func metadataBundleLimit(name string) int64 {
 // the same TUF verifier and floors, without any network access. Expiry remains
 // enforced; callers use this only for an explicitly offline native operation.
 func FetchCachedVerifiedReleaseIndex(ctx context.Context, repositoryURL, stateDirectory string, now time.Time) (releaseindex.Index, error) {
-	return fetchCachedVerifiedReleaseIndex(ctx, repositoryURL, stateDirectory, now, trustedRoot, runtime.GOOS, runtime.GOARCH)
+	return fetchCachedVerifiedReleaseIndex(ctx, repositoryURL, stateDirectory, now, tufroot.TrustedRoot, runtime.GOOS, runtime.GOARCH)
 }
 func fetchCachedVerifiedReleaseIndex(ctx context.Context, repositoryURL, stateDirectory string, now time.Time, root []byte, platform, architecture string) (releaseindex.Index, error) {
 	unlock, err := lockArtifactState(ctx, stateDirectory)

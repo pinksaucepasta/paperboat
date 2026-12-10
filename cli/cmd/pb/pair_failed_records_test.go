@@ -35,8 +35,7 @@ type failingInstallComputer struct {
 func newFailingInstallComputer(t *testing.T) *failingInstallComputer {
 	t.Helper()
 	isolatedReplacementNote(t)
-	computer := &failingInstallComputer{t: t, stateRoot: shorttemp.Dir(t), records: map[string]bool{}}
-	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", computer.stateRoot)
+	computer := &failingInstallComputer{t: t, stateRoot: testRuntimeRoot(t, shorttemp.Dir(t)), records: map[string]bool{}}
 	return computer
 }
 

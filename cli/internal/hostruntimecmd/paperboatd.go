@@ -1,0 +1,850 @@
+package hostruntimecmd
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/supervisor"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+)
+
+// paperboatd is the one service's OS-neutral logic (CONTRACT P2, AMENDMENT 1 D16): the admin operations
+// (adminapi.Supervisor), the host child's state machine (start, restart with backoff, offline, held by an admin
+// operation), and the order of reset and set-user. Everything that touches the operating system or the login
+// user's files goes through supervisor.Platform: paperboatd_unix.go on Linux and macOS, P6's on Windows.
+
+const (
+	paperboatdExitConfig = 78 // sysexits EX_CONFIG: the environment or state is wrong, not the machine
+	// hostStopLimit bounds a host child's drain before it is killed.
+	hostStopLimit = 60 * time.Second
+	// hostStableAfter: a host child that ran this long before ending starts again after the shortest wait.
+	hostStableAfter = time.Minute
+	// SupervisedEnv tells a child it was started by paperboatd (it must not start a supervisor of its own).
+	SupervisedEnv = "PAPERBOAT_SUPERVISED"
+	// LoginUserEnv and ControlURLEnv are set from the install record for every child.
+	LoginUserEnv  = "PAPERBOAT_LOGIN_USER"
+	ControlURLEnv = "PAPERBOAT_CONTROL_URL"
+)
+
+// HostEnrollment is what paperboatd writes to the host child's stdin on its first start when the deployment
+// supplied a one-shot enrollment credential (a container): JSON, then stdin closes (AMENDMENT 1 A4). P3 reads it.
+type HostEnrollment struct {
+	Credential string `json:"enrollment_credential"`
+	MachineID  string `json:"machine_id,omitempty"` // PAPERBOAT_MACHINE_ID: refuse a state enrolled as another machine
+}
+
+// errUnavailableUserMode answers root-only operations when paperboatd is not root.
+var errUnavailableUserMode = errors.New("unavailable: the service does not run as root")
+
+type paperboatdRefusal string
+
+func (e paperboatdRefusal) Error() string { return string(e) }
+
+type paperboatd struct {
+	platform       supervisor.Platform
+	container      bool
+	stdout, stderr io.Writer
+
+	backoffMin, backoffMax time.Duration
+	now                    func() time.Time
+
+	mu     sync.Mutex
+	record statedir.Install
+	host   supervisor.HostChild
+	// stopping marks a host child stopped on purpose (offline, restart, reset): no crash wait.
+	stopping map[supervisor.HostChild]bool
+	held     int // >0: an admin operation holds the host child stopped
+	// paused: the host child is down on purpose (rootupdate Deps.Paused). Set before an admin operation stops it,
+	// cleared only when the next host child reports ready or ends by itself, so the gap never counts as a failure.
+	paused     bool
+	retired    bool // uninstall: stop both children and never start them again
+	enrollment []byte
+	wake       chan struct{}
+
+	// opMu serializes admin operations that hold the host child and the updater's in-place restart, so a restart
+	// never lands between set-user's chown and its record write, and two mutations never interleave.
+	opMu sync.Mutex
+	// serve answers the admin socket (adminapi.Serve; a test seam).
+	serve func(context.Context, net.Listener, adminapi.Supervisor) error
+	// removeRecipe removes the machine-wide recipe ENV and binding on reset (recipeenv.Remove; a test seam).
+	removeRecipe func(context.Context) error
+	// trust re-runs the in-process guard's browser trust (machineguard.Trust; a test seam).
+	trust func(context.Context) error
+	// applySupplied installs an administrator's release file (rootupdate.ApplySupplied; a test seam).
+	applySupplied func(ctx context.Context, path string, force bool) (json.RawMessage, error)
+	// sshKeys serializes OpSSHAuthorizedKeys and owns the server JWKS it verifies CA sets with (paperboatd_sshkeys.go).
+	sshKeys      sshKeysState
+	writeInstall func(statedir.Install) error // statedir.WriteInstall; a variable for tests
+
+	// stopRun ends run (a rollback whose restart returned); exitCode is RunPaperboatd's status then.
+	stopRun  func()
+	exitCode atomic.Int32
+}
+
+func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout, stderr io.Writer) *paperboatd {
+	return &paperboatd{
+		platform: platform, record: record, stdout: stdout, stderr: stderr,
+		backoffMin: time.Second, backoffMax: 30 * time.Second, now: time.Now,
+		stopping: map[supervisor.HostChild]bool{}, wake: make(chan struct{}, 1), serve: adminapi.Serve,
+		removeRecipe: recipeenv.Remove, trust: machineguard.Trust, applySupplied: rootupdate.ApplySupplied,
+		writeInstall: statedir.WriteInstall,
+	}
+}
+
+func (d *paperboatd) current() statedir.Install {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.record
+}
+
+// offline reports root/offline present: the login user chose to go offline (pb service stop).
+func offline() bool {
+	_, err := os.Lstat(statedir.OfflineFile())
+	return err == nil
+}
+
+func (d *paperboatd) nudge() {
+	select {
+	case d.wake <- struct{}{}:
+	default:
+	}
+}
+
+// mayStartLocked: not retired, no admin operation holds the host child, and the login user did not go offline.
+func (d *paperboatd) mayStartLocked() bool { return !d.retired && d.held == 0 && !offline() }
+
+// superviseHost runs the host child until ctx ends: started again after a crash with a doubling wait (backoffMin up
+// to backoffMax, reset once a child ran hostStableAfter), not started while offline, held or retired, stopped
+// (pipe closed, then terminated after hostStopLimit) when ctx ends.
+func (d *paperboatd) superviseHost(ctx context.Context) {
+	backoff := d.backoffMin
+	for ctx.Err() == nil {
+		d.mu.Lock()
+		if !d.mayStartLocked() {
+			d.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return
+			case <-d.wake:
+			case <-time.After(5 * time.Second): // root/offline removed by hand
+			}
+			continue
+		}
+		started := d.now()
+		// d.mu is held since the top of the loop (d.current() would deadlock); SetUser writes d.record under it.
+		host, err := d.platform.StartHost(ctx, d.record, d.enrollment)
+		if err == nil {
+			d.host = host
+		}
+		d.mu.Unlock()
+		if err != nil {
+			fmt.Fprintln(d.stderr, "paperboatd: starting the host child failed:", err)
+		} else {
+			// The enrollment credential is offered until a host child reports ready, then never again.
+			ready := host.Ready()
+			for waiting := true; waiting; {
+				select {
+				case <-ready:
+					d.mu.Lock()
+					d.enrollment = nil
+					if !d.stopping[host] {
+						d.paused = false // only a child nobody is stopping ends the deliberate gap
+					}
+					d.mu.Unlock()
+					ready = nil
+				case <-host.Done():
+					waiting = false
+				case <-ctx.Done():
+					if err := d.stopHost(context.WithoutCancel(ctx)); err != nil {
+						fmt.Fprintln(d.stderr, "paperboatd: stopping the host child:", err)
+					}
+					return
+				}
+			}
+			d.mu.Lock()
+			if d.host == host {
+				d.host = nil
+			}
+			requested := d.stopping[host]
+			delete(d.stopping, host)
+			if !requested {
+				d.paused = false // it ended by itself: a crash, which the update confirmation must see
+			}
+			d.mu.Unlock()
+			if requested {
+				backoff = d.backoffMin
+				continue // an admin operation stopped it: no crash wait
+			}
+			fmt.Fprintf(d.stderr, "paperboatd: the host child ended (exit %d); starting it again in %s\n", host.ExitCode(), backoff)
+		}
+		if d.now().Sub(started) >= hostStableAfter {
+			backoff = d.backoffMin
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, d.backoffMax)
+	}
+}
+
+// stopHost stops the running host child, if any, and waits for it.
+func (d *paperboatd) stopHost(ctx context.Context) error {
+	d.mu.Lock()
+	host := d.host
+	if host != nil {
+		d.stopping[host] = true
+	}
+	d.mu.Unlock()
+	if host == nil {
+		return nil
+	}
+	stopCtx, cancel := context.WithTimeout(ctx, hostStopLimit+10*time.Second)
+	defer cancel()
+	err := host.Stop(stopCtx)
+	select {
+	case <-host.Done():
+	case <-stopCtx.Done():
+		err = errors.Join(err, errors.New("the host child did not stop in time"))
+	}
+	return err
+}
+
+func (d *paperboatd) hold(ctx context.Context, fn func() error) error {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
+	d.mu.Lock()
+	d.held++
+	// Paused and "being stopped" together, under one lock: a ready line the old child sends now must not end it.
+	d.paused = true
+	if d.host != nil {
+		d.stopping[d.host] = true
+	}
+	d.mu.Unlock()
+	// fn (chown, wipe, record) never runs while the old host child or its processes still hold files in user/.
+	err := d.stopHost(ctx)
+	if err == nil {
+		err = fn()
+	} else {
+		err = fmt.Errorf("stopping the host child failed: %w", err)
+	}
+	d.mu.Lock()
+	d.held--
+	d.mu.Unlock()
+	d.nudge()
+	return err
+}
+
+// hostReady reports the running host child's "ready" line (its work socket listens).
+func (d *paperboatd) hostReady(ctx context.Context) bool {
+	d.mu.Lock()
+	host := d.host
+	d.mu.Unlock()
+	if host == nil {
+		return false
+	}
+	select {
+	case <-host.Ready():
+		return true
+	default:
+		return false
+	}
+}
+
+// updateReady is P7's ready check: the host child's "ready" line, or offline by choice (AMENDMENT 1 A2).
+func (d *paperboatd) updateReady(ctx context.Context) bool { return offline() || d.hostReady(ctx) }
+
+// waitHostReady waits until a host child reports ready or ctx ends (P7's ConfirmOrRollback).
+func (d *paperboatd) waitHostReady(ctx context.Context) bool {
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if offline() || d.hostReady(ctx) {
+			return true // offline by choice confirms once the admin socket serves (AMENDMENT 1 A2)
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-ticker.C:
+		}
+	}
+}
+
+// --- adminapi.Supervisor ---
+
+func (d *paperboatd) LoginUser() string { return d.current().LoginUser }
+
+func (d *paperboatd) Status(ctx context.Context) adminapi.Status {
+	d.mu.Lock()
+	running := d.host != nil
+	loginUser := d.record.LoginUser
+	d.mu.Unlock()
+	_, bindingErr := os.Lstat(statedir.RecipeBindingFile())
+	// The host child says whether the sessions child serves: paperboatd never probes it (AMENDMENT 1 B10).
+	identity, identityErr := d.hostIdentity(ctx)
+	return adminapi.Status{
+		Version: buildinfo.Version, LoginUser: loginUser, Online: !offline(), HostRunning: running,
+		HostReady: d.hostReady(ctx), Root: d.platform.Root(), RecipeBound: bindingErr == nil,
+		Sessions: identityErr == nil && identity.Sessions,
+	}
+}
+
+// SetOnline is pb service start/stop: remove or write root/offline, then start or stop the host child.
+func (d *paperboatd) SetOnline(ctx context.Context, online bool) error {
+	if online {
+		if err := os.Remove(statedir.OfflineFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		d.nudge()
+		return nil
+	}
+	return d.hold(ctx, func() error {
+		if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
+			return err
+		}
+		return writeRootFile(statedir.OfflineFile(), nil)
+	})
+}
+
+func (d *paperboatd) RestartHost(ctx context.Context) error {
+	return d.hold(ctx, func() error { return nil })
+}
+
+// Reset stops both children, has the login user empty user/ and re-create its tree (paperboatd never deletes by
+// path inside user/, AMENDMENT 1 B8; nothing of the old machine stays, P-10), then starts them again. root/ and the
+// install record stay.
+func (d *paperboatd) Reset(ctx context.Context, args adminapi.ResetArgs) error {
+	return d.hold(ctx, func() error {
+		record := d.current()
+		if err := d.platform.StopSessions(ctx, record); err != nil {
+			fmt.Fprintln(d.stderr, "paperboatd: stopping the sessions child:", err)
+		}
+		if d.platform.Root() {
+			if err := d.removeRecipe(ctx); err != nil {
+				return fmt.Errorf("removing the recipe ENV failed: %w", err)
+			}
+		}
+		if err := d.platform.PrepareDirs(record); err != nil {
+			return err
+		}
+		op := "wipe"
+		if args.KeepSignIn {
+			op = "wipe --keep-sign-in"
+		}
+		if _, err := d.platform.RunUserDir(ctx, record, op, nil); err != nil {
+			return fmt.Errorf("clearing this computer's Paperboat state failed: %w", err)
+		}
+		if _, err := d.platform.RunUserDir(ctx, record, "ensure", nil); err != nil {
+			return err
+		}
+		return d.platform.StartSessions(ctx, record)
+	})
+}
+
+// Repair re-creates the directories (root side by fd, user side as the login user) and restarts the host child.
+func (d *paperboatd) Repair(ctx context.Context) error {
+	return d.hold(ctx, func() error {
+		record := d.current()
+		if err := d.platform.PrepareDirs(record); err != nil {
+			return err
+		}
+		if _, err := d.platform.RunUserDir(ctx, record, "ensure", nil); err != nil {
+			return err
+		}
+		return d.platform.StartSessions(ctx, record)
+	})
+}
+
+func (d *paperboatd) UpdateNow(ctx context.Context) (json.RawMessage, error) {
+	if !d.platform.Root() {
+		return nil, errUnavailableUserMode
+	}
+	return rootupdate.Now(ctx)
+}
+
+func (d *paperboatd) UpdateState(ctx context.Context) (json.RawMessage, error) {
+	if !d.platform.Root() {
+		return nil, errUnavailableUserMode
+	}
+	return rootupdate.State()
+}
+
+// Uninstall only stops both children and stops restarting them, then answers; the root CLI removes the unit, the
+// binary and the state (AMENDMENT 1 D15). In user mode (a container run with --user) the daemon's uid is admin.
+func (d *paperboatd) Uninstall(ctx context.Context) error {
+	d.mu.Lock()
+	d.retired = true
+	d.mu.Unlock()
+	err := errors.Join(d.stopHost(ctx), d.platform.StopSessions(ctx, d.current()), d.forgetOwner(ctx))
+	if d.platform.Root() {
+		err = errors.Join(err, d.removeRecipe(ctx)) // no machine-wide recipe ENV outlives the install
+	}
+	return err
+}
+
+// SetUser changes the login user: stop both children, record the new account, move the old account's user/ out of
+// reach (Platform.ParkUserDir) and give the new account a fresh one, start again. Terminals of the old account end
+// and this computer is signed out: the new account signs in or pairs again.
+func (d *paperboatd) SetUser(ctx context.Context, args adminapi.SetUserArgs) error {
+	if !d.platform.Root() {
+		return errUnavailableUserMode
+	}
+	name := strings.TrimSpace(args.User)
+	if name == "" || len(name) > 256 || strings.ContainsAny(name, "/\\\x00\n") {
+		return paperboatdRefusal("name an account on this computer")
+	}
+	next, err := accountRecord(name, d.current())
+	if err != nil {
+		return err
+	}
+	if next.UID == d.current().UID {
+		// It would park this account's own state and sign the computer out for nothing.
+		return paperboatdRefusal(name + " is already this computer's login user")
+	}
+	return d.hold(ctx, func() error {
+		previous := d.current()
+		if err := d.platform.StopSessions(ctx, previous); err != nil {
+			fmt.Fprintln(d.stderr, "paperboatd: stopping the sessions child:", err)
+		}
+		// The trusted account goes first: a crash after it leaves the new user with none, never the old user's.
+		if err := d.forgetOwner(ctx); err != nil {
+			return err
+		}
+		// Move the old trees first, then record the new account: a crash in between leaves the old record and no
+		// user/ (the next start makes a fresh one), never the new record over the old account's tree.
+		changed := d.platform.ParkUserDir()
+		if changed == nil {
+			if changed = d.writeInstall(next); changed == nil {
+				d.mu.Lock()
+				d.record = next
+				d.mu.Unlock()
+			} else {
+				// The record still names the old account: its trees go back, so a retry never parks over them.
+				changed = errors.Join(changed, d.platform.RestoreUserDir())
+			}
+		}
+		if changed != nil {
+			changed = fmt.Errorf("changing the login user from %s to %s failed: %w", previous.LoginUser, next.LoginUser, changed)
+		}
+		// Whichever account is recorded now gets its directories and sessions back.
+		record := d.current()
+		if err := d.platform.PrepareDirs(record); err != nil {
+			return errors.Join(changed, err)
+		}
+		if _, err := d.platform.RunUserDir(ctx, record, "ensure", nil); err != nil {
+			return errors.Join(changed, err)
+		}
+		return errors.Join(changed, d.platform.StartSessions(ctx, record))
+	})
+}
+
+// RecipeBind pairs this machine from a recipe; on Windows the answer names the account managed SSH now trusts (the
+// recipe session's, pinned by recipeOwner), read back from the root\ pin.
+func (d *paperboatd) RecipeBind(ctx context.Context, args adminapi.RecipeBindArgs) (adminapi.RecipeBound, error) {
+	if !d.platform.Root() {
+		return adminapi.RecipeBound{}, errUnavailableUserMode
+	}
+	if len(args.Token) == 0 || len(args.Token) > 4<<10 {
+		return adminapi.RecipeBound{}, paperboatdRefusal("the recipe token is missing or too long")
+	}
+	if err := recipeenv.Bind(ctx, args.Token); err != nil {
+		return adminapi.RecipeBound{}, err
+	}
+	if _, ok := d.platform.(supervisor.SSHKeys); !ok {
+		return adminapi.RecipeBound{}, nil
+	}
+	pin, err := readCASetPin()
+	return adminapi.RecipeBound{OwnerAccountID: pin.OwnerAccountID}, err
+}
+
+func (d *paperboatd) RecipeRemove(ctx context.Context) error {
+	if !d.platform.Root() {
+		return errUnavailableUserMode
+	}
+	return recipeenv.Remove(ctx)
+}
+
+// SetChannel is OpSetChannel: the updater decides which names exist (never a URL or path).
+func (d *paperboatd) SetChannel(ctx context.Context, args adminapi.SetChannelArgs) error {
+	if !d.platform.Root() {
+		return errUnavailableUserMode
+	}
+	return rootupdate.SetChannel(args.Channel)
+}
+
+// writeRootFile replaces path in root/ (root-only, so no other account can plant a link there).
+func writeRootFile(path string, data []byte) error {
+	return atomicfile.Write(path, data, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
+}
+
+// KeepAwake is OpKeepAwake: the host child hands over the availability policy it resolved (AMENDMENT: the old
+// host-service sockets are gone).
+func (d *paperboatd) KeepAwake(ctx context.Context, args adminapi.KeepAwakeArgs) error {
+	if !d.platform.Root() {
+		return errUnavailableUserMode
+	}
+	return d.platform.KeepAwake(ctx, args.On)
+}
+
+// Trust is OpTrust (`pb trust`): the in-process machine guard prepares its local CA again and may ask at the
+// screen (macOS keychain prompt). A trust still waiting for that answer is adminapi.ErrTrustPending.
+func (d *paperboatd) Trust(ctx context.Context) error {
+	if !d.platform.Root() {
+		return errUnavailableUserMode
+	}
+	err := d.trust(ctx)
+	if errors.Is(err, machineguard.ErrTrustPending) {
+		return fmt.Errorf("%w: %w", adminapi.ErrTrustPending, err)
+	}
+	return err
+}
+
+// UpdateFrom is OpUpdateFrom (administrator): rootupdate opens the named release file without following links and
+// verifies it exactly as a downloaded release before installing it.
+func (d *paperboatd) UpdateFrom(ctx context.Context, args adminapi.UpdateFromArgs) (json.RawMessage, error) {
+	if !d.platform.Root() {
+		return nil, errUnavailableUserMode
+	}
+	if !filepath.IsAbs(args.Path) || filepath.Clean(args.Path) != args.Path || len(args.Path) > 4096 {
+		return nil, paperboatdRefusal("name the release file by its absolute path")
+	}
+	return d.applySupplied(ctx, args.Path, args.Force)
+}
+
+// UpdateSettings is OpUpdateSettings: automatic updates on or off and the maintenance time, in root/update.
+func (d *paperboatd) UpdateSettings(ctx context.Context, args adminapi.UpdateSettingsArgs) error {
+	if !d.platform.Root() {
+		return errUnavailableUserMode
+	}
+	settings, err := rootupdate.LoadSettings(false)
+	if err != nil {
+		return err
+	}
+	if args.Enabled != nil {
+		settings.Enabled = *args.Enabled
+	}
+	if args.LocalTime != "" {
+		settings.LocalTime = args.LocalTime
+	}
+	if err := settings.Validate(); err != nil {
+		return paperboatdRefusal(err.Error())
+	}
+	return rootupdate.SaveSettings(settings)
+}
+
+var _ adminapi.Supervisor = (*paperboatd)(nil)
+
+// reportPaperboatdFailure prints and reports a failed start; refusals and stops are observed, anything else is
+// sent with a support reference.
+func reportPaperboatdFailure(ctx context.Context, stderr io.Writer, err error) {
+	message := "paperboatd: " + err.Error()
+	var refusal paperboatdRefusal
+	if ctx.Err() != nil || errors.As(err, &refusal) || runtimeCausesOnly(err, context.Canceled, context.DeadlineExceeded, syscall.EROFS, syscall.ENOSPC, syscall.EDQUOT, os.ErrPermission) {
+		fmt.Fprintln(stderr, message)
+		observeRuntimeFailure(ctx, "daemon", err)
+		return
+	}
+	fault := errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", "daemon", "command", "unexpected_cli_failure", err)
+	fmt.Fprintln(stderr, message+"\npaperboatd: Support reference: "+fault.SupportReference+". Run `pb bugreport --upload` to send the details.")
+}
+
+// platformHooks are the start steps only some platforms need (Unix: root-side directory checks before anything in
+// root/ is read, the install record created without a service manager, the container's sshd and enrollment
+// credential). Windows (P6) needs none of them: its installer writes the record and the state ACLs.
+type platformHooks interface {
+	prepareRootSide() error
+	readInstall() (statedir.Install, error)
+	checkStart(record statedir.Install) error // a start that cannot work, refused before any child (and before anything else)
+	started(ctx context.Context, record statedir.Install) (enrollment []byte, container bool)
+	output() (stdout, stderr io.Writer)
+}
+
+// RunPaperboatd is paperboatd on every system (P6 calls it from the Windows service): verify root's directories,
+// read the install record, prepare the directories, check a pending update, then serve the admin socket and run
+// both children until ctx ends. The return value is the process exit status. It never exits over an update
+// problem: that would only loop under the service manager's restart.
+func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
+	stdout, stderr := io.Writer(os.Stdout), io.Writer(os.Stderr)
+	hooks, _ := platform.(platformHooks)
+	if hooks != nil {
+		stdout, stderr = hooks.output()
+	}
+	fail := func(err error) int {
+		reportPaperboatdFailure(ctx, stderr, err)
+		if ctx.Err() != nil {
+			return 0
+		}
+		return paperboatdExitConfig
+	}
+	readInstall := statedir.ReadInstall
+	if hooks != nil {
+		if err := hooks.prepareRootSide(); err != nil {
+			return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err))
+		}
+		readInstall = hooks.readInstall
+	}
+	record, err := readInstall()
+	if errors.Is(err, statedir.ErrNotInstalled) {
+		return fail(paperboatdRefusal("Paperboat is not installed on this computer: run the installer"))
+	}
+	if err != nil {
+		return fail(err)
+	}
+	prepare := func() int {
+		if err := platform.PrepareDirs(record); err != nil {
+			return fail(fmt.Errorf("preparing %s failed: %w", statedir.Base(), err))
+		}
+		return 0
+	}
+	// Without hooks PrepareDirs also makes root's side, which the update check needs; with them (Unix) root's side
+	// is already verified, so nothing touches user/ (a login user's FUSE mount could hang root) before EarlyStart.
+	if hooks == nil {
+		if code := prepare(); code != 0 {
+			return code
+		}
+	}
+	root := platform.Root()
+	if root {
+		// A pending update that already failed to start once is rolled back (and paperboatd restarted) here. Only a
+		// rollback whose restart returned ends this process (the service manager starts the restored binary);
+		// anything else is logged and this version keeps serving: exiting would only loop under Restart=always.
+		if err := rootupdate.EarlyStart(ctx, platform.Restart, guardFailClosed); errors.Is(err, rootupdate.ErrRolledBack) {
+			fmt.Fprintln(stderr, "paperboatd:", err)
+			return 1
+		} else if err != nil {
+			fmt.Fprintln(stderr, "paperboatd: checking the pending update failed; continuing with this version:", err)
+		}
+		// Awake by default until the host child hands over the machine's availability policy.
+		if err := platform.KeepAwake(ctx, true); err != nil {
+			fmt.Fprintln(stderr, "paperboatd: keeping the computer awake failed:", err)
+		}
+		defer func() { _ = platform.KeepAwake(context.Background(), false) }()
+	}
+	if hooks != nil {
+		if code := prepare(); code != 0 {
+			return code
+		}
+		// A start that cannot work is refused once, before any child exists (a container then exits 78 instead of the host
+		// child restarting forever).
+		if err := hooks.checkStart(record); err != nil {
+			return fail(err)
+		}
+	}
+	if hooks != nil && testing.Testing() {
+		// The children are this executable: in a test binary they would run the whole test suite again, each
+		// starting more (a fork bomb). Tests drive paperboatd through fake platforms instead.
+		return fail(paperboatdRefusal("paperboatd does not start its children from a test binary"))
+	}
+	// Everything started from here on (the hooks' container sshd, the children) ends when RunPaperboatd returns.
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	d := newPaperboatd(platform, record, stdout, stderr)
+	if hooks != nil {
+		d.enrollment, d.container = hooks.started(runCtx, record)
+	}
+	admin, err := listenAdmin()
+	if err != nil {
+		// Never run without the control plane (offline, reset, stop); the service manager starts paperboatd again.
+		fmt.Fprintln(stderr, "paperboatd: opening the admin socket failed; exiting so the service manager retries:", err)
+		return paperboatdExitConfig
+	}
+	d.stopRun = stop
+	d.run(runCtx, admin)
+	return int(d.exitCode.Load())
+}
+
+// guardFailClosed loads the machine guard's block-only rules right before paperboatd replaces itself (Fable D1).
+func guardFailClosed() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = machineguard.FailClosed(ctx)
+}
+
+// errHostNotReady: no host child has said ready, so nothing answers on the work socket yet.
+var errHostNotReady = errors.New("the host child is not ready")
+
+// hostIdentity asks the ready host child's work socket for the enrolled machine and the sign-in state (paperboatd
+// never reads user/ itself, AMENDMENT 1 B8).
+func (d *paperboatd) hostIdentity(ctx context.Context) (localapi.LocalIdentity, error) {
+	if !d.hostReady(ctx) {
+		return localapi.LocalIdentity{}, errHostNotReady
+	}
+	client, err := workClient(d.current())
+	if err != nil {
+		return localapi.LocalIdentity{}, err
+	}
+	return client.Identity(ctx)
+}
+
+// updateMachineID is rootupdate's MachineID: "" while signed out or unknown.
+func (d *paperboatd) updateMachineID(ctx context.Context) (string, error) {
+	identity, err := d.hostIdentity(ctx)
+	if err != nil || !identity.SignedIn {
+		return "", nil
+	}
+	return identity.MachineID, nil
+}
+
+// updateEligible is rootupdate's Eligible: the host child is ready and the computer is signed in.
+func (d *paperboatd) updateEligible(ctx context.Context) bool {
+	identity, err := d.hostIdentity(ctx)
+	return err == nil && identity.SignedIn && identity.MachineID != ""
+}
+
+// runMachineGuard runs the in-process machine guard, started again with a doubling wait (1 s to 30 s) when it
+// stops by itself.
+func (d *paperboatd) runMachineGuard(ctx context.Context) error {
+	wait := d.backoffMin
+	for ctx.Err() == nil {
+		started := d.now()
+		err := machineguard.RunInProcess(ctx, machineguard.Config{Container: d.container, TCPListeners: machineservices.GuardLister(), ControlURL: d.current().ControlURL})
+		if ctx.Err() != nil {
+			return nil
+		}
+		fmt.Fprintf(d.stderr, "paperboatd: the machine guard stopped (%v); starting it again in %s\n", err, wait)
+		if d.now().Sub(started) >= hostStableAfter {
+			wait = d.backoffMin
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(wait):
+		}
+		wait = min(wait*2, d.backoffMax)
+	}
+	return nil
+}
+
+// rolledBack ends paperboatd after a rollback whose restart returned: the service manager starts the restored
+// binary. Any other update error is only logged.
+// updatePaused is rootupdate's Paused: the host child is down on purpose (see paperboatd.paused).
+func (d *paperboatd) updatePaused() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.paused
+}
+
+// machineProof is recipeenv's MachineProof: `pb daemon __userdir machine-proof` as the login user, digest on stdin.
+func (d *paperboatd) machineProof(ctx context.Context, digest []byte) ([]byte, error) {
+	return d.platform.RunUserDir(ctx, d.current(), "machine-proof", digest)
+}
+
+// restartSerialized is the updater's Restart: it waits for a running admin operation (opMu) to finish first.
+func (d *paperboatd) restartSerialized(ctx context.Context) error {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
+	return d.platform.Restart(ctx)
+}
+
+func (d *paperboatd) rolledBack(err error) error {
+	if errors.Is(err, rootupdate.ErrRolledBack) {
+		fmt.Fprintln(d.stderr, "paperboatd:", err)
+		d.exitCode.Store(1)
+		if d.stopRun != nil {
+			d.stopRun()
+		}
+	}
+	return err
+}
+
+// run is paperboatd after its record is read and its directories exist: the admin socket, the sessions child, the
+// host child and the root goroutines, until ctx ends (or the admin socket stops serving: exit 78).
+func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
+	var background sync.WaitGroup
+	start := func(name string, fn func(context.Context) error) {
+		background.Add(1)
+		go func() {
+			defer background.Done()
+			defer safego.Report()
+			if err := fn(ctx); err != nil && ctx.Err() == nil {
+				fmt.Fprintf(d.stderr, "paperboatd: %s stopped: %v\n", name, err)
+			}
+		}()
+	}
+	start("admin socket", func(ctx context.Context) error {
+		err := d.serve(ctx, admin, d)
+		if ctx.Err() == nil {
+			// Never run headless: without the admin socket nobody can take the machine offline, reset or stop it.
+			fmt.Fprintln(d.stderr, "paperboatd: the admin socket stopped serving; exiting so the service manager restarts it:", err)
+			d.exitCode.Store(paperboatdExitConfig)
+			if d.stopRun != nil {
+				d.stopRun()
+			}
+		}
+		return err
+	})
+	record := d.current()
+	root := d.platform.Root()
+	if root {
+		start("machine guard", d.runMachineGuard)
+	}
+	if _, err := d.platform.RunUserDir(ctx, record, "ensure", nil); err != nil {
+		fmt.Fprintln(d.stderr, "paperboatd: preparing the login user's state failed:", err)
+	}
+	if err := d.platform.StartSessions(ctx, record); err != nil {
+		fmt.Fprintln(d.stderr, "paperboatd: starting the sessions child failed:", err)
+	}
+	hostDone := make(chan struct{})
+	go func() {
+		defer close(hostDone)
+		d.acceptEnrollment(ctx)
+		d.superviseHost(ctx)
+	}()
+	if root {
+		start("updater", func(ctx context.Context) error {
+			return d.rolledBack(rootupdate.Run(ctx, rootupdate.Deps{
+				Restart:       d.restartSerialized,
+				BeforeRestart: guardFailClosed,
+				MachineID:     d.updateMachineID,
+				Eligible:      d.updateEligible,
+				LoginUserSID:  record.SID,
+				Paused:        d.updatePaused,
+			}))
+		})
+		// After the admin socket serves and the host child was started; ready is the host child's "ready" line. A
+		// failed confirmation is logged by start and paperboatd keeps serving, except after a rollback.
+		start("update confirmation", func(ctx context.Context) error {
+			return d.rolledBack(rootupdate.ConfirmOrRollback(ctx, d.updateReady))
+		})
+		start("recipe ENV", func(ctx context.Context) error {
+			return recipeenv.Run(ctx, recipeenv.Deps{
+				ControlURL: record.ControlURL,
+				// The host child completes the pairing as the login user (contract A7, one JSON: recipeenv's).
+				Enroll: func(ctx context.Context, request recipeenv.EnrollRequest) (recipeenv.Enrollment, error) {
+					client, err := workClient(d.current())
+					if err != nil {
+						return recipeenv.Enrollment{}, err
+					}
+					return client.RecipeEnroll(ctx, request)
+				},
+				MachineProof: d.machineProof,
+				BindOwner:    d.recipeOwner,
+			})
+		})
+	}
+	<-hostDone
+	background.Wait()
+}

@@ -37,7 +37,8 @@ COPY --from=build /out/pb /usr/local/bin/pb
 # One supervisor in Go (pb daemon --foreground): it checks the state tree, enrolls on the first start from
 # PAPERBOAT_ENROLLMENT_CREDENTIAL, starts the session owner and runs hostd as the user it runs as. This image
 # runs as the unprivileged paperboat user, its state on the /var/lib/paperboat volume. tini only reaps orphaned processes.
-ENV HOME=/workspace XDG_STATE_HOME=/var/lib/paperboat
+# PAPERBOAT_USER_MODE: every process in the image (docker exec pb login too) uses the same user-mode state layout.
+ENV HOME=/workspace XDG_STATE_HOME=/var/lib/paperboat PAPERBOAT_USER_MODE=1
 USER 10001:10001
 WORKDIR /workspace
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/pb", "daemon", "--foreground"]
