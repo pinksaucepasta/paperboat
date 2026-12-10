@@ -8,10 +8,13 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/processlaunch"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipeenroll"
@@ -25,11 +28,11 @@ var recipeEnrollment = make(chan struct{}, 1)
 // recipeEnrollSteps are the host child's recipe enrollment steps; tests replace them.
 type recipeEnrollSteps struct {
 	loadConfig func() (*config.Config, error)
-	signIn     func(context.Context, *config.Config, clientapi.TokenSet) error
-	signOut    func(context.Context, *config.Config) error
-	saveKey    func(*config.Config, recipekey.File) ([]byte, error)
-	setup      func(context.Context) error
-	identity   func() (machineID, publicKey string, err error)
+	// signIn makes the recipe session this computer's sign-in; undo puts back the sign-in it replaced and revokes it.
+	signIn   func(context.Context, *config.Config, clientapi.TokenSet) (undo func(context.Context) error, err error)
+	saveKey  func(*config.Config, recipekey.File) ([]byte, error)
+	setup    func(context.Context) error
+	identity func() (machineID, publicKey string, err error)
 }
 
 // hostChildRecipeEnroll is POST /v1/local/recipe/enroll in the host child (contract A7 as amended for P8, decision
@@ -37,9 +40,15 @@ type recipeEnrollSteps struct {
 // key; this login-user process signs in with that session, stores the key as is, adds the machine (pb setup
 // --enroll-only, a same-user child process) and answers who this machine is with the key's public half (base64). A
 // machine already added only stores the key and answers, so binding again does not enroll again. The pbr_ token never
-// reaches this process.
+// reaches this process. A failure that leaves the session unkept is a recipeenv.NotKeptError, so root revokes it.
 func hostChildRecipeEnroll(steps recipeEnrollSteps) func(context.Context, localapi.RecipeEnrollRequest) (localapi.RecipeEnrollResult, error) {
 	return func(ctx context.Context, request localapi.RecipeEnrollRequest) (_ localapi.RecipeEnrollResult, resultErr error) {
+		kept := false
+		defer func() {
+			if resultErr != nil && !kept && !errors.As(resultErr, new(*recipeenv.NotKeptError)) {
+				resultErr = &recipeenv.NotKeptError{Message: resultErr.Error()}
+			}
+		}()
 		if request.RecipeKey.TokenID == "" || len(request.RecipeKey.PrivateKey) == 0 {
 			return localapi.RecipeEnrollResult{}, errors.New("the recipe key is incomplete")
 		}
@@ -60,32 +69,14 @@ func hostChildRecipeEnroll(steps recipeEnrollSteps) func(context.Context, locala
 		if enrolled && err != nil {
 			return localapi.RecipeEnrollResult{}, fmt.Errorf("read this machine's identity: %w", err)
 		}
-		if !enrolled {
-			// Until setup finished, the parts waiting for an enrolled machine keep waiting.
-			recipeEnrolling.Store(true)
-			defer recipeEnrolling.Store(false)
-			allowFileFallback := cfg.Auth.AllowFileFallback
-			if err = steps.signIn(ctx, cfg, request.Session); err != nil {
+		var machinePublic []byte
+		if enrolled {
+			// Root's key is stored as is on a machine already added too, so both copies always hold the same key.
+			if machinePublic, err = steps.saveKey(cfg, request.RecipeKey); err != nil {
 				return localapi.RecipeEnrollResult{}, err
 			}
-			// A pairing that failed after the sign-in leaves no signed-in machine that was never added.
-			defer func() {
-				if resultErr == nil {
-					return
-				}
-				cfg.Auth.AllowFileFallback = allowFileFallback
-				if err := steps.signOut(ctx, cfg); err != nil {
-					resultErr = errors.Join(resultErr, fmt.Errorf("sign the failed recipe pairing out: %w", err))
-				}
-			}()
-		}
-		// Root's key is stored as is, on a machine already added too, so both copies always hold the same key.
-		machinePublic, err := steps.saveKey(cfg, request.RecipeKey)
-		if err != nil {
-			return localapi.RecipeEnrollResult{}, err
-		}
-		if !enrolled {
-			if err = steps.setup(ctx); err != nil {
+		} else {
+			if machinePublic, kept, err = recipeEnrollNew(ctx, steps, cfg, request); err != nil {
 				return localapi.RecipeEnrollResult{}, err
 			}
 			if machineID, publicKey, err = steps.identity(); err != nil {
@@ -94,6 +85,57 @@ func hostChildRecipeEnroll(steps recipeEnrollSteps) func(context.Context, locala
 		}
 		return localapi.RecipeEnrollResult{MachineID: machineID, IdentityPublicKey: publicKey, TokenID: request.RecipeKey.TokenID, MachinePublicKey: base64.StdEncoding.EncodeToString(machinePublic)}, nil
 	}
+}
+
+// recipeEnrollNew signs in with the recipe session, stores root's recipe key and adds this machine. A failure before
+// setup ran, or the server's final refusal of setup, reached nothing on the server: the previous sign-in and recipe
+// key go back and kept is false. After any other setup failure the recipe sign-in stays (kept), since the server may
+// have added the machine with it and the next pairing resumes from there.
+func recipeEnrollNew(ctx context.Context, steps recipeEnrollSteps, cfg *config.Config, request localapi.RecipeEnrollRequest) (machinePublic []byte, kept bool, err error) {
+	// A key that exists but cannot be read stops here, before anything changed, so an undo never deletes a file it
+	// could not read.
+	keyPath, err := filepath.Abs(recipekey.Path(cfg.Path()))
+	if err != nil {
+		return nil, false, err
+	}
+	previousKey, err := os.ReadFile(keyPath)
+	hadKey := err == nil
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, false, fmt.Errorf("read the recipe key: %w", err)
+	}
+	// Until setup finished, the parts waiting for an enrolled machine keep waiting.
+	recipeEnrolling.Store(true)
+	defer recipeEnrolling.Store(false)
+	undo, err := steps.signIn(ctx, cfg, request.Session)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() {
+		if err != nil && !kept {
+			err = errors.Join(err, undoRecipeEnroll(ctx, undo, keyPath, previousKey, hadKey))
+		}
+	}()
+	if machinePublic, err = steps.saveKey(cfg, request.RecipeKey); err != nil {
+		return nil, false, err
+	}
+	if err = steps.setup(ctx); err != nil {
+		return nil, !errors.As(err, new(*recipeenv.NotKeptError)), err
+	}
+	return machinePublic, true, nil
+}
+
+// undoRecipeEnroll puts back the sign-in and the recipe key a refused pairing replaced (0600, written whole).
+func undoRecipeEnroll(ctx context.Context, undo func(context.Context) error, keyPath string, previousKey []byte, hadKey bool) error {
+	err := undo(ctx)
+	if hadKey {
+		err = errors.Join(err, atomicfile.Write(keyPath, previousKey, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}))
+	} else if removeErr := os.Remove(keyPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+		err = errors.Join(err, removeErr)
+	}
+	if err != nil {
+		return fmt.Errorf("undo the recipe sign-in: %w", err)
+	}
+	return nil
 }
 
 // productionRecipeEnrollSteps signs in with the daemon's configuration and sets up with this executable.
@@ -111,8 +153,9 @@ func productionRecipeEnrollSteps(loadConfig func() (*config.Config, error), exec
 			}
 			return cfg, nil
 		},
-		signIn: func(ctx context.Context, cfg *config.Config, session clientapi.TokenSet) error {
+		signIn: func(ctx context.Context, cfg *config.Config, session clientapi.TokenSet) (func(context.Context) error, error) {
 			// A service has no keyring session: the sign-in goes to the protected file store, as pb login does there.
+			allowFileFallback := cfg.Auth.AllowFileFallback
 			if !cfg.Auth.AllowFileFallback && !config.CredentialStoreAvailable() {
 				cfg.Auth.AllowFileFallback = true
 			}
@@ -121,23 +164,34 @@ func productionRecipeEnrollSteps(loadConfig func() (*config.Config, error), exec
 				err = store.PrepareSignIn(cfg.ServerURL)
 			}
 			if err != nil {
-				return err
+				return nil, err
 			}
-			return recipeenroll.CompleteSignIn(ctx, cfg, store, session, nil)
-		},
-		signOut: func(ctx context.Context, cfg *config.Config) error {
-			store, err := config.ProfileStoreFor(cfg)
+			signIn, err := recipeenroll.CompleteSignIn(ctx, cfg, store, session, nil)
 			if err != nil {
-				return err
+				return nil, err
 			}
-			return recipeenroll.SignOut(ctx, cfg, store, nil)
+			return func(ctx context.Context) error {
+				err := signIn.Undo(ctx, nil)
+				cfg.Auth.AllowFileFallback = allowFileFallback
+				if saveErr := cfg.Save(); saveErr != nil {
+					err = errors.Join(err, fmt.Errorf("save the configuration: %w", saveErr))
+				}
+				return err
+			}, nil
 		},
 		saveKey: recipeenroll.SaveKey,
 		setup: func(ctx context.Context) error {
 			setup := exec.CommandContext(ctx, executable, "setup", "--enroll-only", "--state-root", runtimeRoot)
 			processlaunch.ConfigureBackground(setup)
-			setup.Stdout, setup.Stderr = logs, logs
-			if err := setup.Run(); err != nil {
+			// The server's refusal comes back as recipeenroll's exit code and last stdout line.
+			var output recipeenroll.SetupOutput
+			setup.Stdout, setup.Stderr = io.MultiWriter(logs, &output), logs
+			err := setup.Run()
+			var exit *exec.ExitError
+			if errors.As(err, &exit) && exit.ExitCode() == recipeenroll.SetupRefusedExit {
+				return &recipeenv.NotKeptError{Message: output.Refusal(), Refused: true}
+			}
+			if err != nil {
 				return fmt.Errorf("add this machine (pb setup): %w", err)
 			}
 			return nil
