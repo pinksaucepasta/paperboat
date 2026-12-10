@@ -166,3 +166,35 @@ func TestOwnedWorkersDrainLetsActiveWorkerFinish(t *testing.T) {
 		t.Fatalf("drain=%d stop=%d workers=%d active=%q", worker.drainCalls, worker.stopCalls, len(registry.workers), registry.active)
 	}
 }
+
+// Only the host child's own pb starts a worker: an update replaces that binary and restarts paperboatd, so the old
+// per-component updater's rollback and staged slots (and their versioned paths) are refused, whatever the
+// environment names.
+func TestOwnedWorkersStartOnlyTheRunningBinary(t *testing.T) {
+	dir := t.TempDir()
+	running, other := filepath.Join(dir, "pb"), filepath.Join(dir, "pb.staged")
+	versioned := filepath.Join(dir, "versions", "2", "pb")
+	for _, path := range []string{running, other, versioned} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("fixture"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PAPERBOAT_BINARY_ROLLBACK", other)
+	t.Setenv("PAPERBOAT_BINARY_STAGED", other)
+	registry := newOwnedWorkers(t.Context(), workerStartRequest{Executable: running, MutationsDisabled: true}, func(context.Context, workerStartRequest) (workerProcess, error) {
+		return &registryWorker{}, nil
+	})
+	for _, path := range []string{other, versioned} {
+		request := hostdproto.WorkerControlRequest{Operation: "start", WorkerID: "w-" + filepath.Base(filepath.Dir(path)), Executable: path, Version: "2", APIMin: 1, APIMax: 1}
+		if _, err := registry.HandleWorkerControl(t.Context(), request); !errors.Is(err, hostdproto.ErrInvalidConfig) {
+			t.Fatalf("start of %s: %v, want refused", path, err)
+		}
+	}
+	request := hostdproto.WorkerControlRequest{Operation: "start", WorkerID: "w", Executable: running, Version: "1", APIMin: 1, APIMax: 1}
+	if _, err := registry.HandleWorkerControl(t.Context(), request); err != nil {
+		t.Fatalf("start of the running binary: %v", err)
+	}
+}
