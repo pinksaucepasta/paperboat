@@ -57,8 +57,28 @@ type exitHold struct {
 	held    []heldRequest
 	timer   *time.Timer
 	// after is how long a held request waits before it is posted anyway; zero means heldReleaseAfter.
-	after   time.Duration
-	sending sync.WaitGroup // releases and sends under way
+	after time.Duration
+	// sending counts the takes not yet done (releases and sends under way), under mu. Not a WaitGroup: the timer's
+	// release can start a take while an exit's wait is already running, which a WaitGroup forbids at counter zero.
+	sending int
+	idle    chan struct{} // closed when sending reaches zero; made by a wait
+}
+
+// begin counts a take that done will end.
+func (h *exitHold) begin() {
+	h.mu.Lock()
+	h.sending++
+	h.mu.Unlock()
+}
+
+// done ends a take.
+func (h *exitHold) done() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.sending--; h.sending == 0 && h.idle != nil {
+		close(h.idle)
+		h.idle = nil
+	}
 }
 
 func (h *exitHold) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -101,7 +121,7 @@ func (h *exitHold) take(stop bool) []heldRequest {
 	held := h.held
 	h.held, h.size = nil, 0
 	if len(held) > 0 {
-		h.sending.Add(1)
+		h.sending++
 	}
 	return held
 }
@@ -117,7 +137,7 @@ func (h *exitHold) release() {
 
 // send posts held through next (the failure-counting transport), within ctx and flushLimit. It ends a take.
 func (h *exitHold) send(ctx context.Context, held []heldRequest) {
-	defer h.sending.Done()
+	defer h.done()
 	client := &http.Client{Transport: h.next, Timeout: flushLimit}
 	for _, item := range held {
 		request, err := http.NewRequestWithContext(ctx, http.MethodPost, item.url, bytes.NewReader(item.body))
@@ -133,10 +153,18 @@ func (h *exitHold) send(ctx context.Context, held []heldRequest) {
 
 // wait waits for the sends under way, until ctx ends.
 func (h *exitHold) wait(ctx context.Context) {
-	done := make(chan struct{})
-	go func() { h.sending.Wait(); close(done) }()
+	h.mu.Lock()
+	if h.sending == 0 {
+		h.mu.Unlock()
+		return
+	}
+	if h.idle == nil {
+		h.idle = make(chan struct{})
+	}
+	idle := h.idle
+	h.mu.Unlock()
 	select {
-	case <-done:
+	case <-idle:
 	case <-ctx.Done():
 	}
 }
@@ -161,7 +189,7 @@ func (r *Reporter) FlushHandingOff(ctx context.Context, handOff func(context.Con
 	r.flushHolding(ctx)
 	if r.disabled.Load() { // telemetry went off while these were held: do not hand them to the daemon
 		if held := r.hold.take(true); len(held) > 0 {
-			r.hold.sending.Done()
+			r.hold.done()
 		}
 		return
 	}
@@ -179,7 +207,7 @@ func (r *Reporter) handOffOrSend(ctx context.Context, held []heldRequest, handOf
 			bodies[i] = item.body
 		}
 		if handOff(ctx, bodies) == nil {
-			r.hold.sending.Done()
+			r.hold.done()
 			return
 		}
 	}

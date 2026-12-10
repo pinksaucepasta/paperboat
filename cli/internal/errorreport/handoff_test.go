@@ -183,7 +183,7 @@ func TestExitHoldPassesWhatItCannotHoldToTheNetwork(t *testing.T) {
 	if held := hold.take(true); len(held) != 1 || len(held[0].body) != MaxHandoffBytes/2 {
 		t.Fatalf("held=%d", len(held))
 	}
-	hold.sending.Done()
+	hold.done()
 	post(10) // not holding any more
 	if len(sent) != 2 {
 		t.Fatalf("sent=%v", sent)
@@ -453,5 +453,31 @@ func TestExitWaitsForAReleaseStartedDuringTheFlush(t *testing.T) {
 			flush(r)
 			requireSignals(t, exporter.completed())
 		})
+	}
+}
+
+// A release can start while an exit's wait is already running with nothing under way (the 3 s timer fires during the
+// flush). The two must not race: a WaitGroup Add at counter zero racing its Wait did (found by -race), and a wait
+// that began after the take must not return before its POST is done.
+func TestExitHoldReleaseRacingAWaitIsSafe(t *testing.T) {
+	var posted atomic.Int32
+	next := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		posted.Add(1)
+		return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
+	})
+	for i := 0; i < 200; i++ {
+		hold := &exitHold{next: next, holding: true}
+		req, _ := http.NewRequest(http.MethodPost, "http://example.test/api/1/envelope/", bytes.NewReader([]byte("x")))
+		if _, err := hold.RoundTrip(req); err != nil {
+			t.Fatal(err)
+		}
+		released := make(chan struct{})
+		go func() { hold.release(); close(released) }()
+		hold.wait(context.Background())
+		<-released
+		hold.wait(context.Background())
+		if got := posted.Load(); got != int32(i+1) {
+			t.Fatalf("round %d: %d posts", i, got)
+		}
 	}
 }
