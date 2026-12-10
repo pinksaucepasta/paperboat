@@ -5,8 +5,8 @@
 # so a root-only failure is never hidden by a skip. Extra arguments go to go test (for example -run X).
 #   tools/cli-root-tests.sh [go test args]
 # Machine guard state the run creates (units, state, nft table, CA trust files) is removed afterwards, on
-# success, failure and interruption, so a later `pb install` on the same host starts clean. A host with a
-# machine guard already installed is refused: the tests would share its trust path.
+# success, failure and interruption, so a later `pb install` on the same host starts clean. A host with paperboatd (which
+# runs the machine guard) already installed is refused: the tests would share its trust path.
 set -eu
 tools=$(cd "$(dirname "$0")" && pwd)
 cd "$tools/../cli"
@@ -22,12 +22,12 @@ packages="./internal/hostruntime/service ./internal/hostruntime/hostinstall ./in
 gobin=$("$tools/go-ensure.sh") || exit 1
 export PATH=$gobin:$PATH GOTOOLCHAIN=local
 
-guard_paths="/etc/systemd/system/paperboat-machineguard.service /etc/systemd/system/paperboat-machineguard-deny.service
+guard_paths="/etc/systemd/system/paperboatd.service
   /var/lib/paperboat-machineguard /run/paperboat-machineguard /usr/local/libexec/paperboat-machineguard"
 trust_glob=/usr/local/share/ca-certificates/paperboat-machineguard-
 for path in $guard_paths; do
   if sudo test -e "$path"; then
-    echo "cli-root-tests: $path exists; run on a host without a Paperboat machine guard (pb uninstall first)" >&2
+    echo "cli-root-tests: $path exists; run on a host without Paperboat's service or machine guard state (pb uninstall first)" >&2
     exit 1
   fi
 done
@@ -51,7 +51,7 @@ cleanup() {
   sudo chown -R "$caller" "$clidir" 2>/dev/null
   sudo rm -rf /tmp/pb-root-gocache /tmp/pb-root-gopath # root's own build and module caches: a second copy of the cli build, never read again
   if [ "$(uname -s)" = Linux ]; then
-    sudo systemctl disable --now paperboat-machineguard.service paperboat-machineguard-deny.service 2>/dev/null
+    sudo systemctl disable --now paperboatd.service 2>/dev/null
     sudo rm -rf $guard_paths $install_created
     sudo systemctl daemon-reload 2>/dev/null
     sudo nft delete table inet paperboat_machineguard 2>/dev/null
