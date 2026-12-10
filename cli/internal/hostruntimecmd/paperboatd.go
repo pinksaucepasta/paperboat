@@ -598,6 +598,8 @@ type platformHooks interface {
 // both children until ctx ends. The return value is the process exit status. It never exits over an update
 // problem: that would only loop under the service manager's restart.
 func RunPaperboatd(ctx context.Context, platform supervisor.Platform) int {
+	// First, before any command runs: the guard's sockets the previous paperboatd left in systemd's store.
+	machineguard.AdoptInherited()
 	stdout, stderr := io.Writer(os.Stdout), io.Writer(os.Stderr)
 	hooks, _ := platform.(platformHooks)
 	if hooks != nil {

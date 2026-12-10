@@ -22,7 +22,9 @@ func TestPaperboatdSystemdUnitGolden(t *testing.T) {
 	for _, line := range []string{"User=root", "ExecStart=/usr/local/bin/pb daemon", "KillMode=process", "Restart=always", "RestartSec=2", "StartLimitIntervalSec=0",
 		"EnvironmentFile=-/etc/default/paperboatd", "UMask=0077", "LimitCORE=0:infinity",
 		// No login before the machine guard's rules: READY (Type=notify) comes once they are loaded.
-		"Type=notify", "Before=systemd-user-sessions.service"} {
+		"Type=notify", "Before=systemd-user-sessions.service",
+		// The guard's listening sockets outlive a restart or update in systemd's store; released when the unit stops.
+		"FileDescriptorStoreMax=4096"} {
 		if !strings.Contains(text, "\n"+line+"\n") {
 			t.Errorf("unit lacks %q", line)
 		}
@@ -30,6 +32,9 @@ func TestPaperboatdSystemdUnitGolden(t *testing.T) {
 	// Ordered before logins, so it must not wait for the network (a machine booted offline would not let anyone in).
 	if strings.Contains(text, "network-online") {
 		t.Fatal("the unit waits for network-online.target and with it every login")
+	}
+	if strings.Contains(text, "FileDescriptorStorePreserve") {
+		t.Fatal("a store kept past a stop crashes systemd 255.4 once uninstall removes the unit file")
 	}
 	// Terminals start below paperboatd: their users run sudo, see the machine's /tmp and their own files.
 	for _, directive := range []string{"NoNewPrivileges", "PrivateTmp", "ProtectSystem", "ProtectHome"} {

@@ -69,6 +69,7 @@ type guardServer struct {
 	departed        map[controlConn]chan struct{} // closed once the connection's leases are withdrawn
 	wg              sync.WaitGroup
 	closing         bool
+	handingOver     bool // closing because paperboatd stops: preservable sockets stay for the next process (keeps)
 	failures        chan error
 	ca              *splitdns.CA
 	publishCRL      func([]byte) error // nil where the platform has no system revocation store
@@ -160,7 +161,14 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 	if err != nil {
 		return err
 	}
-	defer func() { resultErr = errors.Join(resultErr, listener.Close(), g.closeOwned()) }()
+	defer func() {
+		// Only paperboatd stopping (ctx ended: a restart or an update) hands the sockets to the next process; a guard
+		// that failed inside a running paperboatd closes them, and the next guard binds its own.
+		g.mu.Lock()
+		g.handingOver = ctx.Err() != nil
+		g.mu.Unlock()
+		resultErr = errors.Join(resultErr, listener.Close(), g.closeOwned())
+	}()
 	if len(g.leases) > 0 {
 		defer time.AfterFunc(leaseAdoptionWindow, g.releaseUnclaimed).Stop()
 	}
@@ -290,11 +298,12 @@ func (g *guardServer) closeOwned() error {
 	kept := map[string]*guardedLease{}
 	var retired []net.Listener
 	for key, lease := range g.leases {
-		if preservable(lease) {
+		if g.keeps(lease) {
 			// Left open and in the kernel's rules: the next guard process inherits the socket.
 			kept[key] = lease
 			continue
 		}
+		g.forget(lease) // out of systemd's descriptor store too
 		retired = append(retired, lease.listener)
 	}
 	g.leases = kept
@@ -741,7 +750,7 @@ func (g *guardServer) withdraw(ctx context.Context, conn controlConn) {
 	var retired []net.Listener
 	for key, lease := range g.leases {
 		if lease.owner == conn {
-			if g.closing && preservable(lease) {
+			if g.closing && g.keeps(lease) {
 				continue // the guard is being replaced: the socket outlives its connection
 			}
 			delete(g.leases, key)
@@ -844,6 +853,9 @@ func (g *guardServer) storedNameSize(lease *guardedLease) int {
 }
 
 // forget removes a withdrawn lease from systemd's descriptor store.
+// keeps reports whether stopping the guard leaves this lease's socket to the next paperboatd. Registry lock held.
+func (g *guardServer) keeps(lease *guardedLease) bool { return g.handingOver && preservable(lease) }
+
 func (g *guardServer) forget(lease *guardedLease) {
 	if lease.storedName == 0 {
 		return

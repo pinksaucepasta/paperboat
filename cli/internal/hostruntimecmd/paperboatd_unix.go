@@ -552,10 +552,19 @@ func (p *unixPlatform) KeepAwake(ctx context.Context, on bool) error {
 }
 
 // Restart replaces this paperboatd in place (same PID: a container's PID 1 survives, AMENDMENT 1 A3). The host
-// child's pipe and the lock are close-on-exec: the child sees EOF and exits; the sessions child stays.
+// child's pipe and the lock are close-on-exec: the child sees EOF and exits; the sessions child stays. Under systemd
+// (paperboatd.service is Type=notify) it exits instead and Restart=always starts the new binary: only a process
+// systemd starts gets the machine guard's sockets back from the descriptor store, an exec'd one would drop them.
 func (p *unixPlatform) Restart(ctx context.Context) error {
+	if os.Getenv("NOTIFY_SOCKET") != "" {
+		exitForRestart(0)
+		return nil // only a test's exitForRestart returns
+	}
 	return syscall.Exec(p.executable, os.Args, os.Environ())
 }
+
+// exitForRestart is os.Exit; tests replace it.
+var exitForRestart = os.Exit
 
 var _ supervisor.Platform = (*unixPlatform)(nil)
 

@@ -28,7 +28,11 @@ const (
 // unit's guarantee). So paperboatd never waits for network-online (tailscaled.service's network-pre ordering): its
 // children retry until the network is up. KillMode=process: paperboatd stops the host child itself and the sessions
 // child must outlive a restart of the service. StartLimitIntervalSec=0: a short crash loop must never leave the unit
-// failed for good (that would also defeat the updater's rollback).
+// failed for good (that would also defeat the updater's rollback). FileDescriptorStoreMax: the machine guard keeps its
+// listening sockets in systemd's store, so a restart or an update hands them to the next paperboatd (machineguard
+// lease_handoff_linux.go). The store is released when the unit stops (FileDescriptorStorePreserve's default), before
+// uninstall removes the unit file: systemd 255.4 aborts in daemon-reload on a unit with stored descriptors and no file
+// (systemd #35288).
 //
 // Hardening: EnvironmentFile is the administrator's (proxy policy, control CA; optional, root's to write).
 // UMask=0077 keeps what paperboatd writes private; the children that run the user's programs set the usual login
@@ -53,6 +57,7 @@ Restart=always
 RestartSec=2
 UMask=0077
 LimitCORE=0:infinity
+FileDescriptorStoreMax=4096
 
 [Install]
 WantedBy=multi-user.target

@@ -525,3 +525,17 @@ func TestServiceEnvironmentFileRefusesWhatWouldActOnRoot(t *testing.T) {
 		t.Fatalf("a group-writable file: %v", err)
 	}
 }
+
+// Under systemd paperboatd restarts by exiting (Restart=always starts the new binary): only a process systemd starts
+// gets the machine guard's sockets back from the descriptor store; exec would drop them.
+func TestRestartUnderSystemdExitsForTheDescriptorStore(t *testing.T) {
+	t.Setenv("NOTIFY_SOCKET", filepath.Join(t.TempDir(), "notify"))
+	var codes []int
+	previous := exitForRestart
+	exitForRestart = func(code int) { codes = append(codes, code) }
+	t.Cleanup(func() { exitForRestart = previous })
+	// An exec of this path would fail with ENOENT instead.
+	if err := (&unixPlatform{executable: filepath.Join(t.TempDir(), "pb")}).Restart(t.Context()); err != nil || len(codes) != 1 || codes[0] != 0 {
+		t.Fatalf("restart under systemd: %v, exits %v", err, codes)
+	}
+}
