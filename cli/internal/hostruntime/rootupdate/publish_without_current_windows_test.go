@@ -3,6 +3,7 @@
 package rootupdate
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -28,7 +29,7 @@ func TestWindowsPublishWithoutCurrentKeepsTheRollbackImage(t *testing.T) {
 	binary := filepath.Join(binDir(t, statedir.WindowsBinaryDACL), "pb.exe")
 	source := filepath.Join(t.TempDir(), "new.exe")
 	writeFile(t, source, "new binary")
-	if err := installBinary(source, binary, 10, digestOf("new binary"), "2026.12.9.1"); err != nil {
+	if err := installBinary(context.Background(), source, binary, 10, digestOf("new binary"), "2026.12.9.1"); err != nil {
 		t.Fatalf("publishing with no current pb.exe: %v", err)
 	}
 	requireFileBody(t, binary, "new binary")

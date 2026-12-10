@@ -69,11 +69,6 @@ func TestInterruptedInstallIsRecoveredOnceAndTheUpdaterReadsTheInstalledSource(t
 	assertNoInstallAsides(t, h)
 }
 
-// asideOf is replaceFile's kept-previous copy of path (paperboatd_unix.go:531).
-func asideOf(path string) string {
-	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".pb-install-previous")
-}
-
 // simulateKilledInstall lays out exactly what a SIGKILLed install leaves behind: for the binary, the install
 // record and the unit, the previous file hard-linked aside (or, on a first install, a stale aside) and the
 // candidate already in place. No undo runs: that is the point of the fixture.

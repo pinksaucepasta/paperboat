@@ -29,7 +29,7 @@ func TestWindowsHostServicesInstallSSHBeforeStartingRuntime(t *testing.T) {
 	}
 	body := text[install:]
 	setup := strings.Index(body, "setupWindowsSSHD(ctx, request.UserSID)")
-	start := strings.Index(body, "startWindowsService(ctx, manager, WindowsServiceName)")
+	start := strings.Index(body, "startPaperboat(ctx, manager, name)")
 	if setup < 0 || start < 0 {
 		t.Fatalf("InstallService SSH setup (%d) or service start (%d) not found", setup, start)
 	}
