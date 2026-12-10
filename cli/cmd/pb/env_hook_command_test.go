@@ -268,7 +268,7 @@ func TestEnvHookGivesUpWithinItsBudgetWhenTheRuntimeHangs(t *testing.T) {
 }
 
 func TestEnvHookEmitPrintsNothingWithoutLoginOrRuntime(t *testing.T) {
-	home := t.TempDir()
+	home := commandRuntimeTestRoot(t)
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", filepath.Join(home, "missing-runtime"))

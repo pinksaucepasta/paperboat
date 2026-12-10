@@ -280,7 +280,7 @@ func TestTerminalArgsAcceptsOnlyOptionalNewKeyword(t *testing.T) {
 }
 
 func TestConnectWithServerURLUsesBackendResolver(t *testing.T) {
-	dir := t.TempDir()
+	dir := commandRuntimeTestRoot(t) // the local API socket path below it must fit the unix limit
 	stateRoot := filepath.Join(dir, "runtime")
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", stateRoot)
 	identityStore, err := identity.Open(identity.Config{StateRoot: stateRoot})
