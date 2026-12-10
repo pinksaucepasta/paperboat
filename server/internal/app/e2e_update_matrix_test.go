@@ -1025,7 +1025,7 @@ func (m *mx) startWorks() error {
 }
 
 // loginAgain is what the product tells a revoked machine to do (pb login adds the computer again); `pb pair` refuses
-// over the revoked machine's registration. A machine its owner stopped is started once it is back.
+// over the revoked machine's registration. The new enrollment ends the owner's stop: the machine is online after it.
 func (m *mx) loginAgain() error {
 	if err := m.loginWorks(); err != nil {
 		return err
@@ -1033,10 +1033,8 @@ func (m *mx) loginAgain() error {
 	if err := m.adopt(); err != nil {
 		return err
 	}
-	if stopped, err := m.stoppedByOwner(m.name); err == nil && stopped {
-		if err := m.userService("start"); err != nil {
-			return err
-		}
+	if stopped, err := m.stoppedByOwner(m.name); err != nil || stopped {
+		return fmt.Errorf("stopped_by_owner is %v (%v) after pb login enrolled the machine again", stopped, err)
 	}
 	return m.reachable()
 }

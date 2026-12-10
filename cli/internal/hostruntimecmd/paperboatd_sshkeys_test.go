@@ -390,6 +390,10 @@ func TestPaperboatdChecksThePairingOwnerBeforeTheHostChildGetsTheToken(t *testin
 	start := func(t *testing.T) *paperboatd {
 		d, _ := sshKeysTestPaperboatd(t)
 		d.enrollment = pairing
+		// The owner stopped this machine (pb service stop) before it was revoked and paired again (S5).
+		if err := os.WriteFile(statedir.OfflineFile(), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
 		return d
 	}
 	for name, test := range map[string]struct {
@@ -412,6 +416,9 @@ func TestPaperboatdChecksThePairingOwnerBeforeTheHostChildGetsTheToken(t *testin
 			if _, err := statedir.ReadRootFile(caSetAppliedFile(), 4<<10); err == nil {
 				t.Fatal("a refused pairing wrote the pin")
 			}
+			if !offline() {
+				t.Fatal("a refused pairing undid the owner's stop")
+			}
 		})
 	}
 	d := start(t)
@@ -422,6 +429,9 @@ func TestPaperboatdChecksThePairingOwnerBeforeTheHostChildGetsTheToken(t *testin
 	}
 	if pin := caSetPin(t); pin.OwnerAccountID != "owner" {
 		t.Fatalf("pin = %+v", pin)
+	}
+	if offline() {
+		t.Fatal("an accepted pairing left the machine stopped: its host child never starts to enroll")
 	}
 	// Where the system's sshd reads the login user's own files (Unix) a deployment's enrollment passes unchanged.
 	unix := testPaperboatd(t, &fakePlatform{root: true})
