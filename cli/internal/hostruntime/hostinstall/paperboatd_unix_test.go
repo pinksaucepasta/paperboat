@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
 // testHost points statedir at short temporary directories (unix socket paths stay short) and returns a host whose
@@ -414,6 +415,61 @@ func TestUninstallWithoutAnInstallationIsANoOp(t *testing.T) {
 	}
 	if len(*commands) != 0 {
 		t.Fatalf("commands without a unit: %q", *commands)
+	}
+}
+
+// An install record that exists but cannot be read hides whose processes and home uninstall must clean up, so
+// uninstall refuses, typed, before it runs a command or removes a file (main's
+// TestUninstallWithACorruptLifecycleFileReportsItTypedAndChangesNothing, 15fc66e584). An absent record stays a no-op
+// (TestUninstallWithoutAnInstallationIsANoOp). User mode runs the same code; its remedy has no sudo.
+func TestUninstallWithAnUnreadableInstallRecordRefusesAndRemovesNothing(t *testing.T) {
+	for name, body := range map[string]string{
+		"garbage":       "{corrupt\x00",
+		"no login user": `{"login_user":"","uid":1000,"gid":1000,"home":"/home/alice"}`,
+		"root id":       `{"login_user":"alice","uid":0,"gid":1000,"home":"/home/alice"}`,
+	} {
+		t.Run(name, func(t *testing.T) { uninstallRefusesOverAnUnreadableRecord(t, body, "", "`sudo rm -f ") })
+	}
+	t.Run("user mode", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("user mode is off for root")
+		}
+		uninstallRefusesOverAnUnreadableRecord(t, "{corrupt", "1", "`rm -f ")
+	})
+}
+
+func uninstallRefusesOverAnUnreadableRecord(t *testing.T, body, userMode, remedy string) {
+	h, commands := testHost(t, "linux")
+	installed(t, h)
+	t.Setenv(usermode.Env, userMode)
+	if err := os.WriteFile(statedir.InstallFile(), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	*commands = nil
+	var acted []string
+	h.stopSessions = func(context.Context, statedir.Install) error { acted = append(acted, "sessions"); return nil }
+	h.cleanHome = func(context.Context, statedir.Install) error { acted = append(acted, "home"); return nil }
+	h.processes = func(context.Context, string, int) ([]int, error) { return []int{4242}, nil }
+	h.signal = func(int, syscall.Signal) error { acted = append(acted, "signal"); return nil }
+
+	err := h.uninstall(t.Context())
+	var unreadable *InstallRecordUnreadableError
+	if !errors.As(err, &unreadable) || unreadable.Path != statedir.InstallFile() {
+		t.Fatalf("an unreadable install record was reported as %v, not InstallRecordUnreadableError", err)
+	}
+	if message := err.Error(); !strings.Contains(message, remedy+statedir.InstallFile()+"`") || !strings.Contains(message, "removed nothing") {
+		t.Fatalf("the refusal does not name the record and the way out (%q): %s", remedy, message)
+	}
+	if len(*commands) != 0 || len(acted) != 0 {
+		t.Fatalf("a refused uninstall ran commands %q and steps %q", *commands, acted)
+	}
+	for _, path := range []string{h.binary, h.unitPath, statedir.ConfigDir(), statedir.RuntimeDir(), filepath.Dir(statedir.WorkSocket())} {
+		if _, err := os.Lstat(path); err != nil {
+			t.Errorf("%s removed by a refused uninstall: %v", path, err)
+		}
+	}
+	if data, err := os.ReadFile(statedir.InstallFile()); err != nil || string(data) != body {
+		t.Fatalf("the refused uninstall changed the install record: %q %v", data, err)
 	}
 }
 
