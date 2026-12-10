@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/diagnosticuploads"
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 )
 
 type diagnosticRepositoryStub struct {
@@ -30,7 +32,7 @@ func (s *diagnosticRepositoryStub) UploadedForCorrelation(context.Context, strin
 	return false, nil
 }
 
-func (s *diagnosticRepositoryStub) Reserve(_ context.Context, request diagnosticuploads.CreateRequest, hash [32]byte, proposed diagnosticuploads.Intent) (diagnosticuploads.Intent, error) {
+func (s *diagnosticRepositoryStub) Reserve(_ context.Context, request diagnosticuploads.CreateRequest, hash [32]byte, proposed diagnosticuploads.Intent, _ diagnosticuploads.DailyByteLimits) (diagnosticuploads.Intent, error) {
 	if s.reserveErr != nil {
 		return diagnosticuploads.Intent{}, s.reserveErr
 	}
@@ -108,7 +110,7 @@ func TestDiagnosticUploadIntentAcceptsTheMaximumFailureReferences(t *testing.T) 
 	request := authenticatedDiagnosticRequest(http.MethodPost, "/v1/diagnostic-upload-intents", body)
 	request.Header.Set("Idempotency-Key", "diagnostic-operation-refs-1")
 	response := httptest.NewRecorder()
-	diagnosticUploadIntentCreate(service).ServeHTTP(response, request)
+	diagnosticUploadIntentCreate(service, nil, nil).ServeHTTP(response, request)
 	if response.Code != http.StatusCreated {
 		t.Fatalf("create status=%d body=%s", response.Code, response.Body.String())
 	}
@@ -127,7 +129,7 @@ func TestDiagnosticUploadHandlerLifecycle(t *testing.T) {
 	request := authenticatedDiagnosticRequest(http.MethodPost, "/v1/diagnostic-upload-intents", body)
 	request.Header.Set("Idempotency-Key", "diagnostic-operation-0001")
 	response := httptest.NewRecorder()
-	diagnosticUploadIntentCreate(service).ServeHTTP(response, request)
+	diagnosticUploadIntentCreate(service, nil, nil).ServeHTTP(response, request)
 	if response.Code != http.StatusCreated {
 		t.Fatalf("create status=%d body=%s", response.Code, response.Body.String())
 	}
@@ -172,7 +174,7 @@ func TestDiagnosticUploadHandlerRejectsLooseInput(t *testing.T) {
 			request.Header.Set("Idempotency-Key", "diagnostic-operation-0001")
 			mutate(request)
 			response := httptest.NewRecorder()
-			diagnosticUploadIntentCreate(service).ServeHTTP(response, request)
+			diagnosticUploadIntentCreate(service, nil, nil).ServeHTTP(response, request)
 			if response.Code != http.StatusBadRequest {
 				t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 			}
@@ -230,7 +232,7 @@ func TestDiagnosticUploadInvalidObjectAuthorityIsUnavailable(t *testing.T) {
 	request := authenticatedDiagnosticRequest(http.MethodPost, "/v1/diagnostic-upload-intents", validDiagnosticUploadRequestBody())
 	request.Header.Set("Idempotency-Key", "diagnostic-operation-0001")
 	response := httptest.NewRecorder()
-	diagnosticUploadIntentCreate(service).ServeHTTP(response, request)
+	diagnosticUploadIntentCreate(service, nil, nil).ServeHTTP(response, request)
 	if response.Code != http.StatusServiceUnavailable {
 		t.Fatalf("invalid provider authority status=%d body=%s", response.Code, response.Body.String())
 	}
@@ -260,7 +262,7 @@ func TestDiagnosticUploadObjectStoreFailureKeepsCauseAtHTTPOwner(t *testing.T) {
 		User: auth.User{ID: "usr_test"}, Client: &auth.ClientPrincipal{SessionID: "cli_test"},
 	}))
 	response := httptest.NewRecorder()
-	diagnosticUploadIntentCreate(service).ServeHTTP(response, request)
+	diagnosticUploadIntentCreate(service, nil, nil).ServeHTTP(response, request)
 	if response.Code != http.StatusServiceUnavailable {
 		t.Fatalf("object-store status=%d body=%s", response.Code, response.Body.String())
 	}
@@ -347,7 +349,7 @@ func TestDiagnosticUploadBodyReadFailureIsNotMalformedJSON(t *testing.T) {
 		User: auth.User{ID: "usr_test"}, Client: &auth.ClientPrincipal{SessionID: "cli_test"},
 	}))
 	response := httptest.NewRecorder()
-	diagnosticUploadIntentCreate(service).ServeHTTP(response, request)
+	diagnosticUploadIntentCreate(service, nil, nil).ServeHTTP(response, request)
 	if response.Code != http.StatusServiceUnavailable {
 		t.Fatalf("body read status=%d body=%s", response.Code, response.Body.String())
 	}
@@ -385,4 +387,91 @@ func authenticatedDiagnosticRequest(method, target string, body []byte) *http.Re
 	client := &auth.ClientPrincipal{SessionID: "cli_test", Scopes: []string{"diagnostics:upload"}}
 	ctx := context.WithValue(request.Context(), authContextKey{}, principal{User: auth.User{ID: "usr_test"}, Client: client})
 	return request.WithContext(ctx)
+}
+
+// countingDiagnosticRepository stores every reservation it is asked for, or refuses all with err.
+type countingDiagnosticRepository struct {
+	reserved int
+	err      error
+}
+
+func (s *countingDiagnosticRepository) Reserve(_ context.Context, _ diagnosticuploads.CreateRequest, _ [32]byte, proposed diagnosticuploads.Intent, _ diagnosticuploads.DailyByteLimits) (diagnosticuploads.Intent, error) {
+	if s.err != nil {
+		return diagnosticuploads.Intent{}, s.err
+	}
+	s.reserved++
+	return proposed, nil
+}
+func (s *countingDiagnosticRepository) Get(context.Context, string, string) (diagnosticuploads.Intent, error) {
+	return diagnosticuploads.Intent{}, diagnosticuploads.ErrNotFound
+}
+func (s *countingDiagnosticRepository) Complete(context.Context, string, string, diagnosticuploads.ObjectMetadata, time.Time) (diagnosticuploads.Intent, error) {
+	return diagnosticuploads.Intent{}, diagnosticuploads.ErrNotFound
+}
+func (s *countingDiagnosticRepository) UploadedForCorrelation(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
+// Intent requests are limited per machine (CLI session) and per account after authentication: an unauthenticated
+// caller takes no token, request n+1 of a machine is 429 rate_limited with Retry-After and reserves nothing, a second
+// machine of the account shares the account's bucket, and another account is unaffected. A refusal of the daily
+// byte limit is the same 429 with its own Retry-After.
+func TestDiagnosticUploadIntentsAreRateLimitedPerMachineAndAccount(t *testing.T) {
+	repository := &countingDiagnosticRepository{}
+	service, err := diagnosticuploads.New(repository, &diagnosticObjectsStub{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	serve := diagnosticUploadIntentCreate(service, ratelimit.NewPerHour(2, 2, 100), ratelimit.NewPerHour(3, 3, 100))
+	operation := 0
+	create := func(user, session string) *httptest.ResponseRecorder {
+		operation++
+		body := fmt.Sprintf(`{"schema":"paperboat.diagnostic-upload-intent-request/v1","correlation_id":"support_01234567-89ab-4def-8123-%012d","bytes":1024,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","categories":["manifest","recent_events","redacted_events","status"]}`, operation)
+		request := httptest.NewRequest(http.MethodPost, "/v1/diagnostic-upload-intents", strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Idempotency-Key", fmt.Sprintf("diagnostic-operation-%04d", operation))
+		if user != "" {
+			client := &auth.ClientPrincipal{SessionID: session, Scopes: []string{"diagnostics:upload"}}
+			request = request.WithContext(context.WithValue(request.Context(), authContextKey{}, principal{User: auth.User{ID: user}, Client: client}))
+		}
+		response := httptest.NewRecorder()
+		serve.ServeHTTP(response, request)
+		return response
+	}
+	limited := func(response *httptest.ResponseRecorder, low, high int) {
+		t.Helper()
+		retry, err := strconv.Atoi(response.Header().Get("Retry-After"))
+		if response.Code != http.StatusTooManyRequests || err != nil || retry < low || retry > high || !strings.Contains(response.Body.String(), `"rate_limited"`) {
+			t.Fatalf("status %d retry-after %q body %s, want 429 rate_limited with Retry-After in [%d,%d]", response.Code, response.Header().Get("Retry-After"), response.Body.String(), low, high)
+		}
+	}
+	for range 5 {
+		if response := create("", ""); response.Code != http.StatusUnauthorized {
+			t.Fatalf("unauthenticated: status %d, want 401", response.Code)
+		}
+	}
+	for i := range 2 {
+		if response := create("usr_a", "cli_a1"); response.Code != http.StatusCreated {
+			t.Fatalf("machine request %d within the limit: status %d body %s", i+1, response.Code, response.Body.String())
+		}
+	}
+	limited(create("usr_a", "cli_a1"), 1790, 1800) // 2 an hour: the next token in 30 minutes
+	if repository.reserved != 2 {
+		t.Fatalf("%d intents reserved, want 2: a refused request reserved one", repository.reserved)
+	}
+	if response := create("usr_a", "cli_a2"); response.Code != http.StatusCreated {
+		t.Fatalf("the account's second machine: status %d body %s", response.Code, response.Body.String())
+	}
+	limited(create("usr_a", "cli_a2"), 1190, 1200) // the account's 3 an hour are used: the next in 20 minutes
+	if response := create("usr_b", "cli_b1"); response.Code != http.StatusCreated {
+		t.Fatalf("another account was limited: status %d body %s", response.Code, response.Body.String())
+	}
+	if repository.reserved != 4 {
+		t.Fatalf("%d intents reserved, want 4", repository.reserved)
+	}
+	repository.err = &diagnosticuploads.LimitError{RetryAfter: 90*time.Minute + 500*time.Millisecond}
+	limited(create("usr_c", "cli_c1"), 5401, 5401)
+	if repository.reserved != 4 {
+		t.Fatalf("a refused daily-limit intent was reserved")
+	}
 }

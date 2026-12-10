@@ -13,7 +13,7 @@ import (
 
 type memoryRepository struct{ intent Intent }
 
-func (r *memoryRepository) Reserve(_ context.Context, _ CreateRequest, hash [32]byte, proposed Intent) (Intent, error) {
+func (r *memoryRepository) Reserve(_ context.Context, _ CreateRequest, hash [32]byte, proposed Intent, _ DailyByteLimits) (Intent, error) {
 	if r.intent.ID != "" {
 		if r.intent.RequestHash != hash {
 			return Intent{}, ErrIdempotencyConflict
@@ -71,7 +71,7 @@ type cleanupRepository struct {
 	deleted []string
 }
 
-func (r *cleanupRepository) Reserve(context.Context, CreateRequest, [32]byte, Intent) (Intent, error) {
+func (r *cleanupRepository) Reserve(context.Context, CreateRequest, [32]byte, Intent, DailyByteLimits) (Intent, error) {
 	return Intent{}, ErrInvalid
 }
 func (r *cleanupRepository) Get(context.Context, string, string) (Intent, error) {
@@ -277,5 +277,72 @@ func TestCreateRequestFailureReferences(t *testing.T) {
 	}
 	if _, _, err := normalizeRequest(request); err == nil {
 		t.Fatal("more than MaximumFailureReferences were accepted")
+	}
+}
+
+// CheckDailyLimits refuses the intent that would cross a machine's or an account's bytes of the window, says when
+// enough of the earliest charges leave the window, and leaves other machines alone.
+func TestCheckDailyLimits(t *testing.T) {
+	const mib = 1 << 20
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	limits := DailyByteLimits{Machine: 100 * mib, Account: 150 * mib}
+	charges := []Charge{
+		{CLIClientSessionID: "cli_a", CreatedAt: now.Add(-20 * time.Hour), Bytes: 25 * mib},
+		{CLIClientSessionID: "cli_b", CreatedAt: now.Add(-10 * time.Hour), Bytes: 25 * mib},
+		{CLIClientSessionID: "cli_a", CreatedAt: now.Add(-5 * time.Hour), Bytes: 25 * mib},
+		{CLIClientSessionID: "cli_a", CreatedAt: now.Add(-1 * time.Hour), Bytes: 25 * mib},
+	}
+	intent := func(session string, bytes int64) Intent {
+		return Intent{CLIClientSessionID: session, Bytes: bytes, CreatedAt: now}
+	}
+	wait := func(err error) time.Duration {
+		var limited *LimitError
+		if !errors.As(err, &limited) {
+			t.Fatalf("error %v, want a LimitError", err)
+		}
+		return limited.RetryAfter
+	}
+	// Machine a has 75 MiB: 25 more fit, 25 MiB + 1 byte does not until its oldest charge leaves (4 h).
+	if err := CheckDailyLimits(charges, intent("cli_a", 25*mib), limits); err != nil {
+		t.Fatalf("up to the machine limit: %v", err)
+	}
+	if got := wait(CheckDailyLimits(charges, intent("cli_a", 25*mib+1), limits)); got != 4*time.Hour {
+		t.Fatalf("past the machine limit: retry after %v, want 4h", got)
+	}
+	// Machine b has 25 MiB of its 100, but the account has 100 of 150: 50 MiB fit, 50 MiB + 1 byte waits for the
+	// account's oldest charge (machine a's) to leave.
+	if err := CheckDailyLimits(charges, intent("cli_b", 50*mib), limits); err != nil {
+		t.Fatalf("another machine under both limits: %v", err)
+	}
+	if got := wait(CheckDailyLimits(charges, intent("cli_b", 50*mib+1), limits)); got != 4*time.Hour {
+		t.Fatalf("past the account limit across machines: retry after %v, want 4h", got)
+	}
+	// Freeing machine a's 26th MiB needs its two oldest charges gone; the account needs only its oldest.
+	if got := wait(CheckDailyLimits(charges, intent("cli_a", 50*mib+1), limits)); got != 19*time.Hour {
+		t.Fatalf("two charges to free: retry after %v, want 19h", got)
+	}
+	if got := wait(CheckDailyLimits(nil, intent("cli_c", 101*mib), limits)); got != DailyWindow {
+		t.Fatalf("a bundle larger than the limit: retry after %v, want %v", got, DailyWindow)
+	}
+	if err := CheckDailyLimits(charges, intent("cli_a", 25*mib+1), DailyByteLimits{}); err != nil {
+		t.Fatalf("no limits configured: %v", err)
+	}
+}
+
+func TestDailyByteLimitsAndRetentionBounds(t *testing.T) {
+	service, err := New(&memoryRepository{}, &memoryObjects{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if service.SetDailyByteLimits(DailyByteLimits{Machine: MaximumBundleBytes - 1, Account: MaximumBundleBytes}) == nil ||
+		service.SetDailyByteLimits(DailyByteLimits{Machine: MaximumBundleBytes, Account: 0}) == nil {
+		t.Fatal("a daily limit smaller than one bundle was accepted")
+	}
+	if err := service.SetDailyByteLimits(DailyByteLimits{Machine: MaximumBundleBytes, Account: MaximumBundleBytes}); err != nil {
+		t.Fatal(err)
+	}
+	// Retention shorter than the window would delete charges the daily limits still count.
+	if service.SetRetention(DailyWindow-time.Second) == nil {
+		t.Fatal("retention shorter than the daily window was accepted")
 	}
 }

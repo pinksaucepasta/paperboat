@@ -21,6 +21,8 @@ const (
 	MaximumBundleBytes = 25 << 20
 	IntentLifetime     = 15 * time.Minute
 	DefaultRetention   = 7 * 24 * time.Hour
+	// DailyWindow is the rolling window of DailyByteLimits; retention never drops a row before it leaves it.
+	DailyWindow = 24 * time.Hour
 )
 
 var (
@@ -69,6 +71,57 @@ type Intent struct {
 	ObjectETag         string
 }
 
+// DailyByteLimits bound the bundle bytes the intents of one machine (CLI session) and of one account (user)
+// authorize in any DailyWindow (config RateLimits.DiagnosticUpload*BytesPerDay). Zero is no limit (tests only).
+type DailyByteLimits struct{ Machine, Account int64 }
+
+// LimitError refuses an intent that would take its machine or account past DailyByteLimits. Nothing is reserved
+// or charged; RetryAfter is when enough of the window's earliest charges have left it.
+type LimitError struct{ RetryAfter time.Duration }
+
+func (e *LimitError) Error() string { return "diagnostic upload daily byte limit reached" }
+
+// Charge is one intent's authorized bytes, counted against DailyByteLimits while it is in the window.
+type Charge struct {
+	CLIClientSessionID string
+	CreatedAt          time.Time
+	Bytes              int64
+}
+
+// CheckDailyLimits refuses proposed with a LimitError when, with the account's charges of the window (oldest
+// first), its machine or account would go past limits.
+func CheckDailyLimits(charges []Charge, proposed Intent, limits DailyByteLimits) error {
+	machine := untilFits(charges, func(c Charge) bool { return c.CLIClientSessionID == proposed.CLIClientSessionID }, proposed, limits.Machine)
+	account := untilFits(charges, func(Charge) bool { return true }, proposed, limits.Account)
+	if wait := max(machine, account); wait > 0 {
+		return &LimitError{RetryAfter: wait}
+	}
+	return nil
+}
+
+func untilFits(charges []Charge, counts func(Charge) bool, proposed Intent, limit int64) time.Duration {
+	if limit <= 0 {
+		return 0
+	}
+	over := proposed.Bytes - limit
+	for _, c := range charges {
+		if counts(c) {
+			over += c.Bytes
+		}
+	}
+	if over <= 0 {
+		return 0
+	}
+	for _, c := range charges {
+		if counts(c) {
+			if over -= c.Bytes; over <= 0 {
+				return max(time.Second, c.CreatedAt.Add(DailyWindow).Sub(proposed.CreatedAt))
+			}
+		}
+	}
+	return DailyWindow // the bundle alone is larger than the limit
+}
+
 type UploadAuthority struct {
 	URL     string
 	Headers map[string]string
@@ -81,7 +134,9 @@ type ObjectMetadata struct {
 }
 
 type Repository interface {
-	Reserve(context.Context, CreateRequest, [32]byte, Intent) (Intent, error)
+	// Reserve returns the existing intent of the operation, or stores proposed unless it would cross limits
+	// (CheckDailyLimits, with the account's reservations serialized).
+	Reserve(context.Context, CreateRequest, [32]byte, Intent, DailyByteLimits) (Intent, error)
 	Get(context.Context, string, string) (Intent, error)
 	Complete(context.Context, string, string, ObjectMetadata, time.Time) (Intent, error)
 	// UploadedForCorrelation reports whether the user has a completed upload with this support reference.
@@ -117,6 +172,7 @@ type Service struct {
 	clock      func() time.Time
 	random     func([]byte) error
 	retention  time.Duration
+	limits     DailyByteLimits
 }
 
 func New(repository Repository, objects ObjectStore) (*Service, error) {
@@ -127,10 +183,19 @@ func New(repository Repository, objects ObjectStore) (*Service, error) {
 }
 
 func (s *Service) SetRetention(retention time.Duration) error {
-	if s == nil || retention < time.Hour || retention > 30*24*time.Hour {
+	if s == nil || retention < DailyWindow || retention > 30*24*time.Hour {
 		return ErrInvalid
 	}
 	s.retention = retention
+	return nil
+}
+
+// SetDailyByteLimits sets the daily byte limits; each must fit at least one bundle of MaximumBundleBytes.
+func (s *Service) SetDailyByteLimits(limits DailyByteLimits) error {
+	if s == nil || limits.Machine < MaximumBundleBytes || limits.Account < MaximumBundleBytes {
+		return ErrInvalid
+	}
+	s.limits = limits
 	return nil
 }
 
@@ -155,7 +220,7 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) (Intent, Up
 		SHA256: mustDecodeSHA256(request.SHA256), Categories: slices.Clone(request.Categories), State: "pending",
 		CreatedAt: now, ExpiresAt: now.Add(IntentLifetime), RetainUntil: now.Add(s.retention),
 	}
-	intent, err := s.repository.Reserve(ctx, request, digest, proposed)
+	intent, err := s.repository.Reserve(ctx, request, digest, proposed, s.limits)
 	if err != nil {
 		return Intent{}, UploadAuthority{}, err
 	}

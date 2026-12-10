@@ -189,3 +189,104 @@ func TestSQLRepositoryDiagnosticUploadLifecycle(t *testing.T) {
 	}
 	_ = clientB
 }
+
+// The daily byte limits hold in the database: the intent that would cross a machine's or an account's bytes is
+// refused and stores nothing, a replay of an accepted intent is not charged again, another account is unaffected,
+// and the window rolls.
+func TestSQLRepositoryDailyByteLimits(t *testing.T) {
+	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN to run diagnostic upload repository integration tests")
+	}
+	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
+		t.Fatal(err)
+	}
+	store, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	if err := db.Migrate(ctx, store); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	userA, userB := "diag_limit_a_"+suffix, "diag_limit_b_"+suffix
+	sessions := map[string]string{"diag_limit_a1_" + suffix: userA, "diag_limit_a2_" + suffix: userA, "diag_limit_b1_" + suffix: userB}
+	for _, userID := range []string{userA, userB} {
+		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users (id,workos_subject,primary_email,status) VALUES ($1,$2,$3,'active')`, userID, "workos_"+userID, userID+"@example.test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for session, userID := range sessions {
+		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.cli_client_sessions (id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES ($1,$2,$3,'Diagnostics test','desktop','test',ARRAY['diagnostics:upload'],'active',$4,$4)`, session, userID, "client_"+session, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repository, err := NewSQLRepository(store, audit.NewWriter(store))
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := New(repository, &integrationObjects{metadata: make(map[string]ObjectMetadata)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetDailyByteLimits(DailyByteLimits{Machine: 2 * MaximumBundleBytes, Account: 3 * MaximumBundleBytes}); err != nil {
+		t.Fatal(err)
+	}
+	service.clock = func() time.Time { return now }
+	operation := 0
+	create := func(session string, bytes int64) (CreateRequest, error) {
+		operation++
+		request := validRequest()
+		request.UserID, request.CLIClientSessionID, request.Bytes = sessions[session], session, bytes
+		request.OperationKey, request.CorrelationID = fmt.Sprintf("diagnostic-limit-%s-%d", suffix, operation), supportreport.NewReference()
+		_, _, err := service.Create(ctx, request)
+		return request, err
+	}
+	stored := func(userID string) (count int) {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.diagnostic_upload_intents WHERE user_id=$1`, userID).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	refused := func(err error, want time.Duration) {
+		t.Helper()
+		var limited *LimitError
+		if !errors.As(err, &limited) || limited.RetryAfter != want {
+			t.Fatalf("error %v, want a LimitError with RetryAfter %v", err, want)
+		}
+	}
+	a1, a2, b1 := "diag_limit_a1_"+suffix, "diag_limit_a2_"+suffix, "diag_limit_b1_"+suffix
+	first, err := create(a1, MaximumBundleBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := create(a1, MaximumBundleBytes); err != nil {
+		t.Fatal(err)
+	}
+	_, err = create(a1, 1)
+	refused(err, DailyWindow)
+	if got := stored(userA); got != 2 {
+		t.Fatalf("a refused intent was stored: %d intents, want 2", got)
+	}
+	if _, _, err := service.Create(ctx, first); err != nil { // the replay of an accepted intent is not charged again
+		t.Fatalf("replay at the machine limit: %v", err)
+	}
+	if _, err := create(a2, MaximumBundleBytes); err != nil {
+		t.Fatalf("the account's second machine within the account limit: %v", err)
+	}
+	_, err = create(a2, 1)
+	refused(err, DailyWindow)
+	if _, err := create(b1, MaximumBundleBytes); err != nil {
+		t.Fatalf("another account was limited: %v", err)
+	}
+	if got := stored(userA); got != 3 {
+		t.Fatalf("account A has %d intents, want 3", got)
+	}
+	service.clock = func() time.Time { return now.Add(DailyWindow) } // the earlier charges have left the window
+	if _, err := create(a1, MaximumBundleBytes); err != nil {
+		t.Fatalf("after the window rolled: %v", err)
+	}
+}

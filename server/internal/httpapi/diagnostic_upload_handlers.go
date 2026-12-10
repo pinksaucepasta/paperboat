@@ -2,11 +2,15 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/diagnosticuploads"
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 )
 
 // The body lists up to diagnosticuploads.MaximumFailureReferences references of about 50 bytes each besides the fixed fields.
@@ -23,7 +27,9 @@ type diagnosticUploadIntentResponse struct {
 	UploadHeaders map[string]string `json:"upload_headers,omitempty"`
 }
 
-func diagnosticUploadIntentCreate(service *diagnosticuploads.Service) http.HandlerFunc {
+// machine and account bound intent requests per CLI session and per user (config DiagnosticUpload*PerHour), after
+// authentication and before the body is read; the service bounds their bytes per day.
+func diagnosticUploadIntentCreate(service *diagnosticuploads.Service, machine, account *ratelimit.Limiter) http.HandlerFunc {
 	type request struct {
 		Schema        string   `json:"schema"`
 		CorrelationID string   `json:"correlation_id"`
@@ -38,6 +44,10 @@ func diagnosticUploadIntentCreate(service *diagnosticuploads.Service) http.Handl
 		operationKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 		if !ok || principal.Client == nil {
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "CLI authentication is required.")
+			return
+		}
+		const tooOften = "Diagnostic uploads are sent too often. Retry after the delay."
+		if machineLimited(w, r, machine, principal.Client.SessionID, tooOften) || machineLimited(w, r, account, principal.User.ID, tooOften) {
 			return
 		}
 		if operationKey == "" {
@@ -167,7 +177,11 @@ func diagnosticJSONClientError(err error) bool {
 }
 
 func writeDiagnosticUploadError(w http.ResponseWriter, r *http.Request, err error) {
+	var limited *diagnosticuploads.LimitError
 	switch {
+	case errors.As(err, &limited):
+		w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(limited.RetryAfter.Seconds())))))
+		writeError(w, r, http.StatusTooManyRequests, "rate_limited", "Diagnostic uploads reached their daily size limit. Retry after the delay.")
 	case expectedHTTPErrorOnly(err, diagnosticuploads.ErrInvalid):
 		writeError(w, r, http.StatusBadRequest, "validation_failed", "Diagnostic upload request is invalid.")
 	case expectedHTTPErrorOnly(err, diagnosticuploads.ErrIdempotencyConflict):

@@ -35,6 +35,15 @@ func New(perMinute, burst, maxKeys int) *Limiter {
 	return &Limiter{perMinute: float64(perMinute), burst: float64(burst), maxKeys: maxKeys, now: time.Now, buckets: map[string]*bucket{}}
 }
 
+// NewPerHour is New for a limit counted per hour (perHour requests an hour on average, bursts up to burst).
+func NewPerHour(perHour, burst, maxKeys int) *Limiter {
+	l := New(perHour, burst, maxKeys)
+	if l != nil {
+		l.perMinute = float64(perHour) / 60
+	}
+	return l
+}
+
 // Allow takes one token for key. When none is left it returns false and how long until one is.
 func (l *Limiter) Allow(key string) (bool, time.Duration) {
 	return l.take(key, true)

@@ -28,7 +28,7 @@ func NewSQLRepository(store *db.DB, writer *audit.Writer) (*SQLRepository, error
 	return &SQLRepository{store: store, audit: writer}, nil
 }
 
-func (r *SQLRepository) Reserve(ctx context.Context, request CreateRequest, hash [32]byte, proposed Intent) (Intent, error) {
+func (r *SQLRepository) Reserve(ctx context.Context, request CreateRequest, hash [32]byte, proposed Intent, limits DailyByteLimits) (Intent, error) {
 	var result Intent
 	err := r.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		existing, err := tx.Queries().GetDiagnosticUploadIntentByOperationForUpdate(ctx, dbsqlc.GetDiagnosticUploadIntentByOperationForUpdateParams{UserID: request.UserID, OperationKey: request.OperationKey})
@@ -40,6 +40,9 @@ func (r *SQLRepository) Reserve(ctx context.Context, request CreateRequest, hash
 			return nil
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err := checkDailyLimits(ctx, tx, proposed, limits); err != nil {
 			return err
 		}
 		row, err := tx.Queries().CreateDiagnosticUploadIntent(ctx, dbsqlc.CreateDiagnosticUploadIntentParams{
@@ -63,6 +66,33 @@ func (r *SQLRepository) Reserve(ctx context.Context, request CreateRequest, hash
 		return nil
 	})
 	return result, err
+}
+
+// checkDailyLimits refuses proposed when it would cross limits. Reserve's transaction is serializable, so two
+// reservations at once cannot both fit: one is rolled back and replayed. The window holds at most the account's
+// request limit of rows (20 an hour).
+func checkDailyLimits(ctx context.Context, tx *db.Tx, proposed Intent, limits DailyByteLimits) error {
+	if limits == (DailyByteLimits{}) {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT cli_client_session_id, created_at, expected_bytes FROM paperboat.diagnostic_upload_intents
+		WHERE user_id=$1 AND created_at > $2 ORDER BY created_at, id`, proposed.UserID, proposed.CreatedAt.Add(-DailyWindow))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var charges []Charge
+	for rows.Next() {
+		var c Charge
+		if err := rows.Scan(&c.CLIClientSessionID, &c.CreatedAt, &c.Bytes); err != nil {
+			return err
+		}
+		charges = append(charges, c)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return CheckDailyLimits(charges, proposed, limits)
 }
 
 func (r *SQLRepository) Get(ctx context.Context, userID, intentID string) (Intent, error) {
