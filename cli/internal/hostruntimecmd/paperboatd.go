@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -98,6 +99,8 @@ type paperboatd struct {
 	runGuard    func(context.Context, machineguard.Config) error
 	failClosed  func(context.Context) error
 	notifyReady func() error
+	// serviceDisabled reports the owner's disable of paperboatd's own service (hostinstall.ServiceDisabled; a test seam).
+	serviceDisabled func(context.Context) bool
 	// started is the platform's start step that must wait for the machine guard (platformHooks.started: the
 	// container's sshd and enrollment credential); nil without hooks.
 	started func(context.Context)
@@ -119,7 +122,7 @@ func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout
 		stopping: map[supervisor.HostChild]bool{}, wake: make(chan struct{}, 1), serve: adminapi.Serve,
 		removeRecipe: recipeenv.Remove, trust: machineguard.Trust, applySupplied: rootupdate.ApplySupplied,
 		writeInstall: statedir.WriteInstall, runGuard: machineguard.RunInProcess, failClosed: machineguard.FailClosed,
-		notifyReady: machineguard.NotifyReady,
+		notifyReady: machineguard.NotifyReady, serviceDisabled: hostinstall.ServiceDisabled,
 	}
 }
 
@@ -734,8 +737,12 @@ func (d *paperboatd) updateMachineID(ctx context.Context) (string, error) {
 	return identity.MachineID, nil
 }
 
-// updateEligible is rootupdate's Eligible: the host child is ready and the computer is signed in.
+// updateEligible is rootupdate's Eligible: the owner did not disable paperboatd's service (start at boot), the host
+// child is ready and the computer is signed in (user decision 2026-12-07; e2e update matrix S10/P3).
 func (d *paperboatd) updateEligible(ctx context.Context) bool {
+	if d.serviceDisabled(ctx) {
+		return false
+	}
 	identity, err := d.hostIdentity(ctx)
 	return err == nil && identity.SignedIn && identity.MachineID != ""
 }

@@ -95,8 +95,9 @@ type Deps struct {
 	Binary string
 	// MachineID is the machine's ID from the host child's identity; "" when signed out. Used for rollout cohorts.
 	MachineID func(context.Context) (string, error)
-	// Eligible reports a running, signed-in machine (host child running and signed in). The automatic updater acts
-	// only then (user decision 2026-12-07); nil means never. `pb update` (Now) works regardless.
+	// Eligible reports a running, signed-in machine whose service the owner did not disable (host child running and
+	// signed in, paperboatd enabled at boot). The automatic updater acts only then (user decision 2026-12-07); nil
+	// means never. `pb update` (Now) works regardless.
 	Eligible func(context.Context) bool
 	// Busy reports an open SSH stream or file transfer (default HostBusy(LoginUserSID): GET /v1/local/busy).
 	Busy BusyFunc

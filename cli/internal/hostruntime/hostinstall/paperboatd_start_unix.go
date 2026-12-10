@@ -37,6 +37,17 @@ func (h unixHost) startStopped(ctx context.Context, euid int) error {
 	return h.waitReady(ctx)
 }
 
+// ServiceDisabled reports the owner's `systemctl disable` or `launchctl disable` of paperboatd's installed unit: the
+// automatic updater leaves such a machine as it is. Without systemd (a container) or without a unit there is no
+// owner's choice to read: not disabled.
+func ServiceDisabled(ctx context.Context) bool {
+	h := newUnixHost()
+	if h.platform != "darwin" && !h.managedUnit || !exists(h.unitPath) {
+		return false
+	}
+	return h.unitDisabled(ctx)
+}
+
 // unitRunning asks the service manager whether paperboatd's unit runs. launchd keeps a loaded KeepAlive job running,
 // so a loaded job counts; bootout unloads it.
 func (h unixHost) unitRunning(ctx context.Context) bool {
