@@ -38,11 +38,6 @@ func (revokedPeerTestExecutions) ActiveSnapshots() []execprocess.Snapshot { retu
 // worker feature-host construction and receives 401 machine_identity_invalid. Worker construction must stay up
 // degraded (NeedsLogin) instead of failing fatally and triggering a host-child exit loop (S4_revoked, 2026-12-10).
 func TestRevokedMachinePeerEnrollment401StartsFeatureHostDegraded(t *testing.T) {
-	if os.Geteuid() == 0 {
-		// config.go ignores PAPERBOAT_RUNTIME_STATE_ROOT for root (statedir.Privileged), so the fixture below would
-		// not be read; the 401 rule is the same for every caller and the non-root run proves it.
-		t.Skip("needs a caller that is not root")
-	}
 	root := shorttemp.Dir(t)
 	t.Cleanup(statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run")))
 	t.Setenv("HOME", root)
@@ -63,6 +58,9 @@ func TestRevokedMachinePeerEnrollment401StartsFeatureHostDegraded(t *testing.T) 
 		t.Fatal(err)
 	}
 	stateRoot := filepath.Join(root, "runtime-state")
+	if os.Geteuid() == 0 {
+		stateRoot = statedir.RuntimeDir() // root takes its state location only from the fixed layout (config.FromEnv)
+	}
 	inboxDir := filepath.Join(root, "inbox")
 	workspaceDir := filepath.Join(root, "workspace")
 	for _, dir := range []string{stateRoot, inboxDir, workspaceDir} {
