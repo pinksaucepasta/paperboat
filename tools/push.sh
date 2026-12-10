@@ -40,6 +40,19 @@ if [ -n "${PB_PUSH_PR:-}" ]; then
   esac
 fi
 git push origin "HEAD:refs/heads/$branch"
+# A batch/* lane also gets the FULL CI (CircleCI `test` + test.yml) on this exact commit: both run on ci/** pushes, not on batch/*.
+# A fresh name per sha, never forced; tools/ci-test.sh's sweep deletes ci/* branches after 24 h. A failed push only warns: the PR is already open.
+lane=$(git branch --show-current)
+case "$lane" in
+  batch/*)
+    ci="ci/$(printf %s "$lane" | tr / -)-$(git rev-parse --short "$head")"
+    if git push -q origin "$head:refs/heads/$ci"; then
+      printf 'push: full CI started on %s (%s); merge a lane SHA only when both are green:\n  gh api repos/%s/commits/%s/status --jq ".statuses[]|select(.context==\\"ci/circleci: gate\\")|.state"\n  gh run list --repo %s --workflow test.yml --branch %s\n' \
+        "$head" "$ci" "$repo" "$head" "$repo" "$ci"
+    else
+      echo "push: could not push $ci; the full CI did NOT start for $head: push it by hand" >&2
+    fi ;;
+esac
 url=$(gh pr list --repo "$repo" --head "$branch" --base "$base" --state all --json url --jq '.[0].url // empty')
 if [ -z "$url" ]; then
   url=$(gh pr create --repo "$repo" --base "$base" --head "$branch" \
