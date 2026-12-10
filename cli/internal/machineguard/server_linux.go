@@ -55,7 +55,10 @@ func listenProtected(ctx context.Context, address, _ string) (net.Listener, erro
 	listener, err := config.Listen(ctx, "tcp4", address)
 	return listener, classifyProtectedBindError(err)
 }
-func notifyReady() error {
+
+// NotifyReady sends READY=1 to systemd (Type=notify; nothing without NOTIFY_SOCKET): paperboatd once the guard's
+// fail-closed rules are loaded, so units ordered after it (systemd-user-sessions.service) wait for them.
+func NotifyReady() error {
 	notify := os.Getenv("NOTIFY_SOCKET")
 	if notify == "" {
 		return nil

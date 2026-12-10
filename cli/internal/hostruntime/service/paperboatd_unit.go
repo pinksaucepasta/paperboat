@@ -23,9 +23,12 @@ const (
 	PaperboatdLaunchdPath = "/Library/LaunchDaemons/com.pinksaucepasta.paperboatd.plist"
 )
 
-// PaperboatdSystemdUnitText is the whole systemd unit. KillMode=process: paperboatd stops the host child itself and
-// the sessions child must outlive a restart of the service. StartLimitIntervalSec=0: a short crash loop must never
-// leave the unit failed for good (that would also defeat the updater's rollback).
+// PaperboatdSystemdUnitText is the whole systemd unit. Type=notify with Before=systemd-user-sessions.service: no
+// login starts before paperboatd's READY, sent once the machine guard's fail-closed rules are loaded (the old deny
+// unit's guarantee). So paperboatd never waits for network-online (tailscaled.service's network-pre ordering): its
+// children retry until the network is up. KillMode=process: paperboatd stops the host child itself and the sessions
+// child must outlive a restart of the service. StartLimitIntervalSec=0: a short crash loop must never leave the unit
+// failed for good (that would also defeat the updater's rollback).
 //
 // Hardening: EnvironmentFile is the administrator's (proxy policy, control CA; optional, root's to write).
 // UMask=0077 keeps what paperboatd writes private; the children that run the user's programs set the usual login
@@ -35,12 +38,13 @@ const (
 func PaperboatdSystemdUnitText() []byte {
 	return []byte(`[Unit]
 Description=Paperboat
-Wants=network-online.target
-After=network-online.target
+Wants=network-pre.target
+After=network-pre.target
+Before=systemd-user-sessions.service
 StartLimitIntervalSec=0
 
 [Service]
-Type=simple
+Type=notify
 User=root
 EnvironmentFile=-` + PaperboatdEnvironmentFile + `
 ExecStart=` + PaperboatdBinary + ` daemon

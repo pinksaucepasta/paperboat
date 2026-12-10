@@ -40,3 +40,4 @@ func InstallBrowserDomain(context.Context, string, string, string) ([][]byte, er
 	return nil, ErrUnsupported
 }
 func FailClosed(context.Context) error { return nil }
+func NotifyReady() error               { return nil }

@@ -201,7 +201,7 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 		}
 	}()
 	defer func() { cancelCA(); <-caDone }()
-	if err := notifyReady(); err != nil {
+	if err := NotifyReady(); err != nil {
 		return err
 	}
 	return serveOutcome(ctx, acceptErrors, g.failures)

@@ -20,6 +20,7 @@ func TestPaperboatdStartsTheGuardBeforeSSHDSessionsAndHost(t *testing.T) {
 	d.container = true
 	guardConfig := make(chan machineguard.Config, 1)
 	d.failClosed = func(context.Context) error { platform.record("guard fail-closed"); return nil }
+	d.notifyReady = func() error { platform.record("ready"); return nil }
 	d.runGuard = func(ctx context.Context, cfg machineguard.Config) error {
 		platform.record("guard")
 		guardConfig <- cfg
@@ -47,7 +48,7 @@ func TestPaperboatdStartsTheGuardBeforeSSHDSessionsAndHost(t *testing.T) {
 	<-hostDone
 	background.Wait()
 	calls, _, _ := platform.snapshot()
-	order := []string{"guard fail-closed", "container sshd", "userdir ensure", "start-sessions", "start-host"}
+	order := []string{"guard fail-closed", "ready", "container sshd", "userdir ensure", "start-sessions", "start-host"}
 	last := -1
 	for _, call := range order {
 		at := slices.Index(calls, call)
@@ -66,6 +67,7 @@ func TestPaperboatdStartsNoGuardWhenNotRoot(t *testing.T) {
 	platform := &fakePlatform{}
 	d := testPaperboatd(t, platform)
 	d.failClosed = func(context.Context) error { platform.record("guard fail-closed"); return nil }
+	d.notifyReady = func() error { platform.record("ready"); return nil }
 	d.runGuard = func(context.Context, machineguard.Config) error { platform.record("guard"); return nil }
 	d.started = func(context.Context) { platform.record("container sshd") }
 	admin, err := net.Listen("tcp", "127.0.0.1:0")

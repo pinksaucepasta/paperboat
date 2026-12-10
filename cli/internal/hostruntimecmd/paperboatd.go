@@ -92,9 +92,10 @@ type paperboatd struct {
 	removeRecipe func(context.Context) error
 	// trust re-runs the in-process guard's browser trust (machineguard.Trust; a test seam).
 	trust func(context.Context) error
-	// runGuard and failClosed are machineguard.RunInProcess and machineguard.FailClosed (test seams).
-	runGuard   func(context.Context, machineguard.Config) error
-	failClosed func(context.Context) error
+	// runGuard, failClosed and notifyReady are machineguard.RunInProcess, FailClosed and NotifyReady (test seams).
+	runGuard    func(context.Context, machineguard.Config) error
+	failClosed  func(context.Context) error
+	notifyReady func() error
 	// started is the platform's start step that must wait for the machine guard (platformHooks.started: the
 	// container's sshd and enrollment credential); nil without hooks.
 	started func(context.Context)
@@ -116,6 +117,7 @@ func newPaperboatd(platform supervisor.Platform, record statedir.Install, stdout
 		stopping: map[supervisor.HostChild]bool{}, wake: make(chan struct{}, 1), serve: adminapi.Serve,
 		removeRecipe: recipeenv.Remove, trust: machineguard.Trust, applySupplied: rootupdate.ApplySupplied,
 		writeInstall: statedir.WriteInstall, runGuard: machineguard.RunInProcess, failClosed: machineguard.FailClosed,
+		notifyReady: machineguard.NotifyReady,
 	}
 }
 
@@ -786,7 +788,8 @@ func (d *paperboatd) rolledBack(err error) error {
 }
 
 // startInOrder starts what can expose or block this machine only once the machine guard protects it (main
-// b9adb6c4c1, and the old deny unit's Before=systemd-user-sessions.service): the guard's fail-closed rules, the
+// b9adb6c4c1): the guard's fail-closed rules, then READY to systemd (paperboatd.service is Type=notify and
+// Before=systemd-user-sessions.service, so no login starts before the rules: the old deny unit's guarantee), the
 // guard, then the container's sshd (which may install a package) and enrollment, the login user's state, the
 // sessions child and the host child (enrollment, pairing). A non-root paperboatd (user mode) runs no guard.
 func (d *paperboatd) startInOrder(ctx context.Context, start func(string, func(context.Context) error)) (hostDone <-chan struct{}) {
@@ -798,6 +801,9 @@ func (d *paperboatd) startInOrder(ctx context.Context, start func(string, func(c
 			fmt.Fprintln(d.stderr, "paperboatd: loading the machine guard's fail-closed rules failed:", err)
 		}
 		cancel()
+		if err := d.notifyReady(); err != nil {
+			fmt.Fprintln(d.stderr, "paperboatd: telling systemd the service started failed:", err)
+		}
 		start("machine guard", d.runMachineGuard)
 	}
 	if d.started != nil {

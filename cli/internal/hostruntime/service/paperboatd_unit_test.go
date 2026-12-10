@@ -20,10 +20,16 @@ func TestPaperboatdSystemdUnitGolden(t *testing.T) {
 	}
 	text := string(got)
 	for _, line := range []string{"User=root", "ExecStart=/usr/local/bin/pb daemon", "KillMode=process", "Restart=always", "RestartSec=2", "StartLimitIntervalSec=0",
-		"EnvironmentFile=-/etc/default/paperboatd", "UMask=0077", "LimitCORE=0:infinity"} {
+		"EnvironmentFile=-/etc/default/paperboatd", "UMask=0077", "LimitCORE=0:infinity",
+		// No login before the machine guard's rules: READY (Type=notify) comes once they are loaded.
+		"Type=notify", "Before=systemd-user-sessions.service"} {
 		if !strings.Contains(text, "\n"+line+"\n") {
 			t.Errorf("unit lacks %q", line)
 		}
+	}
+	// Ordered before logins, so it must not wait for the network (a machine booted offline would not let anyone in).
+	if strings.Contains(text, "network-online") {
+		t.Fatal("the unit waits for network-online.target and with it every login")
 	}
 	// Terminals start below paperboatd: their users run sudo, see the machine's /tmp and their own files.
 	for _, directive := range []string{"NoNewPrivileges", "PrivateTmp", "ProtectSystem", "ProtectHome"} {
@@ -52,7 +58,8 @@ func TestPaperboatdLaunchdPlistGolden(t *testing.T) {
 			t.Fatalf("plist is not well-formed XML: %v", err)
 		}
 	}
-	for _, key := range []string{"<key>KeepAlive</key>\n\t<true/>", "<key>AbandonProcessGroup</key>\n\t<true/>", "<key>UserName</key>\n\t<string>root</string>",
+	// RunAtLoad: launchd starts it at boot, before any login (launchd has no login ordering to state).
+	for _, key := range []string{"<key>RunAtLoad</key>\n\t<true/>", "<key>KeepAlive</key>\n\t<true/>", "<key>AbandonProcessGroup</key>\n\t<true/>", "<key>UserName</key>\n\t<string>root</string>",
 		"<key>Umask</key>\n\t<integer>63</integer>", "<key>SoftResourceLimits</key>\n\t<dict>\n\t\t<key>Core</key>\n\t\t<integer>0</integer>\n\t</dict>"} {
 		if !strings.Contains(string(got), key) {
 			t.Errorf("plist lacks %q", key)

@@ -275,7 +275,7 @@ func applyProtection(ctx context.Context, cfg Config, leases []*guardedLease) er
 	return wfp.Apply(values, cfg.LoopbackCIDR, protectedLoopbackCIDRs()...)
 }
 
-func notifyReady() error    { return nil }
+func NotifyReady() error    { return nil }
 func retirePlatform(Config) {}
 
 // closeAfterRules is false: WFP permits by program path and SYSTEM, not by a socket owner.
