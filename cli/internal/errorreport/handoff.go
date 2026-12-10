@@ -154,6 +154,12 @@ func (r *Reporter) FlushHandingOff(ctx context.Context, handOff func(context.Con
 		return
 	}
 	r.flushHolding(ctx)
+	if r.disabled.Load() { // telemetry went off while these were held: do not hand them to the daemon
+		if held := r.hold.take(true); len(held) > 0 {
+			r.hold.sending.Done()
+		}
+		return
+	}
 	if held := r.hold.take(true); len(held) > 0 {
 		r.handOffOrSend(ctx, held, handOff)
 	}

@@ -205,3 +205,67 @@ func TestUnreadableConfigKeepsTheLastAppliedChoice(t *testing.T) {
 		t.Fatal("a broken config file turned telemetry back on")
 	}
 }
+
+// The off gate sits below the exit hold, so what the hold sends later (its timed release, an exit without a daemon)
+// and what the daemon forwards for CLI processes (forwardLoop) are refused while telemetry is off.
+func TestOffGateAlsoRefusesWhatTheHoldAndForwardingSend(t *testing.T) {
+	set := choiceEnv(t)
+	exporter := newExporter(t, 0, nil)
+	reporter := productionReporter(exporter)
+	defer reporter.Flush(context.Background())
+	post := func() error {
+		request, err := http.NewRequest(http.MethodPost, exporter.URL, strings.NewReader("x"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := (&http.Client{Transport: reporter.hold}).Do(request)
+		if err == nil {
+			response.Body.Close()
+		}
+		return err
+	}
+	send := func() {
+		reporter.hold.sending.Add(1)
+		reporter.hold.send(context.Background(), []heldRequest{{url: exporter.URL, header: http.Header{}, body: []byte("x")}})
+	}
+	set("off")
+	reporter.ApplyChoice()
+	if err := post(); err == nil {
+		t.Fatal("a request through the hold's transport reached the network while off")
+	}
+	send()
+	if got := exporter.received(); len(got) != 0 {
+		t.Fatalf("%d held requests were sent while off", len(got))
+	}
+	set("on")
+	reporter.ApplyChoice()
+	if err := post(); err != nil {
+		t.Fatal(err)
+	}
+	send()
+	if got := exporter.received(); len(got) != 2 {
+		t.Fatalf("on again sent %d requests, want 2", len(got))
+	}
+}
+
+// A CLI process that held reports while telemetry was on does not hand them to the daemon, nor send them, once it is
+// off at exit.
+func TestExitDoesNotHandOverReportsHeldBeforeTelemetryWentOff(t *testing.T) {
+	set := choiceEnv(t)
+	exporter := newExporter(t, 0, nil)
+	reporter := processReporter(exporter)
+	processReports(reporter)
+	set("off")
+	reporter.ApplyChoice()
+	handedOver := false
+	reporter.FlushHandingOff(context.Background(), func(context.Context, [][]byte) error {
+		handedOver = true
+		return nil
+	})
+	if handedOver {
+		t.Fatal("held reports were handed to the daemon while telemetry was off")
+	}
+	if got := exporter.received(); len(got) != 0 {
+		t.Fatalf("%d envelopes were posted while off", len(got))
+	}
+}
