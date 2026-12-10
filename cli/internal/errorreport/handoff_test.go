@@ -277,13 +277,18 @@ func TestAcceptHandoffIsBounded(t *testing.T) {
 	if len(good[0])*(handoffQueue+handoffWorkers+1) > handoffQueueBytes {
 		t.Fatalf("a %d byte envelope would hit the byte cap before the %d slots", len(good[0]), handoffQueue)
 	}
+	// The real budgets stay: 600 envelopes a minute and 8 MiB hold every accept below, so only the queue refuses.
 	daemon := productionReporter(stuck)
-	unlimitedRate(daemon) // the per-minute budgets are TestAcceptHandoffRateCountsEnvelopesAndBytes's
 	accepted := 0
 	for ; accepted < 3*handoffQueue; accepted++ {
 		if daemon.AcceptHandoff(good) != nil {
 			break
 		}
+	}
+	// The refusal by the queue, after the rate check passed, charged nothing.
+	if daemon.handoffEnvelopes != accepted || daemon.handoffBytes != accepted*len(good[0]) {
+		t.Fatalf("charged %d envelopes and %d bytes for %d accepted: a queue refusal was charged",
+			daemon.handoffEnvelopes, daemon.handoffBytes, accepted)
 	}
 	// The workers each hold one envelope off the queue while the backend is stuck.
 	if accepted < handoffQueue || accepted > handoffQueue+handoffWorkers {
@@ -311,6 +316,8 @@ func TestAcceptHandoffRateCountsEnvelopesAndBytes(t *testing.T) {
 		t.Fatalf("a %d byte batch would hit the byte budget before the envelope budget", size)
 	}
 	daemon := productionReporter(fast)
+	// Each step re-pins the window to now, so a slow host cannot let a real minute pass between the steps.
+	pin := func() { daemon.handoffWindow = time.Now() }
 	drained := func() {
 		deadline := time.Now().Add(10 * time.Second)
 		for daemon.forward.bytes.Load() != 0 && time.Now().Before(deadline) {
@@ -318,11 +325,13 @@ func TestAcceptHandoffRateCountsEnvelopesAndBytes(t *testing.T) {
 		}
 	}
 	for i := 0; i < fits; i++ {
+		pin()
 		if err := daemon.AcceptHandoff(batch); err != nil {
 			t.Fatalf("hand-off %d of %d within the envelope budget was refused: %v", i+1, fits, err)
 		}
 		drained() // the queue bounds are not what this test is about
 	}
+	pin()
 	if err := daemon.AcceptHandoff(batch); !errors.Is(err, ErrHandoffRefused) {
 		t.Fatalf("hand-off %d, past %d envelopes a minute, was accepted: %v", fits+1, handoffEnvelopesPerMinute, err)
 	}
@@ -332,6 +341,7 @@ func TestAcceptHandoffRateCountsEnvelopesAndBytes(t *testing.T) {
 	}
 
 	// The bytes budget refuses on its own, while the envelope budget would still let the batch through.
+	pin()
 	daemon.handoffEnvelopes, daemon.handoffBytes = 0, handoffBytesPerMinute-size+1
 	if err := daemon.AcceptHandoff(batch); !errors.Is(err, ErrHandoffRefused) {
 		t.Fatalf("a batch past the bytes budget was accepted: %v", err)
@@ -339,6 +349,7 @@ func TestAcceptHandoffRateCountsEnvelopesAndBytes(t *testing.T) {
 	if daemon.handoffEnvelopes != 0 || daemon.handoffBytes != handoffBytesPerMinute-size+1 {
 		t.Fatalf("a refusal by bytes charged %d envelopes, %d bytes", daemon.handoffEnvelopes, daemon.handoffBytes)
 	}
+	pin()
 	daemon.handoffBytes = handoffBytesPerMinute - size
 	if err := daemon.AcceptHandoff(batch); err != nil {
 		t.Fatalf("a batch that fits the bytes budget exactly was refused: %v", err)
