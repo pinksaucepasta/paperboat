@@ -45,15 +45,8 @@ func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHo
 	if err := errors.Join(hostdproto.ClearGoodbye(goodbyePath), os.Setenv(hostruntime.GoodbyeFileEnv, goodbyePath)); err != nil {
 		return err
 	}
-	// A fresh environment need not carry ComSpec: pin the native shell the production host validates.
-	if os.Getenv("PAPERBOAT_SHELL") == "" {
-		system, err := windows.GetSystemDirectory()
-		if err != nil {
-			return err
-		}
-		if err := os.Setenv("PAPERBOAT_SHELL", filepath.Join(system, "cmd.exe")); err != nil {
-			return err
-		}
+	if err := pinWindowsHostdShell(); err != nil {
+		return err
 	}
 	host, err := hostruntime.NewProductionOwner(ctx, buildinfo.Version, os.Getenv)
 	if err != nil {
@@ -146,4 +139,17 @@ func RunHostChildHostd(ctx context.Context, output io.Writer, config HostChildHo
 			}
 		}
 	}
+}
+
+// pinWindowsHostdShell: the host child's environment (paperboatd's, service.UserChildEnvironment) need not carry
+// ComSpec and never carries a PAPERBOAT_SHELL from the user's profile, so pin the native shell the host validates.
+func pinWindowsHostdShell() error {
+	if os.Getenv("PAPERBOAT_SHELL") != "" {
+		return nil
+	}
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		return err
+	}
+	return os.Setenv("PAPERBOAT_SHELL", filepath.Join(system, "cmd.exe"))
 }
