@@ -11,6 +11,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -357,8 +358,23 @@ func installed(t *testing.T, h unixHost) (outside string) {
 	return outside
 }
 
+// Each platform's service manager gets its own commands: the enablement read (a refused uninstall restarts the unit
+// as the owner left it), the stop, and on Linux the reload after the unit file is gone.
 func TestUninstallRemovesExactlyTheOwnedPaths(t *testing.T) {
-	h, commands := testHost(t, "linux")
+	for platform, want := range map[string][]string{
+		"linux": {"systemctl is-enabled --quiet paperboatd.service", "systemctl disable paperboatd.service",
+			"systemctl stop paperboatd.service", "systemctl daemon-reload"},
+		"darwin": {"/bin/launchctl bootout system/com.pinksaucepasta.paperboatd"},
+	} {
+		t.Run(platform, func(t *testing.T) { uninstallRemovesExactlyTheOwnedPaths(t, platform, want) })
+	}
+}
+
+func uninstallRemovesExactlyTheOwnedPaths(t *testing.T, platform string, want []string) {
+	h, commands := testHost(t, platform)
+	if platform == "darwin" {
+		h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "com.pinksaucepasta.paperboatd.plist")
+	}
 	outside := installed(t, h)
 	*commands = nil
 	var sessionsStopped bool
@@ -383,9 +399,8 @@ func TestUninstallRemovesExactlyTheOwnedPaths(t *testing.T) {
 	if !sessionsStopped {
 		t.Fatal("the sessions owners were not stopped as the login user")
 	}
-	joined := strings.Join(*commands, "|")
-	if !strings.HasPrefix(joined, "systemctl disable paperboatd.service|systemctl stop paperboatd.service") || !strings.HasSuffix(joined, "systemctl daemon-reload") {
-		t.Fatalf("commands %q", *commands)
+	if !slices.Equal(*commands, want) {
+		t.Fatalf("commands %q, want %q", *commands, want)
 	}
 }
 
