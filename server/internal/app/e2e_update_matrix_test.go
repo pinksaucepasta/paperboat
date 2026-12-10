@@ -282,7 +282,7 @@ func (m *mx) noop(before mxSnap) {
 		}
 		proc, cancel := m.startUpgrade(m.toFile)
 		defer cancel()
-		err = m.finishUpgrade(proc, m.toFile)
+		err := m.finishUpgrade(proc, m.toFile)
 		switch out := proc.out.String(); {
 		case m.path == "P2" && (err == nil || !strings.Contains(out, "not newer")):
 			return fmt.Errorf("the second pb update --from was not refused as not newer (%v): %s", err, lastBytes(out, 600))
