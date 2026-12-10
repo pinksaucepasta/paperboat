@@ -159,7 +159,7 @@ func TestRestartWithoutPaperboatRestoresTheLastVerifiedPeers(t *testing.T) {
 		return api.PeerNetworkRegistrationResult{}, errors.New("dial tcp: connection refused")
 	}}
 	restarted := restart()
-	if err := restarted.RegisterOrRestore(t.Context(), unreachable, false); err != nil {
+	if err := restarted.RestoreOrRegister(t.Context(), unreachable); err != nil {
 		t.Fatal("restart without Paperboat lost the verified configuration:", err)
 	}
 	if _, err := restarted.Peer("machine_test"); err != nil {
@@ -181,19 +181,36 @@ func TestRestartWithoutPaperboatRestoresTheLastVerifiedPeers(t *testing.T) {
 	if err := restart().Restore(t.Context()); !errors.Is(err, ErrAuthority) {
 		t.Fatalf("an altered persisted configuration = %v, want refused", err)
 	}
-	refused := networkAPIFunc{register: func(context.Context, api.PeerNetworkRegistration) (api.PeerNetworkRegistrationResult, error) {
+	// A restart resumes the verified configuration without asking Paperboat; the renewal that follows at once (Run) is
+	// refused, which drops the authority and the cache, so no later restart restores the refused peers.
+	if err := a.options.Store.SavePeerNetworkConfiguration(a.options.Issuer, cfg.Self.AccountID, cfg.Self.EndpointID, path); err != nil {
+		t.Fatal(err)
+	}
+	refused := networkAPIFunc{configuration: func(context.Context, string) (string, error) {
+		return "", &api.APIError{Status: 403, Code: "machine_revoked"}
+	}, register: func(context.Context, api.PeerNetworkRegistration) (api.PeerNetworkRegistrationResult, error) {
 		return api.PeerNetworkRegistrationResult{}, &api.APIError{Status: 403, Code: "machine_revoked"}
 	}}
-	if err := restart().RegisterOrRestore(t.Context(), refused, false); err == nil {
-		t.Fatal("a machine Paperboat refused restored its old peers")
+	revoked := restart()
+	if err := revoked.RestoreOrRegister(t.Context(), refused); err != nil {
+		t.Fatal("restart did not resume the verified configuration:", err)
+	}
+	if err := revoked.Refresh(t.Context(), refused); err == nil {
+		t.Fatal("a refused renewal succeeded")
+	}
+	if _, err := revoked.Peer("machine_test"); err == nil {
+		t.Fatal("a machine Paperboat refused kept its restored peers")
+	}
+	if err := restart().RestoreOrRegister(t.Context(), refused); err == nil {
+		t.Fatal("a machine Paperboat refused restored its old peers after another restart")
 	}
 
 }
 
 // A control plane that blackholes the request (no refusal, no answer) held the first command after a restart for the
-// whole request timeout (10 s, then the open limit failed it); with a verified configuration on disk the restart waits
-// registerBeforeRestore and restores.
-func TestRestartAgainstABlackholedPaperboatRestoresWithinTheRegisterBudget(t *testing.T) {
+// whole request timeout (10 s, then the open limit failed it), later for a 2 s grace; with a verified configuration on
+// disk the restart now resumes it without asking (P-15 finding 1).
+func TestRestartAgainstABlackholedPaperboatRestoresWithoutWaitingForIt(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	cfg.Self.Role, cfg.Self.MachineID, cfg.Self.MachineGeneration = "machine", cfg.Self.EndpointID, 1
 	a.options.Self = cfg.Self
@@ -210,13 +227,16 @@ func TestRestartAgainstABlackholedPaperboatRestoresWithinTheRegisterBudget(t *te
 	blackholed := networkAPIFunc{register: func(ctx context.Context, _ api.PeerNetworkRegistration) (api.PeerNetworkRegistrationResult, error) {
 		<-ctx.Done()
 		return api.PeerNetworkRegistrationResult{}, ctx.Err()
+	}, configuration: func(ctx context.Context, _ string) (string, error) {
+		<-ctx.Done()
+		return "", ctx.Err()
 	}}
 	started := time.Now()
-	if err := next.RegisterOrRestore(t.Context(), blackholed, false); err != nil {
+	if err := next.RestoreOrRegister(t.Context(), blackholed); err != nil {
 		t.Fatal("restart against a blackholed Paperboat lost the verified configuration:", err)
 	}
-	if waited := time.Since(started); waited > registerBeforeRestore+2*time.Second {
-		t.Fatalf("restore took %v; want about %v", waited, registerBeforeRestore)
+	if waited := time.Since(started); waited > 500*time.Millisecond {
+		t.Fatalf("restore took %v; want no wait for Paperboat", waited)
 	}
 	if _, err := next.Peer("machine_test"); err != nil {
 		t.Fatal("restart against a blackholed Paperboat dropped the peer:", err)

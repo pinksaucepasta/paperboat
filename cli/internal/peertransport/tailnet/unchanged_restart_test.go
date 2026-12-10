@@ -46,11 +46,17 @@ func TestRestartNeverClaimsAnUnloadedBase(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = restarted.Close() })
 	_ = a.Close()
-	if err := restarted.RegisterOrRestore(t.Context(), answer, false); err != nil {
+	if err := restarted.RestoreOrRegister(t.Context(), answer); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := restarted.Peer("machine_test"); err != nil {
 		t.Fatal("the restarted authority has no configuration:", err)
+	}
+	if err := restarted.Refresh(t.Context(), answer); err != nil { // Run's first renewal on the restored base
+		t.Fatal(err)
+	}
+	if _, err := restarted.Peer("machine_test"); err != nil {
+		t.Fatal("the restarted authority lost its configuration on its first renewal:", err)
 	}
 }
 

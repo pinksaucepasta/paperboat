@@ -47,9 +47,8 @@ type cliNativeNetworkAPI struct {
 
 // client is the account client for one peer-network request, bounded by the request's ctx. The saved token is used
 // while still valid (StoredCredential); otherwise the shared Credential call is joined until ctx ends. A refresh that
-// cannot reach Paperboat held the runtime build for its full 30 s, so RegisterOrRestore never reached its 2 s
-// restore of the verified configuration and the first offline open after a restart in an outage failed at its 10 s
-// limit (P-23, review of the dial fix).
+// cannot reach Paperboat held the runtime build for its full 30 s, and the first offline open after a restart in an
+// outage failed at its 10 s limit (P-23, review of the dial fix).
 func (c cliNativeNetworkAPI) client(ctx context.Context) (*api.Client, error) {
 	if stored, ok := c.auth.(storedCredentialSource); ok {
 		credential, err := stored.StoredCredential()
@@ -843,8 +842,8 @@ func newCLINativeAuthority(ctx context.Context, issuer string, store config.Prof
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	// No key set fetch here: a restart while Paperboat is unreachable restores the last verified configuration
-	// (RegisterOrRestore), and the first answer fetches the keys it names (knowSigningKeys).
+	// No key set fetch here: a restart restores the last verified configuration (RestoreOrRegister), and the first
+	// answer fetches the keys it names (knowSigningKeys).
 	leaf, err := issueCLILeaf(identity)
 	if err != nil {
 		return nil, nil, nil, err
@@ -867,8 +866,12 @@ func newCLINativeAuthority(ctx context.Context, issuer string, store config.Prof
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	// Restore first, as the host does: the first command after a restart dials from the configuration verified here,
+	// and Run renews it at once in the background (P-15 finding 1; Tailscale dials from its cached netmap). A
+	// refusal there drops the authority and its cache (rejectRefusedAuthority), and every host enforces revocation
+	// from its own configuration. Without a cache (or with one that no longer matches this identity) it registers.
 	register, cancelRegister := context.WithTimeout(ctx, 15*time.Second)
-	err = authority.RegisterOrRestore(register, networkAPI, false)
+	err = authority.RestoreOrRegister(register, networkAPI)
 	cancelRegister()
 	if err != nil {
 		_ = authority.Close()
