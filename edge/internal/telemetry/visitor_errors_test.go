@@ -14,6 +14,7 @@ func TestVisitorErrorLabelsBounded(t *testing.T) {
 		{502, "origin_refused", "5xx", "origin_refused", true},
 		{503, "route_unavailable", "5xx", "route_unavailable", true}, // #151
 		{503, "host_offline", "5xx", "host_offline", true},
+		{503, "activation_cooldown", "5xx", "activation_cooldown", true},
 		{503, "203.0.113.7", "5xx", "other", true},
 		{500, "", "5xx", "none", true},
 		{404, "", "", "", false},

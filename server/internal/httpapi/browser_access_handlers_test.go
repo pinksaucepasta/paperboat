@@ -58,6 +58,8 @@ func TestBrowserAccessClassificationPreservesMixedOperationalFailure(t *testing.
 		{"browser access capacity", browseraccess.ErrCapacity, 429, "browser_access_busy"},
 		{"activation timeout", &lazyaccess.ActivationError{Code: "activation_timeout"}, 504, "activation_timeout"},
 		{"host offline", &lazyaccess.ActivationError{Code: "host_offline"}, 409, "host_offline"}, // #151: a state, not a 5xx
+		{"activation cooldown", &lazyaccess.ActivationError{Code: "activation_cooldown"}, 429, "activation_cooldown"},
+		{"origin unavailable", &lazyaccess.ActivationError{Code: "origin_unavailable"}, 409, "origin_unavailable"},
 	} {
 		tests = append(tests, struct {
 			name   string
@@ -89,6 +91,9 @@ func TestBrowserAccessClassificationPreservesMixedOperationalFailure(t *testing.
 			}
 			if strings.Contains(response.Body.String()+logs.String(), privateCanary) {
 				t.Fatal("private error text reached the response or logs")
+			}
+			if test.code == "activation_cooldown" && response.Header().Get("Retry-After") != "2" {
+				t.Fatalf("cooldown Retry-After=%q, want the 2 s cooldown", response.Header().Get("Retry-After"))
 			}
 			if test.code == "authorization_unavailable" {
 				var event map[string]any

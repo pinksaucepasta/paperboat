@@ -110,7 +110,7 @@ func MetricDescriptors() []sharedmetrics.Descriptor {
 // NewMetrics returns the metric store for this binary's descriptors.
 func NewMetrics() *sharedmetrics.Metrics { return sharedmetrics.New(fixedMetricDescriptors, 0) }
 
-var visitorErrorCodes = []string{"acme_behind_tunnel", "bandwidth_quota_exhausted", "carrier_stream_limit", "edge_rate_limited", "free_plan_rate_limited", "host_offline", "ip_restricted", "none", "origin_certificate_changed", "origin_redirect_loop", "origin_refused", "origin_timeout", "origin_tls", "origin_unreachable", "other", "preview_owner_offline", "preview_reconnecting", "preview_starting", "publication_blocked", "request_body_timeout", "request_body_too_large", "request_headers_too_large", "route_unavailable", "upstream_unavailable"}
+var visitorErrorCodes = []string{"acme_behind_tunnel", "activation_cooldown", "bandwidth_quota_exhausted", "carrier_stream_limit", "edge_rate_limited", "free_plan_rate_limited", "host_offline", "ip_restricted", "none", "origin_certificate_changed", "origin_redirect_loop", "origin_refused", "origin_timeout", "origin_tls", "origin_unreachable", "other", "preview_owner_offline", "preview_reconnecting", "preview_starting", "publication_blocked", "request_body_timeout", "request_body_too_large", "request_headers_too_large", "route_unavailable", "upstream_unavailable"}
 
 // VisitorErrorCodes returns the bounded X-Paperboat-Error label values of MetricVisitorErrors.
 func VisitorErrorCodes() []string { return append([]string(nil), visitorErrorCodes...) }

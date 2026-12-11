@@ -350,6 +350,7 @@ func lazyActivationError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, control.ErrLazyForwardingFailed):
 		writeErrorPage(w, http.StatusServiceUnavailable, "The preview did not receive this request. Reload the page to send it again.")
 	case errors.Is(err, control.ErrLazyCooldown):
+		w.Header().Set("X-Paperboat-Error", "activation_cooldown")
 		w.Header().Set("Retry-After", "2")
 		writeErrorPage(w, http.StatusServiceUnavailable, "This preview did not start. Wait two seconds and reload the page.")
 	case errors.Is(err, control.ErrLazyHostOffline):
@@ -359,7 +360,9 @@ func lazyActivationError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, control.ErrBrowserRouteUnavailable):
 		browserError(w, r, err)
 	case errors.Is(err, control.ErrLazyOriginUnavailable):
-		writeErrorPage(w, http.StatusServiceUnavailable, upstreamUnavailableMessage)
+		// The same page as a forwarded request whose app does not answer (502, as cloudflared and zrok answer it).
+		w.Header().Set("X-Paperboat-Error", "upstream_unavailable")
+		writeErrorPage(w, http.StatusBadGateway, upstreamUnavailableMessage)
 	case errors.Is(err, control.ErrLazyActivationTimeout), errors.Is(err, context.DeadlineExceeded):
 		writeErrorPage(w, http.StatusGatewayTimeout, "This preview took too long to start. Reload the page to try again.")
 	default:

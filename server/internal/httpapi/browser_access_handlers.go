@@ -34,6 +34,9 @@ func browserAccessError(w http.ResponseWriter, r *http.Request, err error) {
 	activationStatus, activationCode, activation := browserActivationResponse(err)
 	switch {
 	case activation:
+		if activationCode == "activation_cooldown" {
+			w.Header().Set("Retry-After", "2")
+		}
 		writeError(w, r, activationStatus, activationCode, "Private service activation did not complete. No application request was forwarded; retry after checking host and service readiness.", err)
 	case expectedHTTPErrorOnly(err, lazyaccess.ErrCapacity):
 		w.Header().Set("Retry-After", "1")
@@ -93,7 +96,12 @@ func browserActivationResponse(err error) (httpStatus int, code string, expected
 				allowed = []error{previewtunnelstore.ErrOwnerNotFound}
 			case "owner_replaced":
 				allowed = []error{previewv1.ErrOwnerDenied}
-			case "activation_cooldown", "origin_unavailable":
+			case "activation_cooldown":
+				// A failed start cools down for 2 s (lazy_activations.cooldown_until): a rate limit, not a fault.
+				httpStatus = http.StatusTooManyRequests
+			case "origin_unavailable":
+				// The user's app is not answering: a state of their origin, not a server fault.
+				httpStatus = http.StatusConflict
 			case "forwarding_failed":
 				return httpStatus, code, true
 			default:

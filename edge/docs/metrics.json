@@ -643,6 +643,7 @@
       "labels": {
         "code": [
           "acme_behind_tunnel",
+          "activation_cooldown",
           "bandwidth_quota_exhausted",
           "carrier_stream_limit",
           "edge_rate_limited",
