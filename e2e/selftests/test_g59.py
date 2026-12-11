@@ -103,7 +103,7 @@ class StageAndTeardown(unittest.TestCase):
 
             (rig / 'rig.sh').unlink()
             with mock.patch.object(g59, 'RIG_DIR', rig):
-                with self.assertRaisesRegex(V.SetupError, 'batch/l10-tls-inspect-rig'):
+                with self.assertRaisesRegex(V.SetupError, 'tools/tls-inspect/'):
                     g59.stage_rig(fake)
 
 
