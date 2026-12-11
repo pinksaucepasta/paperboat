@@ -244,7 +244,7 @@ func CreateBundle(ctx context.Context, config BundleConfig) (Bundle, error) {
 }
 
 type boundedBundleBuffer struct {
-	bytes.Buffer
+	buf bytes.Buffer // not embedded: its ReadFrom (io.Copy, os/exec) would bypass Write's bound
 	err error
 }
 
@@ -252,12 +252,15 @@ func (b *boundedBundleBuffer) Write(value []byte) (int, error) {
 	if b.err != nil {
 		return 0, b.err
 	}
-	if len(value) > MaximumBundleBytes-b.Len() {
+	if len(value) > MaximumBundleBytes-b.buf.Len() {
 		b.err = ErrInvalid
 		return 0, b.err
 	}
-	return b.Buffer.Write(value)
+	return b.buf.Write(value)
 }
+
+func (b *boundedBundleBuffer) Bytes() []byte { return b.buf.Bytes() }
+func (b *boundedBundleBuffer) Len() int      { return b.buf.Len() }
 
 func marshalEvents(events []Event) ([]byte, error) {
 	var result bytes.Buffer

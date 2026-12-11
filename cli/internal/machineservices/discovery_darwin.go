@@ -308,15 +308,18 @@ func parseNetstat(data []byte, processes map[int]processInfo, ownerUID uint64) [
 }
 
 type boundedBuffer struct {
-	bytes.Buffer
+	buf   bytes.Buffer // not embedded: its ReadFrom (io.Copy, os/exec) would bypass Write's bound
 	err   error
 	limit int
 }
 
 func (b *boundedBuffer) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > b.limit {
+	if b.buf.Len()+len(p) > b.limit {
 		b.err = ErrSnapshotTooLarge
 		return 0, b.err
 	}
-	return b.Buffer.Write(p)
+	return b.buf.Write(p)
 }
+
+func (b *boundedBuffer) Bytes() []byte { return b.buf.Bytes() }
+func (b *boundedBuffer) Len() int      { return b.buf.Len() }

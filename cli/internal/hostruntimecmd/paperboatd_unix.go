@@ -455,18 +455,20 @@ func (p *unixPlatform) RunUserDir(ctx context.Context, record statedir.Install, 
 }
 
 type limitedBuffer struct {
-	bytes.Buffer
+	buf   bytes.Buffer // not embedded: its ReadFrom (io.Copy, os/exec) would bypass Write's bound
 	limit int
 	over  bool
 }
 
 func (b *limitedBuffer) Write(data []byte) (int, error) {
-	if b.Len()+len(data) > b.limit {
+	if b.buf.Len()+len(data) > b.limit {
 		b.over = true
 		return len(data), nil
 	}
-	return b.Buffer.Write(data)
+	return b.buf.Write(data)
 }
+
+func (b *limitedBuffer) Bytes() []byte { return b.buf.Bytes() }
 
 // ParkUserDir moves RunDir()/user and user/ out of every login user's reach (set-user): the old account's files,
 // and any socket it still listens on, end up in a root-only directory, and nothing inside them is opened.

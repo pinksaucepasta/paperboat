@@ -63,20 +63,22 @@ func Collect(name string) (Profile, error) {
 
 // cappedBuffer keeps the first limit bytes and accepts the rest, so a large profile is truncated and not an error.
 type cappedBuffer struct {
-	bytes.Buffer
+	buf       bytes.Buffer // not embedded: its ReadFrom (io.Copy, os/exec) would bypass Write's bound
 	limit     int
 	truncated bool
 }
 
 func (b *cappedBuffer) Write(value []byte) (int, error) {
-	if room := b.limit - b.Len(); len(value) > room {
+	if room := b.limit - b.buf.Len(); len(value) > room {
 		b.truncated = true
-		b.Buffer.Write(value[:max(room, 0)])
+		b.buf.Write(value[:max(room, 0)])
 	} else {
-		b.Buffer.Write(value)
+		b.buf.Write(value)
 	}
 	return len(value), nil
 }
+
+func (b *cappedBuffer) Bytes() []byte { return b.buf.Bytes() }
 
 var (
 	goroutineLine = regexp.MustCompile(`^(goroutine \d+)(?: gp=\S+ m=\S+(?: mp=\S+)?)? (\[[A-Za-z0-9 ,.()/_*+-]{1,96}\])`)

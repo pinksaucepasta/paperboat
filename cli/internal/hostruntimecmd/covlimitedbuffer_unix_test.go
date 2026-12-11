@@ -14,8 +14,8 @@ import (
 )
 
 // os/exec copies a child's stdout with io.Copy, which uses a destination's ReadFrom when it has one.
-// limitedBuffer embeds bytes.Buffer, so its promoted ReadFrom bypasses the 64 KiB limit in Write:
-// RunUserDir must still refuse output over userDirOutputLimit.
+// limitedBuffer must not expose bytes.Buffer's ReadFrom, which would bypass the 64 KiB limit in Write:
+// RunUserDir must refuse output over userDirOutputLimit.
 func TestCovLimitedBufferRunUserDirRefusesOverLimitOutput(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "pb")

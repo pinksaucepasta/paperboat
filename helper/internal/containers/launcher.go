@@ -342,20 +342,23 @@ func dockerWithDeadline(ctx context.Context, args ...string) ([]byte, error) {
 }
 
 type cappedOutput struct {
-	bytes.Buffer
+	buf      bytes.Buffer // not embedded: its ReadFrom (io.Copy, os/exec) would bypass Write's bound
 	overflow bool
 }
 
 func (b *cappedOutput) Write(p []byte) (int, error) {
 	n := len(p)
-	remaining := (1 << 20) - b.Len()
+	remaining := (1 << 20) - b.buf.Len()
 	if len(p) > remaining {
 		b.overflow = true
 		p = p[:remaining]
 	}
-	_, err := b.Buffer.Write(p)
+	_, err := b.buf.Write(p)
 	return n, err
 }
+
+func (b *cappedOutput) Bytes() []byte { return b.buf.Bytes() }
+func (b *cappedOutput) Len() int      { return b.buf.Len() }
 
 // readinessBaseline is the process epoch a container must differ from to count as ready. A fresh
 // start must show a new epoch. An adopted container, and a replacement that took over by handover,
