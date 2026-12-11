@@ -101,7 +101,7 @@ def leftovers(dev):
                   "if (Get-Service -Name Paperboat* -ErrorAction SilentlyContinue) { 'service' }")
         return dev.sh(script).text.split()
     script = ('for p in "/usr/local/bin/pb" "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/Library/Application Support/Paperboat" '
-              '/usr/local/libexec/paperboat /Library/Paperboat; do [ -e "$p" ] && echo "$p"; done; '
+              '"/Library/Application Support/Paperboat"; do [ -e "$p" ] && echo "$p"; done; '
               'ls /etc/systemd/system 2>/dev/null | grep -i paperboat; ls /Library/LaunchDaemons 2>/dev/null | grep -i paperboat; true')
     return [x for x in dev.sh(script).text.splitlines() if x]
 

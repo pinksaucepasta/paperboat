@@ -120,8 +120,8 @@ true
         }, timeout=480)
 
     LEFTOVERS = r'''
-for p in "$HOME/.local/bin/pb" /usr/local/bin/pb /opt/homebrew/bin/pb; do { [ -e "$p" ] || [ -L "$p" ]; } && echo "binary $p"; done
-for d in "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" /Library/PrivilegedHelperTools/Paperboat /Library/PrivilegedHelperTools/io.paperboat.machineguard /Library/PrivilegedHelperTools/com.pinksaucepasta.paperboat* /var/lib/paperboat "$HOME/.config/paperboat" /etc/paperboat; do
+for p in /usr/local/bin/pb "/Library/Application Support/Paperboat/bin/pb"; do { [ -e "$p" ] || [ -L "$p" ]; } && echo "binary $p"; done
+for d in "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" "$HOME/.config/paperboat" /etc/paperboat /var/run/paperboat; do
   sudo -n test -e "$d" && echo "state $d"; done
 for f in /etc/bashrc /etc/zshenv; do sudo -n grep -qi "paperboat-env-hook" "$f" 2>/dev/null && echo "state $f (recipe ENV hook)"; done
 for f in "$HOME"/Library/LaunchAgents/*paperboat* /Library/LaunchAgents/*paperboat* /Library/LaunchDaemons/*paperboat*; do [ -e "$f" ] && echo "unit $f"; done
@@ -142,8 +142,8 @@ uid=$(id -u)
 for f in "$HOME"/Library/LaunchAgents/*paperboat* /Library/LaunchAgents/*paperboat*; do [ -e "$f" ] && { launchctl bootout "gui/$uid" "$f"; sudo -n rm -f "$f"; }; done
 for f in /Library/LaunchDaemons/*paperboat*; do [ -e "$f" ] && { sudo -n launchctl bootout system "$f"; sudo -n rm -f "$f"; }; done
 sudo -n pkill -x pb; sudo -n pkill '^paperboat'
-rm -f "$HOME/.local/bin/pb"; sudo -n rm -f /usr/local/bin/pb /opt/homebrew/bin/pb
-sudo -n rm -rf "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" /Library/PrivilegedHelperTools/Paperboat /Library/PrivilegedHelperTools/io.paperboat.machineguard /Library/PrivilegedHelperTools/com.pinksaucepasta.paperboat* /var/lib/paperboat "$HOME/.config/paperboat" /etc/paperboat
+sudo -n rm -f /usr/local/bin/pb
+sudo -n rm -rf "$HOME/Library/Application Support/Paperboat" "/Library/Application Support/Paperboat" "$HOME/.config/paperboat" /etc/paperboat /var/run/paperboat
 rm -f "$HOME"/.pb-e2e-token-* /tmp/pb-new-*
 true
 '''

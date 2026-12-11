@@ -127,9 +127,8 @@ def systemd_service_count(command):
 
 def linux_os_inventory(account, home, add):
     uid = account.pw_uid
-    paths = ['/usr/local/bin/pb', '/usr/local/libexec/paperboat', '/var/lib/paperboat',
-             '/var/lib/paperboat-installer', '/var/lib/paperboat-machineguard',
-             '/usr/local/libexec/paperboat-machineguard']
+    paths = ['/usr/local/bin/pb', '/var/lib/paperboat',
+             '/var/lib/paperboat-machineguard']
     patterns = ['/etc/systemd/system/*paperboat*',
                 '/etc/systemd/system/*/*paperboat*', '/run/paperboat*',
                 '/var/lib/paperboat-*', '/var/cache/paperboat*',
@@ -187,9 +186,8 @@ def darwin_pf_rule_count():
 
 
 def darwin_os_inventory(account, home, add):
-    paths = ['/usr/local/bin/pb', '/Library/PrivilegedHelperTools/Paperboat',
-             '/Library/Application Support/Paperboat',
-             '/Library/PrivilegedHelperTools/io.paperboat.machineguard']
+    paths = ['/usr/local/bin/pb', '/Library/Application Support/Paperboat/bin/pb',
+             '/Library/Application Support/Paperboat']
     patterns = ['/Library/LaunchDaemons/*paperboat*',
                 '/private/var/log/com.pinksaucepasta.paperboat*',
                 '/var/run/paperboat*']

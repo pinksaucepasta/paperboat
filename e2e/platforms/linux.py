@@ -282,8 +282,8 @@ done
 
     # Host processes only: pb inside containers on the same runner is not an install on this host.
     LEFTOVERS = r'''
-for p in /usr/local/bin/pb /usr/bin/pb "$HOME/.local/bin/pb"; do { [ -e "$p" ] || [ -L "$p" ]; } && echo "binary $p"; done
-for d in "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" /var/lib/paperboat /var/lib/paperboat-installer /var/lib/paperboat-machineguard /etc/paperboat /usr/lib/paperboat /usr/local/lib/paperboat /usr/local/libexec/paperboat /usr/local/libexec/paperboat-machineguard /opt/paperboat /etc/profile.d/paperboat-env.sh /etc/systemd/system.conf.d/paperboat-env.conf /etc/fish/conf.d/paperboat-env.fish; do
+for p in /usr/local/bin/pb; do { [ -e "$p" ] || [ -L "$p" ]; } && echo "binary $p"; done
+for d in "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" /var/lib/paperboat /var/lib/paperboat-machineguard /etc/paperboat /run/paperboat /run/paperboat-machineguard /etc/profile.d/paperboat-env.sh /etc/systemd/system.conf.d/paperboat-env.conf /etc/fish/conf.d/paperboat-env.fish; do
   sudo -n test -e "$d" && echo "state $d"; done
 # the recipe ENV hook also edits shared files; a line or block of it left there is a leftover
 for f in /etc/environment /etc/bash.bashrc /etc/bashrc /etc/zshenv /etc/zsh/zshenv; do sudo -n grep -qiE "paperboat-env-hook|paperboat recipe ENV" "$f" 2>/dev/null && echo "state $f (recipe ENV hook)"; done
@@ -309,8 +309,8 @@ true
 for u in $(sudo -n systemctl list-unit-files 'paperboat*' --no-legend 2>/dev/null | awk '{print $1}'); do sudo -n systemctl disable --now "$u"; done
 rm -f "$HOME"/.config/systemd/user/paperboat*; sudo -n rm -f /etc/systemd/system/paperboat*
 sudo -n systemctl daemon-reload
-rm -f "$HOME/.local/bin/pb"; sudo -n rm -f /usr/local/bin/pb
-sudo -n rm -rf "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" /var/lib/paperboat /var/lib/paperboat-installer /var/lib/paperboat-updated /var/lib/paperboat-machineguard /etc/paperboat /usr/lib/paperboat /usr/local/lib/paperboat /usr/local/libexec/paperboat /usr/local/libexec/paperboat-machineguard /opt/paperboat
+sudo -n rm -f /usr/local/bin/pb
+sudo -n rm -rf "$HOME/.config/paperboat" "$HOME/.local/state/paperboat" "$HOME/.local/share/paperboat" /var/lib/paperboat /var/lib/paperboat-machineguard /etc/paperboat /run/paperboat /run/paperboat-machineguard
 sudo -n rm -f /etc/profile.d/paperboat-env.sh /etc/systemd/system.conf.d/paperboat-env.conf /etc/fish/conf.d/paperboat-env.fish
 rm -f "$HOME"/.pb-e2e-token-* /tmp/pb-new-*
 true

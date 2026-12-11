@@ -25,9 +25,9 @@ ADMINISTRATOR = re.compile(r'(?i)administrator|sudo')  # what `install` and `uni
 ALREADY = 'already installed'  # all a successful `install` of the second account may say
 # the system pb and its services, none of which any command of the second account may touch
 SYSTEM = {
-    'linux': 'for f in /usr/local/bin/pb /usr/local/libexec/paperboat/bin/pb /etc/systemd/system/paperboat*; do '
+    'linux': 'for f in /usr/local/bin/pb /etc/systemd/system/paperboat*; do '
              '[ -e "$f" ] && sudo -n stat -c "%n %i %s %Y" "$f"; done; true',
-    'macos': 'for f in /usr/local/bin/pb /Library/PrivilegedHelperTools/Paperboat/bin/pb /Library/LaunchDaemons/*paperboat*; do '
+    'macos': 'for f in /usr/local/bin/pb "/Library/Application Support/Paperboat/bin/pb" /Library/LaunchDaemons/*paperboat*; do '
              '[ -e "$f" ] && sudo -n stat -f "%N %i %z %m" "$f"; done; true',
     'windows': f"Get-Item -LiteralPath '{WINDOWS_PB}' | ForEach-Object {{ \"$($_.FullName) $($_.Length) $($_.LastWriteTimeUtc.Ticks)\" }}; "
                "Get-CimInstance Win32_Service -Filter \"Name like 'Paperboat%'\" | ForEach-Object "

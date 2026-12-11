@@ -27,8 +27,7 @@ REFUSING = 'refusing it for a row that needs a host no pb was ever installed on'
 
 # `sudo -n test` says "no" both for a missing file and for a sudo that fails, so sudo is proven first
 MAC_READ = r'''sudo -n true || exit 3
-for p in MARKER "$HOME/Paperboat" "$HOME/.local/bin/pb" /usr/local/bin/pb /opt/homebrew/bin/pb \
-  /Library/PrivilegedHelperTools/Paperboat \
+for p in MARKER "$HOME/Paperboat" /usr/local/bin/pb \
   "$HOME/.config/paperboat" "$HOME/Library/Application Support/Paperboat" "$HOME/Library/Caches/paperboat" \
   "$HOME/Library/Logs/Paperboat" "/Library/Application Support/Paperboat" /Library/Logs/Paperboat /var/lib/paperboat; do
   if sudo -n sh -c '[ -e "$1" ] || [ -L "$1" ]' sh "$p"; then printf 'used\t%s\n' "$p"; fi
