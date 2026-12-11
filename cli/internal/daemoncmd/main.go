@@ -110,7 +110,7 @@ func foregroundWithChild(command *cobra.Command, argv []string) int {
 	f := foregroundRecipeEnv(command)
 	f.argv = argv
 	f.service = func(ctx context.Context) int {
-		return runPaperboatd(ctx, command, true)
+		return paperboatdRun(ctx, command, true)
 	}
 	return f.run(command.Context())
 }
