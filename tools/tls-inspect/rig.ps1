@@ -1,6 +1,6 @@
 # A company network with a TLS-inspecting firewall on this Windows host: the Windows twin of rig.sh (README.md).
 #   rig.ps1 up [env|pac]   env: HTTPS_PROXY/HTTP_PROXY + WinHTTP + WinINET proxy; pac: WinINET AutoConfigURL
-#   rig.ps1 verify | status | down          (elevated)
+#   rig.ps1 verify | status | down | trust | untrust          (elevated; trust/untrust: the mitmproxy CA in/out of the OS store)
 param([Parameter(Position = 0)][string]$Action, [Parameter(Position = 1)][string]$Mode = 'env')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -121,6 +121,17 @@ function Up($mode) {
     Say "up: mode $mode, proxy $Proxy, PAC $Pac, log $Log; shell settings: . $D\env.ps1"
 }
 
+function Trust-Ca {
+    $ca = Import-Certificate -FilePath "$Conf\mitmproxy-ca-cert.cer" -CertStoreLocation Cert:\LocalMachine\Root
+    Set-Content "$D\ca.thumbprint" $ca.Thumbprint
+    Say 'trust: the mitmproxy CA is in the LocalMachine\Root store'
+}
+
+function Untrust-Ca {
+    if (Test-Path "$D\ca.thumbprint") { Remove-Item -ErrorAction SilentlyContinue "Cert:\LocalMachine\Root\$(Get-Content "$D\ca.thumbprint")" }
+    Say 'untrust: the mitmproxy CA is out of the OS store (the proxy still intercepts TLS)'
+}
+
 function Down {
     # every step runs whatever the others did: a pool host is reused, and $ErrorActionPreference = 'Stop'
     # would leave the rest (firewall, CA, proxy) behind after the first failure
@@ -239,5 +250,7 @@ switch ($Action) {
     'down' { Down }
     'verify' { Test-Rig }
     'status' { Show-Status }
+    'trust' { Trust-Ca }
+    'untrust' { Untrust-Ca }
     default { Get-Content $PSCommandPath -TotalCount 3; exit 2 }
 }

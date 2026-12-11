@@ -20,6 +20,7 @@ one (L10, design: TLS-in-TLS fallback over the edge's public 443). Linux, macOS 
                                               # a local self-signed upstream is refused, the PAC is served
     . /opt/pbrig/env.sh                       # the shell settings (Windows: . C:\pbrig\env.ps1)
     sudo tools/tls-inspect/rig.sh status      # CONNECTed hosts, TLS failures, firewall counters, proxy log tail
+    sudo tools/tls-inspect/rig.sh trust       # the mitmproxy CA back into the OS store (untrust: out of it; the proxy keeps intercepting)
     sudo tools/tls-inspect/rig.sh down        # restores proxy settings, CA, firewall; removes /opt/pbrig (C:\pbrig)
 
 `up` needs internet (it downloads mitmproxy) and refuses to run twice; `down` assumes the host had no proxy before

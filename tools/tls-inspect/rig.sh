@@ -3,7 +3,7 @@
 # verified, so a self-signed server is refused) is the only way out; its CA is trusted by the OS; the proxy is set the
 # way a company sets it; direct TCP and all UDP but DNS to the system resolver are dropped. README.md beside this file.
 #   sudo rig.sh up [env|pac]   env: HTTPS_PROXY/HTTP_PROXY + system proxy; pac: system PAC URL (Linux has no PAC: env)
-#   sudo rig.sh verify | status | down
+#   sudo rig.sh verify | status | down | trust | untrust   trust/untrust: the mitmproxy CA in/out of the OS store
 set -uo pipefail
 VERSION=12.2.1
 PORT=${PBRIG_PORT:-8899}
@@ -61,7 +61,8 @@ start_mitm() {
 trust_right() {
   case $1 in
     # do not weaken the right unless its original rule is saved: down could never put it back
-    open) security authorizationdb read com.apple.trust-settings.admin >$D/authdb.plist 2>/dev/null &&
+    open) [ -s $D/authdb.plist ] && return 0 # already open (a re-trust): the saved rule is the original, keep it
+      security authorizationdb read com.apple.trust-settings.admin >$D/authdb.plist 2>/dev/null &&
         [ -s $D/authdb.plist ] || die "step trust: could not save the trust-settings.admin rule; not weakening it"
       security authorizationdb write com.apple.trust-settings.admin allow >/dev/null 2>&1 ;;
     restore) [ -s $D/authdb.plist ] && security authorizationdb write com.apple.trust-settings.admin <$D/authdb.plist >/dev/null 2>&1 ;;
@@ -349,6 +350,10 @@ status() {
 case ${1:-} in
   up) [ "$(id -u)" = 0 ] || die "run as root"; up "${2:-env}" ;;
   down) [ "$(id -u)" = 0 ] || die "run as root"; down ;;
+  trust) [ "$(id -u)" = 0 ] || die "run as root"; [ -e $D/mode ] || die "rig is down"
+    trust_ca; say "trust: the mitmproxy CA is in the OS store" ;;
+  untrust) [ "$(id -u)" = 0 ] || die "run as root"; [ -e $D/mode ] || die "rig is down"
+    untrust_ca; say "untrust: the mitmproxy CA is out of the OS store (the proxy still intercepts TLS)" ;;
   verify) [ "$(id -u)" = 0 ] || die "run as root"; verify ;;
   status) [ "$(id -u)" = 0 ] || die "run as root"; status ;;
   *) sed -n 2,7p "$0"; exit 2 ;;
