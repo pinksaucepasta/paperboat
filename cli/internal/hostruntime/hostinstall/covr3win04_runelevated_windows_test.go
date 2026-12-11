@@ -15,21 +15,32 @@ import (
 )
 
 const (
-	covR3win04HelperModeEnv      = "COVR3WIN04_HELPER_MODE"
-	covR3win04HelperResultEnv    = "COVR3WIN04_HELPER_RESULT"
+	covR3win04HelperModeArg      = "covr3win04-helper-mode"
+	covR3win04HelperResultArg    = "covr3win04-helper-result"
 	covR3win04HelperModeRecord   = "record"
 	covR3win04HelperModeFailLong = "fail-long"
 	covR3win04HelperSentinel     = "SENTINEL_BEYOND_256"
 )
 
 // TestCovR3Win04RunUnelevatedHelper is a re-exec helper, not a standalone
-// test: without the mode env var it returns silently (the managedssh
+// test: without the mode argument it returns silently (the managedssh
 // executor-helper precedent), so it never skips and needs no skip-allowlist
 // line. Under runUnelevated it records this child's token facts to the
 // result file, or prints a >256-byte line past the truncation bound and
-// exits 1.
+// exits 1. Mode and result ride in argv after "--", never in the
+// environment: runUnelevated sets SysProcAttr.Token and no Cmd.Env
+// (home_cleanup_windows.go), so os/exec builds the child's environment
+// from the token user's profile block, dropping the parent's variables.
 func TestCovR3Win04RunUnelevatedHelper(t *testing.T) {
-	mode := os.Getenv(covR3win04HelperModeEnv)
+	var mode, resultPath string
+	for _, arg := range os.Args[1:] {
+		if value, ok := strings.CutPrefix(arg, covR3win04HelperModeArg+"="); ok {
+			mode = value
+		}
+		if value, ok := strings.CutPrefix(arg, covR3win04HelperResultArg+"="); ok {
+			resultPath = value
+		}
+	}
 	if mode == "" {
 		return
 	}
@@ -60,7 +71,7 @@ func TestCovR3Win04RunUnelevatedHelper(t *testing.T) {
 		os.Exit(3)
 	}
 	record := fmt.Sprintf("elevated=%t admin=%t sid=%s\n", token.IsElevated(), member, user.User.Sid.String())
-	if err := os.WriteFile(os.Getenv(covR3win04HelperResultEnv), []byte(record), 0o600); err != nil {
+	if err := os.WriteFile(resultPath, []byte(record), 0o600); err != nil {
 		fmt.Fprintln(os.Stdout, err)
 		os.Exit(4)
 	}
@@ -73,16 +84,22 @@ func TestCovR3Win04RunUnelevatedHelper(t *testing.T) {
 // needs the win-test-exec elevated pass to prove the drop (see the
 // elevated_tests.txt line reported with this change).
 func TestCovR3Win04RunUnelevatedRunsHelperWithoutElevation(t *testing.T) {
+	if allowed, err := checkAdministrator(); err != nil {
+		t.Fatal(err)
+	} else if !allowed {
+		t.Skip("elevated Windows runner required")
+	}
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	resultPath := filepath.Join(t.TempDir(), "token.txt")
-	t.Setenv(covR3win04HelperModeEnv, covR3win04HelperModeRecord)
-	t.Setenv(covR3win04HelperResultEnv, resultPath)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err := runUnelevated(ctx, executable, "-test.run=^TestCovR3Win04RunUnelevatedHelper$"); err != nil {
+	if err := runUnelevated(ctx, executable,
+		"-test.run=^TestCovR3Win04RunUnelevatedHelper$", "--",
+		covR3win04HelperModeArg+"="+covR3win04HelperModeRecord,
+		covR3win04HelperResultArg+"="+resultPath); err != nil {
 		t.Fatalf("runUnelevated helper: %v", err)
 	}
 	data, err := os.ReadFile(resultPath)
@@ -102,14 +119,20 @@ func TestCovR3Win04RunUnelevatedRunsHelperWithoutElevation(t *testing.T) {
 // A failing helper's output reaches the caller bounded to its first 256
 // bytes: the 257th byte and the sentinel past the bound must not appear.
 func TestCovR3Win04RunUnelevatedFailureCarriesOnlyTheFirst256OutputBytes(t *testing.T) {
+	if allowed, err := checkAdministrator(); err != nil {
+		t.Fatal(err)
+	} else if !allowed {
+		t.Skip("elevated Windows runner required")
+	}
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(covR3win04HelperModeEnv, covR3win04HelperModeFailLong)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	err = runUnelevated(ctx, executable, "-test.run=^TestCovR3Win04RunUnelevatedHelper$")
+	err = runUnelevated(ctx, executable,
+		"-test.run=^TestCovR3Win04RunUnelevatedHelper$", "--",
+		covR3win04HelperModeArg+"="+covR3win04HelperModeFailLong)
 	if err == nil {
 		t.Fatal("a failing helper was reported as success")
 	}

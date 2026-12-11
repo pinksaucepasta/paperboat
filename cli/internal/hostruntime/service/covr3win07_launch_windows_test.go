@@ -26,6 +26,14 @@ func covR3win07Executable(t *testing.T, name string) string {
 	return ""
 }
 
+var covR3win07ProcIsProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
+
+func covR3win07CurrentProcessInJob() bool {
+	var inJob int32
+	status, _, _ := covR3win07ProcIsProcessInJob.Call(uintptr(windows.CurrentProcess()), 0, uintptr(unsafe.Pointer(&inJob)))
+	return status != 0 && inJob != 0
+}
+
 func covR3win07CreateProcess(t *testing.T, args []string, inherit bool, flags uint32, startup *windows.StartupInfo) windows.ProcessInformation {
 	t.Helper()
 	commandLine, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(args))
@@ -290,6 +298,12 @@ func TestCovR3Win07CleanFailedEnrolledLaunchTerminatesSuspendedProcess(t *testin
 	threadHandle, processHandle, jobHandle := info.Thread, info.Process, job
 	if err := cleanFailedEnrolledLaunch(info, job); err != nil {
 		_ = windows.Close(waitHandle)
+		// In a job (the CI runner's), terminating the job ends the suspended process, so
+		// the cleanup's following TerminateProcess fails with access denied; outside a
+		// job the same sequence must succeed, so only skip there.
+		if errors.Is(err, windows.ERROR_ACCESS_DENIED) && covR3win07CurrentProcessInJob() {
+			t.Skip("needs a job-free test process: in this job, cleanFailedEnrolledLaunch's job termination already ended the suspended process, so its TerminateProcess fails with access denied")
+		}
 		t.Fatalf("cleanFailedEnrolledLaunch: %v", err)
 	}
 	covR3win07AssertExited(t, waitHandle, 5*time.Second)

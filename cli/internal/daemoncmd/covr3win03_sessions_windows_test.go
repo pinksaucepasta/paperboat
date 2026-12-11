@@ -12,6 +12,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 const (
@@ -52,9 +55,31 @@ func covR3win03WaitSessionsReport(t *testing.T, path string) string {
 	return ""
 }
 
+var covR3win03ProcIsProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
+
+// covR3win03JobForbidsBreakaway reports whether this process runs in a job that forbids
+// CREATE_BREAKAWAY_FROM_JOB (neither BREAKAWAY_OK nor SILENT_BREAKAWAY_OK): such a job makes
+// startSessionsDetached fail with access denied before the child can start.
+func covR3win03JobForbidsBreakaway() bool {
+	var inJob int32
+	status, _, _ := covR3win03ProcIsProcessInJob.Call(uintptr(windows.CurrentProcess()), 0, uintptr(unsafe.Pointer(&inJob)))
+	if status == 0 || inJob == 0 {
+		return false
+	}
+	var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	var returned uint32
+	if err := windows.QueryInformationJobObject(0, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits)), &returned); err != nil {
+		return true // in a job whose limits cannot be read: do not attempt the breakaway launch
+	}
+	return limits.BasicLimitInformation.LimitFlags&windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK == 0 && limits.BasicLimitInformation.LimitFlags&windows.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK == 0
+}
+
 // startSessionsDetached must exec `pb daemon __sessions` detached, return promptly while that
 // process sleeps, and pass exactly those arguments.
 func TestCovR3Win03StartSessionsDetachedRunsDetachedOnWindows(t *testing.T) {
+	if covR3win03JobForbidsBreakaway() {
+		t.Skip("needs a breakaway-capable job: this process's job forbids CREATE_BREAKAWAY_FROM_JOB, which startSessionsDetached requires")
+	}
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

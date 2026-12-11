@@ -82,16 +82,41 @@ func covR3win09PipeOf(child *UserChild) windows.Handle {
 	return child.pipe
 }
 
+// covR3win09NamedPipePair is newSupervisorPipe without its SYSTEM-only DACL: the lifecycle
+// tests exercise readSupervisor, closePipe, Stop and Release on the handles, which need a
+// connected named pipe but not the product pipe's LocalSystem-only creation (that creation
+// is TestCovR3Win09NewSupervisorPipeConnectsAndRoundTrips, skipped unless SYSTEM).
+func covR3win09NamedPipePair(t *testing.T) (server, client windows.Handle) {
+	t.Helper()
+	name, err := supervisorPipeName()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name16 := windows.StringToUTF16Ptr(name)
+	server, err = windows.CreateNamedPipe(name16, windows.PIPE_ACCESS_DUPLEX|windows.FILE_FLAG_FIRST_PIPE_INSTANCE, windows.PIPE_TYPE_BYTE|windows.PIPE_READMODE_BYTE|windows.PIPE_WAIT|windows.PIPE_REJECT_REMOTE_CLIENTS, 1, 4096, 4096, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err = windows.CreateFile(name16, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, inheritableAttributes(), windows.OPEN_EXISTING, windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IDENTIFICATION, 0)
+	if err != nil {
+		_ = windows.CloseHandle(server)
+		t.Fatal(err)
+	}
+	if err := windows.ConnectNamedPipe(server, nil); err != nil && !errors.Is(err, windows.ERROR_PIPE_CONNECTED) {
+		_ = windows.CloseHandle(server)
+		_ = windows.CloseHandle(client)
+		t.Fatal(err)
+	}
+	return server, client
+}
+
 type covR3win09OutputResult struct {
 	data []byte
 	err  error
 }
 
 func TestCovR3Win09ReadSupervisorClosesReadyOnlyOnReadyLine(t *testing.T) {
-	server, childEnd, err := newSupervisorPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	server, childEnd := covR3win09NamedPipePair(t)
 	child := &UserChild{pipe: server, ready: make(chan struct{})}
 	childEndClosed := false
 	t.Cleanup(func() {
@@ -235,10 +260,7 @@ func TestCovR3Win09OutputWithoutCaptureAndAfterEnd(t *testing.T) {
 
 func TestCovR3Win09StopTerminatesUncooperativeChild(t *testing.T) {
 	proc := covR3win09StartProcess(t, []string{covR3win09Executable(t, "ping.exe"), "-n", "60", "127.0.0.1"})
-	server, childEnd, err := newSupervisorPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	server, childEnd := covR3win09NamedPipePair(t)
 	defer func() { _ = windows.CloseHandle(childEnd) }()
 	child := &UserChild{process: proc.handle, done: make(chan struct{}), pipe: server}
 	t.Cleanup(child.closePipe)
@@ -269,10 +291,7 @@ func TestCovR3Win09StopTerminatesUncooperativeChild(t *testing.T) {
 
 	// An already-exited child stops immediately.
 	proc2 := covR3win09StartProcess(t, []string{covR3win09Executable(t, "cmd.exe"), "/d", "/c", "exit 0"})
-	server2, childEnd2, err := newSupervisorPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	server2, childEnd2 := covR3win09NamedPipePair(t)
 	defer func() { _ = windows.CloseHandle(childEnd2) }()
 	child2 := &UserChild{process: proc2.handle, done: make(chan struct{}), pipe: server2}
 	t.Cleanup(child2.closePipe)
@@ -298,10 +317,7 @@ func TestCovR3Win09StopTerminatesUncooperativeChild(t *testing.T) {
 }
 
 func TestCovR3Win09ClosePipeZeroesAndUnblocksReader(t *testing.T) {
-	server, childEnd, err := newSupervisorPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	server, childEnd := covR3win09NamedPipePair(t)
 	defer func() { _ = windows.CloseHandle(childEnd) }()
 	child := &UserChild{pipe: server, ready: make(chan struct{})}
 	go child.readSupervisor()
@@ -364,10 +380,7 @@ func TestCovR3Win09ReleaseRefusesJobChildAndReleasesBreakaway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, childEnd, err := newSupervisorPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	server, childEnd := covR3win09NamedPipePair(t)
 	defer func() { _ = windows.CloseHandle(childEnd) }()
 	refused := &UserChild{process: nul, job: job, pipe: server}
 	err = refused.Release()
@@ -387,10 +400,7 @@ func TestCovR3Win09ReleaseRefusesJobChildAndReleasesBreakaway(t *testing.T) {
 
 	// A breakaway child (no job) is released, not terminated.
 	proc := covR3win09StartProcess(t, []string{covR3win09Executable(t, "ping.exe"), "-n", "60", "127.0.0.1"})
-	server2, childEnd2, err := newSupervisorPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	server2, childEnd2 := covR3win09NamedPipePair(t)
 	defer func() { _ = windows.CloseHandle(childEnd2) }()
 	child := &UserChild{process: proc.handle, pipe: server2}
 	var probe windows.Handle

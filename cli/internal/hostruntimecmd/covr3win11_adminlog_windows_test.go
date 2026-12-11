@@ -5,19 +5,37 @@ package hostruntimecmd
 import (
 	"bytes"
 	"errors"
+	"net"
 	"os"
 	"os/user"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"golang.org/x/sys/windows"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 )
 
 // listenAdmin must join the service manager's ready error into the returned error while still returning the
-// listener it created, and must return a clean error once no ready callback is stored.
+// listener it created, and must return a clean error once no ready callback is stored. The admin pipe is
+// SYSTEM-owned (adminapi's pipeSDDL), so creating it needs SeRestorePrivilege: paperboatd runs as SYSTEM,
+// and this elevated test enables the privilege on an isolated thread token instead.
 func TestCovR3Win11ListenAdminJoinsReadyError(t *testing.T) {
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Skip("needs an elevated process")
+	}
+	listen := func() (net.Listener, error) {
+		var listener net.Listener
+		err := windowssecurity.WithRestorePrivilege(func() error {
+			var err error
+			listener, err = listenAdmin()
+			return err
+		})
+		return listener, err
+	}
 	sentinel := errors.New("covr3win11 ready sentinel")
 	calls := 0 // called synchronously by listenAdmin on this goroutine
 	ready := func() error { calls++; return sentinel }
@@ -25,7 +43,7 @@ func TestCovR3Win11ListenAdminJoinsReadyError(t *testing.T) {
 	windowsServiceReady.Store(&ready)
 	t.Cleanup(func() { windowsServiceReady.Store(previous) })
 
-	listener, err := listenAdmin()
+	listener, err := listen()
 	if !errors.Is(err, sentinel) {
 		if listener != nil {
 			_ = listener.Close()
@@ -43,7 +61,7 @@ func TestCovR3Win11ListenAdminJoinsReadyError(t *testing.T) {
 	}
 
 	windowsServiceReady.Store(nil)
-	listener, err = listenAdmin()
+	listener, err = listen()
 	if err != nil {
 		if listener != nil {
 			_ = listener.Close()

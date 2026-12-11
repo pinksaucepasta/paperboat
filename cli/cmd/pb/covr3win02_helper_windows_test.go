@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,7 +23,9 @@ import (
 // Administrators-owned user state in the owner's profile, and a credential
 // directory redirected through LOCALAPPDATA (the real purge at
 // uninstall_product_windows.go:604, config.PurgeCredentialStore, resolves
-// <LOCALAPPDATA>\Paperboat\credentials and removes only *.dpapi entries).
+// <LOCALAPPDATA>\Paperboat\credentials and removes only owned entries
+// there: the 64-hex-char *.dpapi names dpapiSecretPath creates, so the
+// fixture credential file below uses exactly that shape).
 type covR3win02HelperRun struct {
 	ctx           context.Context
 	planPath      string
@@ -113,7 +116,7 @@ func covR3win02SetupHelperRun(t *testing.T, systemErr error) *covR3win02HelperRu
 	if err := protectWindowsUninstallPath(credDir, true); err != nil {
 		t.Fatalf("covr3win02: protect credential directory: %v", err)
 	}
-	credFile := filepath.Join(credDir, "covr3win02-secret.dpapi")
+	credFile := filepath.Join(credDir, strings.Repeat("0123456789abcdef", 4)+".dpapi")
 	credKeepFile := filepath.Join(credDir, "keep.txt")
 	if err := os.WriteFile(credFile, []byte("covr3win02-secret"), 0o600); err != nil {
 		t.Fatalf("covr3win02: write credential file: %v", err)

@@ -59,6 +59,22 @@ func covR3win09ProcessHandleCount(t *testing.T) uint32 {
 	return count
 }
 
+// covR3win09RunningAsSystem reports whether this test process is LocalSystem: the
+// supervisor pipe's client end opens by name under a SYSTEM-only DACL, which only
+// paperboatd running as LocalSystem can do.
+func covR3win09RunningAsSystem() bool {
+	var token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY, &token); err != nil {
+		return false
+	}
+	defer token.Close()
+	user, err := token.GetTokenUser()
+	if err != nil || user == nil || user.User.Sid == nil {
+		return false
+	}
+	return user.User.Sid.String() == "S-1-5-18"
+}
+
 type covR3win09FailReader struct {
 	data []byte
 	err  error
@@ -152,6 +168,9 @@ func TestCovR3Win09CloseAllZeroesParentEnds(t *testing.T) {
 }
 
 func TestCovR3Win09NewSupervisorPipeConnectsAndRoundTrips(t *testing.T) {
+	if !covR3win09RunningAsSystem() {
+		t.Skip("needs a SYSTEM test process: newSupervisorPipe opens the pipe's client end by name under a SYSTEM-only DACL, which only paperboatd running as LocalSystem can do")
+	}
 	server, child, err := newSupervisorPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -196,6 +215,9 @@ func TestCovR3Win09NewSupervisorPipeConnectsAndRoundTrips(t *testing.T) {
 }
 
 func TestCovR3Win09PrepareChildIOInheritsOnlyChildEnds(t *testing.T) {
+	if !covR3win09RunningAsSystem() {
+		t.Skip("needs a SYSTEM test process: prepareChildIO's supervisor pipe opens under a SYSTEM-only DACL, which only paperboatd running as LocalSystem can do")
+	}
 	logPath := filepath.Join(t.TempDir(), "child.log")
 	spec := UserChildSpec{Stdin: []byte("x"), CaptureStdout: 4096, SupervisorPipe: true, LogPath: logPath}
 	cio, err := prepareChildIO(spec)
