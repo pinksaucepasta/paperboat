@@ -4,7 +4,6 @@ package service
 
 import (
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
