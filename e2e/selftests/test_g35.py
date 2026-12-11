@@ -25,7 +25,7 @@ class Row(unittest.TestCase):
     def test_registered_on_the_three_hosts_and_one_container(self):
         test = meta.load('G-35')
         self.assertEqual(tuple(test.platforms), (P.LINUX, P.MACOS, P.WINDOWS, P.DEBIAN))
-        self.assertEqual(len(test.asserts), 10)
+        self.assertEqual(len(test.asserts), 11)
         self.assertEqual(set(test.breaks), {'value-not-changed', 'value-left-behind', 'normal-value-kept',
                                             'scopes-wrong-target', 'vault-wrong-password'})
         self.assertEqual(sorted(test.needs), ['account:2', 'browser', 'devices:4', 'team'])
@@ -129,6 +129,120 @@ class Commands(unittest.TestCase):
         g35.service_value(two, 'N', 'tag-2')
         self.assertNotEqual(one.scripts[0], two.scripts[0])
         self.assertRegex(one.scripts[0], r'--unit=pbe2e-tag-1\b')
+
+
+class ListenerDevice:
+    """A Windows device just enough for the env-change listener: records commands, writes and reads."""
+
+    def __init__(self, seen=''):
+        self.workdir = r'C:\Users\runner\AppData\Local\Temp\pbe2e.test'
+        self.is_windows, self.platform, self.seen = True, P.WINDOWS, seen
+        self.scripts, self.written = [], {}
+
+    def path(self, *parts):
+        return '\\'.join(str(p).rstrip('\\') for p in parts)
+
+    def sh(self, script, timeout=0, input=None, env=None):
+        self.scripts.append(script)
+        out = '4242' if 'Win32_Process' in script and 'Stop-Process' not in script else ''
+        result = SimpleNamespace(code=0, stdout=out, stderr='')
+        result.ok = lambda: result
+        return result
+
+    def write(self, path, data):
+        self.written[path] = data
+
+    def exists(self, path):
+        return path.endswith('ready.txt')
+
+    def read(self, path):
+        if path.endswith('ready.txt'):
+            return b'2026-12-11T00:00:00.0000000Z 4242\n'
+        return self.seen.encode()
+
+
+class ListenerT:
+    """wait_until that asks once, records cleanups, and a check that raises like the real one."""
+
+    def __init__(self):
+        self.cleanups = []
+
+    def wait_until(self, probe, timeout, what, interval=1.0):
+        value = probe()
+        if not value:
+            raise AssertionError(what)
+        return value
+
+    def cleanup(self, action, what):
+        self.cleanups.append((what, action))
+
+    def check(self, condition, message):
+        if not condition:
+            raise AssertionError(message)
+        return condition
+
+
+class EnvBroadcast(unittest.TestCase):
+    """The Windows WM_SETTINGCHANGE listener: the script it runs, what counts as hearing the broadcast, and the
+    commands that start and stop it."""
+
+    def test_the_script_is_a_bounded_window_that_records_the_broadcast_name(self):
+        script = g35.env_change_listener_script()
+        self.assertIn('param([string]$SeenFile, [string]$ReadyFile, [int]$Seconds = 600)', script)
+        for needle in ('WM_SETTINGCHANGE = 0x001A', 'RegisterClassW', 'CreateWindowExW', 'PeekMessageW',
+                       'PtrToStringUni', 'AppendAllText', 'AddSeconds(seconds)', "'.error'"):
+            self.assertIn(needle, script)
+
+    def test_only_an_environment_broadcast_after_the_listener_was_ready_counts(self):
+        since = '2026-12-11T00:00:10.0000000Z'
+        self.assertTrue(g35.broadcast_seen_in(since + ' Environment\n', since))
+        self.assertTrue(g35.broadcast_seen_in('2026-12-11T00:00:09.0000000Z Environment\n'
+                                              '2026-12-11T00:01:00.0000000Z Environment\n', since))
+        self.assertFalse(g35.broadcast_seen_in('2026-12-11T00:00:09.0000000Z Environment\n', since))
+        self.assertFalse(g35.broadcast_seen_in('2026-12-11T00:01:00.0000000Z International\n', since))
+        self.assertFalse(g35.broadcast_seen_in('', since))
+
+    def test_start_writes_the_script_detaches_it_registers_its_cleanup_and_waits_for_ready(self):
+        device, t = ListenerDevice(), ListenerT()
+        listener = g35.start_env_change_listener(t, device)
+        directory, _seen, since, pid = listener
+        self.assertEqual((since, pid), ('2026-12-11T00:00:00.0000000Z', 4242))
+        script_path = device.path(directory, 'listener.ps1')
+        self.assertIn(b'Pbe2eEnvListener', device.written[script_path])
+        start = device.scripts[1]
+        self.assertIn('Invoke-CimMethod -ClassName Win32_Process -MethodName Create', start)
+        self.assertIn(f'"{script_path}"', start)
+        self.assertIn('-Seconds 600', start)
+        self.assertEqual(len(t.cleanups), 1)
+        self.assertIn('WM_SETTINGCHANGE listener', t.cleanups[0][0])
+        t.cleanups[0][1]()  # the registered cleanup stops it through the same guarded command
+
+    def test_stop_only_kills_the_pid_while_it_is_still_the_listener_and_removes_its_files(self):
+        device, t = ListenerDevice(), ListenerT()
+        listener = g35.start_env_change_listener(t, device)
+        self.assertTrue(g35.stop_env_change_listener(device, listener))
+        stop = device.scripts[-1]
+        self.assertIn('Stop-Process -Force -Id 4242', stop)
+        self.assertIn("CommandLine -like '*g35-env-change-listener*'", stop)
+        self.assertIn(r'Remove-Item -Recurse -Force -LiteralPath', stop)
+        self.assertIn('g35-env-change-listener', stop)
+
+    def test_the_probe_reads_what_the_listener_recorded(self):
+        device, t = ListenerDevice(), ListenerT()
+        listener = g35.start_env_change_listener(t, device)
+        self.assertFalse(g35.env_change_seen(device, listener))
+        device.seen = '2026-12-11T00:05:00.0000000Z Environment\n'
+        self.assertTrue(g35.env_change_seen(device, listener))
+
+    def test_the_listener_starts_and_is_cleaned_up_before_the_value_changes(self):
+        """The order inside the changed-value step is the check: only a listener started before the creator's
+        set can hear that set's broadcast, and its cleanup must be registered before the change too."""
+        text = open(g35.__file__, encoding='utf-8').read()
+        step = text[text.index('a changed value arrives within 6 minutes'):text.index('pb uninstall removes')]
+        self.assertIn('if target.is_windows else None', step)  # platform gate: never started off Windows
+        self.assertLess(step.index('start_env_change_listener(t, target)'), step.index("creator.pb('env', 'set', name"))
+        self.assertLess(step.index("creator.pb('env', 'set', name"), step.index('env_change_seen(target, listener)'))
+        self.assertIn('t.cleanup(', text[text.index('def start_env_change_listener'):text.index('def stop_env_change_listener')])
 
 
 class Calls:
