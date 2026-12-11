@@ -112,8 +112,10 @@ Attempt 1 is the cell's directory; attempt N is `<test>/<platform>/<copy>/attemp
 a directory that holds a run is refused. `attempts.json` lists every attempt; `results.json` has one record per cell, with
 `attempts` when it ran more than once, and `report.md` lists every attempt of those cells. The cell's verdict
 (`verdict.settled`): a FAIL in any attempt stays FAIL (the failing attempt's reason and evidence stand for the cell); only a
-SETUP-FAIL is cleared by a later PASS. A cell that never started does not exist in the record, so a rerun cannot clear it:
-start it with `e2e run`.
+SETUP-FAIL is cleared by a later PASS. A group cell's own record (`CELL-...`, fixture and cleanup) is not run: once any of its rows
+ran again it gets one more attempt, the worst of its rows' settled verdicts, so it is PASS when every row passes, FAIL when
+any row fails, SETUP-FAIL while a row still is; a FAIL of the record itself stays. A cell that never started does not exist
+in the record, so a rerun cannot clear it: start it with `e2e run`.
 
 A runner is claimed only with enough lease left: `900 + min(timeout, 1.5 x p95) + 600` seconds, p95 being the measured
 time PASS cells of the test held runners (`fixtures/durations.json`; without data the timeout takes its place).

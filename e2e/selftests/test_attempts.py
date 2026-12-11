@@ -70,6 +70,54 @@ class Fold(unittest.TestCase):
         self.assertIn('a VM is still up', (run / 'report.md').read_text())
 
 
+def group_cell(verdict, attempt=None):
+    return record(1, verdict, attempt, id='CELL-g', rows=['G-90', 'G-91'], leftovers=[])
+
+
+def row(test_id, verdict, attempt=None):
+    return record(1, verdict, attempt, id=test_id)
+
+
+class GroupRecord(unittest.TestCase):
+    """A group cell's own record follows its rows once `e2e rerun` ran them again."""
+
+    def settle(self, *attempts):
+        return {r['id']: r for r in runner.fold(list(attempts))}
+
+    def test_a_setup_fail_group_record_becomes_pass_when_every_row_passes_after_the_rerun(self):
+        found = self.settle(group_cell(V.SETUP_FAIL), row('G-90', V.SETUP_FAIL), row('G-90', V.PASS, 2), row('G-91', V.PASS))
+        self.assertEqual(found['CELL-g']['verdict'], V.PASS)
+        self.assertEqual([(a['attempt'], a['verdict']) for a in found['CELL-g']['attempts']], [(1, V.SETUP_FAIL), (2, V.PASS)])
+        self.assertEqual(found['G-90']['verdict'], V.PASS)
+
+    def test_it_stays_fail_when_any_row_fails_and_stays_setup_fail_while_a_row_is_still_setup_fail(self):
+        found = self.settle(group_cell(V.SETUP_FAIL), row('G-90', V.SETUP_FAIL), row('G-90', V.FAIL, 2), row('G-91', V.PASS))
+        self.assertEqual(found['CELL-g']['verdict'], V.FAIL)
+        self.assertIn('G-90 FAIL', found['CELL-g']['reason'])
+        found = self.settle(group_cell(V.SETUP_FAIL), row('G-90', V.SETUP_FAIL), row('G-90', V.SETUP_FAIL, 2), row('G-91', V.PASS))
+        self.assertEqual(found['CELL-g']['verdict'], V.SETUP_FAIL)
+        found = self.settle(group_cell(V.FAIL), row('G-90', V.SETUP_FAIL), row('G-90', V.PASS, 2), row('G-91', V.PASS))
+        self.assertEqual(found['CELL-g']['verdict'], V.FAIL, 'a FAIL of the group record itself is never cleared')
+
+    def test_nothing_changes_before_a_row_was_rerun_and_a_pass_stays_one(self):
+        found = self.settle(group_cell(V.SETUP_FAIL), row('G-90', V.SETUP_FAIL), row('G-91', V.PASS))
+        self.assertEqual((found['CELL-g']['verdict'], 'attempts' in found['CELL-g']), (V.SETUP_FAIL, False))
+        found = self.settle(group_cell(V.PASS), row('G-90', V.FAIL), row('G-90', V.PASS, 2), row('G-91', V.PASS))
+        self.assertEqual((found['CELL-g']['verdict'], 'attempts' in found['CELL-g']), (V.PASS, False))
+
+    def test_a_rerun_runs_the_rows_not_the_group_record_and_the_report_shows_both_attempts(self):
+        attempts = [group_cell(V.SETUP_FAIL), row('G-90', V.SETUP_FAIL), row('G-91', V.PASS)]
+        tests = {'G-90': object(), 'G-91': object()}
+        with mock.patch.object(runner, 'longest_first', lambda cells: cells):
+            self.assertEqual([(t, p, c) for t, p, c in runner.rerun_cells(attempts, tests)], [(tests['G-90'], LINUX, 1)])
+        run = Path(tempfile.mkdtemp())
+        runner.write_report(run, attempts + [row('G-90', V.PASS, 2)], 3)
+        report = (run / 'report.md').read_text()
+        self.assertIn('- CELL-g linux #1: PASS\n  - attempt 1: SETUP-FAIL', report)
+        self.assertIn('  - attempt 2: PASS', report)
+        self.assertNotIn('### CELL-g', report)
+
+
 class Cells(unittest.TestCase):
     """`runner.run` with a cell process that is faked: it writes what a cell writes, by (copy, attempt)."""
 

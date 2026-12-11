@@ -148,6 +148,7 @@ def launch_group(run_dir, run_id, group, broken, announce, extra_env=None):
     cell = meta.Test(G.cell_id(group.name), '', (group.platform,), (), 0, (), {}, False, __name__, None)
     records.append(read_result(directory, cell, group.platform, group.copy, 0, hung))
     cell_record = records[-1]
+    cell_record.setdefault('rows', list(group.ids))  # even when the process died before it wrote them: `fold` needs them
     if left:
         cell_record.setdefault('leftovers', []).append(left)
     if stuck:
@@ -291,28 +292,48 @@ def run(run_dir, run_id, cells, jobs, broken=None, announce=print, broken_env=No
     return records
 
 
+def settle_cell(attempts):
+    """One record from the attempts of one cell (see fold)."""
+    attempts = sorted(attempts, key=lambda record: record.get('attempt', 1))
+    if len(attempts) == 1:
+        return attempts[0]
+    verdict = V.settled(record['verdict'] for record in attempts)
+    deciding = [record for record in attempts if record['verdict'] == verdict]
+    record = dict(deciding[0] if verdict == V.FAIL else deciding[-1])
+    record['attempts'] = [{'attempt': a.get('attempt', 1), 'verdict': a['verdict'], 'step': a.get('step', ''),
+                           'reason': a.get('reason', '')[:600], 'seconds': a.get('seconds'),
+                           'directory': a.get('directory', '')} for a in attempts]
+    return record
+
+
+def group_attempt(attempts, rows):
+    """The attempt a group cell's own record (fixture setup, cleanup: `CELL-...`) gets when `e2e rerun` ran its rows again:
+    the worst of its rows' settled verdicts. Nothing is stored; fold derives it each time."""
+    verdict = V.worst(row['verdict'] for row in rows)
+    return {**attempts[-1], 'verdict': verdict, 'attempt': max(a.get('attempt', 1) for a in attempts) + 1,
+            'step': 'its rows were rerun', 'failed_steps': [], 'derived': True,
+            'reason': 'its rows after the rerun: ' + ', '.join(f'{row["id"]} {row["verdict"]}' for row in rows)}
+
+
 def fold(records):
     """One record per cell from the records of every attempt (`attempt`, 1 when missing), in the order the cells first
     appear. A cell with one attempt is its record. With more, its verdict is V.settled: a FAIL in any attempt stays FAIL
     (that attempt's record, its evidence and reason, is the cell's), a SETUP-FAIL is cleared only by a later PASS (the
-    last PASS). `attempts` lists every attempt, so a later one never hides an earlier."""
+    last PASS). `attempts` lists every attempt, so a later one never hides an earlier.
+    A group's own record that is not PASS, once any of its rows ran again, has one more attempt: group_attempt."""
     cells = {}
     for record in records:
         cells.setdefault(cell_key(record), []).append(record)
-    folded = []
-    for attempts in cells.values():
-        attempts = sorted(attempts, key=lambda record: record.get('attempt', 1))
-        if len(attempts) == 1:
-            folded.append(attempts[0])
+    folded = {key: settle_cell(attempts) for key, attempts in cells.items() if not key[0].startswith('CELL-')}
+    for key, attempts in cells.items():
+        if not key[0].startswith('CELL-'):
             continue
-        verdict = V.settled(record['verdict'] for record in attempts)
-        deciding = [record for record in attempts if record['verdict'] == verdict]
-        record = dict(deciding[0] if verdict == V.FAIL else deciding[-1])
-        record['attempts'] = [{'attempt': a.get('attempt', 1), 'verdict': a['verdict'], 'step': a.get('step', ''),
-                               'reason': a.get('reason', '')[:600], 'seconds': a.get('seconds'),
-                               'directory': a.get('directory', '')} for a in attempts]
-        folded.append(record)
-    return folded
+        attempts = sorted(attempts, key=lambda record: record.get('attempt', 1))
+        rows = [folded[(row, key[1], key[2])] for row in attempts[0].get('rows', ()) if (row, key[1], key[2]) in folded]
+        if rows and settle_cell(attempts)['verdict'] != V.PASS and any(len(row.get('attempts', ())) > 1 for row in rows):
+            attempts = attempts + [group_attempt(attempts, rows)]
+        folded[key] = settle_cell(attempts)
+    return [folded[key] for key in cells]
 
 
 def load_attempts(run_dir):
@@ -327,7 +348,7 @@ def load_attempts(run_dir):
 
 def rerun_cells(attempts, tests):
     """[(Test, platform, copy)] of every plain cell of a run whose verdict is not PASS, as `run` orders them. A group's own
-    record (its fixture, cleanup and leftovers) has no test to rerun and stays what it was."""
+    record (its fixture, cleanup and leftovers) has no test to rerun: it follows its rows (fold, group_attempt)."""
     bad = [record for record in fold(attempts) if record['verdict'] != V.PASS and not record['id'].startswith('CELL-')]
     unknown = sorted({record['id'] for record in bad} - set(tests))
     if unknown:
