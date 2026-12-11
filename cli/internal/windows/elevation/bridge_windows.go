@@ -800,14 +800,6 @@ func bridgeOwnerAllowed(fileOwner, requestOwner, self string) bool {
 	return strings.EqualFold(fileOwner, requestOwner) || (strings.EqualFold(fileOwner, administratorsSID) && strings.EqualFold(requestOwner, self))
 }
 
-func validateExecutable(path string) (string, error) {
-	validated, handle, err := pinExecutable(path)
-	if handle != 0 {
-		_ = windows.CloseHandle(handle)
-	}
-	return validated, err
-}
-
 // pinExecutable prevents an unelevated caller from replacing or modifying the
 // portable or installed executable between validation and ShellExecuteEx.
 // FILE_SHARE_READ still lets Windows map the image, while omission of write
@@ -1263,31 +1255,6 @@ func writeProtectedJSONHandle(handle windows.Handle, value any, limit int64) err
 		return errors.New("JSON value exceeds elevation size limit")
 	}
 	return writeHandleBytes(handle, body)
-}
-
-func writeResult(path string, request Request, ownerSID string, result Result) error {
-	if result.Schema == "" {
-		result.Schema = SchemaV1
-	}
-	if result.RequestID == "" {
-		result.RequestID = request.RequestID
-	}
-	result.ErrorMessage = sanitizeMessage(result.ErrorMessage, 2048)
-	if len(result.ErrorCode) > 64 {
-		result.ErrorCode = result.ErrorCode[:64]
-	}
-	handle, err := openBridgeFile(path, windows.FILE_GENERIC_READ|windows.FILE_GENERIC_WRITE)
-	if err != nil {
-		return err
-	}
-	defer windows.CloseHandle(handle)
-	if err := verifyProtectedACLHandle(handle, ownerSID, false); err != nil {
-		return err
-	}
-	if err := writeResultHandle(handle, request, result); err != nil {
-		return err
-	}
-	return nil
 }
 
 func writeResultHandle(handle windows.Handle, request Request, result Result) error {

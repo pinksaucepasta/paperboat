@@ -10,7 +10,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -393,9 +392,6 @@ func windowsAccountName(value string) string {
 		return "Paperboat"
 	}
 	return value
-}
-func windowsArtifactHTTPClient() *http.Client {
-	return &http.Client{Transport: httptransport.Default(), Timeout: 2 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
 // RecipeInstallPreflight refuses a recipe install that is not elevated, before the recipe session:

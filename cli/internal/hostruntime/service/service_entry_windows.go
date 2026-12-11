@@ -67,16 +67,6 @@ func RunWindowsService(config ServiceEntryConfig) error {
 	return svc.Run(config.Name, &serviceEntry{config: config})
 }
 
-// RunWindowsSystemService runs a fixed LocalSystem workload behind the SCM
-// dispatcher. It is used for the updater, whose work is machine-owned and must
-// not be launched through the enrolled user's token.
-func RunWindowsSystemService(name string, run func(context.Context) error) error {
-	if name == "" || len(name) > 256 || run == nil {
-		return ErrWindowsServiceEntry
-	}
-	return svc.Run(name, &systemServiceEntry{run: func(ctx context.Context, _ func() error) error { return run(ctx) }})
-}
-
 // RunWindowsSystemServiceWithReady is the SCM entry point for a long-lived
 // LocalSystem service whose process owns an application control endpoint. The
 // callback must be invoked only after that endpoint accepts connections. SCM

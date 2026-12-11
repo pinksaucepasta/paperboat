@@ -112,7 +112,6 @@ func accountRecord(name string, current statedir.Install) (statedir.Install, err
 }
 
 // There is no foreground (container) supervisor on Windows.
-func foregroundRunning() bool        { return false }
 func foregroundSupervisorSeen() bool { return false }
 
 // lookupWindowsUser resolves a local or domain account to its SID and profile directory.
