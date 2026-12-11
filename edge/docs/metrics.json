@@ -643,10 +643,12 @@
       "labels": {
         "code": [
           "acme_behind_tunnel",
+          "activation_cooldown",
           "bandwidth_quota_exhausted",
           "carrier_stream_limit",
           "edge_rate_limited",
           "free_plan_rate_limited",
+          "host_offline",
           "ip_restricted",
           "none",
           "origin_certificate_changed",
@@ -663,6 +665,7 @@
           "request_body_timeout",
           "request_body_too_large",
           "request_headers_too_large",
+          "route_unavailable",
           "upstream_unavailable"
         ],
         "status": [

@@ -52,7 +52,7 @@ var (
 func expectedAnswer(err error) bool {
 	var refused *BrowserTerminalRefused
 	for _, answer := range []error{context.Canceled, ErrNodeObservationStale, ErrRuntimeCarrierStale, ErrCertificateNotIssuedYet,
-		ErrBrowserUnauthenticated, ErrBrowserDenied, ErrLazyHostOffline, ErrLazyOriginUnavailable, ErrLazyGenerationConflict,
+		ErrBrowserUnauthenticated, ErrBrowserDenied, ErrBrowserRouteUnavailable, ErrLazyHostOffline, ErrLazyOriginUnavailable, ErrLazyGenerationConflict,
 		ErrLazyCooldown, ErrLazyCapacity, ErrPrivateAccessGrantUnauthorized, ErrPrivateAccessGrantForbidden, ErrInspectorAccessDenied} {
 		if errors.Is(err, answer) {
 			return true

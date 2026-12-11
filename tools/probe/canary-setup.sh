@@ -4,7 +4,9 @@
 # running as pbt that serves ~/canary-www on CANARY_PORT) and the permanent canary tunnel to it; the tunnel's URL is printed last.
 # The tunnel it creates is named `canary`, one per account: a node's own is canary-<node> (anvit/README.md, with the after-recreate checklist).
 #   TOKEN_CMD  prints one fresh enrollment token for the name given as its last argument, on stdout only
-#              (it is piped into the container, never shown), e.g. 'ssh Linux test VM python3 laneh/gettoken.py'
+#              (it is piped into the container, never shown). The account probe's console session mints it: e.g.
+#              'ORIGIN=<console origin> STATE=<its Playwright storage state> node tools/device-smoke/mint_enrollment_token.mjs'
+#              (the machine name arrives as an ignored argument; tools/probe/account.py pair() does the same)
 # usage: TOKEN_CMD='...' canary-setup.sh <host> <container> <machine-name> <pb-binary> [origin]
 # pb is installed once for the computer: /usr/local/bin/pb with systemd system services and the operator gate (pbt is the operator; only pbt
 # and root may use it). The /home/pbt/pb copied in below is only the installer's source; `./pb install` run by pbt elevates with sudo.
@@ -12,7 +14,7 @@
 set -eu
 host=$1 ct=$2 name=$3 bin=$4 origin=${5:-} port=${CANARY_PORT:-18099}
 #   TOKEN_CMD empty: install the daemon only (the account probe's pair host adds itself by browser approval, tools/probe/account.py)
-#   CANARY_DOCKER_ARGS  extra `docker run` arguments, e.g. '--network pb-probe -v pb-canary-b-relays:/home/pbt/.local/state/paperboat/runtime/peer-network'
+#   CANARY_DOCKER_ARGS  extra `docker run` arguments, e.g. '--network pb-probe --oom-score-adj 800 --cpu-shares 128'
 #   CANARY_PROBE_KEY    a public key file; the host's probe containers (tools/probe/anvit) then run commands on the machine over ssh as pbt
 #   CANARY_SERVER  control plane URL for install and pair when the pb build's default is another server
 here=$(cd "$(dirname "$0")" && pwd)
@@ -27,8 +29,6 @@ on "sudo -n docker exec $ct sh -c 'rm -f /etc/ssh/ssh_host_*; ssh-keygen -A >/de
 if [ -n "${CANARY_PROBE_KEY:-}" ]; then
   on "sudo -n docker exec -i $ct sh -c 'cat >/etc/ssh/probe_authorized_keys && printf \"Match User pbt\n  AuthorizedKeysFile .ssh/authorized_keys /etc/ssh/probe_authorized_keys\n\" >/etc/ssh/sshd_config.d/10-probe.conf && systemctl restart ssh'" <"$CANARY_PROBE_KEY"
 fi
-# a volume mounted below the home (CANARY_DOCKER_ARGS) makes docker create its parent directories as root, mode 755; pb needs them 700
-on "sudo -n docker exec $ct sh -c 'mkdir -p /home/pbt/.local && chown -R pbt:pbt /home/pbt/.local && chmod -R go-rwx /home/pbt/.local'"
 on "sudo -n docker exec -i $ct sh -c 'cat >/home/pbt/pb && chmod 755 /home/pbt/pb && chown pbt:pbt /home/pbt/pb'" <"$bin"
 on "sudo -n docker exec -i $ct sh" <"$here/canary-sentry-env.sh" # before pb install: the machine's reports are environment canary from the first start
 as_pbt "./pb install${CANARY_SERVER:+ --server $CANARY_SERVER}"
