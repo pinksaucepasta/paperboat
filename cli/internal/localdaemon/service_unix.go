@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	"github.com/pinksaucepasta/paperboat/cli/internal/endpointbinary"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"os"
@@ -86,34 +85,6 @@ var (
 var daemonServiceDisabled = func(ctx context.Context) bool {
 	launchd, ok := updateDaemonController().(hostservice.LaunchdController)
 	return ok && launchd.Disabled(ctx)
-}
-
-// RemoveSystemService stops the system daemon and frees its addresses; the privileged uninstall step that follows
-// removes the units. The stop comes first because a running daemon still holds its socket.
-func RemoveSystemService(ctx context.Context, executable string) error {
-	if err := stopSystemDaemon(ctx, executable); err != nil {
-		return err
-	}
-	return cleanupDaemonAddresses(ctx)
-}
-
-// stopSystemDaemon stops the loaded unit, running or waiting for a restart; replaced in tests, as is the cleanup.
-var stopSystemDaemon = func(ctx context.Context, executable string) error {
-	controller, path, err := currentUserLifecycle(executable)
-	if err != nil {
-		return err
-	}
-	return stopLoadedService(ctx, controller, path)
-}
-
-var cleanupDaemonAddresses = daemonrpc.CleanupUnusedAddresses
-
-func stopLoadedService(ctx context.Context, controller hostservice.NativeLifecycleController, path string) error {
-	state, err := controller.Inspect(ctx, path)
-	if err != nil || !state.Registered {
-		return err
-	}
-	return controller.Stop(ctx, path)
 }
 
 // removeService also removes the config sync service `pb config` installs beside the daemon: it

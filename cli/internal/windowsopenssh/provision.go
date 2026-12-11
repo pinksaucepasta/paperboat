@@ -329,11 +329,3 @@ func supportedWingetVersion(value string) bool {
 	}
 	return major > 1 || major == 1 && minor >= 7
 }
-
-func boundedOutput(value []byte) string {
-	value = bytes.TrimSpace(value)
-	if len(value) > 2048 {
-		value = value[:2048]
-	}
-	return string(value)
-}

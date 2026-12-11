@@ -32,26 +32,10 @@ type DeviceEnrollment struct {
 
 // Client receives credentials and product identification from its owner.
 type Client struct {
-	Workspace  string
-	BaseURL    string
-	Options    CallOptions
-	Credential func(context.Context) (string, error)
+	BaseURL string
+	Options CallOptions
 }
 
-func (c *Client) Do(ctx context.Context, method, path string, body, out any) error {
-	path, err := WorkspaceRequestPath(c.Workspace, path)
-	if err != nil {
-		return err
-	}
-	var token string
-	if c.Credential != nil {
-		token, err = c.Credential(ctx)
-		if err != nil {
-			return err
-		}
-	}
-	return Call(ctx, c.BaseURL, method, path, body, token, out, c.Options)
-}
 func (c *Client) RevokeToken(ctx context.Context, token string) error {
 	return Call(ctx, c.BaseURL, http.MethodPost, "/v1/auth/token/revoke", nil, token, nil, c.Options)
 }

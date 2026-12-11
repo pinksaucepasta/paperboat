@@ -75,9 +75,6 @@ func TestNativeServiceLogOwnershipAndUnsafeFiles(t *testing.T) {
 			if err := prepareServiceLog(target, uid, gid); err == nil {
 				t.Fatal("accepted unsafe log")
 			}
-			if err := removeRetiredServiceLog(target, uid); err == nil {
-				t.Fatal("removed unsafe retired log")
-			}
 
 			var after unix.Stat_t
 			if err := unix.Lstat(target, &after); err != nil {
@@ -91,14 +88,4 @@ func TestNativeServiceLogOwnershipAndUnsafeFiles(t *testing.T) {
 			}
 		})
 	}
-	if err := removeRetiredServiceLog(path, uid); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatal("retired generation log remains")
-	}
-	if err := removeRetiredServiceLog(path, uid); err != nil {
-		t.Fatalf("retired log cleanup retry: %v", err)
-	}
-
 }

@@ -414,9 +414,6 @@ func (i *Installer) Uninstall(ctx context.Context) error {
 }
 func (i *Installer) DefinitionPath() string { return i.definitionPath }
 
-// ExecutablePath is the image this declaration will activate.
-func (i *Installer) ExecutablePath() string { return i.config.Executable }
-
 // VerifyPublishedDefinition checks that the fixed native declaration still
 // names this exact source and configuration without publishing or restarting it.
 func (i *Installer) VerifyPublishedDefinition() error {
@@ -474,9 +471,6 @@ func sameUnitDefinition(actual, want []byte) bool {
 	}
 	return unit.AllMatch(strip(left), strip(right))
 }
-
-// Render returns the declaration this build renders for the installer's config.
-func (i *Installer) Render() ([]byte, error) { return i.render() }
 
 func (i *Installer) render() ([]byte, error) {
 	if i.config.Rendered != nil {
@@ -828,13 +822,6 @@ func ensureRoot(path string) error {
 		return ErrInvalidDefinition
 	}
 	return nil
-}
-
-// PublishDefinition records the exact native service target without starting
-// or stopping it. A transaction owner performs SCM cutover and rollback.
-func (i *Installer) PublishDefinition(ctx context.Context) error {
-	_, _, err := i.writeDefinition(ctx)
-	return err
 }
 
 // WorkloadRestartExitCode is a workload's request to be started again at once: hostd switching mode after

@@ -1034,16 +1034,6 @@ func valueOrRuntime(value, fallback string) string {
 	return strings.TrimSpace(value)
 }
 
-func durationRuntime(value string, fallback time.Duration) time.Duration {
-	if value == "" {
-		return fallback
-	}
-	parsed, err := time.ParseDuration(value + "s")
-	if err != nil || parsed <= 0 {
-		return fallback
-	}
-	return parsed
-}
 func safeProductionEnvironmentName(value string) bool {
 	if value == "" {
 		return false

@@ -34,12 +34,11 @@ func localDialFailure(err error) error {
 }
 
 type FileTransferLease struct {
-	Handle    string
-	control   net.Conn
-	client    *Client
-	transport *http.Transport
-	once      sync.Once
-	err       error
+	Handle  string
+	control net.Conn
+	client  *Client
+	once    sync.Once
+	err     error
 }
 
 func (l *FileTransferLease) OpenTransferStream(ctx context.Context) (net.Conn, error) {
@@ -49,27 +48,11 @@ func (l *FileTransferLease) OpenTransferStream(ctx context.Context) (net.Conn, e
 	return l.client.OpenFileTransferStream(ctx, l.Handle)
 }
 
-func (l *FileTransferLease) RoundTrip(request *http.Request) (*http.Response, error) {
-	if l == nil || l.transport == nil {
-		return nil, net.ErrClosed
-	}
-	return l.transport.RoundTrip(request)
-}
-
-func (l *FileTransferLease) CloseIdleConnections() {
-	if l != nil && l.transport != nil {
-		l.transport.CloseIdleConnections()
-	}
-}
-
 func (l *FileTransferLease) Close() error {
 	if l == nil {
 		return nil
 	}
 	l.once.Do(func() {
-		if l.transport != nil {
-			l.transport.CloseIdleConnections()
-		}
 		if l.control != nil {
 			l.err = l.control.Close()
 		}
@@ -270,19 +253,7 @@ func (c *Client) PrepareFileTransfer(ctx context.Context, value FileTransferRequ
 		_ = connection.Close()
 		return nil, ErrInvalidResponse
 	}
-	lease := &FileTransferLease{Handle: handle, control: connection, client: c}
-	lease.transport = &http.Transport{
-		Proxy:                 nil,
-		ForceAttemptHTTP2:     false,
-		MaxConnsPerHost:       2,
-		MaxIdleConnsPerHost:   2,
-		IdleConnTimeout:       30 * time.Second,
-		ResponseHeaderTimeout: 3 * time.Second,
-		DialTLSContext: func(streamCtx context.Context, _, _ string) (net.Conn, error) {
-			return c.OpenFileTransferStream(streamCtx, handle)
-		},
-	}
-	return lease, nil
+	return &FileTransferLease{Handle: handle, control: connection, client: c}, nil
 }
 
 func (c *Client) OpenFileTransferStream(ctx context.Context, handle string) (net.Conn, error) {

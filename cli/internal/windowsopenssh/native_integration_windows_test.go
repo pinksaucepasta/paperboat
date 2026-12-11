@@ -69,7 +69,7 @@ func TestNativeRepairStoppedService(t *testing.T) {
 		t.Fatalf("establish repair precondition: %v", err)
 	}
 	if output, err := config.Runner.Run(ctx, "sc.exe", "stop", config.ServiceName); err != nil {
-		t.Fatalf("stop Paperboat-owned service: %v: %s", err, boundedOutput(output))
+		t.Fatalf("stop Paperboat-owned service: %v: %s", err, string(output))
 	}
 	deadline := time.Now().Add(30 * time.Second)
 	for {
@@ -90,7 +90,7 @@ func TestNativeRepairStoppedService(t *testing.T) {
 	}
 	hostKey := filepath.Join(config.StateRoot, "hostkeys", "ssh_host_ed25519_key")
 	if output, err := config.Runner.Run(ctx, "icacls.exe", hostKey, "/grant", "*S-1-1-0:R"); err != nil {
-		t.Fatalf("weaken Paperboat host-key ACL: %v: %s", err, boundedOutput(output))
+		t.Fatalf("weaken Paperboat host-key ACL: %v: %s", err, string(output))
 	}
 	defer func() {
 		_ = protectHostKeyFiles(hostKey)

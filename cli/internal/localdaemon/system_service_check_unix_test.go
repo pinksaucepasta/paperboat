@@ -7,7 +7,6 @@ import (
 	"errors"
 
 	"path/filepath"
-	"strings"
 	"testing"
 
 	hostservice "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
@@ -42,23 +41,5 @@ func TestInstallSystemServiceOnlyChecksTheUnit(t *testing.T) {
 	disabled = true
 	if _, err := ReplaceSystemService(context.Background(), "/usr/local/bin/pb", "", "", ""); !errors.Is(err, hostservice.ErrServiceDisabled) {
 		t.Fatalf("disabled unit: err = %v", err)
-	}
-}
-
-// pb uninstall must stop the system daemon before it frees the daemon's addresses (a running daemon holds its
-// socket).
-func TestRemoveSystemServiceStopsTheDaemonBeforeFreeingItsAddresses(t *testing.T) {
-	originalStop, originalCleanup := stopSystemDaemon, cleanupDaemonAddresses
-	t.Cleanup(func() { stopSystemDaemon, cleanupDaemonAddresses = originalStop, originalCleanup })
-	var calls []string
-	var stopErr error
-	stopSystemDaemon = func(context.Context, string) error { calls = append(calls, "stop"); return stopErr }
-	cleanupDaemonAddresses = func(context.Context) error { calls = append(calls, "cleanup"); return nil }
-	if err := RemoveSystemService(context.Background(), "/usr/local/bin/pb"); err != nil || strings.Join(calls, ",") != "stop,cleanup" {
-		t.Fatalf("calls = %v, err = %v", calls, err)
-	}
-	calls, stopErr = nil, errors.New("not permitted")
-	if err := RemoveSystemService(context.Background(), "/usr/local/bin/pb"); !errors.Is(err, stopErr) || strings.Join(calls, ",") != "stop" {
-		t.Fatalf("a daemon that was not stopped: calls = %v, err = %v", calls, err)
 	}
 }

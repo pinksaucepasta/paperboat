@@ -117,15 +117,6 @@ func NewServer(config SocketConfig) (*Server, error) {
 
 func (s *Server) Status() Status { return s.controller.Status() }
 
-// CompleteMaintenance is the native owner's bounded startup observer hook.
-// It shares the authenticated commit paths' protected source verifier/fence.
-func (s *Server) CompleteMaintenance(ctx context.Context) error {
-	if s == nil || s.controller == nil {
-		return ErrInvalidConfig
-	}
-	return s.controller.CompleteMaintenance(ctx)
-}
-
 func (s *Server) Run(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -720,11 +711,6 @@ func protectedWindowsPath(path, enrolledSID string) bool {
 
 func (s *Server) AcquireActive(workerID string, epoch uint64) (func(), error) {
 	return s.controller.AcquireActive(workerID, epoch)
-}
-
-func (c *Client) StopActive(ctx context.Context) error {
-	_, err := ControlWorker(ctx, c, WorkerControlRequest{Operation: "stop_active"})
-	return err
 }
 
 func (c *Client) PrepareMaintenance(ctx context.Context, force bool) error {

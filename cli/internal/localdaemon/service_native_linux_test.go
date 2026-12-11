@@ -82,7 +82,9 @@ func TestNativeLinuxInstalledCandidateLifecycle(t *testing.T) {
 		if installed {
 			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cleanupCancel()
-			_ = RemoveSystemService(cleanupCtx, candidate)
+			if cfg, err := currentUserServiceConfig(candidate); err == nil {
+				_ = removeService(cleanupCtx, cfg)
+			}
 		}
 	})
 	if err := InstallSystemService(ctx, candidate, cfgPath, cfg.ServerURL); err != nil {
@@ -106,7 +108,11 @@ func TestNativeLinuxInstalledCandidateLifecycle(t *testing.T) {
 		t.Fatalf("kill service: %v: %s", err, output)
 	}
 	assertNativeLinuxCandidateReady(t, candidate, expectedVersion)
-	if err := RemoveSystemService(ctx, candidate); err != nil {
+	cfg2, err := currentUserServiceConfig(candidate)
+	if err != nil {
+		t.Fatalf("uninstall config: %v", err)
+	}
+	if err := removeService(ctx, cfg2); err != nil {
 		t.Fatalf("uninstall: %v", err)
 	}
 	installed = false

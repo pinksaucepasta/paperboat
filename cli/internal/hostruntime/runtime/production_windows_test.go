@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 )
 
 func TestWindowsProductionHostRejectsIncompleteConfiguration(t *testing.T) {
@@ -25,11 +24,5 @@ func TestWindowsWorkspaceRejectsRelativePath(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("relative Windows workspace was accepted")
-	}
-}
-
-func TestWindowsRuntimeDurationUsesSafeFallback(t *testing.T) {
-	if got := durationRuntime("not-a-duration", time.Second); got != time.Second {
-		t.Fatalf("duration = %s", got)
 	}
 }

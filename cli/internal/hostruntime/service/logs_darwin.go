@@ -116,36 +116,3 @@ func prepareServiceLog(path string, uid, gid int) error {
 	}
 	return nil
 }
-
-func removeRetiredServiceLog(path string, uid int) error {
-	parent, err := unix.Open(filepath.Dir(path), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return err
-	}
-	defer unix.Close(parent)
-	var directory unix.Stat_t
-	if err := unix.Fstat(parent, &directory); err != nil {
-		return err
-	}
-	if directory.Uid != 0 || directory.Mode&0022 != 0 {
-		return ErrInvalidDefinition
-	}
-	var info unix.Stat_t
-	name := filepath.Base(path)
-	if err := unix.Fstatat(parent, name, &info, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-		if errors.Is(err, unix.ENOENT) {
-			return nil
-		}
-		return err
-	}
-	if info.Mode&unix.S_IFMT != unix.S_IFREG || info.Nlink != 1 || info.Uid != uint32(uid) {
-		return ErrInvalidDefinition
-	}
-	return unix.Unlinkat(parent, name, 0)
-}
-
-// RemoveRetiredGenerationLog removes the native log of one retired carrier or hostd generation after its unit is gone;
-// every generation has its own /var/log file, so without this each update leaves two behind.
-func RemoveRetiredGenerationLog(label string, uid int) error {
-	return removeRetiredServiceLog(RetiredGenerationLogPath(label), uid)
-}

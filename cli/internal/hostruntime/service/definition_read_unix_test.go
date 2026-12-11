@@ -80,7 +80,7 @@ func TestCarrierDeclarationReadableWithoutPublicationAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = i.PublishDefinition(context.Background()); err != nil {
+	if _, _, err = i.writeDefinition(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -98,7 +98,7 @@ func TestCarrierDeclarationReadableWithoutPublicationAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = private.PublishDefinition(context.Background()); err != nil {
+	if _, _, err = private.writeDefinition(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(private.DefinitionPath())
