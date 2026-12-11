@@ -322,12 +322,19 @@ func pageLoad(r *http.Request) bool {
 	}
 	return false
 }
+
+const routeUnavailableMessage = "The machine serving this address is offline or reconnecting. Reload the page when it is back."
+
 func browserError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, control.ErrBrowserUnauthenticated):
 		writeErrorPage(w, 401, signInMessage)
 	case errors.Is(err, control.ErrBrowserDenied):
 		writeErrorPage(w, http.StatusNotFound, "")
+	case errors.Is(err, control.ErrBrowserRouteUnavailable):
+		w.Header().Set("X-Paperboat-Error", "route_unavailable")
+		w.Header().Set("Retry-After", "1")
+		writeErrorPage(w, http.StatusServiceUnavailable, routeUnavailableMessage)
 	default:
 		writeErrorPage(w, 503, "Paperboat could not check your access just now. Wait a moment and reload the page.")
 	}
@@ -343,12 +350,19 @@ func lazyActivationError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, control.ErrLazyForwardingFailed):
 		writeErrorPage(w, http.StatusServiceUnavailable, "The preview did not receive this request. Reload the page to send it again.")
 	case errors.Is(err, control.ErrLazyCooldown):
+		w.Header().Set("X-Paperboat-Error", "activation_cooldown")
 		w.Header().Set("Retry-After", "2")
 		writeErrorPage(w, http.StatusServiceUnavailable, "This preview did not start. Wait two seconds and reload the page.")
 	case errors.Is(err, control.ErrLazyHostOffline):
-		writeErrorPage(w, http.StatusServiceUnavailable, "The machine behind this preview is offline. Turn it on, then reload the page.")
+		w.Header().Set("X-Paperboat-Error", "host_offline")
+		w.Header().Set("Retry-After", "1")
+		writeErrorPage(w, http.StatusServiceUnavailable, routeUnavailableMessage)
+	case errors.Is(err, control.ErrBrowserRouteUnavailable):
+		browserError(w, r, err)
 	case errors.Is(err, control.ErrLazyOriginUnavailable):
-		writeErrorPage(w, http.StatusServiceUnavailable, upstreamUnavailableMessage)
+		// The same page as a forwarded request whose app does not answer (502, as cloudflared and zrok answer it).
+		w.Header().Set("X-Paperboat-Error", "upstream_unavailable")
+		writeErrorPage(w, http.StatusBadGateway, upstreamUnavailableMessage)
 	case errors.Is(err, control.ErrLazyActivationTimeout), errors.Is(err, context.DeadlineExceeded):
 		writeErrorPage(w, http.StatusGatewayTimeout, "This preview took too long to start. Reload the page to try again.")
 	default:

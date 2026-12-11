@@ -58,6 +58,13 @@ func TestControlAnswersAreOutcomesNotFailures(t *testing.T) {
 			_, err := (&BrowserAccessClient{HTTP: c, NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"}).Begin(ctx, "app.example.test", "/")
 			return err
 		},
+		"browser authorize": func(ctx context.Context, c *HTTPClient) error {
+			_, err := (&BrowserAccessClient{HTTP: c, NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"}).Authorize(ctx, BrowserAuthorizeRequest{Token: "t", Host: "app.example.test", ResourceKind: "tunnel", ResourceID: "tunnel_1", RouteID: "route_1"})
+			if err != nil && !errors.Is(err, ErrBrowserRouteUnavailable) {
+				return errors.New("route_unavailable was not classified: " + err.Error())
+			}
+			return err
+		},
 		"grant": func(ctx context.Context, c *HTTPClient) error {
 			authorizer, err := NewPrivateAccessGrantClient(c, "edge_1", "edge_epoch_1")
 			if err != nil {
@@ -78,6 +85,7 @@ func TestControlAnswersAreOutcomesNotFailures(t *testing.T) {
 		{"inspector not authorized", "inspector", http.StatusForbidden, `{"code":"inspector_not_authorized"}`},
 		{"browser not signed in", "browser", http.StatusUnauthorized, `{}`},
 		{"browser denied", "browser", http.StatusForbidden, `{}`},
+		{"browser route has no live machine", "browser authorize", http.StatusConflict, `{"error":{"code":"route_unavailable","message":"safe"}}`},
 		{"private access machine unauthenticated", "grant", http.StatusUnauthorized, denied},
 		{"private access forbidden", "grant", http.StatusForbidden, denied},
 	} {

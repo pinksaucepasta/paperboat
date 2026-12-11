@@ -34,6 +34,9 @@ func browserAccessError(w http.ResponseWriter, r *http.Request, err error) {
 	activationStatus, activationCode, activation := browserActivationResponse(err)
 	switch {
 	case activation:
+		if activationCode == "activation_cooldown" {
+			w.Header().Set("Retry-After", "2")
+		}
 		writeError(w, r, activationStatus, activationCode, "Private service activation did not complete. No application request was forwarded; retry after checking host and service readiness.", err)
 	case expectedHTTPErrorOnly(err, lazyaccess.ErrCapacity):
 		w.Header().Set("Retry-After", "1")
@@ -52,8 +55,10 @@ func browserAccessError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, browseraccess.ErrAccessDenied):
 		writeError(w, r, 403, "forbidden", "This account cannot open this address.")
 	case expectedHTTPErrorOnly(err, browseringress.ErrNoEdgeDecision):
+		// A known route with no live machine behind it (offline, removed, carrier moving) is a state, not a server
+		// fault: never a 5xx (#151: it was counted as one and failed the release canary's traffic gate).
 		w.Header().Set("Retry-After", "1")
-		writeError(w, r, 503, "edge_decision_unavailable", "This edge has no current route decision. Retry after one second.")
+		writeError(w, r, http.StatusConflict, "route_unavailable", "This address has no live machine behind it right now. Retry after one second.")
 	case expectedHTTPErrorOnly(err, browseraccess.ErrNotAuthorized, connectorprotocol.ErrIngressDenied):
 		writeError(w, r, 404, "not_found", "Resource not found.")
 	default:
@@ -86,10 +91,17 @@ func browserActivationResponse(err error) (httpStatus int, code string, expected
 				httpStatus = http.StatusConflict
 				allowed = []error{pgx.ErrNoRows, previewtunnelstore.ErrGenerationConflict, lazyaccess.ErrConflict}
 			case "host_offline":
+				// An offline host is a state, not a server fault: never a 5xx (#151, as route_unavailable).
+				httpStatus = http.StatusConflict
 				allowed = []error{previewtunnelstore.ErrOwnerNotFound}
 			case "owner_replaced":
 				allowed = []error{previewv1.ErrOwnerDenied}
-			case "activation_cooldown", "origin_unavailable":
+			case "activation_cooldown":
+				// A failed start cools down for 2 s (lazy_activations.cooldown_until): a rate limit, not a fault.
+				httpStatus = http.StatusTooManyRequests
+			case "origin_unavailable":
+				// The user's app is not answering: a state of their origin, not a server fault.
+				httpStatus = http.StatusConflict
 			case "forwarding_failed":
 				return httpStatus, code, true
 			default:
