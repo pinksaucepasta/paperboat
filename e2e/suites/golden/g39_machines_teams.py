@@ -5,7 +5,10 @@ it reports becomes one step.
 
   machines   machine_lifecycle.py rename|availability|capabilities|settings on the owner's machine (rename, keep-awake,
              capabilities), reset_lifecycle.py on the peer (`pb reset`, an interrupted pair keeps the old record, `pb pair`
-             replaces it), machine_lifecycle.py revoke of the peer.
+             replaces it), machine_lifecycle.py revoke of the peer. On macOS only the keep-awake part runs (mac_keep_awake
+             below): the same availability command on one paired Mac, with pmset itself checked; every other part of this
+             row is Linux-only, and the macOS cell claims its four spare Linux hosts unused, as G-35 does (the host
+             budget is per row).
   teams      team_commands.py and team_lifecycle.py --roles on a team the cell's owner buys (G-23's way): get/list/invite/
              cancel and the refusals, then invite/accept/decline, role, remove, leave and transfer ownership with a
              second throwaway account.
@@ -54,6 +57,9 @@ BUSINESS_GROUPS = (
     ('https', ('HTTPS', 'receiver with pb tunnel', 'events arrive', 'refused batch', 'retried and delivered')),
     ('s3', ('S3', 'gzip NDJSON')),
 )
+MAC_POLICY_BOUND = 180  # the availability service applies every HeartbeatInterval (at most 60 s, enforced on construction)
+MAC_PMSET_BOUND = 180   # retries back off by at most 30 s between applies
+PMSET_SECTIONS = ('Battery Power', 'AC Power', 'UPS Power')
 GROUP_ASSERT = {'roles': 'F19-01 team roles: the owner changes a member to auditor, billing and back',
                 'identity': 'F19-14 SSO and SCIM: status, setup links, Require SSO review/confirm, exempt, group-role map',
                 'access': 'F19-07 machine access is in the personal audit log',
@@ -61,6 +67,133 @@ GROUP_ASSERT = {'roles': 'F19-01 team roles: the owner changes a member to audit
                 'export': 'F19-09 audit log CSV and JSON export',
                 'https': 'F19-10 audit stream to an HTTPS receiver: signed, retried',
                 's3': 'F19-10 audit stream to an S3 store'}
+
+
+def pmset_custom(text):
+    """`pmset -g custom` -> {section: disablesleep or None when the section does not report it}, as readPMSet reads it
+    (applier_darwin.go): macOS 26 hides the key in every section, which is the live fallback's case."""
+    values, section = {}, ''
+    for line in text.splitlines():
+        trimmed = line.strip()
+        if trimmed.endswith(':'):
+            candidate = trimmed[:-1]
+            section = candidate if candidate in PMSET_SECTIONS else ''
+            if section:
+                values.setdefault(section, None)
+            continue
+        fields = trimmed.split()
+        if section and len(fields) == 2 and fields[0] == 'disablesleep':
+            value = int(fields[1])
+            if value not in (0, 1):
+                raise ValueError(f'pmset disablesleep {value} in {section}')
+            values[section] = value
+    return values
+
+
+def pmset_live(text):
+    """`pmset -g` -> the live SleepDisabled value, as readPMSetLive parses it; None when the line is not there."""
+    for line in text.splitlines():
+        fields = line.strip().split()
+        if len(fields) == 2 and fields[0] == 'SleepDisabled':
+            value = int(fields[1])
+            if value not in (0, 1):
+                raise ValueError(f'pmset SleepDisabled {value}')
+            return value
+    return None
+
+
+def pmset_keep_awake_agrees(live, custom):
+    """The OS agrees with keep-awake the way the product verifies it: live SleepDisabled 1, and every source pmset
+    reports at 1 (a source that hides the key defers to the live value)."""
+    return live == 1 and bool(custom) and all(value in (1, None) for value in custom.values())
+
+
+def mac_pmset(machine):
+    """(live SleepDisabled, {section: disablesleep or None}) of the Mac right now."""
+    return (pmset_live(machine.sh('/usr/bin/pmset -g', timeout=60).ok().stdout),
+            pmset_custom(machine.sh('/usr/bin/pmset -g custom', timeout=60).ok().stdout))
+
+
+def mac_availability(machine, machine_id):
+    """The machine's availability policy as the server reports it; {} when it cannot be read (a wait probe)."""
+    try:
+        result = machine.pb('--workspace', 'personal', 'machine', 'list', '--all', '--json', timeout=90)
+        if result.code != 0:
+            return {}
+        catalog = common.payload(common.document(result.stdout))
+        return next((item.get('availability') or {} for item in catalog.get('machines') or []
+                     if item.get('id') == machine_id), {})
+    except Exception:  # noqa: BLE001 a probe answering garbage is "not applied yet", never a crash of the wait
+        return {}
+
+
+def mac_set_availability(t, machine, machine_id, mode):
+    """`pb machine availability <id> --mode ...` on the Mac itself; its receipt's availability (desired_version)."""
+    result = machine.pb('machine', 'availability', machine_id, '--mode', mode.replace('_', '-'), '--json', timeout=90)
+    t.check(result.code == 0, f'pb machine availability {mode} exit {result.code}: {(result.stdout + result.stderr)[-600:]}')
+    availability = common.payload(common.document(result.stdout)).get('availability') or {}
+    t.check(availability.get('desired_version') is not None,
+            f'pb machine availability {mode} printed no desired version: {availability}')
+    return availability
+
+
+def mac_wait_availability(t, machine, machine_id, version, mode):
+    """Wait until the server reports this version of the policy applied on the Mac, as machine_lifecycle.py waits."""
+    def applied():
+        policy = mac_availability(machine, machine_id)
+        return policy if policy.get('status') == 'applied' and policy.get('observed_version') == version \
+            and policy.get('observed_mode') == mode else False
+    return t.wait_until(applied, MAC_POLICY_BOUND, f'availability {mode} applied on the Mac', interval=5)
+
+
+def restore_mac_availability(t, machine, machine_id, mode, found_pmset):
+    """Cleanup: the mode and the pmset values as found, through the same pb command that changed them."""
+    if mac_availability(machine, machine_id).get('desired_mode') != mode:
+        mac_wait_availability(t, machine, machine_id,
+                              mac_set_availability(t, machine, machine_id, mode)['desired_version'], mode)
+    t.wait_until(lambda: mac_pmset(machine) == found_pmset, MAC_PMSET_BOUND, 'pmset back to as found', interval=5)
+
+
+def mac_keep_awake(t):
+    """The macOS cell of G-39: only keep-awake, on one paired Mac. `pb machine availability` must make pmset itself
+    agree (the applier sets `pmset -a disablesleep 1` and verifies it against `pmset -g custom`, falling back to the
+    live SleepDisabled on macOS 26), and allow-sleep must put the pmset values found back. The four spare Linux hosts
+    are claimed unused before the Mac (devices:5 is per row, and a Mac is claimed last), as G-35 claims its spares."""
+    owner = t.account('owner')
+    for spare in ('spare1', 'spare2', 'spare3', 'spare4'):
+        t.device(spare, platform=P.LINUX)
+    machine = t.machine(owner, 'machine')
+    with t.setup('pb login on the Mac'):
+        common.sign_in(t, machine, owner)
+    with t.setup('the availability mode and the pmset values as found'):
+        found_mode = mac_availability(machine, machine.machine_id).get('desired_mode') or 'allow_sleep'
+        found_pmset = mac_pmset(machine)
+    t.cleanup(lambda: restore_mac_availability(t, machine, machine.machine_id, found_mode, found_pmset),
+              'the Mac availability mode and its pmset values as found')
+    with t.step('macOS keep-awake: pb machine availability makes pmset show sleep disabled', independent=True):
+        if t.broken('mac-keep-awake-not-set'):  # allow-sleep instead: the OS is never told to stay awake
+            mac_wait_availability(t, machine, machine.machine_id,
+                                  mac_set_availability(t, machine, machine.machine_id, 'allow_sleep')['desired_version'],
+                                  'allow_sleep')
+        else:
+            mac_wait_availability(t, machine, machine.machine_id,
+                                  mac_set_availability(t, machine, machine.machine_id, 'keep_awake')['desired_version'],
+                                  'keep_awake')
+        t.wait_until(lambda: pmset_keep_awake_agrees(*mac_pmset(machine)), MAC_PMSET_BOUND,
+                     'pmset to show sleep disabled after keep-awake', interval=5)
+        live, custom = mac_pmset(machine)
+        t.check(live == 1, f'pmset -g SleepDisabled is {live!r}, wanted 1')
+        reported = {section: value for section, value in custom.items() if value is not None}
+        t.check(all(value == 1 for value in reported.values()),
+                f'pmset -g custom disablesleep is {reported}, wanted 1 where reported')
+        t.note('pmset_custom_disablesleep', 'reported' if reported else 'hidden: the live SleepDisabled is the check')
+    with t.step('macOS allow-sleep: pmset is back to the values found', independent=True):
+        if not t.broken('mac-keep-awake-not-set'):
+            mac_wait_availability(t, machine, machine.machine_id,
+                                  mac_set_availability(t, machine, machine.machine_id, 'allow_sleep')['desired_version'],
+                                  'allow_sleep')
+        t.wait_until(lambda: mac_pmset(machine) == found_pmset, MAC_PMSET_BOUND,
+                     'pmset back to as found after allow-sleep', interval=5)
 
 
 def group_lines(lines):
@@ -141,8 +274,11 @@ class SsoTeamRestore:
 
 
 @golden('G-39', title='Machines and teams: reset/rename/revoke/keep-awake, team roles, SSO/SCIM, audit streaming, team billing',
-        platforms=(P.LINUX,),
+        platforms=(P.LINUX, P.MACOS),
         asserts=['machine rename, availability (keep-awake), capabilities and settings change the machine and are restored',
+                 'macOS: `pb machine availability --mode keep-awake` on the Mac makes pmset agree (live SleepDisabled 1, and '
+                 'disablesleep 1 in `pmset -g custom` on every section that reports it); `--mode allow-sleep` restores the '
+                 'pmset values found',
                  '`pb reset` then `pb pair` replaces the machine record with the same name and local address; an interrupted '
                  'pair keeps the old one; a revoked machine is gone and refused',
                  'the team commands list, show, invite, cancel and refuse what one account alone cannot do; with a second '
@@ -166,8 +302,13 @@ class SsoTeamRestore:
                 'sso-not-enforced': 'Require SSO is never turned on before the member is expected to be refused',
                 'store-down': 'the audit stream is pointed at an S3 store nothing runs',
                 'directory-map-cleared': 'the finance group-role map is cleared before the throwaway directory user joins '
-                                         'finance, so it is not held with role billing'})
+                                         'finance, so it is not held with role billing',
+                'mac-keep-awake-not-set': 'macOS only: allow-sleep is set instead of keep-awake, so pmset never shows '
+                                          'sleep disabled'})
 def run(t):
+    if t.platform == P.MACOS:  # the macOS cell runs only the keep-awake leg; everything below is Linux-only
+        mac_keep_awake(t)
+        return
     owner = t.account('owner')
     member = t.account('member')
     machine = t.machine(owner, 'machine')
