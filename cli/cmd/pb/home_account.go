@@ -314,6 +314,10 @@ func showInformation(command *cobra.Command, title, subtitle string, items []sel
 }
 
 func chooseHomeAction(command *cobra.Command, title string, items []selector.Item) (selector.Item, error) {
+	return homeDependenciesOf(command.Context()).choose(command, title, items)
+}
+
+func defaultChooseHomeAction(command *cobra.Command, title string, items []selector.Item) (selector.Item, error) {
 	choice, err := selector.Choose(selector.Options{Title: title, Subtitle: "Choose an action", Items: items, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
 	return choice, err
 }

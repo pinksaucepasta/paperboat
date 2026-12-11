@@ -115,11 +115,11 @@ func configUnassign(c *command.Context) error {
 	if err := confirmContextMutation(c, fmt.Sprintf("config-unassign:%s:%d", target.id, assignment.Version), fmt.Sprintf("Remove the config repository assignment from %s (%s)? The repository and its content will remain.", target.name, target.id)); err != nil {
 		return err
 	}
-	if err := manageConfigService(c.Context, machineID, false); err != nil {
+	if err := configServiceManager(c.Context, machineID, false); err != nil {
 		return err
 	}
 	if err := client.UnassignConfig(c.Context, machineID, assignment.Version); err != nil {
-		repairErr := manageConfigService(c.Context, machineID, true)
+		repairErr := configServiceManager(c.Context, machineID, true)
 		return errors.Join(friendlyCommandError(err), repairErr)
 	}
 	if c.Bool("json") {
@@ -243,6 +243,10 @@ func configTeamDefaultUnadopt(c *command.Context) error {
 	fmt.Fprintln(c.Writer, "Stopped inheriting the team configuration default; personal assignments were unchanged.")
 	return nil
 }
+
+// configServiceManager installs or removes this machine's config sync worker; a variable so tests can
+// observe the order configUnassign removes and (on server failure) reinstalls it.
+var configServiceManager = manageConfigService
 
 // manageConfigService installs or removes this machine's config sync worker. A failure names this step: unnamed it ended in the
 // generic "could not finish the command" (a Windows apply whose service step failed, X-36).
