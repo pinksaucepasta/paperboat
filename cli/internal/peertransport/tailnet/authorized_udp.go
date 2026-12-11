@@ -311,9 +311,6 @@ func (a *Authority) Descriptor(peerID string) (mesh.Addr, error) {
 		return "", authorityClosedError{}
 	}
 	if !a.usableLocked() {
-		if a.expired {
-			return "", authorityExpiredError{}
-		}
 		return "", authorityUnavailableError{}
 	}
 	if a.current.Self.Role != "cli" {
@@ -520,11 +517,6 @@ type authorityClosedError struct{}
 
 func (authorityClosedError) Error() string { return "peer network authority is closed" }
 func (authorityClosedError) Unwrap() error { return ErrAuthority }
-
-type authorityExpiredError struct{}
-
-func (authorityExpiredError) Error() string   { return "peer network authority expired" }
-func (authorityExpiredError) Unwrap() []error { return []error{ErrAuthority, ErrExpiredAuthority} }
 
 type authorityUnavailableError struct{}
 

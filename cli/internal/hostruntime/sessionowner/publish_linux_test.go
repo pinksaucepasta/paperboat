@@ -3,6 +3,7 @@ package sessionowner
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -19,11 +20,7 @@ func publishForTest(t testing.TB, root string, d Descriptor) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path, err := Find(root, d.Generation)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, body, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, d.Generation+".json"), body, 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

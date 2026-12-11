@@ -22,12 +22,6 @@ type Catalog struct {
 	Maximum        int
 }
 
-func Find(root, generation string) (string, error) {
-	if !absolute(root) || !ValidGeneration(generation) {
-		return "", ErrInvalid
-	}
-	return filepath.Join(root, generation+".json"), nil
-}
 func (c Catalog) validate() error {
 	if !absolute(c.Root) || c.Maximum < 1 || c.Maximum > MaxCatalogEntries {
 		return ErrInvalid
