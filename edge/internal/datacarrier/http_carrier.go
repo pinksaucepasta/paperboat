@@ -411,7 +411,7 @@ func (writer carrierHTTPDiagnosticWriter) Write(data []byte) (int, error) {
 
 type httpServerLink struct {
 	body    io.ReadCloser
-	writer  io.Writer
+	writer  http.ResponseWriter
 	flush   http.Flusher
 	ctx     context.Context
 	done    chan struct{}
@@ -459,7 +459,12 @@ func (l *httpServerLink) Close() error {
 		default:
 		}
 		l.end.Seal(requestEnded)
-		l.writeMu.Lock()
+		// A write stalled on flow control holds writeMu: fail it so Close (and yamux's teardown, which waits for its
+		// send loop) cannot hang. Still before the handler returns, as the ResponseWriter requires.
+		if !l.writeMu.TryLock() {
+			_ = http.NewResponseController(l.writer).SetWriteDeadline(time.Now())
+			l.writeMu.Lock()
+		}
 		defer l.writeMu.Unlock()
 		l.closed = true
 		close(l.done)

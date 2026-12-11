@@ -5,9 +5,8 @@
 # Host layout (README.md): /etc/paperboat-probe (config and keys, mode 0400, owned by the uid of the container that reads them), /var/lib/paperboat-probe/browser-canary
 # (the browser canary's state; the access canary on the build host collects its history from ~/.local/state/paperboat-browser-canary,
 # a symlink to it). Canary machine B (container pb-canary-b, tools/probe/canary-setup.sh with CANARY_DOCKER_ARGS) is on the
-# external network pb-probe and shares its relay file through the external volume pb-canary-b-relays, mounted on the machine at
-# <stateRoot>/peer-network (/home/pbt/.local/state/paperboat/runtime/peer-network), where its system daemon writes that file
-# (cli runtime/native_peer_unix.go:285, hostinstall/operator_services_unix.go:46-47). README.md "After recreating a canary".
+# external network pb-probe; the controllers run commands on it over ssh as pbt, status.json's relay_set_cmd reads its relay set that way
+# (README.md). README.md "After recreating a canary".
 #   docker compose -f tools/probe/anvit/compose.yaml up -d --build
 name: pb-probe
 
@@ -15,7 +14,7 @@ x-hardened: &hardened
   init: true
   restart: unless-stopped
   read_only: true
-  user: "1000:1000"   # the uid of pbt on the canary machine: its relay file directory is mode 0700 for that uid only
+  user: "1000:1000"   # the uid of pbt on the canary machine; the mounted config and key files are mode 0400 for that uid
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   networks: [probe]
@@ -43,7 +42,6 @@ services:
       - /etc/paperboat-probe/status.json:/config/status.json:ro
       - /var/lib/paperboat-probe/status:/status   # status_report.py caches the node list beside the key file
       - /etc/paperboat-probe/status.key:/status/status.key:ro
-      - pb-canary-b-relays:/relays:ro   # the canary machine's signed relay set: status.json relay_set_cmd 'cat /relays/peer-network-relays-v1-*.json'
       - /etc/paperboat-probe/canary.key:/config/canary.key:ro
       - /etc/paperboat-probe/canary.known_hosts:/config/canary.known_hosts:ro
 
@@ -92,5 +90,3 @@ services:
 
 networks:
   probe: {name: pb-probe, external: true}
-volumes:
-  pb-canary-b-relays: {external: true}

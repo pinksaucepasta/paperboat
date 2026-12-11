@@ -424,12 +424,14 @@ func (l *QUICListener) closed() bool {
 	}
 }
 
-// A final keepalive restarts QUIC's idle clock; idle plus keepalive stays within 15 s.
+// quic-go keeps one keepalive PING in flight and lets loss recovery (PTO probes) resend it, so a shorter keepalive
+// adds no tolerance; only the idle timeout decides how long a silent path may last. 10 s dropped every stream on
+// any >10 s host stall. Prior art: Teleport proxy peering QUIC 30 s idle, 5 s keepalive (lib/proxy/peer/quic/quic.go).
 func endpointQUICConfig(config Config) *quic.Config {
-	idle := cmp.Or(config.QUICIdleTimeout, defaultQUICIdleTimeout) // keepalive at half the idle: 10 s idle, 5 s keepalive
+	idle := cmp.Or(config.QUICIdleTimeout, defaultQUICIdleTimeout) // keepalive at a sixth of the idle: 30 s idle, 5 s keepalive
 	return &quic.Config{
 		MaxIdleTimeout:                 idle,
-		KeepAlivePeriod:                min(config.KeepAliveInterval, idle/2),
+		KeepAlivePeriod:                min(config.KeepAliveInterval, idle/6),
 		MaxIncomingStreams:             int64(config.MaximumStreams + config.QueueDepth + 1),
 		MaxIncomingUniStreams:          -1,
 		InitialStreamReceiveWindow:     uint64(config.StreamWindow),

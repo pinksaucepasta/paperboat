@@ -18,15 +18,18 @@ import (
 	"time"
 )
 
-const linuxSystemTrustDirectory = "/usr/local/share/ca-certificates"
 const linuxSystemTrustBundle = "/etc/ssl/certs/ca-certificates.crt"
 
 type linuxTrustRunner func(context.Context, string, ...string) ([]byte, error)
 
+// linuxSystemTrustDirectory is the system trust store and runLinuxTrust runs its update command; tests replace both.
+var (
+	linuxSystemTrustDirectory                  = "/usr/local/share/ca-certificates"
+	runLinuxTrust             linuxTrustRunner = runGuardPurgeCommand
+)
+
 func installLocalTrust(ctx context.Context, _ Config, certificatePEM []byte) error {
-	return installLinuxSystemTrust(ctx, linuxSystemTrustDirectory, linuxSystemTrustBundle, certificatePEM, func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		return exec.CommandContext(ctx, name, args...).CombinedOutput()
-	})
+	return installLinuxSystemTrust(ctx, linuxSystemTrustDirectory, linuxSystemTrustBundle, certificatePEM, runLinuxTrust)
 }
 
 func installLinuxSystemTrust(ctx context.Context, trustDirectory, trustBundle string, certificatePEM []byte, run linuxTrustRunner) error {
@@ -155,9 +158,7 @@ func removeLocalTrust(ctx context.Context, _ Config, certificatePEM []byte) erro
 		return err
 	}
 	root := ownedRoot{suffix: localTrustDomain(certificate), pem: certificatePEM, certificate: certificate}
-	return removeLinuxTrustFiles(ctx, []ownedRoot{root}, linuxSystemTrustDirectory, false, func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		return exec.CommandContext(ctx, name, args...).CombinedOutput()
-	})
+	return removeLinuxTrustFiles(ctx, []ownedRoot{root}, linuxSystemTrustDirectory, false, runLinuxTrust)
 }
 
 func cleanupHistoricalTrustExcept(ctx context.Context, cfg Config, activePEM []byte) error {
@@ -165,9 +166,7 @@ func cleanupHistoricalTrustExcept(ctx context.Context, cfg Config, activePEM []b
 	if err != nil || len(retired) == 0 {
 		return err
 	}
-	return removeLinuxOwnedTrust(ctx, retired, linuxSystemTrustDirectory, func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		return exec.CommandContext(ctx, name, args...).CombinedOutput()
-	})
+	return removeLinuxOwnedTrust(ctx, retired, linuxSystemTrustDirectory, runLinuxTrust)
 }
 
 func InstallUserTrust(ctx context.Context, certificatePEM []byte) error {

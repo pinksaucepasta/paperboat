@@ -356,13 +356,15 @@ func editsFromTrace(budget *mergeBudget, trace [][]int, a, b []int, start int, s
 func mergeText(value []byte) bool { return utf8.Valid(value) && !bytes.ContainsRune(value, 0) }
 
 type boundedMergeBuffer struct {
-	bytes.Buffer
+	buf   bytes.Buffer // not embedded: its ReadFrom (io.Copy, os/exec) would bypass Write's bound
 	limit int64
 }
 
 func (b *boundedMergeBuffer) Write(value []byte) (int, error) {
-	if int64(len(value)) > b.limit-int64(b.Len()) {
+	if int64(len(value)) > b.limit-int64(b.buf.Len()) {
 		return 0, ErrTextMergeConflict
 	}
-	return b.Buffer.Write(value)
+	return b.buf.Write(value)
 }
+
+func (b *boundedMergeBuffer) Bytes() []byte { return b.buf.Bytes() }

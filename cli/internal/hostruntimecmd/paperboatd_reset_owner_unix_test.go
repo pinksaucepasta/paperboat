@@ -61,7 +61,7 @@ func TestResetKeepsTheLoginUserAndTheOwnerPin(t *testing.T) {
 	if !adminapi.Allowed(adminapi.OpReset, adminapi.RoleUser) {
 		t.Fatal("the login user may not reset")
 	}
-	if err := d.Reset(t.Context(), adminapi.ResetArgs{}); err != nil {
+	if err := d.Reset(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(signIn); !errors.Is(err, os.ErrNotExist) {

@@ -87,28 +87,3 @@ func CurrentUserPaths() (localapi.Paths, error) { return localapi.CurrentPaths(0
 // CurrentUserSID is exported for callers that construct a daemon explicitly
 // or need to display the enrolled Windows owner in diagnostics.
 func CurrentUserSID() (string, error) { return currentWindowsUserSID() }
-
-func InstallSystemService(ctx context.Context, executable, configPath, serverURL string) error {
-	return installWindowsCurrentUserService(ctx, executable, configPath, serverURL)
-}
-
-// WindowsOwnerServiceRunning verifies the SID-bound daemon owner record and
-// process identity before reporting that the enrolled user's daemon is live.
-// It is used by the LocalSystem updater before replacing the managed binary.
-func WindowsOwnerServiceRunning(lockPath, ownerSID string) (bool, error) {
-	return windowsOwnerServiceRunning(lockPath, ownerSID)
-}
-
-// StopWindowsOwnerService stops the dedicated SCM service when installed,
-// ends the legacy scheduled task for pre-migration installations, and
-// terminates only the exact SID-bound daemon process recorded in lockPath.
-func StopWindowsOwnerService(ctx context.Context, lockPath, ownerSID string) error {
-	return stopWindowsOwnerService(ctx, lockPath, ownerSID)
-}
-
-// StartWindowsOwnerService starts the dedicated SCM service. Older installs
-// temporarily fall back to their fixed scheduled task until migration has
-// completed.
-func StartWindowsOwnerService(ctx context.Context, ownerSID string) error {
-	return startWindowsOwnerService(ctx, ownerSID)
-}

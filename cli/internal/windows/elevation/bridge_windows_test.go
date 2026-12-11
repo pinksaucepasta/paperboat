@@ -320,7 +320,7 @@ func TestRunOperationAllowsCanonicalRestoreWhileHelperRemainsPinned(t *testing.T
 		return 0, windows.ERROR_CANCELLED
 	}
 	isCurrentProcessElevatedForRun = func() bool { return false }
-	err := RunRuntimeService(context.Background(), source, ActionRepair, nil)
+	err := RunRuntimeService(context.Background(), source, ActionPurge, nil)
 	if observed != nil {
 		t.Fatal(observed)
 	}
@@ -357,7 +357,7 @@ func TestRunOperationRejectsReparseExecutableBeforeLaunch(t *testing.T) {
 		return 0, windows.ERROR_CANCELLED
 	}
 	isCurrentProcessElevatedForRun = func() bool { return false }
-	if err := RunRuntimeService(context.Background(), alias, ActionRepair, nil); !errors.Is(err, ErrElevationUnavailable) {
+	if err := RunRuntimeService(context.Background(), alias, ActionPurge, nil); !errors.Is(err, ErrElevationUnavailable) {
 		t.Fatalf("reparse source error = %v, want invalid executable", err)
 	}
 	if launched {
@@ -387,7 +387,7 @@ func TestRunOperationRetainsPinnedHelperUntilLateLaunchCompletes(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- RunRuntimeService(ctx, source, ActionRepair, nil) }()
+	go func() { done <- RunRuntimeService(ctx, source, ActionPurge, nil) }()
 	var helper string
 	select {
 	case helper = <-launched:

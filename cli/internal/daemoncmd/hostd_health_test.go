@@ -2,9 +2,15 @@ package daemoncmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
 func fakeHostd(dial func() error, ask func() (string, error)) hostdTarget {
@@ -62,5 +68,44 @@ func TestProbeHostdWaitEndsWithTheContext(t *testing.T) {
 	got := probeHostd(ctx, refused, time.Minute, 10*time.Second)
 	if got.Answering || time.Since(started) > 2*time.Second {
 		t.Fatalf("%+v after %v: the wait slept through its context", got, time.Since(started))
+	}
+}
+
+// pb doctor and pb service status read hostd's health from paperboatd on every OS. Linux and macOS probed the
+// pre-one-service hostd binary and socket, so an installed machine was "no host service" and a down host never showed.
+func TestProbeHostdReadsPaperboatdStatus(t *testing.T) {
+	base := t.TempDir()
+	t.Cleanup(statedir.SetBaseForTest(base, filepath.Join(base, "run")))
+	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statedir.InstallFile(), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	original := adminCall
+	t.Cleanup(func() { adminCall = original })
+	for _, test := range []struct {
+		name   string
+		status adminapi.Status
+		want   HostdHealth
+	}{
+		{"ready", adminapi.Status{HostRunning: true, HostReady: true, Version: "2026.12.11.1"}, HostdHealth{Installed: true, Running: true, Answering: true, Version: "2026.12.11.1"}},
+		{"starting", adminapi.Status{HostRunning: true}, HostdHealth{Installed: true, Running: true}},
+		{"host child down", adminapi.Status{}, HostdHealth{Installed: true}},
+	} {
+		result, err := json.Marshal(test.status)
+		if err != nil {
+			t.Fatal(err)
+		}
+		adminCall = func(context.Context, adminapi.Request) (adminapi.Response, error) {
+			return adminapi.Response{OK: true, Result: result}, nil
+		}
+		target, err := installedHostdTarget()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := probeHostd(t.Context(), target, 0, time.Millisecond); got != test.want {
+			t.Errorf("%s: %+v, want %+v", test.name, got, test.want)
+		}
 	}
 }

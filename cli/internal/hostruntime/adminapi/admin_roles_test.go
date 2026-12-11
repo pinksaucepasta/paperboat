@@ -9,7 +9,7 @@ import (
 // Required, so a role lowered there would still pass it. A login user or another account is refused before the
 // supervisor is called.
 func TestAdministratorOnlyOperationsArePinned(t *testing.T) {
-	for _, op := range []Op{OpUpdateFrom, OpUninstall, OpSetUser, OpRecipeBind, OpRecipeRemove, OpSetChannel, OpTrust} {
+	for _, op := range []Op{OpUpdateFrom, OpUninstall, OpSetUser, OpRecipeBind, OpTrust} {
 		if Required[op] != RoleAdmin {
 			t.Errorf("Required[%s] = %q, want %q", op, Required[op], RoleAdmin)
 		}

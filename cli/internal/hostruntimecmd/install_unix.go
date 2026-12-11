@@ -30,7 +30,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installlock"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
 // suppliedInstallBound is the outer bound on the privileged install step.
@@ -108,10 +108,15 @@ func installService(ctx context.Context, executable string, source installsource
 	return service.PaperboatdBinary, nil
 }
 
+// installHostService and uninstallHostService are the root steps installServiceAsRoot and
+// runServiceCommand dispatch to; variables so tests can record the dispatch without installing anything.
+var installHostService = hostinstall.InstallService
+var uninstallHostService = hostinstall.Uninstall
+
 // installServiceAsRoot is the root step: the one-unit install, then the manuals (best effort, as before).
 func installServiceAsRoot(ctx context.Context, request hostinstall.ServiceRequest) error {
 	syscall.Umask(0o022)
-	if err := hostinstall.InstallService(ctx, request, nil); err != nil {
+	if err := installHostService(ctx, request, nil); err != nil {
 		return err
 	}
 	if err := installSystemManuals(hostinstall.ManualDirectory); err != nil {
@@ -121,7 +126,7 @@ func installServiceAsRoot(ctx context.Context, request hostinstall.ServiceReques
 }
 
 // installSystemManuals writes the manuals as root only below directories no other account can change.
-func installSystemManuals(directory string) error {
+var installSystemManuals = func(directory string) error {
 	if err := prepareSystemManualDirectory(filepath.Join(directory, "man1")); err != nil {
 		return err
 	}
@@ -207,12 +212,13 @@ func stderrReason(reason *tailBuffer) error {
 	return nil
 }
 
-// runServiceCommand is `pb __runtime-service <op>` (root): install (request on stdin) and uninstall.
+// runServiceCommand is `pb __runtime-service <op>` (root): install (request on stdin), uninstall and browser-domain
+// (pb local-access's trusted browser domain, request on stdin).
 func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, _, _ io.Writer) error {
 	if len(args) != 1 {
-		return serviceUsageError{message: "usage: __runtime-service install|uninstall"}
+		return serviceUsageError{message: "usage: __runtime-service install|uninstall|browser-domain"}
 	}
-	if os.Geteuid() != 0 {
+	if !runningAsRoot() {
 		return runtimeFailure("this step needs administrator rights", hostinstall.ErrNotPrivileged)
 	}
 	// The root step has its own bound: it outlives the caller's sudo when the caller is interrupted.
@@ -230,24 +236,19 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, _, _
 		}
 		return installServiceAsRoot(ctx, request)
 	case "uninstall":
-		return hostinstall.Uninstall(ctx)
+		return uninstallHostService(ctx)
+	case "browser-domain":
+		request, err := decodeBrowserDomain(stdin)
+		if err != nil {
+			return err
+		}
+		executable, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		syscall.Umask(0o022) // sudo keeps the caller's umask; the guard's CA and trust files need their exact modes
+		_, err = machineguard.InstallBrowserDomain(ctx, executable, request.Owner, request.Domain)
+		return err
 	}
 	return serviceUsageError{message: "unknown service operation " + strconv.Quote(args[0])}
-}
-
-// runPurgeCommand is `pb __runtime purge` (root): the one uninstall. --preserve-cli (the old reset) is gone: reset
-// is paperboatd's OpReset.
-func runPurgeCommand(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	_, err := runPurge(ctx, args, stdin, stdout, stderr)
-	return err
-}
-
-func runPurge(ctx context.Context, args []string, _ io.Reader, _, _ io.Writer) ([]string, error) {
-	if len(args) != 0 {
-		return nil, runtimeFailure("purge does not accept arguments")
-	}
-	if err := hostinstall.Uninstall(ctx); err != nil {
-		return nil, installFailure("removing Paperboat from this computer did not finish; run `sudo pb uninstall` again", err)
-	}
-	return []string{service.PaperboatdServiceBinary(runtime.GOOS), statedir.Base(), statedir.RunDir()}, nil
 }

@@ -164,7 +164,7 @@ func TestHostDisableEndsOpenSessions(t *testing.T) {
 	secondClient, secondServer := net.Pipe()
 	defer secondClient.Close()
 	defer secondServer.Close()
-	disableCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+	disableCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := host.Disable(disableCtx); err != nil {
 		t.Fatal(err)
@@ -195,6 +195,40 @@ func TestHostDisableEndsOpenSessions(t *testing.T) {
 	}
 	if target, ok := host.Target(); !ok || target.Generation != 1 {
 		t.Fatalf("reenabled target=%+v ready=%v", target, ok)
+	}
+}
+
+// Disable while a bridge is still dialing sshd (before the bridge owns the stream) ends that stream within
+// closeRefusalWait: it waited for the explicit refusal's full write bound (1 s) on a client that does not read, which
+// failed TestHostDisableEndsOpenSessions' 1 s Disable budget on a slow macOS runner.
+func TestHostDisableDuringDialIsNotHeldByAClientThatDoesNotRead(t *testing.T) {
+	listener := loopbackListener(t)
+	defer listener.Close()
+	go echoConnections(listener)
+	host, _ := NewHost(HostConfig{ProbeTimeout: time.Second, DialTimeout: 10 * time.Second})
+	if _, err := host.ReconcileTarget(context.Background(), 1, uint16(listener.Addr().(*net.TCPAddr).Port)); err != nil {
+		t.Fatal(err)
+	}
+	dialing := make(chan struct{})
+	defer overrideDialSSHD(func(ctx context.Context, _ string) (net.Conn, error) {
+		close(dialing)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})()
+	client, server := net.Pipe()
+	defer client.Close()
+	done := make(chan error, 1)
+	go func() { _, err := host.Serve(context.Background(), 1, server); done <- err }()
+	<-dialing
+	started := time.Now()
+	if err := host.Disable(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(started); elapsed >= refusalWait {
+		t.Fatalf("Disable took %v behind a client that does not read, want under %v", elapsed, refusalWait)
+	}
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("revoked bridge result: %v", err)
 	}
 }
 

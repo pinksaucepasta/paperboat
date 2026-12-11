@@ -123,7 +123,6 @@ type Authority struct {
 	current      *NetworkConfiguration
 	private      key.NodePrivate
 	closed       bool
-	expired      bool
 	lastVerified time.Time
 	done         chan struct{}
 	server       *UDPServer
@@ -499,7 +498,6 @@ func (a *Authority) installLocked(cfg NetworkConfiguration, selected key.NodePri
 	if a.current != nil && a.current.Self != cfg.Self {
 		a.dropLocked()
 	}
-	a.expired = false
 	a.withdrawLocked(a.current, cfg)
 	a.current = &cfg
 	a.lastVerified = verifiedAt
@@ -577,7 +575,6 @@ func (a *Authority) Restore(ctx context.Context) error {
 }
 
 func (a *Authority) dropLocked() {
-	a.expired = false
 	a.withdrawing = nil
 	a.expiresAt.Store(0)
 	a.relay.mu.Lock()
@@ -645,15 +642,9 @@ func (a *Authority) LastVerifiedAt() time.Time {
 	return a.lastVerified
 }
 
-func (a *Authority) usableLocked() bool {
-	if a.current == nil {
-		return false
-	}
-	// Past exp the last verified configuration stays in force while Paperboat is unreachable (offline until
-	// revoked, F21-01): scopes end at their own expiry or by a newer configuration, never by the refresh hint.
-	a.expired = serverclock.Now().Unix() >= a.current.ExpiresAt
-	return true
-}
+// usableLocked: past exp the last verified configuration stays in force while Paperboat is unreachable (offline
+// until revoked, F21-01): scopes end at their own expiry or by a newer configuration, never by the refresh hint.
+func (a *Authority) usableLocked() bool { return a.current != nil }
 
 // Allows is the network scope check; it does not replace operation-token checks.
 func (a *Authority) Allows(peerID, resourceID, capability, direction string) bool {
@@ -745,23 +736,6 @@ func (a *Authority) Peer(endpointID string) (NetworkBinding, error) {
 	}
 	for _, peer := range a.current.Peers {
 		if peer.Identity.EndpointID == endpointID && peerAdmissionExpiry(peer) > serverclock.Now().Unix() {
-			return peer.Identity, nil
-		}
-	}
-	return NetworkBinding{}, ErrAdmission
-}
-
-// PeerForQUICKey resolves a currently admitted peer before accepting its direct
-// delegated transport. It performs no discovery or control-plane request.
-func (a *Authority) PeerForQUICKey(public ed25519.PublicKey) (NetworkBinding, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if !a.usableLocked() || len(public) != ed25519.PublicKeySize {
-		return NetworkBinding{}, ErrAuthority
-	}
-	encoded := base64.RawURLEncoding.EncodeToString(public)
-	for _, peer := range a.current.Peers {
-		if peer.Identity.QUICPublicKey == encoded && peerAdmissionExpiry(peer) > serverclock.Now().Unix() {
 			return peer.Identity, nil
 		}
 	}

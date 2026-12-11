@@ -135,6 +135,18 @@ that does not answer or whose lease is over, ssh failing) nothing is held agains
 SETUP-FAIL (`uninstall_not_checked_<device>`). A row that installs with its own commands calls `device.installed()` once
 the install exits 0.
 
+**Free runners on demand come first (`fixtures/pool.py` `start_runners`).** No keeper and no warm pool: a claim that finds
+too few free hosts starts exactly the missing ones with the pool's own `<pool>.sh start N HOURS` (a Linux claim:
+`circlepool.sh` first, CircleCI, 30 at once and free, then `linuxpool.sh` on the GitHub accounts `linuxpool.sh plan`
+lists as ready; macOS and Windows: `macpool.sh` / `winpool.sh`), waits for them to answer ssh, and claims them from the
+board like any host. A start is tried 3 times (30 s, 60 s backoff, 25 min each; a usage or missing-script error once);
+when none comes up the claim goes on to Blacksmith if it may, and its SetupError carries the failing step. A runner this
+harness started is listed in `~/.cache/paperboat-e2e/on-demand/` (`E2E_ON_DEMAND_DIR`) and ends when its claim is
+released (`POOL_END=1 <pool>.sh stop`, before `runner free`), or, if nobody held it, when the claim that asked for it is
+over. A cell process that is killed cannot end its runners: they end with their lease (1 h on circlepool, otherwise the
+claim's lease plus margin, 5 h at most). `RUNNER_POOL_DIR` is where `linuxpool.sh`, `macpool.sh` and `winpool.sh` are (as
+for `~/bin/runner`); `E2E_POOL_SCRIPTS` replaces every script (the selftests point it at nothing).
+
 **Blacksmith macOS and Windows VMs** (`fixtures/blacksmith.py`) are paid by the minute. A claim asks for one
 (`runner take --blacksmith`) only after every free host of that OS was tried and none was usable, once per claim; the VM
 passes the same lease, golden and clean checks as any host, and a rejected one is destroyed at once. A macOS or Windows

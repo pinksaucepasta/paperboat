@@ -117,6 +117,7 @@ lint_steps() {
       step "source policy and static analysis"
       apt_install ripgrep
       check ../tools/verify-source-policy.sh "$module"; check ../tools/verify-static-analysis.sh "$module"
+      [ "$module" != cli ] || check ./tools/verify-peer-dependencies.sh # the pinned peer modules and import rules (make -C cli dependencies)
     fi
   fi
 }

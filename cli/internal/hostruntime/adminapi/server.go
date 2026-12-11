@@ -270,10 +270,10 @@ func handle(ctx context.Context, who peer, request Request, sup Supervisor, ops 
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		if !concurrent(request.Op) {
-			defer func() { <-ops }()
-		}
 		result, err := dispatch(opCtx, request, sup)
+		if !concurrent(request.Op) {
+			<-ops // freed before the answer: a caller's next change right after it never finds the lock held
+		}
 		done <- outcome{result, err}
 	}()
 	select {
@@ -298,11 +298,7 @@ func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMes
 	case OpRestartHost:
 		return nil, sup.RestartHost(ctx)
 	case OpReset:
-		var args ResetArgs
-		if err := decodeArgs(request.Args, &args); err != nil {
-			return nil, err
-		}
-		return nil, sup.Reset(ctx, args)
+		return nil, sup.Reset(ctx)
 	case OpRepair:
 		return nil, sup.Repair(ctx)
 	case OpUpdateNow:
@@ -333,23 +329,12 @@ func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMes
 			return nil, err
 		}
 		return json.Marshal(bound)
-	case OpRecipeRemove:
-		return nil, sup.RecipeRemove(ctx)
 	case OpBindOwner:
 		var args BindOwnerArgs
 		if err := decodeValidated(request.Args, &args); err != nil {
 			return nil, err
 		}
 		return nil, sup.BindOwner(ctx, args)
-	case OpSetChannel:
-		var args SetChannelArgs
-		if err := decodeArgs(request.Args, &args); err != nil {
-			return nil, err
-		}
-		if args.Channel != "stable" && args.Channel != "beta" {
-			return nil, badRequest("the update channel must be stable or beta")
-		}
-		return nil, sup.SetChannel(ctx, args)
 	case OpKeepAwake:
 		var args KeepAwakeArgs
 		if err := decodeValidated(request.Args, &args); err != nil {
