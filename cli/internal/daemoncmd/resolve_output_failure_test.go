@@ -56,7 +56,7 @@ func TestResolveCommandOutputFailureAndRecovery(t *testing.T) {
 	}
 	backend := daemonrpc.NewLiveDaemonBackend("test")
 	backend.SetAccount("user_test", "tester@example.test")
-	backend.ApplyPeerUpdates([]*daemonrpc.PeerUpdate{{PeerId: "machine", Alias: "office", Approved: true, Online: true, AssignedIp: "127.100.0.2"}}, 1, nil)
+	backend.ApplyPeerUpdates([]*daemonrpc.PeerUpdate{{PeerId: "machine", Alias: "office", Approved: true, Online: true, AssignedIp: "127.100.1.2"}}, 1, nil)
 	server := daemonrpc.NewServer(backend)
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
@@ -77,7 +77,7 @@ func TestResolveCommandOutputFailureAndRecovery(t *testing.T) {
 	command.SetArgs([]string{"office"})
 	command.SetOut(&output)
 	command.SetErr(&bytes.Buffer{})
-	if err := command.Execute(); err != nil || !strings.Contains(output.String(), "127.100.0.2") {
+	if err := command.Execute(); err != nil || !strings.Contains(output.String(), "127.100.1.2") {
 		t.Fatalf("a fresh resolve did not recover: err=%v output=%q", err, output.String())
 	}
 }

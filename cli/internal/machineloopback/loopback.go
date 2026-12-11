@@ -15,6 +15,17 @@ const (
 
 var canonicalPrefix = netip.MustParsePrefix(CanonicalCIDR)
 
+// MachineHost reports whether the low 16 bits of address are a machine's: x.y.1.1 .. x.y.127.254. The rest of the
+// /16 is reserved: x.y.0.0/24 for Paperboat's local services (the browser gateway at .0.1) and x.y.128.0/17 for
+// agentless devices. The server allocates only this block (migration 565).
+func MachineHost(address netip.Addr) bool {
+	if !address.Is4() {
+		return false
+	}
+	b := address.As4()
+	return b[2] >= 1 && b[2] <= 127 && b[3] >= 1 && b[3] <= 254
+}
+
 // NormalizeCIDR accepts one complete, normalized 127.N/16 projection. 127.0/16
 // remains reserved for conventional localhost use and 127.255/16 is excluded
 // so the configurable range has unambiguous inclusive bounds.
@@ -47,8 +58,8 @@ func MapCanonical(address netip.Addr, cidr string) (netip.Addr, error) {
 		return netip.Addr{}, err
 	}
 	address = address.Unmap()
-	if !address.Is4() || !canonicalPrefix.Contains(address) {
-		return netip.Addr{}, errors.New("machine address is outside the canonical 127.100.0.0/16 range")
+	if !address.Is4() || !canonicalPrefix.Contains(address) || !MachineHost(address) {
+		return netip.Addr{}, errors.New("machine address is outside the machine block 127.100.1.1 - 127.100.127.254")
 	}
 	source := address.As4()
 	base := prefix.Addr().As4()

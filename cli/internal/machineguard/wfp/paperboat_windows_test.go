@@ -201,7 +201,7 @@ func TestApplyLetsAnyUserConnectToTheGateway(t *testing.T) {
 	if denied("127.100.0.1:80") || denied("127.100.0.1:443") {
 		t.Fatal("a user without a lease is blocked from the gateway: no refusal page can reach it")
 	}
-	if !denied("127.100.0.9:80") {
+	if !denied("127.100.1.9:80") {
 		t.Fatal("the gateway permit opened another address of the range")
 	}
 }

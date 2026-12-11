@@ -28,7 +28,7 @@ func TestDarwinSocketDescriptorValidation(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		listener, err := bindDarwinSocket(t.Context(), fd, "127.100.0.4:54389", "")
+		listener, err := bindDarwinSocket(t.Context(), fd, "127.100.1.4:54389", "")
 		if listener != nil {
 			listener.Close()
 			t.Fatal("invalid socket accepted")
@@ -46,7 +46,7 @@ func TestDarwinSocketDescriptorValidation(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err = bindDarwinSocket(ctx, fd, "127.100.0.4:54389", ""); !errors.Is(err, context.Canceled) {
+	if _, err = bindDarwinSocket(ctx, fd, "127.100.1.4:54389", ""); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if _, err = unix.Getsockname(fd); !errors.Is(err, unix.EBADF) {

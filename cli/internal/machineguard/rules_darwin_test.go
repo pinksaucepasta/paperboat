@@ -16,7 +16,7 @@ import (
 func TestDarwinRulesLetAnyUIDReachTheRoutedGateway(t *testing.T) {
 	rules, err := darwinRules(t.Context(), []*guardedLease{
 		{ip: splitdns.BrowserGatewayIP, port: 443, uid: "501"},
-		{ip: "127.100.0.4", port: 18765, uid: "502"},
+		{ip: "127.100.1.4", port: 18765, uid: "502"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -24,7 +24,7 @@ func TestDarwinRulesLetAnyUIDReachTheRoutedGateway(t *testing.T) {
 	for _, want := range []string{
 		"pass out quick on lo0 inet proto tcp from any to " + splitdns.BrowserGatewayIP + " port 443 no state",
 		"pass in quick on lo0 inet proto tcp from " + splitdns.BrowserGatewayIP + " port 443 to any no state",
-		"pass out quick on lo0 inet proto tcp from any to 127.100.0.4 port 18765 user 502 no state",
+		"pass out quick on lo0 inet proto tcp from any to 127.100.1.4 port 18765 user 502 no state",
 		"pass in quick on lo0 inet proto tcp from any to " + splitdns.BrowserGatewayIP + " port 443 user 0 flags S/SA keep state",
 	} {
 		if !strings.Contains(rules, want) {
@@ -45,17 +45,17 @@ func TestDarwinRulesRedirectAMachinePortToItsHighPort(t *testing.T) {
 	}
 	defer listener.Close()
 	high := listener.Addr().(*net.TCPAddr).Port
-	rules, err := darwinRules(t.Context(), []*guardedLease{{ip: "127.100.0.4", port: 8080, uid: "502", listener: listener}})
+	rules, err := darwinRules(t.Context(), []*guardedLease{{ip: "127.100.1.4", port: 8080, uid: "502", listener: listener}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	rdr := fmt.Sprintf("rdr on lo0 inet proto tcp from any to 127.100.0.4 port 8080 -> 127.100.0.4 port %d\n", high)
+	rdr := fmt.Sprintf("rdr on lo0 inet proto tcp from any to 127.100.1.4 port 8080 -> 127.100.1.4 port %d\n", high)
 	for _, want := range []string{
 		rdr,
-		"pass out quick on lo0 inet proto tcp from any to 127.100.0.4 port 8080 user 502 no state",
-		fmt.Sprintf("pass in quick on lo0 inet proto tcp from any to 127.100.0.4 port %d user 0 flags S/SA keep state", high),
-		fmt.Sprintf("pass out quick on lo0 inet proto tcp from 127.100.0.4 port %d to any user 0 no state", high),
-		"pass in quick on lo0 inet proto tcp from 127.100.0.4 port 8080 to any user 502 no state",
+		"pass out quick on lo0 inet proto tcp from any to 127.100.1.4 port 8080 user 502 no state",
+		fmt.Sprintf("pass in quick on lo0 inet proto tcp from any to 127.100.1.4 port %d user 0 flags S/SA keep state", high),
+		fmt.Sprintf("pass out quick on lo0 inet proto tcp from 127.100.1.4 port %d to any user 0 no state", high),
+		"pass in quick on lo0 inet proto tcp from 127.100.1.4 port 8080 to any user 502 no state",
 	} {
 		if !strings.Contains(rules, want) {
 			t.Errorf("rules lack %q:\n%s", want, rules)

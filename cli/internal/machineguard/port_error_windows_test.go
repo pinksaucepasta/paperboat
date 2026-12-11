@@ -58,7 +58,7 @@ func TestWindowsProtectedListenerReservedPort(t *testing.T) {
 	if err != nil || port < 1 || port > 65535 {
 		t.Fatal("invalid reserved test port")
 	}
-	listener, err := listenProtected(t.Context(), net.JoinHostPort("127.100.0.99", raw), "127.100.0.0/16")
+	listener, err := listenProtected(t.Context(), net.JoinHostPort("127.100.1.99", raw), "127.100.0.0/16")
 	if listener != nil {
 		listener.Close()
 		t.Fatal("verified excluded port unexpectedly became available")

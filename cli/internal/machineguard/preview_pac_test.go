@@ -11,7 +11,7 @@ import (
 
 type pacConn struct{ controlConn }
 
-const userPAC = "function FindProxyForURL(url, host) {\n  return 'PROXY 127.100.0.9:1';\n}\n"
+const userPAC = "function FindProxyForURL(url, host) {\n  return 'PROXY 127.100.1.9:1';\n}\n"
 
 func TestPreviewPACIsPerUserAndDirectForOthers(t *testing.T) {
 	alice, bob := &pacConn{}, &pacConn{}

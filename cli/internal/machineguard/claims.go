@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 )
 
 // claimHold is how long a released address stays reserved for its previous (uid, account, machine) before
@@ -161,9 +161,5 @@ func (b *claimBook) addresses(uid string) []string {
 }
 
 func validClaimAddress(address netip.Addr) bool {
-	if !address.Is4() {
-		return false
-	}
-	b := address.As4()
-	return b[0] == 127 && b[1] == 100 && b[3] > 0 && b[3] < 255 && address.String() != splitdns.BrowserGatewayIP
+	return machineloopback.MachineHost(address) && address.As4()[0] == 127 && address.As4()[1] == 100
 }

@@ -30,7 +30,7 @@ func (c *claimingNameClient) AcquireMachine(ctx context.Context, _, machineID, h
 // A machine re-paired under the same name gets a new id; the daemon must resolve it to the address the guard
 // bound its listener on, not the snapshot's address (still held for the old id), or connects are refused.
 func TestCoordinatorResolvesAMachineWithANewIDToTheAddressItsListenerHolds(t *testing.T) {
-	names := &claimingNameClient{coordinatorNameClient: &coordinatorNameClient{}, claims: map[string]netip.Addr{}, next: netip.MustParseAddr("127.100.0.7")}
+	names := &claimingNameClient{coordinatorNameClient: &coordinatorNameClient{}, claims: map[string]netip.Addr{}, next: netip.MustParseAddr("127.100.1.7")}
 	c, err := NewCoordinator(CoordinatorConfig{
 		ConnectNameClient: func(context.Context) (guardedNameClient, error) { return names, nil },
 		DialMachine:       func(context.Context, string, int) (net.Conn, error) { return nil, net.ErrClosed },
@@ -41,7 +41,7 @@ func TestCoordinatorResolvesAMachineWithANewIDToTheAddressItsListenerHolds(t *te
 	c.ctx, c.cancel = context.WithCancel(t.Context())
 	defer c.Stop()
 	peer := func(id string) []*daemonrpc.PeerUpdate {
-		return []*daemonrpc.PeerUpdate{{PeerId: id, Alias: "test-s09h", AssignedIp: "127.100.0.7", Approved: true, Online: true, ExportedPorts: []int32{8080}}}
+		return []*daemonrpc.PeerUpdate{{PeerId: id, Alias: "test-s09h", AssignedIp: "127.100.1.7", Approved: true, Online: true, ExportedPorts: []int32{8080}}}
 	}
 	if err := c.reconcileSnapshot(t.Context(), peer("machine_old"), 1); err != nil {
 		t.Fatal(err)

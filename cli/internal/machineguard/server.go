@@ -535,8 +535,7 @@ func validAddressInCIDR(ip, cidr string) bool {
 	if err != nil || prefixErr != nil || !address.Is4() || !prefix.Contains(address) {
 		return false
 	}
-	b := address.As4()
-	return b[3] > 0 && b[3] < 255 && address != netip.MustParseAddr(splitdns.BrowserGatewayIP)
+	return machineloopback.MachineHost(address)
 }
 
 // validOwnedLoopbackAddress is used only to retire addresses recorded in the guard's protected alias journal, so

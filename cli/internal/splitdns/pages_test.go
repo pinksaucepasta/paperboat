@@ -19,12 +19,12 @@ import (
 
 func pageTestProxy(t *testing.T, consoleURL string) *Proxy {
 	t.Helper()
-	address := netip.MustParseAddr("127.100.0.2")
+	address := netip.MustParseAddr("127.100.1.2")
 	routes := map[string]BrowserRoute{
 		"3000.laptop." + testBrowserDomain:     {Address: address, Port: 3000},
 		"8080.laptop." + testBrowserDomain:     {Address: address, Port: 8080},
 		"jellyfin.laptop." + testBrowserDomain: {Address: address, Port: 8080},
-		"22.homelab." + testBrowserDomain:      {Address: netip.MustParseAddr("127.100.0.3"), Port: 22},
+		"22.homelab." + testBrowserDomain:      {Address: netip.MustParseAddr("127.100.1.3"), Port: 22},
 	}
 	proxy, err := NewProxy(ProxyConfig{Domain: testBrowserDomain, Routes: routes, ConsoleURL: func(context.Context) string { return consoleURL },
 		DialContext: func(context.Context, string, string) (net.Conn, error) {

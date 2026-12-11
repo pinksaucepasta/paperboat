@@ -46,7 +46,7 @@ func TestCoordinatorRetriesTheBrowserGatewayAfterAFailedCertificate(t *testing.T
 	c.ctx, c.running = t.Context(), true
 	c.mu.Unlock()
 	t.Cleanup(c.resetReconcileRetry)
-	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 	if err := c.reconcileSnapshot(t.Context(), []*daemonrpc.PeerUpdate{peer}, 1); err != nil {
 		t.Fatalf("a browser certificate failure must keep native access: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestCoordinatorKeepsLocalAccessWhenTheGuardRefusesANameAndRetries(t *testin
 	c.ctx, c.running = t.Context(), true
 	c.mu.Unlock()
 	t.Cleanup(c.resetReconcileRetry)
-	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 	if err := c.reconcileSnapshot(t.Context(), []*daemonrpc.PeerUpdate{peer}, 1); err != nil {
 		t.Fatalf("a refused name must not fail local access: %v", err)
 	}
@@ -137,7 +137,7 @@ func TestCoordinatorNamesAFailedBrowserPortListenerAndRetries(t *testing.T) {
 	c.ctx, c.running = t.Context(), true
 	c.mu.Unlock()
 	t.Cleanup(c.resetReconcileRetry)
-	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 	if err := c.reconcileSnapshot(t.Context(), []*daemonrpc.PeerUpdate{peer}, 1); err != nil {
 		t.Fatalf("a failed browser port listener must not fail local access: %v", err)
 	}
@@ -192,7 +192,7 @@ func TestCoordinatorDoesNotNagAboutABrowserPortAnotherProgramOwns(t *testing.T) 
 	c.ctx, c.running = t.Context(), true
 	c.mu.Unlock()
 	t.Cleanup(c.resetReconcileRetry)
-	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{22, 8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{22, 8080}}
 	if err := c.reconcileSnapshot(t.Context(), []*daemonrpc.PeerUpdate{peer}, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func testBusyGatewayPortRestored(t *testing.T, port int, wantStep string, webWhi
 	c.ctx, c.running = t.Context(), true
 	c.mu.Unlock()
 	t.Cleanup(c.resetReconcileRetry)
-	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "machine", Alias: "laptop", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 	if err := c.reconcileSnapshot(t.Context(), []*daemonrpc.PeerUpdate{peer}, 1); err != nil {
 		t.Fatalf("a busy gateway port must not fail local access: %v", err)
 	}

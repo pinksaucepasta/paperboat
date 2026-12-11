@@ -95,7 +95,7 @@ func TestLocalCRLEndpointNeverForwards(t *testing.T) {
 		t.Fatal(err)
 	}
 	forwarded := false
-	p, err := NewProxy(ProxyConfig{Domain: testBrowserDomain, Routes: map[string]BrowserRoute{"3000.laptop.local.example.test": {Address: netip.MustParseAddr("127.100.0.2"), Port: 3000}}, RevocationList: func(ctx context.Context, path string) ([]byte, []byte, error) {
+	p, err := NewProxy(ProxyConfig{Domain: testBrowserDomain, Routes: map[string]BrowserRoute{"3000.laptop.local.example.test": {Address: netip.MustParseAddr("127.100.1.2"), Port: 3000}}, RevocationList: func(ctx context.Context, path string) ([]byte, []byte, error) {
 		der, err := ca.RevocationList(time.Now())
 		return ca.caCert.Raw, der, err
 	}, DialContext: func(context.Context, string, string) (net.Conn, error) { forwarded = true; return nil, net.ErrClosed }})
@@ -125,7 +125,7 @@ func TestLocalCRLEndpointNeverForwards(t *testing.T) {
 			t.Fatal("HEAD leaked body")
 		}
 	}
-	for host, status := range map[string]int{"127.100.0.1:80": 200, "127.100.0.1:8080": 200, "localhost:80": 404, "127.100.0.2": 404} {
+	for host, status := range map[string]int{"127.100.0.1:80": 200, "127.100.0.1:8080": 200, "localhost:80": 404, "127.100.1.2": 404} {
 		req := httptest.NewRequest("GET", "http://"+host+path, nil)
 		rec := httptest.NewRecorder()
 		p.ServeHTTP(rec, req)

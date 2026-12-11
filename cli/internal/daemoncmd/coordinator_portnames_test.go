@@ -47,7 +47,7 @@ func TestCoordinatorRoutesServerPortNamesFrontDeskAndTopLevelNames(t *testing.T)
 		FrontDesk:     api.FrontDesk{Port: 443, Scheme: "http"}, // a proxy speaking plain http on 443
 	}}
 	c.machineAliases = map[string]bool{"homelab": true}
-	peer := &daemonrpc.PeerUpdate{PeerId: "home", Alias: "homelab", AssignedIp: "127.100.0.4", Approved: true, Online: true, ExportedPorts: []int32{443, 3000}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "home", Alias: "homelab", AssignedIp: "127.100.1.4", Approved: true, Online: true, ExportedPorts: []int32{443, 3000}}
 	if err := c.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
 		t.Fatal(err)
 	}

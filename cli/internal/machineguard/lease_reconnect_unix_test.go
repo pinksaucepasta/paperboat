@@ -21,10 +21,10 @@ func TestReconnectedAcquireWaitsForTheOldConnectionsWithdrawal(t *testing.T) {
 	}
 	defer listener.Close()
 	old, reconnected := &namesTestConn{id: 1}, &namesTestConn{id: 2}
-	lease := &guardedLease{uid: "1000", ip: "127.100.0.78", port: 8080, hostname: "laptop." + testBrowserDomain, listener: listener, owner: old}
+	lease := &guardedLease{uid: "1000", ip: "127.100.1.78", port: 8080, hostname: "laptop." + testBrowserDomain, listener: listener, owner: old}
 	g := &guardServer{
 		cfg:         Config{StateDir: state, LoopbackCIDR: "127.100.0.0/16"},
-		leases:      map[string]*guardedLease{"127.100.0.78:8080": lease},
+		leases:      map[string]*guardedLease{"127.100.1.78:8080": lease},
 		connections: map[controlConn]string{old: "1000", reconnected: "1000"},
 		departed:    map[controlConn]chan struct{}{old: make(chan struct{})},
 	}

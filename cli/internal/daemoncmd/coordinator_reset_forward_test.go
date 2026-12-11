@@ -79,7 +79,7 @@ func newResetForwardFixture(t *testing.T) *resetForwardFixture {
 	}
 	c.ctx, c.cancel = context.WithCancel(t.Context())
 	f.c = c
-	f.peers = []*daemonrpc.PeerUpdate{{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080, 9090}}}
+	f.peers = []*daemonrpc.PeerUpdate{{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080, 9090}}}
 	if err := c.replaceGuardedRoutes(t.Context(), f.peers); err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestCoordinatorWithdrawingOnePortCutsItsDrainingForward(t *testing.T) {
 	defer f.c.Stop()
 	f.failReconcile(t)
 	f.echo(t, "b")
-	only9090 := []*daemonrpc.PeerUpdate{{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{9090}}}
+	only9090 := []*daemonrpc.PeerUpdate{{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{9090}}}
 	if err := f.c.replaceGuardedRoutes(t.Context(), only9090); err != nil {
 		t.Fatal(err)
 	}

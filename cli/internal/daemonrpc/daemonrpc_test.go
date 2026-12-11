@@ -44,7 +44,7 @@ func newMockBackend() *mockBackend {
 				{
 					PeerId:         "dev-1",
 					Alias:          "workstation",
-					AssignedIp:     "127.100.0.2",
+					AssignedIp:     "127.100.1.2",
 					Online:         true,
 					LatencyMs:      15,
 					ConnectionMode: "direct",
@@ -63,7 +63,7 @@ func newMockBackend() *mockBackend {
 			"workstation": {
 				MachineId:      "dev-1",
 				Alias:          "workstation",
-				AssignedIp:     "127.100.0.2",
+				AssignedIp:     "127.100.1.2",
 				ForwardedPorts: []int32{22, 8080},
 			},
 		},
@@ -165,7 +165,7 @@ func TestDaemonRPCServerAndClient(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveMachine() error: %v", err)
 	}
-	if dev.MachineId != "dev-1" || dev.AssignedIp != "127.100.0.2" {
+	if dev.MachineId != "dev-1" || dev.AssignedIp != "127.100.1.2" {
 		t.Fatalf("unexpected resolved machine: %+v", dev)
 	}
 
@@ -194,14 +194,14 @@ func TestDaemonRPCServerAndClient(t *testing.T) {
 			{
 				PeerId:     "dev-1",
 				Alias:      "workstation",
-				AssignedIp: "127.100.0.2",
+				AssignedIp: "127.100.1.2",
 				Online:     true,
 				LatencyMs:  12,
 			},
 			{
 				PeerId:     "dev-2",
 				Alias:      "laptop",
-				AssignedIp: "127.100.0.3",
+				AssignedIp: "127.100.1.3",
 				Online:     true,
 				LatencyMs:  30,
 			},
@@ -520,7 +520,7 @@ func TestResolveMachineProjectsBackendFailuresSafelyAndRecovers(t *testing.T) {
 		t.Fatalf("expected not-found added a fault; count=%d", observed)
 	}
 
-	backend.setResolve(nil, &pb.MachineAddress{MachineId: "machine-123", AssignedIp: "127.100.0.2"})
+	backend.setResolve(nil, &pb.MachineAddress{MachineId: "machine-123", AssignedIp: "127.100.1.2"})
 	resolved, err := client.ResolveMachine(rpcContext(ctx), &pb.MachineQuery{Query: "workstation", AccountId: "user_test"})
 	if err != nil || resolved.GetMachineId() != "machine-123" {
 		t.Fatalf("lookup did not recover: response=%+v err=%v", resolved, err)
@@ -542,7 +542,7 @@ func TestLiveDaemonBackendAuthorizedPortsAndUnknownTransport(t *testing.T) {
 		{
 			PeerId:        "node-xyz",
 			Alias:         "dev-box",
-			AssignedIp:    "127.100.0.5",
+			AssignedIp:    "127.100.1.5",
 			Online:        true,
 			Approved:      true,
 			ExportedPorts: []int32{3000, 8080, 5432},
@@ -555,7 +555,7 @@ func TestLiveDaemonBackendAuthorizedPortsAndUnknownTransport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveMachine failed: %v", err)
 	}
-	if addr.MachineId != "node-xyz" || addr.AssignedIp != "127.100.0.5" {
+	if addr.MachineId != "node-xyz" || addr.AssignedIp != "127.100.1.5" {
 		t.Fatalf("unexpected machine address: %+v", addr)
 	}
 	if !reflect.DeepEqual(addr.ForwardedPorts, []int32{3000, 8080, 5432}) {

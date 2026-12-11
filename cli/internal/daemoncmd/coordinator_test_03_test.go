@@ -55,7 +55,7 @@ func TestCoordinatorGenerationCleanupRetainsLateCause(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.ctx = t.Context()
-	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 	if err := c.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestCoordinatorReconciliationReportsOneEpisodeAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.ctx = ctx
-	machines := []api.UserMachine{{ID: "PRIVATE", Alias: "studio", AssignedIP: "127.100.0.22", State: "online", Online: true, NetworkApproved: true}}
+	machines := []api.UserMachine{{ID: "PRIVATE", Alias: "studio", AssignedIP: "127.100.1.22", State: "online", Online: true, NetworkApproved: true}}
 	for range 2 {
 		if err := c.ApplyMachines(ctx, machines, nil); !errors.Is(err, syscall.EIO) {
 			t.Fatalf("original reconciliation cause lost: %v", err)
@@ -161,7 +161,7 @@ func TestCoordinatorFailedListenerWithdrawsReadinessAndReacquires(t *testing.T) 
 	}
 	c.ctx = t.Context()
 	defer c.Stop()
-	machines := []api.UserMachine{{ID: "machine", Alias: "studio", AssignedIP: "127.100.0.22", State: "online", Online: true, NetworkApproved: true, InstallationGeneration: 2}}
+	machines := []api.UserMachine{{ID: "machine", Alias: "studio", AssignedIP: "127.100.1.22", State: "online", Online: true, NetworkApproved: true, InstallationGeneration: 2}}
 	services := []api.MachineServicesMachine{{MachineID: "machine", InstallationGeneration: 2, ExpiresAt: time.Now().Add(time.Minute), Services: []api.MachineServicePort{{Port: 45678, AddressFamily: "ipv4"}}}}
 	if err := c.ApplyMachines(t.Context(), machines, services); err != nil {
 		t.Fatal(err)
@@ -263,7 +263,7 @@ func TestCoordinatorStartRejectsUnfinishedGenerationCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.ctx = t.Context()
-	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.0.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
+	peer := &daemonrpc.PeerUpdate{PeerId: "peer", Alias: "studio", AssignedIp: "127.100.1.22", Approved: true, Online: true, ExportedPorts: []int32{8080}}
 	if err := c.replaceGuardedRoutes(t.Context(), []*daemonrpc.PeerUpdate{peer}); err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +315,7 @@ func TestCoordinatorClosingARouteIsNotAListenerFailure(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	route := &guardedRoute{listener: &revokedListener{released: make(chan struct{})}, machineID: "peer", port: 8080, ctx: ctx, cancel: cancel}
-	c.routes["peer\x00studio\x00127.100.0.22\x008080"] = route
+	c.routes["peer\x00studio\x00127.100.1.22\x008080"] = route
 	c.wg.Add(1)
 	go c.serveRoute(route)
 	if err := route.close(); err != nil {
@@ -352,7 +352,7 @@ func TestCoordinatorReconnectsAfterTheGuardRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.ctx = t.Context()
-	machines := []api.UserMachine{{ID: "PRIVATE", Alias: "studio", AssignedIP: "127.100.0.22", State: "online", Online: true, NetworkApproved: true}}
+	machines := []api.UserMachine{{ID: "PRIVATE", Alias: "studio", AssignedIP: "127.100.1.22", State: "online", Online: true, NetworkApproved: true}}
 	// The dead connection is dropped and the guard dialed again within the same reconcile.
 	if err := c.ApplyMachines(t.Context(), machines, nil); err != nil || connects != 2 {
 		t.Fatalf("reconcile kept the dead guard connection: err=%v connects=%d", err, connects)
