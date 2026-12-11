@@ -1,18 +1,7 @@
 # Paperboat golden-path E2E
 
-The soft-launch gate tests, G-01..G-35 and G-39, and nothing else. The spec is the golden table (id, steps, pass
-
-The soft-launch gate tests, G-01..G-35 and G-48, and nothing else. The spec is the golden table (id, steps, pass
-
-The soft-launch gate tests, G-01..G-35 and G-52, and nothing else. The spec is the golden table (id, steps, pass
-
-The soft-launch gate tests, G-01..G-35 and G-40, and nothing else. The spec is the golden table (id, steps, pass
-
-The soft-launch gate tests, G-01..G-35, G-40 and G-44, and nothing else. The spec is the golden table (id, steps, pass
-
-The soft-launch gate tests, G-01..G-54, G-57..G-61, and nothing else. The spec is the golden table (id, steps, pass
-
-The soft-launch gate tests, G-01..G-46, and nothing else. The spec is the golden table (id, steps, pass
+The soft-launch gate tests, G-01..G-37, G-39, G-40, G-42, G-44..G-48, G-51, G-52, G-54 and G-57..G-61, and nothing else.
+The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
 untouched and are not part of this suite.
 
