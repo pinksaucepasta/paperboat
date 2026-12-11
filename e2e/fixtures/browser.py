@@ -33,7 +33,7 @@ import urllib.request
 
 from e2e.core import config, verdict as V
 from e2e.core.context import SUPPORT_REF
-from e2e.fixtures import build
+from e2e.fixtures import build, bundlecache
 from e2e.platforms import ssh as sshrun
 
 # pinned: the drivers and both browser engines come from exactly this release
@@ -143,7 +143,7 @@ def install_engine(t, alias, engine):
               f'[ -f node_modules/playwright/package.json ] || npm install --silent --no-audit --no-fund playwright@{PW_VERSION} >npm.log 2>&1 || {{ tail -5 npm.log >&2; exit 4; }}; '
               f'npx playwright install --with-deps {engine} >install-{engine}.log 2>&1 || {{ tail -15 install-{engine}.log >&2; exit 5; }}; '
               f'touch ok-{engine}; fi')
-    code, out, err = sshrun.run_argv([*SSH, alias, 'bash -lc ' + shlex.quote(script)], None, 1200)
+    code, out, err = sshrun.run_argv([*SSH, *sshrun.control_options(alias), alias, 'bash -lc ' + shlex.quote(script)], None, 1200)
     if code:
         raise V.SetupError(f'browser runner {alias}: install playwright {engine} failed (exit {code}): '
                            f'{t.redact((err.decode(errors="replace") or out.decode(errors="replace")).strip()[-400:])}')
@@ -165,7 +165,7 @@ class BrowserHost:
     # ---- the quiet transport
     def ssh(self, script, input=None, timeout=60):
         """(code, stdout, stderr) of a bash script on the runner. Nothing of it is logged here."""
-        argv = [*SSH, self.alias, 'bash -lc ' + shlex.quote(script)]
+        argv = [*SSH, *sshrun.control_options(self.alias), self.alias, 'bash -lc ' + shlex.quote(script)]
         data = input.encode() if isinstance(input, str) else input
         code, out, err = sshrun.run_argv(argv, data, timeout)
         return code, out.decode(errors='replace'), err.decode(errors='replace')
@@ -196,14 +196,17 @@ class BrowserHost:
         self.t.note('playwright', PW_VERSION)
 
     def stage(self):
-        packed = io.BytesIO()
-        with tarfile.open(fileobj=packed, mode='w:gz') as archive:
-            for path in sorted(DRIVERS.glob('*.mjs')):
-                archive.add(path, arcname=path.name)
-            for name in SHARED:
-                archive.add(config.DEVICE_SMOKE / name, arcname=name)
+        files = [(path.name, path) for path in sorted(DRIVERS.glob('*.mjs'))] \
+            + [(name, config.DEVICE_SMOKE / name) for name in SHARED]
+
+        def make():
+            packed = io.BytesIO()
+            with tarfile.open(fileobj=packed, mode='w:gz') as archive:
+                for arcname, path in files:
+                    archive.add(path, arcname=arcname)
+            return packed.getvalue()
         self.must(f'cd {shlex.quote(self.root)}/drivers && base64 -d | tar -xzf -', 'stage the drivers',
-                  input=base64.b64encode(packed.getvalue()), timeout=120)
+                  input=base64.b64encode(bundlecache.cached('browser-drivers', files, make)), timeout=120)
 
     def engine(self, engine):
         """The pinned Playwright and this engine with its system libraries, installed once per runner."""

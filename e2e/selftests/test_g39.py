@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from e2e.core import config, meta, platforms as P, verdict as V
-from e2e.fixtures import identity, smoke_g39 as S, team_hosts_g39 as H
+from e2e.fixtures import bundlecache, identity, smoke_g39 as S, team_hosts_g39 as H
 from e2e.suites.golden import g39_machines_teams as g39
 
 
@@ -254,16 +254,21 @@ class Wiring(unittest.TestCase):
     def test_staging_packs_the_smoke_scripts_once_and_cleans_up(self):
         t, device = Ticket(), Shell()
         packed = SimpleNamespace(returncode=0, stdout=b'tar-bytes')
-        with mock.patch.object(S.subprocess, 'run', return_value=packed) as packer:
+        # a cold bundle cache: the shared on-disk cache may already hold this pack from an earlier test or run
+        with tempfile.TemporaryDirectory() as cache, mock.patch.object(bundlecache, 'CACHE', Path(cache)), \
+                mock.patch.object(bundlecache, '_memory', {}), \
+                mock.patch.object(S.subprocess, 'run', return_value=packed) as packer:
             first = S.stage(t, device)
             second = S.stage(t, device)
+            self.assertEqual(packer.call_count, 1)
         self.assertEqual(first, second)
         self.assertEqual(first, '/work/w/pbts')
-        self.assertEqual(packer.call_count, 1)
         self.assertEqual(device.calls[0]['input'], b'tar-bytes')
         self.assertIn('umask 077', device.calls[0]['script'])
         self.assertEqual(len(t.cleanups), 1)
-        with mock.patch.object(S.subprocess, 'run', return_value=SimpleNamespace(returncode=1, stdout=b'')):
+        with tempfile.TemporaryDirectory() as cache, mock.patch.object(bundlecache, 'CACHE', Path(cache)), \
+                mock.patch.object(bundlecache, '_memory', {}), \
+                mock.patch.object(S.subprocess, 'run', return_value=SimpleNamespace(returncode=1, stdout=b'', stderr=b'boom')):
             with self.assertRaises(V.SetupError):
                 S.stage(t, Shell())
 

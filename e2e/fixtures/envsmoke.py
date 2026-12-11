@@ -19,6 +19,7 @@ from types import SimpleNamespace
 
 from e2e.core import config
 from e2e.core import verdict as V
+from e2e.fixtures import bundlecache
 
 PYTHON = 'python3'
 
@@ -44,11 +45,15 @@ def imported(script):
 
 
 def bundle(script):
-    packed = io.BytesIO()
-    with tarfile.open(fileobj=packed, mode='w:gz') as archive:
-        for name in imported(script):
-            archive.add(config.DEVICE_SMOKE / name, arcname=name)
-    return packed.getvalue()
+    files = [(name, config.DEVICE_SMOKE / name) for name in imported(script)]
+
+    def make():
+        packed = io.BytesIO()
+        with tarfile.open(fileobj=packed, mode='w:gz') as archive:
+            for arcname, path in files:
+                archive.add(path, arcname=arcname)
+        return packed.getvalue()
+    return bundlecache.cached('smoke-closure', files, make)
 
 
 def stage(device, script):

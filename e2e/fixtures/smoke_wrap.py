@@ -21,12 +21,12 @@ import sys
 import tempfile
 
 from e2e.core import config, verdict as V
+from e2e.fixtures import bundlecache
 
 SHELL_FILES = ('ct_env.sh', 'stage_binary.sh')
 NOOP_CLEANUP = '#!/usr/bin/env python3\n# the cell deletes its throwaway account, and with it these machines\nraise SystemExit(0)\n'
 IMAGE = 'test-systemd'
 LISTED = re.compile(r'(ok|fail):\[([^\]]*)\]')
-_archive = []
 
 
 def receipt(output):
@@ -47,15 +47,23 @@ def listed(detail):
     return found.get('ok', '').split(), found.get('fail', '').strip()
 
 
-def fixtures_archive():
-    """The tar.gz the device-smoke runner stages on a device (once per process)."""
-    if not _archive:
+def packed_fixtures():
+    """stage_fixtures.py's tar.gz of the smoke tree, made once per distinct content on this controller."""
+    files = [(path.name, path) for path in sorted(config.DEVICE_SMOKE.glob('*.py'))
+             if not path.name.startswith('test_')]
+
+    def make():
         done = subprocess.run([sys.executable, str(config.DEVICE_SMOKE / 'stage_fixtures.py'), str(config.DEVICE_SMOKE)],
                               capture_output=True, timeout=300, stdin=subprocess.DEVNULL, check=False)
         if done.returncode or not done.stdout:
             raise V.SetupError(f'stage_fixtures.py failed: {done.stderr.decode(errors="replace")[-500:]}')
-        _archive.append(done.stdout)
-    return _archive[0]
+        return done.stdout
+    return bundlecache.cached('stage-fixtures', files, make)
+
+
+def fixtures_archive():
+    """The tar.gz the device-smoke runner stages on a device (packed once, then reused by every cell)."""
+    return packed_fixtures()
 
 
 def stage(t, device):

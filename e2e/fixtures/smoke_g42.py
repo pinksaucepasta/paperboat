@@ -15,7 +15,7 @@ import shlex
 import tarfile
 
 from e2e.core import config, verdict as V
-from e2e.fixtures import browser
+from e2e.fixtures import browser, bundlecache
 
 ACCOUNT_SCRIPTS = ('fresh_account.mjs', 'plus_alias_signup.mjs')  # tools/device-smoke
 PAGE_CHECKS = ('check-layout.mjs', 'check-answers-readable.mjs', 'check-requests-menu.mjs')  # console/scripts
@@ -29,15 +29,18 @@ CHROME = ('export CHROME="$(find "$HOME/.cache/ms-playwright" -path \'*chrome-li
 def stage(host):
     """Copy the two account scripts and the page checks into the runner's drivers directory (fresh_account.mjs imports
     console_signup.mjs, which the browser runner already stages there)."""
-    packed = io.BytesIO()
-    with tarfile.open(fileobj=packed, mode='w:gz') as archive:
-        for name in ACCOUNT_SCRIPTS:
-            archive.add(config.DEVICE_SMOKE / name, arcname=name)
-        for name in PAGE_CHECKS:
-            archive.add(config.REPO / 'console' / 'scripts' / name, arcname=name)
+    files = [(name, config.DEVICE_SMOKE / name) for name in ACCOUNT_SCRIPTS] \
+        + [(name, config.REPO / 'console' / 'scripts' / name) for name in PAGE_CHECKS]
+
+    def make():
+        packed = io.BytesIO()
+        with tarfile.open(fileobj=packed, mode='w:gz') as archive:
+            for arcname, path in files:
+                archive.add(path, arcname=arcname)
+        return packed.getvalue()
     link = f'ln -sfn "$HOME/.pbe2e-pw-{browser.PW_VERSION}/node_modules" node_modules'
     host.must(f'cd {shlex.quote(host.root)}/drivers && base64 -d | tar -xzf - && {link}', 'stage the account checks',
-              input=base64.b64encode(packed.getvalue()), timeout=120)
+              input=base64.b64encode(bundlecache.cached('smoke-g42', files, make)), timeout=120)
 
 
 def run(host, script, args=(), env=None, timeout=600):

@@ -1,6 +1,7 @@
 """The build under test is the published, signed release of the commit under test (build.from_release): refused when it
 differs from the commit, when its checksum or signature is wrong; and the runner starts every cell that does not need
 G-25's broken candidates at once, while those are still building. The release server is a directory; ssh-keygen is real."""
+import gzip
 import json
 import os
 import tempfile
@@ -66,6 +67,10 @@ class Release(unittest.TestCase):
         self.assertEqual((data['source'], data['tag'], data['version']), ('release', TAG, TAG))
         self.assertEqual(data['artifacts']['pb-linux-amd64']['sha256'], build.digest(self.served / 'pb-linux-amd64'))
         self.assertTrue(os.access(path.parent / 'pb-windows-amd64.exe', os.X_OK))
+        for name in build.BINARIES:  # gzipped once beside the binary, its sidecar naming the checked sha256
+            compressed = path.parent / f'{name}.gz'
+            self.assertEqual(gzip.decompress(compressed.read_bytes()), self.files[name])
+            self.assertEqual((path.parent / f'{name}.gz.sha256').read_text().strip(), data['artifacts'][name]['sha256'])
         self.assertEqual(sorted(p.name for p in (self.root / COMMIT).iterdir()), [TAG])  # no partial directory left
         with mock.patch.object(build, 'target_commit', return_value=COMMIT), \
                 mock.patch.object(build, 'from_release', side_effect=AssertionError('downloaded again')):

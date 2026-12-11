@@ -28,6 +28,7 @@ import urllib.request
 from pathlib import Path
 
 from e2e.core import config, verdict as V
+from e2e.platforms.ssh import control_options
 
 PORTS = range(9440, 9450)  # opened inbound on the host's network security group (rule s3-fixture)
 VGW_VERSION = 'v1.11.0'
@@ -70,7 +71,7 @@ def call(method, path, body=None, api=None):
 
 def ssh(host, script, input=None, timeout=120):
     """bash on the host, the script on argv (no secrets in it), secrets only on stdin."""
-    return subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', host, script], input=input,
+    return subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', *control_options(host), host, script], input=input,
                           capture_output=True, text=True, timeout=timeout, check=False)
 
 
