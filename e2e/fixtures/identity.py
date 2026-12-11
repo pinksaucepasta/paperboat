@@ -4,13 +4,17 @@ runner approving each `pb login`. Same steps, same expectations: the exit code o
 as that user, then a real non-SSO member refused with team_sso_required while Require SSO is on, working when exempt and
 once it is off again. The owner's side is an isolated profile signed in with a 1-day API token of the smoke team's owner."""
 import json
+import os
 import re
 import shlex
+import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
-from e2e.core import config
+from e2e.core import config, verdict as V
 from e2e.suites.golden import common
 
 APPROVAL = r'"approval_url"\s*:\s*("(?:[^"\\]|\\.)*")'
@@ -207,3 +211,118 @@ def directory_group_audit(t, admin, token, team, put=put_directory):
         t.equal(put(token, team, {group['id']: 'owner'}), 400, 'mapping a group to owner (HTTP status)')
     finally:
         put(token, team, {group['id']: original})
+
+
+# The server polls WorkOS events every 5s (WorkOSEventPoll, server/internal/config/business.go; teamidentity
+# Interval), but a SCIM change waits for WorkOS to emit the event and one batched reconcile on top of that poll:
+# live F19-06 completions took 7-52s (CHECKLIST), so the bound is 90s, the same as the JIT wait in sso_login.
+DIRECTORY_SYNC_BOUND = 90
+SCIM_DIR = Path('~/test-scim')  # DIR/endpoint + DIR/token of scim_idp.py; read there, never here
+
+
+def _scim(t, domain, *args, runner=None):
+    """One scim_idp.py command on the controller -> (exit, output). `runner` (tests) replaces the subprocess."""
+    if runner is not None:
+        return runner(*args)
+    directory = Path(os.environ.get('PB_SCIM_DIR') or SCIM_DIR).expanduser()
+    missing = [str(directory / name) for name in ('endpoint', 'token') if not (directory / name).is_file()]
+    if missing:
+        raise V.SetupError(f'the SCIM directory fixture is not readable: {", ".join(missing)}')
+    done = subprocess.run([sys.executable, str(config.DEVICE_SMOKE / 'scim_idp.py'), '--dir', str(directory),
+                           '--domain', domain, *args], capture_output=True, text=True, timeout=120,
+                          stdin=subprocess.DEVNULL)
+    out = t.redact(f'{done.stdout}\n{done.stderr}')
+    t.log(f'scim_idp {" ".join(args)} exit={done.returncode}: {out.strip()[-300:]}')
+    return done.returncode, out
+
+
+def _scim_ok(t, domain, *args, runner=None):
+    code, out = _scim(t, domain, *args, runner=runner)
+    words = out.split()
+    t.check(code == 0 and words and words[-1] in ('200', '201', '204'),
+            f'scim_idp {" ".join(args)}: exit {code}: {out.strip()[-300:]}')
+
+
+def directory_provisioning(t, admin, team, clear_map=False, scim=None, bound=DIRECTORY_SYNC_BOUND):
+    """F19-05/06 on the SSO team under its lock, with a throwaway directory user that has no Paperboat account:
+    eng -> member and finance -> billing (`pb team scim map`, as found restored after), the user joins finance and
+    is held as an invitation with role billing (one team.directory_invited event); leaving finance drops the
+    mapped role (member by default, or no invitation when only mapped groups provision), rejoining restores it;
+    suspending the directory user cancels the held invitation within the sync bound, owner still a member.
+    `clear_map` is the sabotage: finance is left unmapped, so the user must not get billing and the first wait fails."""
+    username = t.unique('g39scim')
+    email = None
+
+    def delete_user():
+        try:
+            _scim(t, domain, 'delete', username, runner=scim)
+        except Exception:  # noqa: BLE001 - cleanup: the finally below already deleted it on the normal path
+            pass
+
+    status = admin.json('team', 'scim', 'status', team, timeout=90)
+    directory = status.get('directory') or {}
+    groups = {g['name']: g for g in directory.get('groups') or []}
+    t.check('eng' in groups and 'finance' in groups,
+            f'the directory of {team} has no eng/finance group: {sorted(groups)}')
+    original = {name: groups[name].get('role') or '' for name in ('eng', 'finance')}
+    mapped_only = bool(directory.get('mapped_only'))
+    domains = (admin.json('team', 'sso', 'status', team, timeout=90).get('sso') or {}).get('domains') or []
+    domain = next((d['domain'] for d in domains if d.get('state') == 'verified' and d.get('domain')), None) \
+        or next((d['domain'] for d in domains if d.get('domain')), None)
+    t.check(domain, f'the SSO team {team} has no verified domain for the directory user')
+    email = f'{username}@{domain}'
+    t.cleanup(delete_user, f'delete the throwaway directory user {username}')
+
+    def set_map(group, role):
+        admin.json('team', 'scim', 'map', team, group, role or 'none', timeout=90)
+        now = {g['name']: g.get('role') or '' for g in
+               (admin.json('team', 'scim', 'status', team, timeout=90).get('directory') or {}).get('groups') or []}
+        t.equal(now.get(group), role, f'the {group} group role in pb team scim status')
+
+    def held():
+        got = admin.json('team', 'invitations', team, '--all', timeout=90)
+        items = got.get('items') if isinstance(got, dict) else got
+        return next((i for i in items or [] if (i.get('email') or '').lower() == email.lower()), None)
+
+    def held_role():
+        item = held()
+        return item.get('role') if item else None
+
+    def invited_events():
+        page = admin.json('team', 'activity', team, '--action', 'team.directory_invited', '--limit', '200', timeout=90)
+        return {e['id']: e for e in page.get('items') or []}
+
+    try:
+        set_map('eng', 'member')
+        set_map('finance', '' if clear_map else 'billing')
+        before = invited_events()
+        _scim_ok(t, domain, 'user-add', username, 'finance', runner=scim)
+        t.wait_until(lambda: held_role() == 'billing', bound,
+                     f'a finance directory user held as an invitation with role billing on {team}')
+        made = [e for key, e in invited_events().items() if key not in before]
+        t.equal(len(made), 1, f'one team.directory_invited event for the directory user, got {len(made)}')
+        t.equal((made[0].get('details') or {}).get('role'), 'billing', 'the team.directory_invited event role')
+        _scim_ok(t, domain, 'group-remove', username, 'finance', runner=scim)
+        if mapped_only:
+            t.wait_until(lambda: held() is None, bound,
+                         f'the held invitation of a user who left every mapped group on {team}')
+        else:
+            t.wait_until(lambda: held_role() == 'member', bound,
+                         f'the role of a user who left finance falls back to member on {team}')
+        _scim_ok(t, domain, 'user-add', username, 'finance', runner=scim)
+        t.wait_until(lambda: held_role() == 'billing', bound,
+                     f'a user back in finance held with role billing again on {team}')
+        _scim_ok(t, domain, 'suspend', username, runner=scim)
+        t.wait_until(lambda: held() is None, bound,
+                     f'the held invitation of a suspended directory user on {team} (F19-06)')
+        state = admin.json('team', 'get', team, timeout=90)
+        owner = state.get('owner_account')
+        t.check(any(m.get('account_id') == owner and m.get('active') for m in state.get('members') or []),
+                f'the owner is still a member of {team} after directory deprovisioning')
+    finally:
+        for name in ('eng', 'finance'):
+            try:
+                admin.json('team', 'scim', 'map', team, name, original[name] or 'none', timeout=90)
+            except Exception:  # noqa: BLE001 - the restore must not mask the step's own verdict
+                pass
+        delete_user()

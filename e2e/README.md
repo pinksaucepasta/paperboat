@@ -713,7 +713,10 @@ lock on the controller (`smoke_g39.team_lock`, an flock every cell process takes
 JIT provisioning on (the API; the SSO user becomes a member by signing in), the cell's second account invited and accepted with
 `pb team accept`, the identity parts, SSO sign-in, Require SSO, the as-found check; a cleanup takes the second account out again and turns
 Require SSO off. The SCIM group-role map needs a directory with a group on that organization (WorkOS: Custom SCIM v2.0, seeded with
-`tools/device-smoke/scim_idp.py`).
+`tools/device-smoke/scim_idp.py`). Under the same lock, a throwaway directory user (no Paperboat account, `<cell tag>` name, deleted in
+cleanup) joins finance mapped to billing and is held as an invitation with that role within the sync bound (90 s: the 5 s WorkOS event
+poll plus event delivery and one reconcile); leaving finance drops the mapped role, suspending the directory user cancels the held
+invitation, and the group map is restored as found (`fixtures/identity.py:directory_provisioning`, F19-05/06).
 
 The smoke's non-throwaway fixtures are read through settings (environment, else the operator-local `~/.config/paperboat-dev/targets.json` smoke
 values), copied once to the cell's own browser runner and never to a device: `E2E_SMOKE_TEAM` / `PAPERBOAT_SMOKE_TEAM` (the paid team),
@@ -725,7 +728,8 @@ controller, read by path, registered as secrets and written to 0600 files on tha
 turns Require SSO off on the SSO team and removes the staged scripts. The billing checks need `SMOKE_STRIPE_SANDBOX_HOST` and
 `SMOKE_STRIPE_SANDBOX_KEY_FILE` (the host that holds the key; the key is never read here): without them the row is SETUP-FAIL naming both.
 They make their own throwaway accounts and need `SMOKE_FIXTURE_HOST` and node on the controller; their Chromium runs on the cell's browser runner.
-Sabotage: `foreign-team` (team_commands.py on a team the owner does not own), `sso-not-enforced`, `store-down`.
+Sabotage: `foreign-team` (team_commands.py on a team the owner does not own), `sso-not-enforced`, `store-down`,
+`directory-map-cleared` (the finance group-role map is cleared before the throwaway directory user joins finance, so it is not held with role billing).
 Shared-setup rule: the accounts, the two owner machines, the team and the browser runner come from the harness fixtures in `needs`; the smoke
 owner's two machines are paired through `devices.provision`. The team-machine transfer and removal, `pb reset`, the re-pair and the revoke run last. The row needs five Linux machines (`devices:5`). Classification: LAST.
 

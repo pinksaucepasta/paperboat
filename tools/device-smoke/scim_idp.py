@@ -8,8 +8,10 @@ PATCH active=false). The directory endpoint and bearer token come from DIR/endpo
 
 Users alice and bob (@DOMAIN), groups eng (alice) and finance (bob). Commands:
   seed                 create the users and groups and add the group members
+  user-add U GROUP     create user U if needed and add it to group GROUP
+  group-remove U GROUP remove user U from group GROUP
   suspend|activate U   set user U inactive / active
-  delete U             delete user U
+  delete U             delete user U (404 when already gone)
   touch U              change U's family name (any change makes WorkOS send an event)
   users | groups       list them
 
@@ -58,31 +60,53 @@ def main():
     p.add_argument('--domain', default=os.environ.get('PB_SCIM_DOMAIN'), required='PB_SCIM_DOMAIN' not in os.environ, help='the test IdP domain, e.g. sso-test.example.test (or PB_SCIM_DOMAIN)')
     p.add_argument('command')
     p.add_argument('user', nargs='?')
+    p.add_argument('group', nargs='?')
     a = p.parse_args()
     d = Directory(a.dir)
     email = lambda u: '%s@%s' % (u, a.domain)
     user = lambda u: d.find('Users', 'userName', email(u))
+
+    def ensure_user(u, first='F19'):
+        cur = user(u)
+        if not cur:
+            s, cur = d.call('POST', '/Users', {'schemas': ['urn:ietf:params:scim:schemas:core:2.0:User'], 'userName': email(u),
+                'externalId': 'f19-' + u, 'name': {'givenName': first, 'familyName': 'F19'},
+                'emails': [{'value': email(u), 'primary': True, 'type': 'work'}], 'active': True})
+            print('user', u, s)
+        return cur['id']
+
+    def ensure_group(g):
+        cur = d.find('Groups', 'displayName', g)
+        if not cur:
+            s, cur = d.call('POST', '/Groups', {'schemas': ['urn:ietf:params:scim:schemas:core:2.0:Group'], 'displayName': g, 'externalId': 'f19-' + g})
+            print('group', g, s)
+        return cur['id']
+
     if a.command == 'seed':
-        ids = {}
-        for u, first in USERS.items():
-            cur = user(u)
-            if not cur:
-                s, cur = d.call('POST', '/Users', {'schemas': ['urn:ietf:params:scim:schemas:core:2.0:User'], 'userName': email(u),
-                    'externalId': 'f19-' + u, 'name': {'givenName': first, 'familyName': 'F19'},
-                    'emails': [{'value': email(u), 'primary': True, 'type': 'work'}], 'active': True})
-                print('user', u, s)
-            ids[u] = cur['id']
+        ids = {u: ensure_user(u, first) for u, first in USERS.items()}
         for g, members in GROUPS.items():
-            cur = d.find('Groups', 'displayName', g)
-            if not cur:
-                s, cur = d.call('POST', '/Groups', {'schemas': ['urn:ietf:params:scim:schemas:core:2.0:Group'], 'displayName': g, 'externalId': 'f19-' + g})
-                print('group', g, s)
+            gid = ensure_group(g)
             # Like Okta: members are added with PATCH (WorkOS ignores members sent on create).
-            print('members', g, d.patch('Groups', cur['id'], 'add', 'members', [{'value': ids[m]} for m in members]))
+            print('members', g, d.patch('Groups', gid, 'add', 'members', [{'value': ids[m]} for m in members]))
+    elif a.command == 'user-add':
+        if not a.group:
+            p.error('user-add needs a group')
+        print('user-add', a.user, a.group,
+              d.patch('Groups', ensure_group(a.group), 'add', 'members', [{'value': ensure_user(a.user)}]))
+    elif a.command == 'group-remove':
+        if not a.group:
+            p.error('group-remove needs a group')
+        cur, grp = user(a.user), d.find('Groups', 'displayName', a.group)
+        if not cur or not grp:
+            print('group-remove', a.user, a.group, 404)
+        else:
+            print('group-remove', a.user, a.group,
+                  d.patch('Groups', grp['id'], 'remove', 'members', [{'value': cur['id']}]))
     elif a.command in ('suspend', 'activate'):
         print(a.command, a.user, d.patch('Users', user(a.user)['id'], 'replace', 'active', a.command == 'activate'))
     elif a.command == 'delete':
-        print('delete', a.user, d.call('DELETE', '/Users/' + user(a.user)['id'])[0])
+        cur = user(a.user)
+        print('delete', a.user, d.call('DELETE', '/Users/' + cur['id'])[0] if cur else 404)
     elif a.command == 'touch':
         print('touch', a.user, d.patch('Users', user(a.user)['id'], 'replace', 'name.familyName', 'F19-%d' % time.time()))
     elif a.command in ('users', 'groups'):

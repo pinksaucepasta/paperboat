@@ -15,7 +15,8 @@ it reports becomes one step.
   SSO team   on the smoke's SSO FIXTURE TEAM (E2E_SSO_TEAM, default paperboat-smoke-sso: the WorkOS organization with the
              fixture IdP's SAML connection and verified domain, the SSO and SCIM add-ons), under one cross-copy lock, the
              only steps copies take turns for: the cell's second account joins it, team_business.py --parts identity (SSO
-             and SCIM status, setup links, Require SSO review/confirm, exempt, group-role map and its audit events), SSO sign-in (JIT on) and
+             and SCIM status, setup links, Require SSO review/confirm, exempt, group-role map and its audit events), directory
+              provisioning of a throwaway directory user (fixtures/identity.py, F19-05/06), SSO sign-in (JIT on) and
              Require SSO (sso_windows.py drives a Windows device, so its sequence runs on a Linux device:
              fixtures/identity.py), then the team is checked as found and the second account leaves it.
   two accounts  team_two_account.py (share/grant/approval/attach/transfer; its `suspension` section writes the server database,
@@ -154,12 +155,18 @@ class SsoTeamRestore:
                  'SCIM status, setup and group-role mapping (one team.directory_group_role audit event per changed mapping, none '
                  'when unchanged, owner refused with 400); audit log search and export; the audit stream reaches an HTTPS '
                  'receiver and an S3 store',
+                 'F19-05/06 directory provisioning: a throwaway directory user in finance (mapped to billing) is held as an '
+                 'invitation with that role within the sync bound (90 s: the 5 s WorkOS event poll plus event delivery and one '
+                 'reconcile, one team.directory_invited event); leaving the group drops the mapped role, suspending the user '
+                 'cancels it, the owner stays a member, and the map and directory are restored',
                  "a team's seats, invoices, cancel, yearly plan, top-up, purchase refund and failed renewal behave as billing_checks.py asserts",
                  'no smoke fixture is left changed: Require SSO off, nobody exempt'],
         timeout=3600, needs=['account:2', 'team', 'devices:5'],
         breaks={'foreign-team': 'team_commands.py is pointed at the smoke team, which the cell\'s owner does not own',
                 'sso-not-enforced': 'Require SSO is never turned on before the member is expected to be refused',
-                'store-down': 'the audit stream is pointed at an S3 store nothing runs'})
+                'store-down': 'the audit stream is pointed at an S3 store nothing runs',
+                'directory-map-cleared': 'the finance group-role map is cleared before the throwaway directory user joins '
+                                         'finance, so it is not held with role billing'})
 def run(t):
     owner = t.account('owner')
     member = t.account('member')
@@ -169,6 +176,7 @@ def run(t):
     biz = t.device('biz')  # the business parts' machines: all hosts are claimed before any fixture is read
     biz_peer = t.device('biz-peer')
     foreign, store_down, not_enforced = t.broken('foreign-team'), t.broken('store-down'), t.broken('sso-not-enforced')
+    map_cleared = t.broken('directory-map-cleared')
     sso_state = sso_idp.ensure_sso_state(t)  # its IdP runner claim comes before the paid team, so a failed claim buys nothing
 
     with t.setup('the Stripe sandbox settings (SETUP-FAIL before anything is bought)'):
@@ -258,6 +266,10 @@ def run(t):
                     independent=True):
             t.check(admin, 'no owner profile on the SSO team')
             identity.directory_group_audit(t, admin, owner_token, sso_team)
+        with t.step('directory provisioning: a finance directory user is held with the mapped billing role, '
+                    'loses it outside the group and is cancelled when suspended', independent=True):
+            t.check(admin, 'no owner profile on the SSO team')
+            identity.directory_provisioning(t, admin, sso_team, clear_map=map_cleared)
         with t.step('SSO sign-in: the SSO user signs in and reads the team', independent=True):
             identity.sso_login(t, biz_peer, sso_user, sso_team)
         with t.step('Require SSO refuses a non-SSO member until exempt or switched off', independent=True):

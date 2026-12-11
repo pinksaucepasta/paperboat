@@ -49,6 +49,17 @@ class Ticket:
     def unique(self, prefix='gp'):
         return f'{prefix}-abc-12'
 
+    def wait_until(self, probe, timeout, what, interval=1.0, error=V.CheckFailed):
+        import time
+        deadline = time.monotonic() + timeout
+        while True:
+            value = probe()
+            if value:
+                return value
+            if time.monotonic() >= deadline:
+                raise error(f'not within {timeout}s: {what}')
+            time.sleep(min(interval, 0.01))
+
 
 class Shell:
     """A device: sh() records its script, stdin and env and answers from a script of (code, stdout)."""
@@ -71,12 +82,12 @@ class Shell:
 
 
 class Row(unittest.TestCase):
-    def test_registered_on_linux_with_the_hosts_it_claims_and_three_sabotage_switches(self):
+    def test_registered_on_linux_with_the_hosts_it_claims_and_four_sabotage_switches(self):
         test = meta.load('G-39')
         self.assertIn('G-39', meta.IDS)
         self.assertEqual(tuple(test.platforms), (P.LINUX,))
         self.assertEqual(test.needs, ('account:2', 'team', 'devices:5'))
-        self.assertEqual(set(test.breaks), {'foreign-team', 'sso-not-enforced', 'store-down'})
+        self.assertEqual(set(test.breaks), {'foreign-team', 'sso-not-enforced', 'store-down', 'directory-map-cleared'})
         # copies run at the same time: only the SSO-team steps take turns (smoke_g39.team_lock), and the billing
         # browsers run on the cell's browser runner
         self.assertFalse(test.operator)
@@ -492,6 +503,96 @@ class DirectoryGroupAudit(unittest.TestCase):
             self.run_audit(writes_unchanged=True)
         with self.assertRaises(V.CheckFailed):
             self.run_audit(owner_status=200)
+
+
+class DirectoryProvisioning(unittest.TestCase):
+    """F19-05/06 against a fake directory team: the reconcile the server runs is modelled by `sync` (desired():
+    an active user of a mapped group gets its mapped role, otherwise member, or nothing when only mapped groups
+    provision; a suspended user loses the held invitation), and scim_idp.py by a runner over the same fake."""
+
+    class Admin:
+        def __init__(self, mapped_only=False):
+            self.roles, self.held, self.events = {'eng': 'auditor', 'finance': ''}, {}, []
+            self.mapped_only, self.n = mapped_only, 0
+            self.email, self.group, self.active, self.exists = 'g39scim-abc-12@example.test', None, True, False
+
+        def sync(self):
+            if not self.exists:
+                return
+            mapped = self.roles.get(self.group or '')
+            if not self.active or (self.group is None and self.mapped_only) or (self.mapped_only and not mapped):
+                self.held.pop(self.email, None)
+                return
+            role = mapped or 'member'
+            if self.held.get(self.email) is None:
+                self.n += 1
+                self.events.append({'id': f'e{self.n}', 'details': {'role': role}})
+            self.held[self.email] = role
+
+        def json(self, *args, timeout=120):
+            a = list(args)
+            if a[:3] == ['team', 'scim', 'status']:
+                return {'directory': {'mapped_only': self.mapped_only, 'groups': [
+                    {'id': f'g-{n}', 'name': n, 'role': self.roles[n]} for n in ('eng', 'finance')]}}
+            if a[:3] == ['team', 'scim', 'map']:
+                self.roles[a[4]] = '' if a[5] == 'none' else a[5]
+                self.sync()
+                return {}
+            if a[:3] == ['team', 'sso', 'status']:
+                return {'sso': {'domains': [{'domain': 'example.test', 'state': 'verified'}]}}
+            if a[:2] == ['team', 'invitations']:
+                self.sync()
+                return [{'email': e, 'role': r} for e, r in self.held.items()]
+            if a[:2] == ['team', 'activity']:
+                return {'items': list(self.events)}
+            if a[:2] == ['team', 'get']:
+                return {'owner_account': 'owner1', 'members': [{'account_id': 'owner1', 'active': True}]}
+            raise AssertionError(a)
+
+    def runner(self, admin):
+        def run(*args):
+            if args[0] == 'user-add':
+                admin.exists, admin.group, admin.active = True, args[2], True
+                admin.sync()
+                return 0, f'user-add {args[1]} {args[2]} 200'
+            if args[0] == 'group-remove':
+                admin.group = None
+                admin.sync()
+                return 0, f'group-remove {args[1]} {args[2]} 200'
+            if args[0] == 'suspend':
+                admin.active = False
+                admin.sync()
+                return 0, f'suspend {args[1]} 200'
+            if args[0] == 'delete':
+                admin.exists = False
+                admin.held.pop(admin.email, None)
+                return 0, f'delete {args[1]} 204'
+            raise AssertionError(args)
+        return run
+
+    def test_billing_by_group_role_then_group_leave_and_suspend(self):
+        for mapped_only in (False, True):
+            with self.subTest(mapped_only=mapped_only):
+                t, admin = Ticket(), self.Admin(mapped_only)
+                identity.directory_provisioning(t, admin, 'sso-team', scim=self.runner(admin), bound=1)
+                self.assertEqual(admin.roles, {'eng': 'auditor', 'finance': ''})  # as found
+                self.assertEqual(admin.held, {})
+                self.assertFalse(admin.exists)
+                self.assertEqual(len(t.cleanups), 1)
+
+    def test_the_sabotage_clear_map_never_gets_billing_and_restores_the_maps(self):
+        t, admin = Ticket(), self.Admin()
+        with self.assertRaises(V.CheckFailed):
+            identity.directory_provisioning(t, admin, 'sso-team', clear_map=True, scim=self.runner(admin), bound=1)
+        self.assertEqual(admin.roles, {'eng': 'auditor', 'finance': ''})
+        self.assertFalse(admin.exists)
+
+    def test_a_missing_scim_fixture_is_setup_fail_naming_the_paths_only(self):
+        with mock.patch.dict(os.environ, {'PB_SCIM_DIR': '/nonexistent-g39-scim'}):
+            with self.assertRaises(V.SetupError) as error:
+                identity._scim(Ticket(), 'example.test', 'users')
+        self.assertIn('/nonexistent-g39-scim/endpoint', str(error.exception))
+        self.assertIn('/nonexistent-g39-scim/token', str(error.exception))
 
 
 class TwoAccounts(unittest.TestCase):
