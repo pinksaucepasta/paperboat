@@ -24,7 +24,7 @@ import time
 import urllib.error
 import urllib.request
 
-from e2e.core import config, verdict as V
+from e2e.core import config, platforms as P, verdict as V
 from e2e.fixtures import accounts, browser
 
 STAGE = 'pbts'
@@ -112,8 +112,18 @@ def run(t, device, script, *args, env=None, input=None, limit=900):
 
 
 def registration(device):
-    """This machine's machine-registration.json: machine_id, account_id, ... (no secrets)."""
-    text = device.sh('cat "$HOME/.local/state/paperboat/runtime/machine-registration.json"', timeout=60).ok().stdout
+    """This machine's machine-registration.json: machine_id, account_id, ... (no secrets).
+
+    The runtime root is statedir.RuntimeDir() (cli/internal/hostruntime/statedir: Base()/user/runtime): the
+    system base per platform, read as root where its parent dirs are not the ssh user's to traverse."""
+    if device.is_windows:
+        text = device.sh("Get-Content -LiteralPath '$env:ProgramData\\Paperboat\\user\\runtime\\machine-registration.json' -Raw",
+                         timeout=60).ok().stdout
+    elif device.platform == P.MACOS:
+        text = device.sh("sudo -n cat '/Library/Application Support/Paperboat/user/runtime/machine-registration.json'",
+                         timeout=60).ok().stdout
+    else:
+        text = device.sh("sudo -n cat '/var/lib/paperboat/user/runtime/machine-registration.json'", timeout=60).ok().stdout
     return json.loads(text)
 
 

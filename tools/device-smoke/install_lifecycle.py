@@ -19,9 +19,8 @@ import winhost
 
 
 def registration():
-    relative = ('.local/state/paperboat/runtime' if os.uname().sysname == 'Linux'
-                else 'Library/Application Support/Paperboat/runtime')
-    root = winhost.runtime_dir(Path.home() / relative)
+    from pairing_lifecycle import runtime_root  # statedir.RuntimeDir() on this machine (or the Windows device's)
+    root = runtime_root()
     record = json.loads((root / 'machine-registration.json').read_text())
     return {key: record[key] for key in ('machine_id', 'environment_id',
             'public_identity_key', 'public_key_id', 'installation_generation', 'account_id', 'inbox_path')}

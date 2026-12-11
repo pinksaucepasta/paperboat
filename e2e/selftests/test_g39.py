@@ -283,6 +283,23 @@ class Wiring(unittest.TestCase):
             S.require_stripe_sandbox()
             self.assertEqual(S.stripe_env(), values)
 
+    def test_the_registration_is_read_from_the_platforms_runtime_root(self):
+        seen = []
+
+        def device(platform, is_windows):
+            fake = SimpleNamespace(platform=platform, is_windows=is_windows)
+            fake.sh = lambda script, timeout=60: seen.append(script) or SimpleNamespace(
+                ok=lambda: SimpleNamespace(stdout='{"machine_id": "m1"}'))
+            return fake
+
+        self.assertEqual({'machine_id': 'm1'}, S.registration(device(P.LINUX, False)))
+        self.assertEqual({'machine_id': 'm1'}, S.registration(device(P.MACOS, False)))
+        self.assertEqual({'machine_id': 'm1'}, S.registration(device(P.WINDOWS, True)))
+        self.assertIn('/var/lib/paperboat/user/runtime/machine-registration.json', seen[0])
+        self.assertIn('/Library/Application Support/Paperboat/user/runtime/machine-registration.json', seen[1])
+        self.assertIn(r'$env:ProgramData\Paperboat\user\runtime\machine-registration.json', seen[2])
+        self.assertNotIn('.local/state/paperboat', ' '.join(seen))
+
     def test_a_reset_peer_that_never_paired_is_revoked_by_the_record_it_had(self):
         device, t = mock.Mock(), mock.Mock()
         device.sh.return_value.ok.side_effect = RuntimeError('no such file')

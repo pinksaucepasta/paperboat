@@ -91,11 +91,17 @@ def invoke(binary, *arguments, timeout=180, input=None, env=None, raw=False, ter
 
 
 def runtime_root():
+    """statedir.RuntimeDir() (cli/internal/hostruntime/statedir): Base()/user/runtime -- the system base, or in
+    user mode (PAPERBOAT_USER_MODE=1, non-root) the user's own state home."""
     if winhost.device():
         return winhost.device().runtime_dir()
+    if os.environ.get('PAPERBOAT_USER_MODE') == '1' and hasattr(os, 'getuid') and os.getuid() != 0:
+        xdg = os.environ.get('XDG_STATE_HOME', '')
+        base = Path(xdg) / 'paperboat' if os.path.isabs(xdg) else Path.home() / '.local/state/paperboat'
+        return base / 'user' / 'runtime'
     if os.uname().sysname == 'Linux':
-        return Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local/state')) / 'paperboat/runtime'
-    return Path.home() / 'Library/Application Support/Paperboat/runtime'
+        return Path('/var/lib/paperboat/user/runtime')
+    return Path('/Library/Application Support/Paperboat/user/runtime')
 
 
 def confirmed_command(binary, *arguments, timeout=45):
