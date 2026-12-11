@@ -224,7 +224,7 @@ class Suite(unittest.TestCase):
         from e2e import __main__ as cli
         tests, proofs = meta.collect(), meta.proofs()
         pending = [test_id for test_id, test in tests.items() if test.proof_pending]
-        self.assertEqual(pending, ['G-32', 'G-58', 'G-59'])
+        self.assertEqual(pending, ['G-32', 'G-58', 'G-59', 'G-60', 'G-61'])
         for test_id in pending:
             self.assertNotIn(test_id, proofs, 'a recorded proof removes the pending mark, and nothing else does')
             self.assertEqual(tests[test_id].export(proofs)['proof'], [])
