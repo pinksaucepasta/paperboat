@@ -76,6 +76,11 @@ class World:
     def make(self, platform, label, host, log):
         device = mock.MagicMock(label=label, platform=platform, host=host, os=platform,
                                 is_windows=platform == P.WINDOWS, pb_installs={}, box_on=None)
+        # a real device's workdir is a string and path() joins strings (platforms/base.py, windows.py): a row
+        # that shlex.quote()s or ps_quote()s a path it built needs the string, not a mock
+        device.workdir = 'C:\\work' if platform == P.WINDOWS else '/tmp/work'
+        device.path.side_effect = lambda *parts: ('\\'.join(str(part).rstrip('\\') for part in parts)
+                                                  if platform == P.WINDOWS else '/'.join(str(part) for part in parts))
         # G-33 makes a user at sysadminctl's prompt and will not go on without having been asked
         device.terminal.return_value.screen.return_value = 'User password:'
         ruled = []
