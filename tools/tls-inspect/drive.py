@@ -162,7 +162,8 @@ class Host:
 
     def uninstall(self):
         if self.pb:
-            self.pb_run('uninstall', '--yes', timeout=600)
+            return self.pb_run('uninstall', '--yes', timeout=600)
+        return 0, ''
 
     def remove_tools(self):
         if self.win:
@@ -315,25 +316,31 @@ def main():
     print(f'drive: rigged {rigged.alias} ({rigged.os}, {args.mode}), outside {outside.alias} ({outside.os}), out {out}',
           flush=True)
     run = Run(out)
+    cleanup_failures = []
     try:
         rigged.stage(args.build)
         outside.stage(args.build)
-        if not (run.flow('outside-install', outside.install) and
-                run.flow('outside-signin', lambda: outside.pair(token(outside)))):
-            return 1
-        if not run.flow('rig-up', lambda: passed(rigged.rig('up ' + args.mode))):
-            return 1
-        flows(run, rigged, outside, token)
+        if run.flow('outside-install', outside.install) and \
+                run.flow('outside-signin', lambda: outside.pair(token(outside))) and \
+                run.flow('rig-up', lambda: passed(rigged.rig('up ' + args.mode))):
+            flows(run, rigged, outside, token)
+        else:
+            run.flows.append({'flow': 'setup', 'verdict': 'FAIL', 'seconds': 0,
+                              'detail': 'outside install/signin or rig up failed; flows skipped'})
     finally:
         code, status = rigged.rig('status')
         (out / 'rig-status.txt').write_text(status)
         code, log = rigged.run('Get-Content C:/pbrig/proxy.log' if rigged.win else 'sudo cat /opt/pbrig/proxy.log')
         (out / 'proxy.log').write_text(log)
         rigged.unserve()
-        rigged.uninstall()  # behind the rig, as a user there would
+        for host in (rigged, outside):  # rigged first, behind the rig, as a user there would
+            code, out_text = host.uninstall()
+            if code:
+                cleanup_failures.append(f'uninstall on {host.alias} exit {code}: {out_text.strip()[-300:]}')
         code, down = rigged.rig('down')
+        if code:
+            cleanup_failures.append(f'rig down on {rigged.alias} exit {code}: {down.strip()[-300:]}')
         print(f'drive: rig down: {" ".join(down.split())[-200:]}', flush=True)
-        outside.uninstall()
         rigged.remove_tools()
         outside.remove_tools()
         ids = [h.machine_id for h in (rigged, outside) if h.machine_id]
@@ -342,13 +349,18 @@ def main():
         elif ids:
             removed = subprocess.run(['node', str(HERE / 'remove_machines.mjs'), *ids], env=env, capture_output=True,
                                      text=True, timeout=300)
+            if removed.returncode:
+                cleanup_failures.append(f'remove_machines exit {removed.returncode}: {(removed.stdout + removed.stderr).strip()[-300:]}')
             print('drive: machine records: ' + ' '.join((removed.stdout + removed.stderr).split()), flush=True)
+        for failure in cleanup_failures:
+            print(f'drive: cleanup FAILED: {failure}', flush=True)
         (out / 'results.json').write_text(json.dumps({'rigged': rigged.alias, 'rigged_os': rigged.os,
                                                       'outside': outside.alias, 'mode': args.mode,
-                                                      'build': str(args.build), 'flows': run.flows}, indent=1))
+                                                      'build': str(args.build), 'flows': run.flows,
+                                                      'cleanup_failures': cleanup_failures}, indent=1))
         print(f'drive: evidence in {out} (rig-status.txt: CONNECTed hosts, TLS failures, firewall counters)')
         print(status, flush=True)
-    return 0 if all(f['verdict'] == 'PASS' for f in run.flows) else 1
+    return 0 if not cleanup_failures and all(f['verdict'] == 'PASS' for f in run.flows) else 1
 
 
 if __name__ == '__main__':
