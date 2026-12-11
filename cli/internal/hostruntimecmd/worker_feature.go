@@ -5,11 +5,15 @@ package hostruntimecmd
 import (
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/freeze"
-	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
 	"os"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/freeze"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/execprocess"
+	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
 )
 
 type workerFeature interface {
@@ -17,8 +21,26 @@ type workerFeature interface {
 	Shutdown(context.Context) error
 }
 type workerFeatureFactory func(context.Context, string, []byte, string, uint64, string) (workerFeature, error)
+
+// featureHost is the part of the production feature host the worker drives.
+type featureHost interface {
+	BindOwnerUpdateGate([]byte) error
+	DeferControlPlaneBind()
+	Start(context.Context) error
+	State() hostruntime.State
+	Shutdown(context.Context) error
+	DrainLocal(context.Context) error
+	StopAccepting()
+	BindControlPlane(context.Context) error
+	ResumeAccepting(context.Context) error
+}
+
+var newProductionFeatureHost = func(ctx context.Context, version string, environ func(string) string, sessions session.Service, executions execprocess.Service, dispatch *server.NativeDispatchConfig, reconcileSSH func(context.Context, bool) error, workerEpoch uint64, carrierEvents func(context.Context, bool, bool) error) (featureHost, error) {
+	return hostruntime.NewProductionFeatureHost(ctx, version, environ, sessions, executions, dispatch, reconcileSSH, workerEpoch, carrierEvents)
+}
+
 type activeFeature struct {
-	host   *hostruntime.Host
+	host   featureHost
 	bridge *workloadbridge.Client
 }
 
@@ -59,7 +81,7 @@ func newWorkerFeature(ctx context.Context, endpoint string, token []byte, worker
 	}
 	// The worker holds the machine's one connection itself (one-service design): no separate carrier process, no
 	// dispatch to one, no carrier generations.
-	host, err := hostruntime.NewProductionFeatureHost(ctx, version, os.Getenv, sessions, executions, nil, nil, epoch, nil)
+	host, err := newProductionFeatureHost(ctx, version, os.Getenv, sessions, executions, nil, nil, epoch, nil)
 	if err != nil {
 		return nil, err
 	}
