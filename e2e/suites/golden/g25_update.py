@@ -25,6 +25,15 @@ the scheduler, the check defers to the 5-minute retry floor (`pb update status` 
 version does not move and exec still works, and the start type and settings are restored afterwards. A manual
 `pb update` is deliberately not refused for a Manual/Disabled service (rootupdate Now works regardless); only the
 automatic updater defers, so that is what is asserted.
+
+EXPECTED RED (product bug, fix in flight): a manual update with the service Disabled swaps the binary and exits for
+SCM recovery to restart it, but SCM will not start a disabled service, so the machine is left offline with the update
+pending. The Windows step below sets the start Disabled and runs a manual update, and asserts the fixed contract:
+either the update is refused naming the remedy (enable the service), or the daemon is reachable again within the
+back bound. Plain `pb update` is up to date on the installed release and would swap nothing, so the step also runs
+`pb update --from` the installed build itself with --force, which drives the same install/restart path Now uses
+(rootupdate install(); a same-version supplied build needs --force). The step fails on the current build by design;
+its finally/cleanup puts the service Automatic and starts it, so the rollback steps after it still run.
 """
 import json
 import os
@@ -176,6 +185,96 @@ def automatic_deferred_when_service_not_automatic(t, peer, device, name, version
     t.equal(service_start_type(device), START_WORDS['auto'], 'service start type restored to Automatic')
 
 
+def refusal_names_remedy(text):
+    """True when an update refusal tells the user to enable the Paperboat service (any of its wordings)."""
+    lowered = (text or '').lower()
+    return 'service' in lowered and any(word in lowered for word in ('enable', 'services.msc', 'start=', 'automatic'))
+
+
+def update_outcome(text):
+    """The `result` of a `pb update --json` answer (restarting, up_to_date, ...), or '' when there is none."""
+    try:
+        value = common.payload(common.document(text or ''))
+    except Exception:
+        return ''
+    return value.get('result', '') if isinstance(value, dict) else ''
+
+
+def restore_service(device):
+    """The Paperboat service back on Automatic start, started if it is stopped (a disabled service is not)."""
+    set_service_start_type(device, 'auto')
+    device.sh(f'Start-Service -Name {SERVICE_NAME} -ErrorAction SilentlyContinue', timeout=120)
+
+
+def manual_update_on_disabled_service(t, peer, device, name, version):
+    """EXPECTED RED until the product fix: a manual update while the Paperboat service start is Disabled must not
+    strand the machine. On Windows the update swaps pb.exe and exits for SCM recovery to restart the service
+    (rootupdate restartSoon -> windowsPlatform.Restart exit 3); SCM does not start a disabled service, so no new
+    paperboatd ever answers, the pending update never confirms and the machine stays offline. The fixed contract
+    asserted here is the disjunction: the manual update is refused before anything changes, with a message telling
+    the user to enable the service, or it goes ahead and the daemon is reachable again within BACK_BOUND. Plain
+    `pb update` on the installed release is up to date and swaps nothing, so after an up-to-date answer the step
+    also runs `pb update --from` the installed build with --force (the same install path, same-version forced);
+    a `restarting` answer from plain `pb update` (a build that is behind) already counts as the attempt. The
+    Automatic-and-start cleanup is registered before the first change, and the step's finally recovers the same way
+    so the rollback steps after it run on the restored machine even while this step is red."""
+    if not device.is_windows:
+        return
+    t.cleanup(lambda: restore_service(device), 'restore the Paperboat service to Automatic and start it')
+    staged = device.stage_build(build.manifest(), f'pb-same-{secrets.token_hex(3)}.exe')
+    t.cleanup(lambda: remove(device, staged), 'remove the staged same-version update candidate')
+
+    def exec_works():
+        reply = peer.pb('exec', name, '--timeout', '30s', '--', *device.echo('back'), timeout=60)
+        assert reply.code == 0 and 'back' in reply.stdout, reply.output[-600:]
+        return True
+
+    def refused(result, how):
+        output = (result.stdout or '') + (result.stderr or '')
+        t.note(f'disabled_service_update_refusal {how}', output[-500:].replace('\n', ' '))
+        t.check(refusal_names_remedy(output),
+                f'the {how} refusal does not tell the user to enable the Paperboat service: {output[-800:]}')
+        t.equal(service_start_type(device), START_WORDS['disabled'], 'service start type after the refused update')
+        t.equal(lifecycle.installed_version(t, device), version, 'installed version after the refused update')
+        t.check(exec_works(), 'exec after the refused update')
+
+    def reachable_again():
+        t.wait_until(exec_works, BACK_BOUND, 'pb exec again after the update on a Disabled service', interval=5)
+        t.equal(lifecycle.installed_version(t, device), version, 'installed version after the update')
+
+    def recover_quietly():
+        try:
+            restore_service(device)
+            t.wait_until(exec_works, BACK_BOUND, 'pb exec after restoring the service to Automatic', interval=5)
+        except Exception:
+            pass  # the registered cleanup retries at the end of the cell; never mask this step's own result
+
+    what = ('Windows: a manual update with the service Disabled refuses naming the remedy or leaves the daemon '
+            'reachable (EXPECTED RED until the fix)')
+    try:
+        with t.step(what, independent=True):
+            set_service_start_type(device, 'disabled')
+            t.equal(service_start_type(device), START_WORDS['disabled'], 'service start type set to Disabled')
+            now = device.pb('update', '--json', timeout=UPDATE_TIMEOUT)
+            t.note('disabled_service_pb_update_exit', now.code)
+            t.note('disabled_service_pb_update_outcome', update_outcome(now.stdout))
+            if now.code != 0:
+                refused(now, 'pb update')
+            elif update_outcome(now.stdout) == 'restarting':
+                reachable_again()
+            else:
+                supplied = device.pb('update', '--from', staged, '--force', '--json', timeout=UPDATE_TIMEOUT)
+                t.note('disabled_service_update_from_exit', supplied.code)
+                t.note('disabled_service_update_from_outcome', update_outcome(supplied.stdout))
+                if supplied.code != 0:
+                    refused(supplied, 'pb update --from')
+                else:
+                    reachable_again()
+    finally:
+        recover_quietly()
+    t.equal(service_start_type(device), START_WORDS['auto'], 'service start type restored to Automatic')
+
+
 @golden('G-25', title='pb update: check, download, install; daemon back; an open exec survives or reconnects',
         platforms=P.HOSTS,
         asserts=['pb update check reports the newer release as available and verified',
@@ -189,7 +288,9 @@ def automatic_deferred_when_service_not_automatic(t, peer, device, name, version
                  'after each, pb exec works within 30 s, the host child runs and the version is unchanged',
                  'Windows: while the Paperboat service start is Manual and then Disabled, the automatic update check '
                  'defers to its 5-minute retry floor (version unchanged, exec works); the start type is Automatic '
-                 'and the update settings are restored afterwards'],
+                 'and the update settings are restored afterwards',
+                 'Windows, EXPECTED RED until the product fix: a manual update with the service Disabled is refused '
+                 'naming the remedy or leaves the daemon reachable again; the machine is not left offline/pending'],
         timeout=3600, needs=['account', 'devices:2', 'published-release', 'broken-candidate'],
         breaks={'daemon-stopped-after-update': 'the daemon is stopped right after the update installed',
                 'service-not-disabled': 'the Paperboat service is left on Automatic, so the automatic check is not deferred'})
@@ -295,6 +396,7 @@ def run(t):
             lifecycle.clean_doctor(t, device, 'pb doctor after the update finished', timeout=120)
 
     automatic_deferred_when_service_not_automatic(t, peer, device, name, latest)
+    manual_update_on_disabled_service(t, peer, device, name, latest)
     broken_update_rolls_back(t, peer, device, name, latest, broken)
 
 
@@ -330,6 +432,7 @@ def rollback_on_the_build(t, mode):
             return True
         t.wait_until(ready, 90, 'pb exec to the freshly paired machine', interval=5)
     automatic_deferred_when_service_not_automatic(t, peer, device, name, version)
+    manual_update_on_disabled_service(t, peer, device, name, version)
     broken_update_rolls_back(t, peer, device, name, version, broken)
 
 

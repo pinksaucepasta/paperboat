@@ -185,6 +185,29 @@ class ServiceStartDeferral(unittest.TestCase):
         test = meta.collect()['G-25']
         self.assertIn('service-not-disabled', test.breaks)
         self.assertTrue(any('Disabled' in text and 'Automatic' in text for text in test.asserts), test.asserts)
+        self.assertTrue(any('EXPECTED RED' in text and 'manual update' in text for text in test.asserts),
+                        test.asserts)
+
+
+class ManualUpdateOnDisabledService(unittest.TestCase):
+    """The expected-red step's pure logic: what counts as a refusal naming the remedy, and how a `pb update`
+    answer's outcome is read. The step itself (no sabotage switch: the bug is the red condition) is registered
+    in the row's asserts."""
+
+    def test_a_refusal_must_name_the_service_and_the_remedy(self):
+        for text in ('the Paperboat service is disabled; enable it with sc.exe config Paperboat start= auto',
+                     'set the service start type to Automatic in services.msc, then run pb update again',
+                     '{"error": {"message": "enable the service first"}}'):
+            self.assertTrue(g25.refusal_names_remedy(text), text)
+        for text in ('the Paperboat service is disabled', 'update_rolled_back: the new version did not start',
+                     'enable yourself', '', None):
+            self.assertFalse(g25.refusal_names_remedy(text), text)
+
+    def test_the_update_outcome_reads_both_envelopes_and_nothing_else(self):
+        self.assertEqual(g25.update_outcome('{"result": "restarting", "from": "a", "to": "b"}'), 'restarting')
+        self.assertEqual(g25.update_outcome('{"ok": true, "data": {"result": "up_to_date"}}'), 'up_to_date')
+        for text in ('', 'not json', '{"ok": false, "error": {"code": "x"}}', '["restarting"]', None):
+            self.assertEqual(g25.update_outcome(text), '')
 
 
 if __name__ == '__main__':
