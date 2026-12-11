@@ -4,13 +4,12 @@ package machineguard
 
 import (
 	"context"
-	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"unsafe"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard/wfp"
@@ -18,10 +17,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"golang.org/x/sys/windows"
 )
-
-// windowsLocalRootSubject is the common name of every local browser root the
-// guard installs. It is used only when the retained certificate state is gone.
-const windowsLocalRootSubject = "Paperboat Local Root CA"
 
 // Purge removes what the machine guard leaves after paperboatd (which runs it in-process as SYSTEM, RunInProcess)
 // stopped: owned LocalMachine trust, the local access domain selection, the persistent WFP protection and its
@@ -128,9 +123,11 @@ func removeLocalRootsBySubject(ctx context.Context) error {
 	}
 }
 
+// isPaperboatLocalRoot matches only the guard's own constrained root identity (as installLocalTrust and the macOS
+// orphan sweep require), so a foreign root that merely shares the common name survives the sweep.
 func isPaperboatLocalRoot(der []byte) bool {
-	certificate, err := x509.ParseCertificate(der)
-	return err == nil && strings.Contains(certificate.Subject.CommonName, windowsLocalRootSubject)
+	_, err := parseLocalTrustRoot(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	return err == nil
 }
 
 // removeEmptyDirectory removes path only when nothing else remains in it.

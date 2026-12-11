@@ -38,9 +38,14 @@ func selfSignedRootDER(t *testing.T, commonName string) []byte {
 	return der
 }
 
-func TestIsPaperboatLocalRootMatchesSubjectOnly(t *testing.T) {
-	if !isPaperboatLocalRoot(selfSignedRootDER(t, "Paperboat Local Root CA")) {
+func TestIsPaperboatLocalRootMatchesOwnedIdentityOnly(t *testing.T) {
+	owned := createOwnedRootFixture(t, t.TempDir(), "active.example.test")
+	if !isPaperboatLocalRoot(owned.certificate.Raw) {
 		t.Fatal("guard root was not recognised")
+	}
+	// A foreign root sharing the common name (no owner organization, no name constraint) must survive the sweep.
+	if isPaperboatLocalRoot(selfSignedRootDER(t, "Paperboat Local Root CA")) {
+		t.Fatal("foreign root with the guard's common name was matched")
 	}
 	if isPaperboatLocalRoot(selfSignedRootDER(t, "Corporate Root")) {
 		t.Fatal("foreign root was matched")
