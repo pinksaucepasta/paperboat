@@ -89,6 +89,20 @@ func rootVariable(name string) bool {
 	return false
 }
 
+// accountGroupIDs and idGroups are the test seams for supplementaryGroups: the account's
+// group ids from the system user database and the `id -G` fallback output.
+var accountGroupIDs = func(uid string) ([]string, error) {
+	account, err := user.LookupId(uid)
+	if err != nil {
+		return nil, err
+	}
+	return account.GroupIds()
+}
+
+var idGroups = func(uid int) ([]byte, error) {
+	return exec.Command("/usr/bin/id", "-G", strconv.Itoa(uid)).Output()
+}
+
 // supplementaryGroups is the login user's group list (initgroups): the primary group plus every group naming the
 // account. A CGO-less macOS build cannot read Directory Services, so it asks id(1).
 func supplementaryGroups(record Install) []int {
@@ -100,15 +114,13 @@ func supplementaryGroups(record Install) []int {
 			groups = append(groups, id)
 		}
 	}
-	if account, err := user.LookupId(strconv.Itoa(record.UID)); err == nil {
-		if ids, err := account.GroupIds(); err == nil {
-			for _, id := range ids {
-				add(id)
-			}
+	if ids, err := accountGroupIDs(strconv.Itoa(record.UID)); err == nil {
+		for _, id := range ids {
+			add(id)
 		}
 	}
 	if len(groups) == 1 {
-		if output, err := exec.Command("/usr/bin/id", "-G", strconv.Itoa(record.UID)).Output(); err == nil { // other-os: CGO-less macOS cannot list groups
+		if output, err := idGroups(record.UID); err == nil { // other-os: CGO-less macOS cannot list groups
 			for _, id := range strings.Fields(string(output)) {
 				add(id)
 			}

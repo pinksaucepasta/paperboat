@@ -23,12 +23,21 @@ func withCurrentCheck(ctx context.Context, current *bool) context.Context {
 // installedCurrent is sameBuildActive; tests replace it.
 var installedCurrent = sameBuildActive
 
+// adminCall is adminapi.Call; tests replace it.
+var adminCall = adminapi.Call
+
+// verifyInstalledBinary reports whether the installed binary is source's bytes; tests replace it.
+var verifyInstalledBinary = func(source installsource.Source) bool {
+	return source.Verify(hostruntimecmd.InstalledBinary()) == nil
+}
+
+// managedSSHRunningCheck is managedSSHRunning; tests replace it.
+var managedSSHRunningCheck = managedSSHRunning
+
 // sameBuildActive: paperboatd runs source's build, healthy, from the installed binary, with its managed sshd
 // (serviceRunsBuild).
 func sameBuildActive(ctx context.Context, source installsource.Source) bool {
-	return serviceRunsBuild(ctx, source, serviceStatus, func(source installsource.Source) bool {
-		return source.Verify(hostruntimecmd.InstalledBinary()) == nil
-	}, managedSSHRunning)
+	return serviceRunsBuild(ctx, source, serviceStatus, verifyInstalledBinary, managedSSHRunningCheck)
 }
 
 // serviceRunsBuild: paperboatd answers on its admin socket, runs source's version with its host child
@@ -45,7 +54,7 @@ func serviceRunsBuild(ctx context.Context, source installsource.Source, status f
 // serviceStatus is paperboatd's OpStatus (any local account may read it).
 func serviceStatus(ctx context.Context) (adminapi.Status, error) {
 	var status adminapi.Status
-	response, err := adminapi.Call(ctx, adminapi.Request{Op: adminapi.OpStatus})
+	response, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpStatus})
 	if err != nil {
 		return status, err
 	}

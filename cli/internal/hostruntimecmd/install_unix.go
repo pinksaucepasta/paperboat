@@ -108,10 +108,15 @@ func installService(ctx context.Context, executable string, source installsource
 	return service.PaperboatdBinary, nil
 }
 
+// installHostService and uninstallHostService are the root steps installServiceAsRoot and
+// runServiceCommand dispatch to; variables so tests can record the dispatch without installing anything.
+var installHostService = hostinstall.InstallService
+var uninstallHostService = hostinstall.Uninstall
+
 // installServiceAsRoot is the root step: the one-unit install, then the manuals (best effort, as before).
 func installServiceAsRoot(ctx context.Context, request hostinstall.ServiceRequest) error {
 	syscall.Umask(0o022)
-	if err := hostinstall.InstallService(ctx, request, nil); err != nil {
+	if err := installHostService(ctx, request, nil); err != nil {
 		return err
 	}
 	if err := installSystemManuals(hostinstall.ManualDirectory); err != nil {
@@ -121,7 +126,7 @@ func installServiceAsRoot(ctx context.Context, request hostinstall.ServiceReques
 }
 
 // installSystemManuals writes the manuals as root only below directories no other account can change.
-func installSystemManuals(directory string) error {
+var installSystemManuals = func(directory string) error {
 	if err := prepareSystemManualDirectory(filepath.Join(directory, "man1")); err != nil {
 		return err
 	}
@@ -230,7 +235,7 @@ func runServiceCommand(ctx context.Context, args []string, stdin io.Reader, _, _
 		}
 		return installServiceAsRoot(ctx, request)
 	case "uninstall":
-		return hostinstall.Uninstall(ctx)
+		return uninstallHostService(ctx)
 	}
 	return serviceUsageError{message: "unknown service operation " + strconv.Quote(args[0])}
 }
