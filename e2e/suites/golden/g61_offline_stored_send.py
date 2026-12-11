@@ -11,7 +11,7 @@ file byte-equal (cli/cmd/pb/inbox_actions.go). The bucket here is the run's own 
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from e2e.core import platforms as P
+from e2e.core import platforms as P, verdict as V
 from e2e.core.meta import golden
 from e2e.fixtures import netblock, s3_fixture, teams
 from e2e.suites.golden import common, lifecycle
@@ -44,7 +44,7 @@ def configure_bucket(t, sender, team_id, store):
     secret = Path(store.secret_key_file).read_text().strip()
     t.secret(access)
     t.secret(secret)
-    t.cleanup(lambda: sender.pb('team', 'bucket', 'remove', team_id, '--json', timeout=120),
+    t.cleanup(lambda: sender.pb('team', 'bucket', 'remove', team_id, '--json', timeout=120).ok(),
               f'disconnect the team bucket of {team_id}')
     saved = common.pb_json(
         t, sender, 'team', 'bucket', 'set', team_id,
@@ -101,6 +101,11 @@ def run(t):
         if t.broken('bucket-unreachable'):
             fixture_host = urlsplit(store.endpoint).hostname
             addresses = netblock.resolve(sender, [fixture_host])
+            keep = {address: why for address, why in netblock.needed([sender], netblock.protected_names()).items()
+                    if 'ssh' in why or 'gateway' in why or 'controller' in why}
+            refused = [address for address in addresses if address in keep]
+            if refused:
+                raise V.SetupError(f'the bucket address {refused} is also {keep[refused[0]]}: the sabotage may not cut it')
             with netblock.blocked(t, sender, addresses, 'sabotage: the team bucket is unreachable from the sender', ttl=600):
                 receipt = send_stored()
         else:
