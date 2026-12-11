@@ -19,6 +19,7 @@ import (
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"golang.org/x/sys/windows"
 )
 
@@ -146,7 +147,42 @@ func validateMachineWorkspace(path string) error {
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return ErrProductionInvalid
 	}
+	// The Unix check's EvalSymlinks: Go does not resolve junctions on Windows, so the opened directory's final
+	// path must spell the given one, which refuses a link or junction in any component.
+	resolved, err := finalDirectoryPath(path)
+	if err != nil || !strings.EqualFold(resolved, windowssecurity.LongPath(path)) {
+		return ErrProductionInvalid
+	}
 	return nil
+}
+
+// finalDirectoryPath opens dir, following every link and junction, and returns its final DOS path.
+func finalDirectoryPath(dir string) (resolved string, resultErr error) {
+	name, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return "", err
+	}
+	handle, err := windows.CreateFile(name, windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return "", err
+	}
+	defer func() { resultErr = errors.Join(resultErr, windows.CloseHandle(handle)) }()
+	buffer := make([]uint16, windows.MAX_PATH)
+	for range 2 {
+		n, err := windows.GetFinalPathNameByHandle(handle, &buffer[0], uint32(len(buffer)), 0)
+		if err != nil {
+			return "", err
+		}
+		if n < uint32(len(buffer)) {
+			resolved = windows.UTF16ToString(buffer[:n])
+			if strings.HasPrefix(resolved, `\\?\UNC\`) {
+				return `\\` + strings.TrimPrefix(resolved, `\\?\UNC\`), nil
+			}
+			return strings.TrimPrefix(resolved, `\\?\`), nil
+		}
+		buffer = make([]uint16, n)
+	}
+	return "", errors.New("the workspace path changed while it was read")
 }
 
 func newProductionAvailabilityHostClient(timeout time.Duration) (*availability.HostClient, error) {

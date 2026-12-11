@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -289,8 +290,6 @@ func TestCovR3Win06ValidateMachineWorkspace(t *testing.T) {
 	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Only the final component is Lstat-checked today: a junction in a parent component is
-	// accepted, unlike on Unix. That case is deliberately not pinned until the check is strengthened.
 	for _, tc := range []struct {
 		name, path string
 	}{
@@ -305,6 +304,29 @@ func TestCovR3Win06ValidateMachineWorkspace(t *testing.T) {
 			}
 		})
 	}
+	// A junction in a parent component is refused, like a symlink component on Unix (EvalSymlinks).
+	t.Run("junction in a parent component", func(t *testing.T) {
+		target := filepath.Join(root, "target")
+		if err := os.Mkdir(filepath.Join(target), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(filepath.Join(target, "workspace"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		junction := filepath.Join(root, "junction")
+		if output, err := exec.Command("cmd", "/c", "mklink", "/J", junction, target).CombinedOutput(); err != nil {
+			t.Fatalf("mklink /J: %v: %s", err, output)
+		}
+		if err := validateMachineWorkspace(filepath.Join(junction, "workspace")); !errors.Is(err, ErrProductionInvalid) {
+			t.Fatalf("workspace under a junction err=%v, want ErrProductionInvalid", err)
+		}
+		if err := validateMachineWorkspace(junction); !errors.Is(err, ErrProductionInvalid) {
+			t.Fatalf("junction workspace err=%v, want ErrProductionInvalid", err)
+		}
+		if err := validateMachineWorkspace(filepath.Join(target, "workspace")); err != nil {
+			t.Fatalf("real workspace: %v", err)
+		}
+	})
 	t.Run("symlink to a directory", func(t *testing.T) {
 		link := filepath.Join(t.TempDir(), "workspace-link")
 		if err := os.Symlink(root, link); err != nil {
