@@ -164,8 +164,9 @@ def local_access_domain_change(t, machine, port, body):
     with t.step('pb config local-access domain reset restores the default and trusted HTTPS works again', independent=True):
         reset = common.pb_json(t, machine, 'config', 'local-access', 'domain', 'reset',
                                '--json', timeout=DOMAIN_BOUND)
-        default = reset.get('domain') or _show_domain(t, machine)
-        t.check(default, 'pb config local-access domain reset named no domain')
+        t.check(reset.get('domain'), f'pb config local-access domain reset named no domain: {reset!r}')
+        default = reset['domain']
+        t.equal(default, as_found, 'the domain reset restored, against the domain found before the change')
         t.equal(_show_domain(t, machine), default, 'pb config local-access show after the reset')
         t.note('local_access_domain_default', default)
         host = f'{port}.{machine.name}.{default}'
