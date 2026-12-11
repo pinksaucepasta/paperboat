@@ -254,10 +254,9 @@ def directory_provisioning(t, admin, team, clear_map=False, scim=None, bound=DIR
     email = None
 
     def delete_user():
-        try:
-            _scim(t, domain, 'delete', username, runner=scim)
-        except Exception:  # noqa: BLE001 - cleanup: the finally below already deleted it on the normal path
-            pass
+        code, out = _scim(t, domain, 'delete', username, runner=scim)
+        if code != 0:
+            raise AssertionError(f'deleting the throwaway directory user {username} failed (exit {code}): {out.strip()[-300:]}')
 
     status = admin.json('team', 'scim', 'status', team, timeout=90)
     directory = status.get('directory') or {}
@@ -272,6 +271,12 @@ def directory_provisioning(t, admin, team, clear_map=False, scim=None, bound=DIR
     t.check(domain, f'the SSO team {team} has no verified domain for the directory user')
     email = f'{username}@{domain}'
     t.cleanup(delete_user, f'delete the throwaway directory user {username}')
+
+    def restore_map():
+        for name in ('eng', 'finance'):
+            admin.json('team', 'scim', 'map', team, name, original[name] or 'none', timeout=90)
+    # registered after delete_user, so LIFO cleanup restores the map first, then deletes the user
+    t.cleanup(restore_map, 'restore the directory group map as found')
 
     def set_map(group, role):
         admin.json('team', 'scim', 'map', team, group, role or 'none', timeout=90)
@@ -292,37 +297,29 @@ def directory_provisioning(t, admin, team, clear_map=False, scim=None, bound=DIR
         page = admin.json('team', 'activity', team, '--action', 'team.directory_invited', '--limit', '200', timeout=90)
         return {e['id']: e for e in page.get('items') or []}
 
-    try:
-        set_map('eng', 'member')
-        set_map('finance', '' if clear_map else 'billing')
-        before = invited_events()
-        _scim_ok(t, domain, 'user-add', username, 'finance', runner=scim)
-        t.wait_until(lambda: held_role() == 'billing', bound,
-                     f'a finance directory user held as an invitation with role billing on {team}')
-        made = [e for key, e in invited_events().items() if key not in before]
-        t.equal(len(made), 1, f'one team.directory_invited event for the directory user, got {len(made)}')
-        t.equal((made[0].get('details') or {}).get('role'), 'billing', 'the team.directory_invited event role')
-        _scim_ok(t, domain, 'group-remove', username, 'finance', runner=scim)
-        if mapped_only:
-            t.wait_until(lambda: held() is None, bound,
-                         f'the held invitation of a user who left every mapped group on {team}')
-        else:
-            t.wait_until(lambda: held_role() == 'member', bound,
-                         f'the role of a user who left finance falls back to member on {team}')
-        _scim_ok(t, domain, 'user-add', username, 'finance', runner=scim)
-        t.wait_until(lambda: held_role() == 'billing', bound,
-                     f'a user back in finance held with role billing again on {team}')
-        _scim_ok(t, domain, 'suspend', username, runner=scim)
+    set_map('eng', 'member')
+    set_map('finance', '' if clear_map else 'billing')
+    before = invited_events()
+    _scim_ok(t, domain, 'user-add', username, 'finance', runner=scim)
+    t.wait_until(lambda: held_role() == 'billing', bound,
+                 f'a finance directory user held as an invitation with role billing on {team}')
+    made = [e for key, e in invited_events().items() if key not in before]
+    t.equal(len(made), 1, f'one team.directory_invited event for the directory user, got {len(made)}')
+    t.equal((made[0].get('details') or {}).get('role'), 'billing', 'the team.directory_invited event role')
+    _scim_ok(t, domain, 'group-remove', username, 'finance', runner=scim)
+    if mapped_only:
         t.wait_until(lambda: held() is None, bound,
-                     f'the held invitation of a suspended directory user on {team} (F19-06)')
-        state = admin.json('team', 'get', team, timeout=90)
-        owner = state.get('owner_account')
-        t.check(any(m.get('account_id') == owner and m.get('active') for m in state.get('members') or []),
-                f'the owner is still a member of {team} after directory deprovisioning')
-    finally:
-        for name in ('eng', 'finance'):
-            try:
-                admin.json('team', 'scim', 'map', team, name, original[name] or 'none', timeout=90)
-            except Exception:  # noqa: BLE001 - the restore must not mask the step's own verdict
-                pass
-        delete_user()
+                     f'the held invitation of a user who left every mapped group on {team}')
+    else:
+        t.wait_until(lambda: held_role() == 'member', bound,
+                     f'the role of a user who left finance falls back to member on {team}')
+    _scim_ok(t, domain, 'user-add', username, 'finance', runner=scim)
+    t.wait_until(lambda: held_role() == 'billing', bound,
+                 f'a user back in finance held with role billing again on {team}')
+    _scim_ok(t, domain, 'suspend', username, runner=scim)
+    t.wait_until(lambda: held() is None, bound,
+                 f'the held invitation of a suspended directory user on {team} (F19-06)')
+    state = admin.json('team', 'get', team, timeout=90)
+    owner = state.get('owner_account')
+    t.check(any(m.get('account_id') == owner and m.get('active') for m in state.get('members') or []),
+            f'the owner is still a member of {team} after directory deprovisioning')
