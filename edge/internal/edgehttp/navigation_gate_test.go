@@ -221,14 +221,21 @@ func TestEndedSessionSignsInAgainOnAGatedRoute(t *testing.T) {
 		t.Fatalf("stranger: %d calls %d body %q", got.Code, calls, got.Body.String())
 	}
 	// User decision 2026-12-02: a removed viewer or another account (control's 404 or 403) gets the no-access page with
-	// a sign-in, never "not found"; only a missing decision (control's 503) is a retryable 503.
+	// a sign-in, never "not found"; only no live machine (control's 409 route_unavailable) is a retryable 503.
 	authority.failure = &control.RequestFailure{Status: http.StatusNotFound, Err: control.ErrBrowserDenied}
 	if got := navigate(); got.Code != http.StatusForbidden || !strings.Contains(got.Body.String(), "Use a different account") || calls != 0 {
 		t.Fatalf("removed viewer: %d body %q", got.Code, got.Body.String())
 	}
 	authority.failure = &control.RequestFailure{Status: http.StatusServiceUnavailable, Err: control.ErrControlUnavailable}
 	if got := navigate(); got.Code != http.StatusServiceUnavailable || strings.Contains(got.Body.String(), "free plan") || calls != 0 {
-		t.Fatalf("no edge decision: %d body %q", got.Code, got.Body.String())
+		t.Fatalf("control unavailable: %d body %q", got.Code, got.Body.String())
+	}
+	// #151: no live machine behind the route (control's 409 route_unavailable) is the retryable offline page, never
+	// "could not check your access" and never the free-plan rule.
+	authority.failure = &control.RequestFailure{Status: http.StatusConflict, Err: control.ErrBrowserRouteUnavailable}
+	if got := navigate(); got.Code != http.StatusServiceUnavailable || got.Header().Get("X-Paperboat-Error") != "route_unavailable" || got.Header().Get("Retry-After") != "1" ||
+		!strings.Contains(got.Body.String(), "offline or reconnecting") || strings.Contains(got.Body.String(), "free plan") || calls != 0 {
+		t.Fatalf("no live machine: %d %v body %q", got.Code, got.Header(), got.Body.String())
 	}
 	authority.failure = nil
 	if got := navigate(); got.Code != http.StatusOK || calls != 1 {

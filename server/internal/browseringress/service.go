@@ -247,7 +247,8 @@ func failed(ctx context.Context, a browseraccess.Authorization, step string, err
 }
 
 // ErrNoEdgeDecision means the grant checked out, but the edge's route has no current decision to stand on (a carrier
-// moving, an edge not yet assigned). The visitor is not refused; the edge answers a retryable 503.
+// moving, an edge not yet assigned, its machine offline or removed). The visitor is not refused: control answers 409
+// route_unavailable and the edge shows its retryable "machine offline or reconnecting" page.
 var ErrNoEdgeDecision = errors.New("browser ingress: no current edge decision for the route")
 
 // refused logs which check refused a browser ingress decision (no credentials), then answers the

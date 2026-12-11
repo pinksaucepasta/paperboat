@@ -52,8 +52,10 @@ func browserAccessError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, browseraccess.ErrAccessDenied):
 		writeError(w, r, 403, "forbidden", "This account cannot open this address.")
 	case expectedHTTPErrorOnly(err, browseringress.ErrNoEdgeDecision):
+		// A known route with no live machine behind it (offline, removed, carrier moving) is a state, not a server
+		// fault: never a 5xx (#151: it was counted as one and failed the release canary's traffic gate).
 		w.Header().Set("Retry-After", "1")
-		writeError(w, r, 503, "edge_decision_unavailable", "This edge has no current route decision. Retry after one second.")
+		writeError(w, r, http.StatusConflict, "route_unavailable", "This address has no live machine behind it right now. Retry after one second.")
 	case expectedHTTPErrorOnly(err, browseraccess.ErrNotAuthorized, connectorprotocol.ErrIngressDenied):
 		writeError(w, r, 404, "not_found", "Resource not found.")
 	default:

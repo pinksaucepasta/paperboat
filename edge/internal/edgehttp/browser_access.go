@@ -322,12 +322,19 @@ func pageLoad(r *http.Request) bool {
 	}
 	return false
 }
+
+const routeUnavailableMessage = "The machine serving this address is offline or reconnecting. Reload the page when it is back."
+
 func browserError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, control.ErrBrowserUnauthenticated):
 		writeErrorPage(w, 401, signInMessage)
 	case errors.Is(err, control.ErrBrowserDenied):
 		writeErrorPage(w, http.StatusNotFound, "")
+	case errors.Is(err, control.ErrBrowserRouteUnavailable):
+		w.Header().Set("X-Paperboat-Error", "route_unavailable")
+		w.Header().Set("Retry-After", "1")
+		writeErrorPage(w, http.StatusServiceUnavailable, routeUnavailableMessage)
 	default:
 		writeErrorPage(w, 503, "Paperboat could not check your access just now. Wait a moment and reload the page.")
 	}
@@ -347,6 +354,8 @@ func lazyActivationError(w http.ResponseWriter, r *http.Request, err error) {
 		writeErrorPage(w, http.StatusServiceUnavailable, "This preview did not start. Wait two seconds and reload the page.")
 	case errors.Is(err, control.ErrLazyHostOffline):
 		writeErrorPage(w, http.StatusServiceUnavailable, "The machine behind this preview is offline. Turn it on, then reload the page.")
+	case errors.Is(err, control.ErrBrowserRouteUnavailable):
+		browserError(w, r, err)
 	case errors.Is(err, control.ErrLazyOriginUnavailable):
 		writeErrorPage(w, http.StatusServiceUnavailable, upstreamUnavailableMessage)
 	case errors.Is(err, control.ErrLazyActivationTimeout), errors.Is(err, context.DeadlineExceeded):

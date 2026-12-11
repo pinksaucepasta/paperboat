@@ -53,7 +53,7 @@ func TestBrowserAccessClassificationPreservesMixedOperationalFailure(t *testing.
 		{"ambiguous", browseraccess.ErrAmbiguousTeamAccess, 409, "ambiguous_team_access"},
 		{"unauthorized", browseraccess.ErrNotAuthorized, 404, "not_found"},
 		{"access denied", browseraccess.ErrAccessDenied, 403, "forbidden"},
-		{"no edge decision", browseringress.ErrNoEdgeDecision, 503, "edge_decision_unavailable"},
+		{"no edge decision", browseringress.ErrNoEdgeDecision, 409, "route_unavailable"}, // #151: a state, not a 5xx
 		{"capacity", lazyaccess.ErrCapacity, 429, "activation_limit"},
 		{"browser access capacity", browseraccess.ErrCapacity, 429, "browser_access_busy"},
 		{"activation timeout", &lazyaccess.ActivationError{Code: "activation_timeout"}, 504, "activation_timeout"},
