@@ -240,11 +240,8 @@ func runCommand(ctx context.Context, name string, args ...string) error {
 // hostReady asks paperboatd once whether the host child answers.
 func hostReady(ctx context.Context) error {
 	response, err := adminapi.Call(ctx, adminapi.Request{Op: adminapi.OpStatus})
-	if err != nil {
+	if err != nil { // a refusal (OK false) is an error here: adminapi.Call returns responseError
 		return err
-	}
-	if !response.OK {
-		return fmt.Errorf("paperboatd: %s", response.Error)
 	}
 	var status adminapi.Status
 	if err := json.Unmarshal(response.Result, &status); err != nil {
