@@ -8,7 +8,7 @@ import json
 from e2e.core import platforms as P
 from e2e.core.meta import golden
 from e2e.fixtures import smoke_g22, smokerun, teams
-from e2e.suites.golden import common
+from e2e.suites.golden import common, lifecycle
 
 SYNC_BOUND = 240  # the worker's own cadence; the old check's bound
 TRACKED = 'cfg/value.txt'
@@ -56,49 +56,26 @@ class Repository:
         return result.stdout.replace('\r\n', '\n') if result.code == 0 else None
 
 
-def worker(t, machine, action):
-    """Stop or start only the config sync worker, so both sides can be edited while nothing reconciles."""
-    if machine.platform in P.CONTAINERS:
-        getattr(machine, f'daemon_{action}')()
-        return
-    if machine.platform == P.LINUX:
-        machine.sh(f'sudo -n systemctl {action} paperboat-runtime-config.service', timeout=90).ok()
-    elif machine.platform == P.MACOS:
-        label = 'com.pinksaucepasta.paperboat.runtime-config'
-        script = (f'sudo -n launchctl bootout system/{label}; for i in $(seq 50); do '
-                  f'sudo -n launchctl print system/{label} >/dev/null 2>&1 || exit 0; sleep 0.2; done; exit 1'
-                  if action == 'stop' else
-                  f'for i in $(seq 25); do sudo -n launchctl bootstrap system '
-                  f'/Library/LaunchDaemons/{label}.plist && exit 0; sleep 0.4; done; exit 1')
-        machine.sh(script, timeout=90).ok()
-    else:
-        verb = 'Stop-Service -Force' if action == 'stop' else 'Start-Service'
-        machine.sh(f"$s = @(Get-Service 'PaperboatRuntimeConfig*'); if ($s.Count -eq 0) {{ exit 1 }}; $s | {verb}",
-                   timeout=120).ok()
+def pause_sync(t, machine):
+    """Stop the whole daemon, so both sides can be edited while nothing reconciles.
+
+    Config sync runs in-process in the daemon's host child now (cli/internal/daemoncmd/host_child.go
+    runHostChildConfigSync): there is no separate worker unit to stop, and `pb service stop` (the driver's
+    daemon_stop) is the one seam on every platform, containers included."""
+    machine.daemon_stop()
+
+
+def resume_sync(t, machine):
+    """Start the daemon again and prove its host child (which carries config sync) is back."""
+    machine.daemon_start()
+    lifecycle.host_up(t, machine)
 
 
 def mask_worker(t, machine):
-    """Keep the worker from running before apply.
-
-    On Linux and macOS the install step has already written its system unit and apply writes none, so the unit is
-    stopped and nothing starts it again. On Windows the service only exists once apply installs it, and a stop after
-    apply loses to the worker's first sync: a non-regular file at the definition path is deterministic instead, as the
-    installer refuses it, apply fails with the worker unable to start, and nothing is ever written.
-    """
-    if machine.platform in P.CONTAINERS:  # the worker is the foreground daemon: with it stopped nothing can be written
-        t.cleanup(machine.daemon_start, 'start the daemon again')
-        machine.daemon_stop()
-        return
-    if machine.platform in (P.LINUX, P.MACOS):
-        t.cleanup(lambda: worker(t, machine, 'start'), 'start the config sync worker again')
-        worker(t, machine, 'stop')
-        return
-    path = 'C:\\ProgramData\\Paperboat\\services\\PaperboatRuntimeConfig.json'
-    block = f"New-Item -ItemType Directory -Force -Path '{path}' | Out-Null"
-    undo = f"if (Test-Path -PathType Container '{path}') {{ Remove-Item -Force '{path}' }}"
-    # pool machines are reused: the block must not outlive the cell (registered first, so a half-done block is undone too)
-    t.cleanup(lambda: machine.sh(undo, timeout=90).ok(), 'remove the config worker block')
-    machine.sh(block, timeout=90).ok()
+    """Keep config sync from running before apply: the daemon is stopped (its host child carries the sync), so
+    nothing can be written. Cleanup starts it again whatever the verdict."""
+    t.cleanup(machine.daemon_start, 'start the daemon again')
+    machine.daemon_stop()
 
 
 @golden('G-22', title='pb config sync: init, apply, conflicts, resolve, in sync; lifecycle smoke; GitHub connect refusals',
@@ -116,8 +93,8 @@ def mask_worker(t, machine):
                  'accepts the app, and a forged /github/connect link or /github/callback code is refused with nothing '
                  'connected'],
         timeout=3600, needs=['account', 'devices:1', 'browser', 'team'],
-        breaks={'worker-stopped': 'the config sync worker does not run: it is stopped (Windows: its definition is '
-                                   'blocked) before apply, so nothing can be written'})
+        breaks={'worker-stopped': 'the daemon is stopped before apply, so config sync (in its host child) '
+                                   'cannot run and nothing can be written'})
 def run(t):
     account = t.account()
     session = t.browser(account, 'console')  # before the machine: on macOS and Windows that host is claimed last
@@ -174,10 +151,10 @@ def run(t):
 
     def make_conflict(machine_text, repository_text):
         """Both sides change while nothing reconciles; returns the one conflict's path."""
-        worker(t, machine, 'stop')
+        pause_sync(t, machine)
         machine.write(managed, machine_text.encode())
         repository.commit(repository_text)
-        worker(t, machine, 'start')
+        resume_sync(t, machine)
         listed = t.wait_until(conflicts, SYNC_BOUND, 'the conflict to be listed', interval=4)
         t.equal(len(listed), 1, 'conflicts listed')
         t.equal(read(), machine_text, 'the machine file while the conflict is open')

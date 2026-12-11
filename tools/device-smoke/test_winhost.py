@@ -115,14 +115,14 @@ class WindowsDeviceTest(unittest.TestCase):
         self.assertEqual(data, base64.b64decode(fake.calls[0]['payload']['data']))
 
     def test_runtime_dir_and_services(self):
-        fake = FakeSsh((0, rb'C:\Users\u\AppData\Local' + b'\r\n'), (0, b'{"Name":"PaperboatHostd","Status":"Running","StartType":"Automatic"}'),
+        fake = FakeSsh((0, rb'C:\ProgramData' + b'\r\n'), (0, b'{"Name":"PaperboatHostd","Status":"Running","StartType":"Automatic"}'),
                        (0, b''))
         with patch('subprocess.run', fake):
             device = self.device()
-            self.assertEqual(r'C:\Users\u\AppData\Local\Paperboat\runtime', str(device.runtime_dir()))
+            self.assertEqual(r'C:\ProgramData\Paperboat\user\runtime', str(device.runtime_dir()))
             self.assertEqual('Running', device.services()[0]['Status'])
             self.assertEqual([], device.services('Nothing*'))
-        self.assertEqual('STATE', fake.calls[0]['payload']['name'])
+        self.assertEqual('ProgramData', fake.calls[0]['payload']['name'])
 
     def test_pb_path_and_command_result_route_to_the_device(self):
         with patch.dict(os.environ, {'PB_SMOKE_WINDOWS_PB': EXE, 'SMOKE_WINDOWS_PASSWORD': 'p'}):
@@ -589,12 +589,12 @@ class PortedScriptsRouteToTheDevice(unittest.TestCase):
         import install_lifecycle
         record = {k: k + '-value' for k in ('machine_id', 'environment_id', 'public_identity_key', 'public_key_id',
                                             'installation_generation', 'account_id', 'inbox_path')}
-        fake = FakeSsh((0, rb'C:\Users\u\AppData\Local'), (0, base64.b64encode(json.dumps(record).encode())))
+        fake = FakeSsh((0, rb'C:\ProgramData'), (0, base64.b64encode(json.dumps(record).encode())))
         with patch.dict(os.environ, {'PB_SMOKE_WINDOWS_PB': r'C:\x\pb.exe', 'SMOKE_WINDOWS_PASSWORD': 'p'}), \
                 patch('subprocess.run', fake):
             winhost._device.cache_clear()
             self.assertEqual(record, install_lifecycle.registration())
-        self.assertEqual(r'C:\Users\u\AppData\Local\Paperboat\runtime\machine-registration.json',
+        self.assertEqual(r'C:\ProgramData\Paperboat\user\runtime\machine-registration.json',
                          fake.calls[1]['payload']['path'])
         winhost._device.cache_clear()
 
@@ -2770,28 +2770,26 @@ class ConfigSyncPlumbing(unittest.TestCase):
             sync.edit_repository(bare, 'edited again\n')
             self.assertEqual(('edited again\n', 'kept\n'), (device_value(), device_value('other.txt')))
 
-    def test_windows_steps_replace_chmod_systemctl_and_the_mode_check(self):
-        sync, calls = self.sync, []
-        services = [{'Name': 'PaperboatRuntimeConfig-ab12', 'Status': 'Running', 'StartType': 'Automatic'}]
+    def test_windows_steps_replace_chmod_and_the_mode_check(self):
+        sync, calls, serviced = self.sync, [], []
+
+        def pb_json(*args, **kwargs):
+            serviced.append(args)
+            return {'status': 'running'}
+
         device = SimpleNamespace(path_flavor=pathlib.PureWindowsPath, mkdir=lambda path: None,
                                  write_bytes=lambda path, data: calls.append(('write', str(path), data)),
                                  ps=lambda step, script, **payload: calls.append((script, payload)) or (0, ''),
-                                 service=lambda action, pattern: calls.append((action, pattern)),
-                                 services=lambda pattern: services, files=lambda directory: ['repository-1.json'],
+                                 files=lambda directory: ['repository-1.json'],
                                  other_access=lambda path: calls.append(('acl', str(path))) or [])
-        machine_file = winhost.RemotePath(device, r'C:\Users\u\AppData\Roaming\Paperboat\config-sync.jsonc')
-        runtime = winhost.RemotePath(device, r'C:\Users\u\AppData\Local\Paperboat\runtime')
+        machine_file = winhost.RemotePath(device, r'C:\ProgramData\Paperboat\user\config\config-sync.jsonc')
+        runtime = winhost.RemotePath(device, r'C:\ProgramData\Paperboat\user\runtime')
         managed = r'C:\Users\u\.cache\pb-cfg-lifecycle\managed.txt'
         with patch.object(sync, 'DEVICE', device), patch.object(sync, 'MACHINE_FILE', machine_file), \
-                patch.object(sync, 'RUNTIME_ROOT', runtime):
+                patch.object(sync, 'RUNTIME_ROOT', runtime), patch.object(sync, 'pb_json', pb_json):
             sync.write_machine_file('repo1', winhost.RemotePath(device, managed))
-            self.assertEqual(0, sync.systemctl('stop', sync.UNIT).returncode)
-            sync.systemctl('start', sync.UNIT)
-            self.assertFalse(sync.worker_gone())
-            services[0]['Status'] = 'Stopped'
-            self.assertTrue(sync.worker_gone())
-            del services[:]
-            self.assertTrue(sync.worker_gone())
+            sync.pause_sync()
+            sync.resume_sync()
             self.assertTrue(sync.credentials_private())
             device.other_access = lambda path: ['S-1-1-0']
             self.assertFalse(sync.credentials_private())
@@ -2801,8 +2799,9 @@ class ConfigSyncPlumbing(unittest.TestCase):
         parsed = json.loads(calls[0][2].decode())
         self.assertEqual((managed, 'repo1'), (parsed['paths']['cfg/value.txt']['local_path'], parsed['pull']['repository_id']))
         self.assertEqual((winhost.PRIVATE, {'path': str(machine_file)}), calls[1])
-        self.assertEqual([('stop', 'PaperboatRuntimeConfig*'), ('start', 'PaperboatRuntimeConfig*')], calls[2:4])
-        self.assertEqual(('acl', str(runtime) + r'\config-sync\repository-credentials\repository-1.json'), calls[4])
+        # pausing is the whole daemon (`pb service stop`), the same seam on Windows as on Unix: no worker service
+        self.assertEqual([('service', 'stop'), ('service', 'start'), ('service', 'status')], serviced)
+        self.assertEqual(('acl', str(runtime) + r'\config-sync\repository-credentials\repository-1.json'), calls[2])
 
     def test_unix_keeps_its_commands(self):
         import tempfile
@@ -2810,19 +2809,19 @@ class ConfigSyncPlumbing(unittest.TestCase):
 
         def run(argv, **options):
             ran.append((argv, options))
-            return subprocess.CompletedProcess(argv, 0, 'active\n', '')
+            return subprocess.CompletedProcess(argv, 0, '{"status":"active"}\n', '')
         self.assertIsNone(sync.DEVICE)
         with tempfile.TemporaryDirectory() as directory, patch('subprocess.run', run), \
                 patch.object(sync, 'MACHINE_FILE', pathlib.Path(directory) / 'config-sync.jsonc'):
             sync.pb('config', 'status', '--json', stdin='x')
-            sync.systemctl('stop', sync.UNIT)
+            sync.pause_sync()
             sync.write_machine_file('repo1', pathlib.Path('/home/u/.cache/pb-cfg-lifecycle/managed.txt'))
             self.assertEqual(0o600, sync.MACHINE_FILE.stat().st_mode & 0o777)
             self.assertEqual('/home/u/.cache/pb-cfg-lifecycle/managed.txt', json.loads(sync.MACHINE_FILE.read_text())['paths']['cfg/value.txt']['local_path'])
             self.assertEqual(8022, sync.Fixture().reach(8022))
         self.assertEqual(['pb', 'config', 'status', '--json'], ran[0][0])
         self.assertEqual({'input': 'x', 'stdin': None, 'capture_output': True, 'text': True, 'timeout': 180, 'env': None}, ran[0][1])
-        self.assertEqual(['sudo', '-n', 'systemctl', 'stop', 'paperboat-runtime-config.service'], ran[1][0])
+        self.assertEqual(['pb', 'service', 'stop', '--json'], ran[1][0])
 
     def test_device_ssh_repository_is_this_hosts_sshd_through_a_forward(self):
         import contextlib
@@ -2860,10 +2859,10 @@ class ConfigSyncPlumbing(unittest.TestCase):
         device = winhost.WindowsDevice(target='user@host', pb_exe=EXE, password='secret')
         with patch('subprocess.run', fake):
             winhost.RemotePath(device, r'C:\x\key').private()
-            device.service('stop', 'PaperboatRuntimeConfig*')
+            device.service('stop', 'Paperboat')
         self.assertEqual((winhost.PRIVATE, {'path': r'C:\x\key'}), (fake.calls[0]['script'], fake.calls[0]['payload']))
         self.assertIn("D:P(A;;FA;;;SY)(A;;FA;;;BA)", winhost.PRIVATE)  # configsync currentPrivateFileDescriptor
-        self.assertEqual((winhost.SERVICE, {'action': 'stop', 'pattern': 'PaperboatRuntimeConfig*'}),
+        self.assertEqual((winhost.SERVICE, {'action': 'stop', 'pattern': 'Paperboat'}),
                          (fake.calls[1]['script'], fake.calls[1]['payload']))
         restarted = FakeSsh((0, b''))
         with patch('subprocess.run', restarted):

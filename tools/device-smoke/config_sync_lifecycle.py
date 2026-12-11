@@ -10,15 +10,16 @@ repository on this machine's own sshd with a throwaway key (skipped with a note 
 Windows (PB_SMOKE_WINDOWS_PB set): runs on the controller; pb needs no Git on the machine (go-git), so Git stays
 here. The local repository is built here and copied file by file to ~/.cache/pb-cfg-lifecycle on the
 device (and read back the same way); the HTTP server and the SSH repository (this controller's sshd, the throwaway
-key in this user's authorized_keys) are reached by the device through `ssh -R` loopback ports. The config worker
-is the PaperboatRuntimeConfig service, stopped and started from the SSH session (which must be elevated).
+key in this user's authorized_keys) are reached by the device through `ssh -R` loopback ports. Config sync runs
+in the daemon's host child (no separate worker service): pausing it is `pb service stop`, resumed by
+`pb service start`, driven the same way on every platform.
 
 Checks (one PASS/FAIL line each, JSON summary at the end):
   F11-01 connect + list for local/http/ssh, credentials set (private file), remove (validation says so), set again
   F11-02 validate + apply, repository -> machine and machine -> repository in both directions, status healthy
   F11-03 review_required then `pb config approve`; a same-line conflict is listed ONCE, shown, compared,
          resolved both ways (`--keep repository`, `--keep machine`) and the other side shows the same bytes
-  F11-04 force pull and force push, unassign (state disabled, no conflict left, worker removed), team default
+  F11-04 force pull and force push, unassign (state disabled, no conflict left), team default
          refusal for a custom repository
 """
 import base64
@@ -45,13 +46,20 @@ import winhost
 
 HOME = Path.home()
 ROOT = HOME / '.cache' / 'pb-cfg-lifecycle'
-CONFIG_DIR = HOME / '.config' / 'paperboat'
-MACHINE_FILE = CONFIG_DIR / 'config-sync.jsonc'
-RUNTIME_ROOT = HOME / '.local/state/paperboat/runtime'
-UNIT = 'paperboat-runtime-config.service'
 DARWIN = platform.system() == 'Darwin'
-LAUNCHD_LABEL = 'com.pinksaucepasta.paperboat.runtime-config'  # cli/internal/hostruntime/service ConfigLabel, a LaunchDaemon
-WINDOWS_SERVICE = 'PaperboatRuntimeConfig*'  # service.windowsServiceName(ConfigKind, ...)
+
+
+def state_base():
+    """statedir.Base() (cli/internal/hostruntime/statedir): user mode's own state home, else the system base."""
+    if os.environ.get('PAPERBOAT_USER_MODE') == '1' and hasattr(os, 'getuid') and os.getuid() != 0:
+        xdg = os.environ.get('XDG_STATE_HOME', '')
+        return Path(xdg) / 'paperboat' if os.path.isabs(xdg) else HOME / '.local/state/paperboat'
+    return Path('/Library/Application Support/Paperboat') if DARWIN else Path('/var/lib/paperboat')
+
+
+CONFIG_DIR = state_base() / 'user' / 'config'
+MACHINE_FILE = CONFIG_DIR / 'config-sync.jsonc'
+RUNTIME_ROOT = state_base() / 'user' / 'runtime'
 DEVICE = winhost.device()  # the Windows device when PB_SMOKE_WINDOWS_PB is set; pb and the machine's files are there
 PB = winhost.pb_path() if DEVICE else 'pb'  # pb from PATH on the machine itself
 if DEVICE:  # run here for a Windows device: several such checks share this computer, each needs its own directory
@@ -76,7 +84,6 @@ def use_platform_paths():
         return
     CONFIG_DIR = Path(pb('config', 'path').stdout.strip()).parent
     MACHINE_FILE = Path(pb('config', 'sync', 'path').stdout.strip())
-    RUNTIME_ROOT = HOME / 'Library/Application Support/Paperboat/runtime'
 
 
 def pb_json(*args, stdin=None, ok=True):
@@ -130,7 +137,7 @@ def tree(bare):
 def to_device(bare):
     """Copy what the device's copy of this bare repository lacks; objects before the references that name them.
 
-    shortcut: overwrites the device's branch like a forced push, fine while the worker is idle or stopped as it is at
+    shortcut: overwrites the device's branch like a forced push, fine while the daemon is stopped as it is at
     every edit here; upgrade to a compare of the device's reference if an edit ever races a publish."""
     theirs = MIRRORS[bare].tree_hashes() if MIRRORS[bare].exists() else {}
     changed = [name for name, digest in tree(bare).items() if theirs.get(name) != digest]
@@ -339,37 +346,16 @@ def my_status(alias):
     return next(e for e in status['environments'] if e['alias'] == alias)
 
 
-def systemctl(*args):
-    if DEVICE:  # stop/start of the config worker's Windows service; a failure raises with the step
-        DEVICE.service(args[0], WINDOWS_SERVICE)
-        return subprocess.CompletedProcess(args, 0, '', '')
-    if DARWIN:
-        return launchctl(*args)
-    return subprocess.run(['sudo', '-n', 'systemctl', *args], capture_output=True, text=True)
+def pause_sync():
+    """Stop the whole daemon: config sync runs in its host child, so nothing reconciles while it is stopped."""
+    pb_json('service', 'stop')
 
 
-def launchctl(action, unit):
-    """The systemctl verbs this script uses, on the config worker LaunchDaemon (KeepAlive, so stop is a bootout)."""
-    domain = 'system'
-    target = domain + '/' + LAUNCHD_LABEL
-
-    def run(*words):
-        return subprocess.run(['sudo', '-n', 'launchctl', *words], capture_output=True, text=True)
-    if action == 'stop':
-        result = run('bootout', target)
-        for _ in range(50):  # bootout returns before launchd has reaped the job
-            if run('print', target).returncode != 0:
-                break
-            time.sleep(0.2)
-        return result
-    if action == 'start':
-        for _ in range(25):
-            result = run('bootstrap', domain, '/Library/LaunchDaemons/%s.plist' % LAUNCHD_LABEL)
-            if result.returncode == 0:
-                break
-            time.sleep(0.4)
-        return result
-    raise ValueError('unsupported verb ' + action)
+def resume_sync():
+    """Start the daemon again, and wait until its status leaves 'starting' (the host child answering)."""
+    pb_json('service', 'start')
+    wait('the daemon running again',
+         lambda: pb_json('service', 'status').get('status') in ('running', 'active'), 90, 3)
 
 
 def credentials_private():
@@ -379,14 +365,6 @@ def credentials_private():
         return bool(names) and not any(DEVICE.other_access(directory / name) for name in names)
     files = glob.glob(str(directory / '*'))
     return files and all(stat.S_IMODE(os.stat(f).st_mode) == 0o600 for f in files)
-
-
-def worker_gone():
-    if DEVICE:
-        return not [s for s in DEVICE.services(WINDOWS_SERVICE) if s['Status'] == 'Running']
-    if DARWIN:
-        return subprocess.run(['sudo', '-n', 'launchctl', 'print', 'system/' + LAUNCHD_LABEL], capture_output=True).returncode != 0
-    return systemctl('is-enabled', UNIT).returncode != 0 or systemctl('is-active', UNIT).stdout.strip() != 'active'
 
 
 def resolve_alias(target):
@@ -517,10 +495,10 @@ def main():
             return [c for c in pb_json('config', 'conflict', 'list')['conflicts'] if c['environment_name'] == alias]
 
         def make_conflict(machine_text, repository_text):
-            systemctl('stop', UNIT)
+            pause_sync()
             managed.write_text(machine_text)
             edit_repository(local_bare, repository_text)
-            systemctl('start', UNIT)
+            resume_sync()
             return wait('one listed conflict', lambda: len(mine()) >= 1)
 
         def conflict_flow(keep, expected_machine, expected_repository, winner):
@@ -541,17 +519,17 @@ def main():
               lambda: conflict_flow('machine', 'machine B\n', 'repository B\n', 'machine B\n'))
 
         # ---- F11-04: force, unassign, team default ----
-        # Both sides change while the worker is stopped, as make_conflict does: with it running, a publish can land inside
+        # Both sides change while the daemon is stopped, as make_conflict does: with it running, a publish can land inside
         # the edit (on Windows the repository is copied file by file for a minute or more), the repository edit then
         # follows the published one and sync rightly pulls it over the machine, so force push had nothing to push
         # (P-11, G-22 windows). The checks are about force winning over a change on the other side.
         def both_sides(machine_text, repository_text):
-            systemctl('stop', UNIT)
+            pause_sync()
             try:
                 managed.write_text(machine_text)
                 edit_repository(local_bare, repository_text)
             finally:
-                systemctl('start', UNIT)
+                resume_sync()
 
         def force_pull():
             both_sides('machine side before force pull\n', 'force pull source\n')
@@ -571,10 +549,7 @@ def main():
             confirmed('config', 'unassign', alias)
             assert my_status(alias)['state'] == 'disabled'
             assert not [c for c in pb_json('config', 'conflict', 'list')['conflicts'] if c['environment_name'] == alias], 'conflict left behind'
-            if not DEVICE:  # Linux and macOS: the worker is a system unit the install writes and uninstall removes
-                return 'disabled, no conflict'
-            wait('worker removed', worker_gone, 60, 3)
-            return 'disabled, no conflict, worker gone'
+            return 'disabled, no conflict'
         check('F11-04 unassign', unassign)
 
         def team_default():

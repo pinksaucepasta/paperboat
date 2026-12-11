@@ -850,8 +850,9 @@ class WindowsDevice:
         return RemotePath(self, self.env('USERPROFILE'))
 
     def runtime_dir(self):
-        """Where `pb pair` keeps machine-registration.json: userpaths.State("Paperboat/runtime")."""
-        return RemotePath(self, self.env('STATE')) / 'Paperboat' / 'runtime'
+        """Where `pb pair` keeps machine-registration.json: statedir.RuntimeDir() on Windows
+        (%ProgramData%\\Paperboat\\user\\runtime; cli/internal/hostruntime/statedir paths_windows.go)."""
+        return RemotePath(self, self.env('ProgramData')) / 'Paperboat' / 'user' / 'runtime'
 
     @contextlib.contextmanager
     def temp_dir(self, prefix='pb-smoke'):
