@@ -86,7 +86,7 @@ func dispatchElevatedOperation(ctx context.Context, request elevation.Request) e
 			}
 			_, err = machineguard.InstallBrowserDomain(ctx, executable, domainRequest.Owner, domainRequest.Domain)
 			return err
-		case elevation.ActionPurge, elevation.ActionUninstall:
+		case elevation.ActionPurge:
 			return hostinstall.Uninstall(ctx)
 		default:
 			return errRemovedElevatedOperation

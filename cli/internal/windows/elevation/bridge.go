@@ -15,22 +15,8 @@ const (
 
 	OperationRuntimeService = "runtime_service"
 
-	ActionInstall          = "install"
-	ActionInstallCommit    = "install_commit"
-	ActionCommit           = "commit"
-	ActionUninstall        = "uninstall"
-	ActionUninstallPersist = "uninstall_persisted"
-	ActionPurge            = "purge"
-	ActionResetPurge       = "reset_purge"
-	ActionRepair           = "repair"
-	ActionStop             = "stop"
-	ActionConfigInstall    = "config_install"
-	ActionConfigRemove     = "config_remove"
-	ActionDaemonInstall    = "daemon_install"
-	ActionDaemonRemove     = "daemon_remove"
-	ActionDaemonStart      = "daemon_start"
-	ActionDaemonStop       = "daemon_stop"
-	ActionBrowserDomain    = "browser_domain"
+	ActionPurge         = "purge"
+	ActionBrowserDomain = "browser_domain"
 
 	RequestFlagName      = "--request-file"
 	ResultFlagName       = "--result-file"
@@ -56,15 +42,6 @@ const (
 	// every fresh hosted runner ran past the former 25 s + 30 s windows after ~100 s and needed a second attempt.
 	// The two readiness windows below, the work before them (~50 s measured) and a margin must fit this budget.
 	RuntimeActivationDuration = 4 * time.Minute
-	// ReadinessHostdWindow is how long the host service gets to hold /healthz for the 5 s stability proof.
-	ReadinessHostdWindow = 60 * time.Second
-	// ReadinessDaemonBudget is how long the per-user daemon gets to report the installed version and state ready.
-	ReadinessDaemonBudget = 90 * time.Second
-	// ReadinessTail is the time a committed installation gets after its install phases, whatever they used of
-	// RuntimeActivationDuration: Windows test machine (Defender scanning each new executable, SCM starts) spent the whole 4
-	// minutes in the install phases and left nothing for the two readiness windows, so a first pair failed with
-	// install_readiness while everything converged minutes later (2026-11-11).
-	ReadinessTail = ReadinessHostdWindow + ReadinessDaemonBudget + 30*time.Second
 	// Install may first wait for an already-approved signed update's bounded
 	// recovery, then has the usual local activation budget. Other operations
 	// retain their shorter deadlines.
@@ -201,14 +178,10 @@ func (*RemoteError) Unwrap() error { return ErrElevatedOperation }
 // child use the same expiry. That gives callers a bounded result even if an
 // individual SCM or firewall API blocks during runtime activation.
 func operationDuration(operation, action string) time.Duration {
-	if operation == OperationRuntimeService && (action == ActionInstall || action == ActionInstallCommit) {
-		return RuntimeInstallDuration
-	}
-
-	if operation == OperationRuntimeService && (action == ActionCommit || action == ActionUninstall || action == ActionStop || action == ActionConfigInstall || action == ActionConfigRemove || action == ActionDaemonInstall || action == ActionDaemonRemove || action == ActionDaemonStart || action == ActionDaemonStop || action == ActionBrowserDomain) {
+	if operation == OperationRuntimeService && action == ActionBrowserDomain {
 		return RuntimeActivationDuration
 	}
-	if operation == OperationRuntimeService && (action == ActionPurge || action == ActionResetPurge) {
+	if operation == OperationRuntimeService && action == ActionPurge {
 		return PurgeDuration
 	}
 	return MaxOperationDuration

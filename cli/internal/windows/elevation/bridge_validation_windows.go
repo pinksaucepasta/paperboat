@@ -21,7 +21,7 @@ func validOperationAction(operation, action string) bool {
 	switch operation {
 	case OperationRuntimeService:
 		switch action {
-		case ActionInstall, ActionInstallCommit, ActionCommit, ActionUninstall, ActionUninstallPersist, ActionPurge, ActionResetPurge, ActionRepair, ActionStop, ActionConfigInstall, ActionConfigRemove, ActionDaemonInstall, ActionDaemonRemove, ActionDaemonStart, ActionDaemonStop, ActionBrowserDomain:
+		case ActionPurge, ActionBrowserDomain:
 			return true
 		}
 	}
@@ -29,7 +29,7 @@ func validOperationAction(operation, action string) bool {
 }
 
 func actionNeedsPayload(operation, action string) bool {
-	return operation == OperationRuntimeService && (action == ActionInstall || action == ActionInstallCommit || action == ActionCommit || action == ActionUninstall || action == ActionBrowserDomain)
+	return operation == OperationRuntimeService && action == ActionBrowserDomain
 }
 
 func validateRequest(request Request) error {
