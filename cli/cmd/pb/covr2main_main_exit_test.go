@@ -37,16 +37,23 @@ func TestCovR2MainMainExitPanicReportsAndExits1(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 			defer cancel()
+			// A short root: the child resolves the local API socket below it, and macOS t.TempDir()
+			// paths are too long for a unix socket (localapi.ErrInvalidConfig in the child's TestMain).
+			stateRoot, err := os.MkdirTemp("/tmp", "pbcovr2-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.RemoveAll(stateRoot) })
 			command := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCovR2MainMainExitPanicReportsAndExits1$")
 			command.Env = append(os.Environ(),
 				"PAPERBOAT_COVR2MAIN_MAINEXIT_CHILD="+mode,
 				"PB_TELEMETRY=off",
 				"PB_SENTRY_DSN=",
-				"PAPERBOAT_RUNTIME_STATE_ROOT="+t.TempDir(),
+				"PAPERBOAT_RUNTIME_STATE_ROOT="+stateRoot,
 				"GOTRACEBACK=single")
 			var stdout, stderr bytes.Buffer
 			command.Stdout, command.Stderr = &stdout, &stderr
-			err := command.Run()
+			err = command.Run()
 			var exit *exec.ExitError
 			if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 				t.Fatalf("child exit = %v, want 1: stdout=%q stderr=%q", err, stdout.String(), stderr.String())
