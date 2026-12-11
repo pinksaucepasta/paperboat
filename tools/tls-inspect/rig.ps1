@@ -1,4 +1,5 @@
 # A company network with a TLS-inspecting firewall on this Windows host: the Windows twin of rig.sh (README.md).
+# example.com and downloads.mitmproxy.org below are deliberate: the rig's verify target and its pinned official download.
 #   rig.ps1 up [env|pac]   env: HTTPS_PROXY/HTTP_PROXY + WinHTTP + WinINET proxy; pac: WinINET AutoConfigURL
 #   rig.ps1 verify | status | down | trust | untrust          (elevated; trust/untrust: the mitmproxy CA in/out of the OS store)
 param([Parameter(Position = 0)][string]$Action, [Parameter(Position = 1)][string]$Mode = 'env')
@@ -138,10 +139,16 @@ function Down {
     $ErrorActionPreference = 'Continue'
     Clear-Firewall
     Get-Process mitmdump -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    foreach ($i in 1..40) {
+        if (-not (Get-Process mitmdump -ErrorAction SilentlyContinue)) { break }
+        Start-Sleep -Milliseconds 250
+    }
+    if (Get-Process mitmdump -ErrorAction SilentlyContinue) { Die 'step down: mitmdump did not exit within 10 s of Stop-Process' }
     if (Test-Path "$D\ca.thumbprint") { Remove-Item -ErrorAction SilentlyContinue "Cert:\LocalMachine\Root\$(Get-Content "$D\ca.thumbprint")" }
     Clear-Proxy
     Start-Sleep 1
     Remove-Item -Recurse -Force $D -ErrorAction SilentlyContinue
+    if (Test-Path $D) { Die "step down: $D still exists after removal; the rig is not down" }
     Say 'down: proxy stopped, firewall, CA and proxy settings restored, C:\pbrig removed'
 }
 
