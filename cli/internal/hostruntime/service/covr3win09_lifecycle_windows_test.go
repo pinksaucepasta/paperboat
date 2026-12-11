@@ -438,7 +438,10 @@ func TestCovR3Win09ReleaseRefusesJobChildAndReleasesBreakaway(t *testing.T) {
 		t.Fatalf("refused Release zeroed handles: process=%#x job=%#x pipe=%#x", uintptr(refused.process), uintptr(refused.job), uintptr(covR3win09PipeOf(refused)))
 	}
 	covR3win09AssertHandleOpen(t, refused.process)
-	covR3win09AssertHandleOpen(t, refused.job)
+	// GetFileType rejects a job object handle; GetHandleInformation accepts any open handle.
+	if _, err := covR3win09HandleFlags(refused.job); err != nil {
+		t.Fatalf("job handle %#x should be open: %v", uintptr(refused.job), err)
+	}
 	covR3win09AssertHandleOpen(t, covR3win09PipeOf(refused))
 	refused.closePipe()
 	if err := refused.closeHandles(); err != nil {
