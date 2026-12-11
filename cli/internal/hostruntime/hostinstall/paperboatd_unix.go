@@ -54,6 +54,9 @@ type ServiceRequest struct {
 	ControlURL string               `json:"control_url"`    // the server this machine uses (https, or http on loopback)
 	Source     installsource.Source `json:"source"`         // what the caller verified: root copies only these bytes
 	Path       string               `json:"path,omitempty"` // the caller's PATH, for the login user's terminals
+	// ServerSelected: ControlURL is the caller's --server. Otherwise it is only the caller's configured server, and a
+	// reinstall keeps the server the machine was installed with (pb pair records it nowhere else).
+	ServerSelected bool `json:"server_selected,omitempty"`
 }
 
 // maxRecordedPath bounds the PATH an install records.
@@ -361,6 +364,9 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 			record.Path = previous.Path
 		}
 		record.LoginUser, record.UID, record.GID, record.Home = previous.LoginUser, previous.UID, previous.GID, previous.Home
+		if !request.ServerSelected && previous.ControlURL != "" {
+			record.ControlURL = previous.ControlURL
+		}
 	}
 	// root/ is private from the start (statedir.Ensure keeps it so).
 	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {

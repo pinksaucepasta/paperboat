@@ -71,12 +71,11 @@ func installService(ctx context.Context, executable string, source installsource
 	if err != nil {
 		return "", err
 	}
-	installed, _ := InheritedInstallServer()
-	if alreadyCurrent(ctx, source, controlURL, installed) {
+	if alreadyCurrent(ctx, source, controlURL, recordedServer()) {
 		return service.PaperboatdBinary, nil // the same build runs and is healthy: nothing changes, nothing restarts
 	}
 	// The caller's PATH (under sudo the secure path, which the children's default covers) for the login user's terminals.
-	request := hostinstall.ServiceRequest{Executable: executable, ControlURL: server, Source: source, Path: os.Getenv("PATH")}
+	request := hostinstall.ServiceRequest{Executable: executable, ControlURL: server, ServerSelected: controlURL != "", Source: source, Path: os.Getenv("PATH")}
 	if err := hostinstall.ValidControlURL(server); err != nil {
 		return "", runtimeFailure("the server address for this computer is not valid; pass --server https://...", err)
 	}

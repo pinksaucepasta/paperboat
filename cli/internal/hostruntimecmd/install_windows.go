@@ -39,19 +39,15 @@ func installWindows(ctx context.Context, executable string, source installsource
 	if err := source.Verify(executable); err != nil {
 		return "", err
 	}
-	installed, _ := InheritedInstallServer()
-	if alreadyCurrent(ctx, source, controlURL, installed) {
+	if alreadyCurrent(ctx, source, controlURL, recordedServer()) {
 		return hostinstall.WindowsBinaryPath(), nil // the same build runs and is healthy: nothing changes, nothing restarts
 	}
 	if !windowsProcessElevated() {
 		return "", windowsRequireAdmin(ctx) // the same command again through UAC; adminclient refuses where no prompt can appear
 	}
-	server, err := installServer(controlURL)
-	if err != nil {
-		return "", err
-	}
+	server := controlURL
 	if server == "" {
-		server = installed
+		server, _ = InheritedInstallServer()
 	}
 	if server == "" {
 		return "", runtimeFailure("installing Paperboat needs the server address; pass --server https://...", hostinstall.ErrInvalidRequest)
@@ -106,9 +102,14 @@ func checkInstallAccount(sid string) error {
 	return nil
 }
 
-// InheritedInstallServer is the server a pb install with no --server and no build default would use: the saved
-// client configuration's, else the installation's. known is false when it cannot tell.
+// InheritedInstallServer is the server a pb install with no --server uses: the installation's (the server the
+// machine was paired with, recorded only in install.json), else the saved client configuration's (its build
+// default included). known is false when it cannot tell.
 func InheritedInstallServer() (server string, known bool) {
+	install, recordErr := windowsReadInstall()
+	if recordErr == nil && install.ControlURL != "" {
+		return install.ControlURL, true
+	}
 	cfg, err := config.Load("")
 	if err != nil {
 		return "", false
@@ -116,12 +117,17 @@ func InheritedInstallServer() (server string, known bool) {
 	if strings.TrimSpace(cfg.ServerURL) != "" {
 		return cfg.ServerURL, true
 	}
-	install, err := windowsReadInstall()
-	if errors.Is(err, statedir.ErrNotInstalled) {
+	if errors.Is(recordErr, statedir.ErrNotInstalled) {
 		return "", true
 	}
+	return "", false
+}
+
+// recordedServer is the server install.json records, "" when there is none or it cannot be read.
+func recordedServer() string {
+	install, err := windowsReadInstall()
 	if err != nil {
-		return "", false
+		return ""
 	}
-	return install.ControlURL, true
+	return install.ControlURL
 }

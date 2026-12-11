@@ -232,6 +232,32 @@ func TestReinstallKeepsTheRecordedLoginUser(t *testing.T) {
 	}
 }
 
+// A reinstall without --server keeps the server the machine was installed (paired) with: the CLI only knows its own
+// configured server, often the build's default, and the one-service install records the paired one only in
+// install.json (2026-11-13, macOS: a second pb install moved a self-hosted machine to the default server). An
+// explicit --server still moves it.
+func TestReinstallKeepsThePairedServerUnlessOneIsSelected(t *testing.T) {
+	h, _ := testHost(t, "linux")
+	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://self-hosted.example", ServerSelected: true, Source: installsource.Source{Version: "1"}}
+	if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
+		t.Fatal(err)
+	}
+	request.ControlURL, request.ServerSelected, request.Source.Version = "https://default.example", false, "2"
+	if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
+		t.Fatal(err)
+	}
+	if record, err := h.readInstall(); err != nil || record.ControlURL != "https://self-hosted.example" || record.Version != "2" {
+		t.Fatalf("reinstall without --server: %+v %v", record, err)
+	}
+	request.ControlURL, request.ServerSelected = "https://other.example", true
+	if err := h.install(context.Background(), request, loginAccount, nil); err != nil {
+		t.Fatal(err)
+	}
+	if record, err := h.readInstall(); err != nil || record.ControlURL != "https://other.example" {
+		t.Fatalf("reinstall with --server: %+v %v", record, err)
+	}
+}
+
 func TestFailedFirstInstallRemovesWhatItCreated(t *testing.T) {
 	h, commands := testHost(t, "linux")
 	h.ready = func(context.Context) error { return errors.New("host child not ready") }
