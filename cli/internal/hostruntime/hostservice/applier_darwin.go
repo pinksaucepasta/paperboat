@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
@@ -67,12 +68,24 @@ func (a *platformApplier) Apply(ctx context.Context, mode string) error {
 	if err != nil {
 		return err
 	}
-	for source, value := range baseline.Values {
-		if values[source] != value {
-			return errors.New("pmset baseline restoration failed")
-		}
+	if !baselineRestored(baseline.Values, values, func() (int, error) { return readPMSetLive(ctx) }) {
+		return errors.New("pmset baseline restoration failed")
 	}
 	return os.Remove(a.baselinePath)
+}
+
+// baselineRestored reports whether `pmset -g custom` shows want for every power source or, as for keep_awake, on
+// macOS 26 and later (which apply `disablesleep` but no longer report it there) the live value equals every one.
+func baselineRestored(want, custom map[string]int, live func() (int, error)) bool {
+	matched := true
+	for source, value := range want {
+		matched = matched && custom[source] == value
+	}
+	if matched {
+		return true
+	}
+	value, err := live()
+	return err == nil && allValues(want, value)
 }
 
 func (a *platformApplier) Close(context.Context) error { return nil }
@@ -114,8 +127,14 @@ func (a *platformApplier) loadBaseline() (pmsetBaseline, error) {
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	var baseline pmsetBaseline
-	if decoder.Decode(&baseline) != nil || baseline.Schema != baselineSchema || len(baseline.Values) == 0 {
+	if decoder.Decode(&baseline) != nil || decoder.Decode(&json.RawMessage{}) != io.EOF || baseline.Schema != baselineSchema || len(baseline.Values) == 0 {
 		return pmsetBaseline{}, ErrInvalidConfig
+	}
+	// Only what readPMSet records: a known power source and disablesleep 0 or 1.
+	for source, value := range baseline.Values {
+		if source != "Battery Power" && source != "AC Power" && source != "UPS Power" || value != 0 && value != 1 {
+			return pmsetBaseline{}, ErrInvalidConfig
+		}
 	}
 	return baseline, nil
 }
