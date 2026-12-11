@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -39,7 +40,11 @@ func TestCovR2MainMainExitPanicReportsAndExits1(t *testing.T) {
 			defer cancel()
 			// A short root: the child resolves the local API socket below it, and macOS t.TempDir()
 			// paths are too long for a unix socket (localapi.ErrInvalidConfig in the child's TestMain).
-			stateRoot, err := os.MkdirTemp("/tmp", "pbcovr2-")
+			shortBase := "/tmp"
+			if runtime.GOOS == "windows" {
+				shortBase = "" // no /tmp; the Windows local API is a named pipe, so any temp dir works
+			}
+			stateRoot, err := os.MkdirTemp(shortBase, "pbcovr2-")
 			if err != nil {
 				t.Fatal(err)
 			}
