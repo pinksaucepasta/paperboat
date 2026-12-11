@@ -24,7 +24,6 @@ type authDependencies struct {
 	localMachineID           func(*config.Config) (string, error)
 	pairLoginDevice          func(c *command.Context, server string, enrollment *config.LoginEnrollment, name string) error
 	daemonAwaitingEnrollment func(context.Context) bool
-	serviceProfile           func() (string, error) // the config the installed local daemon service runs for
 	recipeConfigNeedsService bool
 	recipeConfigService      func(ctx context.Context, machineID string, install bool) error
 	recipeInstallPreflight   func(context.Context) error
@@ -41,7 +40,6 @@ func defaultAuthDependencies() authDependencies {
 		localMachineID:           localMachineID,
 		pairLoginDevice:          pairLoginEnrollment,
 		daemonAwaitingEnrollment: localDaemonAwaitingEnrollment,
-		serviceProfile:           installedServiceProfile,
 		recipeConfigNeedsService: runtime.GOOS == "windows",
 		recipeConfigService:      manageConfigService,
 		recipeInstallPreflight:   hostruntimecmd.RecipeInstallPreflight,

@@ -133,14 +133,6 @@ func currentUserServiceConfig(executable string) (serviceConfig, error) {
 	}, nil
 }
 
-func newServiceInstaller(config serviceConfig) (*hostservice.Installer, error) {
-	definition, err := serviceDefinition(config)
-	if err != nil {
-		return nil, err
-	}
-	return hostservice.New(definition)
-}
-
 func serviceDefinition(config serviceConfig) (hostservice.Config, error) {
 	if !filepath.IsAbs(config.Home) || !filepath.IsAbs(config.Executable) || config.Username == "" || config.Group == "" || config.UID < 0 || config.Runner == nil || config.ConfigPath != "" && !filepath.IsAbs(config.ConfigPath) {
 		return hostservice.Config{}, ErrInvalidInventoryConfig

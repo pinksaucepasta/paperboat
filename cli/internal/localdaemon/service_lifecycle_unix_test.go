@@ -10,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	hostservice "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
+	"howett.net/plist"
 )
 
 type stoppedLaunchdRunner struct {
@@ -42,12 +44,20 @@ func (r *stoppedLaunchdRunner) Output(ctx context.Context, tool string, args ...
 
 func TestDarwinInstalledDeclarationRejectsUnsafeFiles(t *testing.T) {
 	config := serviceConfig{Platform: "darwin", Root: shorttemp.Dir(t), Home: shorttemp.Dir(t), Executable: serviceExecutable(t), Username: "test", Group: "staff", UID: os.Geteuid(), Runner: &stoppedLaunchdRunner{}}
-	installer, err := newServiceInstaller(config)
+	path := filepath.Join(config.Root, "Library", "LaunchDaemons", hostservice.DaemonLabel+".plist")
+	body, err := plist.Marshal(struct {
+		Label     string   `plist:"Label"`
+		Arguments []string `plist:"ProgramArguments"`
+	}{hostservice.DaemonLabel, []string{config.Executable, "daemon"}}, plist.XMLFormat)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := installer.DefinitionPath()
-	writeDeclarationFixture(t, "darwin", path, config.Executable, "daemon")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = darwinServiceInstalled(path, config.Executable, config.UID+1); err == nil {
 		t.Fatal("foreign owner accepted")
 	}
