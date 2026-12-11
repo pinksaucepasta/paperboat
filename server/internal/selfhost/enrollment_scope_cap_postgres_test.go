@@ -49,6 +49,12 @@ func TestEnrollmentCapIsPerScopeOnPostgres(t *testing.T) {
 SELECT $1||n,$1||n,'1.0','','e.example.test',1,2,'registered',false,'t','t',ARRAY['relay'],ARRAY['derp_quic','derp_wss'],0,now(),now()+interval '1 hour' FROM generate_series(1,16385) n`, prefix)
 	exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id)
 SELECT $1||n,$1||n,sha256(convert_to($1||n,'UTF8')),sha256(convert_to('r'||$1||n,'UTF8')),'\x00','n','relay','account',$1||'crowded','claim_x' FROM generate_series(1,16385) n`, prefix)
+	// The bulk seed leaves planner statistics stale (reltuples still 1), so reserve's region check
+	// (regionKnown over regionNodesSQL) is costed at rows=1: ~350 ms idle instead of ~4 ms analyzed, and it
+	// can degrade much further under the full suite's shared-PG load (#155 hit the 600 s statement_timeout;
+	// that hang itself was not reproduced). Analyze like publication_totals_scale_postgres_test.go does.
+	exec(`ANALYZE paperboat.selfhost_installations`)
+	exec(`ANALYZE paperboat.control_tunnel_nodes`)
 	newKey := func() string {
 		key, _, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
