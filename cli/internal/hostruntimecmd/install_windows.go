@@ -45,9 +45,17 @@ func installWindows(ctx context.Context, executable string, source installsource
 	if !windowsProcessElevated() {
 		return "", windowsRequireAdmin(ctx) // the same command again through UAC; adminclient refuses where no prompt can appear
 	}
+	// --server, else the server the machine was installed with, else the configured one (its read error is the cause).
 	server := controlURL
 	if server == "" {
-		server, _ = InheritedInstallServer()
+		server = recordedServer()
+	}
+	if server == "" {
+		configured, err := installServer("")
+		if err != nil {
+			return "", err
+		}
+		server = configured
 	}
 	if server == "" {
 		return "", runtimeFailure("installing Paperboat needs the server address; pass --server https://...", hostinstall.ErrInvalidRequest)
