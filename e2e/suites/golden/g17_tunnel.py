@@ -1,7 +1,7 @@
 """G-17: pb tunnel create serves a public URL; status and list agree; deleting it ends serving."""
 from e2e.core import platforms as P
 from e2e.core.meta import golden
-from e2e.suites.golden import common
+from e2e.suites.golden import common, lifecycle
 
 SERVE_BOUND = 120
 STOP_BOUND = 60
@@ -15,7 +15,9 @@ def confirmed(t, machine, *args):
 @golden('G-17', title='pb tunnel create: public URL serves, status/list agree, stop ends it', platforms=P.HOSTS,
         asserts=['`pb tunnel create <name> --port <p> --wait` returns a stable public URL that returns the local body',
                  '`pb tunnel status` is ready and `pb tunnel list` holds the tunnel',
-                 'after deleting the tunnel the URL stops serving and it leaves the list'],
+                 'after deleting the tunnel the URL stops serving and it leaves the list',
+                 'with the machine stopped, the tunnel URL answers 502 `upstream_unavailable`; with the local app '
+                 'stopped, 502 `origin_refused`: typed answers, never the body'],
         timeout=900, needs=['account', 'devices:1'],
         breaks={'origin-down': 'the local server is stopped before the public URL is fetched'})
 def run(t):
@@ -47,6 +49,23 @@ def run(t):
         t.equal(status.get('overall_code'), 'ready', 'status overall_code')
         page = common.pb_json(t, machine, 'tunnel', 'list', '--json', timeout=90)
         t.check(identity in [item.get('id') for item in page.get('items') or []], 'pb tunnel list does not hold the tunnel')
+
+    if not t.broken('origin-down'):
+        with t.step('the machine stopped: the tunnel URL answers the typed unavailable page, never the body'):
+            machine.daemon_stop()
+            try:
+                t.wait_until(common.typed(url + '/', 502, 'upstream_unavailable', 'could not reach the app'), 120,
+                             f'{url} to answer upstream_unavailable with the machine stopped', interval=2)
+            finally:
+                machine.daemon_start()
+            lifecycle.wait_online(t, account, machine.name)
+            t.wait_until(common.serves(url + '/', body), SERVE_BOUND, f'{url} to serve again after the restart',
+                         interval=3)
+
+        with t.step('the local app stopped: the tunnel URL answers the typed origin page, never the body'):
+            machine.stop_http(port)
+            t.wait_until(common.typed(url + '/', 502, 'origin_refused', 'Nothing is listening'), 60,
+                         f'{url} to answer origin_refused with the app stopped', interval=2)
 
     with t.step('stopping the tunnel ends it'):
         confirmed(t, machine, 'tunnel', 'delete', identity)
