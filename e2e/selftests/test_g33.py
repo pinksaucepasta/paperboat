@@ -930,5 +930,164 @@ class BuildMode(unittest.TestCase):
             self.assertIn('digest mismatch', one_liner().stderr)
 
 
+class WindowsUninstallParent(unittest.TestCase):
+    """`pb uninstall` from inside the install root: the helper waits for that parent (g33, Windows)."""
+
+    STATUS = r'C:\Users\x\AppData\Local\Temp\Paperboat Uninstall\0123456789abcdef0123456789abcdef\status.json'
+
+    def test_the_batch_runs_uninstall_then_waits_for_the_release(self):
+        batch = g33.uninstall_parent_batch(r'C:\Program Files\Paperboat\bin\pb.exe', r'C:\w\receipt.json',
+                                           r'C:\w\rc.txt', r'C:\w\release')
+        lines = batch.splitlines()
+        self.assertIn(r'"C:\Program Files\Paperboat\bin\pb.exe" uninstall --confirmation "UNINSTALL PAPERBOAT" '
+                      r'--hostname "%COMPUTERNAME%" --json > "C:\w\receipt.json" 2>&1', lines)
+        # the exit code is read on the next line, so it is the uninstall's, and the wait follows it
+        self.assertEqual(lines[2], r'echo %ERRORLEVEL%>"C:\w\rc.txt"')
+        self.assertIn(r'if exist "C:\w\release" goto pbe2e-done', lines)
+        self.assertEqual(lines[-1], ':pbe2e-done')
+
+    def test_only_a_pending_receipt_with_a_helper_status_path_counts(self):
+        good = json.dumps({'state': 'pending', 'completion_status_path': self.STATUS})
+        self.assertEqual(g33.windows_uninstall_status_path(good), self.STATUS)
+        wrapped = json.dumps({'data': {'state': 'pending', 'completion_status_path': self.STATUS}})
+        self.assertEqual(g33.windows_uninstall_status_path(wrapped), self.STATUS)
+        for receipt in ('', 'not json', '[]', json.dumps({'state': 'completed'}),
+                        json.dumps({'state': 'pending'}),
+                        json.dumps({'state': 'pending', 'completion_status_path': r'C:\elsewhere\status.json'}),
+                        json.dumps({'state': 'pending', 'completion_status_path': self.STATUS.replace(
+                            'Paperboat Uninstall', 'Paperboat Uninstall\\..\\x')})):
+            self.assertIsNone(g33.windows_uninstall_status_path(receipt), receipt)
+
+    def test_only_the_helpers_own_status_file_has_a_state(self):
+        raw = json.dumps({'schema': 'paperboat.windows-uninstall-status/v1', 'state': 'waiting_for_parent'})
+        self.assertEqual(g33.windows_uninstall_state(raw), 'waiting_for_parent')
+        for bad in ('', '{}', json.dumps({'schema': 'other/v1', 'state': 'completed'}),
+                    json.dumps({'schema': 'paperboat.windows-uninstall-status/v1', 'state': ''})):
+            self.assertRaises(ValueError, g33.windows_uninstall_state, bad)
+
+    def test_the_sabotage_switch_and_the_assert_are_registered(self):
+        registered = g33.run.golden
+        self.assertIn('uninstall-parent-outside-root', registered.breaks)
+        self.assertTrue(any('inside the install root' in text for text in registered.asserts))
+
+    class Device:
+        """A strainer of the surfaces the step drives: the helper waits while the parent is held, unless the
+        parent was launched from outside the root (outside=True), when it goes straight to removing."""
+
+        def __init__(self, outside=False):
+            self.outside, self.workdir = outside, r'C:\w'
+            self.launched = self.released = False
+            self.copied = ''
+
+        def path(self, *parts):
+            return '\\'.join(str(part).rstrip('\\') for part in parts)
+
+        def sh(self, script, **_):
+            if 'Win32_Process' in script:
+                self.launched = True
+                return base.Result(0, '0 4242\r\n', '')
+            if 'Copy-Item' in script:
+                self.copied = script
+                return base.Result(0, '', '')
+            if 'Get-Process -Id 4242' in script:
+                return base.Result(0, '' if self.released else 'alive\r\n', '')
+            if '[Environment]::SystemDirectory' in script:
+                return base.Result(0, 'C:\\Windows\\System32\r\n', '')
+            return base.Result(0, '', '')
+
+        def write(self, path, data):
+            if path.endswith('release'):
+                self.released = True
+
+        def exists(self, path):
+            return not (self.released and path == g33.WINDOWS_PB_EXE)
+
+        def read(self, path):
+            if path.endswith('receipt.json'):
+                return json.dumps({'state': 'pending', 'completion_status_path':
+                                   WindowsUninstallParent.STATUS}).encode()
+            if path.endswith('status.json'):
+                state = 'completed' if self.released else \
+                    ('removing' if self.outside else 'waiting_for_parent') if self.launched else 'scheduled'
+                return json.dumps({'schema': 'paperboat.windows-uninstall-status/v1', 'state': state}).encode()
+            return b'0\r\n'
+
+        def leftovers(self):
+            return [] if self.released else [r'state C:\Program Files\Paperboat']
+
+    class T:
+        def __init__(self, broken=False):
+            self._broken, self.failed, self.notes, self.cleanups = broken, [], {}, []
+
+        @contextlib.contextmanager
+        def step(self, name, independent=False):
+            try:
+                yield
+            except V.CheckFailed as problem:
+                self.failed.append((name, str(problem)))
+                raise
+
+        def check(self, ok, why):
+            if not ok:
+                raise V.CheckFailed(why)
+
+        def equal(self, got, want, what):
+            self.check(got == want, f'{what}: got {got!r}, want {want!r}')
+
+        def broken(self, name):
+            return self._broken
+
+        def note(self, key, value):
+            self.notes[key] = value
+
+        def cleanup(self, action, what):
+            self.cleanups.append((what, action))
+
+        def pause(self, seconds, why):
+            self.notes['paused'] = seconds
+
+        def wait_until(self, probe, timeout, what, interval=1.0, error=V.CheckFailed):
+            for _ in range(500):
+                try:
+                    value = probe()
+                    if value:
+                        return value
+                except AssertionError:
+                    continue
+            raise error(what)
+
+        def redact(self, text):
+            return text
+
+    def run_step(self, outside):
+        device, t = self.Device(outside), self.T(outside)
+        openssh = types.SimpleNamespace(records=None, read_record=lambda: None)
+        with mock.patch.object(g33.removal_logs, 'save', lambda *a, **k: None), \
+                mock.patch.object(g33.uninstall, 'keep', lambda *a: None):
+            try:
+                g33.windows_uninstall_from_installed_parent(t, device, openssh)
+            except V.CheckFailed:
+                pass  # t.step already recorded it, as the real one does before re-raising
+        return device, t
+
+    def test_held_until_the_parent_exits_then_nothing_is_left(self):
+        device, t = self.run_step(outside=False)
+        self.assertEqual(t.failed, [])
+        # the parent ran from a copy of cmd.exe inside the install root, and was released to finish
+        self.assertIn(g33.PARENT_EXE, device.copied)
+        self.assertTrue(device.released)
+        self.assertEqual(t.notes['paused'], g33.PARENT_HOLD)
+        self.assertEqual(t.notes['uninstall_parent_status'], self.STATUS)
+        # the held parent is let out by a cleanup registered before it started, on every exit path
+        self.assertEqual(len(t.cleanups), 1)
+
+    def test_a_parent_outside_the_root_is_not_waited_for_and_the_step_fails(self):
+        device, t = self.run_step(outside=True)
+        self.assertEqual(device.copied, '')  # System32's cmd.exe, nothing copied into the root
+        self.assertEqual(len(t.failed), 1)
+        self.assertIn('not waiting_for_parent', t.failed[0][1])
+        self.assertTrue(device.released)  # the finally let the parent out even though the step failed
+
+
 if __name__ == '__main__':
     unittest.main()
