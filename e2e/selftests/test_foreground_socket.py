@@ -1,4 +1,5 @@
 """start_daemon waits on the socket `pb daemon --foreground` serves; the shell it sends runs here for real."""
+import os
 import pathlib
 import socket
 import subprocess
@@ -53,6 +54,23 @@ class ForegroundSocket(unittest.TestCase):
     def test_the_socket_is_where_the_host_child_puts_it(self):
         # cli/internal/daemoncmd/host_child.go: statedir.RuntimeDir() (Base()/user/runtime) + hostd/hostd.sock, system layout
         self.assertEqual(container.HOST_SOCKET_PATH, '/var/lib/paperboat/user/runtime/hostd/hostd.sock')
+
+    @unittest.skipUnless(os.path.isdir('/proc/self'), 'reads /proc')
+    def test_foreground_pids_names_a_foreground_daemon(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, 'daemon'), 'w') as script:
+                script.write('sleep 30; true\n')
+            # argv: sh daemon --foreground, which is where `pb daemon --foreground` has its words
+            fake = subprocess.Popen(['sh', 'daemon', '--foreground'], cwd=folder, start_new_session=True)
+            try:
+                box = Box({'PATH': '/usr/bin:/bin'}, pathlib.Path(folder) / 'run' / 'hostd.sock')
+                for _ in range(50):
+                    if fake.pid in box.foreground_pids():
+                        break
+                self.assertIn(fake.pid, box.foreground_pids())
+            finally:
+                os.killpg(fake.pid, 9)
+                fake.wait(timeout=30)
 
 
 if __name__ == '__main__':

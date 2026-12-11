@@ -108,6 +108,10 @@ class Release(unittest.TestCase):
         self.assertEqual(list((self.root / COMMIT).iterdir()) if (self.root / COMMIT).exists() else [], [])
 
     def test_only_a_release_version_and_https_are_taken(self):
+        for tag in ('2026.12.11.0', '2026.12.02.2', '2026.12.02.10'):
+            self.assertTrue(build.RELEASE_TAG.fullmatch(tag), tag)
+        for tag in ('2026.12.02.01', '2026.12.02', '2026.12.2.1'):
+            self.assertFalse(build.RELEASE_TAG.fullmatch(tag), tag)
         with self.assertRaisesRegex(V.SetupError, 'not a release version'):
             build.from_release('../x', COMMIT)
         with self.assertRaisesRegex(V.SetupError, 'not https'):

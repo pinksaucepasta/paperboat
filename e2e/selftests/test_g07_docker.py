@@ -32,8 +32,8 @@ class SendDaemon(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             with open(os.path.join(folder, 'daemon'), 'w') as script:
                 script.write('sleep 30; true\n')
-            # argv: sh daemon --config x, which is where `pb daemon --config <file>` has its words
-            fake = subprocess.Popen(['sh', 'daemon', '--config', 'x'], cwd=folder, start_new_session=True)
+            # argv: sh daemon __host, which is where `pb daemon __host` has its words
+            fake = subprocess.Popen(['sh', 'daemon', '__host'], cwd=folder, start_new_session=True)
             try:
                 def scan(command, **_how):
                     out = subprocess.run(['sh', '-c', command], capture_output=True, text=True, timeout=60).stdout

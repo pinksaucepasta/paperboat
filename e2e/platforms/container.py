@@ -387,10 +387,20 @@ class ContainerDevice(PosixDevice):
         output = self.sh(f'tail -c +{int(offset) + 1} {DAEMON_LOG} | tail -n 500', timeout=30).stdout
         return Result(code, output, note, time.monotonic() - started, 'pb daemon --foreground')
 
+    # A `pb daemon --foreground` supervisor this harness did not start has no pid file: one `pb daemon start`
+    # spawns detached (cli/internal/daemoncmd/daemon_start_linux.go). argv[1] and argv[2] are compared, so the
+    # shell running this script never matches itself.
+    FOREGROUND = ('for p in /proc/[0-9]*; do [ "$(tr "\\0" "\\n" < "$p/cmdline" 2>/dev/null | sed -n "2,3p" | tr "\\n" " ")" '
+                  '= "daemon --foreground " ] && echo "${p#/proc/}"; done; true')
+
+    def foreground_pids(self):
+        return [int(word) for word in self.sh(self.FOREGROUND, timeout=30).ok().stdout.split() if word.isdigit()]
+
     def daemon_running(self):
         """The pid file's process is really `pb daemon --foreground` (busybox `kill -0 ""` succeeds, so the process's
-        own command line decides). A pid file naming anything else is dropped."""
-        return self.sh(RUNNING_SCRIPT, timeout=30).code == 0
+        own command line decides), or any `pb daemon --foreground` process runs. A pid file naming anything else is
+        dropped."""
+        return self.sh(RUNNING_SCRIPT, timeout=30).code == 0 or bool(self.foreground_pids())
 
     # `pb daemon --foreground` runs paperboatd, whose host child is `pb daemon __host` (its `worker` child has a fourth
     # argument). argv[1] to argv[3] are compared, so the shell running this script never matches itself.
@@ -404,8 +414,15 @@ class ContainerDevice(PosixDevice):
                 else 'no `pb daemon __host` process in the container'}
 
     def daemon_stop(self):
-        """What Ctrl+C / SIGTERM does to the foreground daemon."""
+        """What Ctrl+C / SIGTERM does to the foreground daemon: the harness-started one by its pid file, then any
+        `pb daemon --foreground` still running (one `pb daemon start` spawned has no pid file)."""
         self.sh(kill_script(DAEMON_PID) + f' && rm -f {DAEMON_PID}', timeout=90).ok()
+        for pid in self.foreground_pids():
+            self.sh(f'kill {pid} 2>/dev/null || true; i=0; '
+                    f'while kill -0 {pid} 2>/dev/null && [ "$i" -lt 150 ]; do sleep 0.1; i=$((i+1)); done; '
+                    f'kill -9 {pid} 2>/dev/null; i=0; '
+                    f'while kill -0 {pid} 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done; '
+                    f'! kill -0 {pid} 2>/dev/null', timeout=90).ok()
 
     # ---- switched off: the foreground daemon is the whole machine
     def running(self):
