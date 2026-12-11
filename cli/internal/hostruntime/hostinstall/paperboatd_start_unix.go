@@ -39,6 +39,9 @@ func (h unixHost) startStopped(ctx context.Context, euid int) error {
 	return h.waitReady(ctx)
 }
 
+// UpdateRestartBlocked is nil on Unix: paperboatd restarts into an update by exec in place, whatever the unit's state.
+func UpdateRestartBlocked(context.Context) error { return nil }
+
 // ServiceDisabled reports the owner's `systemctl disable` or `launchctl disable` of paperboatd's installed unit: the
 // automatic updater leaves such a machine as it is. Without systemd (a container) or without a unit there is no
 // owner's choice to read: not disabled.

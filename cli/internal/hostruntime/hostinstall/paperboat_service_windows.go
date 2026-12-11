@@ -507,6 +507,25 @@ func ServiceDisabled(context.Context) bool {
 	return windowsOwnerStartType(manager, WindowsServiceName) != 0
 }
 
+// UpdateRestartBlocked refuses an update that would leave the machine offline: paperboatd swaps pb.exe and exits for
+// the service manager's recovery restart, which it refuses for a disabled service (a manual one still restarts). The
+// update keeps the owner's start type (teleport lib/autoupdate/agent/process.go), so it names the change instead.
+func UpdateRestartBlocked(context.Context) error {
+	manager, err := mgr.Connect()
+	if err != nil {
+		return nil // unreadable is not disabled, as ServiceDisabled
+	}
+	defer manager.Disconnect()
+	return windowsRestartRefusal(windowsOwnerStartType(manager, WindowsServiceName))
+}
+
+func windowsRestartRefusal(startType uint32) error {
+	if startType != mgr.StartDisabled {
+		return nil
+	}
+	return fmt.Errorf("the %s service is disabled, so Windows would not start the updated version and this machine would stay offline; nothing was changed. Allow it to start (it still will not start at boot) from an administrator PowerShell: Set-Service %s -StartupType Manual, then run pb update again", WindowsServiceName, WindowsServiceName)
+}
+
 // setWindowsServiceStartType changes only the service's start type.
 func setWindowsServiceStartType(manager *mgr.Mgr, name string, startType uint32) error {
 	current, err := manager.OpenService(name)

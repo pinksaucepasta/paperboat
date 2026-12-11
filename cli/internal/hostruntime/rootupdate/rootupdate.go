@@ -117,6 +117,9 @@ type Deps struct {
 	Restart func(context.Context) error
 	// BeforeRestart runs right before every Restart (P2 wires the machine guard's fail-closed, Fable D1).
 	BeforeRestart func()
+	// RestartBlocked says why Restart could not bring the new binary up (hostinstall.UpdateRestartBlocked: a disabled
+	// Windows service); an install is refused before anything changes. nil: Restart always can.
+	RestartBlocked func(context.Context) error
 
 	// Test seams.
 	NewSource func(machineID string) (Source, error)
@@ -624,6 +627,11 @@ func (u *Updater) install(ctx context.Context, to string, stillDue func() (bool,
 	}
 	if u.deps.Restart == nil {
 		return fail(ErrNoRestart)
+	}
+	if u.deps.RestartBlocked != nil {
+		if err := u.deps.RestartBlocked(ctx); err != nil {
+			return fail(err)
+		}
 	}
 	if !validLabel(from) {
 		return fail(fmt.Errorf("the running version %q cannot be recorded for a rollback", from))

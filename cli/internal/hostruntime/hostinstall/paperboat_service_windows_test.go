@@ -453,3 +453,17 @@ func TestWindowsSSHDAdviceNamesTheRemedyForEachKind(t *testing.T) {
 		}
 	}
 }
+
+// pb update on a disabled service is refused with the exact command that lets it restart; manual and automatic start
+// restart through the service manager's recovery and are not refused.
+func TestWindowsRestartRefusalNamesTheFix(t *testing.T) {
+	err := windowsRestartRefusal(mgr.StartDisabled)
+	if err == nil || !strings.Contains(err.Error(), "Set-Service Paperboat -StartupType Manual") || !strings.Contains(err.Error(), "disabled") {
+		t.Fatalf("disabled service: %v", err)
+	}
+	for _, startType := range []uint32{0, mgr.StartManual, mgr.StartAutomatic} {
+		if err := windowsRestartRefusal(startType); err != nil {
+			t.Fatalf("start type %d refused: %v", startType, err)
+		}
+	}
+}

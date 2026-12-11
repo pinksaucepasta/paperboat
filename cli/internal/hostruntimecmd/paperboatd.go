@@ -901,6 +901,7 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 			return d.rolledBack(rootupdate.Run(ctx, rootupdate.Deps{
 				Restart:          d.restartSerialized,
 				BeforeRestart:    guardFailClosed,
+				RestartBlocked:   hostinstall.UpdateRestartBlocked,
 				MachineID:        d.updateMachineID,
 				Eligible:         d.updateEligible,
 				LoginUserSID:     record.SID,

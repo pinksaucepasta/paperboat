@@ -391,6 +391,22 @@ func TestNoRestartRefusesUpdate(t *testing.T) {
 	}
 }
 
+// A restart that cannot bring the new binary up (a disabled Windows service) refuses the update before anything is
+// fetched or swapped, for pb update and a supplied build alike: the machine is never left offline.
+func TestRestartBlockedRefusesUpdate(t *testing.T) {
+	h := setup(t, oldVersion)
+	blocked := errors.New("the Paperboat service is disabled")
+	h.deps.RestartBlocked = func(context.Context) error { return blocked }
+	if _, err := New(h.deps).Now(context.Background()); !errors.Is(err, blocked) || h.source.fetches() != 0 {
+		t.Fatalf("err = %v, fetches %d", err, h.source.fetches())
+	}
+	if h.read(h.binary) != "old binary" || exists(updatePath(pendingName)) {
+		t.Fatal("a blocked update changed the installation")
+	}
+	h.reports(devVersion)
+	h.refuse(suppliedFile(t, "supplied binary"), true, blocked)
+}
+
 func TestBadMarkDroppedOnceNewerVersionExists(t *testing.T) {
 	h := setup(t, oldVersion)
 	automaticReady(t, oldVersion)
