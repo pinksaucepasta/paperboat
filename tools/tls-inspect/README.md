@@ -61,7 +61,7 @@ Staging has no console session, so `--token-cmd` replaces the minting (the token
 needs `--token-cmd`. `staging.py seed` must have run once; `deploy/staging.py` is the one of main.
 
     python3 tools/tls-inspect/drive.py --rigged <host> --outside <host> --build <dir> \
-        --server https://anvit.stg.pprbt.dev:18443 \
-        --token-cmd 'STAGING_DOMAIN=stg.pprbt.dev STAGING_EDGE_HOST_WEB=0 PB_DEV_TARGETS_FILE=~/.config/paperboat-dev/targets-staging-anvit-root.json python3 deploy/staging.py enroll'
+        --server https://<staging-server> \
+        --token-cmd '<your staging enroll command, with its STAGING_* env and targets file set>'
 
 Not covered: `pb connect` (an interactive terminal; `pb ping` stands in), the browser console, transfers.

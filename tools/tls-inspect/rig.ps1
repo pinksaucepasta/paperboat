@@ -33,7 +33,8 @@ function Start-Mitm {
             "--set ssl_insecure=false -s $D\addon.py --set pbrig_log=$Log --set pbrig_proxy_port=$Port > $D\mitmdump.out 2>&1`""
     Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $line; CurrentDirectory = $D } | Out-Null
     foreach ($i in 1..60) {
-        if ((Test-Path "$Conf\mitmproxy-ca-cert.cer") -and (curl.exe -fs -m 2 --noproxy '*' $Pac)) { return }
+        curl.exe -fs -m 2 --noproxy '*' $Pac | Out-Null
+        if ((Test-Path "$Conf\mitmproxy-ca-cert.cer") -and $LASTEXITCODE -eq 0) { return }
         Start-Sleep 1
     }
     Get-Content -Tail 20 "$D\mitmdump.out" -ErrorAction SilentlyContinue
@@ -55,7 +56,11 @@ function Set-Proxy($mode) {
             Set-ItemProperty $h ProxyEnable 1 -Type DWord
             Set-ItemProperty $h ProxyServer "127.0.0.1:$Port"
             Set-ItemProperty $h ProxyOverride '<local>;localhost;127.0.0.1'
+            Remove-ItemProperty $h AutoConfigURL -ErrorAction SilentlyContinue
         } else {
+            # the PAC is the only system proxy: an enabled explicit proxy would shadow it
+            Set-ItemProperty $h ProxyEnable 0 -Type DWord
+            Remove-ItemProperty $h ProxyServer, ProxyOverride -ErrorAction SilentlyContinue
             Set-ItemProperty $h AutoConfigURL $Pac
         }
     }
@@ -105,8 +110,10 @@ function Clear-Firewall {
 function Up($mode) {
     if ($mode -notin 'env', 'pac') { Die "mode is env or pac, not $mode" }
     if (Test-Path "$D\mode") { Die "already up ($(Get-Content "$D\mode")); run down first" }
-    Start-Mitm
+    # the mode file first, as in rig.sh: a failed up is seen by status and removed by down, never silently retryable
+    New-Item -ItemType Directory -Force $D | Out-Null
     Set-Content "$D\mode" $mode
+    Start-Mitm
     $ca = Import-Certificate -FilePath "$Conf\mitmproxy-ca-cert.cer" -CertStoreLocation Cert:\LocalMachine\Root
     Set-Content "$D\ca.thumbprint" $ca.Thumbprint
     Set-Proxy $mode
@@ -115,8 +122,11 @@ function Up($mode) {
 }
 
 function Down {
-    Get-Process mitmdump -ErrorAction SilentlyContinue | Stop-Process -Force
+    # every step runs whatever the others did: a pool host is reused, and $ErrorActionPreference = 'Stop'
+    # would leave the rest (firewall, CA, proxy) behind after the first failure
+    $ErrorActionPreference = 'Continue'
     Clear-Firewall
+    Get-Process mitmdump -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     if (Test-Path "$D\ca.thumbprint") { Remove-Item -ErrorAction SilentlyContinue "Cert:\LocalMachine\Root\$(Get-Content "$D\ca.thumbprint")" }
     Clear-Proxy
     Start-Sleep 1

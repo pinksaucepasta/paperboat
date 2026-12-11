@@ -60,7 +60,9 @@ start_mitm() {
 # has that pre-approved, so for as long as the rig is up the right is "allow" (the original is saved and put back).
 trust_right() {
   case $1 in
-    open) security authorizationdb read com.apple.trust-settings.admin >$D/authdb.plist 2>/dev/null
+    # do not weaken the right unless its original rule is saved: down could never put it back
+    open) security authorizationdb read com.apple.trust-settings.admin >$D/authdb.plist 2>/dev/null &&
+        [ -s $D/authdb.plist ] || die "step trust: could not save the trust-settings.admin rule; not weakening it"
       security authorizationdb write com.apple.trust-settings.admin allow >/dev/null 2>&1 ;;
     restore) [ -s $D/authdb.plist ] && security authorizationdb write com.apple.trust-settings.admin <$D/authdb.plist >/dev/null 2>&1 ;;
   esac
@@ -128,7 +130,7 @@ set_proxy() { # $1 = env|pac
   for v in $pairs; do launchctl setenv "${v%%=*}" "${v#*=}"; done
   while IFS= read -r s; do
     if [ "$mode" = pac ]; then
-      networksetup -setautoproxyurl "$s" $PAC
+      networksetup -setautoproxyurl "$s" $PAC && networksetup -setautoproxystate "$s" on
     else
       networksetup -setwebproxy "$s" 127.0.0.1 "$PORT" && networksetup -setsecurewebproxy "$s" 127.0.0.1 "$PORT"
       networksetup -setproxybypassdomains "$s" localhost 127.0.0.1 ::1
@@ -157,7 +159,7 @@ resolvers() {
 }
 
 tunnel_peers() { # the remote ends of established ssh client connections: the pool's reverse tunnel
-  if [ "$OS" = Linux ]; then ss -tnH state established '( dport = :22 )' | awk '{print $4}'
+  if [ "$OS" = Linux ]; then ss -tnH state established '( dport = :22 )' | awk '{print $5}'
   else lsof -nP -iTCP:22 -sTCP:ESTABLISHED | awk 'NR>1{print $9}' | grep -- '->' | sed 's/.*->//'
   fi | sed 's/:22$//; s/^\[//; s/\]$//' | grep -v -e '^127\.' -e '^::1$' | sort -u
 }
@@ -223,8 +225,10 @@ fw_up_mac() {
 }
 
 fw_down_mac() {
+  # only when fw_up_mac ran (pf.was written): down without up must not touch a pf it never loaded
+  [ -f $D/pf.was ] || return 0
   pfctl -f /etc/pf.conf >/dev/null 2>&1
-  [ "$(cat $D/pf.was 2>/dev/null)" = enabled ] || pfctl -d >/dev/null 2>&1
+  [ "$(cat $D/pf.was)" = enabled ] || pfctl -d >/dev/null 2>&1
 }
 
 up() {
@@ -241,6 +245,9 @@ up() {
 down() {
   [ -s $D/trust-watch.pid ] && kill "$(cat $D/trust-watch.pid)" 2>/dev/null
   pkill -x mitmdump 2>/dev/null # by name: -f would match any command line naming it
+  # a pool host is reused: the proxy port and its log writes must really be gone before $D is removed
+  for _ in $(seq 40); do pgrep -x mitmdump >/dev/null 2>&1 || break; sleep 0.25; done
+  pkill -9 -x mitmdump 2>/dev/null || true
   if [ "$OS" = Linux ]; then fw_down_linux; else fw_down_mac; fi
   untrust_ca; unset_proxy
   [ "$OS" = Darwin ] && trust_right restore

@@ -93,7 +93,9 @@ class Host:
 
     def rig(self, verb, timeout=600):
         if self.win:
-            return self.run(f'& {self.tools}/rig.ps1 {verb}; $code = $LASTEXITCODE', timeout=timeout)
+            # rig.ps1 does not set $LASTEXITCODE (only verify exits with its verdict): a throw is the failure
+            return self.run(f'try {{ & {self.tools}/rig.ps1 {verb} }} catch {{ $code = 1; Write-Output $_ }}',
+                            timeout=timeout)
         return self.run(f'sudo bash {self.tools}/rig.sh {verb}', timeout=timeout)
 
     def stage(self, build):
@@ -253,6 +255,14 @@ def flows(run, rigged, outside, token):
         run.flow(name, exec_flow)
     for name, client, target in (('ssh', rigged, outside), ('ssh-in', outside, rigged)):
         def ssh_flow(client=client, target=target):
+            # first connect waits for the host key to be trusted; answer it instead of hanging on a prompt
+            for _ in range(12):
+                _, out = client.pb_run('ssh', target.name, '--', 'exit 0', timeout=120)
+                pending = re.search(r'pb ssh trust-host (\S+) --fingerprint ([^\s`"\'\']+)', out)
+                if not pending:
+                    break
+                client.pb_run('ssh', 'trust-host', target.name, '--fingerprint', pending[2], '--json', timeout=120)
+                time.sleep(5)
             code, out = client.pb_run('ssh', target.name, '--', 'echo ' + marker, timeout=300)
             return code == 0 and marker in out, out
         run.flow(name, ssh_flow)
