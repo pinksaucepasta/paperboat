@@ -147,6 +147,12 @@ func trimTrustCommandOutput(output []byte) string {
 }
 
 func removeLocalTrust(ctx context.Context, _ Config, certificatePEM []byte) error {
+	return removeLocalTrustAt(ctx, certificatePEM, linuxSystemTrustDirectory, func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		return exec.CommandContext(ctx, name, args...).CombinedOutput()
+	})
+}
+
+func removeLocalTrustAt(ctx context.Context, certificatePEM []byte, trustDirectory string, run func(context.Context, string, ...string) ([]byte, error)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -155,19 +161,21 @@ func removeLocalTrust(ctx context.Context, _ Config, certificatePEM []byte) erro
 		return err
 	}
 	root := ownedRoot{suffix: localTrustDomain(certificate), pem: certificatePEM, certificate: certificate}
-	return removeLinuxTrustFiles(ctx, []ownedRoot{root}, linuxSystemTrustDirectory, false, func(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return removeLinuxTrustFiles(ctx, []ownedRoot{root}, trustDirectory, false, run)
+}
+
+func cleanupHistoricalTrustExcept(ctx context.Context, cfg Config, activePEM []byte) error {
+	return cleanupHistoricalTrustExceptAt(ctx, cfg, activePEM, linuxSystemTrustDirectory, func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		return exec.CommandContext(ctx, name, args...).CombinedOutput()
 	})
 }
 
-func cleanupHistoricalTrustExcept(ctx context.Context, cfg Config, activePEM []byte) error {
+func cleanupHistoricalTrustExceptAt(ctx context.Context, cfg Config, activePEM []byte, trustDirectory string, run func(context.Context, string, ...string) ([]byte, error)) error {
 	retired, err := historicalRootsExcept(cfg.StateDir, activePEM)
 	if err != nil || len(retired) == 0 {
 		return err
 	}
-	return removeLinuxOwnedTrust(ctx, retired, linuxSystemTrustDirectory, func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		return exec.CommandContext(ctx, name, args...).CombinedOutput()
-	})
+	return removeLinuxOwnedTrust(ctx, retired, trustDirectory, run)
 }
 
 func InstallUserTrust(ctx context.Context, certificatePEM []byte) error {
