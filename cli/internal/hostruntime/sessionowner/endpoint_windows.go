@@ -11,10 +11,6 @@ import (
 
 var waitNamedPipe = windows.NewLazySystemDLL("kernel32.dll").NewProc("WaitNamedPipeW")
 
-// PrepareNativeEndpoint on Windows creates the protected named pipe when its native owner starts; there
-// is no filesystem directory to recreate after retirement.
-func PrepareNativeEndpoint(d Descriptor) error { return d.Validate() }
-
 // endpointServing reports a named pipe that exists: a pipe lives only while its server process holds it. It asks
 // WaitNamedPipe, which never opens the pipe (os.Stat opens it: a client connection to the owner, refused when every
 // instance is busy). A free instance answers at once, a busy pipe after 1 ms; a missing pipe returns at once.
