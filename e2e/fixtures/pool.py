@@ -58,11 +58,12 @@ def run_tool(*arguments, timeout=150, session=None):
 
 
 def parse_board(text, pool):
-    """[(name, up, free)] for the machines of one pool."""
+    """[(name, up, free)] for the machines of one pool; a Linux pool serves every Linux pool's machines (P.LINUX_POOLS)."""
     machines = []
+    pools = P.LINUX_POOLS if pool in P.LINUX_POOLS else (pool,)
     for line in text.splitlines():
         parts = line.split()
-        if len(parts) >= 3 and (parts[0] == pool or parts[0].startswith(pool + '-')):
+        if len(parts) >= 3 and any(parts[0] == name or parts[0].startswith(name + '-') for name in pools):
             machines.append((parts[0], parts[1] == 'up', parts[2] == 'FREE'))
     return machines
 
@@ -223,6 +224,7 @@ def require_lease(host, name, need, log=lambda text: None):
 
 
 PROBE_AGAIN = 10  # a runner that did not answer is asked once more after this
+START_RETRY = 300  # after a start of free runners failed, none is asked for again this long (the paid fallback may run)
 
 
 def board_down(name, text):
@@ -344,6 +346,7 @@ class Claim:
         if not self.mine():
             self.log(f'not freeing {self.name}: its lock is not ours any more')
             return
+        end_runner(self.name, self.log)  # an on-demand runner first: freed first, another cell could take it as it ends
         done = run_tool('free', self.name)
         if done.returncode:
             raise AssertionError(f'runner free {self.name} failed: {done.stderr[-300:]}')
@@ -386,6 +389,160 @@ def board():
 
 def free_machines(pool, text=None):
     return [name for name, up, free in parse_board(board() if text is None else text, pool) if up and free]
+
+
+# Runners on demand. No keeper and no warm pool (a kept-up pool got an account banned): a claim that finds too few free
+# hosts starts exactly the missing ones with the pool's own `<pool>.sh start`, and the runner ends when its claim is
+# released (Claim.release) or, if nobody took it, when the claim that asked for it is over (end_unclaimed). Free
+# runners only: Blacksmith (fixtures/blacksmith.py) stays the last resort.
+POOL_DIR = Path(os.environ.get('RUNNER_POOL_DIR')  # where ~/bin/runner finds linuxpool.sh, macpool.sh and winpool.sh
+                or Path.home() / 'pb-wt-pools-keep' / 'tools' / 'device-smoke')
+POOL_OWNER = os.environ.get('E2E_POOL_OWNER') or str(Path.home() / 'paperboat')  # what `runner take` records as owner
+LEDGER = Path(os.environ.get('E2E_ON_DEMAND_DIR') or Path.home() / '.cache' / 'paperboat-e2e' / 'on-demand')
+START_TIMEOUT = 1500    # one start: dispatch, then the runners' own 15 minute wait for ssh
+START_TRIES = 3
+START_BACKOFF = 30      # seconds before the second try, doubled for each next
+END_TIMEOUT = 180
+MAX_HOURS = {'circlepool': 1}   # CircleCI's free plan ends a job after 60 minutes; GitHub's pool scripts take 1-5
+STARTED = re.compile(r'^started machines ([0-9 ]+) for', re.M)
+ONLY_FREE = re.compile(r'only ([0-9]+) of')
+PLAN_ROW = re.compile(r'^\d+-\d+\s+(\S+)\s+(?:#\d+\s+)?\d+-\d+\s+ready, (\d+) of', re.M)  # linuxpool.sh plan
+
+
+def pool_script(pool_name):
+    """circlepool.sh is in this checkout; the other pool scripts are where the runner tool keeps them. E2E_POOL_SCRIPTS
+    (a directory) replaces both: the selftests point it at a fake, so none can start a real runner."""
+    if os.environ.get('E2E_POOL_SCRIPTS'):
+        return Path(os.environ['E2E_POOL_SCRIPTS']) / f'{pool_name}.sh'
+    here = config.DEVICE_SMOKE / f'{pool_name}.sh'
+    return here if here.exists() else POOL_DIR / f'{pool_name}.sh'
+
+
+def run_script(pool_name, *arguments, timeout, account=None, end=False):
+    """CompletedProcess of `<pool>.sh ARGS`; its stderr is kept when it timed out. `account`: linuxpool's runner
+    repository (POOL_GH); `end`: POOL_END=1, which makes `stop` really end the runner."""
+    env = dict(os.environ, **{f'{pool_name.upper()}_OWNER': POOL_OWNER})
+    env.pop('POOL_GH', None)
+    if account:
+        env['POOL_GH'] = account
+    if end:
+        env['POOL_END'] = '1'
+    try:
+        return subprocess.run(['bash', str(pool_script(pool_name)), *arguments], capture_output=True, text=True,
+                              timeout=timeout, check=False, stdin=subprocess.DEVNULL, env=env, cwd=config.REPO)
+    except subprocess.TimeoutExpired as problem:
+        text = problem.stderr.decode(errors='replace') if isinstance(problem.stderr, bytes) else (problem.stderr or '')
+        return subprocess.CompletedProcess(problem.cmd, None, '', text + f'\ntimed out after {timeout}s')
+
+
+def tail(done):
+    return ' '.join((done.stderr or '').split())[-300:]
+
+
+def lease_hours(pool_name, need):
+    """Hours a started runner lives: its claim's lease (`need`, capped as the pool caps it) plus the margin `runner take` wants."""
+    wanted = -(-(durations.capped_for(f'{pool_name}-0', need) + (TAKE_MARGIN_MINUTES + 5) * 60) // 3600)
+    return max(1, min(wanted, MAX_HOURS.get(pool_name, 5)))
+
+
+def note_started(pool_name, text):
+    """Write the runners a start announced into the ledger, so that whatever happens next can still end them."""
+    names = [f'{pool_name}-{slot}' for found in STARTED.findall(text) for slot in found.split()]
+    LEDGER.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        (LEDGER / name).write_text(f'{os.getpid()}\n')
+    return names
+
+
+def end_runner(name, log=lambda text: None):
+    """End the job behind a runner this harness started on demand (not any other); never raises. True when it ended."""
+    mark = LEDGER / name
+    if not mark.exists():
+        return False
+    pool_name, _, slot = name.rpartition('-')
+    try:
+        done = run_script(pool_name, 'stop', slot, timeout=END_TIMEOUT, end=True)
+    except Exception as problem:  # the script is missing, or it hung
+        done = subprocess.CompletedProcess([], 1, '', f'{type(problem).__name__}: {problem}')
+    mark.unlink(missing_ok=True)
+    if done.returncode == 0:
+        log(f'ended the on-demand runner {name}')
+        return True
+    log(f'COULD NOT END the on-demand runner {name} (it ends by itself with its lease): exit {done.returncode}: {tail(done)}')
+    return False
+
+
+def end_unclaimed(names, log=lambda text: None):
+    """End those of `names` nobody holds: the claim that asked for them is over. A held one is its holder's to end."""
+    try:
+        text = board()
+    except V.SetupError as problem:
+        log(f'cannot tell which on-demand runners are unclaimed, leaving them to their lease: {problem}')
+        return
+    for name in names:
+        listed = {found[0]: found for found in parse_board(text, name.rpartition('-')[0])}
+        if name in listed and listed[name][2]:
+            end_runner(name, log)
+
+
+def start_one(pool_name, count, hours, log):
+    """The names of up to `count` runners started in `pool_name`'s own way, one account at a time for linuxpool, which
+    spreads over the accounts `linuxpool.sh plan` lists as ready. SetupError, naming the step, when it started none."""
+    if pool_name == 'linuxpool':
+        plan = run_script(pool_name, 'plan', str(min(count, 80)), timeout=60)
+        accounts = [(None if key == 'linuxpool-gh' else key, int(cap)) for key, cap in PLAN_ROW.findall(plan.stdout)]
+        if not accounts:
+            raise V.SetupError(f'step "linuxpool.sh plan {count}": no runner account is ready ({tail(plan) or plan.stdout[-200:]})')
+    else:
+        accounts = [(None, count)]
+    names, problems = [], []
+    for account, cap in accounts:
+        want = min(count - len(names), cap)
+        for attempt in range(START_TRIES):
+            if want <= 0:
+                break
+            if attempt:
+                time.sleep(START_BACKOFF * 2 ** (attempt - 1))
+            log(f'starting {want} free {pool_name} runner(s)' + (f' on account {account}' if account else '') + f' for {hours}h')
+            done = run_script(pool_name, 'start', str(want), str(hours), timeout=START_TIMEOUT, account=account)
+            dispatched = note_started(pool_name, done.stderr or '')
+            if done.returncode == 0:
+                names += dispatched
+                break
+            for name in dispatched:  # asked for but not answering: do not leave it
+                end_runner(name, log)
+            problems.append(f'step "{pool_name}.sh start {want} {hours}": exit {done.returncode}: {tail(done)}')
+            log(problems[-1])
+            if done.returncode in (2, 127):  # wrong usage or missing configuration, or no script: trying again changes nothing
+                break
+            only = ONLY_FREE.search(done.stderr or '')
+            if only:  # the pool has fewer free slots than asked: ask for what it has, once
+                want = min(want, int(only.group(1)))
+                if not want:
+                    break
+    if not names:
+        raise V.SetupError('; '.join(problems[-2:]) or f'{pool_name}.sh start announced no runner')
+    return names
+
+
+def start_runners(pool_name, count, need, log=lambda text: None):
+    """Start exactly `count` free runners for a claim of `pool_name` (a Linux pool: circlepool first, then linuxpool for
+    what it could not give) and return the names of those that came up and answer ssh: fewer than `count` when a pool ran
+    out (the caller's next round asks for what is still missing). SetupError, naming the failed step(s), when none did."""
+    pools = P.LINUX_POOLS if pool_name in P.LINUX_POOLS else (pool_name,)
+    names, problems = [], []
+    for each in pools:
+        if len(names) >= count:
+            break
+        try:
+            names += start_one(each, count - len(names), lease_hours(each, need), log)
+        except V.SetupError as problem:
+            problems.append(str(problem))
+    if not names:
+        raise V.SetupError(f'could not start {count} free {pool_name} runner(s): ' + '; '.join(problems))
+    if len(names) < count:
+        log(f'started {len(names)} of {count} free {pool_name} runner(s): ' + '; '.join(problems))
+    return names
 
 
 UNLISTED = 'the runner tool does not list this static host, so it cannot be locked'
@@ -457,29 +614,42 @@ def claim_prepared(pool, need, purpose, prepare, wait=1500, log=lambda text: Non
             free_quietly(claim, log)
             raise
 
-    while True:
-        for name in candidates(pool, need, rejected, log):
-            if among is not None and name not in among:
-                continue
-            claim = try_claim(name, purpose, log)
-            if not claim:
-                continue
-            accepted, value = prepared(claim)
-            if accepted:
-                return claim, value
-        claim = on_demand.take() if on_demand and not reboot_only(pool) else None  # a paid VM does not survive a reboot
-        if claim:
-            accepted, value = prepared(claim)
-            if accepted:
-                return claim, value
-        if patience.left <= 0 if patience else time.monotonic() >= deadline:
-            spent = 'the cell\'s shared wait for runners is used up' if patience else f'none within {wait}s'
-            unlisted = ''.join(f'; {why}' for why in rejected.values() if why.endswith(UNLISTED) or 'refusing ' in why)
-            paid = f'; Blacksmith: {on_demand.why}' if on_demand and on_demand.why else ''
-            only = f' among {", ".join(sorted(among))}' if among is not None else ''
-            raise V.SetupError(f'no usable {pool} runner{only}: {spent} (need {need}s of lease); last: {last}; '
-                               f'rejected {len(rejected)}{unlisted}{paid}')
-        if patience:
-            patience.idle(30)
-        else:
-            time.sleep(30)
+    started, start_again = [], 0.0
+    try:
+        while True:
+            for name in candidates(pool, need, rejected, log):
+                if among is not None and name not in among:
+                    continue
+                claim = try_claim(name, purpose, log)
+                if not claim:
+                    continue
+                accepted, value = prepared(claim)
+                if accepted:
+                    return claim, value
+            asked = False
+            if time.monotonic() >= start_again and not reboot_only(pool) and among is None:  # free runners, started on demand
+                try:  # the one this claim needs; the next pass finds it on the board
+                    started += start_runners(pool, 1, need, log)
+                    asked = True
+                except V.SetupError as problem:
+                    last = str(problem)[:600]
+                    start_again = time.monotonic() + START_RETRY
+                    log(f'no free runner could be started: {last}')
+            claim = on_demand.take() if on_demand and not asked and not reboot_only(pool) else None  # a paid VM does not survive a reboot
+            if claim:
+                accepted, value = prepared(claim)
+                if accepted:
+                    return claim, value
+            if patience.left <= 0 if patience else time.monotonic() >= deadline:
+                spent = 'the cell\'s shared wait for runners is used up' if patience else f'none within {wait}s'
+                unlisted = ''.join(f'; {why}' for why in rejected.values() if why.endswith(UNLISTED) or 'refusing ' in why)
+                paid = f'; Blacksmith: {on_demand.why}' if on_demand and on_demand.why else ''
+                only = f' among {", ".join(sorted(among))}' if among is not None else ''
+                raise V.SetupError(f'no usable {pool} runner{only}: {spent} (need {need}s of lease); last: {last}; '
+                                   f'rejected {len(rejected)}{unlisted}{paid}')
+            if patience:
+                patience.idle(30)
+            else:
+                time.sleep(30)
+    finally:
+        end_unclaimed(started, log)

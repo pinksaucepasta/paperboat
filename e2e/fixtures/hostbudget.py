@@ -459,19 +459,31 @@ def reserve(t, count, need, purpose, prepare, browser=False, machines=0, weight=
     missing host, after every free pool host was counted); they belong to the reservation, are never shared as a
     browser host, and are destroyed by whatever frees the claim. A VM that cannot be had or is rejected frees the
     ones taken for it, and no paid VM is asked for again for PAID_RETRY. `machines`: Places besides (take_all); a
-    cell that packs asks for no paid VM."""
+    cell that packs asks for no paid VM. Before any paid VM, a shortfall is made up by starting exactly that many
+    free runners on demand (pool.start_runners: circlepool, then linuxpool); the ones nobody ended up holding are ended
+    when the reservation is over, and a held one ends when its holder releases it (pool.Claim.release)."""
     ticket = f'{os.getpid()}-{t.tag}'
     rejected, since, last, said = {}, {}, 'not enough free hosts', False
-    held, paid_again, done = [], 0.0, False
+    held, paid_again, start_again, started, done = [], 0.0, 0.0, [], False
     try:
         while True:
             for name in [name for name, when in since.items() if time.monotonic() - when > FORGET_REJECTED]:
                 del since[name], rejected[name]
             short = []
             remaining = count - len(held)
-            claims = (take_all(ticket, remaining, need, purpose, rejected, t.log, browser, None if machines else short,
+            claims = (take_all(ticket, remaining, need, purpose, rejected, t.log, browser, short,
                                machines, weight) if remaining or machines else [])
-            if (claims is None and short and time.monotonic() >= paid_again and blacksmith.linux_allowed()
+            if claims is None and short and time.monotonic() >= start_again and not pool.reboot_only(LINUX):
+                try:  # free runners first, exactly the missing ones: the next take finds them on the board
+                    with t.runner_wait.spending():
+                        started += pool.start_runners(LINUX, short[0], need, t.log)
+                    if t.runner_wait.queue_left > 0:
+                        continue
+                except V.SetupError as problem:
+                    last = f'free runners could not be started: {problem}'[:600]
+                    start_again = time.monotonic() + pool.START_RETRY
+                    t.log(last)
+            if (claims is None and short and not machines and time.monotonic() >= paid_again and blacksmith.linux_allowed()
                     and not pool.reboot_only(LINUX)):  # a paid VM does not come back from a reboot
                 if paid_hosts(t, short[0], need, purpose, prepare, held):
                     continue  # the pool hosts that remain are taken now
@@ -512,4 +524,5 @@ def reserve(t, count, need, purpose, prepare, browser=False, machines=0, weight=
     finally:
         if not done:
             release(held, t.log)
+        pool.end_unclaimed(started, t.log)  # runners started for this reservation that nobody holds (a held one ends with its holder)
         leave(ticket)
