@@ -12,14 +12,11 @@ Every edge/relay node runs the same monitoring, all in Docker: the node's canary
 
 Containers are non-root, read-only root filesystem, no capabilities, no docker socket, restart unless stopped, `oom_score_adj` 800 and
 `cpu_shares` 128 (the kernel kills monitoring before the pbh edge and relay), and mount only their own files read-only. They reach the canary
-machine over ssh as `pbt` on the docker network `pb-probe`, not through the docker socket. The machine shares its signed relay file through the
-volume `pb-canary-b-relays` (read-only for `pb-canary`; the volume has that name on every node).
+machine over ssh as `pbt` on the docker network `pb-probe`, not through the docker socket.
 
 On the canary machine pb is installed once for the computer: `/usr/local/bin/pb`, systemd system services, and the operator gate (only the
-operator `pbt` and root may use it; `cli/cmd/pb/operator_gate_unix.go`). Its daemon is given the operator's runtime state root
-(`cli/internal/hostruntime/hostinstall/operator_services_unix.go:46-47`) and keeps the relay file in `<stateRoot>/peer-network`
-(`cli/internal/hostruntime/runtime/native_peer_unix.go:285`), here `/home/pbt/.local/state/paperboat/runtime/peer-network`: the directory
-`pb-canary-b-relays` is mounted on. The file name is a hash of issuer, account and endpoint, and nothing removes an older one: if two
+operator `pbt` and root may use it; `cli/cmd/pb/operator_gate_unix.go`). The one-service pb (release 2026.12.11.0) keeps the machine's signed relay set
+in `/var/lib/paperboat/user/runtime/peer-network/` and `relay_set_cmd` reads it there over the same ssh as pbt (no shared volume). The file name is a hash of issuer, account and endpoint, and nothing removes an older one: if two
 `peer-network-relays-v1-*.json` files are present, keep the newest and delete the other on the canary machine (with two, the relay checks
 fail with `relay set unreadable`).
 
@@ -27,7 +24,7 @@ fail with `relay set unreadable`).
 
 ```
 /etc/paperboat-probe/status.json     status config (tools/probe/status_report.py): vantage, key_file /status/status.key, url, alert_url, checks, steps
-                                     (probe.sh step -> status unit), relay_set_cmd 'cat /relays/peer-network-relays-v1-*.json'; edge_check_url and
+                                     (probe.sh step -> status unit), relay_set_cmd (RUN_B's ssh prefix, then `cat /var/lib/paperboat/user/runtime/peer-network/peer-network-relays-v1-*.json` on the machine); edge_check_url and
                                      the `tunnel_url` check hold this node's tunnel URL; runtime_base_domain (set after edge/relay carrier-tunnel
                                      deploy) enables per-node `carrier_tunnel` checks for anvit/eu-1/us-west-1 (`to=edge`, `Origin` 403, `to=unknown` 404, `to=relay`)
 /etc/paperboat-probe/status.key      the vantage's signing key (mounted at /status/status.key inside the writable /var/lib/paperboat-probe/status,
@@ -39,17 +36,18 @@ fail with `relay set unreadable`).
 /etc/paperboat-probe/browser-canary.env, browser-canary/{email,password}   the browser canary's config (CANARY_TUNNEL_URL, CANARY_EDGES = the other nodes' edges, BROWSER_CANARY_RUN = RUN_B's ssh prefix) and console login
 /var/lib/paperboat-probe/{canary,status,browser-canary}   state (alerts.log, alerts.spool, history, status.json)
 ```
-Files are mode 0400, owned by uid 1000 (the canary machine's relay file is readable by that uid only, so every monitoring container runs as 1000). RUN_B is `ssh -i /config/canary.key -o BatchMode=yes -o UserKnownHostsFile=/config/canary.known_hosts -o StrictHostKeyChecking=yes pbt@<canary container> env HOME=/home/pbt`. RUN_B, ACCOUNT_RUN and BROWSER_CANARY_RUN do not export `XDG_RUNTIME_DIR`: the daemon is a system service and its socket is under the state root, not the login session.
+Files are mode 0400, owned by uid 1000 (every monitoring container runs as 1000). RUN_B is `ssh -i /config/canary.key -o BatchMode=yes -o UserKnownHostsFile=/config/canary.known_hosts -o StrictHostKeyChecking=yes pbt@<canary container> env HOME=/home/pbt`. RUN_B, ACCOUNT_RUN and BROWSER_CANARY_RUN do not export `XDG_RUNTIME_DIR`: the daemon is a system service and its socket is under the state root, not the login session.
 
 ## Run
 
 ```sh
 tools/probe/anvit/network.sh    # creates pb-probe with IPv6 when the host has a default IPv6 route, IPv4 only otherwise; recreates it (containers reattached) when that changed
 CANARY_PROBE_KEY=/etc/paperboat-probe/canary.key.pub \
-CANARY_DOCKER_ARGS='--network pb-probe -v pb-canary-b-relays:/home/pbt/.local/state/paperboat/runtime/peer-network --oom-score-adj 800 --cpu-shares 128' \
+CANARY_DOCKER_ARGS='--network pb-probe --oom-score-adj 800 --cpu-shares 128' \
   tools/probe/canary-setup.sh ...                     # a new canary machine; an existing one is moved with docker commit (below)
 docker compose -f tools/probe/anvit/compose.yaml up -d --build
 ```
+`TOKEN_CMD` (the enrollment token, on stdout only) is minted with the account probe's console session: `ORIGIN=<console origin> STATE=<its storage state> node tools/device-smoke/mint_enrollment_token.mjs`.
 Monitoring must never endanger the edge and relay: hard memory limits (`CANARY_MEM`, `BROWSER_CANARY_MEM`, `ACCOUNT_CANARY_MEM` override the defaults) and the priorities
 above, the same on every node. `docker compose down` never removes a canary machine (its identity lives in its filesystem).
 

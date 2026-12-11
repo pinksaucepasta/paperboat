@@ -32,7 +32,7 @@ check() {
 
 check sleep '\btime\.Sleep\(' || status=1
 check proxy-header 'Header\.(Get|Values)\("(Forwarded|X-Forwarded-For|X-Real-IP|Fly-Client-IP)"' || status=1
-check default-http 'http\.Default(Client|Transport)' || status=1
+check default-http 'http\.(Default(Client|Transport)|Get|Post)\b' || status=1
 check sensitive-log '(slog\.|log\.(Print|Printf|Println))[^\n]*(candidate|payload|credential|token|private.?key)' || status=1
 check metric-label 'WithLabelValues\(' || status=1
 check tailscale-import '"tailscale\.com/' || status=1
