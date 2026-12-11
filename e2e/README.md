@@ -10,7 +10,7 @@ The soft-launch gate tests, G-01..G-35 and G-40, and nothing else. The spec is t
 
 The soft-launch gate tests, G-01..G-35, G-40 and G-44, and nothing else. The spec is the golden table (id, steps, pass
 
-The soft-launch gate tests, G-01..G-54, G-57..G-60, and nothing else. The spec is the golden table (id, steps, pass
+The soft-launch gate tests, G-01..G-54, G-57..G-61, and nothing else. The spec is the golden table (id, steps, pass
 
 The soft-launch gate tests, G-01..G-46, and nothing else. The spec is the golden table (id, steps, pass
 condition); one module under `suites/golden/` holds one row. The older scripts in `tools/device-smoke` are
@@ -868,3 +868,18 @@ daemon-to-API call (`pb team list`) at the kept address and `pb ping` its peer. 
 Windows exists in the harness. Sabotage `kept-address-blocked` also blocks the API host addresses (`netblock`)
 while DNS is down, so no kept dial can land and the step must fail. Selftests: `test_g60.py`.
 
+
+## G-61: a stored send to an offline teammate arrives byte-equal on accept (linux, F25-08)
+
+When the destination is a teammate's machine and the team bucket holds files (`pb team bucket set --use-files`),
+the server decides the send is stored (`teaminbox.routeTx`): the sender seals the file list, uploads ciphertext
+parts to the team bucket and exits with a stored pending receipt; the recipient machine need not be online
+(`cli/cmd/pb/send_stored.go`). The row buys a team (`teams.create_with_member`), shares the member's machine into
+it with `files` granted to the owner, connects this run's S3 fixture store as the team bucket with `--use-files`,
+takes the recipient machine offline and sends from the owner's machine: the receipt must say `stored: true`,
+`status: pending`, and nothing may be written on the recipient. The recipient comes online, lists the pending
+request by the receipt's id, approves it (the approving machine pulls the parts), and the file lands in its Inbox
+with the sent sha256; the request is then no longer pending. Classification: OWN (its own team and fixture store;
+real hosts so the sabotage block is on a whole host). Linux only. Sabotage `bucket-unreachable` blocks the fixture
+store's address on the sender (`netblock`) while the stored upload runs, so the send must fail at that step.
+Selftests: `test_g61.py`.

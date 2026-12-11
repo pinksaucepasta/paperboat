@@ -116,6 +116,8 @@ ROWS = {
     'G-57': own('buys its own paid team (Stripe sandbox) for the team bucket, then cancels the plan at once: the plan loss ends the account fixture, split from G-31 so G-31 stays under 30 minutes', box="the owner machine does plain pb operations; the bucket is on its own fixture host"),
     'G-60': own('drops DNS port 53 on its own Linux host (nft) and restarts the daemon there: the kept verified address must carry it',
                real='its nft DNS drop is on a whole host, never a packed container'),
+    'G-61': own('buys its own team and S3 fixture store for a stored send to an offline teammate; sabotage blocks the bucket address on the sender host',
+               real='its sabotage nft block is on a whole host, never a packed container'),
 }
 
 
