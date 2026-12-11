@@ -39,9 +39,9 @@ const (
 
 var errUnrecoverableWindowsHelperRecord = errors.New("unrecoverable prior Windows uninstall helper record")
 
-// purgeWindowsHostRuntime removes the installation (hostinstall.Uninstall: both services, the installed pb.exe's
+// purgeWindowsHostRuntime removes the installation (hostinstall.UninstallReportingRestart: both services, the installed pb.exe's
 // processes, ProgramData\Paperboat); a variable for tests.
-var purgeWindowsHostRuntime = func(ctx context.Context, _ string) error { return hostinstall.Uninstall(ctx) }
+var purgeWindowsHostRuntime = func(ctx context.Context, _ string) error { return hostinstall.UninstallReportingRestart(ctx) }
 
 type windowsUninstallPlan struct {
 	Schema           string    `json:"schema"`

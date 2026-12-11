@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"golang.org/x/sys/windows"
@@ -253,5 +254,30 @@ func TestCovR3Win02WindowsUninstallHelperGatesCredentialPurgeOnSystemPurge(t *te
 		covR3win02RequireHelperAbsent(t, run.userStateFile)
 		covR3win02RequireHelperAbsent(t, run.userState)
 		covR3win02RequireHelperAbsent(t, run.planPath)
+	})
+
+	// hostinstall.UninstallReportingRestart's sentinel: removed except files in use, which go at the restart. That is
+	// a completed removal that says so, never a failure; joined with any failure it is a failure.
+	t.Run("removal at restart completes and says so", func(t *testing.T) {
+		run := covR3win02SetupHelperRun(t, hostinstall.ErrRemovalAtRestart)
+		if err := runWindowsUninstallHelper(run.ctx, run.planPath); err != nil {
+			t.Fatalf("covr3win02: helper err=%v, want nil", err)
+		}
+		status := covR3win02ReadHelperStatus(t, run.statusPath)
+		if status.State != "completed" || !status.RemovalAtRestart {
+			t.Fatalf("covr3win02: status state=%q removal_at_restart=%v, want completed and true", status.State, status.RemovalAtRestart)
+		}
+		covR3win02RequireHelperAbsent(t, run.credFile)
+		covR3win02RequireHelperAbsent(t, run.userStateFile)
+	})
+	t.Run("removal at restart joined with a failure fails", func(t *testing.T) {
+		run := covR3win02SetupHelperRun(t, errors.Join(hostinstall.ErrRemovalAtRestart, systemErr))
+		if err := runWindowsUninstallHelper(run.ctx, run.planPath); !errors.Is(err, systemErr) {
+			t.Fatalf("covr3win02: helper err=%v, want the failure", err)
+		}
+		if status := covR3win02ReadHelperStatus(t, run.statusPath); status.State != "failed" || status.RemovalAtRestart {
+			t.Fatalf("covr3win02: status state=%q removal_at_restart=%v, want failed and false", status.State, status.RemovalAtRestart)
+		}
+		covR3win02RequireHelperFile(t, run.credFile, "covr3win02-secret")
 	})
 }

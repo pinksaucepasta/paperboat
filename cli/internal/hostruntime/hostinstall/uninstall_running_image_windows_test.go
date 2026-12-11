@@ -127,8 +127,8 @@ func TestUninstallEndsARunningImageBeforeRemovingItsRoot(t *testing.T) {
 		t.Fatalf("end the processes that run from the install: %v", err)
 	}
 	waitImageExited(t, exited)
-	if err := removeOwnedTree(root); err != nil {
-		t.Fatalf("remove the install after its processes ended: %v", err)
+	if atRestart, err := removeOwnedTreeAtRestart(root); err != nil || atRestart {
+		t.Fatalf("remove the install after its processes ended: atRestart=%v err=%v, want false and nil", atRestart, err)
 	}
 	if _, err := os.Lstat(root); !os.IsNotExist(err) {
 		t.Fatalf("the install root is still there: %v", err)
@@ -157,8 +157,9 @@ func TestInstalledImageStillInUseIsDeletedAtRestart(t *testing.T) {
 	}
 	registered := recordRestartDeletions(t)
 
-	if err := removeOwnedTree(root); err != nil {
-		t.Fatalf("a tree with a running image: %v; want what is in use left to the restart", err)
+	// Reported, so Uninstall returns ErrRemovalAtRestart and pb uninstall tells the user a restart finishes it.
+	if atRestart, err := removeOwnedTreeAtRestart(root); err != nil || !atRestart {
+		t.Fatalf("a tree with a running image: atRestart=%v err=%v; want what is in use left to the restart", atRestart, err)
 	}
 	if _, err := os.Lstat(image); !os.IsNotExist(err) {
 		t.Fatalf("the running image kept its name: a reinstall's pb.exe would be deleted at the restart: %v", err)
