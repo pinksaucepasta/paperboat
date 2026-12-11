@@ -5,6 +5,7 @@ package machineguard
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -96,7 +97,8 @@ func TestCovR3Mac03BugPFEnableTokenLoss(t *testing.T) {
 		darwinAnchor = covR3mac03OldAnchor
 		darwinPrefix = covR3mac03OldPrefix
 	}()
-	covR3mac03Existing, covR3mac03Err := darwinRun(covR3mac03Ctx, "", "/sbin/pfctl", "-a", darwinAnchor, "-sr")
+	// stdout only, as TestDarwinGuardKernel: stderr carries the ALTQ banner and a DIOCGETRULES line for a missing anchor.
+	covR3mac03Existing, covR3mac03Err := exec.CommandContext(covR3mac03Ctx, "/sbin/pfctl", "-a", darwinAnchor, "-sr").Output()
 	if covR3mac03Err != nil || strings.TrimSpace(string(covR3mac03Existing)) != "" {
 		t.Fatalf("test anchor already exists or cannot be inspected: %v", covR3mac03Err)
 	}
