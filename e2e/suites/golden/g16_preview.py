@@ -61,6 +61,8 @@ def run(t):
             machine.stop_http(port)
             t.wait_until(common.typed(url + '/', 502, 'origin_refused', 'Nothing is listening'), 60,
                          f'{url} to answer origin_refused with the app stopped', interval=2)
+        # the typed step stopped the origin; the local-access steps below serve the body through it again
+        port = machine.serve_http(body)
 
     with t.step('Ctrl+C ends the preview'):
         process.send('\x03')
