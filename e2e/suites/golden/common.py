@@ -80,6 +80,19 @@ def gone(url, body):
     return probe
 
 
+def typed(url, status, code, text):
+    """A probe for wait_until: the URL answers exactly `status`, carries X-Paperboat-Error `code` and shows `text`.
+    The edge's typed answer for an expected state (a dead app, a stopped machine): the visitor page names the
+    state, never an untyped server fault."""
+    def probe():
+        got, headers, body = fetch(url)
+        error = {k.lower(): v for k, v in headers.items()}.get('x-paperboat-error', '')
+        assert got == status and error == code and text.encode() in body, \
+            f'GET -> {got} X-Paperboat-Error={error!r} {body[:160]!r}'
+        return True
+    return probe
+
+
 def sign_in(t, device, account):
     """A signed-in CLI for `account`, the way a user gets one. Some pairing paths already leave the CLI signed in;
     where one does not, `pb login`, approved in the account's browser. A session for another account is refused."""

@@ -18,6 +18,8 @@ def leases(t, machine):
                  '`pb preview list` shows exactly that preview as ready',
                  'after Ctrl+C the URL stops serving the body within 60 s',
                  '`pb preview list` no longer shows it as active',
+                 'with the local app stopped, the public URL answers 502 `origin_refused` naming the dead app, '
+                 'never the body: a typed answer, not an untyped server fault',
                  'the local access pages of the machine load: the bare local domain and <machine>.<local domain> are the '
                  'styled Paperboat pages (brand lockup, Local access tag), the bare page lists the machine in its '
                  'dropdown, the machine page lists the served port'],
@@ -46,6 +48,12 @@ def run(t):
         t.equal(len(mine), 1, 'previews with this URL')
         t.equal(mine[0].get('state'), 'ready', 'preview state')
         identity = mine[0]['id']
+
+    if not t.broken('origin-down'):
+        with t.step('the local app stopped: the public URL answers the typed origin page, never the body'):
+            machine.stop_http(port)
+            t.wait_until(common.typed(url + '/', 502, 'origin_refused', 'Nothing is listening'), 60,
+                         f'{url} to answer origin_refused with the app stopped', interval=2)
 
     with t.step('Ctrl+C ends the preview'):
         process.send('\x03')
