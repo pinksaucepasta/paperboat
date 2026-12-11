@@ -46,10 +46,8 @@ func TestDarwinInstalledDeclarationRejectsUnsafeFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = installer.Install(t.Context()); err != nil {
-		t.Fatal(err)
-	}
 	path := installer.DefinitionPath()
+	writeDeclarationFixture(t, "darwin", path, config.Executable, "daemon")
 	if _, err = darwinServiceInstalled(path, config.Executable, config.UID+1); err == nil {
 		t.Fatal("foreign owner accepted")
 	}

@@ -102,7 +102,7 @@ func detachedCommand(definitionPath string) (string, []string, []string, error) 
 	return argv[0], argv[1:], environment, nil
 }
 
-// splitSystemdWords reverses systemdEscape for a line of space-separated quoted words.
+// splitSystemdWords reverses systemd unit quoting for a line of space-separated quoted words.
 func splitSystemdWords(line string) ([]string, error) {
 	var words []string
 	for line = strings.TrimSpace(line); line != ""; line = strings.TrimSpace(line) {

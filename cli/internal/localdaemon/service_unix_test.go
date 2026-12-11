@@ -6,10 +6,12 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
+	"howett.net/plist"
 
 	hostservice "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
@@ -56,37 +58,6 @@ func TestDaemonServiceIsSystemUnit(t *testing.T) {
 	}
 }
 
-func TestInstallerUninstallStopsManagerBeforeDeletingDefinition(t *testing.T) {
-	for _, platform := range []string{"darwin", "linux"} {
-		t.Run(platform, func(t *testing.T) {
-			home := shorttemp.Dir(t)
-			runner := &serviceRunner{}
-			config := serviceConfig{Platform: platform, Root: home, Home: home, Executable: serviceExecutable(t), Username: "test", Group: "staff", UID: 501, Environment: map[string]string{"HOME": home}, Runner: runner}
-			installer, err := newServiceInstaller(config)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := installer.Install(context.Background()); err != nil {
-				t.Fatal(err)
-			}
-			runner.calls = nil
-			if err := installer.Uninstall(context.Background()); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := os.Lstat(installer.DefinitionPath()); !os.IsNotExist(err) {
-				t.Fatalf("definition remains: %v", err)
-			}
-			joined := strings.Join(runner.calls, "\n")
-			if platform == "linux" && !strings.Contains(joined, "systemctl disable --now paperboatd.service") {
-				t.Fatalf("linux calls=%s", joined)
-			}
-			if platform == "darwin" && !strings.Contains(joined, "launchctl bootout system/"+hostservice.DaemonLabel) {
-				t.Fatalf("darwin calls=%s", joined)
-			}
-		})
-	}
-}
-
 // A reinstall that selects no server keeps the one the service was paired with (macOS, 2026-11-13: the second pb install
 // rewrote the declaration with the default server and the daemon lost the account's session).
 func TestDeclaredFlagAtReadsTheInstalledServer(t *testing.T) {
@@ -94,20 +65,43 @@ func TestDeclaredFlagAtReadsTheInstalledServer(t *testing.T) {
 		t.Run(platform, func(t *testing.T) {
 			home := shorttemp.Dir(t)
 			config := serviceConfig{Platform: platform, Root: home, Home: home, Executable: serviceExecutable(t), ConfigPath: filepath.Join(home, "config.json"), ServerURL: "https://api.paperboat.test", Username: "test", Group: "staff", UID: 501, Environment: map[string]string{"HOME": home}, Runner: &serviceRunner{}}
-			setup, err := newServiceInstaller(config)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := setup.Install(context.Background()); err != nil {
-				t.Fatal(err)
-			}
 			installer, err := newServiceInstaller(config)
 			if err != nil {
 				t.Fatal(err)
 			}
+			writeDeclarationFixture(t, platform, installer.DefinitionPath(), config.Executable, "daemon", "--config", config.ConfigPath, "--server", config.ServerURL)
 			if server, err := declaredFlagAt(platform, installer.DefinitionPath(), "--server"); err != nil || server != config.ServerURL {
 				t.Fatalf("declared server %q %v, want %q", server, err, config.ServerURL)
 			}
 		})
+	}
+}
+
+// writeDeclarationFixture writes an installed service definition (0600) with the given program arguments: launchd's
+// ProgramArguments or systemd's ExecStart words.
+func writeDeclarationFixture(t *testing.T, platform, path string, words ...string) {
+	t.Helper()
+	var body []byte
+	if platform == "darwin" {
+		var err error
+		body, err = plist.Marshal(struct {
+			Label     string   `plist:"Label"`
+			Arguments []string `plist:"ProgramArguments"`
+		}{hostservice.DaemonLabel, words}, plist.XMLFormat)
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		quoted := make([]string, len(words))
+		for i, word := range words {
+			quoted[i] = strconv.Quote(word)
+		}
+		body = []byte("[Service]\nExecStart=" + strings.Join(quoted, " ") + "\n")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -29,14 +29,6 @@ func DaemonLogPath(home string) string {
 	return path.Join(home, "Library", "Logs", "Paperboat", "paperboatd.log") // a macOS path on any build host
 }
 
-// The SCM identities of the system install's one-per-host services. Whoever registers, queries, stops or removes
-// one of them names it through these.
-const (
-	WindowsUpdaterName     = "PaperboatUpdated"
-	WindowsActivatorName   = "PaperboatUpdateActivator"
-	WindowsLocalDaemonName = "PaperboatLocalDaemon"
-)
-
 // darwinRunRoot holds the daemons' socket directories on macOS. It is not /var/run: boot clears that, launchd cannot
 // recreate directories as systemd's RuntimeDirectory= does, and hostd (the enrolled account) cannot create one there.
 // The installer makes it once, as root, and it survives reboots.

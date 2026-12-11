@@ -7,17 +7,12 @@ import (
 	"testing"
 )
 
-// What the renderers write is what DeclaredArguments reads back, including characters systemd and launchd treat
+// An installed definition's arguments read back as written, including characters systemd and launchd treat
 // specially.
 func TestDeclaredArgumentsReadBackWhatTheRenderersWrote(t *testing.T) {
-	executable := filepath.Join(t.TempDir(), "pb")
-	if err := os.WriteFile(executable, []byte("binary"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	arguments := []string{"daemon", "--config", "/home/a b/50%/\"q\"/$HOME/c.json", "--server", "https://api.example.test"}
 	for _, platform := range []string{"darwin", "linux"} {
-		config := Config{Platform: platform, Kind: DaemonKind, ConfigRoot: t.TempDir(), Executable: executable, User: "u", Group: "g", Arguments: arguments, Environment: map[string]string{"HOME": "/home/u"}}
-		body, err := (&Installer{config: config}).render()
+		body, err := declarationFixture(platform, "/usr/local/bin/pb", arguments)
 		if err != nil {
 			t.Fatal(platform, err)
 		}

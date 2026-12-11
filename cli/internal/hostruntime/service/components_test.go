@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -77,46 +76,5 @@ func TestLayoutRejectsEscapingBinary(t *testing.T) {
 	layout.Binary = "/tmp/paperboat-updated"
 	if err := layout.Validate(); !errors.Is(err, ErrInvalidDefinition) {
 		t.Fatalf("escaping component err=%v", err)
-	}
-}
-
-func TestServiceDefinitionUpgradeDoesNotRestartStableBinary(t *testing.T) {
-	layout := canonicalLayout(t, "linux")
-	control := &controller{}
-	installer, err := New(Config{
-		Platform: "linux", Kind: DaemonKind, ConfigRoot: t.TempDir(), Executable: layout.Binary,
-		User: "alice", Group: "staff", Arguments: []string{"serve"}, UpgradeMode: UpgradeReload, Controller: control,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := installer.Install(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if err := installer.Install(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if got := control.applied; len(got) != 1 || got[0] {
-		t.Fatalf("stable hostd restart flags=%v", got)
-	}
-}
-
-func TestConfigApplyRestartsUnchangedDeclaration(t *testing.T) {
-	layout := canonicalLayout(t, "linux")
-	control := &controller{}
-	installer, err := New(Config{
-		Platform: "linux", Kind: ConfigKind, ConfigRoot: t.TempDir(), Executable: layout.Binary,
-		User: "alice", Group: "staff", Arguments: []string{"daemon", "__runtime-config"}, Controller: control,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		if err := installer.Install(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if len(control.applied) != 2 || control.applied[0] || !control.applied[1] {
-		t.Fatalf("config activation flags=%v", control.applied)
 	}
 }

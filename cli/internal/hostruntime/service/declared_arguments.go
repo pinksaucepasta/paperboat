@@ -50,7 +50,7 @@ func DeclaredArguments(platform, path string) ([]string, error) {
 	return nil, ErrUnsupportedPlatform
 }
 
-// systemdWords reverses systemdEscape over a whole command line: space-separated double-quoted words.
+// systemdWords reverses systemd unit quoting over a whole command line: space-separated double-quoted words.
 func systemdWords(line string) ([]string, bool) {
 	var words []string
 	for i := 0; i < len(line); {
