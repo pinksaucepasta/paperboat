@@ -101,12 +101,6 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		}
 		return 0
 	}
-	if args[0] == "doctor" {
-		if err := runDoctor(ctx, args[1:], stdout, stderr); err != nil {
-			return finishRuntimeCommand(ctx, args[0], stderr, err, 1)
-		}
-		return 0
-	}
 	if args[0] == "run" {
 		if len(args) != 1 {
 			return finishRuntimeCommand(ctx, "daemon", stderr, runtimeFailure("run does not accept arguments"), 2)
@@ -242,7 +236,7 @@ func finishRuntimeCommand(ctx context.Context, operation string, output io.Write
 	if unowned == nil {
 		return code
 	}
-	if (code == LegacyCarrierRunningExitCode && !outputFailed && runtimeCausesOnly(err, hostinstall.ErrLegacyCarrierRunning)) || (code == 2 && !outputFailed) || (code == ServiceUsageExitCode && !outputFailed) || fault.Outcome == "canceled" || fault.Outcome == "rejected" || operation == "doctor" || !outputFailed && expectedRuntimeFailure(err) {
+	if (code == LegacyCarrierRunningExitCode && !outputFailed && runtimeCausesOnly(err, hostinstall.ErrLegacyCarrierRunning)) || (code == 2 && !outputFailed) || (code == ServiceUsageExitCode && !outputFailed) || fault.Outcome == "canceled" || fault.Outcome == "rejected" || !outputFailed && expectedRuntimeFailure(err) {
 		observeRuntimeFailure(ctx, operation, err)
 	} else {
 		errorreport.Current().CaptureFailure(ctx, "paperboat-daemon", operation, "command", "unexpected_cli_failure", unowned)
