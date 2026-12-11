@@ -148,5 +148,44 @@ class Row(unittest.TestCase):
             self.assertEqual(events[0][1:], ('--no-setup', ['PB_VERSION']))
 
 
+class ServiceStartDeferral(unittest.TestCase):
+    """The Windows Manual/Disabled step's pure logic and its registration: the sc.exe qc parser, the
+    maintenance-time arithmetic that keeps the next window hours away, and the deferred-gap reading of
+    `pb update status` (the scheduler's 5-minute retry floor against an ordinary hours-long gap)."""
+
+    QC = ('SERVICE_NAME: Paperboat\n        TYPE               : 10  WIN32_OWN_PROCESS\n'
+          '        START_TYPE         : {code}   {word}\n        ERROR_CONTROL      : 1   NORMAL\n')
+
+    def test_the_start_type_words_parse_and_garbage_does_not(self):
+        for word, code in (('auto', 2), ('demand', 3), ('disabled', 4)):
+            self.assertEqual(g25.parse_start_type(self.QC.format(code=code, word=g25.START_WORDS[word])),
+                             g25.START_WORDS[word])
+        for junk in ('', 'no such service', 'START_TYPE : 2   BOOT_START', None):
+            self.assertIsNone(g25.parse_start_type(junk))
+
+    def test_times_wrap_at_midnight_and_bad_times_raise(self):
+        self.assertEqual(g25.hhmm_after('23:30', 2), '01:30')
+        self.assertEqual(g25.hhmm_after('00:00', 4), '04:00')
+        self.assertEqual(g25.hhmm_after('04:00', 0), '04:00')
+        for bad in ('', '24:00', '12:60', ' noon', '12-30'):
+            with self.assertRaises(ValueError):
+                g25.hhmm_after(bad, 2)
+
+    def test_the_deferred_gap_is_read_from_the_status_times(self):
+        deferred = {'last_check': '2026-12-11T06:00:00Z', 'next_check': '2026-12-11T06:05:00Z'}
+        self.assertEqual(g25.deferred_gap(deferred), 300)
+        self.assertTrue(g25.DEFERRED_MIN_GAP <= g25.deferred_gap(deferred) <= g25.DEFERRED_MAX_GAP)
+        ordinary = {'last_check': '2026-12-11T06:00:00+01:00', 'next_check': '2026-12-11T08:00:00+01:00'}
+        self.assertEqual(g25.deferred_gap(ordinary), 7200)
+        self.assertFalse(g25.DEFERRED_MIN_GAP <= g25.deferred_gap(ordinary) <= g25.DEFERRED_MAX_GAP)
+        for status in ({}, {'last_check': '2026-12-11T06:00:00Z'}, {'last_check': 'x', 'next_check': 'y'}):
+            self.assertIsNone(g25.deferred_gap(status))
+
+    def test_the_step_and_its_sabotage_are_registered(self):
+        test = meta.collect()['G-25']
+        self.assertIn('service-not-disabled', test.breaks)
+        self.assertTrue(any('Disabled' in text and 'Automatic' in text for text in test.asserts), test.asserts)
+
+
 if __name__ == '__main__':
     unittest.main()
