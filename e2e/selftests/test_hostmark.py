@@ -34,6 +34,9 @@ class Claims(unittest.TestCase):
         patcher = mock.patch.object(blacksmith, 'KIND', {})  # no paid VM is ever asked for
         patcher.start()
         self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(pool, 'start_runners', lambda *args, **kwargs: 0)  # on-demand start: none here
+        patcher.start()
+        self.addCleanup(patcher.stop)
         # no waiting for another runner: the first pass over the pool is the only one
         patcher = mock.patch.object(pool.time, 'sleep', lambda seconds: self.fail('waited for a runner'))
         patcher.start()
