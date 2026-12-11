@@ -17,7 +17,9 @@ def confirmed(t, machine, *args):
         asserts=['a preview and a tunnel of a Free account publish a public URL from the platform',
                  'a signed-out browser visitor reaches the sign-in page: no 5xx, never the origin body',
                  'the signed-in owner opening the same URL gets the origin with status 200',
-                 'both in Chromium and WebKit'],
+                 'both in Chromium and WebKit',
+                 'with the local app stopped, both URLs answer 502 `origin_refused`, never the body: typed '
+                 'answers, not untyped server faults'],
         timeout=1200, needs=['account', 'devices:1', 'browser'],
         breaks={'origin-down': 'the local server is stopped before the owner opens the links'})
 def run(t):
@@ -60,6 +62,13 @@ def run(t):
     for engine in ENGINES:
         with t.step(f'{engine}: the owner gets the origin'):
             visit('owner', owner, engine)
+
+    if not t.broken('origin-down'):
+        with t.step('the local app stopped: both URLs answer the typed origin page, never the body'):
+            machine.stop_http(port)
+            for kind, url in urls.items():
+                t.wait_until(common.typed(url, 502, 'origin_refused', 'Nothing is listening'), 60,
+                             f'{kind} {url} to answer origin_refused with the app stopped', interval=2)
 
 
 def _answers(urls):
