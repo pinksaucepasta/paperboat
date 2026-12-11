@@ -44,8 +44,7 @@ func TestCovR3Win15RequirePrivilegeMatchesCurrentSID(t *testing.T) {
 
 // lockState must exclude a second handle, report that as errGuardRunning,
 // and create the lock file; Close must release the lock and close the file
-// so the path can be locked again. No symlink case: the Windows open
-// follows links (see triage BUG?), so that assertion is not made here.
+// so the path can be locked again.
 func TestCovR3Win15LockStateExcludesAndReleases(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "lock")
@@ -173,5 +172,34 @@ func TestCovR3Win15ApplyProtectionCancelledContext(t *testing.T) {
 	err := applyProtection(ctx, Config{LoopbackCIDR: "127.100.0.0/16"}, leases)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("applyProtection with cancelled ctx = %v, want context.Canceled without applying WFP policy", err)
+	}
+}
+
+// lockState must not follow a link at the lock path (O_NOFOLLOW on Unix): a link would let the lock and its
+// creation land on another file.
+func TestCovR3Win15LockStateRefusesLinks(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target")
+	if err := os.WriteFile(target, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "lock")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("cannot create a symlink on this runner: %v", err)
+	}
+	if closer, err := lockState(link); err == nil {
+		closer.Close()
+		t.Fatal("lockState followed a symlink at the lock path")
+	}
+	dangling := filepath.Join(dir, "dangling")
+	if err := os.Symlink(filepath.Join(dir, "absent"), dangling); err != nil {
+		t.Fatal(err)
+	}
+	if closer, err := lockState(dangling); err == nil {
+		closer.Close()
+		t.Fatal("lockState followed a dangling symlink")
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "absent")); !os.IsNotExist(err) {
+		t.Fatalf("lockState created the link target (err=%v)", err)
 	}
 }
