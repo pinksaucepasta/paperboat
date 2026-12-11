@@ -4,6 +4,7 @@ package hostruntimecmd
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -86,7 +87,7 @@ func TestFailedPrivilegedInstallKeepsTheAuthoredMessageAndHidesTheReason(t *test
 	}
 	previous := privilegedInstallCommand
 	privilegedInstallCommand = func(ctx context.Context, _ int, _, _ string, _ string, _ ...string) *exec.Cmd {
-		return exec.CommandContext(ctx, "/bin/sh", "-c", "echo PRIVATE-REASON >&2; exit 1")
+		return exec.CommandContext(ctx, "/bin/sh", "-c", "echo PRIVATE-REASON >&2; echo 'pb: cause: install Paperboat machine guard' >&2; exit 1")
 	}
 	t.Cleanup(func() { privilegedInstallCommand = previous })
 	ctx := WithCurrentCheck(context.Background(), func(context.Context, installsource.Source) bool { return false })
@@ -102,5 +103,22 @@ func TestFailedPrivilegedInstallKeepsTheAuthoredMessageAndHidesTheReason(t *test
 	}
 	if strings.Contains(message, "PRIVATE-REASON") {
 		t.Fatalf("the failure shows the private reason: %q", message)
+	}
+	// a pb install --json reader sees only stdout: the step the child named rides in the error as failed_step.
+	var stepped interface{ FailedStep() string }
+	if !errors.As(failure, &stepped) || stepped.FailedStep() != "install Paperboat machine guard" {
+		t.Fatalf("the failure lost the step the privileged child named: %#v", failure)
+	}
+}
+
+func TestPrivilegedFailedStepPrefersTheCauseLine(t *testing.T) {
+	for stderr, want := range map[string]string{
+		"pb: installing failed\npb: cause: write unit\nsudo: done\n": "write unit",
+		"noise\npb: first\npb: Paperboat installation failed\n":      "Paperboat installation failed",
+		"PRIVATE-REASON\n": "",
+	} {
+		if got := privilegedFailedStep(stderr); got != want {
+			t.Fatalf("privilegedFailedStep(%q) = %q, want %q", stderr, got, want)
+		}
 	}
 }

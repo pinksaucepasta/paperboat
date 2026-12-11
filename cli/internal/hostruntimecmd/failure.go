@@ -289,7 +289,9 @@ func unreportedRuntimeFailure(err error) error {
 				return current, true
 			}
 			if failure, ok := current.(*CommandFailure); ok && len(pending) > 0 {
-				return runtimeFailure(failure.message, pending...), true
+				rebuilt := runtimeFailure(failure.message, pending...).(*CommandFailure)
+				rebuilt.step, rebuilt.background = failure.step, failure.background
+				return rebuilt, true
 			}
 			return errors.Join(pending...), true
 		}

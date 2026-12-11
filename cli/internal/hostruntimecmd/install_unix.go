@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -175,9 +176,28 @@ func runPrivilegedInstall(ctx context.Context, request hostinstall.ServiceReques
 				return refused
 			}
 		}
-		return installFailure("installing the Paperboat service failed; if administrator access was declined, approve it and rerun `pb install`", status, err, stderrReason(reason), runtimeContextFailure(stepCtx))
+		failure := installFailure("installing the Paperboat service failed; if administrator access was declined, approve it and rerun `pb install`", status, err, stderrReason(reason), runtimeContextFailure(stepCtx)).(*CommandFailure)
+		failure.step = privilegedFailedStep(reason.String()) // a --json reader sees only stdout, so the step rides in the error
+		return failure
 	}
 	return nil
+}
+
+// privilegedFailedStep is what the privileged child said failed: its last "pb: cause:" line, else its last "pb:" line.
+func privilegedFailedStep(stderr string) string {
+	step, cause := "", ""
+	for _, line := range strings.Split(stderr, "\n") {
+		if text, ok := strings.CutPrefix(strings.TrimSpace(line), "pb: "); ok {
+			step = text
+			if text, ok := strings.CutPrefix(text, "cause: "); ok {
+				cause = text
+			}
+		}
+	}
+	if cause != "" {
+		return cause
+	}
+	return step
 }
 
 // privilegedInstallCommand runs pb's privileged step through sudo (or directly as root) with a fixed minimal
