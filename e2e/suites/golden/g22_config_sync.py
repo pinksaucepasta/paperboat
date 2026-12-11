@@ -152,9 +152,11 @@ def run(t):
     def make_conflict(machine_text, repository_text):
         """Both sides change while nothing reconciles; returns the one conflict's path."""
         pause_sync(t, machine)
-        machine.write(managed, machine_text.encode())
-        repository.commit(repository_text)
-        resume_sync(t, machine)
+        try:
+            machine.write(managed, machine_text.encode())
+            repository.commit(repository_text)
+        finally:
+            resume_sync(t, machine)
         listed = t.wait_until(conflicts, SYNC_BOUND, 'the conflict to be listed', interval=4)
         t.equal(len(listed), 1, 'conflicts listed')
         t.equal(read(), machine_text, 'the machine file while the conflict is open')

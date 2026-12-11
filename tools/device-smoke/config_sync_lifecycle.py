@@ -496,9 +496,11 @@ def main():
 
         def make_conflict(machine_text, repository_text):
             pause_sync()
-            managed.write_text(machine_text)
-            edit_repository(local_bare, repository_text)
-            resume_sync()
+            try:
+                managed.write_text(machine_text)
+                edit_repository(local_bare, repository_text)
+            finally:
+                resume_sync()
             return wait('one listed conflict', lambda: len(mine()) >= 1)
 
         def conflict_flow(keep, expected_machine, expected_repository, winner):
