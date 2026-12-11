@@ -99,9 +99,6 @@ func (s SQLIngressSource) RestrictedPreview(ctx context.Context, node, epoch str
 
 func (s SQLIngressSource) projectPreviews(ctx context.Context, node, epoch string, evidence *wire.PrivateAccessOpen) (decisions []wire.IngressDecision, resultErr error) {
 	now := time.Now().UTC()
-	if s.Clock != nil {
-		now = s.Clock.Now().UTC()
-	}
 	audience, publication, route, host, operation := "public", "", "", "", ""
 	var lease uint64
 	if evidence != nil {
