@@ -327,7 +327,7 @@ func diagnosticsStayInMemory(command *cobra.Command, args []string, goos string)
 		return false
 	}
 	switch command.Name() {
-	case "uninstall", "reset", "__remove-staged-update": // the staged-update helper may outlive an uninstall
+	case "uninstall", "reset":
 		return true
 	case "__complete-uninstall":
 		return goos == "windows"
