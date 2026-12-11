@@ -91,7 +91,7 @@ def stage_rig(device):
     if device.is_windows:
         device.sh(f'New-Item -ItemType Directory -Force -Path {ps_quote(directory)} | Out-Null', timeout=60).ok()
     else:
-        device.sh(f'mkdir -p {shlex.quote(directory)}', timeout=60).ok()
+        device.sh(f'mkdir -p {shlex.quote(str(directory))}', timeout=60).ok()
     for name, data in sources.items():
         device.write(device.path(directory, name), data)
     return directory
@@ -100,7 +100,7 @@ def stage_rig(device):
 def rig_cmd(device, staged, verb, timeout=180):
     if device.is_windows:
         return device.sh(f'& {ps_quote(device.path(staged, "rig.ps1"))} {verb}', timeout=timeout)
-    return device.sh(f'sudo -n bash {shlex.quote(device.path(staged, "rig.sh"))} {verb}', timeout=timeout)
+    return device.sh(f'sudo -n bash {shlex.quote(str(device.path(staged, "rig.sh")))} {verb}', timeout=timeout)
 
 
 def proxy_log_text(device):
@@ -135,15 +135,51 @@ def ssh_trust_and_echo(t, client, target, marker, env=None):
     t.check(marker in out, f'pb ssh to {target.name} missing marker {marker}: {out[-400:]}')
 
 
+def preview_and_tunnel(t, rigged, env):
+    """A preview and a tunnel from the rigged host serve the local origin, then tear down. env is the proxy env
+    of the mode under test (None in pac mode: the system PAC must carry pb)."""
+    body = f'PB_G59_WEB_{t.unique("web")}'
+    port = rigged.serve_http(body)
+    preview = common.pb_json(t, rigged, 'preview', str(port), '--background', '--ttl', '30m', '--json',
+                             timeout=300, env=env)
+    preview_id = preview['id']
+    preview_url = preview['endpoint'].rstrip('/')
+    live_preview = [preview_id]
+    t.cleanup(lambda: live_preview and common.pb_json(t, rigged, 'preview', 'stop', live_preview[0], '--json',
+                                                      timeout=120, env=env), f'preview {preview_id}')
+    if t.broken('origin-down'):
+        rigged.stop_http(port)
+    t.wait_until(common.serves(preview_url + '/', body), SERVE_BOUND, f'{preview_url} to serve', interval=3)
+    common.pb_json(t, rigged, 'preview', 'stop', preview_id, '--json', timeout=120, env=env)
+    live_preview.clear()
+    t.wait_until(common.gone(preview_url + '/', body), STOP_BOUND, f'{preview_url} to stop', interval=3)
+
+    tun = common.pb_json(t, rigged, 'tunnel', 'create', t.unique('g59tun'), '--port', str(port), '--duration',
+                         '30m', '--wait', '--timeout', '120s', '--json', timeout=300, env=env)
+    tun_id = tun['tunnel']['id']
+    tun_url = tun['tunnel']['stable_endpoint'].rstrip('/')
+    live_tunnel = [tun_id]
+    t.cleanup(lambda: live_tunnel and common.pb_json(t, rigged, 'tunnel', 'delete', live_tunnel[0], '--yes', '--json',
+                                                     timeout=150, env=env), f'tunnel {tun_id}')
+    t.wait_until(common.serves(tun_url + '/', body), SERVE_BOUND, f'{tun_url} to serve', interval=3)
+    common.pb_json(t, rigged, 'tunnel', 'delete', tun_id, '--yes', '--json', timeout=150, env=env)
+    live_tunnel.clear()
+    t.wait_until(common.gone(tun_url + '/', body), STOP_BOUND, f'{tun_url} to stop', interval=3)
+
+
 @golden('G-59', title='TLS-inspecting proxy rig: previews, tunnel, ssh and exec use the 443 HTTPS tunnel',
         platforms=P.HOSTS,
         asserts=['mitmproxy + OS proxy + firewall drop rig blocks direct HTTPS and UDP and intercepts TLS',
                  'pb installs and pairs behind the TLS-inspection rig',
                  'ping, exec and ssh work in both directions behind the rig',
+                 'the OS trust store carries the company CA: pb works through the inspecting proxy with it, '
+                 'fails bounded naming certificate trust without it, and works again once restored',
                  'pb preview and pb tunnel serve the local origin through the rig and tear down',
+                 'in pac mode pb works through the system PAC with no proxy env vars (macOS, Windows; Linux pac is env)',
                  'mitmproxy proxy.log shows CONNECT to <region>-<label>.<runtime_base_domain>:443 and none to :7272 or :7274'],
         timeout=1800, needs=['account', 'devices:2'],
-        breaks={'origin-down': 'the local origin is stopped before the public preview and tunnel are fetched'},
+        breaks={'origin-down': 'the local origin is stopped before the public preview and tunnel are fetched',
+                'ca-untrusted': 'the mitmproxy CA is removed from the OS store before the trust step proves pb fails through the proxy'},
         proof_pending='not yet run with sabotage switch on a real rigged host')
 def run(t):
     account = t.account()
@@ -185,38 +221,56 @@ def run(t):
             t.check(marker in out, f'pb exec ({direction}) missing marker {marker}: {out[-400:]}')
             ssh_trust_and_echo(t, client, target, f'PB_G59_SSH_{t.unique("sh")}', env=env)
 
-    with t.step('pb preview and pb tunnel serve through the rig and tear down', independent=True):
-        body = f'PB_G59_WEB_{t.unique("web")}'
-        port = rigged.serve_http(body)
-        preview = common.pb_json(t, rigged, 'preview', str(port), '--background', '--ttl', '30m', '--json',
-                                 timeout=300, env=PROXY_ENV)
-        preview_id = preview['id']
-        preview_url = preview['endpoint'].rstrip('/')
-        live_preview = [preview_id]
-        t.cleanup(lambda: live_preview and common.pb_json(t, rigged, 'preview', 'stop', live_preview[0], '--json',
-                                                          timeout=120, env=PROXY_ENV), f'preview {preview_id}')
-        if t.broken('origin-down'):
-            rigged.stop_http(port)
-        t.wait_until(common.serves(preview_url + '/', body), SERVE_BOUND, f'{preview_url} to serve', interval=3)
-        common.pb_json(t, rigged, 'preview', 'stop', preview_id, '--json', timeout=120, env=PROXY_ENV)
-        live_preview.clear()
-        t.wait_until(common.gone(preview_url + '/', body), STOP_BOUND, f'{preview_url} to stop', interval=3)
+    with t.step('the OS trust store carries the company CA: pb works through the inspecting proxy with it, '
+                'fails bounded naming certificate trust without it, and works again once restored',
+                independent=True):
+        # trusted: a pb call that must go through the inspecting proxy (its TLS intercepted) succeeds
+        rigged.pb('ping', outside.name, '--timeout', '90s', timeout=180, env=PROXY_ENV).ok()
+        rig_cmd(rigged, staged, 'untrust', timeout=300).ok()
+        try:
+            # a fresh daemon reads the store as it is now; a running one may hold the pool it loaded at start
+            rigged.daemon_restart()
+            untrusted = rigged.pb('ping', outside.name, '--timeout', '60s', timeout=150, env=PROXY_ENV)
+            if t.broken('ca-untrusted'):
+                untrusted.ok()  # the sabotage: pb must fail here, at this step
+            t.check(untrusted.code != 0,
+                    f'pb ping succeeded with the company CA untrusted: {untrusted.output[-400:]}')
+            words = (untrusted.stdout + untrusted.stderr).lower()
+            t.check('certificate' in words and ('unknown authority' in words or 'trust' in words),
+                    f'pb ping failed but its error does not name certificate trust: '
+                    f'{(untrusted.stdout + untrusted.stderr)[-500:]}')
+        finally:
+            rig_cmd(rigged, staged, 'trust', timeout=300).ok()
+            rigged.daemon_restart()
+        rigged.pb('ping', outside.name, '--timeout', '90s', timeout=180, env=PROXY_ENV).ok()
 
-        tun = common.pb_json(t, rigged, 'tunnel', 'create', t.unique('g59tun'), '--port', str(port), '--duration',
-                             '30m', '--wait', '--timeout', '120s', '--json', timeout=300, env=PROXY_ENV)
-        tun_id = tun['tunnel']['id']
-        tun_url = tun['tunnel']['stable_endpoint'].rstrip('/')
-        live_tunnel = [tun_id]
-        t.cleanup(lambda: live_tunnel and common.pb_json(t, rigged, 'tunnel', 'delete', live_tunnel[0], '--yes', '--json',
-                                                         timeout=150, env=PROXY_ENV), f'tunnel {tun_id}')
-        t.wait_until(common.serves(tun_url + '/', body), SERVE_BOUND, f'{tun_url} to serve', interval=3)
-        common.pb_json(t, rigged, 'tunnel', 'delete', tun_id, '--yes', '--json', timeout=150, env=PROXY_ENV)
-        live_tunnel.clear()
-        t.wait_until(common.gone(tun_url + '/', body), STOP_BOUND, f'{tun_url} to stop', interval=3)
+    with t.step('pb preview and pb tunnel serve through the rig and tear down', independent=True):
+        preview_and_tunnel(t, rigged, PROXY_ENV)
+
+    with t.step('pac mode: pb works through the system PAC with no proxy env vars', independent=True):
+        if t.platform == P.LINUX:
+            # Linux has no system PAC: the rig's pac is env there, already proven above
+            t.note('pac_mode', 'linux: rig pac is env (no system PAC)')
+        else:
+            # keep the env-mode proxy.log: up pac starts a fresh mitmproxy with a fresh log
+            saved['log'] = proxy_log_text(rigged)
+            rig_cmd(rigged, staged, 'down', timeout=300).ok()
+            rig_cmd(rigged, staged, 'up pac', timeout=600).ok()
+            rig_cmd(rigged, staged, 'verify', timeout=180).ok()
+            # rig down unset every proxy env var, so a fresh daemon has none: only the system PAC can carry pb
+            rigged.daemon_restart()
+            rigged.pb('ping', outside.name, '--timeout', '90s', timeout=180).ok()
+            marker = f'PB_G59_PAC_{t.unique("pac")}'
+            out = rigged.pb('exec', outside.name, '--timeout', '90s', '--', *outside.echo(marker),
+                            timeout=180).ok().stdout
+            t.check(marker in out, f'pb exec (pac) missing marker {marker}: {out[-400:]}')
+            ssh_trust_and_echo(t, rigged, outside, f'PB_G59_PACSSH_{t.unique("pacsh")}')
+            preview_and_tunnel(t, rigged, None)
 
     with t.step('mitmproxy proxy.log shows CONNECT to <region>-<label>.<runtime_base_domain>:443 and none to :7272 or :7274',
                 independent=True):
-        log_text = save_rig_evidence(t, rigged, staged)
+        # both modes: the pac phase restarted the proxy with a fresh log, the env one was kept aside
+        log_text = (saved['log'] or '') + save_rig_evidence(t, rigged, staged)
         saved['log'] = log_text
         base = runtime_base_domain()
         problems = tunnel_connect_problems(connect_hosts(log_text), base)
