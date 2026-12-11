@@ -592,15 +592,19 @@ class DirectoryProvisioning(unittest.TestCase):
             with self.subTest(mapped_only=mapped_only):
                 t, admin = Ticket(), self.Admin(mapped_only)
                 identity.directory_provisioning(t, admin, 'sso-team', scim=self.runner(admin), bound=1)
+                self.assertEqual(len(t.cleanups), 2)  # delete the user, restore the map (run LIFO, as the harness does)
+                for _what, action in reversed(t.cleanups):
+                    action()
                 self.assertEqual(admin.roles, {'eng': 'auditor', 'finance': ''})  # as found
                 self.assertEqual(admin.held, {})
                 self.assertFalse(admin.exists)
-                self.assertEqual(len(t.cleanups), 1)
 
     def test_the_sabotage_clear_map_never_gets_billing_and_restores_the_maps(self):
         t, admin = Ticket(), self.Admin()
         with self.assertRaises(V.CheckFailed):
             identity.directory_provisioning(t, admin, 'sso-team', clear_map=True, scim=self.runner(admin), bound=1)
+        for _what, action in reversed(t.cleanups):  # the harness runs cleanups even on a failed step
+            action()
         self.assertEqual(admin.roles, {'eng': 'auditor', 'finance': ''})
         self.assertFalse(admin.exists)
 
