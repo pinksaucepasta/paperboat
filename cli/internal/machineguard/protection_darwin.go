@@ -43,7 +43,8 @@ func darwinLoadAliases(cfg Config) error {
 	if err != nil {
 		return err
 	}
-	if len(data) > 1<<20 || json.Unmarshal(data, &darwinPlatform.aliases) != nil {
+	// A literal null decodes without error into a nil map, which the first assignment would panic on.
+	if len(data) > 1<<20 || json.Unmarshal(data, &darwinPlatform.aliases) != nil || darwinPlatform.aliases == nil {
 		return errors.New("invalid Paperboat alias journal")
 	}
 	for address := range darwinPlatform.aliases {
