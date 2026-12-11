@@ -57,6 +57,10 @@ type InstallationInventory struct {
 	SystemSSHDManaged bool              `json:"system_sshd_managed"`
 }
 
+// collectInventoryFunc collects inventory; a variable for tests (like loopbackHealth in setup.go),
+// because the platform collector is a stub off Windows and Repair's refusals must be testable there.
+var collectInventoryFunc = collectInventory
+
 // Inventory reports installed OpenSSH state without changing services, firewall rules,
 // binaries, keys, or configuration.
 func Inventory(ctx context.Context, config Config) (InstallationInventory, error) {
@@ -66,7 +70,7 @@ func Inventory(ctx context.Context, config Config) (InstallationInventory, error
 	if config.Platform != "windows" {
 		return InstallationInventory{}, ErrInstallerUnavailable
 	}
-	record, err := collectInventory(ctx, config)
+	record, err := collectInventoryFunc(ctx, config)
 	if err != nil {
 		return InstallationInventory{}, err
 	}
