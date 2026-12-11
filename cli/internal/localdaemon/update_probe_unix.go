@@ -46,6 +46,21 @@ type UpdateProbe struct {
 	HealthTitles []string `json:"health_titles,omitempty"`
 }
 
+// The update-probe seams below are replaced in tests, in the style of inspectSystemService and
+// restartBoundDaemon in service_unix.go.
+var (
+	updateController     = updateDaemonController
+	updateHomeDir        = os.UserHomeDir
+	updateServiceEnv     = updateServiceEnvironment
+	updateDaemonSnapshot = func(ctx context.Context, client *localapi.Client) (localapi.Snapshot, error) {
+		return client.Snapshot(ctx)
+	}
+	updateDaemonPID     = daemonProcessID
+	updateKillDaemon    = func(pid int, sig syscall.Signal) error { return syscall.Kill(pid, sig) }
+	updateEUID          = os.Geteuid
+	updateContainerRoot = containerRoot
+)
+
 // ProbeCurrentUserForUpdate runs as the enrolled user, preserving local API
 // authorization. Read the installed declaration rather than inheriting the
 // privileged updater's HOME, TMPDIR or XDG namespace.
@@ -54,7 +69,7 @@ func ProbeCurrentUserForUpdate(ctx context.Context) (UpdateProbe, error) {
 	client, status, err := currentUserDaemon(ctx)
 	result.Enabled = status.Enabled
 	// launchd reports any loaded job as enabled; `launchctl disable` alone is the owner's off switch too.
-	if launchd, ok := updateDaemonController().(service.LaunchdController); ok && result.Enabled && launchd.Disabled(ctx) {
+	if launchd, ok := updateController().(service.LaunchdController); ok && result.Enabled && launchd.Disabled(ctx) {
 		result.Enabled = false
 	}
 	if err != nil || client == nil {
@@ -62,7 +77,7 @@ func ProbeCurrentUserForUpdate(ctx context.Context) (UpdateProbe, error) {
 	}
 	snapshotCtx, cancel := context.WithTimeout(ctx, updateProbeStepTimeout)
 	defer cancel()
-	snapshot, err := client.Snapshot(snapshotCtx)
+	snapshot, err := updateDaemonSnapshot(snapshotCtx, client)
 	if err != nil {
 		return result, fmt.Errorf("daemon snapshot: %w", err)
 	}
@@ -85,11 +100,11 @@ func currentUserDaemonClient(ctx context.Context) (*localapi.Client, error) {
 
 // currentUserDaemon is currentUserDaemonClient with the daemon service's status.
 func currentUserDaemon(ctx context.Context) (*localapi.Client, service.NativeControllerStatus, error) {
-	home, err := os.UserHomeDir()
+	home, err := updateHomeDir()
 	if err != nil {
 		return nil, service.NativeControllerStatus{}, err
 	}
-	environment, err := updateServiceEnvironment(runtime.GOOS, home)
+	environment, err := updateServiceEnv(runtime.GOOS, home)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, service.NativeControllerStatus{}, nil
 	}
@@ -97,7 +112,7 @@ func currentUserDaemon(ctx context.Context) (*localapi.Client, service.NativeCon
 		return nil, service.NativeControllerStatus{}, err
 	}
 	inspectCtx, cancel := context.WithTimeout(ctx, updateProbeStepTimeout)
-	status, err := updateDaemonController().Inspect(inspectCtx, "")
+	status, err := updateController().Inspect(inspectCtx, "")
 	cancel()
 	if err != nil {
 		return nil, status, fmt.Errorf("daemon service status: %w", err)
@@ -105,27 +120,27 @@ func currentUserDaemon(ctx context.Context) (*localapi.Client, service.NativeCon
 	if !status.Running {
 		return nil, status, nil
 	}
-	paths, err := localapi.ResolvePaths(func(key string) string { return environment[key] }, home, os.Geteuid())
+	paths, err := localapi.ResolvePaths(func(key string) string { return environment[key] }, home, updateEUID())
 	if err != nil {
 		return nil, status, err
 	}
-	client, err := localapi.NewOwnerClient(paths.SocketPath, time.Second, os.Geteuid())
+	client, err := localapi.NewOwnerClient(paths.SocketPath, time.Second, updateEUID())
 	return client, status, err
 }
 
 func RestartCurrentUserForUpdate(ctx context.Context) error {
-	home, err := os.UserHomeDir()
+	home, err := updateHomeDir()
 	if err != nil {
 		return err
 	}
-	if _, err := updateServiceEnvironment(runtime.GOOS, home); err != nil {
+	if _, err := updateServiceEnv(runtime.GOOS, home); err != nil {
 		return err
 	}
-	controller := updateDaemonController()
+	controller := updateController()
 	return handOverVaultCustody(ctx, currentUserDaemonClient, func() error {
 		// The operator cannot restart a system unit but owns the daemon's process.
-		if os.Geteuid() != 0 && containerRoot(home) == "" {
-			return restartOwnDaemon(ctx, daemonProcessID, func(pid int) error { return syscall.Kill(pid, syscall.SIGTERM) }, 200*time.Millisecond)
+		if updateEUID() != 0 && updateContainerRoot(home) == "" {
+			return restartOwnDaemon(ctx, updateDaemonPID, func(pid int) error { return updateKillDaemon(pid, syscall.SIGTERM) }, 200*time.Millisecond)
 		}
 		if err := controller.Stop(ctx, ""); err != nil {
 			return err
@@ -271,7 +286,7 @@ func readServiceEnvironment(platform, home, path string, uid int) (map[string]st
 }
 
 func updateServiceDefinitionPath(platform string) string {
-	home, _ := os.UserHomeDir()
+	home, _ := updateHomeDir()
 	return daemonDeclarationPath(platform, home, "paperboatd.service")
 }
 
@@ -280,7 +295,7 @@ func daemonDeclarationPath(platform, home, unit string) string {
 	if platform == "darwin" {
 		return filepath.Join(string(filepath.Separator), "Library", "LaunchDaemons", service.DaemonLabel+".plist")
 	}
-	if root := containerRoot(home); root != "" {
+	if root := updateContainerRoot(home); root != "" {
 		return filepath.Join(root, ".config", "systemd", "user", unit)
 	}
 	return filepath.Join("/etc/systemd/system", unit)
