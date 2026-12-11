@@ -350,10 +350,17 @@ func removeUserStateAfterSystemPurge(daemonStopped, runtimePurged bool, purgeSta
 	return purgeState()
 }
 
+// purgeCredentialStore and credentialStoreLocked wrap the credential store calls of
+// purgeUserPaperboatState; tests replace them.
+var (
+	purgeCredentialStore  = config.PurgeCredentialStore
+	credentialStoreLocked = config.CredentialStoreLocked
+)
+
 func purgeUserPaperboatState(command *cobra.Command, preserved []string) error {
 	paths, pathErr := userPaperboatRemovalPaths(command)
-	result := errors.Join(config.PurgeCredentialStore(), pathErr)
-	if config.CredentialStoreLocked() {
+	result := errors.Join(purgeCredentialStore(), pathErr)
+	if credentialStoreLocked() {
 		// The locked keyring cannot be searched without an unlock prompt; never claim its items are gone.
 		fmt.Fprintln(command.ErrOrStderr(), "The desktop keyring is locked in this session, so any Paperboat sign-in saved in it was left there; pb can no longer use it. To remove it, run pb reset again from the unlocked desktop session.")
 	}

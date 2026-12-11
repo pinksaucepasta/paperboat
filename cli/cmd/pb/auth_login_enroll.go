@@ -71,6 +71,9 @@ func workspaceLabel(id string) string {
 	return id
 }
 
+// bootstrapExecute runs the pairing bootstrap for pairLoginEnrollment; a var so tests can fake it.
+var bootstrapExecute = hostruntimecmd.Execute
+
 // pairLoginEnrollment adds this device to the account with the enrollment its approved login
 // carried: the same pairing `pb pair` runs with a dashboard token.
 func pairLoginEnrollment(c *command.Context, server string, enrollment *config.LoginEnrollment, name string) error {
@@ -98,7 +101,7 @@ func pairLoginEnrollment(c *command.Context, server string, enrollment *config.L
 		out, errOut = io.Discard, &failure
 	}
 	before, _ := configuredMachineID()
-	if code := hostruntimecmd.Execute(c.Context, arguments, os.Stdin, out, errOut); code != 0 {
+	if code := bootstrapExecute(c.Context, arguments, os.Stdin, out, errOut); code != 0 {
 		created, _ := configuredMachineID()
 		pairingFailed(c, before, created)
 		return errors.New(runtimeFailureLine(failure.String(), "pairing failed"))

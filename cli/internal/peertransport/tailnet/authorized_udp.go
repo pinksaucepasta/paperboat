@@ -152,6 +152,12 @@ func (a *Authority) peerEngine(endpointID string) (*mesh.Server, key.NodePublic,
 	return nil, key.NodePublic{}, ErrAdmission
 }
 
+// enginePeerPaths reads one engine status for PeerPaths; tests replace
+// it because a mesh.Server's started backend is private to mesh, so there is no fake.
+var enginePeerPaths = func(engine *mesh.Server, keys []key.NodePublic) map[key.NodePublic]string {
+	return engine.PeerPaths(keys)
+}
+
 // PeerPaths reports the current data path (direct, peer_relay or regional_relay) to every admitted peer
 // with an active connection, by endpoint ID, from one engine status (F21-06). Idle peers are left out.
 func (a *Authority) PeerPaths() map[string]string {
@@ -176,7 +182,7 @@ func (a *Authority) PeerPaths() map[string]string {
 			keys = append(keys, public)
 		}
 	}
-	for public, path := range engine.PeerPaths(keys) {
+	for public, path := range enginePeerPaths(engine, keys) {
 		paths[endpoints[public]] = path
 	}
 	return paths
