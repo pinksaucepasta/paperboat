@@ -30,7 +30,7 @@ func testIdentity() (ed25519.PrivateKey, string, string) {
 
 func TestProtocolErrorDoesNotFormatWrappedCause(t *testing.T) {
 	cause := errors.New("private credential must not appear")
-	err := CodeError(ErrCredentialRotationFailed, ReasonCredentialRotation, true, cause)
+	err := CodeError(ErrAuthenticationFailed, ReasonAuthentication, true, cause)
 	if !errors.Is(err, cause) {
 		t.Fatal("typed protocol error lost its wrapped cause")
 	}

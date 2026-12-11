@@ -828,7 +828,7 @@ func (d Disconnect) Validate() error {
 
 func ValidDisconnectReason(reason DisconnectReason) bool {
 	switch reason {
-	case ReasonProtocolMismatch, ReasonCapabilityMissing, ReasonMalformed, ReasonAuthentication, ReasonCredentialExpired, ReasonLeaseExpired, ReasonHeartbeatTimeout, ReasonSessionReplaced, ReasonStaleGeneration, ReasonSnapshotRejected, ReasonGenerationGap, ReasonCredentialRotation, ReasonCanceled, ReasonServerShutdown, ReasonProtocolClosed:
+	case ReasonProtocolMismatch, ReasonCapabilityMissing, ReasonMalformed, ReasonAuthentication, ReasonCredentialExpired, ReasonLeaseExpired, ReasonHeartbeatTimeout, ReasonSessionReplaced, ReasonStaleGeneration, ReasonSnapshotRejected, ReasonGenerationGap, ReasonCanceled, ReasonServerShutdown, ReasonProtocolClosed:
 		return true
 	default:
 		return false
@@ -837,7 +837,7 @@ func ValidDisconnectReason(reason DisconnectReason) bool {
 
 func ValidCode(code Code) bool {
 	switch code {
-	case CodeInvalidInput, CodeMalformedFrame, CodeFrameTooLarge, CodeProtocolIncompatible, CodeCapabilityMissing, CodeAuthenticationFailed, CodeCredentialExpired, CodeIdentityMismatch, CodeSessionConflict, CodeSessionClosed, CodeLeaseExpired, CodeHeartbeatTimeout, CodeSnapshotRequired, CodeGenerationGap, CodeStaleGeneration, CodeContentHashMismatch, CodeSnapshotRejected, CodeDeltaRejected, CodeNotReady, CodeCanceled, CodeStaleSession, CodeUnsupportedMessage, CodeDrainRejected, CodeDrainTimeout, CodeCredentialRotationRejected, CodeCredentialRotationNotReady, CodeCredentialRotationFailed:
+	case CodeInvalidInput, CodeMalformedFrame, CodeFrameTooLarge, CodeProtocolIncompatible, CodeCapabilityMissing, CodeAuthenticationFailed, CodeCredentialExpired, CodeIdentityMismatch, CodeSessionConflict, CodeSessionClosed, CodeLeaseExpired, CodeHeartbeatTimeout, CodeSnapshotRequired, CodeGenerationGap, CodeStaleGeneration, CodeContentHashMismatch, CodeSnapshotRejected, CodeDeltaRejected, CodeNotReady, CodeCanceled, CodeStaleSession, CodeUnsupportedMessage, CodeDrainRejected, CodeDrainTimeout:
 		return true
 	default:
 		return false

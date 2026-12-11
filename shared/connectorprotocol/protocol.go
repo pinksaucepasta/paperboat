@@ -67,33 +67,30 @@ var identityThumbprintPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 type Code string
 
 const (
-	CodeInvalidInput               Code = "invalid_input"
-	CodeMalformedFrame             Code = "malformed_frame"
-	CodeFrameTooLarge              Code = "frame_too_large"
-	CodeProtocolIncompatible       Code = "protocol_incompatible"
-	CodeCapabilityMissing          Code = "capability_missing"
-	CodeAuthenticationFailed       Code = "authentication_failed"
-	CodeCredentialExpired          Code = "credential_expired"
-	CodeIdentityMismatch           Code = "identity_mismatch"
-	CodeSessionConflict            Code = "session_conflict"
-	CodeSessionClosed              Code = "session_closed"
-	CodeLeaseExpired               Code = "lease_expired"
-	CodeHeartbeatTimeout           Code = "heartbeat_timeout"
-	CodeSnapshotRequired           Code = "snapshot_required"
-	CodeGenerationGap              Code = "generation_gap"
-	CodeStaleGeneration            Code = "stale_generation"
-	CodeContentHashMismatch        Code = "content_hash_mismatch"
-	CodeSnapshotRejected           Code = "snapshot_rejected"
-	CodeDeltaRejected              Code = "delta_rejected"
-	CodeNotReady                   Code = "not_ready"
-	CodeCanceled                   Code = "canceled"
-	CodeStaleSession               Code = "stale_session"
-	CodeUnsupportedMessage         Code = "unsupported_message"
-	CodeDrainRejected              Code = "drain_rejected"
-	CodeDrainTimeout               Code = "drain_timeout"
-	CodeCredentialRotationRejected Code = "credential_rotation_rejected"
-	CodeCredentialRotationNotReady Code = "credential_rotation_not_ready"
-	CodeCredentialRotationFailed   Code = "credential_rotation_failed"
+	CodeInvalidInput         Code = "invalid_input"
+	CodeMalformedFrame       Code = "malformed_frame"
+	CodeFrameTooLarge        Code = "frame_too_large"
+	CodeProtocolIncompatible Code = "protocol_incompatible"
+	CodeCapabilityMissing    Code = "capability_missing"
+	CodeAuthenticationFailed Code = "authentication_failed"
+	CodeCredentialExpired    Code = "credential_expired"
+	CodeIdentityMismatch     Code = "identity_mismatch"
+	CodeSessionConflict      Code = "session_conflict"
+	CodeSessionClosed        Code = "session_closed"
+	CodeLeaseExpired         Code = "lease_expired"
+	CodeHeartbeatTimeout     Code = "heartbeat_timeout"
+	CodeSnapshotRequired     Code = "snapshot_required"
+	CodeGenerationGap        Code = "generation_gap"
+	CodeStaleGeneration      Code = "stale_generation"
+	CodeContentHashMismatch  Code = "content_hash_mismatch"
+	CodeSnapshotRejected     Code = "snapshot_rejected"
+	CodeDeltaRejected        Code = "delta_rejected"
+	CodeNotReady             Code = "not_ready"
+	CodeCanceled             Code = "canceled"
+	CodeStaleSession         Code = "stale_session"
+	CodeUnsupportedMessage   Code = "unsupported_message"
+	CodeDrainRejected        Code = "drain_rejected"
+	CodeDrainTimeout         Code = "drain_timeout"
 )
 
 // DisconnectReason is deliberately finite. User-visible diagnostics can map
@@ -101,21 +98,20 @@ const (
 type DisconnectReason string
 
 const (
-	ReasonProtocolMismatch   DisconnectReason = "protocol_mismatch"
-	ReasonCapabilityMissing  DisconnectReason = "capability_missing"
-	ReasonMalformed          DisconnectReason = "malformed_message"
-	ReasonAuthentication     DisconnectReason = "authentication_failed"
-	ReasonCredentialExpired  DisconnectReason = "credential_expired"
-	ReasonLeaseExpired       DisconnectReason = "lease_expired"
-	ReasonHeartbeatTimeout   DisconnectReason = "heartbeat_timeout"
-	ReasonSessionReplaced    DisconnectReason = "session_replaced"
-	ReasonStaleGeneration    DisconnectReason = "stale_generation"
-	ReasonSnapshotRejected   DisconnectReason = "snapshot_rejected"
-	ReasonGenerationGap      DisconnectReason = "generation_gap"
-	ReasonCredentialRotation DisconnectReason = "credential_rotation"
-	ReasonCanceled           DisconnectReason = "canceled"
-	ReasonServerShutdown     DisconnectReason = "server_shutdown"
-	ReasonProtocolClosed     DisconnectReason = "protocol_closed"
+	ReasonProtocolMismatch  DisconnectReason = "protocol_mismatch"
+	ReasonCapabilityMissing DisconnectReason = "capability_missing"
+	ReasonMalformed         DisconnectReason = "malformed_message"
+	ReasonAuthentication    DisconnectReason = "authentication_failed"
+	ReasonCredentialExpired DisconnectReason = "credential_expired"
+	ReasonLeaseExpired      DisconnectReason = "lease_expired"
+	ReasonHeartbeatTimeout  DisconnectReason = "heartbeat_timeout"
+	ReasonSessionReplaced   DisconnectReason = "session_replaced"
+	ReasonStaleGeneration   DisconnectReason = "stale_generation"
+	ReasonSnapshotRejected  DisconnectReason = "snapshot_rejected"
+	ReasonGenerationGap     DisconnectReason = "generation_gap"
+	ReasonCanceled          DisconnectReason = "canceled"
+	ReasonServerShutdown    DisconnectReason = "server_shutdown"
+	ReasonProtocolClosed    DisconnectReason = "protocol_closed"
 )
 
 // Error is the typed boundary error returned by this package. Retryable is a
@@ -153,33 +149,30 @@ func (e *Error) Is(target error) bool {
 func (e *Error) Temporary() bool { return e != nil && e.Retryable }
 
 var (
-	ErrInvalidInput               = &Error{Code: CodeInvalidInput}
-	ErrMalformedFrame             = &Error{Code: CodeMalformedFrame}
-	ErrFrameTooLarge              = &Error{Code: CodeFrameTooLarge}
-	ErrProtocolIncompatible       = &Error{Code: CodeProtocolIncompatible}
-	ErrCapabilityMissing          = &Error{Code: CodeCapabilityMissing}
-	ErrAuthenticationFailed       = &Error{Code: CodeAuthenticationFailed}
-	ErrCredentialExpired          = &Error{Code: CodeCredentialExpired}
-	ErrIdentityMismatch           = &Error{Code: CodeIdentityMismatch}
-	ErrSessionConflict            = &Error{Code: CodeSessionConflict}
-	ErrSessionClosed              = &Error{Code: CodeSessionClosed}
-	ErrLeaseExpired               = &Error{Code: CodeLeaseExpired}
-	ErrHeartbeatTimeout           = &Error{Code: CodeHeartbeatTimeout}
-	ErrSnapshotRequired           = &Error{Code: CodeSnapshotRequired}
-	ErrGenerationGap              = &Error{Code: CodeGenerationGap}
-	ErrStaleGeneration            = &Error{Code: CodeStaleGeneration}
-	ErrContentHashMismatch        = &Error{Code: CodeContentHashMismatch}
-	ErrSnapshotRejected           = &Error{Code: CodeSnapshotRejected}
-	ErrDeltaRejected              = &Error{Code: CodeDeltaRejected}
-	ErrNotReady                   = &Error{Code: CodeNotReady}
-	ErrCanceled                   = &Error{Code: CodeCanceled}
-	ErrStaleSession               = &Error{Code: CodeStaleSession}
-	ErrUnsupportedMessage         = &Error{Code: CodeUnsupportedMessage}
-	ErrDrainRejected              = &Error{Code: CodeDrainRejected}
-	ErrDrainTimeout               = &Error{Code: CodeDrainTimeout}
-	ErrCredentialRotationRejected = &Error{Code: CodeCredentialRotationRejected}
-	ErrCredentialRotationNotReady = &Error{Code: CodeCredentialRotationNotReady}
-	ErrCredentialRotationFailed   = &Error{Code: CodeCredentialRotationFailed}
+	ErrInvalidInput         = &Error{Code: CodeInvalidInput}
+	ErrMalformedFrame       = &Error{Code: CodeMalformedFrame}
+	ErrFrameTooLarge        = &Error{Code: CodeFrameTooLarge}
+	ErrProtocolIncompatible = &Error{Code: CodeProtocolIncompatible}
+	ErrCapabilityMissing    = &Error{Code: CodeCapabilityMissing}
+	ErrAuthenticationFailed = &Error{Code: CodeAuthenticationFailed}
+	ErrCredentialExpired    = &Error{Code: CodeCredentialExpired}
+	ErrIdentityMismatch     = &Error{Code: CodeIdentityMismatch}
+	ErrSessionConflict      = &Error{Code: CodeSessionConflict}
+	ErrSessionClosed        = &Error{Code: CodeSessionClosed}
+	ErrLeaseExpired         = &Error{Code: CodeLeaseExpired}
+	ErrHeartbeatTimeout     = &Error{Code: CodeHeartbeatTimeout}
+	ErrSnapshotRequired     = &Error{Code: CodeSnapshotRequired}
+	ErrGenerationGap        = &Error{Code: CodeGenerationGap}
+	ErrStaleGeneration      = &Error{Code: CodeStaleGeneration}
+	ErrContentHashMismatch  = &Error{Code: CodeContentHashMismatch}
+	ErrSnapshotRejected     = &Error{Code: CodeSnapshotRejected}
+	ErrDeltaRejected        = &Error{Code: CodeDeltaRejected}
+	ErrNotReady             = &Error{Code: CodeNotReady}
+	ErrCanceled             = &Error{Code: CodeCanceled}
+	ErrStaleSession         = &Error{Code: CodeStaleSession}
+	ErrUnsupportedMessage   = &Error{Code: CodeUnsupportedMessage}
+	ErrDrainRejected        = &Error{Code: CodeDrainRejected}
+	ErrDrainTimeout         = &Error{Code: CodeDrainTimeout}
 )
 
 func CodeError(base *Error, reason DisconnectReason, retryable bool, cause error) error {
@@ -353,13 +346,12 @@ func IdentityKeyID(publicKey ed25519.PublicKey) (string, error) {
 // Capability names are stable wire names. The required set is intentionally
 // small so optional data-plane features can be negotiated independently.
 const (
-	CapabilitySnapshot           = "config.snapshot.v1"
-	CapabilityDelta              = "config.delta.v1"
-	CapabilityAck                = "config.ack.v1"
-	CapabilityHeartbeat          = "session.heartbeat.v1"
-	CapabilityRenewal            = "auth.renew.v1"
-	CapabilityDrain              = "connector.drain.v1"
-	CapabilityCredentialRotation = "credential.rotate.v1"
+	CapabilitySnapshot  = "config.snapshot.v1"
+	CapabilityDelta     = "config.delta.v1"
+	CapabilityAck       = "config.ack.v1"
+	CapabilityHeartbeat = "session.heartbeat.v1"
+	CapabilityRenewal   = "auth.renew.v1"
+	CapabilityDrain     = "connector.drain.v1"
 )
 
 var requiredCapabilities = map[string]struct{}{
@@ -377,7 +369,6 @@ func ProductionCapabilities() []string {
 		CapabilityHeartbeat,
 		CapabilityRenewal,
 		CapabilityDrain,
-		CapabilityCredentialRotation,
 	}
 }
 
@@ -478,35 +469,20 @@ func parseVersion(value string) (int, int, bool) {
 type MessageType string
 
 const (
-	MessageHello                       MessageType = "hello"
-	MessageWelcome                     MessageType = "welcome"
-	MessageSnapshot                    MessageType = "snapshot"
-	MessageDelta                       MessageType = "delta"
-	MessageAck                         MessageType = "ack"
-	MessageReady                       MessageType = "ready"
-	MessageHeartbeat                   MessageType = "heartbeat"
-	MessageHeartbeatAck                MessageType = "heartbeat_ack"
-	MessageAuthRenew                   MessageType = "auth_renew"
-	MessageAuthRenewed                 MessageType = "auth_renewed"
-	MessageDrain                       MessageType = "drain"
-	MessageDrainAck                    MessageType = "drain_ack"
-	MessageCredentialRotationChallenge MessageType = "credential_rotation_challenge"
-	MessageCredentialRotationProof     MessageType = "credential_rotation_proof"
-	MessageCredentialRotationInstall   MessageType = "credential_rotation_install"
-	MessageCredentialRotationReady     MessageType = "credential_rotation_ready"
-	MessageCredentialRotationRevoke    MessageType = "credential_rotation_revoke"
-	MessageCredentialRotationAck       MessageType = "credential_rotation_ack"
-	MessageDisconnect                  MessageType = "disconnect"
-	MessageReject                      MessageType = "reject"
-)
-
-const (
-	MessageRotationChallenge = MessageCredentialRotationChallenge
-	MessageRotationProof     = MessageCredentialRotationProof
-	MessageRotationInstall   = MessageCredentialRotationInstall
-	MessageRotationReady     = MessageCredentialRotationReady
-	MessageRotationRevoke    = MessageCredentialRotationRevoke
-	MessageRotationAck       = MessageCredentialRotationAck
+	MessageHello        MessageType = "hello"
+	MessageWelcome      MessageType = "welcome"
+	MessageSnapshot     MessageType = "snapshot"
+	MessageDelta        MessageType = "delta"
+	MessageAck          MessageType = "ack"
+	MessageReady        MessageType = "ready"
+	MessageHeartbeat    MessageType = "heartbeat"
+	MessageHeartbeatAck MessageType = "heartbeat_ack"
+	MessageAuthRenew    MessageType = "auth_renew"
+	MessageAuthRenewed  MessageType = "auth_renewed"
+	MessageDrain        MessageType = "drain"
+	MessageDrainAck     MessageType = "drain_ack"
+	MessageDisconnect   MessageType = "disconnect"
+	MessageReject       MessageType = "reject"
 )
 
 // A released peer refuses message types, codes and reasons it does not know. So a new one is sent
@@ -515,7 +491,6 @@ var allowedMessageTypes = map[MessageType]struct{}{
 	MessageHello: {}, MessageWelcome: {}, MessageSnapshot: {}, MessageDelta: {},
 	MessageAck: {}, MessageReady: {}, MessageHeartbeat: {}, MessageHeartbeatAck: {},
 	MessageAuthRenew: {}, MessageAuthRenewed: {}, MessageDrain: {}, MessageDrainAck: {},
-	MessageCredentialRotationChallenge: {}, MessageCredentialRotationProof: {}, MessageCredentialRotationInstall: {}, MessageCredentialRotationReady: {}, MessageCredentialRotationRevoke: {}, MessageCredentialRotationAck: {},
 	MessageDisconnect: {}, MessageReject: {},
 }
 
@@ -657,42 +632,6 @@ func validateMessagePayload(messageType MessageType, payload []byte) error {
 			return ErrMalformedFrame
 		}
 		return message.Validate(time.Time{})
-	case MessageCredentialRotationChallenge:
-		var message CredentialRotationChallenge
-		if err := decodeStrict(payload, &message); err != nil {
-			return ErrMalformedFrame
-		}
-		return message.Validate(time.Time{})
-	case MessageCredentialRotationProof:
-		var message CredentialRotationProof
-		if err := decodeStrict(payload, &message); err != nil {
-			return ErrMalformedFrame
-		}
-		return message.Validate(time.Time{})
-	case MessageCredentialRotationInstall:
-		var message CredentialRotationInstall
-		if err := decodeStrict(payload, &message); err != nil {
-			return ErrMalformedFrame
-		}
-		return message.Validate(time.Time{})
-	case MessageCredentialRotationReady:
-		var message CredentialRotationReady
-		if err := decodeStrict(payload, &message); err != nil {
-			return ErrMalformedFrame
-		}
-		return message.Validate(time.Time{})
-	case MessageCredentialRotationRevoke:
-		var message CredentialRotationRevoke
-		if err := decodeStrict(payload, &message); err != nil {
-			return ErrMalformedFrame
-		}
-		return message.Validate(time.Time{})
-	case MessageCredentialRotationAck:
-		var message CredentialRotationAck
-		if err := decodeStrict(payload, &message); err != nil {
-			return ErrMalformedFrame
-		}
-		return message.Validate()
 	case MessageDisconnect:
 		var message Disconnect
 		if err := decodeTolerant(payload, &message); err != nil {

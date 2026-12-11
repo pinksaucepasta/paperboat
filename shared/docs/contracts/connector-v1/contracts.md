@@ -54,10 +54,7 @@ Each message is a length-prefixed JSON `Frame`:
 The four-byte length is big-endian and covers the JSON frame. `type` is one of
 `hello`, `welcome`, `snapshot`, `delta`, `ack`, `ready`, `heartbeat`,
 `heartbeat_ack`, `auth_renew`, `auth_renewed`, `drain`, `drain_ack`,
-`credential_rotation_challenge`, `credential_rotation_proof`,
-`credential_rotation_install`, `credential_rotation_ready`,
-`credential_rotation_revoke`, `credential_rotation_ack`, `disconnect`, or
-`reject`. `version` is exactly `1.0`; `request_id` is a
+`disconnect`, or `reject`. `version` is exactly `1.0`; `request_id` is a
 bounded protocol identifier. A frame is rejected before allocation or
 application when it is empty, malformed, unknown, duplicated, trailing,
 oversized, or nested beyond the JSON depth bound.
@@ -71,7 +68,7 @@ Typed decoders reject duplicate object keys, trailing JSON, and invalid JSON
 numbers. Frames, control messages, stream-open prefaces and goaway notices ignore
 unknown fields and accept any minor version of the supported major (edge and
 host update independently; `hello` negotiation is the version gate). Authorization
-claims (the hello, auth, renewal and rotation messages, ingress decisions,
+claims (the hello, auth and renewal messages, ingress decisions,
 private access requests, and the configuration snapshot, which decides what a
 connector serves and to whom) reject unknown
 fields, because an unknown field there could be a restriction the receiver does
@@ -391,7 +388,7 @@ Disconnect reasons are finite: `protocol_mismatch`, `capability_missing`,
 `malformed_message`, `authentication_failed`, `credential_expired`,
 `lease_expired`, `heartbeat_timeout`, `session_replaced`,
 `stale_generation`, `snapshot_rejected`, `generation_gap`,
-`credential_rotation`, `canceled`, `server_shutdown`, and
+`canceled`, `server_shutdown`, and
 `protocol_closed`. Rejection and acknowledgement codes are likewise finite
 typed values. Callers branch on these values, retry flags, and recovery status,
 never error-message text. A disconnect or persistence failure withdraws new
@@ -400,79 +397,11 @@ uncertain/recoverable with the exact connector and process generation.
 
 The production server adapter persists authentication, negotiated session
 metadata, applied/rejected/recovery acknowledgements, readiness, heartbeat,
-renewal, drain, rotation, and exact-generation disconnect transitions against
+renewal, drain, and exact-generation disconnect transitions against
 the connector/session/config-generation rows. It requires metadata and drain
 persistence at construction, uses a dedicated durable proof-replay ledger,
 and fails closed on persistence errors. Cleanup uses a detached bounded
-context. The server operation worker owns discovery and resume through the
-bounded `ListCredentialRotationPlans` and `ResumeRotation` boundary; it must
-not reconstruct a plan from a fresh connector listing.
-
-### 8.1 Credential rotation
-
-Credential rotation is an aggregate operation scoped to one tunnel. At
-request time the server locks the connector rows, captures a sorted immutable
-target set `(connector_id, host_id, old_generation, new_generation)`, computes
-`target_set_hash`, and stores `overlap_until` and
-`new_credential_valid_until` in the same transaction as the operation. A
-connector enrolled after that transaction is not a target. Retries and
-restart recovery must load this exact set and hash; they may not recapture
-current connectors or alter either deadline.
-
-For each target, the server sends one `credential_rotation_challenge` to the
-old session. It contains only that connector's target, the operation/hash,
-old and new generations, the old public identity, a fresh nonce, the old
-session/process identity, challenge expiry, overlap deadline, and new
-credential deadline. The complete target list is never sent to a connector.
-The session must have negotiated `credential.rotate.v1`; otherwise the target
-is rejected without issuing a challenge. An expired challenge may be
-re-issued only for the same operation, target, hash, generations, and stored
-deadlines, with a new nonce and replacement session/process identity.
-
-The connector answers with `credential_rotation_proof`. Its old-key
-signature and new Ed25519 public-key proof both cover the canonical,
-domain-separated rotation transcript: protocol/version, account, tunnel,
-operation, connector, host, session/process generation, target-set hash, old
-and new generations and key identities, new public key/reference, challenge
-nonce, issued time, and new credential deadline. The server resolves the old
-public key under a row lock and reserves the proof digest/nonce in the durable
-replay table in the same transaction. References and thumbprints are metadata;
-private keys, bearer tokens, cookies, and reusable secrets never cross or enter
-the database.
-
-After proof verification, the server stores the new public key/reference in
-overlap state while leaving the old credential authoritative. The connector
-installs the replacement process and returns an exact-session `installed`
-acknowledgement. A replacement session then sends `credential_rotation_ready`
-with a strictly newer process generation, the old-session link, new key
-identity/generation, config generation/hash, and all edge/route/origin
-readiness flags true. The server promotes the new credential and connector
-pointer only after this exact readiness is durably committed, clears the old
-generation's active marker, and keeps it valid only through the stored overlap
-deadline. Failed prepare, install, readiness, or persistence leaves the old
-last-known-good credential authoritative and marks the target failed; it must
-not switch the pointer early.
-
-Only after every target is ready does the server send an exact-session
-`credential_rotation_revoke`. A valid revoke acknowledgement transitions the
-old generation to revoked. Revoke is idempotent and cannot overwrite revoked
-or forced-closed terminal state. The aggregate succeeds only when every target
-is revoked; any typed target failure fails the aggregate and includes only
-server-owned, redacted recovery text. A forced close is a successful terminal
-outcome for `connector.revoke` but a failed/uncertain outcome for ordinary
-`connector.drain`.
-
-Target transitions and audit events use exact operation ID, account, target
-set hash, connector, session, process generation, and credential generation
-CAS predicates. `applied`, `ready`, `revoke`, negative acknowledgements,
-disconnect recovery, and audit writes are idempotent. A duplicate, wrong
-session/process, wrong target, stale generation, missing capability, replayed
-nonce, or cross-account message is rejected without advancing any target.
-`RecordCredentialRotationResult` must validate the complete aggregate summary
-and target membership before accepting a terminal result. On restart, workers
-list bounded pending/uncertain plans, load their immutable target rows, resume
-valid phases, and re-issue only expired challenges; impossible or incomplete
-phase records fail closed for operator recovery.
+context.
 
 ### 8.2 WebSocket control transport
 

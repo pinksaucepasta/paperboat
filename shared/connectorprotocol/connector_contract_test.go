@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 type connectorVector struct {
@@ -21,7 +20,6 @@ type connectorVector struct {
 	ExpectedGeneration uint64          `json:"expected_generation"`
 	ExpectedCanonical  string          `json:"expected_canonical_payload"`
 	ExpectedCode       Code            `json:"expected_code"`
-	Semantic           string          `json:"semantic,omitempty"`
 }
 
 func TestSharedConnectorV1Vectors(t *testing.T) {
@@ -34,7 +32,6 @@ func TestSharedConnectorV1Vectors(t *testing.T) {
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 1024), MaxFrameBytes+64<<10)
 	seen := 0
-	seenRotationNonces := make(map[string]struct{})
 	for scanner.Scan() {
 		var vector connectorVector
 		if err := decodeStrict(scanner.Bytes(), &vector); err != nil {
@@ -42,15 +39,6 @@ func TestSharedConnectorV1Vectors(t *testing.T) {
 		}
 		frame := Frame{Type: vector.Type, Version: ProtocolVersion, RequestID: vector.RequestID, Payload: vector.Payload}
 		err := frame.Validate()
-		if err == nil && vector.Semantic != "" {
-			err = validateConnectorVectorSemantic(vector, seenRotationNonces)
-		}
-		if err == nil && vector.Type == MessageCredentialRotationChallenge {
-			var challenge CredentialRotationChallenge
-			if decodeErr := json.Unmarshal(vector.Payload, &challenge); decodeErr == nil {
-				seenRotationNonces[challenge.ChallengeNonce] = struct{}{}
-			}
-		}
 		if vector.Valid {
 			if err != nil {
 				t.Fatalf("%s rejected: %v", vector.Case, err)
@@ -68,46 +56,6 @@ func TestSharedConnectorV1Vectors(t *testing.T) {
 	}
 	if seen < 20 {
 		t.Fatalf("vectors=%d want at least 20 normative cases", seen)
-	}
-}
-
-func validateConnectorVectorSemantic(vector connectorVector, seenRotationNonces map[string]struct{}) error {
-	switch vector.Semantic {
-	case "stale":
-		var challenge CredentialRotationChallenge
-		if err := json.Unmarshal(vector.Payload, &challenge); err != nil {
-			return ErrMalformedFrame
-		}
-		return challenge.Validate(time.Date(2026, 8, 30, 10, 0, 0, 0, time.UTC))
-	case "replay":
-		var challenge CredentialRotationChallenge
-		if err := json.Unmarshal(vector.Payload, &challenge); err != nil {
-			return ErrMalformedFrame
-		}
-		if _, seen := seenRotationNonces[challenge.ChallengeNonce]; seen {
-			return CodeError(ErrCredentialRotationRejected, ReasonCredentialRotation, false, errors.New("fixture replay detected"))
-		}
-		return nil
-	case "wrong_session":
-		var ack CredentialRotationAck
-		if err := json.Unmarshal(vector.Payload, &ack); err != nil {
-			return ErrMalformedFrame
-		}
-		if ack.SessionID != "sess_1" {
-			return CodeError(ErrIdentityMismatch, ReasonAuthentication, false, errors.New("fixture session is not bound"))
-		}
-		return nil
-	case "capability_missing_rotation":
-		var hello Hello
-		if err := json.Unmarshal(vector.Payload, &hello); err != nil {
-			return ErrMalformedFrame
-		}
-		if HasCapability(hello.Capabilities, CapabilityCredentialRotation) {
-			return nil
-		}
-		return CodeError(ErrCapabilityMissing, ReasonCapabilityMissing, false, errors.New("credential rotation capability is absent"))
-	default:
-		return ErrInvalidInput
 	}
 }
 
