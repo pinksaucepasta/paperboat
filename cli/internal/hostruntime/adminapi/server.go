@@ -270,10 +270,10 @@ func handle(ctx context.Context, who peer, request Request, sup Supervisor, ops 
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		if !concurrent(request.Op) {
-			defer func() { <-ops }()
-		}
 		result, err := dispatch(opCtx, request, sup)
+		if !concurrent(request.Op) {
+			<-ops // freed before the answer: a caller's next change right after it never finds the lock held
+		}
 		done <- outcome{result, err}
 	}()
 	select {
