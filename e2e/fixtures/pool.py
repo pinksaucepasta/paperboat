@@ -421,7 +421,8 @@ def pool_script(pool_name):
 def run_script(pool_name, *arguments, timeout, account=None, end=False):
     """CompletedProcess of `<pool>.sh ARGS`; its stderr is kept when it timed out. `account`: linuxpool's runner
     repository (POOL_GH); `end`: POOL_END=1, which makes `stop` really end the runner."""
-    env = dict(os.environ, **{f'{pool_name.upper()}_OWNER': POOL_OWNER})
+    # as the 12-08 full run started its runners by hand (e2e-night-2026-12-08/pools/env.sh): no machine-record revoke, no scan
+    env = dict({'POOL_REVOKE': '0', 'POOL_ONDEMAND_SCAN': '0'}, **os.environ, **{f'{pool_name.upper()}_OWNER': POOL_OWNER})
     env.pop('POOL_GH', None)
     if account:
         env['POOL_GH'] = account
