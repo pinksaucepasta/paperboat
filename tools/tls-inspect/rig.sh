@@ -4,6 +4,7 @@
 # way a company sets it; direct TCP and all UDP but DNS to the system resolver are dropped. README.md beside this file.
 #   sudo rig.sh up [env|pac]   env: HTTPS_PROXY/HTTP_PROXY + system proxy; pac: system PAC URL (Linux has no PAC: env)
 #   sudo rig.sh verify | status | down | trust | untrust   trust/untrust: the mitmproxy CA in/out of the OS store
+# example.com and downloads.mitmproxy.org below are deliberate: the rig's verify target and its pinned official download.
 set -uo pipefail
 VERSION=12.2.1
 PORT=${PBRIG_PORT:-8899}
@@ -123,7 +124,9 @@ set_proxy() { # $1 = env|pac
   local pairs
   pairs=$(sed 's/^export //' $D/env.sh)
   if [ "$OS" = Linux ]; then
-    cp /etc/environment $D/environment.orig && echo "$pairs" >>/etc/environment # shells (pam_env)
+    # /etc/environment may not exist: record that, so down deletes the file our append creates instead of restoring it
+    if [ -f /etc/environment ]; then cp /etc/environment $D/environment.orig; else : >$D/environment.was-absent; fi
+    echo "$pairs" >>/etc/environment # shells (pam_env)
     # shellcheck disable=SC2086 # one word per variable
     systemctl set-environment $pairs # every service started from now on, Paperboat's among them
     return
@@ -144,7 +147,10 @@ unset_proxy() {
   for v in HTTPS_PROXY HTTP_PROXY https_proxy http_proxy NO_PROXY no_proxy; do
     if [ "$OS" = Linux ]; then systemctl unset-environment $v; else launchctl unsetenv $v; fi
   done
-  [ "$OS" = Linux ] && { [ -f $D/environment.orig ] && cp $D/environment.orig /etc/environment; return; }
+  [ "$OS" = Linux ] && {
+    if [ -f $D/environment.orig ]; then cp $D/environment.orig /etc/environment;
+    elif [ -f $D/environment.was-absent ]; then rm -f /etc/environment; fi
+    return; }
   while IFS= read -r s; do
     networksetup -setwebproxystate "$s" off; networksetup -setsecurewebproxystate "$s" off
     networksetup -setautoproxystate "$s" off; networksetup -setproxybypassdomains "$s" Empty
