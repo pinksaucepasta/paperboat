@@ -16,18 +16,28 @@ import (
 // install commits inside install-supplied), so there is nothing to undo.
 var ErrNoPendingInstallation = errors.New("the installation already committed, so there is nothing to roll back")
 
-// InstallRecordUnreadableError is an uninstall refused before it changed anything: the install record exists but
-// could not be read or trusted, and it names the login user whose processes and home files uninstall must clean up.
-// Fix is the one shell command that clears the cause (its paths quoted); it removes the record unless KeepsRecord.
+// InstallRecordUnreadableError is an uninstall or a reinstall refused before it changed anything: the install record
+// exists but could not be read or trusted. It names the login user whose processes and home files uninstall must clean
+// up, and the login user and server a reinstall keeps. Fix is the one shell command that clears the cause (its paths
+// quoted); it removes the record unless KeepsRecord.
 type InstallRecordUnreadableError struct {
 	Path        string
 	Err         error // not unwrapped: the step is reading, and the remedy is Fix
 	Fix         string
 	KeepsRecord bool   // Fix repairs the record's folder in place
 	sudo        string // "sudo " outside user mode
+	install     bool   // refused by pb install, not pb uninstall
 }
 
 func (e *InstallRecordUnreadableError) Error() string {
+	if e.install {
+		text := fmt.Sprintf("the install record %s cannot be read (%v), so pb install changed nothing: it keeps the login "+
+			"user and the server this machine was installed with. Run `%s`, then `%spb install", e.Path, e.Err, e.Fix, e.sudo)
+		if !e.KeepsRecord {
+			return text + " --server <this machine's server>` again"
+		}
+		return text + "` again"
+	}
 	text := fmt.Sprintf("the install record %s cannot be read (%v), so uninstall removed nothing. To uninstall, run "+
 		"`%s`, then `%spb uninstall` again", e.Path, e.Err, e.Fix, e.sudo)
 	if !e.KeepsRecord {

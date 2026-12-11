@@ -289,6 +289,14 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 	if progress == nil {
 		progress = func(string) {}
 	}
+	// The record keeps the login user and the server a reinstall must not change: one it cannot read stops the install
+	// before anything changes, as uninstall does (a fresh install has none).
+	previous, recordErr := h.readInstall()
+	if recordErr != nil && !errors.Is(recordErr, statedir.ErrNotInstalled) {
+		refusal := unreadableRecord(recordErr)
+		refusal.install = true
+		return refusal
+	}
 	var changes []installChange
 	defer func() {
 		if resultErr == nil {
@@ -357,7 +365,7 @@ func (h unixHost) install(ctx context.Context, request ServiceRequest, account L
 
 	progress("Recording the login user " + account.Name)
 	record := statedir.Install{LoginUser: account.Name, UID: account.UID, GID: account.GID, Home: account.Home, ControlURL: request.ControlURL, Path: request.Path, Version: request.Source.Version, Installed: h.now().UTC()}
-	if previous, err := h.readInstall(); err == nil {
+	if recordErr == nil {
 		// A reinstall keeps the recorded login user; `sudo pb set --user` changes it. Another account's PATH is not
 		// the login user's: theirs stays.
 		if previous.UID != account.UID {

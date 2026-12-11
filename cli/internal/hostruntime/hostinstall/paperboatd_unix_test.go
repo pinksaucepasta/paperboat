@@ -258,6 +258,32 @@ func TestReinstallKeepsThePairedServerUnlessOneIsSelected(t *testing.T) {
 	}
 }
 
+// An install record that cannot be read stops a reinstall before anything changes: treated as a fresh install, the
+// machine silently took the caller's (often the default) server and the caller as its login user. The refusal names
+// the file and the command that clears it, as uninstall's does.
+func TestReinstallOverAnUnreadableRecordChangesNothing(t *testing.T) {
+	h, commands := testHost(t, "linux")
+	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statedir.InstallFile(), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://default.example", Source: installsource.Source{Version: "2"}}
+	err := h.install(context.Background(), request, loginAccount, nil)
+	var refusal *InstallRecordUnreadableError
+	if !errors.As(err, &refusal) || !strings.Contains(err.Error(), statedir.InstallFile()) || !strings.Contains(err.Error(), "pb install changed nothing") ||
+		!strings.Contains(err.Error(), "rm -f") || !strings.Contains(err.Error(), "--server") {
+		t.Fatalf("reinstall over an unreadable record: %v", err)
+	}
+	if data, _ := os.ReadFile(statedir.InstallFile()); string(data) != "{" {
+		t.Fatalf("the record was rewritten: %q", data)
+	}
+	if _, err := os.Lstat(h.binary); !errors.Is(err, os.ErrNotExist) || len(*commands) != 0 {
+		t.Fatalf("the install went on: binary %v, commands %q", err, *commands)
+	}
+}
+
 func TestFailedFirstInstallRemovesWhatItCreated(t *testing.T) {
 	h, commands := testHost(t, "linux")
 	h.ready = func(context.Context) error { return errors.New("host child not ready") }
