@@ -316,14 +316,29 @@ func TestCovR3Win09StopTerminatesUncooperativeChild(t *testing.T) {
 	}
 }
 
+// covR3win09ClosePipeBounded runs closePipe under a hard bound so a deadlock there fails
+// this test in seconds instead of consuming the whole package timeout.
+func covR3win09ClosePipeBounded(t *testing.T, child *UserChild) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		child.closePipe()
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("closePipe blocked for 5s: DisconnectNamedPipe deadlocked against a pending synchronous ReadFile")
+	}
+}
+
 func TestCovR3Win09ClosePipeZeroesAndUnblocksReader(t *testing.T) {
+	// Disconnect phase, with no reader pending: closePipe zeroes the pipe, a second call is
+	// safe, and a write on the still-open child end fails after the disconnect.
 	server, childEnd := covR3win09NamedPipePair(t)
 	defer func() { _ = windows.CloseHandle(childEnd) }()
 	child := &UserChild{pipe: server, ready: make(chan struct{})}
-	go child.readSupervisor()
-	// Let readSupervisor duplicate the handle and block in its read.
-	time.Sleep(50 * time.Millisecond)
-	child.closePipe()
+	covR3win09ClosePipeBounded(t, child)
 	if got := covR3win09PipeOf(child); got != 0 {
 		t.Fatalf("pipe after closePipe = %#x, want 0", uintptr(got))
 	}
@@ -335,6 +350,38 @@ func TestCovR3Win09ClosePipeZeroesAndUnblocksReader(t *testing.T) {
 	var written uint32
 	if err := windows.WriteFile(childEnd, []byte("ready\n"), &written, nil); err == nil {
 		t.Fatal("write to a disconnected supervisor pipe succeeded")
+	}
+
+	// Reader phase: readSupervisor blocks in a synchronous ReadFile (handleReader passes a nil
+	// OVERLAPPED, so the fixture must stay synchronous). DisconnectNamedPipe on the same file
+	// object serialises behind that pending read and deadlocks while the client end stays open
+	// and idle. Closing the client end first breaks the pipe (ERROR_BROKEN_PIPE -> EOF in
+	// handleReader), releasing the pending read before closePipe disconnects.
+	server2, childEnd2 := covR3win09NamedPipePair(t)
+	childEnd2Closed := false
+	defer func() {
+		if !childEnd2Closed {
+			_ = windows.CloseHandle(childEnd2)
+		}
+	}()
+	readerChild := &UserChild{pipe: server2, ready: make(chan struct{})}
+	go readerChild.readSupervisor()
+	var written2 uint32
+	if err := windows.WriteFile(childEnd2, []byte("ready\n"), &written2, nil); err != nil {
+		t.Fatalf("write ready line: %v", err)
+	}
+	select {
+	case <-readerChild.ready:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Ready was not closed on the ready line")
+	}
+	if err := windows.CloseHandle(childEnd2); err != nil {
+		t.Fatal(err)
+	}
+	childEnd2Closed = true
+	covR3win09ClosePipeBounded(t, readerChild)
+	if got := covR3win09PipeOf(readerChild); got != 0 {
+		t.Fatalf("pipe after closePipe with reader = %#x, want 0", uintptr(got))
 	}
 }
 

@@ -25,7 +25,12 @@ import (
 // uninstall_product_windows.go:604, config.PurgeCredentialStore, resolves
 // <LOCALAPPDATA>\Paperboat\credentials and removes only owned entries
 // there: the 64-hex-char *.dpapi names dpapiSecretPath creates, so the
-// fixture credential file below uses exactly that shape).
+// fixture credential file below uses exactly that shape). The user-state
+// file is likewise named from the owned set the helper removes at a
+// Paperboat root (ownedpaths app tree: config.json): removePathPreserving
+// (uninstall_command.go) deletes only owned entries and removes the root
+// itself only when nothing is left in it, so a name owned only deeper in
+// the tree (state.db) would correctly be kept with its directory.
 type covR3win02HelperRun struct {
 	ctx           context.Context
 	planPath      string
@@ -85,7 +90,7 @@ func covR3win02SetupHelperRun(t *testing.T, systemErr error) *covR3win02HelperRu
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(scratch) })
 	userState := filepath.Join(scratch, "Paperboat")
-	userStateFile := filepath.Join(userState, "state.db")
+	userStateFile := filepath.Join(userState, "config.json")
 	if err := os.MkdirAll(userState, 0o700); err != nil {
 		t.Fatalf("covr3win02: create user state: %v", err)
 	}
@@ -245,6 +250,7 @@ func TestCovR3Win02WindowsUninstallHelperGatesCredentialPurgeOnSystemPurge(t *te
 		}
 		covR3win02RequireHelperAbsent(t, run.credFile)
 		covR3win02RequireHelperFile(t, run.credKeepFile, "covr3win02-keep")
+		covR3win02RequireHelperAbsent(t, run.userStateFile)
 		covR3win02RequireHelperAbsent(t, run.userState)
 		covR3win02RequireHelperAbsent(t, run.planPath)
 	})

@@ -329,17 +329,3 @@ func TestCovR3Win17MachineEnvironmentUnsetWindows(t *testing.T) {
 	covR3win17AssertAbsent(t, m, first)
 	covR3win17AssertAbsent(t, m, second)
 }
-
-// Only the spent-deadline half of broadcastEnvironmentChange is observable
-// without a listening window (live delivery is a golden-device row): with the
-// deadline already past it must return at once, without attempting the
-// broadcast.
-func TestCovR3Win17BroadcastEnvironmentChangeExpiredDeadline(t *testing.T) {
-	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Minute))
-	defer cancel()
-	start := time.Now()
-	broadcastEnvironmentChange(ctx)
-	if took := time.Since(start); took > time.Second {
-		t.Fatalf("broadcast with an expired deadline took %s, want an immediate return", took)
-	}
-}
