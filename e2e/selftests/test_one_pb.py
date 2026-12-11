@@ -10,7 +10,7 @@ from e2e.core import verdict as V
 from e2e.fixtures import one_pb
 from e2e.suites.golden import g05_install_macos, g06_install_windows, g39_machines_teams
 
-SAID = 'Paperboat on this computer is set up for the account "alice". Ask alice or an administrator.'
+SAID = 'Paperboat on this computer is used by alice. An administrator can change that with sudo pb set --user.'
 
 
 class Ticket:
@@ -111,7 +111,7 @@ class Check(unittest.TestCase):
                 self.assertIn(why, got) if why else self.assertEqual(got, '')
 
     def test_only_a_windows_standard_user_may_be_told_another_account_without_its_name(self):
-        said = 'Paperboat on this computer is set up for another account. Ask that account or an administrator.'
+        said = 'Paperboat on this computer is used by another account. An administrator can change that with pb set --user from an elevated terminal.'
         self.assertEqual(one_pb.refusal_problem(('status',), 2, said, 'alice', windows=True), '')
         self.assertIn('does not say', one_pb.refusal_problem(('status',), 2, said, 'alice'))
         self.run_check(Computer(os='windows', answer=(2, said)))

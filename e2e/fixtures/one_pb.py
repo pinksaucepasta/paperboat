@@ -19,8 +19,9 @@ from e2e.core import config, verdict as V
 PB = '/usr/local/bin/pb'
 WINDOWS_PB = r'C:\Program Files\Paperboat\bin\pb.exe'
 ANSWER_BOUND = 60  # a refusal answers at once; a command still waiting here is a hang
-REFUSAL = re.compile(r'(?i)set up for|managed by')  # beside the operator's name: who to ask
-NAMELESS = 'set up for another account. Ask that account or an administrator.'  # Windows only
+REFUSAL = re.compile(r'(?i)set up for|managed by|used by')  # beside the operator's name: who to ask
+# adminclient.OtherAccountMessage("") on Windows (cli/internal/adminclient/adminclient.go): the service did not answer
+NAMELESS = 'used by another account. An administrator can change that with pb set --user from an elevated terminal.'
 ADMINISTRATOR = re.compile(r'(?i)administrator|sudo')  # what `install` and `uninstall` say instead
 ALREADY = 'already installed'  # all a successful `install` of the second account may say
 # the system pb and its services, none of which any command of the second account may touch
