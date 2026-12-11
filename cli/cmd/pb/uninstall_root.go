@@ -17,12 +17,15 @@ func rootUninstall(command *cobra.Command) error {
 	return uninstallGuardFirst(command.Context(), purgeMachineGuard, hostinstall.Uninstall)
 }
 
+// machineguardPurge is machineguard.Purge; tests replace it.
+var machineguardPurge = machineguard.Purge
+
 // purgeMachineGuard is machineguard.Purge. A user-mode paperboatd (a container run with --user) never ran a guard.
 func purgeMachineGuard(ctx context.Context) error {
 	if usermode.Enabled() {
 		return nil
 	}
-	return machineguard.Purge(ctx)
+	return machineguardPurge(ctx)
 }
 
 // uninstallGuardFirst purges the machine guard (its firewall rules, browser trust, proxy setting and state) before
