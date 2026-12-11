@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -762,5 +763,20 @@ func TestSuppressProgressSilencesAndRestoresBridgeReports(t *testing.T) {
 	bridgeProgress(time.Second)
 	if reports != 1 {
 		t.Fatalf("reports after restore = %d, want 1", reports)
+	}
+}
+
+func TestQuoteArgumentRoundTripsThroughCommandLineToArgv(t *testing.T) {
+	args := []string{`C:\pb\pb.exe`, `a\"b`, `C:\My Dir\`, "", `x\\y z`, `"`, `tab	here`}
+	quoted := make([]string, len(args))
+	for i, arg := range args {
+		quoted[i] = QuoteArgument(arg)
+	}
+	got, err := windows.DecomposeCommandLine(strings.Join(quoted, " "))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, args) {
+		t.Fatalf("parsed %q, want %q", got, args)
 	}
 }

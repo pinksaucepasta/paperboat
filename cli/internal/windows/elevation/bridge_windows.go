@@ -136,7 +136,7 @@ func LaunchDetached(ctx context.Context, executable string, arguments []string) 
 	defer windows.CloseHandle(handle)
 	quoted := make([]string, len(arguments))
 	for index, argument := range arguments {
-		quoted[index] = quoteWindowsArgument(argument)
+		quoted[index] = QuoteArgument(argument)
 	}
 	launcher := shellExecuteExForRun
 	if isCurrentProcessElevatedForRun() {
@@ -1428,38 +1428,8 @@ func bridgeParameters(paths bridgePaths) string {
 		if index > 0 {
 			builder.WriteByte(' ')
 		}
-		builder.WriteString(quoteWindowsArgument(arg))
+		builder.WriteString(QuoteArgument(arg))
 	}
-	return builder.String()
-}
-
-func quoteWindowsArgument(value string) string {
-	if value != "" && !strings.ContainsAny(value, " \t\"") {
-		return value
-	}
-	var builder strings.Builder
-	builder.WriteByte('"')
-	backslashes := 0
-	for _, r := range value {
-		switch r {
-		case '\\':
-			backslashes++
-		case '"':
-			builder.WriteString(strings.Repeat("\\", backslashes*2+1))
-			builder.WriteRune(r)
-			backslashes = 0
-		default:
-			if backslashes > 0 {
-				builder.WriteString(strings.Repeat("\\", backslashes))
-				backslashes = 0
-			}
-			builder.WriteRune(r)
-		}
-	}
-	if backslashes > 0 {
-		builder.WriteString(strings.Repeat("\\", backslashes*2))
-	}
-	builder.WriteByte('"')
 	return builder.String()
 }
 
@@ -1467,7 +1437,7 @@ func quoteWindowsArgument(value string) string {
 // the caller already owns a full administrator token. This is required for
 // elevated SSH, enterprise deployment, repair, and other unattended flows.
 func createProcessForRun(executable, parameters, directory string) (windows.Handle, error) {
-	commandLine, err := windows.UTF16PtrFromString(quoteWindowsArgument(executable) + " " + parameters)
+	commandLine, err := windows.UTF16PtrFromString(QuoteArgument(executable) + " " + parameters)
 	if err != nil {
 		return 0, err
 	}

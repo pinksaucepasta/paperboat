@@ -186,3 +186,35 @@ func operationDuration(operation, action string) time.Duration {
 	}
 	return MaxOperationDuration
 }
+
+// QuoteArgument quotes value for CommandLineToArgvW (and Go's os.Args on Windows), the rules syscall.EscapeArg
+// follows: backslashes are doubled only before a quote and before the closing quote.
+func QuoteArgument(value string) string {
+	if value != "" && !strings.ContainsAny(value, " \t\"") {
+		return value
+	}
+	var builder strings.Builder
+	builder.WriteByte('"')
+	backslashes := 0
+	for _, r := range value {
+		switch r {
+		case '\\':
+			backslashes++
+		case '"':
+			builder.WriteString(strings.Repeat("\\", backslashes*2+1))
+			builder.WriteRune(r)
+			backslashes = 0
+		default:
+			if backslashes > 0 {
+				builder.WriteString(strings.Repeat("\\", backslashes))
+				backslashes = 0
+			}
+			builder.WriteRune(r)
+		}
+	}
+	if backslashes > 0 {
+		builder.WriteString(strings.Repeat("\\", backslashes*2))
+	}
+	builder.WriteByte('"')
+	return builder.String()
+}
